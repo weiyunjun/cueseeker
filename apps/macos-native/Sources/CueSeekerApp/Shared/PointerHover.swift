@@ -503,6 +503,18 @@ final class PointerHoverSession: ObservableObject {
     }
 
     private static var registeredSessions: [ObjectIdentifier: WeakBox] = [:]
+    private static var activeHoverSessions: [ObjectIdentifier: WeakBox] = [:]
+
+    static func syncActiveHoverWindowRectsIfNeeded() {
+        guard !activeHoverSessions.isEmpty else { return }
+        activeHoverSessions = activeHoverSessions.filter { $0.value.value?.hasActiveHover == true }
+        for box in activeHoverSessions.values {
+            guard let session = box.value,
+                  session.currentVisibleWindowRect() != session.lastSyncedWindowRect
+            else { continue }
+            session.scheduleBoundsChangedSyncIfNeeded()
+        }
+    }
 
     static func syncFrozenStates(in registry: InterfaceLayerRegistry) {
         registeredSessions = registeredSessions.filter { $0.value.value != nil }
@@ -580,8 +592,7 @@ final class PointerHoverSession: ObservableObject {
         registeredSessions = registeredSessions.filter { $0.value.value != nil }
         for box in registeredSessions.values {
             guard let session = box.value, !session.isFrozen, session.probeView?.window === window,
-                  (session.tracksLocation ? session.locationGate.hasActiveHover : session.gate.hasActiveHover)
-                    || session.probeLocalPointIfInside(windowPoint) != nil
+                  session.hasActiveHover || session.probeLocalPointIfInside(windowPoint) != nil
             else { continue }
             session.handleStateChanged(atWindowPoint: windowPoint)
         }
@@ -605,6 +616,12 @@ final class PointerHoverSession: ObservableObject {
     weak var probeView: NSView?
     private var hasInitializedFreeze = false
     private var isListeningToScrollState = false
+    private var lastSyncedWindowRect: CGRect?
+    private var isBoundsSyncScheduled = false
+
+    private var hasActiveHover: Bool {
+        tracksLocation ? locationGate.hasActiveHover : gate.hasActiveHover
+    }
 
     init() {
         Self.registeredSessions[ObjectIdentifier(self)] = WeakBox(value: self)
@@ -617,6 +634,7 @@ final class PointerHoverSession: ObservableObject {
         if Thread.isMainThread {
             MainActor.assumeIsolated {
                 Self.registeredSessions.removeValue(forKey: key)
+                Self.activeHoverSessions.removeValue(forKey: key)
                 PointerHoverScrollState.shared.setActiveHoverListener(id: id, listener: nil)
                 if showsHand {
                     AppPointerShape.noteCardHover(
@@ -630,6 +648,7 @@ final class PointerHoverSession: ObservableObject {
         } else {
             Task { @MainActor in
                 Self.registeredSessions.removeValue(forKey: key)
+                Self.activeHoverSessions.removeValue(forKey: key)
                 PointerHoverScrollState.shared.setActiveHoverListener(id: id, listener: nil)
                 if showsHand {
                     AppPointerShape.noteCardHover(
@@ -668,10 +687,23 @@ final class PointerHoverSession: ObservableObject {
     }
 
     func handleProbeBoundsChanged() {
-        guard gate.hasActiveHover else {
-            return
-        }
+        guard hasActiveHover else { return }
         handleStateChanged()
+    }
+
+    func scheduleBoundsChangedSyncIfNeeded() {
+        guard hasActiveHover else { return }
+        lastSyncedWindowRect = currentVisibleWindowRect()
+        guard !isBoundsSyncScheduled else { return }
+        isBoundsSyncScheduled = true
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            self.isBoundsSyncScheduled = false
+            guard self.hasActiveHover else { return }
+            self.lastSyncedWindowRect = self.currentVisibleWindowRect()
+            self.handleProbeBoundsChanged()
+            if self.hasActiveHover { self.onBoundsChanged?() }
+        }
     }
 
     func initializeIfNeeded(isFrozen: Bool) {
@@ -975,6 +1007,9 @@ final class PointerHoverSession: ObservableObject {
         }
         let hadDeliveredHover = !tracksLocation && gate.deliveredIsHovered
         gate = PointerHoverGate()
+        if tracksLocation {
+            locationGate = PointerHoverLocationGate()
+        }
         unregisterScrollListener()
         if hadDeliveredHover {
             action?(false)
@@ -983,6 +1018,8 @@ final class PointerHoverSession: ObservableObject {
 
     func unregisterScrollListener() {
         clearPointerHandShape()
+        Self.activeHoverSessions.removeValue(forKey: ObjectIdentifier(self))
+        lastSyncedWindowRect = nil
         guard isListeningToScrollState else {
             return
         }
@@ -991,18 +1028,35 @@ final class PointerHoverSession: ObservableObject {
     }
 
     func syncScrollListener() {
-        let shouldListen = tracksLocation ? locationGate.hasActiveHover : gate.hasActiveHover
+        let shouldListen = hasActiveHover
         guard shouldListen != isListeningToScrollState else {
             return
         }
         isListeningToScrollState = shouldListen
+        let key = ObjectIdentifier(self)
         if shouldListen {
+            Self.activeHoverSessions[key] = WeakBox(value: self)
+            lastSyncedWindowRect = currentVisibleWindowRect()
             PointerHoverScrollState.shared.setActiveHoverListener(id: id) { [weak self] in
                 self?.handleStateChanged()
             }
         } else {
+            Self.activeHoverSessions.removeValue(forKey: key)
+            lastSyncedWindowRect = nil
             PointerHoverScrollState.shared.setActiveHoverListener(id: id, listener: nil)
         }
+    }
+
+    private func currentVisibleWindowRect() -> CGRect? {
+        guard let probeView, probeView.window != nil, !probeView.isHiddenOrHasHiddenAncestor,
+              probeView.bounds.width > 0, probeView.bounds.height > 0
+        else { return nil }
+        if let windowHitRect {
+            guard let rect = windowHitRect(), !rect.isNull, !rect.isEmpty else { return nil }
+            return rect.standardized
+        }
+        let visibleBounds = probeView.bounds.intersection(probeView.visibleRect)
+        return visibleBounds.isEmpty ? nil : probeView.convert(visibleBounds, to: nil).standardized
     }
 
     func isWindowPointOccluded(_ explicitWindowPoint: CGPoint? = nil) -> Bool {
@@ -1013,14 +1067,8 @@ final class PointerHoverSession: ObservableObject {
     }
 
     private func probeLocalPointIfInside(_ windowPoint: CGPoint) -> CGPoint? {
-        guard let probeView, !probeView.isHiddenOrHasHiddenAncestor,
-              probeView.bounds.width > 0, probeView.bounds.height > 0 else { return nil }
-        if let windowHitRect {
-            return (windowHitRect()?.contains(windowPoint) ?? false) ? probeView.convert(windowPoint, from: nil) : nil
-        }
-        let localPoint = probeView.convert(windowPoint, from: nil)
-        let visibleBounds = probeView.bounds.intersection(probeView.visibleRect)
-        return (!visibleBounds.isEmpty && visibleBounds.contains(localPoint)) ? localPoint : nil
+        guard let rect = currentVisibleWindowRect(), rect.contains(windowPoint) else { return nil }
+        return probeView?.convert(windowPoint, from: nil)
     }
 
     private func currentPointerInsideView(atWindowPoint explicitWindowPoint: CGPoint? = nil) -> Bool? {
@@ -1079,11 +1127,13 @@ final class PointerHoverProbeView: NSView {
     override func setFrameSize(_ newSize: NSSize) {
         let oldSize = frame.size
         super.setFrameSize(newSize)
-        guard oldSize != newSize, let session else { return }
-        if session.showsHand { session.handleProbeBoundsChanged() }
-        if let onBoundsChanged = session.onBoundsChanged {
-            Task { @MainActor in onBoundsChanged() }
-        }
+        if oldSize != newSize { session?.scheduleBoundsChangedSyncIfNeeded() }
+    }
+
+    override func setFrameOrigin(_ newOrigin: NSPoint) {
+        let oldOrigin = frame.origin
+        super.setFrameOrigin(newOrigin)
+        if oldOrigin != newOrigin { session?.scheduleBoundsChangedSyncIfNeeded() }
     }
 
     override func updateTrackingAreas() {

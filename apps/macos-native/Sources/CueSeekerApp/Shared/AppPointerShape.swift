@@ -174,6 +174,7 @@ enum AppPointerShape {
     /// — the cursor belongs to that window, so the held shape goes back to the
     /// arrow and nothing is stated until the pointer comes back.
     private static func followPointerOwnership() {
+        PointerHoverSession.syncActiveHoverWindowRectsIfNeeded()
         guard isPointerOverOwnWindow() else {
             releaseToOtherWindow()
             return

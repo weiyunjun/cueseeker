@@ -1401,6 +1401,11 @@ struct SubtitleTableView: NSViewRepresentable {
                 refreshHeaderForHorizontalScrollIfNeeded()
             }
             outlineOverlayView?.needsDisplay = true
+            if (rowMeasurementLayoutChanged || oldSize.width != nextSize.width),
+               hoveredCueStateRow != nil
+            {
+                reevaluateHoverFromCurrentPointer()
+            }
         }
 
         func notifyVisibleRowsChanged(force: Bool = false) {

@@ -778,6 +778,43 @@ struct TooltipTests {
         #expect(center.activeItem?.targetID == target)
     }
 
+    @MainActor
+    @Test
+    func tooltipCenterActivatesAtUpdatedAnchorAfterTranslationDuringHoverDelay() async throws {
+        let center = TooltipCenter()
+        let target = UUID()
+        let initialAnchor = CGRect(x: 220, y: 12, width: 28, height: 28)
+        let translatedAnchor = CGRect(x: 76, y: 12, width: 28, height: 28)
+        let finalAnchor = CGRect(x: 112, y: 12, width: 28, height: 28)
+
+        center.hoverBegan(
+            targetID: target,
+            surface: .main,
+            scenarioID: "topbar.sidebar.toggle",
+            anchorRect: initialAnchor,
+            content: .standard(label: "Hide Sidebar", shortcut: .none, wrapsText: false),
+            hoverDelay: 0.04
+        )
+        #expect(center.activeItem == nil)
+        #expect(center.hoveredTarget?.item.anchorRect == initialAnchor)
+
+        center.updateAnchor(targetID: target, anchorRect: translatedAnchor)
+        #expect(center.activeItem == nil)
+        #expect(center.hoveredTarget?.item.anchorRect == translatedAnchor)
+
+        for _ in 0..<50 where center.activeItem == nil {
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        #expect(center.activeItem?.targetID == target)
+        #expect(center.activeItem?.anchorRect == translatedAnchor)
+
+        center.updateAnchor(targetID: target, anchorRect: finalAnchor)
+        #expect(center.activeItem?.anchorRect == finalAnchor)
+
+        center.hoverEnded(targetID: target)
+        #expect(center.activeItem == nil)
+    }
+
     private func localized(_ key: String, language: AppLanguage) -> String {
         AppLocalization._bundleForTesting(language).localizedString(
             forKey: key,
