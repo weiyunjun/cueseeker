@@ -828,9 +828,11 @@ playback startup, render preparation, and complex ASS rendering behavior are
 verified separately.
 
 CueSeeker currently has one active ASS playback renderer: the `libass`-backed
-source-faithful overlay. Tests should verify that ASS playback routes to this
-overlay only, Settings does not expose an ASS renderer picker, and native ASS or
-ASS Lite fallback renderers are not reachable from the active playback path.
+source-faithful overlay. Pure-logic tests and manual end-to-end acceptance
+should verify that ASS playback uses this single active path, Settings does not
+expose an ASS renderer picker, and native ASS or ASS Lite fallback renderers are
+not reachable from the active playback path (without constructing view-hierarchy
+mounting tests for the overlay).
 
 Required `libass` manual checks:
 
@@ -971,9 +973,11 @@ Required Cue-table coverage:
   snapshot, reload Shiori data, change counts, reorder
   rows, retarget actions, or recreate the playback render host.
 - Dynamic reflow preserves a stable scroll anchor consisting of the primary Cue
-  identity and its first visual line's screen-space position. Probe tests must
-  distinguish Search and Shiori measurement, draw, owner-update, and
-  anchor-correction counters.
+  identity and its first visual line's screen-space position. Automated tests
+  cover pure anchor and row-height cache calculations without view-layer probe
+  counters, while live reflow, draw invalidation, and scroll-anchor stability
+  are verified through human end-to-end acceptance (using default-off diagnostic
+  probes only when investigating regressions).
 
 Required Playback Multi-Module Overlay coverage:
 
