@@ -4,6 +4,8 @@ import Foundation
 import Testing
 @testable import CueSeekerApp
 
+@Suite
+struct PlaybackSearchOverlayTests {
 @MainActor
 @Test
 func selectedTextSearchUsesPersistedFilterAndReusesAnOpenCommandPanel() throws {
@@ -444,4 +446,5 @@ func workbenchSortOptionsResolveTitlesAcrossSearchCommandPanelAndExcerpt() {
     #expect(
         emptyOptions.resolvedSortTitle(for: "any") == L("search.sort.default")
     )
+}
 }

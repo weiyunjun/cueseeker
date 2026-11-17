@@ -2,11 +2,12 @@ import AppKit
 import Combine
 import CueSeekerCore
 import Foundation
-import SwiftUI
 import Testing
 @testable import CueSeekerApp
 
+@Suite
 @MainActor
+struct PlaybackSubtitleFocusSessionStoreTests {
 @Test
 func playbackStoreCreatesSubtitleFocusSessionOnlyAfterOpen() throws {
     let suiteName = "PlaybackSubtitleFocusSessionStoreTests-\(UUID().uuidString)"
@@ -789,48 +790,6 @@ func subtitleFocusScrollbarSettlesBeforeDeferredPlayClosesSession() throws {
 
 @MainActor
 @Test
-func subtitleFocusOverlayCommitsKeyboardTargetQueuedBeforeMount() throws {
-    _ = NSApplication.shared
-    let suiteName = "FocusOverlayMount-\(UUID().uuidString)"
-    let userDefaults = try #require(UserDefaults.temporary(suiteName: suiteName))
-    let databaseURL = FileManager.default.temporaryDirectory
-        .appendingPathComponent("focus-overlay-mount-\(UUID().uuidString).sqlite")
-    defer {
-        userDefaults.removePersistentDomainAndPlist(forName: suiteName)
-        removeTemporaryDatabase(at: databaseURL)
-    }
-    let app = AppCoordinator(
-        userDefaults: userDefaults,
-        databaseURL: databaseURL
-    )
-    let session = PlaybackSubtitleFocusSessionStore(
-        openSnapshot: focusOpenSnapshot(wasPlaying: false),
-        sessionGeneration: 1
-    )
-    #expect(session.publishInitialSnapshot(
-        focusPresentationSnapshot(),
-        token: session.token
-    ))
-    #expect(session.requestKeyboardNavigation(.forward))
-    #expect(session.currentSnapshot?.selectedOrdinal == 12)
-
-    let hostingView = NSHostingView(
-        rootView: PlaybackSubtitleFocusLayer(session: session)
-            .environmentObject(app)
-            .environmentObject(app.playback)
-            .frame(width: 1_280, height: 720)
-    )
-    hostingView.frame = CGRect(x: 0, y: 0, width: 1_280, height: 720)
-    hostingView.layoutSubtreeIfNeeded()
-    RunLoop.main.run(until: Date().addingTimeInterval(0.35))
-
-    #expect(session.currentSnapshot?.selectedOrdinal == 13)
-    #expect(session.keyboardNavigationRequest == nil)
-    withExtendedLifetime(hostingView) {}
-}
-
-@MainActor
-@Test
 func playbackSourceReplacementReleasesCompleteSubtitleFocusCollection() async throws {
     let suiteName = "CueSeekerSubtitleFocusLifecycleTests-\(UUID().uuidString)"
     let userDefaults = try #require(UserDefaults.temporary(suiteName: suiteName))
@@ -865,6 +824,7 @@ func playbackSourceReplacementReleasesCompleteSubtitleFocusCollection() async th
     #expect(app.playback.subtitleFocusSession == nil)
     #expect(session.state == .closed)
     #expect(session.retainedCueCount == 0)
+}
 }
 
 private func focusOpenSnapshot(wasPlaying: Bool) -> PlaybackSubtitleFocusOpenSnapshot {

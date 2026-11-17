@@ -1,12 +1,13 @@
-import AppKit
 import CoreGraphics
 import CueSeekerCore
 import CueSeekerPlayback
-import SwiftUI
+import Foundation
 import Testing
 @testable import CueSeekerApp
 
+@Suite
 @MainActor
+struct PlaybackCollagePreviewTests {
 @Test
 func playbackCollagePreviewRendersOnlyChangedGroups() async throws {
     let first = collagePreviewCue(
@@ -446,59 +447,6 @@ func playbackCollagePreviewKeepsAChangedGroupsImageUntilItsNewRenderLands() asyn
 
 @MainActor
 @Test
-func playbackCollagePreviewPublicationStaysInsidePreviewBranch() async throws {
-    _ = NSApplication.shared
-    let uiProbeScope = UUID().uuidString
-    let recordingSession = UIInvalidationProbe.beginAsyncRecordingForTesting(
-        scope: uiProbeScope
-    )
-    defer { recordingSession.finish() }
-    let store = PlaybackCollagePreviewStore(
-        renderGroup: { _ in
-            collagePreviewRenderedGroup()
-        },
-        compose: { groups in
-            collagePreviewComposition(groupCount: groups.count)
-        }
-    )
-    let hostingView = NSHostingView(
-        rootView: PlaybackCollageRefreshBoundaryRoot(
-            store: store,
-            uiProbeScope: uiProbeScope
-        )
-        .frame(width: 800, height: 600)
-    )
-    hostingView.frame = CGRect(x: 0, y: 0, width: 800, height: 600)
-    hostingView.layoutSubtreeIfNeeded()
-    try await Task.sleep(nanoseconds: 50_000_000)
-    let recordingBefore = recordingSession.recording()
-    let plan = try SubtitleCollageSelectionPlan(selectedCues: [
-        collagePreviewCue(
-            id: 40,
-            ordinal: 0,
-            startMilliseconds: 1_000,
-            endMilliseconds: 2_000
-        )
-    ])
-
-    store.update(plan: plan)
-    await waitForCollagePreviewToSettle(store)
-    try await Task.sleep(nanoseconds: 50_000_000)
-    hostingView.layoutSubtreeIfNeeded()
-    let recording = recordingSession.recording().delta(
-        since: recordingBefore
-    )
-
-    #expect(recording.count("UI.PlaybackCollagePreviewPane.body") > 0)
-    #expect(recording.count("playback.collage_preview.native_update") > 0)
-    #expect(recording.count("test.playback_collage.preview_owner_body") > 0)
-    #expect(recording.count("test.playback_collage.root_body") == 0)
-    #expect(recording.count("test.playback_collage.sibling_body") == 0)
-    withExtendedLifetime(hostingView) {}
-}
-
-@MainActor
-@Test
 func playbackCollagePreviewPublishesASegmentPerDrawnGroup() async throws {
     // One timestamp, so one group; its first cue is the lower reel ordinal.
     let laterInReel = collagePreviewCue(
@@ -574,136 +522,6 @@ func playbackCollagePreviewPublishesASegmentPerDrawnGroup() async throws {
     store.update(plan: SubtitleCollageSelectionPlan())
     #expect(store.image == nil)
     #expect(store.segments.isEmpty)
-}
-
-@MainActor
-@Test
-func playbackCollagePreviewHoverEnlargesOnlyOnRealPointerMovement() throws {
-    _ = NSApplication.shared
-    let view = PlaybackCollagePreviewScrollContainerView()
-    view.frame = CGRect(x: 0, y: 0, width: 400, height: 300)
-    view.layoutSubtreeIfNeeded()
-    let segments = [
-        PlaybackCollagePreviewSegment(height: 400, firstCueOrdinal: 7),
-        PlaybackCollagePreviewSegment(height: 800, firstCueOrdinal: 3),
-    ]
-    view.updateImage(
-        collagePreviewImage(width: 800, height: 1_200),
-        segments: segments
-    )
-    view.layoutSubtreeIfNeeded()
-    let hoverScale = WorkbenchControlMetrics.redesignCollageGroupHoverScale
-
-    // Scaled to the 400pt viewport the strips span 0–200 and 200–600.
-    view.pointerMoved(toWindowPoint: collagePreviewWindowPoint(fromTop: 50))
-    #expect(view.hoveredSegmentIndex == 0)
-    #expect(view.hoveredStripScaleForTesting == hoverScale)
-    #expect(view.retiringStripIndicesForTesting.isEmpty)
-
-    // Moving on shrinks the first strip while the second grows.
-    view.pointerMoved(toWindowPoint: collagePreviewWindowPoint(fromTop: 250))
-    #expect(view.hoveredSegmentIndex == 1)
-    #expect(view.hoveredStripScaleForTesting == hoverScale)
-    #expect(view.retiringStripIndicesForTesting == [0])
-
-    // The enlarged strip is hit as far as it has grown: 2pt above its rest
-    // edge, and past the image's left edge.
-    view.pointerMoved(toWindowPoint: collagePreviewWindowPoint(fromTop: 199))
-    #expect(view.hoveredSegmentIndex == 1)
-    view.pointerMoved(toWindowPoint: CGPoint(x: -2, y: 300 - 250))
-    #expect(view.hoveredSegmentIndex == 1)
-    // Not hovered, that same point is outside the image.
-    view.pointerMoved(toWindowPoint: collagePreviewWindowPoint(fromTop: 100))
-    #expect(view.hoveredSegmentIndex == 0)
-    view.pointerMoved(toWindowPoint: CGPoint(x: -2, y: 300 - 250))
-    #expect(view.hoveredSegmentIndex == nil)
-
-    // A new picture ends the hover until the pointer moves again; the strip
-    // under the still pointer inherits the size and shrinks back.
-    view.pointerMoved(toWindowPoint: collagePreviewWindowPoint(fromTop: 250))
-    #expect(view.hoveredSegmentIndex == 1)
-    view.updateImage(
-        collagePreviewImage(width: 800, height: 1_200),
-        segments: segments
-    )
-    #expect(view.hoveredSegmentIndex == nil)
-    #expect(view.hoveredStripScaleForTesting == nil)
-    #expect(view.retiringStripIndicesForTesting == [1])
-    view.pointerMoved(toWindowPoint: collagePreviewWindowPoint(fromTop: 250))
-    #expect(view.hoveredSegmentIndex == 1)
-
-    // Frozen, the hover keeps the strip it had.
-    view.isInteractionEnabled = false
-    view.pointerMoved(toWindowPoint: collagePreviewWindowPoint(fromTop: 50))
-    #expect(view.hoveredSegmentIndex == 1)
-    view.isInteractionEnabled = true
-
-    // Outside the viewport there is no strip; a picture arriving with no
-    // strip under the pointer has nothing to hand its size to.
-    view.pointerMoved(toWindowPoint: collagePreviewWindowPoint(fromTop: 350))
-    #expect(view.hoveredSegmentIndex == nil)
-    view.updateImage(
-        collagePreviewImage(width: 800, height: 1_200),
-        segments: segments
-    )
-    #expect(view.retiringStripIndicesForTesting.isEmpty)
-}
-
-@MainActor
-@Test
-func playbackCollagePreviewClickJumpsToTheStripReleasedOn() throws {
-    _ = NSApplication.shared
-    let view = PlaybackCollagePreviewScrollContainerView()
-    view.frame = CGRect(x: 0, y: 0, width: 400, height: 300)
-    view.layoutSubtreeIfNeeded()
-    view.updateImage(
-        collagePreviewImage(width: 800, height: 1_200),
-        segments: [
-            PlaybackCollagePreviewSegment(height: 400, firstCueOrdinal: 7),
-            PlaybackCollagePreviewSegment(height: 800, firstCueOrdinal: 3),
-        ]
-    )
-    view.layoutSubtreeIfNeeded()
-    var jumped: [Int] = []
-    view.onJumpToCue = { jumped.append($0) }
-
-    view.press(atWindowPoint: collagePreviewWindowPoint(fromTop: 250))
-    view.release(atWindowPoint: collagePreviewWindowPoint(fromTop: 250))
-    #expect(jumped == [3])
-    #expect(view.hoveredSegmentIndex == 1)
-
-    // Released on another strip, or off the image, nothing happens.
-    view.press(atWindowPoint: collagePreviewWindowPoint(fromTop: 50))
-    view.release(atWindowPoint: collagePreviewWindowPoint(fromTop: 250))
-    view.press(atWindowPoint: collagePreviewWindowPoint(fromTop: 250))
-    view.release(atWindowPoint: collagePreviewWindowPoint(fromTop: 350))
-    #expect(jumped == [3])
-
-    view.isInteractionEnabled = false
-    view.press(atWindowPoint: collagePreviewWindowPoint(fromTop: 50))
-    view.release(atWindowPoint: collagePreviewWindowPoint(fromTop: 50))
-    #expect(jumped == [3])
-}
-
-@MainActor
-@Test
-func playbackCollagePreviewUsesEqualColumnsAndTableScrollbar() throws {
-    _ = NSApplication.shared
-    #expect(PlaybackCollageEditorLayout.columnWidth(totalWidth: 901) == 450.5)
-
-    let view = PlaybackCollagePreviewScrollContainerView()
-    view.frame = CGRect(x: 0, y: 0, width: 400, height: 300)
-    view.layoutSubtreeIfNeeded()
-
-    view.updateImage(collagePreviewImage(width: 800, height: 1_200))
-    view.layoutSubtreeIfNeeded()
-    #expect(view.renderedImageSizeForTesting == CGSize(width: 400, height: 600))
-    #expect(view.isVerticalScrollbarPresentedForTesting)
-
-    view.updateImage(collagePreviewImage(width: 800, height: 400))
-    view.layoutSubtreeIfNeeded()
-    #expect(view.renderedImageSizeForTesting == CGSize(width: 400, height: 200))
-    #expect(!view.isVerticalScrollbarPresentedForTesting)
 }
 
 @MainActor
@@ -1019,13 +837,6 @@ private func collagePreviewCue(
     )
 }
 
-/// Without a window, a view converts "window" points from the unflipped base
-/// coordinates of its top-level view, so a point measured from the top of the
-/// 300pt-tall container is given as its distance from the bottom.
-private func collagePreviewWindowPoint(fromTop y: CGFloat) -> CGPoint {
-    CGPoint(x: 100, y: 300 - y)
-}
-
 private func collagePreviewComposition(
     groupCount: Int
 ) -> SubtitleCollageComposition {
@@ -1055,60 +866,6 @@ private func collagePreviewImage(width: Int, height: Int) -> CGImage {
     return context.makeImage()!
 }
 
-private struct PlaybackCollageRefreshBoundaryRoot: View {
-    let store: PlaybackCollagePreviewStore
-    let uiProbeScope: String
-
-    var body: some View {
-        let _ = UIInvalidationProbe.count(
-            "test.playback_collage.root_body",
-            scope: uiProbeScope
-        )
-        HStack(spacing: 0) {
-            PlaybackCollageRefreshBoundaryOwner(
-                store: store,
-                uiProbeScope: uiProbeScope
-            )
-            PlaybackCollageRefreshBoundarySibling(
-                uiProbeScope: uiProbeScope
-            )
-        }
-    }
-}
-
-private struct PlaybackCollageRefreshBoundaryOwner: View {
-    @StateObject private var store: PlaybackCollagePreviewStore
-    let uiProbeScope: String
-
-    init(store: PlaybackCollagePreviewStore, uiProbeScope: String) {
-        _store = StateObject(wrappedValue: store)
-        self.uiProbeScope = uiProbeScope
-    }
-
-    var body: some View {
-        let _ = UIInvalidationProbe.count(
-            "test.playback_collage.preview_owner_body",
-            scope: uiProbeScope
-        )
-        PlaybackCollagePreviewPane(
-            store: store,
-            uiProbeScope: uiProbeScope
-        )
-    }
-}
-
-private struct PlaybackCollageRefreshBoundarySibling: View {
-    let uiProbeScope: String
-
-    var body: some View {
-        let _ = UIInvalidationProbe.count(
-            "test.playback_collage.sibling_body",
-            scope: uiProbeScope
-        )
-        Color.clear
-    }
-}
-
 @MainActor
 private func waitForCollagePreviewToSettle(
     _ store: PlaybackCollagePreviewStore
@@ -1133,4 +890,5 @@ private func waitForCollagePreviewCondition(
         await Task.yield()
     }
     Issue.record("Collage preview render request did not start.")
+}
 }

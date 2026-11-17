@@ -12,6 +12,8 @@ func runControllerRepeatTimers(for interval: TimeInterval = 0.05) {
     RunLoop.main.run(until: Date().addingTimeInterval(interval))
 }
 
+@Suite
+struct ControllerInputTests {
 @Test
 func thumbstickUsesMainAxisAndRequiresDeadzoneBeforeRetriggering() {
     var interpreter = ControllerThumbstickInterpreter()
@@ -114,4 +116,5 @@ func buttonsAndDirectionalPadRepeatUntilRelease() {
     let countAfterDirectionRelease = state.inputs.count
     runControllerRepeatTimers(for: 0.03)
     #expect(state.inputs.count == countAfterDirectionRelease)
+}
 }

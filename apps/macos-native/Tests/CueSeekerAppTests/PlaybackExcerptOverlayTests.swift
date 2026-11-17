@@ -4,7 +4,9 @@ import Foundation
 import Testing
 @testable import CueSeekerApp
 
+@Suite
 @MainActor
+struct PlaybackExcerptOverlayTests {
 @Test
 func sharedExcerptPipelineAppliesLivePrimaryCueSearchBeforePlaybackProjection() async throws {
     let suiteName = "PlaybackSharedExcerptPipeline-\(UUID().uuidString)"
@@ -177,4 +179,5 @@ private func playbackDatabaseExcerpt(
         selection: selection,
         createdAt: Date(timeIntervalSince1970: TimeInterval(timestamp))
     )
+}
 }

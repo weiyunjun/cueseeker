@@ -4,7 +4,9 @@ import Foundation
 import Testing
 @testable import CueSeekerApp
 
+@Suite
 @MainActor
+struct PlaybackMultiModuleOverlayIntegrationTests {
 @Test
 func playbackMultiModuleOverlayPreservesOneSessionThenReopensFresh() async throws {
     let fixture = playbackMultiModuleFixture()
@@ -449,4 +451,5 @@ private func waitForPlaybackMultiModuleCondition(
         }
         try await Task.sleep(for: .milliseconds(5))
     }
+}
 }

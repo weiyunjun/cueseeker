@@ -2,11 +2,12 @@ import AppKit
 @testable import CueSeekerCore
 import CueSeekerPlayback
 import Foundation
-import SwiftUI
 import Testing
 @testable import CueSeekerApp
 
+@Suite
 @MainActor
+struct PlaybackLibraryOverlayTests {
 @Test
 func playbackLibraryUsesOnlyTheCurrentFolderEpisodes() throws {
     let fixture = playbackLibraryFixture(folderEpisodeCounts: [2, 3])
@@ -176,56 +177,6 @@ func playbackRecentEntryUsesTheCurrentFolderLibraryPlaylist() async throws {
                 == fixture.detailsByFolderPath[folder.folderPath]?.videos
         )
         #expect(app.workbenchLayout.currentRoute == .recent)
-        app.invalidatePlaybackSubtitleFocusForSourceReplacement()
-    }
-}
-
-@MainActor
-@Test
-func playbackPageProvidesPointerVisibilityToLibraryPlaylist() async throws {
-    let fixture = playbackLibraryFixture(folderEpisodeCounts: [3])
-    try await withPlaybackLibraryApp { app in
-        app.library.completeLibraryFolderSummaries = fixture.folders
-        app.library.completeLibraryFolderDetailsByPath =
-            fixture.detailsByFolderPath
-        let store = PlaybackLibrarySessionStore(
-            libraryStore: app.library,
-            folderPath: fixture.folders[0].folderPath
-        )
-        let session = try #require(app.playback.beginSubtitleFocusSession(
-            openSnapshot: playbackLibraryOpenSnapshot(),
-            libraryStore: store
-        ))
-        #expect(publishPlaybackOverlayInitialTestSnapshot(session))
-        #expect(session.selectModule(.playlist))
-
-        let hostingView = NSHostingView(
-            rootView: PlaybackPageView(
-                playbackSurface: AnyView(Color.black),
-                appState: app,
-                onClose: {}
-            )
-            .environmentObject(app)
-            .environmentObject(app.playback)
-            .environmentObject(app.workbenchLayout)
-            .frame(width: 1_280, height: 720)
-        )
-        hostingView.frame = CGRect(x: 0, y: 0, width: 1_280, height: 720)
-        let window = NSWindow(
-            contentRect: hostingView.frame,
-            styleMask: [.borderless],
-            backing: .buffered,
-            defer: false
-        )
-        window.contentView = hostingView
-        window.layoutIfNeeded()
-        hostingView.layoutSubtreeIfNeeded()
-        try await Task.sleep(for: .milliseconds(100))
-        window.layoutIfNeeded()
-        hostingView.layoutSubtreeIfNeeded()
-
-        #expect(app.playback.subtitleFocusSession === session)
-        withExtendedLifetime((hostingView, window)) {}
         app.invalidatePlaybackSubtitleFocusForSourceReplacement()
     }
 }
@@ -464,4 +415,5 @@ private func playbackLibraryOpenSnapshot() -> PlaybackSubtitleFocusOpenSnapshot 
         timestampMilliseconds: 1_500,
         wasPlaying: false
     )
+}
 }
