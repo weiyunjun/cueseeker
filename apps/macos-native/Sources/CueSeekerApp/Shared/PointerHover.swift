@@ -1193,10 +1193,12 @@ private struct PointerHoverModifier: ViewModifier {
                 session.syncScrollListener()
             }
             .onChange(of: observedLayerFreeze) { isFrozen in
-                syncSessionConfiguration()
-                let resolved = ignoresLayerFreeze
-                    ? (interfaceLayers?.isCovered(layerContext.layer) ?? isFrozen)
-                    : (interfaceLayers?.isFrozen(layerContext.layer) ?? isFrozen)
+                // SwiftUI's single-argument onChange can invoke a closure from the
+                // previous render pass; read the live session state instead of
+                // re-writing session.action from a stale modifier snapshot.
+                let resolved = session.ignoresLayerFreeze
+                    ? (session.registry?.isCovered(session.layer) ?? isFrozen)
+                    : (session.registry?.isFrozen(session.layer) ?? isFrozen)
                 session.setFrozen(resolved)
             }
             .onChange(of: showsHand) { newShowsHand in
@@ -1226,34 +1228,29 @@ private struct PointerHoverLocationModifier: ViewModifier {
         interfaceLayers?.isFrozen(layerContext.layer) ?? layerContext.isFrozen
     }
 
+    private func syncSessionConfiguration() {
+        session.tracksLocation = true
+        session.locationAction = action
+        session.registry = interfaceLayers
+        session.layer = layerContext.layer
+        session.sublayer = layerContext.sublayer
+    }
+
     func body(content: Content) -> some View {
         let isFrozen = effectiveIsFrozen
         let _ = {
-            session.tracksLocation = true
-            session.locationAction = action
-            session.registry = interfaceLayers
-            session.layer = layerContext.layer
-            session.sublayer = layerContext.sublayer
+            syncSessionConfiguration()
             session.initializeIfNeeded(isFrozen: isFrozen)
         }()
         content
             .background(PointerHoverProbe(session: session, tracksLocation: true))
             .onAppear {
-                session.tracksLocation = true
-                session.locationAction = action
-                session.registry = interfaceLayers
-                session.layer = layerContext.layer
-                session.sublayer = layerContext.sublayer
+                syncSessionConfiguration()
                 session.setFrozen(effectiveIsFrozen)
                 session.syncScrollListener()
             }
             .onChange(of: layerContext.isFrozen) { isFrozen in
-                session.tracksLocation = true
-                session.locationAction = action
-                session.registry = interfaceLayers
-                session.layer = layerContext.layer
-                session.sublayer = layerContext.sublayer
-                session.setFrozen(interfaceLayers?.isFrozen(layerContext.layer) ?? isFrozen)
+                session.setFrozen(session.registry?.isFrozen(session.layer) ?? isFrozen)
             }
             .onDisappear {
                 session.handleViewDisappeared()

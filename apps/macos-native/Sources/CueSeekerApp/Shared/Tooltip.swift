@@ -713,6 +713,10 @@ private struct TooltipModifier: ViewModifier {
         let isPlayerChrome: Bool
     }
 
+    private final class SpecBox {
+        var spec: Spec?
+    }
+
     let scenarioID: String
     let surface: TooltipSurface
     let isActive: Bool
@@ -722,6 +726,7 @@ private struct TooltipModifier: ViewModifier {
     @Environment(\.interfaceLayerContext) private var layerContext
     @Environment(\.isPlayerUIVisible) private var isPlayerUIVisible
     @State private var hoverSession: PointerHoverSession?
+    @State private var specBox = SpecBox()
 
     private var spec: Spec {
         Spec(
@@ -736,21 +741,29 @@ private struct TooltipModifier: ViewModifier {
 
     func body(content viewContent: Content) -> some View {
         let current = spec
-        viewContent
+        specBox.spec = current
+        return viewContent
             .onPointerHoverSession { session, isHovered in
                 if isHovered {
                     hoverSession = session
-                    bind(session: session)
+                    Self.bind(session: session)
                 }
-                sync(session: session, spec: current, allowSkipWindow: true)
+                Self.sync(
+                    session: session,
+                    spec: specBox.spec ?? current,
+                    allowSkipWindow: true
+                )
                 if !isHovered { hoverSession = nil }
             }
             .onChange(of: current) { next in
-                if let hoverSession { sync(session: hoverSession, spec: next, allowSkipWindow: false) }
+                specBox.spec = next
+                if let hoverSession {
+                    Self.sync(session: hoverSession, spec: next, allowSkipWindow: false)
+                }
             }
     }
 
-    private func bind(session: PointerHoverSession) {
+    private static func bind(session: PointerHoverSession) {
         guard session.onDisappear == nil else { return }
         let targetID = session.id
         session.onDisappear = {
@@ -764,7 +777,7 @@ private struct TooltipModifier: ViewModifier {
         }
     }
 
-    private func sync(session: PointerHoverSession, spec: Spec, allowSkipWindow: Bool) {
+    private static func sync(session: PointerHoverSession, spec: Spec, allowSkipWindow: Bool) {
         let probe = session.probeView
         TooltipCenter.shared.syncHover(
             targetID: session.id, isHovered: session.gate.deliveredIsHovered,
