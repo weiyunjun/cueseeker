@@ -70,10 +70,6 @@ let package = Package(
     ],
     products: [
         .executable(name: "CueSeeker", targets: ["CueSeekerApp"]),
-        .executable(name: "NativePlaybackProbe", targets: ["NativePlaybackProbe"]),
-        .executable(name: "NativePlayerSeekProbe", targets: ["NativePlayerSeekProbe"]),
-        .executable(name: "ASSRenderingProbe", targets: ["ASSRenderingProbe"]),
-        .executable(name: "PlaybackSyncProbe", targets: ["PlaybackSyncProbe"]),
         .executable(name: "SearchBench", targets: ["SearchBench"])
     ],
     targets: [
@@ -165,57 +161,6 @@ let package = Package(
             ],
             linkerSettings: [
                 .linkedFramework("GameController")
-            ]
-        ),
-        .executableTarget(
-            name: "NativePlaybackProbe",
-            path: "Sources/NativePlaybackProbe",
-            cSettings: [
-                .unsafeFlags(["-I", mediaIncludePath])
-            ],
-            linkerSettings: [
-                .unsafeFlags(mediaRuntimeLinkerFlags),
-                .linkedLibrary("avformat"),
-                .linkedLibrary("avcodec"),
-                .linkedLibrary("avutil"),
-                .linkedLibrary("swresample"),
-                .linkedFramework("AppKit"),
-                .linkedFramework("AVFoundation"),
-                .linkedFramework("VideoToolbox"),
-                .linkedFramework("CoreMedia"),
-                .linkedFramework("CoreVideo"),
-                .linkedFramework("CoreFoundation"),
-                .linkedFramework("QuartzCore")
-            ]
-        ),
-        .executableTarget(
-            name: "NativePlayerSeekProbe",
-            dependencies: [
-                "CNativePlayback"
-            ],
-            path: "Sources/NativePlayerSeekProbe",
-            linkerSettings: [
-                .linkedFramework("AppKit"),
-                .linkedFramework("QuartzCore")
-            ]
-        ),
-        .executableTarget(
-            name: "ASSRenderingProbe",
-            dependencies: [
-                "CASSRendering"
-            ],
-            path: "Sources/ASSRenderingProbe"
-        ),
-        .executableTarget(
-            name: "PlaybackSyncProbe",
-            dependencies: [
-                "CueSeekerCore",
-                "CueSeekerPlayback"
-            ],
-            path: "Sources/PlaybackSyncProbe",
-            linkerSettings: [
-                .linkedFramework("AppKit"),
-                .linkedFramework("QuartzCore")
             ]
         ),
         .executableTarget(
