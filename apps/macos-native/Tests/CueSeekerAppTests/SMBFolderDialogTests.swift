@@ -1,6 +1,4 @@
-import AppKit
 import Foundation
-import SwiftUI
 import Testing
 @testable import CueSeekerCore
 @testable import CueSeekerApp
@@ -124,7 +122,6 @@ struct SMBFolderDialogTests {
         let fixture = try DialogTestFixture()
         defer { fixture.cleanUp() }
 
-        _ = NSApplication.shared
         let app = AppCoordinator(
             userDefaults: fixture.userDefaults,
             databaseURL: fixture.databaseURL
@@ -183,7 +180,6 @@ struct SMBFolderDialogTests {
         let fixture = try DialogTestFixture()
         defer { fixture.cleanUp() }
 
-        _ = NSApplication.shared
         let app = AppCoordinator(
             userDefaults: fixture.userDefaults,
             databaseURL: fixture.databaseURL

@@ -490,7 +490,7 @@ Rules:
   and `swift test` runs (including test commands written into cross-session
   implementation prompts) must either `--filter` targeted headless/pure-logic
   test suites or explicitly `--skip` legacy window-popping suites
-  (`DebugE2EControllerTests`, `WorkbenchInputControlsTests`). Unfiltered `swift test` must never be run
+  (`DebugE2EControllerTests`). Unfiltered `swift test` must never be run
   by default unless explicitly requested by the user.
 - Across all collaboration stages (solution alignment, root-cause investigation,
   approach discussion, and Code Review), before reporting any suspected bug or

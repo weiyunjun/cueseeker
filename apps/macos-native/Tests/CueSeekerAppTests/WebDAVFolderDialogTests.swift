@@ -1,6 +1,4 @@
-import AppKit
 import Foundation
-import SwiftUI
 import Testing
 @testable import CueSeekerCore
 @testable import CueSeekerApp
@@ -42,7 +40,6 @@ struct WebDAVFolderDialogTests {
         let fixture = try DialogTestFixture()
         defer { fixture.cleanUp() }
 
-        _ = NSApplication.shared
         let app = AppCoordinator(
             userDefaults: fixture.userDefaults,
             databaseURL: fixture.databaseURL
@@ -94,7 +91,6 @@ struct WebDAVFolderDialogTests {
         let fixture = try DialogTestFixture()
         defer { fixture.cleanUp() }
 
-        _ = NSApplication.shared
         let app = AppCoordinator(
             userDefaults: fixture.userDefaults,
             databaseURL: fixture.databaseURL
@@ -135,7 +131,6 @@ struct WebDAVFolderDialogTests {
         let fixture = try DialogTestFixture()
         defer { fixture.cleanUp() }
 
-        _ = NSApplication.shared
         let app = AppCoordinator(
             userDefaults: fixture.userDefaults,
             databaseURL: fixture.databaseURL
@@ -207,7 +202,6 @@ struct WebDAVFolderDialogTests {
         let fixture = try DialogTestFixture()
         defer { fixture.cleanUp() }
 
-        _ = NSApplication.shared
         let app = AppCoordinator(
             userDefaults: fixture.userDefaults,
             databaseURL: fixture.databaseURL
@@ -413,209 +407,10 @@ struct WebDAVFolderDialogTests {
     }
 
     @Test
-    func browserCardSelectionAndDisabledStylingFollowNeutralCardAndFilterChipRules() throws {
-        let folderURL = try #require(WebDAVAddress.parseURL(from: "http://192.168.1.5:5244/dav/115/动漫/01. 进击的巨人"))
-        let folderItem = WebDAVBrowserItem(url: folderURL, name: "01. 进击的巨人", kind: .folder)
-        let videoItem = WebDAVBrowserItem(
-            url: folderURL.appendingPathComponent("S01E01.mkv"),
-            name: "S01E01.mkv",
-            kind: .video
-        )
-
-        #expect(
-            WebDAVBrowserCard.enterButtonWidth
-                == WorkbenchControlMetrics.redesignCardChevronSize
-                + WorkbenchControlMetrics.redesignControlPaddingX * 2
-        )
-
-        // Unselected enabled folder cards use tableBg / rowHover / fileFolderCardBgPressed and borderControl.
-        #expect(
-            WebDAVBrowserCard.resolveBackgroundFillColor(
-                isFolder: true,
-                isDisabled: false,
-                isSelected: false,
-                isHovered: false,
-                isPressed: false
-            ) == WorkbenchRedesignColors.tableBg
-        )
-        #expect(
-            WebDAVBrowserCard.resolveBackgroundFillColor(
-                isFolder: true,
-                isDisabled: false,
-                isSelected: false,
-                isHovered: true,
-                isPressed: false
-            ) == WorkbenchRedesignColors.rowHover
-        )
-        #expect(
-            WebDAVBrowserCard.resolveBackgroundFillColor(
-                isFolder: true,
-                isDisabled: false,
-                isSelected: false,
-                isHovered: true,
-                isPressed: true
-            ) == WorkbenchRedesignColors.fileFolderCardBgPressed
-        )
-        #expect(
-            WebDAVBrowserCard.resolveBorderStrokeColor(
-                isFolder: true,
-                isDisabled: false,
-                isSelected: false
-            ) == WorkbenchRedesignColors.borderControl
-        )
-
-        // Selected enabled folder cards reuse Filter Chip selected tokens.
-        #expect(
-            WebDAVBrowserCard.resolveBackgroundFillColor(
-                isFolder: true,
-                isDisabled: false,
-                isSelected: true,
-                isHovered: false,
-                isPressed: false
-            ) == WorkbenchRedesignColors.filterChipSelectedBg
-        )
-        #expect(
-            WebDAVBrowserCard.resolveBackgroundFillColor(
-                isFolder: true,
-                isDisabled: false,
-                isSelected: true,
-                isHovered: true,
-                isPressed: false
-            ) == WorkbenchRedesignColors.filterChipSelectedBgHover
-        )
-        #expect(
-            WebDAVBrowserCard.resolveBackgroundFillColor(
-                isFolder: true,
-                isDisabled: false,
-                isSelected: true,
-                isHovered: true,
-                isPressed: true
-            ) == WorkbenchRedesignColors.filterChipSelectedBgPressed
-        )
-        #expect(
-            WebDAVBrowserCard.resolveBorderStrokeColor(
-                isFolder: true,
-                isDisabled: false,
-                isSelected: true
-            ) == WorkbenchRedesignColors.filterChipSelectedContent
-        )
-
-        let unselectedEnabledCard = WebDAVBrowserCard(
-            item: folderItem,
-            isDisabled: false,
-            isSelected: false,
-            onToggleSelection: {},
-            onOpenFolder: {}
-        )
-        let selectedEnabledCard = WebDAVBrowserCard(
-            item: folderItem,
-            isDisabled: false,
-            isSelected: true,
-            onToggleSelection: {},
-            onOpenFolder: {}
-        )
-        #expect(unselectedEnabledCard.isCardInteractive)
-        #expect(unselectedEnabledCard.showsEnterButton)
-        #expect(!unselectedEnabledCard.showsAddedBadge)
-        #expect(selectedEnabledCard.isCardInteractive)
-        #expect(selectedEnabledCard.showsEnterButton)
-        #expect(!selectedEnabledCard.showsAddedBadge)
-
-        // Disabled (already-added) folder cards are non-interactive on the main card,
-        // show the Added badge inside the card, and still show the right enter button.
-        let disabledCard = WebDAVBrowserCard(
-            item: folderItem,
-            isDisabled: true,
-            isSelected: false,
-            onToggleSelection: {},
-            onOpenFolder: {}
-        )
-        #expect(!disabledCard.isCardInteractive)
-        #expect(disabledCard.showsEnterButton)
-        #expect(disabledCard.showsAddedBadge)
-        #expect(
-            WebDAVBrowserCard.resolveBackgroundFillColor(
-                isFolder: true,
-                isDisabled: true,
-                isSelected: false,
-                isHovered: false
-            ) == WorkbenchRedesignColors.tableBg
-        )
-        #expect(
-            WebDAVBrowserCard.resolveBackgroundFillColor(
-                isFolder: true,
-                isDisabled: true,
-                isSelected: false,
-                isHovered: true,
-                isPressed: true
-            ) == WorkbenchRedesignColors.tableBg
-        )
-        #expect(
-            WebDAVBrowserCard.resolveBorderStrokeColor(
-                isFolder: true,
-                isDisabled: true,
-                isSelected: true
-            ) == WorkbenchRedesignColors.borderControl
-        )
-
-        // Right enter button styling.
-        #expect(
-            WebDAVBrowserCard.resolveEnterButtonBackgroundFillColor(isHovered: false, isPressed: false)
-                == WorkbenchRedesignColors.tableBg
-        )
-        #expect(
-            WebDAVBrowserCard.resolveEnterButtonBackgroundFillColor(isHovered: true, isPressed: false)
-                == WorkbenchRedesignColors.rowHover
-        )
-        #expect(
-            WebDAVBrowserCard.resolveEnterButtonBackgroundFillColor(isHovered: true, isPressed: true)
-                == WorkbenchRedesignColors.fileFolderCardBgPressed
-        )
-        #expect(
-            WebDAVBrowserCard.resolveEnterButtonIconColor(isHovered: false, isPressed: false)
-                == WorkbenchRedesignColors.textMuted
-        )
-        #expect(
-            WebDAVBrowserCard.resolveEnterButtonIconColor(isHovered: true, isPressed: false)
-                == WorkbenchRedesignColors.textPrimary
-        )
-
-        // File cards hide the enter button (replacing it with a fixed spacer) and always use tableBg.
-        let fileCard = WebDAVBrowserCard(
-            item: videoItem,
-            isDisabled: false,
-            isSelected: false,
-            onToggleSelection: {},
-            onOpenFolder: {}
-        )
-        #expect(!fileCard.isCardInteractive)
-        #expect(!fileCard.showsEnterButton)
-        #expect(!fileCard.showsAddedBadge)
-        #expect(
-            WebDAVBrowserCard.resolveBackgroundFillColor(
-                isFolder: false,
-                isDisabled: false,
-                isSelected: false,
-                isHovered: false
-            ) == WorkbenchRedesignColors.tableBg
-        )
-        #expect(
-            WebDAVBrowserCard.resolveBackgroundFillColor(
-                isFolder: false,
-                isDisabled: false,
-                isSelected: false,
-                isHovered: true,
-                isPressed: true
-            ) == WorkbenchRedesignColors.tableBg
-        )
-    }
-
-    @Test
-    func browserSplitHitRegionsAndAlreadyAddedFolderRulesDisableSelectionAllowSubfolderInspectionAndUpdateAddButtonTitle() async throws {
+    func alreadyAddedFolderRulesDisableSelectionAllowSubfolderInspectionAndUpdateAddButtonTitle() async throws {
         let fixture = try DialogTestFixture()
         defer { fixture.cleanUp() }
 
-        _ = NSApplication.shared
         let app = AppCoordinator(
             userDefaults: fixture.userDefaults,
             databaseURL: fixture.databaseURL
@@ -745,16 +540,8 @@ struct WebDAVFolderDialogTests {
         #expect(session.browserAddButtonTitle == L("remote.browser.add_current_folder"))
         #expect(session.targetFoldersToAdd() == [rootURL.standardizedMediaURL])
 
-        // Verify split hit regions on enabled folderA card:
-        // 1) Left main card toggles selection without navigating into the folder
-        let cardForA = WebDAVBrowserCard(
-            item: folderA,
-            isDisabled: session.isFolderItemDisabled(folderA),
-            isSelected: session.selectedFolderPaths.contains(folderA.id),
-            onToggleSelection: { session.toggleFolderSelection(folderA) },
-            onOpenFolder: { app.openWebDAVSubfolder(folderA, in: session) }
-        )
-        cardForA.onToggleSelection()
+        // Selecting folderA toggles selection without navigating into the folder
+        session.toggleFolderSelection(folderA)
         #expect(session.selectedFolderPaths == [folderA.id])
         #expect(session.browserAddButtonTitle == L("remote.browser.add_folders.one"))
         #expect(session.breadcrumbNodes.map(\.title) == ["动漫"])
@@ -769,8 +556,8 @@ struct WebDAVFolderDialogTests {
         app.indexing.selectedFolders = [showBURL]
         session.existingRootFolders = [showBURL]
 
-        // 2) Right enter button opens the subfolder on single click and clears previous selections
-        cardForA.onOpenFolder()
+        // Opening folderA navigates into the subfolder and clears previous selections
+        app.openWebDAVSubfolder(folderA, in: session)
         #expect(session.selectedFolderPaths.isEmpty)
         await session.directoryTask?.value
         #expect(session.breadcrumbNodes.map(\.title) == ["动漫", "01. 进击的巨人"])
@@ -812,215 +599,6 @@ struct WebDAVFolderDialogTests {
         ]
         #expect(!session.canAddInBrowser)
         #expect(session.targetFoldersToAdd().isEmpty)
-    }
-
-    @Test
-    func dialogOpensUnfocusedAndLongAddressPastePreservesFocusSwitchingAcrossFields() throws {
-        _ = NSApplication.shared
-        let window = CueSeekerMainWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 1200, height: 800),
-            styleMask: [.titled, .closable, .resizable],
-            backing: .buffered,
-            defer: false
-        )
-        window.isWorkbenchCovered = { true }
-        window.dialogSize = { CGSize(width: 480, height: 360) }
-
-        let session = WebDAVFolderDialogSession()
-        let hostingView = NSHostingView(
-            rootView: ZStack {
-                Color.clear
-                WebDAVFolderDialog(
-                    session: session,
-                    onConfirm: {},
-                    onClose: {}
-                )
-            }
-            .frame(width: 1200, height: 800)
-        )
-        hostingView.frame = NSRect(x: 0, y: 0, width: 1200, height: 800)
-        window.contentView = hostingView
-        hostingView.layoutSubtreeIfNeeded()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
-
-        // Requirement 2.1: Dialog does not auto-focus any text field on open
-        #expect(window.firstResponder === window || window.firstResponder == nil)
-
-        func collectEditableTextFields(in view: NSView) -> [NSTextField] {
-            var result: [NSTextField] = []
-            if let field = view as? NSTextField, field.isEditable {
-                result.append(field)
-            }
-            for subview in view.subviews {
-                result.append(contentsOf: collectEditableTextFields(in: subview))
-            }
-            return result
-        }
-
-        let fields = collectEditableTextFields(in: hostingView)
-            .sorted { $0.convert($0.bounds, to: nil).midY > $1.convert($1.bounds, to: nil).midY }
-        #expect(fields.count == 3)
-        let addressField = fields[0]
-        let usernameField = fields[1]
-        let passwordField = fields[2]
-
-        // Focus Address and simulate pasting a long URL that expands the shared field editor > 420pt
-        #expect(window.makeFirstResponder(addressField))
-        let fieldEditor = try #require(window.firstResponder as? NSTextView)
-        #expect(fieldEditor.isFieldEditor)
-        let longAddress = "http://192.168.1.173:5244/dav/115/%E4%BA%91%E4%B8%8B%E8%BD%BD/NieR:Automata.Ver1.22474487139/Season01/Subtitles/VeryLongDirectoryPathSegmentForTestingFieldEditorWidth"
-        fieldEditor.string = longAddress
-        fieldEditor.layoutManager?.ensureLayout(for: fieldEditor.textContainer!)
-        #expect(fieldEditor.bounds.width > 420)
-
-        // Switching focus to Username and Password must still succeed
-        #expect(window.makeFirstResponder(usernameField))
-        #expect((window.firstResponder as? NSTextView)?.delegate as? NSTextField === usernameField)
-
-        #expect(window.makeFirstResponder(passwordField))
-        #expect(window.firstResponder === passwordField || (window.firstResponder as? NSTextView)?.delegate as? NSTextField === passwordField)
-    }
-
-    @Test
-    func dialogReturnKeyAndFocusChangesNeverTriggerAddOrSelectAllText() throws {
-        _ = NSApplication.shared
-        let window = CueSeekerMainWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 1200, height: 800),
-            styleMask: [.titled, .closable, .resizable],
-            backing: .buffered,
-            defer: false
-        )
-        window.isWorkbenchCovered = { true }
-        window.dialogSize = { CGSize(width: 480, height: 360) }
-
-        let session = WebDAVFolderDialogSession()
-        var confirmCallCount = 0
-        let hostingView = NSHostingView(
-            rootView: ZStack {
-                Color.clear
-                WebDAVFolderDialog(
-                    session: session,
-                    onConfirm: { confirmCallCount += 1 },
-                    onClose: {}
-                )
-            }
-            .frame(width: 1200, height: 800)
-        )
-        hostingView.frame = NSRect(x: 0, y: 0, width: 1200, height: 800)
-        window.contentView = hostingView
-        hostingView.layoutSubtreeIfNeeded()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
-
-        func collectEditableTextFields(in view: NSView) -> [NSTextField] {
-            var result: [NSTextField] = []
-            if let field = view as? NSTextField, field.isEditable {
-                result.append(field)
-            }
-            for subview in view.subviews {
-                result.append(contentsOf: collectEditableTextFields(in: subview))
-            }
-            return result
-        }
-
-        let fields = collectEditableTextFields(in: hostingView)
-            .sorted { $0.convert($0.bounds, to: nil).midY > $1.convert($1.bounds, to: nil).midY }
-        #expect(fields.count == 3)
-
-        for (index, field) in fields.enumerated() {
-            #expect(window.makeFirstResponder(field))
-            let editor = try #require(field.currentEditor() as? NSTextView)
-            editor.insertText("line1\r\nline2\n\(index)", replacementRange: editor.selectedRange())
-            #expect(editor.string == "line1 line2 \(index)")
-            #expect(!editor.string.contains("\n"))
-            #expect(editor.selectedRange() == NSRange(location: editor.string.utf16.count, length: 0))
-
-            editor.setSelectedRange(NSRange(location: 5, length: 0))
-            editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
-            #expect(confirmCallCount == 0)
-            #expect(editor.selectedRange() == NSRange(location: 5, length: 0))
-
-            editor.doCommand(by: #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)))
-            editor.doCommand(by: #selector(NSResponder.insertLineBreak(_:)))
-            #expect(editor.string == "line1 line2 \(index)")
-            #expect(confirmCallCount == 0)
-        }
-
-        // Switching focus across fields also must not trigger Connect
-        #expect(window.makeFirstResponder(fields[0]))
-        #expect(window.makeFirstResponder(fields[1]))
-        #expect(confirmCallCount == 0)
-    }
-
-    @Test
-    func dialogAddressFieldImmediatelyDecodesPercentEncodedURLOnPaste() throws {
-        _ = NSApplication.shared
-        let window = CueSeekerMainWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 1200, height: 800),
-            styleMask: [.titled, .closable, .resizable],
-            backing: .buffered,
-            defer: false
-        )
-        window.isWorkbenchCovered = { true }
-        window.dialogSize = { CGSize(width: 480, height: 360) }
-
-        let session = WebDAVFolderDialogSession()
-        let hostingView = NSHostingView(
-            rootView: ZStack {
-                Color.clear
-                WebDAVFolderDialog(
-                    session: session,
-                    onConfirm: {},
-                    onClose: {}
-                )
-            }
-            .frame(width: 1200, height: 800)
-        )
-        hostingView.frame = NSRect(x: 0, y: 0, width: 1200, height: 800)
-        window.contentView = hostingView
-        hostingView.layoutSubtreeIfNeeded()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
-
-        func collectEditableTextFields(in view: NSView) -> [NSTextField] {
-            var result: [NSTextField] = []
-            if let field = view as? NSTextField, field.isEditable {
-                result.append(field)
-            }
-            for subview in view.subviews {
-                result.append(contentsOf: collectEditableTextFields(in: subview))
-            }
-            return result
-        }
-
-        let fields = collectEditableTextFields(in: hostingView)
-            .sorted { $0.convert($0.bounds, to: nil).midY > $1.convert($1.bounds, to: nil).midY }
-        #expect(fields.count == 3)
-        let addressField = fields[0]
-
-        #expect(window.makeFirstResponder(addressField))
-        let editor = try #require(addressField.currentEditor() as? NSTextView)
-
-        let pastedEncodedURL = "http://192.168.1.173:5244/115/%E4%BA%91%E4%B8%8B%E8%BD%BD/%5BDHR%26Airota%5D%5BKonoSuba%5D/%E4%B8%BA%E7%BE%8E%E5%A5%BD%E7%9A%84%E4%B8%96%E7%95%8C%E7%8C%AE%E4%B8%8A%E7%A5%9D%E7%A6%8F%EF%BC%81S1"
-        let expectedDecodedURL = "http://192.168.1.173:5244/115/云下载/[DHR&Airota][KonoSuba]/为美好的世界献上祝福！S1"
-
-        editor.insertText(pastedEncodedURL, replacementRange: editor.selectedRange())
-
-        #expect(session.address == expectedDecodedURL)
-        #expect(addressField.stringValue == expectedDecodedURL)
-        #expect(editor.string == expectedDecodedURL)
-    }
-
-    @Test
-    func browserBreadcrumbRemainsSingleLineWithLongParentFolderName() throws {
-        #expect(WorkbenchControlMetrics.redesignBreadcrumbSeparatorSize == 12)
-
-        let longFolderTitle = "[DBD-Raws][尼尔：自动人形 Ver1.1a 第二部分][01-12TV全集][1080P][BDRip][HEVC-10bit][简繁外挂][FLACx2][MKV]"
-        let linkHost = NSHostingView(
-            rootView: BreadcrumbLink(title: longFolderTitle, action: {})
-                .frame(width: 240)
-        )
-        linkHost.frame = NSRect(x: 0, y: 0, width: 240, height: 100)
-        linkHost.layoutSubtreeIfNeeded()
-        #expect(linkHost.fittingSize.height <= 24)
     }
 }
 

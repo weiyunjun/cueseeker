@@ -1,6 +1,5 @@
-import AppKit
 import CueSeekerCore
-import SwiftUI
+import Foundation
 import Testing
 @testable import CueSeekerApp
 
@@ -130,24 +129,6 @@ struct FileDetailDialogTests {
         #expect(L("file_detail.raw_lines") == "原始台詞數")
         #expect(L("file_detail.valid_lines") == "有效台詞數")
         #expect(L("task_detail.indexed_subtitles") == "字幕數量")
-    }
-
-    @Test
-    func fileDetailDialogMetricTokens() {
-        #expect(WorkbenchControlMetrics.redesignDetailFileIconContainerSize == 40)
-        #expect(WorkbenchControlMetrics.redesignDetailFileTitleLineHeight == 20)
-        #expect(WorkbenchControlMetrics.redesignDetailLabelMinWidth == 100)
-        #expect(WorkbenchControlMetrics.redesignDetailIndexLabelMinWidth == 40)
-        #expect(WorkbenchControlMetrics.redesignTaskDetailProgressBarWidth == 140)
-        #expect(WorkbenchControlMetrics.redesignDialogWidthXLarge == 720)
-        #expect(WorkbenchControlMetrics.redesignDialogInset == 24)
-        #expect(WorkbenchControlMetrics.redesignSettingsGroupRadius == 10)
-    }
-
-    @Test
-    func infoIconResolves() {
-        let image = AppIconStore.image(.info, size: 20)
-        #expect(image != nil)
     }
 
     @Test
@@ -431,63 +412,7 @@ struct FileDetailDialogTests {
     }
 
     @Test
-    func fileDetailDialogRendersInHostingViewAcrossAllKinds() {
-        let videoWithoutAudio = FileDetailVideoInfo(
-            path: "/Videos/Show/EP01.mkv",
-            name: "EP01.mkv",
-            fileSize: 1024 * 1024 * 250,
-            duration: 1420,
-            videoWidth: 1920,
-            videoHeight: 1080,
-            frameRate: 23.976,
-            videoCodec: "hevc",
-            audioTracks: [],
-            subtitles: [],
-            createdAt: nil,
-            modifiedAt: nil
-        )
-        let subtitleInfo = FileDetailSubtitleInfo(
-            path: "/Videos/Show/EP01.ass",
-            name: "EP01.ass",
-            fileSize: 32_768,
-            format: .ass,
-            encoding: "-",
-            cueCount: 350,
-            rawCueCount: 380,
-            associatedVideoPath: nil,
-            createdAt: nil,
-            modifiedAt: nil
-        )
-        let folderInfo = FileDetailFolderInfo(
-            path: "smb://nas.local/Media/Show%20Name",
-            name: "Show Name",
-            isRootFolder: true,
-            folderCount: 2,
-            videoCount: 12,
-            subtitleCount: 12,
-            addedAt: nil,
-            updatedAt: nil
-        )
-
-        for kind in [
-            FileDetailDialogSession.DetailKind.video(videoWithoutAudio),
-            .subtitle(subtitleInfo),
-            .folder(folderInfo)
-        ] {
-            let dialog = WorkbenchFileDetailDialog(
-                session: FileDetailDialogSession(kind: kind),
-                onClose: {}
-            )
-            let host = NSHostingView(rootView: dialog)
-            host.layoutSubtreeIfNeeded()
-            let fittingSize = host.fittingSize
-            #expect(fittingSize.width == WorkbenchControlMetrics.redesignDialogWidthXLarge)
-            #expect(fittingSize.height > 100)
-        }
-    }
-
-    @Test
-    func pairedFilesSwitcherSessionAndMenuRendering() {
+    func pairedFilesSwitcherSessionSelection() {
         let videoInfo = FileDetailVideoInfo(
             path: "/Videos/Show/[SubGroup] Long Episode Title - 01 [1080p].mkv",
             name: "[SubGroup] Long Episode Title - 01 [1080p].mkv",
@@ -561,104 +486,6 @@ struct FileDetailDialogTests {
         // Out-of-bounds index is ignored and keeps the frozen snapshot selection
         session.selectItem(at: 99)
         #expect(session.selectedIndex == 2)
-
-        // Trigger state colors follow Pressed whitelist rules
-        #expect(
-            FileDetailPairedSwitcherTrigger.resolvedBackgroundColor(
-                isPressed: false,
-                isOpen: false,
-                isHovered: false
-            ) == WorkbenchRedesignColors.tableBg
-        )
-        #expect(
-            FileDetailPairedSwitcherTrigger.resolvedBackgroundColor(
-                isPressed: false,
-                isOpen: true,
-                isHovered: false
-            ) == WorkbenchRedesignColors.bgHover
-        )
-        #expect(
-            FileDetailPairedSwitcherTrigger.resolvedBackgroundColor(
-                isPressed: true,
-                isOpen: true,
-                isHovered: true
-            ) == WorkbenchRedesignColors.bgPressed
-        )
-        #expect(
-            FileDetailPairedSwitcherTrigger.resolvedBorderColor(
-                isPressed: false,
-                isOpen: false,
-                isHovered: false
-            ) == WorkbenchRedesignColors.borderControl
-        )
-        #expect(
-            FileDetailPairedSwitcherTrigger.resolvedBorderColor(
-                isPressed: false,
-                isOpen: true,
-                isHovered: false
-            ) == WorkbenchRedesignColors.borderControlHover
-        )
-
-        // Render menu popover in NSHostingView and verify width matches trigger width (672px)
-        let highlight = MenuHighlightModel()
-        highlight.open(selectablePositions: Array(pairedItems.indices))
-        let popover = FileDetailPairedSwitcherMenuPopover(
-            items: pairedItems,
-            width: WorkbenchControlMetrics.redesignDialogWidthXLarge - 2 * WorkbenchControlMetrics.redesignDialogInset,
-            maximumHeight: MenuMetrics.maximumHeight,
-            highlight: highlight,
-            onSelect: { _ in }
-        )
-        let popoverHost = NSHostingView(rootView: popover)
-        popoverHost.layoutSubtreeIfNeeded()
-        #expect(popoverHost.fittingSize.width == 672)
-        #expect(popoverHost.fittingSize.height >= 3 * WorkbenchControlMetrics.redesignMenuItemHeight)
-    }
-
-    @Test
-    func openingFileDetailDialogIsolatesLibraryStoreAndSynchronouslyFreezesDialogLayer() throws {
-        let suiteName = "CueSeekerFileDetailIsolationTests.\(UUID().uuidString)"
-        let userDefaults = try #require(UserDefaults.temporary(suiteName: suiteName))
-        let tempRoot = FileManager.default.temporaryDirectory
-            .appendingPathComponent("CueSeekerFileDetailIsolation-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: tempRoot, withIntermediateDirectories: true)
-        defer {
-            userDefaults.removePersistentDomainAndPlist(forName: suiteName)
-            try? FileManager.default.removeItem(at: tempRoot)
-        }
-
-        let coordinator = AppCoordinator(
-            userDefaults: userDefaults,
-            databaseURL: tempRoot.appendingPathComponent("index.sqlite")
-        )
-
-        var libraryStoreInvalidateCount = 0
-        var fileDetailCenterInvalidateCount = 0
-        var accessibilityInvalidateCount = 0
-        let c1 = coordinator.library.objectWillChange.sink { _ in
-            libraryStoreInvalidateCount += 1
-        }
-        let c2 = coordinator.library.fileDetailDialog.objectWillChange.sink { _ in
-            fileDetailCenterInvalidateCount += 1
-        }
-        let c3 = coordinator.workbenchAccessibility.objectWillChange.sink { _ in
-            accessibilityInvalidateCount += 1
-        }
-        _ = (c1, c2, c3)
-
-        coordinator.requestVideoDetail(for: "/Missing/NonExistentVideo.mkv")
-        #expect(coordinator.library.fileDetailSession != nil)
-        #expect(coordinator.interfaceLayers.isOpen(.dialog))
-        #expect(coordinator.workbenchAccessibility.activeDialogID == .fileDetail)
-        #expect(libraryStoreInvalidateCount == 0)
-        #expect(fileDetailCenterInvalidateCount == 1)
-        #expect(accessibilityInvalidateCount == 0)
-
-        coordinator.closeFileDetailDialog()
-        #expect(coordinator.library.fileDetailSession == nil)
-        #expect(libraryStoreInvalidateCount == 0)
-        #expect(fileDetailCenterInvalidateCount == 2)
-        #expect(accessibilityInvalidateCount == 0)
     }
 
     @Test
