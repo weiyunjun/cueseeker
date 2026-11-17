@@ -34,8 +34,7 @@ Principles:
   implementation prompts) must either target headless pure-logic suites via
   `--filter` or explicitly `--skip` legacy suites that materialize visible
   on-screen windows or switch app activation policy (`DebugE2EControllerTests`,
-  `WorkbenchInputControlsTests`, `PointerHoverGateTests`,
-  `CueGroupRefreshScopeIntegrationTests`, `PlaybackPageFocusIsolationTests`).
+  `WorkbenchInputControlsTests`).
   Never run unfiltered `swift test` by default unless explicitly requested by
   the user.
 - Test database behavior with real SQLite and FTS5.
