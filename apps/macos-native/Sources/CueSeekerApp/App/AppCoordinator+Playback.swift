@@ -426,18 +426,91 @@ extension AppCoordinator {
         )
     }
 
-    func openSearchResult(
-        _ result: SubtitleSearchResult,
-        displayTitle: String? = nil,
-        playbackSearchPromotion: PlaybackSearchPromotion? = nil,
-        playlistSourceOverride: PlaybackPlaylistSource? = nil
-    ) {
+    func preparePlaybackOpenContext(
+        savesCurrentPlaybackHistory: Bool = true,
+        forcesKeyboardFocusClear: Bool = false
+    ) -> (startedAt: UInt64, fromSurface: String) {
         let startedAt = DebugInteractionLatencyProbe.now()
         let wasPlaybackPageVisible = isPlaybackPageVisible
         let fromSurface = wasPlaybackPageVisible ? "playback" : currentWorkbenchDiagnosticLabel
         ensurePlayerInitialized()
         clearCueAutoStopPlayback()
         invalidatePlaybackSubtitleFocusForSourceReplacement()
+        if playback.playbackStatus != .opening {
+            playback.playbackStatus = .opening
+        }
+        preparePlaybackKeyboardFocus(
+            wasPlaybackPageVisible: forcesKeyboardFocusClear ? false : wasPlaybackPageVisible
+        )
+        if savesCurrentPlaybackHistory {
+            saveCurrentLibraryPlaybackHistory()
+        }
+        stopLibraryPlaybackHistoryTracking()
+        return (startedAt, fromSurface)
+    }
+
+    func stopPlaybackForItemNotInLibrary() {
+        cancelPendingPlaybackOpenTask()
+        playback.clearPlaylistPosition()
+        playback.playbackStatus = .loadFailed
+        try? player?.stop()
+        playback.playbackViewModel?.resetPresentationForStoppedPlayback()
+        showPlaybackItemNotInLibrary()
+    }
+
+    func completePlaybackOpen(
+        itemInLibrary: Bool,
+        videoPath: String,
+        subtitlePath: String?,
+        startMilliseconds: Int,
+        emptyPlaylistFeedbackText: String? = nil,
+        probeFromSurface: String,
+        probeToSurface: String,
+        probeTrigger: String,
+        probeStartedAt: UInt64,
+        openAction: @escaping @MainActor () -> Void
+    ) {
+        if !playback.isPlaybackSurfaceExpanded {
+            playback.isPlaybackSurfaceExpanded = true
+        }
+        if !itemInLibrary {
+            stopPlaybackForItemNotInLibrary()
+            if let emptyPlaylistFeedbackText,
+               (playback.playlistSource?.boundary.totalCount ?? 0) == 0 {
+                playback.playbackViewModel?.showNoAvailableNavigationFeedback(
+                    text: emptyPlaylistFeedbackText
+                )
+            }
+        } else {
+            playback.clearError(on: .notInLibrary)
+            preparePlaybackTransition(
+                forVideoPath: videoPath,
+                startMilliseconds: startMilliseconds,
+                subtitleCues: [],
+                resetsLoadingTimer: true
+            )
+            schedulePlaybackOpen(
+                videoPath: videoPath,
+                subtitlePath: subtitlePath,
+                action: openAction
+            )
+        }
+        DebugInteractionLatencyProbe.completeImmediateNavigation(
+            domain: "playback",
+            from: probeFromSurface,
+            to: probeToSurface,
+            trigger: probeTrigger,
+            startedAt: probeStartedAt
+        )
+    }
+
+    func openSearchResult(
+        _ result: SubtitleSearchResult,
+        displayTitle: String? = nil,
+        playbackSearchPromotion: PlaybackSearchPromotion? = nil,
+        playlistSourceOverride: PlaybackPlaylistSource? = nil
+    ) {
+        let probeContext = preparePlaybackOpenContext()
         let previousPlaylistSource = playback.playlistSource
         let precheckedItemInLibrary: Bool?
         if let playlistSourceOverride {
@@ -470,12 +543,6 @@ extension AppCoordinator {
                 playbackSearchSelectedOrdinal: playbackSearchPromotion.selectedOrdinal
             )
         }
-        if playback.playbackStatus != .opening {
-            playback.playbackStatus = .opening
-        }
-        preparePlaybackKeyboardFocus(wasPlaybackPageVisible: wasPlaybackPageVisible)
-        saveCurrentLibraryPlaybackHistory()
-        stopLibraryPlaybackHistoryTracking()
         activePlaybackSource = .search
         let itemInLibrary = precheckedItemInLibrary ?? isCueInLibrary(result.entryID)
         currentPlaybackItemLeftLibrary = !itemInLibrary
@@ -496,43 +563,19 @@ extension AppCoordinator {
                 providedDisplayTitle: displayTitle
             )
         )
-        if !playback.isPlaybackSurfaceExpanded {
-            playback.isPlaybackSurfaceExpanded = true
+        completePlaybackOpen(
+            itemInLibrary: itemInLibrary,
+            videoPath: result.videoPath,
+            subtitlePath: result.subtitlePath,
+            startMilliseconds: result.startMilliseconds,
+            emptyPlaylistFeedbackText: L("playback.hud.no_available_results"),
+            probeFromSurface: probeContext.fromSurface,
+            probeToSurface: "playback_search_cue",
+            probeTrigger: "open_search_result",
+            probeStartedAt: probeContext.startedAt
+        ) { [weak self] in
+            _ = self?.play(result, didPrepareTransition: true)
         }
-        if !itemInLibrary {
-            cancelPendingPlaybackOpenTask()
-            playback.clearPlaylistPosition()
-            playback.playbackStatus = .loadFailed
-            try? player?.stop()
-            playback.playbackViewModel?.resetPresentationForStoppedPlayback()
-            showPlaybackItemNotInLibrary()
-            if (playback.playlistSource?.boundary.totalCount ?? 0) == 0 {
-                playback.playbackViewModel?.showNoAvailableNavigationFeedback(
-                    text: L("playback.hud.no_available_results")
-                )
-            }
-        } else {
-            playback.clearError(on: .notInLibrary)
-            preparePlaybackTransition(
-                forVideoPath: result.videoPath,
-                startMilliseconds: result.startMilliseconds,
-                subtitleCues: [],
-                resetsLoadingTimer: true
-            )
-            schedulePlaybackOpen(
-                videoPath: result.videoPath,
-                subtitlePath: result.subtitlePath
-            ) { [weak self] in
-                _ = self?.play(result, didPrepareTransition: true)
-            }
-        }
-        DebugInteractionLatencyProbe.completeImmediateNavigation(
-            domain: "playback",
-            from: fromSurface,
-            to: "playback_search_cue",
-            trigger: "open_search_result",
-            startedAt: startedAt
-        )
     }
 
     func preparePlaybackKeyboardFocus(wasPlaybackPageVisible: Bool = false) {
@@ -613,34 +656,68 @@ extension AppCoordinator {
         _ result: SubtitleSearchResult,
         didPrepareTransition: Bool = false
     ) -> Bool {
+        playCue(
+            source: .search,
+            videoPath: result.videoPath,
+            subtitlePath: result.subtitlePath,
+            subtitleFormat: result.subtitleFormat,
+            startMilliseconds: result.startMilliseconds,
+            endMilliseconds: result.endMilliseconds,
+            didPrepareTransition: didPrepareTransition
+        )
+    }
+
+    /// Executes shared cue playback (Search result or Excerpt) using either
+    /// same-video seek reuse or a fresh `PlaybackRequest` open.
+    @discardableResult
+    func playCue(
+        source: ActivePlaybackSource,
+        videoPath: String,
+        subtitlePath: String,
+        subtitleFormat: SubtitleFormat,
+        startMilliseconds: Int,
+        endMilliseconds: Int,
+        didPrepareTransition: Bool = false
+    ) -> Bool {
+        let sourceLabel: String
+        switch source {
+        case .search:
+            sourceLabel = "search"
+        case .excerpt:
+            sourceLabel = "excerpt"
+        case .library, .none:
+            assertionFailure("playCue only supports .search or .excerpt")
+            return false
+        }
+
         ensurePlayerInitialized()
-        let canSeekOpenVideo = canSeekInCurrentlyOpenVideo(forVideoPath: result.videoPath)
-        let videoURL = URL.fromMediaPath(result.videoPath)
+        let canSeekOpenVideo = canSeekInCurrentlyOpenVideo(forVideoPath: videoPath)
+        let videoURL = URL.fromMediaPath(videoPath)
         let videoName = videoURL.lastPathComponent
         if !canSeekOpenVideo {
-            let rawCodec = resolvedOpenVideoPlaybackMetadata(forVideoPath: result.videoPath).codec
+            let rawCodec = resolvedOpenVideoPlaybackMetadata(forVideoPath: videoPath).codec
             let targetDecodeMode = prepareDecodeModeForPlayback(
-                videoPath: result.videoPath,
+                videoPath: videoPath,
                 codec: rawCodec
             )
             let codec = rawCodec ?? "unknown"
             AppLogger.shared.info(
                 .playback,
                 "Playback requested",
-                details: "source=search video=\"\(videoName)\" codec=\(codec) start_ms=\(result.startMilliseconds) setting_mode=\(settings.playbackDecodeMode.rawValue) target_mode=\(targetDecodeMode.rawValue)"
+                details: "source=\(sourceLabel) video=\"\(videoName)\" codec=\(codec) start_ms=\(startMilliseconds) setting_mode=\(settings.playbackDecodeMode.rawValue) target_mode=\(targetDecodeMode.rawValue)"
             )
         } else {
             let activeMode = player?.decodeMode ?? settings.playbackDecodeMode
             AppLogger.shared.info(
                 .playback,
                 "Playback requested",
-                details: "source=search video=\"\(videoName)\" codec=reused start_ms=\(result.startMilliseconds) setting_mode=\(settings.playbackDecodeMode.rawValue) target_mode=\(activeMode.rawValue)"
+                details: "source=\(sourceLabel) video=\"\(videoName)\" codec=reused start_ms=\(startMilliseconds) setting_mode=\(settings.playbackDecodeMode.rawValue) target_mode=\(activeMode.rawValue)"
             )
         }
         beginCueAutoStopPlayback()
         saveCurrentLibraryPlaybackHistory()
         stopLibraryPlaybackHistoryTracking()
-        activePlaybackSource = .search
+        activePlaybackSource = source
         playbackSubtitle = nil
         if playback.playbackStatus != .opening {
             playback.playbackStatus = .opening
@@ -649,8 +726,8 @@ extension AppCoordinator {
         playback.clearError(on: .notInLibrary)
         if !didPrepareTransition {
             preparePlaybackTransition(
-                forVideoPath: result.videoPath,
-                startMilliseconds: result.startMilliseconds,
+                forVideoPath: videoPath,
+                startMilliseconds: startMilliseconds,
                 subtitleCues: [],
                 resetsLoadingTimer: false
             )
@@ -658,26 +735,34 @@ extension AppCoordinator {
 
         do {
             let autoStopBoundary = configureCueAutoStopBoundary(
-                startMilliseconds: result.startMilliseconds,
-                endMilliseconds: result.endMilliseconds
+                startMilliseconds: startMilliseconds,
+                endMilliseconds: endMilliseconds
             )
             guard let player else {
                 throw PlaybackError.playbackPlayerUnavailable
             }
 
+            let subtitleURL = URL.fromMediaPath(subtitlePath)
             let generation: UInt
             if canSeekOpenVideo {
-                let subtitleURL = URL.fromMediaPath(result.subtitlePath)
                 let canReuseLoadedSubtitleSource = player.currentSubtitleURL == subtitleURL.standardizedMediaURL
                 if canReuseLoadedSubtitleSource {
                     playback.clearError(on: .subtitle)
                     if let autoStopBoundary {
                         generation = try player.seek(to: autoStopBoundary)
                     } else {
-                        generation = try player.seek(toMilliseconds: result.startMilliseconds)
+                        generation = try player.seek(toMilliseconds: startMilliseconds)
                     }
                 } else {
-                    let subtitleSource = loadablePlaybackSubtitleSource(playbackSubtitleSource(for: result))
+                    let subtitleSource = loadablePlaybackSubtitleSource(
+                        playbackSubtitleSource(
+                            forSubtitleFile: subtitleURL,
+                            format: subtitleFormat,
+                            videoPath: videoPath,
+                            startingAtMilliseconds: startMilliseconds,
+                            fallbackEndMilliseconds: endMilliseconds
+                        )
+                    )
                     if let autoStopBoundary {
                         generation = try player.seek(
                             to: autoStopBoundary,
@@ -685,18 +770,26 @@ extension AppCoordinator {
                         )
                     } else {
                         generation = try player.seek(
-                            toMilliseconds: result.startMilliseconds,
+                            toMilliseconds: startMilliseconds,
                             subtitleSource: subtitleSource
                         )
                     }
                 }
             } else {
-                let openMetadata = resolvedOpenVideoPlaybackMetadata(forVideoPath: result.videoPath)
+                let openMetadata = resolvedOpenVideoPlaybackMetadata(forVideoPath: videoPath)
                 let request = try PlaybackRequest(
                     videoURL: videoURL,
-                    startMilliseconds: result.startMilliseconds,
+                    startMilliseconds: startMilliseconds,
                     autoStopAtMilliseconds: autoStopBoundary?.endMilliseconds,
-                    subtitleSource: loadablePlaybackSubtitleSource(playbackSubtitleSource(for: result)),
+                    subtitleSource: loadablePlaybackSubtitleSource(
+                        playbackSubtitleSource(
+                            forSubtitleFile: subtitleURL,
+                            format: subtitleFormat,
+                            videoPath: videoPath,
+                            startingAtMilliseconds: startMilliseconds,
+                            fallbackEndMilliseconds: endMilliseconds
+                        )
+                    ),
                     audioTrackIndex: openMetadata.defaultAudioTrackIndex,
                     expectedVideoSize: openMetadata.expectedVideoSize,
                     precheckedVideoFileExists: precheckedPlaybackMediaAvailability?.videoExistence(
@@ -711,8 +804,8 @@ extension AppCoordinator {
         } catch {
             handlePlaybackOpenFailure(
                 error,
-                videoPath: result.videoPath,
-                cueStartMilliseconds: result.startMilliseconds
+                videoPath: videoPath,
+                cueStartMilliseconds: startMilliseconds
             )
             return false
         }
@@ -785,26 +878,6 @@ extension AppCoordinator {
         NSWorkspace.shared.activateFileViewerSelecting([
             URL(fileURLWithPath: path)
         ])
-    }
-
-    func playbackSubtitleSource(for result: SubtitleSearchResult) -> PlaybackSubtitleSource? {
-        playbackSubtitleSource(
-            forSubtitleFile: URL.fromMediaPath(result.subtitlePath),
-            format: result.subtitleFormat,
-            videoPath: result.videoPath,
-            startingAtMilliseconds: result.startMilliseconds,
-            fallbackEndMilliseconds: result.endMilliseconds
-        )
-    }
-
-    func playbackSubtitleSource(for excerpt: Excerpt) -> PlaybackSubtitleSource? {
-        playbackSubtitleSource(
-            forSubtitleFile: URL.fromMediaPath(excerpt.subtitlePath),
-            format: excerpt.subtitleFormat,
-            videoPath: excerpt.videoPath,
-            startingAtMilliseconds: excerpt.startMilliseconds,
-            fallbackEndMilliseconds: excerpt.endMilliseconds
-        )
     }
 
     func playbackSubtitleSource(

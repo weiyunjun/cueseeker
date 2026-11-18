@@ -1,11 +1,11 @@
 # Clean Up Global Coordinator Forwarding Wrappers and Rehome Single-Module Concerns
 
-- **Requirement:** `docs/human/requirements/20261118-Engineering-Global Coordinator And Accessibility Focus Navigation Simplification.md` (Steps 1 and 2)
+- **Requirement:** `docs/human/requirements/20261118-Engineering-Global Coordinator And Accessibility Focus Navigation Simplification.md` (Steps 1-4)
 - **Referenced Engineering Documents:**
   - `docs/engineering/02_git_workflow.md`
   - `docs/engineering/04_architecture_rules.md`
   - `docs/engineering/06_testing_rules.md`
-- **Base Commit:** `f9827fd` (`main`, Step 1 base; Step 2 builds on `1cd57c1`)
+- **Base Commit:** `f9827fd` (`main`, Step 1 base; Step 2 builds on `1cd57c1`, Step 3 builds on `7ff278a`, Step 4 builds on `3c8e113`)
 
 ## Scope
 
@@ -162,3 +162,64 @@ Execute only Step 3 of `docs/human/requirements/20261118-Engineering-Global Coor
 ### Outcome
 
 Step 3 is complete across `23` modified tracked files, `3` new accessibility extension files (`AppCoordinator+DialogAccessibility.swift`, `AppCoordinator+SettingsAccessibility.swift`, `AppCoordinator+PlaybackAccessibility.swift`), and this engineering record, with zero edits under `docs/human/` and all verified builds and tests passing cleanly.
+
+
+---
+
+## Step 4: Playback Three-Path Opening and Overlay Cue Action Deduplication
+
+### Scope
+
+Execute Step 4 of `docs/human/requirements/20261118-Engineering-Global Coordinator And Accessibility Focus Navigation Simplification.md` by extracting lightweight shared private/internal coordinator methods in place without creating any new playback manager classes or intermediate models, while preserving all playlist-source, Library resume-position, latency-probe, and overlay-dismissal behaviors:
+1. Merge the duplicated ~105-line cue playback execution flow in `AppCoordinator+Playback.swift` (`play(_ result: SubtitleSearchResult, ...)`) and `AppCoordinator+Excerpt.swift` (`play(_ excerpt: Excerpt, ...)`) into one shared `playCue(...)` method on `AppCoordinator+Playback.swift`, preserving `.search` vs. `.excerpt` source identity, logging tags, and `excerpt.recordRecentExcerptPlayback(for:)` updates.
+2. Extract shared playback-entry preparation (`preparePlaybackOpenContext`), out-of-library stop handling (`stopPlaybackForItemNotInLibrary`), and async open/not-in-library completion (`completePlaybackOpen`) across `openLibraryVideo` (`AppCoordinator+Library.swift`), `openSearchResult` (`AppCoordinator+Playback.swift`), and `openExcerpt` (`AppCoordinator+Excerpt.swift`), keeping each path's playlist-source setup, Library resume-position resolution, and latency-probe tags unchanged.
+3. Merge duplicated cue action validation, clipboard writes, and toast feedback (`.excerpt`, `.copyCueText`, and `.copyCueMarkdownLink`) between `executePlaybackSubtitleFocusAction` (`AppCoordinator+PlaybackSubtitleFocus.swift`) and `requestPlaybackCommandPanelSearchAction` (`AppCoordinator+PlaybackCommandPanel.swift`) into shared `executeSharedPlaybackCueAction`, keeping each surface's `.playFromThisCue` dismissal and playback behavior intact.
+
+### Summary of Changes
+
+1. **Shared Cue Playback Execution (`AppCoordinator+Playback.swift`, `AppCoordinator+Excerpt.swift`)**:
+   - Added `AppCoordinator.playCue(source:videoPath:subtitlePath:subtitleFormat:startMilliseconds:endMilliseconds:didPrepareTransition:)` in `apps/macos-native/Sources/CueSeekerApp/App/AppCoordinator+Playback.swift` covering player initialization, open-video seek reuse vs. `PlaybackRequest` creation, decode-mode selection and `Playback requested` logging (`source=search` / `source=excerpt`), auto-stop boundary activation, subtitle readability validation, pending presentation binding, and failure handling.
+   - Rewrote `play(_ result: SubtitleSearchResult, ...)` in `AppCoordinator+Playback.swift` and `play(_ excerpt: Excerpt, ...)` in `AppCoordinator+Excerpt.swift` as thin delegates to `playCue(...)`, retaining `self.excerpt.recordRecentExcerptPlayback(for: excerpt)` on Excerpt playback start, and removed the two orphaned `playbackSubtitleSource(for:)` overloads on `AppCoordinator+Playback.swift`.
+
+2. **Three-Path Playback Open Preparation & Completion (`AppCoordinator+Playback.swift`, `AppCoordinator+Library.swift`, `AppCoordinator+Excerpt.swift`)**:
+   - Extracted `preparePlaybackOpenContext(savesCurrentPlaybackHistory:forcesKeyboardFocusClear:)`, `stopPlaybackForItemNotInLibrary()`, and `completePlaybackOpen(...)` in `apps/macos-native/Sources/CueSeekerApp/App/AppCoordinator+Playback.swift`.
+   - Updated `openLibraryVideo`, `openSearchResult`, and `openExcerpt` to share those helpers while preserving `forcesKeyboardFocusClear: true` and `libraryPlaybackHistory(for:)` / `LibraryPlaybackIntentResolver.startPositionMilliseconds(history:)` resume resolution on Library opens, Search/Excerpt playlist installation, `excerpt.isValid || allowsUnavailableTarget` guarding, and `DebugInteractionLatencyProbe` target/trigger labels.
+
+3. **Shared Playback Overlay & Command Panel Cue Actions (`AppCoordinator+PlaybackSubtitleFocus.swift`, `AppCoordinator+PlaybackCommandPanel.swift`)**:
+   - Added `AppCoordinator.executeSharedPlaybackCueAction(_:surface:cueText:cueID:actionContext:isTargetInLibrary:)` in `apps/macos-native/Sources/CueSeekerApp/App/AppCoordinator+PlaybackSubtitleFocus.swift` to unify `.excerpt` library checks and destination-menu toggling, `.copyCueText` clipboard copy and Toast feedback, and `.copyCueMarkdownLink` library checks, deep-link copy, and Toast feedback.
+   - Updated `executePlaybackSubtitleFocusAction` (also reusing `stopPlaybackForItemNotInLibrary()` for out-of-library `.current` play and removing unused `copyPlaybackSubtitleFocusCueText`) and `requestPlaybackCommandPanelSearchAction` to delegate those three non-playback actions while keeping each surface's `.playFromThisCue` dismissal and playback behavior unchanged.
+
+### Verification
+
+- **Full App Compilation**:
+  - Command: `swift build --package-path apps/macos-native`
+  - Result: Exited `0` in `6.12s`.
+- **Full App and Test Target Compilation**:
+  - Command: `swift build --package-path apps/macos-native --build-tests`
+  - Result: Exited `0` in `9.50s`.
+- **Prompt-Specified Headless Playback & Navigation Filter**:
+  - Command: `swift test --package-path apps/macos-native --filter "PlaybackEntryAndExcerptNavigationTests|PlaybackExcerptOverlayTests|PlaybackSearchOverlayTests|PlaybackLibraryOverlayTests|PlaybackLibraryChangeTests|PlaybackPlaylistSourceTests|PlaybackSegmentCompletionTests|RecentPlaybackSessionRegressionTests|URLSchemeCuePlaybackTests|URLSchemeSearchRoutingTests"`
+  - Result: `94` of `97` Swift Testing tests passed; `3` pre-existing baseline failures occurred in untouched `PlaybackPlaylistSourceTests` (`PlaybackPlaylistSourceTests.swift` lines `290`, `397`, and `459`, where `isCueInLibrary` / `excerptIDsInLibrary` query an empty temporary database for unindexed mock items, matching the baseline state prior to Step 1).
+- **Clean Headless Playback, Action, & Accessibility Verification**:
+  - Command: `swift test --package-path apps/macos-native --filter "PlaybackEntryAndExcerptNavigationTests|PlaybackExcerptOverlayTests|PlaybackSearchOverlayTests|PlaybackLibraryOverlayTests|PlaybackLibraryChangeTests|PlaybackSegmentCompletionTests|RecentPlaybackSessionRegressionTests|URLSchemeCuePlaybackTests|URLSchemeSearchRoutingTests|PlaybackSubtitleFocusKeyboardActionTests|WorkbenchAccessibilityStateTests"`
+  - Result: `110` of `110` Swift Testing tests passed in `2.549s` with zero window popups.
+- **Additional Related Headless Regression Check**:
+  - Command: `swift test --package-path apps/macos-native --filter "SearchInvalidItemsPruningTests|PlaybackMultiModuleOverlayIntegrationTests|WorkbenchInvalidationTests|ControllerInputTests|PlaybackStoreTests|ExcerptLifecycleAndInvalidItemsTests"`
+  - Result: `43` of `43` Swift Testing tests passed in `1.132s`.
+- **Engineering Documentation Language Verification**:
+  - Verified with `bash scripts/verify_engineering_doc_lang.sh docs/engineering/records/20261118-global-coordinator-and-accessibility-simplification.md`.
+
+### Outcome
+
+Step 4 is complete across `5` modified tracked files under `apps/macos-native/Sources/CueSeekerApp/App/` (`312 insertions(+), 403 deletions(-)`, net `-91` lines) plus this engineering record, with zero edits under `docs/human/` and zero regressions across all verified headless suites.
+
+---
+
+## Overall 4-Step Convergence Summary
+
+- **Architecture & Red-Line Compliance**: Completed all 4 steps on `main` without introducing any new standalone framework, view-scanning engine, playback manager class, redundant intermediate model, or production test hook; preserved cross-module indexing, rename sync, URL routing, controller support, data-order accessibility traversal, and UI/playback design parity.
+- **Cumulative Source Footprint (`f9827fd` -> Step 4)**: Across `apps/macos-native/Sources/`, touched `57` source files with `4,227 insertions(+), 4,902 deletions(-)` (net `-675` lines overall; net `-1,136` lines across `apps/macos-native/Sources/CueSeekerApp/App/`):
+  - Step 1 eliminated `3` isolated single-module `AppCoordinator` extensions (`+Data`, `+FileDetail`, `+SubtitleScreenshotExport`) and `34` pure forwarding wrappers, and moved Settings UI state out of `WorkbenchAccessibilityCoordinator`.
+  - Step 2 collapsed `5` parallel accessibility focus states, `5` card-action callback dictionaries, `2` text-input registries, and `8` duplicated keyboard/controller boilerplate paths into unified window-domain focus bases (`mainFocus` / `settingsFocus`), unified stepping/dispatch helpers, and an active-layer reconcile fast path, backed by new headless `WorkbenchAccessibilityStateTests`.
+  - Step 3 removed duplicated accessibility-side validation/counting/protocol-switch branches so accessibility activation reuses the primary UI action paths, and split `AppCoordinator+WorkbenchAccessibility.swift` (`3,125` lines) into 4 focused domain extensions totaling `2,912` lines.
+  - Step 4 consolidated cue playback execution (`playCue`), three-path playback opening preparation/completion (`preparePlaybackOpenContext`, `stopPlaybackForItemNotInLibrary`, `completePlaybackOpen`), and overlay/command-panel cue actions (`executeSharedPlaybackCueAction`).

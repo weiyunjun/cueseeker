@@ -298,87 +298,101 @@ extension AppCoordinator {
             ]
         )
 
-        switch execution.action {
-        case .excerpt:
-            // A cue already saved somewhere still opens the menu: the point of
-            // choosing a destination is that it can go to another list too.
-            // A cue the library no longer holds cannot be saved.
-            if playback.excerptDestinationMenu?.surface != .playbackOverlay,
-               execution.target.cueID != nil,
-               overlayTargetLeftLibrary(execution.target) {
-                toast.show(PlaybackToastRequest.cueNotInLibrary)
-            } else {
-                togglePlaybackExcerptDestinationMenu(
-                    surface: .playbackOverlay,
-                    context: execution.target.actionContext
-                )
-            }
+        if executeSharedPlaybackCueAction(
+            execution.action,
+            surface: .playbackOverlay,
+            cueText: execution.target.primaryCueText,
+            cueID: execution.target.cueID,
+            actionContext: execution.target.actionContext,
+            isTargetInLibrary: { !overlayTargetLeftLibrary(execution.target) }
+        ) {
             _ = session.finishKeyboardAction(execution)
-        case .copyCueText:
-            let copied = copyPlaybackSubtitleFocusCueText(
-                execution.target.primaryCueText
-            )
-            toast.show(PlaybackToastRequest.subtitleCopy(copied: copied))
-            _ = session.finishKeyboardAction(execution)
-        case .copyCueMarkdownLink:
-            let copied: Bool
-            if execution.target.cueID != nil,
-               overlayTargetLeftLibrary(execution.target) {
-                // A link to a cue the library no longer holds leads nowhere.
-                toast.show(PlaybackToastRequest.cueNotInLibrary)
-                _ = session.finishKeyboardAction(execution)
-                return true
-            } else if let cueID = execution.target.cueID {
-                copied = CueClipboard.copyDeepLink(
-                    cueText: execution.target.primaryCueText,
-                    cueID: cueID,
-                    to: .general
-                )
-            } else {
-                copied = false
-            }
-            toast.show(
-                PlaybackToastRequest.subtitleMarkdownLinkCopy(copied: copied)
-            )
-            _ = session.finishKeyboardAction(execution)
-        case .playFromThisCue:
-            if overlayTargetLeftLibrary(execution.target) {
-                cancelPlaybackSubtitleFocusActionTask()
-                cancelPlaybackSubtitleFocusCueLoadTasks()
-                _ = session.closeAfterPlay(execution)
-                playback.releaseSubtitleFocusSession(session)
-                switch execution.target {
-                case .current:
-                    currentPlaybackItemLeftLibrary = true
-                    playback.clearPlaylistPosition()
-                    playback.playbackStatus = .loadFailed
-                    try? player?.stop()
-                    playback.playbackViewModel?.resetPresentationForStoppedPlayback()
-                    showPlaybackItemNotInLibrary()
-                case .playlist(let item):
-                    invalidatePlaybackSubtitleFocusForSourceReplacement()
-                    openPlaylistItem(item)
-                }
-                return true
-            }
+            return true
+        }
+
+        if overlayTargetLeftLibrary(execution.target) {
+            cancelPlaybackSubtitleFocusActionTask()
+            cancelPlaybackSubtitleFocusCueLoadTasks()
+            _ = session.closeAfterPlay(execution)
+            playback.releaseSubtitleFocusSession(session)
             switch execution.target {
-            case .current(let context):
-                cancelPlaybackSubtitleFocusActionTask()
-                cancelPlaybackSubtitleFocusCueLoadTasks()
-                guard session.closeAfterPlay(execution) else {
-                    return false
-                }
-                playback.releaseSubtitleFocusSession(session)
-                guard playCurrentCue(context) else {
-                    return true
-                }
-                playback.playbackStatus = .playing
+            case .current:
+                currentPlaybackItemLeftLibrary = true
+                stopPlaybackForItemNotInLibrary()
             case .playlist(let item):
                 invalidatePlaybackSubtitleFocusForSourceReplacement()
                 openPlaylistItem(item)
             }
+            return true
+        }
+        switch execution.target {
+        case .current(let context):
+            cancelPlaybackSubtitleFocusActionTask()
+            cancelPlaybackSubtitleFocusCueLoadTasks()
+            guard session.closeAfterPlay(execution) else {
+                return false
+            }
+            playback.releaseSubtitleFocusSession(session)
+            guard playCurrentCue(context) else {
+                return true
+            }
+            playback.playbackStatus = .playing
+        case .playlist(let item):
+            invalidatePlaybackSubtitleFocusForSourceReplacement()
+            openPlaylistItem(item)
         }
         return true
+    }
+
+    @discardableResult
+    func executeSharedPlaybackCueAction(
+        _ action: PlaybackSubtitleFocusAction,
+        surface: PlaybackCueFooterSurface,
+        cueText: String,
+        cueID: Int64?,
+        actionContext: PlaybackSubtitleFocusActionContext?,
+        isTargetInLibrary: () -> Bool
+    ) -> Bool {
+        switch action {
+        case .excerpt:
+            // A cue already saved somewhere still opens the menu: the point of
+            // choosing a destination is that it can go to another list too.
+            // A cue the library no longer holds cannot be saved.
+            if playback.excerptDestinationMenu?.surface != surface,
+               cueID != nil,
+               !isTargetInLibrary() {
+                toast.show(PlaybackToastRequest.cueNotInLibrary)
+            } else {
+                togglePlaybackExcerptDestinationMenu(
+                    surface: surface,
+                    context: actionContext
+                )
+            }
+            return true
+        case .copyCueText:
+            let copied = CueClipboard.copy(cueText, to: .general)
+            toast.show(PlaybackToastRequest.subtitleCopy(copied: copied))
+            return true
+        case .copyCueMarkdownLink:
+            if cueID != nil, !isTargetInLibrary() {
+                // A link to a cue the library no longer holds leads nowhere.
+                toast.show(PlaybackToastRequest.cueNotInLibrary)
+                return true
+            }
+            let copied = cueID.map {
+                CueClipboard.copyDeepLink(
+                    cueText: cueText,
+                    cueID: $0,
+                    to: .general
+                )
+            } ?? false
+            toast.show(
+                PlaybackToastRequest.subtitleMarkdownLinkCopy(copied: copied)
+            )
+            return true
+        case .playFromThisCue:
+            return false
+        }
     }
 
     /// Opens the destination menu the `Save to Excerpt` button hangs off, or
@@ -402,10 +416,6 @@ extension AppCoordinator {
                 destinations: excerpt.saveDestinations
             )
         )
-    }
-
-    private func copyPlaybackSubtitleFocusCueText(_ text: String) -> Bool {
-        CueClipboard.copy(text, to: .general)
     }
 
     private func playPlaybackSubtitleFocusCurrentCue(

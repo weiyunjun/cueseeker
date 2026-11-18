@@ -497,55 +497,32 @@ extension AppCoordinator {
             return false
         }
 
-        let isInLibrary = isCueInLibrary(result.entryID)
-        switch action {
-        case .excerpt:
-            if playback.excerptDestinationMenu?.surface != .commandPanel,
-               !isInLibrary {
-                toast.show(PlaybackToastRequest.cueNotInLibrary)
-                return true
-            }
-            togglePlaybackExcerptDestinationMenu(
-                surface: .commandPanel,
-                context: item.actionContext
-            )
-        case .copyCueText:
-            let copied = CueClipboard.copy(
-                result.content,
-                to: .general
-            )
-            toast.show(PlaybackToastRequest.subtitleCopy(copied: copied))
-        case .copyCueMarkdownLink:
-            guard isInLibrary else {
-                toast.show(PlaybackToastRequest.cueNotInLibrary)
-                return true
-            }
-            let copied = CueClipboard.copyDeepLink(
-                cueText: result.content,
-                cueID: result.entryID,
-                to: .general
-            )
-            toast.show(
-                PlaybackToastRequest.subtitleMarkdownLinkCopy(copied: copied)
-            )
-        case .playFromThisCue:
-            guard isInLibrary else {
-                showPlaybackItemNotInLibrary()
-                return true
-            }
-            guard dismissPlaybackCommandPanelForAction() else {
-                return false
-            }
-            playback.clearError(on: .notInLibrary)
-            openSearchResult(
-                result,
-                playbackSearchPromotion: PlaybackSearchPromotion(
-                    query: search.searchQuery,
-                    scopePaths: indexing.selectedFolders.map(\.mediaPath),
-                    selectedOrdinal: ordinal
-                )
-            )
+        if executeSharedPlaybackCueAction(
+            action,
+            surface: .commandPanel,
+            cueText: result.content,
+            cueID: result.entryID,
+            actionContext: item.actionContext,
+            isTargetInLibrary: { isCueInLibrary(result.entryID) }
+        ) {
+            return true
         }
+        guard isCueInLibrary(result.entryID) else {
+            showPlaybackItemNotInLibrary()
+            return true
+        }
+        guard dismissPlaybackCommandPanelForAction() else {
+            return false
+        }
+        playback.clearError(on: .notInLibrary)
+        openSearchResult(
+            result,
+            playbackSearchPromotion: PlaybackSearchPromotion(
+                query: search.searchQuery,
+                scopePaths: indexing.selectedFolders.map(\.mediaPath),
+                selectedOrdinal: ordinal
+            )
+        )
         return true
     }
 

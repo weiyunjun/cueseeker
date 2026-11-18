@@ -496,26 +496,16 @@ extension AppCoordinator {
         displayTitle: String? = nil,
         allowsUnavailableTarget: Bool = false
     ) {
-        let startedAt = DebugInteractionLatencyProbe.now()
-        let wasPlaybackPageVisible = isPlaybackPageVisible
-        let fromSurface = wasPlaybackPageVisible ? "playback" : currentWorkbenchDiagnosticLabel
         guard excerpt.isValid || allowsUnavailableTarget else {
             return
         }
-        ensurePlayerInitialized()
+        let probeContext = preparePlaybackOpenContext()
         let itemInLibrary = excerpt.isValid
             && excerptIDsInLibrary(among: [excerpt.id]).contains(excerpt.id)
         currentPlaybackItemLeftLibrary = !itemInLibrary
         self.excerpt.selectedExcerpt = excerpt
         search.selectResult(nil)
         library.selectedLibraryVideo = nil
-
-        clearCueAutoStopPlayback()
-        invalidatePlaybackSubtitleFocusForSourceReplacement()
-        if playback.playbackStatus != .opening {
-            playback.playbackStatus = .opening
-        }
-        preparePlaybackKeyboardFocus(wasPlaybackPageVisible: wasPlaybackPageVisible)
 
         let validScopeIDs: [Int64]?
         let resolvedPlaylistScope: PlaybackPlaylistExcerptScope?
@@ -564,8 +554,6 @@ extension AppCoordinator {
             playback.clearPlaylistPosition()
             resolvedPlaylistOrdinal = nil
         }
-        saveCurrentLibraryPlaybackHistory()
-        stopLibraryPlaybackHistoryTracking()
         activePlaybackSource = .excerpt
         refreshPlaybackChromeSnapshot(
             displayTitle: playbackDisplayTitle(
@@ -573,43 +561,19 @@ extension AppCoordinator {
                 providedDisplayTitle: displayTitle
             )
         )
-        if !playback.isPlaybackSurfaceExpanded {
-            playback.isPlaybackSurfaceExpanded = true
+        completePlaybackOpen(
+            itemInLibrary: itemInLibrary,
+            videoPath: excerpt.videoPath,
+            subtitlePath: excerpt.subtitlePath,
+            startMilliseconds: excerpt.startMilliseconds,
+            emptyPlaylistFeedbackText: L("playback.hud.no_available_excerpts"),
+            probeFromSurface: probeContext.fromSurface,
+            probeToSurface: "playback_excerpt_cue",
+            probeTrigger: "open_excerpt",
+            probeStartedAt: probeContext.startedAt
+        ) { [weak self] in
+            _ = self?.play(excerpt, didPrepareTransition: true)
         }
-        if !itemInLibrary {
-            cancelPendingPlaybackOpenTask()
-            playback.clearPlaylistPosition()
-            playback.playbackStatus = .loadFailed
-            try? player?.stop()
-            playback.playbackViewModel?.resetPresentationForStoppedPlayback()
-            showPlaybackItemNotInLibrary()
-            if (playback.playlistSource?.boundary.totalCount ?? 0) == 0 {
-                playback.playbackViewModel?.showNoAvailableNavigationFeedback(
-                    text: L("playback.hud.no_available_excerpts")
-                )
-            }
-        } else {
-            playback.clearError(on: .notInLibrary)
-            preparePlaybackTransition(
-                forVideoPath: excerpt.videoPath,
-                startMilliseconds: excerpt.startMilliseconds,
-                subtitleCues: [],
-                resetsLoadingTimer: true
-            )
-            schedulePlaybackOpen(
-                videoPath: excerpt.videoPath,
-                subtitlePath: excerpt.subtitlePath
-            ) { [weak self] in
-                _ = self?.play(excerpt, didPrepareTransition: true)
-            }
-        }
-        DebugInteractionLatencyProbe.completeImmediateNavigation(
-            domain: "playback",
-            from: fromSurface,
-            to: "playback_excerpt_cue",
-            trigger: "open_excerpt",
-            startedAt: startedAt
-        )
     }
 
     @discardableResult
@@ -617,110 +581,19 @@ extension AppCoordinator {
         _ excerpt: Excerpt,
         didPrepareTransition: Bool = false
     ) -> Bool {
-        ensurePlayerInitialized()
-        let canSeekOpenVideo = canSeekInCurrentlyOpenVideo(forVideoPath: excerpt.videoPath)
-        let videoURL = URL.fromMediaPath(excerpt.videoPath)
-        let videoName = videoURL.lastPathComponent
-        if !canSeekOpenVideo {
-            let rawCodec = resolvedOpenVideoPlaybackMetadata(forVideoPath: excerpt.videoPath).codec
-            let targetDecodeMode = prepareDecodeModeForPlayback(
-                videoPath: excerpt.videoPath,
-                codec: rawCodec
-            )
-            let codec = rawCodec ?? "unknown"
-            AppLogger.shared.info(
-                .playback,
-                "Playback requested",
-                details: "source=excerpt video=\"\(videoName)\" codec=\(codec) start_ms=\(excerpt.startMilliseconds) setting_mode=\(settings.playbackDecodeMode.rawValue) target_mode=\(targetDecodeMode.rawValue)"
-            )
-        } else {
-            let activeMode = player?.decodeMode ?? settings.playbackDecodeMode
-            AppLogger.shared.info(
-                .playback,
-                "Playback requested",
-                details: "source=excerpt video=\"\(videoName)\" codec=reused start_ms=\(excerpt.startMilliseconds) setting_mode=\(settings.playbackDecodeMode.rawValue) target_mode=\(activeMode.rawValue)"
-            )
-        }
-        beginCueAutoStopPlayback()
-        saveCurrentLibraryPlaybackHistory()
-        stopLibraryPlaybackHistoryTracking()
-        activePlaybackSource = .excerpt
-        playbackSubtitle = nil
-        if playback.playbackStatus != .opening {
-            playback.playbackStatus = .opening
-        }
-        playback.clearError(on: .video)
-        playback.clearError(on: .notInLibrary)
-        if !didPrepareTransition {
-            preparePlaybackTransition(
-                forVideoPath: excerpt.videoPath,
-                startMilliseconds: excerpt.startMilliseconds,
-                subtitleCues: [],
-                resetsLoadingTimer: false
-            )
-        }
-
-        do {
-            let autoStopBoundary = configureCueAutoStopBoundary(
-                startMilliseconds: excerpt.startMilliseconds,
-                endMilliseconds: excerpt.endMilliseconds
-            )
-            guard let player else {
-                throw PlaybackError.playbackPlayerUnavailable
-            }
-
-            let generation: UInt
-            if canSeekOpenVideo {
-                let subtitleURL = URL.fromMediaPath(excerpt.subtitlePath)
-                let canReuseLoadedSubtitleSource = player.currentSubtitleURL == subtitleURL.standardizedMediaURL
-                if canReuseLoadedSubtitleSource {
-                    playback.clearError(on: .subtitle)
-                    if let autoStopBoundary {
-                        generation = try player.seek(to: autoStopBoundary)
-                    } else {
-                        generation = try player.seek(toMilliseconds: excerpt.startMilliseconds)
-                    }
-                } else {
-                    let subtitleSource = loadablePlaybackSubtitleSource(playbackSubtitleSource(for: excerpt))
-                    if let autoStopBoundary {
-                        generation = try player.seek(
-                            to: autoStopBoundary,
-                            subtitleSource: subtitleSource
-                        )
-                    } else {
-                        generation = try player.seek(
-                            toMilliseconds: excerpt.startMilliseconds,
-                            subtitleSource: subtitleSource
-                        )
-                    }
-                }
-            } else {
-                let openMetadata = resolvedOpenVideoPlaybackMetadata(forVideoPath: excerpt.videoPath)
-                let request = try PlaybackRequest(
-                    videoURL: videoURL,
-                    startMilliseconds: excerpt.startMilliseconds,
-                    autoStopAtMilliseconds: autoStopBoundary?.endMilliseconds,
-                    subtitleSource: loadablePlaybackSubtitleSource(playbackSubtitleSource(for: excerpt)),
-                    audioTrackIndex: openMetadata.defaultAudioTrackIndex,
-                    expectedVideoSize: openMetadata.expectedVideoSize,
-                    precheckedVideoFileExists: precheckedPlaybackMediaAvailability?.videoExistence(
-                        forMediaPath: videoURL.mediaPath
-                    )
-                )
-                generation = try player.open(request)
-            }
-
-            playback.playbackViewModel?.bindPendingPresentation(to: generation)
+        let didStartPlayback = playCue(
+            source: .excerpt,
+            videoPath: excerpt.videoPath,
+            subtitlePath: excerpt.subtitlePath,
+            subtitleFormat: excerpt.subtitleFormat,
+            startMilliseconds: excerpt.startMilliseconds,
+            endMilliseconds: excerpt.endMilliseconds,
+            didPrepareTransition: didPrepareTransition
+        )
+        if didStartPlayback {
             self.excerpt.recordRecentExcerptPlayback(for: excerpt)
-            return true
-        } catch {
-            handlePlaybackOpenFailure(
-                error,
-                videoPath: excerpt.videoPath,
-                cueStartMilliseconds: excerpt.startMilliseconds
-            )
-            return false
         }
+        return didStartPlayback
     }
 
     var canOpenPreviousExcerpt: Bool {

@@ -82,17 +82,11 @@ extension AppCoordinator {
         displayTitle: String? = nil,
         savesCurrentPlaybackHistory: Bool = true
     ) {
-        let startedAt = DebugInteractionLatencyProbe.now()
-        let fromSurface = isPlaybackPageVisible ? "playback" : currentWorkbenchDiagnosticLabel
-        ensurePlayerInitialized()
-        invalidatePlaybackSubtitleFocusForSourceReplacement()
+        let probeContext = preparePlaybackOpenContext(
+            savesCurrentPlaybackHistory: savesCurrentPlaybackHistory,
+            forcesKeyboardFocusClear: true
+        )
         playback.clearPlaylistSource()
-        playback.playbackStatus = .opening
-        preparePlaybackKeyboardFocus()
-        if savesCurrentPlaybackHistory, case .library = activePlaybackSource {
-            saveCurrentLibraryPlaybackHistory()
-        }
-        stopLibraryPlaybackHistoryTracking()
         activePlaybackSource = .library(videoPath: video.videoPath)
         let targetSubtitle = indexing.selectedFolders.contains(where: { Self.path(video.videoPath, isUnder: $0) })
             ? defaultPlaybackSubtitle(forVideoPath: video.videoPath)
@@ -112,53 +106,35 @@ extension AppCoordinator {
             canGoPrevious: navigationAvailability.previous,
             canGoNext: navigationAvailability.next
         )
-        playback.isPlaybackSurfaceExpanded = true
-        if !itemInLibrary {
-            cancelPendingPlaybackOpenTask()
-            playback.clearPlaylistPosition()
-            playback.playbackStatus = .loadFailed
-            try? player?.stop()
-            playback.playbackViewModel?.resetPresentationForStoppedPlayback()
-            showPlaybackItemNotInLibrary()
-        } else {
-            playback.clearError(on: .notInLibrary)
-            let existingHistory = libraryPlaybackHistory(for: video)
-            let startMilliseconds = LibraryPlaybackIntentResolver.startPositionMilliseconds(
-                history: existingHistory
+        let existingHistory = itemInLibrary ? libraryPlaybackHistory(for: video) : nil
+        let startMilliseconds = itemInLibrary
+            ? LibraryPlaybackIntentResolver.startPositionMilliseconds(history: existingHistory)
+            : 0
+        completePlaybackOpen(
+            itemInLibrary: itemInLibrary,
+            videoPath: video.videoPath,
+            subtitlePath: targetSubtitle?.subtitlePath ?? video.subtitlePath,
+            startMilliseconds: startMilliseconds,
+            probeFromSurface: probeContext.fromSurface,
+            probeToSurface: "playback_library",
+            probeTrigger: "open_library_video",
+            probeStartedAt: probeContext.startedAt
+        ) { [weak self] in
+            guard let self else { return }
+            let didStartPlayback = self.play(
+                video,
+                resolvedSubtitle: targetSubtitle,
+                resolvedStartMilliseconds: startMilliseconds,
+                didPrepareTransition: true
             )
-            preparePlaybackTransition(
-                forVideoPath: video.videoPath,
-                startMilliseconds: startMilliseconds,
-                subtitleCues: [],
-                resetsLoadingTimer: true
-            )
-            schedulePlaybackOpen(
-                videoPath: video.videoPath,
-                subtitlePath: targetSubtitle?.subtitlePath ?? video.subtitlePath
-            ) { [weak self] in
-                guard let self else { return }
-                let didStartPlayback = self.play(
-                    video,
-                    resolvedSubtitle: targetSubtitle,
-                    resolvedStartMilliseconds: startMilliseconds,
-                    didPrepareTransition: true
+            if didStartPlayback {
+                self.recordRecentLibraryWatching(
+                    for: video,
+                    existingHistory: existingHistory,
+                    refreshPresentation: !self.isPlaybackPageVisible
                 )
-                if didStartPlayback {
-                    self.recordRecentLibraryWatching(
-                        for: video,
-                        existingHistory: existingHistory,
-                        refreshPresentation: !self.isPlaybackPageVisible
-                    )
-                }
             }
         }
-        DebugInteractionLatencyProbe.completeImmediateNavigation(
-            domain: "playback",
-            from: fromSurface,
-            to: "playback_library",
-            trigger: "open_library_video",
-            startedAt: startedAt
-        )
     }
 
     func recordRecentLibraryWatching(
