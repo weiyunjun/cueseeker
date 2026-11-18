@@ -1124,7 +1124,6 @@ func searchTableProjectionSurvivesViewRemountWithoutMaterializingResults() {
     #expect(rowStore.snapshot.version == mountedVersion)
     #expect(rowStore.snapshot.totalRowCount == 10_000)
     #expect(rowStore.snapshot.loadedReferenceCount == 10_000)
-    #expect(rowStore.snapshot.materializedRowCount == 0)
     #expect(rowStore.snapshot.row(at: 9_999)?.primaryCueText == "Search Cue 10000")
 }
 

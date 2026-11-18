@@ -3,15 +3,12 @@ import Foundation
 import CueSeekerCore
 
 struct TableSandboxRowsSnapshot {
-    fileprivate var materializedRows: [SubtitleTableRow] = []
-    var searchResultsByEntryID: [Int: SubtitleSearchResult] = [:]
     fileprivate var searchCueIDs: [Int64] = []
     fileprivate var searchCueIndexByEntryID: [Int: Int] = [:]
     fileprivate var searchRankByCueID: [Int64: Int] = [:]
     fileprivate var searchCueContentProvider: ((Int64) -> CueContent?)?
     fileprivate var searchSourceRevision: UInt64?
     var excerptsByEntryID: [Int: Excerpt] = [:]
-    var excerptCuePresentationsByEntryID: [Int: ExcerptCuePresentation] = [:]
     fileprivate var excerptRelations: [ExcerptRelation] = []
     fileprivate var excerptRelationIndexByEntryID: [Int: Int] = [:]
     fileprivate var cueContentProvider: ((Int64) -> CueContent?)?
@@ -25,14 +22,11 @@ struct TableSandboxRowsSnapshot {
     private let displayIndexByRowIndex: [Int: Int]
 
     init(
-        rows: [SubtitleTableRow] = [],
-        searchResultsByEntryID: [Int: SubtitleSearchResult] = [:],
         searchCueIDs: [Int64] = [],
         searchRankByCueID: [Int64: Int] = [:],
         searchCueContentProvider: ((Int64) -> CueContent?)? = nil,
         searchSourceRevision: UInt64? = nil,
         excerptsByEntryID: [Int: Excerpt] = [:],
-        excerptCuePresentationsByEntryID: [Int: ExcerptCuePresentation] = [:],
         excerptRelations: [ExcerptRelation] = [],
         cueContentProvider: ((Int64) -> CueContent?)? = nil,
         cueContentRevision: UInt64 = 0,
@@ -40,8 +34,6 @@ struct TableSandboxRowsSnapshot {
         update: TableSandboxRowsUpdate = .none,
         totalRowCount: Int = 0
     ) {
-        materializedRows = rows
-        self.searchResultsByEntryID = searchResultsByEntryID
         self.searchCueIDs = searchCueIDs
         self.searchCueIndexByEntryID = searchRankByCueID.isEmpty
             ? Dictionary(
@@ -54,7 +46,6 @@ struct TableSandboxRowsSnapshot {
         self.searchCueContentProvider = searchCueContentProvider
         self.searchSourceRevision = searchSourceRevision
         self.excerptsByEntryID = excerptsByEntryID
-        self.excerptCuePresentationsByEntryID = excerptCuePresentationsByEntryID
         self.excerptRelations = excerptRelations
         self.excerptRelationIndexByEntryID = Dictionary(
             uniqueKeysWithValues: excerptRelations.enumerated().map { index, relation in
@@ -67,15 +58,11 @@ struct TableSandboxRowsSnapshot {
         self.update = update
         self.totalRowCount = totalRowCount
         // The same test the rows themselves use for their unavailable state.
-        let computedUnavailableRows = excerptRelations.isEmpty
-            ? Set(rows.indices.filter { rows[$0].cueState.isUnavailable })
-            : Set(excerptRelations.indices.filter {
-                excerptsByEntryID[Int(excerptRelations[$0].id)]?.unavailableReason != nil
-            })
+        let computedUnavailableRows = Set(excerptRelations.indices.filter {
+            excerptsByEntryID[Int(excerptRelations[$0].id)]?.unavailableReason != nil
+        })
         unavailableRows = computedUnavailableRows
-        let rowCount = !excerptRelations.isEmpty
-            ? excerptRelations.count
-            : (!searchCueIDs.isEmpty ? searchCueIDs.count : rows.count)
+        let rowCount = !excerptRelations.isEmpty ? excerptRelations.count : searchCueIDs.count
         if computedUnavailableRows.isEmpty {
             displayIndexByRowIndex = [:]
         } else {
@@ -90,37 +77,16 @@ struct TableSandboxRowsSnapshot {
         }
     }
 
-    var rows: [SubtitleTableRow] {
-        if !excerptRelations.isEmpty {
-            return excerptRelations.indices.compactMap { row(at: $0) }
-        }
-        if !searchCueIDs.isEmpty {
-            return searchCueIDs.indices.compactMap { row(at: $0) }
-        }
-        if !unavailableRows.isEmpty {
-            return materializedRows.indices.compactMap { row(at: $0) }
-        }
-        return materializedRows
-    }
-
     var loadedReferenceCount: Int {
         if !excerptRelations.isEmpty { return excerptRelations.count }
-        if !searchCueIDs.isEmpty { return searchCueIDs.count }
-        return materializedRows.count
-    }
-
-    var materializedRowCount: Int {
-        materializedRows.count
+        return searchCueIDs.count
     }
 
     var orderedEntryIDs: [Int] {
         if !excerptRelations.isEmpty {
             return excerptRelations.map { Int($0.id) }
         }
-        if !searchCueIDs.isEmpty {
-            return searchCueIDs.map(Int.init)
-        }
-        return materializedRows.map(\.id)
+        return searchCueIDs.map(Int.init)
     }
 
     func displayIndex(forRow index: Int) -> Int? {
@@ -169,12 +135,7 @@ struct TableSandboxRowsSnapshot {
             row.displayIndex = displayIndex(forRow: index)
             return row
         }
-        guard materializedRows.indices.contains(index) else { return nil }
-        var row = materializedRows[index]
-        if row.displayIndex == nil {
-            row.displayIndex = displayIndex(forRow: index)
-        }
-        return row
+        return nil
     }
 
     func rowIndex(entryID: Int) -> Int? {
@@ -193,13 +154,10 @@ struct TableSandboxRowsSnapshot {
         if !searchCueIDs.isEmpty, let index = searchCueIDs.firstIndex(of: cueID) {
             return index
         }
-        return materializedRows.firstIndex(where: { $0.id == entryID })
+        return nil
     }
 
     func searchResult(entryID: Int) -> SubtitleSearchResult? {
-        if let result = searchResultsByEntryID[entryID] {
-            return result
-        }
         let cueID = Int64(entryID)
         guard searchRankByCueID[cueID] != nil || searchCueIndexByEntryID[entryID] != nil,
               let content = searchCueContentProvider?(cueID)
@@ -222,9 +180,6 @@ struct TableSandboxRowsSnapshot {
             return nil
         }
         let relation = excerptRelations[index]
-        if let resolved = excerptsByEntryID[entryID] {
-            return resolved
-        }
         guard let cueContent = cueContentProvider(relation.cueID) else {
             return nil
         }
@@ -232,9 +187,6 @@ struct TableSandboxRowsSnapshot {
     }
 
     func excerptCuePresentation(entryID: Int) -> ExcerptCuePresentation? {
-        if let presentation = excerptCuePresentationsByEntryID[entryID] {
-            return presentation
-        }
         guard let index = excerptRelationIndexByEntryID[entryID] else {
             return nil
         }
@@ -333,7 +285,6 @@ final class TableSandboxRowModelStore: ObservableObject {
         if let sourceRevision,
            snapshot.searchSourceRevision == sourceRevision,
            snapshot.cueContentRevision == referencedCueContentRevision,
-           snapshot.materializedRows.isEmpty,
            snapshot.excerptRelations.isEmpty {
             return
         }
@@ -341,8 +292,7 @@ final class TableSandboxRowModelStore: ObservableObject {
         let oldCount = snapshot.searchCueIDs.count
         if snapshot.loadedReferenceCount == 0, !cueIDs.isEmpty {
             update = .append(0..<cueIDs.count)
-        } else if snapshot.materializedRows.isEmpty,
-                  snapshot.excerptRelations.isEmpty,
+        } else if snapshot.excerptRelations.isEmpty,
                   snapshot.cueContentRevision == referencedCueContentRevision,
                   oldCount > 0,
                   oldCount < cueIDs.count,
@@ -350,7 +300,6 @@ final class TableSandboxRowModelStore: ObservableObject {
                   snapshot.searchCueIDs.allSatisfy({ snapshot.searchRankByCueID[$0] == ranks[$0] }) {
             update = .append(oldCount..<cueIDs.count)
         } else if snapshot.searchCueIDs == cueIDs,
-                  snapshot.materializedRows.isEmpty,
                   snapshot.excerptRelations.isEmpty,
                   snapshot.searchRankByCueID == ranks,
                   snapshot.cueContentRevision == referencedCueContentRevision {
@@ -363,47 +312,6 @@ final class TableSandboxRowModelStore: ObservableObject {
             searchRankByCueID: ranks,
             searchCueContentProvider: cueContentProvider,
             searchSourceRevision: sourceRevision,
-            cueContentRevision: referencedCueContentRevision,
-            version: snapshot.version + 1,
-            update: update,
-            totalRowCount: cueIDs.count
-        )
-    }
-
-    func hydrateResidentSearchResults(
-        _ results: [SubtitleSearchResult],
-        startIndex: Int,
-        cueContentProvider: @escaping (Int64) -> CueContent?,
-        cueContentRevision: UInt64 = 0,
-        tableName: String
-    ) {
-        guard startIndex >= 0,
-              startIndex <= snapshot.searchCueIDs.count,
-              !results.isEmpty
-        else {
-            return
-        }
-        acknowledgeCueContentRevision(cueContentRevision)
-        var cueIDs = snapshot.searchCueIDs
-        var ranks = snapshot.searchRankByCueID
-        for (offset, result) in results.enumerated() {
-            let index = startIndex + offset
-            if cueIDs.indices.contains(index) {
-                cueIDs[index] = result.entryID
-            } else {
-                cueIDs.append(result.entryID)
-            }
-            ranks[result.entryID] = result.searchRank
-        }
-        let oldCount = snapshot.searchCueIDs.count
-        let update: TableSandboxRowsUpdate = oldCount == startIndex
-            ? .append(oldCount..<cueIDs.count)
-            : .reload
-        snapshot = TableSandboxRowsSnapshot(
-            searchCueIDs: cueIDs,
-            searchRankByCueID: ranks,
-            searchCueContentProvider: cueContentProvider,
-            searchSourceRevision: snapshot.searchSourceRevision,
             cueContentRevision: referencedCueContentRevision,
             version: snapshot.version + 1,
             update: update,
@@ -426,7 +334,6 @@ final class TableSandboxRowModelStore: ObservableObject {
         )
         let contentChanged = relations != snapshot.excerptRelations
             || normalizedExcerpts != snapshot.excerptsByEntryID
-            || !snapshot.materializedRows.isEmpty
             || snapshot.cueContentRevision != referencedCueContentRevision
         guard contentChanged || snapshot.totalRowCount != relations.count else {
             return
@@ -446,16 +353,6 @@ final class TableSandboxRowModelStore: ObservableObject {
             version: snapshot.version + 1,
             update: update,
             totalRowCount: relations.count
-        )
-    }
-
-    func removeResidentExcerpt(
-        id: Int64,
-        tableName: String
-    ) {
-        removeResidentExcerpts(
-            ids: [id],
-            tableName: tableName
         )
     }
 

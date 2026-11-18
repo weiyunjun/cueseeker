@@ -1,4 +1,4 @@
-import AppKit
+import CoreGraphics
 
 struct SubtitleTableRowMeasurementLayoutKey: Equatable {
     let columnWidths: [String: Int]
@@ -40,9 +40,10 @@ struct SubtitleTableRowHeightCache {
             return SubtitleTableRowHeightCacheLookup(measurement: compute(), isCacheHit: false)
         }
 
+        let validationDigest = row.measurementDigest
         if let entry = entries[rowIndex],
            entry.matches(
-               row: row,
+               validationDigest: validationDigest,
                layoutKey: layoutKey,
                showsCueGroup: showsCueGroup,
                styleRevision: styleRevision
@@ -52,7 +53,7 @@ struct SubtitleTableRowHeightCache {
 
         let measurement = compute()
         entries[rowIndex] = CacheEntry(
-            row: row,
+            validationDigest: validationDigest,
             layoutKey: layoutKey,
             showsCueGroup: showsCueGroup,
             styleRevision: styleRevision,
@@ -68,9 +69,10 @@ struct SubtitleTableRowHeightCache {
         showsCueGroup: Bool,
         styleRevision: Int
     ) -> SubtitleTableRowMeasurement? {
+        let validationDigest = row.measurementDigest
         guard let entry = entries[rowIndex],
               entry.matches(
-                  row: row,
+                  validationDigest: validationDigest,
                   layoutKey: layoutKey,
                   showsCueGroup: showsCueGroup,
                   styleRevision: styleRevision
@@ -85,12 +87,10 @@ struct SubtitleTableRowHeightCache {
         rowIndex: Int,
         primaryCueIdentity: SubtitleTablePrimaryCueIdentity
     ) -> SubtitleTableRowMeasurement? {
-        guard let entry = entries[rowIndex] else { return nil }
-        switch primaryCueIdentity {
-        case .cue(let cueID):
-            guard entry.row.primaryCueID == cueID else { return nil }
-        case .rowFallback(let rowID):
-            guard entry.row.id == rowID, entry.row.primaryCueID == nil else { return nil }
+        guard let entry = entries[rowIndex],
+              entry.validationDigest.primaryCueIdentity == primaryCueIdentity
+        else {
+            return nil
         }
         return entry.measurement
     }
@@ -119,31 +119,27 @@ struct SubtitleTableRowHeightCache {
             guard index >= 0, index < rowCount, let row = rowProvider(index) else {
                 return false
             }
-            return entry.matches(row: row)
+            return entry.validationDigest == row.measurementDigest
         }
     }
 }
 
 private struct CacheEntry {
-    let row: SubtitleTableRow
+    let validationDigest: SubtitleTableRowMeasurementDigest
     let layoutKey: SubtitleTableRowMeasurementLayoutKey
     let showsCueGroup: Bool
     let styleRevision: Int
     let measurement: SubtitleTableRowMeasurement
 
     func matches(
-        row: SubtitleTableRow,
+        validationDigest: SubtitleTableRowMeasurementDigest,
         layoutKey: SubtitleTableRowMeasurementLayoutKey,
         showsCueGroup: Bool,
         styleRevision: Int
     ) -> Bool {
-        matches(row: row)
+        self.validationDigest == validationDigest
             && self.layoutKey == layoutKey
             && self.showsCueGroup == showsCueGroup
             && self.styleRevision == styleRevision
-    }
-
-    func matches(row: SubtitleTableRow) -> Bool {
-        self.row == row
     }
 }

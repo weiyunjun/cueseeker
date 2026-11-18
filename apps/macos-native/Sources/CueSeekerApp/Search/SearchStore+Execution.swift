@@ -9,6 +9,12 @@ private struct SearchStorePageLoad: Sendable {
     let databaseSearchMilliseconds: Double
 }
 
+struct TableSandboxSearchHydrationPage: Equatable, Sendable {
+    let range: Range<Int>
+    let results: [SubtitleSearchResult]
+    let totalRowCount: Int
+}
+
 /// The rows the scan reports while it runs, collected on its own thread. The
 /// first page is taken from them as soon as it is complete; the rest reach the
 /// table once, with the completed result.

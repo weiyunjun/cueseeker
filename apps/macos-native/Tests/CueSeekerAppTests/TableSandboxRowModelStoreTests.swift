@@ -41,7 +41,6 @@ func tableSandboxRowModelStoreProjectsResidentExcerptRowsWithoutMaterializingCol
 
     #expect(store.snapshot.totalRowCount == 10_000)
     #expect(store.snapshot.loadedReferenceCount == 10_000)
-    #expect(store.snapshot.materializedRowCount == 0)
     #expect(store.snapshot.row(at: 9_999)?.primaryCueText == "Last resident Cue")
     #expect(store.snapshot.excerpt(entryID: 10_000)?.content == "Last resident Cue")
     #expect(store.snapshot.rowIndex(entryID: 10_000) == 9_999)
@@ -149,7 +148,6 @@ func tableSandboxRowModelStoreProjectsSearchCueIDsWithoutMaterializingRows() {
 
     #expect(store.snapshot.totalRowCount == 10_000)
     #expect(store.snapshot.loadedReferenceCount == 10_000)
-    #expect(store.snapshot.materializedRowCount == 0)
     #expect(store.snapshot.row(at: 9_999)?.primaryCueText == "Search Cue 10000")
     #expect(store.snapshot.searchResult(entryID: 10_000)?.searchRank == 9_999)
     #expect(store.snapshot.rowIndex(entryID: 10_000) == 9_999)

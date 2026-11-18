@@ -232,6 +232,122 @@ struct SubtitleTableRowHeightCacheTests {
         ) { testRowMeasurement(64) }.isCacheHit)
     }
 
+    @Test
+    func subtitleTableRowHeightCacheInvalidatesTagsCueStateAndPrimaryIdentityFallbackWithoutRetainingRowPayloads() {
+        let base = SubtitleTableRow(
+            id: 7,
+            primaryCueID: 70,
+            dateAdded: "2026-11-18 10:00:00",
+            displayTitle: "Episode 07",
+            timeRange: "00:01 - 00:02",
+            primaryCueText: "hello",
+            cueGroupTexts: ["hello"],
+            primaryGroupIndex: 0,
+            tags: [WorkbenchTag(key: "ja", label: "Japanese", colorID: .blue)],
+            cueState: .normal
+        )
+        let changedTag = SubtitleTableRow(
+            id: 7,
+            primaryCueID: 70,
+            dateAdded: "2026-11-18 10:00:00",
+            displayTitle: "Episode 07",
+            timeRange: "00:01 - 00:02",
+            primaryCueText: "hello",
+            cueGroupTexts: ["hello"],
+            primaryGroupIndex: 0,
+            tags: [WorkbenchTag(key: "en", label: "English", colorID: .gray)],
+            cueState: .normal
+        )
+        let changedState = SubtitleTableRow(
+            id: 7,
+            primaryCueID: 70,
+            dateAdded: "2026-11-18 10:00:00",
+            displayTitle: "Episode 07",
+            timeRange: "00:01 - 00:02",
+            primaryCueText: "hello",
+            cueGroupTexts: ["hello"],
+            primaryGroupIndex: 0,
+            tags: [WorkbenchTag(key: "ja", label: "Japanese", colorID: .blue)],
+            cueState: .unavailable(.videoMissing)
+        )
+        let fallbackRow = SubtitleTableRow(
+            id: 8,
+            primaryCueID: nil,
+            displayTitle: "Episode 08",
+            primaryCueText: "fallback",
+            cueGroupTexts: ["fallback"],
+            primaryGroupIndex: 0
+        )
+
+        var cache = SubtitleTableRowHeightCache()
+        _ = cache.lookup(
+            rowIndex: 0,
+            row: base,
+            layoutKey: testLayoutKey(cuesWidth: 640),
+            showsCueGroup: false,
+            styleRevision: 4
+        ) { testRowMeasurement(48) }
+        _ = cache.lookup(
+            rowIndex: 1,
+            row: fallbackRow,
+            layoutKey: testLayoutKey(cuesWidth: 640),
+            showsCueGroup: false,
+            styleRevision: 4
+        ) { testRowMeasurement(72) }
+
+        #expect(cache.cachedMeasurement(rowIndex: 0, primaryCueIdentity: .cue(70))?.height == 48)
+        #expect(cache.cachedMeasurement(rowIndex: 0, primaryCueIdentity: .rowFallback(7)) == nil)
+        #expect(cache.cachedMeasurement(rowIndex: 1, primaryCueIdentity: .rowFallback(8))?.height == 72)
+        #expect(cache.cachedMeasurement(rowIndex: 1, primaryCueIdentity: .cue(8)) == nil)
+
+        #expect(!cache.lookup(
+            rowIndex: 0,
+            row: changedTag,
+            layoutKey: testLayoutKey(cuesWidth: 640),
+            showsCueGroup: false,
+            styleRevision: 4
+        ) { testRowMeasurement(52) }.isCacheHit)
+        #expect(!cache.lookup(
+            rowIndex: 0,
+            row: changedState,
+            layoutKey: testLayoutKey(cuesWidth: 640),
+            showsCueGroup: false,
+            styleRevision: 4
+        ) { testRowMeasurement(56) }.isCacheHit)
+
+        #expect(!containsDisallowedRetainedValues(cache))
+    }
+
+    private func containsDisallowedRetainedValues(_ root: Any) -> Bool {
+        if root is SubtitleTableRow || root is WorkbenchTag || root is SubtitleTableCueState {
+            return true
+        }
+        let mirror = Mirror(reflecting: root)
+        if mirror.displayStyle == .dictionary {
+            for child in mirror.children {
+                if let pair = child.value as? (Any, Any), containsDisallowedRetainedValues(pair.1) {
+                    return true
+                }
+            }
+        }
+        for child in mirror.children {
+            if child.label == "validationDigest", containsAnyString(child.value) {
+                return true
+            }
+            if containsDisallowedRetainedValues(child.value) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private func containsAnyString(_ value: Any) -> Bool {
+        if value is String {
+            return true
+        }
+        return Mirror(reflecting: value).children.contains { containsAnyString($0.value) }
+    }
+
     private func testRowMeasurement(_ height: CGFloat) -> SubtitleTableRowMeasurement {
         SubtitleTableRowMeasurement(height: height, primaryLineCount: 1, extraCueLineCounts: [])
     }
