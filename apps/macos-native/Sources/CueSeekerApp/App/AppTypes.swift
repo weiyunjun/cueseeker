@@ -75,21 +75,6 @@ enum DatabaseMaintenanceStatus: Equatable {
     }
 }
 
-enum SearchFTSVocabularyDiagnosticsStatus: Equatable {
-    case idle
-    case loading
-    case completed(Date)
-    case failed(String)
-
-    var isLoading: Bool {
-        if case .loading = self {
-            return true
-        }
-
-        return false
-    }
-}
-
 enum PlaybackStatus: Equatable {
     case idle
     case opening

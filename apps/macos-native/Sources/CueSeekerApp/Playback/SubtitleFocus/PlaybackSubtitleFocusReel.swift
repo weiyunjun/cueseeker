@@ -8,7 +8,6 @@ struct PlaybackSubtitleFocusReelRepresentable: NSViewRepresentable {
     let selectedOrdinal: Int
     let displayTitle: String
     let contentGeneration: Int
-    let uiProbeScope: String?
     let keyboardNavigationRequest: PlaybackSubtitleFocusKeyboardNavigationRequest?
     let reducesMotion: Bool
     let isInteractionEnabled: Bool
@@ -29,10 +28,6 @@ struct PlaybackSubtitleFocusReelRepresentable: NSViewRepresentable {
     var isCoveredByHigherLayer = false
 
     func makeNSView(context: Context) -> PlaybackSubtitleFocusReelContainerView {
-        UIInvalidationProbe.count(
-            "playback.subtitle_focus.native_make",
-            scope: uiProbeScope
-        )
         let view = PlaybackSubtitleFocusReelContainerView()
         update(view)
         return view
@@ -42,10 +37,6 @@ struct PlaybackSubtitleFocusReelRepresentable: NSViewRepresentable {
         _ nsView: PlaybackSubtitleFocusReelContainerView,
         context: Context
     ) {
-        UIInvalidationProbe.count(
-            "playback.subtitle_focus.native_update",
-            scope: uiProbeScope
-        )
         update(nsView)
     }
 
@@ -57,7 +48,6 @@ struct PlaybackSubtitleFocusReelRepresentable: NSViewRepresentable {
     }
 
     private func update(_ view: PlaybackSubtitleFocusReelContainerView) {
-        view.uiProbeScope = uiProbeScope
         view.onCommitKeyboardNavigation = onCommitKeyboardNavigation
         view.onCommitNativeReelSelection = onCommitNativeReelSelection
         view.onToggleCollageCueSelection = onToggleCollageCueSelection
@@ -92,11 +82,6 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
         let generation: UInt64
     }
 
-    var uiProbeScope: String? {
-        didSet {
-            documentView.uiProbeScope = uiProbeScope
-        }
-    }
     var onCommitKeyboardNavigation: (PlaybackSubtitleFocusKeyboardNavigationRequest) -> Bool = {
         _ in false
     }
@@ -279,14 +264,6 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
            !hasActiveNativeMotion,
            let selectedOrdinal {
             fractionalOrdinal = CGFloat(selectedOrdinal)
-        }
-        if lastViewportSize != .zero,
-           nextViewportSize != lastViewportSize {
-            UIInvalidationProbe.mark(
-                "ACTION playback.subtitle_focus.reflow",
-                scope: uiProbeScope,
-                details: "width=\(nextViewportSize.width) height=\(nextViewportSize.height)"
-            )
         }
         lastViewportSize = nextViewportSize
         scrollView.frame = bounds
@@ -1233,11 +1210,6 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
         else {
             return
         }
-        UIInvalidationProbe.mark(
-            "ACTION playback.subtitle_focus.keyboard_navigation",
-            scope: uiProbeScope,
-            details: "target=\(request.targetOrdinal)"
-        )
         activeKeyboardRequest = request
         activeKeyboardContentGeneration = contentSnapshot?.generation
         documentView.beginNavigationSelection(
@@ -1296,11 +1268,6 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
             }
             resetWheelInteraction(requiresNewGesture: true)
             hasUncommittedScrollbarPreview = false
-            UIInvalidationProbe.mark(
-                "ACTION playback.subtitle_focus.scrollbar_drag",
-                scope: uiProbeScope,
-                details: "phase=began"
-            )
             isScrollbarDragging = true
             onScrollbarDraggingChanged(true)
             setScrollbarMotionActive(true)
@@ -1518,11 +1485,6 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
         else {
             return
         }
-        UIInvalidationProbe.mark(
-            "ACTION playback.subtitle_focus.wheel",
-            scope: uiProbeScope,
-            details: "mode=discrete target=\(targetOrdinal)"
-        )
 
         preciseGestureStartOrdinal = nil
         activeWheelTargetOrdinal = targetOrdinal
@@ -1558,11 +1520,6 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
             activeWheelTargetOrdinal = nil
             activeWheelContentGeneration = nil
             preciseGestureStartOrdinal = currentLayout.nearestOrdinal
-            UIInvalidationProbe.mark(
-                "ACTION playback.subtitle_focus.wheel",
-                scope: uiProbeScope,
-                details: "mode=precise"
-            )
         }
 
         let previousFractionalOrdinal = fractionalOrdinal

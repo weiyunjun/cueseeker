@@ -6,7 +6,6 @@ struct PlaybackCueResultOverlay: View {
     let module: PlaybackOverlayModule
     var contentTopInset = PlaybackSubtitleFocusMetrics.contentInset
     var contentBottomInset = PlaybackSubtitleFocusMetrics.contentInset
-    let uiProbeScope: String?
     let onCopySelectedText: (String) -> Void
     let onSearchSelectedText: (String) -> Void
     let onExecuteAction: (PlaybackSubtitleFocusActionExecution) -> Bool
@@ -35,7 +34,6 @@ struct PlaybackCueResultOverlay: View {
                     windowStore: windowStore,
                     showsCueGroup: cueGroupPresentation.isEnabled,
                     selectedOrdinal: windowStore.selectedOrdinal,
-                    uiProbeScope: uiProbeScope,
                     keyboardNavigationRequest: session.keyboardNavigationRequest,
                     reducesMotion: reduceMotion,
                     isInteractionEnabled: !blocksInteraction,
@@ -141,7 +139,6 @@ struct PlaybackCueResultReelRepresentable: NSViewRepresentable {
     let windowStore: PlaybackCueResultSessionWindowStore
     let showsCueGroup: Bool
     let selectedOrdinal: Int?
-    let uiProbeScope: String?
     let keyboardNavigationRequest: PlaybackSubtitleFocusKeyboardNavigationRequest?
     let reducesMotion: Bool
     let isInteractionEnabled: Bool
@@ -169,10 +166,6 @@ struct PlaybackCueResultReelRepresentable: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> PlaybackSubtitleFocusReelContainerView {
-        UIInvalidationProbe.count(
-            "playback.cue_result.native_make",
-            scope: uiProbeScope
-        )
         let view = PlaybackSubtitleFocusReelContainerView()
         update(view, adapter: context.coordinator.adapter)
         return view
@@ -182,10 +175,6 @@ struct PlaybackCueResultReelRepresentable: NSViewRepresentable {
         _ nsView: PlaybackSubtitleFocusReelContainerView,
         context: Context
     ) {
-        UIInvalidationProbe.count(
-            "playback.cue_result.native_update",
-            scope: uiProbeScope
-        )
         update(nsView, adapter: context.coordinator.adapter)
     }
 
@@ -201,7 +190,6 @@ struct PlaybackCueResultReelRepresentable: NSViewRepresentable {
         adapter: PlaybackCueResultReelAdapter
     ) {
         _ = adapter.setShowsCueGroup(showsCueGroup)
-        view.uiProbeScope = uiProbeScope
         view.onCommitVirtualReelSelection = onCommitSelection
         view.onCopySelectedText = onCopySelectedText
         view.onSearchSelectedText = onSearchSelectedText

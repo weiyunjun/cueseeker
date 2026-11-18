@@ -333,8 +333,7 @@ extension AppCoordinator {
     /// the indexed content has moved. The queue only orders and records.
     func configureLibraryTaskRunners() {
         tasks.runIndex = { [weak self] folders, onProgress in
-            await AppCoordinator.waitForDebugTaskDelay()
-            return try await AppCoordinator.runIndex(
+            try await AppCoordinator.runIndex(
                 folders: folders,
                 isAllFolders: true,
                 onProgress: onProgress,
@@ -342,8 +341,7 @@ extension AppCoordinator {
             )
         }
         tasks.runIndexFolder = { [weak self] folders, onProgress in
-            await AppCoordinator.waitForDebugTaskDelay()
-            return try await AppCoordinator.runIndex(
+            try await AppCoordinator.runIndex(
                 folders: folders,
                 isAllFolders: false,
                 onProgress: onProgress,
@@ -351,14 +349,12 @@ extension AppCoordinator {
             )
         }
         tasks.runAddFolder = { [weak self] folders, onProgress in
-            await AppCoordinator.waitForDebugTaskDelay()
             guard let self, let folder = folders.first else {
                 throw CancellationError()
             }
             return try await self.performFolderAddition(folder, onProgress: onProgress)
         }
         tasks.runRemoveFolder = { [weak self] folder in
-            await AppCoordinator.waitForDebugTaskDelay()
             guard let self else {
                 throw CancellationError()
             }
@@ -413,25 +409,6 @@ extension AppCoordinator {
             return
         }
         tasks.openTaskDetail(id: taskID)
-    }
-
-    /// A Debug build waits the seconds in `CUESEEKER_DEBUG_TASK_DELAY_SECONDS`
-    /// before an Add Folder, Index, Remove Folder, Export to Anki or Rename starts
-    /// its work, so what the task does to an open page can be accepted in the App.
-    /// The take-backs of an unfinished Add Folder call the removal directly and
-    /// never wait (20260925-Feature-Playback Continues When Content Leaves The
-    /// Database, 5; 20260926-Engineering-Debug Delay For Anki Export And Rename).
-    nonisolated static func waitForDebugTaskDelay(
-        environment: [String: String] = ProcessInfo.processInfo.environment
-    ) async {
-        #if DEBUG
-        if let seconds = environment["CUESEEKER_DEBUG_TASK_DELAY_SECONDS"]
-            .flatMap({ Double($0.trimmingCharacters(in: .whitespaces)) }),
-           seconds.isFinite,
-           seconds > 0 {
-            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
-        }
-        #endif
     }
 
     /// Indexes a new root and then adds it to the list. A folder a root
@@ -1028,51 +1005,6 @@ extension AppCoordinator {
         }
     }
 
-    func refreshSearchFTSVocabularyDiagnostics() {
-        guard settings.searchFTSVocabularyDiagnosticsEnabled else {
-            indexing.searchFTSVocabularyDiagnosticsTask?.cancel()
-            indexing.searchFTSVocabularyDiagnosticsTask = nil
-            indexing.searchFTSVocabularyDiagnosticsStatus = .idle
-            return
-        }
-
-        indexing.searchFTSVocabularyDiagnosticsTask?.cancel()
-        guard search.isDatabaseAvailable else {
-            indexing.searchFTSVocabularyDiagnosticsStatus = .failed(L("status.database_not_initialized"))
-            return
-        }
-
-        let query = search.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        let diagnosticsDatabaseURL = databaseURL
-        indexing.searchFTSVocabularyDiagnosticsStatus = .loading
-        indexing.searchFTSVocabularyDiagnosticsTask = Task {
-            do {
-                let diagnostics = try await Task.detached(priority: .utility) {
-                    let database = try SearchDatabase(
-                        path: diagnosticsDatabaseURL,
-                        access: .readWrite
-                    )
-                    return try database.ftsVocabularyDiagnostics(for: query)
-                }.value
-
-                guard !Task.isCancelled else {
-                    return
-                }
-
-                indexing.searchFTSVocabularyDiagnostics = diagnostics
-                indexing.searchFTSVocabularyDiagnosticsStatus = .completed(Date())
-                indexing.searchFTSVocabularyDiagnosticsTask = nil
-            } catch {
-                guard !Task.isCancelled else {
-                    return
-                }
-
-                indexing.searchFTSVocabularyDiagnosticsStatus = .failed(Self.errorMessage(for: error))
-                indexing.searchFTSVocabularyDiagnosticsTask = nil
-            }
-        }
-    }
-
     func requestCompactDatabaseConfirmation() {
         guard canCompactDatabase else {
             return
@@ -1112,11 +1044,6 @@ extension AppCoordinator {
 
         guard !search.isSearching else {
             indexing.databaseMaintenanceStatus = .failed(L("status.search_running"))
-            return
-        }
-
-        guard indexing.searchFTSVocabularyDiagnosticsTask == nil else {
-            indexing.databaseMaintenanceStatus = .failed(L("status.search_diagnostics_loading"))
             return
         }
 
@@ -1219,8 +1146,6 @@ extension AppCoordinator {
         testRecentWatchingTask = nil
         completeLibraryTask?.cancel()
         completeLibraryTask = nil
-        indexing.searchFTSVocabularyDiagnosticsTask?.cancel()
-        indexing.searchFTSVocabularyDiagnosticsTask = nil
 
         if case .loading = library.libraryStatus {
             library.libraryStatus = library.libraryVideos.isEmpty ? .idle : .completed

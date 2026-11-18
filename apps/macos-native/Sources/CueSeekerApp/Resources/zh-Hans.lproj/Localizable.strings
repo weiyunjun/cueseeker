@@ -557,7 +557,6 @@
 "status.folder_removal_running" = "正在移除文件夹";
 "status.compaction_running" = "正在压缩数据库";
 "status.search_running" = "正在搜索";
-"status.search_diagnostics_loading" = "正在加载搜索诊断";
 "status.library_loading" = "正在加载媒体库";
 "status.complete_library_loading" = "正在加载完整媒体库";
 "status.database_not_initialized" = "数据库尚未初始化";

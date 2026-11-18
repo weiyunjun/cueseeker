@@ -61,10 +61,6 @@ private struct WorkbenchExcerptTableContent: View {
     @StateObject private var selectionMenuController = SchemaWorkbenchSelectionMenuController()
 
     var body: some View {
-        let _ = UIInvalidationProbe.count(
-            SubtitleTableProbeSurface.excerpt.counterName("surface_body"),
-            scope: appState.uiProbeScope
-        )
         let textCopySource = tableTextCopySource
         let currentCoverSummary = coverSummary
         SchemaWorkbenchSearchShell(
@@ -96,8 +92,6 @@ private struct WorkbenchExcerptTableContent: View {
             ZStack {
                 SubtitleTableView(
                     tableName: "excerpt",
-                    probeSurface: .excerpt,
-                    probeScope: appState.uiProbeScope,
                     rowCount: rowStore.snapshot.totalRowCount,
                     rowProvider: { rowStore.snapshot.row(at: $0) },
                     rowsVersion: rowStore.snapshot.version,
@@ -665,10 +659,6 @@ private struct WorkbenchExcerptTableContent: View {
     }
 
     private func applyExcerptFacetFilter(_ filter: CueFacetFilter) {
-        UIInvalidationProbe.mark(
-            "ACTION UI.ExcerptFacetFilter.changed",
-            scope: appState.uiProbeScope
-        )
         exitSelectionMode()
         rowSelection.reset()
         persistSelection()
@@ -686,11 +676,6 @@ private struct WorkbenchExcerptTableContent: View {
         else {
             return
         }
-        UIInvalidationProbe.mark(
-            "ACTION UI.ExcerptSortOrder.changed",
-            scope: appState.uiProbeScope,
-            details: "sortOrder=\(sortOrder.rawValue)"
-        )
         exitSelectionMode()
         rowSelection.reset()
         persistSelection()

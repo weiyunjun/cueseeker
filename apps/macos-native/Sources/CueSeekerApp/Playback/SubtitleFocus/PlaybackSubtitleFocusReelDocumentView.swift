@@ -175,7 +175,6 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
         var lastAccess: UInt64
     }
 
-    var uiProbeScope: String?
     var onToggleCollageCueSelection: (Int) -> Void = { _ in }
     /// The text, the cue it came from, and where the menu hangs off inside that
     /// cue. A point in the document is no use on its own: the reel scrolls by
@@ -573,30 +572,15 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
         let changesAvailability = collageCanSelectAnotherCue != canSelectAnotherCue
         let changedCueIDs = (collageSelectedCueIDs ?? [])
             .symmetricDifference(selectedCueIDs ?? [])
-        UIInvalidationProbe.count(
-            "playback.subtitle_focus.collage_selection_update",
-            scope: uiProbeScope,
-            details: "changed=\(changedCueIDs.count)"
-        )
         collageSelectedCueIDs = selectedCueIDs
         collageCanSelectAnotherCue = canSelectAnotherCue
 
         if changesMode {
             clearTextSelection()
             pendingCollageCueOrdinal = nil
-            UIInvalidationProbe.count(
-                "playback.subtitle_focus.collage_full_invalidation",
-                scope: uiProbeScope,
-                details: "reason=mode"
-            )
             resolveLocalPlacementsIfNeeded()
             needsDisplay = true
         } else if changesAvailability {
-            UIInvalidationProbe.count(
-                "playback.subtitle_focus.collage_full_invalidation",
-                scope: uiProbeScope,
-                details: "reason=availability"
-            )
             needsDisplay = true
         } else {
             for placement in placements {
@@ -605,11 +589,6 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
                 else {
                     continue
                 }
-                UIInvalidationProbe.count(
-                    "playback.subtitle_focus.collage_row_invalidation",
-                    scope: uiProbeScope,
-                    details: "ordinal=\(placement.ordinal)"
-                )
                 invalidateRow(placement.ordinal)
             }
         }
@@ -625,11 +604,6 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
         }
         let previousPlacements = placements
         self.layout = layout
-        UIInvalidationProbe.count(
-            "playback.subtitle_focus.layout_update",
-            scope: uiProbeScope,
-            details: "ordinal=\(layout.fractionalOrdinal)"
-        )
         resolveLocalPlacementsIfNeeded()
         if placements != previousPlacements
             || previousViewportSize != layout.viewportSize {
@@ -666,11 +640,6 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
             PlaybackCueTimelineLayout.drawConnector(in: connectorRect)
         }
         for placement in placements where placement.rect.intersects(visibleDirtyRect) {
-            UIInvalidationProbe.count(
-                "playback.subtitle_focus.cue_draw",
-                scope: uiProbeScope,
-                details: "ordinal=\(placement.ordinal)"
-            )
             let isChecked = isCollageCueChecked(at: placement.ordinal)
             let canToggle = !isEditingCollage
                 || isChecked
@@ -1530,8 +1499,7 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
             at: ordinal,
             isSelected: ordinal == selectedOrdinal,
             contentWidth: cueContentWidth(for: layout.contentWidth),
-            viewportHeight: layout.viewportSize.height,
-            uiProbeScope: uiProbeScope
+            viewportHeight: layout.viewportSize.height
         )
     }
 

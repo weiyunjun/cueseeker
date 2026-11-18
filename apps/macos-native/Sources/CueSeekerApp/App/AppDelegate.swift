@@ -72,10 +72,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 ("max_edr_headroom", String(format: "%.2f", maxEDRHeadroom))
             ]
         )
-        AppPerformanceProbe.mark("MARK CueSeeker.applicationDidFinishLaunching")
-        UIInvalidationProbe.markStartup()
-        AppPerformanceProbe.startMainThreadWatchdog()
-        AppPerformanceProbe.startMainRunLoopObserver()
+        DebugInteractionLatencyProbe.startMainRunLoopObserver()
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(showSettingsFromNotification(_:)),

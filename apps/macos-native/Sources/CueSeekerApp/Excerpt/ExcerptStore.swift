@@ -9,7 +9,6 @@ final class ExcerptStore: ObservableObject {
     let databaseURL: URL?
     let database: ExcerptDatabase?
     let coverStorage: ExcerptListCoverStorage
-    let uiProbeScope: String?
     private static let overviewSortOrderUserDefaultsKey = "excerpt_overview_sort_order"
     private var cueContentChangesCancellable: AnyCancellable?
     private var isTableProjectionResponseActive = true
@@ -205,8 +204,7 @@ final class ExcerptStore: ObservableObject {
         userDefaults: UserDefaults? = nil,
         databaseURL: URL? = nil,
         database: ExcerptDatabase? = nil,
-        coverStorage: ExcerptListCoverStorage? = nil,
-        uiProbeScope: String? = nil
+        coverStorage: ExcerptListCoverStorage? = nil
     ) {
         let resolvedCueContentStore = cueContentStore ?? CueContentStore()
         let resolvedUserDefaults = userDefaults ?? ApplicationPersistence.sharedUserDefaults()
@@ -218,7 +216,6 @@ final class ExcerptStore: ObservableObject {
         self.databaseURL = databaseURL
         self.database = database
         self.coverStorage = coverStorage ?? ExcerptListCoverStorage(coverDirectory: defaultCoverDir)
-        self.uiProbeScope = uiProbeScope
         let savedOverviewSortOrder = resolvedUserDefaults.string(
             forKey: Self.overviewSortOrderUserDefaultsKey
         )
@@ -566,9 +563,7 @@ final class ExcerptStore: ObservableObject {
     private func refreshReferencedCueContent(_ change: CueContentStoreChange) {
         tableRowStore.refreshReferencedCueContent(
             change,
-            tableName: "excerpt",
-            probeSurface: .excerpt,
-            probeScope: uiProbeScope
+            tableName: "excerpt"
         )
     }
 
@@ -590,9 +585,7 @@ final class ExcerptStore: ObservableObject {
         tableRowStore.updateResidentExcerptRelations(
             [],
             cueContentProvider: { _ in nil },
-            tableName: tableName,
-            probeSurface: .excerpt,
-            probeScope: uiProbeScope
+            tableName: tableName
         )
     }
 
@@ -761,9 +754,7 @@ final class ExcerptStore: ObservableObject {
         }
         tableRowStore.removeResidentExcerpts(
             ids: ids,
-            tableName: "excerpt",
-            probeSurface: .excerpt,
-            probeScope: uiProbeScope
+            tableName: "excerpt"
         )
     }
 

@@ -10,18 +10,15 @@ final class CueGroupPresentationStore: ObservableObject {
 
     private let userDefaults: UserDefaults
     private let userDefaultsKey: String
-    private let uiProbeScope: String
 
     init(
         isEnabled: Bool,
         userDefaults: UserDefaults,
-        userDefaultsKey: String,
-        uiProbeScope: String
+        userDefaultsKey: String
     ) {
         self.isEnabled = isEnabled
         self.userDefaults = userDefaults
         self.userDefaultsKey = userDefaultsKey
-        self.uiProbeScope = uiProbeScope
     }
 
     func set(_ isEnabled: Bool) {
@@ -33,14 +30,6 @@ final class CueGroupPresentationStore: ObservableObject {
     }
 
     func setFromUser(_ isEnabled: Bool) {
-        guard self.isEnabled != isEnabled else {
-            return
-        }
-        UIInvalidationProbe.mark(
-            "ACTION UI.ShowCueGroup.changed",
-            scope: uiProbeScope,
-            details: "enabled=\(isEnabled)"
-        )
         set(isEnabled)
     }
 }
@@ -96,7 +85,6 @@ final class SettingsStore: ObservableObject {
     private static let autoPauseAfterCueFinishesEnabledKey = "autoPauseAfterCueFinishesEnabled"
     private static let autoSwitchToNextCuesInPlaylistEnabledKey = "autoSwitchToNextCuesInPlaylistEnabled"
     private static let autoPlayCueSequenceGapMillisecondsKey = "autoPlayCueSequenceGapMilliseconds"
-    private static let searchFTSVocabularyDiagnosticsEnabledKey = "searchFTSVocabularyDiagnosticsEnabled"
     private static let urlSchemePlayFirstSearchResultEnabledKey = "urlSchemePlayFirstSearchResultEnabled"
     private static let srtSubtitleStyleKey = "srtSubtitleStyle"
     static let autoSwitchCueSequenceGapDefaultMilliseconds = 500
@@ -186,15 +174,6 @@ final class SettingsStore: ObservableObject {
         }
     }
 
-    @Published var searchFTSVocabularyDiagnosticsEnabled: Bool {
-        didSet {
-            userDefaults.set(
-                searchFTSVocabularyDiagnosticsEnabled,
-                forKey: Self.searchFTSVocabularyDiagnosticsEnabledKey
-            )
-        }
-    }
-
     @Published var urlSchemePlayFirstSearchResultEnabled: Bool {
         didSet {
             userDefaults.set(
@@ -219,10 +198,7 @@ final class SettingsStore: ObservableObject {
 
     private let userDefaults: UserDefaults
 
-    init(
-        userDefaults: UserDefaults,
-        uiProbeScope: String = UUID().uuidString
-    ) {
+    init(userDefaults: UserDefaults) {
         self.userDefaults = userDefaults
         let hasStoredAutoPausePreference = userDefaults.object(
             forKey: Self.autoPauseAfterCueFinishesEnabledKey
@@ -269,14 +245,12 @@ final class SettingsStore: ObservableObject {
             Self.showCueGroupKey: false,
             Self.playbackDecodeModeKey: PlaybackDecodeMode.auto.rawValue,
             Self.autoPlayCueSequenceGapMillisecondsKey: Self.autoSwitchCueSequenceGapDefaultMilliseconds,
-            Self.searchFTSVocabularyDiagnosticsEnabledKey: true,
             Self.urlSchemePlayFirstSearchResultEnabledKey: false
         ])
         self.cueGroupPresentation = CueGroupPresentationStore(
             isEnabled: userDefaults.bool(forKey: Self.showCueGroupKey),
             userDefaults: userDefaults,
-            userDefaultsKey: Self.showCueGroupKey,
-            uiProbeScope: uiProbeScope
+            userDefaultsKey: Self.showCueGroupKey
         )
         self.localization = AppLocalizationStore(
             language: Self.loadAppLanguage(from: userDefaults),
@@ -302,9 +276,6 @@ final class SettingsStore: ObservableObject {
         self.srtSubtitleStyle = userDefaults.data(forKey: Self.srtSubtitleStyleKey)
             .flatMap { try? JSONDecoder().decode(SRTSubtitleStyle.self, from: $0) }
             ?? SRTSubtitleStyle()
-        self.searchFTSVocabularyDiagnosticsEnabled = userDefaults.bool(
-            forKey: Self.searchFTSVocabularyDiagnosticsEnabledKey
-        )
         self.urlSchemePlayFirstSearchResultEnabled = userDefaults.bool(
             forKey: Self.urlSchemePlayFirstSearchResultEnabledKey
         )

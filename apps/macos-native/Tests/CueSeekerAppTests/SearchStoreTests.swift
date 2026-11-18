@@ -342,8 +342,6 @@ func liveSearchUsesLatestInputAndClearsWithoutSubmit() async throws {
 
     #expect(alphaTask.isCancelled)
     #expect(app.search.searchQuery == "beta")
-    #expect(app.search.activePerformanceRun?.query == "beta")
-    #expect(app.search.activePerformanceRun?.debounce == true)
 
     await betaTask.value
 

@@ -109,11 +109,6 @@ extension SubtitleTableView.Coordinator {
             let rowRect = rectForRow(row, width: documentView.bounds.width)
             guard rowRect.intersects(viewportDirtyRect) else { continue }
             drawnRowCount += 1
-            UIInvalidationProbe.count(
-                probeSurface.counterName("dynamic_row_draw"),
-                scope: probeScope,
-                details: "table=\(tableName) row=\(row)"
-            )
             drawRowBackground(row: row, rect: rowRect)
             drawCellTexts(row: row, rowRect: rowRect)
         }
@@ -1108,11 +1103,6 @@ extension SubtitleTableView.Coordinator {
             styleRevision: SubtitleTableCueGeometry.styleRevision
         ) {
             measurementComputeCount += 1
-            UIInvalidationProbe.count(
-                probeSurface.counterName("dynamic_row_measurement"),
-                scope: probeScope,
-                details: "table=\(tableName) row=\(row)"
-            )
             return rowMeasurement(
                 for: model,
                 documentWidth: documentWidth,

@@ -26,18 +26,12 @@ private struct ContentRootView: View {
     @EnvironmentObject private var layoutState: WorkbenchLayoutState
 
     var body: some View {
-        AppPerformanceProbe.measure("ContentView.body", thresholdMilliseconds: 4) {
-            UIInvalidationProbe.count(
-                "UI.ContentView.body",
-                scope: appState.uiProbeScope
-            )
+        let isPlaybackFullscreen = fullscreenManager.isFullscreen
+        let hidesWorkbenchChrome = isPlaybackFullscreen
+            || ((playbackRouteVisibility.hasPlaybackSelection || appState.hasPlaybackSelection)
+                && playbackRouteVisibility.isPlaybackSurfaceExpanded)
 
-            let isPlaybackFullscreen = fullscreenManager.isFullscreen
-            let hidesWorkbenchChrome = isPlaybackFullscreen
-                || ((playbackRouteVisibility.hasPlaybackSelection || appState.hasPlaybackSelection)
-                    && playbackRouteVisibility.isPlaybackSurfaceExpanded)
-
-            return GeometryReader { geometry in
+        GeometryReader { geometry in
                 let isCompactWindow = AppShellLayout.isCompactWindow(width: geometry.size.width)
                 let isWorkbenchDockedSidebarVisible = !isCompactWindow
                     && layoutState.isSidebarVisible
@@ -142,11 +136,9 @@ private struct ContentRootView: View {
                     )
                 }
             }
-            .ignoresSafeArea(.container, edges: .top)
-            .frame(minWidth: AppShellLayout.minimumWindowWidth, minHeight: AppShellLayout.minimumWindowHeight)
-            .opensWithoutFocus()
-            .background(LayoutPerformanceProbe(name: "ContentView.layout"))
-        }
+        .ignoresSafeArea(.container, edges: .top)
+        .frame(minWidth: AppShellLayout.minimumWindowWidth, minHeight: AppShellLayout.minimumWindowHeight)
+        .opensWithoutFocus()
     }
 
     @ViewBuilder
@@ -562,12 +554,7 @@ struct AppTopBar: View {
     @EnvironmentObject private var localization: AppLocalizationStore
 
     var body: some View {
-        UIInvalidationProbe.count(
-            "UI.AppTopBar.body",
-            scope: appState.uiProbeScope
-        )
-
-        return AppTopbarLayout(
+        AppTopbarLayout(
             isDockedSidebarVisible: isDockedSidebarVisible,
             isOverlaySidebarVisible: isOverlaySidebarVisible,
             isAppFullscreen: layoutState.isAppFullscreen,
@@ -819,13 +806,7 @@ private struct AppSidebar: View {
     @EnvironmentObject private var localization: AppLocalizationStore
 
     var body: some View {
-        UIInvalidationProbe.count(
-            "UI.AppSidebar.body",
-            scope: appState.uiProbeScope,
-            details: "selection=\(routeState.panelMode.rawValue)"
-        )
-
-        return VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 0) {
             AppSidebarNavigationItem(
                 mode: .search,
                 isSelected: routeState.panelMode == .search,
@@ -888,7 +869,6 @@ private struct AppSidebar: View {
         .padding(.bottom, WorkbenchControlMetrics.redesignAppSidebarVerticalPadding)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(WorkbenchRedesignColors.appSidebarBg)
-        .background(LayoutPerformanceProbe(name: "AppSidebar.layout"))
         // The Sidebar no longer lists the Excerpt lists, but this is still the
         // earliest place the overview is loaded, and the Excerpt table's
         // move-to-list destinations read it without loading it themselves.

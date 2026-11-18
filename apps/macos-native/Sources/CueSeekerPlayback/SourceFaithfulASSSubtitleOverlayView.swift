@@ -985,17 +985,15 @@ final class SourceFaithfulASSSubtitleOverlayView: NSView {
     override func layout() {
         super.layout()
 
-        PlaybackPerformanceProbe.measure("SourceFaithfulASSSubtitleOverlayView.layout", thresholdMilliseconds: 8) {
-            subtitleContainerLayer.frame = bounds
-            if let displayedFrame {
-                updatePresentationLayout(
-                    for: displayedFrame,
-                    layoutVideoSize: displayedVideoSize ?? videoSize,
-                    layoutFormat: displayedSourceFormat ?? source?.format
-                )
-            } else if !defersLayerPresentation, let renderedFrame {
-                updatePresentationLayout(for: renderedFrame)
-            }
+        subtitleContainerLayer.frame = bounds
+        if let displayedFrame {
+            updatePresentationLayout(
+                for: displayedFrame,
+                layoutVideoSize: displayedVideoSize ?? videoSize,
+                layoutFormat: displayedSourceFormat ?? source?.format
+            )
+        } else if !defersLayerPresentation, let renderedFrame {
+            updatePresentationLayout(for: renderedFrame)
         }
     }
 
@@ -1413,79 +1411,71 @@ final class SourceFaithfulASSSubtitleOverlayView: NSView {
     }
 
     private func reloadRendererIfPossible() {
-        PlaybackPerformanceProbe.measure("SourceFaithfulASSSubtitleOverlayView.reloadRendererIfPossible", thresholdMilliseconds: 8) {
-            guard let source else {
-                return
-            }
-
-            isRendererReady = false
-            clearPresentationState()
-            replaceRendererWorker()
-
-            guard let renderSize = renderFrameSize() else {
-                loadFailedForCurrentSource = false
-                failureMessage = "ASS renderer is waiting for a valid video size."
-                if !defersLayerPresentation {
-                    cancelPendingTelemetry()
-                }
-                needsDisplay = true
-                return
-            }
-
-            loadFailedForCurrentSource = false
-            failureMessage = nil
-            needsDisplay = true
-            currentLoadStartedAt = CACurrentMediaTime()
-
-            let loadGeneration = rendererWorker.load(
-                source: source,
-                frameWidth: renderSize.width,
-                frameHeight: renderSize.height
-            ) { [weak self] returnedGeneration, result in
-                let scheduledAt = PlaybackPerformanceProbe.now()
-                DispatchQueue.main.async(execute: {
-                    PlaybackPerformanceProbe.logElapsed(
-                        "SourceFaithfulASSSubtitleOverlayView.loadCompletion.mainDelay",
-                        since: scheduledAt,
-                        thresholdMilliseconds: 50
-                    )
-                    guard let self, self.generation == returnedGeneration else {
-                        return
-                    }
-
-                    switch result {
-                    case .success:
-                        self.isRendererReady = true
-                        self.failureMessage = nil
-                        if var pending = self.pendingTelemetryRender,
-                           pending.awaitingLoadCompletion {
-                            if pending.attempt.isCancelled {
-                                self.pendingTelemetryRender = nil
-                            } else {
-                                let prepFinishedAt = CACurrentMediaTime()
-                                pending.attempt.markPrepFinished(at: prepFinishedAt)
-                                pending.awaitingLoadCompletion = false
-                                pending.targetTimestampMilliseconds = max(0, self.currentTimeMilliseconds)
-                                pending.minCompletingRenderSequence = self.nextRenderSequence &+ 1
-                                self.pendingTelemetryRender = pending
-                            }
-                        }
-                        self.requestRender(force: true)
-                    case .failure(let error):
-                        self.cancelPendingTelemetry()
-                        self.isRendererReady = false
-                        self.loadFailedForCurrentSource = true
-                        self.renderedFrame = nil
-                        self.failureMessage = error.message
-                        self.onRenderingFailure?(error.message)
-                        self.onSourceLoadFailure?(source.url)
-                        self.needsDisplay = true
-                    }
-                })
-            }
-            rendererLoadCountForTesting += 1
-            generation = loadGeneration
+        guard let source else {
+            return
         }
+
+        isRendererReady = false
+        clearPresentationState()
+        replaceRendererWorker()
+
+        guard let renderSize = renderFrameSize() else {
+            loadFailedForCurrentSource = false
+            failureMessage = "ASS renderer is waiting for a valid video size."
+            if !defersLayerPresentation {
+                cancelPendingTelemetry()
+            }
+            needsDisplay = true
+            return
+        }
+
+        loadFailedForCurrentSource = false
+        failureMessage = nil
+        needsDisplay = true
+        currentLoadStartedAt = CACurrentMediaTime()
+
+        let loadGeneration = rendererWorker.load(
+            source: source,
+            frameWidth: renderSize.width,
+            frameHeight: renderSize.height
+        ) { [weak self] returnedGeneration, result in
+            DispatchQueue.main.async(execute: {
+                guard let self, self.generation == returnedGeneration else {
+                    return
+                }
+
+                switch result {
+                case .success:
+                    self.isRendererReady = true
+                    self.failureMessage = nil
+                    if var pending = self.pendingTelemetryRender,
+                       pending.awaitingLoadCompletion {
+                        if pending.attempt.isCancelled {
+                            self.pendingTelemetryRender = nil
+                        } else {
+                            let prepFinishedAt = CACurrentMediaTime()
+                            pending.attempt.markPrepFinished(at: prepFinishedAt)
+                            pending.awaitingLoadCompletion = false
+                            pending.targetTimestampMilliseconds = max(0, self.currentTimeMilliseconds)
+                            pending.minCompletingRenderSequence = self.nextRenderSequence &+ 1
+                            self.pendingTelemetryRender = pending
+                        }
+                    }
+                    self.requestRender(force: true)
+                case .failure(let error):
+                    self.cancelPendingTelemetry()
+                    self.isRendererReady = false
+                    self.loadFailedForCurrentSource = true
+                    self.renderedFrame = nil
+                    self.failureMessage = error.message
+                    self.onRenderingFailure?(error.message)
+                    self.onSourceLoadFailure?(source.url)
+                    self.needsDisplay = true
+                }
+            })
+        }
+        rendererLoadCountForTesting += 1
+        generation = loadGeneration
     }
 
     private func rendererMatchesSource(_ nextSource: PlaybackSubtitleSource?) -> Bool {
@@ -1609,13 +1599,7 @@ final class SourceFaithfulASSSubtitleOverlayView: NSView {
             generation: generation,
             timestampMilliseconds: timestampMilliseconds
         ) { [weak self] returnedGeneration, result in
-            let scheduledAt = PlaybackPerformanceProbe.now()
             DispatchQueue.main.async(execute: {
-                PlaybackPerformanceProbe.logElapsed(
-                    "SourceFaithfulASSSubtitleOverlayView.renderCompletion.mainDelay",
-                    since: scheduledAt,
-                    thresholdMilliseconds: 50
-                )
                 guard let self, self.generation == returnedGeneration else {
                     return
                 }
@@ -1773,50 +1757,48 @@ final class SourceFaithfulASSSubtitleOverlayView: NSView {
         _ frame: ASSSparseFrame,
         precomputedImage: CGImage?
     ) {
-        PlaybackPerformanceProbe.measure("SourceFaithfulASSSubtitleOverlayView.updatePresentation", thresholdMilliseconds: 8) {
-            guard frame.frameWidth > 0, frame.frameHeight > 0 else {
-                clearSubtitleLayers()
-                return
-            }
-
-            subtitleContainerLayer.isHidden = !areSubtitlesVisible
-
-            let resolvedImage = precomputedImage ?? frame.surface.flatMap { makeImage(from: $0) }
-            guard frame.surface != nil, let surfaceImage = resolvedImage else {
-                clearSubtitleLayers()
-                return
-            }
-
-            let surfaceLayer: CALayer
-            if let existingLayer = subtitleSurfaceLayer {
-                surfaceLayer = existingLayer
-            } else {
-                let newLayer = CALayer()
-                newLayer.contentsGravity = .resize
-                newLayer.magnificationFilter = .linear
-                newLayer.minificationFilter = .linear
-                newLayer.actions = [
-                    "contents": NSNull(),
-                    "position": NSNull(),
-                    "bounds": NSNull(),
-                    "frame": NSNull()
-                ]
-                subtitleContainerLayer.addSublayer(newLayer)
-                subtitleSurfaceLayer = newLayer
-                surfaceLayer = newLayer
-            }
-            surfaceLayer.contents = surfaceImage
-            surfaceLayer.contentsScale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
-            displayedFrame = frame
-            displayedVideoSize = videoSize
-            displayedSourceFormat = source?.format
-
-            updatePresentationLayout(
-                for: frame,
-                layoutVideoSize: displayedVideoSize,
-                layoutFormat: displayedSourceFormat
-            )
+        guard frame.frameWidth > 0, frame.frameHeight > 0 else {
+            clearSubtitleLayers()
+            return
         }
+
+        subtitleContainerLayer.isHidden = !areSubtitlesVisible
+
+        let resolvedImage = precomputedImage ?? frame.surface.flatMap { makeImage(from: $0) }
+        guard frame.surface != nil, let surfaceImage = resolvedImage else {
+            clearSubtitleLayers()
+            return
+        }
+
+        let surfaceLayer: CALayer
+        if let existingLayer = subtitleSurfaceLayer {
+            surfaceLayer = existingLayer
+        } else {
+            let newLayer = CALayer()
+            newLayer.contentsGravity = .resize
+            newLayer.magnificationFilter = .linear
+            newLayer.minificationFilter = .linear
+            newLayer.actions = [
+                "contents": NSNull(),
+                "position": NSNull(),
+                "bounds": NSNull(),
+                "frame": NSNull()
+            ]
+            subtitleContainerLayer.addSublayer(newLayer)
+            subtitleSurfaceLayer = newLayer
+            surfaceLayer = newLayer
+        }
+        surfaceLayer.contents = surfaceImage
+        surfaceLayer.contentsScale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+        displayedFrame = frame
+        displayedVideoSize = videoSize
+        displayedSourceFormat = source?.format
+
+        updatePresentationLayout(
+            for: frame,
+            layoutVideoSize: displayedVideoSize,
+            layoutFormat: displayedSourceFormat
+        )
     }
 
     private func updatePresentationLayout(for renderedFrame: ASSRenderedFrame) {

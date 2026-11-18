@@ -324,7 +324,6 @@ struct CueFacetFilterDialog: View {
 
     var body: some View {
         let _ = languageRevision
-        let _ = UIInvalidationProbe.count("UI.FilterDialog.body")
         let sections = CueFacetSection.sections(
             counts: counts,
             availableLanguages: availableLanguages,

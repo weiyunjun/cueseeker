@@ -233,9 +233,7 @@ struct FileRouteNavigationTests {
             defaults.removePersistentDomainAndPlist(forName: suiteName)
             statusDefaults.removePersistentDomainAndPlist(forName: statusSuite)
         }
-        let settings = SettingsStore(userDefaults: defaults)
-
-        let store = IndexingStore(userDefaults: defaults, settings: settings)
+        let store = IndexingStore(userDefaults: defaults)
         #expect(store.lastUpdatedDate == nil)
         #expect(store.lastIndexedDate == nil)
 
@@ -245,12 +243,12 @@ struct FileRouteNavigationTests {
         #expect(store.lastIndexedDate == now)
 
         // Rehydration test
-        let restoredStore = IndexingStore(userDefaults: defaults, settings: settings)
+        let restoredStore = IndexingStore(userDefaults: defaults)
         #expect(restoredStore.lastUpdatedDate == now)
         #expect(restoredStore.lastIndexedDate == now)
 
         // Status transition test
-        let newStore = IndexingStore(userDefaults: statusDefaults, settings: settings)
+        let newStore = IndexingStore(userDefaults: statusDefaults)
         #expect(newStore.lastUpdatedDate == nil)
         newStore.indexingStatus = .completedAll(folderCount: 1, SubtitleIndexingResult())
         #expect(newStore.lastUpdatedDate != nil)
@@ -261,8 +259,7 @@ struct FileRouteNavigationTests {
         let suiteName = "DatabaseOperationNotices-\(UUID().uuidString)"
         let defaults = UserDefaults.temporary(suiteName: suiteName)!
         defer { defaults.removePersistentDomainAndPlist(forName: suiteName) }
-        let settings = SettingsStore(userDefaults: defaults)
-        let store = IndexingStore(userDefaults: defaults, settings: settings)
+        let store = IndexingStore(userDefaults: defaults)
 
         let testFolder = URL(fileURLWithPath: "/Volumes/Media/Anime")
 

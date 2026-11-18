@@ -1840,7 +1840,6 @@ public final class PlaybackRenderContainerView: NSView {
 
     init() {
         super.init(frame: .zero)
-        PlaybackPerformanceProbe.countUI("UI.PlaybackRenderContainer.created")
         wantsLayer = true
         layer?.backgroundColor = NSColor.black.cgColor
     }
@@ -1867,7 +1866,7 @@ public final class PlaybackRenderContainerView: NSView {
     public override func layout() {
         super.layout()
 
-        synchronizeAttachedRenderFrames(logName: "PlaybackRenderContainerView.layout")
+        synchronizeAttachedRenderFrames()
     }
 
     fileprivate func prepareStagedSubtitlePresentation(
@@ -2520,26 +2519,24 @@ public final class PlaybackRenderContainerView: NSView {
         }
     }
 
-    private func synchronizeAttachedRenderFrames(logName: String) {
-        PlaybackPerformanceProbe.measure(logName, thresholdMilliseconds: 8) {
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            if let attachedView {
-                attachedView.frame = bounds
-                attachedView.needsLayout = true
-                attachedView.layoutSubtreeIfNeeded()
-            }
-            if let sourceFaithfulASSOverlayView {
-                sourceFaithfulASSOverlayView.frame = bounds
-                sourceFaithfulASSOverlayView.needsLayout = true
-                sourceFaithfulASSOverlayView.layoutSubtreeIfNeeded()
-            }
-            if let srtSubtitleOverlayView {
-                srtSubtitleOverlayView.frame = bounds
-                srtSubtitleOverlayView.needsLayout = true
-                srtSubtitleOverlayView.layoutSubtreeIfNeeded()
-            }
-            CATransaction.commit()
+    private func synchronizeAttachedRenderFrames() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if let attachedView {
+            attachedView.frame = bounds
+            attachedView.needsLayout = true
+            attachedView.layoutSubtreeIfNeeded()
         }
+        if let sourceFaithfulASSOverlayView {
+            sourceFaithfulASSOverlayView.frame = bounds
+            sourceFaithfulASSOverlayView.needsLayout = true
+            sourceFaithfulASSOverlayView.layoutSubtreeIfNeeded()
+        }
+        if let srtSubtitleOverlayView {
+            srtSubtitleOverlayView.frame = bounds
+            srtSubtitleOverlayView.needsLayout = true
+            srtSubtitleOverlayView.layoutSubtreeIfNeeded()
+        }
+        CATransaction.commit()
     }
 }

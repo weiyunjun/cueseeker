@@ -12,24 +12,18 @@ struct PlaybackCollagePreviewPane: View {
     @Environment(\.interfaceLayerContext) private var layerContext
     @ObservedObject var store: PlaybackCollagePreviewStore
     var isEmpty: Bool = false
-    let uiProbeScope: String?
     /// A click on a group's strip, with the reel ordinal of the first cue of
     /// the group drawn there.
     var onJumpToCue: (Int) -> Void = { _ in }
 
     var body: some View {
-        let _ = UIInvalidationProbe.count(
-            "UI.PlaybackCollagePreviewPane.body",
-            scope: uiProbeScope
-        )
         ZStack {
             PlaybackCollagePreviewImageScrollView(
                 image: store.image,
                 segments: store.segments,
                 isInteractionEnabled: !layerContext.isFrozen && !isEmpty,
                 interfaceLayers: interfaceLayers,
-                onJumpToCue: onJumpToCue,
-                uiProbeScope: uiProbeScope
+                onJumpToCue: onJumpToCue
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .opacity(isEmpty ? 0 : 1)
@@ -53,13 +47,8 @@ struct PlaybackCollagePreviewImageScrollView: NSViewRepresentable {
     let isInteractionEnabled: Bool
     var interfaceLayers: InterfaceLayerRegistry? = nil
     let onJumpToCue: (Int) -> Void
-    let uiProbeScope: String?
 
     func makeNSView(context: Context) -> PlaybackCollagePreviewScrollContainerView {
-        UIInvalidationProbe.count(
-            "playback.collage_preview.native_make",
-            scope: uiProbeScope
-        )
         let view = PlaybackCollagePreviewScrollContainerView()
         configure(view)
         return view
@@ -69,10 +58,6 @@ struct PlaybackCollagePreviewImageScrollView: NSViewRepresentable {
         _ nsView: PlaybackCollagePreviewScrollContainerView,
         context: Context
     ) {
-        UIInvalidationProbe.count(
-            "playback.collage_preview.native_update",
-            scope: uiProbeScope
-        )
         configure(nsView)
     }
 

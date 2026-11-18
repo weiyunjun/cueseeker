@@ -611,10 +611,6 @@ extension AppCoordinator {
         if playback.playbackStatus != .opening {
             playback.playbackStatus = .opening
         }
-        UIInvalidationProbe.mark(
-            "ACTION UI.Excerpt.opened",
-            details: "time=\(String(format: "%.2f", Double(excerpt.startMilliseconds) / 1000.0))"
-        )
         preparePlaybackKeyboardFocus(wasPlaybackPageVisible: wasPlaybackPageVisible)
 
         let validScopeIDs: [Int64]?

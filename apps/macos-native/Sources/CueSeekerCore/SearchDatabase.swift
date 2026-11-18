@@ -55,7 +55,6 @@ public final class SearchDatabase: @unchecked Sendable {
         filterSet: SubtitleSearchFilterSet = SubtitleSearchFilterSet(),
         facetFilter: CueFacetFilter = CueFacetFilter()
     ) throws -> Int {
-        let emitter = SearchDiagnosticEmitter(sink: nil)
         guard let scope = resolveSearchPageScope(
             query: query,
             appliedCursor: .start,
@@ -63,8 +62,7 @@ public final class SearchDatabase: @unchecked Sendable {
             subtitlePath: subtitlePath,
             languageFilter: languageFilter,
             watchStateFilter: watchStateFilter,
-            filterSet: filterSet,
-            emitter: emitter
+            filterSet: filterSet
         ) else {
             return 0
         }
@@ -182,7 +180,6 @@ public final class SearchDatabase: @unchecked Sendable {
         filterSet: SubtitleSearchFilterSet = SubtitleSearchFilterSet(),
         facetFilter: CueFacetFilter = CueFacetFilter(),
         sortOrder: SearchSortOrder = .default,
-        diagnostics: SubtitleSearchDiagnosticSink? = nil,
         progress: SubtitleSearchProgressSink? = nil,
         mode: SubtitleSearchPageMode = .exact
     ) throws -> SubtitleSearchPage {
@@ -197,7 +194,6 @@ public final class SearchDatabase: @unchecked Sendable {
             filterSet: filterSet,
             facetFilter: facetFilter,
             sortOrder: sortOrder,
-            diagnostics: diagnostics,
             progress: progress,
             mode: mode
         )
@@ -214,7 +210,6 @@ public final class SearchDatabase: @unchecked Sendable {
         filterSet: SubtitleSearchFilterSet = SubtitleSearchFilterSet(),
         facetFilter: CueFacetFilter = CueFacetFilter(),
         sortOrder: SearchSortOrder = .default,
-        diagnostics: SubtitleSearchDiagnosticSink? = nil,
         progress: SubtitleSearchProgressSink? = nil
     ) throws -> SubtitleSearchPage {
         try searchPage(
@@ -228,7 +223,6 @@ public final class SearchDatabase: @unchecked Sendable {
             filterSet: filterSet,
             facetFilter: facetFilter,
             sortOrder: sortOrder,
-            diagnostics: diagnostics,
             progress: progress,
             mode: .visibleWindow
         )
@@ -521,14 +515,11 @@ public final class SearchDatabase: @unchecked Sendable {
         filterSet: SubtitleSearchFilterSet = SubtitleSearchFilterSet(),
         facetFilter: CueFacetFilter = CueFacetFilter(),
         sortOrder: SearchSortOrder = .default,
-        diagnostics: SubtitleSearchDiagnosticSink? = nil,
         progress: SubtitleSearchProgressSink? = nil,
         mode: SubtitleSearchPageMode = .exact
     ) throws -> SubtitleSearchPage {
         try Task.checkCancellation()
-        let searchPageStart = Self.diagnosticNow()
         let appliedCursor = cursor ?? .start
-        let emitter = SearchDiagnosticEmitter(sink: diagnostics)
 
         guard let scope = resolveSearchPageScope(
             query: query,
@@ -537,8 +528,7 @@ public final class SearchDatabase: @unchecked Sendable {
             subtitlePath: subtitlePath,
             languageFilter: languageFilter,
             watchStateFilter: watchStateFilter,
-            filterSet: filterSet,
-            emitter: emitter
+            filterSet: filterSet
         ) else {
             return Self.emptySearchPage(appliedCursor: appliedCursor, mode: mode)
         }
@@ -552,8 +542,7 @@ public final class SearchDatabase: @unchecked Sendable {
                     watchStateFilter: watchStateFilter,
                     filterSet: filterSet,
                     facetFilter: facetFilter,
-                    mode: mode,
-                    emitter: emitter
+                    mode: mode
                 )
 
                 var scanState = try scanSearchCandidateBatches(
@@ -564,9 +553,7 @@ public final class SearchDatabase: @unchecked Sendable {
                     facetFilter: facetFilter,
                     sortOrder: sortOrder,
                     mode: mode,
-                    searchPageStart: searchPageStart,
-                    progress: progress,
-                    emitter: emitter
+                    progress: progress
                 )
 
                 try scanState.applyCharacterCountSortIfNeeded(
@@ -582,9 +569,7 @@ public final class SearchDatabase: @unchecked Sendable {
                         from: scanState,
                         scope: scope,
                         limit: limit,
-                        mode: mode,
-                        searchPageStart: searchPageStart,
-                        emitter: emitter
+                        mode: mode
                     )
                 }
 
@@ -593,42 +578,14 @@ public final class SearchDatabase: @unchecked Sendable {
                     scope: scope,
                     limit: limit,
                     mode: mode,
-                    hasProgressSink: progress != nil,
-                    searchPageStart: searchPageStart,
-                    emitter: emitter
+                    hasProgressSink: progress != nil
                 )
             }
         } catch {
-            emitter.emit(
-                "failed",
-                since: searchPageStart,
-                fields: [.init("error", error.localizedDescription)]
-            )
             if Self.isFTSSyntaxError(error) {
                 return Self.emptySearchPage(appliedCursor: appliedCursor, mode: mode)
             }
             throw error
-        }
-    }
-
-    private struct SearchDiagnosticEmitter {
-        let sink: SubtitleSearchDiagnosticSink?
-
-        func emit(
-            _ name: String,
-            since start: UInt64,
-            fields: [SubtitleSearchDiagnosticField] = []
-        ) {
-            sink?(
-                SubtitleSearchDiagnosticEvent(
-                    name: name,
-                    phaseMilliseconds: SearchDatabase.diagnosticMilliseconds(
-                        between: start,
-                        and: SearchDatabase.diagnosticNow()
-                    ),
-                    fields: fields
-                )
-            )
         }
     }
 
@@ -817,9 +774,7 @@ public final class SearchDatabase: @unchecked Sendable {
             mode: SubtitleSearchPageMode,
             sortOrder: SearchSortOrder,
             isLastCandidateBatch: Bool,
-            searchPageStart: UInt64,
-            progress: SubtitleSearchProgressSink?,
-            emitter: SearchDiagnosticEmitter
+            progress: SubtitleSearchProgressSink?
         ) {
             guard mode == .exact,
                   sortOrder == .default,
@@ -847,16 +802,6 @@ public final class SearchDatabase: @unchecked Sendable {
             )
             publishedProgressResultCount = resultCueIDs.count
             pendingProgressResults.removeAll(keepingCapacity: true)
-            emitter.emit(
-                "count_progress",
-                since: searchPageStart,
-                fields: [
-                    .init("countState", countSnapshot.state.rawValue),
-                    .init("knownResultCount", countSnapshot.knownResultCount),
-                    .init("knownFileCount", countSnapshot.knownFileCount),
-                    .init("summaries", progressSummaries.count)
-                ]
-            )
         }
 
         mutating func applyCharacterCountSortIfNeeded(
@@ -926,28 +871,15 @@ public final class SearchDatabase: @unchecked Sendable {
         subtitlePath: String?,
         languageFilter: SubtitleSearchLanguageFilter,
         watchStateFilter: SubtitleSearchWatchStateFilter,
-        filterSet: SubtitleSearchFilterSet,
-        emitter: SearchDiagnosticEmitter
+        filterSet: SubtitleSearchFilterSet
     ) -> SearchPageScope? {
-        let planStart = Self.diagnosticNow()
         guard let plan = SearchQueryPlanner.plan(for: query) else {
-            emitter.emit("query_plan_empty", since: planStart)
             return nil
         }
-        emitter.emit(
-            "query_plan",
-            since: planStart,
-            fields: [
-                .init("ftsQueryLength", plan.ftsQuery.count),
-                .init("lineRule", SearchQueryPlanner.matchRuleName(plan.lineMatchRule))
-            ]
-        )
 
-        let scopeStart = Self.diagnosticNow()
         let offset = appliedCursor.offset
         let subtitlePathFilter = subtitlePath
         if let subtitlePathFilter, subtitlePathFilter.isEmpty {
-            emitter.emit("scope_empty_subtitle_path", since: scopeStart)
             return nil
         }
 
@@ -955,25 +887,12 @@ public final class SearchDatabase: @unchecked Sendable {
         if let folders {
             let prefixes = Self.folderPathPrefixes(for: folders)
             guard !prefixes.isEmpty else {
-                emitter.emit("scope_empty_folders", since: scopeStart)
                 return nil
             }
             pathPrefixes = prefixes
         } else {
             pathPrefixes = nil
         }
-        emitter.emit(
-            "scope_resolved",
-            since: scopeStart,
-            fields: [
-                .init("cursorOffset", appliedCursor.offset),
-                .init("pathPrefixes", pathPrefixes?.count ?? 0),
-                .init("hasSubtitlePathFilter", subtitlePathFilter == nil ? "false" : "true"),
-                .init("languageFilter", languageFilter.rawValue),
-                .init("watchStateFilter", watchStateFilter.rawValue),
-                .init("hasFilterSet", filterSet.isEffectivelyEmpty ? "false" : "true")
-            ]
-        )
 
         return SearchPageScope(
             plan: plan,
@@ -991,10 +910,8 @@ public final class SearchDatabase: @unchecked Sendable {
         watchStateFilter: SubtitleSearchWatchStateFilter,
         filterSet: SubtitleSearchFilterSet,
         facetFilter: CueFacetFilter,
-        mode: SubtitleSearchPageMode,
-        emitter: SearchDiagnosticEmitter
+        mode: SubtitleSearchPageMode
     ) throws -> SearchCandidateScanPlan {
-        let setupStart = Self.diagnosticNow()
         let candidateBatchLimit = Self.searchCandidateBatchLimit(for: limit, mode: mode)
         // The first batch is no larger than a visible window's, so an exact
         // scan reaches its first page as early as a visible window does.
@@ -1002,29 +919,13 @@ public final class SearchDatabase: @unchecked Sendable {
         let languageFilterCodes = Self.languageCodesForSearchFilter(languageFilter)
         let languageFilterCodeSet = Set(languageFilterCodes)
         let watchStateValues = watchStateFilter.states.map(\.rawValue)
-        emitter.emit(
-            "setup",
-            since: setupStart,
-            fields: [
-                .init("candidateBatchLimit", candidateBatchLimit),
-                .init("scopeCondition", scope.pathPrefixes == nil ? "none" : "path"),
-                .init("subtitlePathFilter", scope.subtitlePathFilter == nil ? "false" : "true"),
-                .init("languageFilter", languageFilter.rawValue),
-                .init("watchStateFilter", watchStateFilter.rawValue),
-                .init("hasFilterSet", filterSet.isEffectivelyEmpty ? "false" : "true"),
-                .init("metadataMode", mode.rawValue)
-            ]
-        )
 
-        let searchOrderRowsStart = Self.diagnosticNow()
         try Task.checkCancellation()
         try requireCompleteSearchOrderRows(
             pathPrefixes: scope.pathPrefixes,
             subtitlePath: scope.subtitlePathFilter
         )
-        emitter.emit("search_order_rows_validated", since: searchOrderRowsStart)
 
-        let fileRanksStart = Self.diagnosticNow()
         // With a Folder selection the selected folders' files are read
         // first, so the first page does not wait behind folders that give
         // no result; the snapshot goes back to display order at the end.
@@ -1034,15 +935,12 @@ public final class SearchDatabase: @unchecked Sendable {
             excludedFolders: facetFilter.excludedFolders,
             watchStateValues: watchStateValues
         )
-        emitter.emit("file_ranks", since: fileRanksStart, fields: [.init("files", fileOrder.ranks.count)])
 
-        let hitsStart = Self.diagnosticNow()
         let orderedHitRowIDs = try orderedFTSHitRowIDs(
             matching: scope.plan.ftsQuery,
             fileRanks: fileOrder.ranks,
             firstFileIDs: fileOrder.firstFileIDs
         )
-        emitter.emit("fts_hits", since: hitsStart, fields: [.init("hits", orderedHitRowIDs.count)])
 
         let requiredLanguageMask = languageFilterCodeSet.isEmpty
             ? 0
@@ -1065,9 +963,7 @@ public final class SearchDatabase: @unchecked Sendable {
         facetFilter: CueFacetFilter,
         sortOrder: SearchSortOrder,
         mode: SubtitleSearchPageMode,
-        searchPageStart: UInt64,
-        progress: SubtitleSearchProgressSink?,
-        emitter: SearchDiagnosticEmitter
+        progress: SubtitleSearchProgressSink?
     ) throws -> SearchPageScanState {
         var scanState = SearchPageScanState(
             hitCapacity: scanPlan.orderedHitRowIDs.count,
@@ -1078,28 +974,16 @@ public final class SearchDatabase: @unchecked Sendable {
         while nextHitIndex < scanPlan.orderedHitRowIDs.count {
             try Task.checkCancellation()
             scanState.batchIndex += 1
-            let queryStart = Self.diagnosticNow()
             let batchLimit = scanState.batchIndex == 1
                 ? scanPlan.firstCandidateBatchLimit
                 : scanPlan.candidateBatchLimit
             let chunkEnd = min(nextHitIndex + batchLimit, scanPlan.orderedHitRowIDs.count)
             let chunkRowIDs = Array(scanPlan.orderedHitRowIDs[nextHitIndex..<chunkEnd])
-            let candidateOffset = nextHitIndex
             nextHitIndex = chunkEnd
 
             let coveringResult = try searchCoveringCueLines(forFTSRowIDs: chunkRowIDs)
             let linesByFTSRowID = coveringResult.linesByFTSRowID
             let candidateCount = linesByFTSRowID.count
-            emitter.emit(
-                "fts_batch",
-                since: queryStart,
-                fields: [
-                    .init("batch", scanState.batchIndex),
-                    .init("candidateOffset", candidateOffset),
-                    .init("candidateBatchLimit", batchLimit),
-                    .init("candidates", candidateCount)
-                ]
-            )
             let isLastCandidateBatch = nextHitIndex >= scanPlan.orderedHitRowIDs.count
 
             guard candidateCount > 0 else {
@@ -1112,21 +996,10 @@ public final class SearchDatabase: @unchecked Sendable {
             scanState.totalCandidates += candidateCount
             scanState.totalMultiLineCandidates += coveringResult.multiLineGroupCount
             scanState.totalCueLineRows += coveringResult.totalLineCount
-            emitter.emit(
-                "cue_lines",
-                since: queryStart,
-                fields: [
-                    .init("batch", scanState.batchIndex),
-                    .init("multiLineCandidates", coveringResult.multiLineGroupCount),
-                    .init("lineCueGroups", candidateCount),
-                    .init("cueLineRows", coveringResult.totalLineCount)
-                ]
-            )
 
             try validateSearchCandidateBatch(
                 chunkRowIDs: chunkRowIDs,
                 linesByFTSRowID: linesByFTSRowID,
-                candidateCount: candidateCount,
                 scanPlan: scanPlan,
                 scope: scope,
                 limit: limit,
@@ -1135,17 +1008,14 @@ public final class SearchDatabase: @unchecked Sendable {
                 sortOrder: sortOrder,
                 mode: mode,
                 tracksProgress: progress != nil,
-                scanState: &scanState,
-                emitter: emitter
+                scanState: &scanState
             )
 
             scanState.publishProgressIfNeeded(
                 mode: mode,
                 sortOrder: sortOrder,
                 isLastCandidateBatch: isLastCandidateBatch,
-                searchPageStart: searchPageStart,
-                progress: progress,
-                emitter: emitter
+                progress: progress
             )
 
             if scanState.reachedVisibleLookahead || isLastCandidateBatch {
@@ -1158,7 +1028,6 @@ public final class SearchDatabase: @unchecked Sendable {
     private func validateSearchCandidateBatch(
         chunkRowIDs: [Int64],
         linesByFTSRowID: [Int64: [SearchCoveringCueLineRecord]],
-        candidateCount: Int,
         scanPlan: SearchCandidateScanPlan,
         scope: SearchPageScope,
         limit: Int,
@@ -1167,12 +1036,8 @@ public final class SearchDatabase: @unchecked Sendable {
         sortOrder: SearchSortOrder,
         mode: SubtitleSearchPageMode,
         tracksProgress: Bool,
-        scanState: inout SearchPageScanState,
-        emitter: SearchDiagnosticEmitter
+        scanState: inout SearchPageScanState
     ) throws {
-        let validationStart = Self.diagnosticNow()
-        let acceptedBefore = scanState.acceptedSearchResultCount
-        var matchedCandidateCount = 0
         let firstFileIDs = scanPlan.fileOrder.firstFileIDs
         let fileRanks = scanPlan.fileOrder.ranks
 
@@ -1192,9 +1057,6 @@ public final class SearchDatabase: @unchecked Sendable {
                 requiredLanguageMask: scanPlan.requiredLanguageMask,
                 filterSet: filterSet
             )
-            if !orderedMatches.isEmpty {
-                matchedCandidateCount += 1
-            }
             let isFirstFile = firstFileIDs?.contains(subtitleFileID) ?? false
             let fileRank = firstFileIDs != nil ? (fileRanks[subtitleFileID] ?? 0) : nil
             for result in orderedMatches {
@@ -1212,30 +1074,15 @@ public final class SearchDatabase: @unchecked Sendable {
                 )
             }
         }
-        let accepted = scanState.acceptedSearchResultCount - acceptedBefore
-        emitter.emit(
-            "line_validation",
-            since: validationStart,
-            fields: [
-                .init("batch", scanState.batchIndex),
-                .init("candidates", candidateCount),
-                .init("accepted", accepted),
-                .init("rejected", candidateCount - matchedCandidateCount),
-                .init("acceptedSoFar", scanState.acceptedSearchResultCount)
-            ]
-        )
     }
 
     private func buildVisibleWindowSearchPage(
         from scanState: SearchPageScanState,
         scope: SearchPageScope,
         limit: Int,
-        mode: SubtitleSearchPageMode,
-        searchPageStart: UInt64,
-        emitter: SearchDiagnosticEmitter
+        mode: SubtitleSearchPageMode
     ) throws -> SubtitleSearchPage {
         try Task.checkCancellation()
-        let pageStart = Self.diagnosticNow()
         let hasMore = scanState.visibleWindowResults.count > limit
         let pageOrderedResults = Array(scanState.visibleWindowResults.prefix(limit))
         let pageResults = SearchPageScanState.rankedResults(
@@ -1247,21 +1094,7 @@ public final class SearchDatabase: @unchecked Sendable {
             : nil
         let orderSource = Self.searchOrderSource(for: pageOrderedResults)
         let materializedOrderRows = scanState.visiblePrefixResults.count
-        emitter.emit(
-            "page_slice",
-            since: pageStart,
-            fields: [
-                .init("offset", scope.offset),
-                .init("cursorOffset", scope.appliedCursor.offset),
-                .init("nextCursorOffset", nextCursor?.offset ?? -1),
-                .init("limit", limit),
-                .init("pageResults", pageResults.count),
-                .init("hasMore", hasMore ? "true" : "false"),
-                .init("metadataMode", mode.rawValue)
-            ]
-        )
 
-        let summariesStart = Self.diagnosticNow()
         let fileSummaries = Self.fileSummaries(for: scanState.visiblePrefixResults)
         let countSnapshot: SubtitleSearchCountSnapshot = hasMore
             ? .exactProgress(
@@ -1272,40 +1105,7 @@ public final class SearchDatabase: @unchecked Sendable {
                 totalCount: scanState.visiblePrefixResults.count,
                 fileSummaryCount: fileSummaries.count
             )
-        emitter.emit(
-            "file_summaries",
-            since: summariesStart,
-            fields: [
-                .init("summaries", fileSummaries.count),
-                .init("results", scanState.visiblePrefixResults.count),
-                .init("countState", countSnapshot.state.rawValue),
-                .init("knownResultCount", countSnapshot.knownResultCount),
-                .init("knownFileCount", countSnapshot.knownFileCount),
-                .init("metadataMode", mode.rawValue)
-            ]
-        )
 
-        emitter.emit(
-            "search_page_complete",
-            since: searchPageStart,
-            fields: [
-                .init("batches", scanState.batchIndex),
-                .init("cursorOffset", scope.appliedCursor.offset),
-                .init("nextCursorOffset", nextCursor?.offset ?? -1),
-                .init("totalCandidates", scanState.totalCandidates),
-                .init("multiLineCandidates", scanState.totalMultiLineCandidates),
-                .init("cueLineRows", scanState.totalCueLineRows),
-                .init("accepted", scanState.visiblePrefixResults.count),
-                .init("pageResults", pageResults.count),
-                .init("summaries", fileSummaries.count),
-                .init("orderSource", orderSource),
-                .init("materializedOrderRows", materializedOrderRows),
-                .init("countState", countSnapshot.state.rawValue),
-                .init("knownResultCount", countSnapshot.knownResultCount),
-                .init("knownFileCount", countSnapshot.knownFileCount),
-                .init("metadataMode", mode.rawValue)
-            ]
-        )
         return SubtitleSearchPage(
             results: pageResults,
             totalCount: countSnapshot.knownResultCount,
@@ -1325,28 +1125,13 @@ public final class SearchDatabase: @unchecked Sendable {
         scope: SearchPageScope,
         limit: Int,
         mode: SubtitleSearchPageMode,
-        hasProgressSink: Bool,
-        searchPageStart: UInt64,
-        emitter: SearchDiagnosticEmitter
+        hasProgressSink: Bool
     ) throws -> SubtitleSearchPage {
-        let sortStart = Self.diagnosticNow()
         try Task.checkCancellation()
         let totalExactResultCount = scanState.resultCueIDs.count
         let orderSource = totalExactResultCount > 0 ? "ftsRowid" : "none"
         let materializedOrderRows = scanState.exactPageResults.count
-        emitter.emit(
-            "sort_results",
-            since: sortStart,
-            fields: [
-                .init("results", totalExactResultCount),
-                .init("materializedResults", scanState.exactPageResults.count),
-                .init("resultIDs", scanState.resultCueIDs.count),
-                .init("orderSource", orderSource),
-                .init("materializedOrderRows", materializedOrderRows)
-            ]
-        )
 
-        let pageStart = Self.diagnosticNow()
         let pageResults = SearchPageScanState.rankedResults(
             from: scanState.exactPageResults,
             startingAt: scope.offset
@@ -1363,56 +1148,13 @@ public final class SearchDatabase: @unchecked Sendable {
         let nextCursor = limit > 0 && scope.offset + pageResults.count < totalExactResultCount
             ? SubtitleSearchCursor(offset: scope.offset + pageResults.count)
             : nil
-        emitter.emit(
-            "page_slice",
-            since: pageStart,
-            fields: [
-                .init("offset", scope.offset),
-                .init("cursorOffset", scope.appliedCursor.offset),
-                .init("nextCursorOffset", nextCursor?.offset ?? -1),
-                .init("limit", limit),
-                .init("pageResults", pageResults.count)
-            ]
-        )
 
-        let summariesStart = Self.diagnosticNow()
         let fileSummaries = scanState.progressFileSummaries.fileSummaries()
         let countSnapshot = SubtitleSearchCountSnapshot.exact(
             totalCount: totalExactResultCount,
             fileSummaryCount: fileSummaries.count
         )
-        emitter.emit(
-            "file_summaries",
-            since: summariesStart,
-            fields: [
-                .init("summaries", fileSummaries.count),
-                .init("results", totalExactResultCount),
-                .init("countState", countSnapshot.state.rawValue),
-                .init("knownResultCount", countSnapshot.knownResultCount),
-                .init("knownFileCount", countSnapshot.knownFileCount)
-            ]
-        )
 
-        emitter.emit(
-            "search_page_complete",
-            since: searchPageStart,
-            fields: [
-                .init("batches", scanState.batchIndex),
-                .init("cursorOffset", scope.appliedCursor.offset),
-                .init("nextCursorOffset", nextCursor?.offset ?? -1),
-                .init("totalCandidates", scanState.totalCandidates),
-                .init("multiLineCandidates", scanState.totalMultiLineCandidates),
-                .init("cueLineRows", scanState.totalCueLineRows),
-                .init("accepted", totalExactResultCount),
-                .init("pageResults", pageResults.count),
-                .init("summaries", fileSummaries.count),
-                .init("orderSource", orderSource),
-                .init("materializedOrderRows", materializedOrderRows),
-                .init("countState", countSnapshot.state.rawValue),
-                .init("knownResultCount", countSnapshot.knownResultCount),
-                .init("knownFileCount", countSnapshot.knownFileCount)
-            ]
-        )
         return SubtitleSearchPage(
             results: pageResults,
             renderableResults: renderableResults,
@@ -1619,14 +1361,6 @@ public final class SearchDatabase: @unchecked Sendable {
         var codes = languageFilter.matchingLanguageCodes
         codes.insert(.unknown)
         return codes.sorted { $0.rawValue < $1.rawValue }
-    }
-
-    private static func diagnosticNow() -> UInt64 {
-        DispatchTime.now().uptimeNanoseconds
-    }
-
-    private static func diagnosticMilliseconds(between start: UInt64, and end: UInt64) -> Double {
-        Double(end - start) / 1_000_000
     }
 
     private func searchCoveringResults(

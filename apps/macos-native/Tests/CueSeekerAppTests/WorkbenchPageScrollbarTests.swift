@@ -67,8 +67,7 @@ struct WorkbenchPageScrollbarTests {
             database: nil,
             coverStorage: ExcerptListCoverStorage(
                 coverDirectory: URL(fileURLWithPath: "/tmp/cueseeker-test-covers")
-            ),
-            uiProbeScope: "test-scope"
+            )
         )
         #expect(excerptStore.overviewSortOrder == .oldestCreated)
 
@@ -143,8 +142,7 @@ struct WorkbenchPageScrollbarTests {
             database: nil,
             coverStorage: ExcerptListCoverStorage(
                 coverDirectory: URL(fileURLWithPath: "/tmp/cueseeker-test-covers")
-            ),
-            uiProbeScope: "test-scope-reloaded"
+            )
         )
         #expect(reloadedExcerptStore.overviewSortOrder == .latestCreated)
         #expect(reloadedExcerptStore.overviewSearchDraft.isEmpty)

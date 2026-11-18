@@ -40,12 +40,10 @@ struct SearchStorePrebuiltCompletion: Sendable {
 final class SearchStore: ObservableObject {
     private let cueContentStore: CueContentStore
     private var cueContentChangesCancellable: AnyCancellable?
-    private let uiProbeScope: String?
     let databaseURL: URL?
     let database: SearchDatabase?
     private(set) var searchTask: Task<Void, Never>?
     private(set) var navigationTask: Task<Void, Never>?
-    private(set) var activePerformanceRun: SearchPerformanceRun?
     private(set) var resultListGeneration: UInt64 = 0
     private(set) var folderScopeGeneration: UInt64 = 0
     private var folderScopePaths: [String] = []
@@ -97,14 +95,12 @@ final class SearchStore: ObservableObject {
     init(
         cueContentStore: CueContentStore? = nil,
         databaseURL: URL? = nil,
-        database: SearchDatabase? = nil,
-        uiProbeScope: String? = nil
+        database: SearchDatabase? = nil
     ) {
         let resolvedCueContentStore = cueContentStore ?? CueContentStore()
         self.cueContentStore = resolvedCueContentStore
         self.databaseURL = databaseURL
         self.database = database
-        self.uiProbeScope = uiProbeScope
         emptySearchFacetDistribution = try? database?.cueFacetDistribution()
         tableRowStore = TableSandboxRowModelStore()
         cueContentChangesCancellable = resolvedCueContentStore.changes.sink {
@@ -458,9 +454,7 @@ final class SearchStore: ObservableObject {
             },
             cueContentRevision: cueContentStore.revision,
             sourceRevision: tableProjectionRevision,
-            tableName: "test-search",
-            probeSurface: .search,
-            probeScope: uiProbeScope
+            tableName: "test-search"
         )
     }
 
@@ -476,9 +470,7 @@ final class SearchStore: ObservableObject {
     private func refreshReferencedCueContent(_ change: CueContentStoreChange) {
         tableRowStore.refreshReferencedCueContent(
             change,
-            tableName: "test-search",
-            probeSurface: .search,
-            probeScope: uiProbeScope
+            tableName: "test-search"
         )
     }
 
@@ -504,9 +496,7 @@ final class SearchStore: ObservableObject {
                 cueContentStore.content(for: cueID)
             },
             cueContentRevision: cueContentStore.revision,
-            tableName: "test-search",
-            probeSurface: .search,
-            probeScope: uiProbeScope
+            tableName: "test-search"
         )
         return token
     }
@@ -686,10 +676,6 @@ final class SearchStore: ObservableObject {
 
     private static func normalizedFolderPaths(_ folders: [URL]) -> [String] {
         folders.map(\.mediaPath)
-    }
-
-    func updateActivePerformanceRun(_ run: SearchPerformanceRun?) {
-        activePerformanceRun = run
     }
 
     func replaceResultState(

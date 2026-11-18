@@ -179,10 +179,6 @@ extension AppCoordinator {
         }
         search.updateQuery(normalizedQuery)
         let updatedQuery = search.searchQuery
-        UIInvalidationProbe.mark(
-            "ACTION UI.SearchQuery.changed",
-            details: "length=\(updatedQuery.count)"
-        )
         search.updateActiveFilterSet(SubtitleSearchFilterSet())
         startCountOnlySearch(
             query: updatedQuery,

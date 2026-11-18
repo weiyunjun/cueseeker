@@ -24,7 +24,6 @@ final class AppCoordinator: ObservableObject {
     static let databaseCompactionMinimumFreelistRatio = 0.25
 
     @Published var startupError: String?
-    let uiProbeScope: String
     let settings: SettingsStore
     let indexing: IndexingStore
     let excerpt: ExcerptStore
@@ -381,7 +380,6 @@ final class AppCoordinator: ObservableObject {
             && !indexing.folderRemovalStatus.isRemoving
             && !indexing.databaseMaintenanceStatus.isCompacting
             && !search.isSearching
-            && indexing.searchFTSVocabularyDiagnosticsTask == nil
             && library.libraryStatus != .loading
             && library.recentWatchingStatus != .loading
             && library.testRecentWatchingStatus != .loading
@@ -472,11 +470,9 @@ final class AppCoordinator: ObservableObject {
     init(
         userDefaults: UserDefaults? = nil,
         databaseURL: URL? = nil,
-        uiProbeScope: String = UUID().uuidString,
         libraryFolderRemovalExecutor: any LibraryFolderRemovalExecuting = LibraryFolderRemovalExecutor()
     ) {
         let userDefaults = userDefaults ?? ApplicationPersistence.sharedUserDefaults()
-        self.uiProbeScope = uiProbeScope
         self.userDefaults = userDefaults
         let resolvedDatabaseURL = databaseURL ?? Self.defaultDatabaseURL()
         let resolvedLibraryCoverDirectory = resolvedDatabaseURL
@@ -500,11 +496,8 @@ final class AppCoordinator: ObservableObject {
         ])
         let workbenchLayout = WorkbenchLayoutState(userDefaults: userDefaults)
         self.workbenchLayout = workbenchLayout
-        settings = SettingsStore(
-            userDefaults: userDefaults,
-            uiProbeScope: uiProbeScope
-        )
-        let indexing = IndexingStore(userDefaults: userDefaults, settings: settings)
+        settings = SettingsStore(userDefaults: userDefaults)
+        let indexing = IndexingStore(userDefaults: userDefaults)
         self.indexing = indexing
         let cueContentStore = CueContentStore()
         cueContent = cueContentStore
@@ -574,8 +567,7 @@ final class AppCoordinator: ObservableObject {
         self.indexingDatabase = openedDatabase
         search = SearchStore(
             databaseURL: resolvedDatabaseURL,
-            database: openedSearchDatabase,
-            uiProbeScope: uiProbeScope
+            database: openedSearchDatabase
         )
         search.updateSearchFacetFilter(settings.searchFacetFilter)
         search.updateSearchSortOrder(settings.searchSortOrder)
@@ -583,7 +575,6 @@ final class AppCoordinator: ObservableObject {
         self.playbackSubtitleDatabase = openedPlaybackSubtitleDatabase
         self.cueContentDatabase = openedCueContentDatabase
         library = LibraryStore(
-            uiProbeScope: uiProbeScope,
             userDefaults: userDefaults,
             libraryCoverDirectory: resolvedLibraryCoverDirectory,
             libraryDatabase: openedLibraryDatabase,
@@ -606,8 +597,7 @@ final class AppCoordinator: ObservableObject {
             database: openedExcerptDatabase,
             coverStorage: ExcerptListCoverStorage(
                 coverDirectory: resolvedLibraryCoverDirectory
-            ),
-            uiProbeScope: uiProbeScope
+            )
         )
         self.taskRecordDatabase = openedTaskRecordDatabase
         self.tasks = TaskQueueStore(database: openedTaskRecordDatabase)
@@ -841,10 +831,8 @@ final class AppCoordinator: ObservableObject {
 
 
     func performUserInitiatedAppCommand(_ action: () -> Void) {
-        AppPerformanceProbe.action("AppCoordinator.performUserInitiatedAppCommand", thresholdMilliseconds: 4) {
-            workbenchLayout.clearSearchFocus()
-            action()
-        }
+        workbenchLayout.clearSearchFocus()
+        action()
     }
 
     func beginTitlebarZoomTransitionFromUser(window: NSWindow) -> Bool {
@@ -866,20 +854,14 @@ final class AppCoordinator: ObservableObject {
     /// A Sidebar item opens its section's first level. On its own section it
     /// does nothing, whichever level is open.
     func activateWorkbenchPanelMode(_ mode: WorkbenchPanelMode) {
-        AppPerformanceProbe.action("AppCoordinator.activateWorkbenchPanelMode", thresholdMilliseconds: 4) {
-            if workbenchLayout.panelMode == mode {
-                return
-            }
-
-            UIInvalidationProbe.mark(
-                "ACTION UI.WorkbenchMode.selected",
-                details: "from=\(workbenchLayout.panelMode.rawValue) to=\(mode.rawValue)"
-            )
-            navigateWorkbench(
-                to: .firstLevel(of: mode),
-                trigger: "sidebar_mode_\(mode.rawValue)"
-            )
+        if workbenchLayout.panelMode == mode {
+            return
         }
+
+        navigateWorkbench(
+            to: .firstLevel(of: mode),
+            trigger: "sidebar_mode_\(mode.rawValue)"
+        )
     }
 
     var currentWorkbenchDiagnosticLabel: String {
@@ -1133,14 +1115,8 @@ final class AppCoordinator: ObservableObject {
     }
 
     func toggleWorkbenchSidebarVisibilityFromUser() {
-        AppPerformanceProbe.action("AppCoordinator.toggleWorkbenchSidebarVisibility", thresholdMilliseconds: 4) {
-            UIInvalidationProbe.mark(
-                "ACTION UI.AppSidebar.toggled",
-                details: "visibleBefore=\(workbenchLayout.isSidebarVisible)"
-            )
-            withAnimation(.easeInOut(duration: AppShellLayout.sidePanelAnimationDuration)) {
-                workbenchLayout.toggleSidebarVisibility()
-            }
+        withAnimation(.easeInOut(duration: AppShellLayout.sidePanelAnimationDuration)) {
+            workbenchLayout.toggleSidebarVisibility()
         }
     }
 

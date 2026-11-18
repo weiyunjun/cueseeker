@@ -629,25 +629,6 @@ func languageFilterASSCueGroup(
     )
 }
 
-final class SearchDiagnosticRecorder: @unchecked Sendable {
-    private let lock = NSLock()
-    private var recordedEvents: [SubtitleSearchDiagnosticEvent] = []
-
-    var events: [SubtitleSearchDiagnosticEvent] {
-        lock.lock()
-        defer {
-            lock.unlock()
-        }
-        return recordedEvents
-    }
-
-    func record(_ event: SubtitleSearchDiagnosticEvent) {
-        lock.lock()
-        recordedEvents.append(event)
-        lock.unlock()
-    }
-}
-
 private enum DatabaseTestSQLiteError: Error {
     case openFailed(String)
     case executeFailed(String)

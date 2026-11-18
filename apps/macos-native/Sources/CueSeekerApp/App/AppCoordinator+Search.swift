@@ -10,10 +10,6 @@ extension AppCoordinator {
         }
         search.updateQuery(query)
         let normalizedQuery = search.searchQuery
-        UIInvalidationProbe.mark(
-            "ACTION UI.SearchQuery.changed",
-            details: "length=\(normalizedQuery.count)"
-        )
         search.updateActiveFilterSet(SubtitleSearchFilterSet())
         startSearch(
             query: normalizedQuery,
@@ -157,10 +153,6 @@ extension AppCoordinator {
         let trimmedQuery = normalizedQuery.trimmingCharacters(
             in: .whitespacesAndNewlines
         )
-        UIInvalidationProbe.mark(
-            "ACTION UI.Search.submitted",
-            details: "length=\(trimmedQuery.count)"
-        )
         if playback.playbackViewModel?.isPlaying == true {
             pausePlayback()
         }
@@ -239,7 +231,6 @@ extension AppCoordinator {
             databaseIsCompacting: indexing.databaseMaintenanceStatus.isCompacting,
             shouldClearSelectionWhenUnavailable: !isPlaybackPageVisible,
             filterSetOverride: filterSetOverride,
-            probeScope: uiProbeScope,
             isContextCurrent: { [weak self] in
                 self != nil
             },
@@ -286,7 +277,6 @@ extension AppCoordinator {
             databaseIsCompacting: indexing.databaseMaintenanceStatus.isCompacting,
             shouldClearSelectionWhenUnavailable: !isPlaybackPageVisible,
             filterSetOverride: filterSetOverride,
-            probeScope: uiProbeScope,
             isContextCurrent: { [weak self] in
                 self != nil
             }

@@ -1,34 +1,8 @@
 import CueSeekerCore
 import Foundation
-import os
-
-public struct ExcerptOpenPerformanceReport: Equatable, Sendable {
-    public let listID: Int64
-    public let title: String
-    public let count: Int
-    public let totalDuration: Double      // ms
-    public let dataReadyDuration: Double  // ms
-    public let viewRenderDuration: Double // ms
-    public let cacheHit: Bool
-
-    public var logMessage: String {
-        String(
-            format: "[PERF_EXCERPT_OPEN] listID=%lld title=\"%@\" count=%d totalDuration=%.2fms (dataReady=%.2fms viewRender=%.2fms) cacheHit=%@",
-            listID,
-            title,
-            count,
-            totalDuration,
-            dataReadyDuration,
-            viewRenderDuration,
-            cacheHit ? "true" : "false"
-        )
-    }
-}
 
 @MainActor
 public enum ExcerptOpenPerformanceTracker {
-    private static let logger = Logger(subsystem: "com.cueseeker.perf", category: "Excerpt")
-
     private struct PendingSession {
         let listID: Int64
         let title: String
@@ -39,15 +13,6 @@ public enum ExcerptOpenPerformanceTracker {
     }
 
     private static var pendingSessionsByListID: [Int64: PendingSession] = [:]
-    private static var lastReportsByListID: [Int64: ExcerptOpenPerformanceReport] = [:]
-    public private(set) static var lastReport: ExcerptOpenPerformanceReport?
-
-    public static func lastReport(forListID listID: Int64) -> ExcerptOpenPerformanceReport? {
-        lastReportsByListID[listID]
-    }
-
-    /// Optional callback hook for automated testing.
-    public static var onReportEmitted: ((ExcerptOpenPerformanceReport) -> Void)?
 
     public static func beginOpen(listID: Int64, title: String) {
         pendingSessionsByListID[listID] = PendingSession(
@@ -73,18 +38,15 @@ public enum ExcerptOpenPerformanceTracker {
 
         if count == 0 {
             let totalDuration = Double(now - session.startedAt) / 1_000_000
-            let dataReadyDuration = totalDuration
-            let viewRenderDuration = 0.0
-            let report = ExcerptOpenPerformanceReport(
+            emit(
                 listID: session.listID,
                 title: session.title,
                 count: 0,
                 totalDuration: totalDuration,
-                dataReadyDuration: dataReadyDuration,
-                viewRenderDuration: viewRenderDuration,
+                dataReadyDuration: totalDuration,
+                viewRenderDuration: 0.0,
                 cacheHit: cacheHit
             )
-            emit(report)
             pendingSessionsByListID.removeValue(forKey: listID)
             return
         }
@@ -115,7 +77,7 @@ public enum ExcerptOpenPerformanceTracker {
         let dataReadyDuration = Double(dataReadyAt - session.startedAt) / 1_000_000
         let viewRenderDuration = Double(now - dataReadyAt) / 1_000_000
 
-        let report = ExcerptOpenPerformanceReport(
+        emit(
             listID: session.listID,
             title: session.title,
             count: count,
@@ -124,7 +86,6 @@ public enum ExcerptOpenPerformanceTracker {
             viewRenderDuration: viewRenderDuration,
             cacheHit: cacheHit
         )
-        emit(report)
     }
 
     public static func cancelOpen(listID: Int64? = nil) {
@@ -135,38 +96,27 @@ public enum ExcerptOpenPerformanceTracker {
         }
     }
 
-    public static func reset(listID: Int64? = nil) {
-        if let listID {
-            pendingSessionsByListID.removeValue(forKey: listID)
-            lastReportsByListID.removeValue(forKey: listID)
-            if lastReport?.listID == listID {
-                lastReport = nil
-            }
-        } else {
-            pendingSessionsByListID.removeAll()
-            lastReportsByListID.removeAll()
-            lastReport = nil
-            onReportEmitted = nil
-        }
-    }
-
-    private static func emit(_ report: ExcerptOpenPerformanceReport) {
-        lastReport = report
-        lastReportsByListID[report.listID] = report
+    private static func emit(
+        listID: Int64,
+        title: String,
+        count: Int,
+        totalDuration: Double,
+        dataReadyDuration: Double,
+        viewRenderDuration: Double,
+        cacheHit: Bool
+    ) {
         AppLogger.shared.info(
             .excerpt,
             "Excerpt list opened",
             fields: [
-                ("list_id", "\(report.listID)"),
-                ("title", report.title),
-                ("count", "\(report.count)"),
-                ("total_ms", String(format: "%.1f", report.totalDuration)),
-                ("data_ms", String(format: "%.1f", report.dataReadyDuration)),
-                ("render_ms", String(format: "%.1f", report.viewRenderDuration)),
-                ("cache_hit", "\(report.cacheHit)")
+                ("list_id", "\(listID)"),
+                ("title", title),
+                ("count", "\(count)"),
+                ("total_ms", String(format: "%.1f", totalDuration)),
+                ("data_ms", String(format: "%.1f", dataReadyDuration)),
+                ("render_ms", String(format: "%.1f", viewRenderDuration)),
+                ("cache_hit", "\(cacheHit)")
             ]
         )
-        logger.notice("\(report.logMessage, privacy: .public)")
-        onReportEmitted?(report)
     }
 }

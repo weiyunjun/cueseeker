@@ -106,6 +106,11 @@ enum DebugInteractionLatencyProbe {
         var pendingDialogOpens: [String: PendingDialogOpenSession] = [:]
         var pendingDialogTransitions: [UUID: PendingDialogTransitionSession] = [:]
         var peakFootprintBytes: UInt64 = 0
+        var runLoopObserver: CFRunLoopObserver?
+        var lastActionName = "none"
+        var lastActionStartedAt: UInt64?
+        var lastRunLoopActivity = "none"
+        var lastRunLoopActivityAt: UInt64?
         var buildConfigurationOverrideForTesting: AppBuildConfiguration?
         var onEventLoggedForTesting: (@Sendable (LoggedEvent) -> Void)?
     }
@@ -239,9 +244,124 @@ enum DebugInteractionLatencyProbe {
         state.pendingDialogOpens.removeAll()
         state.pendingDialogTransitions.removeAll()
         state.peakFootprintBytes = 0
+        state.lastActionName = "none"
+        state.lastActionStartedAt = nil
+        state.lastRunLoopActivity = "none"
+        state.lastRunLoopActivityAt = nil
         state.buildConfigurationOverrideForTesting = nil
         state.onEventLoggedForTesting = nil
         state.lock.unlock()
+    }
+
+    static func breadcrumb(_ name: String) {
+        let startedAt = now()
+        state.lock.lock()
+        state.lastActionName = name
+        state.lastActionStartedAt = startedAt
+        state.lock.unlock()
+    }
+
+    static func startMainRunLoopObserver() {
+        guard AppLogger.shared.isEnabled || isEnabled else {
+            return
+        }
+        state.lock.lock()
+        let alreadyInstalled = state.runLoopObserver != nil
+        state.lock.unlock()
+        guard !alreadyInstalled else {
+            return
+        }
+
+        let activities: CFRunLoopActivity = [
+            .entry,
+            .beforeTimers,
+            .beforeSources,
+            .beforeWaiting,
+            .afterWaiting,
+            .exit
+        ]
+        let observer = CFRunLoopObserverCreateWithHandler(
+            kCFAllocatorDefault,
+            activities.rawValue,
+            true,
+            0
+        ) { _, activity in
+            let timestamp = now()
+            let activityName = runLoopActivityName(activity)
+            let previous: (name: String, start: UInt64)?
+            let lastActionDetails: (name: String, ageMilliseconds: Double?)
+
+            state.lock.lock()
+            let prevName = state.lastRunLoopActivity
+            let prevStart = state.lastRunLoopActivityAt
+            state.lastRunLoopActivity = activityName
+            state.lastRunLoopActivityAt = timestamp
+            if let prevStart {
+                previous = (prevName, prevStart)
+                let actionName = state.lastActionName
+                let actionAge = state.lastActionStartedAt.flatMap { startedAt in
+                    timestamp >= startedAt ? Double(timestamp - startedAt) / 1_000_000 : nil
+                }
+                lastActionDetails = (actionName, actionAge)
+            } else {
+                previous = nil
+                lastActionDetails = ("none", nil)
+            }
+            state.lock.unlock()
+
+            guard let previous else {
+                return
+            }
+
+            let elapsedMilliseconds = Double(timestamp - previous.start) / 1_000_000
+            guard elapsedMilliseconds >= mainThreadStallThresholdMilliseconds,
+                  previous.name != "beforeWaiting",
+                  !(previous.name == "exit" && activityName == "entry")
+            else {
+                return
+            }
+
+            recordMainThreadStall(
+                stalledMilliseconds: elapsedMilliseconds,
+                phase: "\(previous.name)->\(activityName)",
+                lastAction: lastActionDetails.name,
+                lastActionAgeMilliseconds: lastActionDetails.ageMilliseconds
+            )
+        }
+
+        guard let observer else {
+            return
+        }
+
+        state.lock.lock()
+        let shouldAdd = state.runLoopObserver == nil
+        if shouldAdd {
+            state.runLoopObserver = observer
+        }
+        state.lock.unlock()
+
+        if shouldAdd {
+            CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+        }
+    }
+
+    private static func runLoopActivityName(_ activity: CFRunLoopActivity) -> String {
+        switch activity {
+        case .entry:
+            return "entry"
+        case .beforeTimers:
+            return "beforeTimers"
+        case .beforeSources:
+            return "beforeSources"
+        case .beforeWaiting:
+            return "beforeWaiting"
+        case .afterWaiting:
+            return "afterWaiting"
+        case .exit:
+            return "exit"
+        default:
+            return "activity=\(activity.rawValue)"
+        }
     }
 
     // MARK: - Category 1: Page / View Navigation & Transitions
@@ -254,7 +374,7 @@ enum DebugInteractionLatencyProbe {
         startedAt: UInt64 = now()
     ) {
         guard isEnabled else { return }
-        AppPerformanceProbe.breadcrumb("nav:\(domain):\(trigger):\(fromSurface)->\(toSurface)")
+        breadcrumb("nav:\(domain):\(trigger):\(fromSurface)->\(toSurface)")
         let startFootprintBytes = sampleMemoryFootprintBytes()
         let session = PendingNavigationSession(
             id: UUID(),
@@ -382,7 +502,7 @@ enum DebugInteractionLatencyProbe {
         let dataReadyMs = elapsedMilliseconds(since: effectiveStart, now: effectiveDataReadyAt)
         let containerWaitMs = elapsedMilliseconds(since: effectiveStart, now: syncPrepFinishedAt)
 
-        AppPerformanceProbe.breadcrumb("nav:\(domain):\(effectiveTrigger):\(effectiveFrom)->\(toSurface)")
+        breadcrumb("nav:\(domain):\(effectiveTrigger):\(effectiveFrom)->\(toSurface)")
 
         DispatchQueue.main.async {
             let finishTime = now()
@@ -485,7 +605,7 @@ enum DebugInteractionLatencyProbe {
         startedAt: UInt64 = now(),
         measureMilliseconds: Double = 0
     ) {
-        AppPerformanceProbe.breadcrumb("menu:\(menuID):\(trigger)")
+        breadcrumb("menu:\(menuID):\(trigger)")
         state.lock.lock()
         if let existing = state.activeMenuContext, existing.menuID == menuID {
             state.activeMenuContext = (
@@ -597,7 +717,7 @@ enum DebugInteractionLatencyProbe {
         state.lastOpenedMenuIDByOwner[owner] = menuID
         state.lock.unlock()
 
-        AppPerformanceProbe.breadcrumb("menu:\(menuID):\(trigger)")
+        breadcrumb("menu:\(menuID):\(trigger)")
 
         DispatchQueue.main.async {
             state.lock.lock()
@@ -639,7 +759,7 @@ enum DebugInteractionLatencyProbe {
         startedAt: UInt64,
         prepFinishedAt: UInt64 = now()
     ) {
-        AppPerformanceProbe.breadcrumb("popover:\(menuID):\(trigger)")
+        breadcrumb("popover:\(menuID):\(trigger)")
         let prepMs = elapsedMilliseconds(since: startedAt, now: prepFinishedAt)
         DispatchQueue.main.async {
             let firstFrameAt = now()
@@ -697,7 +817,7 @@ enum DebugInteractionLatencyProbe {
         startedAt: UInt64,
         finishedAt: UInt64 = now()
     ) {
-        AppPerformanceProbe.breadcrumb("menu_action:\(menuID):\(item)")
+        breadcrumb("menu_action:\(menuID):\(item)")
         let elapsedMs = elapsedMilliseconds(since: startedAt, now: finishedAt)
         let isSlowMenu = elapsedMs >= slowMenuThresholdMilliseconds
         guard isSlowMenu || effectiveBuildConfiguration == .debug else {
@@ -742,7 +862,7 @@ enum DebugInteractionLatencyProbe {
     ) {
         guard isEnabled else { return }
         let normalizedID = normalizedDialogID(dialogID)
-        AppPerformanceProbe.breadcrumb("dialog:\(normalizedID):\(trigger)")
+        breadcrumb("dialog:\(normalizedID):\(trigger)")
         let startFootprintBytes = sampleMemoryFootprintBytes()
         let prepEnd = syncPrepFinishedAt ?? now()
         let syncPrepMs = elapsedMilliseconds(since: startedAt, now: prepEnd)
@@ -884,7 +1004,7 @@ enum DebugInteractionLatencyProbe {
     ) {
         guard isEnabled else { return }
         let normalizedID = normalizedDialogID(dialogID)
-        AppPerformanceProbe.breadcrumb("dialog_step:\(normalizedID):\(transition)")
+        breadcrumb("dialog_step:\(normalizedID):\(transition)")
         let startFootprintBytes = sampleMemoryFootprintBytes()
         let syncEnd = syncPrepFinishedAt ?? asyncLoadFinishedAt ?? now()
         let asyncEnd = asyncLoadFinishedAt ?? syncEnd
@@ -944,7 +1064,7 @@ enum DebugInteractionLatencyProbe {
         didSelect: Bool
     ) {
         guard isEnabled else { return }
-        AppPerformanceProbe.breadcrumb("file_panel:\(panelType):\(trigger)")
+        breadcrumb("file_panel:\(panelType):\(trigger)")
         let panelOpenMs = elapsedMilliseconds(since: startedAt, now: panelPresentedAt)
         let userSelectionMs = elapsedMilliseconds(since: panelPresentedAt, now: completedAt)
         emit(

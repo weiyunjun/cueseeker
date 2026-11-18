@@ -95,19 +95,14 @@ final class IndexingStore: ObservableObject {
     }
     @Published var databaseStorageStats: DatabaseStorageStats?
     @Published var databaseMaintenanceStatus: DatabaseMaintenanceStatus = .idle
-    @Published var searchFTSVocabularyDiagnostics: SubtitleFTSVocabularyDiagnostics?
-    @Published var searchFTSVocabularyDiagnosticsStatus: SearchFTSVocabularyDiagnosticsStatus = .idle
 
     var isDatabaseOperationActive: Bool {
         indexingStatus.isIndexing || folderRemovalStatus.isRemoving
     }
 
-    var searchFTSVocabularyDiagnosticsTask: Task<Void, Never>?
-
     private let userDefaults: UserDefaults
-    private var settingsCancellables: Set<AnyCancellable> = []
 
-    init(userDefaults: UserDefaults, settings: SettingsStore) {
+    init(userDefaults: UserDefaults) {
         self.userDefaults = userDefaults
         self.selectedFolders = Self.loadSelectedFolders(from: userDefaults)
         let timestamp = userDefaults.double(forKey: Self.lastUpdatedTimestampKey)
@@ -120,18 +115,6 @@ final class IndexingStore: ObservableObject {
         if let storedTaskID = userDefaults.object(forKey: Self.lastUpdatedTaskIDKey) as? NSNumber {
             self.lastUpdatedTaskID = storedTaskID.int64Value
         }
-
-        settings.$searchFTSVocabularyDiagnosticsEnabled
-            .dropFirst()
-            .sink { [weak self] enabled in
-                guard let self else { return }
-                if !enabled {
-                    self.searchFTSVocabularyDiagnosticsTask?.cancel()
-                    self.searchFTSVocabularyDiagnosticsTask = nil
-                    self.searchFTSVocabularyDiagnosticsStatus = .idle
-                }
-            }
-            .store(in: &settingsCancellables)
     }
 
     func recordLastUpdatedDate(_ date: Date, taskID: Int64? = nil) {

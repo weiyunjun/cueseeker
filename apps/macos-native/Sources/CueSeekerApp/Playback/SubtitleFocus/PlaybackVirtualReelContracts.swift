@@ -63,8 +63,7 @@ protocol PlaybackVirtualReelContentAdapter: AnyObject {
         at ordinal: Int,
         isSelected: Bool,
         contentWidth: CGFloat,
-        viewportHeight: CGFloat,
-        uiProbeScope: String?
+        viewportHeight: CGFloat
     ) -> PlaybackVirtualReelItemExtent?
     func drawItem(
         at ordinal: Int,
@@ -339,8 +338,7 @@ private final class PlaybackSubtitleFocusCueMeasurementCache {
     func measurement(
         for cue: SubtitleFocusCue,
         width: CGFloat,
-        viewportHeight: CGFloat,
-        uiProbeScope: String? = nil
+        viewportHeight: CGFloat
     ) -> PlaybackSubtitleFocusCueMeasurement {
         accessSequence &+= 1
         let key = Key(
@@ -361,11 +359,6 @@ private final class PlaybackSubtitleFocusCueMeasurementCache {
                 viewportHeight: .greatestFiniteMagnitude
             )
             measurementCount += 1
-            UIInvalidationProbe.count(
-                "playback.subtitle_focus.cue_measurement",
-                scope: uiProbeScope,
-                details: "ordinal=\(cue.ordinal)"
-            )
             entries[key] = Entry(
                 measurement: natural,
                 ordinal: cue.ordinal,
@@ -520,8 +513,7 @@ final class PlaybackSubtitleFocusCueReelAdapter:
         at ordinal: Int,
         isSelected _: Bool,
         contentWidth: CGFloat,
-        viewportHeight: CGFloat,
-        uiProbeScope: String?
+        viewportHeight: CGFloat
     ) -> PlaybackVirtualReelItemExtent? {
         guard let cue = cue(at: ordinal) else {
             return nil
@@ -529,8 +521,7 @@ final class PlaybackSubtitleFocusCueReelAdapter:
         let baseMeasurement = measurementCache.measurement(
             for: cue,
             width: contentWidth,
-            viewportHeight: viewportHeight,
-            uiProbeScope: uiProbeScope
+            viewportHeight: viewportHeight
         )
         guard metadata(for: cue) != nil else {
             return baseMeasurement

@@ -167,12 +167,6 @@ extension LibraryStore {
         target: LibraryUserCoverTarget
     ) {
         applyUserCoverSave(result, target: target)
-
-        UIInvalidationProbe.count(
-            "UI.LibraryCover.locallyUpdated",
-            scope: uiProbeScope,
-            details: "target=\(target.invalidationDescription)"
-        )
     }
 
     func refreshLibrary(
@@ -874,11 +868,6 @@ extension LibraryStore {
                 affectedVideoPaths: affectedVideoPaths
             )
         }
-        UIInvalidationProbe.count(
-            "library.snapshot_rebuild",
-            scope: uiProbeScope,
-            details: "surface=playback_history videos=\(affectedVideoPaths.count)"
-        )
         if !immediateUpdate.didUpdateRecentWatchingInPlace {
             refreshRecentWatching(force: true, preservesExistingSnapshot: true)
         }
@@ -1109,15 +1098,6 @@ extension LibraryStore {
         }
         libraryPlaybackNavigationVideos = libraryVideos
         libraryPresentationRevision += 1
-        UIInvalidationProbe.count(
-            "UI.LibraryPresentationSnapshot.rebuilt",
-            details: "groups=\(groups.count) rows=\(libraryVideos.count)"
-        )
-        UIInvalidationProbe.count(
-            "library.snapshot_rebuild",
-            scope: uiProbeScope,
-            details: "surface=library"
-        )
     }
 
     func applyRecentWatching(_ snapshot: [RecentLibraryWatchingPresentation]) {
@@ -1125,15 +1105,6 @@ extension LibraryStore {
             recentWatchingItems = snapshot
         }
         recentWatchingRevision += 1
-        UIInvalidationProbe.count(
-            "UI.RecentWatchingSnapshot.rebuilt",
-            details: "rows=\(snapshot.count)"
-        )
-        UIInvalidationProbe.count(
-            "library.snapshot_rebuild",
-            scope: uiProbeScope,
-            details: "surface=recent_watching"
-        )
     }
 
     func applyTestRecentWatching(_ snapshot: [RecentLibraryWatchingPresentation]) {
@@ -1141,15 +1112,6 @@ extension LibraryStore {
             testRecentWatchingItems = snapshot
         }
         testRecentWatchingRevision += 1
-        UIInvalidationProbe.count(
-            "UI.TestRecentWatchingSnapshot.rebuilt",
-            details: "rows=\(snapshot.count)"
-        )
-        UIInvalidationProbe.count(
-            "library.snapshot_rebuild",
-            scope: uiProbeScope,
-            details: "surface=test_recent_watching"
-        )
     }
 
     func applyCompleteLibrary(
@@ -1165,15 +1127,6 @@ extension LibraryStore {
             completeLibraryFolderSummaries = snapshot
         }
         completeLibraryRevision += 1
-        UIInvalidationProbe.count(
-            "UI.CompleteLibrarySnapshot.rebuilt",
-            details: "folders=\(snapshot.count)"
-        )
-        UIInvalidationProbe.count(
-            "library.snapshot_rebuild",
-            scope: uiProbeScope,
-            details: "surface=complete_library"
-        )
     }
 
     private func pruneCompleteLibraryFolderDetails(
@@ -1227,15 +1180,6 @@ extension LibraryStore {
         }
         libraryPlaybackNavigationVideos = libraryVideos
         libraryPresentationRevision += 1
-        UIInvalidationProbe.count(
-            "UI.LibraryPresentationSnapshot.rebuilt",
-            details: "groups=\(groups.count) rows=\(libraryVideos.count) reason=remove"
-        )
-        UIInvalidationProbe.count(
-            "library.snapshot_rebuild",
-            scope: uiProbeScope,
-            details: "surface=library reason=remove"
-        )
     }
 
     func removeCompleteLibraryPresentation(under folder: URL) {
@@ -1249,14 +1193,5 @@ extension LibraryStore {
             !AppCoordinator.pathMatchesPrefixes(group.folderPath, prefixes: prefixes)
         }
         completeLibraryRevision += 1
-        UIInvalidationProbe.count(
-            "UI.CompleteLibrarySnapshot.rebuilt",
-            details: "folders=\(completeLibraryFolderSummaries.count) reason=remove"
-        )
-        UIInvalidationProbe.count(
-            "library.snapshot_rebuild",
-            scope: uiProbeScope,
-            details: "surface=complete_library reason=remove"
-        )
     }
 }

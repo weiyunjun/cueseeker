@@ -6,14 +6,12 @@ import CueSeekerPlayback
 struct PlaybackView: View {
     let player: PlaybackPlayer?
     let viewModel: PlaybackViewModel?
-    let uiProbeScope: String
 
     var body: some View {
         if let player, let viewModel {
             PlaybackVideoView(
                 player: player,
-                viewModel: viewModel,
-                uiProbeScope: uiProbeScope
+                viewModel: viewModel
             )
         } else {
             Color.black
@@ -24,7 +22,6 @@ struct PlaybackView: View {
 struct PlaybackVideoView: View {
     let player: PlaybackPlayer
     let viewModel: PlaybackViewModel
-    let uiProbeScope: String
 
     var body: some View {
         ZStack {
@@ -32,10 +29,7 @@ struct PlaybackVideoView: View {
             // 69861f2 fullscreen render-sync band-aid unnecessary; the render
             // host is laid out by normal AppKit layout passes. No fullscreen
             // state is threaded into the render wrapper.
-            PlaybackRenderViewWrapper(
-                player: player,
-                uiProbeScope: uiProbeScope
-            )
+            PlaybackRenderViewWrapper(player: player)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             // The feedback HUD is hosted by PlaybackPageView above the centered
@@ -47,33 +41,23 @@ struct PlaybackVideoView: View {
 
 struct PlaybackRenderViewWrapper: NSViewRepresentable {
     let player: PlaybackPlayer
-    let uiProbeScope: String
 
     func makeNSView(context: Context) -> NSView {
-        UIInvalidationProbe.count("playback.render_host_update", scope: uiProbeScope)
-        UIInvalidationProbe.count("playback.render_host_native_make", scope: uiProbeScope)
-        return PlaybackRenderHostView(
-            player: player,
-            uiProbeScope: uiProbeScope
-        )
+        return PlaybackRenderHostView(player: player)
     }
 
     // S5.2: no fullscreen-transition resync. The singleton render host stays
     // in the one window hierarchy and is laid out by normal AppKit layout
     // passes (ADR-0013 structural resolution); the 69861f2 band-aid is removed.
     func updateNSView(_ nsView: NSView, context: Context) {
-        UIInvalidationProbe.count("playback.render_host_update", scope: uiProbeScope)
-        UIInvalidationProbe.count("playback.render_host_native_update", scope: uiProbeScope)
     }
 }
 
 private final class PlaybackRenderHostView: NSView {
     private let renderView: NSView
-    private let uiProbeScope: String
 
-    init(player: PlaybackPlayer, uiProbeScope: String) {
+    init(player: PlaybackPlayer) {
         self.renderView = player.renderView
-        self.uiProbeScope = uiProbeScope
         super.init(frame: .zero)
         wantsLayer = true
         layer?.backgroundColor = NSColor.black.cgColor
@@ -100,7 +84,7 @@ private final class PlaybackRenderHostView: NSView {
     override func layout() {
         super.layout()
 
-        synchronizeRenderViewFrame(logName: "PlaybackRenderHostView.layout")
+        synchronizeRenderViewFrame()
     }
 
     private func attachRenderView() {
@@ -110,28 +94,21 @@ private final class PlaybackRenderHostView: NSView {
 
         renderView.removeFromSuperview()
         addSubview(renderView)
-        UIInvalidationProbe.count("playback.render_host_update", scope: uiProbeScope)
-        UIInvalidationProbe.count("playback.render_host_attached", scope: uiProbeScope)
         renderView.frame = bounds
         renderView.needsLayout = true
         renderView.layoutSubtreeIfNeeded()
     }
 
-    private func synchronizeRenderViewFrame(logName: String) {
-        AppPerformanceProbe.measure(logName, thresholdMilliseconds: 8) {
-            guard renderView.superview === self else {
-                return
-            }
-
-            UIInvalidationProbe.count("playback.render_host_update", scope: uiProbeScope)
-            UIInvalidationProbe.count("playback.render_host_frame_sync", scope: uiProbeScope)
-
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            renderView.frame = bounds
-            renderView.needsLayout = true
-            renderView.layoutSubtreeIfNeeded()
-            CATransaction.commit()
+    private func synchronizeRenderViewFrame() {
+        guard renderView.superview === self else {
+            return
         }
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        renderView.frame = bounds
+        renderView.needsLayout = true
+        renderView.layoutSubtreeIfNeeded()
+        CATransaction.commit()
     }
 }

@@ -165,7 +165,6 @@ extension AppCoordinator {
             initialLastNonzeroVolume: Self.loadPlaybackLastNonzeroVolume(from: userDefaults),
             initialPlaybackSpeed: Self.loadPlaybackSpeed(from: userDefaults),
             initialSubtitlesVisible: userDefaults.bool(forKey: Self.playbackSubtitlesVisibleKey),
-            uiProbeScope: uiProbeScope,
             onVolumeChanged: { [weak self] volume in
                 self?.userDefaults.set(volume, forKey: Self.playbackVolumeKey)
             },
@@ -474,10 +473,6 @@ extension AppCoordinator {
         if playback.playbackStatus != .opening {
             playback.playbackStatus = .opening
         }
-        UIInvalidationProbe.mark(
-            "ACTION UI.SearchResult.opened",
-            details: "time=\(String(format: "%.2f", Double(result.startMilliseconds) / 1000.0))"
-        )
         preparePlaybackKeyboardFocus(wasPlaybackPageVisible: wasPlaybackPageVisible)
         saveCurrentLibraryPlaybackHistory()
         stopLibraryPlaybackHistoryTracking()

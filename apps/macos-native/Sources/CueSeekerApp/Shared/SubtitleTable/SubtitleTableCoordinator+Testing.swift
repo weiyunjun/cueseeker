@@ -11,10 +11,6 @@ extension SubtitleTableView.Coordinator {
         rowsVersion
     }
 
-    func probeSurfaceForTesting() -> SubtitleTableProbeSurface {
-        probeSurface
-    }
-
     func showsCueGroupForTesting() -> Bool {
         showsCueGroup
     }

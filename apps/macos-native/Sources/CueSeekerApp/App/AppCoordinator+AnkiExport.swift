@@ -197,12 +197,11 @@ extension AppCoordinator {
 
     // MARK: - The task
 
-    /// Hands the queue the export runner configured with the debug task delay.
+    /// Hands the queue the export runner.
     func configureAnkiExportRunner() {
         let database = libraryDatabase
         let cueContentDatabase = cueContentDatabase
         tasks.runExport = { items, options, destinationURL, onItemExported in
-            await AppCoordinator.waitForDebugTaskDelay()
             let resolvedItems = Self.resolveDefaultAudioTracks(
                 in: items,
                 using: database,

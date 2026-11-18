@@ -612,8 +612,7 @@ final class PlaybackCueResultMeasurementCache {
         showsCueGroup: Bool,
         isSelected _: Bool = false,
         width: CGFloat,
-        viewportHeight: CGFloat,
-        uiProbeScope: String? = nil
+        viewportHeight: CGFloat
     ) -> PlaybackVirtualReelItemExtent {
         accessSequence &+= 1
         let key = Key(
@@ -641,11 +640,6 @@ final class PlaybackCueResultMeasurementCache {
                 viewportHeight: viewportHeight
             ).extent
             measurementCount += 1
-            UIInvalidationProbe.count(
-                "playback.cue_result.measurement",
-                scope: uiProbeScope,
-                details: "item=\(String(describing: result.itemID))"
-            )
             entries[key] = Entry(
                 extent: baseExtent,
                 lastAccess: accessSequence

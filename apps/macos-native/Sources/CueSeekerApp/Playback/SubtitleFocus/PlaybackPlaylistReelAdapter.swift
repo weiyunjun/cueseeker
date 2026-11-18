@@ -99,8 +99,7 @@ final class PlaybackCueResultReelAdapter: PlaybackVirtualReelContentAdapter {
         at ordinal: Int,
         isSelected: Bool,
         contentWidth: CGFloat,
-        viewportHeight: CGFloat,
-        uiProbeScope: String?
+        viewportHeight: CGFloat
     ) -> PlaybackVirtualReelItemExtent? {
         guard let result = cueResult(at: ordinal) else {
             return nil
@@ -111,8 +110,7 @@ final class PlaybackCueResultReelAdapter: PlaybackVirtualReelContentAdapter {
             showsCueGroup: showsCueGroup,
             isSelected: isSelected,
             width: contentWidth,
-            viewportHeight: viewportHeight,
-            uiProbeScope: uiProbeScope
+            viewportHeight: viewportHeight
         )
     }
 

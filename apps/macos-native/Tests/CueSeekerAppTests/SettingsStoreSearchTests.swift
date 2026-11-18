@@ -32,21 +32,6 @@ func settingsStorePersistsShowCueGroupChanges() {
 
 @MainActor
 @Test
-func settingsStoreRecordsShowCueGroupUserAction() {
-    withTemporarySearchSettingsUserDefaults { userDefaults in
-        let store = SettingsStore(userDefaults: userDefaults)
-
-        let recording = UIInvalidationProbe.recordForTesting {
-            store.cueGroupPresentation.setFromUser(true)
-        }.recording
-
-        #expect(recording.marks == ["ACTION UI.ShowCueGroup.changed"])
-        #expect(recording.counters.isEmpty)
-    }
-}
-
-@MainActor
-@Test
 func settingsStoreLoadsPersistedShowCueGroupValue() {
     withTemporarySearchSettingsUserDefaults { userDefaults in
         userDefaults.set(true, forKey: "showCueGroup")

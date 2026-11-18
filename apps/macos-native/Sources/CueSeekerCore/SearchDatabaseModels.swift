@@ -380,21 +380,6 @@ public enum SubtitleSearchLanguageFilter: String, CaseIterable, Codable, Hashabl
 }
 
 
-public struct SubtitleFTSVocabularyTermDiagnostic: Equatable, Sendable {
-    public let term: String
-    public let documentCount: Int
-    public let occurrenceCount: Int
-}
-
-public struct SubtitleFTSVocabularyDiagnostics: Equatable, Sendable {
-    public let uniqueTermCount: Int
-    public let totalDocumentReferences: Int
-    public let totalOccurrences: Int
-    public let mostFrequentTerms: [SubtitleFTSVocabularyTermDiagnostic]
-    public let queryTerms: [SubtitleFTSVocabularyTermDiagnostic]
-}
-
-
 public struct SubtitleSearchPage: Equatable, Sendable {
     public let results: [SubtitleSearchResult]
     /// Results not yet delivered through progress snapshots; `renderableResultsOffset`

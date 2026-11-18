@@ -307,7 +307,6 @@ struct AppTopbarLayout<
             leadingControls
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(LayoutPerformanceProbe(name: "AppTopbarLayout.layout"))
     }
 
     private var topbarBand: some View {

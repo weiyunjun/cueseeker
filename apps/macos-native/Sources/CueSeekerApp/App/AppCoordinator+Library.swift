@@ -356,10 +356,6 @@ extension AppCoordinator {
         invalidatePlaybackSubtitleFocusForSourceReplacement()
         playback.clearPlaylistSource()
         playback.playbackStatus = .opening
-        UIInvalidationProbe.mark(
-            "ACTION UI.LibraryVideo.opened",
-            details: "duration=\(video.duration.map { String(format: "%.2f", $0) } ?? "unknown")"
-        )
         preparePlaybackKeyboardFocus()
         if savesCurrentPlaybackHistory, case .library = activePlaybackSource {
             saveCurrentLibraryPlaybackHistory()
@@ -450,10 +446,6 @@ extension AppCoordinator {
         libraryPlaybackHistoryWriter.save(snapshot)
         pendingLibraryPlaybackHistoryPresentationVideoPaths.insert(video.videoPath)
         guard refreshPresentation else {
-            UIInvalidationProbe.mark(
-                "ACTION UI.LibraryPlaybackHistory.recorded",
-                details: "presentationRefresh=false"
-            )
             return
         }
         flushPendingLibraryPlaybackHistoryPresentations()

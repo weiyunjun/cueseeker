@@ -265,9 +265,7 @@ final class TableSandboxRowModelStore: ObservableObject {
 
     func refreshReferencedCueContent(
         _ change: CueContentStoreChange,
-        tableName: String,
-        probeSurface: SubtitleTableProbeSurface? = nil,
-        probeScope: String? = nil
+        tableName: String
     ) {
         guard change.revision > observedCueContentRevision else {
             return
@@ -298,13 +296,7 @@ final class TableSandboxRowModelStore: ObservableObject {
         nextSnapshot.cueContentRevision = referencedCueContentRevision
         nextSnapshot.version += 1
         nextSnapshot.update = .reload
-        publishSnapshot(
-            nextSnapshot,
-            tableName: tableName,
-            probeSurface: probeSurface ?? SubtitleTableProbeSurface(tableName: tableName),
-            probeScope: probeScope,
-            reason: "canonical_cue_content_changed"
-        )
+        snapshot = nextSnapshot
     }
 
     func updateResidentSearchResults(
@@ -312,8 +304,6 @@ final class TableSandboxRowModelStore: ObservableObject {
         cueContentProvider: @escaping (Int64) -> CueContent?,
         cueContentRevision: UInt64 = 0,
         tableName: String,
-        probeSurface: SubtitleTableProbeSurface? = nil,
-        probeScope: String? = nil,
         isHydration: Bool = false
     ) {
         let cueIDs = results.map(\.entryID)
@@ -326,8 +316,6 @@ final class TableSandboxRowModelStore: ObservableObject {
             cueContentProvider: cueContentProvider,
             cueContentRevision: cueContentRevision,
             tableName: tableName,
-            probeSurface: probeSurface,
-            probeScope: probeScope,
             isHydration: isHydration
         )
     }
@@ -339,8 +327,6 @@ final class TableSandboxRowModelStore: ObservableObject {
         cueContentRevision: UInt64,
         sourceRevision: UInt64? = nil,
         tableName: String,
-        probeSurface: SubtitleTableProbeSurface? = nil,
-        probeScope: String? = nil,
         isHydration: Bool = false
     ) {
         acknowledgeCueContentRevision(cueContentRevision)
@@ -372,7 +358,7 @@ final class TableSandboxRowModelStore: ObservableObject {
         } else {
             update = .reload
         }
-        publishSnapshot(TableSandboxRowsSnapshot(
+        snapshot = TableSandboxRowsSnapshot(
             searchCueIDs: cueIDs,
             searchRankByCueID: ranks,
             searchCueContentProvider: cueContentProvider,
@@ -381,11 +367,7 @@ final class TableSandboxRowModelStore: ObservableObject {
             version: snapshot.version + 1,
             update: update,
             totalRowCount: cueIDs.count
-        ), tableName: tableName,
-           probeSurface: probeSurface ?? SubtitleTableProbeSurface(tableName: tableName),
-           probeScope: probeScope,
-           reason: "search_resident_projection",
-           isHydration: isHydration)
+        )
     }
 
     func hydrateResidentSearchResults(
@@ -393,9 +375,7 @@ final class TableSandboxRowModelStore: ObservableObject {
         startIndex: Int,
         cueContentProvider: @escaping (Int64) -> CueContent?,
         cueContentRevision: UInt64 = 0,
-        tableName: String,
-        probeSurface: SubtitleTableProbeSurface? = nil,
-        probeScope: String? = nil
+        tableName: String
     ) {
         guard startIndex >= 0,
               startIndex <= snapshot.searchCueIDs.count,
@@ -419,7 +399,7 @@ final class TableSandboxRowModelStore: ObservableObject {
         let update: TableSandboxRowsUpdate = oldCount == startIndex
             ? .append(oldCount..<cueIDs.count)
             : .reload
-        publishSnapshot(TableSandboxRowsSnapshot(
+        snapshot = TableSandboxRowsSnapshot(
             searchCueIDs: cueIDs,
             searchRankByCueID: ranks,
             searchCueContentProvider: cueContentProvider,
@@ -428,11 +408,7 @@ final class TableSandboxRowModelStore: ObservableObject {
             version: snapshot.version + 1,
             update: update,
             totalRowCount: cueIDs.count
-        ), tableName: tableName,
-           probeSurface: probeSurface ?? SubtitleTableProbeSurface(tableName: tableName),
-           probeScope: probeScope,
-           reason: "search_resident_hydration",
-           isHydration: true)
+        )
     }
 
     func updateResidentExcerptRelations(
@@ -440,9 +416,7 @@ final class TableSandboxRowModelStore: ObservableObject {
         resolvedExcerptsByID: [Int64: Excerpt] = [:],
         cueContentProvider: @escaping (Int64) -> CueContent?,
         cueContentRevision: UInt64 = 0,
-        tableName: String,
-        probeSurface: SubtitleTableProbeSurface? = nil,
-        probeScope: String? = nil
+        tableName: String
     ) {
         acknowledgeCueContentRevision(cueContentRevision)
         let normalizedExcerpts = Dictionary(
@@ -464,7 +438,7 @@ final class TableSandboxRowModelStore: ObservableObject {
         } else {
             .reload
         }
-        publishSnapshot(TableSandboxRowsSnapshot(
+        snapshot = TableSandboxRowsSnapshot(
             excerptsByEntryID: normalizedExcerpts,
             excerptRelations: relations,
             cueContentProvider: cueContentProvider,
@@ -472,31 +446,22 @@ final class TableSandboxRowModelStore: ObservableObject {
             version: snapshot.version + 1,
             update: update,
             totalRowCount: relations.count
-        ), tableName: tableName,
-           probeSurface: probeSurface ?? SubtitleTableProbeSurface(tableName: tableName),
-           probeScope: probeScope,
-           reason: "excerpt_resident_projection")
+        )
     }
 
     func removeResidentExcerpt(
         id: Int64,
-        tableName: String,
-        probeSurface: SubtitleTableProbeSurface? = nil,
-        probeScope: String? = nil
+        tableName: String
     ) {
         removeResidentExcerpts(
             ids: [id],
-            tableName: tableName,
-            probeSurface: probeSurface,
-            probeScope: probeScope
+            tableName: tableName
         )
     }
 
     func removeResidentExcerpts(
         ids: Set<Int64>,
-        tableName: String,
-        probeSurface: SubtitleTableProbeSurface? = nil,
-        probeScope: String? = nil
+        tableName: String
     ) {
         guard !ids.isEmpty,
               snapshot.excerptRelations.contains(where: { ids.contains($0.id) })
@@ -505,7 +470,7 @@ final class TableSandboxRowModelStore: ObservableObject {
         }
         let entryIDSet = Set(ids.map(Int.init))
         let relations = snapshot.excerptRelations.filter { !ids.contains($0.id) }
-        publishSnapshot(TableSandboxRowsSnapshot(
+        snapshot = TableSandboxRowsSnapshot(
             excerptsByEntryID: snapshot.excerptsByEntryID.filter { !entryIDSet.contains($0.key) },
             excerptRelations: relations,
             cueContentProvider: snapshot.cueContentProvider,
@@ -513,10 +478,7 @@ final class TableSandboxRowModelStore: ObservableObject {
             version: snapshot.version + 1,
             update: .reload,
             totalRowCount: relations.count
-        ), tableName: tableName,
-           probeSurface: probeSurface ?? SubtitleTableProbeSurface(tableName: tableName),
-           probeScope: probeScope,
-           reason: "excerpt_remove")
+        )
     }
 
     private func acknowledgeCueContentRevision(_ revision: UInt64) {
@@ -525,29 +487,6 @@ final class TableSandboxRowModelStore: ObservableObject {
         }
         observedCueContentRevision = revision
         referencedCueContentRevision &+= 1
-    }
-
-    private func publishSnapshot(
-        _ nextSnapshot: TableSandboxRowsSnapshot,
-        tableName: String,
-        probeSurface: SubtitleTableProbeSurface,
-        probeScope: String?,
-        reason: String,
-        isHydration: Bool = false
-    ) {
-        snapshot = nextSnapshot
-        UIInvalidationProbe.count(
-            probeSurface.counterName("snapshot_rebuild"),
-            scope: probeScope,
-            details: "table=\(tableName) reason=\(reason) version=\(nextSnapshot.version)"
-        )
-        if isHydration {
-            UIInvalidationProbe.count(
-                probeSurface.counterName("row_hydration_applied"),
-                scope: probeScope,
-                details: "table=\(tableName) reason=\(reason)"
-            )
-        }
     }
 
 }

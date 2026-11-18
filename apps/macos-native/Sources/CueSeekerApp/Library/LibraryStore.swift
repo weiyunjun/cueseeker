@@ -17,7 +17,6 @@ final class RemoteFolderDialogCenter: ObservableObject {
 
 @MainActor
 final class LibraryStore: ObservableObject {
-    var uiProbeScope: String
     let userDefaults: UserDefaults
     var libraryCoverDirectory: URL
     var libraryDatabase: LibraryDatabase?
@@ -52,7 +51,6 @@ final class LibraryStore: ObservableObject {
     var onWatchStateChanged: () -> Void = {}
 
     init(
-        uiProbeScope: String = UUID().uuidString,
         userDefaults: UserDefaults? = nil,
         libraryCoverDirectory: URL = FileManager.default.temporaryDirectory,
         libraryDatabase: LibraryDatabase? = nil,
@@ -62,7 +60,6 @@ final class LibraryStore: ObservableObject {
         libraryPlaybackHistoryWriter: LibraryPlaybackHistoryWriter = LibraryPlaybackHistoryWriter(database: nil)
     ) {
         let resolvedUserDefaults = userDefaults ?? ApplicationPersistence.sharedUserDefaults()
-        self.uiProbeScope = uiProbeScope
         self.userDefaults = resolvedUserDefaults
         self.libraryCoverDirectory = libraryCoverDirectory
         self.libraryDatabase = libraryDatabase

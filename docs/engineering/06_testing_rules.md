@@ -201,13 +201,10 @@ Rules:
 - The AI/log handoff must be explicit. The document should state which terminal
   should be running, how to delimit a test run, what log predicate or file path
   matters, and how the assistant should interpret the pasted output.
-- If a test depends on temporary probes, the document must identify whether
-  those probes are default-off, how to enable them, and what later change should
-  remove or keep them gated.
 - Acceptance criteria must avoid vague instructions such as "try it for a
   while." Each test should define concrete pass/fail conditions such as no
-  `com.cueseeker.perf` output, no `MainThread.stall`, no unrelated row rebuild
-  counter increase, preserved scroll position, or immediate playback seek.
+  unexpected `Main thread stall detected` warnings in the daily `AppLogger`
+  file, preserved scroll position, or immediate playback seek.
 - End-to-end test docs are allowed to evolve during debugging, but every
   meaningful change to the expected procedure or acceptance criteria must be
   committed with the code or documentation change that relies on it.
@@ -221,8 +218,8 @@ Rules:
 - Before changing Search optimization code, run the agreed benchmark queries
   `大丈夫`, `今日`, and `の` on the current commit and record raw timings,
   averages, result counts, and file counts.
-- Search diagnostics should be exposed through benchmark output, log files, or
-  default-off probes while the optimization path is unstable. Do not add
+- Search diagnostics should be exposed through `SearchBench` output or local
+  `AppLogger` daily log files while investigating optimizations. Do not add
   front-end Search-performance display as an early workflow shortcut.
 - Automated tests must cover the behavior changed by the optimization step
   before the step is accepted. Relevant areas include query semantics, result
@@ -489,25 +486,16 @@ Required M2 playback interaction checks:
   not wrapped in a SwiftUI ScrollView layout path. Side-panel toggles should not
   drive repeated ScrollView size measurement for the native playback surface or
   its command buttons.
-- Performance diagnostics for this work should include counters or signposts
-  for Library row rebuilds, Search row rebuilds, workbench container body
-  refreshes, playback time publications, and ASS renderer reloads. These
-  diagnostics may be temporary, but they must be sufficient to prove that
-  unrelated panel interactions are not driving expensive recomputation.
-- Heavy performance diagnostics, including automatic `sample` capture, run-loop
-  observers, and broad SwiftUI body/layout probes, should have a verification
-  step to remove them or gate them behind DEBUG or an explicit diagnostic flag
-  after the target regression has been fixed.
-- Normal smoke runs should produce no `com.cueseeker.perf` output unless an
-  explicit diagnostic environment flag is set. When deeper investigation is
-  needed, enable only the narrow flag for the probe under test, such as
-  `CUESEEKER_PERF_WATCHDOG=1`, `CUESEEKER_PERF_RUNLOOP=1`,
-  `CUESEEKER_PERF_AUTOSAMPLE=1`, `CUESEEKER_PERF_LAYOUT=1`, or
-  `CUESEEKER_PERF_UI=1`, or `CUESEEKER_PERF_PLAYBACK=1`.
-- End-to-end tests that depend on diagnostic logs must have a startup marker
-  and action markers. If the expected startup marker does not appear within
-  three seconds, the run is invalid and must be relaunched with the documented
-  diagnostic flag instead of continuing as a manual visual check.
+- Performance and stall diagnostics during human acceptance should rely on
+  local `AppLogger` daily log files (gated by
+  `AppDiagnosticTelemetryCollectionMode.current`) and
+  `DebugInteractionLatencyProbe` (`200ms` active run-loop stall and slow-action
+  logging), rather than re-introducing view-layer invalidation counters,
+  watchdogs, automatic `/usr/bin/sample` captures, or `CUESEEKER_PERF*` flags.
+- End-to-end checks that inspect runtime logs should capture logs from the daily
+  file under `~/Library/Application Support/CueSeeker/logs/{debug,release}/`
+  with an explicit run timestamp or startup marker before evaluating
+  interaction behavior.
 - UI invalidation-domain checks should confirm that Library, Playback, Search,
   and future panel modes do not subscribe to unrelated high-frequency state.
   Playback time publications, Search input changes, Library disclosure changes,
@@ -976,8 +964,8 @@ Required Cue-table coverage:
   identity and its first visual line's screen-space position. Automated tests
   cover pure anchor and row-height cache calculations without view-layer probe
   counters, while live reflow, draw invalidation, and scroll-anchor stability
-  are verified through human end-to-end acceptance (using default-off diagnostic
-  probes only when investigating regressions).
+  are verified through human end-to-end acceptance (inspecting local
+  `AppLogger` daily log files when investigating regressions).
 
 Required Playback Multi-Module Overlay coverage:
 

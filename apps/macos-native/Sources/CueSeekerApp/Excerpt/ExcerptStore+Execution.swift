@@ -900,11 +900,6 @@ extension ExcerptStore {
             return
         }
         let normalizedSearchText = tableSearchDraft
-        UIInvalidationProbe.mark(
-            "ACTION UI.ExcerptSearchQuery.changed",
-            scope: uiProbeScope,
-            details: "length=\(normalizedSearchText.count)"
-        )
         if needsReloadAfterIndexedContentMutation {
             refreshOnReappearanceIfNeeded(
                 settings: settings,
@@ -1105,9 +1100,7 @@ extension ExcerptStore {
                 cueContentStore.content(for: cueID)
             },
             cueContentRevision: cueContentStore.revision,
-            tableName: "excerpt",
-            probeSurface: .excerpt,
-            probeScope: uiProbeScope
+            tableName: "excerpt"
         )
         onProjectionApplied()
     }

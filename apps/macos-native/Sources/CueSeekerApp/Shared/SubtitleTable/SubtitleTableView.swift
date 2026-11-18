@@ -47,8 +47,6 @@ struct SubtitleTableView: NSViewRepresentable {
     @Environment(\.subtitleTableExternalTextSelectionSession) private var externalTextSelectionSession
     @Environment(\.workbenchAccessibility) private var workbenchAccessibility
     var tableName: String
-    var probeSurface: SubtitleTableProbeSurface = .search
-    var probeScope: String?
     var rowCount: Int
     var rowProvider: (Int) -> SubtitleTableRow?
     var rowsVersion: Int
@@ -99,8 +97,6 @@ struct SubtitleTableView: NSViewRepresentable {
     func makeCoordinator() -> Coordinator {
         let coordinator = Coordinator(
             tableName: tableName,
-            probeSurface: probeSurface,
-            probeScope: probeScope,
             rowCount: rowCount,
             rowProvider: rowProvider,
             rowsVersion: rowsVersion,
@@ -144,11 +140,6 @@ struct SubtitleTableView: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> SubtitleTableContainerView {
-        UIInvalidationProbe.count(
-            probeSurface.counterName("native_make"),
-            scope: probeScope,
-            details: "table=\(tableName)"
-        )
         context.coordinator.isEnabled = isEnabled
         context.coordinator.isCoveredByHigherLayer = isWorkbenchPageCovered
         context.coordinator.interfaceLayers = interfaceLayers
@@ -271,11 +262,6 @@ struct SubtitleTableView: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: SubtitleTableContainerView, context: Context) {
-        UIInvalidationProbe.count(
-            probeSurface.counterName("native_update"),
-            scope: probeScope,
-            details: "table=\(tableName)"
-        )
         context.coordinator.bindPageScrollbar(pageScrollbar)
         context.coordinator.showsHeader = showsHeader
         context.coordinator.isEnabled = isEnabled
@@ -290,8 +276,6 @@ struct SubtitleTableView: NSViewRepresentable {
         context.coordinator.bindExternalTextSelectionSession(externalTextSelectionSession)
         context.coordinator.update(
             tableName: tableName,
-            probeSurface: probeSurface,
-            probeScope: probeScope,
             rowCount: rowCount,
             rowProvider: rowProvider,
             rowsVersion: rowsVersion,
@@ -351,8 +335,6 @@ struct SubtitleTableView: NSViewRepresentable {
     @MainActor
     final class Coordinator: NSObject, SubtitleTableExternalTextSelectionTarget {
         var tableName: String
-        var probeSurface: SubtitleTableProbeSurface
-        var probeScope: String?
         var rowCount: Int
         var rowProvider: (Int) -> SubtitleTableRow?
         var rowsVersion: Int
@@ -603,8 +585,6 @@ struct SubtitleTableView: NSViewRepresentable {
 
         init(
             tableName: String,
-            probeSurface: SubtitleTableProbeSurface = .search,
-            probeScope: String? = nil,
             rowCount: Int,
             rowProvider: @escaping (Int) -> SubtitleTableRow?,
             rowsVersion: Int,
@@ -648,8 +628,6 @@ struct SubtitleTableView: NSViewRepresentable {
             onToast: ((ToastRequest) -> Void)? = nil
         ) {
             self.tableName = tableName
-            self.probeSurface = probeSurface
-            self.probeScope = probeScope
             self.rowCount = max(0, rowCount)
             self.rowProvider = rowProvider
             self.rowsVersion = rowsVersion
@@ -1002,8 +980,6 @@ struct SubtitleTableView: NSViewRepresentable {
 
         func update(
             tableName: String,
-            probeSurface: SubtitleTableProbeSurface = .search,
-            probeScope: String? = nil,
             rowCount: Int,
             rowProvider: @escaping (Int) -> SubtitleTableRow?,
             rowsVersion: Int,
@@ -1048,8 +1024,6 @@ struct SubtitleTableView: NSViewRepresentable {
             onToast: ((ToastRequest) -> Void)? = nil
         ) {
             let tableChanged = tableName != self.tableName
-            self.probeSurface = probeSurface
-            self.probeScope = probeScope
             let nextRowCount = max(0, rowCount)
             let rowCountChanged = nextRowCount != self.rowCount
             let rowsVersionChanged = rowsVersion != self.rowsVersion
@@ -1194,11 +1168,6 @@ struct SubtitleTableView: NSViewRepresentable {
                 resizeDocument(preserving: presentationAnchor)
             }
             if showCueGroupChanged {
-                UIInvalidationProbe.count(
-                    probeSurface.counterName("show_cue_group_owner_update"),
-                    scope: probeScope,
-                    details: "table=\(tableName) enabled=\(showsCueGroup)"
-                )
                 reflowVisibleRows(anchor: presentationAnchor)
             }
             if rowsChanged || columnVisibilityChanged {
@@ -1358,16 +1327,6 @@ struct SubtitleTableView: NSViewRepresentable {
                 lastRowMeasurementLayoutKey != nextRowMeasurementLayoutKey
             let anchor = preservedAnchor ?? (rowMeasurementLayoutChanged ? captureDynamicScrollAnchor() : nil)
             if rowMeasurementLayoutChanged {
-                UIInvalidationProbe.mark(
-                    "ACTION UI.SubtitleTable.\(probeSurface.rawValue).width_reflow",
-                    scope: probeScope,
-                    details: "table=\(tableName)"
-                )
-                UIInvalidationProbe.count(
-                    probeSurface.counterName("width_reflow_owner_update"),
-                    scope: probeScope,
-                    details: "table=\(tableName)"
-                )
                 rowMeasurementCache.removeAll()
                 rowHeightCache.removeAll()
             }
@@ -1586,11 +1545,6 @@ struct SubtitleTableView: NSViewRepresentable {
             origin.y = nextY
             scrollView.contentView.scroll(to: origin)
             scrollView.reflectScrolledClipView(scrollView.contentView)
-            UIInvalidationProbe.count(
-                probeSurface.counterName("dynamic_scroll_anchor_correction"),
-                scope: probeScope,
-                details: "table=\(tableName) row=\(anchor.row)"
-            )
         }
 
         func reflowVisibleRows(

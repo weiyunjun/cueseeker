@@ -5,7 +5,6 @@ import SwiftUI
 
 struct PlaybackSubtitleFocusLayer: View {
     @ObservedObject var session: PlaybackSubtitleFocusSessionStore
-    let uiProbeScope: String?
     let onExecuteAction: (PlaybackSubtitleFocusActionExecution) -> Bool
     let onRequestAction: (PlaybackSubtitleFocusAction) -> Void
     let onOpenLibraryEpisode: (CompleteLibraryVideoPresentation) -> Bool
@@ -15,7 +14,6 @@ struct PlaybackSubtitleFocusLayer: View {
 
     init(
         session: PlaybackSubtitleFocusSessionStore,
-        uiProbeScope: String? = nil,
         onExecuteAction: ((PlaybackSubtitleFocusActionExecution) -> Bool)? = nil,
         onRequestAction: @escaping (PlaybackSubtitleFocusAction) -> Void = {
             _ in
@@ -29,7 +27,6 @@ struct PlaybackSubtitleFocusLayer: View {
         onReturn: @escaping () -> Void = {}
     ) {
         self.session = session
-        self.uiProbeScope = uiProbeScope
         self.onExecuteAction = onExecuteAction ?? { execution in
             session.finishKeyboardAction(execution)
         }
@@ -62,7 +59,6 @@ struct PlaybackSubtitleFocusLayer: View {
             session: session,
             snapshot: snapshot,
             cues: cues,
-            uiProbeScope: uiProbeScope,
             onExecuteAction: onExecuteAction,
             onRequestAction: onRequestAction,
             onCopySelectedText: onCopySelectedText,
@@ -93,7 +89,6 @@ struct PlaybackOverlay: View {
     /// Nil when the subtitle Current opened on is no longer in the library.
     let snapshot: SubtitleFocusSnapshot?
     let cues: [SubtitleFocusCue]
-    let uiProbeScope: String?
     let onExecuteAction: (PlaybackSubtitleFocusActionExecution) -> Bool
     let onRequestAction: (PlaybackSubtitleFocusAction) -> Void
     let onCopySelectedText: (String) -> Void
@@ -258,7 +253,6 @@ struct PlaybackOverlay: View {
                     plan: session.collageSelectionPlan,
                     totalCueCount: collageSnapshot.totalCount,
                     previewStore: previewStore,
-                    uiProbeScope: uiProbeScope,
                     onCopy: { _ = session.copyCurrentCollage() },
                     onExport: { _ = session.exportCurrentCollage() },
                     onSelect: { _ = session.toggleFocusedCollageCueSelection() },
@@ -284,7 +278,6 @@ struct PlaybackOverlay: View {
                 PlaybackSubtitlePlaylist(
                     session: session,
                     windowStore: playlistWindow,
-                    uiProbeScope: uiProbeScope,
                     onExecuteAction: onExecuteAction,
                     onRequestAction: onRequestAction,
                     onCopySelectedText: onCopySelectedText,
@@ -327,7 +320,6 @@ struct PlaybackOverlay: View {
             cues: cues,
             displayTitle: currentDisplayTitle,
             contentGeneration: session.token.sessionGeneration,
-            uiProbeScope: uiProbeScope,
             keyboardNavigationRequest: session.keyboardNavigationRequest,
             blocksNewNavigation: session.pendingKeyboardAction != nil
                 || session.activeKeyboardAction != nil,
@@ -366,7 +358,6 @@ struct PlaybackOverlay: View {
             cues: session.completeCueBatch?.cues ?? snapshot.cues,
             displayTitle: currentDisplayTitle,
             contentGeneration: session.token.sessionGeneration,
-            uiProbeScope: uiProbeScope,
             keyboardNavigationRequest: session.keyboardNavigationRequest,
             blocksNewNavigation: session.pendingKeyboardAction != nil
                 || session.activeKeyboardAction != nil,
@@ -417,7 +408,6 @@ private struct PlaybackCollageEditor<SubtitleContent: View>: View {
     let plan: SubtitleCollageSelectionPlan
     let totalCueCount: Int
     @ObservedObject var previewStore: PlaybackCollagePreviewStore
-    let uiProbeScope: String?
     let onCopy: () -> Void
     let onExport: () -> Void
     let onSelect: () -> Void
@@ -429,7 +419,6 @@ private struct PlaybackCollageEditor<SubtitleContent: View>: View {
         plan: SubtitleCollageSelectionPlan,
         totalCueCount: Int,
         previewStore: PlaybackCollagePreviewStore,
-        uiProbeScope: String?,
         onCopy: @escaping () -> Void,
         onExport: @escaping () -> Void,
         onSelect: @escaping () -> Void,
@@ -439,7 +428,6 @@ private struct PlaybackCollageEditor<SubtitleContent: View>: View {
         self.plan = plan
         self.totalCueCount = totalCueCount
         self.previewStore = previewStore
-        self.uiProbeScope = uiProbeScope
         self.onCopy = onCopy
         self.onExport = onExport
         self.onSelect = onSelect
@@ -458,7 +446,6 @@ private struct PlaybackCollageEditor<SubtitleContent: View>: View {
                     PlaybackCollagePreviewPane(
                         store: previewStore,
                         isEmpty: plan.selectedCueCount == 0,
-                        uiProbeScope: uiProbeScope,
                         onJumpToCue: onJumpToCue
                     )
                     .frame(width: columnWidth, height: contentHeight)
@@ -602,7 +589,6 @@ private struct PlaybackSubtitlePlaylist: View {
     @EnvironmentObject private var localization: AppLocalizationStore
     @ObservedObject var session: PlaybackSubtitleFocusSessionStore
     @ObservedObject var windowStore: PlaybackPlaylistSessionWindowStore
-    let uiProbeScope: String?
     let onExecuteAction: (PlaybackSubtitleFocusActionExecution) -> Bool
     let onRequestAction: (PlaybackSubtitleFocusAction) -> Void
     let onCopySelectedText: (String) -> Void
@@ -622,7 +608,6 @@ private struct PlaybackSubtitlePlaylist: View {
                     session: session,
                     windowStore: windowStore,
                     module: .playlist,
-                    uiProbeScope: uiProbeScope,
                     onCopySelectedText: onCopySelectedText,
                     onSearchSelectedText: onSearchSelectedText,
                     onExecuteAction: onExecuteAction
@@ -657,7 +642,6 @@ struct PlaybackSubtitleFocusOverlay: View {
     let cues: [SubtitleFocusCue]
     let displayTitle: String
     let contentGeneration: Int
-    let uiProbeScope: String?
     let keyboardNavigationRequest: PlaybackSubtitleFocusKeyboardNavigationRequest?
     let blocksNewNavigation: Bool
     let collageSelectionPlan: SubtitleCollageSelectionPlan?
@@ -687,7 +671,6 @@ struct PlaybackSubtitleFocusOverlay: View {
         cues: [SubtitleFocusCue]? = nil,
         displayTitle: String = "",
         contentGeneration: Int = 0,
-        uiProbeScope: String? = nil,
         keyboardNavigationRequest: PlaybackSubtitleFocusKeyboardNavigationRequest? = nil,
         blocksNewNavigation: Bool = false,
         collageSelectionPlan: SubtitleCollageSelectionPlan? = nil,
@@ -712,7 +695,6 @@ struct PlaybackSubtitleFocusOverlay: View {
         self.cues = cues ?? snapshot.cues
         self.displayTitle = displayTitle
         self.contentGeneration = contentGeneration
-        self.uiProbeScope = uiProbeScope
         self.keyboardNavigationRequest = keyboardNavigationRequest
         self.blocksNewNavigation = blocksNewNavigation
         self.collageSelectionPlan = collageSelectionPlan
@@ -732,10 +714,6 @@ struct PlaybackSubtitleFocusOverlay: View {
     }
 
     var body: some View {
-        let _ = UIInvalidationProbe.count(
-            "UI.PlaybackSubtitleFocusOverlay.body",
-            scope: uiProbeScope
-        )
         GeometryReader { geometry in
             let viewportSize = geometry.size
             let reelViewportHeight = max(
@@ -764,7 +742,6 @@ struct PlaybackSubtitleFocusOverlay: View {
                     selectedOrdinal: snapshot.selectedOrdinal,
                     displayTitle: displayTitle,
                     contentGeneration: contentGeneration,
-                    uiProbeScope: uiProbeScope,
                     keyboardNavigationRequest: keyboardNavigationRequest,
                     reducesMotion: reduceMotion,
                     isInteractionEnabled: !blocksInteraction,

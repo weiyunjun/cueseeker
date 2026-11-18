@@ -884,7 +884,6 @@ private struct PlaybackCommandPanelSearchReel: View {
                 windowStore: windowStore,
                 showsCueGroup: showsCueGroup,
                 selectedOrdinal: windowStore.selectedOrdinal,
-                uiProbeScope: nil,
                 keyboardNavigationRequest: keyboardNavigationRequest,
                 reducesMotion: reducesMotion,
                 isInteractionEnabled: true,

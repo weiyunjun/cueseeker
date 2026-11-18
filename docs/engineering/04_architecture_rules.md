@@ -319,29 +319,19 @@ Rules:
   IME marked text from `updateNSView` during unrelated SwiftUI invalidations.
   Programmatic text replacement needs an explicit user action or focused-control
   ownership signal.
-- Performance diagnostics used to investigate UI stalls, such as run-loop
-  observers, automatic `sample` capture, or broad SwiftUI body/layout probes,
-  must not become unconditional production behavior. After a regression is
-  understood, heavy probes should be removed, gated to `DEBUG`, or enabled only
-  through an explicit diagnostic flag.
-- Current performance probes must be default-off in normal runs. Use
-  `CUESEEKER_PERF=1` for lightweight app timing logs,
-  `CUESEEKER_PERF_WATCHDOG=1` for the main-thread watchdog,
-  `CUESEEKER_PERF_RUNLOOP=1` for the run-loop observer,
-  `CUESEEKER_PERF_AUTOSAMPLE=1` for automatic `/usr/bin/sample` capture,
-  `CUESEEKER_PERF_LAYOUT=1` for SwiftUI/AppKit layout probes,
-  `CUESEEKER_PERF_SEARCH=1` for persisted Search timing logs,
-  `CUESEEKER_PERF_UI=1` for UI invalidation counters, and
-  `CUESEEKER_PERF_PLAYBACK=1` for playback slow-path logs. These flags are
-  diagnostic tooling, not product behavior.
-- Lightweight Search timing logs should be recorded for every Search request
-  during development builds and may be enabled explicitly in other builds with
-  `CUESEEKER_PERF_SEARCH=1`, `CUESEEKER_PERF_UI=1`, or `CUESEEKER_PERF=1`.
-  They must be written under the project log directory
-  `logs/search-timing/` as append-only, one-event-per-line `.log` files so local
-  development sessions can be compared across machines and pasted directly into
-  AI debugging sessions. Search timing logs should not be stored inside
-  user-selected subtitle folders.
+- Runtime diagnostics must rely on structured local daily application logs
+  (`AppLogger`, writing under
+  `~/Library/Application Support/CueSeeker/logs/{debug,release}/`) gated by the
+  engineering-level `AppDiagnosticTelemetryCollectionMode.current` switch
+  rather than legacy `CUESEEKER_PERF*` environment variables, `os.Logger` perf
+  streams, automatic `/usr/bin/sample` capture, or unconditional SwiftUI
+  body/layout probes. Diagnostic telemetry and Search logs must never be stored
+  inside user-selected subtitle folders.
+- Deep UI latency and active-phase main-thread stall monitoring (`200ms`
+  `CFRunLoopObserver` stall threshold via `DebugInteractionLatencyProbe`) stays
+  gated behind `AppLogger.isDiagnosticTelemetryEnabled()` (`DEBUG` by default,
+  or `.debugAndRelease` during opt-in Release investigation builds) and must not
+  re-introduce per-render UI invalidation counters or watchdogs.
 - The workbench container should own layout coordination only. Library,
   Playback, and Search presentation views should receive scoped state so Search
   focus, Search results, playback clock updates, and side-panel resize gestures

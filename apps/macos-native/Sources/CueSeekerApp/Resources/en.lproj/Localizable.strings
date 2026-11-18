@@ -557,7 +557,6 @@
 "status.folder_removal_running" = "Folder removal is running";
 "status.compaction_running" = "Database compaction is running";
 "status.search_running" = "Search is running";
-"status.search_diagnostics_loading" = "Search diagnostics are loading";
 "status.library_loading" = "Library is loading";
 "status.complete_library_loading" = "Complete Library is loading";
 "status.database_not_initialized" = "Database is not initialized";

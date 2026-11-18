@@ -791,7 +791,7 @@ func searchPageEmitsExactProgressCountSnapshotsBeforeFinalExactCounts() throws {
 }
 
 @Test
-func repeatedSearchPagesExecuteWithoutHiddenCacheEvents() throws {
+func repeatedSearchPagesReturnIdenticalResults() throws {
     let databaseURL = temporaryDatabaseURL()
     defer {
         removeTemporaryDatabase(at: databaseURL)
@@ -811,15 +811,9 @@ func repeatedSearchPagesExecuteWithoutHiddenCacheEvents() throws {
         ]
     )
 
-    let firstDiagnostics = SearchDiagnosticRecorder()
-    let firstPage = try SearchDatabase(path: database.path).searchPage("cache", limit: 10, diagnostics: firstDiagnostics.record)
-    let secondDiagnostics = SearchDiagnosticRecorder()
-    let secondPage = try SearchDatabase(path: database.path).searchPage("cache", limit: 10, diagnostics: secondDiagnostics.record)
+    let firstPage = try SearchDatabase(path: database.path).searchPage("cache", limit: 10)
+    let secondPage = try SearchDatabase(path: database.path).searchPage("cache", limit: 10)
     #expect(firstPage == secondPage)
-    #expect(!firstDiagnostics.events.contains { $0.name.hasPrefix("search_cache_") })
-    #expect(!secondDiagnostics.events.contains { $0.name.hasPrefix("search_cache_") })
-    #expect(firstDiagnostics.events.contains { $0.name == "fts_batch" })
-    #expect(secondDiagnostics.events.contains { $0.name == "fts_batch" })
 }
 
 @Test
@@ -854,14 +848,12 @@ func searchPageSeesIndexedContentChangesImmediately() throws {
         ]
     )
 
-    let diagnostics = SearchDiagnosticRecorder()
-    let page = try SearchDatabase(path: database.path).searchPage("cache", limit: 10, diagnostics: diagnostics.record)
+    let page = try SearchDatabase(path: database.path).searchPage("cache", limit: 10)
     #expect(page.totalCount == 2)
     #expect(page.results.map(\.content) == [
         "Cache invalidation first",
         "Cache invalidation second"
     ])
-    #expect(!diagnostics.events.contains { $0.name.hasPrefix("search_cache_") })
 }
 
 @Test
@@ -1136,65 +1128,6 @@ func searchPageExposesExactCountsWhenAllRowsFitInPage() throws {
 }
 
 @Test
-func ftsVocabularyDiagnosticsReportsTopAndQueryTerms() throws {
-    let databaseURL = temporaryDatabaseURL()
-    defer {
-        removeTemporaryDatabase(at: databaseURL)
-    }
-
-    let database = try IndexingDatabase(path: databaseURL)
-    try DatabaseBootstrap.prepare(at: databaseURL)
-
-    let alphaSubtitle = URL(fileURLWithPath: "/Media/Alpha/Episode.srt")
-    let alphaVideo = URL(fileURLWithPath: "/Media/Alpha/Episode.mkv")
-    let betaSubtitle = URL(fileURLWithPath: "/Media/Beta/Episode.srt")
-    let betaVideo = URL(fileURLWithPath: "/Media/Beta/Episode.mkv")
-
-    try database.replaceEntries(
-        subtitleFile: alphaSubtitle,
-        videoFile: alphaVideo,
-        entries: [
-            SubtitleEntry(
-                sequenceNumber: 1,
-                startTimecode: "00:00:01,000",
-                endTimecode: "00:00:01,500",
-                startMilliseconds: 1_000,
-                endMilliseconds: 1_500,
-                text: "Shared alpha alpha alpha"
-            )
-        ]
-    )
-    try database.replaceEntries(
-        subtitleFile: betaSubtitle,
-        videoFile: betaVideo,
-        entries: [
-            SubtitleEntry(
-                sequenceNumber: 1,
-                startTimecode: "00:00:02,000",
-                endTimecode: "00:00:02,500",
-                startMilliseconds: 2_000,
-                endMilliseconds: 2_500,
-                text: "Shared beta"
-            )
-        ]
-    )
-
-    let diagnostics = try SearchDatabase(path: database.path, access: .readWrite)
-        .ftsVocabularyDiagnostics(for: "shared alpha", topTermLimit: 2)
-
-    #expect(diagnostics.uniqueTermCount >= 10)
-    #expect(diagnostics.totalOccurrences >= 25)
-    #expect(diagnostics.totalDocumentReferences >= 14)
-    #expect(diagnostics.mostFrequentTerms.count == 2)
-    #expect(diagnostics.mostFrequentTerms.first?.term == "a")
-    #expect(diagnostics.mostFrequentTerms.first?.documentCount == 2)
-    #expect(diagnostics.mostFrequentTerms.first?.occurrenceCount == 9)
-    #expect(diagnostics.queryTerms.map(\.term) == ["s", "h", "a", "r", "e", "d", "l", "p"])
-    #expect(diagnostics.queryTerms.map(\.documentCount) == [2, 2, 2, 2, 2, 2, 1, 1])
-    #expect(diagnostics.queryTerms.map(\.occurrenceCount) == [2, 5, 9, 2, 3, 2, 3, 3])
-}
-
-@Test
 func searchNavigationUsesCompleteResultOrderAndPlaybackTimeAnchor() throws {
     let databaseURL = temporaryDatabaseURL()
     defer {
@@ -1333,17 +1266,14 @@ func searchPageReturnsFriendlyFileSummaryDisplayTitles() throws {
     // gone from disk nor aa1.ass, which has no video, change them.
     try FileManager.default.removeItem(at: series)
 
-    let diagnostics = SearchDiagnosticRecorder()
-    let page = try SearchDatabase(path: database.path).searchPage("shared", limit: 10, diagnostics: diagnostics.record)
-    let sortEvent = try #require(diagnostics.events.first { $0.name == "sort_results" })
-    let sortFields = Dictionary(uniqueKeysWithValues: sortEvent.fields.map { ($0.name, $0.value) })
+    let page = try SearchDatabase(path: database.path).searchPage("shared", limit: 10)
 
     #expect(page.fileSummaries.map(\.subtitleFileName) == ["aa2.ass", "aa11.ass"])
     #expect(page.fileSummaries.map(\.subtitleDisplayTitle) == ["葬送的芙莉莲 - 01", "葬送的芙莉莲 - 02"])
     #expect(page.results.map(\.displayTitle) == ["葬送的芙莉莲 - 01", "葬送的芙莉莲 - 02"])
     #expect(page.results.map(\.content) == ["Shared second", "Shared eleventh"])
-    #expect(sortFields["orderSource"] == "ftsRowid")
-    #expect(sortFields["materializedOrderRows"] == "2")
+    #expect(page.orderSource == "ftsRowid")
+    #expect(page.materializedOrderRows == 2)
 }
 
 @Test

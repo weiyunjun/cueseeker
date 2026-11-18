@@ -63,10 +63,6 @@ struct WorkbenchSearchView: View {
     }
 
     var body: some View {
-        let _ = UIInvalidationProbe.count(
-            SubtitleTableProbeSurface.search.counterName("surface_body"),
-            scope: appState.uiProbeScope
-        )
         if indexing.selectedFolders.isEmpty && routeState.heldNoFolderSurface != .search {
             WorkbenchAccessibilityReader { accessibility in
                 WorkbenchEmptyHint(
@@ -128,8 +124,6 @@ struct WorkbenchSearchView: View {
                 ZStack {
                     SubtitleTableView(
                         tableName: "test-search",
-                        probeSurface: .search,
-                        probeScope: appState.uiProbeScope,
                         rowCount: snapshot.totalRowCount,
                         rowProvider: { snapshot.row(at: $0) },
                         rowsVersion: snapshot.version,
@@ -515,9 +509,7 @@ struct WorkbenchSearchView: View {
             [],
             cueContentProvider: searchCueContentProvider,
             cueContentRevision: search.cachedCueContentRevision,
-            tableName: "test-search",
-            probeSurface: .search,
-            probeScope: appState.uiProbeScope
+            tableName: "test-search"
         )
         if resetScroll {
             search.tableViewportAnchor = nil
@@ -598,10 +590,6 @@ struct WorkbenchSearchView: View {
     }
 
     private func applySearchFacetFilter(_ filter: CueFacetFilter) {
-        UIInvalidationProbe.mark(
-            "ACTION UI.SearchFacetFilter.changed",
-            scope: appState.uiProbeScope
-        )
         resetTableForResultSetOrderChange()
         appState.applySearchFacetFilter(filter)
     }
@@ -621,11 +609,6 @@ struct WorkbenchSearchView: View {
         guard search.searchSortOrder != sortOrder else {
             return
         }
-        UIInvalidationProbe.mark(
-            "ACTION UI.SearchSortOrder.changed",
-            scope: appState.uiProbeScope,
-            details: "sortOrder=\(sortOrder.rawValue)"
-        )
         resetTableForResultSetOrderChange()
         appState.updateSearchSortOrder(sortOrder)
     }

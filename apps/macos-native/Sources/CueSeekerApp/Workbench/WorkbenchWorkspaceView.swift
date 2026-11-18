@@ -132,13 +132,7 @@ struct WorkbenchWorkspaceView: View {
     }
 
     var body: some View {
-        AppPerformanceProbe.measure("WorkbenchWorkspaceView.body", thresholdMilliseconds: 4) {
-            UIInvalidationProbe.count(
-                "UI.Workbench.body",
-                scope: appState.uiProbeScope
-            )
-
-            return GeometryReader { geometry in
+        GeometryReader { geometry in
                 let showsPlaybackRoute = appState.isPlaybackPageVisible
                 let workbenchWidth = max(0, geometry.size.width - workbenchLeadingInset)
                 let workbenchHeight = max(0, geometry.size.height - workbenchTopInset)
@@ -168,7 +162,6 @@ struct WorkbenchWorkspaceView: View {
                 }
                 .frame(width: geometry.size.width, height: geometry.size.height)
                 .clipped()
-                .background(LayoutPerformanceProbe(name: "WorkbenchWorkspaceView.root.layout"))
                 // This is where the playback page is routed over the whole
                 // workbench, so this is where that layer is registered.
                 .onAppear {
@@ -204,7 +197,6 @@ struct WorkbenchWorkspaceView: View {
                     PointerHoverScrollState.shared.setWorkbenchTransitionTrackingActive(!isOpen)
                     appState.interfaceLayers.setOpen(.playbackPage, isOpen)
                 }
-            }
         }
     }
 
@@ -271,40 +263,29 @@ struct WorkbenchWorkspaceView: View {
 
     @ViewBuilder
     private var mainContent: some View {
-        AppPerformanceProbe.measure("WorkbenchWorkspaceView.mainContent.body", thresholdMilliseconds: 4) {
-            UIInvalidationProbe.count(
-                "UI.WorkbenchMainContent.body",
-                scope: appState.uiProbeScope,
-                details: "mode=\(routeState.panelMode.rawValue)"
-            )
-
-            return Group {
-                if let surface = activeSurface {
-                    switch surface {
-                    case .excerptOverview, .excerptList:
-                        workbenchExcerptSurface(selectedListID: surface.excerptListID)
-                    case .recent(let section):
-                        WorkbenchRecentView(presentedSection: section)
-                    case .libraryRoot, .libraryFolder:
-                        WorkbenchLibraryView(presentedFolderPath: surface.libraryFolderPath)
-                    case .file:
-                        WorkbenchFileView(tasks: appState.tasks)
-                    case .search:
-                        workbenchSearchSurface
-                    }
-                } else {
-                    WorkbenchRedesignColors.bgSurface
-                        .ignoresSafeArea()
-                }
+        if let surface = activeSurface {
+            switch surface {
+            case .excerptOverview, .excerptList:
+                workbenchExcerptSurface(selectedListID: surface.excerptListID)
+            case .recent(let section):
+                WorkbenchRecentView(presentedSection: section)
+            case .libraryRoot, .libraryFolder:
+                WorkbenchLibraryView(presentedFolderPath: surface.libraryFolderPath)
+            case .file:
+                WorkbenchFileView(tasks: appState.tasks)
+            case .search:
+                workbenchSearchSurface
             }
+        } else {
+            WorkbenchRedesignColors.bgSurface
+                .ignoresSafeArea()
         }
     }
 
     private var playbackSurface: some View {
         PlaybackView(
             player: appState.playbackPlayer,
-            viewModel: playbackRouteVisibility.playbackViewModel,
-            uiProbeScope: appState.uiProbeScope
+            viewModel: playbackRouteVisibility.playbackViewModel
         )
     }
 

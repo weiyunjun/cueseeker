@@ -7,24 +7,6 @@ enum SubtitleTableRowActionMenuStyle {
     case excerpt
 }
 
-enum SubtitleTableProbeSurface: String, CaseIterable, Sendable {
-    case search
-    case excerpt
-
-    init(tableName: String) {
-        let normalizedName = tableName.lowercased()
-        if normalizedName.contains("excerpt") {
-            self = .excerpt
-        } else {
-            self = .search
-        }
-    }
-
-    func counterName(_ event: String) -> String {
-        "table.\(rawValue).\(event)"
-    }
-}
-
 private enum RowActionMenuCoordinateSpace {
     static let name = "SubtitleTableRowActionMenu"
 }

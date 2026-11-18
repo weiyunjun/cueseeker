@@ -419,25 +419,10 @@ func openExcerptListTriggersPerformanceTrackingAndCompletesOnVisibleRows() async
         listID: list.id
     )
 
-    ExcerptOpenPerformanceTracker.reset(listID: list.id)
-    defer { ExcerptOpenPerformanceTracker.reset(listID: list.id) }
     app.openExcerptList(id: list.id)
     try await waitForExcerptTasksToFinish(app)
 
     #expect(app.excerpt.residentRelations.count == 1)
-
-    // Simulate visible rows rendered by table
-    ExcerptOpenPerformanceTracker.recordVisibleRowsRendered(
-        listID: list.id,
-        visibleRows: 0..<1
-    )
-
-    let report = ExcerptOpenPerformanceTracker.lastReport(forListID: list.id)
-    #expect(report?.listID == list.id)
-    #expect(report?.title == list.name)
-    #expect(report?.count == 1)
-    #expect(report?.cacheHit == false)
-    #expect((report?.totalDuration ?? -1) >= 0)
 }
 
 @MainActor

@@ -76,7 +76,6 @@ public final class PlaybackViewModel: ObservableObject {
     private let onPresentationCommitted: (Bool) -> Void
     private let onSubtitleSourceLoadFailure: (URL) -> Void
     private let onVideoOpenFailure: (URL, Error) -> Void
-    private let uiProbeScope: String?
     private var pendingPresentation: PendingPresentation?
     private var activeTimelineHoverProgress: Double?
     private var activeTimelineThumbnailScaleFactor: CGFloat = 2.0
@@ -90,7 +89,6 @@ public final class PlaybackViewModel: ObservableObject {
         initialLastNonzeroVolume: Double = 100,
         initialPlaybackSpeed: Double = 1.0,
         initialSubtitlesVisible: Bool = true,
-        uiProbeScope: String? = nil,
         onVolumeChanged: @escaping (Double) -> Void = { _ in },
         onLastNonzeroVolumeChanged: @escaping (Double) -> Void = { _ in },
         onPlaybackSpeedChanged: @escaping (Double) -> Void = { _ in },
@@ -118,7 +116,6 @@ public final class PlaybackViewModel: ObservableObject {
         self.onPresentationCommitted = onPresentationCommitted
         self.onSubtitleSourceLoadFailure = onSubtitleSourceLoadFailure
         self.onVideoOpenFailure = onVideoOpenFailure
-        self.uiProbeScope = uiProbeScope
 
         volume = Self.clampedVolume(initialVolume)
         lastNonzeroVolume = Self.restorableVolume(
@@ -849,15 +846,6 @@ public final class PlaybackViewModel: ObservableObject {
             return
         }
         displayedCurrentTime = currentTime
-        UIInvalidationProbe.count(
-            "UI.PlaybackTime.published",
-            details: String(format: "time=%.2f", displayedCurrentTime)
-        )
-        UIInvalidationProbe.count(
-            "playback.high_frequency_chrome_update",
-            scope: uiProbeScope,
-            details: String(format: "time=%.2f", displayedCurrentTime)
-        )
     }
 
 

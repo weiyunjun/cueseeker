@@ -201,19 +201,11 @@ Rules:
   starts the first action.
 - The user should paste the full log block from the start marker through at
   least two seconds after the last tested action.
-- If no logs are expected, "no matching output" is valid evidence and should be
-  stated as an expected result.
-- If a test creates files such as automatic `sample` captures, the document must
-  state the expected directory and whether the user should paste the path or the
-  file contents.
-
-Default perf log stream:
-
-```bash
-/usr/bin/log stream --style compact --predicate 'subsystem == "com.cueseeker.perf"'
-```
-
-Normal non-diagnostic app runs should not emit `com.cueseeker.perf` logs.
+- If no new log warnings are expected, "no matching stall/error lines" is valid
+  evidence and should be stated as an expected result.
+- When runtime logs are needed, inspect the daily `AppLogger` file under
+  `~/Library/Application Support/CueSeeker/logs/{debug,release}/cueseeker-YYYY-MM-DD.log`
+  starting from the recorded test timestamp.
 
 ## 3. UI Invalidation Domain Split
 
@@ -240,91 +232,21 @@ This test validates that:
 - Topbar Library/Shiori switching changes the active content mode without
   resetting inactive mode state or rebuilding unrelated presentation rows.
 
-### Required Instrumentation
+### Launch And Logging
 
-This test uses the default-off UI invalidation counter. Enable it only through
-an explicit diagnostic launch flag:
-
-```bash
-CUESEEKER_PERF_UI=1
-```
-
-or:
-
-```bash
---cueseeker-perf-ui
-```
-
-The counter emits narrow `com.cueseeker.perf` logs for UI refresh and expensive
-model rebuild events. Current event names:
-
-- `MARK UIInvalidationProbe.enabled`
-- `ACTION UI.WorkbenchContentPanel.toggled`
-- `ACTION UI.WorkbenchMode.selected`
-- `ACTION UI.LibraryVideo.opened`
-- `ACTION UI.SearchQuery.changed`
-- `ACTION UI.LibraryFolder.toggled`
-- `ACTION UI.SearchResultGroup.toggled`
-- `ACTION UI.SearchResults.collapseAll`
-- `ACTION UI.SearchResult.opened`
-- `UI.ContentView.body`
-- `UI.AppTopBar.body`
-- `UI.Workbench.body`
-- `UI.WorkbenchModeRail.body`
-- `UI.WorkbenchContentPanel.body`
-- `UI.LibraryPanel.body`
-- `UI.LibraryRows.rendered`
-- `UI.LibraryPresentationSnapshot.rebuilt`
-- `UI.PlaybackArea.body`
-- `UI.PlaybackRenderContainer.created`
-- `UI.PlaybackTime.published`
-- `UI.SearchPanel.body`
-- `UI.SearchRows.rendered`
-- `UI.SearchPresentation.rebuilt`
-
-The exact implementation may differ, but the log must make it possible to
-compare counter deltas before and after each user action.
-
-If `MARK UIInvalidationProbe.enabled` is not visible within three seconds after
-launch, the test environment is invalid. Stop immediately and relaunch with
-`CUESEEKER_PERF_UI=1` or `--cueseeker-perf-ui`; do not continue with a
-log-free manual test.
-
-Heavy probes are not required for this test. Do not enable automatic
-`/usr/bin/sample` capture unless a new stall regression appears.
-
-### Launch
-
-Terminal A, log stream:
-
-```bash
-/usr/bin/log stream --style compact --predicate 'subsystem == "com.cueseeker.perf"'
-```
-
-Terminal B, launch the app with only UI invalidation counters enabled:
+Launch the Debug build normally without legacy `CUESEEKER_PERF*` flags:
 
 ```bash
 cd /Users/weiyunjun/Documents/Code/CueSeeker/apps/macos-native
-CUESEEKER_PERF_UI=1 swift run CueSeeker
+swift run CueSeeker
 ```
 
-Equivalent launch-argument form:
-
-```bash
-cd /Users/weiyunjun/Documents/Code/CueSeeker/apps/macos-native
-swift run CueSeeker --cueseeker-perf-ui
-```
-
-If the app is launched normally without diagnostic flags, Terminal A should
-produce no matching output. That verifies heavy diagnostics remain default-off,
-but it does not prove invalidation-domain isolation.
-
-Expected startup evidence:
-
-```text
-MARK UIInvalidationProbe.enabled pid=<pid>
-COUNT UI.ContentView.body ...
-```
+Runtime latency and `200ms` active run-loop stall telemetry are written to the
+daily `AppLogger` file under
+`~/Library/Application Support/CueSeeker/logs/debug/cueseeker-YYYY-MM-DD.log`
+when `AppDiagnosticTelemetryCollectionMode.current` enables telemetry (enabled
+by default in Debug builds; switch to `.debugAndRelease` only when building an
+opt-in Release investigation binary).
 
 ### Preconditions
 
@@ -340,42 +262,29 @@ check. Automated tests must still use fixtures.
 
 ### Actions
 
-Perform these actions in order. After each action, wait about two seconds so
-queued UI updates and log lines can settle.
+Perform these actions in order. After each action, wait about two seconds and
+observe UI responsiveness.
 
 1. Start playback from Library.
 2. Let playback run idle for 30 seconds.
 3. Focus Search and type a short query that returns results.
-4. Verify Search results are expanded by default for the new query.
-5. Click `Collapse All` in Search and verify all current result groups collapse.
-6. Modify the query and verify the new Search results are expanded by default.
-7. Expand and collapse one Library folder.
-8. Click an episode button inside an expanded Library folder.
-9. Click a Search result for the currently indexed Library.
-10. Click Library and Shiori in the topbar, then focus the topbar Search field,
-    verifying the active content mode changes without resetting playback.
-11. Verify the workbench has no visible Mode Rail, right-side Search panel, or
-    resizable content-panel divider.
-12. Drag the playback progress bar or use a seek shortcut.
-13. Click Search and Shiori through the topbar flow, verifying Search shows the
-    current Search results and Shiori shows the current Shiori mode or empty
-    Shiori state.
+4. Click an episode button inside an expanded Library folder.
+5. Click a Search result for the currently indexed Library.
+6. Click Library and Shiori in the topbar, then focus the topbar Search field,
+   verifying the active content mode changes without resetting playback.
+7. Verify the workbench has no visible Mode Rail, right-side Search panel, or
+   resizable content-panel divider.
+8. Drag the playback progress bar or use a seek shortcut.
+9. Click Search and Shiori through the topbar flow, verifying Search shows the
+   current Search results and Shiori shows the current Shiori mode or empty
+   Shiori state.
 
 ### Evidence to Paste Back
 
-Paste the log block from app launch through two seconds after the final action.
-The pasted block must include `MARK UIInvalidationProbe.enabled` and the
-`ACTION UI...` marker for each manual action being evaluated.
-
-If the log is too large, paste one block per action with the action name written
-above it, for example:
-
-```text
-ACTION 3: Search query input
-<log lines>
-```
-
-Also state whether any visible user-facing issue occurred:
+Paste the timestamped slice from
+`~/Library/Application Support/CueSeeker/logs/debug/cueseeker-YYYY-MM-DD.log`
+covering launch through two seconds after the final action, and state whether
+any visible user-facing issue occurred:
 
 - Rainbow cursor.
 - Delayed click response.
@@ -384,7 +293,6 @@ Also state whether any visible user-facing issue occurred:
 - Playback pause, restart, or visible seek delay.
 - Search result click not immediately loading the intended subtitle source.
 - Missing or incorrect Search summary text.
-- Missing Search default-expanded result groups after a new query.
 - Any `Expand All` action appearing in Search or any Library-wide
   `Collapse All` / `Expand All` action appearing in Library.
 - The removed Mode Rail, side Search panel, or panel-resize divider appearing
@@ -397,69 +305,33 @@ Also state whether any visible user-facing issue occurred:
 The UI invalidation split passes only if the logs and manual behavior satisfy
 these criteria:
 
-- The log contains `MARK UIInvalidationProbe.enabled` within three seconds of
-  launch. Without this marker, the run is not a valid test.
-- Every evaluated user action has a corresponding `ACTION UI...` marker before
-  the counter deltas being judged.
-- During 30 seconds of idle playback, `UI.PlaybackTime.published` may increase,
-  but `UI.LibraryPresentationSnapshot.rebuilt`,
-  `UI.SearchPresentation.rebuilt`, and `UI.PlaybackRenderContainer.created`
-  must not increase.
-- During Search query input, Search counters may increase, but Library
-  presentation snapshot rebuilds must remain `0`, and the playback render
-  container must not be recreated.
-- New Search results must be expanded by default. The Search panel may expose a
-  fixed `Collapse All` command for the current result set, but must not retain a
-  global collapsed mode across a new query.
-- The Search summary must always read
-  `Found <count> results in <count> files`. It must not expose rendered-row
-  counts or provisional wording.
-- Library must not expose a panel-wide `Collapse All` or `Expand All` command;
+- During 30 seconds of idle playback, playback stays smooth with no stall
+  warnings or render-host flicker, and Search/Library presentation remains
+  intact.
+- The Search summary always reads `Found <count> results in <count> files`. It
+  must not expose rendered-row counts or provisional wording.
+- Library does not expose a panel-wide `Collapse All` or `Expand All` command;
   Library folder disclosure remains per-folder.
-- The topbar must show Library and Shiori icons immediately to the left of the
+- The topbar shows Library and Shiori icons immediately to the left of the
   Search field. The previous Mode Rail, right-side Search toggle, and resizable
-  content-panel divider must not appear.
-- Switching topbar modes must not reset playback, the active Search query,
+  content-panel divider do not appear.
+- Switching topbar modes does not reset playback, the active Search query,
   loaded Search results, Shiori groups, or Library disclosure state.
-- During Library folder expand or collapse, Library panel counters may increase,
-  but Search presentation rebuilds and playback render container creation must
-  remain `0`.
-- Clicking a Library episode button or Search result row may update selection
-  and Playback state, but must not rebuild unrelated presentation rows.
-- Dense Library/Search rows and group headers should use lightweight row tap
-  handling rather than SwiftUI `Button` wrappers. Top-level command buttons may
-  remain buttons.
-- Side-panel toggle actions may refresh the workbench layout, but must preserve
+- Side-panel toggle actions refresh the workbench layout while preserving
   Library collapse state, Search result state, scroll position where practical,
-  and the playback render container.
-- There must be no `MainThread.stall`, no automatic sample capture, and no
-  rainbow cursor during the test.
-- Search result click-to-playback must still feel immediate. A state split is
-  not acceptable if it delays subtitle source loading or video seek behavior.
+  and the playback render host.
+- There must be no `Main thread stall detected` warnings above expected
+  thresholds and no rainbow cursor during the test.
+- Search result click-to-playback feels immediate without delaying subtitle
+  source loading or video seek behavior.
 
 ### Failure Handling
 
-If the test fails, the assistant should first identify which action caused the
-unexpected counter increase or visible regression. Do not continue broad UI
-refactors until the failing invalidation path is understood.
-
-If the failure is a visible stall, rerun a narrow diagnostic test with:
-
-```bash
-CUESEEKER_PERF_WATCHDOG=1 CUESEEKER_PERF_RUNLOOP=1
-```
-
-Enable `CUESEEKER_PERF_AUTOSAMPLE=1` only when the stall is long enough to need
-a process sample and the user has agreed to capture one.
-
-### Cleanup
-
-After the invalidation-domain work is accepted:
-
-- Keep lightweight counters only if they remain default-off and useful.
-- Remove or gate any temporary probes added for the investigation.
-- Update this document if the accepted event names or pass/fail thresholds
-  change.
+If the test fails, inspect the offending action and associated `AppLogger`
+latency warnings (`Menu open completed`, `Dialog open completed`,
+`Main thread stall detected`) before attempting broad UI refactors. If a stall
+needs stack-level investigation, capture a manual sample via Activity Monitor or
+explicitly approved profiling only while investigating that regression.
 
 ## 4. Search Optimization Gate
 
@@ -474,9 +346,9 @@ Validate that a Search optimization step preserves the visible app workflow
 after the benchmark and automated tests have already passed.
 
 This gate is not the first source of performance data. Search performance data
-should come from `SearchBench`, Search timing logs, or default-off probes. Do
-not add Search-performance numbers to the front-end UI merely to run this gate
-while the optimization path is unstable.
+should come from `SearchBench` or local `AppLogger` Search entries. Do not add
+Search-performance numbers to the front-end UI merely to run this gate while the
+optimization path is unstable.
 
 ### Preconditions
 
@@ -808,33 +680,15 @@ and isolate `Show Cue Group` and width reflow from query/data and unrelated UI.
 
 ### Build And Launch
 
-Terminal A:
-
-```bash
-/usr/bin/log stream --style compact --predicate 'subsystem == "com.cueseeker.perf"'
-```
-
-Terminal B:
+Launch the Debug build normally without legacy `CUESEEKER_PERF*` flags:
 
 ```bash
 cd /Users/weiyunjun/Documents/Code/CueSeeker/apps/macos-native
-CUESEEKER_PERF_UI=1 swift run CueSeeker
+swift run CueSeeker
 ```
 
-Stop if `MARK UIInvalidationProbe.enabled` does not appear within three seconds.
-The relevant scoped counters use these families:
-
-```text
-table.search.*
-table.excerpt.*
-playback.render_host_*
-```
-
-Within each table family, inspect `native_make`, `native_update`,
-`dynamic_row_measurement`, `dynamic_row_draw`,
-`show_cue_group_owner_update`, `width_reflow_owner_update`, and
-`dynamic_scroll_anchor_correction`. Width reflow also emits
-`ACTION UI.SubtitleTable.<surface>.width_reflow`.
+When runtime diagnostics are needed, inspect the daily `AppLogger` file under
+`~/Library/Application Support/CueSeeker/logs/debug/cueseeker-YYYY-MM-DD.log`.
 
 ### Preconditions
 
@@ -873,22 +727,21 @@ After each action, wait two seconds and preserve the corresponding log block.
    on a saved Cue; confirm its Cue, time, and date identity remain unchanged and
    the table is not reloaded merely because presentation changed. Confirm no
    Shiori Tags column or interaction is present.
-7. Set `Show Cue Group` On and quit. Start the performance log before relaunch,
-   then open the same table for its first mount. Confirm its first visible
-   presentation is already On, with no intermediate Off frame and no redundant
-   owner update caused solely by initial preference hydration.
+7. Set `Show Cue Group` On and quit. Relaunch normally and open the same table
+   for its first mount. Confirm its first visible presentation is already On, with
+   no intermediate Off flicker caused by delayed preference hydration.
 8. Cover that On table with the playback page and turn `Show Cue Group` Off.
-   Confirm no covered-table work occurs. Close playback and confirm the newly
-   visible table applies Off exactly once without rebuilding the playback render
-   host. Quit and relaunch once more to confirm Off persisted.
+   Close playback and confirm the newly visible table applies Off cleanly
+   without recreating the playback render host. Quit and relaunch once more to
+   confirm Off persisted.
 
 ### Evidence To Paste Back
 
 - The short commit hash and pass/fail for each numbered action.
 - Before/after screenshots for width reflow and `Show Cue Group` on Search and
   Shiori.
-- The scoped counter deltas for each action, including any
-  `playback.render_host_*` changes.
+- Any relevant warning or latency entries from the daily `AppLogger` file for
+  the tested timestamp window.
 - The visible result count and stable primary Cue identity used for the anchor
   and action checks.
 
@@ -905,8 +758,7 @@ The gate passes only if:
   presentation-only. It changes neither query execution, row identity snapshot,
   result count, sorting, selection, primary Cue identity, nor action target.
 - Width and preference changes remeasure only visible rows plus overscan for the
-  currently eligible surface. Search and Shiori counters remain
-  independently scoped; hidden surfaces may defer work until visible.
+  currently eligible surface; hidden surfaces may defer work until visible.
 - Reflow preserves the anchored primary Cue and its first visual line's
   screen-space position instead of preserving only a raw scroll offset.
 - No table presentation action rebuilds Library, recreates the playback render
@@ -929,7 +781,7 @@ Terminal A:
 ```bash
 cd /Users/weiyunjun/Documents/Code/CueSeeker/apps/macos-native
 swift build
-CUESEEKER_PERF_PLAYBACK=1 swift run CueSeeker 2>&1 | tee /tmp/cueseeker-long-gop-e2e.log
+swift run CueSeeker 2>&1 | tee /tmp/cueseeker-long-gop-e2e.log
 ```
 
 Terminal B:

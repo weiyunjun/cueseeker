@@ -557,7 +557,6 @@
 "status.folder_removal_running" = "正在移除資料夾";
 "status.compaction_running" = "正在壓縮資料庫";
 "status.search_running" = "正在搜尋";
-"status.search_diagnostics_loading" = "正在載入搜尋診斷";
 "status.library_loading" = "正在載入媒體庫";
 "status.complete_library_loading" = "正在載入完整媒體庫";
 "status.database_not_initialized" = "資料庫尚未初始化";

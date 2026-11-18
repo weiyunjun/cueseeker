@@ -76,7 +76,6 @@ extension SearchStore {
         databaseIsCompacting: Bool,
         shouldClearSelectionWhenUnavailable: Bool,
         filterSetOverride: SubtitleSearchFilterSet? = nil,
-        probeScope: String? = nil,
         isContextCurrent: @escaping @MainActor () -> Bool,
         onResultsChanged: @escaping @MainActor (UInt64) -> Void,
         onFirstPageResolved: @escaping @MainActor (SubtitleSearchResult?) -> Bool
@@ -96,46 +95,14 @@ extension SearchStore {
         let facetFilter = resultFacetFilter
         let sortOrder = resultSortOrder
 
-        if let activePerformanceRun {
-            SearchPerformanceLogger.mark(
-                activePerformanceRun,
-                "search_superseded_by_new_search"
-            )
-        }
-        let run = SearchPerformanceLogger.startRun(
-            query: trimmedQuery,
-            queryLength: trimmedQuery.count,
-            offset: offset,
-            cursor: cursor,
-            limit: pageSize,
-            appending: appending,
-            debounce: debounce,
-            folderPaths: folders.map(\.path)
-        )
-        updateActivePerformanceRun(run)
-
         if !appending {
-            let resetStart = SearchPerformanceLogger.now()
             resetResultLoadingState()
-            SearchPerformanceLogger.mark(
-                run,
-                "search_state_reset",
-                phaseStart: resetStart,
-                groupCount: searchFileSummaries.count,
-                renderedRowCount: loadedSearchResultCount,
-                status: "reset"
-            )
         }
 
         guard !trimmedQuery.isEmpty else {
             markSearchIdle()
             reclaimUnusedCueContent()
-            finishSkippedSearch(
-                run: run,
-                event: "search_skipped_empty_query",
-                status: "idle",
-                onFirstPageResolved: onFirstPageResolved
-            )
+            _ = onFirstPageResolved(nil)
             return
         }
 
@@ -145,60 +112,33 @@ extension SearchStore {
                 selectResult(nil)
             }
             reclaimUnusedCueContent()
-            finishSkippedSearch(
-                run: run,
-                event: "search_skipped_no_folders",
-                status: "completed",
-                onFirstPageResolved: onFirstPageResolved
-            )
+            _ = onFirstPageResolved(nil)
             return
         }
 
         markSearchInProgress()
-        SearchPerformanceLogger.mark(run, "search_status_searching", status: "searching")
 
         guard !databaseIsCompacting else {
-            failBeforeSearch(
-                L("status.compaction_running"),
-                event: "search_failed_database_compacting",
-                run: run,
-                onFirstPageResolved: onFirstPageResolved
-            )
+            markSearchFailed(L("status.compaction_running"))
+            _ = onFirstPageResolved(nil)
             return
         }
 
         guard let database else {
-            failBeforeSearch(
-                L("status.database_not_initialized"),
-                event: "search_failed_no_database",
-                run: run,
-                onFirstPageResolved: onFirstPageResolved
-            )
+            markSearchFailed(L("status.database_not_initialized"))
+            _ = onFirstPageResolved(nil)
             return
         }
 
-        UIInvalidationProbe.count(
-            "search.query_requested",
-            scope: probeScope,
-            details: "offset=\(offset) appending=\(appending)"
-        )
         replaceSearchTask(Task { [weak self] in
             guard let self else { return }
             do {
                 if debounce {
-                    let debounceStart = SearchPerformanceLogger.now()
                     try await Task.sleep(
                         nanoseconds: Self.searchInputDebounceNanoseconds
                     )
-                    SearchPerformanceLogger.mark(
-                        run,
-                        "search_debounce_finished",
-                        phaseStart: debounceStart
-                    )
                 }
 
-                SearchPerformanceLogger.mark(run, "database_search_started")
-                let diagnostics = SearchPerformanceLogger.coreDiagnosticsSink(for: run)
                 let (firstPages, firstPageContinuation) = AsyncStream.makeStream(
                     of: SearchStorePageLoad.self
                 )
@@ -208,7 +148,7 @@ extension SearchStore {
                 // the App as the search finishes.
                 let scan = Task.detached(priority: .userInitiated) {
                     defer { firstPageContinuation.finish() }
-                    let started = SearchPerformanceLogger.now()
+                    let started = Self.timingNow()
                     let interruptToken = try interruptHandle.begin()
                     defer { interruptHandle.end(interruptToken) }
                     guard !appending else {
@@ -221,13 +161,12 @@ extension SearchStore {
                             watchStateFilter: watchStateFilter,
                             filterSet: filterSet,
                             facetFilter: facetFilter,
-                            sortOrder: sortOrder,
-                            diagnostics: diagnostics
+                            sortOrder: sortOrder
                         )
                         return SearchStorePageLoad(
                             page: page,
                             databaseSearchMilliseconds:
-                                SearchPerformanceLogger.elapsedMilliseconds(since: started)
+                                Self.elapsedMilliseconds(since: started)
                         )
                     }
                     // One scan reads every match. Its first page reaches the table
@@ -244,7 +183,6 @@ extension SearchStore {
                         filterSet: filterSet,
                         facetFilter: facetFilter,
                         sortOrder: sortOrder,
-                        diagnostics: diagnostics,
                         progress: { progress in
                             let hadFirstPage = reportedRows.results.count >= pageSize
                             reportedRows.results += progress.results
@@ -264,7 +202,7 @@ extension SearchStore {
                                     pageMode: .visibleWindow
                                 ),
                                 databaseSearchMilliseconds:
-                                    SearchPerformanceLogger.elapsedMilliseconds(since: started)
+                                    Self.elapsedMilliseconds(since: started)
                             ))
                         }
                     )
@@ -319,7 +257,7 @@ extension SearchStore {
                         reportedResults: remainingReportedResults,
                         prebuiltCompletion: prebuiltCompletion,
                         databaseSearchMilliseconds:
-                            SearchPerformanceLogger.elapsedMilliseconds(since: started)
+                            Self.elapsedMilliseconds(since: started)
                     )
                 }
 
@@ -333,23 +271,12 @@ extension SearchStore {
                 }
 
                 var publishedFirstPage = false
-                var consumedFirstPage = false
                 let pageLoad = try await withTaskCancellationHandler {
                     for await firstPage in firstPages where isCurrent() {
                         self.commitVisibleSearchPage(firstPage.page, appending: false, offset: 0)
                         onResultsChanged(generation)
                         publishedFirstPage = true
-                        SearchPerformanceLogger.mark(
-                            run,
-                            "search_visible_page_loaded",
-                            resultCount: self.loadedSearchResultCueIDs.count,
-                            totalCount: self.searchResultTotalCount,
-                            fileSummaryCount: self.searchFileSummaries.count,
-                            groupCount: self.searchFileSummaries.count,
-                            renderedRowCount: self.loadedSearchResultCueIDs.count,
-                            status: "searching"
-                        )
-                        consumedFirstPage = onFirstPageResolved(firstPage.page.results.first)
+                        _ = onFirstPageResolved(firstPage.page.results.first)
                     }
                     return try await scan.value
                 } onCancel: {
@@ -360,25 +287,12 @@ extension SearchStore {
                 let page = pageLoad.page
 
                 guard !Task.isCancelled else {
-                    self.logCancelledPage(
-                        run: run,
-                        event: "search_cancelled_after_database",
-                        page: page,
-                        databaseSearchMilliseconds: pageLoad.databaseSearchMilliseconds
-                    )
                     return
                 }
                 guard isCurrent() else {
-                    self.logCancelledPage(
-                        run: run,
-                        event: "search_stale_after_database",
-                        page: page,
-                        databaseSearchMilliseconds: pageLoad.databaseSearchMilliseconds
-                    )
                     return
                 }
 
-                let stateAssignStart = SearchPerformanceLogger.now()
                 if appending {
                     self.commitVisibleSearchPage(page, appending: true, offset: offset)
                 } else {
@@ -390,9 +304,6 @@ extension SearchStore {
                     )
                 }
                 onResultsChanged(generation)
-                let stateAssignMilliseconds =
-                    SearchPerformanceLogger.elapsedMilliseconds(since: stateAssignStart)
-                _ = stateAssignMilliseconds
 
                 if appending {
                     AppLogger.shared.debug(
@@ -421,47 +332,11 @@ extension SearchStore {
                     )
                 }
 
-                let completionStart = SearchPerformanceLogger.now()
-                let statusCompletionMilliseconds =
-                    SearchPerformanceLogger.elapsedMilliseconds(since: completionStart)
-                _ = statusCompletionMilliseconds
-                let statusText = page.countState == .exact
-                    ? "completed"
-                    : "searching"
-                let event = page.countState == .exact
-                    ? "search_status_completed"
-                    : "search_visible_page_loaded"
-                SearchPerformanceLogger.mark(
-                    run,
-                    event,
-                    phaseStart: completionStart,
-                    resultCount: self.loadedSearchResultCueIDs.count,
-                    totalCount: self.searchResultTotalCount,
-                    fileSummaryCount: self.searchFileSummaries.count,
-                    groupCount: self.searchFileSummaries.count,
-                    renderedRowCount: self.loadedSearchResultCueIDs.count,
-                    status: statusText
-                )
-
                 if !publishedFirstPage {
-                    consumedFirstPage = onFirstPageResolved(page.results.first)
-                }
-                if page.results.isEmpty {
-                    SearchPerformanceLogger.mark(
-                        run,
-                        "search_no_result_rows_to_render"
-                    )
-                    self.clearPerformanceRunIfActive(run)
-                } else if consumedFirstPage {
-                    self.clearPerformanceRunIfActive(run)
+                    _ = onFirstPageResolved(page.results.first)
                 }
             } catch is CancellationError {
-                self.logCancelledPage(
-                    run: run,
-                    event: "search_cancelled",
-                    page: nil,
-                    databaseSearchMilliseconds: nil
-                )
+                return
             } catch {
                 guard !Task.isCancelled,
                       self.acceptsFolderScope(
@@ -469,12 +344,6 @@ extension SearchStore {
                         generation: scopeGeneration
                       )
                 else {
-                    self.logCancelledPage(
-                        run: run,
-                        event: "search_cancelled_after_error",
-                        page: nil,
-                        databaseSearchMilliseconds: nil
-                    )
                     return
                 }
                 if !appending {
@@ -490,13 +359,6 @@ extension SearchStore {
                         ("error", message)
                     ]
                 )
-                SearchPerformanceLogger.mark(
-                    run,
-                    "search_failed",
-                    status: "failed",
-                    error: message
-                )
-                self.clearPerformanceRunIfActive(run)
                 _ = onFirstPageResolved(nil)
             }
         })
@@ -511,7 +373,6 @@ extension SearchStore {
         databaseIsCompacting: Bool,
         shouldClearSelectionWhenUnavailable: Bool,
         filterSetOverride: SubtitleSearchFilterSet? = nil,
-        probeScope: String? = nil,
         isContextCurrent: @escaping @MainActor () -> Bool
     ) {
         let trimmedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -523,14 +384,6 @@ extension SearchStore {
             filterSet: filterSet
         )
         let facetFilter = resultFacetFilter
-
-        if let activePerformanceRun {
-            SearchPerformanceLogger.mark(
-                activePerformanceRun,
-                "search_superseded_by_new_search"
-            )
-            updateActivePerformanceRun(nil)
-        }
 
         resetResultLoadingState()
 
@@ -563,11 +416,6 @@ extension SearchStore {
             return
         }
 
-        UIInvalidationProbe.count(
-            "search.count_query_requested",
-            scope: probeScope,
-            details: "length=\(trimmedQuery.count)"
-        )
         replaceSearchTask(Task { [weak self] in
             guard let self else { return }
             do {
@@ -578,7 +426,7 @@ extension SearchStore {
                 }
                 let interruptHandle = SearchInterruptibleReadHandle(database: database)
                 let scan = Task.detached(priority: .userInitiated) {
-                    let started = SearchPerformanceLogger.now()
+                    let started = Self.timingNow()
                     let interruptToken = try interruptHandle.begin()
                     defer { interruptHandle.end(interruptToken) }
                     let totalCount = try database.searchResultCount(
@@ -589,7 +437,7 @@ extension SearchStore {
                         filterSet: filterSet,
                         facetFilter: facetFilter
                     )
-                    let elapsedMs = SearchPerformanceLogger.elapsedMilliseconds(since: started)
+                    let elapsedMs = Self.elapsedMilliseconds(since: started)
                     return (totalCount: totalCount, databaseSearchMilliseconds: elapsedMs)
                 }
 
@@ -662,17 +510,6 @@ extension SearchStore {
             return false
         }
         let trimmedQuery = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        let run = SearchPerformanceLogger.startRun(
-            query: trimmedQuery,
-            queryLength: trimmedQuery.count,
-            offset: 0,
-            cursor: .start,
-            limit: Self.searchPageSize,
-            appending: false,
-            debounce: false,
-            folderPaths: folders.map(\.path)
-        )
-        updateActivePerformanceRun(run)
         guard let projection = projectSearchFacetFilter(
             filter,
             sortOrder: resolvedSortOrder
@@ -680,14 +517,7 @@ extension SearchStore {
             return false
         }
         let generation = resultListGeneration
-        SearchPerformanceLogger.mark(
-            run,
-            "search_facet_projection_applied",
-            resultCount: 0,
-            totalCount: projection.cueIDs.count,
-            status: "completed"
-        )
-        let started = SearchPerformanceLogger.now()
+        let started = Self.timingNow()
         let missingCueIDs = projection.cueIDs.filter { cachedCueContent(for: $0) == nil }
 
         func commit() {
@@ -699,7 +529,7 @@ extension SearchStore {
                 return
             }
             onResultsChanged(generation)
-            let elapsedMs = SearchPerformanceLogger.elapsedMilliseconds(since: started)
+            let elapsedMs = Self.elapsedMilliseconds(since: started)
             AppLogger.shared.info(
                 .search,
                 "Search filter/sort applied",
@@ -711,14 +541,6 @@ extension SearchStore {
                     ("filtered", "\(!normalizedFilter.isEmpty)"),
                     ("elapsed_ms", String(format: "%.1f", elapsedMs))
                 ]
-            )
-            SearchPerformanceLogger.mark(
-                run,
-                "search_facet_projection_rows_loaded",
-                phaseStart: started,
-                resultCount: loadedSearchResultCueIDs.count,
-                totalCount: searchResultTotalCount,
-                status: "completed"
             )
         }
 
@@ -745,48 +567,6 @@ extension SearchStore {
             commit()
         })
         return true
-    }
-
-    private func finishSkippedSearch(
-        run: SearchPerformanceRun?,
-        event: String,
-        status: String,
-        onFirstPageResolved: @escaping @MainActor (SubtitleSearchResult?) -> Bool
-    ) {
-        SearchPerformanceLogger.mark(run, event, status: status)
-        clearPerformanceRunIfActive(run)
-        _ = onFirstPageResolved(nil)
-    }
-
-    private func failBeforeSearch(
-        _ message: String,
-        event: String,
-        run: SearchPerformanceRun?,
-        onFirstPageResolved: @escaping @MainActor (SubtitleSearchResult?) -> Bool
-    ) {
-        markSearchFailed(message)
-        SearchPerformanceLogger.mark(
-            run,
-            event,
-            status: "failed",
-            error: message
-        )
-        clearPerformanceRunIfActive(run)
-        _ = onFirstPageResolved(nil)
-    }
-
-    private func logCancelledPage(
-        run: SearchPerformanceRun?,
-        event: String,
-        page: SubtitleSearchPage?,
-        databaseSearchMilliseconds: Double?
-    ) {
-        SearchPerformanceLogger.mark(run, event)
-    }
-
-    private func clearPerformanceRunIfActive(_ run: SearchPerformanceRun?) {
-        guard let run, activePerformanceRun?.id == run.id else { return }
-        updateActivePerformanceRun(nil)
     }
 
     private func resetResultLoadingState() {
@@ -993,6 +773,16 @@ extension SearchStore {
                 ? SubtitleSearchCursor(offset: page.range.upperBound)
                 : nil
         )
+    }
+
+    nonisolated private static func timingNow() -> UInt64 {
+        DispatchTime.now().uptimeNanoseconds
+    }
+
+    nonisolated private static func elapsedMilliseconds(since startNanoseconds: UInt64) -> Double {
+        let now = DispatchTime.now().uptimeNanoseconds
+        guard now >= startNanoseconds else { return 0 }
+        return Double(now - startNanoseconds) / 1_000_000.0
     }
 
     nonisolated private static func runCancellableDetached<T: Sendable>(

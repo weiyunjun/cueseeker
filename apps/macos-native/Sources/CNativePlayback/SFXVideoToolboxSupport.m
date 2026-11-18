@@ -46,11 +46,6 @@ BOOL SFXPerformanceLoggingEnabled(void) {
             enabled = YES;
             return;
         }
-        if (getenv("CUESEEKER_PERF") != NULL
-            || getenv("CUESEEKER_DEBUG_TASK_DELAY_SECONDS") != NULL) {
-            enabled = YES;
-            return;
-        }
 #if DEBUG
         enabled = YES;
 #endif

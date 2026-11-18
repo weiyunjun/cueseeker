@@ -300,22 +300,12 @@ enum SRTSubtitleRenderer {
         }
         try checkCancellation(isCancelled)
         let subtitleCache = source.renderCacheProvider?.subtitleCache ?? .shared
-        let data = try PlaybackPerformanceProbe.measure(
-            "SRTSubtitleRenderer.read",
-            thresholdMilliseconds: 2
-        ) {
-            try subtitleCache.readSubtitleData(from: source.url)
-        }
+        let data = try subtitleCache.readSubtitleData(from: source.url)
         try checkCancellation(isCancelled)
-        let entries = try PlaybackPerformanceProbe.measure(
-            "SRTSubtitleRenderer.parse",
-            thresholdMilliseconds: 2
-        ) {
-            try SRTParser.parseForRendering(
-                data,
-                format: SubtitleFormat(fileExtension: source.url.pathExtension) ?? .srt
-            )
-        }
+        let entries = try SRTParser.parseForRendering(
+            data,
+            format: SubtitleFormat(fileExtension: source.url.pathExtension) ?? .srt
+        )
         try checkCancellation(isCancelled)
         guard !entries.isEmpty else {
             throw SRTSubtitleRenderingError(

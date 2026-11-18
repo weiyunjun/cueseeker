@@ -559,8 +559,6 @@ final class WorkbenchLayoutState: ObservableObject {
             return
         }
 
-        AppPerformanceProbe.measure("WorkbenchLayoutState.clearSearchFocus", thresholdMilliseconds: 4) {
-            route.isSearchFocused = false
-        }
+        route.isSearchFocused = false
     }
 }

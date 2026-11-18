@@ -335,21 +335,17 @@ final class SRTSubtitleOverlayView: NSView {
                     isCancelled: { Task.isCancelled }
                 )
                 guard !Task.isCancelled else { return }
-                let scheduledAt = PlaybackPerformanceProbe.now()
                 await self?.finishLoading(
                     cues,
-                    sourceIdentity: nextIdentity,
-                    scheduledAt: scheduledAt
+                    sourceIdentity: nextIdentity
                 )
             } catch is CancellationError {
                 return
             } catch {
                 guard !Task.isCancelled else { return }
-                let scheduledAt = PlaybackPerformanceProbe.now()
                 await self?.finishLoading(
                     nil,
                     sourceIdentity: nextIdentity,
-                    scheduledAt: scheduledAt,
                     errorMessage: "SRT renderer failed to load source: \(error.localizedDescription)"
                 )
             }
@@ -551,14 +547,8 @@ final class SRTSubtitleOverlayView: NSView {
     private func finishLoading(
         _ cues: [PlaybackSubtitleCue]?,
         sourceIdentity expectedSourceIdentity: URL,
-        scheduledAt: UInt64,
         errorMessage: String? = nil
     ) {
-        PlaybackPerformanceProbe.logElapsed(
-            "SRTSubtitleOverlayView.loadCompletion.mainDelay",
-            since: scheduledAt,
-            thresholdMilliseconds: 8
-        )
         guard source.map(Self.identity(for:)) == expectedSourceIdentity,
               loadingSourceIdentity == expectedSourceIdentity
         else {
@@ -653,25 +643,18 @@ final class SRTSubtitleOverlayView: NSView {
         let style = self.style
         layoutBuildCountForTesting += 1
         layoutTask = Task.detached(priority: .userInitiated) { [weak self] in
-            let layout = PlaybackPerformanceProbe.measure(
-                "SRTSubtitleRenderer.makeLayout",
-                thresholdMilliseconds: 8
-            ) {
-                SRTSubtitleRenderer.makeLayout(
-                    cues: cues,
-                    canvasSize: videoSize,
-                    style: style,
-                    isCancelled: { Task.isCancelled }
-                )
-            }
+            let layout = SRTSubtitleRenderer.makeLayout(
+                cues: cues,
+                canvasSize: videoSize,
+                style: style,
+                isCancelled: { Task.isCancelled }
+            )
             guard !Task.isCancelled else { return }
-            let scheduledAt = PlaybackPerformanceProbe.now()
             await self?.finishLayout(
                 layout,
                 sourceIdentity: sourceIdentity,
                 videoSize: videoSize,
-                style: style,
-                scheduledAt: scheduledAt
+                style: style
             )
         }
     }
@@ -680,14 +663,8 @@ final class SRTSubtitleOverlayView: NSView {
         _ layout: SRTSubtitleLayout?,
         sourceIdentity expectedSourceIdentity: URL,
         videoSize expectedVideoSize: CGSize,
-        style expectedStyle: SRTSubtitleStyle,
-        scheduledAt: UInt64
+        style expectedStyle: SRTSubtitleStyle
     ) {
-        PlaybackPerformanceProbe.logElapsed(
-            "SRTSubtitleOverlayView.layoutCompletion.mainDelay",
-            since: scheduledAt,
-            thresholdMilliseconds: 8
-        )
         guard source.map(Self.identity(for:)) == expectedSourceIdentity,
               loadedSourceIdentity == expectedSourceIdentity,
               videoSize == expectedVideoSize,
@@ -762,15 +739,10 @@ final class SRTSubtitleOverlayView: NSView {
             return
         }
         activeOrdinals = ordinals
-        renderedImage = PlaybackPerformanceProbe.measure(
-            "SRTSubtitleRenderer.image",
-            thresholdMilliseconds: 8
-        ) {
-            SRTSubtitleRenderer.image(
-                layout: preparedLayout,
-                atMilliseconds: currentTimeMilliseconds
-            )
-        }
+        renderedImage = SRTSubtitleRenderer.image(
+            layout: preparedLayout,
+            atMilliseconds: currentTimeMilliseconds
+        )
         if defersLayerPresentation {
             stagedReadyAt = CACurrentMediaTime()
             if !isSuppressingPreparedFrameReadyCallback {

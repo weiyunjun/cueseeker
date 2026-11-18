@@ -7,10 +7,6 @@ struct PlaybackPageView: View {
     @EnvironmentObject private var playback: PlaybackStore
 
     var body: some View {
-        let _ = UIInvalidationProbe.count(
-            "UI.PlaybackPage.body",
-            scope: appState.uiProbeScope
-        )
         GeometryReader { geometry in
             let subtitleFocusSession = playback.subtitleFocusSession
             let isCommandPanelActive =
@@ -40,7 +36,6 @@ struct PlaybackPageView: View {
                 if let subtitleFocusSession {
                     PlaybackSubtitleFocusLayer(
                         session: subtitleFocusSession,
-                        uiProbeScope: appState.uiProbeScope,
                         onExecuteAction:
                             appState.executePlaybackSubtitleFocusAction,
                         onRequestAction: { action in
