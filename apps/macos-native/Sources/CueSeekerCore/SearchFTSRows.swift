@@ -60,45 +60,4 @@ enum SearchFTSRows {
         try statement.bind(cueGroupID, at: 3)
         try statement.run()
     }
-
-    /// Rewrites every FTS row with the encoded rowid. Used once by the schema
-    /// migration that introduces the encoding.
-    static func rebuild(on database: SQLiteDatabase) throws {
-        try database.execute("DELETE FROM subtitle_cue_groups_fts;")
-        let statement = try database.prepare(
-            """
-            SELECT g.id, g.subtitle_file_id, g.search_content
-            FROM subtitle_cue_groups g
-            ORDER BY g.subtitle_file_id ASC, g.start_ms ASC, g.end_ms ASC, g.id ASC;
-            """
-        )
-        let insertStatement = try database.prepare(
-            """
-            INSERT INTO subtitle_cue_groups_fts(rowid, content, cue_group_id)
-            VALUES (?, ?, ?);
-            """
-        )
-        var currentSubtitleFileID: Int64 = -1
-        var sequence = 0
-        while try statement.step() {
-            let subtitleFileID = statement.int64Column(1)
-            if subtitleFileID != currentSubtitleFileID {
-                currentSubtitleFileID = subtitleFileID
-                sequence = 0
-            }
-            sequence += 1
-            try insertStatement.bind(
-                rowID(subtitleFileID: subtitleFileID, sequence: sequence),
-                at: 1
-            )
-            try insertStatement.bind(
-                SearchQueryPlanner.segmentForFTS(statement.stringColumn(2)),
-                at: 2
-            )
-            try insertStatement.bind(statement.int64Column(0), at: 3)
-            try insertStatement.run()
-            try insertStatement.reset()
-            try insertStatement.clearBindings()
-        }
-    }
 }

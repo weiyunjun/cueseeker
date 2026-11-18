@@ -42,44 +42,6 @@ func subtitlesTakeTheirVideosDisplayTitle() throws {
     ])
 }
 
-/// Upgrading names every video once and brings the stored search titles and
-/// Library rows in line with it, including in a library whose Library rows
-/// still wait for a rebuild.
-@Test
-func upgradeNamesVideosAndRealignsStoredTitles() throws {
-    let (root, databaseURL) = try indexedShowFolder(
-        videos: ["EP01.mkv", "EP02.mkv"],
-        subtitles: ["EP01.srt", "EP02.srt"]
-    )
-    defer {
-        try? FileManager.default.removeItem(at: root)
-    }
-    try LibraryDatabase(path: databaseURL).refreshPresentationAfterIndexedContentChange(
-        affectedFolderPaths: [root.appendingPathComponent("Show").path]
-    )
-    let connection = try SQLiteDatabase(path: databaseURL)
-    // As schema 53 left it: no title on the video, the video's name in Search
-    // for EP02 whose Library row was never rebuilt, a stale Library title.
-    try connection.execute(
-        """
-        UPDATE video_files SET display_title = NULL;
-        UPDATE subtitle_search_order_rows SET display_title = 'EP02.mkv'
-        WHERE subtitle_file_name = 'EP02.srt';
-        DELETE FROM library_video_rows WHERE video_name = 'EP02.mkv';
-        UPDATE library_video_rows SET display_title = 'Show - 1';
-        PRAGMA user_version = 53;
-        """
-    )
-
-    try DatabaseBootstrap.prepare(at: databaseURL)
-
-    #expect(try searchTitles(connection) == [
-        "EP01.srt": "Show - 01",
-        "EP02.srt": "Show - 02"
-    ])
-    #expect(try libraryTitles(connection) == ["EP01.mkv": "Show - 01"])
-}
-
 /// Indexes `Show` with the given videos and one-cue subtitles, publishing the
 /// core data only, as Index does before it rebuilds the Library rows.
 private func indexedShowFolder(

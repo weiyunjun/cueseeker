@@ -1383,7 +1383,7 @@ func overviewSearchAndSortFilterByNameOnlyAndDeduplicateMatchedListCues() throws
 
 
 @Test
-func freshBootstrapCreatesZeroListsWhileUpgradePreservesExistingLists() throws {
+func freshBootstrapCreatesZeroListsAndReopeningPreservesExistingLists() throws {
     let freshURL = temporaryDatabaseURL()
     defer {
         removeTemporaryDatabase(at: freshURL)
@@ -1395,25 +1395,24 @@ func freshBootstrapCreatesZeroListsWhileUpgradePreservesExistingLists() throws {
     #expect(try freshDB.excerptListOverview().lists.isEmpty)
     #expect(try freshDB.recentExcerptListSummaries().isEmpty)
 
-    let upgradeURL = temporaryDatabaseURL()
+    let existingURL = temporaryDatabaseURL()
     defer {
-        removeTemporaryDatabase(at: upgradeURL)
+        removeTemporaryDatabase(at: existingURL)
     }
-    try DatabaseBootstrap.prepare(at: upgradeURL)
+    try DatabaseBootstrap.prepare(at: existingURL)
     try executeDatabaseTestSQLite(
-        at: upgradeURL,
+        at: existingURL,
         """
         INSERT INTO excerpt_lists(id, name, normalized_name, description, cover_path, created_at)
         VALUES
             (1, 'Default', 'default', '', NULL, '2026-07-20T00:00:00Z'),
-            (2, 'User List', 'user list', 'Kept across upgrade', NULL, '2026-07-21T00:00:00Z');
-        PRAGMA user_version = 65;
+            (2, 'User List', 'user list', 'Kept across reopen', NULL, '2026-07-21T00:00:00Z');
         """
     )
 
-    try DatabaseBootstrap.prepare(at: upgradeURL)
-    let upgradedDB = try ExcerptDatabase(path: upgradeURL)
-    #expect(try upgradedDB.excerptLists().map(\.name) == ["Default", "User List"])
+    try DatabaseBootstrap.prepare(at: existingURL)
+    let reopenedDB = try ExcerptDatabase(path: existingURL)
+    #expect(try reopenedDB.excerptLists().map(\.name) == ["Default", "User List"])
 }
 
 @Test

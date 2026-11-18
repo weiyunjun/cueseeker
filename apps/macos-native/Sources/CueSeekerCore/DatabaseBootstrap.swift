@@ -39,61 +39,19 @@ public enum DatabaseBootstrap {
 }
 
 extension DatabaseBootstrap {
-    static func columnNames(
-        of table: String,
-        in database: SQLiteDatabase
-    ) throws -> Set<String> {
-        let statement = try database.prepare("PRAGMA table_info(\(table))")
-        var names: Set<String> = []
-        while try statement.step() {
-            names.insert(statement.stringColumn(1))
-        }
-        return names
-    }
-
     static func prepareSchema(on database: SQLiteDatabase) throws -> Bool {
         let previousVersion = try schemaVersion(in: database)
-
-        guard previousVersion == 0
-                || previousVersion == 33
-                || previousVersion == 34
-                || previousVersion == 35
-                || previousVersion == 36
-                || previousVersion == 37
-                || previousVersion == 38
-                || previousVersion == 39
-                || previousVersion == 40
-                || previousVersion == 41
-                || previousVersion == 42
-                || previousVersion == 43
-                || previousVersion == 44
-                || previousVersion == 45
-                || previousVersion == 46
-                || previousVersion == 47
-                || previousVersion == 48
-                || previousVersion == 49
-                || previousVersion == 50
-                || previousVersion == 51
-                || previousVersion == 52
-                || previousVersion == 53
-                || previousVersion == 54
-                || previousVersion == 55
-                || previousVersion == 56
-                || previousVersion == 57
-                || previousVersion == 58
-                || previousVersion == 59
-                || previousVersion == 60
-                || previousVersion == 61
-                || previousVersion == 62
-                || previousVersion == 63
-                || previousVersion == 64
-                || previousVersion == 65
-                || previousVersion == 66
-                || previousVersion == 67
-                || previousVersion == 68
-                || previousVersion == 69
-                || previousVersion == DatabaseBootstrap.currentSchemaVersion
-        else {
+        switch previousVersion {
+        case DatabaseBootstrap.currentSchemaVersion:
+            AppLogger.shared.debug(
+                .database,
+                "Database schema verified",
+                details: "schema_version=\(previousVersion)"
+            )
+            return false
+        case 0:
+            break
+        default:
             AppLogger.shared.error(
                 .database,
                 "Unsupported database schema version",
@@ -103,167 +61,6 @@ extension DatabaseBootstrap {
                 found: previousVersion,
                 supported: DatabaseBootstrap.currentSchemaVersion
             )
-        }
-        if previousVersion == 33 {
-            try migrateSchema33To34(on: database)
-        }
-        if previousVersion == 33 || previousVersion == 34 {
-            try migrateSchema34To35(on: database)
-        }
-        if previousVersion == 33 || previousVersion == 34 || previousVersion == 35 {
-            try migrateSchema35To36(on: database)
-        }
-        // Earlier migrations rebuild the facet counts, which read the cue line
-        // language table from schema 49 on and the precomputed duration and
-        // character width columns from schema 58 on, so they exist before any
-        // of them runs; schema 49 and schema 58 fill them.
-        if previousVersion >= 33, previousVersion <= 48 {
-            try database.execute(cueLineLanguagesTableSQL)
-        }
-        if previousVersion >= 33, previousVersion <= 55 {
-            try ensureCueLinePrecomputedAttributeColumns(on: database)
-        }
-        if previousVersion == 33
-            || previousVersion == 34
-            || previousVersion == 35
-            || previousVersion == 36
-        {
-            try migrateSchema36To37(on: database)
-        }
-        if previousVersion == 33
-            || previousVersion == 34
-            || previousVersion == 35
-            || previousVersion == 36
-            || previousVersion == 37
-        {
-            try migrateSchema37To38(on: database)
-        }
-        if previousVersion == 33
-            || previousVersion == 34
-            || previousVersion == 35
-            || previousVersion == 36
-            || previousVersion == 37
-            || previousVersion == 38
-        {
-            try migrateSchema38To39(on: database)
-        }
-        if previousVersion == 33
-            || previousVersion == 34
-            || previousVersion == 35
-            || previousVersion == 36
-            || previousVersion == 37
-            || previousVersion == 38
-            || previousVersion == 39
-        {
-            try migrateSchema39To40(on: database)
-        }
-        if previousVersion == 33
-            || previousVersion == 34
-            || previousVersion == 35
-            || previousVersion == 36
-            || previousVersion == 37
-            || previousVersion == 38
-            || previousVersion == 39
-            || previousVersion == 40
-        {
-            try migrateSchema40To41(on: database)
-        }
-        if previousVersion == 33
-            || previousVersion == 34
-            || previousVersion == 35
-            || previousVersion == 36
-            || previousVersion == 37
-            || previousVersion == 38
-            || previousVersion == 39
-            || previousVersion == 40
-            || previousVersion == 41
-        {
-            try migrateSchema41To42(on: database)
-        }
-        if previousVersion >= 33, previousVersion <= 42 {
-            try migrateSchema42To43(on: database)
-        }
-        if previousVersion >= 33, previousVersion <= 43 {
-            try migrateSchema43To44(on: database)
-        }
-        if previousVersion >= 33, previousVersion <= 44 {
-            try migrateSchema44To45(on: database)
-        }
-        if previousVersion >= 33, previousVersion <= 45 {
-            try migrateSchema45To46(on: database)
-        }
-        if previousVersion >= 33, previousVersion <= 46 {
-            try migrateSchema46To47(on: database)
-        }
-        if previousVersion >= 33, previousVersion <= 47 {
-            try migrateSchema47To48(on: database)
-        }
-        if previousVersion >= 33, previousVersion <= 48 {
-            try migrateSchema48To49(on: database)
-        }
-        if previousVersion >= 33, previousVersion <= 49 {
-            try migrateSchema49To50(on: database)
-        }
-        if previousVersion >= 33, previousVersion <= 50 {
-            try migrateSchema50To51(on: database)
-        }
-        if previousVersion >= 33, previousVersion <= 51 {
-            try migrateSchema51To52(on: database)
-        }
-        if previousVersion >= 33, previousVersion <= 53 {
-            try migrateSchema53To54(on: database)
-        }
-        if previousVersion >= 33, previousVersion <= 54 {
-            try migrateSchema54To55(on: database)
-        }
-        if previousVersion >= 33, previousVersion <= 55 {
-            try migrateSchema55To56(on: database)
-        }
-        if previousVersion >= 33, previousVersion <= 56 {
-            try migrateSchema56To57(on: database)
-        }
-        if previousVersion >= 33, previousVersion <= 57 {
-            try migrateSchema57To58(on: database)
-        }
-        if previousVersion >= 33, previousVersion <= 58 {
-            try migrateSchema58To59(on: database)
-        }
-        if previousVersion >= 33, previousVersion <= 59 {
-            try migrateSchema59To60(on: database)
-        }
-        if previousVersion >= 33, previousVersion <= 60 {
-            try migrateSchema60To61(on: database)
-        }
-        if previousVersion >= 33, previousVersion <= 61 {
-            try migrateSchema61To62(on: database)
-        }
-        if previousVersion >= 33, previousVersion <= 62 {
-            try migrateSchema62To63(on: database)
-        }
-        if previousVersion >= 33, previousVersion <= 63 {
-            try migrateSchema63To64(on: database)
-        }
-        if previousVersion >= 33, previousVersion <= 64 {
-            try migrateSchema64To65(on: database)
-        }
-        if previousVersion >= 33, previousVersion <= 65 {
-            try migrateSchema65To66(on: database)
-        }
-        if previousVersion >= 33, previousVersion <= 66 {
-            try migrateSchema66To67(on: database)
-        }
-        if previousVersion >= 33, previousVersion <= 67 {
-            try migrateSchema67To68(on: database)
-        }
-        if previousVersion >= 33, previousVersion <= 68 {
-            try migrateSchema68To69(on: database)
-        }
-        if previousVersion >= 33, previousVersion <= 69 {
-            try migrateSchema69To70(on: database)
-            return false
-        }
-        guard previousVersion == 0 else {
-            return false
         }
 
         try database.withImmediateTransaction {
@@ -728,7 +525,7 @@ extension DatabaseBootstrap {
 
             \(videoTombstonesTableSQL)
 
-            \(cueReferenceIntegrityTriggerSQL(excerptTable: "excerpts"))
+            \(cueReferenceIntegrityTriggerSQL)
 
             """
             )
@@ -736,26 +533,12 @@ extension DatabaseBootstrap {
             try database.execute("PRAGMA user_version = \(DatabaseBootstrap.currentSchemaVersion);")
         }
 
-        if previousVersion == 0 {
-            AppLogger.shared.info(
-                .database,
-                "Database schema created",
-                details: "schema_version=\(DatabaseBootstrap.currentSchemaVersion)"
-            )
-        } else if previousVersion < DatabaseBootstrap.currentSchemaVersion {
-            AppLogger.shared.info(
-                .database,
-                "Database schema migrated",
-                details: "from_version=\(previousVersion) to_version=\(DatabaseBootstrap.currentSchemaVersion)"
-            )
-        } else {
-            AppLogger.shared.debug(
-                .database,
-                "Database schema verified",
-                details: "schema_version=\(previousVersion)"
-            )
-        }
-        return previousVersion == 0
+        AppLogger.shared.info(
+            .database,
+            "Database schema created",
+            details: "schema_version=\(DatabaseBootstrap.currentSchemaVersion)"
+        )
+        return true
     }
 
     static let subtitleCueGroupsFTSTableSQL = """
@@ -825,14 +608,12 @@ extension DatabaseBootstrap {
         """
 
     /// Refuses to delete a Cue, or its Tombstone, while an Excerpt still refers
-    /// to it. The table is a parameter because the 41 to 42 migration creates
-    /// these triggers while the table still has its pre-47 name.
-    static func cueReferenceIntegrityTriggerSQL(excerptTable: String) -> String {
-        """
+    /// to it.
+    static let cueReferenceIntegrityTriggerSQL = """
         CREATE TRIGGER IF NOT EXISTS protect_referenced_cue_deletion
         BEFORE DELETE ON subtitle_cue_lines
         WHEN EXISTS (
-               SELECT 1 FROM \(excerptTable) WHERE cue_id = OLD.id
+               SELECT 1 FROM excerpts WHERE cue_id = OLD.id
              )
              AND NOT EXISTS (
                SELECT 1 FROM cue_tombstones WHERE cue_id = OLD.id
@@ -844,7 +625,7 @@ extension DatabaseBootstrap {
         CREATE TRIGGER IF NOT EXISTS protect_referenced_tombstone_deletion
         BEFORE DELETE ON cue_tombstones
         WHEN EXISTS (
-               SELECT 1 FROM \(excerptTable) WHERE cue_id = OLD.cue_id
+               SELECT 1 FROM excerpts WHERE cue_id = OLD.cue_id
              )
              AND NOT EXISTS (
                SELECT 1 FROM subtitle_cue_lines WHERE id = OLD.cue_id
@@ -853,5 +634,4 @@ extension DatabaseBootstrap {
             SELECT RAISE(ABORT, 'Referenced Tombstone cannot be deleted without a live Cue');
         END;
         """
-    }
 }

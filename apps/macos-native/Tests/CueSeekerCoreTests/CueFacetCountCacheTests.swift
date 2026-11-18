@@ -175,17 +175,10 @@ func watchStateChangesUpdateOnlyWatchFacetCounts() throws {
 }
 
 @Test
-func schema39MigrationBackfillsFacetCountsWithoutStartupRebuilds() throws {
+func currentSchemaValidationDoesNotRebuildFacetCounts() throws {
     let databaseURL = temporaryDatabaseURL()
     defer { removeTemporaryDatabase(at: databaseURL) }
     _ = try indexFacetFixture(at: databaseURL)
-
-    try executeDatabaseTestSQLite(
-        at: databaseURL,
-        "DROP TABLE cue_facet_counts; \(preSchema47ExcerptTablesSQL) PRAGMA user_version = 39;"
-    )
-    try DatabaseBootstrap.prepare(at: databaseURL)
-    #expect(try SearchDatabase(path: databaseURL).cueFacetDistribution().totalCount == 4)
 
     let durationValue = CueDurationFacet.underOneSecond.rawValue
     try executeDatabaseTestSQLite(

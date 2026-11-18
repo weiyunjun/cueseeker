@@ -26,21 +26,6 @@ public enum SubtitleDisplayTitleResolver {
         """
     }
 
-    /// Brings every subtitle's search title back in line with its video's
-    /// Display Title, on upgrade.
-    static func refreshSearchOrderDisplayTitles(on database: SQLiteDatabase) throws {
-        let title = matchedVideoDisplayTitleSQL(
-            subtitleFileID: "subtitle_search_order_rows.subtitle_file_id"
-        )
-        try database.execute(
-            """
-            UPDATE subtitle_search_order_rows
-            SET display_title = \(title)
-            WHERE display_title IS NOT \(title);
-            """
-        )
-    }
-
     public static func compareDisplayTitles(_ lhs: String, _ rhs: String) -> ComparisonResult {
         lhs.localizedStandardCompare(rhs)
     }

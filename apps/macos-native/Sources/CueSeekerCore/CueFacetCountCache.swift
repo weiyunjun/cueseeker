@@ -102,17 +102,7 @@ enum CueFacetCountCache {
 
     /// The folder of every searchable cue, read from the search order rows
     /// the scan itself orders by; they are refreshed before the counts.
-    /// Migrations from schemas whose order rows have no folder yet skip the
-    /// group; schema 50 counts it once they do.
     private static func rebuildFolders(on database: SQLiteDatabase) throws {
-        let columns = try database.prepare("PRAGMA table_info(subtitle_search_order_rows);")
-        var hasFolderPath = false
-        while try columns.step() {
-            hasFolderPath = hasFolderPath || columns.stringColumn(1) == "folder_path"
-        }
-        guard hasFolderPath else {
-            return
-        }
         try database.execute(
             """
             INSERT INTO cue_facet_counts(facet, value, cue_count)
