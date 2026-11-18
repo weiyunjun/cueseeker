@@ -26,25 +26,6 @@ enum TooltipShortcut: Equatable, Sendable {
         }
     }
 
-    @MainActor
-    func resolvedText(keymap: PlaybackShortcutKeymap) -> String? {
-        let caps = resolvedKeycaps(keymap: keymap)
-        guard !caps.isEmpty else {
-            return nil
-        }
-        let text = caps.map { cap -> String in
-            switch cap {
-            case .text(let value):
-                return value
-            case .icon(.arrowElbowDownLeft):
-                return "↩"
-            case .icon:
-                return ""
-            }
-        }.joined()
-        return text.isEmpty ? nil : text
-    }
-
     private static func parseFixedKeycaps(_ raw: String) -> [PlaybackCueFooterKeycap] {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
@@ -63,27 +44,6 @@ enum TooltipShortcut: Equatable, Sendable {
             caps.append(.text(mainKey))
         }
         return caps
-    }
-}
-
-extension PlaybackShortcutKey {
-    @MainActor
-    var tooltipDisplayText: String? {
-        let caps = keycaps
-        guard !caps.isEmpty else {
-            return nil
-        }
-        let text = caps.map { cap -> String in
-            switch cap {
-            case .text(let value):
-                return value
-            case .icon(.arrowElbowDownLeft):
-                return "↩"
-            case .icon:
-                return ""
-            }
-        }.joined()
-        return text.isEmpty ? nil : text
     }
 }
 
@@ -171,48 +131,26 @@ final class TooltipCenter: ObservableObject {
     @Published private(set) var activeItem: TooltipActiveItem?
     private(set) var hoveredTarget: HoveredTarget?
     private(set) var suppressedTargetID: UUID?
-    private(set) var suppressedOriginScreenLocation: CGPoint?
+    private var suppressedAtMoveGeneration: UInt64?
     private(set) var lastHoverDismissedAt: Date?
-    let skipWindowDelay: TimeInterval
-    private let now: () -> Date
-    private let mouseLocation: () -> CGPoint
-    private let isPointerInteractionBlocked: (() -> Bool)?
-    private let isHoverSuppressed: (() -> Bool)?
     private var hoverTask: Task<Void, Never>?
     private var localEventMonitor: Any?
     private var notificationObservers: [NSObjectProtocol] = []
 
-    init(
-        installEventMonitors: Bool = false,
-        skipWindowDelay: TimeInterval = TooltipCenter.defaultSkipWindowDelay,
-        now: @escaping () -> Date = Date.init,
-        mouseLocation: @escaping () -> CGPoint = { NSEvent.mouseLocation },
-        isPointerInteractionBlocked: (() -> Bool)? = nil,
-        isHoverSuppressed: (() -> Bool)? = nil
-    ) {
-        self.skipWindowDelay = skipWindowDelay
-        self.now = now
-        self.mouseLocation = mouseLocation
-        self.isPointerInteractionBlocked = isPointerInteractionBlocked
-        self.isHoverSuppressed = isHoverSuppressed
+    init(installEventMonitors: Bool = false) {
         if installEventMonitors {
             setUpEventMonitors()
         }
     }
 
     private var isBlocked: Bool {
-        isPointerInteractionBlocked?() ?? (
-            NSEvent.pressedMouseButtons != 0
-                || WorkbenchStaticTextSelectionCoordinator.shared.isDraggingSelection
-                || SubtitleTableActiveTextDragState.isDraggingSelection
-        )
+        NSEvent.pressedMouseButtons != 0
+            || WorkbenchStaticTextSelectionCoordinator.shared.isDraggingSelection
+            || SubtitleTableActiveTextDragState.isDraggingSelection
     }
 
     private var isSuppressed: Bool {
-        isHoverSuppressed?() ?? (
-            PointerHoverScrollState.shared.isHoverSuppressed
-                || AppCursorVisibility.isCursorHidden
-        )
+        PointerHoverScrollState.shared.isHoverBlocked
     }
 
     static func anchorRect(in window: NSWindow?, windowRect: CGRect?) -> CGRect? {
@@ -248,7 +186,7 @@ final class TooltipCenter: ObservableObject {
     private func isWithinSkipWindow(at date: Date) -> Bool {
         guard let lastHoverDismissedAt else { return false }
         let elapsed = date.timeIntervalSince(lastHoverDismissedAt)
-        return elapsed >= 0 && elapsed <= skipWindowDelay
+        return elapsed >= 0 && elapsed <= Self.defaultSkipWindowDelay
     }
 
     func hoverBegan(
@@ -288,11 +226,11 @@ final class TooltipCenter: ObservableObject {
         hoverTask = nil
         if suppressedTargetID != targetID {
             suppressedTargetID = nil
-            suppressedOriginScreenLocation = nil
+            suppressedAtMoveGeneration = nil
         }
         hoveredTarget = target
 
-        let shouldSkipDelay = activeItem != nil || isWithinSkipWindow(at: now())
+        let shouldSkipDelay = activeItem != nil || isWithinSkipWindow(at: Date())
         lastHoverDismissedAt = nil
         guard suppressedTargetID != targetID else {
             if activeItem != nil { activeItem = nil }
@@ -322,7 +260,7 @@ final class TooltipCenter: ObservableObject {
     func hoverEnded(targetID: UUID, allowSkipWindow: Bool = true) {
         if suppressedTargetID == targetID {
             suppressedTargetID = nil
-            suppressedOriginScreenLocation = nil
+            suppressedAtMoveGeneration = nil
         }
         if hoveredTarget?.targetID == targetID {
             hoverTask?.cancel()
@@ -331,7 +269,7 @@ final class TooltipCenter: ObservableObject {
         }
         if activeItem?.targetID == targetID {
             activeItem = nil
-            lastHoverDismissedAt = allowSkipWindow ? now() : nil
+            lastHoverDismissedAt = allowSkipWindow ? Date() : nil
         }
     }
 
@@ -341,22 +279,22 @@ final class TooltipCenter: ObservableObject {
         lastHoverDismissedAt = nil
         if let currentTargetID = hoveredTarget?.targetID {
             suppressedTargetID = currentTargetID
-            suppressedOriginScreenLocation = mouseLocation()
+            suppressedAtMoveGeneration = PointerHoverScrollState.shared.capturePointerMoveCheckpoint()
         } else {
-            suppressedOriginScreenLocation = nil
+            suppressedAtMoveGeneration = nil
         }
         if activeItem != nil { activeItem = nil }
     }
 
-    func notePointerMoved(atScreenLocation screenLocation: CGPoint) {
+    func notePointerMoved() {
         guard !isBlocked, !isSuppressed,
               let target = hoveredTarget, suppressedTargetID == target.targetID
         else { return }
-        if let origin = suppressedOriginScreenLocation,
-           !PointerHoverScrollState.hasMovedAtLeastWakeThreshold(from: origin, to: screenLocation)
+        if let suppressedAtMoveGeneration,
+           PointerHoverScrollState.shared.pointerMoveGeneration == suppressedAtMoveGeneration
         { return }
         suppressedTargetID = nil
-        suppressedOriginScreenLocation = nil
+        suppressedAtMoveGeneration = nil
         lastHoverDismissedAt = nil
         if activeItem == nil, hoverTask == nil {
             scheduleShow(for: target)
@@ -372,7 +310,7 @@ final class TooltipCenter: ObservableObject {
         hoverTask = nil
         hoveredTarget = nil
         suppressedTargetID = nil
-        suppressedOriginScreenLocation = nil
+        suppressedAtMoveGeneration = nil
         lastHoverDismissedAt = nil
         if activeItem != nil { activeItem = nil }
     }
@@ -412,22 +350,16 @@ final class TooltipCenter: ObservableObject {
             return event
         }
 
-        let center = NotificationCenter.default
-        let names: [Notification.Name] = [
-            NSWindow.willCloseNotification,
-        ]
-        for name in names {
-            let token = center.addObserver(
-                forName: name,
-                object: nil,
-                queue: .main
-            ) { [weak self] _ in
-                MainActor.assumeIsolated {
-                    self?.dismiss()
-                }
+        let token = NotificationCenter.default.addObserver(
+            forName: NSWindow.willCloseNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.dismiss()
             }
-            notificationObservers.append(token)
         }
+        notificationObservers.append(token)
     }
 }
 

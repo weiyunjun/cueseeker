@@ -25,19 +25,12 @@ final class MenuHighlightModel: ObservableObject {
 
     private static var instances: [WeakBox] = []
 
-    static func broadcastSelectionMovedByKeyboardOrController() {
-        instances.removeAll { $0.value == nil }
-        for box in instances {
-            box.value?.noteSelectionMovedByKeyboardOrController()
-        }
-    }
-
     @discardableResult
-    static func broadcastPointerMoved(atScreenLocation screenLocation: CGPoint? = nil) -> Bool {
+    static func syncAllForPointerMove(wasGloballySuppressed: Bool) -> Bool {
         instances.removeAll { $0.value == nil }
         var didWake = false
         for box in instances {
-            if box.value?.notePointerMoved(atScreenLocation: screenLocation) == true {
+            if box.value?.syncForPointerMove(wasGloballySuppressed: wasGloballySuppressed) == true {
                 didWake = true
             }
         }
@@ -45,28 +38,21 @@ final class MenuHighlightModel: ObservableObject {
     }
 
     @discardableResult
-    static func broadcastClearKeyboardSuppression() -> Bool {
+    static func clearInitialHoverCheckpoints() -> Bool {
         instances.removeAll { $0.value == nil }
         var didClear = false
         for box in instances {
-            if box.value?.clearKeyboardSuppression() == true {
+            if box.value?.clearInitialHoverCheckpoint() == true {
                 didClear = true
             }
         }
         return didClear
     }
 
-    static func broadcastScrollSettled() {
+    static func syncAllForPointerStateChange() {
         instances.removeAll { $0.value == nil }
         for box in instances {
-            box.value?.noteScrollSettled()
-        }
-    }
-
-    static func broadcastCursorHiddenChanged(_ isHidden: Bool) {
-        instances.removeAll { $0.value == nil }
-        for box in instances {
-            box.value?.noteCursorHiddenChanged(isHidden)
+            box.value?.syncForPointerStateChange()
         }
     }
 
@@ -113,8 +99,10 @@ final class MenuHighlightModel: ObservableObject {
     private var isScrolling: Bool {
         PointerHoverScrollState.shared.isScrolling
     }
-    private(set) var isSuppressedByKeyboard = false
-    private var suppressedOriginScreenLocation: CGPoint?
+    var isSuppressedByKeyboard: Bool {
+        PointerHoverScrollState.shared.isSuppressedByKeyboardOrController || initialHoverCheckpoint != nil
+    }
+    private var initialHoverCheckpoint: UInt64?
     private(set) var pinnedPosition: Int?
     private var rawHoveredPosition: Int?
 
@@ -145,10 +133,11 @@ final class MenuHighlightModel: ObservableObject {
         self.selectablePositions = selectablePositions
         self.allPositions = allPositions ?? selectablePositions
         isOpen = true
-        let shouldSuppress = initiallySuppressed
-            || PointerHoverScrollState.shared.isSuppressedByKeyboardOrController
-        isSuppressedByKeyboard = shouldSuppress
-        suppressedOriginScreenLocation = shouldSuppress ? NSEvent.mouseLocation : nil
+        if initiallySuppressed, !PointerHoverScrollState.shared.isSuppressedByKeyboardOrController {
+            initialHoverCheckpoint = PointerHoverScrollState.shared.capturePointerMoveCheckpoint()
+        } else {
+            initialHoverCheckpoint = nil
+        }
         pinnedPosition = nil
         rawHoveredPosition = nil
         highlightedPosition = nil
@@ -163,8 +152,7 @@ final class MenuHighlightModel: ObservableObject {
         accessibilityPosition = nil
         pinnedPosition = nil
         rawHoveredPosition = nil
-        isSuppressedByKeyboard = false
-        suppressedOriginScreenLocation = nil
+        initialHoverCheckpoint = nil
     }
 
     /// Moves `highlightedPosition` by `offset` and reports whether the surface
@@ -177,7 +165,6 @@ final class MenuHighlightModel: ObservableObject {
     @discardableResult
     func moveHighlight(by offset: Int) -> Bool {
         PointerHoverScrollState.shared.noteSelectionMovedByKeyboardOrController()
-        isSuppressedByKeyboard = true
         guard !selectablePositions.isEmpty else {
             return false
         }
@@ -219,7 +206,6 @@ final class MenuHighlightModel: ObservableObject {
     @discardableResult
     func moveAccessibility(forward: Bool) -> Bool {
         PointerHoverScrollState.shared.noteSelectionMovedByKeyboardOrController()
-        isSuppressedByKeyboard = true
         let positions = allPositions.isEmpty ? selectablePositions : allPositions
         guard !positions.isEmpty else {
             return false
@@ -324,32 +310,9 @@ final class MenuHighlightModel: ObservableObject {
         let pinned = pinnedPosition
         pinnedPosition = nil
         accessibilityPosition = nil
-        isSuppressedByKeyboard = true
-        suppressedOriginScreenLocation = NSEvent.mouseLocation
         if let pinned, highlightedPosition != pinned {
             highlightedPosition = pinned
         }
-    }
-
-    func noteSelectionMovedByKeyboardOrController() {
-        isSuppressedByKeyboard = true
-        suppressedOriginScreenLocation = NSEvent.mouseLocation
-    }
-
-    func clearKeyboardSuppression() -> Bool {
-        suppressedOriginScreenLocation = nil
-        guard isSuppressedByKeyboard else {
-            return false
-        }
-        isSuppressedByKeyboard = false
-        return true
-    }
-
-    func noteScrollSettled() {
-        guard !isScrolling, !isSuppressedByKeyboard else {
-            return
-        }
-        syncHoveredPosition()
     }
 
     func noteHover(_ isHovered: Bool, at position: Int) {
@@ -375,38 +338,43 @@ final class MenuHighlightModel: ObservableObject {
     }
 
     func syncHoverAfterScrollSettled(positionUnderPointer: Int?) {
-        rawHoveredPosition = positionUnderPointer.flatMap {
-            selectablePositions.contains($0) ? $0 : nil
-        }
-        guard !isScrolling, !isSuppressedByKeyboard else {
-            return
-        }
-        syncHoveredPosition()
+        updatePointerHover(position: positionUnderPointer)
     }
 
-    @discardableResult
-    func notePointerMoved(atScreenLocation screenLocation: CGPoint? = nil) -> Bool {
-        if let screenLocation,
-           isSuppressedByKeyboard,
-           let origin = suppressedOriginScreenLocation,
-           !PointerHoverScrollState.hasMovedAtLeastWakeThreshold(from: origin, to: screenLocation)
-        {
+    private func clearInitialHoverCheckpoint() -> Bool {
+        guard initialHoverCheckpoint != nil else {
             return false
         }
-        suppressedOriginScreenLocation = nil
-        let wasSuppressedByKeyboard = isSuppressedByKeyboard
-        if isSuppressedByKeyboard {
-            isSuppressedByKeyboard = false
-        }
-        if wasSuppressedByKeyboard, rawHoveredPosition == nil {
-            return true
-        }
-        syncHoveredPosition()
-        return wasSuppressedByKeyboard
+        initialHoverCheckpoint = nil
+        return true
     }
 
-    private func noteCursorHiddenChanged(_ isHidden: Bool) {
-        if isHidden {
+    private func syncForPointerMove(wasGloballySuppressed: Bool) -> Bool {
+        guard isOpen else {
+            return false
+        }
+        let hadInitialCheckpoint = initialHoverCheckpoint != nil
+        if let checkpoint = initialHoverCheckpoint,
+           PointerHoverScrollState.shared.pointerMoveGeneration != checkpoint
+        {
+            initialHoverCheckpoint = nil
+        }
+        let wasLocallySuppressed = hadInitialCheckpoint && initialHoverCheckpoint == nil
+        let wasSuppressed = wasGloballySuppressed || wasLocallySuppressed
+        if wasSuppressed, rawHoveredPosition == nil {
+            return true
+        }
+        if !isSuppressedByKeyboard, !isScrolling {
+            syncHoveredPosition()
+        }
+        return wasSuppressed
+    }
+
+    private func syncForPointerStateChange() {
+        guard isOpen else {
+            return
+        }
+        if AppCursorVisibility.isCursorHidden {
             if !isSuppressedByKeyboard, pinnedPosition == nil, highlightedPosition != nil {
                 highlightedPosition = nil
             }

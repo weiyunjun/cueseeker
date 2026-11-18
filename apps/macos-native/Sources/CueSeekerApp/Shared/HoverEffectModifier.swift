@@ -29,33 +29,31 @@ struct PressableButtonStyle: ButtonStyle {
             .onChange(of: configuration.isPressed) { newValue in
                 isPressed = newValue
                 if newValue {
-                    if !PointerHoverScrollState.shared.isHoverSuppressed
-                        && !AppCursorVisibility.isCursorHidden
-                    {
+                    if !PointerHoverScrollState.shared.isHoverBlocked {
                         isHovered?.wrappedValue = true
                     }
-                } else if PointerHoverScrollState.shared.isHoverSuppressed
-                    || AppCursorVisibility.isCursorHidden
-                    || (NSEvent.pressedMouseButtons & 1) != 0
-                {
-                    isHovered?.wrappedValue = false
+                } else {
+                    clearHoverIfBlockedOrPressed()
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for: .cueSeekerCancelControlPress)) { _ in
                 if isPressed {
                     isPressed = false
                 }
-                if PointerHoverScrollState.shared.isHoverSuppressed
-                    || AppCursorVisibility.isCursorHidden
-                    || (NSEvent.pressedMouseButtons & 1) != 0
-                {
-                    isHovered?.wrappedValue = false
-                }
+                clearHoverIfBlockedOrPressed()
             }
             .onDisappear {
                 if isPressed {
                     isPressed = false
                 }
             }
+    }
+
+    private func clearHoverIfBlockedOrPressed() {
+        if PointerHoverScrollState.shared.isHoverBlocked
+            || (NSEvent.pressedMouseButtons & 1) != 0
+        {
+            isHovered?.wrappedValue = false
+        }
     }
 }

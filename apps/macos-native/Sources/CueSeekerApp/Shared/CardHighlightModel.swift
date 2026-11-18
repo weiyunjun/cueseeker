@@ -36,17 +36,6 @@ final class CardHighlightModel: ObservableObject {
 
     private static var instances: [WeakBox] = []
 
-    static func broadcastSelectionMovedByKeyboardOrController(
-        clearsFrozenHover: Bool = false
-    ) {
-        instances.removeAll { $0.value == nil }
-        for box in instances {
-            box.value?.noteSelectionMovedByKeyboardOrController(
-                clearsFrozenHover: clearsFrozenHover
-            )
-        }
-    }
-
     static func broadcastWorkbenchAccessibilitySelectedCardChanged(_ cardID: String?) {
         instances.removeAll { $0.value == nil }
         for box in instances {
@@ -57,53 +46,32 @@ final class CardHighlightModel: ObservableObject {
         }
     }
 
-    @discardableResult
-    static func broadcastClearKeyboardSuppression() -> Bool {
+    static func syncAllForPointerStateChange(clearsFrozenHover: Bool = false) {
         instances.removeAll { $0.value == nil }
-        var didClear = false
+        let isSuppressed = PointerHoverScrollState.shared.isSuppressedByKeyboardOrController
         for box in instances {
-            if box.value?.clearKeyboardSuppression() == true {
-                didClear = true
+            guard let model = box.value else {
+                continue
+            }
+            if clearsFrozenHover || isSuppressed {
+                model.noteSelectionMovedByKeyboardOrController(
+                    clearsFrozenHover: clearsFrozenHover
+                )
+            } else {
+                model.syncForPointerStateChange()
             }
         }
-        return didClear
     }
 
-    static func broadcastPointerMoved() {
-        instances.removeAll { $0.value == nil }
-        for box in instances {
-            box.value?.notePointerMoved()
-        }
-    }
-
-    static func broadcastScrollSettled() {
-        instances.removeAll { $0.value == nil }
-        for box in instances {
-            box.value?.noteScrollSettled()
-        }
-    }
-
-    static func broadcastCursorHiddenChanged(_ isHidden: Bool) {
-        instances.removeAll { $0.value == nil }
-        for box in instances {
-            box.value?.noteCursorHiddenChanged(isHidden)
-        }
-    }
-
-    static func broadcastLayerFrozenChanged(
-        _ isFrozen: Bool,
-        in registry: InterfaceLayerRegistry? = nil,
-         matching predicate: (InterfaceLayer) -> Bool
-    ) {
+    static func syncFrozenStates(in registry: InterfaceLayerRegistry) {
         instances.removeAll { $0.value == nil }
         for box in instances {
             guard let model = box.value,
-                  (registry == nil || model.registry == nil || model.registry === registry),
-                  predicate(model.layer)
+                  model.registry == nil || model.registry === registry
             else {
                 continue
             }
-            model.setFrozen(isFrozen)
+            model.setFrozen(registry.isFrozen(model.layer))
         }
     }
 
@@ -123,7 +91,9 @@ final class CardHighlightModel: ObservableObject {
     let keepsCurrentWhenPointerLeaves: Bool
 
     private(set) var isFrozen = false
-    private(set) var isSuppressedByKeyboard = false
+    var isSuppressedByKeyboard: Bool {
+        PointerHoverScrollState.shared.isSuppressedByKeyboardOrController
+    }
     private var isScrolling: Bool {
         PointerHoverScrollState.shared.isScrolling
     }
@@ -133,7 +103,6 @@ final class CardHighlightModel: ObservableObject {
 
     init(keepsCurrentWhenPointerLeaves: Bool = false) {
         self.keepsCurrentWhenPointerLeaves = keepsCurrentWhenPointerLeaves
-        self.isSuppressedByKeyboard = PointerHoverScrollState.shared.isSuppressedByKeyboardOrController
         Self.instances.removeAll { $0.value == nil }
         Self.instances.append(WeakBox(self))
     }
@@ -191,6 +160,20 @@ final class CardHighlightModel: ObservableObject {
         baseShowsHand && hoveredActionButtonCardID != id
     }
 
+    private func syncCardPointerShape(
+        _ isHovered: Bool,
+        id: String,
+        baseShowsHand: Bool,
+        followsPointer: Bool
+    ) {
+        AppPointerShape.noteCardHover(
+            isHovered,
+            id: id,
+            showsHand: effectiveShowsHand(for: id, baseShowsHand: baseShowsHand),
+            followsPointer: followsPointer
+        )
+    }
+
     private func unregisterRawHoverFromPointerShapeIfNeeded(excluding nextID: String? = nil) {
         guard let previousID = rawHoveredID, previousID != nextID else {
             return
@@ -241,7 +224,6 @@ final class CardHighlightModel: ObservableObject {
         hoveredID = nil
         rawHoveredID = nil
         hoveredActionButtonCardID = nil
-        isSuppressedByKeyboard = PointerHoverScrollState.shared.isSuppressedByKeyboardOrController
     }
 
     /// Freezes or unfreezes `Hover` updates when a menu or covering layer opens
@@ -255,23 +237,20 @@ final class CardHighlightModel: ObservableObject {
         self.isFrozen = isFrozen
         if isFrozen {
             if let rawHoveredID {
-                AppPointerShape.noteCardHover(
+                syncCardPointerShape(
                     false,
                     id: rawHoveredID,
-                    showsHand: effectiveShowsHand(for: rawHoveredID, baseShowsHand: rawHoveredShowsHand),
+                    baseShowsHand: rawHoveredShowsHand,
                     followsPointer: false
                 )
             }
         } else {
-            isSuppressedByKeyboard = PointerHoverScrollState.shared.isSuppressedByKeyboardOrController
-            let canFollowPointer = !isScrolling
-                && !isSuppressedByKeyboard
-                && !AppCursorVisibility.isCursorHidden
+            let canFollowPointer = !PointerHoverScrollState.shared.isHoverBlocked
             if let rawHoveredID, !isSuppressedByKeyboard {
-                AppPointerShape.noteCardHover(
+                syncCardPointerShape(
                     true,
                     id: rawHoveredID,
-                    showsHand: effectiveShowsHand(for: rawHoveredID, baseShowsHand: rawHoveredShowsHand),
+                    baseShowsHand: rawHoveredShowsHand,
                     followsPointer: canFollowPointer
                 )
             }
@@ -293,15 +272,12 @@ final class CardHighlightModel: ObservableObject {
                 hoveredActionButtonCardID = nil
             }
         }
-        let followsPointer = !isFrozen
-            && !isScrolling
-            && !isSuppressedByKeyboard
-            && !AppCursorVisibility.isCursorHidden
+        let followsPointer = !isFrozen && !PointerHoverScrollState.shared.isHoverBlocked
         if !isFrozen, !isSuppressedByKeyboard {
-            AppPointerShape.noteCardHover(
+            syncCardPointerShape(
                 isHovered,
                 id: id,
-                showsHand: effectiveShowsHand(for: id, baseShowsHand: showsHand),
+                baseShowsHand: showsHand,
                 followsPointer: followsPointer
             )
         } else if !isHovered {
@@ -330,10 +306,10 @@ final class CardHighlightModel: ObservableObject {
             return
         }
         let followsPointer = !isScrolling && !AppCursorVisibility.isCursorHidden
-        AppPointerShape.noteCardHover(
+        syncCardPointerShape(
             true,
             id: id,
-            showsHand: effectiveShowsHand(for: id, baseShowsHand: rawHoveredShowsHand),
+            baseShowsHand: rawHoveredShowsHand,
             followsPointer: followsPointer
         )
     }
@@ -343,7 +319,6 @@ final class CardHighlightModel: ObservableObject {
     func notePress(id: String) {
         unregisterRawHoverFromPointerShapeIfNeeded(excluding: id)
         rawHoveredID = id
-        isSuppressedByKeyboard = false
         hoveredID = AppCursorVisibility.isCursorHidden ? nil : id
     }
 
@@ -356,14 +331,13 @@ final class CardHighlightModel: ObservableObject {
         }
     }
 
-    func noteSelectionMovedByKeyboardOrController(clearsFrozenHover: Bool = false) {
-        isSuppressedByKeyboard = true
+    private func noteSelectionMovedByKeyboardOrController(clearsFrozenHover: Bool = false) {
         if clearsFrozenHover {
             if let rawHoveredID {
-                AppPointerShape.noteCardHover(
+                syncCardPointerShape(
                     false,
                     id: rawHoveredID,
-                    showsHand: effectiveShowsHand(for: rawHoveredID, baseShowsHand: rawHoveredShowsHand),
+                    baseShowsHand: rawHoveredShowsHand,
                     followsPointer: false
                 )
             }
@@ -378,10 +352,10 @@ final class CardHighlightModel: ObservableObject {
             return
         }
         if let rawHoveredID {
-            AppPointerShape.noteCardHover(
+            syncCardPointerShape(
                 false,
                 id: rawHoveredID,
-                showsHand: effectiveShowsHand(for: rawHoveredID, baseShowsHand: rawHoveredShowsHand),
+                baseShowsHand: rawHoveredShowsHand,
                 followsPointer: !AppCursorVisibility.isCursorHidden
             )
         }
@@ -390,56 +364,25 @@ final class CardHighlightModel: ObservableObject {
         }
     }
 
-    func clearKeyboardSuppression() -> Bool {
-        guard isSuppressedByKeyboard else {
-            return false
-        }
-        isSuppressedByKeyboard = false
-        return true
-    }
-
-    func notePointerMoved() {
-        let wasSuppressedByKeyboard = isSuppressedByKeyboard
-        if isSuppressedByKeyboard {
-            isSuppressedByKeyboard = false
-        }
-        guard !isFrozen else {
+    private func syncForPointerStateChange() {
+        if AppCursorVisibility.isCursorHidden {
+            if hoveredID != nil {
+                hoveredID = nil
+            }
             return
         }
-        if wasSuppressedByKeyboard, let rawHoveredID {
-            AppPointerShape.noteCardHover(
-                true,
-                id: rawHoveredID,
-                showsHand: effectiveShowsHand(for: rawHoveredID, baseShowsHand: rawHoveredShowsHand),
-                followsPointer: !AppCursorVisibility.isCursorHidden
-            )
-        }
-        syncHoveredID()
-    }
-
-    func noteScrollSettled() {
         guard !isFrozen, !isScrolling, !isSuppressedByKeyboard else {
             return
         }
         if let rawHoveredID {
-            AppPointerShape.noteCardHover(
+            syncCardPointerShape(
                 true,
                 id: rawHoveredID,
-                showsHand: effectiveShowsHand(for: rawHoveredID, baseShowsHand: rawHoveredShowsHand),
-                followsPointer: !AppCursorVisibility.isCursorHidden
+                baseShowsHand: rawHoveredShowsHand,
+                followsPointer: true
             )
         }
         syncHoveredID()
-    }
-
-    private func noteCursorHiddenChanged(_ isHidden: Bool) {
-        if isHidden {
-            if hoveredID != nil {
-                hoveredID = nil
-            }
-        } else if !isFrozen, !isScrolling, !isSuppressedByKeyboard {
-            syncHoveredID()
-        }
     }
 
     private func syncHoveredID() {

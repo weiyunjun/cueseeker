@@ -254,7 +254,7 @@ class CueSeekerWindow: NSWindow {
         let hadPressedMouseButtonsBeforeSend = (NSEvent.pressedMouseButtons & 0b11) != 0
         super.sendEvent(event)
         if event.type == .mouseMoved, !PointerHoverScrollState.shared.isHoverSuppressed {
-            TooltipCenter.shared.notePointerMoved(atScreenLocation: NSEvent.mouseLocation)
+            TooltipCenter.shared.notePointerMoved()
         }
         let didFinishMouseButtonTracking =
             event.type == .leftMouseUp

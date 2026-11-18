@@ -107,3 +107,59 @@ Execute Step 2 (read-only static text flow selection and external drag-entry con
 ## Outcome
 
 Step 2 is complete: `SubtitleTableExternalTextSelectionTarget` now routes through `CueSeekerWindow` and `WorkbenchStaticTextSelectionCoordinator` with `SubtitleTableExternalTextSelectionEventMonitor` and all 29 obsolete `.subtitleTableTextSelection*Region` / `SubtitleTableTextSelectionInteractiveView` sites removed, only the 4 `cueSeekerNativeDragRegion` sites retained, dead selection/copy wrappers removed, pointer-shape view-tree lookup unified in `AppPointerShape`, and `WorkbenchSelectableTextNSView` / coordinator viewport clipping decoupled via `WorkbenchSelectableTextClipViewport`. All builds and targeted pure-logic tests pass with zero warnings in modified files.
+
+
+---
+
+# 2026-11-18 Step 3 Global Pointer Hover, Cursor Shape, Freeze State, and Tooltip Consolidation
+
+- **Covering Requirement**: `docs/human/requirements/20261118-Engineering-Shared UI Infrastructure And Custom Control Slimming.md`
+- **Referenced Engineering Documents**:
+  - `docs/engineering/02_git_workflow.md`
+  - `docs/engineering/04_architecture_rules.md`
+  - `docs/engineering/06_testing_rules.md`
+- **Referenced Design Documents**:
+  - `docs/human/design/ui/UI Interaction Rules.md`
+  - `docs/human/design/ui/UI Design Rules.md`
+  - `docs/human/design/ui/Tooltip Usage Registry.md`
+- **Branch / Baseline**: `main` (after Step 2 commit `6c5927a`)
+
+## Scope
+
+Execute Step 3 (global pointer hover, pointer shape, occlusion/freeze synchronization, and tooltip dead-code cleanup) within `apps/macos-native/Sources/CueSeekerApp/Shared/` while preserving Step 4 (`TableScrollbarPrimitive` and menu helper files) and unrelated module business logic untouched.
+
+## Summary of Changes
+
+1. **Unified Hover Delivery Gate, Session Flow, and View Modifiers in `PointerHover.swift`**:
+   - `apps/macos-native/Sources/CueSeekerApp/Shared/PointerHover.swift`: Merged `PointerHoverGate` and `PointerHoverLocationGate` into a single `PointerHoverGate` over `PointerHoverValue` (`.outside`, `.hovered`, `.located(CGPoint)`), preserving `deliveredIsHovered` for existing callers (`Tooltip.swift`, `WorkbenchSelectableText.swift`).
+   - Unified the duplicated `tracksLocation` branches in `PointerHoverSession` (`setFrozen(_:)`, `report(_:atWindowPoint:)`, `handleStateChanged(atWindowPoint:)`, `clearHoverForInterfaceSwitch()`, `handleViewDisappeared()`, and `PointerHoverProbeView.mouseExited(with:)`) into shared execution paths, and merged `PointerHoverModifier` and `PointerHoverLocationModifier` into one `PointerHoverModifier`.
+   - Removed the redundant `isCursorHidden` property and `activeHoverListeners` dictionary (`setActiveHoverListener`, `notifyActiveHoverListeners`) from `PointerHoverScrollState`, routing active session updates directly through `PointerHoverSession` and eliminating duplicate recalculation passes during overlay close, scroll settle, and pointer movement.
+
+2. **Converged Duplicate Suppression Origin Coordinates, Broadcasts, and Dead Tooltip Helpers**:
+   - `apps/macos-native/Sources/CueSeekerApp/Shared/PointerHover.swift`: Added `wakeOriginScreenLocation`, monotonic `pointerMoveGeneration`, `capturePointerMoveCheckpoint()`, and `isHoverBlocked` on `PointerHoverScrollState` as the single global authority for the `0.5pt` pointer-wake threshold, scroll debounce (`300ms`), and cursor visibility checks.
+   - `apps/macos-native/Sources/CueSeekerApp/Shared/Tooltip.swift` and `CueSeekerMainWindow.swift`: Removed zero-caller dead helpers `TooltipShortcut.resolvedText(keymap:)` and `PlaybackShortcutKey.tooltipDisplayText`, removed `TooltipCenter.suppressedOriginScreenLocation` and unused test-injection closures, and switched `TooltipCenter` to `PointerHoverScrollState.shared.capturePointerMoveCheckpoint()` / `pointerMoveGeneration` with `notePointerMoved()`.
+   - `apps/macos-native/Sources/CueSeekerApp/Shared/CardHighlightModel.swift`: Removed the duplicated `isSuppressedByKeyboard` stored field (reading `PointerHoverScrollState.shared.isSuppressedByKeyboardOrController` directly), extracted `syncCardPointerShape(_:id:baseShowsHand:followsPointer:)` and `syncForPointerStateChange()`, and consolidated the six static hover/freeze broadcasts into `syncAllForPointerStateChange(clearsFrozenHover:)` and `syncFrozenStates(in:)`, keeping `broadcastWorkbenchAccessibilitySelectedCardChanged(_:)` intact.
+   - `apps/macos-native/Sources/CueSeekerApp/Shared/MenuHighlightModel.swift`: Replaced `suppressedOriginScreenLocation` and duplicated global suppression flags with `isSuppressedByKeyboard` computed from `PointerHoverScrollState.shared.isSuppressedByKeyboardOrController` plus `initialHoverCheckpoint` (for hover-opened submenus only), collapsed static broadcasts into `syncAllForPointerMove(wasGloballySuppressed:)`, `clearInitialHoverCheckpoints()`, and `syncAllForPointerStateChange()`, and delegated `syncHoverAfterScrollSettled(positionUnderPointer:)` to `updatePointerHover(position:)`.
+   - `apps/macos-native/Sources/CueSeekerApp/Shared/InterfaceLayerRegistry.swift`: Extracted `syncHoverFreezeStates()` to unify the five duplicated `PointerHoverSession.syncFrozenStates(in:)` and `CardHighlightModel` freeze-sync sequences across `setOpen(_:_:)`, `registerOpenMenu(ownedBy:)`, and `menuDidClose(ownedBy:)`.
+   - `apps/macos-native/Sources/CueSeekerApp/Shared/AppCursorVisibility.swift`, `AppPointerShape.swift`, and `HoverEffectModifier.swift`: Routed `AppCursorVisibility.setHidden(_:)` solely through `PointerHoverScrollState.shared.noteCursorHiddenChanged(_:)`; replaced `pointerLocationOutside` with `isPointerOutsideOwnWindow`, delegated `reclaimAfterRealMovement()` to `reevaluate()`, and removed `noteScrollSettled()` in `AppPointerShape`; extracted `clearHoverIfBlockedOrPressed()` using `isHoverBlocked` in `PressableButtonStyle`.
+
+## Verification
+
+- **Static check on removed symbols**:
+  - Command: `rg -n "PointerHoverLocationGate|PointerHoverLocationModifier|resolvedText\(keymap:|tooltipDisplayText|suppressedOriginScreenLocation|broadcastSelectionMovedByKeyboardOrController|broadcastClearKeyboardSuppression|broadcastPointerMoved|broadcastScrollSettled|broadcastCursorHiddenChanged|broadcastLayerFrozenChanged|setActiveHoverListener" apps/macos-native`
+  - Result: exited `1` (zero matches).
+- **Package, test, and app builds**:
+  - Command: `swift build --package-path apps/macos-native --build-tests`
+  - Result: exited `0` (`28.98s`, zero warnings or errors in modified files).
+  - Command: `swift build --package-path apps/macos-native --product CueSeeker`
+  - Result: exited `0` (`0.30s`).
+- **Targeted headless pure-logic tests (no window popups)**:
+  - Command: `swift test --package-path apps/macos-native --no-parallel --filter "WorkbenchAccessibilityStateTests|WorkbenchInvalidationTests|PlaybackSubtitleFocusSessionStoreTests|PlaybackShortcutKeymapTests|PlaybackPresentationTransitionTests|DebugInteractionLatencyProbeTests"`
+  - Result: XCTest passed `7` of `7` (`0.004s`); Swift Testing passed `56` of `56` tests (`2.296s`).
+- **Engineering documentation language check**:
+  - Command: `bash scripts/verify_engineering_doc_lang.sh docs/engineering/records/20261118-shared-ui-infrastructure-and-control-slimming.md`
+  - Result: exited `0`.
+
+## Outcome
+
+Step 3 is complete: `PointerHover.swift` consolidates its boolean and location gates, session delivery flow, and SwiftUI modifiers; `PointerHoverScrollState` and `InterfaceLayerRegistry` act as the single sources of truth for pointer-wake coordinates, scroll debounce, cursor visibility, and layer freeze synchronization; duplicate suppression ledgers and static broadcasts in `CardHighlightModel`, `MenuHighlightModel`, and `TooltipCenter` as well as unused tooltip shortcut text helpers are removed. All builds, static checks, targeted pure-logic tests, and engineering doc language checks pass.

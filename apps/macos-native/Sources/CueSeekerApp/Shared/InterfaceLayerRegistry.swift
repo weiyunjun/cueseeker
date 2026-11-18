@@ -138,10 +138,7 @@ final class InterfaceLayerRegistry: ObservableObject {
                     clearsFrozenHover: true
                 )
             }
-            CardHighlightModel.broadcastLayerFrozenChanged(true, in: self) { candidate in
-                self.isFrozen(candidate)
-            }
-            PointerHoverSession.syncFrozenStates(in: self)
+            syncHoverFreezeStates()
             if !isFullWindowSwitch {
                 PointerHoverScrollState.shared.suppressHoverUntilMouseMoves()
             }
@@ -156,17 +153,11 @@ final class InterfaceLayerRegistry: ObservableObject {
                     clearsFrozenHover: true
                 )
                 AppPointerShape.reevaluateAfterInterfaceChange()
-                PointerHoverSession.syncFrozenStates(in: self)
-                CardHighlightModel.broadcastLayerFrozenChanged(false, in: self) { candidate in
-                    !self.isFrozen(candidate)
-                }
+                syncHoverFreezeStates()
             } else {
                 PointerHoverScrollState.shared.clearSuppressionForOverlayClose(recalculate: false)
                 AppPointerShape.reevaluateAfterInterfaceChange()
-                PointerHoverSession.syncFrozenStates(in: self)
-                CardHighlightModel.broadcastLayerFrozenChanged(false, in: self) { candidate in
-                    !self.isFrozen(candidate)
-                }
+                syncHoverFreezeStates()
                 PointerHoverScrollState.shared.clearSuppressionForOverlayClose(recalculate: true)
             }
         }
@@ -231,10 +222,7 @@ final class InterfaceLayerRegistry: ObservableObject {
     /// can leave a menu registered forever.
     func registerOpenMenu(ownedBy owner: InterfaceLayer) -> OpenMenuToken {
         openMenuCounts[owner, default: 0] += 1
-        CardHighlightModel.broadcastLayerFrozenChanged(true, in: self) { layer in
-            self.isFrozen(layer)
-        }
-        PointerHoverSession.syncFrozenStates(in: self)
+        syncHoverFreezeStates()
         PointerHoverScrollState.shared.suppressHoverUntilMouseMoves()
         TooltipCenter.shared.dismissFromUserInteraction()
         return OpenMenuToken(registry: self, owner: owner)
@@ -253,13 +241,15 @@ final class InterfaceLayerRegistry: ObservableObject {
         if shouldUnsuppressOwner {
             PointerHoverScrollState.shared.clearSuppressionForOverlayClose(recalculate: false)
         }
-        PointerHoverSession.syncFrozenStates(in: self)
-        CardHighlightModel.broadcastLayerFrozenChanged(false, in: self) { layer in
-            !self.isFrozen(layer)
-        }
+        syncHoverFreezeStates()
         if shouldUnsuppressOwner {
             PointerHoverScrollState.shared.clearSuppressionForOverlayClose(recalculate: true)
         }
+    }
+
+    private func syncHoverFreezeStates() {
+        PointerHoverSession.syncFrozenStates(in: self)
+        CardHighlightModel.syncFrozenStates(in: self)
     }
 
     func isOpen(_ layer: InterfaceLayer) -> Bool {

@@ -202,7 +202,7 @@ enum AppPointerShape {
     }
 
     private static func releaseToOtherWindow() {
-        pointerLocationOutside = NSEvent.mouseLocation
+        isPointerOutsideOwnWindow = true
         let hadCustomShape = model.shape != .arrow
         setRectShape(model.reset())
         if hadCustomShape {
@@ -216,16 +216,11 @@ enum AppPointerShape {
     }
 
     private static func reclaimAfterRealMovement() {
-        guard pointerLocationOutside != nil, let window else {
+        guard isPointerOutsideOwnWindow else {
             return
         }
-        pointerLocationOutside = nil
-        guard !AppCursorVisibility.isCursorHidden,
-              !PointerHoverScrollState.shared.isHoverSuppressed
-        else {
-            return
-        }
-        decide(at: currentPointerLocation(in: window))
+        isPointerOutsideOwnWindow = false
+        reevaluate()
     }
 
     private static func restoreIfAppKitTookOver() {
@@ -293,8 +288,7 @@ enum AppPointerShape {
     /// Re-evaluates the pointer shape at the current pointer location when
     /// the cursor is visible and pointer hover is not suppressed.
     static func reevaluate() {
-        guard !AppCursorVisibility.isCursorHidden,
-              !PointerHoverScrollState.shared.isHoverSuppressed,
+        guard !PointerHoverScrollState.shared.isHoverBlocked,
               let window
         else {
             return
@@ -311,10 +305,6 @@ enum AppPointerShape {
         Task { @MainActor in
             reevaluate()
         }
-    }
-
-    static func noteScrollSettled() {
-        reevaluate()
     }
 
     /// AppKit asked what the cursor should be, for the rect a surface carries.
@@ -389,15 +379,14 @@ enum AppPointerShape {
     }
 
     private static var rectShape: PointerShape = .arrow
-    /// Where the pointer was while it was over somebody else's window, or nil
-    /// while the App's own window has it.
-    private static var pointerLocationOutside: CGPoint?
+    /// Whether the pointer was last seen over another window.
+    private static var isPointerOutsideOwnWindow = false
 
     private static func set(_ shape: PointerShape?) {
         guard let shape else {
             return
         }
-        if pointerLocationOutside == nil {
+        if !isPointerOutsideOwnWindow {
             shape.cursor.set()
         }
         setRectShape(shape)
