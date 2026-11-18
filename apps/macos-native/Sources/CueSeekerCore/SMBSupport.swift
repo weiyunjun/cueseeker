@@ -35,6 +35,10 @@ public enum SMBError: LocalizedError, Equatable, Sendable {
     }
 }
 
+extension SMBError: RemoteBridgeMappableError {
+    static var defaultConnectionErrorMessage: String { "SMB connection failed." }
+}
+
 public struct SMBRootConfig: RemoteRootConfigurable, Codable, Equatable, Sendable {
     public var rootPath: String
     public var name: String
@@ -713,31 +717,15 @@ public final class NativeCSMBBackend: SMBBackendProtocol, @unchecked Sendable {
         username: String,
         password: String
     ) throws -> [String] {
-        var shareList = csmb_share_list_t(names: nil, count: 0)
-        var errPtr: UnsafeMutablePointer<CChar>?
-        let code = resolvedHost.withCString { hostC in
-            username.withCString { userC in
-                password.withCString { passC in
-                    csmb_list_shares(hostC, Int32(port), userC, passC, &shareList, &errPtr)
+        try RemoteCBridge.listNames(errorType: SMBError.self) { shareList, errOut in
+            resolvedHost.withCString { hostC in
+                username.withCString { userC in
+                    password.withCString { passC in
+                        csmb_list_shares(hostC, Int32(port), userC, passC, shareList, errOut)
+                    }
                 }
             }
         }
-        defer {
-            csmb_free_share_list(&shareList)
-            if let errPtr { csmb_free_buffer(errPtr) }
-        }
-        if code != CSMB_OK {
-            throw Self.mapError(code, errPtr: errPtr)
-        }
-        var names: [String] = []
-        if let rawNames = shareList.names {
-            for idx in 0..<shareList.count {
-                if let namePtr = rawNames[idx] {
-                    names.append(String(cString: namePtr).precomposedStringWithCanonicalMapping)
-                }
-            }
-        }
-        return names
     }
 
     public func listDirectory(
@@ -797,36 +785,20 @@ public final class NativeCSMBBackend: SMBBackendProtocol, @unchecked Sendable {
         )
         defer { csmb_session_disconnect(session) }
 
-        var bufPtr: UnsafeMutablePointer<UInt8>?
-        var bytesRead: Int = 0
-        var totalSize: UInt64 = 0
-        var errPtr: UnsafeMutablePointer<CChar>?
-        let code = relativePath.withCString { relC in
-            csmb_session_read_file_range(
-                session,
-                relC,
-                offset,
-                maxLength,
-                &bufPtr,
-                &bytesRead,
-                &totalSize,
-                &errPtr
-            )
+        return try RemoteCBridge.readRange(errorType: SMBError.self) { bufPtr, bytesRead, totalSize, errOut in
+            relativePath.withCString { relC in
+                csmb_session_read_file_range(
+                    session,
+                    relC,
+                    offset,
+                    maxLength,
+                    bufPtr,
+                    bytesRead,
+                    totalSize,
+                    errOut
+                )
+            }
         }
-        defer {
-            if let bufPtr { csmb_free_buffer(bufPtr) }
-            if let errPtr { csmb_free_buffer(errPtr) }
-        }
-        if code != CSMB_OK {
-            throw Self.mapError(code, errPtr: errPtr)
-        }
-        let data: Data
-        if let bufPtr, bytesRead > 0 {
-            data = Data(bytes: bufPtr, count: bytesRead)
-        } else {
-            data = Data()
-        }
-        return (data, totalSize)
     }
 
     public func streamRange(
@@ -852,15 +824,13 @@ public final class NativeCSMBBackend: SMBBackendProtocol, @unchecked Sendable {
 
         var fileHandle: OpaquePointer?
         var maxReadSize: UInt32 = 262144
-        var errPtr: UnsafeMutablePointer<CChar>?
-        let openCode = relativePath.withCString { relC in
-            csmb_file_open(session, relC, &fileHandle, nil, &maxReadSize, &errPtr)
+        try RemoteCBridge.perform(errorType: SMBError.self) { errOut in
+            relativePath.withCString { relC in
+                csmb_file_open(session, relC, &fileHandle, nil, &maxReadSize, errOut)
+            }
         }
-        defer {
-            if let errPtr { csmb_free_buffer(errPtr) }
-        }
-        guard openCode == CSMB_OK, let fileHandle else {
-            throw Self.mapError(openCode, errPtr: errPtr)
+        guard let fileHandle else {
+            throw SMBError.networkError(SMBError.defaultConnectionErrorMessage)
         }
         defer { csmb_file_close(fileHandle) }
 
@@ -872,20 +842,17 @@ public final class NativeCSMBBackend: SMBBackendProtocol, @unchecked Sendable {
         while remaining > 0 {
             let toRead = UInt32(min(UInt64(chunkCap), remaining))
             var bytesRead: Int = 0
-            var readErr: UnsafeMutablePointer<CChar>?
-            let readCode = buffer.withUnsafeMutableBufferPointer { bufPtr in
-                csmb_file_pread(
-                    fileHandle,
-                    currentOffset,
-                    bufPtr.baseAddress,
-                    toRead,
-                    &bytesRead,
-                    &readErr
-                )
-            }
-            if let readErr { csmb_free_buffer(readErr) }
-            if readCode != CSMB_OK {
-                throw Self.mapError(readCode, errPtr: nil)
+            try RemoteCBridge.perform(errorType: SMBError.self) { errOut in
+                buffer.withUnsafeMutableBufferPointer { bufPtr in
+                    csmb_file_pread(
+                        fileHandle,
+                        currentOffset,
+                        bufPtr.baseAddress,
+                        toRead,
+                        &bytesRead,
+                        errOut
+                    )
+                }
             }
             if bytesRead <= 0 {
                 break
@@ -919,17 +886,12 @@ public final class NativeCSMBBackend: SMBBackendProtocol, @unchecked Sendable {
         )
         defer { csmb_session_disconnect(session) }
 
-        var errPtr: UnsafeMutablePointer<CChar>?
-        let code = oldRelativePath.withCString { oldC in
-            newRelativePath.withCString { newC in
-                csmb_session_rename(session, oldC, newC, &errPtr)
+        try RemoteCBridge.perform(errorType: SMBError.self) { errOut in
+            oldRelativePath.withCString { oldC in
+                newRelativePath.withCString { newC in
+                    csmb_session_rename(session, oldC, newC, errOut)
+                }
             }
-        }
-        defer {
-            if let errPtr { csmb_free_buffer(errPtr) }
-        }
-        if code != CSMB_OK {
-            throw Self.mapError(code, errPtr: errPtr)
         }
     }
 
@@ -982,29 +944,27 @@ public final class NativeCSMBBackend: SMBBackendProtocol, @unchecked Sendable {
         password: String
     ) throws -> OpaquePointer {
         var sessionPtr: OpaquePointer?
-        var errPtr: UnsafeMutablePointer<CChar>?
-        let code = resolvedHost.withCString { hostC in
-            share.withCString { shareC in
-                username.withCString { userC in
-                    password.withCString { passC in
-                        csmb_session_connect(
-                            hostC,
-                            Int32(port),
-                            shareC,
-                            userC,
-                            passC,
-                            &sessionPtr,
-                            &errPtr
-                        )
+        try RemoteCBridge.perform(errorType: SMBError.self) { errOut in
+            resolvedHost.withCString { hostC in
+                share.withCString { shareC in
+                    username.withCString { userC in
+                        password.withCString { passC in
+                            csmb_session_connect(
+                                hostC,
+                                Int32(port),
+                                shareC,
+                                userC,
+                                passC,
+                                &sessionPtr,
+                                errOut
+                            )
+                        }
                     }
                 }
             }
         }
-        defer {
-            if let errPtr { csmb_free_buffer(errPtr) }
-        }
-        guard code == CSMB_OK, let sessionPtr else {
-            throw Self.mapError(code, errPtr: errPtr)
+        guard let sessionPtr else {
+            throw SMBError.networkError(SMBError.defaultConnectionErrorMessage)
         }
         return sessionPtr
     }
@@ -1013,78 +973,21 @@ public final class NativeCSMBBackend: SMBBackendProtocol, @unchecked Sendable {
         on session: OpaquePointer,
         relativePath: String
     ) throws -> [SMBDirectoryEntry] {
-        var dirList = csmb_dir_list_t(entries: nil, count: 0)
-        var errPtr: UnsafeMutablePointer<CChar>?
-        let code = relativePath.withCString { relC in
-            csmb_session_list_directory(session, relC, &dirList, &errPtr)
-        }
-        defer {
-            csmb_free_dir_list(&dirList)
-            if let errPtr { csmb_free_buffer(errPtr) }
-        }
-        if code != CSMB_OK {
-            throw mapError(code, errPtr: errPtr)
-        }
-        var results: [SMBDirectoryEntry] = []
-        if let entries = dirList.entries {
-            results.reserveCapacity(dirList.count)
-            for idx in 0..<dirList.count {
-                let raw = entries[idx]
-                guard let namePtr = raw.name else { continue }
-                let name = String(cString: namePtr).precomposedStringWithCanonicalMapping
-                results.append(
-                    SMBDirectoryEntry(
-                        name: name,
-                        isDirectory: raw.is_directory != 0,
-                        fileSize: Int64(bitPattern: raw.size_bytes),
-                        modifiedAt: Date(timeIntervalSince1970: TimeInterval(raw.modified_at_epoch))
-                    )
-                )
+        try RemoteCBridge.listDirectory(errorType: SMBError.self) { dirList, errOut in
+            relativePath.withCString { relC in
+                csmb_session_list_directory(session, relC, dirList, errOut)
             }
         }
-        return results
     }
 
     static func stat(
         on session: OpaquePointer,
         relativePath: String
     ) throws -> (isDirectory: Bool, fileSize: Int64, modifiedAt: Date) {
-        var isDir: Int32 = 0
-        var sizeBytes: UInt64 = 0
-        var modifiedEpoch: Int64 = 0
-        var errPtr: UnsafeMutablePointer<CChar>?
-        let code = relativePath.withCString { relC in
-            csmb_session_stat(session, relC, &isDir, &sizeBytes, &modifiedEpoch, &errPtr)
-        }
-        defer {
-            if let errPtr { csmb_free_buffer(errPtr) }
-        }
-        if code != CSMB_OK {
-            throw mapError(code, errPtr: errPtr)
-        }
-        return (
-            isDirectory: isDir != 0,
-            fileSize: Int64(bitPattern: sizeBytes),
-            modifiedAt: Date(timeIntervalSince1970: TimeInterval(modifiedEpoch))
-        )
-    }
-
-    static func mapError(
-        _ code: csmb_error_code_t,
-        errPtr: UnsafeMutablePointer<CChar>?
-    ) -> SMBError {
-        let message = errPtr.map { String(cString: $0) } ?? "SMB connection failed."
-        switch code {
-        case CSMB_ERR_AUTH:
-            return .authenticationFailed
-        case CSMB_ERR_NOT_FOUND:
-            return .directoryNotFound
-        case CSMB_ERR_NOT_DIR:
-            return .notADirectory
-        case CSMB_ERR_EXISTS:
-            return .targetAlreadyExists
-        default:
-            return .networkError(message)
+        try RemoteCBridge.stat(errorType: SMBError.self) { isDir, sizeBytes, modifiedEpoch, errOut in
+            relativePath.withCString { relC in
+                csmb_session_stat(session, relC, isDir, sizeBytes, modifiedEpoch, errOut)
+            }
         }
     }
 }

@@ -30,6 +30,10 @@ public enum NFSError: LocalizedError, Equatable, Sendable {
     }
 }
 
+extension NFSError: RemoteBridgeMappableError {
+    static var defaultConnectionErrorMessage: String { "NFS connection failed." }
+}
+
 public struct NFSRootConfig: RemoteRootConfigurable, Codable, Equatable, Sendable {
     public var rootPath: String
     public var name: String
@@ -181,27 +185,16 @@ public final class NativeNFSBackend: NFSBackendProtocol, @unchecked Sendable {
     public init() {}
 
     public func listExports(host: String) throws -> [String] {
-        var exportList = csmb_share_list_t(names: nil, count: 0)
-        var errPtr: UnsafeMutablePointer<CChar>?
-        let code = host.withCString { hostC in
-            cnfs_list_exports(hostC, &exportList, &errPtr)
-        }
-        defer {
-            csmb_free_share_list(&exportList)
-            if let errPtr { csmb_free_buffer(errPtr) }
-        }
-        if code != CSMB_OK {
-            throw Self.mapError(code, errPtr: errPtr)
+        let rawExports = try RemoteCBridge.listNames(errorType: NFSError.self) { exportList, errOut in
+            host.withCString { hostC in
+                cnfs_list_exports(hostC, exportList, errOut)
+            }
         }
         var exports: [String] = []
-        if let rawNames = exportList.names {
-            for idx in 0..<exportList.count {
-                if let ptr = rawNames[idx] {
-                    let cleaned = Self.cleanRelativePath(String(cString: ptr)).precomposedStringWithCanonicalMapping
-                    if !cleaned.isEmpty && !exports.contains(cleaned) {
-                        exports.append(cleaned)
-                    }
-                }
+        for raw in rawExports {
+            let cleaned = Self.cleanRelativePath(raw).precomposedStringWithCanonicalMapping
+            if !cleaned.isEmpty && !exports.contains(cleaned) {
+                exports.append(cleaned)
             }
         }
         return exports
@@ -211,64 +204,26 @@ public final class NativeNFSBackend: NFSBackendProtocol, @unchecked Sendable {
         host: String,
         relativePath: String
     ) throws -> [NFSDirectoryEntry] {
-        var dirList = csmb_dir_list_t(entries: nil, count: 0)
-        var errPtr: UnsafeMutablePointer<CChar>?
-        let code = host.withCString { hostC in
-            relativePath.withCString { relC in
-                cnfs_list_directory(hostC, relC, &dirList, &errPtr)
+        try RemoteCBridge.listDirectory(errorType: NFSError.self) { dirList, errOut in
+            host.withCString { hostC in
+                relativePath.withCString { relC in
+                    cnfs_list_directory(hostC, relC, dirList, errOut)
+                }
             }
         }
-        defer {
-            csmb_free_dir_list(&dirList)
-            if let errPtr { csmb_free_buffer(errPtr) }
-        }
-        if code != CSMB_OK {
-            throw Self.mapError(code, errPtr: errPtr)
-        }
-        var results: [NFSDirectoryEntry] = []
-        if let entries = dirList.entries {
-            results.reserveCapacity(dirList.count)
-            for idx in 0..<dirList.count {
-                let raw = entries[idx]
-                guard let namePtr = raw.name else { continue }
-                let name = String(cString: namePtr).precomposedStringWithCanonicalMapping
-                results.append(
-                    NFSDirectoryEntry(
-                        name: name,
-                        isDirectory: raw.is_directory != 0,
-                        fileSize: Int64(bitPattern: raw.size_bytes),
-                        modifiedAt: Date(timeIntervalSince1970: TimeInterval(raw.modified_at_epoch))
-                    )
-                )
-            }
-        }
-        return results
     }
 
     public func stat(
         host: String,
         relativePath: String
     ) throws -> (isDirectory: Bool, fileSize: Int64, modifiedAt: Date) {
-        var isDir: Int32 = 0
-        var sizeBytes: UInt64 = 0
-        var modifiedEpoch: Int64 = 0
-        var errPtr: UnsafeMutablePointer<CChar>?
-        let code = host.withCString { hostC in
-            relativePath.withCString { relC in
-                cnfs_stat(hostC, relC, &isDir, &sizeBytes, &modifiedEpoch, &errPtr)
+        try RemoteCBridge.stat(errorType: NFSError.self) { isDir, sizeBytes, modifiedEpoch, errOut in
+            host.withCString { hostC in
+                relativePath.withCString { relC in
+                    cnfs_stat(hostC, relC, isDir, sizeBytes, modifiedEpoch, errOut)
+                }
             }
         }
-        defer {
-            if let errPtr { csmb_free_buffer(errPtr) }
-        }
-        if code != CSMB_OK {
-            throw Self.mapError(code, errPtr: errPtr)
-        }
-        return (
-            isDirectory: isDir != 0,
-            fileSize: Int64(bitPattern: sizeBytes),
-            modifiedAt: Date(timeIntervalSince1970: TimeInterval(modifiedEpoch))
-        )
     }
 
     public func readRange(
@@ -277,44 +232,21 @@ public final class NativeNFSBackend: NFSBackendProtocol, @unchecked Sendable {
         offset: UInt64,
         maxLength: UInt64
     ) throws -> (data: Data, totalSize: UInt64) {
-        var bufPtr: UnsafeMutablePointer<UInt8>?
-        var bytesRead: Int = 0
-        var totalSize: UInt64 = 0
-        var errPtr: UnsafeMutablePointer<CChar>?
-        let code = host.withCString { hostC in
-            relativePath.withCString { relC in
-                cnfs_read_file_range(
-                    hostC,
-                    relC,
-                    offset,
-                    maxLength,
-                    &bufPtr,
-                    &bytesRead,
-                    &totalSize,
-                    &errPtr
-                )
+        try RemoteCBridge.readRange(errorType: NFSError.self) { bufPtr, bytesRead, totalSize, errOut in
+            host.withCString { hostC in
+                relativePath.withCString { relC in
+                    cnfs_read_file_range(
+                        hostC,
+                        relC,
+                        offset,
+                        maxLength,
+                        bufPtr,
+                        bytesRead,
+                        totalSize,
+                        errOut
+                    )
+                }
             }
-        }
-        defer {
-            if let bufPtr { csmb_free_buffer(bufPtr) }
-            if let errPtr { csmb_free_buffer(errPtr) }
-        }
-        if code != CSMB_OK {
-            throw Self.mapError(code, errPtr: errPtr)
-        }
-        let data: Data
-        if let bufPtr, bytesRead > 0 {
-            data = Data(bytes: bufPtr, count: bytesRead)
-        } else {
-            data = Data()
-        }
-        return (data, totalSize)
-    }
-
-    private final class StreamBox {
-        let writeChunk: (UnsafeRawPointer, Int) -> Bool
-        init(_ writeChunk: @escaping (UnsafeRawPointer, Int) -> Bool) {
-            self.writeChunk = writeChunk
         }
     }
 
@@ -325,35 +257,24 @@ public final class NativeNFSBackend: NFSBackendProtocol, @unchecked Sendable {
         maxLength: UInt64,
         writeChunk: (UnsafeRawPointer, Int) -> Bool
     ) throws {
-        guard maxLength > 0 else { return }
-        var errPtr: UnsafeMutablePointer<CChar>?
-        let code = withoutActuallyEscaping(writeChunk) { escapingWrite in
-            let box = StreamBox(escapingWrite)
-            let userData = Unmanaged.passUnretained(box).toOpaque()
-            let cb: csmb_stream_write_fn = { dataPtr, length, rawUser in
-                guard let dataPtr, let rawUser else { return 0 }
-                let streamBox = Unmanaged<StreamBox>.fromOpaque(rawUser).takeUnretainedValue()
-                return streamBox.writeChunk(UnsafeRawPointer(dataPtr), length) ? 1 : 0
-            }
-            return host.withCString { hostC in
+        try RemoteCBridge.streamRange(
+            errorType: NFSError.self,
+            maxLength: maxLength,
+            writeChunk: writeChunk
+        ) { callback, userData, errOut in
+            host.withCString { hostC in
                 relativePath.withCString { relC in
                     cnfs_stream_file_range(
                         hostC,
                         relC,
                         offset,
                         maxLength,
-                        cb,
+                        callback,
                         userData,
-                        &errPtr
+                        errOut
                     )
                 }
             }
-        }
-        defer {
-            if let errPtr { csmb_free_buffer(errPtr) }
-        }
-        if code != CSMB_OK {
-            throw Self.mapError(code, errPtr: errPtr)
         }
     }
 
@@ -362,43 +283,19 @@ public final class NativeNFSBackend: NFSBackendProtocol, @unchecked Sendable {
         oldRelativePath: String,
         newRelativePath: String
     ) throws {
-        var errPtr: UnsafeMutablePointer<CChar>?
-        let code = host.withCString { hostC in
-            oldRelativePath.withCString { oldC in
-                newRelativePath.withCString { newC in
-                    cnfs_rename(hostC, oldC, newC, &errPtr)
+        try RemoteCBridge.perform(errorType: NFSError.self) { errOut in
+            host.withCString { hostC in
+                oldRelativePath.withCString { oldC in
+                    newRelativePath.withCString { newC in
+                        cnfs_rename(hostC, oldC, newC, errOut)
+                    }
                 }
             }
-        }
-        defer {
-            if let errPtr { csmb_free_buffer(errPtr) }
-        }
-        if code != CSMB_OK {
-            throw Self.mapError(code, errPtr: errPtr)
         }
     }
 
     static func cleanRelativePath(_ raw: String) -> String {
         raw.split(separator: "/", omittingEmptySubsequences: true).map(String.init).joined(separator: "/")
-    }
-
-    private static func mapError(
-        _ code: csmb_error_code_t,
-        errPtr: UnsafeMutablePointer<CChar>?
-    ) -> NFSError {
-        let message = errPtr.map { String(cString: $0) } ?? "NFS connection failed."
-        switch code {
-        case CSMB_ERR_AUTH:
-            return .authenticationFailed
-        case CSMB_ERR_NOT_FOUND:
-            return .directoryNotFound
-        case CSMB_ERR_NOT_DIR:
-            return .notADirectory
-        case CSMB_ERR_EXISTS:
-            return .targetAlreadyExists
-        default:
-            return .networkError(message)
-        }
     }
 }
 

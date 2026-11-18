@@ -1,4 +1,4 @@
-#include "CSMBClient.h"
+#include "CSMBInternal.h"
 
 #include <ctype.h>
 #include <curl/curl.h>
@@ -31,10 +31,6 @@ typedef struct {
 static pthread_mutex_t g_cftp_mutex = PTHREAD_MUTEX_INITIALIZER;
 static cftp_pooled_handle_t g_cftp_pool[CFTP_HANDLE_POOL_CAP];
 static cftp_mlsd_cache_entry_t g_cftp_mlsd_cache[CFTP_MLSD_CACHE_CAP];
-
-static char *cftp_strdup(const char *str) {
-    return strdup(str ? str : "");
-}
 
 static int cftp_is_mlsd_unsupported(const char *host, int port) {
     if (!host || !host[0]) {
@@ -93,7 +89,7 @@ static void cftp_record_mlsd_unsupported(const char *host, int port) {
         }
     }
     free(g_cftp_mlsd_cache[slot].host);
-    g_cftp_mlsd_cache[slot].host = cftp_strdup(host);
+    g_cftp_mlsd_cache[slot].host = csmb_internal_strdup(host);
     g_cftp_mlsd_cache[slot].port = eff_port;
     g_cftp_mlsd_cache[slot].mlsd_unsupported = 1;
     g_cftp_mlsd_cache[slot].updated_at = now;
@@ -191,10 +187,10 @@ static void cftp_release_handle(
         free(g_cftp_pool[slot].password);
     }
     g_cftp_pool[slot].curl = curl;
-    g_cftp_pool[slot].host = cftp_strdup(norm_host);
+    g_cftp_pool[slot].host = csmb_internal_strdup(norm_host);
     g_cftp_pool[slot].port = eff_port;
-    g_cftp_pool[slot].username = cftp_strdup(norm_user);
-    g_cftp_pool[slot].password = cftp_strdup(norm_pass);
+    g_cftp_pool[slot].username = csmb_internal_strdup(norm_user);
+    g_cftp_pool[slot].password = csmb_internal_strdup(norm_pass);
     g_cftp_pool[slot].last_used = time(NULL);
     pthread_mutex_unlock(&g_cftp_mutex);
 
@@ -220,10 +216,7 @@ typedef struct {
 } cftp_stream_ctx_t;
 
 static void cftp_set_error(char **out_error_message, const char *msg) {
-    if (!out_error_message) {
-        return;
-    }
-    *out_error_message = strdup(msg && msg[0] ? msg : "FTP operation failed");
+    csmb_internal_set_error(out_error_message, msg, "FTP operation failed");
 }
 
 static size_t cftp_stream_write_cb(void *contents, size_t size, size_t nmemb, void *userp) {
@@ -236,7 +229,7 @@ static size_t cftp_stream_write_cb(void *contents, size_t size, size_t nmemb, vo
         ctx->stopped_by_caller = 1;
         return 0;
     }
-    size_t to_write = ((uint64_t)total > ctx->remaining) ? (size_t)ctx->remaining : total;
+    size_t to_write = csmb_internal_min_u64_size(ctx->remaining, total);
     if (ctx->write_fn && to_write > 0) {
         int ok = ctx->write_fn((const uint8_t *)contents, to_write, ctx->user_data);
         if (!ok) {
@@ -311,10 +304,7 @@ static char *cftp_build_url(CURL *curl, const char *host, int port, const char *
         snprintf(authority, sizeof(authority), "ftp://%s:%d", host ? host : "", port > 0 ? port : 21);
     }
 
-    const char *p = rel_path ? rel_path : "";
-    while (*p == '/') {
-        p++;
-    }
+    const char *p = csmb_internal_trim_leading_slashes(rel_path);
 
     size_t cap = strlen(authority) + strlen(p) * 3 + 8;
     char *url = (char *)malloc(cap);
@@ -409,26 +399,6 @@ static int64_t cftp_parse_mlsd_time(const char *val) {
     return (int64_t)timegm(&tm_val);
 }
 
-static void cftp_append_entry(csmb_dir_list_t *list, size_t *cap, const char *name, int is_dir, uint64_t size, int64_t mtime) {
-    if (!name || name[0] == '\0' || strcmp(name, ".") == 0 || strcmp(name, "..") == 0) {
-        return;
-    }
-    if (list->count == *cap) {
-        size_t new_cap = (*cap == 0) ? 32 : (*cap * 2);
-        csmb_dir_entry_t *grown = (csmb_dir_entry_t *)realloc(list->entries, new_cap * sizeof(csmb_dir_entry_t));
-        if (!grown) {
-            return;
-        }
-        list->entries = grown;
-        *cap = new_cap;
-    }
-    list->entries[list->count].name = strdup(name);
-    list->entries[list->count].is_directory = is_dir;
-    list->entries[list->count].size_bytes = size;
-    list->entries[list->count].modified_at_epoch = mtime;
-    list->count++;
-}
-
 static void cftp_parse_mlsd_listing(const char *text, csmb_dir_list_t *out_list) {
     size_t cap = 0;
     const char *line = text;
@@ -466,7 +436,7 @@ static void cftp_parse_mlsd_listing(const char *text, csmb_dir_list_t *out_list)
                     }
                 }
                 if (!skip) {
-                    cftp_append_entry(out_list, &cap, name, is_dir, size, mtime);
+                    csmb_internal_dir_list_append(out_list, &cap, name, is_dir, size, mtime);
                 }
             }
             free(row);
@@ -490,7 +460,7 @@ static void cftp_parse_list_listing(const char *text, csmb_dir_list_t *out_list)
                     char *dir_tag = strstr(row, "<DIR>");
                     const char *name = dir_tag + 5;
                     while (*name == ' ' || *name == '\t') name++;
-                    cftp_append_entry(out_list, &cap, name, 1, 0, 0);
+                    csmb_internal_dir_list_append(out_list, &cap, name, 1, 0, 0);
                 } else {
                     int is_dir = (row[0] == 'd' || row[0] == 'D');
                     const char *p = row;
@@ -509,7 +479,7 @@ static void cftp_parse_list_listing(const char *text, csmb_dir_list_t *out_list)
                     if (tokens >= 8 && *p) {
                         char *arrow = strstr(p, " -> ");
                         if (arrow) *arrow = '\0';
-                        cftp_append_entry(out_list, &cap, p, is_dir, is_dir ? 0 : size, 0);
+                        csmb_internal_dir_list_append(out_list, &cap, p, is_dir, is_dir ? 0 : size, 0);
                     }
                 }
             }
@@ -532,6 +502,7 @@ csmb_error_code_t cftp_stat(
     int64_t *out_modified_at_epoch,
     char **out_error_message
 ) {
+    csmb_internal_init_error(out_error_message);
     if (out_is_directory) *out_is_directory = 0;
     if (out_size_bytes) *out_size_bytes = 0;
     if (out_modified_at_epoch) *out_modified_at_epoch = 0;
@@ -548,8 +519,7 @@ csmb_error_code_t cftp_stat(
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, cftp_discard_cb);
     curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, cftp_discard_cb);
 
-    const char *norm = rel_path ? rel_path : "";
-    while (*norm == '/') norm++;
+    const char *norm = csmb_internal_trim_leading_slashes(rel_path);
 
     char *dir_url = cftp_build_url(curl, host, port, norm, 1);
     curl_easy_setopt(curl, CURLOPT_URL, dir_url);
@@ -608,6 +578,7 @@ csmb_error_code_t cftp_list_directory(
     csmb_dir_list_t *out_list,
     char **out_error_message
 ) {
+    csmb_internal_init_error(out_error_message);
     if (!out_list) {
         return CSMB_ERR_CONNECTION;
     }
@@ -704,6 +675,7 @@ csmb_error_code_t cftp_read_file_range(
     uint64_t *out_total_size,
     char **out_error_message
 ) {
+    csmb_internal_init_error(out_error_message);
     if (out_buffer) *out_buffer = NULL;
     if (out_bytes_read) *out_bytes_read = 0;
     if (out_total_size) *out_total_size = 0;
@@ -724,12 +696,12 @@ csmb_error_code_t cftp_read_file_range(
     if (out_total_size) {
         *out_total_size = total_size;
     }
-    if (max_length == 0 || offset >= total_size || !out_buffer) {
+    uint64_t to_read = out_buffer
+        ? csmb_internal_clamped_read_length(total_size, offset, max_length)
+        : 0;
+    if (to_read == 0) {
         return CSMB_OK;
     }
-
-    uint64_t available = total_size - offset;
-    uint64_t to_read = (max_length < available) ? max_length : available;
 
     CURL *curl = cftp_acquire_handle(host, port, username, password);
     if (!curl) {
@@ -787,6 +759,7 @@ csmb_error_code_t cftp_stream_file_range(
     void *user_data,
     char **out_error_message
 ) {
+    csmb_internal_init_error(out_error_message);
     if (max_length == 0 || !write_fn) {
         return CSMB_OK;
     }
@@ -851,6 +824,7 @@ csmb_error_code_t cftp_rename(
     const char *password,
     char **out_error_message
 ) {
+    csmb_internal_init_error(out_error_message);
     CURL *curl = cftp_acquire_handle(host, port, username, password);
     if (!curl) {
         cftp_set_error(out_error_message, "Failed to initialize libcurl");
@@ -866,10 +840,8 @@ csmb_error_code_t cftp_rename(
     char *root_url = cftp_build_url(curl, host, port, "", 1);
     curl_easy_setopt(curl, CURLOPT_URL, root_url);
 
-    const char *old_norm = old_rel_path ? old_rel_path : "";
-    while (*old_norm == '/') old_norm++;
-    const char *new_norm = new_rel_path ? new_rel_path : "";
-    while (*new_norm == '/') new_norm++;
+    const char *old_norm = csmb_internal_trim_leading_slashes(old_rel_path);
+    const char *new_norm = csmb_internal_trim_leading_slashes(new_rel_path);
 
     size_t rnfr_len = strlen(old_norm) + 8;
     size_t rnto_len = strlen(new_norm) + 8;

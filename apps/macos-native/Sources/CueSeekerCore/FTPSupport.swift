@@ -33,6 +33,10 @@ public enum FTPError: LocalizedError, Equatable, Sendable {
     }
 }
 
+extension FTPError: RemoteBridgeMappableError {
+    static var defaultConnectionErrorMessage: String { "FTP connection failed." }
+}
+
 public struct FTPRootConfig: RemoteRootConfigurable, Codable, Equatable, Sendable {
     public var rootPath: String
     public var name: String
@@ -230,42 +234,20 @@ public final class NativeFTPBackend: FTPBackendProtocol, @unchecked Sendable {
         username: String,
         password: String
     ) throws -> [FTPDirectoryEntry] {
-        var dirList = csmb_dir_list_t(entries: nil, count: 0)
-        var errPtr: UnsafeMutablePointer<CChar>?
-        let code = host.withCString { hostC in
-            relativePath.withCString { relC in
-                username.withCString { userC in
-                    password.withCString { passC in
-                        cftp_list_directory(hostC, Int32(port), relC, userC, passC, &dirList, &errPtr)
+        try RemoteCBridge.listDirectory(
+            errorType: FTPError.self,
+            decodeName: Self.decodeEntryName
+        ) { dirList, errOut in
+            host.withCString { hostC in
+                relativePath.withCString { relC in
+                    username.withCString { userC in
+                        password.withCString { passC in
+                            cftp_list_directory(hostC, Int32(port), relC, userC, passC, dirList, errOut)
+                        }
                     }
                 }
             }
         }
-        defer {
-            csmb_free_dir_list(&dirList)
-            if let errPtr { csmb_free_buffer(errPtr) }
-        }
-        if code != CSMB_OK {
-            throw Self.mapError(code, errPtr: errPtr)
-        }
-        var results: [FTPDirectoryEntry] = []
-        if let entries = dirList.entries {
-            results.reserveCapacity(dirList.count)
-            for idx in 0..<dirList.count {
-                let raw = entries[idx]
-                guard let namePtr = raw.name else { continue }
-                let name = Self.decodeEntryName(namePtr)
-                results.append(
-                    FTPDirectoryEntry(
-                        name: name,
-                        isDirectory: raw.is_directory != 0,
-                        fileSize: Int64(bitPattern: raw.size_bytes),
-                        modifiedAt: Date(timeIntervalSince1970: TimeInterval(raw.modified_at_epoch))
-                    )
-                )
-            }
-        }
-        return results
     }
 
     public func stat(
@@ -275,30 +257,17 @@ public final class NativeFTPBackend: FTPBackendProtocol, @unchecked Sendable {
         username: String,
         password: String
     ) throws -> (isDirectory: Bool, fileSize: Int64, modifiedAt: Date) {
-        var isDir: Int32 = 0
-        var sizeBytes: UInt64 = 0
-        var modifiedEpoch: Int64 = 0
-        var errPtr: UnsafeMutablePointer<CChar>?
-        let code = host.withCString { hostC in
-            relativePath.withCString { relC in
-                username.withCString { userC in
-                    password.withCString { passC in
-                        cftp_stat(hostC, Int32(port), relC, userC, passC, &isDir, &sizeBytes, &modifiedEpoch, &errPtr)
+        try RemoteCBridge.stat(errorType: FTPError.self) { isDir, sizeBytes, modifiedEpoch, errOut in
+            host.withCString { hostC in
+                relativePath.withCString { relC in
+                    username.withCString { userC in
+                        password.withCString { passC in
+                            cftp_stat(hostC, Int32(port), relC, userC, passC, isDir, sizeBytes, modifiedEpoch, errOut)
+                        }
                     }
                 }
             }
         }
-        defer {
-            if let errPtr { csmb_free_buffer(errPtr) }
-        }
-        if code != CSMB_OK {
-            throw Self.mapError(code, errPtr: errPtr)
-        }
-        return (
-            isDirectory: isDir != 0,
-            fileSize: Int64(bitPattern: sizeBytes),
-            modifiedAt: Date(timeIntervalSince1970: TimeInterval(modifiedEpoch))
-        )
     }
 
     public func readRange(
@@ -310,51 +279,28 @@ public final class NativeFTPBackend: FTPBackendProtocol, @unchecked Sendable {
         username: String,
         password: String
     ) throws -> (data: Data, totalSize: UInt64) {
-        var bufPtr: UnsafeMutablePointer<UInt8>?
-        var bytesRead: Int = 0
-        var totalSize: UInt64 = 0
-        var errPtr: UnsafeMutablePointer<CChar>?
-        let code = host.withCString { hostC in
-            relativePath.withCString { relC in
-                username.withCString { userC in
-                    password.withCString { passC in
-                        cftp_read_file_range(
-                            hostC,
-                            Int32(port),
-                            relC,
-                            offset,
-                            maxLength,
-                            userC,
-                            passC,
-                            &bufPtr,
-                            &bytesRead,
-                            &totalSize,
-                            &errPtr
-                        )
+        try RemoteCBridge.readRange(errorType: FTPError.self) { bufPtr, bytesRead, totalSize, errOut in
+            host.withCString { hostC in
+                relativePath.withCString { relC in
+                    username.withCString { userC in
+                        password.withCString { passC in
+                            cftp_read_file_range(
+                                hostC,
+                                Int32(port),
+                                relC,
+                                offset,
+                                maxLength,
+                                userC,
+                                passC,
+                                bufPtr,
+                                bytesRead,
+                                totalSize,
+                                errOut
+                            )
+                        }
                     }
                 }
             }
-        }
-        defer {
-            if let bufPtr { csmb_free_buffer(bufPtr) }
-            if let errPtr { csmb_free_buffer(errPtr) }
-        }
-        if code != CSMB_OK {
-            throw Self.mapError(code, errPtr: errPtr)
-        }
-        let data: Data
-        if let bufPtr, bytesRead > 0 {
-            data = Data(bytes: bufPtr, count: bytesRead)
-        } else {
-            data = Data()
-        }
-        return (data, totalSize)
-    }
-
-    private final class StreamBox {
-        let writeChunk: (UnsafeRawPointer, Int) -> Bool
-        init(_ writeChunk: @escaping (UnsafeRawPointer, Int) -> Bool) {
-            self.writeChunk = writeChunk
         }
     }
 
@@ -368,17 +314,12 @@ public final class NativeFTPBackend: FTPBackendProtocol, @unchecked Sendable {
         password: String,
         writeChunk: (UnsafeRawPointer, Int) -> Bool
     ) throws {
-        guard maxLength > 0 else { return }
-        var errPtr: UnsafeMutablePointer<CChar>?
-        let code = withoutActuallyEscaping(writeChunk) { escapingWrite in
-            let box = StreamBox(escapingWrite)
-            let userData = Unmanaged.passUnretained(box).toOpaque()
-            let cb: csmb_stream_write_fn = { dataPtr, length, rawUser in
-                guard let dataPtr, let rawUser else { return 0 }
-                let streamBox = Unmanaged<StreamBox>.fromOpaque(rawUser).takeUnretainedValue()
-                return streamBox.writeChunk(UnsafeRawPointer(dataPtr), length) ? 1 : 0
-            }
-            return host.withCString { hostC in
+        try RemoteCBridge.streamRange(
+            errorType: FTPError.self,
+            maxLength: maxLength,
+            writeChunk: writeChunk
+        ) { callback, userData, errOut in
+            host.withCString { hostC in
                 relativePath.withCString { relC in
                     username.withCString { userC in
                         password.withCString { passC in
@@ -390,20 +331,14 @@ public final class NativeFTPBackend: FTPBackendProtocol, @unchecked Sendable {
                                 maxLength,
                                 userC,
                                 passC,
-                                cb,
+                                callback,
                                 userData,
-                                &errPtr
+                                errOut
                             )
                         }
                     }
                 }
             }
-        }
-        defer {
-            if let errPtr { csmb_free_buffer(errPtr) }
-        }
-        if code != CSMB_OK {
-            throw Self.mapError(code, errPtr: errPtr)
         }
     }
 
@@ -415,23 +350,18 @@ public final class NativeFTPBackend: FTPBackendProtocol, @unchecked Sendable {
         username: String,
         password: String
     ) throws {
-        var errPtr: UnsafeMutablePointer<CChar>?
-        let code = host.withCString { hostC in
-            oldRelativePath.withCString { oldC in
-                newRelativePath.withCString { newC in
-                    username.withCString { userC in
-                        password.withCString { passC in
-                            cftp_rename(hostC, Int32(port), oldC, newC, userC, passC, &errPtr)
+        try RemoteCBridge.perform(errorType: FTPError.self) { errOut in
+            host.withCString { hostC in
+                oldRelativePath.withCString { oldC in
+                    newRelativePath.withCString { newC in
+                        username.withCString { userC in
+                            password.withCString { passC in
+                                cftp_rename(hostC, Int32(port), oldC, newC, userC, passC, errOut)
+                            }
                         }
                     }
                 }
             }
-        }
-        defer {
-            if let errPtr { csmb_free_buffer(errPtr) }
-        }
-        if code != CSMB_OK {
-            throw Self.mapError(code, errPtr: errPtr)
         }
     }
 
@@ -450,25 +380,6 @@ public final class NativeFTPBackend: FTPBackendProtocol, @unchecked Sendable {
             return gbDecoded.precomposedStringWithCanonicalMapping
         }
         return String(cString: ptr).precomposedStringWithCanonicalMapping
-    }
-
-    private static func mapError(
-        _ code: csmb_error_code_t,
-        errPtr: UnsafeMutablePointer<CChar>?
-    ) -> FTPError {
-        let message = errPtr.map { String(cString: $0) } ?? "FTP connection failed."
-        switch code {
-        case CSMB_ERR_AUTH:
-            return .authenticationFailed
-        case CSMB_ERR_NOT_FOUND:
-            return .directoryNotFound
-        case CSMB_ERR_NOT_DIR:
-            return .notADirectory
-        case CSMB_ERR_EXISTS:
-            return .targetAlreadyExists
-        default:
-            return .networkError(message)
-        }
     }
 }
 

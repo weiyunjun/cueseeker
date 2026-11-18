@@ -1,4 +1,4 @@
-#include "CSMBClient.h"
+#include "CSMBInternal.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -69,35 +69,8 @@ static csmb_share_cache_entry_t g_share_cache[CSMB_SHARE_CACHE_CAP];
 static csmb_pooled_session_t g_smb_pool[CSMB_SESSION_POOL_CAP];
 static csmb_anon_mode_entry_t g_anon_cache[CSMB_ANON_CACHE_CAP];
 
-static char *csmb_strdup(const char *str) {
-    if (!str) {
-        return strdup("");
-    }
-    return strdup(str);
-}
-
-static void csmb_free_string_array(char **items, size_t count) {
-    if (!items) {
-        return;
-    }
-    for (size_t i = 0; i < count; i++) {
-        free(items[i]);
-    }
-    free(items);
-}
-
-static char **csmb_copy_string_array(char **items, size_t count) {
-    if (!items || count == 0) {
-        return NULL;
-    }
-    char **copy = (char **)calloc(count, sizeof(char *));
-    if (!copy) {
-        return NULL;
-    }
-    for (size_t i = 0; i < count; i++) {
-        copy[i] = csmb_strdup(items[i]);
-    }
-    return copy;
+static void csmb_set_error(char **out_error_message, const char *msg) {
+    csmb_internal_set_error(out_error_message, msg, "Unknown SMB error");
 }
 
 static int csmb_preferred_anon_mode(const char *host, int port) {
@@ -155,18 +128,11 @@ static void csmb_record_anon_mode(const char *host, int port, int prefer_null_pa
         }
     }
     free(g_anon_cache[slot].host);
-    g_anon_cache[slot].host = csmb_strdup(host);
+    g_anon_cache[slot].host = csmb_internal_strdup(host);
     g_anon_cache[slot].port = port;
     g_anon_cache[slot].prefer_null_password = prefer_null_password;
     g_anon_cache[slot].updated_at = now;
     pthread_mutex_unlock(&g_csmb_mutex);
-}
-
-static void csmb_set_error(char **out_error_message, const char *msg) {
-    if (!out_error_message) {
-        return;
-    }
-    *out_error_message = csmb_strdup(msg ? msg : "Unknown SMB error");
 }
 
 static csmb_error_code_t csmb_classify_error(struct smb2_context *smb2, int rc) {
@@ -231,16 +197,6 @@ static void csmb_format_server(const char *host, int port, char *buf, size_t buf
     }
 }
 
-static const char *csmb_normalize_rel_path(const char *rel_path) {
-    if (!rel_path) {
-        return "";
-    }
-    while (*rel_path == '/') {
-        rel_path++;
-    }
-    return rel_path;
-}
-
 static void csmb_apply_credentials(
     struct smb2_context *smb2,
     const char *username,
@@ -266,20 +222,20 @@ static void csmb_apply_credentials(
                 free(domain);
             }
             smb2_set_user(smb2, sep + 1);
-            *out_effective_user = csmb_strdup(sep + 1);
+            *out_effective_user = csmb_internal_strdup(sep + 1);
         } else {
             smb2_set_user(smb2, username);
-            *out_effective_user = csmb_strdup(username);
+            *out_effective_user = csmb_internal_strdup(username);
         }
         smb2_set_password(smb2, password ? password : "");
     } else if (has_pass) {
         smb2_set_user(smb2, "guest");
         smb2_set_password(smb2, password);
-        *out_effective_user = csmb_strdup("guest");
+        *out_effective_user = csmb_internal_strdup("guest");
     } else {
         smb2_set_user(smb2, "guest");
         smb2_set_password(smb2, anonymous_null_password ? NULL : "");
-        *out_effective_user = csmb_strdup("guest");
+        *out_effective_user = csmb_internal_strdup("guest");
     }
 }
 
@@ -391,27 +347,27 @@ static void csmb_share_enum_cb(
             rep->ses.ShareInfo.Level1.Buffer != NULL &&
             rep->ses.ShareInfo.Level1.EntriesRead > 0) {
             uint32_t total = rep->ses.ShareInfo.Level1.EntriesRead;
-            char **names = (char **)calloc(total, sizeof(char *));
-            size_t count = 0;
-            if (names) {
-                for (uint32_t i = 0; i < total; i++) {
-                    struct srvsvc_SHARE_INFO_1 *info = &rep->ses.ShareInfo.Level1.Buffer->share_info_1[i];
-                    uint32_t base_type = info->type & 3;
-                    int is_hidden = (info->type & SHARE_TYPE_HIDDEN) != 0;
-                    const char *name = info->netname.utf8;
-                    if (!name || name[0] == '\0' || name[0] == '.') {
-                        continue;
-                    }
-                    size_t name_len = strlen(name);
-                    if (name[name_len - 1] == '$') {
-                        continue;
-                    }
-                    if (base_type == SHARE_TYPE_DISKTREE && !is_hidden) {
-                        names[count++] = csmb_strdup(name);
-                    }
+            size_t cap = 0;
+            for (uint32_t i = 0; i < total; i++) {
+                struct srvsvc_SHARE_INFO_1 *info = &rep->ses.ShareInfo.Level1.Buffer->share_info_1[i];
+                uint32_t base_type = info->type & 3;
+                int is_hidden = (info->type & SHARE_TYPE_HIDDEN) != 0;
+                const char *name = info->netname.utf8;
+                if (!name || name[0] == '\0' || name[0] == '.') {
+                    continue;
                 }
-                state->list.names = names;
-                state->list.count = count;
+                size_t name_len = strlen(name);
+                if (name[name_len - 1] == '$') {
+                    continue;
+                }
+                if (base_type == SHARE_TYPE_DISKTREE && !is_hidden) {
+                    csmb_internal_string_list_append(
+                        &state->list.names,
+                        &state->list.count,
+                        &cap,
+                        name
+                    );
+                }
             }
         }
         smb2_free_data(smb2, rep);
@@ -428,6 +384,7 @@ csmb_error_code_t csmb_list_shares(
     csmb_share_list_t *out_shares,
     char **out_error_message
 ) {
+    csmb_internal_init_error(out_error_message);
     if (!out_shares) {
         return CSMB_ERR_CONNECTION;
     }
@@ -448,7 +405,7 @@ csmb_error_code_t csmb_list_shares(
             strcmp(g_share_cache[i].password, norm_pass) == 0 &&
             (now - g_share_cache[i].fetched_at) < CSMB_SHARE_CACHE_TTL &&
             g_share_cache[i].count > 0) {
-            char **copied = csmb_copy_string_array(g_share_cache[i].names, g_share_cache[i].count);
+            char **copied = csmb_internal_copy_string_array(g_share_cache[i].names, g_share_cache[i].count);
             if (copied) {
                 out_shares->names = copied;
                 out_shares->count = g_share_cache[i].count;
@@ -554,12 +511,12 @@ csmb_error_code_t csmb_list_shares(
         free(g_share_cache[slot].host);
         free(g_share_cache[slot].username);
         free(g_share_cache[slot].password);
-        csmb_free_string_array(g_share_cache[slot].names, g_share_cache[slot].count);
-        g_share_cache[slot].host = csmb_strdup(norm_host);
+        csmb_internal_free_string_array(g_share_cache[slot].names, g_share_cache[slot].count);
+        g_share_cache[slot].host = csmb_internal_strdup(norm_host);
         g_share_cache[slot].port = port;
-        g_share_cache[slot].username = csmb_strdup(norm_user);
-        g_share_cache[slot].password = csmb_strdup(norm_pass);
-        g_share_cache[slot].names = csmb_copy_string_array(state.list.names, state.list.count);
+        g_share_cache[slot].username = csmb_internal_strdup(norm_user);
+        g_share_cache[slot].password = csmb_internal_strdup(norm_pass);
+        g_share_cache[slot].names = csmb_internal_copy_string_array(state.list.names, state.list.count);
         g_share_cache[slot].count = g_share_cache[slot].names ? state.list.count : 0;
         g_share_cache[slot].fetched_at = time(NULL);
         pthread_mutex_unlock(&g_csmb_mutex);
@@ -570,13 +527,10 @@ csmb_error_code_t csmb_list_shares(
 }
 
 void csmb_free_share_list(csmb_share_list_t *list) {
-    if (!list || !list->names) {
+    if (!list) {
         return;
     }
-    for (size_t i = 0; i < list->count; i++) {
-        free(list->names[i]);
-    }
-    free(list->names);
+    csmb_internal_free_string_array(list->names, list->count);
     list->names = NULL;
     list->count = 0;
 }
@@ -590,6 +544,7 @@ csmb_error_code_t csmb_session_connect(
     csmb_session_t **out_session,
     char **out_error_message
 ) {
+    csmb_internal_init_error(out_error_message);
     if (!out_session) {
         return CSMB_ERR_CONNECTION;
     }
@@ -662,11 +617,11 @@ csmb_error_code_t csmb_session_connect(
         return CSMB_ERR_CONNECTION;
     }
     session->smb2 = smb2;
-    session->host = csmb_strdup(norm_host);
+    session->host = csmb_internal_strdup(norm_host);
     session->port = port;
-    session->share = csmb_strdup(norm_share);
-    session->username = csmb_strdup(norm_user);
-    session->password = csmb_strdup(norm_pass);
+    session->share = csmb_internal_strdup(norm_share);
+    session->username = csmb_internal_strdup(norm_user);
+    session->password = csmb_internal_strdup(norm_pass);
     session->was_reused = 0;
     session->tainted = 0;
     *out_session = session;
@@ -751,12 +706,13 @@ csmb_error_code_t csmb_session_stat(
     int64_t *out_modified_at_epoch,
     char **out_error_message
 ) {
+    csmb_internal_init_error(out_error_message);
     if (!session || !session->smb2) {
         csmb_set_error(out_error_message, "Invalid SMB session");
         return CSMB_ERR_CONNECTION;
     }
 
-    const char *norm_path = csmb_normalize_rel_path(rel_path);
+    const char *norm_path = csmb_internal_trim_leading_slashes(rel_path);
     struct smb2_stat_64 st;
     memset(&st, 0, sizeof(st));
 
@@ -809,6 +765,7 @@ csmb_error_code_t csmb_session_list_directory(
     csmb_dir_list_t *out_list,
     char **out_error_message
 ) {
+    csmb_internal_init_error(out_error_message);
     if (!session || !session->smb2 || !out_list) {
         csmb_set_error(out_error_message, "Invalid SMB session");
         return CSMB_ERR_CONNECTION;
@@ -816,7 +773,7 @@ csmb_error_code_t csmb_session_list_directory(
     out_list->entries = NULL;
     out_list->count = 0;
 
-    const char *norm_path = csmb_normalize_rel_path(rel_path);
+    const char *norm_path = csmb_internal_trim_leading_slashes(rel_path);
     struct smb2dir *dir = smb2_opendir(session->smb2, norm_path);
     if (!dir && session->was_reused && csmb_classify_error(session->smb2, -EIO) == CSMB_ERR_CONNECTION) {
         if (csmb_reconnect_reused_session(session)) {
@@ -830,7 +787,7 @@ csmb_error_code_t csmb_session_list_directory(
 
     if (!dir) {
         csmb_error_code_t code = csmb_classify_error(session->smb2, -EIO);
-        char *open_err = csmb_strdup(smb2_get_error(session->smb2));
+        char *open_err = csmb_internal_strdup(smb2_get_error(session->smb2));
         if (norm_path[0] != '\0' && code != CSMB_ERR_AUTH && code != CSMB_ERR_NOT_FOUND) {
             int is_dir = 0;
             csmb_error_code_t stat_code = csmb_session_stat(
@@ -858,59 +815,29 @@ csmb_error_code_t csmb_session_list_directory(
         return code;
     }
 
-    size_t capacity = 32;
-    size_t count = 0;
-    csmb_dir_entry_t *entries = (csmb_dir_entry_t *)calloc(capacity, sizeof(csmb_dir_entry_t));
-    if (!entries) {
-        smb2_closedir(session->smb2, dir);
-        csmb_set_error(out_error_message, "Out of memory");
-        return CSMB_ERR_CONNECTION;
-    }
-
+    size_t capacity = 0;
     struct smb2dirent *ent = NULL;
     while ((ent = smb2_readdir(session->smb2, dir)) != NULL) {
-        if (!ent->name ||
-            strcmp(ent->name, ".") == 0 ||
-            strcmp(ent->name, "..") == 0) {
-            continue;
+        if (!csmb_internal_dir_list_append(
+                out_list,
+                &capacity,
+                ent->name,
+                (ent->st.smb2_type == SMB2_TYPE_DIRECTORY) ? 1 : 0,
+                ent->st.smb2_size,
+                (int64_t)ent->st.smb2_mtime)) {
+            smb2_closedir(session->smb2, dir);
+            csmb_internal_free_dir_list(out_list);
+            csmb_set_error(out_error_message, "Out of memory");
+            return CSMB_ERR_CONNECTION;
         }
-
-        if (count == capacity) {
-            size_t new_cap = capacity * 2;
-            csmb_dir_entry_t *grown = (csmb_dir_entry_t *)realloc(
-                entries,
-                new_cap * sizeof(csmb_dir_entry_t)
-            );
-            if (!grown) {
-                break;
-            }
-            entries = grown;
-            capacity = new_cap;
-        }
-
-        entries[count].name = csmb_strdup(ent->name);
-        entries[count].is_directory = (ent->st.smb2_type == SMB2_TYPE_DIRECTORY) ? 1 : 0;
-        entries[count].size_bytes = ent->st.smb2_size;
-        entries[count].modified_at_epoch = (int64_t)ent->st.smb2_mtime;
-        count++;
     }
 
     smb2_closedir(session->smb2, dir);
-    out_list->entries = entries;
-    out_list->count = count;
     return CSMB_OK;
 }
 
 void csmb_free_dir_list(csmb_dir_list_t *list) {
-    if (!list || !list->entries) {
-        return;
-    }
-    for (size_t i = 0; i < list->count; i++) {
-        free(list->entries[i].name);
-    }
-    free(list->entries);
-    list->entries = NULL;
-    list->count = 0;
+    csmb_internal_free_dir_list(list);
 }
 
 csmb_error_code_t csmb_session_read_file_range(
@@ -923,6 +850,7 @@ csmb_error_code_t csmb_session_read_file_range(
     uint64_t *out_total_size,
     char **out_error_message
 ) {
+    csmb_internal_init_error(out_error_message);
     if (!session || !session->smb2) {
         csmb_set_error(out_error_message, "Invalid SMB session");
         return CSMB_ERR_CONNECTION;
@@ -931,7 +859,7 @@ csmb_error_code_t csmb_session_read_file_range(
     if (out_bytes_read) *out_bytes_read = 0;
     if (out_total_size) *out_total_size = 0;
 
-    const char *norm_path = csmb_normalize_rel_path(rel_path);
+    const char *norm_path = csmb_internal_trim_leading_slashes(rel_path);
     struct smb2fh *fh = smb2_open(session->smb2, norm_path, O_RDONLY);
     if (!fh && session->was_reused && csmb_classify_error(session->smb2, -EIO) == CSMB_ERR_CONNECTION) {
         if (csmb_reconnect_reused_session(session)) {
@@ -969,13 +897,14 @@ csmb_error_code_t csmb_session_read_file_range(
         *out_total_size = total_size;
     }
 
-    if (max_length == 0 || offset >= total_size || !out_buffer) {
+    uint64_t to_read = out_buffer
+        ? csmb_internal_clamped_read_length(total_size, offset, max_length)
+        : 0;
+    if (to_read == 0) {
         smb2_close(session->smb2, fh);
         return CSMB_OK;
     }
 
-    uint64_t available = total_size - offset;
-    uint64_t to_read = (max_length < available) ? max_length : available;
     uint8_t *buffer = (uint8_t *)malloc((size_t)to_read);
     if (!buffer) {
         smb2_close(session->smb2, fh);
@@ -983,15 +912,16 @@ csmb_error_code_t csmb_session_read_file_range(
         return CSMB_ERR_CONNECTION;
     }
 
-    uint32_t max_chunk = smb2_get_max_read_size(session->smb2);
-    if (max_chunk == 0 || max_chunk > 1048576) {
-        max_chunk = 262144;
-    }
+    uint32_t max_chunk = (uint32_t)csmb_internal_clamp_chunk_size(
+        smb2_get_max_read_size(session->smb2),
+        1048576,
+        262144
+    );
 
     size_t total_read = 0;
     while (total_read < (size_t)to_read) {
         size_t remaining = (size_t)to_read - total_read;
-        uint32_t chunk = (remaining < (size_t)max_chunk) ? (uint32_t)remaining : max_chunk;
+        uint32_t chunk = (uint32_t)csmb_internal_min_u64_size((uint64_t)remaining, max_chunk);
         int n = smb2_pread(
             session->smb2,
             fh,
@@ -1031,6 +961,7 @@ csmb_error_code_t csmb_file_open(
     uint32_t *out_max_read_size,
     char **out_error_message
 ) {
+    csmb_internal_init_error(out_error_message);
     if (!session || !session->smb2 || !out_file) {
         csmb_set_error(out_error_message, "Invalid SMB session");
         return CSMB_ERR_CONNECTION;
@@ -1039,7 +970,7 @@ csmb_error_code_t csmb_file_open(
     if (out_total_size) *out_total_size = 0;
     if (out_max_read_size) *out_max_read_size = 262144;
 
-    const char *norm_path = csmb_normalize_rel_path(rel_path);
+    const char *norm_path = csmb_internal_trim_leading_slashes(rel_path);
     struct smb2fh *fh = smb2_open(session->smb2, norm_path, O_RDONLY);
     if (!fh && session->was_reused && csmb_classify_error(session->smb2, -EIO) == CSMB_ERR_CONNECTION) {
         if (csmb_reconnect_reused_session(session)) {
@@ -1087,11 +1018,11 @@ csmb_error_code_t csmb_file_open(
     *out_file = file;
 
     if (out_max_read_size) {
-        uint32_t max_chunk = smb2_get_max_read_size(session->smb2);
-        if (max_chunk == 0 || max_chunk > 1048576) {
-            max_chunk = 262144;
-        }
-        *out_max_read_size = max_chunk;
+        *out_max_read_size = (uint32_t)csmb_internal_clamp_chunk_size(
+            smb2_get_max_read_size(session->smb2),
+            1048576,
+            262144
+        );
     }
     return CSMB_OK;
 }
@@ -1104,6 +1035,7 @@ csmb_error_code_t csmb_file_pread(
     size_t *out_bytes_read,
     char **out_error_message
 ) {
+    csmb_internal_init_error(out_error_message);
     if (!file || !file->smb2 || !file->fh || !buffer) {
         csmb_set_error(out_error_message, "Invalid SMB file handle");
         return CSMB_ERR_CONNECTION;
@@ -1142,12 +1074,13 @@ csmb_error_code_t csmb_session_rename(
     const char *new_rel_path,
     char **out_error_message
 ) {
+    csmb_internal_init_error(out_error_message);
     if (!session || !session->smb2) {
         csmb_set_error(out_error_message, "Invalid SMB session");
         return CSMB_ERR_CONNECTION;
     }
-    const char *norm_old = csmb_normalize_rel_path(old_rel_path);
-    const char *norm_new = csmb_normalize_rel_path(new_rel_path);
+    const char *norm_old = csmb_internal_trim_leading_slashes(old_rel_path);
+    const char *norm_new = csmb_internal_trim_leading_slashes(new_rel_path);
 
     int rc = smb2_rename(session->smb2, norm_old, norm_new);
     if (rc < 0 && session->was_reused && csmb_classify_error(session->smb2, rc) == CSMB_ERR_CONNECTION) {

@@ -1,4 +1,4 @@
-#include "CSMBClient.h"
+#include "CSMBInternal.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -48,35 +48,8 @@ static pthread_mutex_t g_cnfs_mutex = PTHREAD_MUTEX_INITIALIZER;
 static cnfs_export_cache_entry_t g_export_cache[CNFS_EXPORT_CACHE_CAP];
 static cnfs_pooled_mount_t g_mount_pool[CNFS_MOUNT_POOL_CAP];
 
-static void cnfs_free_string_list(char **items, size_t count) {
-    if (!items) {
-        return;
-    }
-    for (size_t i = 0; i < count; i++) {
-        free(items[i]);
-    }
-    free(items);
-}
-
-static char **cnfs_copy_string_list(char **items, size_t count) {
-    if (!items || count == 0) {
-        return NULL;
-    }
-    char **copy = (char **)calloc(count, sizeof(char *));
-    if (!copy) {
-        return NULL;
-    }
-    for (size_t i = 0; i < count; i++) {
-        copy[i] = strdup(items[i] ? items[i] : "");
-    }
-    return copy;
-}
-
 static void cnfs_set_error(char **out_error_message, const char *msg) {
-    if (!out_error_message) {
-        return;
-    }
-    *out_error_message = strdup(msg && msg[0] ? msg : "NFS operation failed");
+    csmb_internal_set_error(out_error_message, msg, "NFS operation failed");
 }
 
 static csmb_error_code_t cnfs_classify_error(struct nfs_context *nfs, int rc) {
@@ -116,10 +89,7 @@ static csmb_error_code_t cnfs_classify_error(struct nfs_context *nfs, int rc) {
 }
 
 static char *cnfs_normalize_abs_path(const char *rel_path) {
-    const char *p = rel_path ? rel_path : "";
-    while (*p == '/') {
-        p++;
-    }
+    const char *p = csmb_internal_trim_leading_slashes(rel_path);
     size_t len = strlen(p);
     while (len > 0 && p[len - 1] == '/') {
         len--;
@@ -168,7 +138,10 @@ static void cnfs_get_exports_cached(
                 strcmp(g_export_cache[i].host, host) == 0 &&
                 (now - g_export_cache[i].fetched_at) < CNFS_EXPORT_CACHE_TTL &&
                 g_export_cache[i].count > 0) {
-                *out_exports = cnfs_copy_string_list(g_export_cache[i].exports, g_export_cache[i].count);
+                *out_exports = csmb_internal_copy_string_array(
+                    g_export_cache[i].exports,
+                    g_export_cache[i].count
+                );
                 *out_count = *out_exports ? g_export_cache[i].count : 0;
                 pthread_mutex_unlock(&g_cnfs_mutex);
                 return;
@@ -182,9 +155,9 @@ static void cnfs_get_exports_cached(
         return;
     }
 
-    size_t cap = 16;
+    size_t cap = 0;
     size_t count = 0;
-    char **names = (char **)calloc(cap, sizeof(char *));
+    char **names = NULL;
     for (struct exportnode *cur = exports; cur != NULL; cur = cur->ex_next) {
         if (!cur->ex_dir || cur->ex_dir[0] == '\0') {
             continue;
@@ -197,20 +170,15 @@ static void cnfs_get_exports_cached(
                 break;
             }
         }
-        if (dup) {
-            free(norm);
-            continue;
+        if (!dup) {
+            csmb_internal_string_list_append(&names, &count, &cap, norm);
         }
-        if (count == cap) {
-            cap *= 2;
-            names = (char **)realloc(names, cap * sizeof(char *));
-        }
-        names[count++] = norm;
+        free(norm);
     }
     mount_free_export_list(exports);
 
     if (count == 0) {
-        free(names);
+        csmb_internal_free_string_array(names, count);
         return;
     }
 
@@ -244,9 +212,9 @@ static void cnfs_get_exports_cached(
         }
     }
     free(g_export_cache[slot].host);
-    cnfs_free_string_list(g_export_cache[slot].exports, g_export_cache[slot].count);
+    csmb_internal_free_string_array(g_export_cache[slot].exports, g_export_cache[slot].count);
     g_export_cache[slot].host = strdup(host);
-    g_export_cache[slot].exports = cnfs_copy_string_list(names, count);
+    g_export_cache[slot].exports = csmb_internal_copy_string_array(names, count);
     g_export_cache[slot].count = count;
     g_export_cache[slot].fetched_at = time(NULL);
     pthread_mutex_unlock(&g_cnfs_mutex);
@@ -260,6 +228,7 @@ csmb_error_code_t cnfs_list_exports(
     csmb_share_list_t *out_exports,
     char **out_error_message
 ) {
+    csmb_internal_init_error(out_error_message);
     if (!out_exports) {
         return CSMB_ERR_CONNECTION;
     }
@@ -274,7 +243,7 @@ csmb_error_code_t cnfs_list_exports(
         out_exports->count = cached_count;
         return CSMB_OK;
     }
-    free(cached_names);
+    csmb_internal_free_string_array(cached_names, cached_count);
 
     /* Fallback to NFSv4 pseudo-root "/" */
     struct nfs_context *nfs = cnfs_create_context(NFS_V4);
@@ -299,22 +268,22 @@ csmb_error_code_t cnfs_list_exports(
         return code;
     }
 
-    size_t cap = 16;
+    size_t cap = 0;
     size_t count = 0;
-    char **names = (char **)calloc(cap, sizeof(char *));
+    char **names = NULL;
     struct nfsdirent *ent = NULL;
     while ((ent = nfs_readdir(nfs, dir)) != NULL) {
         if (!ent->name || ent->name[0] == '.' || ent->type != NF3DIR) {
             continue;
         }
-        if (count == cap) {
-            cap *= 2;
-            names = (char **)realloc(names, cap * sizeof(char *));
-        }
         size_t nlen = strlen(ent->name) + 2;
         char *export_path = (char *)malloc(nlen);
+        if (!export_path) {
+            continue;
+        }
         snprintf(export_path, nlen, "/%s", ent->name);
-        names[count++] = export_path;
+        csmb_internal_string_list_append(&names, &count, &cap, export_path);
+        free(export_path);
     }
     nfs_closedir(nfs, dir);
     nfs_umount(nfs);
@@ -356,7 +325,7 @@ static void cnfs_resolve_export_and_subpath(
             best_export = strdup(exp);
         }
     }
-    cnfs_free_string_list(exports, export_count);
+    csmb_internal_free_string_array(exports, export_count);
 
     const char *mount_export = best_export ? best_export : abs_path;
     const char *sub = "/";
@@ -584,6 +553,7 @@ csmb_error_code_t cnfs_stat(
     int64_t *out_modified_at_epoch,
     char **out_error_message
 ) {
+    csmb_internal_init_error(out_error_message);
     if (out_is_directory) *out_is_directory = 0;
     if (out_size_bytes) *out_size_bytes = 0;
     if (out_modified_at_epoch) *out_modified_at_epoch = 0;
@@ -609,7 +579,7 @@ csmb_error_code_t cnfs_stat(
             break;
         }
     }
-    cnfs_free_string_list(exports, export_count);
+    csmb_internal_free_string_array(exports, export_count);
 
     struct nfs_context *nfs = NULL;
     char *subpath = NULL;
@@ -617,10 +587,7 @@ csmb_error_code_t cnfs_stat(
     free(abs_path);
     if (mcode != CSMB_OK) {
         if (is_virtual_prefix) {
-            if (out_error_message && *out_error_message) {
-                free(*out_error_message);
-                *out_error_message = NULL;
-            }
+            csmb_internal_clear_error(out_error_message);
             if (out_is_directory) *out_is_directory = 1;
             return CSMB_OK;
         }
@@ -655,6 +622,7 @@ csmb_error_code_t cnfs_list_directory(
     csmb_dir_list_t *out_list,
     char **out_error_message
 ) {
+    csmb_internal_init_error(out_error_message);
     if (!out_list) {
         return CSMB_ERR_CONNECTION;
     }
@@ -681,9 +649,8 @@ csmb_error_code_t cnfs_list_directory(
         }
         if (!inside_export) {
             size_t abs_len = strlen(abs_path);
-            size_t cap = 16;
-            size_t count = 0;
-            csmb_dir_entry_t *entries = (csmb_dir_entry_t *)calloc(cap, sizeof(csmb_dir_entry_t));
+            size_t cap = 0;
+            csmb_dir_list_t virtual_list = { NULL, 0 };
             for (size_t i = 0; i < export_count; i++) {
                 const char *exp = exports[i];
                 if (!exp) continue;
@@ -697,38 +664,31 @@ csmb_error_code_t cnfs_list_directory(
                     const char *slash = strchr(rem, '/');
                     size_t seg_len = slash ? (size_t)(slash - rem) : strlen(rem);
                     char *seg = strndup(rem, seg_len);
+                    if (!seg) {
+                        continue;
+                    }
                     int dup = 0;
-                    for (size_t j = 0; j < count; j++) {
-                        if (strcmp(entries[j].name, seg) == 0) {
+                    for (size_t j = 0; j < virtual_list.count; j++) {
+                        if (strcmp(virtual_list.entries[j].name, seg) == 0) {
                             dup = 1;
                             break;
                         }
                     }
                     if (!dup) {
-                        if (count == cap) {
-                            cap *= 2;
-                            entries = (csmb_dir_entry_t *)realloc(entries, cap * sizeof(csmb_dir_entry_t));
-                        }
-                        entries[count].name = seg;
-                        entries[count].is_directory = 1;
-                        entries[count].size_bytes = 0;
-                        entries[count].modified_at_epoch = 0;
-                        count++;
-                    } else {
-                        free(seg);
+                        csmb_internal_dir_list_append(&virtual_list, &cap, seg, 1, 0, 0);
                     }
+                    free(seg);
                 }
             }
-            cnfs_free_string_list(exports, export_count);
-            if (count > 0) {
+            csmb_internal_free_string_array(exports, export_count);
+            if (virtual_list.count > 0) {
                 free(abs_path);
-                out_list->entries = entries;
-                out_list->count = count;
+                *out_list = virtual_list;
                 return CSMB_OK;
             }
-            free(entries);
+            csmb_internal_free_dir_list(&virtual_list);
         } else {
-            cnfs_free_string_list(exports, export_count);
+            csmb_internal_free_string_array(exports, export_count);
         }
     }
 
@@ -772,23 +732,24 @@ csmb_error_code_t cnfs_list_directory(
         return code;
     }
 
-    size_t cap = 32;
-    size_t count = 0;
-    csmb_dir_entry_t *entries = (csmb_dir_entry_t *)calloc(cap, sizeof(csmb_dir_entry_t));
+    size_t cap = 0;
     struct nfsdirent *ent = NULL;
     while ((ent = nfs_readdir(nfs, dir)) != NULL) {
-        if (!ent->name || strcmp(ent->name, ".") == 0 || strcmp(ent->name, "..") == 0) {
-            continue;
+        if (!csmb_internal_dir_list_append(
+                out_list,
+                &cap,
+                ent->name,
+                (ent->type == NF3DIR || S_ISDIR(ent->mode)) ? 1 : 0,
+                ent->size,
+                (int64_t)ent->mtime.tv_sec)) {
+            nfs_closedir(nfs, dir);
+            free(subpath);
+            nfs_umount(nfs);
+            nfs_destroy_context(nfs);
+            csmb_internal_free_dir_list(out_list);
+            cnfs_set_error(out_error_message, "Out of memory");
+            return CSMB_ERR_CONNECTION;
         }
-        if (count == cap) {
-            cap *= 2;
-            entries = (csmb_dir_entry_t *)realloc(entries, cap * sizeof(csmb_dir_entry_t));
-        }
-        entries[count].name = strdup(ent->name);
-        entries[count].is_directory = (ent->type == NF3DIR || S_ISDIR(ent->mode)) ? 1 : 0;
-        entries[count].size_bytes = ent->size;
-        entries[count].modified_at_epoch = (int64_t)ent->mtime.tv_sec;
-        count++;
     }
 
     nfs_closedir(nfs, dir);
@@ -796,8 +757,6 @@ csmb_error_code_t cnfs_list_directory(
     nfs_umount(nfs);
     nfs_destroy_context(nfs);
 
-    out_list->entries = entries;
-    out_list->count = count;
     return CSMB_OK;
 }
 
@@ -811,6 +770,7 @@ csmb_error_code_t cnfs_read_file_range(
     uint64_t *out_total_size,
     char **out_error_message
 ) {
+    csmb_internal_init_error(out_error_message);
     if (out_buffer) *out_buffer = NULL;
     if (out_bytes_read) *out_bytes_read = 0;
     if (out_total_size) *out_total_size = 0;
@@ -853,7 +813,10 @@ csmb_error_code_t cnfs_read_file_range(
         *out_total_size = total_size;
     }
 
-    if (max_length == 0 || offset >= total_size || !out_buffer) {
+    uint64_t to_read = out_buffer
+        ? csmb_internal_clamped_read_length(total_size, offset, max_length)
+        : 0;
+    if (to_read == 0) {
         nfs_close(nfs, fh);
         free(subpath);
         nfs_umount(nfs);
@@ -861,8 +824,6 @@ csmb_error_code_t cnfs_read_file_range(
         return CSMB_OK;
     }
 
-    uint64_t available = total_size - offset;
-    uint64_t to_read = (max_length < available) ? max_length : available;
     uint8_t *buffer = (uint8_t *)malloc((size_t)to_read);
     if (!buffer) {
         nfs_close(nfs, fh);
@@ -873,15 +834,12 @@ csmb_error_code_t cnfs_read_file_range(
         return CSMB_ERR_CONNECTION;
     }
 
-    size_t max_chunk = nfs_get_readmax(nfs);
-    if (max_chunk == 0 || max_chunk > 524288) {
-        max_chunk = 262144;
-    }
+    size_t max_chunk = csmb_internal_clamp_chunk_size(nfs_get_readmax(nfs), 524288, 262144);
 
     size_t total_read = 0;
     while (total_read < (size_t)to_read) {
         size_t remaining = (size_t)to_read - total_read;
-        size_t chunk = (remaining < max_chunk) ? remaining : max_chunk;
+        size_t chunk = csmb_internal_min_u64_size((uint64_t)remaining, max_chunk);
         int n = nfs_pread(nfs, fh, buffer + total_read, chunk, offset + (uint64_t)total_read);
         if (n < 0) {
             csmb_error_code_t code = cnfs_classify_error(nfs, n);
@@ -920,6 +878,7 @@ csmb_error_code_t cnfs_stream_file_range(
     void *user_data,
     char **out_error_message
 ) {
+    csmb_internal_init_error(out_error_message);
     if (max_length == 0 || !write_fn) {
         return CSMB_OK;
     }
@@ -936,10 +895,7 @@ csmb_error_code_t cnfs_stream_file_range(
     int rc = nfs_open(handle.nfs, handle.subpath, O_RDONLY, &fh);
     if ((rc < 0 || !fh) && handle.was_reused) {
         cnfs_release_mount(&handle, 1);
-        if (out_error_message && *out_error_message) {
-            free(*out_error_message);
-            *out_error_message = NULL;
-        }
+        csmb_internal_clear_error(out_error_message);
         mcode = cnfs_acquire_mount_for_abs_path(host, abs_path, 1, &handle, out_error_message);
         if (mcode != CSMB_OK) {
             free(abs_path);
@@ -956,10 +912,11 @@ csmb_error_code_t cnfs_stream_file_range(
         return code;
     }
 
-    size_t max_chunk = nfs_get_readmax(handle.nfs);
-    if (max_chunk == 0 || max_chunk > 524288) {
-        max_chunk = 262144;
-    }
+    size_t max_chunk = csmb_internal_clamp_chunk_size(
+        nfs_get_readmax(handle.nfs),
+        524288,
+        262144
+    );
     uint8_t *buffer = (uint8_t *)malloc(max_chunk);
     if (!buffer) {
         nfs_close(handle.nfs, fh);
@@ -974,7 +931,7 @@ csmb_error_code_t cnfs_stream_file_range(
     csmb_error_code_t result_code = CSMB_OK;
 
     while (remaining > 0) {
-        size_t chunk = (remaining < (uint64_t)max_chunk) ? (size_t)remaining : max_chunk;
+        size_t chunk = csmb_internal_min_u64_size(remaining, max_chunk);
         int n = nfs_pread(handle.nfs, fh, buffer, chunk, current_offset);
         if (n < 0) {
             result_code = cnfs_classify_error(handle.nfs, n);
@@ -1004,6 +961,7 @@ csmb_error_code_t cnfs_rename(
     const char *new_rel_path,
     char **out_error_message
 ) {
+    csmb_internal_init_error(out_error_message);
     char *old_abs = cnfs_normalize_abs_path(old_rel_path);
     char *new_abs = cnfs_normalize_abs_path(new_rel_path);
 

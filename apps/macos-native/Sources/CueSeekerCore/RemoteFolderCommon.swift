@@ -989,6 +989,206 @@ public enum RemoteDirectoryListingHelper {
     }
 }
 
+// MARK: - Shared C Client Bridge Helpers
+
+protocol RemoteBridgeMappableError: Error {
+    static var authenticationFailed: Self { get }
+    static var directoryNotFound: Self { get }
+    static var notADirectory: Self { get }
+    static var targetAlreadyExists: Self { get }
+    static func networkError(_ message: String) -> Self
+    static var defaultConnectionErrorMessage: String { get }
+}
+
+enum RemoteCBridge {
+    private final class StreamBox {
+        let writeChunk: (UnsafeRawPointer, Int) -> Bool
+        init(_ writeChunk: @escaping (UnsafeRawPointer, Int) -> Bool) {
+            self.writeChunk = writeChunk
+        }
+    }
+
+    static func mapError<E: RemoteBridgeMappableError>(
+        _ code: csmb_error_code_t,
+        errPtr: UnsafeMutablePointer<CChar>?,
+        as _: E.Type
+    ) -> E {
+        let message: String
+        if let errPtr {
+            let raw = String(cString: errPtr)
+            message = raw.isEmpty ? E.defaultConnectionErrorMessage : raw
+        } else {
+            message = E.defaultConnectionErrorMessage
+        }
+        switch code {
+        case CSMB_ERR_AUTH:
+            return .authenticationFailed
+        case CSMB_ERR_NOT_FOUND:
+            return .directoryNotFound
+        case CSMB_ERR_NOT_DIR:
+            return .notADirectory
+        case CSMB_ERR_EXISTS:
+            return .targetAlreadyExists
+        default:
+            return .networkError(message)
+        }
+    }
+
+    static func perform<E: RemoteBridgeMappableError>(
+        errorType _: E.Type,
+        _ body: (UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>) -> csmb_error_code_t
+    ) throws {
+        var errPtr: UnsafeMutablePointer<CChar>?
+        let code = body(&errPtr)
+        defer {
+            if let errPtr {
+                csmb_free_buffer(errPtr)
+            }
+        }
+        if code != CSMB_OK {
+            throw mapError(code, errPtr: errPtr, as: E.self)
+        }
+    }
+
+    static func listNames<E: RemoteBridgeMappableError>(
+        errorType _: E.Type,
+        _ body: (
+            UnsafeMutablePointer<csmb_share_list_t>,
+            UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>
+        ) -> csmb_error_code_t
+    ) throws -> [String] {
+        var shareList = csmb_share_list_t(names: nil, count: 0)
+        defer { csmb_free_share_list(&shareList) }
+        try perform(errorType: E.self) { errOut in
+            body(&shareList, errOut)
+        }
+        guard let rawNames = shareList.names else {
+            return []
+        }
+        var names: [String] = []
+        names.reserveCapacity(shareList.count)
+        for idx in 0..<shareList.count {
+            if let namePtr = rawNames[idx] {
+                names.append(String(cString: namePtr).precomposedStringWithCanonicalMapping)
+            }
+        }
+        return names
+    }
+
+    static func listDirectory<E: RemoteBridgeMappableError>(
+        errorType _: E.Type,
+        decodeName: (UnsafePointer<CChar>) -> String = {
+            String(cString: $0).precomposedStringWithCanonicalMapping
+        },
+        _ body: (
+            UnsafeMutablePointer<csmb_dir_list_t>,
+            UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>
+        ) -> csmb_error_code_t
+    ) throws -> [RemoteDirectoryEntry] {
+        var dirList = csmb_dir_list_t(entries: nil, count: 0)
+        defer { csmb_free_dir_list(&dirList) }
+        try perform(errorType: E.self) { errOut in
+            body(&dirList, errOut)
+        }
+        guard let entries = dirList.entries else {
+            return []
+        }
+        var results: [RemoteDirectoryEntry] = []
+        results.reserveCapacity(dirList.count)
+        for idx in 0..<dirList.count {
+            let raw = entries[idx]
+            guard let namePtr = raw.name else { continue }
+            results.append(
+                RemoteDirectoryEntry(
+                    name: decodeName(namePtr),
+                    isDirectory: raw.is_directory != 0,
+                    fileSize: Int64(bitPattern: raw.size_bytes),
+                    modifiedAt: Date(timeIntervalSince1970: TimeInterval(raw.modified_at_epoch))
+                )
+            )
+        }
+        return results
+    }
+
+    static func stat<E: RemoteBridgeMappableError>(
+        errorType _: E.Type,
+        _ body: (
+            UnsafeMutablePointer<Int32>,
+            UnsafeMutablePointer<UInt64>,
+            UnsafeMutablePointer<Int64>,
+            UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>
+        ) -> csmb_error_code_t
+    ) throws -> (isDirectory: Bool, fileSize: Int64, modifiedAt: Date) {
+        var isDir: Int32 = 0
+        var sizeBytes: UInt64 = 0
+        var modifiedEpoch: Int64 = 0
+        try perform(errorType: E.self) { errOut in
+            body(&isDir, &sizeBytes, &modifiedEpoch, errOut)
+        }
+        return (
+            isDirectory: isDir != 0,
+            fileSize: Int64(bitPattern: sizeBytes),
+            modifiedAt: Date(timeIntervalSince1970: TimeInterval(modifiedEpoch))
+        )
+    }
+
+    static func readRange<E: RemoteBridgeMappableError>(
+        errorType _: E.Type,
+        _ body: (
+            UnsafeMutablePointer<UnsafeMutablePointer<UInt8>?>,
+            UnsafeMutablePointer<Int>,
+            UnsafeMutablePointer<UInt64>,
+            UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>
+        ) -> csmb_error_code_t
+    ) throws -> (data: Data, totalSize: UInt64) {
+        var bufPtr: UnsafeMutablePointer<UInt8>?
+        var bytesRead: Int = 0
+        var totalSize: UInt64 = 0
+        defer {
+            if let bufPtr {
+                csmb_free_buffer(bufPtr)
+            }
+        }
+        try perform(errorType: E.self) { errOut in
+            body(&bufPtr, &bytesRead, &totalSize, errOut)
+        }
+        let data: Data
+        if let bufPtr, bytesRead > 0 {
+            data = Data(bytes: bufPtr, count: bytesRead)
+        } else {
+            data = Data()
+        }
+        return (data, totalSize)
+    }
+
+    static func streamRange<E: RemoteBridgeMappableError>(
+        errorType _: E.Type,
+        maxLength: UInt64,
+        writeChunk: (UnsafeRawPointer, Int) -> Bool,
+        _ body: (
+            csmb_stream_write_fn,
+            UnsafeMutableRawPointer,
+            UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>
+        ) -> csmb_error_code_t
+    ) throws {
+        guard maxLength > 0 else { return }
+        try withoutActuallyEscaping(writeChunk) { escapingWrite in
+            let box = StreamBox(escapingWrite)
+            let userData = Unmanaged.passUnretained(box).toOpaque()
+            let callback: csmb_stream_write_fn = { dataPtr, length, rawUser in
+                guard let dataPtr, let rawUser else { return 0 }
+                let streamBox = Unmanaged<StreamBox>.fromOpaque(rawUser).takeUnretainedValue()
+                return streamBox.writeChunk(UnsafeRawPointer(dataPtr), length) ? 1 : 0
+            }
+            try withExtendedLifetime(box) {
+                try perform(errorType: E.self) { errOut in
+                    body(callback, userData, errOut)
+                }
+            }
+        }
+    }
+}
+
 // MARK: - Shared Local HTTP Byte-Range Stream Proxy
 
 final class RemoteMediaStreamServer: @unchecked Sendable {
