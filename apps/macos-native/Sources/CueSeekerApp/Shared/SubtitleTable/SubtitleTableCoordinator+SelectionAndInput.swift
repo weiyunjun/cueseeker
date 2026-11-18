@@ -159,7 +159,6 @@ extension SubtitleTableView.Coordinator {
         }
 
         hideCueStateTip()
-        clearFocusedCheckbox()
         documentView?.window?.makeFirstResponder(documentView)
         var interaction = PendingTextInteraction(
             startPoint: startWindowPoint,
@@ -512,15 +511,15 @@ extension SubtitleTableView.Coordinator {
     func headerTitle(for columnID: String) -> String {
         switch columnID {
         case "dateAdded":
-            return dateAddedHeader
+            return columns.dateAddedHeader
         case "display":
-            return displayTitleHeader
+            return columns.displayTitleHeader
         case "time":
-            return timeHeader
+            return columns.timeHeader
         case "cues":
-            return cuesHeader
+            return columns.cuesHeader
         case "language":
-            return languageHeader
+            return columns.languageHeader
         default:
             return ""
         }
@@ -535,41 +534,15 @@ extension SubtitleTableView.Coordinator {
         )
         return columnIDs.enumerated().compactMap { columnIndex, columnID in
             guard let cellRect = layout.rect(for: columnID) else { return nil }
-            let title = headerTitle(for: columnID)
-            let attributed = SubtitleTableText.header(title)
-            let size = attributed.size()
-            let leading = WorkbenchControlMetrics.redesignPaddingHeaderTriggerX
-            let width = max(1, cellRect.width - 2 * leading)
-            textLayout.update(
-                attributedString: attributed,
-                width: width,
-                maximumNumberOfLines: 1
-            )
-            let centerYOffset = textLayout.firstLineCenterYOffset ?? (textLayout.usedHeight / 2)
-            let origin = CGPoint(
-                x: cellRect.minX + leading,
-                y: max(cellRect.minY, cellRect.midY - centerYOffset)
+            let fragment = textLayout.headerFragment(
+                title: headerTitle(for: columnID),
+                in: cellRect
             )
             return HeaderTextFragmentLayout(
                 columnID: columnID,
                 columnIndex: columnIndex,
                 cellRect: cellRect,
-                fragment: SubtitleTableTextFragmentLayout(
-                    attributed: attributed,
-                    origin: origin,
-                    width: width,
-                    clipRect: CGRect(
-                        x: origin.x,
-                        y: cellRect.minY,
-                        width: max(0, min(size.width, cellRect.maxX - leading - origin.x)),
-                        height: cellRect.height
-                    ),
-                    logicalUTF16Range: NSRange(
-                        location: 0,
-                        length: (title as NSString).length
-                    ),
-                    maximumNumberOfLines: 1
-                )
+                fragment: fragment
             )
         }
     }
@@ -578,9 +551,31 @@ extension SubtitleTableView.Coordinator {
         guard !fragments.isEmpty else { return nil }
         let nonEmptyTopY = fragments
             .filter { $0.fragment.attributed.length > 0 }
-            .map { textBounds(for: $0.fragment).minY }
+            .map { textLayout.bounds(for: $0.fragment).minY }
             .min()
-        return nonEmptyTopY ?? fragments.map { textBounds(for: $0.fragment).minY }.min()
+        return nonEmptyTopY ?? fragments.map { textLayout.bounds(for: $0.fragment).minY }.min()
+    }
+
+    func resolvedUTF16Offset(
+        in fragment: SubtitleTableTextFragmentLayout,
+        at point: CGPoint,
+        requiresTextHit: Bool
+    ) -> Int {
+        let lookupPoint: CGPoint
+        if requiresTextHit {
+            lookupPoint = point
+        } else {
+            let bounds = textLayout.bounds(for: fragment)
+            lookupPoint = CGPoint(
+                x: point.x,
+                y: min(
+                    max(bounds.minY, point.y),
+                    max(bounds.minY, bounds.maxY.nextDown)
+                )
+            )
+        }
+        textLayout.update(with: fragment)
+        return textLayout.utf16Offset(at: lookupPoint, origin: fragment.origin)
     }
 
     func headerTextPosition(
@@ -590,14 +585,8 @@ extension SubtitleTableView.Coordinator {
         let fragments = headerTextFragments()
         let candidate: HeaderTextFragmentLayout?
         if requiresTextHit {
-            candidate = fragments.first { item in
-                guard item.fragment.clipRect.contains(point) else { return false }
-                textLayout.update(
-                    attributedString: item.fragment.attributed,
-                    width: item.fragment.width,
-                    maximumNumberOfLines: item.fragment.maximumNumberOfLines
-                )
-                return textLayout.containsText(at: point, origin: item.fragment.origin)
+            candidate = fragments.first {
+                textLayout.containsText(in: $0.fragment, at: point)
             }
         } else {
             guard !fragments.isEmpty else { return nil }
@@ -616,30 +605,13 @@ extension SubtitleTableView.Coordinator {
             }
         }
         guard let candidate else { return nil }
-        let lookupPoint: CGPoint
-        if requiresTextHit {
-            lookupPoint = point
-        } else {
-            let bounds = textBounds(for: candidate.fragment)
-            lookupPoint = CGPoint(
-                x: point.x,
-                y: min(
-                    max(bounds.minY, point.y),
-                    max(bounds.minY, bounds.maxY.nextDown)
-                )
-            )
-        }
-        textLayout.update(
-            attributedString: candidate.fragment.attributed,
-            width: candidate.fragment.width,
-            maximumNumberOfLines: candidate.fragment.maximumNumberOfLines
-        )
         return SubtitleTableTextPosition(
             row: .header,
             columnIndex: candidate.columnIndex,
-            utf16Offset: textLayout.utf16Offset(
-                at: lookupPoint,
-                origin: candidate.fragment.origin
+            utf16Offset: resolvedUTF16Offset(
+                in: candidate.fragment,
+                at: point,
+                requiresTextHit: requiresTextHit
             )
         )
     }
@@ -661,11 +633,7 @@ extension SubtitleTableView.Coordinator {
             }
             NSGraphicsContext.saveGraphicsState()
             NSBezierPath.clip(item.fragment.clipRect)
-            textLayout.update(
-                attributedString: item.fragment.attributed,
-                width: item.fragment.width,
-                maximumNumberOfLines: item.fragment.maximumNumberOfLines
-            )
+            textLayout.update(with: item.fragment)
             drawSelectionBackground(
                 selectedRange,
                 with: textLayout,
@@ -845,15 +813,10 @@ extension SubtitleTableView.Coordinator {
             let rowRect = rectForRow(row, width: documentWidth)
             let rowColumnIDs = model.cueState.isUnavailable ? allColumnIDs : staticColumnIDs
             return rowColumnIDs.flatMap { columnID in
-                textFragments(row: row, columnID: columnID, rowRect: rowRect).flatMap { fragment in
-                    textLayout.update(attributedString: fragment.attributed, width: fragment.width)
-                    return textLayout.usedRects(at: fragment.origin).compactMap { rect in
-                        let clipped = rect.intersection(fragment.clipRect).intersection(visibleRect)
-                        return clipped.isNull || clipped.width <= 0 || clipped.height <= 0
-                            ? nil
-                            : clipped
-                    }
-                }
+                textLayout.clippedUsedRects(
+                    for: textFragments(row: row, columnID: columnID, rowRect: rowRect),
+                    in: visibleRect
+                )
             }
         }
     }
@@ -879,12 +842,18 @@ extension SubtitleTableView.Coordinator {
         return rowActionButtonFrameInDocument(forRowRect: rowRect)
     }
 
-    func rowActionButtonFrameInDocument(forRowRect rowRect: CGRect) -> CGRect? {
+    func rowActionButtonFrameInDocument(
+        forRowRect rowRect: CGRect,
+        layout: SubtitleTableColumnLayout? = nil
+    ) -> CGRect? {
         guard !isSelectionMode else {
             return nil
         }
-        let layout = tableColumnLayout(contentWidth: rowRect.width, height: rowRect.height)
-        let cuesRect = rowColumnRect(layout.cuesRect, rowRect: rowRect)
+        let resolvedLayout = layout ?? tableColumnLayout(
+            contentWidth: rowRect.width,
+            height: rowRect.height
+        )
+        let cuesRect = rowColumnRect(resolvedLayout.cuesRect, rowRect: rowRect)
         let size = SubtitleTableMetrics.rowActionButtonSize
         return CGRect(
             x: cuesRect.maxX - SubtitleTableMetrics.trailingInset - size,
@@ -907,12 +876,6 @@ extension SubtitleTableView.Coordinator {
             return nil
         }
         return frame
-    }
-
-    func bodyTextOrigin(in rect: CGRect) -> CGPoint {
-        let M = SubtitleTableMetrics.self
-        let yOffset = rect.minY + max(0, (rect.height - textLayout.usedHeight) / 2)
-        return CGPoint(x: rect.minX + M.cellLeading, y: yOffset)
     }
 
     func isPointInRowActionButton(row: Int, point: CGPoint) -> Bool {
@@ -938,19 +901,6 @@ extension SubtitleTableView.Coordinator {
         guard let cellRect = dataCellRect(columnID: columnID, rowRect: rowRect) else {
             return nil
         }
-        let measurement = cachedMeasurement(for: row, documentWidth: documentView.bounds.width)
-            ?? SubtitleTableRowMeasurement(
-                height: rowRect.height,
-                primaryLineCount: 1,
-                extraCueLineCounts: []
-            )
-        if columnID == "cues" {
-            return cuesContentHoverRect(
-                model: model,
-                in: cellRect,
-                measurement: measurement
-            )
-        }
         if columnID == "language" {
             return tagContentHoverRect(
                 tags: model.tags,
@@ -958,12 +908,14 @@ extension SubtitleTableView.Coordinator {
                 trailing: SubtitleTableMetrics.trailingInset
             )
         }
-        return bodyContentHoverRect(
-            text: text(for: columnID, model: model),
-            in: cellRect,
-            trailing: bodyTextTrailingInset(for: columnID, rowRect: rowRect),
-            role: bodyTextRole(for: columnID)
+        let measurement = resolvedMeasurement(for: row, rowRect: rowRect)
+        let fragments = cellTextFragments(
+            model: model,
+            columnID: columnID,
+            cellRect: cellRect,
+            measurement: measurement
         )
+        return fragmentsContentHoverRect(fragments, in: cellRect)
     }
 
     func cellContentHoverFrameInContainer(for row: Int, columnID: String) -> CGRect? {
@@ -986,20 +938,27 @@ extension SubtitleTableView.Coordinator {
             fallback
     }
 
-    func dataCellRect(columnID: String, rowRect: CGRect) -> CGRect? {
-        let layout = tableColumnLayout(contentWidth: rowRect.width, height: rowRect.height)
+    func dataCellRect(
+        columnID: String,
+        rowRect: CGRect,
+        layout: SubtitleTableColumnLayout? = nil
+    ) -> CGRect? {
+        let resolvedLayout = layout ?? tableColumnLayout(
+            contentWidth: rowRect.width,
+            height: rowRect.height
+        )
         switch columnID {
         case "dateAdded":
-            return layout.dateAddedRect.map { rowColumnRect($0, rowRect: rowRect) }
+            return resolvedLayout.dateAddedRect.map { rowColumnRect($0, rowRect: rowRect) }
         case "display":
-            guard showsDisplayTitleColumn else { return nil }
-            return rowColumnRect(layout.nameRect, rowRect: rowRect)
+            guard columns.showsDisplayTitleColumn else { return nil }
+            return rowColumnRect(resolvedLayout.nameRect, rowRect: rowRect)
         case "time":
-            return layout.timeRect.map { rowColumnRect($0, rowRect: rowRect) }
+            return resolvedLayout.timeRect.map { rowColumnRect($0, rowRect: rowRect) }
         case "cues":
-            return rowColumnRect(layout.cuesRect, rowRect: rowRect)
+            return rowColumnRect(resolvedLayout.cuesRect, rowRect: rowRect)
         case "language":
-            return layout.languageRect.map { rowColumnRect($0, rowRect: rowRect) }
+            return resolvedLayout.languageRect.map { rowColumnRect($0, rowRect: rowRect) }
         default:
             return nil
         }
@@ -1015,51 +974,12 @@ extension SubtitleTableView.Coordinator {
         else {
             return []
         }
-
-        if columnID == "cues" {
-            let measurement = cachedMeasurement(for: row, documentWidth: rowRect.width)
-                ?? SubtitleTableRowMeasurement(
-                    height: rowRect.height,
-                    primaryLineCount: 1,
-                    extraCueLineCounts: []
-                )
-            return cueTextFragments(model: model, in: cellRect, measurement: measurement)
-        }
-
-        if columnID == "language" {
-            let tagStyle = SubtitleTableTagStyle.resolve()
-            let laidOutTags = layoutTags(
-                model.tags,
-                in: cellRect,
-                trailing: SubtitleTableMetrics.trailingInset,
-                tagStyle: tagStyle
-            )
-            return tagTextFragments(laidOutTags, tagStyle: tagStyle)
-        }
-
-        let cellText = selectableText(for: columnID, model: model)
-        guard !cellText.isEmpty else { return [] }
-        let attributed = SubtitleTableText.body(
-            cellText,
-            role: bodyTextRole(for: columnID)
+        return cellTextFragments(
+            model: model,
+            columnID: columnID,
+            cellRect: cellRect,
+            measurement: resolvedMeasurement(for: row, rowRect: rowRect)
         )
-        let width = max(
-            0,
-            cellRect.width
-                - SubtitleTableMetrics.cellLeading
-                - bodyTextTrailingInset(for: columnID, rowRect: rowRect)
-        )
-        textLayout.update(attributedString: attributed, width: width)
-        return [SubtitleTableTextFragmentLayout(
-            attributed: attributed,
-            origin: bodyTextOrigin(in: cellRect),
-            width: width,
-            clipRect: cellRect,
-            logicalUTF16Range: NSRange(
-                location: 0,
-                length: (cellText as NSString).length
-            )
-        )]
     }
 
     func textPosition(
@@ -1091,33 +1011,21 @@ extension SubtitleTableView.Coordinator {
 
         let candidate: SubtitleTableTextFragmentLayout?
         if requiresTextHit {
-            candidate = fragments.first { fragment in
-                guard fragment.clipRect.contains(point) else { return false }
-                textLayout.update(attributedString: fragment.attributed, width: fragment.width)
-                return textLayout.containsText(at: point, origin: fragment.origin)
+            candidate = fragments.first {
+                textLayout.containsText(in: $0, at: point)
             }
         } else {
             candidate = fragments.min { lhs, rhs in
-                squaredDistance(from: point, to: textBounds(for: lhs))
-                    < squaredDistance(from: point, to: textBounds(for: rhs))
+                squaredDistance(from: point, to: textLayout.bounds(for: lhs))
+                    < squaredDistance(from: point, to: textLayout.bounds(for: rhs))
             }
         }
         guard let candidate else { return nil }
-        let lookupPoint: CGPoint
-        if requiresTextHit {
-            lookupPoint = point
-        } else {
-            let bounds = textBounds(for: candidate)
-            lookupPoint = CGPoint(
-                x: point.x,
-                y: min(
-                    max(bounds.minY, point.y),
-                    max(bounds.minY, bounds.maxY.nextDown)
-                )
-            )
-        }
-        textLayout.update(attributedString: candidate.attributed, width: candidate.width)
-        let localOffset = textLayout.utf16Offset(at: lookupPoint, origin: candidate.origin)
+        let localOffset = resolvedUTF16Offset(
+            in: candidate,
+            at: point,
+            requiresTextHit: requiresTextHit
+        )
         return SubtitleTableTextPosition(
             row: .body(row),
             columnIndex: columnIndex,
@@ -1136,7 +1044,7 @@ extension SubtitleTableView.Coordinator {
         let topY = visibleTextColumnOrder().flatMap { columnID in
             textFragments(row: row, columnID: columnID, rowRect: rowRect)
                 .filter { $0.attributed.length > 0 }
-                .map { textBounds(for: $0).minY }
+                .map { textLayout.bounds(for: $0).minY }
         }.min()
         return topY ?? rowRect.minY
     }
@@ -1298,16 +1206,6 @@ extension SubtitleTableView.Coordinator {
         return currentTableBodyVisibleRect.isEmpty
     }
 
-    func textBounds(for fragment: SubtitleTableTextFragmentLayout) -> CGRect {
-        textLayout.update(
-            attributedString: fragment.attributed,
-            width: fragment.width,
-            maximumNumberOfLines: fragment.maximumNumberOfLines
-        )
-        return (textLayout.unionUsedRect(at: fragment.origin) ?? CGRect(origin: fragment.origin, size: .zero))
-            .intersection(fragment.clipRect)
-    }
-
     func squaredDistance(from point: CGPoint, to rect: CGRect) -> CGFloat {
         let dx = max(rect.minX - point.x, 0, point.x - rect.maxX)
         let dy = max(rect.minY - point.y, 0, point.y - rect.maxY)
@@ -1397,7 +1295,7 @@ extension SubtitleTableView.Coordinator {
         // table keeps the row it had when the pointer moved in, and takes a
         // new one only after the pointer moves back onto the table.
         if isSelectionMode,
-           let overlayFrame = selectionOverlayAnchor?.windowFrame,
+           let overlayFrame = selection.overlayAnchor?.windowFrame,
            overlayFrame.contains(windowPoint) {
             return
         }
@@ -1440,46 +1338,52 @@ extension SubtitleTableView.Coordinator {
         updateHoveredCueTextRow(cueTextRow)
     }
 
+    func multiClickLocalUTF16Range(
+        in fragments: [SubtitleTableTextFragmentLayout],
+        fullUTF16Length: Int,
+        at point: CGPoint,
+        clickCount: Int
+    ) -> (start: Int, end: Int)? {
+        guard let fragment = fragments.first(where: {
+            textLayout.containsText(in: $0, at: point)
+        }) else {
+            return nil
+        }
+        textLayout.update(with: fragment)
+        if clickCount >= 3 {
+            guard fullUTF16Length > 0 else { return nil }
+            return (0, fullUTF16Length)
+        }
+        guard let wordRange = textLayout.doubleClickUTF16Range(
+            at: point,
+            origin: fragment.origin
+        ) else {
+            return nil
+        }
+        let startOffset = fragment.logicalUTF16Range.location + wordRange.location
+        return (startOffset, startOffset + wordRange.length)
+    }
+
     func headerMultiClickSelectionRange(
         at point: CGPoint,
         clickCount: Int
     ) -> (start: SubtitleTableTextPosition, end: SubtitleTableTextPosition)? {
-        guard clickCount >= 2 else { return nil }
-        guard let item = headerTextFragments().first(where: { item in
-            guard item.fragment.clipRect.contains(point) else { return false }
-            textLayout.update(
-                attributedString: item.fragment.attributed,
-                width: item.fragment.width,
-                maximumNumberOfLines: item.fragment.maximumNumberOfLines
-            )
-            return textLayout.containsText(at: point, origin: item.fragment.origin)
-        }) else {
+        guard clickCount >= 2,
+              let item = headerTextFragments().first(where: {
+                  textLayout.containsText(in: $0.fragment, at: point)
+              }),
+              let range = multiClickLocalUTF16Range(
+                  in: [item.fragment],
+                  fullUTF16Length: item.fragment.logicalUTF16Range.length,
+                  at: point,
+                  clickCount: clickCount
+              )
+        else {
             return nil
         }
-        textLayout.update(
-            attributedString: item.fragment.attributed,
-            width: item.fragment.width,
-            maximumNumberOfLines: item.fragment.maximumNumberOfLines
-        )
-        if clickCount >= 3 {
-            let fullLength = item.fragment.logicalUTF16Range.length
-            guard fullLength > 0 else { return nil }
-            return (
-                SubtitleTableTextPosition(row: .header, columnIndex: item.columnIndex, utf16Offset: 0),
-                SubtitleTableTextPosition(row: .header, columnIndex: item.columnIndex, utf16Offset: fullLength)
-            )
-        }
-        guard let wordRange = textLayout.doubleClickUTF16Range(
-            at: point,
-            origin: item.fragment.origin
-        ) else {
-            return nil
-        }
-        let startOffset = item.fragment.logicalUTF16Range.location + wordRange.location
-        let endOffset = startOffset + wordRange.length
         return (
-            SubtitleTableTextPosition(row: .header, columnIndex: item.columnIndex, utf16Offset: startOffset),
-            SubtitleTableTextPosition(row: .header, columnIndex: item.columnIndex, utf16Offset: endOffset)
+            SubtitleTableTextPosition(row: .header, columnIndex: item.columnIndex, utf16Offset: range.start),
+            SubtitleTableTextPosition(row: .header, columnIndex: item.columnIndex, utf16Offset: range.end)
         )
     }
 
@@ -1506,33 +1410,17 @@ extension SubtitleTableView.Coordinator {
             return nil
         }
         let fragments = textFragments(row: row, columnID: columnID, rowRect: rowRect)
-        guard let fragment = fragments.first(where: { candidate in
-            guard candidate.clipRect.contains(point) else { return false }
-            textLayout.update(attributedString: candidate.attributed, width: candidate.width)
-            return textLayout.containsText(at: point, origin: candidate.origin)
-        }) else {
-            return nil
-        }
-        textLayout.update(attributedString: fragment.attributed, width: fragment.width)
-        if clickCount >= 3 {
-            let fullLength = (selectableText(for: columnID, model: model) as NSString).length
-            guard fullLength > 0 else { return nil }
-            return (
-                SubtitleTableTextPosition(row: .body(row), columnIndex: columnIndex, utf16Offset: 0),
-                SubtitleTableTextPosition(row: .body(row), columnIndex: columnIndex, utf16Offset: fullLength)
-            )
-        }
-        guard let wordRange = textLayout.doubleClickUTF16Range(
+        guard let range = multiClickLocalUTF16Range(
+            in: fragments,
+            fullUTF16Length: (selectableText(for: columnID, model: model) as NSString).length,
             at: point,
-            origin: fragment.origin
+            clickCount: clickCount
         ) else {
             return nil
         }
-        let startOffset = fragment.logicalUTF16Range.location + wordRange.location
-        let endOffset = startOffset + wordRange.length
         return (
-            SubtitleTableTextPosition(row: .body(row), columnIndex: columnIndex, utf16Offset: startOffset),
-            SubtitleTableTextPosition(row: .body(row), columnIndex: columnIndex, utf16Offset: endOffset)
+            SubtitleTableTextPosition(row: .body(row), columnIndex: columnIndex, utf16Offset: range.start),
+            SubtitleTableTextPosition(row: .body(row), columnIndex: columnIndex, utf16Offset: range.end)
         )
     }
 
@@ -1575,7 +1463,6 @@ extension SubtitleTableView.Coordinator {
         let row = rowAtDocumentPoint(point)
         if isSelectionMode {
             guard let row else { return false }
-            clearFocusedCheckbox()
             cancelPendingTextInteraction()
             if rowProvider(row)?.cueState.isUnavailable == true {
                 return true
@@ -1588,7 +1475,6 @@ extension SubtitleTableView.Coordinator {
         }
         clearTextSelection()
         if let row, isPointInRowActionButton(row: row, point: point) {
-            clearFocusedCheckbox()
             cancelPendingTextInteraction()
             pendingRowSelectionTarget = .rowActionButton(
                 row: row,
@@ -1598,7 +1484,6 @@ extension SubtitleTableView.Coordinator {
             return true
         }
         if let row, isPointInCheckbox(row: row, point: point) {
-            clearFocusedCheckbox()
             cancelPendingTextInteraction()
             guard row >= 0,
                   row < rowCount,
@@ -1613,7 +1498,6 @@ extension SubtitleTableView.Coordinator {
             return true
         }
         if let row, isPointInCueStateIndicator(row: row, point: point) {
-            clearFocusedCheckbox()
             cancelPendingTextInteraction()
             pendingTextInteraction = PendingTextInteraction(
                 startPoint: windowPoint,
@@ -1641,7 +1525,6 @@ extension SubtitleTableView.Coordinator {
                clickCount: clickCount
            )
         {
-            clearFocusedCheckbox()
             pendingRowSelectionTarget = nil
             applyImmediateMultiClickSelection(
                 range: multiClickRange,
@@ -1666,7 +1549,6 @@ extension SubtitleTableView.Coordinator {
             return false
         }
 
-        clearFocusedCheckbox()
         pendingRowSelectionTarget = nil
         pendingTextInteraction = PendingTextInteraction(
             startPoint: windowPoint,
@@ -1699,7 +1581,6 @@ extension SubtitleTableView.Coordinator {
         }
 
         clearTextSelection()
-        clearFocusedCheckbox()
         pendingRowSelectionTarget = nil
         if let multiClickRange = headerMultiClickSelectionRange(
             at: point,
@@ -1942,8 +1823,7 @@ extension SubtitleTableView.Coordinator {
         else {
             return false
         }
-        clearFocusedCheckbox()
-        onToggleRowSelection(row)
+        selection.onToggleRow(row)
         invalidateRows([row])
         headerView?.refreshHeaderHosts()
         return true
@@ -1962,157 +1842,10 @@ extension SubtitleTableView.Coordinator {
         else {
             return false
         }
-        clearFocusedCheckbox()
-        onShiftRowSelection(row)
+        selection.onShiftRow(row)
         headerView?.refreshHeaderHosts()
         invalidateVisibleDocument()
         return true
-    }
-
-    func handleKeyDown(_ event: NSEvent) -> Bool {
-        guard isEnabled,
-              isSelectionMode,
-              !isMenuOpen,
-              !isCoveredByHigherLayer
-        else {
-            return false
-        }
-
-        switch event.keyCode {
-        case 48:
-            guard event.modifierFlags.intersection([.command, .control, .option]).isEmpty else {
-                return false
-            }
-            if moveFocusedCheckboxByTab(isShiftPressed: event.modifierFlags.contains(.shift)) {
-                return true
-            }
-            exitFocusedCheckboxByTab(isShiftPressed: event.modifierFlags.contains(.shift))
-            return true
-        case 49:
-            guard let focusedCheckboxRow,
-                  focusedCheckboxRow >= 0,
-                  focusedCheckboxRow < rowCount
-            else {
-                return false
-            }
-            onToggleRowSelection(focusedCheckboxRow)
-            invalidateRows([focusedCheckboxRow])
-            headerView?.refreshHeaderHosts()
-            return true
-        case 125:
-            guard focusedCheckboxRow != nil else { return false }
-            moveFocusedCheckbox(by: 1)
-            return true
-        case 126:
-            guard focusedCheckboxRow != nil else { return false }
-            moveFocusedCheckbox(by: -1)
-            return true
-        default:
-            return false
-        }
-    }
-
-    func clearFocusedCheckbox() {
-        updateFocusedCheckbox(nil)
-    }
-
-    func moveFocusedCheckbox(by delta: Int) {
-        guard rowCount > 0 else {
-            updateFocusedCheckbox(nil)
-            return
-        }
-        let current = focusedCheckboxRow ?? hoveredRow ?? visibleRowRange()?.lowerBound ?? 0
-        let next = min(max(0, current + delta), rowCount - 1)
-        updateFocusedCheckbox(next)
-        scrollFocusedCheckboxIntoVisible()
-    }
-
-    func moveFocusedCheckboxByTab(isShiftPressed: Bool) -> Bool {
-        guard let focusedCheckboxRow, rowCount > 0 else {
-            return false
-        }
-        let next = focusedCheckboxRow + (isShiftPressed ? -1 : 1)
-        guard next >= 0, next < rowCount else {
-            return false
-        }
-        updateFocusedCheckbox(next)
-        scrollFocusedCheckboxIntoVisible()
-        return true
-    }
-
-    func exitFocusedCheckboxByTab(isShiftPressed: Bool) {
-        clearFocusedCheckbox()
-        if isShiftPressed {
-            documentView?.window?.selectPreviousKeyView(documentView)
-        } else {
-            documentView?.window?.selectNextKeyView(documentView)
-        }
-    }
-
-    func updateFocusedCheckbox(_ row: Int?) {
-        let nextRow = row.flatMap { $0 >= 0 && $0 < rowCount ? $0 : nil }
-        guard nextRow != focusedCheckboxRow else { return }
-        let oldRow = focusedCheckboxRow
-        focusedCheckboxRow = nextRow
-        invalidateRows([oldRow, nextRow])
-    }
-
-    func scrollFocusedCheckboxIntoVisible() {
-        guard let focusedCheckboxRow, let documentView else { return }
-        documentView.scrollToVisible(rectForRow(focusedCheckboxRow, width: documentView.bounds.width))
-        notifyVisibleRowsChanged()
-    }
-
-    @discardableResult
-    func focusFirstVisibleCheckboxFromKeyboard() -> Bool {
-        guard isEnabled,
-              rowCount > 0,
-              !isMenuOpen,
-              !isCoveredByHigherLayer,
-              let documentView
-        else {
-            return false
-        }
-        guard let row = firstFocusableCheckboxRow(visibleRows: visibleRowRange()) else {
-            return false
-        }
-        documentView.window?.makeFirstResponder(documentView)
-        updateFocusedCheckbox(row)
-        scrollFocusedCheckboxIntoVisible()
-        return true
-    }
-
-    func firstFocusableCheckboxRow(visibleRows: Range<Int>?) -> Int? {
-        guard rowCount > 0 else { return nil }
-        guard let visibleRows, visibleRows.lowerBound < visibleRows.upperBound else {
-            return 0
-        }
-        return min(max(0, visibleRows.lowerBound), rowCount - 1)
-    }
-
-    func installKeyboardFocusEventMonitor() {
-        guard keyboardFocusEventMonitor == nil else { return }
-        keyboardFocusEventMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
-            guard let self else { return event }
-            return self.handleKeyboardFocusEvent(event)
-        }
-    }
-
-    func handleKeyboardFocusEvent(_ event: NSEvent) -> NSEvent? {
-        guard workbenchAccessibility == nil,
-              event.keyCode == 48,
-              let container,
-              event.window === container.window,
-              isEnabled,
-              !isMenuOpen,
-              !isCoveredByHigherLayer,
-              event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
-              let firstResponder = event.window?.firstResponder,
-              headerView?.isLastInteractiveHeaderResponder(firstResponder) == true
-        else {
-            return event
-        }
-        return focusFirstVisibleCheckboxFromKeyboard() ? nil : event
     }
 
     /// An exit AppKit reported. Only a pointer that really left the

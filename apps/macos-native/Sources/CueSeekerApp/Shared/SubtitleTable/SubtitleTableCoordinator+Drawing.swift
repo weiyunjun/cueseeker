@@ -3,42 +3,6 @@ import CueSeekerCore
 import SwiftUI
 
 extension SubtitleTableView.Coordinator {
-    func dateAddedHeaderForRendering() -> String {
-        dateAddedHeader
-    }
-
-    func displayTitleHeaderForRendering() -> String {
-        displayTitleHeader
-    }
-
-    func timeHeaderForRendering() -> String {
-        timeHeader
-    }
-
-    func cuesHeaderForRendering() -> String {
-        cuesHeader
-    }
-
-    func languageHeaderForRendering() -> String {
-        languageHeader
-    }
-
-    func showsDateAddedColumnForRendering() -> Bool {
-        showsDateAddedColumn
-    }
-
-    func showsDisplayTitleColumnForRendering() -> Bool {
-        showsDisplayTitleColumn
-    }
-
-    func showsTimeColumnForRendering() -> Bool {
-        showsTimeColumn
-    }
-
-    func showsLanguageColumnForRendering() -> Bool {
-        showsLanguageColumn
-    }
-
     func headerColumnLayoutForRendering(viewportWidth: CGFloat, height: CGFloat) -> SubtitleTableColumnLayout {
         let offsetX = scrollView?.contentView.bounds.origin.x ?? 0
         return tableColumnLayout(
@@ -135,138 +99,125 @@ extension SubtitleTableView.Coordinator {
     }
 
     func rowBackgroundColor(row: Int) -> NSColor? {
-        if isSelectionMode, isRowSelected(row) {
+        if isSelectionMode, selection.isRowSelected(row) {
             return WorkbenchRedesignColors.NS.tableRowSelected
         }
         guard hoveredRow == row else { return nil }
         return WorkbenchRedesignColors.NS.tableRowHover
     }
 
-    func drawCellTexts(row: Int, rowRect: CGRect) {
-        let model = rowProvider(row)
-        let isUnavailable = model?.cueState.isUnavailable == true
-        let M = SubtitleTableMetrics.self
-        let hasTextSelection = textSelection.hasSelection
-        let layout = tableColumnLayout(contentWidth: rowRect.width, height: rowRect.height)
-        let measurement = cachedMeasurement(for: row, documentWidth: rowRect.width)
+    func resolvedMeasurement(
+        for row: Int,
+        rowRect: CGRect
+    ) -> SubtitleTableRowMeasurement {
+        cachedMeasurement(for: row, documentWidth: rowRect.width)
             ?? SubtitleTableRowMeasurement(
                 height: rowRect.height,
                 primaryLineCount: 1,
                 extraCueLineCounts: []
             )
+    }
+
+    func drawCellTexts(row: Int, rowRect: CGRect) {
+        let model = rowProvider(row)
+        let isUnavailable = model?.cueState.isUnavailable == true
+        let layout = tableColumnLayout(contentWidth: rowRect.width, height: rowRect.height)
+        let measurement = resolvedMeasurement(for: row, rowRect: rowRect)
 
         let isRowCheckboxAccessibilityFocused = accessibilityFocusedTarget == .tableRowCheckbox(row)
         if !isUnavailable && (isSelectionMode || hoveredRow == row || isRowCheckboxAccessibilityFocused) {
-            let checkboxState: WorkbenchCheckboxState = isRowSelected(row) ? .checked : .unchecked
-            let isCheckboxEnabled = isEnabled
+            let checkboxState: WorkbenchCheckboxState = selection.isRowSelected(row) ? .checked : .unchecked
             WorkbenchCheckboxDrawing.draw(
                 state: checkboxState,
-                isEnabled: isCheckboxEnabled,
+                isEnabled: isEnabled,
                 in: checkboxRect(forRowRect: rowRect),
                 isFocused: isRowCheckboxAccessibilityFocused
-                    || (isCheckboxEnabled && focusedCheckboxRow == row && documentView?.window?.firstResponder === documentView)
             )
         } else if !isUnavailable, let indexNumber = displayIndex(forRow: row, model: model) {
             drawIndex(indexNumber, in: rowColumnRect(layout.indexRect, rowRect: rowRect))
         }
-        if let dateAddedRect = layout.dateAddedRect {
-            let cellRect = rowColumnRect(dateAddedRect, rowRect: rowRect)
-            let text = model?.dateAdded ?? ""
-            drawBody(
-                text,
-                in: cellRect,
-                trailing: M.trailingInset,
-                role: .metadata,
-                foregroundColor: isUnavailable ? WorkbenchRedesignColors.NS.textMuted : nil,
-                selectedRange: hasTextSelection
-                    ? selectedUTF16Range(row: row, columnID: "dateAdded", text: text)
-                    : nil
-            )
+
+        guard let model else {
+            drawRowActionButton(row: row, rowRect: rowRect, layout: layout)
+            return
         }
-        if showsDisplayTitleColumn {
-            let cellRect = rowColumnRect(layout.nameRect, rowRect: rowRect)
-            let text = model?.displayTitle ?? ""
-            drawBody(
-                text,
-                in: cellRect,
-                trailing: M.trailingInset,
-                role: .secondaryContext,
-                foregroundColor: isUnavailable ? WorkbenchRedesignColors.NS.textMuted : nil,
-                selectedRange: hasTextSelection
-                    ? selectedUTF16Range(row: row, columnID: "display", text: text)
-                    : nil
-            )
-        }
-        if let timeRect = layout.timeRect {
-            let cellRect = rowColumnRect(timeRect, rowRect: rowRect)
-            let text = model?.timeRange ?? ""
-            drawBody(
-                text,
-                in: cellRect,
-                trailing: M.trailingInset,
-                role: .metadata,
-                foregroundColor: isUnavailable ? WorkbenchRedesignColors.NS.textMuted : nil,
-                selectedRange: hasTextSelection
-                    ? selectedUTF16Range(row: row, columnID: "time", text: text)
-                    : nil
-            )
-        }
-        let cuesRect = rowColumnRect(layout.cuesRect, rowRect: rowRect)
-        let isCuesHovered = isCuesCellHovered(row: row, isUnavailable: isUnavailable)
-        drawCues(
-            model: model,
-            in: cuesRect,
-            measurement: measurement,
-            isHovered: isCuesHovered,
-            selectedRange: hasTextSelection ? model.flatMap {
-                let text = selectableText(for: "cues", model: $0)
-                return selectedUTF16Range(row: row, columnID: "cues", text: text)
-            } : nil
-        )
-        if !isSelectionMode,
-           !isUnavailable,
-           accessibilityFocusedTarget == .tableRowCueText(row),
-           let model,
-           let cueHoverRect = cuesContentHoverRect(
-               model: model,
-               in: cuesRect,
-               measurement: measurement
-           )
-        {
-            let expansion = WorkbenchControlMetrics.redesignFocusRingPathExpansion
-            let focusRect = cueHoverRect.insetBy(dx: -expansion, dy: -expansion)
-            let focusPath = NSBezierPath(
-                roundedRect: focusRect,
-                xRadius: SubtitleTableMetrics.tableCellHoverRadius + expansion,
-                yRadius: SubtitleTableMetrics.tableCellHoverRadius + expansion
-            )
-            WorkbenchRedesignColors.NS.focusRing.setStroke()
-            focusPath.lineWidth = WorkbenchControlMetrics.redesignFocusRingWidth
-            focusPath.stroke()
-        }
-        if let model {
-            drawCueStateIndicator(
-                row: row,
-                model: model,
-                cuesRect: cuesRect,
-                measurement: measurement
-            )
-        }
-        drawRowActionButton(row: row, rowRect: rowRect)
-        if let languageRect = layout.languageRect {
-            let cellRect = rowColumnRect(languageRect, rowRect: rowRect)
-            let tags = model?.tags ?? []
-            drawTags(
-                tags,
-                in: cellRect,
-                trailing: M.trailingInset,
-                isMuted: isUnavailable,
-                selectedRange: hasTextSelection ? selectedUTF16Range(
+
+        let hasTextSelection = textSelection.hasSelection
+        for columnID in visibleTextColumnOrder() {
+            guard let cellRect = dataCellRect(
+                columnID: columnID,
+                rowRect: rowRect,
+                layout: layout
+            ) else {
+                continue
+            }
+            let selectedRange = hasTextSelection
+                ? selectedUTF16Range(
                     row: row,
-                    columnID: "language",
-                    text: tags.map(\.label).joined(separator: ", ")
-                ) : nil
-            )
+                    columnID: columnID,
+                    text: selectableText(for: columnID, model: model)
+                )
+                : nil
+            switch columnID {
+            case "cues":
+                let fragments = cueTextFragments(
+                    model: model,
+                    in: cellRect,
+                    measurement: measurement
+                )
+                let isCuesHovered = isCuesCellHovered(row: row, isUnavailable: isUnavailable)
+                drawTextFragments(
+                    fragments,
+                    clipRect: cellRect,
+                    selectedRange: selectedRange,
+                    underlineColor: isCuesHovered
+                        ? { self.cueHoverUnderlineColor(for: $0, model: model) }
+                        : nil
+                )
+                if !isSelectionMode,
+                   !isUnavailable,
+                   accessibilityFocusedTarget == .tableRowCueText(row),
+                   let cueHoverRect = fragmentsContentHoverRect(fragments, in: cellRect)
+                {
+                    let expansion = WorkbenchControlMetrics.redesignFocusRingPathExpansion
+                    let focusRect = cueHoverRect.insetBy(dx: -expansion, dy: -expansion)
+                    let focusPath = NSBezierPath(
+                        roundedRect: focusRect,
+                        xRadius: SubtitleTableMetrics.tableCellHoverRadius + expansion,
+                        yRadius: SubtitleTableMetrics.tableCellHoverRadius + expansion
+                    )
+                    WorkbenchRedesignColors.NS.focusRing.setStroke()
+                    focusPath.lineWidth = WorkbenchControlMetrics.redesignFocusRingWidth
+                    focusPath.stroke()
+                }
+                drawCueStateIndicator(
+                    row: row,
+                    model: model,
+                    cuesRect: cellRect,
+                    measurement: measurement
+                )
+                drawRowActionButton(row: row, rowRect: rowRect, layout: layout)
+            case "language":
+                drawTags(
+                    model.tags,
+                    in: cellRect,
+                    trailing: SubtitleTableMetrics.trailingInset,
+                    isMuted: isUnavailable,
+                    selectedRange: selectedRange
+                )
+            default:
+                let fragments = cellTextFragments(
+                    model: model,
+                    columnID: columnID,
+                    cellRect: cellRect,
+                    measurement: measurement
+                )
+                drawTextFragments(
+                    fragments,
+                    clipRect: cellRect,
+                    selectedRange: selectedRange
+                )
+            }
         }
     }
 
@@ -359,29 +310,42 @@ extension SubtitleTableView.Coordinator {
         }
     }
 
-    func drawBody(
-        _ text: String,
-        in rect: CGRect,
-        trailing: CGFloat,
-        role: SubtitleTableTextRole = .primaryContent,
-        foregroundColor: NSColor? = nil,
-        selectedRange: NSRange? = nil
+    func drawTextFragments(
+        _ fragments: [SubtitleTableTextFragmentLayout],
+        clipRect: CGRect? = nil,
+        selectedRange: NSRange? = nil,
+        underlineColor: ((SubtitleTableTextFragmentLayout) -> NSColor)? = nil
     ) {
-        let M = SubtitleTableMetrics.self
-        guard !text.isEmpty else { return }
+        guard !fragments.isEmpty else { return }
         NSGraphicsContext.saveGraphicsState()
-        NSBezierPath.clip(rect)
-        textLayout.update(
-            attributedString: SubtitleTableText.body(
-                text,
-                role: role,
-                foregroundColor: foregroundColor
-            ),
-            width: max(0, rect.width - M.cellLeading - trailing)
-        )
-        let origin = bodyTextOrigin(in: rect)
-        drawSelectionBackground(selectedRange, with: textLayout, at: origin)
-        textLayout.draw(at: origin)
+        if let clipRect {
+            NSBezierPath.clip(clipRect)
+        }
+        for fragment in fragments {
+            NSGraphicsContext.saveGraphicsState()
+            if clipRect == nil {
+                NSBezierPath.clip(fragment.clipRect)
+            }
+            textLayout.update(with: fragment)
+            if selectedRange != nil {
+                drawSelectionBackground(
+                    localSelectionRange(selectedRange, in: fragment.logicalUTF16Range),
+                    with: textLayout,
+                    at: fragment.origin
+                )
+            }
+            if let underlineColor {
+                textLayout.drawUnderline(
+                    at: fragment.origin,
+                    color: underlineColor(fragment),
+                    thickness: SubtitleTableMetrics.interactiveTextUnderlineThickness,
+                    offset: SubtitleTableMetrics.interactiveTextUnderlineOffset,
+                    backingScaleFactor: backingScaleFactor()
+                )
+            }
+            textLayout.draw(at: fragment.origin)
+            NSGraphicsContext.restoreGraphicsState()
+        }
         NSGraphicsContext.restoreGraphicsState()
     }
 
@@ -403,47 +367,6 @@ extension SubtitleTableView.Coordinator {
         model: SubtitleTableRow
     ) -> NSColor {
         fragment.foregroundColor ?? cueTextColors(for: model).primary
-    }
-
-    func drawCues(
-        model: SubtitleTableRow?,
-        in rect: CGRect,
-        measurement: SubtitleTableRowMeasurement,
-        isHovered: Bool,
-        selectedRange: NSRange?
-    ) {
-        guard let model else { return }
-        let fragments = cueTextFragments(
-            model: model,
-            in: rect,
-            measurement: measurement
-        )
-
-        NSGraphicsContext.saveGraphicsState()
-        NSBezierPath.clip(rect)
-
-        for fragment in fragments {
-            textLayout.update(
-                attributedString: fragment.attributed,
-                width: fragment.width
-            )
-            drawSelectionBackground(
-                localSelectionRange(selectedRange, in: fragment.logicalUTF16Range),
-                with: textLayout,
-                at: fragment.origin
-            )
-            if isHovered {
-                textLayout.drawUnderline(
-                    at: fragment.origin,
-                    color: cueHoverUnderlineColor(for: fragment, model: model),
-                    thickness: SubtitleTableMetrics.interactiveTextUnderlineThickness,
-                    offset: SubtitleTableMetrics.interactiveTextUnderlineOffset,
-                    backingScaleFactor: backingScaleFactor()
-                )
-            }
-            textLayout.draw(at: fragment.origin)
-        }
-        NSGraphicsContext.restoreGraphicsState()
     }
 
     func drawCueStateIndicator(
@@ -517,9 +440,16 @@ extension SubtitleTableView.Coordinator {
         return nil
     }
 
-    func drawRowActionButton(row: Int, rowRect: CGRect) {
+    func drawRowActionButton(
+        row: Int,
+        rowRect: CGRect,
+        layout: SubtitleTableColumnLayout? = nil
+    ) {
         guard shouldShowRowActionButton(row: row),
-              let buttonRect = rowActionButtonFrameInDocument(forRowRect: rowRect)
+              let buttonRect = rowActionButtonFrameInDocument(
+                forRowRect: rowRect,
+                layout: layout
+              )
         else {
             return
         }
@@ -589,10 +519,7 @@ extension SubtitleTableView.Coordinator {
         ).last else {
             return nil
         }
-        textLayout.update(
-            attributedString: primary.attributed,
-            width: primary.width
-        )
+        textLayout.update(with: primary)
         guard let lastLine = textLayout.usedRects(at: primary.origin).last else {
             return nil
         }
@@ -622,14 +549,7 @@ extension SubtitleTableView.Coordinator {
             height: rowRect.height
         )
         let cuesRect = rowColumnRect(layout.cuesRect, rowRect: rowRect)
-        let measurement = cachedMeasurement(
-            for: row,
-            documentWidth: documentView.bounds.width
-        ) ?? SubtitleTableRowMeasurement(
-            height: rowRect.height,
-            primaryLineCount: 1,
-            extraCueLineCounts: []
-        )
+        let measurement = resolvedMeasurement(for: row, rowRect: rowRect)
         return cueStateIndicatorRect(
             model: model,
             cuesRect: cuesRect,
@@ -719,11 +639,6 @@ extension SubtitleTableView.Coordinator {
         return fragments
     }
 
-    func cuesTextTrailingInset(forRowRect _: CGRect) -> CGFloat {
-        let M = SubtitleTableMetrics.self
-        return M.trailingInset + M.rowActionButtonReservation
-    }
-
     func bodyTextRole(for columnID: String) -> SubtitleTableTextRole {
         switch columnID {
         case "dateAdded":
@@ -737,49 +652,63 @@ extension SubtitleTableView.Coordinator {
         }
     }
 
-    func bodyTextTrailingInset(for columnID: String, rowRect: CGRect) -> CGFloat {
+    func bodyTextTrailingInset(for columnID: String) -> CGFloat {
         let M = SubtitleTableMetrics.self
-        return columnID == "cues" ? cuesTextTrailingInset(forRowRect: rowRect) : M.trailingInset
+        return columnID == "cues"
+            ? M.trailingInset + M.rowActionButtonReservation
+            : M.trailingInset
     }
 
-    func bodyContentHoverRect(
-        text: String,
-        in rect: CGRect,
-        trailing: CGFloat,
-        role: SubtitleTableTextRole
-    ) -> CGRect? {
-        let M = SubtitleTableMetrics.self
-        guard !text.isEmpty else { return nil }
-        textLayout.update(
-            attributedString: SubtitleTableText.body(
-                text,
-                role: role
-            ),
-            width: max(0, rect.width - M.cellLeading - trailing)
-        )
-        let origin = bodyTextOrigin(in: rect)
-        guard let textBounds = textLayout.unionUsedRect(at: origin) else { return nil }
-        return contentHoverRect(rects: [textBounds], clippedTo: rect)
-    }
-
-    func cuesContentHoverRect(
+    func cellTextFragments(
         model: SubtitleTableRow,
-        in rect: CGRect,
+        columnID: String,
+        cellRect: CGRect,
         measurement: SubtitleTableRowMeasurement
-    ) -> CGRect? {
-        var usedRects = [CGRect]()
-        for fragment in cueTextFragments(
-            model: model,
-            in: rect,
-            measurement: measurement
-        ) {
-            textLayout.update(
-                attributedString: fragment.attributed,
-                width: fragment.width
+    ) -> [SubtitleTableTextFragmentLayout] {
+        let isUnavailable = model.cueState.isUnavailable
+        switch columnID {
+        case "cues":
+            return cueTextFragments(
+                model: model,
+                in: cellRect,
+                measurement: measurement
             )
-            usedRects.append(contentsOf: textLayout.usedRects(at: fragment.origin))
+        case "language":
+            let tagStyle = SubtitleTableTagStyle.resolve()
+            let laidOutTags = layoutTags(
+                model.tags,
+                in: cellRect,
+                trailing: SubtitleTableMetrics.trailingInset,
+                tagStyle: tagStyle
+            )
+            return tagTextFragments(
+                laidOutTags,
+                tagStyle: tagStyle,
+                isMuted: isUnavailable
+            )
+        default:
+            let cellText = text(for: columnID, model: model)
+            guard !cellText.isEmpty else { return [] }
+            return [textLayout.bodyFragment(
+                cellText,
+                in: cellRect,
+                trailing: bodyTextTrailingInset(for: columnID),
+                role: bodyTextRole(for: columnID),
+                foregroundColor: isUnavailable
+                    ? WorkbenchRedesignColors.NS.textMuted
+                    : nil
+            )]
         }
-        return contentHoverRect(rects: usedRects, clippedTo: rect)
+    }
+
+    func fragmentsContentHoverRect(
+        _ fragments: [SubtitleTableTextFragmentLayout],
+        in clipRect: CGRect
+    ) -> CGRect? {
+        contentHoverRect(
+            rects: textLayout.usedRects(for: fragments),
+            clippedTo: clipRect
+        )
     }
 
     func drawTags(
@@ -817,24 +746,10 @@ extension SubtitleTableView.Coordinator {
             path.fill()
         }
 
-        for fragment in tagTextFragments(
-            laidOutTags,
-            tagStyle: tagStyle,
-            isMuted: isMuted
-        ) {
-            NSGraphicsContext.saveGraphicsState()
-            NSBezierPath.clip(fragment.clipRect)
-            textLayout.update(attributedString: fragment.attributed, width: fragment.width)
-            if selectedRange != nil {
-                drawSelectionBackground(
-                    localSelectionRange(selectedRange, in: fragment.logicalUTF16Range),
-                    with: textLayout,
-                    at: fragment.origin
-                )
-            }
-            textLayout.draw(at: fragment.origin)
-            NSGraphicsContext.restoreGraphicsState()
-        }
+        drawTextFragments(
+            tagTextFragments(laidOutTags, tagStyle: tagStyle, isMuted: isMuted),
+            selectedRange: selectedRange
+        )
 
         NSGraphicsContext.restoreGraphicsState()
     }
@@ -1001,7 +916,7 @@ extension SubtitleTableView.Coordinator {
                 role: .metadata
             ))
         }
-        if showsDisplayTitleColumn {
+        if columns.showsDisplayTitleColumn {
             otherContentHeights.append(bodyContentHeight(
                 model.displayTitle,
                 cellWidth: layout.nameRect.width,
@@ -1048,12 +963,10 @@ extension SubtitleTableView.Coordinator {
         role: SubtitleTableTextRole
     ) -> CGFloat {
         guard !text.isEmpty else { return 0 }
-        textLayout.update(
-            attributedString: SubtitleTableText.body(
-                text,
-                role: role
-            ),
-            width: max(0, cellWidth - SubtitleTableMetrics.cellLeading - trailing)
+        textLayout.updateBodyText(
+            text,
+            availableWidth: cellWidth - SubtitleTableMetrics.cellLeading - trailing,
+            role: role
         )
         return textLayout.usedHeight
     }

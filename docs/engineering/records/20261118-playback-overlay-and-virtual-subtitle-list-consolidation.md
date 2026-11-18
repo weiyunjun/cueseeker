@@ -299,3 +299,63 @@ Execute only the Step 1 follow-up cleanup in place without touching Step 5 table
 ## Outcome
 
 Step 1 follow-up slimming is complete: `SubtitleTableRowMeasurementDigest` uses standard `Hasher` with native `Hashable` conformances instead of `SubtitleTableRowDigestMixer`, obsolete `prune(...)` helpers are removed from `SubtitleTableRowHeightCache`, and unused `tableName` / `isHydration` parameters are removed from `TableSandboxRowModelStore` and its callers. All builds and `109` targeted headless pure-logic tests pass without warnings in modified files.
+
+---
+
+# 2026-11-19 Step 5 Main-Workbench Virtual Subtitle Table Parameter Folding, Native Header Drawing, Dead Focus Removal, and Layout Consolidation
+
+- **Covering Requirement**: `docs/human/requirements/20261118-Engineering-Playback Overlay And Virtual Subtitle List Consolidation.md`
+- **Referenced Engineering Documents**:
+  - `docs/engineering/02_git_workflow.md`
+  - `docs/engineering/04_architecture_rules.md`
+  - `docs/engineering/06_testing_rules.md`
+- **Referenced Design Documents**:
+  - `docs/human/design/ui/UI Design Rules.md`
+  - `docs/human/design/ui/UI Interaction Rules.md`
+  - `docs/human/design/ui/UI Text Selection Rules.md`
+  - `docs/human/design/ui/UI Accessibility Rules.md`
+  - `docs/human/design/ui/UI Components - Controls.md` (`C-04`, `C-06`, `C-07`)
+- **Branch / Baseline**: `main` (commit `6f3d17c`)
+
+## Scope
+
+Execute Step 5 (Section 5.5: removing the multi-layer host view nesting for static header titles in `SubtitleVirtualTableHeaderView`, removing the unreachable legacy local checkbox keyboard focus system, folding duplicated `SubtitleTableView` / `Coordinator` configuration parameters and deleting single-line header forwarding wrappers, unifying duplicated body/hover/selection text fragment construction and measurement, and reusing `MenuHighlightModel.handleStandardMenuKey` for row action menus and destination submenus), keeping `SubtitleTableExternalTextSelection.swift` untouched, introducing no standalone modules, frameworks, or `*ForTesting` backdoors, and adding no fake-window or synthetic-event tests.
+
+## Summary of Changes
+
+1. **Replaced Multi-Layer Static Column Header Hosting Views with Direct Drawing**:
+   - `apps/macos-native/Sources/CueSeekerApp/Shared/SubtitleTable/SubtitleTableChromeAndHeaderViews.swift`: Deleted `SubtitleTableHeaderCellView`, `SubtitleTableHeaderTextRepresentable`, `SubtitleTableHeaderTextNSView`, and the five `NSHostingView` subviews (`dateAddedHeaderHost`, `nameHeaderHost`, `timeHeaderHost`, `cuesHeaderHost`, `languageHeaderHost`) along with `updateHeaderHost` and `updateHeaderFrame`.
+   - `SubtitleVirtualTableHeaderView` now uses a `SubtitleTextLayout(maximumNumberOfLines: 1)` instance in `draw(_:)` to draw all visible column titles directly in place (including `"#"` centered in `indexRect` when the select-all checkbox is hidden), while preserving `indexHeaderHost` (`SubtitleTablePageChromeHostingView`) for the select-all `WorkbenchCheckboxButton`, hover/select-mode toggling, accessibility focus ring, horizontal scroll offset sync, header text selection background, copy, and pointer shape evaluation.
+
+2. **Removed the Unreachable Legacy Local Checkbox Keyboard Focus System**:
+   - `apps/macos-native/Sources/CueSeekerApp/Shared/SubtitleTable/SubtitleTableView.swift`, `SubtitleTableChromeAndHeaderViews.swift`, `SubtitleTableCoordinator+Drawing.swift`, and `SubtitleTableCoordinator+SelectionAndInput.swift`: Removed `keyboardFocusEventMonitor`, `installKeyboardFocusEventMonitor`, `handleKeyboardFocusEvent`, `handleKeyDown`, `focusedCheckboxRow`, `moveFocusedCheckbox`, `moveFocusedCheckboxByTab`, `exitFocusedCheckboxByTab`, `updateFocusedCheckbox`, `scrollFocusedCheckboxIntoVisible`, `focusFirstVisibleCheckboxFromKeyboard`, `firstFocusableCheckboxRow`, `clearFocusedCheckbox`, `isLastInteractiveHeaderResponder`, `updateHeaderKeyViewBridge`, `lastInteractiveHeaderHost`, and `documentViewForKeyboardFocusBridge`. Main-window table checkbox, cue text, and action-button focus remains driven exclusively by `WorkbenchAccessibilityCoordinator`.
+
+3. **Folded Repetitive Table Parameter Plumbing, Unified Cell Fragment Layout, and Reused Standard Menu Key Handling**:
+   - `apps/macos-native/Sources/CueSeekerApp/Shared/SubtitleTable/SubtitleTableView.swift`, `apps/macos-native/Sources/CueSeekerApp/Search/WorkbenchSearchView.swift`, and `apps/macos-native/Sources/CueSeekerApp/Excerpt/WorkbenchExcerptTableView.swift`: Grouped column titles/layout flags, selection state/callbacks, and row action callbacks into nested value structs (`SubtitleTableView.Columns`, `SubtitleTableView.Selection`, `SubtitleTableView.Actions`) and file-local `SubtitleTableView.Configuration`, collapsing repeated parameter lists across `SubtitleTableView`, `makeCoordinator`, `updateNSView`, `Coordinator.init`, and `Coordinator.update`, removing duplicated `containsColumn` / `columnTitle` helpers in callers, and deleting `dateAddedHeaderForRendering()` through `showsLanguageColumnForRendering()` (plus `selectionHeaderStateForRendering()` and `isSelectionModeForRendering()`).
+   - `apps/macos-native/Sources/CueSeekerApp/Shared/SubtitleTable/SubtitleTableTextLayout.swift`, `SubtitleTableCoordinator+Drawing.swift`, and `SubtitleTableCoordinator+SelectionAndInput.swift`: Consolidated header/body/cue/tag fragment construction, layout updates, hit-testing, hover/cursor rect calculation, and multi-click/drag offset resolution via `SubtitleTextLayout` helpers (`update(with:)`, `updateBodyText`, `headerFragment`, `bodyFragment`, `usedRects(for:)`, `clippedUsedRects(for:in:)`, `bounds(for:)`, `containsText(in:at:)`) and coordinator helpers (`resolvedMeasurement(for:rowRect:)`, `cellTextFragments(...)`, `drawTextFragments(...)`, `fragmentsContentHoverRect(...)`, `resolvedUTF16Offset(...)`, `multiClickLocalUTF16Range(...)`), deleting `drawBody`, `drawCues`, `bodyContentHoverRect`, `cuesContentHoverRect`, `bodyTextOrigin`, `cuesTextTrailingInset`, and `textBounds(for:)`.
+   - `apps/macos-native/Sources/CueSeekerApp/Shared/SubtitleTable/SubtitleTableCoordinator+Menus.swift`: Updated `handleMenuKey(_:)` to handle submenu expand/collapse on right/left arrow keys and delegate `Tab`, `Shift+Tab`, `Up`, `Down`, `Return`/`Space`, and step-by-step `Esc` dismissal to `MenuHighlightModel.handleStandardMenuKey(keyCode:onActivate:onDismiss:)` across both parent row menu and Excerpt destination submenu.
+
+## Verification
+
+- **Static check for removed symbols and preserved protocol boundary**:
+  - Command: `rg -n "SubtitleTableHeaderCellView|SubtitleTableHeaderTextRepresentable|SubtitleTableHeaderTextNSView|dateAddedHeaderHost|nameHeaderHost|timeHeaderHost|cuesHeaderHost|languageHeaderHost|keyboardFocusEventMonitor|installKeyboardFocusEventMonitor|handleKeyboardFocusEvent|handleKeyDown|focusedCheckboxRow|moveFocusedCheckbox|exitFocusedCheckboxByTab|focusFirstVisibleCheckboxFromKeyboard|firstFocusableCheckboxRow|clearFocusedCheckbox|updateFocusedCheckbox|scrollFocusedCheckboxIntoVisible|isLastInteractiveHeaderResponder|updateHeaderKeyViewBridge|lastInteractiveHeaderHost|documentViewForKeyboardFocusBridge|dateAddedHeaderForRendering|displayTitleHeaderForRendering|timeHeaderForRendering|cuesHeaderForRendering|languageHeaderForRendering|showsDateAddedColumnForRendering|showsDisplayTitleColumnForRendering|showsTimeColumnForRendering|showsLanguageColumnForRendering|selectionHeaderStateForRendering|isSelectionModeForRendering|drawBody\(|drawCues\(|bodyContentHoverRect\(|cuesContentHoverRect\(|cuesTextTrailingInset\(|bodyTextOrigin\(|textBounds\(for" apps/macos-native/`
+  - Result: exited `1` (zero matches).
+  - Command: `git diff -- apps/macos-native/Sources/CueSeekerApp/Shared/WorkbenchSchemaSearch/SubtitleTableExternalTextSelection.swift`
+  - Result: exited `0` with empty diff.
+- **Package, test, and executable builds**:
+  - Command: `swift build --package-path apps/macos-native`
+  - Result: exited `0` (`0.30s`; prior build `5.61s` with zero warnings in modified files).
+  - Command: `swift build --package-path apps/macos-native --build-tests && swift build --package-path apps/macos-native --product CueSeeker`
+  - Result: exited `0` (`--build-tests` in `26.84s`, `--product CueSeeker` in `0.38s`; zero warnings in modified files).
+- **Targeted headless pure-logic tests (no window popups)**:
+  - Command: `swift test --package-path apps/macos-native --no-parallel --skip DebugE2EControllerTests --filter "SubtitleTable|SubtitleTextLayout|tableSandbox|TableSandbox|WorkbenchAccessibility|MenuHighlight|SearchStore|Excerpt"`
+  - Result: XCTest `0` of `0`; Swift Testing ran `191` tests (`190` passed in `3.267s`; `1` pre-existing unrelated failure in `LibraryFolderRemovalTests.renameUpdatesFileSearchLibraryRecentAndExcerptInPlaceWithoutRerunningSearch` at `LibraryFolderRemovalTests.swift:683` already documented in Step 1).
+  - Command: `swift test --package-path apps/macos-native --no-parallel --skip DebugE2EControllerTests --filter "SubtitleTable|SubtitleTextLayout|TableSandbox|WorkbenchAccessibility|SearchStoreTests|ExcerptLifecycleAndInvalidItemsTests|ExcerptPresentationTests|ExcerptListEditorTests|SelectionActionOverlayInvalidItemsTests"`
+  - Result: XCTest `0` of `0`; Swift Testing passed `140` of `140` tests (`2.139s`).
+- **Engineering documentation language check**:
+  - Command: `bash scripts/verify_engineering_doc_lang.sh docs/engineering/records/20261118-playback-overlay-and-virtual-subtitle-list-consolidation.md`
+  - Result: exited `0`.
+
+## Outcome
+
+Step 5 is complete: static table header columns (including `"#"`) render directly in `SubtitleVirtualTableHeaderView.draw(_:)` without five-layer host wrappers while preserving the select-all checkbox and header text selection/pointer interactions; the unreachable legacy local checkbox keyboard focus monitor and key handlers are removed; repetitive `SubtitleTableView` and `Coordinator` configuration boilerplate and single-line forwarding wrappers are collapsed into lightweight file-scoped value structs; body drawing, hover/cursor hot-zone measurement, and in-table text selection share unified `SubtitleTextLayout` and cell fragment helpers; and row action menus reuse `MenuHighlightModel.handleStandardMenuKey`. All builds and `140` targeted headless pure-logic tests pass (`190` of `191` under the prompt filter excluding the `1` pre-existing `LibraryFolderRemovalTests` URL trailing-slash failure).

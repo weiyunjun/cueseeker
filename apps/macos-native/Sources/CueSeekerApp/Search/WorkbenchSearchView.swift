@@ -128,40 +128,37 @@ struct WorkbenchSearchView: View {
                         rowProvider: { snapshot.row(at: $0) },
                         rowsVersion: snapshot.version,
                         rowsUpdate: snapshot.update,
-                        displayTitleHeader: columnTitle("display", in: tableColumns, fallback: L("table.column.display_title")),
-                        timeHeader: columnTitle("time", in: tableColumns, fallback: L("table.column.time_range")),
-                        cuesHeader: columnTitle("cues", in: tableColumns, fallback: L("table.column.cues")),
-                        languageHeader: columnTitle("language", in: tableColumns, fallback: L("table.column.language")),
-                        columnOrder: tableColumns.map(\.id),
-                        showsDisplayTitleColumn: containsColumn("display", in: tableColumns),
-                        showsTimeColumn: containsColumn("time", in: tableColumns),
-                        showsLanguageColumn: containsColumn("language", in: tableColumns),
+                        columns: .init(tableColumns),
                         showsCueGroup: appliedShowCueGroup
                             ?? (allowsTableResponse && settingsStore.showCueGroup),
                         scrollResetToken: tableScrollResetToken,
                         scrollTargetRow: tableScrollTargetRow,
                         onVisibleRowsChange: hydrateVisibleRows,
-                        isSelectionMode: isSelectionMode,
-                        isRowSelected: { rowSelection.isSelected($0, rowCount: snapshot.totalRowCount) },
-                        selectionHeaderState: rowSelection.headerState(
-                            rowCount: snapshot.totalRowCount,
-                            unselectableRows: snapshot.unavailableRows
+                        selection: .init(
+                            isSelectionMode: isSelectionMode,
+                            isRowSelected: { rowSelection.isSelected($0, rowCount: snapshot.totalRowCount) },
+                            headerState: rowSelection.headerState(
+                                rowCount: snapshot.totalRowCount,
+                                unselectableRows: snapshot.unavailableRows
+                            ),
+                            onToggleRow: toggleRowSelection,
+                            onShiftRow: shiftSelectRow,
+                            onToggleAll: toggleAllRowSelection,
+                            overlayAnchor: selectionOverlayAnchor
                         ),
-                        onToggleRowSelection: toggleRowSelection,
-                        onShiftRowSelection: shiftSelectRow,
-                        onToggleAllSelection: toggleAllRowSelection,
-                        selectionOverlayAnchor: selectionOverlayAnchor,
                         allResultsTextCopyRowCount: textCopySource?.resultRowCount,
                         loadRowsForTextCopy: { range in
                             guard let textCopySource else { return nil }
                             return await loadRowsForTextCopy(range: range, source: textCopySource)
                         },
-                        onPlay: play,
-                        rowActionDestinations: rowActionDestinations,
-                        onSaveExcerpt: saveExcerpt,
-                        onCreateExcerptList: createExcerptList,
-                        isCueInLibrary: { appState.isCueInLibrary($0) },
-                        onToast: { appState.toast.show($0) },
+                        actions: .init(
+                            onPlay: play,
+                            rowActionDestinations: rowActionDestinations,
+                            onSaveExcerpt: saveExcerpt,
+                            onCreateExcerptList: createExcerptList,
+                            isCueInLibrary: { appState.isCueInLibrary($0) },
+                            onToast: { appState.toast.show($0) }
+                        ),
                         showsHeader: workbenchSearchShowsTableHeader(
                             showsSearchEmptyHint: showsSearchEmptyHint,
                             rowCount: snapshot.totalRowCount
@@ -275,14 +272,6 @@ struct WorkbenchSearchView: View {
                 appliedValue: $appliedShowCueGroup
             )
         )
-    }
-
-    private func containsColumn(_ id: String, in tableColumns: [WorkbenchTableColumn]) -> Bool {
-        tableColumns.contains { $0.id == id }
-    }
-
-    private func columnTitle(_ id: String, in tableColumns: [WorkbenchTableColumn], fallback: String) -> String {
-        tableColumns.first { $0.id == id }?.title ?? fallback
     }
 
     private var showsSearchEmptyHint: Bool {

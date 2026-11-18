@@ -242,12 +242,8 @@ final class SubtitleTableHeaderTextOverlayView: NSView {
 final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
     weak var coordinator: SubtitleTableView.Coordinator?
 
-    private var indexHeaderHost: NSHostingView<AnyView>?
-    private var dateAddedHeaderHost: NSHostingView<AnyView>?
-    private var nameHeaderHost: NSHostingView<AnyView>?
-    private var timeHeaderHost: NSHostingView<AnyView>?
-    private var cuesHeaderHost: NSHostingView<AnyView>?
-    private var languageHeaderHost: NSHostingView<AnyView>?
+    private var indexHeaderHost: SubtitleTablePageChromeHostingView?
+    private let textLayout = SubtitleTextLayout(maximumNumberOfLines: 1)
     private var textInteractionOverlay: SubtitleTableHeaderTextOverlayView?
     private var lastHeaderLayout: SubtitleTableColumnLayout?
 
@@ -479,6 +475,7 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
             ).setFill()
             dirtyRect.intersection(bounds).fill()
             coordinator?.drawHeaderTextSelectionBackground(in: dirtyRect)
+            drawColumnTitles(in: dirtyRect)
             WorkbenchRedesignColors.NS.borderDivider.setStroke()
             let path = NSBezierPath()
             path.move(to: NSPoint(x: bounds.minX, y: bounds.maxY - 0.5))
@@ -487,6 +484,53 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
             path.stroke()
             NSGraphicsContext.restoreGraphicsState()
         }
+    }
+
+    private func drawColumnTitles(in dirtyRect: NSRect) {
+        guard bounds.width > 0, bounds.height > 0 else { return }
+        let layout = currentHeaderLayout()
+        let isEnabled = coordinator?.isEnabled ?? true
+        if !showsSelectionHeaderCheckbox, layout.indexRect.intersects(dirtyRect) {
+            drawHeaderTitle(
+                "#",
+                in: layout.indexRect,
+                isEnabled: isEnabled,
+                alignment: .center
+            )
+        }
+        guard let coordinator else { return }
+        for columnID in coordinator.visibleTextColumnOrder() {
+            guard let cellRect = layout.rect(for: columnID),
+                  cellRect.intersects(dirtyRect)
+            else {
+                continue
+            }
+            drawHeaderTitle(
+                coordinator.headerTitle(for: columnID),
+                in: cellRect,
+                isEnabled: isEnabled,
+                alignment: .left
+            )
+        }
+    }
+
+    private func drawHeaderTitle(
+        _ title: String,
+        in cellRect: CGRect,
+        isEnabled: Bool,
+        alignment: NSTextAlignment
+    ) {
+        guard !title.isEmpty, cellRect.width > 0, cellRect.height > 0 else { return }
+        let fragment = textLayout.headerFragment(
+            title: title,
+            in: cellRect,
+            isEnabled: isEnabled,
+            alignment: alignment
+        )
+        NSGraphicsContext.saveGraphicsState()
+        NSBezierPath.clip(cellRect)
+        textLayout.draw(at: fragment.origin)
+        NSGraphicsContext.restoreGraphicsState()
     }
 
     override func layout() {
@@ -500,54 +544,24 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
 
         let layout = currentHeaderLayout()
         refreshIndexHeaderHost(layout: layout)
-        if let dateAddedRect = layout.dateAddedRect {
-            updateHeaderHost(&dateAddedHeaderHost, title: coordinator?.dateAddedHeaderForRendering() ?? L("table.column.date_added"), frame: dateAddedRect)
-        } else {
-            dateAddedHeaderHost?.isHidden = true
-        }
-        if coordinator?.showsDisplayTitleColumnForRendering() ?? true {
-            updateHeaderHost(&nameHeaderHost, title: coordinator?.displayTitleHeaderForRendering() ?? L("table.column.name"), frame: layout.nameRect)
-        } else {
-            nameHeaderHost?.isHidden = true
-        }
-        if let timeRect = layout.timeRect {
-            updateHeaderHost(&timeHeaderHost, title: coordinator?.timeHeaderForRendering() ?? L("table.column.time_range"), frame: timeRect)
-        } else {
-            timeHeaderHost?.isHidden = true
-        }
-        updateHeaderHost(&cuesHeaderHost, title: coordinator?.cuesHeaderForRendering() ?? L("table.column.cues"), frame: layout.cuesRect)
 
-        if let languageRect = layout.languageRect {
-            updateHeaderHost(&languageHeaderHost, title: coordinator?.languageHeaderForRendering() ?? L("table.column.language"), frame: languageRect)
-        } else {
-            languageHeaderHost?.isHidden = true
-        }
-
-        updateHeaderKeyViewBridge()
-        if coordinator?.isSelectionModeForRendering() == true {
+        if coordinator?.isSelectionMode == true {
             textInteractionOverlay?.isHidden = true
         } else {
             ensureTextInteractionOverlay()
         }
         lastHeaderLayout = layout
+        needsDisplay = true
     }
 
     func refreshHeaderFramesForHorizontalScroll() {
         let layout = currentHeaderLayout()
-        updateHeaderFrame(
-            &indexHeaderHost,
-            frame: layout.indexRect
-        )
-        updateHeaderFrame(&dateAddedHeaderHost, frame: layout.dateAddedRect)
-        updateHeaderFrame(
-            &nameHeaderHost,
-            frame: coordinator?.showsDisplayTitleColumnForRendering() ?? true
-                ? layout.nameRect
-                : nil
-        )
-        updateHeaderFrame(&timeHeaderHost, frame: layout.timeRect)
-        updateHeaderFrame(&cuesHeaderHost, frame: layout.cuesRect)
-        updateHeaderFrame(&languageHeaderHost, frame: layout.languageRect)
+        if showsSelectionHeaderCheckbox {
+            indexHeaderHost?.frame = layout.indexRect
+            indexHeaderHost?.isHidden = false
+        } else {
+            indexHeaderHost?.isHidden = true
+        }
         needsDisplay = true
         lastHeaderLayout = layout
     }
@@ -577,7 +591,7 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
     }
 
     private var showsSelectionHeaderCheckbox: Bool {
-        coordinator?.isSelectionModeForRendering() == true
+        coordinator?.isSelectionMode == true
             || ((isHeaderHovered || coordinator?.isHeaderCheckboxAccessibilityFocused == true)
                 && coordinator?.canToggleSelectionForRendering() == true)
     }
@@ -644,36 +658,17 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
     private func refreshIndexHeaderHost(layout: SubtitleTableColumnLayout? = nil) {
         let currentLayout = layout ?? currentHeaderLayout()
         if showsSelectionHeaderCheckbox {
-            updateSelectionHeaderHost(&indexHeaderHost, frame: currentLayout.indexRect)
+            updateSelectionHeaderHost(frame: currentLayout.indexRect)
         } else {
-            updateHeaderHost(
-                &indexHeaderHost,
-                title: "#",
-                frame: currentLayout.indexRect,
-                alignment: .center
-            )
+            indexHeaderHost?.isHidden = true
         }
+        needsDisplay = true
     }
 
-    private func updateHeaderFrame(
-        _ hostVar: inout NSHostingView<AnyView>?,
-        frame: CGRect?
-    ) {
-        guard let frame else {
-            hostVar?.isHidden = true
-            return
-        }
-        hostVar?.frame = frame
-        hostVar?.isHidden = false
-    }
-
-    private func updateSelectionHeaderHost(
-        _ hostVar: inout NSHostingView<AnyView>?,
-        frame: CGRect
-    ) {
+    private func updateSelectionHeaderHost(frame: CGRect) {
         guard let coordinator else { return }
         let checkboxView = WorkbenchCheckboxButton(
-            state: coordinator.selectionHeaderStateForRendering(),
+            state: coordinator.selection.headerState,
             isEnabled: coordinator.canToggleSelectionForRendering(),
             isFocused: coordinator.isHeaderCheckboxAccessibilityFocused,
             action: { [weak self] in
@@ -687,93 +682,21 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
             workbenchAccessibility: coordinator.workbenchAccessibility
         )
 
-        if let host = hostVar as? SubtitleTablePageChromeHostingView {
+        if let host = indexHeaderHost {
             host.coordinator = coordinator
             host.rootView = anyView
             host.frame = frame
             host.isHidden = false
         } else {
-            hostVar?.removeFromSuperview()
             let host = SubtitleTablePageChromeHostingView(rootView: anyView)
             host.coordinator = coordinator
             host.wantsLayer = true
             host.layer?.masksToBounds = false
             addSubview(host)
-            hostVar = host
+            indexHeaderHost = host
             host.frame = frame
             host.isHidden = false
         }
-    }
-
-    private func updateHeaderHost(
-        _ hostVar: inout NSHostingView<AnyView>?,
-        title: String,
-        frame: CGRect,
-        alignment: Alignment = .leading
-    ) {
-        guard let coordinator else { return }
-        let isEnabled = coordinator.isEnabled
-
-        let cellView = SubtitleTableHeaderCellView(
-            title: title,
-            isEnabled: isEnabled,
-            columnRect: frame,
-            alignment: alignment
-        )
-
-        let anyView = InterfaceLayerHosting.bridgedRootView(
-            AnyView(cellView),
-            layers: coordinator.interfaceLayers,
-            context: coordinator.interfaceLayerContext
-        )
-
-        if let host = hostVar, !(host is SubtitleTablePageChromeHostingView) {
-            host.rootView = anyView
-            host.frame = frame
-            host.isHidden = false
-        } else {
-            hostVar?.removeFromSuperview()
-            let host = CueSeekerHostingView(rootView: anyView)
-            host.wantsLayer = true
-            host.layer?.masksToBounds = false
-            addSubview(host)
-            hostVar = host
-            host.frame = frame
-            host.isHidden = false
-        }
-    }
-
-    func isLastInteractiveHeaderResponder(_ responder: NSResponder?) -> Bool {
-        guard let host = lastInteractiveHeaderHost(), let responderView = responder as? NSView else {
-            return false
-        }
-        return responderView === host || responderView.isDescendant(of: host)
-    }
-
-    private func updateHeaderKeyViewBridge() {
-        guard let lastHost = lastInteractiveHeaderHost(), let documentView = coordinator?.documentViewForKeyboardFocusBridge() else {
-            return
-        }
-        lastHost.nextKeyView = documentView
-    }
-
-    private func lastInteractiveHeaderHost() -> NSView? {
-        if let languageHeaderHost, !languageHeaderHost.isHidden {
-            return languageHeaderHost
-        }
-        if let cuesHeaderHost, !cuesHeaderHost.isHidden {
-            return cuesHeaderHost
-        }
-        if let timeHeaderHost, !timeHeaderHost.isHidden {
-            return timeHeaderHost
-        }
-        if let nameHeaderHost, !nameHeaderHost.isHidden {
-            return nameHeaderHost
-        }
-        if let dateAddedHeaderHost, !dateAddedHeaderHost.isHidden {
-            return dateAddedHeaderHost
-        }
-        return nil
     }
 
     override func viewDidChangeEffectiveAppearance() {
@@ -796,7 +719,6 @@ final class SubtitleVirtualTableDocumentView: NSView, PointerShapeProviding {
     }
 
     override func resignFirstResponder() -> Bool {
-        coordinator?.clearFocusedCheckbox()
         coordinator?.cancelPendingTextInteraction()
         return super.resignFirstResponder()
     }
@@ -856,7 +778,6 @@ final class SubtitleVirtualTableDocumentView: NSView, PointerShapeProviding {
         ) == true {
             return
         }
-        coordinator?.clearFocusedCheckbox()
         super.mouseDown(with: event)
     }
 
@@ -879,13 +800,6 @@ final class SubtitleVirtualTableDocumentView: NSView, PointerShapeProviding {
             return
         }
         super.rightMouseDown(with: event)
-    }
-
-    override func keyDown(with event: NSEvent) {
-        if coordinator?.handleKeyDown(event) == true {
-            return
-        }
-        super.keyDown(with: event)
     }
 
     @IBAction func copy(_ sender: Any?) {
@@ -1017,112 +931,5 @@ final class SubtitleTablePageChromeHostingView: CueSeekerHostingView<AnyView> {
             return
         }
         scrollView?.scrollWheel(with: event)
-    }
-}
-
-// MARK: - Header Cell View
-
-struct SubtitleTableHeaderCellView: View {
-    let title: String
-    let isEnabled: Bool
-    let columnRect: CGRect
-    var alignment: Alignment = .leading
-
-    var body: some View {
-        SubtitleTableHeaderTextRepresentable(
-            title: title,
-            isEnabled: isEnabled,
-            alignment: alignment
-        )
-        .frame(width: columnRect.width, height: columnRect.height)
-        .accessibilityLabel(title)
-    }
-}
-
-private struct SubtitleTableHeaderTextRepresentable: NSViewRepresentable {
-    let title: String
-    let isEnabled: Bool
-    let alignment: Alignment
-
-    func makeNSView(context _: Context) -> SubtitleTableHeaderTextNSView {
-        let view = SubtitleTableHeaderTextNSView()
-        update(view)
-        return view
-    }
-
-    func updateNSView(_ nsView: SubtitleTableHeaderTextNSView, context _: Context) {
-        update(nsView)
-    }
-
-    private func update(_ view: SubtitleTableHeaderTextNSView) {
-        view.configure(
-            title: title,
-            isEnabled: isEnabled,
-            alignment: alignment
-        )
-    }
-}
-
-@MainActor
-private final class SubtitleTableHeaderTextNSView: NSView {
-    private let textLayout = SubtitleTextLayout(maximumNumberOfLines: 1)
-    private var title: String = ""
-    private var isEnabled: Bool = true
-    private var alignment: Alignment = .leading
-
-    override var isFlipped: Bool { true }
-    override var isOpaque: Bool { false }
-
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        nil
-    }
-
-    func configure(title: String, isEnabled: Bool, alignment: Alignment) {
-        guard self.title != title
-                || self.isEnabled != isEnabled
-                || self.alignment != alignment
-        else {
-            return
-        }
-        self.title = title
-        self.isEnabled = isEnabled
-        self.alignment = alignment
-        needsDisplay = true
-    }
-
-    override func setFrameSize(_ newSize: NSSize) {
-        let oldSize = frame.size
-        super.setFrameSize(newSize)
-        if oldSize != newSize {
-            needsDisplay = true
-        }
-    }
-
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        needsDisplay = true
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        guard !title.isEmpty, bounds.width > 0, bounds.height > 0 else { return }
-        effectiveAppearance.performAsCurrentDrawingAppearance {
-            let horizontalPadding = alignment == .center
-                ? 0
-                : WorkbenchControlMetrics.redesignPaddingHeaderTriggerX
-            let width = max(1, bounds.width - 2 * horizontalPadding)
-            let nsAlignment: NSTextAlignment = alignment == .center ? .center : .left
-            let attributed = SubtitleTableText.header(
-                title,
-                isEnabled: isEnabled,
-                alignment: nsAlignment
-            )
-            textLayout.update(attributedString: attributed, width: width)
-            let centerYOffset = textLayout.firstLineCenterYOffset ?? (textLayout.usedHeight / 2)
-            let origin = CGPoint(
-                x: bounds.minX + horizontalPadding,
-                y: max(bounds.minY, bounds.midY - centerYOffset)
-            )
-            textLayout.draw(at: origin)
-        }
     }
 }

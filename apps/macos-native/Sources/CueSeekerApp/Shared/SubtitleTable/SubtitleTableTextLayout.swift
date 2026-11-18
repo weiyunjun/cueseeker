@@ -203,6 +203,107 @@ final class SubtitleTextLayout {
         layoutManager.ensureLayout(for: textContainer)
     }
 
+    func update(with fragment: SubtitleTableTextFragmentLayout) {
+        update(
+            attributedString: fragment.attributed,
+            width: fragment.width,
+            maximumNumberOfLines: fragment.maximumNumberOfLines
+        )
+    }
+
+    func updateBodyText(
+        _ text: String,
+        availableWidth: CGFloat,
+        role: SubtitleTableTextRole = .primaryContent,
+        foregroundColor: NSColor? = nil
+    ) {
+        update(
+            attributedString: SubtitleTableText.body(
+                text,
+                role: role,
+                foregroundColor: foregroundColor
+            ),
+            width: max(0, availableWidth)
+        )
+    }
+
+    func headerFragment(
+        title: String,
+        in cellRect: CGRect,
+        isEnabled: Bool = true,
+        alignment: NSTextAlignment = .left
+    ) -> SubtitleTableTextFragmentLayout {
+        let leading = alignment == .center
+            ? 0
+            : WorkbenchControlMetrics.redesignPaddingHeaderTriggerX
+        let width = max(1, cellRect.width - 2 * leading)
+        let attributed = SubtitleTableText.header(
+            title,
+            isEnabled: isEnabled,
+            alignment: alignment
+        )
+        update(
+            attributedString: attributed,
+            width: width,
+            maximumNumberOfLines: 1
+        )
+        let centerYOffset = firstLineCenterYOffset ?? (usedHeight / 2)
+        let origin = CGPoint(
+            x: cellRect.minX + leading,
+            y: max(cellRect.minY, cellRect.midY - centerYOffset)
+        )
+        let clipWidth = alignment == .center
+            ? max(0, cellRect.width)
+            : max(0, min(attributed.size().width, cellRect.maxX - leading - origin.x))
+        return SubtitleTableTextFragmentLayout(
+            attributed: attributed,
+            origin: origin,
+            width: width,
+            clipRect: CGRect(
+                x: origin.x,
+                y: cellRect.minY,
+                width: clipWidth,
+                height: cellRect.height
+            ),
+            logicalUTF16Range: NSRange(
+                location: 0,
+                length: (title as NSString).length
+            ),
+            maximumNumberOfLines: 1
+        )
+    }
+
+    func bodyFragment(
+        _ text: String,
+        in rect: CGRect,
+        leading: CGFloat = SubtitleTableMetrics.cellLeading,
+        trailing: CGFloat,
+        role: SubtitleTableTextRole = .primaryContent,
+        foregroundColor: NSColor? = nil
+    ) -> SubtitleTableTextFragmentLayout {
+        let attributed = SubtitleTableText.body(
+            text,
+            role: role,
+            foregroundColor: foregroundColor
+        )
+        let width = max(0, rect.width - leading - trailing)
+        update(attributedString: attributed, width: width)
+        let origin = CGPoint(
+            x: rect.minX + leading,
+            y: rect.minY + max(0, (rect.height - usedHeight) / 2)
+        )
+        return SubtitleTableTextFragmentLayout(
+            attributed: attributed,
+            origin: origin,
+            width: width,
+            clipRect: rect,
+            logicalUTF16Range: NSRange(
+                location: 0,
+                length: (text as NSString).length
+            )
+        )
+    }
+
     var usedHeight: CGFloat {
         ceil(layoutManager.usedRect(for: textContainer).height)
     }
@@ -343,6 +444,43 @@ final class SubtitleTextLayout {
 
     func usedRects(at origin: CGPoint) -> [CGRect] {
         lineUsedRects(at: origin)
+    }
+
+    func usedRects(for fragments: [SubtitleTableTextFragmentLayout]) -> [CGRect] {
+        fragments.flatMap { fragment -> [CGRect] in
+            update(with: fragment)
+            return usedRects(at: fragment.origin)
+        }
+    }
+
+    func clippedUsedRects(
+        for fragments: [SubtitleTableTextFragmentLayout],
+        in visibleRect: CGRect
+    ) -> [CGRect] {
+        fragments.flatMap { fragment -> [CGRect] in
+            update(with: fragment)
+            return usedRects(at: fragment.origin).compactMap { rect in
+                let clipped = rect.intersection(fragment.clipRect).intersection(visibleRect)
+                return clipped.isNull || clipped.width <= 0 || clipped.height <= 0
+                    ? nil
+                    : clipped
+            }
+        }
+    }
+
+    func bounds(for fragment: SubtitleTableTextFragmentLayout) -> CGRect {
+        update(with: fragment)
+        return (unionUsedRect(at: fragment.origin) ?? CGRect(origin: fragment.origin, size: .zero))
+            .intersection(fragment.clipRect)
+    }
+
+    func containsText(
+        in fragment: SubtitleTableTextFragmentLayout,
+        at point: CGPoint
+    ) -> Bool {
+        guard fragment.clipRect.contains(point) else { return false }
+        update(with: fragment)
+        return containsText(at: point, origin: fragment.origin)
     }
 
     func unionUsedRect(at origin: CGPoint) -> CGRect? {

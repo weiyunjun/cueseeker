@@ -12,55 +12,37 @@ extension SubtitleTableView.Coordinator {
         else {
             return false
         }
-        // While a destination submenu is open it owns the arrow keys;
+        // While a destination submenu is open it owns navigation;
         // otherwise the parent menu does.
         let isSubmenuOpen = rowActionSubmenuState.openParent != nil
         // Every arrow and Enter belongs to the open menu, whether or not
         // it has anywhere to move: nothing outside the menu may respond.
         switch keyCode {
-        case MenuGate.tabKeyCode:
-            _ = isSubmenuOpen
-                ? rowActionDestinationHighlight.moveAccessibility(forward: true)
-                : rowActionHighlight.moveAccessibility(forward: true)
-            return true
-        case MenuGate.shiftTabKeyCode:
-            _ = isSubmenuOpen
-                ? rowActionDestinationHighlight.moveAccessibility(forward: false)
-                : rowActionHighlight.moveAccessibility(forward: false)
-            return true
-        case 53:
-            if isSubmenuOpen {
-                _ = rowActionSubmenuState.closeSubmenu()
-                return true
-            }
-            if rowActionHighlight.clearAccessibility() {
-                return true
-            }
-            dismissMenu()
-            return true
-        case 126:
-            _ = isSubmenuOpen
-                ? rowActionDestinationHighlight.moveHighlight(by: -1)
-                : rowActionHighlight.moveHighlight(by: -1)
-            return true
-        case 125:
-            _ = isSubmenuOpen
-                ? rowActionDestinationHighlight.moveHighlight(by: 1)
-                : rowActionHighlight.moveHighlight(by: 1)
-            return true
         case 124:
             _ = openHighlightedRowActionSubmenu()
             return true
         case 123:
             _ = rowActionSubmenuState.closeSubmenu()
             return true
-        case 36, 76, 49:
-            _ = isSubmenuOpen
-                ? activateHighlightedRowActionDestination()
-                : activateHighlightedRowAction()
-            return true
         default:
-            return false
+            let activeHighlight = isSubmenuOpen
+                ? rowActionDestinationHighlight
+                : rowActionHighlight
+            return activeHighlight.handleStandardMenuKey(
+                keyCode: keyCode,
+                onActivate: {
+                    _ = isSubmenuOpen
+                        ? activateHighlightedRowActionDestination()
+                        : activateHighlightedRowAction()
+                },
+                onDismiss: {
+                    if isSubmenuOpen {
+                        _ = rowActionSubmenuState.closeSubmenu()
+                    } else {
+                        dismissMenu()
+                    }
+                }
+            )
         }
     }
 
@@ -288,9 +270,9 @@ extension SubtitleTableView.Coordinator {
             ),
             allPositions: activeRowActionMenuModel.allActionPositions
         )
-        let menuView = { [rowActionHighlight, rowActionMenuStyle, showsCueGroup] (maximumHeight: CGFloat) in
+        let menuView = { [rowActionHighlight, menuStyle = actions.rowActionMenuStyle, showsCueGroup] (maximumHeight: CGFloat) in
             RowActionMenu(
-                style: rowActionMenuStyle,
+                style: menuStyle,
                 showsCueGroup: showsCueGroup,
                 canOpenFolder: canOpenFolder,
                 disabledActions: disabledActions,
@@ -353,7 +335,7 @@ extension SubtitleTableView.Coordinator {
 
     var activeRowActionMenuModel: SubtitleTableRowActionMenuModel {
         SubtitleTableRowActionMenuModel(
-            style: rowActionMenuStyle,
+            style: actions.rowActionMenuStyle,
             showsCueGroup: showsCueGroup
         )
     }
@@ -396,16 +378,17 @@ extension SubtitleTableView.Coordinator {
         else {
             return false
         }
-        if position == rowActionDestinations.count {
+        let destinations = actions.rowActionDestinations
+        if position == destinations.count {
             performActiveRowMenuCreateListAction(openParent)
             return true
         }
-        guard rowActionDestinations.indices.contains(position) else {
+        guard destinations.indices.contains(position) else {
             return false
         }
         performActiveRowMenuDestinationAction(
             openParent,
-            destinationID: rowActionDestinations[position].id
+            destinationID: destinations[position].id
         )
         return true
     }
@@ -422,18 +405,19 @@ extension SubtitleTableView.Coordinator {
         else {
             return
         }
+        let destinations = actions.rowActionDestinations
         if !rowActionDestinationHighlight.isOpen {
             rowActionDestinationHighlight.open(
                 selectablePositions: ExcerptDestinationMenu
                     .selectablePositions(
-                        destinationCount: rowActionDestinations.count
+                        destinationCount: destinations.count
                     ),
                 initiallySuppressed: true
             )
         }
-        let submenuView = { [rowActionDestinationHighlight, rowActionDestinations] (maximumHeight: CGFloat) in
+        let submenuView = { [rowActionDestinationHighlight, destinations] (maximumHeight: CGFloat) in
             RowActionDestinationSubmenu(
-                destinations: rowActionDestinations,
+                destinations: destinations,
                 submenuState: submenuState,
                 highlight: rowActionDestinationHighlight,
                 maximumHeight: maximumHeight,
@@ -660,7 +644,7 @@ extension SubtitleTableView.Coordinator {
         else {
             return
         }
-        onPlay(model)
+        actions.onPlay(model)
     }
 
     func performActiveRowMenuAction(
@@ -684,19 +668,19 @@ extension SubtitleTableView.Coordinator {
         dismissMenu()
         switch action {
         case .saveToExcerpt:
-            onSaveExcerpt(target, destinationID)
+            actions.onSaveExcerpt(target, destinationID)
         case .moveToList:
-            if let cueID = target.primaryCueID, let isCueInLibrary, !isCueInLibrary(cueID) {
-                onToast?(TableToastRequest.cueNotInLibrary)
+            if let cueID = target.primaryCueID, let isCueInLibrary = actions.isCueInLibrary, !isCueInLibrary(cueID) {
+                actions.onToast?(TableToastRequest.cueNotInLibrary)
                 return
             }
-            onMoveExcerpt(target, destinationID)
+            actions.onMoveExcerpt(target, destinationID)
         case .duplicateToList:
-            if let cueID = target.primaryCueID, let isCueInLibrary, !isCueInLibrary(cueID) {
-                onToast?(TableToastRequest.cueNotInLibrary)
+            if let cueID = target.primaryCueID, let isCueInLibrary = actions.isCueInLibrary, !isCueInLibrary(cueID) {
+                actions.onToast?(TableToastRequest.cueNotInLibrary)
                 return
             }
-            onDuplicateExcerpt(target, destinationID)
+            actions.onDuplicateExcerpt(target, destinationID)
         default:
             break
         }
@@ -713,12 +697,12 @@ extension SubtitleTableView.Coordinator {
         }
         dismissMenu()
         if action == .moveToList || action == .duplicateToList {
-            if let cueID = target.primaryCueID, let isCueInLibrary, !isCueInLibrary(cueID) {
-                onToast?(TableToastRequest.cueNotInLibrary)
+            if let cueID = target.primaryCueID, let isCueInLibrary = actions.isCueInLibrary, !isCueInLibrary(cueID) {
+                actions.onToast?(TableToastRequest.cueNotInLibrary)
                 return
             }
         }
-        onCreateExcerptList(target, action)
+        actions.onCreateExcerptList(target, action)
     }
 
     func performRowAction(_ action: SubtitleTableRowAction, row: Int) {
@@ -735,7 +719,7 @@ extension SubtitleTableView.Coordinator {
         }
         switch action {
         case .play:
-            onPlay(target)
+            actions.onPlay(target)
         case .openSubtitleFolder:
             openSubtitleFile(target: target)
         case .copyCueText:
@@ -749,7 +733,7 @@ extension SubtitleTableView.Coordinator {
         case .saveToExcerpt, .moveToList, .duplicateToList:
             break
         case .removeExcerpt:
-            onRemoveExcerpt(target)
+            actions.onRemoveExcerpt(target)
         }
     }
 
@@ -773,13 +757,13 @@ extension SubtitleTableView.Coordinator {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.setString(target.primaryCueText, forType: .string)
-        onToast?(TableToastRequest.copyCueText)
+        actions.onToast?(TableToastRequest.copyCueText)
     }
 
     func copyDeepLink(target: SubtitleTableRow) {
         guard let cueID = target.primaryCueID else { return }
-        if let isCueInLibrary, !isCueInLibrary(cueID) {
-            onToast?(TableToastRequest.cueNotInLibrary)
+        if let isCueInLibrary = actions.isCueInLibrary, !isCueInLibrary(cueID) {
+            actions.onToast?(TableToastRequest.cueNotInLibrary)
             return
         }
         _ = CueClipboard.copyDeepLink(
@@ -787,7 +771,7 @@ extension SubtitleTableView.Coordinator {
             cueID: cueID,
             to: .general
         )
-        onToast?(TableToastRequest.copyDeepLink)
+        actions.onToast?(TableToastRequest.copyDeepLink)
     }
 
     func copyCueGroup(_ row: Int) {
@@ -799,7 +783,7 @@ extension SubtitleTableView.Coordinator {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.setString(target.cueGroupCopyText, forType: .string)
-        onToast?(TableToastRequest.copyCueGroupText)
+        actions.onToast?(TableToastRequest.copyCueGroupText)
     }
 
     func copyCellText(row: Int, columnID: String) {
@@ -812,7 +796,7 @@ extension SubtitleTableView.Coordinator {
         pasteboard.clearContents()
         pasteboard.setString(text(for: columnID, model: target), forType: .string)
         if columnID == "time" {
-            onToast?(TableToastRequest.copyTimeRange)
+            actions.onToast?(TableToastRequest.copyTimeRange)
         }
     }
 
@@ -828,6 +812,6 @@ extension SubtitleTableView.Coordinator {
     func openSubtitleFile(target: SubtitleTableRow) {
         let path = target.subtitlePath.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !path.isEmpty else { return }
-        onOpenSubtitleFile(path)
+        actions.onOpenSubtitleFile(path)
     }
 }

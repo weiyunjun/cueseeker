@@ -36,6 +36,79 @@ enum SubtitleTableActiveTextDragState {
 }
 
 struct SubtitleTableView: NSViewRepresentable {
+    struct Columns: Equatable {
+        var dateAddedHeader = L("table.column.date_added")
+        var displayTitleHeader = L("table.column.name")
+        var timeHeader = L("table.column.time_range")
+        var cuesHeader = L("table.column.cues")
+        var languageHeader = L("table.column.language")
+        var columnOrder: [String] = []
+        var showsDateAddedColumn = false
+        var showsDisplayTitleColumn = true
+        var showsTimeColumn = false
+        var showsLanguageColumn = false
+
+        func hasLayoutChange(from other: Self) -> Bool {
+            columnOrder != other.columnOrder
+                || showsDateAddedColumn != other.showsDateAddedColumn
+                || showsDisplayTitleColumn != other.showsDisplayTitleColumn
+                || showsTimeColumn != other.showsTimeColumn
+                || showsLanguageColumn != other.showsLanguageColumn
+        }
+
+        func hasHeaderTitleChange(from other: Self) -> Bool {
+            dateAddedHeader != other.dateAddedHeader
+                || displayTitleHeader != other.displayTitleHeader
+                || timeHeader != other.timeHeader
+                || cuesHeader != other.cuesHeader
+                || languageHeader != other.languageHeader
+        }
+    }
+
+    struct Selection {
+        var isSelectionMode = false
+        var isRowSelected: (Int) -> Bool = { _ in false }
+        var headerState: WorkbenchCheckboxState = .unchecked
+        var onToggleRow: (Int) -> Void = { _ in }
+        var onShiftRow: (Int) -> Void = { _ in }
+        var onToggleAll: () -> Void = {}
+        /// The Selection Action Overlay's probe, so the pointer stops changing the
+        /// table's Hover once it moves onto the Overlay.
+        var overlayAnchor: MenuAnchorHandle?
+    }
+
+    struct Actions {
+        var onPlay: (SubtitleTableRow) -> Void
+        var onOpenSubtitleFile: (String) -> Void = { path in
+            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+        }
+        var rowActionMenuStyle: SubtitleTableRowActionMenuStyle = .search
+        var rowActionDestinations: [SubtitleTableRowActionDestination] = []
+        var onSaveExcerpt: (SubtitleTableRow, Int64) -> Void = { _, _ in }
+        var onMoveExcerpt: (SubtitleTableRow, Int64) -> Void = { _, _ in }
+        var onDuplicateExcerpt: (SubtitleTableRow, Int64) -> Void = { _, _ in }
+        var onCreateExcerptList: (SubtitleTableRow, SubtitleTableRowAction) -> Void = { _, _ in }
+        var onRemoveExcerpt: (SubtitleTableRow) -> Void = { _ in }
+        var isCueInLibrary: ((Int64) -> Bool)? = nil
+        var onToast: ((ToastRequest) -> Void)? = nil
+    }
+
+    fileprivate struct Configuration {
+        var tableName: String
+        var rowCount: Int
+        var rowProvider: (Int) -> SubtitleTableRow?
+        var rowsVersion: Int
+        var columns: Columns
+        var showsCueGroup: Bool
+        var scrollResetToken: Int
+        var scrollTargetRow: Int?
+        var onVisibleRowsChange: (Range<Int>) -> Void
+        var selection: Selection
+        var allResultsTextCopyRowCount: Int
+        var loadRowsForTextCopy: SubtitleTableTextCopyRowLoader?
+        var actions: Actions
+    }
+
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.isWorkbenchPageCovered) var isWorkbenchPageCovered
     @Environment(\.interfaceLayers) private var interfaceLayers
@@ -46,90 +119,40 @@ struct SubtitleTableView: NSViewRepresentable {
     var rowProvider: (Int) -> SubtitleTableRow?
     var rowsVersion: Int
     var rowsUpdate: TableSandboxRowsUpdate
-    var dateAddedHeader = L("table.column.date_added")
-    var displayTitleHeader = L("table.column.name")
-    var timeHeader = L("table.column.time_range")
-    var cuesHeader = L("table.column.cues")
-    var languageHeader = L("table.column.language")
-    var columnOrder: [String] = []
-    var showsDateAddedColumn = false
-    var showsDisplayTitleColumn = true
-    var showsTimeColumn = false
-    var showsLanguageColumn = false
+    var columns: Columns
     var showsCueGroup = false
     var scrollResetToken = 0
     var scrollTargetRow: Int?
     var onVisibleRowsChange: (Range<Int>) -> Void = { _ in }
-    var isSelectionMode = false
-    var isRowSelected: (Int) -> Bool = { _ in false }
-    var selectionHeaderState: WorkbenchCheckboxState = .unchecked
-    var onToggleRowSelection: (Int) -> Void = { _ in }
-    var onShiftRowSelection: (Int) -> Void = { _ in }
-    var onToggleAllSelection: () -> Void = {}
-    /// The Selection Action Overlay's probe, so the pointer stops changing the
-    /// table's Hover once it moves onto the Overlay.
-    var selectionOverlayAnchor: MenuAnchorHandle?
+    var selection = Selection()
     var allResultsTextCopyRowCount: Int?
     var loadRowsForTextCopy: SubtitleTableTextCopyRowLoader?
-    var onPlay: (SubtitleTableRow) -> Void
-    var onOpenSubtitleFile: (String) -> Void = { path in
-        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
-    }
-    var rowActionMenuStyle: SubtitleTableRowActionMenuStyle = .search
-    var rowActionDestinations: [SubtitleTableRowActionDestination] = []
-    var onSaveExcerpt: (SubtitleTableRow, Int64) -> Void = { _, _ in }
-    var onMoveExcerpt: (SubtitleTableRow, Int64) -> Void = { _, _ in }
-    var onDuplicateExcerpt: (SubtitleTableRow, Int64) -> Void = { _, _ in }
-    var onCreateExcerptList: (SubtitleTableRow, SubtitleTableRowAction) -> Void
-        = { _, _ in }
-    var onRemoveExcerpt: (SubtitleTableRow) -> Void = { _ in }
-    var isCueInLibrary: ((Int64) -> Bool)? = nil
-    var onToast: ((ToastRequest) -> Void)? = nil
+    var actions: Actions
     var showsHeader: Bool = true
     var pageChrome: SubtitleTablePageChrome?
     @Environment(\.workbenchPageScrollbar) private var pageScrollbar
 
-    func makeCoordinator() -> Coordinator {
-        let coordinator = Coordinator(
+    private var coordinatorConfiguration: Configuration {
+        let safeRowCount = max(0, rowCount)
+        return Configuration(
             tableName: tableName,
-            rowCount: rowCount,
+            rowCount: safeRowCount,
             rowProvider: rowProvider,
             rowsVersion: rowsVersion,
-            dateAddedHeader: dateAddedHeader,
-            displayTitleHeader: displayTitleHeader,
-            timeHeader: timeHeader,
-            cuesHeader: cuesHeader,
-            languageHeader: languageHeader,
-            columnOrder: columnOrder,
-            showsDateAddedColumn: showsDateAddedColumn,
-            showsDisplayTitleColumn: showsDisplayTitleColumn,
-            showsTimeColumn: showsTimeColumn,
-            showsLanguageColumn: showsLanguageColumn,
+            columns: columns,
             showsCueGroup: showsCueGroup,
             scrollResetToken: scrollResetToken,
             scrollTargetRow: scrollTargetRow,
             onVisibleRowsChange: onVisibleRowsChange,
-            isSelectionMode: isSelectionMode,
-            isRowSelected: isRowSelected,
-            selectionHeaderState: selectionHeaderState,
-            onToggleRowSelection: onToggleRowSelection,
-            onShiftRowSelection: onShiftRowSelection,
-            onToggleAllSelection: onToggleAllSelection,
-            selectionOverlayAnchor: selectionOverlayAnchor,
-            allResultsTextCopyRowCount: allResultsTextCopyRowCount,
+            selection: selection,
+            allResultsTextCopyRowCount: max(0, allResultsTextCopyRowCount ?? safeRowCount),
             loadRowsForTextCopy: loadRowsForTextCopy,
-            onPlay: onPlay,
-            onOpenSubtitleFile: onOpenSubtitleFile,
-            rowActionMenuStyle: rowActionMenuStyle,
-            rowActionDestinations: rowActionDestinations,
-            onSaveExcerpt: onSaveExcerpt,
-            onMoveExcerpt: onMoveExcerpt,
-            onDuplicateExcerpt: onDuplicateExcerpt,
-            onCreateExcerptList: onCreateExcerptList,
-            onRemoveExcerpt: onRemoveExcerpt,
-            isCueInLibrary: isCueInLibrary,
-            onToast: onToast
+            actions: actions
         )
+    }
+
+    func makeCoordinator() -> Coordinator {
+        let coordinator = Coordinator(configuration: coordinatorConfiguration)
         coordinator.showsHeader = showsHeader
         return coordinator
     }
@@ -276,45 +299,8 @@ struct SubtitleTableView: NSViewRepresentable {
             hostView: nsView
         )
         context.coordinator.update(
-            tableName: tableName,
-            rowCount: rowCount,
-            rowProvider: rowProvider,
-            rowsVersion: rowsVersion,
-            rowsUpdate: rowsUpdate,
-            dateAddedHeader: dateAddedHeader,
-            displayTitleHeader: displayTitleHeader,
-            timeHeader: timeHeader,
-            cuesHeader: cuesHeader,
-            languageHeader: languageHeader,
-            columnOrder: columnOrder,
-            showsDateAddedColumn: showsDateAddedColumn,
-            showsDisplayTitleColumn: showsDisplayTitleColumn,
-            showsTimeColumn: showsTimeColumn,
-            showsLanguageColumn: showsLanguageColumn,
-            showsCueGroup: showsCueGroup,
-            scrollResetToken: scrollResetToken,
-            scrollTargetRow: scrollTargetRow,
-            onVisibleRowsChange: onVisibleRowsChange,
-            isSelectionMode: isSelectionMode,
-            isRowSelected: isRowSelected,
-            selectionHeaderState: selectionHeaderState,
-            onToggleRowSelection: onToggleRowSelection,
-            onShiftRowSelection: onShiftRowSelection,
-            onToggleAllSelection: onToggleAllSelection,
-            selectionOverlayAnchor: selectionOverlayAnchor,
-            allResultsTextCopyRowCount: allResultsTextCopyRowCount,
-            loadRowsForTextCopy: loadRowsForTextCopy,
-            onPlay: onPlay,
-            onOpenSubtitleFile: onOpenSubtitleFile,
-            rowActionMenuStyle: rowActionMenuStyle,
-            rowActionDestinations: rowActionDestinations,
-            onSaveExcerpt: onSaveExcerpt,
-            onMoveExcerpt: onMoveExcerpt,
-            onDuplicateExcerpt: onDuplicateExcerpt,
-            onCreateExcerptList: onCreateExcerptList,
-            onRemoveExcerpt: onRemoveExcerpt,
-            isCueInLibrary: isCueInLibrary,
-            onToast: onToast
+            configuration: coordinatorConfiguration,
+            rowsUpdate: rowsUpdate
         )
     }
 
@@ -335,52 +321,25 @@ struct SubtitleTableView: NSViewRepresentable {
 
     @MainActor
     final class Coordinator: NSObject, SubtitleTableExternalTextSelectionTarget {
-        var tableName: String
-        var rowCount: Int
-        var rowProvider: (Int) -> SubtitleTableRow?
-        var rowsVersion: Int
-        var dateAddedHeader: String
-        var displayTitleHeader: String
-        var timeHeader: String
-        var cuesHeader: String
-        var languageHeader: String
-        var columnOrder: [String]
-        var showsDateAddedColumn: Bool
-        var showsDisplayTitleColumn: Bool
-        var showsTimeColumn: Bool
-        var showsLanguageColumn: Bool
-        var showsCueGroup: Bool
-        var scrollResetToken: Int
-        var scrollTargetRow: Int?
-        var onVisibleRowsChange: (Range<Int>) -> Void
-        var isSelectionMode: Bool
-        var isRowSelected: (Int) -> Bool
-        var selectionHeaderState: WorkbenchCheckboxState
-        var onToggleRowSelection: (Int) -> Void
-        var onShiftRowSelection: (Int) -> Void
-        var onToggleAllSelection: () -> Void
-        var selectionOverlayAnchor: MenuAnchorHandle?
-        var allResultsTextCopyRowCount: Int
-        var loadRowsForTextCopy: SubtitleTableTextCopyRowLoader?
-        var onPlay: (SubtitleTableRow) -> Void
-        var onOpenSubtitleFile: (String) -> Void
-        var rowActionMenuStyle: SubtitleTableRowActionMenuStyle
-        var rowActionDestinations: [SubtitleTableRowActionDestination]
-        var onSaveExcerpt: (SubtitleTableRow, Int64) -> Void
-        var onMoveExcerpt: (SubtitleTableRow, Int64) -> Void
-        var onDuplicateExcerpt: (SubtitleTableRow, Int64) -> Void
-        var onCreateExcerptList:
-            (SubtitleTableRow, SubtitleTableRowAction) -> Void
-        var onRemoveExcerpt: (SubtitleTableRow) -> Void
-        var isCueInLibrary: ((Int64) -> Bool)?
-        var onToast: ((ToastRequest) -> Void)?
+        fileprivate var config: Configuration
+
+        var tableName: String { config.tableName }
+        var rowCount: Int { config.rowCount }
+        var rowProvider: (Int) -> SubtitleTableRow? { config.rowProvider }
+        var rowsVersion: Int { config.rowsVersion }
+        var columns: Columns { config.columns }
+        var showsCueGroup: Bool { config.showsCueGroup }
+        var selection: Selection { config.selection }
+        var isSelectionMode: Bool { config.selection.isSelectionMode }
+        var allResultsTextCopyRowCount: Int { config.allResultsTextCopyRowCount }
+        var loadRowsForTextCopy: SubtitleTableTextCopyRowLoader? { config.loadRowsForTextCopy }
+        var actions: Actions { config.actions }
 
         var isEnabled: Bool = true {
             didSet {
                 guard oldValue != isEnabled else { return }
                 if !isEnabled {
                     WorkbenchStaticTextSelectionCoordinator.shared.cancelExternalSelection(for: self)
-                    clearFocusedCheckbox()
                     cancelPendingTextInteraction()
                     updateHoveredColumnID(nil)
                     updateHoveredCueTextRow(nil)
@@ -438,7 +397,6 @@ struct SubtitleTableView: NSViewRepresentable {
         let rowActionHighlight = MenuHighlightModel()
         let rowActionDestinationHighlight = MenuHighlightModel()
         var pendingMenuReposition = false
-        nonisolated(unsafe) var keyboardFocusEventMonitor: Any?
         nonisolated(unsafe) var textCopyTask: Task<Void, Never>?
         nonisolated(unsafe) var textDragAutoScrollTimer: Timer?
 
@@ -524,7 +482,6 @@ struct SubtitleTableView: NSViewRepresentable {
         var hoveredCueStateRow: Int?
         var hoveredRowActionRow: Int?
         var pressedRowActionRow: Int?
-        var focusedCheckboxRow: Int?
         weak var workbenchAccessibility: WorkbenchAccessibilityCoordinator?
         var accessibilityFocusedTarget: WorkbenchAccessibilityTarget?
         var cueStateTooltipTargetID = UUID()
@@ -577,97 +534,14 @@ struct SubtitleTableView: NSViewRepresentable {
             let fragment: SubtitleTableTextFragmentLayout
         }
 
-        init(
-            tableName: String,
-            rowCount: Int,
-            rowProvider: @escaping (Int) -> SubtitleTableRow?,
-            rowsVersion: Int,
-            dateAddedHeader: String = L("table.column.date_added"),
-            displayTitleHeader: String = L("table.column.name"),
-            timeHeader: String = L("table.column.time_range"),
-            cuesHeader: String = L("table.column.cues"),
-            languageHeader: String = L("table.column.language"),
-            columnOrder: [String] = [],
-            showsDateAddedColumn: Bool = false,
-            showsDisplayTitleColumn: Bool = true,
-            showsTimeColumn: Bool = false,
-            showsLanguageColumn: Bool = false,
-            showsCueGroup: Bool = false,
-            scrollResetToken: Int = 0,
-            scrollTargetRow: Int? = nil,
-            onVisibleRowsChange: @escaping (Range<Int>) -> Void,
-            isSelectionMode: Bool = false,
-            isRowSelected: @escaping (Int) -> Bool = { _ in false },
-            selectionHeaderState: WorkbenchCheckboxState = .unchecked,
-            onToggleRowSelection: @escaping (Int) -> Void = { _ in },
-            onShiftRowSelection: @escaping (Int) -> Void = { _ in },
-            onToggleAllSelection: @escaping () -> Void = {},
-            selectionOverlayAnchor: MenuAnchorHandle? = nil,
-            allResultsTextCopyRowCount: Int? = nil,
-            loadRowsForTextCopy: SubtitleTableTextCopyRowLoader? = nil,
-            onPlay: @escaping (SubtitleTableRow) -> Void,
-            onOpenSubtitleFile: @escaping (String) -> Void = { path in
-                NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
-            },
-            rowActionMenuStyle: SubtitleTableRowActionMenuStyle = .search,
-            rowActionDestinations: [SubtitleTableRowActionDestination] = [],
-            onSaveExcerpt: @escaping (SubtitleTableRow, Int64) -> Void = { _, _ in },
-            onMoveExcerpt: @escaping (SubtitleTableRow, Int64) -> Void = { _, _ in },
-            onDuplicateExcerpt: @escaping (SubtitleTableRow, Int64) -> Void = { _, _ in },
-            onCreateExcerptList: @escaping (
-                SubtitleTableRow, SubtitleTableRowAction
-            ) -> Void = { _, _ in },
-            onRemoveExcerpt: @escaping (SubtitleTableRow) -> Void = { _ in },
-            isCueInLibrary: ((Int64) -> Bool)? = nil,
-            onToast: ((ToastRequest) -> Void)? = nil
-        ) {
-            self.tableName = tableName
-            self.rowCount = max(0, rowCount)
-            self.rowProvider = rowProvider
-            self.rowsVersion = rowsVersion
-            self.dateAddedHeader = dateAddedHeader
-            self.displayTitleHeader = displayTitleHeader
-            self.timeHeader = timeHeader
-            self.cuesHeader = cuesHeader
-            self.languageHeader = languageHeader
-            self.columnOrder = columnOrder
-            self.showsDateAddedColumn = showsDateAddedColumn
-            self.showsDisplayTitleColumn = showsDisplayTitleColumn
-            self.showsTimeColumn = showsTimeColumn
-            self.showsLanguageColumn = showsLanguageColumn
-            self.showsCueGroup = showsCueGroup
-            self.scrollResetToken = scrollResetToken
-            self.scrollTargetRow = scrollTargetRow
-            self.onVisibleRowsChange = onVisibleRowsChange
-            self.isSelectionMode = isSelectionMode
-            self.isRowSelected = isRowSelected
-            self.selectionHeaderState = selectionHeaderState
-            self.onToggleRowSelection = onToggleRowSelection
-            self.onShiftRowSelection = onShiftRowSelection
-            self.onToggleAllSelection = onToggleAllSelection
-            self.selectionOverlayAnchor = selectionOverlayAnchor
-            self.allResultsTextCopyRowCount = max(0, allResultsTextCopyRowCount ?? rowCount)
-            self.loadRowsForTextCopy = loadRowsForTextCopy
-            self.onPlay = onPlay
-            self.onOpenSubtitleFile = onOpenSubtitleFile
-            self.rowActionMenuStyle = rowActionMenuStyle
-            self.rowActionDestinations = rowActionDestinations
-            self.onSaveExcerpt = onSaveExcerpt
-            self.onMoveExcerpt = onMoveExcerpt
-            self.onDuplicateExcerpt = onDuplicateExcerpt
-            self.onCreateExcerptList = onCreateExcerptList
-            self.onRemoveExcerpt = onRemoveExcerpt
-            self.isCueInLibrary = isCueInLibrary
-            self.onToast = onToast
+        fileprivate init(configuration: Configuration) {
+            self.config = configuration
         }
 
         deinit {
             textCopyTask?.cancel()
             textDragAutoScrollTimer?.invalidate()
             NotificationCenter.default.removeObserver(self)
-            if let monitor = keyboardFocusEventMonitor {
-                NSEvent.removeMonitor(monitor)
-            }
         }
 
         func attach(
@@ -745,7 +619,6 @@ struct SubtitleTableView: NSViewRepresentable {
                 name: .cueSeekerHoverSuppressed,
                 object: nil
             )
-            installKeyboardFocusEventMonitor()
         }
 
         func updatePageChrome(_ pageChrome: SubtitleTablePageChrome?) {
@@ -958,63 +831,21 @@ struct SubtitleTableView: NSViewRepresentable {
             invalidateVisibleDocument()
         }
 
-        func update(
-            tableName: String,
-            rowCount: Int,
-            rowProvider: @escaping (Int) -> SubtitleTableRow?,
-            rowsVersion: Int,
-            rowsUpdate: TableSandboxRowsUpdate,
-            dateAddedHeader: String = L("table.column.date_added"),
-            displayTitleHeader: String,
-            timeHeader: String = L("table.column.time_range"),
-            cuesHeader: String = L("table.column.cues"),
-            languageHeader: String = L("table.column.language"),
-            columnOrder: [String] = [],
-            showsDateAddedColumn: Bool = false,
-            showsDisplayTitleColumn: Bool = true,
-            showsTimeColumn: Bool = false,
-            showsLanguageColumn: Bool,
-            showsCueGroup: Bool = false,
-            scrollResetToken: Int,
-            scrollTargetRow: Int? = nil,
-            onVisibleRowsChange: @escaping (Range<Int>) -> Void,
-            isSelectionMode: Bool = false,
-            isRowSelected: @escaping (Int) -> Bool,
-            selectionHeaderState: WorkbenchCheckboxState,
-            onToggleRowSelection: @escaping (Int) -> Void,
-            onShiftRowSelection: @escaping (Int) -> Void = { _ in },
-            onToggleAllSelection: @escaping () -> Void,
-            selectionOverlayAnchor: MenuAnchorHandle? = nil,
-            allResultsTextCopyRowCount: Int? = nil,
-            loadRowsForTextCopy: SubtitleTableTextCopyRowLoader? = nil,
-            onPlay: @escaping (SubtitleTableRow) -> Void,
-            onOpenSubtitleFile: @escaping (String) -> Void = { path in
-                NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
-            },
-            rowActionMenuStyle: SubtitleTableRowActionMenuStyle = .search,
-            rowActionDestinations: [SubtitleTableRowActionDestination] = [],
-            onSaveExcerpt: @escaping (SubtitleTableRow, Int64) -> Void = { _, _ in },
-            onMoveExcerpt: @escaping (SubtitleTableRow, Int64) -> Void = { _, _ in },
-            onDuplicateExcerpt: @escaping (SubtitleTableRow, Int64) -> Void = { _, _ in },
-            onCreateExcerptList: @escaping (
-                SubtitleTableRow, SubtitleTableRowAction
-            ) -> Void = { _, _ in },
-            onRemoveExcerpt: @escaping (SubtitleTableRow) -> Void = { _ in },
-            isCueInLibrary: ((Int64) -> Bool)? = nil,
-            onToast: ((ToastRequest) -> Void)? = nil
+        fileprivate func update(
+            configuration next: Configuration,
+            rowsUpdate: TableSandboxRowsUpdate
         ) {
-            let tableChanged = tableName != self.tableName
-            let nextRowCount = max(0, rowCount)
-            let rowCountChanged = nextRowCount != self.rowCount
-            let rowsVersionChanged = rowsVersion != self.rowsVersion
+            let previous = self.config
+            let tableChanged = next.tableName != previous.tableName
+            let nextRowCount = next.rowCount
+            let rowCountChanged = nextRowCount != previous.rowCount
+            let rowsVersionChanged = next.rowsVersion != previous.rowsVersion
             let rowsChanged = rowCountChanged || rowsVersionChanged
             let effectiveRowsUpdate = rowsChanged ? rowsUpdate : .none
-            let cuePresentationInputChanged = showsCueGroup != self.showsCueGroup ||
-                columnOrder != self.columnOrder ||
-                showsDateAddedColumn != self.showsDateAddedColumn ||
-                showsDisplayTitleColumn != self.showsDisplayTitleColumn ||
-                showsTimeColumn != self.showsTimeColumn ||
-                showsLanguageColumn != self.showsLanguageColumn
+            let showCueGroupChanged = next.showsCueGroup != previous.showsCueGroup
+            let columnVisibilityChanged = next.columns.hasLayoutChange(from: previous.columns)
+            let headerTitleChanged = next.columns.hasHeaderTitleChange(from: previous.columns)
+            let cuePresentationInputChanged = showCueGroupChanged || columnVisibilityChanged
             let heightAffectingCellsWillChange: Bool
             if case .cells(let cells) = effectiveRowsUpdate {
                 let heightAffectingColumnIDs: Set<String> = [
@@ -1032,64 +863,14 @@ struct SubtitleTableView: NSViewRepresentable {
             )
                 ? captureDynamicScrollAnchor()
                 : nil
-            self.tableName = tableName
-            self.rowProvider = rowProvider
-            let dateAddedChanged = dateAddedHeader != self.dateAddedHeader
-            self.dateAddedHeader = dateAddedHeader
-            let displayTitleChanged = displayTitleHeader != self.displayTitleHeader
-            self.displayTitleHeader = displayTitleHeader
-            let timeChanged = timeHeader != self.timeHeader
-            self.timeHeader = timeHeader
-            let cuesHeaderChanged = cuesHeader != self.cuesHeader
-            self.cuesHeader = cuesHeader
-            let languageHeaderChanged = languageHeader != self.languageHeader
-            self.languageHeader = languageHeader
-            let columnOrderChanged = columnOrder != self.columnOrder
-            self.columnOrder = columnOrder
-            let dateAddedColumnChanged = showsDateAddedColumn != self.showsDateAddedColumn
-            self.showsDateAddedColumn = showsDateAddedColumn
-            let displayTitleColumnChanged = showsDisplayTitleColumn != self.showsDisplayTitleColumn
-            self.showsDisplayTitleColumn = showsDisplayTitleColumn
-            let timeColumnChanged = showsTimeColumn != self.showsTimeColumn
-            self.showsTimeColumn = showsTimeColumn
-            let languageColumnChanged = showsLanguageColumn != self.showsLanguageColumn
-            self.showsLanguageColumn = showsLanguageColumn
-            let showCueGroupChanged = showsCueGroup != self.showsCueGroup
-            self.showsCueGroup = showsCueGroup
-            let shouldResetScroll = scrollResetToken != self.scrollResetToken
-            self.scrollResetToken = scrollResetToken
-            self.scrollTargetRow = scrollTargetRow
-            self.onVisibleRowsChange = onVisibleRowsChange
-            let selectionModeChanged = isSelectionMode != self.isSelectionMode
-            self.isSelectionMode = isSelectionMode
-            self.isRowSelected = isRowSelected
-            let selectionHeaderChanged = selectionHeaderState != self.selectionHeaderState
-            self.selectionHeaderState = selectionHeaderState
-            self.onToggleRowSelection = onToggleRowSelection
-            self.onShiftRowSelection = onShiftRowSelection
-            self.onToggleAllSelection = onToggleAllSelection
-            self.selectionOverlayAnchor = selectionOverlayAnchor
-            self.allResultsTextCopyRowCount = max(0, allResultsTextCopyRowCount ?? rowCount)
-            self.loadRowsForTextCopy = loadRowsForTextCopy
-            self.onPlay = onPlay
-            self.onOpenSubtitleFile = onOpenSubtitleFile
-            self.rowActionMenuStyle = rowActionMenuStyle
-            self.rowActionDestinations = rowActionDestinations
-            self.onSaveExcerpt = onSaveExcerpt
-            self.onMoveExcerpt = onMoveExcerpt
-            self.onDuplicateExcerpt = onDuplicateExcerpt
-            self.onCreateExcerptList = onCreateExcerptList
-            self.onRemoveExcerpt = onRemoveExcerpt
-            self.isCueInLibrary = isCueInLibrary
-            self.onToast = onToast
 
-            self.rowCount = nextRowCount
-            self.rowsVersion = rowsVersion
+            let shouldResetScroll = next.scrollResetToken != previous.scrollResetToken
+            let selectionModeChanged = next.selection.isSelectionMode != previous.selection.isSelectionMode
+            let selectionHeaderChanged = next.selection.headerState != previous.selection.headerState
+            self.config = next
+
             if rowsChanged || shouldResetScroll {
                 lastNotifiedVisibleRows = nil
-            }
-            if let focusedCheckboxRow, focusedCheckboxRow >= nextRowCount {
-                updateFocusedCheckbox(nil)
             }
 
             let isAppendUpdate: Bool
@@ -1098,8 +879,6 @@ struct SubtitleTableView: NSViewRepresentable {
             } else {
                 isAppendUpdate = false
             }
-            let columnVisibilityChanged = dateAddedColumnChanged || displayTitleColumnChanged || timeColumnChanged || languageColumnChanged || columnOrderChanged
-            let headerTitleChanged = dateAddedChanged || displayTitleChanged || timeChanged || cuesHeaderChanged || languageHeaderChanged
             let resetsMeasuredGeometry = tableChanged ||
                 effectiveRowsUpdate == .reload ||
                 (rowCountChanged && !isAppendUpdate) ||
@@ -1133,7 +912,6 @@ struct SubtitleTableView: NSViewRepresentable {
                 clearTextSelection()
             }
             if selectionModeChanged {
-                clearFocusedCheckbox()
                 updateHoveredRow(nil)
                 updateHoveredColumnID(nil)
                 updateHoveredCueTextRow(nil)
@@ -1159,7 +937,7 @@ struct SubtitleTableView: NSViewRepresentable {
                 }
             }
             if shouldResetScroll {
-                if let scrollTargetRow {
+                if let scrollTargetRow = config.scrollTargetRow {
                     scrollToRow(scrollTargetRow)
                 } else {
                     scrollToTop()
@@ -1183,16 +961,6 @@ struct SubtitleTableView: NSViewRepresentable {
                 invalidateVisibleDocument()
             }
             invalidateRows(for: effectiveRowsUpdate, rowsChanged: rowsChanged)
-            if needsDocumentResize || columnVisibilityChanged || headerTitleChanged || shouldResetScroll || selectionModeChanged {
-            }
-        }
-
-        func selectionHeaderStateForRendering() -> WorkbenchCheckboxState {
-            selectionHeaderState
-        }
-
-        func isSelectionModeForRendering() -> Bool {
-            isSelectionMode
         }
 
         func canToggleSelectionForRendering() -> Bool {
@@ -1258,10 +1026,6 @@ struct SubtitleTableView: NSViewRepresentable {
             configureScrollbars()
         }
 
-        func documentViewForKeyboardFocusBridge() -> NSView? {
-            documentView
-        }
-
         func configureScrollbars() {
             guard let scrollView else { return }
             scrollView.hasVerticalScroller = false
@@ -1272,7 +1036,7 @@ struct SubtitleTableView: NSViewRepresentable {
 
         func toggleAllRowSelection() {
             guard canToggleSelectionForRendering() else { return }
-            onToggleAllSelection()
+            selection.onToggleAll()
             headerView?.refreshHeaderHosts()
             invalidateVisibleDocument()
         }
@@ -1364,7 +1128,7 @@ struct SubtitleTableView: NSViewRepresentable {
             rowMeasurementCache.retain(rowIndices: range)
             guard force || range != lastNotifiedVisibleRows else { return }
             lastNotifiedVisibleRows = range
-            onVisibleRowsChange(range)
+            config.onVisibleRowsChange(range)
         }
 
         func scrollToTop() {
@@ -1432,10 +1196,10 @@ struct SubtitleTableView: NSViewRepresentable {
         func tableContentWidth(viewportWidth: CGFloat) -> CGFloat {
             let cuesMinimumWidth = SubtitleTableMetrics.cuesColumnMinimumWidth
             let minimumWidth = SubtitleTableColumnLayout.minimumContentWidth(
-                showsDateAddedColumn: showsDateAddedColumn,
-                showsDisplayTitleColumn: showsDisplayTitleColumn,
-                showsTimeColumn: showsTimeColumn,
-                showsLanguageColumn: showsLanguageColumn,
+                showsDateAddedColumn: columns.showsDateAddedColumn,
+                showsDisplayTitleColumn: columns.showsDisplayTitleColumn,
+                showsTimeColumn: columns.showsTimeColumn,
+                showsLanguageColumn: columns.showsLanguageColumn,
                 cuesMinimumWidth: cuesMinimumWidth
             )
             return max(viewportWidth, minimumWidth)
@@ -1445,22 +1209,22 @@ struct SubtitleTableView: NSViewRepresentable {
             SubtitleTableColumnLayout.resolve(
                 contentWidth: contentWidth,
                 height: height,
-                showsDateAddedColumn: showsDateAddedColumn,
-                showsDisplayTitleColumn: showsDisplayTitleColumn,
-                showsTimeColumn: showsTimeColumn,
-                showsLanguageColumn: showsLanguageColumn,
+                showsDateAddedColumn: columns.showsDateAddedColumn,
+                showsDisplayTitleColumn: columns.showsDisplayTitleColumn,
+                showsTimeColumn: columns.showsTimeColumn,
+                showsLanguageColumn: columns.showsLanguageColumn,
                 cuesMinimumWidth: SubtitleTableMetrics.cuesColumnMinimumWidth,
-                columnOrder: columnOrder
+                columnOrder: columns.columnOrder
             )
         }
 
         func visibleTextColumnOrder() -> [String] {
             SubtitleTableColumnLayout.resolvedTextColumnOrder(
-                columnOrder,
-                showsDateAddedColumn: showsDateAddedColumn,
-                showsDisplayTitleColumn: showsDisplayTitleColumn,
-                showsTimeColumn: showsTimeColumn,
-                showsLanguageColumn: showsLanguageColumn
+                columns.columnOrder,
+                showsDateAddedColumn: columns.showsDateAddedColumn,
+                showsDisplayTitleColumn: columns.showsDisplayTitleColumn,
+                showsTimeColumn: columns.showsTimeColumn,
+                showsLanguageColumn: columns.showsLanguageColumn
             )
         }
 
@@ -1743,5 +1507,26 @@ struct SubtitleTableView: NSViewRepresentable {
                 return false
             }
         }
+    }
+}
+
+extension SubtitleTableView.Columns {
+    init(_ tableColumns: [WorkbenchTableColumn]) {
+        let titlesByID = Dictionary(
+            tableColumns.map { ($0.id, $0.title) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        self.init(
+            dateAddedHeader: titlesByID["dateAdded"] ?? L("table.column.date_added"),
+            displayTitleHeader: titlesByID["display"] ?? L("table.column.display_title"),
+            timeHeader: titlesByID["time"] ?? L("table.column.time_range"),
+            cuesHeader: titlesByID["cues"] ?? L("table.column.cues"),
+            languageHeader: titlesByID["language"] ?? L("table.column.language"),
+            columnOrder: tableColumns.map(\.id),
+            showsDateAddedColumn: titlesByID["dateAdded"] != nil,
+            showsDisplayTitleColumn: titlesByID["display"] != nil,
+            showsTimeColumn: titlesByID["time"] != nil,
+            showsLanguageColumn: titlesByID["language"] != nil
+        )
     }
 }

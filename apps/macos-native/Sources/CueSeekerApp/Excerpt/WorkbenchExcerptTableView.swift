@@ -96,16 +96,7 @@ private struct WorkbenchExcerptTableContent: View {
                     rowProvider: { rowStore.snapshot.row(at: $0) },
                     rowsVersion: rowStore.snapshot.version,
                     rowsUpdate: rowStore.snapshot.update,
-                    dateAddedHeader: columnTitle("dateAdded", in: tableColumns, fallback: L("table.column.date_added")),
-                    displayTitleHeader: columnTitle("display", in: tableColumns, fallback: L("table.column.display_title")),
-                    timeHeader: columnTitle("time", in: tableColumns, fallback: L("table.column.time_range")),
-                    cuesHeader: columnTitle("cues", in: tableColumns, fallback: L("table.column.cues")),
-                    languageHeader: columnTitle("language", in: tableColumns, fallback: L("table.column.language")),
-                    columnOrder: tableColumns.map(\.id),
-                    showsDateAddedColumn: containsColumn("dateAdded", in: tableColumns),
-                    showsDisplayTitleColumn: containsColumn("display", in: tableColumns),
-                    showsTimeColumn: containsColumn("time", in: tableColumns),
-                    showsLanguageColumn: containsColumn("language", in: tableColumns),
+                    columns: .init(tableColumns),
                     showsCueGroup: appliedShowCueGroup
                         ?? (allowsTableResponse && settingsStore.showCueGroup),
                     scrollResetToken: tableScrollResetToken,
@@ -117,29 +108,33 @@ private struct WorkbenchExcerptTableContent: View {
                             visibleRows: visibleRows
                         )
                     },
-                    isSelectionMode: isSelectionMode,
-                    isRowSelected: { rowSelection.isSelected($0, rowCount: rowStore.snapshot.totalRowCount) },
-                    selectionHeaderState: rowSelection.headerState(
-                        rowCount: rowStore.snapshot.totalRowCount,
-                        unselectableRows: rowStore.snapshot.unavailableRows
+                    selection: .init(
+                        isSelectionMode: isSelectionMode,
+                        isRowSelected: { rowSelection.isSelected($0, rowCount: rowStore.snapshot.totalRowCount) },
+                        headerState: rowSelection.headerState(
+                            rowCount: rowStore.snapshot.totalRowCount,
+                            unselectableRows: rowStore.snapshot.unavailableRows
+                        ),
+                        onToggleRow: toggleRowSelection,
+                        onShiftRow: shiftSelectRow,
+                        onToggleAll: toggleAllRowSelection,
+                        overlayAnchor: selectionOverlayAnchor
                     ),
-                    onToggleRowSelection: toggleRowSelection,
-                    onShiftRowSelection: shiftSelectRow,
-                    onToggleAllSelection: toggleAllRowSelection,
-                    selectionOverlayAnchor: selectionOverlayAnchor,
                     allResultsTextCopyRowCount: textCopySource.resultRowCount,
                     loadRowsForTextCopy: { range in
                         await loadRowsForTextCopy(range: range, source: textCopySource)
                     },
-                    onPlay: openExcerpt,
-                    rowActionMenuStyle: .excerpt,
-                    rowActionDestinations: rowActionDestinations,
-                    onMoveExcerpt: moveExcerpt,
-                    onDuplicateExcerpt: duplicateExcerpt,
-                    onCreateExcerptList: createExcerptList,
-                    onRemoveExcerpt: requestRemoveExcerpt,
-                    isCueInLibrary: { appState.isCueInLibrary($0) },
-                    onToast: { appState.toast.show($0) },
+                    actions: .init(
+                        onPlay: openExcerpt,
+                        rowActionMenuStyle: .excerpt,
+                        rowActionDestinations: rowActionDestinations,
+                        onMoveExcerpt: moveExcerpt,
+                        onDuplicateExcerpt: duplicateExcerpt,
+                        onCreateExcerptList: createExcerptList,
+                        onRemoveExcerpt: requestRemoveExcerpt,
+                        isCueInLibrary: { appState.isCueInLibrary($0) },
+                        onToast: { appState.toast.show($0) }
+                    ),
                     showsHeader: showsTableHeader,
                     pageChrome: excerptDetailPageChrome(for: currentCoverSummary)
                 )
@@ -525,14 +520,6 @@ private struct WorkbenchExcerptTableContent: View {
             },
             removeExcerpts: requestRemoveSelectedExcerpts
         )
-    }
-
-    private func containsColumn(_ id: String, in tableColumns: [WorkbenchTableColumn]) -> Bool {
-        tableColumns.contains { $0.id == id }
-    }
-
-    private func columnTitle(_ id: String, in tableColumns: [WorkbenchTableColumn], fallback: String) -> String {
-        tableColumns.first { $0.id == id }?.title ?? fallback
     }
 
     private var allowsTableResponse: Bool {
