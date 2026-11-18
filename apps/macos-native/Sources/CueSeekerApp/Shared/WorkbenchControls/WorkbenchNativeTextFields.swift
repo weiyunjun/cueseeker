@@ -10,30 +10,467 @@ private enum WorkbenchTextFieldFontMetrics {
 }
 
 @MainActor
-final class WorkbenchNativeSingleLineTextField: NSTextField {
+protocol WorkbenchAccessibilityTextInputHost: AnyObject {
+    var window: NSWindow? { get }
+    var isAccessibilityTextInputFocused: Bool { get }
+    func focusFromAccessibility()
+    func unfocusFromAccessibility()
+}
+
+@MainActor
+final class WorkbenchSingleLineFieldReference {
+    weak var field: (any WorkbenchManagedSingleLineTextField)? {
+        didSet { syncLink() }
+    }
+    weak var overlay: WorkbenchSingleLineContainerOverlayView? {
+        didSet { syncLink() }
+    }
+
+    private func syncLink() {
+        overlay?.textField = field
+        field?.containerOverlay = overlay
+    }
+}
+
+@MainActor
+protocol WorkbenchSingleLineEditableCell: NSTextFieldCell {
+    var selectsAllOnEditSessionStart: Bool { get set }
+}
+
+extension WorkbenchSingleLineEditableCell {
+    func configureSingleLineCellDefaults() {
+        isEditable = true
+        isSelectable = true
+        isBordered = false
+        drawsBackground = false
+        usesSingleLineMode = true
+        wraps = false
+        isScrollable = true
+    }
+
+    func resolvedSelectionRange(start: Int, length: Int) -> (start: Int, length: Int) {
+        selectsAllOnEditSessionStart ? (start, length) : (0, 0)
+    }
+}
+
+@MainActor
+protocol WorkbenchManagedSingleLineTextField: NSTextField, WorkbenchAccessibilityTextInputHost {
+    var containerOverlay: WorkbenchSingleLineContainerOverlayView? { get set }
+    var onFocusChange: ((Bool) -> Void)? { get set }
+    var isApplyingProgrammaticText: Bool { get set }
+    func willInteractFromUserInput()
+    func didUpdateAlignmentForCurrentText()
+    func resolveAndUpdateAlignment(for text: String) -> NSTextAlignment
+    func markIntentionalFocus()
+    func didEndEditingCleanup()
+}
+
+extension WorkbenchManagedSingleLineTextField {
+    var isCurrentlyFocused: Bool {
+        guard let window, let responder = window.firstResponder else {
+            return false
+        }
+        return responder === self || responder === currentEditor()
+    }
+
+    var isAccessibilityTextInputFocused: Bool {
+        isCurrentlyFocused
+    }
+
+    func configureSingleLineFieldDefaults(cell: some WorkbenchSingleLineEditableCell) {
+        cell.configureSingleLineCellDefaults()
+        self.cell = cell
+        isEditable = true
+        isSelectable = true
+        isBordered = false
+        drawsBackground = false
+        usesSingleLineMode = true
+        font = .systemFont(
+            ofSize: WorkbenchControlMetrics.redesignFontSizeControl,
+            weight: .regular
+        )
+    }
+
+    func defaultIntrinsicContentSize() -> NSSize {
+        let resolvedFont = font ?? .systemFont(
+            ofSize: WorkbenchControlMetrics.redesignFontSizeControl,
+            weight: .regular
+        )
+        let lineHeight = ceil(WorkbenchTextFieldFontMetrics.defaultLineHeight(for: resolvedFont))
+        return NSSize(width: NSView.noIntrinsicMetric, height: lineHeight)
+    }
+
+    func ensureFieldEditorUsesTextKit1() {
+        _ = (window?.fieldEditor(true, for: self) as? NSTextView)?.layoutManager
+    }
+
+    func applySingleLineAppearance(
+        placeholder: String,
+        placeholderColor: NSColor,
+        placeholderAlignment: NSTextAlignment,
+        textColor: NSColor,
+        font: NSFont,
+        accessibilityLabel: String,
+        isEnabled: Bool
+    ) {
+        self.isEnabled = isEnabled
+        self.isEditable = isEnabled
+        self.isSelectable = isEnabled
+        self.setAccessibilityLabel(accessibilityLabel)
+        self.font = font
+        self.textColor = textColor
+        if placeholder.isEmpty {
+            self.placeholderAttributedString = nil
+            self.placeholderString = nil
+        } else {
+            let paragraphStyle = NSMutableParagraphStyle()
+            paragraphStyle.alignment = placeholderAlignment
+            paragraphStyle.lineBreakMode = .byTruncatingTail
+            self.placeholderAttributedString = NSAttributedString(
+                string: placeholder,
+                attributes: [
+                    .font: font,
+                    .foregroundColor: placeholderColor,
+                    .paragraphStyle: paragraphStyle,
+                ]
+            )
+        }
+        cell?.usesSingleLineMode = true
+        cell?.wraps = false
+        cell?.isScrollable = true
+        applyTextStyleToCurrentEditor()
+        needsDisplay = true
+    }
+
+    func applyTextStyle(to editor: NSTextView) {
+        _ = editor.layoutManager
+        let resolvedFont = font ?? .systemFont(
+            ofSize: WorkbenchControlMetrics.redesignFontSizeControl,
+            weight: .regular
+        )
+        let resolvedColor = textColor ?? .labelColor
+        let effectiveAlignment = resolveAndUpdateAlignment(for: editor.string)
+        let paragraphStyle = NSMutableParagraphStyle()
+        paragraphStyle.alignment = effectiveAlignment
+        paragraphStyle.lineBreakMode = .byClipping
+        paragraphStyle.tighteningFactorForTruncation = 0
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: resolvedFont,
+            .foregroundColor: resolvedColor,
+            .paragraphStyle: paragraphStyle,
+        ]
+        editor.font = resolvedFont
+        editor.textColor = resolvedColor
+        editor.insertionPointColor = isEnabled
+            ? WorkbenchRedesignColors.NS.borderFocus
+            : WorkbenchRedesignColors.NS.textDisabled
+        editor.alignment = effectiveAlignment
+        editor.typingAttributes = attributes
+        if let storage = editor.textStorage, storage.length > 0 {
+            storage.addAttributes(
+                attributes,
+                range: NSRange(location: 0, length: storage.length)
+            )
+        }
+        if let layoutManager = editor.layoutManager,
+           let textContainer = editor.textContainer {
+            layoutManager.ensureLayout(for: textContainer)
+        }
+        (window as? CueSeekerWindow)?.refreshFocusedTextInputInsertionPoint()
+    }
+
+    func applyTextStyleToCurrentEditor() {
+        if let editor = currentEditor() as? NSTextView {
+            applyTextStyle(to: editor)
+        }
+    }
+
+    func syncExternalText(
+        _ normalized: String,
+        preserveInitialSelection: Bool = false,
+        selectsAll: Bool = false
+    ) {
+        if let editor = currentEditor() as? NSTextView {
+            if editor.string != normalized, !editor.hasMarkedText() {
+                let selection = editor.selectedRange()
+                isApplyingProgrammaticText = true
+                editor.string = normalized
+                applyTextStyle(to: editor)
+                let length = (normalized as NSString).length
+                if preserveInitialSelection {
+                    let targetRange = selectsAll
+                        ? NSRange(location: 0, length: length)
+                        : NSRange(location: length, length: 0)
+                    editor.setSelectedRange(targetRange)
+                    if !selectsAll {
+                        editor.scrollRangeToVisible(targetRange)
+                    }
+                } else {
+                    let clampedLocation = min(max(0, selection.location), length)
+                    let clampedRange = NSRange(
+                        location: clampedLocation,
+                        length: min(max(0, selection.length), length - clampedLocation)
+                    )
+                    editor.setSelectedRange(clampedRange)
+                    editor.scrollRangeToVisible(clampedRange)
+                }
+                isApplyingProgrammaticText = false
+            }
+        } else if stringValue != normalized {
+            stringValue = normalized
+            needsDisplay = true
+        }
+    }
+
+    func collapseSelectionBeforeSingleClick(_ event: NSEvent) {
+        if event.clickCount == 1,
+           !event.modifierFlags.contains(.shift),
+           let editor = currentEditor() as? NSTextView,
+           editor.selectedRange().length > 0 {
+            editor.setSelectedRange(NSRange(location: editor.selectedRange().location, length: 0))
+        }
+    }
+
+    func handleMouseDown(with event: NSEvent, superMouseDown: (NSEvent) -> Void) {
+        willInteractFromUserInput()
+        markIntentionalFocus()
+        ensureFieldEditorUsesTextKit1()
+        didUpdateAlignmentForCurrentText()
+        collapseSelectionBeforeSingleClick(event)
+        superMouseDown(event)
+        applyTextStyleToCurrentEditor()
+    }
+
+    func placeCaretInCurrentEditor(atWindowPoint windowPoint: NSPoint) {
+        guard let editor = currentEditor() as? NSTextView else {
+            return
+        }
+        applyTextStyle(to: editor)
+        let pointInField = convert(windowPoint, from: nil)
+        let clampedFieldPoint = NSPoint(
+            x: min(max(pointInField.x, 0), bounds.width),
+            y: bounds.midY
+        )
+        let pointInEditor = editor.convert(clampedFieldPoint, from: self)
+        let clampedPoint = NSPoint(x: pointInEditor.x, y: editor.bounds.midY)
+        let index = editor.characterIndexForInsertion(at: clampedPoint)
+        editor.setSelectedRange(NSRange(location: index, length: 0))
+        (window as? CueSeekerWindow)?.refreshFocusedTextInputInsertionPoint()
+    }
+
+    func focusOnRightMouseDown(atWindowPoint windowPoint: NSPoint) {
+        guard isEnabled && isEditable else { return }
+        willInteractFromUserInput()
+        markIntentionalFocus()
+        ensureFieldEditorUsesTextKit1()
+        didUpdateAlignmentForCurrentText()
+        if !isCurrentlyFocused {
+            _ = window?.makeFirstResponder(self)
+            placeCaretInCurrentEditor(atWindowPoint: windowPoint)
+        }
+    }
+
+    func performBecomeFirstResponder(_ superBecome: () -> Bool) -> Bool {
+        ensureFieldEditorUsesTextKit1()
+        didUpdateAlignmentForCurrentText()
+        let shouldSelectAll = (cell as? any WorkbenchSingleLineEditableCell)?.selectsAllOnEditSessionStart == true
+        let accepted = superBecome()
+        if accepted {
+            if let editor = currentEditor() as? NSTextView {
+                applyTextStyle(to: editor)
+                if shouldSelectAll {
+                    let length = (editor.string as NSString).length
+                    editor.setSelectedRange(NSRange(location: 0, length: length))
+                } else {
+                    editor.setSelectedRange(NSRange(location: 0, length: 0))
+                    (editor.superview as? NSClipView)?.scroll(to: .zero)
+                }
+            }
+            onFocusChange?(true)
+        }
+        return accepted
+    }
+
+    func performTextDidBeginEditing(_ superBegin: () -> Void) {
+        superBegin()
+        applyTextStyleToCurrentEditor()
+        onFocusChange?(true)
+    }
+
+    func performTextDidChange(_ superChange: () -> Void) {
+        willInteractFromUserInput()
+        superChange()
+        if let editor = currentEditor() as? NSTextView {
+            applyTextStyle(to: editor)
+            editor.scrollRangeToVisible(editor.selectedRange())
+        }
+    }
+
+    func performTextDidEndEditing(_ superEnd: () -> Void) {
+        if let editor = currentEditor() as? NSTextView {
+            editor.setSelectedRange(NSRange(location: 0, length: 0))
+            (editor.superview as? NSClipView)?.scroll(to: .zero)
+        }
+        superEnd()
+        didEndEditingCleanup()
+        didUpdateAlignmentForCurrentText()
+        onFocusChange?(false)
+    }
+
+    @discardableResult
+    func performAccessibilityFocus(selectAllOnFocus: Bool) -> Bool {
+        guard isEnabled && isEditable else {
+            return false
+        }
+        let wasFocused = isCurrentlyFocused
+        willInteractFromUserInput()
+        markIntentionalFocus()
+        if !wasFocused {
+            _ = window?.makeFirstResponder(self)
+        }
+        if let editor = currentEditor() as? NSTextView {
+            applyTextStyle(to: editor)
+            let length = (editor.string as NSString).length
+            if !wasFocused && selectAllOnFocus {
+                let allRange = NSRange(location: 0, length: length)
+                editor.setSelectedRange(allRange)
+                editor.scrollRangeToVisible(allRange)
+            } else {
+                let endRange = NSRange(location: length, length: 0)
+                editor.setSelectedRange(endRange)
+                editor.scrollRangeToVisible(endRange)
+            }
+        }
+        needsDisplay = true
+        return !wasFocused
+    }
+
+    func performAccessibilityUnfocus() {
+        guard isCurrentlyFocused else {
+            return
+        }
+        _ = window?.makeFirstResponder(nil)
+        needsDisplay = true
+    }
+}
+
+@MainActor
+enum WorkbenchSingleLineInputSupport {
+    static func sizeThatFits(_ proposal: ProposedViewSize, for field: NSTextField) -> CGSize {
+        let height = field.intrinsicContentSize.height
+        let width = proposal
+            .replacingUnspecifiedDimensions(by: CGSize(width: 120, height: height))
+            .width
+        return CGSize(width: max(0, width), height: height)
+    }
+
+    static func replaceEditorText(
+        _ textView: NSTextView,
+        affectedRange: NSRange,
+        replacement: String,
+        cursorLocation: Int,
+        applyStyle: (NSTextView) -> Void
+    ) {
+        guard let storage = textView.textStorage else { return }
+        storage.replaceCharacters(in: affectedRange, with: replacement)
+        applyStyle(textView)
+        let newSelection = NSRange(location: cursorLocation, length: 0)
+        textView.setSelectedRange(newSelection)
+        textView.scrollRangeToVisible(newSelection)
+        textView.didChangeText()
+    }
+
+    static func handleCommand(
+        textView: NSTextView,
+        doCommandBy commandSelector: Selector,
+        onSubmit: (() -> Void)?,
+        onNormalizeAfterSubmit: (() -> Void)? = nil,
+        onMoveUp: (() -> Bool)? = nil,
+        onMoveDown: (() -> Bool)? = nil,
+        onCancel: (() -> Bool)? = nil
+    ) -> Bool {
+        switch commandSelector {
+        case #selector(NSResponder.insertNewline(_:)):
+            if !textView.hasMarkedText() {
+                onSubmit?()
+                onNormalizeAfterSubmit?()
+            }
+            return true
+        case #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)),
+             #selector(NSResponder.insertLineBreak(_:)),
+             #selector(NSResponder.insertParagraphSeparator(_:)):
+            return true
+        case #selector(NSResponder.moveUp(_:)):
+            if !textView.hasMarkedText(), let onMoveUp {
+                return onMoveUp()
+            }
+            return false
+        case #selector(NSResponder.moveDown(_:)):
+            if !textView.hasMarkedText(), let onMoveDown {
+                return onMoveDown()
+            }
+            return false
+        case #selector(NSResponder.cancelOperation(_:)):
+            if textView.hasMarkedText() {
+                let markedRange = textView.markedRange()
+                textView.inputContext?.discardMarkedText()
+                if markedRange.location != NSNotFound,
+                   markedRange.location + markedRange.length <= (textView.string as NSString).length {
+                    textView.replaceCharacters(in: markedRange, with: "")
+                    textView.didChangeText()
+                } else {
+                    textView.unmarkText()
+                }
+                return true
+            }
+            if let onCancel {
+                return onCancel()
+            }
+            return false
+        default:
+            return false
+        }
+    }
+}
+
+@MainActor
+final class WorkbenchNativeSingleLineTextField: NSTextField, WorkbenchManagedSingleLineTextField {
+    private enum AutofocusState {
+        case inactive
+        case pending
+        case appliedUninteracted
+        case completed
+    }
+
     override class var cellClass: AnyClass? {
         get { WorkbenchSingleLineTextFieldCell.self }
         set {}
     }
 
+    weak var containerOverlay: WorkbenchSingleLineContainerOverlayView?
     var onFocusChange: ((Bool) -> Void)?
     var onClearBinding: (() -> Void)?
     var normalizeDraft: ((String) -> String)?
-    var autofocus = false
     var selectsAllOnAutofocus = true
     var interfaceLayer: InterfaceLayer = .workbenchPage
-    private(set) var hasPerformedInitialAutofocus = false
-    var didUserInteractSinceAutofocus = false
-    private var isRetryingAutofocus = false
-    private var autofocusRetryCount = 0
     var wantsFocusFromSwiftUI = false
-    private var isSchedulingSwiftUIFocus = false
-    private var isRetryingSwiftUIFocus = false
     var isApplyingProgrammaticText = false
     private(set) var isApplyingClearAction = false
+
+    private var autofocusState: AutofocusState = .inactive
+    private var didAcceptIntentionalFocus = false
+    private var isFocusSyncScheduled = false
     private var needsScrollSelectionVisibleOnLayout = false
     private var configuredAlignment: NSTextAlignment = .left
     private var isUpdatingEffectiveAlignment = false
+
+    var preservesInitialAutofocusSelection: Bool {
+        autofocusState == .appliedUninteracted
+    }
+
+    var preservesFocusOnWindowBecomeKey: Bool {
+        didAcceptIntentionalFocus || wantsFocusFromSwiftUI || autofocusState == .appliedUninteracted || autofocusState == .completed
+    }
 
     override var alignment: NSTextAlignment {
         get { super.alignment }
@@ -46,12 +483,7 @@ final class WorkbenchNativeSingleLineTextField: NSTextField {
     }
 
     override var intrinsicContentSize: NSSize {
-        let resolvedFont = font ?? .systemFont(
-            ofSize: WorkbenchControlMetrics.redesignFontSizeControl,
-            weight: .regular
-        )
-        let lineHeight = ceil(WorkbenchTextFieldFontMetrics.defaultLineHeight(for: resolvedFont))
-        return NSSize(width: NSView.noIntrinsicMetric, height: lineHeight)
+        defaultIntrinsicContentSize()
     }
 
     override var stringValue: String {
@@ -63,13 +495,6 @@ final class WorkbenchNativeSingleLineTextField: NSTextField {
         }
     }
 
-    var isCurrentlyFocused: Bool {
-        guard let window, let responder = window.firstResponder else {
-            return false
-        }
-        return responder === self || responder === currentEditor()
-    }
-
     override var focusRingMaskBounds: NSRect { .zero }
 
     override func drawFocusRingMask() {}
@@ -79,27 +504,7 @@ final class WorkbenchNativeSingleLineTextField: NSTextField {
         // Persistent backing layer prevents final-frame compositing flashes
         // when animated inside dialog transitions.
         wantsLayer = true
-        let customCell = WorkbenchSingleLineTextFieldCell(textCell: "")
-        customCell.isEditable = true
-        customCell.isSelectable = true
-        customCell.isBordered = false
-        customCell.drawsBackground = false
-        customCell.usesSingleLineMode = true
-        customCell.wraps = false
-        customCell.isScrollable = true
-        self.cell = customCell
-
-        isEditable = true
-        isSelectable = true
-        isBordered = false
-        drawsBackground = false
-        usesSingleLineMode = true
-        cell?.wraps = false
-        cell?.isScrollable = true
-        font = .systemFont(
-            ofSize: WorkbenchControlMetrics.redesignFontSizeControl,
-            weight: .regular
-        )
+        configureSingleLineFieldDefaults(cell: WorkbenchSingleLineTextFieldCell(textCell: ""))
     }
 
     @available(*, unavailable)
@@ -107,8 +512,30 @@ final class WorkbenchNativeSingleLineTextField: NSTextField {
         fatalError("init(coder:) has not been implemented")
     }
 
-    private func ensureFieldEditorUsesTextKit1() {
-        _ = (window?.fieldEditor(true, for: self) as? NSTextView)?.layoutManager
+    func willInteractFromUserInput() {
+        if autofocusState == .appliedUninteracted || autofocusState == .pending {
+            autofocusState = .completed
+        }
+    }
+
+    func markIntentionalFocus() {
+        didAcceptIntentionalFocus = true
+    }
+
+    func didUpdateAlignmentForCurrentText() {
+        updateEffectiveAlignment(for: super.stringValue)
+    }
+
+    func resolveAndUpdateAlignment(for text: String) -> NSTextAlignment {
+        updateEffectiveAlignment(for: text)
+        return super.alignment
+    }
+
+    func didEndEditingCleanup() {
+        if autofocusState == .appliedUninteracted {
+            autofocusState = .completed
+        }
+        didAcceptIntentionalFocus = false
     }
 
     func resolvedAlignment(for text: String) -> NSTextAlignment {
@@ -140,85 +567,33 @@ final class WorkbenchNativeSingleLineTextField: NSTextField {
     }
 
     func configure(with input: WorkbenchSingleLineTextInput, isEnabled: Bool) {
-        self.isEnabled = isEnabled
-        self.isEditable = isEnabled
-        self.isSelectable = isEnabled
         self.configuredAlignment = input.alignment
         self.normalizeDraft = input.normalizeDraft
-        self.autofocus = input.autofocus
         self.selectsAllOnAutofocus = input.selectsAllOnAutofocus
         self.interfaceLayer = input.resolvedInterfaceLayer
-        self.setAccessibilityLabel(input.accessibilityLabel)
+        if input.autofocus {
+            if autofocusState == .inactive {
+                autofocusState = .pending
+            }
+        } else if autofocusState == .pending {
+            autofocusState = .inactive
+        }
 
         let resolvedFont: NSFont = input.usesMonospacedDigits
             ? .monospacedDigitSystemFont(ofSize: input.fontSize, weight: .regular)
             : .systemFont(ofSize: input.fontSize, weight: .regular)
-        self.font = resolvedFont
-        self.textColor = NSColor(input.textColor)
         let activeText = (currentEditor() as? NSTextView)?.string ?? super.stringValue
         updateEffectiveAlignment(for: activeText)
 
-        if input.placeholder.isEmpty {
-            self.placeholderAttributedString = nil
-            self.placeholderString = nil
-        } else {
-            let paragraphStyle = NSMutableParagraphStyle()
-            paragraphStyle.alignment = input.alignment
-            paragraphStyle.lineBreakMode = .byTruncatingTail
-            self.placeholderAttributedString = NSAttributedString(
-                string: input.placeholder,
-                attributes: [
-                    .font: resolvedFont,
-                    .foregroundColor: NSColor(input.placeholderColor),
-                    .paragraphStyle: paragraphStyle
-                ]
-            )
-        }
-        cell?.usesSingleLineMode = true
-        cell?.wraps = false
-        cell?.isScrollable = true
-        if let editor = currentEditor() as? NSTextView {
-            applyTextStyle(to: editor)
-        }
-        needsDisplay = true
-    }
-
-    func applyTextStyle(to editor: NSTextView) {
-        _ = editor.layoutManager
-        let resolvedFont = font ?? .systemFont(
-            ofSize: WorkbenchControlMetrics.redesignFontSizeControl,
-            weight: .regular
+        applySingleLineAppearance(
+            placeholder: input.placeholder,
+            placeholderColor: NSColor(input.placeholderColor),
+            placeholderAlignment: input.alignment,
+            textColor: NSColor(input.textColor),
+            font: resolvedFont,
+            accessibilityLabel: input.accessibilityLabel,
+            isEnabled: isEnabled
         )
-        let resolvedColor = textColor ?? .labelColor
-        let effectiveAlignment = resolvedAlignment(for: editor.string)
-        updateEffectiveAlignment(for: editor.string)
-        let paragraphStyle = NSMutableParagraphStyle()
-        paragraphStyle.alignment = effectiveAlignment
-        paragraphStyle.lineBreakMode = .byClipping
-        paragraphStyle.tighteningFactorForTruncation = 0
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: resolvedFont,
-            .foregroundColor: resolvedColor,
-            .paragraphStyle: paragraphStyle
-        ]
-        editor.font = resolvedFont
-        editor.textColor = resolvedColor
-        editor.insertionPointColor = isEnabled
-            ? WorkbenchRedesignColors.NS.borderFocus
-            : WorkbenchRedesignColors.NS.textDisabled
-        editor.alignment = effectiveAlignment
-        editor.typingAttributes = attributes
-        if let storage = editor.textStorage, storage.length > 0 {
-            storage.addAttributes(
-                attributes,
-                range: NSRange(location: 0, length: storage.length)
-            )
-        }
-        if let layoutManager = editor.layoutManager,
-           let textContainer = editor.textContainer {
-            layoutManager.ensureLayout(for: textContainer)
-        }
-        (window as? CueSeekerWindow)?.refreshFocusedTextInputInsertionPoint()
     }
 
     func selectAllInCurrentEditor() {
@@ -247,46 +622,24 @@ final class WorkbenchNativeSingleLineTextField: NSTextField {
     }
 
     func focusFromAccessibility() {
-        guard isEnabled && isEditable else {
-            return
+        let didJustFocus = performAccessibilityFocus(
+            selectAllOnFocus: autofocusState != .inactive && selectsAllOnAutofocus
+        )
+        if didJustFocus && !selectsAllOnAutofocus {
+            needsScrollSelectionVisibleOnLayout = true
         }
-        let wasFocused = isCurrentlyFocused
-        didUserInteractSinceAutofocus = true
-        if !wasFocused {
-            _ = window?.makeFirstResponder(self)
-        }
-        if let editor = currentEditor() as? NSTextView {
-            applyTextStyle(to: editor)
-            let length = (editor.string as NSString).length
-            if !wasFocused && autofocus && selectsAllOnAutofocus {
-                let allRange = NSRange(location: 0, length: length)
-                editor.setSelectedRange(allRange)
-                editor.scrollRangeToVisible(allRange)
-            } else {
-                let endRange = NSRange(location: length, length: 0)
-                editor.setSelectedRange(endRange)
-                editor.scrollRangeToVisible(endRange)
-                if !wasFocused && !selectsAllOnAutofocus {
-                    needsScrollSelectionVisibleOnLayout = true
-                }
-            }
-        }
-        needsDisplay = true
     }
 
     func unfocusFromAccessibility() {
-        guard isCurrentlyFocused else {
-            return
-        }
-        _ = window?.makeFirstResponder(nil)
-        needsDisplay = true
+        performAccessibilityUnfocus()
     }
 
     func clearTextAndFocus() {
         guard isEnabled && isEditable else {
             return
         }
-        didUserInteractSinceAutofocus = true
+        willInteractFromUserInput()
+        didAcceptIntentionalFocus = true
         if !isCurrentlyFocused {
             _ = window?.makeFirstResponder(self)
         }
@@ -310,114 +663,51 @@ final class WorkbenchNativeSingleLineTextField: NSTextField {
         needsDisplay = true
     }
 
-    func performInitialAutofocusIfPossible() {
-        guard autofocus, !hasPerformedInitialAutofocus else {
+    func scheduleFocusSyncIfNeeded() {
+        let needsAutofocus = autofocusState == .pending
+        let needsSwiftUIFocus = wantsFocusFromSwiftUI && !isCurrentlyFocused
+        guard needsAutofocus || needsSwiftUIFocus, !isFocusSyncScheduled else {
             return
         }
-        guard let window, bounds.width > 0, isEnabled, isEditable, !isHiddenOrHasHiddenAncestor else {
-            scheduleAutofocusRetryIfNeeded()
-            return
-        }
-        let customCell = cell as? WorkbenchSingleLineTextFieldCell
-        customCell?.selectsAllOnEditSessionStart = selectsAllOnAutofocus
-        let focused: Bool
-        if isCurrentlyFocused {
-            focused = true
-        } else {
-            focused = window.makeFirstResponder(self)
-        }
-        customCell?.selectsAllOnEditSessionStart = false
-
-        guard focused, isCurrentlyFocused else {
-            scheduleAutofocusRetryIfNeeded()
-            return
-        }
-        hasPerformedInitialAutofocus = true
-        didUserInteractSinceAutofocus = false
-        autofocusRetryCount = 0
-        applyInitialFocusSelectionInCurrentEditor()
-    }
-
-    func scheduleAutofocusIfNeeded() {
-        guard autofocus, !hasPerformedInitialAutofocus, !isRetryingAutofocus else {
-            return
-        }
-        isRetryingAutofocus = true
+        isFocusSyncScheduled = true
         RunLoop.main.perform(inModes: [.common]) { [weak self] in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                self.isRetryingAutofocus = false
-                self.performInitialAutofocusIfPossible()
+                self.isFocusSyncScheduled = false
+                self.performPendingFocusIfNeeded()
             }
         }
     }
 
-    private func scheduleAutofocusRetryIfNeeded() {
-        guard autofocus, !hasPerformedInitialAutofocus, !isRetryingAutofocus, autofocusRetryCount < 24 else {
+    private func performPendingFocusIfNeeded() {
+        guard let window,
+              bounds.width > 0,
+              isEnabled,
+              isEditable,
+              !isHiddenOrHasHiddenAncestor
+        else {
             return
         }
-        isRetryingAutofocus = true
-        autofocusRetryCount += 1
-        if autofocusRetryCount == 1 {
-            RunLoop.main.perform(inModes: [.common]) { [weak self] in
-                MainActor.assumeIsolated {
-                    guard let self else { return }
-                    self.isRetryingAutofocus = false
-                    self.performInitialAutofocusIfPossible()
-                }
+        if autofocusState == .pending {
+            let customCell = cell as? WorkbenchSingleLineTextFieldCell
+            customCell?.selectsAllOnEditSessionStart = selectsAllOnAutofocus
+            let focused = isCurrentlyFocused || window.makeFirstResponder(self)
+            customCell?.selectsAllOnEditSessionStart = false
+            guard focused, isCurrentlyFocused else {
+                return
             }
-        } else {
-            Timer.scheduledTimer(withTimeInterval: 0.015, repeats: false) { [weak self] _ in
-                MainActor.assumeIsolated {
-                    guard let self else { return }
-                    self.isRetryingAutofocus = false
-                    self.performInitialAutofocusIfPossible()
-                }
-            }
-        }
-    }
-
-    func scheduleSwiftUIFocusIfNeeded() {
-        guard wantsFocusFromSwiftUI, !isCurrentlyFocused, !isSchedulingSwiftUIFocus else {
+            autofocusState = .appliedUninteracted
+            didAcceptIntentionalFocus = true
+            applyInitialFocusSelectionInCurrentEditor()
             return
         }
-        isSchedulingSwiftUIFocus = true
-        RunLoop.main.perform(inModes: [.common]) { [weak self] in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                self.isSchedulingSwiftUIFocus = false
-                guard self.wantsFocusFromSwiftUI, !self.isCurrentlyFocused else {
-                    return
-                }
-                self.requestFocusIfPossible()
+        if wantsFocusFromSwiftUI, !isCurrentlyFocused {
+            if window.makeFirstResponder(self) {
+                didAcceptIntentionalFocus = true
+            } else {
+                wantsFocusFromSwiftUI = false
+                onFocusChange?(false)
             }
-        }
-    }
-
-    func requestFocusIfPossible() {
-        guard let window, bounds.width > 0, !isCurrentlyFocused else {
-            return
-        }
-        if window.makeFirstResponder(self) {
-            isRetryingSwiftUIFocus = false
-        } else if !isRetryingSwiftUIFocus {
-            isRetryingSwiftUIFocus = true
-            Timer.scheduledTimer(withTimeInterval: 0.015, repeats: false) { [weak self] _ in
-                MainActor.assumeIsolated {
-                    guard let self else { return }
-                    self.isRetryingSwiftUIFocus = false
-                    guard self.wantsFocusFromSwiftUI, !self.isCurrentlyFocused, let window = self.window else {
-                        return
-                    }
-                    if !window.makeFirstResponder(self) {
-                        self.wantsFocusFromSwiftUI = false
-                        self.onFocusChange?(false)
-                    }
-                }
-            }
-        } else {
-            wantsFocusFromSwiftUI = false
-            onFocusChange?(false)
         }
     }
 
@@ -451,85 +741,34 @@ final class WorkbenchNativeSingleLineTextField: NSTextField {
                 editor.scrollRangeToVisible(editor.selectedRange())
             }
         }
-        if autofocus, !hasPerformedInitialAutofocus, bounds.width > 0 {
-            scheduleAutofocusIfNeeded()
-        } else if wantsFocusFromSwiftUI, !isCurrentlyFocused, bounds.width > 0 {
-            scheduleSwiftUIFocusIfNeeded()
+        if bounds.width > 0 {
+            scheduleFocusSyncIfNeeded()
         }
     }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if autofocus, !hasPerformedInitialAutofocus {
+        if autofocusState == .pending || (wantsFocusFromSwiftUI && !isCurrentlyFocused) {
             ensureFieldEditorUsesTextKit1()
-            scheduleAutofocusIfNeeded()
-        } else if wantsFocusFromSwiftUI, !isCurrentlyFocused {
-            ensureFieldEditorUsesTextKit1()
-            scheduleSwiftUIFocusIfNeeded()
+            scheduleFocusSyncIfNeeded()
         }
     }
 
     override func mouseDown(with event: NSEvent) {
-        didUserInteractSinceAutofocus = true
-        ensureFieldEditorUsesTextKit1()
-        updateEffectiveAlignment(for: super.stringValue)
-        if event.clickCount == 1,
-           !event.modifierFlags.contains(.shift),
-           let editor = currentEditor() as? NSTextView,
-           editor.selectedRange().length > 0 {
-            editor.setSelectedRange(NSRange(location: editor.selectedRange().location, length: 0))
-        }
-        super.mouseDown(with: event)
-        if let editor = currentEditor() as? NSTextView {
-            applyTextStyle(to: editor)
-        }
+        handleMouseDown(with: event) { super.mouseDown(with: $0) }
     }
 
     override func rightMouseDown(with event: NSEvent) {
-        guard isEnabled && isEditable else { return }
-        didUserInteractSinceAutofocus = true
-        ensureFieldEditorUsesTextKit1()
-        updateEffectiveAlignment(for: super.stringValue)
-        if !isCurrentlyFocused {
-            _ = window?.makeFirstResponder(self)
-            if let editor = currentEditor() as? NSTextView {
-                applyTextStyle(to: editor)
-                let pointInEditor = editor.convert(event.locationInWindow, from: nil)
-                let clampedPoint = NSPoint(
-                    x: min(max(pointInEditor.x, 0), editor.bounds.width),
-                    y: editor.bounds.midY
-                )
-                let index = editor.characterIndexForInsertion(at: clampedPoint)
-                editor.setSelectedRange(NSRange(location: index, length: 0))
-            }
-        }
+        focusOnRightMouseDown(atWindowPoint: event.locationInWindow)
     }
 
     override func becomeFirstResponder() -> Bool {
-        ensureFieldEditorUsesTextKit1()
-        updateEffectiveAlignment(for: super.stringValue)
-        let shouldSelectAll = (cell as? WorkbenchSingleLineTextFieldCell)?.selectsAllOnEditSessionStart == true
-        let accepted = super.becomeFirstResponder()
-        if accepted {
-            if let editor = currentEditor() as? NSTextView {
-                applyTextStyle(to: editor)
-                if shouldSelectAll {
-                    let length = (editor.string as NSString).length
-                    editor.setSelectedRange(NSRange(location: 0, length: length))
-                } else {
-                    editor.setSelectedRange(NSRange(location: 0, length: 0))
-                    (editor.superview as? NSClipView)?.scroll(to: .zero)
-                }
-            }
-            onFocusChange?(true)
-        }
-        return accepted
+        performBecomeFirstResponder { super.becomeFirstResponder() }
     }
 
     @objc(textViewDidChangeSelection:)
     func textViewDidChangeSelection(_ notification: Notification) {
-        guard hasPerformedInitialAutofocus,
-              !didUserInteractSinceAutofocus,
+        guard autofocusState == .appliedUninteracted,
               !isApplyingProgrammaticText,
               let editor = currentEditor() as? NSTextView,
               (notification.object as AnyObject?) === editor
@@ -541,7 +780,7 @@ final class WorkbenchNativeSingleLineTextField: NSTextField {
             ? NSRange(location: 0, length: length)
             : NSRange(location: length, length: 0)
         if editor.selectedRange() != initialTargetRange {
-            didUserInteractSinceAutofocus = true
+            autofocusState = .completed
         }
     }
 
@@ -551,7 +790,7 @@ final class WorkbenchNativeSingleLineTextField: NSTextField {
         shouldChangeTextIn affectedCharRange: NSRange,
         replacementString: String?
     ) -> Bool {
-        didUserInteractSinceAutofocus = true
+        willInteractFromUserInput()
         guard let replacementString else {
             return true
         }
@@ -585,49 +824,30 @@ final class WorkbenchNativeSingleLineTextField: NSTextField {
             cursorLocation = affectedCharRange.location + (inserted as NSString).length
         }
 
-        if let storage = textView.textStorage {
-            storage.replaceCharacters(
-                in: NSRange(location: 0, length: currentNSString.length),
-                with: normalized
-            )
-            applyTextStyle(to: textView)
-            let newSelection = NSRange(location: cursorLocation, length: 0)
-            textView.setSelectedRange(newSelection)
-            textView.scrollRangeToVisible(newSelection)
-            textView.didChangeText()
-        }
+        WorkbenchSingleLineInputSupport.replaceEditorText(
+            textView,
+            affectedRange: NSRange(location: 0, length: currentNSString.length),
+            replacement: normalized,
+            cursorLocation: cursorLocation,
+            applyStyle: { applyTextStyle(to: $0) }
+        )
         return false
     }
 
     override func textDidBeginEditing(_ notification: Notification) {
-        super.textDidBeginEditing(notification)
-        if let editor = currentEditor() as? NSTextView {
-            applyTextStyle(to: editor)
-        }
-        onFocusChange?(true)
+        performTextDidBeginEditing { super.textDidBeginEditing(notification) }
     }
 
     override func textDidChange(_ notification: Notification) {
-        didUserInteractSinceAutofocus = true
-        super.textDidChange(notification)
-        if let editor = currentEditor() as? NSTextView {
-            applyTextStyle(to: editor)
-            editor.scrollRangeToVisible(editor.selectedRange())
-        }
+        performTextDidChange { super.textDidChange(notification) }
     }
 
     override func textDidEndEditing(_ notification: Notification) {
-        if let editor = currentEditor() as? NSTextView {
-            editor.setSelectedRange(NSRange(location: 0, length: 0))
-            (editor.superview as? NSClipView)?.scroll(to: .zero)
-        }
-        super.textDidEndEditing(notification)
-        updateEffectiveAlignment(for: super.stringValue)
-        onFocusChange?(false)
+        performTextDidEndEditing { super.textDidEndEditing(notification) }
     }
 }
 
-final class WorkbenchSingleLineTextFieldCell: NSTextFieldCell {
+final class WorkbenchSingleLineTextFieldCell: NSTextFieldCell, WorkbenchSingleLineEditableCell {
     var selectsAllOnEditSessionStart = false
 
     override func select(
@@ -638,20 +858,20 @@ final class WorkbenchSingleLineTextFieldCell: NSTextFieldCell {
         start selStart: Int,
         length selLength: Int
     ) {
-        let effectiveStart = selectsAllOnEditSessionStart ? selStart : 0
-        let effectiveLength = selectsAllOnEditSessionStart ? selLength : 0
+        let range = resolvedSelectionRange(start: selStart, length: selLength)
         super.select(
             withFrame: rect,
             in: controlView,
             editor: textObj,
             delegate: delegate,
-            start: effectiveStart,
-            length: effectiveLength
+            start: range.start,
+            length: range.length
         )
     }
 }
 
 struct WorkbenchSingleLineContainerOverlay: NSViewRepresentable {
+    let fieldReference: WorkbenchSingleLineFieldReference
     let isEnabled: Bool
     var trailingExclusionSize: NSSize? = nil
     var trailingExclusionRightInset: CGFloat = 0
@@ -660,30 +880,32 @@ struct WorkbenchSingleLineContainerOverlay: NSViewRepresentable {
     func makeNSView(context: Context) -> WorkbenchSingleLineContainerOverlayView {
         let view = WorkbenchSingleLineContainerOverlayView()
         view.wantsLayer = true
-        view.isEnabled = isEnabled
-        view.trailingExclusionSize = trailingExclusionSize
-        view.trailingExclusionRightInset = trailingExclusionRightInset
-        view.onPressRelease = onPressRelease
+        update(view)
         return view
     }
 
     func updateNSView(_ nsView: WorkbenchSingleLineContainerOverlayView, context: Context) {
-        nsView.isEnabled = isEnabled
-        nsView.trailingExclusionSize = trailingExclusionSize
-        nsView.trailingExclusionRightInset = trailingExclusionRightInset
-        nsView.onPressRelease = onPressRelease
+        update(nsView)
         nsView.window?.invalidateCursorRects(for: nsView)
+    }
+
+    private func update(_ view: WorkbenchSingleLineContainerOverlayView) {
+        view.isEnabled = isEnabled
+        view.trailingExclusionSize = trailingExclusionSize
+        view.trailingExclusionRightInset = trailingExclusionRightInset
+        view.onPressRelease = onPressRelease
+        fieldReference.overlay = view
     }
 }
 
 @MainActor
 final class WorkbenchSingleLineContainerOverlayView: NSView, PointerShapeProviding {
+    weak var textField: (any WorkbenchManagedSingleLineTextField)?
     var isEnabled = true
     var trailingExclusionSize: NSSize?
     var trailingExclusionRightInset: CGFloat = 0
     var onPressRelease: (() -> Void)?
     private var isPressingInside = false
-    private var dragAnchorIndex: Int?
 
     func pointerShape(atWindowPoint point: CGPoint) -> PointerShape {
         isEnabled ? .iBeam : .arrow
@@ -699,12 +921,11 @@ final class WorkbenchSingleLineContainerOverlayView: NSView, PointerShapeProvidi
     }
 
     func containsWindowPoint(_ windowPoint: NSPoint) -> Bool {
+        guard !isHiddenOrHasHiddenAncestor, window != nil else {
+            return false
+        }
         let localPoint = convert(windowPoint, from: nil)
         return bounds.contains(localPoint)
-    }
-
-    func enclosesField(_ target: NSView) -> Bool {
-        findEnclosedTextField() === target
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
@@ -723,7 +944,7 @@ final class WorkbenchSingleLineContainerOverlayView: NSView, PointerShapeProvidi
                 return nil
             }
         }
-        if let field = findEnclosedTextField() {
+        if let field = textField, !field.isHiddenOrHasHiddenAncestor {
             let pointInField = field.convert(localPoint, from: self)
             if field.bounds.contains(pointInField) {
                 return nil
@@ -739,37 +960,10 @@ final class WorkbenchSingleLineContainerOverlayView: NSView, PointerShapeProvidi
             return
         }
         isPressingInside = false
-        focusEnclosedTextField(
-            atWindowPoint: event.locationInWindow,
-            clickCount: event.clickCount,
-            modifierFlags: event.modifierFlags
-        )
-    }
-
-    override func mouseDragged(with event: NSEvent) {
-        guard onPressRelease == nil,
-              isEnabled,
-              let anchor = dragAnchorIndex,
-              let field = findEnclosedTextField(),
-              let editor = field.currentEditor() as? NSTextView
-        else {
-            super.mouseDragged(with: event)
-            return
-        }
-        let pointInEditor = editor.convert(event.locationInWindow, from: nil)
-        let clampedPoint = NSPoint(
-            x: min(max(pointInEditor.x, 0), editor.bounds.width),
-            y: editor.bounds.midY
-        )
-        let current = editor.characterIndexForInsertion(at: clampedPoint)
-        let start = min(anchor, current)
-        let length = abs(current - anchor)
-        editor.setSelectedRange(NSRange(location: start, length: length))
-        editor.scrollRangeToVisible(NSRange(location: current, length: 0))
+        forwardMouseDownToEnclosedField(with: event)
     }
 
     override func mouseUp(with event: NSEvent) {
-        dragAnchorIndex = nil
         guard onPressRelease != nil else {
             super.mouseUp(with: event)
             return
@@ -780,129 +974,77 @@ final class WorkbenchSingleLineContainerOverlayView: NSView, PointerShapeProvidi
         guard didStartInside, isEnabled, bounds.contains(localPoint) else {
             return
         }
-        focusEnclosedTextField(
-            atWindowPoint: event.locationInWindow,
-            clickCount: event.clickCount,
-            modifierFlags: event.modifierFlags
-        )
+        focusEnclosedFieldOnRelease(atWindowPoint: event.locationInWindow)
         onPressRelease?()
     }
 
     override func rightMouseDown(with event: NSEvent) {
-        guard isEnabled,
-              let field = findEnclosedTextField(),
-              field.isEnabled && field.isEditable
-        else {
+        guard isEnabled, let field = textField else {
             return
         }
-        (field as? WorkbenchNativeSingleLineTextField)?.didUserInteractSinceAutofocus = true
-        let wasFocused = window?.firstResponder === field
-            || window?.firstResponder === field.currentEditor()
-        if !wasFocused {
-            _ = window?.makeFirstResponder(field)
-            if let editor = field.currentEditor() as? NSTextView {
-                let pointInField = field.convert(event.locationInWindow, from: nil)
-                let clampedFieldPoint = NSPoint(
-                    x: min(max(pointInField.x, 0), field.bounds.width),
-                    y: field.bounds.midY
-                )
-                let pointInEditor = editor.convert(clampedFieldPoint, from: field)
-                let clampedPoint = NSPoint(x: pointInEditor.x, y: editor.bounds.midY)
-                let index = editor.characterIndexForInsertion(at: clampedPoint)
-                editor.setSelectedRange(NSRange(location: index, length: 0))
-            }
-        }
+        field.focusOnRightMouseDown(atWindowPoint: event.locationInWindow)
     }
 
-    private func focusEnclosedTextField(
-        atWindowPoint windowPoint: NSPoint,
-        clickCount: Int = 1,
-        modifierFlags: NSEvent.ModifierFlags = []
-    ) {
+    private func focusEnclosedFieldForMouseInteraction() -> (field: any WorkbenchManagedSingleLineTextField, editor: NSTextView)? {
         guard isEnabled,
-              let field = findEnclosedTextField(),
-              field.isEnabled && field.isEditable
+              let field = textField,
+              field.isEnabled,
+              field.isEditable,
+              let window
         else {
-            return
-        }
-        (field as? WorkbenchNativeSingleLineTextField)?.didUserInteractSinceAutofocus = true
-        let wasFocused = window?.firstResponder === field
-            || window?.firstResponder === field.currentEditor()
-        if !wasFocused {
-            _ = window?.makeFirstResponder(field)
-        }
-        if let editor = field.currentEditor() as? NSTextView {
-            let pointInField = field.convert(windowPoint, from: nil)
-            let clampedFieldPoint = NSPoint(
-                x: min(max(pointInField.x, 0), field.bounds.width),
-                y: field.bounds.midY
-            )
-            let pointInEditor = editor.convert(clampedFieldPoint, from: field)
-            let clampedPoint = NSPoint(x: pointInEditor.x, y: editor.bounds.midY)
-            let index = editor.characterIndexForInsertion(at: clampedPoint)
-            let totalLength = (editor.string as NSString).length
-            if clickCount >= 3 {
-                dragAnchorIndex = nil
-                editor.setSelectedRange(NSRange(location: 0, length: totalLength))
-            } else if clickCount == 2 {
-                dragAnchorIndex = nil
-                let wordRange = editor.selectionRange(
-                    forProposedRange: NSRange(location: min(index, max(0, totalLength - 1)), length: 0),
-                    granularity: .selectByWord
-                )
-                editor.setSelectedRange(wordRange)
-            } else if modifierFlags.contains(.shift) {
-                let existing = editor.selectedRange()
-                let anchor = existing.location
-                dragAnchorIndex = anchor
-                let start = min(anchor, index)
-                let length = abs(index - anchor)
-                editor.setSelectedRange(NSRange(location: start, length: length))
-            } else {
-                dragAnchorIndex = index
-                editor.setSelectedRange(NSRange(location: index, length: 0))
-            }
-            (window as? CueSeekerWindow)?.refreshFocusedTextInputInsertionPoint()
-        }
-    }
-
-    func findEnclosedTextField() -> NSTextField? {
-        guard let root = window?.contentView ?? superview else {
             return nil
         }
-        let rectInWindow = convert(bounds, to: nil)
-        return Self.findTextField(in: root, within: rectInWindow)
+        field.willInteractFromUserInput()
+        field.markIntentionalFocus()
+        field.ensureFieldEditorUsesTextKit1()
+        field.didUpdateAlignmentForCurrentText()
+        if !field.isCurrentlyFocused {
+            _ = window.makeFirstResponder(field)
+        }
+        guard let editor = field.currentEditor() as? NSTextView else {
+            return nil
+        }
+        field.applyTextStyle(to: editor)
+        return (field, editor)
     }
 
-    private static func findTextField(in view: NSView, within windowRect: NSRect) -> NSTextField? {
-        if let field = view as? NSTextField,
-           !field.isHiddenOrHasHiddenAncestor,
-           field.bounds.width > 0,
-           field.bounds.height > 0 {
-            let isCoveredNativeField: Bool = {
-                guard let nativeField = field as? WorkbenchNativeSingleLineTextField,
-                      let mainWindow = nativeField.window as? CueSeekerMainWindow
-                else {
-                    return false
-                }
-                return mainWindow.isLayerCovered(nativeField.interfaceLayer)
-            }()
-            if !isCoveredNativeField {
-                let centerInWindow = field.convert(
-                    NSPoint(x: field.bounds.midX, y: field.bounds.midY),
-                    to: nil
-                )
-                if windowRect.contains(centerInWindow) {
-                    return field
-                }
-            }
+    private func forwardMouseDownToEnclosedField(with event: NSEvent) {
+        guard let (field, editor) = focusEnclosedFieldForMouseInteraction() else {
+            return
         }
-        for subview in view.subviews.reversed() {
-            if let found = findTextField(in: subview, within: windowRect) {
-                return found
-            }
+        field.collapseSelectionBeforeSingleClick(event)
+        let targetRect: NSRect = {
+            let rectInEditor = editor.visibleRect.isEmpty ? editor.bounds : editor.visibleRect
+            let converted = editor.convert(rectInEditor, to: nil)
+            return converted.width > 0 ? converted : field.convert(field.bounds, to: nil)
+        }()
+        let horizontalInset = min(0.5, targetRect.width * 0.25)
+        let clampedLocation = NSPoint(
+            x: min(max(event.locationInWindow.x, targetRect.minX + horizontalInset), targetRect.maxX - horizontalInset),
+            y: targetRect.midY
+        )
+        guard let forwardedEvent = NSEvent.mouseEvent(
+            with: event.type,
+            location: clampedLocation,
+            modifierFlags: event.modifierFlags,
+            timestamp: event.timestamp,
+            windowNumber: event.windowNumber,
+            context: nil,
+            eventNumber: event.eventNumber,
+            clickCount: event.clickCount,
+            pressure: event.pressure
+        ) else {
+            return
         }
-        return nil
+        editor.mouseDown(with: forwardedEvent)
+        field.applyTextStyle(to: editor)
+    }
+
+    private func focusEnclosedFieldOnRelease(atWindowPoint windowPoint: NSPoint) {
+        guard let (field, _) = focusEnclosedFieldForMouseInteraction() else {
+            return
+        }
+        field.placeCaretInCurrentEditor(atWindowPoint: windowPoint)
     }
 }
 
@@ -971,28 +1113,16 @@ struct WorkbenchSecureSingleLineInput: NSViewRepresentable {
             isEnabled: isEnabled
         )
         onBindSecureField?(nsView)
-        let normalized = SearchInputNormalizer.singleLine(text)
-        if let editor = nsView.currentEditor() as? NSTextView {
-            if editor.string != normalized, !editor.hasMarkedText() {
-                let selection = editor.selectedRange()
-                nsView.isApplyingProgrammaticText = true
-                editor.string = normalized
-                nsView.applyTextStyleToCurrentEditor()
-                let length = (normalized as NSString).length
-                let clampedRange = NSRange(
-                    location: min(selection.location, length),
-                    length: 0
-                )
-                editor.setSelectedRange(clampedRange)
-                editor.scrollRangeToVisible(clampedRange)
-                nsView.isApplyingProgrammaticText = false
-            }
-        } else if nsView.stringValue != normalized {
-            nsView.stringValue = normalized
-            nsView.needsDisplay = true
-        }
+        nsView.syncExternalText(SearchInputNormalizer.singleLine(text))
         if focus.wrappedValue, !nsView.isCurrentlyFocused {
-            nsView.window?.makeFirstResponder(nsView)
+            RunLoop.main.perform(inModes: [.common]) { [weak nsView] in
+                MainActor.assumeIsolated {
+                    guard let nsView, !nsView.isCurrentlyFocused, nsView.bounds.width > 0 else {
+                        return
+                    }
+                    _ = nsView.window?.makeFirstResponder(nsView)
+                }
+            }
         }
     }
 
@@ -1001,11 +1131,7 @@ struct WorkbenchSecureSingleLineInput: NSViewRepresentable {
         nsView: WorkbenchNativeSecureTextField,
         context: Context
     ) -> CGSize? {
-        let height = nsView.intrinsicContentSize.height
-        let width = proposal
-            .replacingUnspecifiedDimensions(by: CGSize(width: 120, height: height))
-            .width
-        return CGSize(width: max(0, width), height: height)
+        WorkbenchSingleLineInputSupport.sizeThatFits(proposal, for: nsView)
     }
 
     @MainActor
@@ -1017,9 +1143,7 @@ struct WorkbenchSecureSingleLineInput: NSViewRepresentable {
         }
 
         func controlTextDidBeginEditing(_ obj: Notification) {
-            if let field = obj.object as? WorkbenchNativeSecureTextField {
-                field.applyTextStyleToCurrentEditor()
-            }
+            (obj.object as? WorkbenchNativeSecureTextField)?.applyTextStyleToCurrentEditor()
             setFocus(true)
         }
 
@@ -1046,19 +1170,11 @@ struct WorkbenchSecureSingleLineInput: NSViewRepresentable {
             textView: NSTextView,
             doCommandBy commandSelector: Selector
         ) -> Bool {
-            switch commandSelector {
-            case #selector(NSResponder.insertNewline(_:)):
-                if !textView.hasMarkedText() {
-                    parent.onSubmit?()
-                }
-                return true
-            case #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)),
-                 #selector(NSResponder.insertLineBreak(_:)),
-                 #selector(NSResponder.insertParagraphSeparator(_:)):
-                return true
-            default:
-                return false
-            }
+            WorkbenchSingleLineInputSupport.handleCommand(
+                textView: textView,
+                doCommandBy: commandSelector,
+                onSubmit: parent.onSubmit
+            )
         }
 
         func setFocus(_ focused: Bool) {
@@ -1071,34 +1187,23 @@ struct WorkbenchSecureSingleLineInput: NSViewRepresentable {
 }
 
 @MainActor
-final class WorkbenchNativeSecureTextField: NSSecureTextField {
+final class WorkbenchNativeSecureTextField: NSSecureTextField, WorkbenchManagedSingleLineTextField {
     override class var cellClass: AnyClass? {
         get { WorkbenchSecureTextFieldCell.self }
         set {}
     }
 
+    weak var containerOverlay: WorkbenchSingleLineContainerOverlayView?
     var onFocusChange: ((Bool) -> Void)?
     var isApplyingProgrammaticText = false
 
     override var intrinsicContentSize: NSSize {
-        let resolvedFont = font ?? .systemFont(
-            ofSize: WorkbenchControlMetrics.redesignFontSizeControl,
-            weight: .regular
-        )
-        let lineHeight = ceil(WorkbenchTextFieldFontMetrics.defaultLineHeight(for: resolvedFont))
-        return NSSize(width: NSView.noIntrinsicMetric, height: lineHeight)
+        defaultIntrinsicContentSize()
     }
 
     override var stringValue: String {
         get { super.stringValue }
         set { super.stringValue = SearchInputNormalizer.singleLine(newValue) }
-    }
-
-    var isCurrentlyFocused: Bool {
-        guard let window, let responder = window.firstResponder else {
-            return false
-        }
-        return responder === self || responder === currentEditor()
     }
 
     override var focusRingMaskBounds: NSRect { .zero }
@@ -1107,27 +1212,7 @@ final class WorkbenchNativeSecureTextField: NSSecureTextField {
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        let customCell = WorkbenchSecureTextFieldCell(textCell: "")
-        customCell.isEditable = true
-        customCell.isSelectable = true
-        customCell.isBordered = false
-        customCell.drawsBackground = false
-        customCell.usesSingleLineMode = true
-        customCell.wraps = false
-        customCell.isScrollable = true
-        self.cell = customCell
-
-        isEditable = true
-        isSelectable = true
-        isBordered = false
-        drawsBackground = false
-        usesSingleLineMode = true
-        cell?.wraps = false
-        cell?.isScrollable = true
-        font = .systemFont(
-            ofSize: WorkbenchControlMetrics.redesignFontSizeControl,
-            weight: .regular
-        )
+        configureSingleLineFieldDefaults(cell: WorkbenchSecureTextFieldCell(textCell: ""))
     }
 
     @available(*, unavailable)
@@ -1135,9 +1220,11 @@ final class WorkbenchNativeSecureTextField: NSSecureTextField {
         fatalError("init(coder:) has not been implemented")
     }
 
-    private func ensureFieldEditorUsesTextKit1() {
-        _ = (window?.fieldEditor(true, for: self) as? NSTextView)?.layoutManager
-    }
+    func willInteractFromUserInput() {}
+    func didUpdateAlignmentForCurrentText() {}
+    func resolveAndUpdateAlignment(for text: String) -> NSTextAlignment { .left }
+    func markIntentionalFocus() {}
+    func didEndEditingCleanup() {}
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
         isEnabled && isEditable
@@ -1148,58 +1235,16 @@ final class WorkbenchNativeSecureTextField: NSSecureTextField {
         applyTextStyleToCurrentEditor()
     }
 
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-    }
-
     override func mouseDown(with event: NSEvent) {
-        ensureFieldEditorUsesTextKit1()
-        if event.clickCount == 1,
-           !event.modifierFlags.contains(.shift),
-           let editor = currentEditor() as? NSTextView,
-           editor.selectedRange().length > 0 {
-            editor.setSelectedRange(NSRange(location: editor.selectedRange().location, length: 0))
-        }
-        super.mouseDown(with: event)
-        applyTextStyleToCurrentEditor()
+        handleMouseDown(with: event) { super.mouseDown(with: $0) }
     }
 
     override func rightMouseDown(with event: NSEvent) {
-        guard isEnabled && isEditable else { return }
-        ensureFieldEditorUsesTextKit1()
-        if !isCurrentlyFocused {
-            _ = window?.makeFirstResponder(self)
-            applyTextStyleToCurrentEditor()
-            if let editor = currentEditor() as? NSTextView {
-                let pointInEditor = editor.convert(event.locationInWindow, from: nil)
-                let clampedPoint = NSPoint(
-                    x: min(max(pointInEditor.x, 0), editor.bounds.width),
-                    y: editor.bounds.midY
-                )
-                let index = editor.characterIndexForInsertion(at: clampedPoint)
-                editor.setSelectedRange(NSRange(location: index, length: 0))
-            }
-        }
+        focusOnRightMouseDown(atWindowPoint: event.locationInWindow)
     }
 
     override func becomeFirstResponder() -> Bool {
-        ensureFieldEditorUsesTextKit1()
-        let shouldSelectAll = (cell as? WorkbenchSecureTextFieldCell)?.selectsAllOnEditSessionStart == true
-        let accepted = super.becomeFirstResponder()
-        if accepted {
-            applyTextStyleToCurrentEditor()
-            if let editor = currentEditor() as? NSTextView {
-                if shouldSelectAll {
-                    let length = (editor.string as NSString).length
-                    editor.setSelectedRange(NSRange(location: 0, length: length))
-                } else {
-                    editor.setSelectedRange(NSRange(location: 0, length: 0))
-                    (editor.superview as? NSClipView)?.scroll(to: .zero)
-                }
-            }
-            onFocusChange?(true)
-        }
-        return accepted
+        performBecomeFirstResponder { super.becomeFirstResponder() }
     }
 
     @objc(textView:shouldChangeTextInRange:replacementString:)
@@ -1211,142 +1256,60 @@ final class WorkbenchNativeSecureTextField: NSSecureTextField {
         if let replacementString,
            replacementString.rangeOfCharacter(from: .newlines) != nil {
             let normalized = SearchInputNormalizer.singleLine(replacementString)
-            if let storage = textView.textStorage {
-                storage.replaceCharacters(in: affectedCharRange, with: normalized)
-                let newCursor = affectedCharRange.location + (normalized as NSString).length
-                textView.setSelectedRange(NSRange(location: newCursor, length: 0))
-                textView.didChangeText()
-                applyTextStyleToCurrentEditor()
-            }
+            let newCursor = affectedCharRange.location + (normalized as NSString).length
+            WorkbenchSingleLineInputSupport.replaceEditorText(
+                textView,
+                affectedRange: affectedCharRange,
+                replacement: normalized,
+                cursorLocation: newCursor,
+                applyStyle: { _ in applyTextStyleToCurrentEditor() }
+            )
             return false
         }
         return true
     }
 
     override func textDidBeginEditing(_ notification: Notification) {
-        super.textDidBeginEditing(notification)
-        applyTextStyleToCurrentEditor()
-        onFocusChange?(true)
+        performTextDidBeginEditing { super.textDidBeginEditing(notification) }
     }
 
     override func textDidChange(_ notification: Notification) {
-        super.textDidChange(notification)
-        applyTextStyleToCurrentEditor()
-        if let editor = currentEditor() as? NSTextView {
-            editor.scrollRangeToVisible(editor.selectedRange())
-        }
+        performTextDidChange { super.textDidChange(notification) }
     }
 
     override func textDidEndEditing(_ notification: Notification) {
-        if let editor = currentEditor() as? NSTextView {
-            editor.setSelectedRange(NSRange(location: 0, length: 0))
-            (editor.superview as? NSClipView)?.scroll(to: .zero)
-        }
-        super.textDidEndEditing(notification)
-        onFocusChange?(false)
+        performTextDidEndEditing { super.textDidEndEditing(notification) }
     }
 
     func focusFromAccessibility() {
-        guard isEnabled && isEditable else {
-            return
-        }
-        if !isCurrentlyFocused {
-            _ = window?.makeFirstResponder(self)
-        }
-        applyTextStyleToCurrentEditor()
-        if let editor = currentEditor() as? NSTextView {
-            let length = (editor.string as NSString).length
-            let endRange = NSRange(location: length, length: 0)
-            editor.setSelectedRange(endRange)
-            editor.scrollRangeToVisible(endRange)
-        }
-        needsDisplay = true
+        performAccessibilityFocus(selectAllOnFocus: false)
     }
 
     func unfocusFromAccessibility() {
-        guard isCurrentlyFocused else {
-            return
-        }
-        _ = window?.makeFirstResponder(nil)
-        needsDisplay = true
+        performAccessibilityUnfocus()
     }
 
     func configure(placeholder: String, accessibilityLabel: String, isEnabled: Bool) {
-        self.isEnabled = isEnabled
-        self.isEditable = isEnabled
-        self.isSelectable = isEnabled
-        self.setAccessibilityLabel(accessibilityLabel)
-        let font = NSFont.systemFont(
+        let resolvedFont = NSFont.systemFont(
             ofSize: WorkbenchControlMetrics.redesignFontSizeControl,
             weight: .regular
         )
-        self.font = font
-        self.textColor = isEnabled
+        let resolvedTextColor = isEnabled
             ? NSColor(WorkbenchRedesignColors.textPrimary)
             : NSColor(WorkbenchRedesignColors.textDisabled)
-        if placeholder.isEmpty {
-            self.placeholderAttributedString = nil
-        } else {
-            let paragraphStyle = NSMutableParagraphStyle()
-            paragraphStyle.alignment = .left
-            paragraphStyle.lineBreakMode = .byTruncatingTail
-            self.placeholderAttributedString = NSAttributedString(
-                string: placeholder,
-                attributes: [
-                    .font: font,
-                    .foregroundColor: NSColor(WorkbenchRedesignColors.textPlaceholder),
-                    .paragraphStyle: paragraphStyle
-                ]
-            )
-        }
-        cell?.usesSingleLineMode = true
-        cell?.wraps = false
-        cell?.isScrollable = true
-        applyTextStyleToCurrentEditor()
-        needsDisplay = true
-    }
-
-    func applyTextStyleToCurrentEditor() {
-        guard let editor = currentEditor() as? NSTextView else {
-            return
-        }
-        _ = editor.layoutManager
-        let resolvedFont = font ?? .systemFont(
-            ofSize: WorkbenchControlMetrics.redesignFontSizeControl,
-            weight: .regular
+        applySingleLineAppearance(
+            placeholder: placeholder,
+            placeholderColor: NSColor(WorkbenchRedesignColors.textPlaceholder),
+            placeholderAlignment: .left,
+            textColor: resolvedTextColor,
+            font: resolvedFont,
+            accessibilityLabel: accessibilityLabel,
+            isEnabled: isEnabled
         )
-        let resolvedColor = textColor ?? .labelColor
-        let paragraphStyle = NSMutableParagraphStyle()
-        paragraphStyle.alignment = .left
-        paragraphStyle.lineBreakMode = .byClipping
-        paragraphStyle.tighteningFactorForTruncation = 0
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: resolvedFont,
-            .foregroundColor: resolvedColor,
-            .paragraphStyle: paragraphStyle
-        ]
-        editor.font = resolvedFont
-        editor.textColor = resolvedColor
-        editor.insertionPointColor = isEnabled
-            ? WorkbenchRedesignColors.NS.borderFocus
-            : WorkbenchRedesignColors.NS.textDisabled
-        editor.alignment = .left
-        editor.typingAttributes = attributes
-        if let storage = editor.textStorage, storage.length > 0 {
-            storage.addAttributes(
-                attributes,
-                range: NSRange(location: 0, length: storage.length)
-            )
-        }
-        if let layoutManager = editor.layoutManager,
-           let textContainer = editor.textContainer {
-            layoutManager.ensureLayout(for: textContainer)
-        }
-        (window as? CueSeekerWindow)?.refreshFocusedTextInputInsertionPoint()
     }
 }
 
-final class WorkbenchSecureTextFieldCell: NSSecureTextFieldCell {
+final class WorkbenchSecureTextFieldCell: NSSecureTextFieldCell, WorkbenchSingleLineEditableCell {
     var selectsAllOnEditSessionStart = false
 
     override func select(
@@ -1357,15 +1320,14 @@ final class WorkbenchSecureTextFieldCell: NSSecureTextFieldCell {
         start selStart: Int,
         length selLength: Int
     ) {
-        let effectiveStart = selectsAllOnEditSessionStart ? selStart : 0
-        let effectiveLength = selectsAllOnEditSessionStart ? selLength : 0
+        let range = resolvedSelectionRange(start: selStart, length: selLength)
         super.select(
             withFrame: rect,
             in: controlView,
             editor: textObj,
             delegate: delegate,
-            start: effectiveStart,
-            length: effectiveLength
+            start: range.start,
+            length: range.length
         )
     }
 }

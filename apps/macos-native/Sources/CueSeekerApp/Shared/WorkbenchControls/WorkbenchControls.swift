@@ -46,10 +46,6 @@ struct WorkbenchInlineClearButton: View {
 }
 
 struct WorkbenchSearchField: View {
-    private final class WeakTextFieldBox {
-        weak var field: WorkbenchNativeSingleLineTextField?
-    }
-
     let placeholder: String
     @Binding var text: String
     var autofocus: Bool
@@ -63,7 +59,7 @@ struct WorkbenchSearchField: View {
     var onCancel: (() -> Bool)?
 
     @State private var isNativeFocused = false
-    @State private var textFieldBox = WeakTextFieldBox()
+    @State private var fieldRef = WorkbenchSingleLineFieldReference()
     private let localizationRevision = AppLocalizationRevisionStore.shared.revision
     @ObservedObject private var localizationObserver = AppLocalizationRevisionStore.shared
     @Environment(\.isEnabled) private var isEnabled
@@ -95,13 +91,6 @@ struct WorkbenchSearchField: View {
         self.onCancel = onCancel
     }
 
-    static func placeInsertionPointAtEnd(in editor: NSTextView) {
-        editor.setSelectedRange(NSRange(
-            location: editor.string.utf16.count,
-            length: 0
-        ))
-    }
-
     var body: some View {
         let _ = (localizationRevision, localizationObserver.revision)
         HStack(spacing: WorkbenchControlMetrics.redesignSpacing2) {
@@ -127,7 +116,7 @@ struct WorkbenchSearchField: View {
                 accessibilityLabel: placeholder,
                 onFocusChange: { isNativeFocused = $0 },
                 onBindTextField: { field in
-                    textFieldBox.field = field
+                    fieldRef.field = field
                     onBindAccessibilityTextField?(field)
                     if isSearchAccessibilityFocused {
                         field.focusFromAccessibility()
@@ -140,7 +129,7 @@ struct WorkbenchSearchField: View {
                     if let onCancel, onCancel() {
                         return true
                     }
-                    if !isSearchAccessibilityFocused, let field = textFieldBox.field, field.isCurrentlyFocused {
+                    if !isSearchAccessibilityFocused, let field = fieldRef.field, field.isCurrentlyFocused {
                         _ = field.window?.makeFirstResponder(nil)
                         return true
                     }
@@ -165,7 +154,7 @@ struct WorkbenchSearchField: View {
                     isEnabled: isEnabled,
                     isFocused: isClearAccessibilityFocused
                 ) {
-                    if let field = textFieldBox.field {
+                    if let field = fieldRef.field as? WorkbenchNativeSingleLineTextField {
                         field.clearTextAndFocus()
                     } else {
                         text = ""
@@ -198,6 +187,7 @@ struct WorkbenchSearchField: View {
         )
         .overlay(
             WorkbenchSingleLineContainerOverlay(
+                fieldReference: fieldRef,
                 isEnabled: isEnabled,
                 trailingExclusionSize: !text.isEmpty
                     ? NSSize(
@@ -211,11 +201,11 @@ struct WorkbenchSearchField: View {
         .subtitleTableTextSelectionInteractiveRegion(isActive: isEnabled)
         .onChange(of: isSearchAccessibilityFocused) { focused in
             if focused {
-                textFieldBox.field?.focusFromAccessibility()
+                fieldRef.field?.focusFromAccessibility()
             }
         }
         .onDisappear {
-            if let field = textFieldBox.field,
+            if let field = fieldRef.field as? WorkbenchNativeSingleLineTextField,
                let workbenchAccessibility,
                workbenchAccessibility.activeSearchTextField !== field,
                workbenchAccessibility.activeCommandPanelSearchTextField !== field

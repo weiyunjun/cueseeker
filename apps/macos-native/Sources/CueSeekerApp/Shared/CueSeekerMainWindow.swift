@@ -34,9 +34,7 @@ class CueSeekerWindow: NSWindow {
         }
         if let field = activeFocusedTextField as? WorkbenchNativeSingleLineTextField {
             return MainActor.assumeIsolated {
-                field.didUserInteractSinceAutofocus
-                    || field.hasPerformedInitialAutofocus
-                    || field.wantsFocusFromSwiftUI
+                field.preservesFocusOnWindowBecomeKey
             }
         }
         return false
@@ -534,12 +532,8 @@ class CueSeekerWindow: NSWindow {
             overlay.rightMouseDown(with: event)
             return true
         }
-        if let field = hit as? WorkbenchNativeSingleLineTextField {
+        if let field = hit as? any WorkbenchManagedSingleLineTextField {
             field.rightMouseDown(with: event)
-            return true
-        }
-        if let secureField = hit as? WorkbenchNativeSecureTextField {
-            secureField.rightMouseDown(with: event)
             return true
         }
         if let textAreaView = hit as? WorkbenchTextAreaNativeTextView {
@@ -554,8 +548,7 @@ class CueSeekerWindow: NSWindow {
             return false
         }
         if responder is WorkbenchTextAreaNativeTextView
-            || responder is WorkbenchNativeSingleLineTextField
-            || responder is WorkbenchNativeSecureTextField {
+            || responder is any WorkbenchManagedSingleLineTextField {
             return true
         }
         if let textView = responder as? NSTextView,
@@ -603,29 +596,13 @@ class CueSeekerWindow: NSWindow {
         guard let activeField = activeFocusedTextField else {
             return false
         }
-        if let root = contentView,
-           let overlay = Self.findOverlay(enclosing: activeField, in: root) {
+        if let managedField = activeField as? any WorkbenchManagedSingleLineTextField,
+           let overlay = managedField.containerOverlay,
+           !overlay.isHiddenOrHasHiddenAncestor {
             return overlay.containsWindowPoint(windowPoint)
         }
         let localPoint = activeField.convert(windowPoint, from: nil)
         return activeField.bounds.contains(localPoint)
-    }
-
-    private static func findOverlay(
-        enclosing field: NSTextField,
-        in view: NSView
-    ) -> WorkbenchSingleLineContainerOverlayView? {
-        if let overlay = view as? WorkbenchSingleLineContainerOverlayView,
-           !overlay.isHiddenOrHasHiddenAncestor,
-           overlay.enclosesField(field) {
-            return overlay
-        }
-        for subview in view.subviews {
-            if let found = findOverlay(enclosing: field, in: subview) {
-                return found
-            }
-        }
-        return nil
     }
 
     private static func containsPointInCompanionView(

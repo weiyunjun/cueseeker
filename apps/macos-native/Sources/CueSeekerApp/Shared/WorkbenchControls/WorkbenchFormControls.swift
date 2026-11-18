@@ -61,35 +61,11 @@ struct WorkbenchSingleLineTextInput: NSViewRepresentable {
         nsView.configure(with: self, isEnabled: isEnabled)
         onBindTextField?(nsView)
         let normalizedText = nsView.normalizeFullString(text)
-        if let editor = nsView.currentEditor() as? NSTextView {
-            if editor.string != normalizedText, !editor.hasMarkedText() {
-                let selection = editor.selectedRange()
-                nsView.isApplyingProgrammaticText = true
-                editor.string = normalizedText
-                nsView.applyTextStyle(to: editor)
-                let length = (normalizedText as NSString).length
-                if nsView.hasPerformedInitialAutofocus && !nsView.didUserInteractSinceAutofocus && nsView.isCurrentlyFocused {
-                    let targetRange = nsView.selectsAllOnAutofocus
-                        ? NSRange(location: 0, length: length)
-                        : NSRange(location: length, length: 0)
-                    editor.setSelectedRange(targetRange)
-                    if !nsView.selectsAllOnAutofocus {
-                        editor.scrollRangeToVisible(targetRange)
-                    }
-                } else {
-                    let clampedLocation = min(max(0, selection.location), length)
-                    let clampedRange = NSRange(
-                        location: clampedLocation,
-                        length: min(max(0, selection.length), length - clampedLocation)
-                    )
-                    editor.setSelectedRange(clampedRange)
-                    editor.scrollRangeToVisible(clampedRange)
-                }
-                nsView.isApplyingProgrammaticText = false
-            }
-        } else if nsView.stringValue != normalizedText {
-            nsView.stringValue = normalizedText
-        }
+        nsView.syncExternalText(
+            normalizedText,
+            preserveInitialSelection: nsView.preservesInitialAutofocusSelection && nsView.isCurrentlyFocused,
+            selectsAll: nsView.selectsAllOnAutofocus
+        )
 
         if let focus {
             let swiftUIFocus = focus.wrappedValue
@@ -102,11 +78,7 @@ struct WorkbenchSingleLineTextInput: NSViewRepresentable {
         } else {
             nsView.wantsFocusFromSwiftUI = false
         }
-        if nsView.autofocus, !nsView.hasPerformedInitialAutofocus {
-            nsView.scheduleAutofocusIfNeeded()
-        } else if nsView.wantsFocusFromSwiftUI, !nsView.isCurrentlyFocused {
-            nsView.scheduleSwiftUIFocusIfNeeded()
-        }
+        nsView.scheduleFocusSyncIfNeeded()
     }
 
     func sizeThatFits(
@@ -114,11 +86,7 @@ struct WorkbenchSingleLineTextInput: NSViewRepresentable {
         nsView: WorkbenchNativeSingleLineTextField,
         context: Context
     ) -> CGSize? {
-        let height = nsView.intrinsicContentSize.height
-        let width = proposal
-            .replacingUnspecifiedDimensions(by: CGSize(width: 120, height: height))
-            .width
-        return CGSize(width: max(0, width), height: height)
+        WorkbenchSingleLineInputSupport.sizeThatFits(proposal, for: nsView)
     }
 
     @MainActor
@@ -132,10 +100,7 @@ struct WorkbenchSingleLineTextInput: NSViewRepresentable {
         }
 
         func controlTextDidBeginEditing(_ obj: Notification) {
-            if let field = obj.object as? WorkbenchNativeSingleLineTextField,
-               let editor = field.currentEditor() as? NSTextView {
-                field.applyTextStyle(to: editor)
-            }
+            (obj.object as? WorkbenchNativeSingleLineTextField)?.applyTextStyleToCurrentEditor()
             setFocus(true)
         }
 
@@ -189,61 +154,31 @@ struct WorkbenchSingleLineTextInput: NSViewRepresentable {
             textView: NSTextView,
             doCommandBy commandSelector: Selector
         ) -> Bool {
-            switch commandSelector {
-            case #selector(NSResponder.insertNewline(_:)):
-                if !textView.hasMarkedText() {
-                    parent.onSubmit?()
-                    if let field = control as? WorkbenchNativeSingleLineTextField {
-                        let normalized = field.normalizeFullString(parent.text)
-                        if textView.string != normalized {
-                            let selection = textView.selectedRange()
-                            field.isApplyingProgrammaticText = true
-                            textView.string = normalized
-                            field.applyTextStyle(to: textView)
-                            let length = (normalized as NSString).length
-                            let targetLocation = selection.location == 0 ? length : min(selection.location, length)
-                            textView.setSelectedRange(NSRange(location: targetLocation, length: 0))
-                            field.isApplyingProgrammaticText = false
-                        }
+            WorkbenchSingleLineInputSupport.handleCommand(
+                textView: textView,
+                doCommandBy: commandSelector,
+                onSubmit: parent.onSubmit,
+                onNormalizeAfterSubmit: { [weak self] in
+                    guard let self,
+                          let field = control as? WorkbenchNativeSingleLineTextField
+                    else {
+                        return
                     }
-                }
-                return true
-            case #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)),
-                 #selector(NSResponder.insertLineBreak(_:)),
-                 #selector(NSResponder.insertParagraphSeparator(_:)):
-                return true
-            case #selector(NSResponder.moveUp(_:)):
-                if !textView.hasMarkedText(),
-                   let onMoveUp = parent.onMoveUp {
-                    return onMoveUp()
-                }
-                return false
-            case #selector(NSResponder.moveDown(_:)):
-                if !textView.hasMarkedText(),
-                   let onMoveDown = parent.onMoveDown {
-                    return onMoveDown()
-                }
-                return false
-            case #selector(NSResponder.cancelOperation(_:)):
-                if textView.hasMarkedText() {
-                    let markedRange = textView.markedRange()
-                    textView.inputContext?.discardMarkedText()
-                    if markedRange.location != NSNotFound,
-                       markedRange.location + markedRange.length <= (textView.string as NSString).length {
-                        textView.replaceCharacters(in: markedRange, with: "")
-                        textView.didChangeText()
-                    } else {
-                        textView.unmarkText()
-                    }
-                    return true
-                }
-                if let onCancel = parent.onCancel {
-                    return onCancel()
-                }
-                return false
-            default:
-                return false
-            }
+                    let normalized = field.normalizeFullString(self.parent.text)
+                    guard textView.string != normalized else { return }
+                    let selection = textView.selectedRange()
+                    field.isApplyingProgrammaticText = true
+                    textView.string = normalized
+                    field.applyTextStyle(to: textView)
+                    let length = (normalized as NSString).length
+                    let targetLocation = selection.location == 0 ? length : min(selection.location, length)
+                    textView.setSelectedRange(NSRange(location: targetLocation, length: 0))
+                    field.isApplyingProgrammaticText = false
+                },
+                onMoveUp: parent.onMoveUp,
+                onMoveDown: parent.onMoveDown,
+                onCancel: parent.onCancel
+            )
         }
 
         func clearBoundText() {
@@ -273,6 +208,61 @@ struct WorkbenchSingleLineTextInput: NSViewRepresentable {
     }
 }
 
+extension WorkbenchTextAreaContainerView: WorkbenchAccessibilityTextInputHost {
+    var isAccessibilityTextInputFocused: Bool {
+        isTextViewFirstResponder
+    }
+}
+
+extension WorkbenchAccessibilityCoordinator {
+    func isTextInputAccessibilityFocused(
+        _ key: AccessibilityTextInputKey?,
+        dialogID: WorkbenchDialogAccessibilityID? = nil
+    ) -> Bool {
+        guard let key else { return false }
+        switch key {
+        case .dialog(let kind):
+            return isDialogFocused(kind.dialogTarget, dialogID: dialogID)
+        case .settings(let kind):
+            return isSettingsFocused(kind.settingsTarget)
+        }
+    }
+
+    func syncTextInputActive(_ key: AccessibilityTextInputKey?, isActive: Bool) {
+        guard let key else { return }
+        setTextInputActive(key, isActive: isActive)
+    }
+
+    func bindTextInput(
+        _ key: AccessibilityTextInputKey?,
+        host: any WorkbenchAccessibilityTextInputHost,
+        isEnabled: Bool,
+        focus: FocusState<Bool>.Binding,
+        onWindowlessFocusChange: @escaping (Bool) -> Void
+    ) {
+        guard let key else { return }
+        registerTextInput(
+            key,
+            ownerToken: ObjectIdentifier(host),
+            setFocused: { [weak host] focused in
+                if focused {
+                    host?.focusFromAccessibility()
+                } else {
+                    host?.unfocusFromAccessibility()
+                }
+                if host?.window == nil {
+                    let effective = focused && isEnabled
+                    onWindowlessFocusChange(effective)
+                    focus.wrappedValue = effective
+                }
+            },
+            isCurrentlyFocused: { [weak host] in
+                host?.isAccessibilityTextInputFocused == true
+            }
+        )
+    }
+}
+
 struct WorkbenchFormTextField: View {
     let label: String
     let placeholder: String
@@ -282,15 +272,18 @@ struct WorkbenchFormTextField: View {
     var dialogInputKind: WorkbenchDialogTextInputKind? = nil
 
     @State private var isFocused = false
+    @State private var fieldRef = WorkbenchSingleLineFieldReference()
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.workbenchAccessibility) private var workbenchAccessibility
     @Environment(\.workbenchDialogID) private var workbenchDialogID
 
     var body: some View {
+        let accessibilityKey = dialogInputKind.map(AccessibilityTextInputKey.dialog)
         WorkbenchAccessibilityReader { accessibility in
-            let isAccessibilityFocused = dialogInputKind.map {
-                accessibility?.isDialogFocused($0.dialogTarget, dialogID: workbenchDialogID) == true
-            } ?? false
+            let isAccessibilityFocused = accessibility?.isTextInputAccessibilityFocused(
+                accessibilityKey,
+                dialogID: workbenchDialogID
+            ) == true
             WorkbenchFormFieldContainer(
                 label: label,
                 validationMessage: validationMessage
@@ -299,55 +292,34 @@ struct WorkbenchFormTextField: View {
                     placeholder: placeholder,
                     text: $text,
                     placeholderColor: WorkbenchRedesignColors.textPlaceholder,
-                    textColor: WorkbenchRedesignColors.textPrimary,
+                    textColor: isEnabled
+                        ? WorkbenchRedesignColors.textPrimary
+                        : WorkbenchRedesignColors.textDisabled,
                     fontSize: WorkbenchControlMetrics.redesignFontSizeControl,
                     isDialogField: dialogInputKind != nil,
                     focus: focus,
                     accessibilityLabel: label,
                     onFocusChange: {
                         isFocused = $0
-                        if let dialogInputKind {
-                            workbenchAccessibility?.setTextInputActive(.dialog(dialogInputKind), isActive: $0)
-                        }
+                        workbenchAccessibility?.syncTextInputActive(accessibilityKey, isActive: $0)
                     },
                     onBindTextField: { field in
-                        guard let dialogInputKind else { return }
-                        workbenchAccessibility?.registerTextInput(
-                            .dialog(dialogInputKind),
-                            ownerToken: ObjectIdentifier(field),
-                            setFocused: { [weak field] focused in
-                                if focused {
-                                    field?.focusFromAccessibility()
-                                } else {
-                                    field?.unfocusFromAccessibility()
-                                }
-                                if field?.window == nil {
-                                    isFocused = focused && isEnabled
-                                    focus.wrappedValue = focused && isEnabled
-                                }
-                            },
-                            isCurrentlyFocused: { [weak field] in
-                                field?.isCurrentlyFocused == true
-                            }
-                        )
+                        fieldRef.field = field
+                        workbenchAccessibility?.bindTextInput(
+                            accessibilityKey,
+                            host: field,
+                            isEnabled: isEnabled,
+                            focus: focus
+                        ) { isFocused = $0 }
                     }
                 )
-                    .padding(.horizontal, WorkbenchControlMetrics.redesignFieldPaddingX)
-                    .frame(height: WorkbenchControlMetrics.redesignFieldHeight)
-                    .workbenchFormFieldChrome(
-                        hasError: validationMessage != nil,
-                        isFocused: isFocused
-                    )
-                    .workbenchAccessibilityFocusRing(
-                        isFocused: isAccessibilityFocused,
-                        cornerRadius: WorkbenchControlMetrics.redesignFieldRadius
-                    )
-                    .background {
-                        if isAccessibilityFocused {
-                            WorkbenchAccessibilityScrollRevealProbe(isActive: true)
-                        }
-                    }
-                    .overlay(WorkbenchSingleLineContainerOverlay(isEnabled: isEnabled))
+                .workbenchSingleLineFieldContainer(
+                    fieldReference: fieldRef,
+                    hasError: validationMessage != nil,
+                    isFocused: isFocused,
+                    isEnabled: isEnabled,
+                    isAccessibilityFocused: isAccessibilityFocused
+                )
             }
         }
     }
@@ -369,10 +341,12 @@ struct WorkbenchFormTextArea: View {
     @Environment(\.workbenchDialogID) private var workbenchDialogID
 
     var body: some View {
+        let accessibilityKey = dialogInputKind.map(AccessibilityTextInputKey.dialog)
         WorkbenchAccessibilityReader { accessibility in
-            let isAccessibilityFocused = dialogInputKind.map {
-                accessibility?.isDialogFocused($0.dialogTarget, dialogID: workbenchDialogID) == true
-            } ?? false
+            let isAccessibilityFocused = accessibility?.isTextInputAccessibilityFocused(
+                accessibilityKey,
+                dialogID: workbenchDialogID
+            ) == true
             WorkbenchFormFieldContainer(
                 label: label,
                 validationMessage: validationMessage
@@ -383,42 +357,27 @@ struct WorkbenchFormTextArea: View {
                     focus: focus,
                     onFocusChange: {
                         isFocused = $0
-                        if let dialogInputKind {
-                            workbenchAccessibility?.setTextInputActive(.dialog(dialogInputKind), isActive: $0)
-                        }
+                        workbenchAccessibility?.syncTextInputActive(accessibilityKey, isActive: $0)
                     },
                     onBindContainerView: { container in
-                        guard let dialogInputKind else { return }
-                        workbenchAccessibility?.registerTextInput(
-                            .dialog(dialogInputKind),
-                            ownerToken: ObjectIdentifier(container),
-                            setFocused: { [weak container] focused in
-                                if focused {
-                                    container?.focusFromAccessibility()
-                                } else {
-                                    container?.unfocusFromAccessibility()
-                                }
-                                if container?.window == nil {
-                                    isFocused = focused && isEnabled
-                                    focus.wrappedValue = focused && isEnabled
-                                }
-                            },
-                            isCurrentlyFocused: { [weak container] in
-                                container?.isTextViewFirstResponder == true
-                            }
-                        )
+                        workbenchAccessibility?.bindTextInput(
+                            accessibilityKey,
+                            host: container,
+                            isEnabled: isEnabled,
+                            focus: focus
+                        ) { isFocused = $0 }
                     }
                 )
                 .frame(height: height)
                 .workbenchFormFieldChrome(
                     hasError: validationMessage != nil,
-                    isFocused: isFocused
+                    isFocused: isFocused,
+                    isEnabled: isEnabled
                 )
                 .workbenchAccessibilityFocusRing(
                     isFocused: isAccessibilityFocused,
                     cornerRadius: WorkbenchControlMetrics.redesignFieldRadius
                 )
-                .background(WorkbenchAccessibilityScrollRevealProbe(isActive: isAccessibilityFocused))
             }
         }
     }
@@ -435,6 +394,7 @@ struct WorkbenchNumberField: View {
     var settingsInputKind: SettingsTextInputKind? = nil
 
     @State private var isFocused = false
+    @State private var fieldRef = WorkbenchSingleLineFieldReference()
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.workbenchAccessibility) private var workbenchAccessibility
 
@@ -460,10 +420,9 @@ struct WorkbenchNumberField: View {
     }
 
     var body: some View {
+        let accessibilityKey = settingsInputKind.map(AccessibilityTextInputKey.settings)
         WorkbenchAccessibilityReader { accessibility in
-            let isAccessibilityFocused = settingsInputKind.map {
-                accessibility?.isSettingsFocused($0.settingsTarget) == true
-            } ?? false
+            let isAccessibilityFocused = accessibility?.isTextInputAccessibilityFocused(accessibilityKey) == true
             HStack(spacing: WorkbenchControlMetrics.redesignSpacing2) {
                 WorkbenchSingleLineTextInput(
                     placeholder: placeholder,
@@ -480,30 +439,16 @@ struct WorkbenchNumberField: View {
                     normalizeDraft: normalizeDraft,
                     onFocusChange: {
                         isFocused = $0
-                        if let settingsInputKind {
-                            workbenchAccessibility?.setTextInputActive(.settings(settingsInputKind), isActive: $0)
-                        }
+                        workbenchAccessibility?.syncTextInputActive(accessibilityKey, isActive: $0)
                     },
                     onBindTextField: { field in
-                        guard let settingsInputKind else { return }
-                        workbenchAccessibility?.registerTextInput(
-                            .settings(settingsInputKind),
-                            ownerToken: ObjectIdentifier(field),
-                            setFocused: { [weak field] focused in
-                                if focused {
-                                    field?.focusFromAccessibility()
-                                } else {
-                                    field?.unfocusFromAccessibility()
-                                }
-                                if field?.window == nil {
-                                    isFocused = focused && isEnabled
-                                    focus.wrappedValue = focused && isEnabled
-                                }
-                            },
-                            isCurrentlyFocused: { [weak field] in
-                                field?.isCurrentlyFocused == true
-                            }
-                        )
+                        fieldRef.field = field
+                        workbenchAccessibility?.bindTextInput(
+                            accessibilityKey,
+                            host: field,
+                            isEnabled: isEnabled,
+                            focus: focus
+                        ) { isFocused = $0 }
                     },
                     onEditingEnded: onEditingEnded,
                     onSubmit: onSubmit
@@ -523,38 +468,12 @@ struct WorkbenchNumberField: View {
                         .fixedSize()
                 }
             }
-            .padding(.horizontal, WorkbenchControlMetrics.redesignFieldPaddingX)
-            .frame(height: WorkbenchControlMetrics.redesignFieldHeight)
-            .background(
-                RoundedRectangle(
-                    cornerRadius: WorkbenchControlMetrics.redesignFieldRadius,
-                    style: .continuous
-                )
-                .fill(
-                    isEnabled
-                        ? WorkbenchRedesignColors.bgControl
-                        : WorkbenchRedesignColors.bgDisabled
-                )
+            .workbenchSingleLineFieldContainer(
+                fieldReference: fieldRef,
+                isFocused: isFocused,
+                isEnabled: isEnabled,
+                isAccessibilityFocused: isAccessibilityFocused
             )
-            .overlay(
-                RoundedRectangle(
-                    cornerRadius: WorkbenchControlMetrics.redesignFieldRadius,
-                    style: .continuous
-                )
-                .strokeBorder(
-                    isEnabled
-                        ? (isFocused
-                            ? WorkbenchRedesignColors.borderFocus
-                            : WorkbenchRedesignColors.borderControl)
-                        : WorkbenchRedesignColors.borderDisabled,
-                    lineWidth: 1
-                )
-            )
-            .workbenchAccessibilityFocusRing(
-                isFocused: isAccessibilityFocused,
-                cornerRadius: WorkbenchControlMetrics.redesignFieldRadius
-            )
-            .overlay(WorkbenchSingleLineContainerOverlay(isEnabled: isEnabled))
         }
     }
 }
@@ -595,6 +514,32 @@ private struct WorkbenchFormFieldContainer<Content: View>: View {
     }
 }
 
+private struct WorkbenchDialogFormRow<Content: View>: View {
+    let label: String
+    let validationMessage: String?
+    let reservesValidationLine: Bool
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        HStack(alignment: .top, spacing: WorkbenchControlMetrics.redesignSpacing3) {
+            WorkbenchFormLabel(text: label)
+                .frame(
+                    width: WorkbenchControlMetrics.redesignFormLabelWidth,
+                    height: WorkbenchControlMetrics.redesignFieldHeight,
+                    alignment: .leading
+                )
+
+            VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing1) {
+                content
+
+                if reservesValidationLine {
+                    WorkbenchValidationMessage(text: validationMessage)
+                }
+            }
+        }
+    }
+}
+
 /// Text Field's Validation Message: one line below the field, kept even while
 /// there is nothing to say so the field never moves when a message comes.
 struct WorkbenchValidationMessage: View {
@@ -623,66 +568,61 @@ struct WorkbenchValidationMessage: View {
 
 extension View {
     /// Text Field's container: surface fill and the border for its Default,
-    /// Focused and Error states.
+    /// Focused, Error, and Disabled states.
     func workbenchFormFieldChrome(
-        hasError: Bool,
-        isFocused: Bool
-    ) -> some View {
-        background(
-            RoundedRectangle(
-                cornerRadius: WorkbenchControlMetrics.redesignFieldRadius,
-                style: .continuous
-            )
-            .fill(WorkbenchRedesignColors.bgControl)
-        )
-        .overlay(
-            RoundedRectangle(
-                cornerRadius: WorkbenchControlMetrics.redesignFieldRadius,
-                style: .continuous
-            )
-            .strokeBorder(
-                hasError
-                    ? WorkbenchRedesignColors.dangerText
-                    : (isFocused
-                        ? WorkbenchRedesignColors.borderFocus
-                        : WorkbenchRedesignColors.borderControl),
-                lineWidth: 1
-            )
-        )
-    }
-
-    func workbenchDialogFormFieldChrome(
         hasError: Bool = false,
         isFocused: Bool,
-        isEnabled: Bool
+        isEnabled: Bool = true
     ) -> some View {
-        background(
-            RoundedRectangle(
-                cornerRadius: WorkbenchControlMetrics.redesignFieldRadius,
-                style: .continuous
-            )
-            .fill(
+        let shape = RoundedRectangle(
+            cornerRadius: WorkbenchControlMetrics.redesignFieldRadius,
+            style: .continuous
+        )
+        return background(
+            shape.fill(
                 isEnabled
                     ? WorkbenchRedesignColors.bgControl
                     : WorkbenchRedesignColors.bgDisabled
             )
         )
         .overlay(
-            RoundedRectangle(
-                cornerRadius: WorkbenchControlMetrics.redesignFieldRadius,
-                style: .continuous
-            )
-            .strokeBorder(
+            shape.strokeBorder(
                 isEnabled
                     ? (hasError
                         ? WorkbenchRedesignColors.dangerText
                         : (isFocused
-                             ? WorkbenchRedesignColors.borderFocus
-                             : WorkbenchRedesignColors.borderControl))
+                            ? WorkbenchRedesignColors.borderFocus
+                            : WorkbenchRedesignColors.borderControl))
                     : WorkbenchRedesignColors.borderDisabled,
-                lineWidth: 1
+                lineWidth: WorkbenchControlMetrics.redesignControlBorderWidth
             )
         )
+    }
+
+    func workbenchSingleLineFieldContainer(
+        fieldReference: WorkbenchSingleLineFieldReference,
+        hasError: Bool = false,
+        isFocused: Bool,
+        isEnabled: Bool = true,
+        isAccessibilityFocused: Bool = false
+    ) -> some View {
+        padding(.horizontal, WorkbenchControlMetrics.redesignFieldPaddingX)
+            .frame(height: WorkbenchControlMetrics.redesignFieldHeight)
+            .workbenchFormFieldChrome(
+                hasError: hasError,
+                isFocused: isFocused,
+                isEnabled: isEnabled
+            )
+            .workbenchAccessibilityFocusRing(
+                isFocused: isAccessibilityFocused,
+                cornerRadius: WorkbenchControlMetrics.redesignFieldRadius
+            )
+            .overlay(
+                WorkbenchSingleLineContainerOverlay(
+                    fieldReference: fieldReference,
+                    isEnabled: isEnabled
+                )
+            )
     }
 }
 
@@ -700,88 +640,58 @@ struct WorkbenchDialogFormTextField: View {
     var onSubmit: (() -> Void)?
 
     @State private var isFocused = false
+    @State private var fieldRef = WorkbenchSingleLineFieldReference()
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.workbenchAccessibility) private var workbenchAccessibility
     @Environment(\.workbenchDialogID) private var workbenchDialogID
 
     var body: some View {
+        let accessibilityKey = dialogInputKind.map(AccessibilityTextInputKey.dialog)
         WorkbenchAccessibilityReader { accessibility in
-            let isAccessibilityFocused = dialogInputKind.map {
-                accessibility?.isDialogFocused($0.dialogTarget, dialogID: workbenchDialogID) == true
-            } ?? false
-            HStack(alignment: .top, spacing: WorkbenchControlMetrics.redesignSpacing3) {
-                WorkbenchFormLabel(text: label)
-                    .frame(
-                        width: WorkbenchControlMetrics.redesignFormLabelWidth,
-                        height: WorkbenchControlMetrics.redesignFieldHeight,
-                        alignment: .leading
-                    )
-
-                VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing1) {
-                    WorkbenchSingleLineTextInput(
-                        placeholder: placeholder,
-                        text: $text,
-                        placeholderColor: WorkbenchRedesignColors.textPlaceholder,
-                        textColor: isEnabled
-                            ? WorkbenchRedesignColors.textPrimary
-                            : WorkbenchRedesignColors.textDisabled,
-                        fontSize: WorkbenchControlMetrics.redesignFontSizeControl,
-                        autofocus: autofocus,
-                        isDialogField: true,
-                        focus: focus,
-                        accessibilityLabel: label,
-                        normalizeDraft: normalizeDraft,
-                        onFocusChange: {
-                            isFocused = $0
-                            if let dialogInputKind {
-                                workbenchAccessibility?.setTextInputActive(.dialog(dialogInputKind), isActive: $0)
-                            }
-                        },
-                        onBindTextField: { field in
-                            guard let dialogInputKind else { return }
-                            workbenchAccessibility?.registerTextInput(
-                                .dialog(dialogInputKind),
-                                ownerToken: ObjectIdentifier(field),
-                                setFocused: { [weak field] focused in
-                                    if focused {
-                                        field?.focusFromAccessibility()
-                                    } else {
-                                        field?.unfocusFromAccessibility()
-                                    }
-                                    if field?.window == nil {
-                                        isFocused = focused && isEnabled
-                                        focus.wrappedValue = focused && isEnabled
-                                    }
-                                },
-                                isCurrentlyFocused: { [weak field] in
-                                    field?.isCurrentlyFocused == true
-                                }
-                            )
-                        },
-                        onSubmit: onSubmit
-                    )
-                    .padding(.horizontal, WorkbenchControlMetrics.redesignFieldPaddingX)
-                    .frame(height: WorkbenchControlMetrics.redesignFieldHeight)
-                    .workbenchDialogFormFieldChrome(
-                        hasError: showsErrorBorder && validationMessage != nil,
-                        isFocused: isFocused,
-                        isEnabled: isEnabled
-                    )
-                    .workbenchAccessibilityFocusRing(
-                        isFocused: isAccessibilityFocused,
-                        cornerRadius: WorkbenchControlMetrics.redesignFieldRadius
-                    )
-                    .background {
-                        if isAccessibilityFocused {
-                            WorkbenchAccessibilityScrollRevealProbe(isActive: true)
-                        }
-                    }
-                    .overlay(WorkbenchSingleLineContainerOverlay(isEnabled: isEnabled))
-
-                    if reservesValidationLine {
-                        WorkbenchValidationMessage(text: validationMessage)
-                    }
-                }
+            let isAccessibilityFocused = accessibility?.isTextInputAccessibilityFocused(
+                accessibilityKey,
+                dialogID: workbenchDialogID
+            ) == true
+            WorkbenchDialogFormRow(
+                label: label,
+                validationMessage: validationMessage,
+                reservesValidationLine: reservesValidationLine
+            ) {
+                WorkbenchSingleLineTextInput(
+                    placeholder: placeholder,
+                    text: $text,
+                    placeholderColor: WorkbenchRedesignColors.textPlaceholder,
+                    textColor: isEnabled
+                        ? WorkbenchRedesignColors.textPrimary
+                        : WorkbenchRedesignColors.textDisabled,
+                    fontSize: WorkbenchControlMetrics.redesignFontSizeControl,
+                    autofocus: autofocus,
+                    isDialogField: true,
+                    focus: focus,
+                    accessibilityLabel: label,
+                    normalizeDraft: normalizeDraft,
+                    onFocusChange: {
+                        isFocused = $0
+                        workbenchAccessibility?.syncTextInputActive(accessibilityKey, isActive: $0)
+                    },
+                    onBindTextField: { field in
+                        fieldRef.field = field
+                        workbenchAccessibility?.bindTextInput(
+                            accessibilityKey,
+                            host: field,
+                            isEnabled: isEnabled,
+                            focus: focus
+                        ) { isFocused = $0 }
+                    },
+                    onSubmit: onSubmit
+                )
+                .workbenchSingleLineFieldContainer(
+                    fieldReference: fieldRef,
+                    hasError: showsErrorBorder && validationMessage != nil,
+                    isFocused: isFocused,
+                    isEnabled: isEnabled,
+                    isAccessibilityFocused: isAccessibilityFocused
+                )
             }
         }
     }
@@ -799,80 +709,50 @@ struct WorkbenchDialogFormPasswordField: View {
     var onSubmit: (() -> Void)?
 
     @State private var isFocused = false
+    @State private var fieldRef = WorkbenchSingleLineFieldReference()
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.workbenchAccessibility) private var workbenchAccessibility
     @Environment(\.workbenchDialogID) private var workbenchDialogID
 
     var body: some View {
+        let accessibilityKey = dialogInputKind.map(AccessibilityTextInputKey.dialog)
         WorkbenchAccessibilityReader { accessibility in
-            let isAccessibilityFocused = dialogInputKind.map {
-                accessibility?.isDialogFocused($0.dialogTarget, dialogID: workbenchDialogID) == true
-            } ?? false
-            HStack(alignment: .top, spacing: WorkbenchControlMetrics.redesignSpacing3) {
-                WorkbenchFormLabel(text: label)
-                    .frame(
-                        width: WorkbenchControlMetrics.redesignFormLabelWidth,
-                        height: WorkbenchControlMetrics.redesignFieldHeight,
-                        alignment: .leading
-                    )
-
-                VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing1) {
-                    WorkbenchSecureSingleLineInput(
-                        text: $text,
-                        placeholder: placeholder,
-                        focus: focus,
-                        accessibilityLabel: label,
-                        onFocusChange: {
-                            isFocused = $0
-                            if let dialogInputKind {
-                                workbenchAccessibility?.setTextInputActive(.dialog(dialogInputKind), isActive: $0)
-                            }
-                        },
-                        onBindSecureField: { field in
-                            guard let dialogInputKind else { return }
-                            workbenchAccessibility?.registerTextInput(
-                                .dialog(dialogInputKind),
-                                ownerToken: ObjectIdentifier(field),
-                                setFocused: { [weak field] focused in
-                                    if focused {
-                                        field?.focusFromAccessibility()
-                                    } else {
-                                        field?.unfocusFromAccessibility()
-                                    }
-                                    if field?.window == nil {
-                                        isFocused = focused && isEnabled
-                                        focus.wrappedValue = focused && isEnabled
-                                    }
-                                },
-                                isCurrentlyFocused: { [weak field] in
-                                    field?.isCurrentlyFocused == true
-                                }
-                            )
-                        },
-                        onSubmit: onSubmit
-                    )
-                    .padding(.horizontal, WorkbenchControlMetrics.redesignFieldPaddingX)
-                    .frame(height: WorkbenchControlMetrics.redesignFieldHeight)
-                    .workbenchDialogFormFieldChrome(
-                        hasError: showsErrorBorder && validationMessage != nil,
-                        isFocused: isFocused,
-                        isEnabled: isEnabled
-                    )
-                    .workbenchAccessibilityFocusRing(
-                        isFocused: isAccessibilityFocused,
-                        cornerRadius: WorkbenchControlMetrics.redesignFieldRadius
-                    )
-                    .background {
-                        if isAccessibilityFocused {
-                            WorkbenchAccessibilityScrollRevealProbe(isActive: true)
-                        }
-                    }
-                    .overlay(WorkbenchSingleLineContainerOverlay(isEnabled: isEnabled))
-
-                    if reservesValidationLine {
-                        WorkbenchValidationMessage(text: validationMessage)
-                    }
-                }
+            let isAccessibilityFocused = accessibility?.isTextInputAccessibilityFocused(
+                accessibilityKey,
+                dialogID: workbenchDialogID
+            ) == true
+            WorkbenchDialogFormRow(
+                label: label,
+                validationMessage: validationMessage,
+                reservesValidationLine: reservesValidationLine
+            ) {
+                WorkbenchSecureSingleLineInput(
+                    text: $text,
+                    placeholder: placeholder,
+                    focus: focus,
+                    accessibilityLabel: label,
+                    onFocusChange: {
+                        isFocused = $0
+                        workbenchAccessibility?.syncTextInputActive(accessibilityKey, isActive: $0)
+                    },
+                    onBindSecureField: { field in
+                        fieldRef.field = field
+                        workbenchAccessibility?.bindTextInput(
+                            accessibilityKey,
+                            host: field,
+                            isEnabled: isEnabled,
+                            focus: focus
+                        ) { isFocused = $0 }
+                    },
+                    onSubmit: onSubmit
+                )
+                .workbenchSingleLineFieldContainer(
+                    fieldReference: fieldRef,
+                    hasError: showsErrorBorder && validationMessage != nil,
+                    isFocused: isFocused,
+                    isEnabled: isEnabled,
+                    isAccessibilityFocused: isAccessibilityFocused
+                )
             }
         }
     }

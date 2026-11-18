@@ -219,6 +219,7 @@ struct AnkiExportDialog: View {
     @FocusState private var isFileNameFocused: Bool
     @FocusState private var isLocationFocused: Bool
     @State private var isLocationFieldFocused = false
+    @State private var locationFieldRef = WorkbenchSingleLineFieldReference()
     @Environment(\.workbenchDialogAvailableSize) private var availableSize
     @Environment(\.workbenchDialogID) private var dialogID
     @Environment(\.workbenchAccessibility) private var workbenchAccessibility
@@ -711,44 +712,27 @@ struct AnkiExportDialog: View {
                         accessibilityLabel: L("anki_export.location"),
                         onFocusChange: { focused in
                             isLocationFieldFocused = focused
-                            workbenchAccessibility?.setTextInputActive(.dialog(.ankiLocation), isActive: focused)
+                            workbenchAccessibility?.syncTextInputActive(.dialog(.ankiLocation), isActive: focused)
                             if focused {
                                 isFileNameFocused = false
                             }
                         },
                         onBindTextField: { field in
-                            workbenchAccessibility?.registerTextInput(
+                            locationFieldRef.field = field
+                            workbenchAccessibility?.bindTextInput(
                                 .dialog(.ankiLocation),
-                                ownerToken: ObjectIdentifier(field),
-                                setFocused: { [weak field] focused in
-                                    if focused {
-                                        field?.focusFromAccessibility()
-                                    } else {
-                                        field?.unfocusFromAccessibility()
-                                    }
-                                    if field?.window == nil {
-                                        isLocationFieldFocused = focused
-                                        isLocationFocused = focused
-                                    }
-                                },
-                                isCurrentlyFocused: { [weak field] in
-                                    field?.isCurrentlyFocused == true
-                                }
-                            )
+                                host: field,
+                                isEnabled: true,
+                                focus: $isLocationFocused
+                            ) { isLocationFieldFocused = $0 }
                         }
                     )
-                    .padding(.horizontal, WorkbenchControlMetrics.redesignFieldPaddingX)
-                    .frame(height: WorkbenchControlMetrics.redesignFieldHeight)
-                    .workbenchFormFieldChrome(
+                    .workbenchSingleLineFieldContainer(
+                        fieldReference: locationFieldRef,
                         hasError: session.locationValidationMessage != nil,
-                        isFocused: isLocationFieldFocused || isLocationFocused
+                        isFocused: isLocationFieldFocused || isLocationFocused,
+                        isAccessibilityFocused: isLocationAccessibilityFocused
                     )
-                    .workbenchAccessibilityFocusRing(
-                        isFocused: isLocationAccessibilityFocused,
-                        cornerRadius: WorkbenchControlMetrics.redesignFieldRadius
-                    )
-                    .background(WorkbenchAccessibilityScrollRevealProbe(isActive: isLocationAccessibilityFocused))
-                    .overlay(WorkbenchSingleLineContainerOverlay(isEnabled: true))
                     .accessibilityIdentifier("anki-export-location")
 
                     WorkbenchIconButton(

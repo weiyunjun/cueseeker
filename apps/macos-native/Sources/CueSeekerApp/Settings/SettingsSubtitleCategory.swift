@@ -1446,12 +1446,14 @@ struct SettingsSubtitleColorField: View {
     @State private var lastCommittedHex = "FFFFFF"
     @FocusState private var isFocused: Bool
     @State private var isNativeFocused = false
+    @State private var fieldRef = WorkbenchSingleLineFieldReference()
     @EnvironmentObject private var settingsStore: SettingsStore
     @Environment(\.workbenchAccessibility) private var workbenchAccessibility
 
     var body: some View {
+        let accessibilityKey = AccessibilityTextInputKey.settings(.subtitleColorField(fieldID))
         WorkbenchAccessibilityReader { accessibility in
-            let isAccessibilityFocused = accessibility?.isSettingsFocused(.subtitleColorField(fieldID)) == true
+            let isAccessibilityFocused = accessibility?.isTextInputAccessibilityFocused(accessibilityKey) == true
             HStack(spacing: WorkbenchControlMetrics.redesignSpacing2) {
                 RoundedRectangle(
                     cornerRadius: WorkbenchControlMetrics.redesignSettingsColorSwatchRadius,
@@ -1491,10 +1493,7 @@ struct SettingsSubtitleColorField: View {
                         normalizeDraft: Self.normalizeDraft,
                         onFocusChange: { focused in
                             isNativeFocused = focused
-                            workbenchAccessibility?.setTextInputActive(
-                                .settings(.subtitleColorField(fieldID)),
-                                isActive: focused
-                            )
+                            workbenchAccessibility?.syncTextInputActive(accessibilityKey, isActive: focused)
                             if focused {
                                 isPopoverOpen = true
                             } else if workbenchAccessibility?.focusedSettingsTarget?.colorWellID != fieldID {
@@ -1502,30 +1501,20 @@ struct SettingsSubtitleColorField: View {
                             }
                         },
                         onBindTextField: { field in
-                            let inputKind = SettingsTextInputKind.subtitleColorField(fieldID)
-                            workbenchAccessibility?.registerTextInput(
-                                .settings(inputKind),
-                                ownerToken: ObjectIdentifier(field),
-                                setFocused: { [weak field] focused in
-                                    if focused {
-                                        field?.focusFromAccessibility()
-                                    } else {
-                                        field?.unfocusFromAccessibility()
-                                    }
-                                    if field?.window == nil {
-                                        isNativeFocused = focused
-                                        isFocused = focused
-                                        if focused {
-                                            isPopoverOpen = true
-                                        } else if workbenchAccessibility?.focusedSettingsTarget?.colorWellID != fieldID {
-                                            isPopoverOpen = false
-                                        }
-                                    }
-                                },
-                                isCurrentlyFocused: { [weak field] in
-                                    field?.isCurrentlyFocused == true
+                            fieldRef.field = field
+                            workbenchAccessibility?.bindTextInput(
+                                accessibilityKey,
+                                host: field,
+                                isEnabled: true,
+                                focus: $isFocused
+                            ) { focused in
+                                isNativeFocused = focused
+                                if focused {
+                                    isPopoverOpen = true
+                                } else if workbenchAccessibility?.focusedSettingsTarget?.colorWellID != fieldID {
+                                    isPopoverOpen = false
                                 }
-                            )
+                            }
                         },
                         onEditingEnded: commitDraft,
                         onSubmit: nil,
@@ -1550,31 +1539,14 @@ struct SettingsSubtitleColorField: View {
                 width: WorkbenchControlMetrics.redesignSettingsNumberFieldWidth,
                 height: WorkbenchControlMetrics.redesignFieldHeight
             )
-            .background(
-                RoundedRectangle(
-                    cornerRadius: WorkbenchControlMetrics.redesignFieldRadius,
-                    style: .continuous
-                )
-                .fill(WorkbenchRedesignColors.bgControl)
-            )
-            .overlay(
-                RoundedRectangle(
-                    cornerRadius: WorkbenchControlMetrics.redesignFieldRadius,
-                    style: .continuous
-                )
-                .strokeBorder(
-                    (isNativeFocused || isPopoverOpen)
-                        ? WorkbenchRedesignColors.borderFocus
-                        : WorkbenchRedesignColors.borderControl,
-                    lineWidth: WorkbenchControlMetrics.redesignControlBorderWidth
-                )
-            )
+            .workbenchFormFieldChrome(isFocused: isNativeFocused || isPopoverOpen)
             .workbenchAccessibilityFocusRing(
                 isFocused: isAccessibilityFocused,
                 cornerRadius: WorkbenchControlMetrics.redesignFieldRadius
             )
             .overlay(
                 WorkbenchSingleLineContainerOverlay(
+                    fieldReference: fieldRef,
                     isEnabled: true,
                     onPressRelease: {
                         isPopoverOpen = true
