@@ -53,7 +53,7 @@ extension IndexingDatabase {
     /// back is `separateNestedLibrary`.
     private func adoptNestedLibraries(into libraryID: Int64, rootURL: URL) throws {
         for nested in try libraryPathRecords() where nested.id != libraryID {
-            guard let prefix = Self.relativeMediaPath(for: nested.rootURL, under: rootURL) else {
+            guard let prefix = MediaFolderPathMatching.relativeMediaPath(for: nested.rootURL, under: rootURL) else {
                 continue
             }
             try moveLibraryContent(from: nested.id, to: libraryID) { relativePath in
@@ -76,7 +76,7 @@ extension IndexingDatabase {
         let libraryID = try bindSearchPathInCurrentTransaction(root)
         let rootURL = root.standardizedMediaURL
         for holder in try libraryPathRecords() where holder.id != libraryID {
-            guard let prefix = Self.relativeMediaPath(for: rootURL, under: holder.rootURL) else {
+            guard let prefix = MediaFolderPathMatching.relativeMediaPath(for: rootURL, under: holder.rootURL) else {
                 continue
             }
             try moveLibraryContent(from: holder.id, to: libraryID) { relativePath in
@@ -218,7 +218,7 @@ extension IndexingDatabase {
         let relativePath: String
         if folderMediaPath == library.rootURL.mediaPath {
             relativePath = ""
-        } else if let relative = Self.relativeMediaPath(for: standardizedFolder, under: library.rootURL) {
+        } else if let relative = MediaFolderPathMatching.relativeMediaPath(for: standardizedFolder, under: library.rootURL) {
             relativePath = relative
         } else {
             return nil
@@ -354,12 +354,12 @@ extension IndexingDatabase {
         let libraries = try libraryPathRecords()
         if let preferredLibraryID,
            let library = libraries.first(where: { $0.id == preferredLibraryID }),
-           let relativePath = Self.relativeMediaPath(for: file, under: library.rootURL) {
+           let relativePath = MediaFolderPathMatching.relativeMediaPath(for: file, under: library.rootURL) {
             return MediaPathIdentity(libraryID: library.id, relativePath: relativePath)
         }
 
         for library in libraries {
-            if let relativePath = Self.relativeMediaPath(for: file, under: library.rootURL) {
+            if let relativePath = MediaFolderPathMatching.relativeMediaPath(for: file, under: library.rootURL) {
                 return MediaPathIdentity(libraryID: library.id, relativePath: relativePath)
             }
         }
@@ -377,7 +377,7 @@ extension IndexingDatabase {
         var subtitleUpdates: [(id: Int64, relativePath: String)] = []
         while try subtitleStatement.step() {
             let file = URL.fromMediaPath(subtitleStatement.stringColumn(1))
-            if let relativePath = Self.relativeMediaPath(for: file, under: rootURL) {
+            if let relativePath = MediaFolderPathMatching.relativeMediaPath(for: file, under: rootURL) {
                 subtitleUpdates.append((subtitleStatement.int64Column(0), relativePath))
             }
         }
@@ -392,7 +392,7 @@ extension IndexingDatabase {
         var videoUpdates: [(id: Int64, relativePath: String)] = []
         while try videoStatement.step() {
             let file = URL.fromMediaPath(videoStatement.stringColumn(1))
-            if let relativePath = Self.relativeMediaPath(for: file, under: rootURL) {
+            if let relativePath = MediaFolderPathMatching.relativeMediaPath(for: file, under: rootURL) {
                 videoUpdates.append((videoStatement.int64Column(0), relativePath))
             }
         }
@@ -420,21 +420,6 @@ extension IndexingDatabase {
         }
     }
 
-    static func relativeMediaPath(for file: URL, under root: URL) -> String? {
-        guard file.remoteMediaProtocol == root.remoteMediaProtocol else {
-            return nil
-        }
-        let rootPath = normalizedFolderPath(root.mediaPath)
-        let filePath = file.mediaPath
-        let prefix = rootPath == "/" ? rootPath : rootPath + "/"
-        guard filePath.hasPrefix(prefix) else {
-            return nil
-        }
-
-        let relativePath = String(filePath.dropFirst(prefix.count))
-        return relativePath.isEmpty ? nil : relativePath
-    }
-
     func searchPaths() throws -> [String] {
         let statement = try database.prepare(
             """
@@ -457,12 +442,14 @@ extension IndexingDatabase {
     ) throws {
         try database.withImmediateTransaction {
             let folderPath = folder.standardizedMediaURL.mediaPath
-            let coveringVariants = Self.folderPathVariants(for: coveringRoot.standardizedMediaURL)
+            let coveringVariants = MediaFolderPathMatching.folderPathVariants(
+                for: coveringRoot.standardizedMediaURL
+            )
             let now = ISO8601DateFormatter().string(from: Date())
             var coveringUpdatedAt: String?
 
             if !coveringVariants.isEmpty {
-                let placeholders = coveringVariants.map { _ in "?" }.joined(separator: ", ")
+                let placeholders = SQLiteStatement.inPlaceholders(count: coveringVariants.count)
                 let rootSelect = try database.prepare(
                     """
                     SELECT updated_at
@@ -471,9 +458,7 @@ extension IndexingDatabase {
                     LIMIT 1;
                     """
                 )
-                for (offset, variant) in coveringVariants.enumerated() {
-                    try rootSelect.bind(variant, at: Int32(offset + 1))
-                }
+                try rootSelect.bindValues(coveringVariants)
                 if try rootSelect.step() {
                     coveringUpdatedAt = rootSelect.stringColumn(0)
                 }
@@ -487,9 +472,7 @@ extension IndexingDatabase {
                         LIMIT 1;
                         """
                     )
-                    for (offset, variant) in coveringVariants.enumerated() {
-                        try spSelect.bind(variant, at: Int32(offset + 1))
-                    }
+                    try spSelect.bindValues(coveringVariants)
                     if try spSelect.step() {
                         let candidate = spSelect.stringColumn(0)
                         if !candidate.isEmpty {
@@ -544,7 +527,7 @@ extension IndexingDatabase {
         let delete = try database.prepare(
             "DELETE FROM library_root_folders WHERE path = ?;"
         )
-        for variant in Self.folderPathVariants(for: folder.standardizedMediaURL) {
+        for variant in MediaFolderPathMatching.folderPathVariants(for: folder.standardizedMediaURL) {
             try delete.bind(variant, at: 1)
             try delete.run()
             try delete.reset()
@@ -622,51 +605,5 @@ extension IndexingDatabase {
             try statement.bind(libraryID, at: 1)
             try statement.run()
         }
-    }
-
-    static func path(_ path: String, isUnderAny folders: [URL]) -> Bool {
-        let standardizedPath = URL.fromMediaPath(path).mediaPath
-        return folders.contains { folder in
-            folderPathPrefixes(for: folder).contains { prefix in
-                standardizedPath.hasPrefix(prefix)
-            }
-        }
-    }
-
-    static func folderPath(_ path: String, matchesAny folders: [URL]) -> Bool {
-        let standardizedPath = normalizedFolderPath(URL.fromMediaPath(path).mediaPath)
-        return folders.contains { folder in
-            folderPathVariants(for: folder).contains(standardizedPath)
-        }
-    }
-
-    static func folderPathPrefixes(for folders: [URL]) -> [String] {
-        MediaFolderPathMatching.folderPathPrefixes(for: folders)
-    }
-
-    static func folderPathPrefixes(for folder: URL) -> [String] {
-        MediaFolderPathMatching.folderPathPrefixes(for: folder)
-    }
-
-    static func pathPrefixUpperBound(for prefix: String) -> String {
-        MediaFolderPathMatching.pathPrefixUpperBound(for: prefix)
-    }
-
-    static func folderPath(forSubtitlePath subtitlePath: String) -> String {
-        URL.fromMediaPath(subtitlePath)
-            .deletingLastPathComponent()
-            .mediaPath
-    }
-
-    static func subtitlePathPrefix(forFolderPath folderPath: String) -> String {
-        folderPath.hasSuffix("/") ? folderPath : folderPath + "/"
-    }
-
-    static func folderPathVariants(for folder: URL) -> [String] {
-        MediaFolderPathMatching.folderPathVariants(for: folder)
-    }
-
-    static func normalizedFolderPath(_ path: String) -> String {
-        MediaFolderPathMatching.normalizedFolderPath(path)
     }
 }

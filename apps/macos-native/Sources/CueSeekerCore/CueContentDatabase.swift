@@ -73,9 +73,7 @@ public final class CueContentDatabase: @unchecked Sendable {
     public func liveCueIDs(among cueIDs: [Int64]) throws -> Set<Int64> {
         let uniqueCueIDs = Array(Set(cueIDs.filter { $0 > 0 }))
         var liveCueIDs = Set<Int64>()
-        for start in stride(from: 0, to: uniqueCueIDs.count, by: 500) {
-            let batch = uniqueCueIDs[start..<min(start + 500, uniqueCueIDs.count)]
-            let placeholders = batch.map { _ in "?" }.joined(separator: ", ")
+        try database.forEachBatch(of: uniqueCueIDs) { batch, placeholders in
             let statement = try database.prepare(
                 """
                 SELECT l.id
@@ -86,9 +84,7 @@ public final class CueContentDatabase: @unchecked Sendable {
                 WHERE l.id IN (\(placeholders));
                 """
             )
-            for (offset, id) in batch.enumerated() {
-                try statement.bind(id, at: Int32(offset + 1))
-            }
+            try statement.bindValues(batch)
             while try statement.step() {
                 liveCueIDs.insert(statement.int64Column(0))
             }
@@ -112,78 +108,52 @@ public final class CueContentDatabase: @unchecked Sendable {
         whereColumn: String,
         ids: [Int64]
     ) throws -> [SubtitleCueLineRecord] {
-        guard !ids.isEmpty else { return [] }
-        let placeholders = ids.map { _ in "?" }.joined(separator: ", ")
-        let statement = try database.prepare(
-            """
-            SELECT l.id, l.cue_group_id, l.event_index, l.source_format,
-                   l.source_style, l.source_layer, l.start_time, l.end_time,
-                   l.start_ms, l.end_ms, l.duration_ms, l.character_width,
-                   l.content, l.display_x, l.display_y,
-                   l.display_order
-            FROM subtitle_cue_lines l
-            WHERE \(whereColumn) IN (\(placeholders))
-            ORDER BY l.cue_group_id, l.display_order, l.event_index, l.id;
-            """
-        )
-        for (offset, id) in ids.enumerated() {
-            try statement.bind(id, at: Int32(offset + 1))
-        }
         var records: [SubtitleCueLineRecord] = []
-        while try statement.step() {
-            records.append(SubtitleCueLineRecord(
-                id: statement.int64Column(0),
-                cueGroupID: statement.int64Column(1),
-                line: SubtitleCueLine(
-                    eventIndex: statement.intColumn(2),
-                    sourceFormat: SubtitleFormat(rawValue: statement.stringColumn(3)) ?? .srt,
-                    sourceStyle: statement.nullableStringColumn(4),
-                    sourceLayer: statement.nullableIntColumn(5),
-                    startTimecode: statement.stringColumn(6),
-                    endTimecode: statement.stringColumn(7),
-                    startMilliseconds: statement.intColumn(8),
-                    endMilliseconds: statement.intColumn(9),
-                    durationMilliseconds: statement.intColumn(10),
-                    characterWidth: statement.intColumn(11),
-                    content: statement.stringColumn(12),
-                    displayX: statement.nullableDoubleColumn(13),
-                    displayY: statement.nullableDoubleColumn(14),
-                    displayOrder: statement.intColumn(15)
-                )
-            ))
+        try database.forEachBatch(of: ids) { batch, placeholders in
+            let statement = try database.prepare(
+                """
+                SELECT \(SubtitleCueLineRecord.standardColumnsSQL)
+                FROM subtitle_cue_lines l
+                WHERE \(whereColumn) IN (\(placeholders))
+                ORDER BY l.cue_group_id, l.display_order, l.event_index, l.id;
+                """
+            )
+            try statement.bindValues(batch)
+            while try statement.step() {
+                records.append(SubtitleCueLineRecord(statement: statement))
+            }
         }
         return records
     }
 
     private func candidates(forCueGroupIDs ids: [Int64]) throws -> [Int64: Candidate] {
-        let placeholders = ids.map { _ in "?" }.joined(separator: ", ")
-        let statement = try database.prepare(
-            """
-            SELECT g.id, sf.id, sf.subtitle_path, sf.format, vf.path, vf.video_name,
-                   sor.display_title, g.time_range, g.line_count
-            FROM subtitle_cue_groups g
-            JOIN subtitle_files sf ON sf.id = g.subtitle_file_id
-            JOIN subtitle_video_matches m ON m.subtitle_file_id = sf.id AND m.is_active = 1
-            JOIN video_files vf ON vf.id = m.video_file_id
-            JOIN subtitle_search_order_rows sor ON sor.subtitle_file_id = sf.id
-            WHERE g.id IN (\(placeholders));
-            """
-        )
-        for (offset, id) in ids.enumerated() {
-            try statement.bind(id, at: Int32(offset + 1))
-        }
         var result: [Int64: Candidate] = [:]
-        while try statement.step() {
-            result[statement.int64Column(0)] = Candidate(
-                subtitleFileID: statement.int64Column(1),
-                subtitlePath: statement.stringColumn(2),
-                subtitleFormat: SubtitleFormat(rawValue: statement.stringColumn(3)) ?? .srt,
-                videoPath: statement.stringColumn(4),
-                videoName: statement.stringColumn(5),
-                displayTitle: statement.stringColumn(6),
-                timeRange: statement.stringColumn(7),
-                lineCount: statement.intColumn(8)
+        try database.forEachBatch(of: ids) { batch, placeholders in
+            let statement = try database.prepare(
+                """
+                SELECT g.id, sf.id, sf.subtitle_path, sf.format, vf.path, vf.video_name,
+                       sor.display_title, g.time_range, g.line_count
+                FROM subtitle_cue_groups g
+                JOIN subtitle_files sf ON sf.id = g.subtitle_file_id
+                JOIN subtitle_video_matches m ON m.subtitle_file_id = sf.id AND m.is_active = 1
+                JOIN video_files vf ON vf.id = m.video_file_id
+                JOIN subtitle_search_order_rows sor ON sor.subtitle_file_id = sf.id
+                WHERE g.id IN (\(placeholders));
+                """
             )
+            try statement.bindValues(batch)
+            while try statement.step() {
+                result[statement.int64Column(0)] = Candidate(
+                    subtitleFileID: statement.int64Column(1),
+                    subtitlePath: statement.stringColumn(2),
+                    subtitleFormat: SubtitleFormat(rawValue: statement.stringColumn(3)) ?? .srt,
+                    videoPath: statement.stringColumn(4),
+                    videoName: statement.stringColumn(5),
+                    displayTitle: statement.stringColumn(6),
+                    timeRange: statement.stringColumn(7),
+                    lineCount: statement.intColumn(8)
+                )
+            }
         }
         return result
     }

@@ -17,15 +17,15 @@ public final class LibraryDatabase: @unchecked Sendable {
     }
 
     public func libraryVideos(under folders: [URL]) throws -> [LibraryVideo] {
-        let pathPrefixes = Self.folderPathPrefixes(for: folders)
+        let pathPrefixes = MediaFolderPathMatching.folderPathPrefixes(for: folders)
         guard !pathPrefixes.isEmpty else {
             return []
         }
 
-        let scopeCondition = pathPrefixes.map { _ in
-            "(sf.subtitle_path >= ? AND sf.subtitle_path < ?)"
-        }
-            .joined(separator: " OR ")
+        let scopeCondition = SQLiteStatement.pathPrefixRangeCondition(
+            column: "sf.subtitle_path",
+            count: pathPrefixes.count
+        )
         let statement = try database.prepare(
             """
             SELECT vf.id, sf.id, vf.path, vf.video_name, vf.duration,
@@ -38,13 +38,7 @@ public final class LibraryDatabase: @unchecked Sendable {
             """
         )
 
-        var bindIndex: Int32 = 1
-        for prefix in pathPrefixes {
-            try statement.bind(prefix, at: bindIndex)
-            bindIndex += 1
-            try statement.bind(Self.pathPrefixUpperBound(for: prefix), at: bindIndex)
-            bindIndex += 1
-        }
+        try statement.bindPathPrefixRanges(pathPrefixes)
 
         var videosByPath: [String: LibraryVideo] = [:]
         while try statement.step() {
@@ -107,58 +101,34 @@ public final class LibraryDatabase: @unchecked Sendable {
                 WHERE path = ?;
                 """
             )
-            try bind(normalizedDuration, to: statement, at: 1)
-            try bind(
-                videoWidth.flatMap { $0 > 0 ? $0 : nil },
-                to: statement,
-                at: 2
-            )
-            try bind(
-                videoHeight.flatMap { $0 > 0 ? $0 : nil },
-                to: statement,
-                at: 3
-            )
-            try bind(
-                frameRate.flatMap {
-                    $0.isFinite && $0 > 0 ? $0 : nil
-                },
-                to: statement,
+            try statement.bind(normalizedDuration, at: 1)
+            try statement.bind(videoWidth.flatMap { $0 > 0 ? $0 : nil }, at: 2)
+            try statement.bind(videoHeight.flatMap { $0 > 0 ? $0 : nil }, at: 3)
+            try statement.bind(
+                frameRate.flatMap { $0.isFinite && $0 > 0 ? $0 : nil },
                 at: 4
             )
             let normalizedVideoCodec = videoCodec?
                 .trimmingCharacters(in: .whitespacesAndNewlines)
-            try bind(
-                normalizedVideoCodec?.isEmpty == false
-                    ? normalizedVideoCodec
-                    : nil,
-                to: statement,
+            try statement.bind(
+                normalizedVideoCodec?.isEmpty == false ? normalizedVideoCodec : nil,
                 at: 5
             )
-            try bind(
-                videoBitDepth.flatMap { $0 > 0 ? $0 : nil },
-                to: statement,
-                at: 6
-            )
+            try statement.bind(videoBitDepth.flatMap { $0 > 0 ? $0 : nil }, at: 6)
             let normalizedVideoPixelFormat = videoPixelFormat?
                 .trimmingCharacters(in: .whitespacesAndNewlines)
-            try bind(
-                normalizedVideoPixelFormat?.isEmpty == false
-                    ? normalizedVideoPixelFormat
-                    : nil,
-                to: statement,
+            try statement.bind(
+                normalizedVideoPixelFormat?.isEmpty == false ? normalizedVideoPixelFormat : nil,
                 at: 7
             )
             let normalizedContainerFormat = containerFormat?
                 .trimmingCharacters(in: .whitespacesAndNewlines)
                 .lowercased()
-            try bind(
-                normalizedContainerFormat?.isEmpty == false
-                    ? normalizedContainerFormat
-                    : nil,
-                to: statement,
+            try statement.bind(
+                normalizedContainerFormat?.isEmpty == false ? normalizedContainerFormat : nil,
                 at: 8
             )
-            try bind(encodedHDRMetadata, to: statement, at: 9)
+            try statement.bind(encodedHDRMetadata, at: 9)
             try statement.bind(encodedAudioTracks, at: 10)
             try statement.bind(videoFile.mediaPath, at: 11)
             try statement.run()
@@ -293,61 +263,13 @@ public final class LibraryDatabase: @unchecked Sendable {
             );
             """
         )
-        try bind(duration, to: statement, at: 1)
+        try statement.bind(duration, at: 1)
         try statement.bind(videoFile.mediaPath, at: 2)
         try statement.run()
     }
 
-    private func bind(_ value: Double?, to statement: SQLiteStatement, at index: Int32) throws {
-        if let value {
-            try statement.bind(value, at: index)
-        } else {
-            try statement.bindNull(at: index)
-        }
-    }
-
-    private func bind(_ value: Int?, to statement: SQLiteStatement, at index: Int32) throws {
-        if let value {
-            try statement.bind(value, at: index)
-        } else {
-            try statement.bindNull(at: index)
-        }
-    }
-
-    private func bind(_ value: Int64?, to statement: SQLiteStatement, at index: Int32) throws {
-        if let value {
-            try statement.bind(value, at: index)
-        } else {
-            try statement.bindNull(at: index)
-        }
-    }
-
-    private func bind(_ value: String?, to statement: SQLiteStatement, at index: Int32) throws {
-        if let value {
-            try statement.bind(value, at: index)
-        } else {
-            try statement.bindNull(at: index)
-        }
-    }
-
     private static func normalizedDuration(_ duration: Double?) -> Double? {
         duration.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
-    }
-
-    static func folderPathPrefixes(for folders: [URL]) -> [String] {
-        MediaFolderPathMatching.folderPathPrefixes(for: folders)
-    }
-
-    private static func folderPathPrefixes(for folder: URL) -> [String] {
-        MediaFolderPathMatching.folderPathPrefixes(for: folder)
-    }
-
-    private static func normalizedFolderPath(_ path: String) -> String {
-        MediaFolderPathMatching.normalizedFolderPath(path)
-    }
-
-    static func pathPrefixUpperBound(for prefix: String) -> String {
-        MediaFolderPathMatching.pathPrefixUpperBound(for: prefix)
     }
 
     static func libraryVideoSort(_ lhs: LibraryVideo, _ rhs: LibraryVideo) -> Bool {
@@ -448,9 +370,9 @@ extension LibraryDatabase {
             )
             try statement.bind(videoFileID, at: 1)
             try statement.bind(max(0, positionMilliseconds), at: 2)
-            try bind(normalizedDuration, to: statement, at: 3)
-            try bind(startedAt, to: statement, at: 4)
-            try bind(completedAt, to: statement, at: 5)
+            try statement.bind(normalizedDuration, at: 3)
+            try statement.bind(startedAt, at: 4)
+            try statement.bind(completedAt, at: 5)
             try statement.bind(updatedAtString, at: 6)
             try statement.run()
 
@@ -602,20 +524,12 @@ extension LibraryDatabase {
             RETURNING id;
             """
         )
-        try bind(pathIdentity?.libraryID, to: statement, at: 1)
-        try bind(pathIdentity?.relativePath, to: statement, at: 2)
+        try statement.bind(pathIdentity?.libraryID, at: 1)
+        try statement.bind(pathIdentity?.relativePath, at: 2)
         try statement.bind(videoFile.mediaPath, at: 3)
         try statement.bind(videoFile.lastPathComponent, at: 4)
-        if let fileSize {
-            try statement.bind(fileSize, at: 5)
-        } else {
-            try statement.bindNull(at: 5)
-        }
-        if let modifiedAt {
-            try statement.bind(modifiedAt.timeIntervalSince1970, at: 6)
-        } else {
-            try statement.bindNull(at: 6)
-        }
+        try statement.bind(fileSize, at: 5)
+        try statement.bind(modifiedAt?.timeIntervalSince1970, at: 6)
         guard try statement.step() else {
             return database.lastInsertRowID()
         }
@@ -692,25 +606,11 @@ extension LibraryDatabase {
         while try statement.step() {
             let libraryID = statement.int64Column(0)
             let root = URL.fromMediaPath(statement.stringColumn(1)).standardizedMediaURL
-            if let relativePath = Self.relativeMediaPath(for: file, under: root) {
+            if let relativePath = MediaFolderPathMatching.relativeMediaPath(for: file, under: root) {
                 return (libraryID, relativePath)
             }
         }
         return nil
-    }
-
-    private static func relativeMediaPath(for file: URL, under root: URL) -> String? {
-        guard file.remoteMediaProtocol == root.remoteMediaProtocol else {
-            return nil
-        }
-        let rootPath = normalizedFolderPath(root.mediaPath)
-        let filePath = file.mediaPath
-        let prefix = rootPath == "/" ? rootPath : rootPath + "/"
-        guard filePath.hasPrefix(prefix) else {
-            return nil
-        }
-        let relativePath = String(filePath.dropFirst(prefix.count))
-        return relativePath.isEmpty ? nil : relativePath
     }
 
     private static func playbackHistoryTimestamp(from date: Date) -> String {

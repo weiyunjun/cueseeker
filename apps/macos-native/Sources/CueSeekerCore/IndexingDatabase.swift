@@ -43,14 +43,6 @@ public final class IndexingDatabase: @unchecked Sendable {
         database = try SQLiteDatabase(path: path, access: access)
     }
 
-    private static func cueTimeRange(startMilliseconds: Int, endMilliseconds: Int) -> String {
-        SubtitleCueTimeRangeDisplay.text(
-            startMilliseconds: startMilliseconds,
-            endMilliseconds: endMilliseconds
-        )
-    }
-
-
     func publishLibraryIndex(
         _ index: PreparedLibraryIndex
     ) throws -> PublishedLibraryIndexMutation {
@@ -107,11 +99,11 @@ public final class IndexingDatabase: @unchecked Sendable {
                     affectedVideoPaths.insert(mutation.videoPath)
                 }
                 affectedFolderPaths.insert(
-                    Self.folderPath(forSubtitlePath: mutation.subtitlePath)
+                    MediaFolderPathMatching.folderPath(forSubtitlePath: mutation.subtitlePath)
                 )
                 if let previousPath = mutation.previousSubtitlePath {
                     affectedFolderPaths.insert(
-                        Self.folderPath(forSubtitlePath: previousPath)
+                        MediaFolderPathMatching.folderPath(forSubtitlePath: previousPath)
                     )
                 }
             }
@@ -313,24 +305,26 @@ public final class IndexingDatabase: @unchecked Sendable {
             try updateFolders.bind(publishedAt, at: 2)
             try updateFolders.bind(libraryID, at: 3)
             try updateFolders.run()
-        } else if let prefix = Self.relativeMediaPath(for: standardizedFolder, under: library.rootURL) {
+        } else if let prefix = MediaFolderPathMatching.relativeMediaPath(
+            for: standardizedFolder,
+            under: library.rootURL
+        ) {
             let slashPrefix = prefix + "/"
-            let upperBound = Self.pathPrefixUpperBound(for: slashPrefix)
+            let rangeCondition = SQLiteStatement.pathPrefixRangeCondition(column: "relative_path", count: 1)
             let updateFolders = try database.prepare(
                 """
                 UPDATE library_folders
                 SET created_at = CASE WHEN created_at = '' THEN ? ELSE created_at END,
                     updated_at = ?
                 WHERE library_id = ?
-                  AND (relative_path = ? OR (relative_path >= ? AND relative_path < ?));
+                  AND (relative_path = ? OR \(rangeCondition));
                 """
             )
             try updateFolders.bind(publishedAt, at: 1)
             try updateFolders.bind(publishedAt, at: 2)
             try updateFolders.bind(libraryID, at: 3)
             try updateFolders.bind(prefix, at: 4)
-            try updateFolders.bind(slashPrefix, at: 5)
-            try updateFolders.bind(upperBound, at: 6)
+            try updateFolders.bindPathPrefixRanges([slashPrefix], startingAt: 5)
             try updateFolders.run()
         }
     }
@@ -366,29 +360,24 @@ public final class IndexingDatabase: @unchecked Sendable {
     private func markVideoMetadataRetryPending(
         videoPaths: Set<String>
     ) throws {
-        guard !videoPaths.isEmpty else {
-            return
+        try database.forEachBatch(of: videoPaths.sorted()) { batch, placeholders in
+            let statement = try database.prepare(
+                """
+                UPDATE video_files
+                SET duration_retry_pending = 1
+                WHERE path IN (\(placeholders));
+                """
+            )
+            try statement.bindValues(batch)
+            try statement.run()
         }
-        let placeholders = videoPaths.map { _ in "?" }
-            .joined(separator: ", ")
-        let statement = try database.prepare(
-            """
-            UPDATE video_files
-            SET duration_retry_pending = 1
-            WHERE path IN (\(placeholders));
-            """
-        )
-        for (offset, path) in videoPaths.sorted().enumerated() {
-            try statement.bind(path, at: Int32(offset + 1))
-        }
-        try statement.run()
     }
 
     private func pendingVideoMetadataPaths(
         libraryID: Int64,
         under folder: URL
     ) throws -> Set<String> {
-        let prefixes = Self.folderPathPrefixes(for: folder)
+        let prefixes = MediaFolderPathMatching.folderPathPrefixes(for: folder)
         let statement = try database.prepare(
             """
             SELECT path, duration_retry_pending, duration, audio_tracks, hdr_metadata
@@ -783,34 +772,27 @@ public final class IndexingDatabase: @unchecked Sendable {
         )
         let folderPaths = Set(
             affectedFolderPaths.flatMap {
-                Self.folderPathVariants(
+                MediaFolderPathMatching.folderPathVariants(
                     for: URL.fromMediaPath($0)
                 )
             }
         ).sorted()
-        let placeholders = folderPaths.map { _ in "?" }.joined(separator: ", ")
-        let delete = try database.prepare(
-            """
-            DELETE FROM subtitle_search_order_rows
-            WHERE folder_path IN (\(placeholders));
-            """
-        )
-        for (offset, folderPath) in folderPaths.enumerated() {
-            try delete.bind(folderPath, at: Int32(offset + 1))
-        }
-        try delete.run()
-
-        let pathRanges = folderPaths.map {
-            (
-                Self.subtitlePathPrefix(forFolderPath: $0),
-                Self.pathPrefixUpperBound(
-                    for: Self.subtitlePathPrefix(forFolderPath: $0)
-                )
+        try database.forEachBatch(of: folderPaths) { batch, placeholders in
+            let delete = try database.prepare(
+                """
+                DELETE FROM subtitle_search_order_rows
+                WHERE folder_path IN (\(placeholders));
+                """
             )
+            try delete.bindValues(batch)
+            try delete.run()
         }
-        let scopeCondition = pathRanges.map { _ in
-            "(sf.subtitle_path >= ? AND sf.subtitle_path < ?)"
-        }.joined(separator: " OR ")
+
+        let prefixes = folderPaths.map(MediaFolderPathMatching.pathPrefix(forFolderPath:))
+        let scopeCondition = SQLiteStatement.pathPrefixRangeCondition(
+            column: "sf.subtitle_path",
+            count: prefixes.count
+        )
         let select = try database.prepare(
             """
             SELECT sf.id, sf.subtitle_path, sf.format,
@@ -823,17 +805,11 @@ public final class IndexingDatabase: @unchecked Sendable {
             ORDER BY sf.subtitle_path ASC;
             """
         )
-        var bindIndex: Int32 = 1
-        for range in pathRanges {
-            try select.bind(range.0, at: bindIndex)
-            bindIndex += 1
-            try select.bind(range.1, at: bindIndex)
-            bindIndex += 1
-        }
+        try select.bindPathPrefixRanges(prefixes)
         var files: [SearchOrderFile] = []
         while try select.step() {
             let subtitlePath = select.stringColumn(1)
-            let folderPath = Self.folderPath(
+            let folderPath = MediaFolderPathMatching.folderPath(
                 forSubtitlePath: subtitlePath
             )
             guard folderPaths.contains(folderPath) else {
@@ -862,7 +838,7 @@ public final class IndexingDatabase: @unchecked Sendable {
     private func indexedSearchOrderFiles(inFolderPath folderPath: String?) throws -> [SearchOrderFile] {
         let statement: SQLiteStatement
         if let folderPath {
-            let prefix = Self.subtitlePathPrefix(forFolderPath: folderPath)
+            let prefix = MediaFolderPathMatching.pathPrefix(forFolderPath: folderPath)
             statement = try database.prepare(
                 """
                 SELECT sf.id, sf.subtitle_path, sf.format,
@@ -871,12 +847,11 @@ public final class IndexingDatabase: @unchecked Sendable {
                 LEFT JOIN subtitle_video_matches m
                   ON m.subtitle_file_id = sf.id AND m.is_active = 1
                 LEFT JOIN video_files vf ON vf.id = m.video_file_id
-                WHERE sf.subtitle_path >= ? AND sf.subtitle_path < ?
+                WHERE \(SQLiteStatement.pathPrefixRangeCondition(column: "sf.subtitle_path", count: 1))
                 ORDER BY sf.subtitle_path ASC;
                 """
             )
-            try statement.bind(prefix, at: 1)
-            try statement.bind(Self.pathPrefixUpperBound(for: prefix), at: 2)
+            try statement.bindPathPrefixRanges([prefix])
         } else {
             statement = try database.prepare(
                 """
@@ -895,7 +870,7 @@ public final class IndexingDatabase: @unchecked Sendable {
         while try statement.step() {
             let subtitleFileID = statement.int64Column(0)
             let subtitlePath = statement.stringColumn(1)
-            let folderPath = Self.folderPath(forSubtitlePath: subtitlePath)
+            let folderPath = MediaFolderPathMatching.folderPath(forSubtitlePath: subtitlePath)
             files.append(
                 SearchOrderFile(
                     subtitleFileID: subtitleFileID,
@@ -1050,23 +1025,21 @@ public final class IndexingDatabase: @unchecked Sendable {
         removeSearchPath: Bool,
         unavailableReason: ExcerptUnavailableReason
     ) throws -> (affectedFolderPaths: Set<String>, removedSubtitlePaths: Set<String>) {
-        let folderPathPrefixes = Self.folderPathPrefixes(for: folder)
+        let folderPathPrefixes = MediaFolderPathMatching.folderPathPrefixes(for: folder)
         let missingVideoVariants = Set(
             missingVideoSubtitlePaths.flatMap {
-                Self.folderPathVariants(for: URL.fromMediaPath($0))
+                MediaFolderPathMatching.folderPathVariants(for: URL.fromMediaPath($0))
             }
         )
         let prefixCondition = folderPathPrefixes
             .map { _ in "substr(sf.subtitle_path, 1, ?) = ?" }
             .joined(separator: " OR ")
         let keepCondition: String
-        let keepPlaceholders: String
 
         if subtitleFiles.isEmpty {
             keepCondition = ""
-            keepPlaceholders = ""
         } else {
-            keepPlaceholders = subtitleFiles.map { _ in "?" }.joined(separator: ", ")
+            let keepPlaceholders = SQLiteStatement.inPlaceholders(count: subtitleFiles.count)
             keepCondition = "AND sf.subtitle_path NOT IN (\(keepPlaceholders))"
         }
 
@@ -1079,7 +1052,7 @@ public final class IndexingDatabase: @unchecked Sendable {
         let removedSubtitlePaths = Set(staleSubtitleFiles.map(\.path))
         var affectedFolderPaths = Set(
             staleSubtitleFiles.map {
-                Self.folderPath(forSubtitlePath: $0.path)
+                MediaFolderPathMatching.folderPath(forSubtitlePath: $0.path)
             }
         )
         affectedFolderPaths.formUnion(
@@ -1091,7 +1064,7 @@ public final class IndexingDatabase: @unchecked Sendable {
         )
         guard !staleSubtitleFiles.isEmpty else {
             if removeSearchPath {
-                for searchPath in Self.folderPathVariants(for: folder) {
+                for searchPath in MediaFolderPathMatching.folderPathVariants(for: folder) {
                     try deleteSearchPath(searchPath)
                 }
             }
@@ -1115,232 +1088,83 @@ public final class IndexingDatabase: @unchecked Sendable {
             subtitleFiles: subtitleFiles
         )
 
-        let deleteLanguageDetections = try database.prepare(
-            """
-            DELETE FROM subtitle_language_detections
-            WHERE subtitle_file_id IN (
-                SELECT sf.id
-                FROM subtitle_files sf
-                WHERE (\(prefixCondition)) \(keepCondition)
-            );
-            """
-        )
-        try bindStaleEntryParameters(
-            statement: deleteLanguageDetections,
-            folderPathPrefixes: folderPathPrefixes,
-            subtitleFiles: subtitleFiles
-        )
-        try deleteLanguageDetections.run()
-
-        let deleteLanguageManifests = try database.prepare(
-            """
-            DELETE FROM subtitle_language_manifests
-            WHERE subtitle_file_id IN (
-                SELECT sf.id
-                FROM subtitle_files sf
-                WHERE (\(prefixCondition)) \(keepCondition)
-            );
-            """
-        )
-        try bindStaleEntryParameters(
-            statement: deleteLanguageManifests,
-            folderPathPrefixes: folderPathPrefixes,
-            subtitleFiles: subtitleFiles
-        )
-        try deleteLanguageManifests.run()
-
-        let deleteASSFontReferences = try database.prepare(
-                """
-                DELETE FROM ass_font_references
-                WHERE subtitle_file_id IN (
-                    SELECT sf.id
-                    FROM subtitle_files sf
-                    WHERE (\(prefixCondition)) \(keepCondition)
-                );
-                """
-            )
-            try bindStaleEntryParameters(
-                statement: deleteASSFontReferences,
-                folderPathPrefixes: folderPathPrefixes,
-                subtitleFiles: subtitleFiles
-            )
-            try deleteASSFontReferences.run()
-
-            let deleteASSFontReferenceManifests = try database.prepare(
-                """
-                DELETE FROM ass_font_reference_manifests
-                WHERE subtitle_file_id IN (
-                    SELECT sf.id
-                    FROM subtitle_files sf
-                    WHERE (\(prefixCondition)) \(keepCondition)
-                );
-                """
-            )
-            try bindStaleEntryParameters(
-                statement: deleteASSFontReferenceManifests,
-                folderPathPrefixes: folderPathPrefixes,
-                subtitleFiles: subtitleFiles
-            )
-            try deleteASSFontReferenceManifests.run()
-
-            let deleteASSFontResources = try database.prepare(
-                """
-                DELETE FROM ass_font_resources
-                WHERE subtitle_file_id IN (
-                    SELECT sf.id
-                    FROM subtitle_files sf
-                    WHERE (\(prefixCondition)) \(keepCondition)
-                );
-                """
-            )
-            try bindStaleEntryParameters(
-                statement: deleteASSFontResources,
-                folderPathPrefixes: folderPathPrefixes,
-                subtitleFiles: subtitleFiles
-            )
-            try deleteASSFontResources.run()
-
-            let deleteASSEventOffsetIndexes = try database.prepare(
-                """
-                DELETE FROM ass_event_offset_indexes
-                WHERE subtitle_file_id IN (
-                    SELECT sf.id
-                    FROM subtitle_files sf
-                    WHERE (\(prefixCondition)) \(keepCondition)
-                );
-                """
-            )
-            try bindStaleEntryParameters(
-                statement: deleteASSEventOffsetIndexes,
-                folderPathPrefixes: folderPathPrefixes,
-                subtitleFiles: subtitleFiles
-            )
-            try deleteASSEventOffsetIndexes.run()
-
-            let deletePlaybackFinishMetadata = try database.prepare(
-                """
-                DELETE FROM subtitle_playback_finish_metadata
-                WHERE subtitle_file_id IN (
-                    SELECT sf.id
-                    FROM subtitle_files sf
-                    WHERE (\(prefixCondition)) \(keepCondition)
-                );
-                """
-            )
-            try bindStaleEntryParameters(
-                statement: deletePlaybackFinishMetadata,
-                folderPathPrefixes: folderPathPrefixes,
-                subtitleFiles: subtitleFiles
-            )
-            try deletePlaybackFinishMetadata.run()
-
-            let deleteFTS = try database.prepare(
-                """
-                DELETE FROM subtitle_cue_groups_fts
-                WHERE cue_group_id IN (
-                    SELECT g.id
-                    FROM subtitle_cue_groups g
-                    JOIN subtitle_files sf ON sf.id = g.subtitle_file_id
-                    WHERE (\(prefixCondition)) \(keepCondition)
-                );
-                """
-            )
-            try bindStaleEntryParameters(
-                statement: deleteFTS,
-                folderPathPrefixes: folderPathPrefixes,
-                subtitleFiles: subtitleFiles
-            )
-            try deleteFTS.run()
-
-            let deleteLibraryRows = try database.prepare(
-                """
-                DELETE FROM library_video_rows
-                WHERE subtitle_file_id IN (
-                    SELECT sf.id
-                    FROM subtitle_files sf
-                    WHERE (\(prefixCondition)) \(keepCondition)
-                );
-                """
-            )
-            try bindStaleEntryParameters(
-                statement: deleteLibraryRows,
-                folderPathPrefixes: folderPathPrefixes,
-                subtitleFiles: subtitleFiles
-            )
-            try deleteLibraryRows.run()
-
-            let deleteSearchOrderRows = try database.prepare(
-                """
-                DELETE FROM subtitle_search_order_rows
-                WHERE subtitle_file_id IN (
-                    SELECT sf.id
-                    FROM subtitle_files sf
-                    WHERE (\(prefixCondition)) \(keepCondition)
-                );
-                """
-            )
-            try bindStaleEntryParameters(
-                statement: deleteSearchOrderRows,
-                folderPathPrefixes: folderPathPrefixes,
-                subtitleFiles: subtitleFiles
-            )
-            try deleteSearchOrderRows.run()
-
-            let deleteCueLines = try database.prepare(
-                """
-                DELETE FROM subtitle_cue_lines
-                WHERE subtitle_file_id IN (
-                    SELECT sf.id
-                    FROM subtitle_files sf
-                    WHERE (\(prefixCondition)) \(keepCondition)
-                );
-                """
-            )
-            try bindStaleEntryParameters(
-                statement: deleteCueLines,
-                folderPathPrefixes: folderPathPrefixes,
-                subtitleFiles: subtitleFiles
-            )
-            try deleteCueLines.run()
-
-            let deleteCueGroups = try database.prepare(
-                """
-                DELETE FROM subtitle_cue_groups
-                WHERE subtitle_file_id IN (
-                    SELECT sf.id
-                    FROM subtitle_files sf
-                    WHERE (\(prefixCondition)) \(keepCondition)
-                );
-                """
-            )
-            try bindStaleEntryParameters(
-                statement: deleteCueGroups,
-                folderPathPrefixes: folderPathPrefixes,
-                subtitleFiles: subtitleFiles
-            )
-            try deleteCueGroups.run()
-
-            for subtitleFile in staleSubtitleFiles {
-                try deleteSubtitleFile(id: subtitleFile.id)
-                try recomputeTombstoneUnavailableReasons(
-                    subtitleFileID: subtitleFile.id
+        func deleteStaleSubtitleRows(from tables: [String]) throws {
+            for table in tables {
+                let statement = try database.prepare(
+                    """
+                    DELETE FROM \(table)
+                    WHERE subtitle_file_id IN (
+                        SELECT sf.id
+                        FROM subtitle_files sf
+                        WHERE (\(prefixCondition)) \(keepCondition)
+                    );
+                    """
                 )
+                try bindStaleEntryParameters(
+                    statement: statement,
+                    folderPathPrefixes: folderPathPrefixes,
+                    subtitleFiles: subtitleFiles
+                )
+                try statement.run()
             }
+        }
 
-            for videoFile in candidateStaleVideos {
-                if try !hasActiveSubtitleMatch(videoFileID: videoFile.id) {
-                    try deleteVideoFile(id: videoFile.id)
-                }
+        try deleteStaleSubtitleRows(from: [
+            "subtitle_language_detections",
+            "subtitle_language_manifests",
+            "ass_font_references",
+            "ass_font_reference_manifests",
+            "ass_font_resources",
+            "ass_event_offset_indexes",
+            "subtitle_playback_finish_metadata",
+        ])
+
+        let deleteFTS = try database.prepare(
+            """
+            DELETE FROM subtitle_cue_groups_fts
+            WHERE cue_group_id IN (
+                SELECT g.id
+                FROM subtitle_cue_groups g
+                JOIN subtitle_files sf ON sf.id = g.subtitle_file_id
+                WHERE (\(prefixCondition)) \(keepCondition)
+            );
+            """
+        )
+        try bindStaleEntryParameters(
+            statement: deleteFTS,
+            folderPathPrefixes: folderPathPrefixes,
+            subtitleFiles: subtitleFiles
+        )
+        try deleteFTS.run()
+
+        try deleteStaleSubtitleRows(from: [
+            "library_video_rows",
+            "subtitle_search_order_rows",
+            "subtitle_cue_lines",
+            "subtitle_cue_groups",
+        ])
+
+        for subtitleFile in staleSubtitleFiles {
+            try deleteSubtitleFile(id: subtitleFile.id)
+            try recomputeTombstoneUnavailableReasons(
+                subtitleFileID: subtitleFile.id
+            )
+        }
+
+        for videoFile in candidateStaleVideos {
+            if try !hasActiveSubtitleMatch(videoFileID: videoFile.id) {
+                try deleteVideoFile(id: videoFile.id)
             }
+        }
 
-            try deleteOrphanedVideoFiles()
-            try reconcileExcerptListRecentCues()
+        try deleteOrphanedVideoFiles()
+        try reconcileExcerptListRecentCues()
 
-            if removeSearchPath {
-                for searchPath in Self.folderPathVariants(for: folder) {
-                    try deleteSearchPath(searchPath)
-                }
+        if removeSearchPath {
+            for searchPath in MediaFolderPathMatching.folderPathVariants(for: folder) {
+                try deleteSearchPath(searchPath)
             }
+        }
         return (affectedFolderPaths, removedSubtitlePaths)
     }
 
@@ -1384,10 +1208,10 @@ public final class IndexingDatabase: @unchecked Sendable {
             try bindMediaPathIdentity(pathIdentity, folderID: folderID, to: statement)
             try statement.bind(subtitleMediaPath, at: 4)
             try statement.bind(format.rawValue, at: 5)
-            try bindOptional(fileSize, to: statement, at: 6)
-            try bindOptional(modifiedAt?.timeIntervalSince1970, to: statement, at: 7)
-            try bindOptional(rawCueCount, to: statement, at: 8)
-            try bindOptional(encoding, to: statement, at: 9)
+            try statement.bind(fileSize, at: 6)
+            try statement.bind(modifiedAt?.timeIntervalSince1970, at: 7)
+            try statement.bind(rawCueCount, at: 8)
+            try statement.bind(encoding, at: 9)
             try statement.bind(now, at: 10)
             try statement.bind(SubtitleCueIndexingRules.algorithmVersion, at: 11)
             try statement.bind(record.id, at: 12)
@@ -1422,10 +1246,10 @@ public final class IndexingDatabase: @unchecked Sendable {
         try bindMediaPathIdentity(pathIdentity, folderID: folderID, to: statement)
         try statement.bind(subtitleMediaPath, at: 4)
         try statement.bind(format.rawValue, at: 5)
-        try bindOptional(fileSize, to: statement, at: 6)
-        try bindOptional(modifiedAt?.timeIntervalSince1970, to: statement, at: 7)
-        try bindOptional(rawCueCount, to: statement, at: 8)
-        try bindOptional(encoding, to: statement, at: 9)
+        try statement.bind(fileSize, at: 6)
+        try statement.bind(modifiedAt?.timeIntervalSince1970, at: 7)
+        try statement.bind(rawCueCount, at: 8)
+        try statement.bind(encoding, at: 9)
         try statement.bind(now, at: 10)
         try statement.bind(SubtitleCueIndexingRules.algorithmVersion, at: 11)
 
@@ -1481,8 +1305,8 @@ public final class IndexingDatabase: @unchecked Sendable {
             try bindMediaPathIdentity(pathIdentity, folderID: folderID, to: statement)
             try statement.bind(videoMediaPath, at: 4)
             try statement.bind(videoFile.lastPathComponent, at: 5)
-            try bindOptional(fileSize, to: statement, at: 6)
-            try bindOptional(modifiedAt?.timeIntervalSince1970, to: statement, at: 7)
+            try statement.bind(fileSize, at: 6)
+            try statement.bind(modifiedAt?.timeIntervalSince1970, at: 7)
             try statement.bind(record.id, at: 8)
             try statement.run()
             try restoreVideoTombstoneIfNeeded(forVideoFile: videoFile, videoFileID: record.id)
@@ -1508,8 +1332,8 @@ public final class IndexingDatabase: @unchecked Sendable {
         try bindMediaPathIdentity(pathIdentity, folderID: folderID, to: statement)
         try statement.bind(videoMediaPath, at: 4)
         try statement.bind(videoFile.lastPathComponent, at: 5)
-        try bindOptional(fileSize, to: statement, at: 6)
-        try bindOptional(modifiedAt?.timeIntervalSince1970, to: statement, at: 7)
+        try statement.bind(fileSize, at: 6)
+        try statement.bind(modifiedAt?.timeIntervalSince1970, at: 7)
 
         let id = try statement.step()
             ? statement.int64Column(0)
@@ -1590,72 +1414,12 @@ public final class IndexingDatabase: @unchecked Sendable {
     ) throws {
         if let pathIdentity {
             try statement.bind(pathIdentity.libraryID, at: 1)
-            try bindOptional(folderID, to: statement, at: 2)
+            try statement.bind(folderID, at: 2)
             try statement.bind(pathIdentity.relativePath, at: 3)
         } else {
             try statement.bindNull(at: 1)
             try statement.bindNull(at: 2)
             try statement.bindNull(at: 3)
-        }
-    }
-
-    func bindOptional(
-        _ value: Int?,
-        to statement: SQLiteStatement,
-        at index: Int32
-    ) throws {
-        if let value {
-            try statement.bind(value, at: index)
-        } else {
-            try statement.bindNull(at: index)
-        }
-    }
-
-    func bindOptional(
-        _ value: Int64?,
-        to statement: SQLiteStatement,
-        at index: Int32
-    ) throws {
-        if let value {
-            try statement.bind(value, at: index)
-        } else {
-            try statement.bindNull(at: index)
-        }
-    }
-
-    func bindOptional(
-        _ value: Double?,
-        to statement: SQLiteStatement,
-        at index: Int32
-    ) throws {
-        if let value {
-            try statement.bind(value, at: index)
-        } else {
-            try statement.bindNull(at: index)
-        }
-    }
-
-    private func bindOptional(
-        _ value: String?,
-        to statement: SQLiteStatement,
-        at index: Int32
-    ) throws {
-        if let value {
-            try statement.bind(value, at: index)
-        } else {
-            try statement.bindNull(at: index)
-        }
-    }
-
-    private func bindOptional(
-        _ value: Data?,
-        to statement: SQLiteStatement,
-        at index: Int32
-    ) throws {
-        if let value {
-            try statement.bind(value, at: index)
-        } else {
-            try statement.bindNull(at: index)
         }
     }
 
@@ -1738,17 +1502,13 @@ public final class IndexingDatabase: @unchecked Sendable {
 
         try statement.bind(subtitleFileID, at: 1)
         try statement.bind(subtitleFile.mediaPath, at: 2)
-        if let sequenceNumber = group.sequenceNumber {
-            try statement.bind(sequenceNumber, at: 3)
-        } else {
-            try statement.bindNull(at: 3)
-        }
+        try statement.bind(group.sequenceNumber, at: 3)
         try statement.bind(group.startTimecode, at: 4)
         try statement.bind(group.endTimecode, at: 5)
         try statement.bind(group.startMilliseconds, at: 6)
         try statement.bind(group.endMilliseconds, at: 7)
         try statement.bind(
-            Self.cueTimeRange(
+            SubtitleCueTimeRangeDisplay.text(
                 startMilliseconds: group.startMilliseconds,
                 endMilliseconds: group.endMilliseconds
             ),
@@ -1785,16 +1545,8 @@ public final class IndexingDatabase: @unchecked Sendable {
         try statement.bind(subtitleFile.mediaPath, at: 2)
         try statement.bind(SubtitleCueIndexingRules.algorithmVersion, at: 3)
         try statement.bind(try Self.encodePrimaryStyles(metadata.primaryStyles), at: 4)
-        if let primaryStyleLastEndMilliseconds = metadata.primaryStyleLastEndMilliseconds {
-            try statement.bind(primaryStyleLastEndMilliseconds, at: 5)
-        } else {
-            try statement.bindNull(at: 5)
-        }
-        if let lastSubtitleEndMilliseconds = metadata.lastSubtitleEndMilliseconds {
-            try statement.bind(lastSubtitleEndMilliseconds, at: 6)
-        } else {
-            try statement.bindNull(at: 6)
-        }
+        try statement.bind(metadata.primaryStyleLastEndMilliseconds, at: 5)
+        try statement.bind(metadata.lastSubtitleEndMilliseconds, at: 6)
         try statement.bind(ISO8601DateFormatter().string(from: Date()), at: 7)
         try statement.run()
     }
@@ -1835,26 +1587,14 @@ public final class IndexingDatabase: @unchecked Sendable {
             """
         )
 
-        if let cueID {
-            try statement.bind(cueID, at: 1)
-        } else {
-            try statement.bindNull(at: 1)
-        }
+        try statement.bind(cueID, at: 1)
         try statement.bind(subtitleFileID, at: 2)
         try statement.bind(cueGroupID, at: 3)
         try statement.bind(ftsRowID, at: 4)
         try statement.bind(line.eventIndex, at: 5)
         try statement.bind(line.sourceFormat.rawValue, at: 6)
-        if let sourceStyle = line.sourceStyle {
-            try statement.bind(sourceStyle, at: 7)
-        } else {
-            try statement.bindNull(at: 7)
-        }
-        if let sourceLayer = line.sourceLayer {
-            try statement.bind(sourceLayer, at: 8)
-        } else {
-            try statement.bindNull(at: 8)
-        }
+        try statement.bind(line.sourceStyle, at: 7)
+        try statement.bind(line.sourceLayer, at: 8)
         try statement.bind(line.sourceIdentityRemainder, at: 9)
         try statement.bind(line.startTimecode, at: 10)
         try statement.bind(line.endTimecode, at: 11)
@@ -1863,16 +1603,8 @@ public final class IndexingDatabase: @unchecked Sendable {
         try statement.bind(line.durationMilliseconds, at: 14)
         try statement.bind(line.characterWidth, at: 15)
         try statement.bind(line.content, at: 16)
-        if let displayX = line.displayX {
-            try statement.bind(displayX, at: 17)
-        } else {
-            try statement.bindNull(at: 17)
-        }
-        if let displayY = line.displayY {
-            try statement.bind(displayY, at: 18)
-        } else {
-            try statement.bindNull(at: 18)
-        }
+        try statement.bind(line.displayX, at: 17)
+        try statement.bind(line.displayY, at: 18)
         try statement.bind(line.displayOrder, at: 19)
         try statement.bind(languageMask, at: 20)
         try statement.run()
@@ -2109,12 +1841,12 @@ public final class IndexingDatabase: @unchecked Sendable {
         try statement.bind(subtitleFileID, at: 1)
         try statement.bind(index.algorithmVersion, at: 2)
         try statement.bind(index.status.rawValue, at: 3)
-        try bindOptional(fileSize ?? index.sourceByteCount, to: statement, at: 4)
-        try bindOptional(modifiedAt?.timeIntervalSince1970, to: statement, at: 5)
-        try bindOptional(index.encodingName, to: statement, at: 6)
-        try bindOptional(index.headerText, to: statement, at: 7)
+        try statement.bind(fileSize ?? index.sourceByteCount, at: 4)
+        try statement.bind(modifiedAt?.timeIntervalSince1970, at: 5)
+        try statement.bind(index.encodingName, at: 6)
+        try statement.bind(index.headerText, at: 7)
         try statement.bind(index.eventCount, at: 8)
-        try bindOptional(index.compressedEvents, to: statement, at: 9)
+        try statement.bind(index.compressedEvents, at: 9)
         try statement.bind(ISO8601DateFormatter().string(from: Date()), at: 10)
         try statement.run()
     }
@@ -2357,9 +2089,7 @@ public final class IndexingDatabase: @unchecked Sendable {
             bindIndex += 1
         }
 
-        for (offset, path) in subtitleFiles.sorted().enumerated() {
-            try statement.bind(path, at: bindIndex + Int32(offset))
-        }
+        try statement.bindValues(subtitleFiles.sorted(), startingAt: bindIndex)
     }
 
     private func staleSubtitleFileRecords(

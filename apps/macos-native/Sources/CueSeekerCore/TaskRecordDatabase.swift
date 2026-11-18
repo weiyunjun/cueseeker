@@ -230,8 +230,8 @@ public final class TaskRecordDatabase: @unchecked Sendable {
         try statement.bind(TaskRecordState.queued.rawValue, at: 5)
         try statement.bind(timestamp, at: 6)
         try statement.bind(timestamp, at: 7)
-        try bindPaths(oldPaths, to: statement, at: 8)
-        try bindPaths(newPaths, to: statement, at: 9)
+        try statement.bind(oldPaths.isEmpty ? nil : oldPaths.joined(separator: "\n"), at: 8)
+        try statement.bind(newPaths.isEmpty ? nil : newPaths.joined(separator: "\n"), at: 9)
         try statement.run()
 
         return TaskRecord(
@@ -247,15 +247,6 @@ public final class TaskRecordDatabase: @unchecked Sendable {
             oldPaths: oldPaths,
             newPaths: newPaths
         )
-    }
-
-    /// Paths are stored one per line; a path cannot contain a newline.
-    private func bindPaths(_ paths: [String], to statement: SQLiteStatement, at index: Int32) throws {
-        if paths.isEmpty {
-            try statement.bindNull(at: index)
-        } else {
-            try statement.bind(paths.joined(separator: "\n"), at: index)
-        }
     }
 
     private static func paths(from value: String?) -> [String] {
@@ -287,17 +278,9 @@ public final class TaskRecordDatabase: @unchecked Sendable {
         )
         let changedTimestamp = Self.timestamp(from: changedAt)
         try statement.bind(state.rawValue, at: 1)
-        if let errorMessage {
-            try statement.bind(errorMessage, at: 2)
-        } else {
-            try statement.bindNull(at: 2)
-        }
+        try statement.bind(errorMessage, at: 2)
         try statement.bind(changedTimestamp, at: 3)
-        if state == .running {
-            try statement.bind(changedTimestamp, at: 4)
-        } else {
-            try statement.bindNull(at: 4)
-        }
+        try statement.bind(state == .running ? changedTimestamp : nil, at: 4)
         try statement.bind(state.rawValue, at: 5)
         try statement.bind(id, at: 6)
         try statement.run()

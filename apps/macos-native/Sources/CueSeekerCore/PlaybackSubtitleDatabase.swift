@@ -523,11 +523,7 @@ extension PlaybackSubtitleDatabase {
     public func cueLineRecords(forSubtitleFile subtitleFile: URL) throws -> [SubtitleCueLineRecord] {
         let statement = try database.prepare(
             """
-            SELECT l.id, l.cue_group_id, l.event_index, l.source_format,
-                   l.source_style, l.source_layer, l.start_time, l.end_time,
-                   l.start_ms, l.end_ms, l.duration_ms, l.character_width,
-                   l.content, l.display_x, l.display_y,
-                   l.display_order
+            SELECT \(SubtitleCueLineRecord.standardColumnsSQL)
             FROM subtitle_cue_lines l
             JOIN subtitle_cue_groups g ON g.id = l.cue_group_id
             JOIN subtitle_files sf ON sf.id = g.subtitle_file_id
@@ -540,32 +536,9 @@ extension PlaybackSubtitleDatabase {
 
         var records: [SubtitleCueLineRecord] = []
         while try statement.step() {
-            records.append(cueLineRecord(from: statement))
+            records.append(SubtitleCueLineRecord(statement: statement))
         }
         return records
-    }
-
-    private func cueLineRecord(from statement: SQLiteStatement) -> SubtitleCueLineRecord {
-        SubtitleCueLineRecord(
-            id: statement.int64Column(0),
-            cueGroupID: statement.int64Column(1),
-            line: SubtitleCueLine(
-                eventIndex: statement.intColumn(2),
-                sourceFormat: SubtitleFormat(rawValue: statement.stringColumn(3)) ?? .srt,
-                sourceStyle: statement.nullableStringColumn(4),
-                sourceLayer: statement.nullableIntColumn(5),
-                startTimecode: statement.stringColumn(6),
-                endTimecode: statement.stringColumn(7),
-                startMilliseconds: statement.intColumn(8),
-                endMilliseconds: statement.intColumn(9),
-                durationMilliseconds: statement.intColumn(10),
-                characterWidth: statement.intColumn(11),
-                content: statement.stringColumn(12),
-                displayX: statement.nullableDoubleColumn(13),
-                displayY: statement.nullableDoubleColumn(14),
-                displayOrder: statement.intColumn(15)
-            )
-        )
     }
 }
 

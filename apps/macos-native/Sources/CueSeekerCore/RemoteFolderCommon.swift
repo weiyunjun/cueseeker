@@ -1350,10 +1350,32 @@ public enum MediaFolderPathMatching {
         return path
     }
 
-    public static func folderPathPrefixes(forPath rawPath: String) -> [String] {
-        folderPathVariants(forPath: rawPath).map { variant in
-            variant.hasSuffix("/") ? variant : variant + "/"
+    public static func pathPrefix(forFolderPath folderPath: String) -> String {
+        folderPath.hasSuffix("/") ? folderPath : folderPath + "/"
+    }
+
+    public static func folderPath(forSubtitlePath subtitlePath: String) -> String {
+        URL.fromMediaPath(subtitlePath)
+            .deletingLastPathComponent()
+            .mediaPath
+    }
+
+    public static func relativeMediaPath(for file: URL, under root: URL) -> String? {
+        guard file.remoteMediaProtocol == root.remoteMediaProtocol else {
+            return nil
         }
+        let rootPath = normalizedFolderPath(root.mediaPath)
+        let filePath = file.mediaPath
+        let prefix = rootPath == "/" ? rootPath : rootPath + "/"
+        guard filePath.hasPrefix(prefix) else {
+            return nil
+        }
+        let relativePath = String(filePath.dropFirst(prefix.count))
+        return relativePath.isEmpty ? nil : relativePath
+    }
+
+    public static func folderPathPrefixes(forPath rawPath: String) -> [String] {
+        folderPathVariants(forPath: rawPath).map(pathPrefix(forFolderPath:))
     }
 
     public static func folderPathPrefixes(for folder: URL) -> [String] {

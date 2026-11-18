@@ -39,6 +39,39 @@ public struct SubtitleCueLineRecord: Equatable, Sendable {
     }
 }
 
+extension SubtitleCueLineRecord {
+    static let standardColumnsSQL = """
+        l.id, l.cue_group_id, l.event_index, l.source_format,
+        l.source_style, l.source_layer, l.start_time, l.end_time,
+        l.start_ms, l.end_ms, l.duration_ms, l.character_width,
+        l.content, l.display_x, l.display_y,
+        l.display_order
+        """
+
+    init(statement: SQLiteStatement, startingAt columnOffset: Int32 = 0) {
+        self.init(
+            id: statement.int64Column(columnOffset),
+            cueGroupID: statement.int64Column(columnOffset + 1),
+            line: SubtitleCueLine(
+                eventIndex: statement.intColumn(columnOffset + 2),
+                sourceFormat: SubtitleFormat(rawValue: statement.stringColumn(columnOffset + 3)) ?? .srt,
+                sourceStyle: statement.nullableStringColumn(columnOffset + 4),
+                sourceLayer: statement.nullableIntColumn(columnOffset + 5),
+                startTimecode: statement.stringColumn(columnOffset + 6),
+                endTimecode: statement.stringColumn(columnOffset + 7),
+                startMilliseconds: statement.intColumn(columnOffset + 8),
+                endMilliseconds: statement.intColumn(columnOffset + 9),
+                durationMilliseconds: statement.intColumn(columnOffset + 10),
+                characterWidth: statement.intColumn(columnOffset + 11),
+                content: statement.stringColumn(columnOffset + 12),
+                displayX: statement.nullableDoubleColumn(columnOffset + 13),
+                displayY: statement.nullableDoubleColumn(columnOffset + 14),
+                displayOrder: statement.intColumn(columnOffset + 15)
+            )
+        )
+    }
+}
+
 public struct SubtitleCueTextSelection: Equatable, Sendable {
     public let cueGroupID: Int64
     public let cueLineID: Int64?

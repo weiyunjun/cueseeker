@@ -183,44 +183,57 @@ public final class IndexedContentDatabase: @unchecked Sendable {
         into objects: inout [IndexedContentObject],
         objectIndices: [Int64: Int]
     ) throws {
-        guard !videoIDs.isEmpty else { return }
-        let placeholders = Array(repeating: "?", count: videoIDs.count).joined(separator: ", ")
-        let statement = try database.prepare(
-            """
-            SELECT match.video_file_id,
-                   sf.id,
-                   sf.subtitle_path,
-                   sf.format,
-                   sf.file_size,
-                   sf.raw_cue_count
-            FROM subtitle_video_matches match
-            JOIN subtitle_files sf
-              ON sf.id = match.subtitle_file_id
-            WHERE match.is_active = 1
-              AND match.video_file_id IN (\(placeholders))
-            ORDER BY match.video_file_id ASC,
-                     sf.subtitle_path ASC,
-                     sf.id ASC;
-            """
-        )
-        for (i, id) in videoIDs.enumerated() {
-            try statement.bind(id, at: Int32(i + 1))
+        var subtitlesByVideoID: [Int64: [(subtitle: IndexedContentSubtitle, format: SubtitleFormat)]] = [:]
+        var subtitleIDs: [Int64] = []
+
+        try database.forEachBatch(of: videoIDs) { batch, placeholders in
+            let statement = try database.prepare(
+                """
+                SELECT match.video_file_id,
+                       sf.id,
+                       sf.subtitle_path,
+                       sf.format,
+                       sf.file_size,
+                       sf.raw_cue_count
+                FROM subtitle_video_matches match
+                JOIN subtitle_files sf
+                  ON sf.id = match.subtitle_file_id
+                WHERE match.is_active = 1
+                  AND match.video_file_id IN (\(placeholders))
+                ORDER BY match.video_file_id ASC,
+                         sf.subtitle_path ASC,
+                         sf.id ASC;
+                """
+            )
+            try statement.bindValues(batch)
+            try readMatchedSubtitles(
+                from: statement,
+                into: &subtitlesByVideoID,
+                subtitleIDs: &subtitleIDs
+            )
         }
-        let parsed = try readMatchedSubtitles(from: statement)
-        for (videoID, subs) in parsed {
-            if let index = objectIndices[videoID] {
-                let sortedSubs = Self.sortedSubtitles(subs, forVideoPath: objects[index].videoPath)
-                objects[index] = objects[index].withSubtitles(sortedSubs)
+
+        let validCueCounts = try loadValidCueCounts(for: subtitleIDs)
+        for (videoID, subs) in subtitlesByVideoID {
+            guard let index = objectIndices[videoID] else {
+                continue
             }
+            let updatedSubs = subs.map { entry in
+                (
+                    subtitle: entry.subtitle.withValidCueCount(validCueCounts[entry.subtitle.id] ?? 0),
+                    format: entry.format
+                )
+            }
+            let sortedSubs = Self.sortedSubtitles(updatedSubs, forVideoPath: objects[index].videoPath)
+            objects[index] = objects[index].withSubtitles(sortedSubs)
         }
     }
 
     private func readMatchedSubtitles(
-        from statement: SQLiteStatement
-    ) throws -> [Int64: [(subtitle: IndexedContentSubtitle, format: SubtitleFormat)]] {
-        var subtitlesByVideoID: [Int64: [(subtitle: IndexedContentSubtitle, format: SubtitleFormat)]] = [:]
-        var subtitleIDs: [Int64] = []
-
+        from statement: SQLiteStatement,
+        into subtitlesByVideoID: inout [Int64: [(subtitle: IndexedContentSubtitle, format: SubtitleFormat)]],
+        subtitleIDs: inout [Int64]
+    ) throws {
         while try statement.step() {
             let videoID = statement.int64Column(0)
             let subtitleID = statement.int64Column(1)
@@ -238,32 +251,14 @@ public final class IndexedContentDatabase: @unchecked Sendable {
                 format: format
             ))
         }
-
-        let validCueCounts = try loadValidCueCounts(for: subtitleIDs)
-        for videoID in subtitlesByVideoID.keys {
-            subtitlesByVideoID[videoID] = subtitlesByVideoID[videoID]?.map { entry in
-                (
-                    subtitle: entry.subtitle.withValidCueCount(validCueCounts[entry.subtitle.id] ?? 0),
-                    format: entry.format
-                )
-            }
-        }
-        return subtitlesByVideoID
     }
 
     /// Queries valid cue counts directly from `subtitle_cue_lines` using the
     /// `subtitle_file_id` foreign-key index without joining intermediate group tables.
     private func loadValidCueCounts(for subtitleIDs: [Int64]) throws -> [Int64: Int] {
         let uniqueIDs = Array(Set(subtitleIDs)).sorted()
-        guard !uniqueIDs.isEmpty else { return [:] }
-
-        let batchSize = 500
         var counts: [Int64: Int] = [:]
-        var startIndex = 0
-        while startIndex < uniqueIDs.count {
-            let endIndex = min(startIndex + batchSize, uniqueIDs.count)
-            let batch = Array(uniqueIDs[startIndex..<endIndex])
-            let placeholders = Array(repeating: "?", count: batch.count).joined(separator: ", ")
+        try database.forEachBatch(of: uniqueIDs) { batch, placeholders in
             let statement = try database.prepare(
                 """
                 SELECT subtitle_file_id, COUNT(*)
@@ -272,15 +267,12 @@ public final class IndexedContentDatabase: @unchecked Sendable {
                 GROUP BY subtitle_file_id;
                 """
             )
-            for (offset, subtitleID) in batch.enumerated() {
-                try statement.bind(subtitleID, at: Int32(offset + 1))
-            }
+            try statement.bindValues(batch)
             while try statement.step() {
                 if let subtitleID = statement.nullableInt64Column(0) {
                     counts[subtitleID] = statement.intColumn(1)
                 }
             }
-            startIndex = endIndex
         }
         return counts
     }

@@ -104,30 +104,6 @@ public final class SearchDatabase: @unchecked Sendable {
         }
     }
 
-    private static func cueTimeRange(startMilliseconds: Int, endMilliseconds: Int) -> String {
-        SubtitleCueTimeRangeDisplay.text(
-            startMilliseconds: startMilliseconds,
-            endMilliseconds: endMilliseconds
-        )
-    }
-
-    private func bindPathPrefixes(
-        _ pathPrefixes: [String]?,
-        to statement: SQLiteStatement,
-        startingAt startIndex: Int32
-    ) throws -> Int32 {
-        var bindIndex = startIndex
-        if let pathPrefixes {
-            for prefix in pathPrefixes {
-                try statement.bind(prefix, at: bindIndex)
-                bindIndex += 1
-                try statement.bind(Self.pathPrefixUpperBound(for: prefix), at: bindIndex)
-                bindIndex += 1
-            }
-        }
-        return bindIndex
-    }
-
     public func searchPage(
         _ query: String,
         limit: Int = 50,
@@ -201,7 +177,7 @@ public final class SearchDatabase: @unchecked Sendable {
 
         let pathPrefixes: [String]?
         if let folders {
-            let prefixes = Self.folderPathPrefixes(for: folders)
+            let prefixes = MediaFolderPathMatching.folderPathPrefixes(for: folders)
             guard !prefixes.isEmpty else {
                 return SubtitleSearchPage(
                     results: [],
@@ -218,9 +194,7 @@ public final class SearchDatabase: @unchecked Sendable {
         }
 
         let scopeCondition = pathPrefixes.map {
-            let conditions = $0.map { _ in "(sf.subtitle_path >= ? AND sf.subtitle_path < ?)" }
-                .joined(separator: " OR ")
-            return "WHERE (\(conditions))"
+            "WHERE (\(SQLiteStatement.pathPrefixRangeCondition(column: "sf.subtitle_path", count: $0.count)))"
         } ?? ""
 
         try requireCompleteSearchOrderRows(
@@ -238,11 +212,7 @@ public final class SearchDatabase: @unchecked Sendable {
             SELECT g.id, sf.id, sf.subtitle_path, sf.format, vf.path, vf.video_name,
                    g.start_ms, g.end_ms, g.time_range, g.search_content, g.line_count,
                    sor.subtitle_file_name, sor.display_title, sor.folder_order, sor.file_order,
-                   l.id, l.cue_group_id, l.event_index, l.source_format,
-                   l.source_style, l.source_layer, l.start_time, l.end_time,
-                   l.start_ms, l.end_ms, l.duration_ms, l.character_width,
-                   l.content, l.display_x, l.display_y,
-                   l.display_order,
+                   \(SubtitleCueLineRecord.standardColumnsSQL),
                    (
                        SELECT GROUP_CONCAT(cll.language_code)
                        FROM subtitle_cue_line_languages cll
@@ -260,13 +230,15 @@ public final class SearchDatabase: @unchecked Sendable {
                      l.display_order ASC, l.event_index ASC, l.id ASC
             """
         )
-        _ = try bindPathPrefixes(pathPrefixes, to: statement, startingAt: 1)
+        if let pathPrefixes {
+            try statement.bindPathPrefixRanges(pathPrefixes)
+        }
 
         var matchedCandidates: [AllCuePageCandidate] = []
         while try statement.step() {
             try Task.checkCancellation()
             let candidate = searchCandidate(from: statement)
-            let cueLineRecord = cueLineRecord(from: statement, startingAt: 15)
+            let cueLineRecord = SubtitleCueLineRecord(statement: statement, startingAt: 15)
             let displayLanguages = Self.languageValues(
                 from: statement.nullableStringColumn(31)
             )
@@ -844,7 +816,7 @@ public final class SearchDatabase: @unchecked Sendable {
 
         let pathPrefixes: [String]?
         if let folders {
-            let prefixes = Self.folderPathPrefixes(for: folders)
+            let prefixes = MediaFolderPathMatching.folderPathPrefixes(for: folders)
             guard !prefixes.isEmpty else {
                 return nil
             }
@@ -1139,9 +1111,7 @@ public final class SearchDatabase: @unchecked Sendable {
         subtitlePath: String?
     ) throws {
         let scopeCondition = pathPrefixes.map {
-            let conditions = $0.map { _ in "(sf.subtitle_path >= ? AND sf.subtitle_path < ?)" }
-                .joined(separator: " OR ")
-            return "AND (\(conditions))"
+            "AND (\(SQLiteStatement.pathPrefixRangeCondition(column: "sf.subtitle_path", count: $0.count)))"
         } ?? ""
         let subtitlePathCondition = subtitlePath.map { _ in "AND sf.subtitle_path = ?" } ?? ""
         let statement = try database.prepare(
@@ -1156,15 +1126,7 @@ public final class SearchDatabase: @unchecked Sendable {
             """
         )
 
-        var bindIndex: Int32 = 1
-        if let pathPrefixes {
-            for prefix in pathPrefixes {
-                try statement.bind(prefix, at: bindIndex)
-                bindIndex += 1
-                try statement.bind(Self.pathPrefixUpperBound(for: prefix), at: bindIndex)
-                bindIndex += 1
-            }
-        }
+        let bindIndex = try pathPrefixes.map { try statement.bindPathPrefixRanges($0) } ?? 1
         if let subtitlePath {
             try statement.bind(subtitlePath, at: bindIndex)
         }
@@ -1506,32 +1468,22 @@ public final class SearchDatabase: @unchecked Sendable {
     private func cueLineRecords(
         forCueGroupIDs cueGroupIDs: [Int64]
     ) throws -> [Int64: [SubtitleCueLineRecord]] {
-        guard !cueGroupIDs.isEmpty else {
-            return [:]
-        }
-
-        let placeholders = cueGroupIDs.map { _ in "?" }.joined(separator: ", ")
-        let statement = try database.prepare(
-            """
-            SELECT l.id, l.cue_group_id, l.event_index, l.source_format,
-                   l.source_style, l.source_layer, l.start_time, l.end_time,
-                   l.start_ms, l.end_ms, l.duration_ms, l.character_width,
-                   l.content, l.display_x, l.display_y,
-                   l.display_order
-            FROM subtitle_cue_lines l
-            WHERE l.cue_group_id IN (\(placeholders))
-            ORDER BY l.cue_group_id ASC, l.display_order ASC, l.event_index ASC, l.id ASC;
-            """
-        )
-        for (offset, cueGroupID) in cueGroupIDs.enumerated() {
-            try statement.bind(cueGroupID, at: Int32(offset + 1))
-        }
-
         var recordsByCueGroupID: [Int64: [SubtitleCueLineRecord]] = [:]
         recordsByCueGroupID.reserveCapacity(cueGroupIDs.count)
-        while try statement.step() {
-            let record = cueLineRecord(from: statement)
-            recordsByCueGroupID[record.cueGroupID, default: []].append(record)
+        try database.forEachBatch(of: cueGroupIDs) { batch, placeholders in
+            let statement = try database.prepare(
+                """
+                SELECT \(SubtitleCueLineRecord.standardColumnsSQL)
+                FROM subtitle_cue_lines l
+                WHERE l.cue_group_id IN (\(placeholders))
+                ORDER BY l.cue_group_id ASC, l.display_order ASC, l.event_index ASC, l.id ASC;
+                """
+            )
+            try statement.bindValues(batch)
+            while try statement.step() {
+                let record = SubtitleCueLineRecord(statement: statement)
+                recordsByCueGroupID[record.cueGroupID, default: []].append(record)
+            }
         }
         return recordsByCueGroupID
     }
@@ -1539,31 +1491,21 @@ public final class SearchDatabase: @unchecked Sendable {
     private func cueLineRecords(
         forCueIDs cueIDs: [Int64]
     ) throws -> [Int64: SubtitleCueLineRecord] {
-        guard !cueIDs.isEmpty else {
-            return [:]
-        }
-
-        let placeholders = cueIDs.map { _ in "?" }.joined(separator: ", ")
-        let statement = try database.prepare(
-            """
-            SELECT l.id, l.cue_group_id, l.event_index, l.source_format,
-                   l.source_style, l.source_layer, l.start_time, l.end_time,
-                   l.start_ms, l.end_ms, l.duration_ms, l.character_width,
-                   l.content, l.display_x, l.display_y,
-                   l.display_order
-            FROM subtitle_cue_lines l
-            WHERE l.id IN (\(placeholders));
-            """
-        )
-        for (offset, cueID) in cueIDs.enumerated() {
-            try statement.bind(cueID, at: Int32(offset + 1))
-        }
-
         var recordsByCueID: [Int64: SubtitleCueLineRecord] = [:]
         recordsByCueID.reserveCapacity(cueIDs.count)
-        while try statement.step() {
-            let record = cueLineRecord(from: statement)
-            recordsByCueID[record.id] = record
+        try database.forEachBatch(of: cueIDs) { batch, placeholders in
+            let statement = try database.prepare(
+                """
+                SELECT \(SubtitleCueLineRecord.standardColumnsSQL)
+                FROM subtitle_cue_lines l
+                WHERE l.id IN (\(placeholders));
+                """
+            )
+            try statement.bindValues(batch)
+            while try statement.step() {
+                let record = SubtitleCueLineRecord(statement: statement)
+                recordsByCueID[record.id] = record
+            }
         }
         return recordsByCueID
     }
@@ -1593,17 +1535,14 @@ public final class SearchDatabase: @unchecked Sendable {
         watchStateValues: [String] = []
     ) throws -> SearchFileOrder {
         let scopeCondition = pathPrefixes.map {
-            let conditions = $0.map { _ in "(sf.subtitle_path >= ? AND sf.subtitle_path < ?)" }
-                .joined(separator: " OR ")
-            return "AND (\(conditions))"
+            "AND (\(SQLiteStatement.pathPrefixRangeCondition(column: "sf.subtitle_path", count: $0.count)))"
         } ?? ""
         let subtitlePathCondition = subtitlePath.map { _ in "AND sf.subtitle_path = ?" } ?? ""
         let watchStateCondition: String
         if watchStateValues.isEmpty {
             watchStateCondition = ""
         } else {
-            let placeholders = Array(repeating: "?", count: watchStateValues.count)
-                .joined(separator: ", ")
+            let placeholders = SQLiteStatement.inPlaceholders(count: watchStateValues.count)
             watchStateCondition = "AND ws.state IN (\(placeholders))"
         }
         let statement = try database.prepare(
@@ -1631,15 +1570,12 @@ public final class SearchDatabase: @unchecked Sendable {
             \(watchStateCondition);
             """
         )
-        var bindIndex = try bindPathPrefixes(pathPrefixes, to: statement, startingAt: 1)
+        var bindIndex = try pathPrefixes.map { try statement.bindPathPrefixRanges($0) } ?? 1
         if let subtitlePath {
             try statement.bind(subtitlePath, at: bindIndex)
             bindIndex += 1
         }
-        for watchStateValue in watchStateValues {
-            try statement.bind(watchStateValue, at: bindIndex)
-            bindIndex += 1
-        }
+        try statement.bindValues(watchStateValues, startingAt: bindIndex)
 
         var order = SearchFileOrder(firstFileIDs: excludedFolders == nil ? nil : [])
         var loadedFiles: [SearchFileMetadata] = []
@@ -1806,7 +1742,7 @@ public final class SearchDatabase: @unchecked Sendable {
             )
         }
         let sortedRowIDs = rowIDs.sorted()
-        let placeholders = sortedRowIDs.map { _ in "?" }.joined(separator: ", ")
+        let placeholders = SQLiteStatement.inPlaceholders(count: sortedRowIDs.count)
         let statement = try database.prepare(
             """
             SELECT fts_rowid, display_order, event_index, id, cue_group_id, start_ms, end_ms, duration_ms, character_width, language_mask, content
@@ -1815,9 +1751,7 @@ public final class SearchDatabase: @unchecked Sendable {
             ORDER BY fts_rowid ASC, display_order ASC, event_index ASC, id ASC;
             """
         )
-        for (offset, rowID) in sortedRowIDs.enumerated() {
-            try statement.bind(rowID, at: Int32(offset + 1))
-        }
+        try statement.bindValues(sortedRowIDs)
 
         var linesByFTSRowID: [Int64: [SearchCoveringCueLineRecord]] = [:]
         linesByFTSRowID.reserveCapacity(sortedRowIDs.count)
@@ -1879,9 +1813,7 @@ public final class SearchDatabase: @unchecked Sendable {
         facetFilter: CueFacetFilter
     ) throws -> [Int64: String] {
         let scopeCondition = pathPrefixes.map {
-            let conditions = $0.map { _ in "(sf.subtitle_path >= ? AND sf.subtitle_path < ?)" }
-                .joined(separator: " OR ")
-            return "AND (\(conditions))"
+            "AND (\(SQLiteStatement.pathPrefixRangeCondition(column: "sf.subtitle_path", count: $0.count)))"
         } ?? ""
         let subtitlePathCondition = subtitlePath.map { _ in "AND sf.subtitle_path = ?" } ?? ""
         let watchStateValues = watchStateFilter.states.map(\.rawValue)
@@ -1889,8 +1821,7 @@ public final class SearchDatabase: @unchecked Sendable {
         if watchStateValues.isEmpty {
             watchStateCondition = ""
         } else {
-            let placeholders = Array(repeating: "?", count: watchStateValues.count)
-                .joined(separator: ", ")
+            let placeholders = SQLiteStatement.inPlaceholders(count: watchStateValues.count)
             watchStateCondition = "AND ws.state IN (\(placeholders))"
         }
         let statement = try database.prepare(
@@ -1910,15 +1841,12 @@ public final class SearchDatabase: @unchecked Sendable {
             \(watchStateCondition);
             """
         )
-        var bindIndex = try bindPathPrefixes(pathPrefixes, to: statement, startingAt: 1)
+        var bindIndex = try pathPrefixes.map { try statement.bindPathPrefixRanges($0) } ?? 1
         if let subtitlePath {
             try statement.bind(subtitlePath, at: bindIndex)
             bindIndex += 1
         }
-        for watchStateValue in watchStateValues {
-            try statement.bind(watchStateValue, at: bindIndex)
-            bindIndex += 1
-        }
+        try statement.bindValues(watchStateValues, startingAt: bindIndex)
 
         let excludedFolders = facetFilter.excludedFolders
         let requiredWatchStates = facetFilter.watchStates
@@ -2011,8 +1939,7 @@ public final class SearchDatabase: @unchecked Sendable {
             let chunkRowIDs = rowIDs[nextIndex..<chunkEnd]
             nextIndex = chunkEnd
 
-            let placeholders = Array(repeating: "?", count: chunkRowIDs.count)
-                .joined(separator: ", ")
+            let placeholders = SQLiteStatement.inPlaceholders(count: chunkRowIDs.count)
             let statement = try database.prepare(
                 """
                 SELECT fts_rowid, duration_ms, character_width, language_mask, content
@@ -2020,9 +1947,7 @@ public final class SearchDatabase: @unchecked Sendable {
                 WHERE fts_rowid IN (\(placeholders));
                 """
             )
-            for (offset, rowID) in chunkRowIDs.enumerated() {
-                try statement.bind(rowID, at: Int32(offset + 1))
-            }
+            try statement.bindValues(chunkRowIDs)
 
             var scannedLines = 0
             while try statement.step() {
@@ -2082,73 +2007,23 @@ public final class SearchDatabase: @unchecked Sendable {
     }
 
     private func searchCandidates(forCueGroupIDs cueGroupIDs: [Int64]) throws -> [Int64: SearchCandidate] {
-        guard !cueGroupIDs.isEmpty else {
-            return [:]
-        }
-
-        let placeholders = cueGroupIDs.map { _ in "?" }.joined(separator: ", ")
-        let statement = try database.prepare(
-            """
-            \(Self.searchCandidateColumnsSQL)
-            FROM subtitle_cue_groups g
-            \(Self.searchCandidateJoinsSQL)
-            WHERE g.id IN (\(placeholders));
-            """
-        )
-
-        for (offset, cueGroupID) in cueGroupIDs.enumerated() {
-            try statement.bind(cueGroupID, at: Int32(offset + 1))
-        }
-
         var candidates: [Int64: SearchCandidate] = [:]
         candidates.reserveCapacity(cueGroupIDs.count)
-        while try statement.step() {
-            let candidate = searchCandidateWithWatchState(from: statement)
-            candidates[candidate.cueGroupID] = candidate
-        }
-
-        return candidates
-    }
-
-    private func cueLineRecord(
-        from statement: SQLiteStatement,
-        startingAt columnOffset: Int32 = 0
-    ) -> SubtitleCueLineRecord {
-        SubtitleCueLineRecord(
-            id: statement.int64Column(columnOffset),
-            cueGroupID: statement.int64Column(columnOffset + 1),
-            line: SubtitleCueLine(
-                eventIndex: statement.intColumn(columnOffset + 2),
-                sourceFormat: SubtitleFormat(rawValue: statement.stringColumn(columnOffset + 3)) ?? .srt,
-                sourceStyle: statement.nullableStringColumn(columnOffset + 4),
-                sourceLayer: statement.nullableIntColumn(columnOffset + 5),
-                startTimecode: statement.stringColumn(columnOffset + 6),
-                endTimecode: statement.stringColumn(columnOffset + 7),
-                startMilliseconds: statement.intColumn(columnOffset + 8),
-                endMilliseconds: statement.intColumn(columnOffset + 9),
-                durationMilliseconds: statement.intColumn(columnOffset + 10),
-                characterWidth: statement.intColumn(columnOffset + 11),
-                content: statement.stringColumn(columnOffset + 12),
-                displayX: statement.nullableDoubleColumn(columnOffset + 13),
-                displayY: statement.nullableDoubleColumn(columnOffset + 14),
-                displayOrder: statement.intColumn(columnOffset + 15)
+        try database.forEachBatch(of: cueGroupIDs) { batch, placeholders in
+            let statement = try database.prepare(
+                """
+                \(Self.searchCandidateColumnsSQL)
+                FROM subtitle_cue_groups g
+                \(Self.searchCandidateJoinsSQL)
+                WHERE g.id IN (\(placeholders));
+                """
             )
-        )
-    }
-
-    private static func folderPathPrefixes(for folders: [URL]) -> [String] {
-        MediaFolderPathMatching.folderPathPrefixes(for: folders)
-    }
-
-    private static func folderPathPrefixes(for folder: URL) -> [String] {
-        MediaFolderPathMatching.folderPathPrefixes(for: folder)
-    }
-
-    private static func pathPrefixUpperBound(for prefix: String) -> String {
-        MediaFolderPathMatching.pathPrefixUpperBound(for: prefix)
-    }
-
-    private static func normalizedFolderPath(_ path: String) -> String {
-        MediaFolderPathMatching.normalizedFolderPath(path)
+            try statement.bindValues(batch)
+            while try statement.step() {
+                let candidate = searchCandidateWithWatchState(from: statement)
+                candidates[candidate.cueGroupID] = candidate
+            }
+        }
+        return candidates
     }
 }

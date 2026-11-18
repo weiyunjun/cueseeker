@@ -37,14 +37,12 @@ extension IndexingDatabase {
     func renameFileGroup(
         videoPath: String
     ) throws -> (video: RenameFileRecord, subtitles: [RenameFileRecord])? {
-        let variants = Self.folderPathVariants(for: URL.fromMediaPath(videoPath))
-        let placeholders = variants.map { _ in "?" }.joined(separator: ", ")
+        let variants = MediaFolderPathMatching.folderPathVariants(for: URL.fromMediaPath(videoPath))
+        let placeholders = SQLiteStatement.inPlaceholders(count: variants.count)
         let videoStatement = try database.prepare(
             "SELECT id, path FROM video_files WHERE path IN (\(placeholders)) LIMIT 1;"
         )
-        for (offset, variant) in variants.enumerated() {
-            try videoStatement.bind(variant, at: Int32(offset + 1))
-        }
+        try videoStatement.bindValues(variants)
         guard try videoStatement.step() else {
             return nil
         }
@@ -110,9 +108,7 @@ extension IndexingDatabase {
         let values: [String]
 
         func bind(to statement: SQLiteStatement) throws {
-            for (offset, value) in values.enumerated() {
-                try statement.bind(value, at: Int32(offset + 1))
-            }
+            try statement.bindValues(values)
         }
     }
 
@@ -123,15 +119,15 @@ extension IndexingDatabase {
     ) -> RenamePathScope {
         var conditions: [String] = []
         var values: [String] = []
-        for variant in folderPathVariants(for: URL.fromMediaPath(path)) {
-            let prefix = subtitlePathPrefix(forFolderPath: variant)
+        for variant in MediaFolderPathMatching.folderPathVariants(for: URL.fromMediaPath(path)) {
+            let prefix = MediaFolderPathMatching.pathPrefix(forFolderPath: variant)
             if includingExact {
                 conditions.append("\(column) = ?")
                 values.append(variant)
             }
-            conditions.append("(\(column) >= ? AND \(column) < ?)")
+            conditions.append(SQLiteStatement.pathPrefixRangeCondition(column: column, count: 1))
             values.append(prefix)
-            values.append(pathPrefixUpperBound(for: prefix))
+            values.append(MediaFolderPathMatching.pathPrefixUpperBound(for: prefix))
         }
         return RenamePathScope(
             condition: "(" + conditions.joined(separator: " OR ") + ")",
@@ -249,7 +245,7 @@ extension IndexingDatabase {
                     "UPDATE subtitle_files SET subtitle_path = ?, relative_path = ? WHERE id = ?;"
                 )
                 try file.bind(newPath, at: 1)
-                try bindOptional(relativePath, to: file, at: 2)
+                try file.bind(relativePath, at: 2)
                 try file.bind(id, at: 3)
                 try file.run()
                 for table in [
@@ -277,7 +273,7 @@ extension IndexingDatabase {
                     "UPDATE video_files SET path = ?, relative_path = ?, video_name = ? WHERE id = ?;"
                 )
                 try file.bind(newPath, at: 1)
-                try bindOptional(relativePath, to: file, at: 2)
+                try file.bind(relativePath, at: 2)
                 try file.bind(LibraryRenamer.lastPathComponent(of: newPath), at: 3)
                 try file.bind(id, at: 4)
                 try file.run()
@@ -340,14 +336,6 @@ extension IndexingDatabase {
                 Self.renameRelativePath(of: entry.newPath, under: $0)
             }
             try update(entry.id, entry.oldPath, entry.newPath, relativePath)
-        }
-    }
-
-    private func bindOptional(_ value: String?, to statement: SQLiteStatement, at index: Int32) throws {
-        if let value {
-            try statement.bind(value, at: index)
-        } else {
-            try statement.bindNull(at: index)
         }
     }
 }

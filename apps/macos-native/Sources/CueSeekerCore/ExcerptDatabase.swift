@@ -222,17 +222,7 @@ public final class ExcerptDatabase: @unchecked Sendable {
                 return 0
             }
             let existingIDs = relations.map(\.id)
-            for start in stride(from: 0, to: existingIDs.count, by: 500) {
-                let batch = existingIDs[start..<min(start + 500, existingIDs.count)]
-                let placeholders = batch.map { _ in "?" }.joined(separator: ", ")
-                let statement = try database.prepare(
-                    "DELETE FROM excerpts WHERE id IN (\(placeholders));"
-                )
-                for (offset, id) in batch.enumerated() {
-                    try statement.bind(id, at: Int32(offset + 1))
-                }
-                try statement.run()
-            }
+            try deleteExcerpts(ids: existingIDs)
             try deleteUnreferencedTombstones(cueIDs: Array(Set(relations.map(\.cueID))))
             let affectedListIDs = Set(relations.map(\.listID)).sorted()
             for listID in affectedListIDs {
@@ -551,7 +541,7 @@ public final class ExcerptDatabase: @unchecked Sendable {
             try statement.bind(name, at: 1)
             try statement.bind(Self.normalizedListName(name), at: 2)
             try statement.bind(description, at: 3)
-            try bind(coverPath, to: statement, at: 4)
+            try statement.bind(coverPath, at: 4)
             try statement.bind(ISO8601DateFormatter().string(from: createdAt), at: 5)
             try statement.run()
 
@@ -591,7 +581,7 @@ public final class ExcerptDatabase: @unchecked Sendable {
             try statement.bind(name, at: 1)
             try statement.bind(Self.normalizedListName(name), at: 2)
             try statement.bind(description, at: 3)
-            try bind(coverPath, to: statement, at: 4)
+            try statement.bind(coverPath, at: 4)
             try statement.bind(id, at: 5)
             try statement.run()
 
@@ -790,13 +780,8 @@ public final class ExcerptDatabase: @unchecked Sendable {
     public func excerptRelations(ids: [Int64]) throws -> [ExcerptRelation] {
         var seen = Set<Int64>()
         let orderedIDs = ids.filter { seen.insert($0).inserted }
-        guard !orderedIDs.isEmpty else {
-            return []
-        }
         var relationsByID: [Int64: ExcerptRelation] = [:]
-        for start in stride(from: 0, to: orderedIDs.count, by: 500) {
-            let batch = orderedIDs[start..<min(start + 500, orderedIDs.count)]
-            let placeholders = batch.map { _ in "?" }.joined(separator: ", ")
+        try database.forEachBatch(of: orderedIDs) { batch, placeholders in
             let statement = try database.prepare(
                 """
                 SELECT id, list_id, cue_id, created_at
@@ -804,9 +789,7 @@ public final class ExcerptDatabase: @unchecked Sendable {
                 WHERE id IN (\(placeholders));
                 """
             )
-            for (offset, id) in batch.enumerated() {
-                try statement.bind(id, at: Int32(offset + 1))
-            }
+            try statement.bindValues(batch)
             while try statement.step() {
                 let relation = excerptRelation(from: statement)
                 relationsByID[relation.id] = relation
@@ -820,13 +803,8 @@ public final class ExcerptDatabase: @unchecked Sendable {
         among cueIDs: [Int64]
     ) throws -> Set<Int64> {
         let uniqueCueIDs = Array(Set(cueIDs))
-        guard !uniqueCueIDs.isEmpty else {
-            return []
-        }
         var existing = Set<Int64>()
-        for start in stride(from: 0, to: uniqueCueIDs.count, by: 450) {
-            let batch = uniqueCueIDs[start..<min(start + 450, uniqueCueIDs.count)]
-            let placeholders = batch.map { _ in "?" }.joined(separator: ", ")
+        try database.forEachBatch(of: uniqueCueIDs, batchSize: 450) { batch, placeholders in
             let statement = try database.prepare(
                 """
                 SELECT cue_id
@@ -835,9 +813,7 @@ public final class ExcerptDatabase: @unchecked Sendable {
                 """
             )
             try statement.bind(listID, at: 1)
-            for (offset, cueID) in batch.enumerated() {
-                try statement.bind(cueID, at: Int32(offset + 2))
-            }
+            try statement.bindValues(batch, startingAt: 2)
             while try statement.step() {
                 existing.insert(statement.int64Column(0))
             }
@@ -857,9 +833,7 @@ public final class ExcerptDatabase: @unchecked Sendable {
     public func validExcerptIDs(among excerptIDs: [Int64]) throws -> Set<Int64> {
         let uniqueExcerptIDs = Array(Set(excerptIDs))
         var validExcerptIDs = Set<Int64>()
-        for start in stride(from: 0, to: uniqueExcerptIDs.count, by: 500) {
-            let batch = uniqueExcerptIDs[start..<min(start + 500, uniqueExcerptIDs.count)]
-            let placeholders = batch.map { _ in "?" }.joined(separator: ", ")
+        try database.forEachBatch(of: uniqueExcerptIDs) { batch, placeholders in
             let statement = try database.prepare(
                 """
                 SELECT s.id
@@ -871,9 +845,7 @@ public final class ExcerptDatabase: @unchecked Sendable {
                 WHERE s.id IN (\(placeholders));
                 """
             )
-            for (offset, id) in batch.enumerated() {
-                try statement.bind(id, at: Int32(offset + 1))
-            }
+            try statement.bindValues(batch)
             while try statement.step() {
                 validExcerptIDs.insert(statement.int64Column(0))
             }
@@ -1074,18 +1046,7 @@ public final class ExcerptDatabase: @unchecked Sendable {
             }
 
             if removesSource {
-                let transferredIDs = transferredSources.map(\.id)
-                for start in stride(from: 0, to: transferredIDs.count, by: 500) {
-                    let batch = transferredIDs[start..<min(start + 500, transferredIDs.count)]
-                    let placeholders = batch.map { _ in "?" }.joined(separator: ", ")
-                    let delete = try database.prepare(
-                        "DELETE FROM excerpts WHERE id IN (\(placeholders));"
-                    )
-                    for (offset, id) in batch.enumerated() {
-                        try delete.bind(id, at: Int32(offset + 1))
-                    }
-                    try delete.run()
-                }
+                try deleteExcerpts(ids: transferredSources.map(\.id))
                 let affectedSourceListIDs = Set(transferredSources.map(\.listID)).sorted()
                 for listID in affectedSourceListIDs {
                     try reconcileRecentExcerptPlayback(forListID: listID)
@@ -1151,15 +1112,22 @@ public final class ExcerptDatabase: @unchecked Sendable {
         )
     }
 
+    private func deleteExcerpts(ids: [Int64]) throws {
+        try database.forEachBatch(of: ids) { batch, placeholders in
+            let statement = try database.prepare(
+                "DELETE FROM excerpts WHERE id IN (\(placeholders));"
+            )
+            try statement.bindValues(batch)
+            try statement.run()
+        }
+    }
+
     private func deleteUnreferencedTombstone(cueID: Int64) throws {
         try deleteUnreferencedTombstones(cueIDs: [cueID])
     }
 
     private func deleteUnreferencedTombstones(cueIDs: [Int64]) throws {
-        guard !cueIDs.isEmpty else { return }
-        for start in stride(from: 0, to: cueIDs.count, by: 500) {
-            let batch = cueIDs[start..<min(start + 500, cueIDs.count)]
-            let placeholders = batch.map { _ in "?" }.joined(separator: ", ")
+        try database.forEachBatch(of: cueIDs) { batch, placeholders in
             let statement = try database.prepare(
                 """
                 DELETE FROM cue_tombstones
@@ -1169,9 +1137,7 @@ public final class ExcerptDatabase: @unchecked Sendable {
                   );
                 """
             )
-            for (offset, cueID) in batch.enumerated() {
-                try statement.bind(cueID, at: Int32(offset + 1))
-            }
+            try statement.bindValues(batch)
             try statement.run()
         }
     }
@@ -1257,18 +1223,6 @@ public final class ExcerptDatabase: @unchecked Sendable {
             try statement.bind(normalizedName, at: 1)
         }
         return try statement.step()
-    }
-
-    private func bind(
-        _ value: String?,
-        to statement: SQLiteStatement,
-        at index: Int32
-    ) throws {
-        if let value {
-            try statement.bind(value, at: index)
-        } else {
-            try statement.bindNull(at: index)
-        }
     }
 
     private static func trimmedListName(_ rawName: String) -> String {

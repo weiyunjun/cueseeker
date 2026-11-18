@@ -78,9 +78,9 @@ extension IndexingDatabase {
         )
         try upsert.bind(videoPath, at: 1)
         try upsert.bind(positionMilliseconds, at: 2)
-        try bindOptional(videoDuration ?? historyDuration, to: upsert, at: 3)
+        try upsert.bind(videoDuration ?? historyDuration, at: 3)
         try upsert.bind(watchState, at: 4)
-        try bindOptional(userCoverPath, to: upsert, at: 5)
+        try upsert.bind(userCoverPath, at: 5)
         try upsert.bind(defaultAudioTrackIndex, at: 6)
         try upsert.bind(now, at: 7)
         try upsert.bind(now, at: 8)
@@ -91,11 +91,11 @@ extension IndexingDatabase {
         forVideoFile videoFile: URL,
         videoFileID: Int64
     ) throws {
-        let pathVariants = Self.folderPathVariants(for: videoFile).sorted()
+        let pathVariants = MediaFolderPathMatching.folderPathVariants(for: videoFile).sorted()
         guard !pathVariants.isEmpty else {
             return
         }
-        let placeholders = pathVariants.map { _ in "?" }.joined(separator: ", ")
+        let placeholders = SQLiteStatement.inPlaceholders(count: pathVariants.count)
         let select = try database.prepare(
             """
             SELECT
@@ -111,10 +111,8 @@ extension IndexingDatabase {
             LIMIT 1;
             """
         )
-        for (offset, variant) in pathVariants.enumerated() {
-            try select.bind(variant, at: Int32(offset + 1))
-        }
-        try select.bind(videoFile.mediaPath, at: Int32(pathVariants.count + 1))
+        let nextIndex = try select.bindValues(pathVariants)
+        try select.bind(videoFile.mediaPath, at: nextIndex)
         guard try select.step() else {
             return
         }
@@ -214,9 +212,9 @@ extension IndexingDatabase {
                 )
                 try upsertHistory.bind(videoFileID, at: 1)
                 try upsertHistory.bind(positionMilliseconds, at: 2)
-                try bindOptional(currentVideoDuration ?? tombstoneDuration, to: upsertHistory, at: 3)
-                try bindOptional(startedAt, to: upsertHistory, at: 4)
-                try bindOptional(completedAt, to: upsertHistory, at: 5)
+                try upsertHistory.bind(currentVideoDuration ?? tombstoneDuration, at: 3)
+                try upsertHistory.bind(startedAt, at: 4)
+                try upsertHistory.bind(completedAt, at: 5)
                 try upsertHistory.run()
             }
         }
@@ -224,9 +222,7 @@ extension IndexingDatabase {
         let deleteTombstone = try database.prepare(
             "DELETE FROM video_tombstones WHERE video_path IN (\(placeholders));"
         )
-        for (offset, variant) in pathVariants.enumerated() {
-            try deleteTombstone.bind(variant, at: Int32(offset + 1))
-        }
+        try deleteTombstone.bindValues(pathVariants)
         try deleteTombstone.run()
     }
 
@@ -256,11 +252,11 @@ extension IndexingDatabase {
         forSubtitleFile subtitleFile: URL,
         subtitleFileID: Int64
     ) throws {
-        let pathVariants = Self.folderPathVariants(for: subtitleFile).sorted()
+        let pathVariants = MediaFolderPathMatching.folderPathVariants(for: subtitleFile).sorted()
         guard !pathVariants.isEmpty else {
             return
         }
-        let placeholders = pathVariants.map { _ in "?" }.joined(separator: ", ")
+        let placeholders = SQLiteStatement.inPlaceholders(count: pathVariants.count)
         let statement = try database.prepare(
             """
             UPDATE cue_tombstones
@@ -271,9 +267,7 @@ extension IndexingDatabase {
         )
         try statement.bind(subtitleFileID, at: 1)
         try statement.bind(subtitleFile.mediaPath, at: 2)
-        for (offset, variant) in pathVariants.enumerated() {
-            try statement.bind(variant, at: Int32(offset + 3))
-        }
+        try statement.bindValues(pathVariants, startingAt: 3)
         try statement.run()
     }
 
@@ -342,7 +336,7 @@ extension IndexingDatabase {
             try updateStatement.run()
             try updateStatement.reset()
             affectedFolders.insert(
-                Self.folderPath(forSubtitlePath: update.subtitlePath)
+                MediaFolderPathMatching.folderPath(forSubtitlePath: update.subtitlePath)
             )
         }
         return affectedFolders
@@ -589,7 +583,7 @@ extension IndexingDatabase {
         libraryID: Int64,
         under folder: URL
     ) throws -> Bool {
-        let prefixes = Self.folderPathPrefixes(for: folder)
+        let prefixes = MediaFolderPathMatching.folderPathPrefixes(for: folder)
         guard !prefixes.isEmpty else {
             return false
         }
@@ -658,17 +652,4 @@ extension IndexingDatabase {
         try statement.bind(ISO8601DateFormatter().string(from: Date()), at: 4)
         try statement.run()
     }
-
-    private func bindOptional(
-        _ value: String?,
-        to statement: SQLiteStatement,
-        at index: Int32
-    ) throws {
-        if let value {
-            try statement.bind(value, at: index)
-        } else {
-            try statement.bindNull(at: index)
-        }
-    }
-
 }

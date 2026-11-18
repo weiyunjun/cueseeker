@@ -94,9 +94,9 @@ public extension PlaybackVideoMetadataPersistence {
         videoHeight: Int?,
         frameRate: Double?,
         videoCodec: String?,
-        videoBitDepth: Int?,
-        videoPixelFormat: String?,
-        containerFormat: String?,
+        videoBitDepth: Int? = nil,
+        videoPixelFormat: String? = nil,
+        containerFormat: String? = nil,
         audioTracks: [VideoAudioTrack]
     ) throws {
         try updateVideoMetadata(
@@ -109,56 +109,6 @@ public extension PlaybackVideoMetadataPersistence {
             videoBitDepth: videoBitDepth,
             videoPixelFormat: videoPixelFormat,
             containerFormat: containerFormat,
-            hdrMetadata: nil,
-            audioTracks: audioTracks
-        )
-    }
-
-    func updateVideoMetadata(
-        videoFile: URL,
-        duration: Double?,
-        videoWidth: Int?,
-        videoHeight: Int?,
-        frameRate: Double?,
-        videoCodec: String?,
-        videoBitDepth: Int?,
-        videoPixelFormat: String?,
-        audioTracks: [VideoAudioTrack]
-    ) throws {
-        try updateVideoMetadata(
-            videoFile: videoFile,
-            duration: duration,
-            videoWidth: videoWidth,
-            videoHeight: videoHeight,
-            frameRate: frameRate,
-            videoCodec: videoCodec,
-            videoBitDepth: videoBitDepth,
-            videoPixelFormat: videoPixelFormat,
-            containerFormat: nil,
-            hdrMetadata: nil,
-            audioTracks: audioTracks
-        )
-    }
-
-    func updateVideoMetadata(
-        videoFile: URL,
-        duration: Double?,
-        videoWidth: Int?,
-        videoHeight: Int?,
-        frameRate: Double?,
-        videoCodec: String?,
-        audioTracks: [VideoAudioTrack]
-    ) throws {
-        try updateVideoMetadata(
-            videoFile: videoFile,
-            duration: duration,
-            videoWidth: videoWidth,
-            videoHeight: videoHeight,
-            frameRate: frameRate,
-            videoCodec: videoCodec,
-            videoBitDepth: nil,
-            videoPixelFormat: nil,
-            containerFormat: nil,
             hdrMetadata: nil,
             audioTracks: audioTracks
         )
@@ -281,15 +231,20 @@ public protocol LibraryCoverPersistence: Sendable {
 }
 
 public extension LibraryCoverPersistence {
+    private func parentFolders(forVideoPaths videoPaths: Set<String>) -> [URL] {
+        Array(
+            Set(
+                videoPaths.map {
+                    URL.fromMediaPath($0).deletingLastPathComponent()
+                }
+            )
+        )
+    }
+
     func libraryCoverEligibleVideos(
         videoPaths: Set<String>
     ) throws -> [LibraryCoverEligibleVideo] {
-        let folders = Set(
-            videoPaths.map {
-                URL.fromMediaPath($0).deletingLastPathComponent()
-            }
-        )
-        return try libraryCoverEligibleVideos(under: Array(folders))
+        try libraryCoverEligibleVideos(under: parentFolders(forVideoPaths: videoPaths))
             .filter { videoPaths.contains($0.videoPath) }
     }
 
@@ -312,12 +267,7 @@ public extension LibraryCoverPersistence {
     func libraryCoverDisplayCandidates(
         videoPaths: Set<String>
     ) throws -> [LibraryCoverDisplayCandidate] {
-        let folders = Set(
-            videoPaths.map {
-                URL.fromMediaPath($0).deletingLastPathComponent()
-            }
-        )
-        return try libraryCoverDisplayCandidates(under: Array(folders))
+        try libraryCoverDisplayCandidates(under: parentFolders(forVideoPaths: videoPaths))
             .filter { videoPaths.contains($0.videoPath) }
     }
 

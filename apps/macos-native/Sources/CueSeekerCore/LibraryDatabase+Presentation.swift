@@ -2,15 +2,15 @@ import Foundation
 
 extension LibraryDatabase {
     public func libraryPresentation(under folders: [URL]) throws -> [LibraryFolderPresentation] {
-        let pathPrefixes = Self.folderPathPrefixes(for: folders)
+        let pathPrefixes = MediaFolderPathMatching.folderPathPrefixes(for: folders)
         guard !pathPrefixes.isEmpty else {
             return []
         }
 
-        let scopeCondition = pathPrefixes.map { _ in
-            "(lvr.subtitle_path >= ? AND lvr.subtitle_path < ?)"
-        }
-            .joined(separator: " OR ")
+        let scopeCondition = SQLiteStatement.pathPrefixRangeCondition(
+            column: "lvr.subtitle_path",
+            count: pathPrefixes.count
+        )
         let statement = try database.prepare(
             """
             SELECT lvr.video_file_id, lvr.subtitle_file_id,
@@ -27,13 +27,7 @@ extension LibraryDatabase {
             """
         )
 
-        var bindIndex: Int32 = 1
-        for prefix in pathPrefixes {
-            try statement.bind(prefix, at: bindIndex)
-            bindIndex += 1
-            try statement.bind(Self.pathPrefixUpperBound(for: prefix), at: bindIndex)
-            bindIndex += 1
-        }
+        try statement.bindPathPrefixRanges(pathPrefixes)
 
         var groups: [LibraryFolderPresentation] = []
         var currentFolderPath: String?
@@ -93,13 +87,15 @@ extension LibraryDatabase {
             return []
         }
 
-        let pathPrefixes = Self.folderPathPrefixes(for: folders)
+        let pathPrefixes = MediaFolderPathMatching.folderPathPrefixes(for: folders)
         guard !pathPrefixes.isEmpty else {
             return []
         }
 
-        let scopeCondition = pathPrefixes.map { _ in "(lvr.subtitle_path >= ? AND lvr.subtitle_path < ?)" }
-            .joined(separator: " OR ")
+        let scopeCondition = SQLiteStatement.pathPrefixRangeCondition(
+            column: "lvr.subtitle_path",
+            count: pathPrefixes.count
+        )
         let statement = try database.prepare(
             """
             SELECT lvr.video_file_id, lvr.subtitle_file_id,
@@ -137,17 +133,9 @@ extension LibraryDatabase {
             """
         )
 
-        var bindIndex: Int32 = 1
-        try statement.bind(LibraryCoverStatus.generated.rawValue, at: bindIndex)
-        bindIndex += 1
-        try statement.bind(LibraryCoverDisplayProfileVersion.current, at: bindIndex)
-        bindIndex += 1
-        for prefix in pathPrefixes {
-            try statement.bind(prefix, at: bindIndex)
-            bindIndex += 1
-            try statement.bind(Self.pathPrefixUpperBound(for: prefix), at: bindIndex)
-            bindIndex += 1
-        }
+        try statement.bind(LibraryCoverStatus.generated.rawValue, at: 1)
+        try statement.bind(LibraryCoverDisplayProfileVersion.current, at: 2)
+        try statement.bindPathPrefixRanges(pathPrefixes, startingAt: 3)
 
         var rows: [RecentLibraryWatchingPresentation] = []
         var seenFolderPaths = Set<String>()
@@ -222,17 +210,9 @@ extension LibraryDatabase {
                 """
             )
 
-            var fallbackBindIndex: Int32 = 1
-            try fallbackStatement.bind(LibraryCoverStatus.generated.rawValue, at: fallbackBindIndex)
-            fallbackBindIndex += 1
-            try fallbackStatement.bind(LibraryCoverDisplayProfileVersion.current, at: fallbackBindIndex)
-            fallbackBindIndex += 1
-            for prefix in pathPrefixes {
-                try fallbackStatement.bind(prefix, at: fallbackBindIndex)
-                fallbackBindIndex += 1
-                try fallbackStatement.bind(Self.pathPrefixUpperBound(for: prefix), at: fallbackBindIndex)
-                fallbackBindIndex += 1
-            }
+            try fallbackStatement.bind(LibraryCoverStatus.generated.rawValue, at: 1)
+            try fallbackStatement.bind(LibraryCoverDisplayProfileVersion.current, at: 2)
+            try fallbackStatement.bindPathPrefixRanges(pathPrefixes, startingAt: 3)
 
             while try fallbackStatement.step(), rows.count < cappedLimit {
                 try Task.checkCancellation()
@@ -274,13 +254,15 @@ extension LibraryDatabase {
         under folders: [URL]
     ) throws -> [CompleteLibraryFolderSummaryPresentation] {
         try Task.checkCancellation()
-        let pathPrefixes = Self.folderPathPrefixes(for: folders)
+        let pathPrefixes = MediaFolderPathMatching.folderPathPrefixes(for: folders)
         guard !pathPrefixes.isEmpty else {
             return []
         }
 
-        let scopeCondition = pathPrefixes.map { _ in "(lvr.subtitle_path >= ? AND lvr.subtitle_path < ?)" }
-            .joined(separator: " OR ")
+        let scopeCondition = SQLiteStatement.pathPrefixRangeCondition(
+            column: "lvr.subtitle_path",
+            count: pathPrefixes.count
+        )
         let statement = try database.prepare(
             """
             SELECT lvr.folder_path, lvr.folder_title, COUNT(*) AS episode_count,
@@ -326,21 +308,11 @@ extension LibraryDatabase {
             """
         )
 
-        var bindIndex: Int32 = 1
-        try statement.bind(LibraryCoverStatus.generated.rawValue, at: bindIndex)
-        bindIndex += 1
-        try statement.bind(LibraryCoverDisplayProfileVersion.current, at: bindIndex)
-        bindIndex += 1
-        try statement.bind(LibraryCoverStatus.generated.rawValue, at: bindIndex)
-        bindIndex += 1
-        try statement.bind(LibraryCoverDisplayProfileVersion.current, at: bindIndex)
-        bindIndex += 1
-        for prefix in pathPrefixes {
-            try statement.bind(prefix, at: bindIndex)
-            bindIndex += 1
-            try statement.bind(Self.pathPrefixUpperBound(for: prefix), at: bindIndex)
-            bindIndex += 1
-        }
+        try statement.bind(LibraryCoverStatus.generated.rawValue, at: 1)
+        try statement.bind(LibraryCoverDisplayProfileVersion.current, at: 2)
+        try statement.bind(LibraryCoverStatus.generated.rawValue, at: 3)
+        try statement.bind(LibraryCoverDisplayProfileVersion.current, at: 4)
+        try statement.bindPathPrefixRanges(pathPrefixes, startingAt: 5)
 
         var summaries: [CompleteLibraryFolderSummaryPresentation] = []
         while try statement.step() {
@@ -520,15 +492,9 @@ extension LibraryDatabase {
             return
         }
         let scopedFolderPaths = Set(
-            Self.folderPathPrefixes(
-                for: affectedFolderPaths.map(
-                    URL.fromMediaPath
-                )
-            ).map {
-                $0.count > 1 && $0.hasSuffix("/")
-                    ? String($0.dropLast())
-                    : $0
-            }
+            MediaFolderPathMatching.folderPathPrefixes(
+                for: affectedFolderPaths.map(URL.fromMediaPath)
+            ).map(MediaFolderPathMatching.normalizedFolderPath)
         )
         let folderPaths = scopedFolderPaths.sorted { lhs, rhs in
             let lhsTitle = URL.fromMediaPath(lhs).lastPathComponent
@@ -549,22 +515,24 @@ extension LibraryDatabase {
                 .mediaPath
         }
 
-        let placeholders = folderPaths.map { _ in "?" }
-            .joined(separator: ", ")
-        let delete = try database.prepare(
-            """
-            DELETE FROM library_video_rows
-            WHERE folder_path IN (\(placeholders));
-            """
-        )
-        for (offset, folderPath) in folderPaths.enumerated() {
-            try delete.bind(folderPath, at: Int32(offset + 1))
-        }
-        try delete.run()
+        try deleteLibraryVideoRows(folderPaths: folderPaths)
         try insertLibraryVideoRows(
             videosByFolderPath: videosByFolderPath,
             folderPaths: folderPaths
         )
+    }
+
+    private func deleteLibraryVideoRows(folderPaths: [String]) throws {
+        try database.forEachBatch(of: folderPaths) { batch, placeholders in
+            let delete = try database.prepare(
+                """
+                DELETE FROM library_video_rows
+                WHERE folder_path IN (\(placeholders));
+                """
+            )
+            try delete.bindValues(batch)
+            try delete.run()
+        }
     }
 
     public func refreshPresentationAfterIndexedContentChange(
@@ -602,25 +570,7 @@ extension LibraryDatabase {
         }
 
         try database.withImmediateTransaction {
-            if !sortedFolderPaths.isEmpty {
-                let placeholders = sortedFolderPaths.map { _ in "?" }
-                    .joined(separator: ", ")
-                let delete = try database.prepare(
-                    """
-                    DELETE FROM library_video_rows
-                    WHERE folder_path IN (\(placeholders));
-                    """
-                )
-                for (offset, folderPath) in
-                    sortedFolderPaths.enumerated()
-                {
-                    try delete.bind(
-                        folderPath,
-                        at: Int32(offset + 1)
-                    )
-                }
-                try delete.run()
-            }
+            try deleteLibraryVideoRows(folderPaths: sortedFolderPaths)
             try insertLibraryVideoRows(
                 videosByFolderPath: videosByFolderPath,
                 folderPaths: sortedFolderPaths
@@ -681,22 +631,10 @@ extension LibraryDatabase {
                 let fileExtension = URL.fromMediaPath(video.videoPath)
                     .pathExtension.lowercased()
                 try insert.bind(video.videoPath, at: 1)
-                if let videoFileID = video.videoFileID {
-                    try insert.bind(videoFileID, at: 2)
-                } else {
-                    try insert.bindNull(at: 2)
-                }
-                if let subtitleFileID = video.subtitleFileID {
-                    try insert.bind(subtitleFileID, at: 3)
-                } else {
-                    try insert.bindNull(at: 3)
-                }
+                try insert.bind(video.videoFileID, at: 2)
+                try insert.bind(video.subtitleFileID, at: 3)
                 try insert.bind(video.videoName, at: 4)
-                if let duration = video.duration {
-                    try insert.bind(duration, at: 5)
-                } else {
-                    try insert.bindNull(at: 5)
-                }
+                try insert.bind(video.duration, at: 5)
                 try insert.bind(video.subtitlePath, at: 6)
                 try insert.bind(video.subtitleFormat.rawValue, at: 7)
                 try insert.bind(folderPath, at: 8)
@@ -758,14 +696,10 @@ extension LibraryDatabase {
         guard !folderPaths.isEmpty else {
             return []
         }
-        let prefixes = Self.folderPathPrefixes(
+        let prefixes = MediaFolderPathMatching.folderPathPrefixes(
             for: folderPaths.map(URL.fromMediaPath)
         )
-        let exactFolderPaths = Set(prefixes.map {
-            $0.count > 1 && $0.hasSuffix("/")
-                ? String($0.dropLast())
-                : $0
-        })
+        let exactFolderPaths = Set(prefixes.map(MediaFolderPathMatching.normalizedFolderPath))
         return try indexedLibraryVideos(scopedTo: prefixes).filter {
             exactFolderPaths.contains(
                 URL.fromMediaPath($0.videoPath)
@@ -776,11 +710,16 @@ extension LibraryDatabase {
     }
 
     private func indexedLibraryVideos(scopedTo pathPrefixes: [String]?) throws -> [LibraryVideo] {
-        let scopeCondition = pathPrefixes?.map { _ in "(sf.subtitle_path >= ? AND sf.subtitle_path < ?)" }
-            .joined(separator: " OR ") ?? ""
-        let whereClause = pathPrefixes?.isEmpty == false
-            ? "WHERE (\(scopeCondition))"
-            : ""
+        let whereClause: String
+        if let pathPrefixes, !pathPrefixes.isEmpty {
+            let scopeCondition = SQLiteStatement.pathPrefixRangeCondition(
+                column: "sf.subtitle_path",
+                count: pathPrefixes.count
+            )
+            whereClause = "WHERE (\(scopeCondition))"
+        } else {
+            whereClause = ""
+        }
         let statement = try database.prepare(
             """
             SELECT vf.id, sf.id, vf.path, vf.video_name, vf.duration,
@@ -794,13 +733,7 @@ extension LibraryDatabase {
         )
 
         if let pathPrefixes {
-            var bindIndex: Int32 = 1
-            for prefix in pathPrefixes {
-                try statement.bind(prefix, at: bindIndex)
-                bindIndex += 1
-                try statement.bind(Self.pathPrefixUpperBound(for: prefix), at: bindIndex)
-                bindIndex += 1
-            }
+            try statement.bindPathPrefixRanges(pathPrefixes)
         }
 
         var videosByPath: [String: LibraryVideo] = [:]

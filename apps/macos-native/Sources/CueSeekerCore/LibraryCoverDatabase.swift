@@ -11,13 +11,15 @@ public final class LibraryCoverDatabase: @unchecked Sendable {
     }
 
     public func libraryCoverEligibleVideos(under folders: [URL]) throws -> [LibraryCoverEligibleVideo] {
-        let pathPrefixes = Self.folderPathPrefixes(for: folders)
+        let pathPrefixes = MediaFolderPathMatching.folderPathPrefixes(for: folders)
         guard !pathPrefixes.isEmpty else {
             return []
         }
 
-        let scopeCondition = pathPrefixes.map { _ in "(sf.subtitle_path >= ? AND sf.subtitle_path < ?)" }
-            .joined(separator: " OR ")
+        let scopeCondition = SQLiteStatement.pathPrefixRangeCondition(
+            column: "sf.subtitle_path",
+            count: pathPrefixes.count
+        )
         let statement = try database.prepare(
             """
             SELECT vf.id, vf.path, vf.video_name, vf.file_size, vf.duration,
@@ -35,13 +37,7 @@ public final class LibraryCoverDatabase: @unchecked Sendable {
             """
         )
 
-        var bindIndex: Int32 = 1
-        for prefix in pathPrefixes {
-            try statement.bind(prefix, at: bindIndex)
-            bindIndex += 1
-            try statement.bind(Self.pathPrefixUpperBound(for: prefix), at: bindIndex)
-            bindIndex += 1
-        }
+        try statement.bindPathPrefixRanges(pathPrefixes)
 
         var videosByID: [Int64: LibraryCoverEligibleVideo] = [:]
         while try statement.step() {
@@ -56,7 +52,7 @@ public final class LibraryCoverDatabase: @unchecked Sendable {
                 duration: statement.nullableDoubleColumn(4),
                 subtitlePath: subtitlePath,
                 subtitleFormat: subtitleFormat,
-                folderPath: Self.folderPath(forSubtitlePath: subtitlePath),
+                folderPath: MediaFolderPathMatching.folderPath(forSubtitlePath: subtitlePath),
                 hasUserCover: statement.intColumn(7) != 0
             )
 
@@ -89,15 +85,15 @@ public final class LibraryCoverDatabase: @unchecked Sendable {
     public func libraryCoverDisplayCandidates(
         under folders: [URL]
     ) throws -> [LibraryCoverDisplayCandidate] {
-        let pathPrefixes = Self.folderPathPrefixes(for: folders)
+        let pathPrefixes = MediaFolderPathMatching.folderPathPrefixes(for: folders)
         guard !pathPrefixes.isEmpty else {
             return []
         }
 
-        let scopeCondition = pathPrefixes.map { _ in
-            "(sf.subtitle_path >= ? AND sf.subtitle_path < ?)"
-        }
-            .joined(separator: " OR ")
+        let scopeCondition = SQLiteStatement.pathPrefixRangeCondition(
+            column: "sf.subtitle_path",
+            count: pathPrefixes.count
+        )
         let statement = try database.prepare(
             """
             SELECT vc.video_file_id, vf.path, vc.cover_path,
@@ -111,15 +107,8 @@ public final class LibraryCoverDatabase: @unchecked Sendable {
             """
         )
 
-        var bindIndex: Int32 = 1
-        try statement.bind(LibraryCoverStatus.generated.rawValue, at: bindIndex)
-        bindIndex += 1
-        for prefix in pathPrefixes {
-            try statement.bind(prefix, at: bindIndex)
-            bindIndex += 1
-            try statement.bind(Self.pathPrefixUpperBound(for: prefix), at: bindIndex)
-            bindIndex += 1
-        }
+        try statement.bind(LibraryCoverStatus.generated.rawValue, at: 1)
+        try statement.bindPathPrefixRanges(pathPrefixes, startingAt: 2)
 
         var candidatesByID: [Int64: LibraryCoverDisplayCandidate] = [:]
         while try statement.step() {
@@ -144,37 +133,35 @@ public final class LibraryCoverDatabase: @unchecked Sendable {
     public func libraryCoverDisplayCandidates(
         videoPaths: Set<String>
     ) throws -> [LibraryCoverDisplayCandidate] {
-        guard !videoPaths.isEmpty else {
-            return []
-        }
-        let paths = videoPaths.sorted()
-        let placeholders = paths.map { _ in "?" }.joined(separator: ", ")
-        let statement = try database.prepare(
-            """
-            SELECT vc.video_file_id, vf.path, vc.cover_path,
-                   vc.display_cover_path, vc.display_profile_version
-            FROM video_files vf
-            JOIN video_covers vc
-              ON vc.video_file_id = vf.id AND vc.status = ?
-            WHERE vf.path IN (\(placeholders))
-            ORDER BY vf.path ASC;
-            """
-        )
-        try statement.bind(LibraryCoverStatus.generated.rawValue, at: 1)
-        for (offset, path) in paths.enumerated() {
-            try statement.bind(path, at: Int32(offset + 2))
+        let paths = videoPaths.sorted {
+            $0.utf8.lexicographicallyPrecedes($1.utf8)
         }
         var candidates: [LibraryCoverDisplayCandidate] = []
-        while try statement.step() {
-            candidates.append(
-                LibraryCoverDisplayCandidate(
-                    videoFileID: statement.int64Column(0),
-                    videoPath: statement.stringColumn(1),
-                    masterCoverPath: statement.stringColumn(2),
-                    displayCoverPath: statement.nullableStringColumn(3),
-                    displayProfileVersion: statement.nullableIntColumn(4)
-                )
+        try database.forEachBatch(of: paths) { batch, placeholders in
+            let statement = try database.prepare(
+                """
+                SELECT vc.video_file_id, vf.path, vc.cover_path,
+                       vc.display_cover_path, vc.display_profile_version
+                FROM video_files vf
+                JOIN video_covers vc
+                  ON vc.video_file_id = vf.id AND vc.status = ?
+                WHERE vf.path IN (\(placeholders))
+                ORDER BY vf.path ASC;
+                """
             )
+            try statement.bind(LibraryCoverStatus.generated.rawValue, at: 1)
+            try statement.bindValues(batch, startingAt: 2)
+            while try statement.step() {
+                candidates.append(
+                    LibraryCoverDisplayCandidate(
+                        videoFileID: statement.int64Column(0),
+                        videoPath: statement.stringColumn(1),
+                        masterCoverPath: statement.stringColumn(2),
+                        displayCoverPath: statement.nullableStringColumn(3),
+                        displayProfileVersion: statement.nullableIntColumn(4)
+                    )
+                )
+            }
         }
         return candidates
     }
@@ -236,31 +223,18 @@ public final class LibraryCoverDatabase: @unchecked Sendable {
 
         try statement.bind(videoFileID, at: 1)
         try statement.bind(masterCoverPath, at: 2)
-        try bind(displayCoverPath, to: statement, at: 3)
-        if let displayProfileVersion {
-            try statement.bind(displayProfileVersion, at: 4)
-        } else {
-            try statement.bindNull(at: 4)
-        }
+        try statement.bind(displayCoverPath, at: 3)
+        try statement.bind(displayProfileVersion, at: 4)
         try statement.bind(max(0, sourceTimeMilliseconds), at: 5)
-        if let score, score.isFinite {
-            try statement.bind(score, at: 6)
-        } else {
-            try statement.bindNull(at: 6)
-        }
+        try statement.bind(score.flatMap { $0.isFinite ? $0 : nil }, at: 6)
         try statement.bind(algorithmVersion, at: 7)
-        if let generatedFileSize {
-            try statement.bind(generatedFileSize, at: 8)
-        } else {
-            try statement.bindNull(at: 8)
-        }
-        if let generatedDuration, generatedDuration.isFinite, generatedDuration >= 0 {
-            try statement.bind(generatedDuration, at: 9)
-        } else {
-            try statement.bindNull(at: 9)
-        }
+        try statement.bind(generatedFileSize, at: 8)
+        try statement.bind(
+            generatedDuration.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil },
+            at: 9
+        )
         try statement.bind(status.rawValue, at: 10)
-        try bind(errorMessage?.isEmpty == false ? errorMessage : nil, to: statement, at: 11)
+        try statement.bind(errorMessage?.isEmpty == false ? errorMessage : nil, at: 11)
         try statement.bind(Self.revisionTimestamp(), at: 12)
         try statement.run()
     }
@@ -278,12 +252,8 @@ public final class LibraryCoverDatabase: @unchecked Sendable {
             WHERE video_file_id = ?;
             """
         )
-        try bind(displayCoverPath, to: statement, at: 1)
-        if let displayProfileVersion {
-            try statement.bind(displayProfileVersion, at: 2)
-        } else {
-            try statement.bindNull(at: 2)
-        }
+        try statement.bind(displayCoverPath, at: 1)
+        try statement.bind(displayProfileVersion, at: 2)
         try statement.bind(Self.revisionTimestamp(), at: 3)
         try statement.bind(videoFileID, at: 4)
         try statement.run()
@@ -340,7 +310,7 @@ public final class LibraryCoverDatabase: @unchecked Sendable {
                 """
             )
             try statement.bind(folderPath, at: 1)
-            try bind(folderID, to: statement, at: 2)
+            try statement.bind(folderID, at: 2)
             try statement.bind(masterCoverPath, at: 3)
             try statement.bind(sourceVideoFileID, at: 4)
             try statement.bind(Self.revisionTimestamp(), at: 5)
@@ -357,7 +327,7 @@ public final class LibraryCoverDatabase: @unchecked Sendable {
                OR (folder_id IS NULL AND folder_path = ?);
             """
         )
-        try bind(folderID, to: statement, at: 1)
+        try statement.bind(folderID, at: 1)
         try statement.bind(folderPath, at: 2)
         try statement.run()
     }
@@ -430,7 +400,7 @@ public final class LibraryCoverDatabase: @unchecked Sendable {
             LIMIT 1;
             """
         )
-        try bind(folderID, to: statement, at: 1)
+        try statement.bind(folderID, at: 1)
         try statement.bind(folderPath, at: 2)
         guard try statement.step() else {
             return nil
@@ -484,7 +454,7 @@ public final class LibraryCoverDatabase: @unchecked Sendable {
                 """
             )
             try statement.bind(folderPath, at: 1)
-            try bind(folderID, to: statement, at: 2)
+            try statement.bind(folderID, at: 2)
             try statement.bind(displayCoverPath, at: 3)
             try statement.bind(Self.revisionTimestamp(), at: 4)
             try statement.run()
@@ -500,7 +470,7 @@ public final class LibraryCoverDatabase: @unchecked Sendable {
                OR (folder_id IS NULL AND folder_path = ?);
             """
         )
-        try bind(folderID, to: statement, at: 1)
+        try statement.bind(folderID, at: 1)
         try statement.bind(folderPath, at: 2)
         try statement.run()
     }
@@ -567,74 +537,56 @@ public final class LibraryCoverDatabase: @unchecked Sendable {
         values: Set<String>
     ) throws -> [LibraryCoverEligibleVideo] {
         let sortedValues = values.sorted()
-        let placeholders = sortedValues.map { _ in "?" }
-            .joined(separator: ", ")
-        let statement = try database.prepare(
-            """
-            SELECT vf.id, vf.path, vf.video_name, vf.file_size, vf.duration,
-                   sf.subtitle_path, sf.format,
-                   EXISTS (
-                       SELECT 1
-                       FROM user_video_covers uvc
-                       WHERE uvc.video_file_id = vf.id
-                   )
-            FROM subtitle_files sf
-            JOIN subtitle_video_matches m
-              ON m.subtitle_file_id = sf.id AND m.is_active = 1
-            JOIN video_files vf ON vf.id = m.video_file_id
-            WHERE \(whereClause) (\(placeholders))
-            ORDER BY vf.path ASC, sf.subtitle_path ASC;
-            """
-        )
-        for (offset, value) in sortedValues.enumerated() {
-            try statement.bind(value, at: Int32(offset + 1))
-        }
-
         var videosByID: [Int64: LibraryCoverEligibleVideo] = [:]
-        while try statement.step() {
-            let videoFileID = statement.int64Column(0)
-            let subtitlePath = statement.stringColumn(5)
-            let video = LibraryCoverEligibleVideo(
-                videoFileID: videoFileID,
-                videoPath: statement.stringColumn(1),
-                videoName: statement.stringColumn(2),
-                fileSize: statement.nullableInt64Column(3),
-                duration: statement.nullableDoubleColumn(4),
-                subtitlePath: subtitlePath,
-                subtitleFormat: SubtitleFormat(
-                    rawValue: statement.stringColumn(6)
-                ) ?? .srt,
-                folderPath: Self.folderPath(forSubtitlePath: subtitlePath),
-                hasUserCover: statement.intColumn(7) != 0
+        try database.forEachBatch(of: sortedValues) { batch, placeholders in
+            let statement = try database.prepare(
+                """
+                SELECT vf.id, vf.path, vf.video_name, vf.file_size, vf.duration,
+                       sf.subtitle_path, sf.format,
+                       EXISTS (
+                           SELECT 1
+                           FROM user_video_covers uvc
+                           WHERE uvc.video_file_id = vf.id
+                       )
+                FROM subtitle_files sf
+                JOIN subtitle_video_matches m
+                  ON m.subtitle_file_id = sf.id AND m.is_active = 1
+                JOIN video_files vf ON vf.id = m.video_file_id
+                WHERE \(whereClause) (\(placeholders))
+                ORDER BY vf.path ASC, sf.subtitle_path ASC;
+                """
             )
-            if let existing = videosByID[videoFileID] {
-                if video.subtitlePath.localizedStandardCompare(
-                    existing.subtitlePath
-                ) == .orderedAscending {
+            try statement.bindValues(batch)
+
+            while try statement.step() {
+                let videoFileID = statement.int64Column(0)
+                let subtitlePath = statement.stringColumn(5)
+                let video = LibraryCoverEligibleVideo(
+                    videoFileID: videoFileID,
+                    videoPath: statement.stringColumn(1),
+                    videoName: statement.stringColumn(2),
+                    fileSize: statement.nullableInt64Column(3),
+                    duration: statement.nullableDoubleColumn(4),
+                    subtitlePath: subtitlePath,
+                    subtitleFormat: SubtitleFormat(
+                        rawValue: statement.stringColumn(6)
+                    ) ?? .srt,
+                    folderPath: MediaFolderPathMatching.folderPath(forSubtitlePath: subtitlePath),
+                    hasUserCover: statement.intColumn(7) != 0
+                )
+                if let existing = videosByID[videoFileID] {
+                    if video.subtitlePath.localizedStandardCompare(
+                        existing.subtitlePath
+                    ) == .orderedAscending {
+                        videosByID[videoFileID] = video
+                    }
+                } else {
                     videosByID[videoFileID] = video
                 }
-            } else {
-                videosByID[videoFileID] = video
             }
         }
         return videosByID.values.sorted {
             Self.libraryVideoSort($0.libraryVideo, $1.libraryVideo)
-        }
-    }
-
-    private func bind(_ value: String?, to statement: SQLiteStatement, at index: Int32) throws {
-        if let value {
-            try statement.bind(value, at: index)
-        } else {
-            try statement.bindNull(at: index)
-        }
-    }
-
-    private func bind(_ value: Int64?, to statement: SQLiteStatement, at index: Int32) throws {
-        if let value {
-            try statement.bind(value, at: index)
-        } else {
-            try statement.bindNull(at: index)
         }
     }
 
@@ -670,28 +622,6 @@ public final class LibraryCoverDatabase: @unchecked Sendable {
             errorMessage: statement.nullableStringColumn(10),
             generatedAt: statement.stringColumn(11)
         )
-    }
-
-    private static func folderPathPrefixes(for folders: [URL]) -> [String] {
-        MediaFolderPathMatching.folderPathPrefixes(for: folders)
-    }
-
-    private static func folderPathPrefixes(for folder: URL) -> [String] {
-        MediaFolderPathMatching.folderPathPrefixes(for: folder)
-    }
-
-    private static func normalizedFolderPath(_ path: String) -> String {
-        MediaFolderPathMatching.normalizedFolderPath(path)
-    }
-
-    private static func pathPrefixUpperBound(for prefix: String) -> String {
-        MediaFolderPathMatching.pathPrefixUpperBound(for: prefix)
-    }
-
-    private static func folderPath(forSubtitlePath subtitlePath: String) -> String {
-        URL.fromMediaPath(subtitlePath)
-            .deletingLastPathComponent()
-            .mediaPath
     }
 
     private static func libraryVideoSort(_ lhs: LibraryVideo, _ rhs: LibraryVideo) -> Bool {

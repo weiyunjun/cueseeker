@@ -139,26 +139,22 @@ enum CueLineLanguages {
         forCueIDs cueIDs: [Int64],
         on database: SQLiteDatabase
     ) throws -> [Int64: Set<SubtitleLanguageCode>] {
-        guard !cueIDs.isEmpty else {
-            return [:]
-        }
-        let placeholders = cueIDs.map { _ in "?" }.joined(separator: ", ")
-        let statement = try database.prepare(
-            """
-            SELECT cue_id, language_code
-            FROM subtitle_cue_line_languages
-            WHERE cue_id IN (\(placeholders));
-            """
-        )
-        for (offset, cueID) in cueIDs.enumerated() {
-            try statement.bind(cueID, at: Int32(offset + 1))
-        }
         var languagesByCueID: [Int64: Set<SubtitleLanguageCode>] = [:]
-        while try statement.step() {
-            guard let language = SubtitleLanguageCode(rawValue: statement.stringColumn(1)) else {
-                continue
+        try database.forEachBatch(of: cueIDs) { batch, placeholders in
+            let statement = try database.prepare(
+                """
+                SELECT cue_id, language_code
+                FROM subtitle_cue_line_languages
+                WHERE cue_id IN (\(placeholders));
+                """
+            )
+            try statement.bindValues(batch)
+            while try statement.step() {
+                guard let language = SubtitleLanguageCode(rawValue: statement.stringColumn(1)) else {
+                    continue
+                }
+                languagesByCueID[statement.int64Column(0), default: []].insert(language)
             }
-            languagesByCueID[statement.int64Column(0), default: []].insert(language)
         }
         return languagesByCueID
     }

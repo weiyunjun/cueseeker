@@ -333,16 +333,17 @@ extension LibraryDatabase {
         var subtitleCount = 0
 
         if !pathPrefixes.isEmpty {
-            let scopeCondition = pathPrefixes.map { _ in
-                "(sf.subtitle_path >= ? AND sf.subtitle_path < ?)"
-            }.joined(separator: " OR ")
+            let scopeCondition = SQLiteStatement.pathPrefixRangeCondition(
+                column: "sf.subtitle_path",
+                count: pathPrefixes.count
+            )
 
             if isRootFolder {
                 let folderCountExpression: String
                 if variants.isEmpty {
                     folderCountExpression = "COALESCE(CAST(vf.folder_id AS TEXT), rtrim(substr(vf.path, 1, length(vf.path) - length(vf.video_name)), '/'))"
                 } else {
-                    let variantPlaceholders = variants.map { _ in "?" }.joined(separator: ", ")
+                    let variantPlaceholders = SQLiteStatement.inPlaceholders(count: variants.count)
                     folderCountExpression = """
                     CASE
                         WHEN rtrim(substr(vf.path, 1, length(vf.path) - length(vf.video_name)), '/') IN (\(variantPlaceholders))
@@ -362,24 +363,15 @@ extension LibraryDatabase {
                     WHERE (\(scopeCondition));
                     """
                 )
-                var bindIndex: Int32 = 1
-                for variant in variants {
-                    try statement.bind(variant, at: bindIndex)
-                    bindIndex += 1
-                }
-                for prefix in pathPrefixes {
-                    try statement.bind(prefix, at: bindIndex)
-                    bindIndex += 1
-                    try statement.bind(Self.pathPrefixUpperBound(for: prefix), at: bindIndex)
-                    bindIndex += 1
-                }
+                let bindIndex = try statement.bindValues(variants)
+                try statement.bindPathPrefixRanges(pathPrefixes, startingAt: bindIndex)
                 if try statement.step() {
                     folderCount = statement.intColumn(0)
                     videoCount = statement.intColumn(1)
                     subtitleCount = statement.intColumn(2)
                 }
             } else if !variants.isEmpty {
-                let variantPlaceholders = variants.map { _ in "?" }.joined(separator: ", ")
+                let variantPlaceholders = SQLiteStatement.inPlaceholders(count: variants.count)
                 let statement = try database.prepare(
                     """
                     SELECT COUNT(DISTINCT vf.id),
@@ -391,17 +383,8 @@ extension LibraryDatabase {
                       AND rtrim(substr(vf.path, 1, length(vf.path) - length(vf.video_name)), '/') IN (\(variantPlaceholders));
                     """
                 )
-                var bindIndex: Int32 = 1
-                for prefix in pathPrefixes {
-                    try statement.bind(prefix, at: bindIndex)
-                    bindIndex += 1
-                    try statement.bind(Self.pathPrefixUpperBound(for: prefix), at: bindIndex)
-                    bindIndex += 1
-                }
-                for variant in variants {
-                    try statement.bind(variant, at: bindIndex)
-                    bindIndex += 1
-                }
+                let bindIndex = try statement.bindPathPrefixRanges(pathPrefixes)
+                try statement.bindValues(variants, startingAt: bindIndex)
                 if try statement.step() {
                     videoCount = statement.intColumn(0)
                     subtitleCount = statement.intColumn(1)
@@ -1104,7 +1087,7 @@ extension LibraryDatabase {
         guard !variants.isEmpty else {
             return (nil, nil)
         }
-        let placeholders = variants.map { _ in "?" }.joined(separator: ", ")
+        let placeholders = SQLiteStatement.inPlaceholders(count: variants.count)
 
         if isRootFolder {
             let rootStatement = try database.prepare(
@@ -1115,9 +1098,7 @@ extension LibraryDatabase {
                 LIMIT 1;
                 """
             )
-            for (offset, variant) in variants.enumerated() {
-                try rootStatement.bind(variant, at: Int32(offset + 1))
-            }
+            try rootStatement.bindValues(variants)
             if try rootStatement.step() {
                 let created = Self.parseISO8601Date(rootStatement.stringColumn(0))
                 let updated = Self.parseISO8601Date(rootStatement.stringColumn(1)) ?? created
@@ -1135,9 +1116,7 @@ extension LibraryDatabase {
                 LIMIT 1;
                 """
             )
-            for (offset, variant) in variants.enumerated() {
-                try spStatement.bind(variant, at: Int32(offset + 1))
-            }
+            try spStatement.bindValues(variants)
             if try spStatement.step() {
                 let created = Self.parseISO8601Date(spStatement.stringColumn(0))
                 let updated = Self.parseISO8601Date(spStatement.stringColumn(1)) ?? created
@@ -1183,9 +1162,7 @@ extension LibraryDatabase {
             LIMIT 1;
             """
         )
-        for (offset, variant) in variants.enumerated() {
-            try folderStatement.bind(variant, at: Int32(offset + 1))
-        }
+        try folderStatement.bindValues(variants)
         if try folderStatement.step() {
             let folderID = folderStatement.int64Column(0)
             let rawCreated = folderStatement.stringColumn(1)
@@ -1234,9 +1211,10 @@ extension LibraryDatabase {
         guard !pathPrefixes.isEmpty else {
             return nil
         }
-        let scopeCondition = pathPrefixes.map { _ in
-            "(subtitle_path >= ? AND subtitle_path < ?)"
-        }.joined(separator: " OR ")
+        let scopeCondition = SQLiteStatement.pathPrefixRangeCondition(
+            column: "subtitle_path",
+            count: pathPrefixes.count
+        )
         let statement = try database.prepare(
             """
             SELECT MIN(indexed_at)
@@ -1244,13 +1222,7 @@ extension LibraryDatabase {
             WHERE (\(scopeCondition)) AND indexed_at != '';
             """
         )
-        var bindIndex: Int32 = 1
-        for prefix in pathPrefixes {
-            try statement.bind(prefix, at: bindIndex)
-            bindIndex += 1
-            try statement.bind(Self.pathPrefixUpperBound(for: prefix), at: bindIndex)
-            bindIndex += 1
-        }
+        try statement.bindPathPrefixRanges(pathPrefixes)
         guard try statement.step(),
               let raw = statement.nullableStringColumn(0)
         else {

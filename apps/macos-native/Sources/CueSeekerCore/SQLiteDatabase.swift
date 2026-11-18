@@ -30,6 +30,7 @@ public enum DatabaseConnectionAccess: Equatable, Sendable {
 }
 
 final class SQLiteDatabase: @unchecked Sendable {
+    static let defaultInClauseBatchSize = 500
     static let busyTimeoutMilliseconds: Int32 = 5_000
     static let cacheSizeKibibytes: Int = 20_000
     static let mmapSizeBytes: Int = 256 * 1024 * 1024
@@ -223,6 +224,21 @@ final class SQLiteDatabase: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return try body()
+    }
+
+    func forEachBatch<T>(
+        of items: [T],
+        batchSize: Int = defaultInClauseBatchSize,
+        body: (_ batch: ArraySlice<T>, _ placeholders: String) throws -> Void
+    ) throws {
+        guard !items.isEmpty else {
+            return
+        }
+        let step = max(1, batchSize)
+        for start in stride(from: 0, to: items.count, by: step) {
+            let batch = items[start..<min(start + step, items.count)]
+            try body(batch, SQLiteStatement.inPlaceholders(count: batch.count))
+        }
     }
 
     private func configureConnection(
@@ -487,5 +503,87 @@ final class SQLiteStatement {
 
             return Data(bytes: pointer, count: byteCount)
         }
+    }
+}
+
+protocol SQLiteBindable {
+    func bind(to statement: SQLiteStatement, at index: Int32) throws
+}
+
+extension String: SQLiteBindable {
+    func bind(to statement: SQLiteStatement, at index: Int32) throws {
+        try statement.bind(self, at: index)
+    }
+}
+
+extension Int: SQLiteBindable {
+    func bind(to statement: SQLiteStatement, at index: Int32) throws {
+        try statement.bind(self, at: index)
+    }
+}
+
+extension Int64: SQLiteBindable {
+    func bind(to statement: SQLiteStatement, at index: Int32) throws {
+        try statement.bind(self, at: index)
+    }
+}
+
+extension Double: SQLiteBindable {
+    func bind(to statement: SQLiteStatement, at index: Int32) throws {
+        try statement.bind(self, at: index)
+    }
+}
+
+extension Data: SQLiteBindable {
+    func bind(to statement: SQLiteStatement, at index: Int32) throws {
+        try statement.bind(self, at: index)
+    }
+}
+
+extension SQLiteStatement {
+    static func inPlaceholders(count: Int) -> String {
+        Array(repeating: "?", count: max(0, count)).joined(separator: ", ")
+    }
+
+    static func pathPrefixRangeCondition(column: String, count: Int) -> String {
+        precondition(count > 0)
+        return Array(repeating: "(\(column) >= ? AND \(column) < ?)", count: count)
+            .joined(separator: " OR ")
+    }
+
+    func bind<Value: SQLiteBindable>(_ value: Value?, at index: Int32) throws {
+        if let value {
+            try value.bind(to: self, at: index)
+        } else {
+            try bindNull(at: index)
+        }
+    }
+
+    @discardableResult
+    func bindValues<S: Sequence>(
+        _ values: S,
+        startingAt startIndex: Int32 = 1
+    ) throws -> Int32 where S.Element: SQLiteBindable {
+        var bindIndex = startIndex
+        for value in values {
+            try value.bind(to: self, at: bindIndex)
+            bindIndex += 1
+        }
+        return bindIndex
+    }
+
+    @discardableResult
+    func bindPathPrefixRanges(
+        _ prefixes: [String],
+        startingAt startIndex: Int32 = 1
+    ) throws -> Int32 {
+        var bindIndex = startIndex
+        for prefix in prefixes {
+            try bind(prefix, at: bindIndex)
+            bindIndex += 1
+            try bind(MediaFolderPathMatching.pathPrefixUpperBound(for: prefix), at: bindIndex)
+            bindIndex += 1
+        }
+        return bindIndex
     }
 }
