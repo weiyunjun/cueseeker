@@ -2,48 +2,55 @@ import SwiftUI
 import CueSeekerCore
 
 @MainActor
-final class FTPFolderDialogSession: RemoteFolderDialogSessionProtocol {
-    typealias Config = FTPRootConfig
-
-    let id = UUID()
-    @Published var step: Step = .connection
-    @Published var address: String = "" {
-        didSet {
-            let decoded = FTPAddress.decodedDisplayAddress(address)
-            if address != decoded {
-                address = decoded
-            }
-        }
-    }
+final class FTPFolderDialogSession: RemoteFolderDialogSession<FTPRootConfig> {
     @Published var port: String = FTPAddress.defaultPortString
     @Published var username: String = ""
     @Published var password: String = ""
-    @Published var validationMessage: String? = nil
-    var validationMessageKey: String? = nil
-    @Published var isSubmitting: Bool = false
 
-    @Published var baseConfig: FTPRootConfig? = nil
-    @Published var breadcrumbNodes: [BreadcrumbNode] = []
-    @Published var items: [WebDAVBrowserItem] = []
-    @Published var selectedFolderPaths: Set<String> = []
-    @Published var existingRootFolders: [URL] = []
-    @Published var isLoadingDirectory: Bool = false
-    @Published var directoryErrorMessage: String? = nil
+    override var protocolKind: RemoteMediaProtocol { .ftp }
 
-    var validationTask: Task<Void, Never>?
-    var directoryTask: Task<Void, Never>?
+    override var connectionAccessibilityTargets: [WorkbenchDialogAccessibilityTarget] {
+        [.remoteAddressField, .remotePortField, .remoteUsernameField, .remotePasswordField]
+    }
+
+    override func makeConnector(
+        using router: RemoteMediaRouter
+    ) -> (@Sendable () async throws -> RemoteFolderConnectResult)? {
+        let trimmedUsername = username.trimmingCharacters(in: .whitespacesAndNewlines)
+        let password = password
+        let client = router.ftpClient
+        return validateHostPortAndBuildConnector(
+            errorPrefix: "ftp",
+            rawPort: port,
+            parseURL: { FTPAddress.parseURL(from: $0, portOverride: $1) },
+            connect: { rawAddress, rawPort in
+                try await client.connectAndBrowseDirectory(
+                    address: rawAddress,
+                    port: rawPort,
+                    username: trimmedUsername,
+                    password: password
+                )
+            }
+        )
+    }
+
+    override func browseDirectory(
+        at folderURL: URL,
+        using router: RemoteMediaRouter
+    ) async throws -> [WebDAVBrowserItem] {
+        guard let baseConfig else { return [] }
+        return try await router.ftpClient.browseDirectory(at: folderURL, baseConfig: baseConfig)
+    }
+
+    override func saveScopedConfigs(for folders: [URL], using router: RemoteMediaRouter) {
+        saveScopedConfigs(for: folders) { router.ftpConfigurationStore.save($0) }
+    }
 }
 
 struct FTPFolderDialog: View {
     private static let dialogStyle = RemoteFolderDialogStyle(
-        titleKey: "ftp.dialog.title",
-        connectTitleKey: "ftp.connect",
-        emptyFolderItemsKey: "ftp.empty_folder_items",
-        folderIcon: .folderFtp,
-        connectAccessibilityID: "ftp-connect",
-        backAccessibilityID: "ftp-back",
-        addAccessibilityID: "ftp-add",
-        browserFallbackID: "ftp-browser"
+        schemePrefix: "ftp",
+        folderIcon: .folderFtp
     )
 
     @ObservedObject var session: FTPFolderDialogSession

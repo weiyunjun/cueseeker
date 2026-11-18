@@ -466,10 +466,7 @@ final class AppCoordinator: ObservableObject {
     var pendingURLSchemeCuePlaybackIntent: URLSchemeCuePlaybackIntent?
     var urlSchemeCueLookupTask: Task<Void, Never>?
     let libraryFolderRemovalExecutor: any LibraryFolderRemovalExecuting
-    let webdavClient: WebDAVClient
-    let smbClient: SMBClient
-    let ftpClient: FTPClient
-    let nfsClient: NFSClient
+    let remoteRouter: RemoteMediaRouter
 
     init(
         userDefaults: UserDefaults? = nil,
@@ -488,10 +485,12 @@ final class AppCoordinator: ObservableObject {
             .appendingPathComponent("Covers", isDirectory: true)
         self.databaseURL = resolvedDatabaseURL
         self.libraryFolderRemovalExecutor = libraryFolderRemovalExecutor
-        self.webdavClient = webdavClient
-        self.smbClient = smbClient
-        self.ftpClient = ftpClient
-        self.nfsClient = nfsClient
+        self.remoteRouter = RemoteMediaRouter(
+            webdavClient: webdavClient,
+            smbClient: smbClient,
+            ftpClient: ftpClient,
+            nfsClient: nfsClient
+        )
         playbackSubtitleFocusDatabaseReader = PlaybackSubtitleFocusDatabaseReader(
             databaseURL: resolvedDatabaseURL
         )

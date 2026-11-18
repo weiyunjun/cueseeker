@@ -212,7 +212,7 @@ enum AnkiPackageExporter {
 
                 if options.includes(.screenshot) {
                     currentStage = "frame_screenshot"
-                    let resolvedInput = WebDAVClient.shared.resolvePlayableInput(
+                    let resolvedInput = RemoteMediaRouter.shared.resolvePlayableInput(
                         for: URL.fromMediaPath(item.videoPath)
                     )
                     let scaleFilter = videoScaleFilters[item.videoPath]
@@ -363,7 +363,7 @@ enum AnkiPackageExporter {
     /// The item's default audio track when the file has it, otherwise the
     /// first. Only a track past the first needs the file inspected.
     private static func audioTrackIndex(for item: AnkiExportItem) -> Int {
-        let resolvedInput = WebDAVClient.shared.resolvePlayableInput(
+        let resolvedInput = RemoteMediaRouter.shared.resolvePlayableInput(
             for: URL.fromMediaPath(item.videoPath)
         )
         guard item.audioTrackIndex > 0,
@@ -387,7 +387,7 @@ enum AnkiPackageExporter {
         let startSeconds = max(0, Double(item.startMilliseconds) / 1_000)
         let endMilliseconds = max(item.endMilliseconds, item.startMilliseconds + 100)
         let endSeconds = max(startSeconds + 0.1, Double(endMilliseconds) / 1_000)
-        let resolvedInput = WebDAVClient.shared.resolvePlayableInput(
+        let resolvedInput = RemoteMediaRouter.shared.resolvePlayableInput(
             for: URL.fromMediaPath(item.videoPath)
         )
         if let durationSeconds = (try? SFXMediaMetadataInspector.metadata(

@@ -7,18 +7,7 @@ extension IndexingDatabase {
         type: String = "local",
         reuseCoveringLibrary: Bool = false
     ) throws -> Int64 {
-        let effectiveType: String
-        if folder.isWebDAVURL {
-            effectiveType = "webdav"
-        } else if folder.isSMBURL {
-            effectiveType = "smb"
-        } else if folder.isFTPURL {
-            effectiveType = "ftp"
-        } else if folder.isNFSURL {
-            effectiveType = "nfs"
-        } else {
-            effectiveType = type
-        }
+        let effectiveType = folder.remoteMediaProtocol?.rawValue ?? type
         let standardizedFolder = folder.standardizedMediaURL
         let folderMediaPath = standardizedFolder.mediaPath
         let now = ISO8601DateFormatter().string(from: Date())
@@ -432,10 +421,7 @@ extension IndexingDatabase {
     }
 
     static func relativeMediaPath(for file: URL, under root: URL) -> String? {
-        guard file.isWebDAVURL == root.isWebDAVURL,
-              file.isSMBURL == root.isSMBURL,
-              file.isFTPURL == root.isFTPURL,
-              file.isNFSURL == root.isNFSURL else {
+        guard file.remoteMediaProtocol == root.remoteMediaProtocol else {
             return nil
         }
         let rootPath = normalizedFolderPath(root.mediaPath)

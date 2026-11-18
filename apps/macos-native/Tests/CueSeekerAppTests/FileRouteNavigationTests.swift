@@ -567,12 +567,12 @@ struct FileRouteNavigationTests {
         }
         _ = (libraryCancellable, remoteDialogCancellable)
 
-        app.openWebDAVFolderDialog()
+        app.openRemoteFolderDialog(for: .webdav)
         #expect(app.library.webdavDialogSession != nil)
         #expect(libraryInvalidationCount == 0)
         #expect(remoteDialogInvalidationCount == 1)
 
-        app.closeWebDAVFolderDialog()
+        app.closeRemoteFolderDialog()
         #expect(app.library.webdavDialogSession == nil)
         #expect(libraryInvalidationCount == 0)
         #expect(remoteDialogInvalidationCount == 2)

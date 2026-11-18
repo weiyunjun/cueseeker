@@ -3,6 +3,206 @@ import CryptoKit
 import Darwin
 import Foundation
 
+// MARK: - Remote Media Protocol & URL Normalization
+
+public enum RemoteMediaProtocol: String, CaseIterable, Sendable {
+    case webdav
+    case smb
+    case ftp
+    case nfs
+}
+
+extension String {
+    public var remoteMediaProtocol: RemoteMediaProtocol? {
+        let lower = trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if lower.hasPrefix("http://") || lower.hasPrefix("https://") {
+            return .webdav
+        }
+        if lower.hasPrefix("smb://") {
+            return .smb
+        }
+        if lower.hasPrefix("ftp://") {
+            return .ftp
+        }
+        if lower.hasPrefix("nfs://") {
+            return .nfs
+        }
+        return nil
+    }
+
+    public var isWebDAVPath: Bool {
+        remoteMediaProtocol == .webdav
+    }
+
+    public var isSMBPath: Bool {
+        remoteMediaProtocol == .smb
+    }
+
+    public var isFTPPath: Bool {
+        remoteMediaProtocol == .ftp
+    }
+
+    public var isNFSPath: Bool {
+        remoteMediaProtocol == .nfs
+    }
+
+    public var isRemoteMediaPath: Bool {
+        remoteMediaProtocol != nil
+    }
+}
+
+extension URL {
+    public var remoteMediaProtocol: RemoteMediaProtocol? {
+        switch scheme?.lowercased() {
+        case "http", "https":
+            return .webdav
+        case "smb":
+            return .smb
+        case "ftp":
+            return .ftp
+        case "nfs":
+            return .nfs
+        default:
+            return nil
+        }
+    }
+
+    public var isWebDAVURL: Bool {
+        remoteMediaProtocol == .webdav
+    }
+
+    public var isSMBURL: Bool {
+        remoteMediaProtocol == .smb
+    }
+
+    public var isFTPURL: Bool {
+        remoteMediaProtocol == .ftp
+    }
+
+    public var isNFSURL: Bool {
+        remoteMediaProtocol == .nfs
+    }
+
+    public var isRemoteMediaURL: Bool {
+        remoteMediaProtocol != nil
+    }
+
+    public var mediaPath: String {
+        if let protocolKind = remoteMediaProtocol {
+            guard let scheme = scheme?.lowercased(),
+                  let rawHost = host, !rawHost.isEmpty else {
+                return absoluteString
+            }
+            let decodedHost = RemoteAddressParser.decodedDisplayAddress(rawHost)
+            let formattedHost = (decodedHost.contains(":") && !decodedHost.hasPrefix("["))
+                ? "[\(decodedHost)]"
+                : decodedHost
+            let portSegment: String
+            switch protocolKind {
+            case .smb:
+                portSegment = (port != nil && port != SMBAddress.defaultPort) ? ":\(port!)" : ""
+            case .ftp:
+                portSegment = (port != nil && port != FTPAddress.defaultPort) ? ":\(port!)" : ""
+            case .nfs:
+                portSegment = ""
+            case .webdav:
+                portSegment = port.map { ":\($0)" } ?? ""
+            }
+            var decodedPath = RemoteAddressParser.decodedDisplayAddress(path)
+            if decodedPath.isEmpty {
+                decodedPath = "/"
+            } else if !decodedPath.hasPrefix("/") {
+                decodedPath = "/" + decodedPath
+            }
+            while decodedPath.count > 1 && decodedPath.hasSuffix("/") {
+                decodedPath.removeLast()
+            }
+            if decodedPath == "/" {
+                return "\(scheme)://\(formattedHost)\(portSegment)"
+            }
+            return "\(scheme)://\(formattedHost)\(portSegment)\(decodedPath)"
+        }
+
+        return Self.lexicallyNormalizedLocalFilePath(path)
+    }
+
+    public var standardizedMediaURL: URL {
+        if isRemoteMediaURL {
+            return URL.fromMediaPath(mediaPath)
+        }
+        return URL(
+            fileURLWithPath: Self.lexicallyNormalizedLocalFilePath(path),
+            isDirectory: hasDirectoryPath
+        )
+    }
+
+    public static func fromMediaPath(_ rawPath: String) -> URL {
+        let trimmed = rawPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        let parsed: URL?
+        switch trimmed.remoteMediaProtocol {
+        case .smb:
+            parsed = SMBAddress.parseURL(from: trimmed) ?? URL(string: trimmed)
+        case .ftp:
+            parsed = FTPAddress.parseURL(from: trimmed) ?? URL(string: trimmed)
+        case .nfs:
+            parsed = NFSAddress.parseURL(from: trimmed) ?? URL(string: trimmed)
+        case .webdav:
+            parsed = WebDAVAddress.parseURL(from: trimmed) ?? URL(string: trimmed)
+        case nil:
+            parsed = nil
+        }
+        return parsed
+            ?? URL(fileURLWithPath: Self.lexicallyNormalizedLocalFilePath(rawPath), isDirectory: false)
+    }
+
+    private static func lexicallyNormalizedLocalFilePath(_ rawPath: String) -> String {
+        if rawPath.hasPrefix("/"),
+           !rawPath.hasPrefix("/private/var/"),
+           rawPath != "/private/var",
+           !rawPath.hasPrefix("/private/tmp/"),
+           rawPath != "/private/tmp",
+           !(rawPath.count > 1 && rawPath.hasSuffix("/")),
+           !rawPath.hasSuffix("/."),
+           !rawPath.hasSuffix("/.."),
+           !rawPath.contains("//"),
+           !rawPath.contains("/./"),
+           !rawPath.contains("/../") {
+            return rawPath
+        }
+
+        var working = rawPath
+        if working.hasPrefix("~") {
+            working = (working as NSString).expandingTildeInPath
+        }
+        if !working.hasPrefix("/") {
+            working = FileManager.default.currentDirectoryPath + "/" + working
+        }
+
+        var stack: [Substring] = []
+        stack.reserveCapacity(8)
+        for part in working.split(separator: "/", omittingEmptySubsequences: true) {
+            if part == "." {
+                continue
+            }
+            if part == ".." {
+                if !stack.isEmpty {
+                    stack.removeLast()
+                }
+                continue
+            }
+            stack.append(part)
+        }
+
+        if stack.count >= 2,
+           stack[0] == "private",
+           (stack[1] == "var" || stack[1] == "tmp") {
+            stack.removeFirst()
+        }
+
+        return "/" + stack.joined(separator: "/")
+    }
+}
+
 // MARK: - Shared Address Parsing & Validation
 
 public enum RemoteAddressParser {
@@ -13,7 +213,14 @@ public enum RemoteAddressParser {
     }
 
     public static func decodedDisplayAddress(_ rawAddress: String) -> String {
-        WebDAVAddress.decodedDisplayAddress(rawAddress)
+        var result = rawAddress
+        for _ in 0..<2 where containsPercentEncodingPattern(result) {
+            guard let decoded = result.removingPercentEncoding, decoded != result else {
+                break
+            }
+            result = decoded
+        }
+        return result.precomposedStringWithCanonicalMapping
     }
 
     public static func decodedHost(for url: URL) -> String? {
@@ -286,10 +493,45 @@ public enum RemoteAddressParser {
     }
 
     public static func defaultDisplayName(for url: URL) -> String {
-        WebDAVAddress.defaultDisplayName(for: url)
+        let trimmedPath = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        if let lastSegment = trimmedPath.split(separator: "/").last, !lastSegment.isEmpty {
+            return decodedDisplayAddress(String(lastSegment))
+        }
+        if let host = url.host, !host.isEmpty {
+            let decoded = decodedDisplayAddress(host)
+            return (decoded.contains(":") && !decoded.hasPrefix("[")) ? "[\(decoded)]" : decoded
+        }
+        return url.mediaPath
     }
 
-    public static func isValidNonIPv6Host(_ host: String) -> Bool {
+    static func appendingChildComponent(
+        _ name: String,
+        to directoryURL: URL,
+        parse: (String) -> URL?
+    ) -> URL {
+        let baseMediaPath = directoryURL.mediaPath
+        let combined = baseMediaPath.hasSuffix("/") ? "\(baseMediaPath)\(name)" : "\(baseMediaPath)/\(name)"
+        return parse(combined) ?? directoryURL.appendingPathComponent(name)
+    }
+
+    private static func containsPercentEncodingPattern(_ value: String) -> Bool {
+        let utf8 = Array(value.utf8)
+        guard utf8.count >= 3 else { return false }
+        for index in 0..<(utf8.count - 2) where utf8[index] == UInt8(ascii: "%") {
+            if isHexDigit(utf8[index + 1]) && isHexDigit(utf8[index + 2]) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private static func isHexDigit(_ byte: UInt8) -> Bool {
+        (byte >= UInt8(ascii: "0") && byte <= UInt8(ascii: "9"))
+            || (byte >= UInt8(ascii: "a") && byte <= UInt8(ascii: "f"))
+            || (byte >= UInt8(ascii: "A") && byte <= UInt8(ascii: "F"))
+    }
+
+    private static func isValidNonIPv6Host(_ host: String) -> Bool {
         guard !host.isEmpty else { return false }
         let forbiddenCharacters = CharacterSet(charactersIn: ":/\\?#[]@").union(.controlCharacters).union(.newlines)
         if host.rangeOfCharacter(from: forbiddenCharacters) != nil {
@@ -314,12 +556,58 @@ public protocol RemoteRootConfigurable: Codable, Equatable, Sendable {
     var name: String { get set }
     var address: String { get set }
     var port: Int { get set }
+    mutating func normalizeForStorage(canonicalRootPath: String)
+    mutating func applyFolderPathPrefixRewrite(
+        from canonicalOldPath: String,
+        to canonicalNewPath: String,
+        newLeafName: String
+    ) -> Bool
 }
 
-public final class RemoteRootConfigStore<Config: RemoteRootConfigurable>: @unchecked Sendable {
+public extension RemoteRootConfigurable {
+    var rootURL: URL {
+        URL.fromMediaPath(rootPath)
+    }
+
+    mutating func normalizeForStorage(canonicalRootPath: String) {
+        rootPath = canonicalRootPath
+        address = RemoteAddressParser.decodedDisplayAddress(address)
+    }
+
+    mutating func applyFolderPathPrefixRewrite(
+        from canonicalOldPath: String,
+        to canonicalNewPath: String,
+        newLeafName: String
+    ) -> Bool {
+        if rootPath == canonicalOldPath {
+            rootPath = canonicalNewPath
+            address = RemoteAddressParser.decodedDisplayAddress(canonicalNewPath)
+            name = newLeafName
+            return true
+        }
+        if rootPath.hasPrefix(canonicalOldPath + "/") {
+            let suffix = String(rootPath.dropFirst(canonicalOldPath.count))
+            let rewrittenRoot = canonicalNewPath + suffix
+            rootPath = rewrittenRoot
+            address = RemoteAddressParser.decodedDisplayAddress(rewrittenRoot)
+            return true
+        }
+        return false
+    }
+}
+
+protocol RemoteRootConfigurationStoreProtocol: Sendable {
+    func remove(url: URL)
+    func rewriteFolderPathPrefix(from oldPath: String, to newPath: String)
+    func configuredDisplayName(for url: URL) -> String?
+    func configuredAddress(for url: URL) -> String?
+}
+
+public final class RemoteRootConfigStore<Config: RemoteRootConfigurable>: RemoteRootConfigurationStoreProtocol, @unchecked Sendable {
     private let defaultsKey: String
     private let defaultPort: Int
     private let isSchemePath: @Sendable (String) -> Bool
+    private let allowHostPortFallback: Bool
     private let lock = NSLock()
     private let userDefaults: UserDefaults
     private var configsByRootPath: [String: Config]
@@ -328,11 +616,13 @@ public final class RemoteRootConfigStore<Config: RemoteRootConfigurable>: @unche
         defaultsKey: String,
         defaultPort: Int,
         isSchemePath: @escaping @Sendable (String) -> Bool,
+        allowHostPortFallback: Bool = true,
         userDefaults: UserDefaults? = nil
     ) {
         self.defaultsKey = defaultsKey
         self.defaultPort = defaultPort
         self.isSchemePath = isSchemePath
+        self.allowHostPortFallback = allowHostPortFallback
         let resolvedDefaults = userDefaults ?? ApplicationInfo.defaultSharedUserDefaults()
         self.userDefaults = resolvedDefaults
         self.configsByRootPath = Self.decodeConfigs(from: resolvedDefaults.data(forKey: defaultsKey))
@@ -345,8 +635,7 @@ public final class RemoteRootConfigStore<Config: RemoteRootConfigurable>: @unche
     public func upsert(_ config: Config) {
         let canonicalKey = URL.fromMediaPath(config.rootPath).mediaPath
         var normalized = config
-        normalized.rootPath = canonicalKey
-        normalized.address = RemoteAddressParser.decodedDisplayAddress(config.address)
+        normalized.normalizeForStorage(canonicalRootPath: canonicalKey)
         lock.lock()
         configsByRootPath[canonicalKey] = normalized
         let snapshot = Array(configsByRootPath.values)
@@ -394,7 +683,10 @@ public final class RemoteRootConfigStore<Config: RemoteRootConfigurable>: @unche
             return prefixMatch
         }
 
-        guard let targetHost = RemoteAddressParser.decodedHost(for: targetURL)?.lowercased() else { return nil }
+        guard allowHostPortFallback,
+              let targetHost = RemoteAddressParser.decodedHost(for: targetURL)?.lowercased() else {
+            return nil
+        }
         let targetPort = targetURL.port ?? defaultPort
         return allConfigs.first { config in
             let configURL = URL.fromMediaPath(config.rootPath)
@@ -418,18 +710,12 @@ public final class RemoteRootConfigStore<Config: RemoteRootConfigurable>: @unche
         var updatedConfigs: [String: Config] = [:]
         var changed = false
         for (_, var config) in configsByRootPath {
-            if config.rootPath == canonicalOld {
-                config.rootPath = canonicalNew
-                config.address = RemoteAddressParser.decodedDisplayAddress(canonicalNew)
-                config.name = newLeafName
-                updatedConfigs[canonicalNew] = config
-                changed = true
-            } else if config.rootPath.hasPrefix(canonicalOld + "/") {
-                let suffix = String(config.rootPath.dropFirst(canonicalOld.count))
-                let rewrittenRoot = canonicalNew + suffix
-                config.rootPath = rewrittenRoot
-                config.address = RemoteAddressParser.decodedDisplayAddress(rewrittenRoot)
-                updatedConfigs[rewrittenRoot] = config
+            if config.applyFolderPathPrefixRewrite(
+                from: canonicalOld,
+                to: canonicalNew,
+                newLeafName: newLeafName
+            ) {
+                updatedConfigs[config.rootPath] = config
                 changed = true
             } else {
                 updatedConfigs[config.rootPath] = config
@@ -445,6 +731,16 @@ public final class RemoteRootConfigStore<Config: RemoteRootConfigurable>: @unche
         }
     }
 
+    func configuredDisplayName(for url: URL) -> String? {
+        guard let config = config(for: url) else { return nil }
+        let trimmed = config.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    func configuredAddress(for url: URL) -> String? {
+        config(for: url)?.address
+    }
+
     private func persist(_ configs: [Config]) {
         guard let data = try? JSONEncoder().encode(configs) else { return }
         userDefaults.set(data, forKey: defaultsKey)
@@ -458,11 +754,72 @@ public final class RemoteRootConfigStore<Config: RemoteRootConfigurable>: @unche
         var result: [String: Config] = [:]
         for var config in decoded {
             let key = URL.fromMediaPath(config.rootPath).mediaPath
-            config.rootPath = key
-            config.address = RemoteAddressParser.decodedDisplayAddress(config.address)
+            config.normalizeForStorage(canonicalRootPath: key)
             result[key] = config
         }
         return result
+    }
+}
+
+// MARK: - Shared Client File Size Cache & Stat Existence Helpers
+
+final class RemoteFileSizeCache: @unchecked Sendable {
+    private let lock = NSLock()
+    private var sizesByMediaPath: [String: UInt64] = [:]
+
+    func size(forMediaPath mediaPath: String) -> UInt64? {
+        lock.lock()
+        defer { lock.unlock() }
+        return sizesByMediaPath[mediaPath]
+    }
+
+    func store(_ size: UInt64, forMediaPath mediaPath: String) {
+        lock.lock()
+        sizesByMediaPath[mediaPath] = size
+        lock.unlock()
+    }
+
+    func moveEntry(from oldMediaPath: String, to newMediaPath: String) {
+        lock.lock()
+        if let size = sizesByMediaPath.removeValue(forKey: oldMediaPath) {
+            sizesByMediaPath[newMediaPath] = size
+        }
+        lock.unlock()
+    }
+}
+
+enum RemoteStatProbe {
+    enum Target {
+        case directory
+        case file
+        case any
+    }
+
+    static func exists(
+        _ target: Target,
+        isValidEndpoint: Bool,
+        isMissingError: (Error) -> Bool,
+        stat: () throws -> (isDirectory: Bool, fileSize: Int64, modifiedAt: Date)
+    ) throws -> Bool {
+        guard isValidEndpoint else {
+            return false
+        }
+        do {
+            let st = try stat()
+            switch target {
+            case .directory:
+                return st.isDirectory
+            case .file:
+                return !st.isDirectory
+            case .any:
+                return true
+            }
+        } catch {
+            if isMissingError(error) {
+                return false
+            }
+            throw error
+        }
     }
 }
 
@@ -496,6 +853,46 @@ public enum RemoteDirectoryListingHelper {
             return cmp != .orderedSame ? (cmp == .orderedAscending) : ($0.id < $1.id)
         }
         return sortedFolders + sortedFiles
+    }
+
+    static func buildRootFolderBrowserItems(
+        names: [String],
+        directoryURL: URL,
+        normalizeName: (String) -> String = { $0.precomposedStringWithCanonicalMapping },
+        shouldSkip: (String) -> Bool = { $0.isEmpty || $0.hasPrefix(".") },
+        appendChild: (URL, String) -> URL
+    ) throws -> [WebDAVBrowserItem] {
+        var foldersByPath: [String: WebDAVBrowserItem] = [:]
+        for rawName in names {
+            try Task.checkCancellation()
+            let name = normalizeName(rawName)
+            if shouldSkip(name) {
+                continue
+            }
+            let childURL = appendChild(directoryURL, name)
+            let item = WebDAVBrowserItem(url: childURL, name: name, kind: .folder)
+            foldersByPath[item.id] = item
+        }
+        return sortBrowserItems(folders: Array(foldersByPath.values), files: [])
+    }
+
+    static func parentDirectoryItems(
+        of childPath: String,
+        fetchEntries: (String) throws -> [RemoteDirectoryEntry]?
+    ) throws -> [String: Bool]? {
+        let parentPath = LibraryRenamer.parentPath(of: childPath)
+        guard parentPath != childPath,
+              let entries = try fetchEntries(parentPath) else {
+            return nil
+        }
+        var items: [String: Bool] = [:]
+        items.reserveCapacity(entries.count)
+        for entry in entries {
+            let name = entry.name.precomposedStringWithCanonicalMapping
+            guard !name.isEmpty else { continue }
+            items[name] = entry.isDirectory
+        }
+        return items
     }
 
     public static func buildBrowserItems(
@@ -643,6 +1040,36 @@ final class RemoteMediaStreamServer: @unchecked Sendable {
         let leaf = remoteURL.lastPathComponent.isEmpty ? "stream.bin" : remoteURL.lastPathComponent
         let encodedLeaf = leaf.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? "stream.bin"
         return "http://127.0.0.1:\(port)/\(routePrefix)/\(token)/\(encodedLeaf)"
+    }
+
+    func resolveLoopbackPlayableInput(
+        for url: URL,
+        routePrefix: String,
+        matchesScheme: Bool,
+        statFileSize: @escaping @Sendable () throws -> UInt64,
+        streamRange: @escaping @Sendable (_ offset: UInt64, _ maxLength: UInt64, _ writeChunk: (UnsafeRawPointer, Int) -> Bool) throws -> Void
+    ) -> WebDAVPlayableInput {
+        guard matchesScheme else {
+            return WebDAVPlayableInput(url: url.path, httpHeaders: nil)
+        }
+        if let streamURL = registerAndResolveHTTPURL(
+            for: url,
+            routePrefix: routePrefix,
+            registration: .init(
+                statFileSize: statFileSize,
+                streamRange: { fd, rangeHeader in
+                    Self.streamContinuousRange(
+                        fd: fd,
+                        rangeHeader: rangeHeader,
+                        statFileSize: statFileSize,
+                        streamBody: streamRange
+                    )
+                }
+            )
+        ) {
+            return WebDAVPlayableInput(url: streamURL, httpHeaders: nil)
+        }
+        return WebDAVPlayableInput(url: url.mediaPath, httpHeaders: nil)
     }
 
     static func streamContinuousRange(
@@ -985,5 +1412,194 @@ public enum MediaFolderPathMatching {
 
     public static func path(_ path: String, isUnder folder: URL) -> Bool {
         pathMatchesPrefixes(path, prefixes: folderPathPrefixes(for: folder))
+    }
+}
+
+// MARK: - Unified Protocol Routing
+
+protocol RemoteProtocolClient: Sendable {
+    func scanDirectoryTree(rootURL: URL) throws -> [WebDAVRemoteFile]
+    func downloadData(from url: URL) throws -> Data
+    func resolvePlayableInput(for url: URL) -> WebDAVPlayableInput
+    func directoryExists(at directoryPath: String, peerPathInSameDirectory peerPath: String?) throws -> Bool
+    func fileExists(at filePath: String, peerPathInSameDirectory peerPath: String?) throws -> Bool
+    func resourceExists(at targetPath: String, peerPathInSameDirectory peerPath: String?) throws -> Bool
+    func listDirectoryItemsInParent(of childPath: String) throws -> [String: Bool]?
+    func moveItem(fromPath: String, toPath: String, isDirectory: Bool) throws
+}
+
+public struct RemoteMediaRouter: Sendable {
+    public static let shared = RemoteMediaRouter()
+
+    public let webdavClient: WebDAVClient
+    public let smbClient: SMBClient
+    public let ftpClient: FTPClient
+    public let nfsClient: NFSClient
+    public let webdavConfigurationStore: WebDAVConfigurationStore
+    public let smbConfigurationStore: SMBConfigurationStore
+    public let ftpConfigurationStore: FTPConfigurationStore
+    public let nfsConfigurationStore: NFSConfigurationStore
+    public let subtitleCache: WebDAVSubtitleCache
+
+    public init(
+        webdavClient: WebDAVClient = .shared,
+        smbClient: SMBClient = .shared,
+        ftpClient: FTPClient = .shared,
+        nfsClient: NFSClient = .shared,
+        webdavConfigurationStore: WebDAVConfigurationStore = .shared,
+        smbConfigurationStore: SMBConfigurationStore = .shared,
+        ftpConfigurationStore: FTPConfigurationStore = .shared,
+        nfsConfigurationStore: NFSConfigurationStore = .shared,
+        subtitleCache: WebDAVSubtitleCache = .shared
+    ) {
+        self.webdavClient = webdavClient
+        self.smbClient = smbClient
+        self.ftpClient = ftpClient
+        self.nfsClient = nfsClient
+        self.webdavConfigurationStore = webdavConfigurationStore
+        self.smbConfigurationStore = smbConfigurationStore
+        self.ftpConfigurationStore = ftpConfigurationStore
+        self.nfsConfigurationStore = nfsConfigurationStore
+        self.subtitleCache = subtitleCache
+    }
+
+    private func client(for protocolKind: RemoteMediaProtocol) -> any RemoteProtocolClient {
+        switch protocolKind {
+        case .webdav:
+            return webdavClient
+        case .smb:
+            return smbClient
+        case .ftp:
+            return ftpClient
+        case .nfs:
+            return nfsClient
+        }
+    }
+
+    private func configurationStore(for protocolKind: RemoteMediaProtocol) -> any RemoteRootConfigurationStoreProtocol {
+        switch protocolKind {
+        case .webdav:
+            return webdavConfigurationStore
+        case .smb:
+            return smbConfigurationStore
+        case .ftp:
+            return ftpConfigurationStore
+        case .nfs:
+            return nfsConfigurationStore
+        }
+    }
+
+    public func resolvePlayableInput(for url: URL) -> WebDAVPlayableInput {
+        guard let protocolKind = url.remoteMediaProtocol else {
+            return WebDAVPlayableInput(url: url.path, httpHeaders: nil)
+        }
+        return client(for: protocolKind).resolvePlayableInput(for: url)
+    }
+
+    public func scanDirectoryTree(rootURL: URL) throws -> [WebDAVRemoteFile] {
+        guard let protocolKind = rootURL.remoteMediaProtocol else {
+            throw URLError(.unsupportedURL)
+        }
+        return try client(for: protocolKind).scanDirectoryTree(rootURL: rootURL)
+    }
+
+    public func downloadData(from url: URL) throws -> Data {
+        guard let protocolKind = url.remoteMediaProtocol else {
+            return try Data(contentsOf: url, options: .mappedIfSafe)
+        }
+        return try client(for: protocolKind).downloadData(from: url)
+    }
+
+    public func downloadAndCacheSubtitleData(from url: URL) throws -> Data {
+        guard url.isRemoteMediaURL else {
+            return try Data(contentsOf: url)
+        }
+        let data = try downloadData(from: url)
+        _ = try? subtitleCache.storeSubtitleData(data, for: url)
+        return data
+    }
+
+    public func directoryExists(
+        at directoryPath: String,
+        peerPathInSameDirectory peerPath: String? = nil
+    ) throws -> Bool {
+        guard let protocolKind = directoryPath.remoteMediaProtocol else {
+            return false
+        }
+        return try client(for: protocolKind).directoryExists(
+            at: directoryPath,
+            peerPathInSameDirectory: peerPath
+        )
+    }
+
+    public func fileExists(
+        at filePath: String,
+        peerPathInSameDirectory peerPath: String? = nil
+    ) throws -> Bool {
+        guard let protocolKind = filePath.remoteMediaProtocol else {
+            return false
+        }
+        return try client(for: protocolKind).fileExists(
+            at: filePath,
+            peerPathInSameDirectory: peerPath
+        )
+    }
+
+    public func resourceExists(
+        at targetPath: String,
+        peerPathInSameDirectory peerPath: String? = nil
+    ) throws -> Bool {
+        guard let protocolKind = targetPath.remoteMediaProtocol else {
+            return false
+        }
+        return try client(for: protocolKind).resourceExists(
+            at: targetPath,
+            peerPathInSameDirectory: peerPath
+        )
+    }
+
+    public func listDirectoryItemsInParent(of childPath: String) throws -> [String: Bool]? {
+        guard let protocolKind = childPath.remoteMediaProtocol else {
+            return nil
+        }
+        return try client(for: protocolKind).listDirectoryItemsInParent(of: childPath)
+    }
+
+    public func moveItem(
+        fromPath: String,
+        toPath: String,
+        isDirectory: Bool
+    ) throws {
+        guard let protocolKind = fromPath.remoteMediaProtocol else {
+            throw URLError(.unsupportedURL)
+        }
+        try client(for: protocolKind).moveItem(
+            fromPath: fromPath,
+            toPath: toPath,
+            isDirectory: isDirectory
+        )
+    }
+
+    public func removeConfiguration(for folderURL: URL) {
+        guard let protocolKind = folderURL.remoteMediaProtocol else { return }
+        configurationStore(for: protocolKind).remove(url: folderURL)
+    }
+
+    public func rewriteFolderPathPrefix(from oldPath: String, to newPath: String) {
+        guard let protocolKind = oldPath.remoteMediaProtocol else { return }
+        configurationStore(for: protocolKind).rewriteFolderPathPrefix(from: oldPath, to: newPath)
+    }
+
+    public func displayName(for folderURL: URL) -> String {
+        guard let protocolKind = folderURL.remoteMediaProtocol else {
+            return folderURL.lastPathComponent
+        }
+        return configurationStore(for: protocolKind).configuredDisplayName(for: folderURL)
+            ?? RemoteAddressParser.defaultDisplayName(for: folderURL)
+    }
+
+    public func configuredAddress(for folderURL: URL) -> String? {
+        guard let protocolKind = folderURL.remoteMediaProtocol else { return nil }
+        return configurationStore(for: protocolKind).configuredAddress(for: folderURL)
     }
 }

@@ -700,10 +700,7 @@ extension LibraryDatabase {
     }
 
     private static func relativeMediaPath(for file: URL, under root: URL) -> String? {
-        guard file.isWebDAVURL == root.isWebDAVURL,
-              file.isSMBURL == root.isSMBURL,
-              file.isFTPURL == root.isFTPURL,
-              file.isNFSURL == root.isNFSURL else {
+        guard file.remoteMediaProtocol == root.remoteMediaProtocol else {
             return nil
         }
         let rootPath = normalizedFolderPath(root.mediaPath)

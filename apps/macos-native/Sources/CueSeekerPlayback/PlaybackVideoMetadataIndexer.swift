@@ -30,7 +30,7 @@ public struct PlaybackVideoMetadataIndexer {
     }
 
     private static func probeMetadata(for videoFile: URL) throws -> ProbedVideoMediaMetadata {
-        let playableInput = WebDAVClient.shared.resolvePlayableInput(
+        let playableInput = RemoteMediaRouter.shared.resolvePlayableInput(
             for: videoFile
         )
         let metadata = try SFXMediaMetadataInspector.metadata(

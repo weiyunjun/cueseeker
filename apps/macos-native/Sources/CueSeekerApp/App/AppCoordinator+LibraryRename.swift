@@ -57,13 +57,10 @@ extension AppCoordinator {
         guard let coordinator else {
             throw CancellationError()
         }
-        let (database, webdavClient, smbClient, ftpClient, nfsClient) = await MainActor.run {
+        let (database, remoteRouter) = await MainActor.run {
             (
                 coordinator.indexingDatabase,
-                coordinator.webdavClient,
-                coordinator.smbClient,
-                coordinator.ftpClient,
-                coordinator.nfsClient
+                coordinator.remoteRouter
             )
         }
         guard let database else {
@@ -72,10 +69,15 @@ extension AppCoordinator {
 
         let renamer = LibraryRenamer(
             database: database,
-            webdavClient: webdavClient,
-            smbClient: smbClient,
-            ftpClient: ftpClient,
-            nfsClient: nfsClient
+            webdavClient: remoteRouter.webdavClient,
+            webdavConfigurationStore: remoteRouter.webdavConfigurationStore,
+            webdavSubtitleCache: remoteRouter.subtitleCache,
+            smbClient: remoteRouter.smbClient,
+            smbConfigurationStore: remoteRouter.smbConfigurationStore,
+            ftpClient: remoteRouter.ftpClient,
+            ftpConfigurationStore: remoteRouter.ftpConfigurationStore,
+            nfsClient: remoteRouter.nfsClient,
+            nfsConfigurationStore: remoteRouter.nfsConfigurationStore
         )
         let plan = try await Task.detached(priority: .userInitiated) {
             try renamer.checkConflicts(request)

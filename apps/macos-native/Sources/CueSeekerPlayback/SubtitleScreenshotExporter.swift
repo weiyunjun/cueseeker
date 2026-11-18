@@ -149,7 +149,7 @@ public final class SubtitleCollageRenderSession: @unchecked Sendable {
         if let cachedPlayableInput, let cachedContainerProbe {
             return (cachedPlayableInput, cachedContainerProbe)
         }
-        let playableInput = WebDAVClient.shared.resolvePlayableInput(for: videoURL)
+        let playableInput = RemoteMediaRouter.shared.resolvePlayableInput(for: videoURL)
         let probe = SubtitleScreenshotExporter.probeVideoContainer(
             resolvedInputPath: playableInput.inputPath,
             httpHeaders: playableInput.httpHeaders
@@ -666,7 +666,7 @@ public enum SubtitleScreenshotExporter {
         // reach the compositor without a PNG round trip through the file system.
         // The 10-bit sources this reads would otherwise produce a 16-bit
         // intermediate that the 8-bit compositing context discards anyway.
-        let resolvedInput = playableInput ?? WebDAVClient.shared.resolvePlayableInput(
+        let resolvedInput = playableInput ?? RemoteMediaRouter.shared.resolvePlayableInput(
             for: URL.fromMediaPath(videoPath)
         )
         let customFFmpegBin = ProcessInfo.processInfo.environment["CUESEEKER_FFMPEG_BIN"]?
@@ -737,7 +737,7 @@ public enum SubtitleScreenshotExporter {
         supportsSkipInternalSubtitles: Bool,
         containerProbe: VideoContainerProbeResult? = nil
     ) -> [String] {
-        let playableInput = WebDAVClient.shared.resolvePlayableInput(
+        let playableInput = RemoteMediaRouter.shared.resolvePlayableInput(
             for: URL.fromMediaPath(videoPath)
         )
         let resolvedProbe = containerProbe ?? probeVideoContainer(

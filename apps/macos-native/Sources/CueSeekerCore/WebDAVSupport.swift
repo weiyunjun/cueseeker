@@ -33,13 +33,18 @@ public enum WebDAVError: LocalizedError, Equatable, Sendable {
     }
 }
 
-public struct WebDAVRootConfig: Codable, Equatable, Sendable {
+public struct WebDAVRootConfig: RemoteRootConfigurable, Codable, Equatable, Sendable {
     public var rootPath: String
     public var davRootPath: String
     public var name: String
     public var address: String
     public var username: String
     public var password: String
+
+    public var port: Int {
+        get { 80 }
+        set {}
+    }
 
     public init(
         rootPath: String,
@@ -73,8 +78,45 @@ public struct WebDAVRootConfig: Codable, Equatable, Sendable {
         self.password = password
     }
 
-    public var rootURL: URL {
-        URL.fromMediaPath(rootPath)
+    public mutating func normalizeForStorage(canonicalRootPath: String) {
+        rootPath = canonicalRootPath
+        davRootPath = URL.fromMediaPath(davRootPath).mediaPath
+        address = WebDAVAddress.decodedDisplayAddress(address)
+    }
+
+    public mutating func applyFolderPathPrefixRewrite(
+        from canonicalOldPath: String,
+        to canonicalNewPath: String,
+        newLeafName: String
+    ) -> Bool {
+        if rootPath == canonicalOldPath {
+            rootPath = canonicalNewPath
+            davRootPath = LibraryRenamer.replacingLastPathComponent(
+                of: davRootPath,
+                with: newLeafName
+            )
+            address = WebDAVAddress.decodedDisplayAddress(canonicalNewPath)
+            name = newLeafName
+            return true
+        }
+        if rootPath.hasPrefix(canonicalOldPath + "/") {
+            let suffix = String(rootPath.dropFirst(canonicalOldPath.count))
+            let rewrittenRoot = canonicalNewPath + suffix
+            if davRootPath.hasSuffix(suffix) {
+                let davOldPrefix = String(davRootPath.dropLast(suffix.count))
+                let rewrittenDAVPrefix = LibraryRenamer.replacingLastPathComponent(
+                    of: davOldPrefix,
+                    with: newLeafName
+                )
+                davRootPath = rewrittenDAVPrefix + suffix
+            } else {
+                davRootPath = rewrittenRoot
+            }
+            rootPath = rewrittenRoot
+            address = WebDAVAddress.decodedDisplayAddress(rewrittenRoot)
+            return true
+        }
+        return false
     }
 
     public var basicAuthorizationValue: String? {
@@ -164,204 +206,9 @@ public struct WebDAVPlayableInput: Equatable, Sendable {
     }
 }
 
-extension String {
-    public var isWebDAVPath: Bool {
-        let lower = trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return lower.hasPrefix("http://") || lower.hasPrefix("https://")
-    }
-
-    public var isSMBPath: Bool {
-        let lower = trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return lower.hasPrefix("smb://")
-    }
-
-    public var isFTPPath: Bool {
-        let lower = trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return lower.hasPrefix("ftp://")
-    }
-
-    public var isNFSPath: Bool {
-        let lower = trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return lower.hasPrefix("nfs://")
-    }
-
-    public var isRemoteMediaPath: Bool {
-        isWebDAVPath || isSMBPath || isFTPPath || isNFSPath
-    }
-}
-
-extension URL {
-    public var isWebDAVURL: Bool {
-        guard let scheme = scheme?.lowercased() else { return false }
-        return scheme == "http" || scheme == "https"
-    }
-
-    public var isSMBURL: Bool {
-        scheme?.lowercased() == "smb"
-    }
-
-    public var isFTPURL: Bool {
-        scheme?.lowercased() == "ftp"
-    }
-
-    public var isNFSURL: Bool {
-        scheme?.lowercased() == "nfs"
-    }
-
-    public var isRemoteMediaURL: Bool {
-        isWebDAVURL || isSMBURL || isFTPURL || isNFSURL
-    }
-
-    public var mediaPath: String {
-        if isRemoteMediaURL {
-            guard let scheme = scheme?.lowercased(),
-                  let rawHost = host, !rawHost.isEmpty else {
-                return absoluteString
-            }
-            let decodedHost = WebDAVAddress.decodedDisplayAddress(rawHost)
-            let formattedHost = (decodedHost.contains(":") && !decodedHost.hasPrefix("["))
-                ? "[\(decodedHost)]"
-                : decodedHost
-            let portSegment: String
-            if isSMBURL {
-                if let port, port != SMBAddress.defaultPort {
-                    portSegment = ":\(port)"
-                } else {
-                    portSegment = ""
-                }
-            } else if isFTPURL {
-                if let port, port != FTPAddress.defaultPort {
-                    portSegment = ":\(port)"
-                } else {
-                    portSegment = ""
-                }
-            } else if isNFSURL {
-                portSegment = ""
-            } else {
-                portSegment = port.map { ":\($0)" } ?? ""
-            }
-            var decodedPath = WebDAVAddress.decodedDisplayAddress(path)
-            if decodedPath.isEmpty {
-                decodedPath = "/"
-            } else if !decodedPath.hasPrefix("/") {
-                decodedPath = "/" + decodedPath
-            }
-            while decodedPath.count > 1 && decodedPath.hasSuffix("/") {
-                decodedPath.removeLast()
-            }
-            if decodedPath == "/" {
-                return "\(scheme)://\(formattedHost)\(portSegment)"
-            }
-            return "\(scheme)://\(formattedHost)\(portSegment)\(decodedPath)"
-        }
-
-        return Self.lexicallyNormalizedLocalFilePath(path)
-    }
-
-    public var standardizedMediaURL: URL {
-        if isRemoteMediaURL {
-            return URL.fromMediaPath(mediaPath)
-        }
-        return URL(
-            fileURLWithPath: Self.lexicallyNormalizedLocalFilePath(path),
-            isDirectory: hasDirectoryPath
-        )
-    }
-
-    public static func fromMediaPath(_ rawPath: String) -> URL {
-        let trimmed = rawPath.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isSMBPath {
-            if let parsed = SMBAddress.parseURL(from: trimmed) {
-                return parsed
-            }
-            return URL(string: trimmed)
-                ?? URL(fileURLWithPath: Self.lexicallyNormalizedLocalFilePath(rawPath), isDirectory: false)
-        }
-        if trimmed.isFTPPath {
-            if let parsed = FTPAddress.parseURL(from: trimmed) {
-                return parsed
-            }
-            return URL(string: trimmed)
-                ?? URL(fileURLWithPath: Self.lexicallyNormalizedLocalFilePath(rawPath), isDirectory: false)
-        }
-        if trimmed.isNFSPath {
-            if let parsed = NFSAddress.parseURL(from: trimmed) {
-                return parsed
-            }
-            return URL(string: trimmed)
-                ?? URL(fileURLWithPath: Self.lexicallyNormalizedLocalFilePath(rawPath), isDirectory: false)
-        }
-        guard trimmed.isWebDAVPath else {
-            return URL(
-                fileURLWithPath: Self.lexicallyNormalizedLocalFilePath(rawPath),
-                isDirectory: false
-            )
-        }
-        if let parsed = WebDAVAddress.parseURL(from: trimmed) {
-            return parsed
-        }
-        return URL(string: trimmed)
-            ?? URL(fileURLWithPath: Self.lexicallyNormalizedLocalFilePath(rawPath), isDirectory: false)
-    }
-
-    private static func lexicallyNormalizedLocalFilePath(_ rawPath: String) -> String {
-        if rawPath.hasPrefix("/"),
-           !rawPath.hasPrefix("/private/var/"),
-           rawPath != "/private/var",
-           !rawPath.hasPrefix("/private/tmp/"),
-           rawPath != "/private/tmp",
-           !(rawPath.count > 1 && rawPath.hasSuffix("/")),
-           !rawPath.hasSuffix("/."),
-           !rawPath.hasSuffix("/.."),
-           !rawPath.contains("//"),
-           !rawPath.contains("/./"),
-           !rawPath.contains("/../") {
-            return rawPath
-        }
-
-        var working = rawPath
-        if working.hasPrefix("~") {
-            working = (working as NSString).expandingTildeInPath
-        }
-        if !working.hasPrefix("/") {
-            working = FileManager.default.currentDirectoryPath + "/" + working
-        }
-
-        var stack: [Substring] = []
-        stack.reserveCapacity(8)
-        for part in working.split(separator: "/", omittingEmptySubsequences: true) {
-            if part == "." {
-                continue
-            }
-            if part == ".." {
-                if !stack.isEmpty {
-                    stack.removeLast()
-                }
-                continue
-            }
-            stack.append(part)
-        }
-
-        if stack.count >= 2,
-           stack[0] == "private",
-           (stack[1] == "var" || stack[1] == "tmp") {
-            stack.removeFirst()
-        }
-
-        return "/" + stack.joined(separator: "/")
-    }
-}
-
 public enum WebDAVAddress {
     public static func decodedDisplayAddress(_ rawAddress: String) -> String {
-        var result = rawAddress
-        for _ in 0..<2 where containsPercentEncodingPattern(result) {
-            guard let decoded = result.removingPercentEncoding, decoded != result else {
-                break
-            }
-            result = decoded
-        }
-        return result.precomposedStringWithCanonicalMapping
+        RemoteAddressParser.decodedDisplayAddress(rawAddress)
     }
 
     public static func parseURL(from rawAddress: String) -> URL? {
@@ -376,190 +223,41 @@ public enum WebDAVAddress {
     }
 
     public static func defaultDisplayName(for url: URL) -> String {
-        let trimmedPath = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        if let lastSegment = trimmedPath.split(separator: "/").last, !lastSegment.isEmpty {
-            let raw = String(lastSegment)
-            return decodedDisplayAddress(raw)
-        }
-        if let host = url.host, !host.isEmpty {
-            let decoded = decodedDisplayAddress(host)
-            return (decoded.contains(":") && !decoded.hasPrefix("[")) ? "[\(decoded)]" : decoded
-        }
-        return url.mediaPath
-    }
-
-    private static func containsPercentEncodingPattern(_ value: String) -> Bool {
-        let utf8 = Array(value.utf8)
-        guard utf8.count >= 3 else { return false }
-        for index in 0..<(utf8.count - 2) where utf8[index] == UInt8(ascii: "%") {
-            if isHexDigit(utf8[index + 1]) && isHexDigit(utf8[index + 2]) {
-                return true
-            }
-        }
-        return false
-    }
-
-    private static func isHexDigit(_ byte: UInt8) -> Bool {
-        (byte >= UInt8(ascii: "0") && byte <= UInt8(ascii: "9"))
-            || (byte >= UInt8(ascii: "a") && byte <= UInt8(ascii: "f"))
-            || (byte >= UInt8(ascii: "A") && byte <= UInt8(ascii: "F"))
+        RemoteAddressParser.defaultDisplayName(for: url)
     }
 }
 
-public final class WebDAVConfigurationStore: @unchecked Sendable {
+public final class WebDAVConfigurationStore: RemoteRootConfigurationStoreProtocol, @unchecked Sendable {
     public static let shared = WebDAVConfigurationStore()
 
-    private static let defaultsKey = "webdavRootConfigs"
-    private let lock = NSLock()
-    private let userDefaults: UserDefaults
-    private var configsByRootPath: [String: WebDAVRootConfig]
+    private let store: RemoteRootConfigStore<WebDAVRootConfig>
 
-    public init(
-        userDefaults: UserDefaults? = nil
-    ) {
-        let resolvedDefaults = userDefaults ?? ApplicationInfo.defaultSharedUserDefaults()
-        self.userDefaults = resolvedDefaults
-        self.configsByRootPath = Self.decodeConfigs(
-            from: resolvedDefaults.data(forKey: Self.defaultsKey)
+    public init(userDefaults: UserDefaults? = nil) {
+        self.store = RemoteRootConfigStore(
+            defaultsKey: "webdavRootConfigs",
+            defaultPort: 80,
+            isSchemePath: { $0.isWebDAVPath },
+            allowHostPortFallback: false,
+            userDefaults: userDefaults
         )
     }
 
-    public func save(_ config: WebDAVRootConfig) {
-        upsert(config)
-    }
-
-    public func upsert(_ config: WebDAVRootConfig) {
-        let canonicalKey = URL.fromMediaPath(config.rootPath).mediaPath
-        var normalized = config
-        normalized.rootPath = canonicalKey
-        normalized.davRootPath = URL.fromMediaPath(config.davRootPath).mediaPath
-        normalized.address = WebDAVAddress.decodedDisplayAddress(config.address)
-        lock.lock()
-        configsByRootPath[canonicalKey] = normalized
-        let snapshot = Array(configsByRootPath.values)
-        lock.unlock()
-        persist(snapshot)
-    }
-
-    public func remove(url: URL) {
-        remove(forRootPath: url.mediaPath)
-    }
-
-    public func remove(forRootPath rootPath: String) {
-        let canonicalKey = URL.fromMediaPath(rootPath).mediaPath
-        lock.lock()
-        configsByRootPath.removeValue(forKey: canonicalKey)
-        let snapshot = Array(configsByRootPath.values)
-        lock.unlock()
-        persist(snapshot)
-    }
-
-    public func config(for url: URL) -> WebDAVRootConfig? {
-        config(forRootPath: url.mediaPath)
-    }
-
-    public func config(forRootPath rootPath: String) -> WebDAVRootConfig? {
-        let canonicalKey = URL.fromMediaPath(rootPath).mediaPath
-        lock.lock()
-        defer { lock.unlock() }
-        return configsByRootPath[canonicalKey]
-    }
-
+    public func save(_ config: WebDAVRootConfig) { store.save(config) }
+    public func upsert(_ config: WebDAVRootConfig) { store.upsert(config) }
+    public func remove(url: URL) { store.remove(url: url) }
+    public func remove(forRootPath rootPath: String) { store.remove(forRootPath: rootPath) }
+    public func config(for url: URL) -> WebDAVRootConfig? { store.config(for: url) }
+    public func config(forRootPath rootPath: String) -> WebDAVRootConfig? { store.config(forRootPath: rootPath) }
     public func httpHeaders(forMediaPath mediaPath: String) -> String? {
         matchingConfig(forMediaPath: mediaPath)?.ffmpegHTTPHeaders
     }
-
-    public func matchingConfig(forMediaPath mediaPath: String) -> WebDAVRootConfig? {
-        guard mediaPath.isWebDAVPath else { return nil }
-        let canonical = URL.fromMediaPath(mediaPath).mediaPath
-        lock.lock()
-        let allConfigs = Array(configsByRootPath.values)
-        lock.unlock()
-
-        return allConfigs
-            .filter { config in
-                canonical == config.rootPath || canonical.hasPrefix(config.rootPath + "/")
-            }
-            .max(by: { $0.rootPath.count < $1.rootPath.count })
-    }
-
-    public func allConfigs() -> [WebDAVRootConfig] {
-        lock.lock()
-        defer { lock.unlock() }
-        return Array(configsByRootPath.values)
-    }
-
+    public func matchingConfig(forMediaPath mediaPath: String) -> WebDAVRootConfig? { store.matchingConfig(forMediaPath: mediaPath) }
+    public func allConfigs() -> [WebDAVRootConfig] { store.allConfigs() }
     public func rewriteFolderPathPrefix(from oldPath: String, to newPath: String) {
-        guard oldPath.isWebDAVPath, newPath.isWebDAVPath else { return }
-        let canonicalOld = URL.fromMediaPath(oldPath).mediaPath
-        let canonicalNew = URL.fromMediaPath(newPath).mediaPath
-        let newLeafName = LibraryRenamer.lastPathComponent(of: canonicalNew)
-
-        lock.lock()
-        var updatedConfigs: [String: WebDAVRootConfig] = [:]
-        var changed = false
-        for (_, var config) in configsByRootPath {
-            if config.rootPath == canonicalOld {
-                config.rootPath = canonicalNew
-                config.davRootPath = LibraryRenamer.replacingLastPathComponent(
-                    of: config.davRootPath,
-                    with: newLeafName
-                )
-                config.address = WebDAVAddress.decodedDisplayAddress(canonicalNew)
-                config.name = newLeafName
-                updatedConfigs[canonicalNew] = config
-                changed = true
-            } else if config.rootPath.hasPrefix(canonicalOld + "/") {
-                let suffix = String(config.rootPath.dropFirst(canonicalOld.count))
-                let rewrittenRoot = canonicalNew + suffix
-                if config.davRootPath.hasSuffix(suffix) {
-                    let davOldPrefix = String(config.davRootPath.dropLast(suffix.count))
-                    let rewrittenDAVPrefix = LibraryRenamer.replacingLastPathComponent(
-                        of: davOldPrefix,
-                        with: newLeafName
-                    )
-                    config.davRootPath = rewrittenDAVPrefix + suffix
-                } else {
-                    config.davRootPath = rewrittenRoot
-                }
-                config.rootPath = rewrittenRoot
-                config.address = WebDAVAddress.decodedDisplayAddress(rewrittenRoot)
-                updatedConfigs[rewrittenRoot] = config
-                changed = true
-            } else {
-                updatedConfigs[config.rootPath] = config
-            }
-        }
-        if changed {
-            configsByRootPath = updatedConfigs
-        }
-        let snapshot = Array(configsByRootPath.values)
-        lock.unlock()
-        if changed {
-            persist(snapshot)
-        }
+        store.rewriteFolderPathPrefix(from: oldPath, to: newPath)
     }
-
-    private func persist(_ configs: [WebDAVRootConfig]) {
-        guard let data = try? JSONEncoder().encode(configs) else { return }
-        userDefaults.set(data, forKey: Self.defaultsKey)
-    }
-
-    private static func decodeConfigs(from data: Data?) -> [String: WebDAVRootConfig] {
-        guard let data,
-              let decoded = try? JSONDecoder().decode([WebDAVRootConfig].self, from: data) else {
-            return [:]
-        }
-        var result: [String: WebDAVRootConfig] = [:]
-        for var config in decoded {
-            let key = URL.fromMediaPath(config.rootPath).mediaPath
-            config.rootPath = key
-            config.davRootPath = URL.fromMediaPath(config.davRootPath).mediaPath
-            config.address = WebDAVAddress.decodedDisplayAddress(config.address)
-            result[key] = config
-        }
-        return result
-    }
+    func configuredDisplayName(for url: URL) -> String? { store.configuredDisplayName(for: url) }
+    func configuredAddress(for url: URL) -> String? { store.configuredAddress(for: url) }
 }
 
 public final class WebDAVSubtitleCache: @unchecked Sendable {
@@ -630,22 +328,15 @@ public final class WebDAVSubtitleCache: @unchecked Sendable {
             return cached
         }
 
-        let downloaded: Data
-        if url.isSMBURL {
-            downloaded = try smbClient.downloadData(from: url)
-        } else if url.isFTPURL {
-            downloaded = try ftpClient.downloadData(from: url)
-        } else if url.isNFSURL {
-            downloaded = try nfsClient.downloadData(from: url)
-        } else {
-            downloaded = try client.downloadData(from: url)
-        }
+        let downloaded = try RemoteMediaRouter(
+            webdavClient: client,
+            smbClient: smbClient,
+            ftpClient: ftpClient,
+            nfsClient: nfsClient,
+            subtitleCache: self
+        ).downloadData(from: url)
         _ = try? storeSubtitleData(downloaded, for: url)
         return downloaded
-    }
-
-    public func loadData(for url: URL) -> Data? {
-        try? readSubtitleData(from: url)
     }
 
     public func ensureSubtitleAvailable(
@@ -687,13 +378,9 @@ public final class WebDAVSubtitleCache: @unchecked Sendable {
         let localFile = cachedFileURL(for: remoteURL)
         try? fileManager.removeItem(at: localFile)
     }
-
-    public func removeCachedSubtitles(forRootURL _: URL) {
-        // Individual subtitle files are hashed by URL; keep directory clean when requested if needed.
-    }
 }
 
-public final class WebDAVClient: @unchecked Sendable {
+public final class WebDAVClient: RemoteProtocolClient, @unchecked Sendable {
     public typealias HTTPHandler = @Sendable (URLRequest) throws -> (Data, HTTPURLResponse)
 
     public static let defaultUserAgent = "pan.baidu.com"
@@ -747,75 +434,6 @@ public final class WebDAVClient: @unchecked Sendable {
         resolvedPlayableCache.removeAll()
         knownAListDAVOrigins.removeAll()
         lock.unlock()
-    }
-
-    public func validateDirectory(
-        name: String,
-        address: String,
-        username: String,
-        password: String
-    ) async throws -> WebDAVRootConfig {
-        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let trimmedAddress = address.trimmingCharacters(in: .whitespacesAndNewlines)
-        let trimmedUsername = username.trimmingCharacters(in: .whitespacesAndNewlines)
-
-        guard !trimmedAddress.isEmpty else {
-            throw WebDAVError.invalidInput("Address is required.")
-        }
-        guard let rootURL = WebDAVAddress.parseURL(from: trimmedAddress) else {
-            throw WebDAVError.invalidAddress
-        }
-
-        try Task.checkCancellation()
-
-        let effectiveName = trimmedName.isEmpty
-            ? WebDAVAddress.defaultDisplayName(for: rootURL)
-            : trimmedName
-        let rootMediaPath = rootURL.mediaPath
-        let initialConfig = WebDAVRootConfig(
-            rootPath: rootMediaPath,
-            davRootPath: rootMediaPath,
-            name: effectiveName,
-            address: rootMediaPath,
-            username: trimmedUsername,
-            password: password
-        )
-
-        return try await Task.detached(priority: .userInitiated) { [self] in
-            try Task.checkCancellation()
-            if self.prefersAListDAVFallback(for: rootURL),
-               let davFallbackURL = Self.alistDAVFallbackURL(for: rootURL) {
-                var fallbackConfig = initialConfig
-                fallbackConfig.davRootPath = davFallbackURL.mediaPath
-                do {
-                    try self.verifyPropfindCollection(at: davFallbackURL, config: fallbackConfig)
-                    return fallbackConfig
-                } catch let fallbackError as WebDAVError {
-                    try Task.checkCancellation()
-                    if case .authenticationFailed = fallbackError {
-                        throw fallbackError
-                    }
-                }
-            }
-            do {
-                try self.verifyPropfindCollection(at: rootURL, config: initialConfig)
-                return initialConfig
-            } catch let firstError as WebDAVError {
-                try Task.checkCancellation()
-                if case .authenticationFailed = firstError {
-                    throw firstError
-                }
-                if let davFallbackURL = Self.alistDAVFallbackURL(for: rootURL) {
-                    var fallbackConfig = initialConfig
-                    fallbackConfig.davRootPath = davFallbackURL.mediaPath
-                    if (try? self.verifyPropfindCollection(at: davFallbackURL, config: fallbackConfig)) != nil {
-                        self.recordAListDAVFallbackOrigin(for: rootURL)
-                        return fallbackConfig
-                    }
-                }
-                throw firstError
-            }
-        }.value
     }
 
     public func connectAndBrowseDirectory(
@@ -955,15 +573,6 @@ public final class WebDAVClient: @unchecked Sendable {
     }
 
     public func resolvePlayableInput(for url: URL) -> WebDAVPlayableInput {
-        if url.isSMBURL {
-            return SMBClient.shared.resolvePlayableInput(for: url)
-        }
-        if url.isFTPURL {
-            return FTPClient.shared.resolvePlayableInput(for: url)
-        }
-        if url.isNFSURL {
-            return NFSClient.shared.resolvePlayableInput(for: url)
-        }
         guard url.isWebDAVURL else {
             return WebDAVPlayableInput(url: url.path, httpHeaders: nil)
         }
@@ -982,56 +591,27 @@ public final class WebDAVClient: @unchecked Sendable {
         at directoryPath: String,
         peerPathInSameDirectory peerPath: String? = nil
     ) throws -> Bool {
-        let endpoint = resolveDAVEndpoint(for: directoryPath, peerPathInSameDirectory: peerPath)
-        do {
-            let entries = try propfind(at: endpoint.davURL, depth: "0", config: endpoint.config)
-            return entries.first?.isCollection == true
-        } catch WebDAVError.directoryNotFound {
-            return false
-        }
+        try propfindFirstEntry(at: directoryPath, peerPath: peerPath, addsTrailingSlash: true)?.isCollection == true
     }
 
     public func fileExists(
         at filePath: String,
         peerPathInSameDirectory peerPath: String? = nil
     ) throws -> Bool {
-        let endpoint = resolveDAVEndpoint(for: filePath, peerPathInSameDirectory: peerPath)
-        do {
-            let entries = try propfind(
-                at: endpoint.davURL,
-                depth: "0",
-                config: endpoint.config,
-                addsTrailingSlash: false
-            )
-            guard let first = entries.first else { return false }
-            return !first.isCollection
-        } catch WebDAVError.directoryNotFound {
+        guard let first = try propfindFirstEntry(at: filePath, peerPath: peerPath, addsTrailingSlash: false) else {
             return false
         }
+        return !first.isCollection
     }
 
     public func resourceExists(
         at targetPath: String,
-        peerPathInSameDirectory peerPath: String? = nil,
-        addsTrailingSlash: Bool = false
+        peerPathInSameDirectory peerPath: String? = nil
     ) throws -> Bool {
-        let endpoint = resolveDAVEndpoint(for: targetPath, peerPathInSameDirectory: peerPath)
-        do {
-            let entries = try propfind(
-                at: endpoint.davURL,
-                depth: "0",
-                config: endpoint.config,
-                addsTrailingSlash: addsTrailingSlash
-            )
-            return !entries.isEmpty
-        } catch WebDAVError.directoryNotFound {
-            return false
+        if (try? propfindFirstEntry(at: targetPath, peerPath: peerPath, addsTrailingSlash: false)) != nil {
+            return true
         }
-    }
-
-    public func listDirectoryItems(at directoryPath: String) throws -> [String: Bool] {
-        let endpoint = resolveDAVEndpoint(for: directoryPath)
-        return try listDirectoryItems(atDAVURL: endpoint.davURL, config: endpoint.config)
+        return try propfindFirstEntry(at: targetPath, peerPath: peerPath, addsTrailingSlash: true) != nil
     }
 
     public func listDirectoryItemsInParent(of childPath: String) throws -> [String: Bool]? {
@@ -1045,6 +625,25 @@ public final class WebDAVClient: @unchecked Sendable {
             atDAVURL: URL.fromMediaPath(parentDAVMediaPath),
             config: childEndpoint.config
         )
+    }
+
+    private func propfindFirstEntry(
+        at targetPath: String,
+        peerPath: String?,
+        addsTrailingSlash: Bool
+    ) throws -> WebDAVPropfindEntry? {
+        let endpoint = resolveDAVEndpoint(for: targetPath, peerPathInSameDirectory: peerPath)
+        do {
+            let entries = try propfind(
+                at: endpoint.davURL,
+                depth: "0",
+                config: endpoint.config,
+                addsTrailingSlash: addsTrailingSlash
+            )
+            return entries.first
+        } catch WebDAVError.directoryNotFound {
+            return nil
+        }
     }
 
     public func moveItem(
@@ -1254,16 +853,6 @@ public final class WebDAVClient: @unchecked Sendable {
         lock.unlock()
     }
 
-    private func verifyPropfindCollection(at url: URL, config: WebDAVRootConfig) throws {
-        let items = try propfind(at: url, depth: "0", config: config)
-        guard let rootItem = items.first else {
-            throw WebDAVError.invalidResponse
-        }
-        guard rootItem.isCollection else {
-            throw WebDAVError.notADirectory
-        }
-    }
-
     private func listBrowserItems(
         at logicalDirectoryURL: URL,
         config: WebDAVRootConfig
@@ -1347,21 +936,10 @@ public final class WebDAVClient: @unchecked Sendable {
             }
         }
 
-        let sortedFolders = foldersByPath.values.sorted {
-            let cmp = $0.name.localizedStandardCompare($1.name)
-            if cmp != .orderedSame {
-                return cmp == .orderedAscending
-            }
-            return $0.id < $1.id
-        }
-        let sortedFiles = filesByPath.values.sorted {
-            let cmp = $0.name.localizedStandardCompare($1.name)
-            if cmp != .orderedSame {
-                return cmp == .orderedAscending
-            }
-            return $0.id < $1.id
-        }
-        return sortedFolders + sortedFiles
+        return RemoteDirectoryListingHelper.sortBrowserItems(
+            folders: Array(foldersByPath.values),
+            files: Array(filesByPath.values)
+        )
     }
 
     private func scanDirectoryRecursive(

@@ -80,10 +80,6 @@ public struct SMBRootConfig: RemoteRootConfigurable, Codable, Equatable, Sendabl
         self.password = password
     }
 
-    public var rootURL: URL {
-        URL.fromMediaPath(rootPath)
-    }
-
     public func scopedConfig(for folderURL: URL) -> SMBRootConfig {
         let canonicalFolder = (SMBAddress.parseURL(from: folderURL.mediaPath, portOverride: port) ?? folderURL.standardizedMediaURL).mediaPath
         let resolvedURL = URL.fromMediaPath(canonicalFolder)
@@ -579,7 +575,7 @@ public final class SMBHostResolver: @unchecked Sendable {
     }
 }
 
-public final class SMBConfigurationStore: @unchecked Sendable {
+public final class SMBConfigurationStore: RemoteRootConfigurationStoreProtocol, @unchecked Sendable {
     public static let shared = SMBConfigurationStore()
 
     private let store: RemoteRootConfigStore<SMBRootConfig>
@@ -604,6 +600,8 @@ public final class SMBConfigurationStore: @unchecked Sendable {
     public func rewriteFolderPathPrefix(from oldPath: String, to newPath: String) {
         store.rewriteFolderPathPrefix(from: oldPath, to: newPath)
     }
+    func configuredDisplayName(for url: URL) -> String? { store.configuredDisplayName(for: url) }
+    func configuredAddress(for url: URL) -> String? { store.configuredAddress(for: url) }
 }
 
 public typealias SMBDirectoryEntry = RemoteDirectoryEntry
@@ -1091,13 +1089,12 @@ public final class NativeCSMBBackend: SMBBackendProtocol, @unchecked Sendable {
     }
 }
 
-public final class SMBClient: @unchecked Sendable {
+public final class SMBClient: RemoteProtocolClient, @unchecked Sendable {
     public static let shared = SMBClient()
 
     private let configurationStore: SMBConfigurationStore
-    private let lock = NSLock()
     private let customBackend: (any SMBBackendProtocol)?
-    private var cachedFileSizes: [String: UInt64] = [:]
+    private let fileSizeCache = RemoteFileSizeCache()
 
     public init(
         configurationStore: SMBConfigurationStore = .shared,
@@ -1177,55 +1174,51 @@ public final class SMBClient: @unchecked Sendable {
         var visitedDirectories: Set<String> = []
         let backend = activeBackend
         let port = endpoint.port
-
+        let nativeSession: OpaquePointer?
         if let nativeBackend = backend as? NativeCSMBBackend {
-            let session = try nativeBackend.connectSession(
+            nativeSession = try nativeBackend.connectSession(
                 host: endpoint.host,
                 port: endpoint.port,
                 share: share,
                 username: endpoint.config.username,
                 password: endpoint.config.password
             )
-            defer { csmb_session_disconnect(session) }
-            try RemoteDirectoryListingHelper.scanDirectoryRecursive(
-                directoryURL: endpoint.url,
-                relativePath: endpoint.relativePath,
-                appendChild: { dirURL, name in
-                    Self.appendingChildComponent(name, to: dirURL, port: port)
-                },
-                listEntries: { relPath in
-                    try NativeCSMBBackend.listDirectory(on: session, relativePath: relPath)
-                },
-                cacheFileSize: { [weak self] size, path in
-                    self?.cacheFileSize(size, forMediaPath: path)
-                },
-                visitedDirectories: &visitedDirectories,
-                results: &results
-            )
         } else {
-            try RemoteDirectoryListingHelper.scanDirectoryRecursive(
-                directoryURL: endpoint.url,
-                relativePath: endpoint.relativePath,
-                appendChild: { dirURL, name in
-                    Self.appendingChildComponent(name, to: dirURL, port: port)
-                },
-                listEntries: { relPath in
-                    try backend.listDirectory(
-                        host: endpoint.host,
-                        port: endpoint.port,
-                        share: share,
-                        relativePath: relPath,
-                        username: endpoint.config.username,
-                        password: endpoint.config.password
-                    )
-                },
-                cacheFileSize: { [weak self] size, path in
-                    self?.cacheFileSize(size, forMediaPath: path)
-                },
-                visitedDirectories: &visitedDirectories,
-                results: &results
-            )
+            nativeSession = nil
         }
+        defer {
+            if let nativeSession {
+                csmb_session_disconnect(nativeSession)
+            }
+        }
+
+        try RemoteDirectoryListingHelper.scanDirectoryRecursive(
+            directoryURL: endpoint.url,
+            relativePath: endpoint.relativePath,
+            appendChild: { dirURL, name in
+                RemoteAddressParser.appendingChildComponent(name, to: dirURL) {
+                    SMBAddress.parseURL(from: $0, portOverride: port)
+                }
+            },
+            listEntries: { relPath in
+                if let nativeSession {
+                    return try NativeCSMBBackend.listDirectory(on: nativeSession, relativePath: relPath)
+                }
+                return try backend.listDirectory(
+                    host: endpoint.host,
+                    port: endpoint.port,
+                    share: share,
+                    relativePath: relPath,
+                    username: endpoint.config.username,
+                    password: endpoint.config.password
+                )
+            },
+            cacheFileSize: { [fileSizeCache] size, path in
+                fileSizeCache.store(size, forMediaPath: path)
+            },
+            visitedDirectories: &visitedDirectories,
+            results: &results
+        )
 
         return results.sorted { $0.url.mediaPath < $1.url.mediaPath }
     }
@@ -1257,18 +1250,15 @@ public final class SMBClient: @unchecked Sendable {
             username: endpoint.config.username,
             password: endpoint.config.password
         )
-        cacheFileSize(result.totalSize, forMediaPath: endpoint.url.mediaPath)
+        fileSizeCache.store(result.totalSize, forMediaPath: endpoint.url.mediaPath)
         return result
     }
 
     public func statFileSize(for url: URL) throws -> UInt64 {
         let canonical = url.mediaPath
-        lock.lock()
-        if let cached = cachedFileSizes[canonical] {
-            lock.unlock()
+        if let cached = fileSizeCache.size(forMediaPath: canonical) {
             return cached
         }
-        lock.unlock()
 
         let endpoint = resolveEndpoint(for: canonical)
         guard let share = endpoint.share, !share.isEmpty, !endpoint.relativePath.isEmpty else {
@@ -1286,7 +1276,7 @@ public final class SMBClient: @unchecked Sendable {
             throw SMBError.notADirectory
         }
         let size = UInt64(max(0, st.fileSize))
-        cacheFileSize(size, forMediaPath: canonical)
+        fileSizeCache.store(size, forMediaPath: canonical)
         return size
     }
 
@@ -1295,22 +1285,7 @@ public final class SMBClient: @unchecked Sendable {
         peerPathInSameDirectory peerPath: String? = nil
     ) throws -> Bool {
         let endpoint = resolveEndpoint(for: directoryPath, peerPathInSameDirectory: peerPath)
-        guard let share = endpoint.share, !share.isEmpty else {
-            return false
-        }
-        do {
-            let st = try activeBackend.stat(
-                host: endpoint.host,
-                port: endpoint.port,
-                share: share,
-                relativePath: endpoint.relativePath,
-                username: endpoint.config.username,
-                password: endpoint.config.password
-            )
-            return st.isDirectory
-        } catch SMBError.directoryNotFound, SMBError.notADirectory {
-            return false
-        }
+        return try statExists(.directory, endpoint: endpoint)
     }
 
     public func fileExists(
@@ -1318,22 +1293,7 @@ public final class SMBClient: @unchecked Sendable {
         peerPathInSameDirectory peerPath: String? = nil
     ) throws -> Bool {
         let endpoint = resolveEndpoint(for: filePath, peerPathInSameDirectory: peerPath)
-        guard let share = endpoint.share, !share.isEmpty, !endpoint.relativePath.isEmpty else {
-            return false
-        }
-        do {
-            let st = try activeBackend.stat(
-                host: endpoint.host,
-                port: endpoint.port,
-                share: share,
-                relativePath: endpoint.relativePath,
-                username: endpoint.config.username,
-                password: endpoint.config.password
-            )
-            return !st.isDirectory
-        } catch SMBError.directoryNotFound, SMBError.notADirectory {
-            return false
-        }
+        return try statExists(.file, endpoint: endpoint, requiresRelativePath: true)
     }
 
     public func resourceExists(
@@ -1341,11 +1301,49 @@ public final class SMBClient: @unchecked Sendable {
         peerPathInSameDirectory peerPath: String? = nil
     ) throws -> Bool {
         let endpoint = resolveEndpoint(for: targetPath, peerPathInSameDirectory: peerPath)
-        guard let share = endpoint.share, !share.isEmpty else {
-            return false
-        }
-        do {
-            _ = try activeBackend.stat(
+        return try statExists(.any, endpoint: endpoint)
+    }
+
+    private func statExists(
+        _ target: RemoteStatProbe.Target,
+        endpoint: ResolvedEndpoint,
+        requiresRelativePath: Bool = false
+    ) throws -> Bool {
+        let validEndpoint = !(endpoint.share?.isEmpty ?? true)
+            && (!requiresRelativePath || !endpoint.relativePath.isEmpty)
+        return try RemoteStatProbe.exists(
+            target,
+            isValidEndpoint: validEndpoint,
+            isMissingError: { error in
+                switch error {
+                case SMBError.directoryNotFound:
+                    return true
+                case SMBError.notADirectory:
+                    return target != .any
+                default:
+                    return false
+                }
+            },
+            stat: {
+                try activeBackend.stat(
+                    host: endpoint.host,
+                    port: endpoint.port,
+                    share: endpoint.share!,
+                    relativePath: endpoint.relativePath,
+                    username: endpoint.config.username,
+                    password: endpoint.config.password
+                )
+            }
+        )
+    }
+
+    public func listDirectoryItemsInParent(of childPath: String) throws -> [String: Bool]? {
+        try RemoteDirectoryListingHelper.parentDirectoryItems(of: childPath) { parentPath in
+            let endpoint = resolveEndpoint(for: parentPath, peerPathInSameDirectory: childPath)
+            guard let share = endpoint.share, !share.isEmpty else {
+                return nil
+            }
+            return try activeBackend.listDirectory(
                 host: endpoint.host,
                 port: endpoint.port,
                 share: share,
@@ -1353,36 +1351,7 @@ public final class SMBClient: @unchecked Sendable {
                 username: endpoint.config.username,
                 password: endpoint.config.password
             )
-            return true
-        } catch SMBError.directoryNotFound {
-            return false
         }
-    }
-
-    public func listDirectoryItemsInParent(of childPath: String) throws -> [String: Bool]? {
-        let parentPath = LibraryRenamer.parentPath(of: childPath)
-        guard parentPath != childPath else {
-            return nil
-        }
-        let endpoint = resolveEndpoint(for: parentPath, peerPathInSameDirectory: childPath)
-        guard let share = endpoint.share, !share.isEmpty else {
-            return nil
-        }
-        let entries = try activeBackend.listDirectory(
-            host: endpoint.host,
-            port: endpoint.port,
-            share: share,
-            relativePath: endpoint.relativePath,
-            username: endpoint.config.username,
-            password: endpoint.config.password
-        )
-        var items: [String: Bool] = [:]
-        for entry in entries {
-            let name = entry.name.precomposedStringWithCanonicalMapping
-            guard !name.isEmpty else { continue }
-            items[name] = entry.isDirectory
-        }
-        return items
     }
 
     public func moveItem(
@@ -1408,11 +1377,7 @@ public final class SMBClient: @unchecked Sendable {
             username: source.config.username,
             password: source.config.password
         )
-        lock.lock()
-        if let size = cachedFileSizes.removeValue(forKey: source.url.mediaPath) {
-            cachedFileSizes[destination.url.mediaPath] = size
-        }
-        lock.unlock()
+        fileSizeCache.moveEntry(from: source.url.mediaPath, to: destination.url.mediaPath)
     }
 
     public func streamRange(
@@ -1442,36 +1407,15 @@ public final class SMBClient: @unchecked Sendable {
     }
 
     public func resolvePlayableInput(for url: URL) -> WebDAVPlayableInput {
-        guard url.isSMBURL else {
-            return WebDAVPlayableInput(url: url.path, httpHeaders: nil)
-        }
-        if let streamURL = RemoteMediaStreamServer.shared.registerAndResolveHTTPURL(
+        RemoteMediaStreamServer.shared.resolveLoopbackPlayableInput(
             for: url,
             routePrefix: "smb",
-            registration: .init(
-                statFileSize: { [self] in
-                    try self.statFileSize(for: url)
-                },
-                streamRange: { [self] fd, rangeHeader in
-                    RemoteMediaStreamServer.streamContinuousRange(
-                        fd: fd,
-                        rangeHeader: rangeHeader,
-                        statFileSize: { try self.statFileSize(for: url) },
-                        streamBody: { offset, maxLength, writeChunk in
-                            try self.streamRange(
-                                from: url,
-                                offset: offset,
-                                maxLength: maxLength,
-                                writeChunk: writeChunk
-                            )
-                        }
-                    )
-                }
-            )
-        ) {
-            return WebDAVPlayableInput(url: streamURL, httpHeaders: nil)
-        }
-        return WebDAVPlayableInput(url: url.mediaPath, httpHeaders: nil)
+            matchesScheme: url.isSMBURL,
+            statFileSize: { [self] in try self.statFileSize(for: url) },
+            streamRange: { [self] offset, maxLength, writeChunk in
+                try self.streamRange(from: url, offset: offset, maxLength: maxLength, writeChunk: writeChunk)
+            }
+        )
     }
 
     // MARK: - Internal Helpers
@@ -1514,12 +1458,6 @@ public final class SMBClient: @unchecked Sendable {
         )
     }
 
-    private func cacheFileSize(_ size: UInt64, forMediaPath mediaPath: String) {
-        lock.lock()
-        cachedFileSizes[mediaPath] = size
-        lock.unlock()
-    }
-
     private func listBrowserItems(
         at directoryURL: URL,
         config: SMBRootConfig
@@ -1530,6 +1468,11 @@ public final class SMBClient: @unchecked Sendable {
         let port = SMBAddress.effectivePort(for: directoryURL, fallbackConfig: config)
         let (share, relativePath) = SMBAddress.splitShareAndRelativePath(for: directoryURL)
         let backend = activeBackend
+        let appendChild: (URL, String) -> URL = { dirURL, name in
+            RemoteAddressParser.appendingChildComponent(name, to: dirURL) {
+                SMBAddress.parseURL(from: $0, portOverride: port)
+            }
+        }
 
         if share == nil {
             let shares = try backend.listShares(
@@ -1538,22 +1481,12 @@ public final class SMBClient: @unchecked Sendable {
                 username: config.username,
                 password: config.password
             )
-            var foldersByPath: [String: WebDAVBrowserItem] = [:]
-            for rawShare in shares {
-                try Task.checkCancellation()
-                let shareName = rawShare.precomposedStringWithCanonicalMapping
-                if shareName.isEmpty || shareName.hasPrefix(".") || shareName.hasSuffix("$") {
-                    continue
-                }
-                let shareURL = Self.appendingChildComponent(
-                    shareName,
-                    to: directoryURL,
-                    port: port
-                )
-                let item = WebDAVBrowserItem(url: shareURL, name: shareName, kind: .folder)
-                foldersByPath[item.id] = item
-            }
-            return RemoteDirectoryListingHelper.sortBrowserItems(folders: Array(foldersByPath.values), files: [])
+            return try RemoteDirectoryListingHelper.buildRootFolderBrowserItems(
+                names: shares,
+                directoryURL: directoryURL,
+                shouldSkip: { $0.isEmpty || $0.hasPrefix(".") || $0.hasSuffix("$") },
+                appendChild: appendChild
+            )
         }
 
         let entries = try backend.listDirectory(
@@ -1568,22 +1501,10 @@ public final class SMBClient: @unchecked Sendable {
         return try RemoteDirectoryListingHelper.buildBrowserItems(
             entries: entries,
             directoryURL: directoryURL,
-            appendChild: { dirURL, name in
-                Self.appendingChildComponent(name, to: dirURL, port: port)
-            },
-            cacheFileSize: { [weak self] size, path in
-                self?.cacheFileSize(size, forMediaPath: path)
+            appendChild: appendChild,
+            cacheFileSize: { [fileSizeCache] size, path in
+                fileSizeCache.store(size, forMediaPath: path)
             }
         )
-    }
-
-    private static func appendingChildComponent(
-        _ name: String,
-        to directoryURL: URL,
-        port: Int
-    ) -> URL {
-        let baseMediaPath = directoryURL.mediaPath
-        let combined = baseMediaPath.hasSuffix("/") ? "\(baseMediaPath)\(name)" : "\(baseMediaPath)/\(name)"
-        return SMBAddress.parseURL(from: combined, portOverride: port) ?? directoryURL.appendingPathComponent(name)
     }
 }

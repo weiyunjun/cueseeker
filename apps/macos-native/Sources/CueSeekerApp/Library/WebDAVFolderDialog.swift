@@ -2,47 +2,54 @@ import SwiftUI
 import CueSeekerCore
 
 @MainActor
-final class WebDAVFolderDialogSession: RemoteFolderDialogSessionProtocol {
-    typealias Config = WebDAVRootConfig
-
-    let id = UUID()
-    @Published var step: Step = .connection
-    @Published var address: String = "" {
-        didSet {
-            let decoded = WebDAVAddress.decodedDisplayAddress(address)
-            if address != decoded {
-                address = decoded
-            }
-        }
-    }
+final class WebDAVFolderDialogSession: RemoteFolderDialogSession<WebDAVRootConfig> {
     @Published var username: String = ""
     @Published var password: String = ""
-    @Published var validationMessage: String? = nil
-    var validationMessageKey: String? = nil
-    @Published var isSubmitting: Bool = false
 
-    @Published var baseConfig: WebDAVRootConfig? = nil
-    @Published var breadcrumbNodes: [BreadcrumbNode] = []
-    @Published var items: [WebDAVBrowserItem] = []
-    @Published var selectedFolderPaths: Set<String> = []
-    @Published var existingRootFolders: [URL] = []
-    @Published var isLoadingDirectory: Bool = false
-    @Published var directoryErrorMessage: String? = nil
+    override var protocolKind: RemoteMediaProtocol { .webdav }
 
-    var validationTask: Task<Void, Never>?
-    var directoryTask: Task<Void, Never>?
+    override var connectionAccessibilityTargets: [WorkbenchDialogAccessibilityTarget] {
+        [.remoteAddressField, .remoteUsernameField, .remotePasswordField]
+    }
+
+    override func makeConnector(
+        using router: RemoteMediaRouter
+    ) -> (@Sendable () async throws -> RemoteFolderConnectResult)? {
+        guard WebDAVAddress.parseURL(from: address) != nil else {
+            setValidationError(key: "webdav.error.invalid_address")
+            return nil
+        }
+        let rawAddress = address
+        let trimmedUsername = username.trimmingCharacters(in: .whitespacesAndNewlines)
+        let password = password
+        let client = router.webdavClient
+        return {
+            let connected = try await client.connectAndBrowseDirectory(
+                address: rawAddress,
+                username: trimmedUsername,
+                password: password
+            )
+            return RemoteFolderConnectResult(config: connected.config, items: connected.items)
+        }
+    }
+
+    override func browseDirectory(
+        at folderURL: URL,
+        using router: RemoteMediaRouter
+    ) async throws -> [WebDAVBrowserItem] {
+        guard let baseConfig else { return [] }
+        return try await router.webdavClient.browseDirectory(at: folderURL, baseConfig: baseConfig)
+    }
+
+    override func saveScopedConfigs(for folders: [URL], using router: RemoteMediaRouter) {
+        saveScopedConfigs(for: folders) { router.webdavConfigurationStore.save($0) }
+    }
 }
 
 struct WebDAVFolderDialog: View {
     private static let dialogStyle = RemoteFolderDialogStyle(
-        titleKey: "webdav.dialog.title",
-        connectTitleKey: "webdav.connect",
-        emptyFolderItemsKey: "webdav.empty_folder_items",
-        folderIcon: .folderWebdav,
-        connectAccessibilityID: "webdav-connect",
-        backAccessibilityID: "webdav-back",
-        addAccessibilityID: "webdav-add",
-        browserFallbackID: "webdav-browser"
+        schemePrefix: "webdav",
+        folderIcon: .folderWebdav
     )
 
     @ObservedObject var session: WebDAVFolderDialogSession

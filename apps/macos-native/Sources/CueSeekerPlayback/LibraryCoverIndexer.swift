@@ -242,7 +242,7 @@ public struct LibraryCoverIndexer: Sendable {
         let timestamps = configuration.candidatePercentages.map { percentage in
             NSNumber(value: max(0, Int((duration * percentage * 1000).rounded())))
         }
-        let playableInput = WebDAVClient.shared.resolvePlayableInput(
+        let playableInput = RemoteMediaRouter.shared.resolvePlayableInput(
             for: URL.fromMediaPath(videoPath)
         )
         let sampledFrames = try SFXMediaMetadataInspector.sampleCoverFrames(
@@ -295,7 +295,7 @@ public struct LibraryCoverIndexer: Sendable {
         let timeString = Self.ffmpegTimeString(milliseconds: timestampMilliseconds)
         let size = "\(configuration.scoringWidth):\(configuration.scoringHeight)"
         let filter = "scale=\(size):force_original_aspect_ratio=decrease:reset_sar=1,pad=\(size):(ow-iw)/2:(oh-ih)/2:color=black"
-        let resolvedInput = WebDAVClient.shared.resolvePlayableInput(for: URL.fromMediaPath(videoPath))
+        let resolvedInput = RemoteMediaRouter.shared.resolvePlayableInput(for: URL.fromMediaPath(videoPath))
         var arguments = [
             "-nostdin",
             "-hide_banner",
@@ -346,7 +346,7 @@ public struct LibraryCoverIndexer: Sendable {
             try? FileManager.default.removeItem(at: temporaryURL)
         }
 
-        let resolvedInput = WebDAVClient.shared.resolvePlayableInput(for: URL.fromMediaPath(videoPath))
+        let resolvedInput = RemoteMediaRouter.shared.resolvePlayableInput(for: URL.fromMediaPath(videoPath))
         let probe = try? SFXMediaMetadataInspector.containerProbe(
             atMediaPath: resolvedInput.inputPath,
             httpHeaders: resolvedInput.httpHeaders

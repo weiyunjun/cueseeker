@@ -324,88 +324,10 @@ private struct ContentDialogLayerHost: View {
                 .workbenchDialog()
             }
 
-            if let session = remoteFolderDialog.webdavSession {
-                WebDAVFolderDialog(
-                    session: session,
-                    onConfirm: {
-                        appState.confirmWebDAVFolderDialog(session)
-                    },
-                    onClose: appState.closeWebDAVFolderDialog,
-                    onBack: {
-                        appState.navigateBackInWebDAVFolderDialog(session)
-                    },
-                    onOpenFolder: { item in
-                        appState.openWebDAVSubfolder(item, in: session)
-                    },
-                    onSelectBreadcrumb: { node in
-                        appState.navigateWebDAVBreadcrumb(to: node, in: session)
-                    }
-                )
-                .environment(\.workbenchDialogID, .webdav)
-                .workbenchDialog()
-            }
-
-            if let session = remoteFolderDialog.smbSession {
-                SMBFolderDialog(
-                    session: session,
-                    onConfirm: {
-                        appState.confirmSMBFolderDialog(session)
-                    },
-                    onClose: appState.closeSMBFolderDialog,
-                    onBack: {
-                        appState.navigateBackInSMBFolderDialog(session)
-                    },
-                    onOpenFolder: { item in
-                        appState.openSMBSubfolder(item, in: session)
-                    },
-                    onSelectBreadcrumb: { node in
-                        appState.navigateSMBBreadcrumb(to: node, in: session)
-                    }
-                )
-                .environment(\.workbenchDialogID, .smb)
-                .workbenchDialog()
-            }
-
-            if let session = remoteFolderDialog.ftpSession {
-                FTPFolderDialog(
-                    session: session,
-                    onConfirm: {
-                        appState.confirmFTPFolderDialog(session)
-                    },
-                    onClose: appState.closeFTPFolderDialog,
-                    onBack: {
-                        appState.navigateBackInFTPFolderDialog(session)
-                    },
-                    onOpenFolder: { item in
-                        appState.openFTPSubfolder(item, in: session)
-                    },
-                    onSelectBreadcrumb: { node in
-                        appState.navigateFTPBreadcrumb(to: node, in: session)
-                    }
-                )
-                .environment(\.workbenchDialogID, .ftp)
-                .workbenchDialog()
-            }
-
-            if let session = remoteFolderDialog.nfsSession {
-                NFSFolderDialog(
-                    session: session,
-                    onConfirm: {
-                        appState.confirmNFSFolderDialog(session)
-                    },
-                    onClose: appState.closeNFSFolderDialog,
-                    onBack: {
-                        appState.navigateBackInNFSFolderDialog(session)
-                    },
-                    onOpenFolder: { item in
-                        appState.openNFSSubfolder(item, in: session)
-                    },
-                    onSelectBreadcrumb: { node in
-                        appState.navigateNFSBreadcrumb(to: node, in: session)
-                    }
-                )
-                .environment(\.workbenchDialogID, .nfs)
-                .workbenchDialog()
+            if let session = remoteFolderDialog.activeSession {
+                remoteFolderDialogView(for: session)
+                    .environment(\.workbenchDialogID, session.accessibilityDialogID)
+                    .workbenchDialog()
             }
 
             if let session = fileDetailDialog.session {
@@ -496,17 +418,8 @@ private struct ContentDialogLayerHost: View {
         if let session = libraryStore.renameSession {
             ids.append("rename:\(session.id)")
         }
-        if let session = remoteFolderDialog.webdavSession {
-            ids.append("webdav_folder:\(session.id)")
-        }
-        if let session = remoteFolderDialog.smbSession {
-            ids.append("smb_folder:\(session.id)")
-        }
-        if let session = remoteFolderDialog.ftpSession {
-            ids.append("ftp_folder:\(session.id)")
-        }
-        if let session = remoteFolderDialog.nfsSession {
-            ids.append("nfs_folder:\(session.id)")
+        if let session = remoteFolderDialog.activeSession {
+            ids.append("\(session.protocolKind.rawValue)_folder:\(session.id)")
         }
         if let session = fileDetailDialog.session {
             ids.append("file_detail:\(session.id)")
@@ -538,6 +451,50 @@ private struct ContentDialogLayerHost: View {
 
     private func closeFilterDialog() {
         filterDialog.session = nil
+    }
+
+    @ViewBuilder
+    private func remoteFolderDialogView(for session: RemoteFolderDialogSessionBase) -> some View {
+        switch session {
+        case let webdav as WebDAVFolderDialogSession:
+            WebDAVFolderDialog(
+                session: webdav,
+                onConfirm: { appState.confirmRemoteFolderDialog(webdav) },
+                onClose: appState.closeRemoteFolderDialog,
+                onBack: { appState.navigateBackInRemoteFolderDialog(webdav) },
+                onOpenFolder: { appState.openRemoteSubfolder($0, in: webdav) },
+                onSelectBreadcrumb: { appState.navigateRemoteBreadcrumb(to: $0, in: webdav) }
+            )
+        case let smb as SMBFolderDialogSession:
+            SMBFolderDialog(
+                session: smb,
+                onConfirm: { appState.confirmRemoteFolderDialog(smb) },
+                onClose: appState.closeRemoteFolderDialog,
+                onBack: { appState.navigateBackInRemoteFolderDialog(smb) },
+                onOpenFolder: { appState.openRemoteSubfolder($0, in: smb) },
+                onSelectBreadcrumb: { appState.navigateRemoteBreadcrumb(to: $0, in: smb) }
+            )
+        case let ftp as FTPFolderDialogSession:
+            FTPFolderDialog(
+                session: ftp,
+                onConfirm: { appState.confirmRemoteFolderDialog(ftp) },
+                onClose: appState.closeRemoteFolderDialog,
+                onBack: { appState.navigateBackInRemoteFolderDialog(ftp) },
+                onOpenFolder: { appState.openRemoteSubfolder($0, in: ftp) },
+                onSelectBreadcrumb: { appState.navigateRemoteBreadcrumb(to: $0, in: ftp) }
+            )
+        case let nfs as NFSFolderDialogSession:
+            NFSFolderDialog(
+                session: nfs,
+                onConfirm: { appState.confirmRemoteFolderDialog(nfs) },
+                onClose: appState.closeRemoteFolderDialog,
+                onBack: { appState.navigateBackInRemoteFolderDialog(nfs) },
+                onOpenFolder: { appState.openRemoteSubfolder($0, in: nfs) },
+                onSelectBreadcrumb: { appState.navigateRemoteBreadcrumb(to: $0, in: nfs) }
+            )
+        default:
+            EmptyView()
+        }
     }
 }
 

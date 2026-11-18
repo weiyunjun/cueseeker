@@ -164,12 +164,12 @@ struct WebDAVSupportTests {
             }
         }
 
-        let config = try await client.validateDirectory(
-            name: "NieR WebDAV",
+        let connected = try await client.connectAndBrowseDirectory(
             address: "http://192.168.1.173:5244/115/%E4%BA%91%E4%B8%8B%E8%BD%BD/NieR:Automata",
             username: "alist",
             password: "secret"
         )
+        let config = connected.config
 
         #expect(config.rootPath == "http://192.168.1.173:5244/115/云下载/NieR:Automata")
         #expect(config.davRootPath == "http://192.168.1.173:5244/dav/115/云下载/NieR:Automata")
@@ -460,12 +460,12 @@ struct WebDAVSupportTests {
             return (Data(xml.utf8), response)
         }
 
-        let config = try await client.validateDirectory(
-            name: "",
+        let connected = try await client.connectAndBrowseDirectory(
             address: "http://192.168.1.173:5244/dav/Public/Anime",
             username: "",
             password: ""
         )
+        let config = connected.config
 
         #expect(config.name == "Anime")
         #expect(config.username.isEmpty)
@@ -1030,5 +1030,45 @@ struct WebDAVSupportTests {
             ) == nil
         )
         #expect(networkCalls.withValue { $0 } == callsDuringIndexing)
+    }
+
+    @Test
+    func webdavConfigurationStorePreservesLegacyJSONSchemaDavRootRewriteAndHTTPHeaders() throws {
+        let suiteName = "CueSeeker.WebDAVLegacyJSONTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults.temporary(suiteName: suiteName))
+        defer { defaults.removePersistentDomainAndPlist(forName: suiteName) }
+
+        let legacyJSON = """
+        [
+          {
+            "name": "NieR",
+            "rootPath": "http://192.168.1.173:5244/115/OldFolder",
+            "davRootPath": "http://192.168.1.173:5244/dav/115/OldFolder",
+            "address": "http://192.168.1.173:5244/115/OldFolder",
+            "username": "alist",
+            "password": "secret"
+          }
+        ]
+        """
+        defaults.set(Data(legacyJSON.utf8), forKey: "webdavRootConfigs")
+
+        let store = WebDAVConfigurationStore(userDefaults: defaults)
+        let loaded = try #require(store.config(forRootPath: "http://192.168.1.173:5244/115/OldFolder"))
+        #expect(loaded.davRootPath == "http://192.168.1.173:5244/dav/115/OldFolder")
+        #expect(
+            store.httpHeaders(forMediaPath: "http://192.168.1.173:5244/115/OldFolder/EP01.mkv")
+                == "Authorization: Basic YWxpc3Q6c2VjcmV0\r\nUser-Agent: pan.baidu.com\r\n"
+        )
+
+        store.rewriteFolderPathPrefix(
+            from: "http://192.168.1.173:5244/115/OldFolder",
+            to: "http://192.168.1.173:5244/115/NewFolder"
+        )
+        let rewritten = try #require(store.config(forRootPath: "http://192.168.1.173:5244/115/NewFolder"))
+        #expect(rewritten.davRootPath == "http://192.168.1.173:5244/dav/115/NewFolder")
+
+        let encodedData = try #require(defaults.data(forKey: "webdavRootConfigs"))
+        let encodedJSON = String(decoding: encodedData, as: UTF8.self)
+        #expect(!encodedJSON.contains("\"port\""))
     }
 }

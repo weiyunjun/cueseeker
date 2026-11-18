@@ -63,10 +63,6 @@ public struct NFSRootConfig: RemoteRootConfigurable, Codable, Equatable, Sendabl
         self.address = NFSAddress.decodedDisplayAddress(canonical)
     }
 
-    public var rootURL: URL {
-        URL.fromMediaPath(rootPath)
-    }
-
     public func scopedConfig(for folderURL: URL) -> NFSRootConfig {
         let canonicalFolder = (NFSAddress.parseURL(from: folderURL.mediaPath) ?? folderURL.standardizedMediaURL).mediaPath
         let resolvedURL = URL.fromMediaPath(canonicalFolder)
@@ -113,7 +109,7 @@ public enum NFSAddress {
     }
 }
 
-public final class NFSConfigurationStore: @unchecked Sendable {
+public final class NFSConfigurationStore: RemoteRootConfigurationStoreProtocol, @unchecked Sendable {
     public static let shared = NFSConfigurationStore()
 
     private let store: RemoteRootConfigStore<NFSRootConfig>
@@ -138,6 +134,8 @@ public final class NFSConfigurationStore: @unchecked Sendable {
     public func rewriteFolderPathPrefix(from oldPath: String, to newPath: String) {
         store.rewriteFolderPathPrefix(from: oldPath, to: newPath)
     }
+    func configuredDisplayName(for url: URL) -> String? { store.configuredDisplayName(for: url) }
+    func configuredAddress(for url: URL) -> String? { store.configuredAddress(for: url) }
 }
 
 public typealias NFSDirectoryEntry = RemoteDirectoryEntry
@@ -404,13 +402,12 @@ public final class NativeNFSBackend: NFSBackendProtocol, @unchecked Sendable {
     }
 }
 
-public final class NFSClient: @unchecked Sendable {
+public final class NFSClient: RemoteProtocolClient, @unchecked Sendable {
     public static let shared = NFSClient()
 
     private let configurationStore: NFSConfigurationStore
-    private let lock = NSLock()
     private let customBackend: (any NFSBackendProtocol)?
-    private var cachedFileSizes: [String: UInt64] = [:]
+    private let fileSizeCache = RemoteFileSizeCache()
 
     public init(
         configurationStore: NFSConfigurationStore = .shared,
@@ -479,7 +476,9 @@ public final class NFSClient: @unchecked Sendable {
             directoryURL: endpoint.url,
             relativePath: endpoint.relativePath,
             appendChild: { dirURL, name in
-                Self.appendingChildComponent(name, to: dirURL)
+                RemoteAddressParser.appendingChildComponent(name, to: dirURL) {
+                    NFSAddress.parseURL(from: $0)
+                }
             },
             listEntries: { relPath in
                 try backend.listDirectory(
@@ -487,8 +486,8 @@ public final class NFSClient: @unchecked Sendable {
                     relativePath: relPath
                 )
             },
-            cacheFileSize: { [weak self] size, path in
-                self?.cacheFileSize(size, forMediaPath: path)
+            cacheFileSize: { [fileSizeCache] size, path in
+                fileSizeCache.store(size, forMediaPath: path)
             },
             visitedDirectories: &visitedDirectories,
             results: &results
@@ -520,18 +519,15 @@ public final class NFSClient: @unchecked Sendable {
             offset: offset,
             maxLength: maxLength
         )
-        cacheFileSize(result.totalSize, forMediaPath: endpoint.url.mediaPath)
+        fileSizeCache.store(result.totalSize, forMediaPath: endpoint.url.mediaPath)
         return result
     }
 
     public func statFileSize(for url: URL) throws -> UInt64 {
         let canonical = url.mediaPath
-        lock.lock()
-        if let cached = cachedFileSizes[canonical] {
-            lock.unlock()
+        if let cached = fileSizeCache.size(forMediaPath: canonical) {
             return cached
         }
-        lock.unlock()
 
         let endpoint = resolveEndpoint(for: canonical)
         guard !endpoint.host.isEmpty, !endpoint.relativePath.isEmpty else {
@@ -545,7 +541,7 @@ public final class NFSClient: @unchecked Sendable {
             throw NFSError.notADirectory
         }
         let size = UInt64(max(0, st.fileSize))
-        cacheFileSize(size, forMediaPath: canonical)
+        fileSizeCache.store(size, forMediaPath: canonical)
         return size
     }
 
@@ -554,18 +550,7 @@ public final class NFSClient: @unchecked Sendable {
         peerPathInSameDirectory peerPath: String? = nil
     ) throws -> Bool {
         let endpoint = resolveEndpoint(for: directoryPath, peerPathInSameDirectory: peerPath)
-        guard !endpoint.host.isEmpty, !endpoint.relativePath.isEmpty else {
-            return false
-        }
-        do {
-            let st = try activeBackend.stat(
-                host: endpoint.host,
-                relativePath: endpoint.relativePath
-            )
-            return st.isDirectory
-        } catch NFSError.directoryNotFound, NFSError.notADirectory {
-            return false
-        }
+        return try statExists(.directory, endpoint: endpoint)
     }
 
     public func fileExists(
@@ -573,18 +558,7 @@ public final class NFSClient: @unchecked Sendable {
         peerPathInSameDirectory peerPath: String? = nil
     ) throws -> Bool {
         let endpoint = resolveEndpoint(for: filePath, peerPathInSameDirectory: peerPath)
-        guard !endpoint.host.isEmpty, !endpoint.relativePath.isEmpty else {
-            return false
-        }
-        do {
-            let st = try activeBackend.stat(
-                host: endpoint.host,
-                relativePath: endpoint.relativePath
-            )
-            return !st.isDirectory
-        } catch NFSError.directoryNotFound, NFSError.notADirectory {
-            return false
-        }
+        return try statExists(.file, endpoint: endpoint)
     }
 
     public func resourceExists(
@@ -592,40 +566,47 @@ public final class NFSClient: @unchecked Sendable {
         peerPathInSameDirectory peerPath: String? = nil
     ) throws -> Bool {
         let endpoint = resolveEndpoint(for: targetPath, peerPathInSameDirectory: peerPath)
-        guard !endpoint.host.isEmpty, !endpoint.relativePath.isEmpty else {
-            return false
-        }
-        do {
-            _ = try activeBackend.stat(
-                host: endpoint.host,
-                relativePath: endpoint.relativePath
-            )
-            return true
-        } catch NFSError.directoryNotFound {
-            return false
-        }
+        return try statExists(.any, endpoint: endpoint)
+    }
+
+    private func statExists(
+        _ target: RemoteStatProbe.Target,
+        endpoint: ResolvedEndpoint
+    ) throws -> Bool {
+        let validEndpoint = !endpoint.host.isEmpty && !endpoint.relativePath.isEmpty
+        return try RemoteStatProbe.exists(
+            target,
+            isValidEndpoint: validEndpoint,
+            isMissingError: { error in
+                switch error {
+                case NFSError.directoryNotFound:
+                    return true
+                case NFSError.notADirectory:
+                    return target != .any
+                default:
+                    return false
+                }
+            },
+            stat: {
+                try activeBackend.stat(
+                    host: endpoint.host,
+                    relativePath: endpoint.relativePath
+                )
+            }
+        )
     }
 
     public func listDirectoryItemsInParent(of childPath: String) throws -> [String: Bool]? {
-        let parentPath = LibraryRenamer.parentPath(of: childPath)
-        guard parentPath != childPath else {
-            return nil
+        try RemoteDirectoryListingHelper.parentDirectoryItems(of: childPath) { parentPath in
+            let endpoint = resolveEndpoint(for: parentPath, peerPathInSameDirectory: childPath)
+            guard !endpoint.host.isEmpty, !endpoint.relativePath.isEmpty else {
+                return nil
+            }
+            return try activeBackend.listDirectory(
+                host: endpoint.host,
+                relativePath: endpoint.relativePath
+            )
         }
-        let endpoint = resolveEndpoint(for: parentPath, peerPathInSameDirectory: childPath)
-        guard !endpoint.host.isEmpty, !endpoint.relativePath.isEmpty else {
-            return nil
-        }
-        let entries = try activeBackend.listDirectory(
-            host: endpoint.host,
-            relativePath: endpoint.relativePath
-        )
-        var items: [String: Bool] = [:]
-        for entry in entries {
-            let name = entry.name.precomposedStringWithCanonicalMapping
-            guard !name.isEmpty else { continue }
-            items[name] = entry.isDirectory
-        }
-        return items
     }
 
     public func moveItem(
@@ -645,11 +626,7 @@ public final class NFSClient: @unchecked Sendable {
             oldRelativePath: source.relativePath,
             newRelativePath: destination.relativePath
         )
-        lock.lock()
-        if let size = cachedFileSizes.removeValue(forKey: source.url.mediaPath) {
-            cachedFileSizes[destination.url.mediaPath] = size
-        }
-        lock.unlock()
+        fileSizeCache.moveEntry(from: source.url.mediaPath, to: destination.url.mediaPath)
     }
 
     public func streamRange(
@@ -672,36 +649,15 @@ public final class NFSClient: @unchecked Sendable {
     }
 
     public func resolvePlayableInput(for url: URL) -> WebDAVPlayableInput {
-        guard url.isNFSURL else {
-            return WebDAVPlayableInput(url: url.path, httpHeaders: nil)
-        }
-        if let streamURL = RemoteMediaStreamServer.shared.registerAndResolveHTTPURL(
+        RemoteMediaStreamServer.shared.resolveLoopbackPlayableInput(
             for: url,
             routePrefix: "nfs",
-            registration: .init(
-                statFileSize: { [self] in
-                    try self.statFileSize(for: url)
-                },
-                streamRange: { [self] fd, rangeHeader in
-                    RemoteMediaStreamServer.streamContinuousRange(
-                        fd: fd,
-                        rangeHeader: rangeHeader,
-                        statFileSize: { try self.statFileSize(for: url) },
-                        streamBody: { offset, maxLength, writeChunk in
-                            try self.streamRange(
-                                from: url,
-                                offset: offset,
-                                maxLength: maxLength,
-                                writeChunk: writeChunk
-                            )
-                        }
-                    )
-                }
-            )
-        ) {
-            return WebDAVPlayableInput(url: streamURL, httpHeaders: nil)
-        }
-        return WebDAVPlayableInput(url: url.mediaPath, httpHeaders: nil)
+            matchesScheme: url.isNFSURL,
+            statFileSize: { [self] in try self.statFileSize(for: url) },
+            streamRange: { [self] offset, maxLength, writeChunk in
+                try self.streamRange(from: url, offset: offset, maxLength: maxLength, writeChunk: writeChunk)
+            }
+        )
     }
 
     // MARK: - Internal Helpers
@@ -736,12 +692,6 @@ public final class NFSClient: @unchecked Sendable {
         )
     }
 
-    private func cacheFileSize(_ size: UInt64, forMediaPath mediaPath: String) {
-        lock.lock()
-        cachedFileSizes[mediaPath] = size
-        lock.unlock()
-    }
-
     private func listBrowserItems(
         at directoryURL: URL,
         config _: NFSRootConfig
@@ -751,21 +701,20 @@ public final class NFSClient: @unchecked Sendable {
         }
         let relativePath = NFSAddress.relativePath(for: directoryURL)
         let backend = activeBackend
+        let appendChild: (URL, String) -> URL = { dirURL, name in
+            RemoteAddressParser.appendingChildComponent(name, to: dirURL) {
+                NFSAddress.parseURL(from: $0)
+            }
+        }
 
         if relativePath.isEmpty {
             let exports = try backend.listExports(host: host)
-            var foldersByPath: [String: WebDAVBrowserItem] = [:]
-            for rawExport in exports {
-                try Task.checkCancellation()
-                let cleaned = NativeNFSBackend.cleanRelativePath(rawExport).precomposedStringWithCanonicalMapping
-                if cleaned.isEmpty || cleaned.hasPrefix(".") {
-                    continue
-                }
-                let exportURL = Self.appendingChildComponent(cleaned, to: directoryURL)
-                let item = WebDAVBrowserItem(url: exportURL, name: cleaned, kind: .folder)
-                foldersByPath[item.id] = item
-            }
-            return RemoteDirectoryListingHelper.sortBrowserItems(folders: Array(foldersByPath.values), files: [])
+            return try RemoteDirectoryListingHelper.buildRootFolderBrowserItems(
+                names: exports,
+                directoryURL: directoryURL,
+                normalizeName: { NativeNFSBackend.cleanRelativePath($0).precomposedStringWithCanonicalMapping },
+                appendChild: appendChild
+            )
         }
 
         let entries = try backend.listDirectory(
@@ -776,21 +725,10 @@ public final class NFSClient: @unchecked Sendable {
         return try RemoteDirectoryListingHelper.buildBrowserItems(
             entries: entries,
             directoryURL: directoryURL,
-            appendChild: { dirURL, name in
-                Self.appendingChildComponent(name, to: dirURL)
-            },
-            cacheFileSize: { [weak self] size, path in
-                self?.cacheFileSize(size, forMediaPath: path)
+            appendChild: appendChild,
+            cacheFileSize: { [fileSizeCache] size, path in
+                fileSizeCache.store(size, forMediaPath: path)
             }
         )
-    }
-
-    private static func appendingChildComponent(
-        _ name: String,
-        to directoryURL: URL
-    ) -> URL {
-        let baseMediaPath = directoryURL.mediaPath
-        let combined = baseMediaPath.hasSuffix("/") ? "\(baseMediaPath)\(name)" : "\(baseMediaPath)/\(name)"
-        return NFSAddress.parseURL(from: combined) ?? directoryURL.appendingPathComponent(name)
     }
 }

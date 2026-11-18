@@ -78,10 +78,6 @@ public struct FTPRootConfig: RemoteRootConfigurable, Codable, Equatable, Sendabl
         self.password = password
     }
 
-    public var rootURL: URL {
-        URL.fromMediaPath(rootPath)
-    }
-
     public func scopedConfig(for folderURL: URL) -> FTPRootConfig {
         let canonicalFolder = (FTPAddress.parseURL(from: folderURL.mediaPath, portOverride: port) ?? folderURL.standardizedMediaURL).mediaPath
         let resolvedURL = URL.fromMediaPath(canonicalFolder)
@@ -143,7 +139,7 @@ public enum FTPAddress {
     }
 }
 
-public final class FTPConfigurationStore: @unchecked Sendable {
+public final class FTPConfigurationStore: RemoteRootConfigurationStoreProtocol, @unchecked Sendable {
     public static let shared = FTPConfigurationStore()
 
     private let store: RemoteRootConfigStore<FTPRootConfig>
@@ -168,6 +164,8 @@ public final class FTPConfigurationStore: @unchecked Sendable {
     public func rewriteFolderPathPrefix(from oldPath: String, to newPath: String) {
         store.rewriteFolderPathPrefix(from: oldPath, to: newPath)
     }
+    func configuredDisplayName(for url: URL) -> String? { store.configuredDisplayName(for: url) }
+    func configuredAddress(for url: URL) -> String? { store.configuredAddress(for: url) }
 }
 
 public typealias FTPDirectoryEntry = RemoteDirectoryEntry
@@ -474,13 +472,12 @@ public final class NativeFTPBackend: FTPBackendProtocol, @unchecked Sendable {
     }
 }
 
-public final class FTPClient: @unchecked Sendable {
+public final class FTPClient: RemoteProtocolClient, @unchecked Sendable {
     public static let shared = FTPClient()
 
     private let configurationStore: FTPConfigurationStore
-    private let lock = NSLock()
     private let customBackend: (any FTPBackendProtocol)?
-    private var cachedFileSizes: [String: UInt64] = [:]
+    private let fileSizeCache = RemoteFileSizeCache()
 
     public init(
         configurationStore: FTPConfigurationStore = .shared,
@@ -565,7 +562,9 @@ public final class FTPClient: @unchecked Sendable {
             directoryURL: endpoint.url,
             relativePath: endpoint.relativePath,
             appendChild: { dirURL, name in
-                Self.appendingChildComponent(name, to: dirURL, port: port)
+                RemoteAddressParser.appendingChildComponent(name, to: dirURL) {
+                    FTPAddress.parseURL(from: $0, portOverride: port)
+                }
             },
             listEntries: { relPath in
                 try backend.listDirectory(
@@ -576,8 +575,8 @@ public final class FTPClient: @unchecked Sendable {
                     password: endpoint.config.password
                 )
             },
-            cacheFileSize: { [weak self] size, path in
-                self?.cacheFileSize(size, forMediaPath: path)
+            cacheFileSize: { [fileSizeCache] size, path in
+                fileSizeCache.store(size, forMediaPath: path)
             },
             visitedDirectories: &visitedDirectories,
             results: &results
@@ -612,18 +611,15 @@ public final class FTPClient: @unchecked Sendable {
             username: endpoint.config.username,
             password: endpoint.config.password
         )
-        cacheFileSize(result.totalSize, forMediaPath: endpoint.url.mediaPath)
+        fileSizeCache.store(result.totalSize, forMediaPath: endpoint.url.mediaPath)
         return result
     }
 
     public func statFileSize(for url: URL) throws -> UInt64 {
         let canonical = url.mediaPath
-        lock.lock()
-        if let cached = cachedFileSizes[canonical] {
-            lock.unlock()
+        if let cached = fileSizeCache.size(forMediaPath: canonical) {
             return cached
         }
-        lock.unlock()
 
         let endpoint = resolveEndpoint(for: canonical)
         guard !endpoint.host.isEmpty, !endpoint.relativePath.isEmpty else {
@@ -640,7 +636,7 @@ public final class FTPClient: @unchecked Sendable {
             throw FTPError.notADirectory
         }
         let size = UInt64(max(0, st.fileSize))
-        cacheFileSize(size, forMediaPath: canonical)
+        fileSizeCache.store(size, forMediaPath: canonical)
         return size
     }
 
@@ -649,21 +645,7 @@ public final class FTPClient: @unchecked Sendable {
         peerPathInSameDirectory peerPath: String? = nil
     ) throws -> Bool {
         let endpoint = resolveEndpoint(for: directoryPath, peerPathInSameDirectory: peerPath)
-        guard !endpoint.host.isEmpty else {
-            return false
-        }
-        do {
-            let st = try activeBackend.stat(
-                host: endpoint.host,
-                port: endpoint.port,
-                relativePath: endpoint.relativePath,
-                username: endpoint.config.username,
-                password: endpoint.config.password
-            )
-            return st.isDirectory
-        } catch FTPError.directoryNotFound, FTPError.notADirectory {
-            return false
-        }
+        return try statExists(.directory, endpoint: endpoint)
     }
 
     public func fileExists(
@@ -671,21 +653,7 @@ public final class FTPClient: @unchecked Sendable {
         peerPathInSameDirectory peerPath: String? = nil
     ) throws -> Bool {
         let endpoint = resolveEndpoint(for: filePath, peerPathInSameDirectory: peerPath)
-        guard !endpoint.host.isEmpty, !endpoint.relativePath.isEmpty else {
-            return false
-        }
-        do {
-            let st = try activeBackend.stat(
-                host: endpoint.host,
-                port: endpoint.port,
-                relativePath: endpoint.relativePath,
-                username: endpoint.config.username,
-                password: endpoint.config.password
-            )
-            return !st.isDirectory
-        } catch FTPError.directoryNotFound, FTPError.notADirectory {
-            return false
-        }
+        return try statExists(.file, endpoint: endpoint, requiresRelativePath: true)
     }
 
     public func resourceExists(
@@ -693,46 +661,55 @@ public final class FTPClient: @unchecked Sendable {
         peerPathInSameDirectory peerPath: String? = nil
     ) throws -> Bool {
         let endpoint = resolveEndpoint(for: targetPath, peerPathInSameDirectory: peerPath)
-        guard !endpoint.host.isEmpty else {
-            return false
-        }
-        do {
-            _ = try activeBackend.stat(
+        return try statExists(.any, endpoint: endpoint)
+    }
+
+    private func statExists(
+        _ target: RemoteStatProbe.Target,
+        endpoint: ResolvedEndpoint,
+        requiresRelativePath: Bool = false
+    ) throws -> Bool {
+        let validEndpoint = !endpoint.host.isEmpty
+            && (!requiresRelativePath || !endpoint.relativePath.isEmpty)
+        return try RemoteStatProbe.exists(
+            target,
+            isValidEndpoint: validEndpoint,
+            isMissingError: { error in
+                switch error {
+                case FTPError.directoryNotFound:
+                    return true
+                case FTPError.notADirectory:
+                    return target != .any
+                default:
+                    return false
+                }
+            },
+            stat: {
+                try activeBackend.stat(
+                    host: endpoint.host,
+                    port: endpoint.port,
+                    relativePath: endpoint.relativePath,
+                    username: endpoint.config.username,
+                    password: endpoint.config.password
+                )
+            }
+        )
+    }
+
+    public func listDirectoryItemsInParent(of childPath: String) throws -> [String: Bool]? {
+        try RemoteDirectoryListingHelper.parentDirectoryItems(of: childPath) { parentPath in
+            let endpoint = resolveEndpoint(for: parentPath, peerPathInSameDirectory: childPath)
+            guard !endpoint.host.isEmpty else {
+                return nil
+            }
+            return try activeBackend.listDirectory(
                 host: endpoint.host,
                 port: endpoint.port,
                 relativePath: endpoint.relativePath,
                 username: endpoint.config.username,
                 password: endpoint.config.password
             )
-            return true
-        } catch FTPError.directoryNotFound {
-            return false
         }
-    }
-
-    public func listDirectoryItemsInParent(of childPath: String) throws -> [String: Bool]? {
-        let parentPath = LibraryRenamer.parentPath(of: childPath)
-        guard parentPath != childPath else {
-            return nil
-        }
-        let endpoint = resolveEndpoint(for: parentPath, peerPathInSameDirectory: childPath)
-        guard !endpoint.host.isEmpty else {
-            return nil
-        }
-        let entries = try activeBackend.listDirectory(
-            host: endpoint.host,
-            port: endpoint.port,
-            relativePath: endpoint.relativePath,
-            username: endpoint.config.username,
-            password: endpoint.config.password
-        )
-        var items: [String: Bool] = [:]
-        for entry in entries {
-            let name = entry.name.precomposedStringWithCanonicalMapping
-            guard !name.isEmpty else { continue }
-            items[name] = entry.isDirectory
-        }
-        return items
     }
 
     public func moveItem(
@@ -755,11 +732,7 @@ public final class FTPClient: @unchecked Sendable {
             username: source.config.username,
             password: source.config.password
         )
-        lock.lock()
-        if let size = cachedFileSizes.removeValue(forKey: source.url.mediaPath) {
-            cachedFileSizes[destination.url.mediaPath] = size
-        }
-        lock.unlock()
+        fileSizeCache.moveEntry(from: source.url.mediaPath, to: destination.url.mediaPath)
     }
 
     public func streamRange(
@@ -785,36 +758,15 @@ public final class FTPClient: @unchecked Sendable {
     }
 
     public func resolvePlayableInput(for url: URL) -> WebDAVPlayableInput {
-        guard url.isFTPURL else {
-            return WebDAVPlayableInput(url: url.path, httpHeaders: nil)
-        }
-        if let streamURL = RemoteMediaStreamServer.shared.registerAndResolveHTTPURL(
+        RemoteMediaStreamServer.shared.resolveLoopbackPlayableInput(
             for: url,
             routePrefix: "ftp",
-            registration: .init(
-                statFileSize: { [self] in
-                    try self.statFileSize(for: url)
-                },
-                streamRange: { [self] fd, rangeHeader in
-                    RemoteMediaStreamServer.streamContinuousRange(
-                        fd: fd,
-                        rangeHeader: rangeHeader,
-                        statFileSize: { try self.statFileSize(for: url) },
-                        streamBody: { offset, maxLength, writeChunk in
-                            try self.streamRange(
-                                from: url,
-                                offset: offset,
-                                maxLength: maxLength,
-                                writeChunk: writeChunk
-                            )
-                        }
-                    )
-                }
-            )
-        ) {
-            return WebDAVPlayableInput(url: streamURL, httpHeaders: nil)
-        }
-        return WebDAVPlayableInput(url: url.mediaPath, httpHeaders: nil)
+            matchesScheme: url.isFTPURL,
+            statFileSize: { [self] in try self.statFileSize(for: url) },
+            streamRange: { [self] offset, maxLength, writeChunk in
+                try self.streamRange(from: url, offset: offset, maxLength: maxLength, writeChunk: writeChunk)
+            }
+        )
     }
 
     // MARK: - Internal Helpers
@@ -855,12 +807,6 @@ public final class FTPClient: @unchecked Sendable {
         )
     }
 
-    private func cacheFileSize(_ size: UInt64, forMediaPath mediaPath: String) {
-        lock.lock()
-        cachedFileSizes[mediaPath] = size
-        lock.unlock()
-    }
-
     private func listBrowserItems(
         at directoryURL: URL,
         config: FTPRootConfig
@@ -882,21 +828,13 @@ public final class FTPClient: @unchecked Sendable {
             entries: entries,
             directoryURL: directoryURL,
             appendChild: { dirURL, name in
-                Self.appendingChildComponent(name, to: dirURL, port: port)
+                RemoteAddressParser.appendingChildComponent(name, to: dirURL) {
+                    FTPAddress.parseURL(from: $0, portOverride: port)
+                }
             },
-            cacheFileSize: { [weak self] size, path in
-                self?.cacheFileSize(size, forMediaPath: path)
+            cacheFileSize: { [fileSizeCache] size, path in
+                fileSizeCache.store(size, forMediaPath: path)
             }
         )
-    }
-
-    private static func appendingChildComponent(
-        _ name: String,
-        to directoryURL: URL,
-        port: Int
-    ) -> URL {
-        let baseMediaPath = directoryURL.mediaPath
-        let combined = baseMediaPath.hasSuffix("/") ? "\(baseMediaPath)\(name)" : "\(baseMediaPath)/\(name)"
-        return FTPAddress.parseURL(from: combined, portOverride: port) ?? directoryURL.appendingPathComponent(name)
     }
 }

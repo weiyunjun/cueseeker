@@ -2,53 +2,60 @@ import SwiftUI
 import CueSeekerCore
 
 @MainActor
-final class SMBFolderDialogSession: RemoteFolderDialogSessionProtocol {
-    typealias Config = SMBRootConfig
-
-    let id = UUID()
-    @Published var step: Step = .connection
-    @Published var address: String = "" {
-        didSet {
-            let decoded = SMBAddress.decodedDisplayAddress(address)
-            if address != decoded {
-                address = decoded
-            }
-        }
-    }
+final class SMBFolderDialogSession: RemoteFolderDialogSession<SMBRootConfig> {
     @Published var port: String = SMBAddress.defaultPortString
     @Published var username: String = ""
     @Published var password: String = ""
-    @Published var validationMessage: String? = nil
-    var validationMessageKey: String? = nil
-    @Published var isSubmitting: Bool = false
 
-    @Published var baseConfig: SMBRootConfig? = nil
-    @Published var breadcrumbNodes: [BreadcrumbNode] = []
-    @Published var items: [WebDAVBrowserItem] = []
-    @Published var selectedFolderPaths: Set<String> = []
-    @Published var existingRootFolders: [URL] = []
-    @Published var isLoadingDirectory: Bool = false
-    @Published var directoryErrorMessage: String? = nil
+    override var protocolKind: RemoteMediaProtocol { .smb }
 
-    var validationTask: Task<Void, Never>?
-    var directoryTask: Task<Void, Never>?
+    override var connectionAccessibilityTargets: [WorkbenchDialogAccessibilityTarget] {
+        [.remoteAddressField, .remotePortField, .remoteUsernameField, .remotePasswordField]
+    }
 
-    var isAtHostRoot: Bool {
+    override var isAtHostRoot: Bool {
         guard let currentDirectoryURL else { return false }
         return SMBAddress.isHostRoot(currentDirectoryURL)
+    }
+
+    override func makeConnector(
+        using router: RemoteMediaRouter
+    ) -> (@Sendable () async throws -> RemoteFolderConnectResult)? {
+        let trimmedUsername = username.trimmingCharacters(in: .whitespacesAndNewlines)
+        let password = password
+        let client = router.smbClient
+        return validateHostPortAndBuildConnector(
+            errorPrefix: "smb",
+            rawPort: port,
+            parseURL: { SMBAddress.parseURL(from: $0, portOverride: $1) },
+            connect: { rawAddress, rawPort in
+                try await client.connectAndBrowseDirectory(
+                    address: rawAddress,
+                    port: rawPort,
+                    username: trimmedUsername,
+                    password: password
+                )
+            }
+        )
+    }
+
+    override func browseDirectory(
+        at folderURL: URL,
+        using router: RemoteMediaRouter
+    ) async throws -> [WebDAVBrowserItem] {
+        guard let baseConfig else { return [] }
+        return try await router.smbClient.browseDirectory(at: folderURL, baseConfig: baseConfig)
+    }
+
+    override func saveScopedConfigs(for folders: [URL], using router: RemoteMediaRouter) {
+        saveScopedConfigs(for: folders) { router.smbConfigurationStore.save($0) }
     }
 }
 
 struct SMBFolderDialog: View {
     private static let dialogStyle = RemoteFolderDialogStyle(
-        titleKey: "smb.dialog.title",
-        connectTitleKey: "smb.connect",
-        emptyFolderItemsKey: "smb.empty_folder_items",
-        folderIcon: .folderSmb,
-        connectAccessibilityID: "smb-connect",
-        backAccessibilityID: "smb-back",
-        addAccessibilityID: "smb-add",
-        browserFallbackID: "smb-browser"
+        schemePrefix: "smb",
+        folderIcon: .folderSmb
     )
 
     @ObservedObject var session: SMBFolderDialogSession

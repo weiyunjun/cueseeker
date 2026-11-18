@@ -840,17 +840,8 @@ extension AppCoordinator {
         if library.fileDetailSession != nil {
             return .fileDetail
         }
-        if library.nfsDialogSession != nil {
-            return .nfs
-        }
-        if library.ftpDialogSession != nil {
-            return .ftp
-        }
-        if library.smbDialogSession != nil {
-            return .smb
-        }
-        if library.webdavDialogSession != nil {
-            return .webdav
+        if let remoteSession = library.remoteFolderDialog.activeSession {
+            return remoteSession.accessibilityDialogID
         }
         if library.renameSession != nil {
             return .rename
@@ -878,17 +869,8 @@ extension AppCoordinator {
         case .rename:
             guard let session = library.renameSession else { return nil }
             return (ObjectIdentifier(session), session.objectWillChange.map { _ in () }.eraseToAnyPublisher())
-        case .webdav:
-            guard let session = library.webdavDialogSession else { return nil }
-            return (ObjectIdentifier(session), session.objectWillChange.map { _ in () }.eraseToAnyPublisher())
-        case .smb:
-            guard let session = library.smbDialogSession else { return nil }
-            return (ObjectIdentifier(session), session.objectWillChange.map { _ in () }.eraseToAnyPublisher())
-        case .ftp:
-            guard let session = library.ftpDialogSession else { return nil }
-            return (ObjectIdentifier(session), session.objectWillChange.map { _ in () }.eraseToAnyPublisher())
-        case .nfs:
-            guard let session = library.nfsDialogSession else { return nil }
+        case .webdav, .smb, .ftp, .nfs:
+            guard let session = library.remoteFolderDialog.activeSession else { return nil }
             return (ObjectIdentifier(session), session.objectWillChange.map { _ in () }.eraseToAnyPublisher())
         case .ankiExport:
             guard let session = tasks.ankiExportSession else { return nil }
@@ -958,32 +940,11 @@ extension AppCoordinator {
                 .renameConfirm
             ]
 
-        case .webdav:
-            guard let session = library.webdavDialogSession else { return [] }
+        case .webdav, .smb, .ftp, .nfs:
+            guard let session = library.remoteFolderDialog.activeSession else { return [] }
             return remoteFolderDialogAccessibilityTargets(
                 session: session,
-                connectionFieldTargets: [.remoteAddressField, .remoteUsernameField, .remotePasswordField]
-            )
-
-        case .smb:
-            guard let session = library.smbDialogSession else { return [] }
-            return remoteFolderDialogAccessibilityTargets(
-                session: session,
-                connectionFieldTargets: [.remoteAddressField, .remotePortField, .remoteUsernameField, .remotePasswordField]
-            )
-
-        case .ftp:
-            guard let session = library.ftpDialogSession else { return [] }
-            return remoteFolderDialogAccessibilityTargets(
-                session: session,
-                connectionFieldTargets: [.remoteAddressField, .remotePortField, .remoteUsernameField, .remotePasswordField]
-            )
-
-        case .nfs:
-            guard let session = library.nfsDialogSession else { return [] }
-            return remoteFolderDialogAccessibilityTargets(
-                session: session,
-                connectionFieldTargets: [.remoteAddressField]
+                connectionFieldTargets: session.connectionAccessibilityTargets
             )
 
         case .ankiExport:
@@ -1063,8 +1024,8 @@ extension AppCoordinator {
         }
     }
 
-    private func remoteFolderDialogAccessibilityTargets<Session: RemoteFolderDialogSessionProtocol>(
-        session: Session,
+    private func remoteFolderDialogAccessibilityTargets(
+        session: RemoteFolderDialogSessionBase,
         connectionFieldTargets: [WorkbenchDialogAccessibilityTarget]
     ) -> [WorkbenchDialogAccessibilityTarget] {
         var targets: [WorkbenchDialogAccessibilityTarget] = [.dialogCloseButton]
@@ -1408,17 +1369,8 @@ extension AppCoordinator {
         case .fileDetail:
             closeFileDetailDialog()
             return true
-        case .nfs:
-            closeNFSFolderDialog()
-            return true
-        case .ftp:
-            closeFTPFolderDialog()
-            return true
-        case .smb:
-            closeSMBFolderDialog()
-            return true
-        case .webdav:
-            closeWebDAVFolderDialog()
+        case .nfs, .ftp, .smb, .webdav:
+            closeRemoteFolderDialog()
             return true
         case .rename:
             closeRenameDialog()
@@ -1537,150 +1489,55 @@ extension AppCoordinator {
             return closeTopmostDialogFromAccessibility()
 
         case .remoteConnect, .remoteAdd:
-            switch dialogID {
-            case .webdav:
-                guard let session = library.webdavDialogSession else { return false }
-                confirmWebDAVFolderDialog(session)
-                return true
-            case .smb:
-                guard let session = library.smbDialogSession else { return false }
-                confirmSMBFolderDialog(session)
-                return true
-            case .ftp:
-                guard let session = library.ftpDialogSession else { return false }
-                confirmFTPFolderDialog(session)
-                return true
-            case .nfs:
-                guard let session = library.nfsDialogSession else { return false }
-                confirmNFSFolderDialog(session)
-                return true
-            default:
+            guard let session = library.remoteFolderDialog.activeSession,
+                  session.accessibilityDialogID == dialogID
+            else {
                 return false
             }
+            confirmRemoteFolderDialog(session)
+            return true
 
         case .remoteBack:
-            switch dialogID {
-            case .webdav:
-                guard let session = library.webdavDialogSession else { return false }
-                navigateBackInWebDAVFolderDialog(session)
-                return true
-            case .smb:
-                guard let session = library.smbDialogSession else { return false }
-                navigateBackInSMBFolderDialog(session)
-                return true
-            case .ftp:
-                guard let session = library.ftpDialogSession else { return false }
-                navigateBackInFTPFolderDialog(session)
-                return true
-            case .nfs:
-                guard let session = library.nfsDialogSession else { return false }
-                navigateBackInNFSFolderDialog(session)
-                return true
-            default:
+            guard let session = library.remoteFolderDialog.activeSession,
+                  session.accessibilityDialogID == dialogID
+            else {
                 return false
             }
+            navigateBackInRemoteFolderDialog(session)
+            return true
 
         case .remoteBreadcrumb(let nodeID):
-            switch dialogID {
-            case .webdav:
-                guard let session = library.webdavDialogSession,
-                      let node = session.breadcrumbNodes.dropLast().first(where: { $0.id == nodeID })
-                else { return false }
-                navigateWebDAVBreadcrumb(to: node, in: session)
-                return true
-            case .smb:
-                guard let session = library.smbDialogSession,
-                      let node = session.breadcrumbNodes.dropLast().first(where: { $0.id == nodeID })
-                else { return false }
-                navigateSMBBreadcrumb(to: node, in: session)
-                return true
-            case .ftp:
-                guard let session = library.ftpDialogSession,
-                      let node = session.breadcrumbNodes.dropLast().first(where: { $0.id == nodeID })
-                else { return false }
-                navigateFTPBreadcrumb(to: node, in: session)
-                return true
-            case .nfs:
-                guard let session = library.nfsDialogSession,
-                      let node = session.breadcrumbNodes.dropLast().first(where: { $0.id == nodeID })
-                else { return false }
-                navigateNFSBreadcrumb(to: node, in: session)
-                return true
-            default:
+            guard let session = library.remoteFolderDialog.activeSession,
+                  session.accessibilityDialogID == dialogID,
+                  let node = session.breadcrumbNodes.dropLast().first(where: { $0.id == nodeID })
+            else {
                 return false
             }
+            navigateRemoteBreadcrumb(to: node, in: session)
+            return true
 
         case .remoteFolderCard(let itemID):
-            switch dialogID {
-            case .webdav:
-                guard let session = library.webdavDialogSession,
-                      let item = session.items.first(where: { $0.id == itemID }),
-                      item.kind == .folder,
-                      !session.isFolderItemDisabled(item)
-                else { return false }
-                session.toggleFolderSelection(item)
-                return true
-            case .smb:
-                guard let session = library.smbDialogSession,
-                      let item = session.items.first(where: { $0.id == itemID }),
-                      item.kind == .folder,
-                      !session.isFolderItemDisabled(item)
-                else { return false }
-                session.toggleFolderSelection(item)
-                return true
-            case .ftp:
-                guard let session = library.ftpDialogSession,
-                      let item = session.items.first(where: { $0.id == itemID }),
-                      item.kind == .folder,
-                      !session.isFolderItemDisabled(item)
-                else { return false }
-                session.toggleFolderSelection(item)
-                return true
-            case .nfs:
-                guard let session = library.nfsDialogSession,
-                      let item = session.items.first(where: { $0.id == itemID }),
-                      item.kind == .folder,
-                      !session.isFolderItemDisabled(item)
-                else { return false }
-                session.toggleFolderSelection(item)
-                return true
-            default:
+            guard let session = library.remoteFolderDialog.activeSession,
+                  session.accessibilityDialogID == dialogID,
+                  let item = session.items.first(where: { $0.id == itemID }),
+                  item.kind == .folder,
+                  !session.isFolderItemDisabled(item)
+            else {
                 return false
             }
+            session.toggleFolderSelection(item)
+            return true
 
         case .remoteFolderEnterButton(let itemID):
-            switch dialogID {
-            case .webdav:
-                guard let session = library.webdavDialogSession,
-                      let item = session.items.first(where: { $0.id == itemID }),
-                      item.kind == .folder
-                else { return false }
-                openWebDAVSubfolder(item, in: session)
-                return true
-            case .smb:
-                guard let session = library.smbDialogSession,
-                      let item = session.items.first(where: { $0.id == itemID }),
-                      item.kind == .folder
-                else { return false }
-                openSMBBSubfolderIfAvailable(item, in: session)
-                return true
-            case .ftp:
-                guard let session = library.ftpDialogSession,
-                      let item = session.items.first(where: { $0.id == itemID }),
-                      item.kind == .folder
-                else { return false }
-                openFTPSubfolder(item, in: session)
-                return true
-            case .nfs:
-                guard let session = library.nfsDialogSession,
-                      let item = session.items.first(where: { $0.id == itemID }),
-                      item.kind == .folder
-                else { return false }
-                openNFSSubfolder(item, in: session)
-                return true
-            default:
+            guard let session = library.remoteFolderDialog.activeSession,
+                  session.accessibilityDialogID == dialogID,
+                  let item = session.items.first(where: { $0.id == itemID }),
+                  item.kind == .folder
+            else {
                 return false
             }
+            openRemoteSubfolder(item, in: session)
+            return true
 
         case .ankiAddFront:
             guard let trigger = workbenchAccessibility.onTriggerAnkiAddFront else {
@@ -1779,13 +1636,6 @@ extension AppCoordinator {
         case .taskCardActionButton(let cardID):
             return workbenchAccessibility.activateTaskCardAction(id: cardID)
         }
-    }
-
-    private func openSMBBSubfolderIfAvailable(
-        _ item: WebDAVBrowserItem,
-        in session: SMBFolderDialogSession
-    ) {
-        openSMBSubfolder(item, in: session)
     }
 
     func handleDialogKeyDown(_ event: NSEvent) -> Bool {

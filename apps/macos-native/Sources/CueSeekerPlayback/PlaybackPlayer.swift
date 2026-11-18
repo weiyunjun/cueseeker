@@ -246,7 +246,7 @@ public final class PlaybackPlayer: NSObject, @unchecked Sendable {
         nativePlayer.playbackRate = Float(storedSpeed)
         nativePlayer.audioTrackIndex = request.audioTrackIndex
         let resolveStart = CACurrentMediaTime()
-        let playableInput = WebDAVClient.shared.resolvePlayableInput(for: request.videoURL)
+        let playableInput = RemoteMediaRouter.shared.resolvePlayableInput(for: request.videoURL)
         let resolveElapsedMs = (CACurrentMediaTime() - resolveStart) * 1000.0
         pendingPresentation?.resolve302Milliseconds = resolveElapsedMs
         nativePlayer.httpHeaders = playableInput.httpHeaders

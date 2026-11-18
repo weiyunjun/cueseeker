@@ -172,15 +172,7 @@ public struct LibraryRenamePlan: Equatable, Sendable {
 /// both happen or neither does.
 public struct LibraryRenamer: Sendable {
     private let database: IndexingDatabase
-    private let webdavClient: WebDAVClient
-    private let webdavConfigurationStore: WebDAVConfigurationStore
-    private let webdavSubtitleCache: WebDAVSubtitleCache
-    private let smbClient: SMBClient
-    private let smbConfigurationStore: SMBConfigurationStore
-    private let ftpClient: FTPClient
-    private let ftpConfigurationStore: FTPConfigurationStore
-    private let nfsClient: NFSClient
-    private let nfsConfigurationStore: NFSConfigurationStore
+    private let remoteRouter: RemoteMediaRouter
 
     public init(
         database: IndexingDatabase,
@@ -195,15 +187,17 @@ public struct LibraryRenamer: Sendable {
         nfsConfigurationStore: NFSConfigurationStore = .shared
     ) {
         self.database = database
-        self.webdavClient = webdavClient
-        self.webdavConfigurationStore = webdavConfigurationStore
-        self.webdavSubtitleCache = webdavSubtitleCache
-        self.smbClient = smbClient
-        self.smbConfigurationStore = smbConfigurationStore
-        self.ftpClient = ftpClient
-        self.ftpConfigurationStore = ftpConfigurationStore
-        self.nfsClient = nfsClient
-        self.nfsConfigurationStore = nfsConfigurationStore
+        self.remoteRouter = RemoteMediaRouter(
+            webdavClient: webdavClient,
+            smbClient: smbClient,
+            ftpClient: ftpClient,
+            nfsClient: nfsClient,
+            webdavConfigurationStore: webdavConfigurationStore,
+            smbConfigurationStore: smbConfigurationStore,
+            ftpConfigurationStore: ftpConfigurationStore,
+            nfsConfigurationStore: nfsConfigurationStore,
+            subtitleCache: webdavSubtitleCache
+        )
     }
 
     // MARK: - Conflict check
@@ -228,20 +222,8 @@ public struct LibraryRenamer: Sendable {
     ) throws -> LibraryRenamePlan {
         let folderPath = path
         let newPath = Self.replacingLastPathComponent(of: folderPath, with: newName)
-        if folderPath.isWebDAVPath {
-            guard (try? webdavClient.directoryExists(at: folderPath)) == true else {
-                throw LibraryRenameConflict.filesChangedSinceIndex
-            }
-        } else if folderPath.isSMBPath {
-            guard (try? smbClient.directoryExists(at: folderPath)) == true else {
-                throw LibraryRenameConflict.filesChangedSinceIndex
-            }
-        } else if folderPath.isFTPPath {
-            guard (try? ftpClient.directoryExists(at: folderPath)) == true else {
-                throw LibraryRenameConflict.filesChangedSinceIndex
-            }
-        } else if folderPath.isNFSPath {
-            guard (try? nfsClient.directoryExists(at: folderPath)) == true else {
+        if folderPath.isRemoteMediaPath {
+            guard (try? remoteRouter.directoryExists(at: folderPath)) == true else {
                 throw LibraryRenameConflict.filesChangedSinceIndex
             }
         } else {
@@ -258,14 +240,8 @@ public struct LibraryRenamer: Sendable {
             throw LibraryRenameConflict.filesChangedSinceIndex
         }
 
-        if folderPath.isWebDAVPath {
-            try requireWebDAVDestinationFree(newPath: newPath, oldPath: folderPath, name: newName)
-        } else if folderPath.isSMBPath {
-            try requireSMBDestinationFree(newPath: newPath, oldPath: folderPath, name: newName)
-        } else if folderPath.isFTPPath {
-            try requireFTPDestinationFree(newPath: newPath, oldPath: folderPath, name: newName)
-        } else if folderPath.isNFSPath {
-            try requireNFSDestinationFree(newPath: newPath, oldPath: folderPath, name: newName)
+        if folderPath.isRemoteMediaPath {
+            try requireRemoteDestinationFree(newPath: newPath, oldPath: folderPath, name: newName)
         } else {
             let folderURL = URL(fileURLWithPath: folderPath)
             let newURL = URL(fileURLWithPath: newPath)
@@ -332,26 +308,8 @@ public struct LibraryRenamer: Sendable {
             let renamed = renamedNames[name] ?? name
             let oldFilePath = directoryPath + "/" + name
             let newFilePath = directoryPath + "/" + renamed
-            if directoryPath.isWebDAVPath {
-                try requireWebDAVDestinationFree(
-                    newPath: newFilePath,
-                    oldPath: oldFilePath,
-                    name: renamed
-                )
-            } else if directoryPath.isSMBPath {
-                try requireSMBDestinationFree(
-                    newPath: newFilePath,
-                    oldPath: oldFilePath,
-                    name: renamed
-                )
-            } else if directoryPath.isFTPPath {
-                try requireFTPDestinationFree(
-                    newPath: newFilePath,
-                    oldPath: oldFilePath,
-                    name: renamed
-                )
-            } else if directoryPath.isNFSPath {
-                try requireNFSDestinationFree(
+            if directoryPath.isRemoteMediaPath {
+                try requireRemoteDestinationFree(
                     newPath: newFilePath,
                     oldPath: oldFilePath,
                     name: renamed
@@ -388,20 +346,8 @@ public struct LibraryRenamer: Sendable {
 
     private func requireExistingFiles(_ records: [RenameFileRecord]) throws {
         for record in records {
-            if record.path.isWebDAVPath {
-                guard (try? webdavClient.fileExists(at: record.path)) == true else {
-                    throw LibraryRenameConflict.filesChangedSinceIndex
-                }
-            } else if record.path.isSMBPath {
-                guard (try? smbClient.fileExists(at: record.path)) == true else {
-                    throw LibraryRenameConflict.filesChangedSinceIndex
-                }
-            } else if record.path.isFTPPath {
-                guard (try? ftpClient.fileExists(at: record.path)) == true else {
-                    throw LibraryRenameConflict.filesChangedSinceIndex
-                }
-            } else if record.path.isNFSPath {
-                guard (try? nfsClient.fileExists(at: record.path)) == true else {
+            if record.path.isRemoteMediaPath {
+                guard (try? remoteRouter.fileExists(at: record.path)) == true else {
                     throw LibraryRenameConflict.filesChangedSinceIndex
                 }
             } else {
@@ -435,7 +381,7 @@ public struct LibraryRenamer: Sendable {
         }
     }
 
-    private func requireWebDAVDestinationFree(
+    private func requireRemoteDestinationFree(
         newPath: String,
         oldPath: String,
         name: String
@@ -445,7 +391,7 @@ public struct LibraryRenamer: Sendable {
         if normalizedNewName == normalizedOldName {
             return
         }
-        if let siblings = try? webdavClient.listDirectoryItemsInParent(of: oldPath) {
+        if let siblings = try? remoteRouter.listDirectoryItemsInParent(of: oldPath) {
             let collidesInListing = siblings.keys.contains { existing in
                 let normalizedExisting = existing.precomposedStringWithCanonicalMapping
                 return normalizedExisting == normalizedNewName && normalizedExisting != normalizedOldName
@@ -455,103 +401,7 @@ public struct LibraryRenamer: Sendable {
             }
         }
         if normalizedNewName.caseInsensitiveCompare(normalizedOldName) != .orderedSame {
-            let existsWithoutSlash = (try? webdavClient.resourceExists(
-                at: newPath,
-                peerPathInSameDirectory: oldPath,
-                addsTrailingSlash: false
-            )) == true
-            let existsWithSlash = (try? webdavClient.resourceExists(
-                at: newPath,
-                peerPathInSameDirectory: oldPath,
-                addsTrailingSlash: true
-            )) == true
-            if existsWithoutSlash || existsWithSlash {
-                throw LibraryRenameConflict.destinationExists(name: name)
-            }
-        }
-    }
-
-    private func requireSMBDestinationFree(
-        newPath: String,
-        oldPath: String,
-        name: String
-    ) throws {
-        let normalizedNewName = name.precomposedStringWithCanonicalMapping
-        let normalizedOldName = Self.lastPathComponent(of: oldPath).precomposedStringWithCanonicalMapping
-        if normalizedNewName == normalizedOldName {
-            return
-        }
-        if let siblings = try? smbClient.listDirectoryItemsInParent(of: oldPath) {
-            let collidesInListing = siblings.keys.contains { existing in
-                let normalizedExisting = existing.precomposedStringWithCanonicalMapping
-                return normalizedExisting == normalizedNewName && normalizedExisting != normalizedOldName
-            }
-            if collidesInListing {
-                throw LibraryRenameConflict.destinationExists(name: name)
-            }
-        }
-        if normalizedNewName.caseInsensitiveCompare(normalizedOldName) != .orderedSame {
-            let exists = (try? smbClient.resourceExists(
-                at: newPath,
-                peerPathInSameDirectory: oldPath
-            )) == true
-            if exists {
-                throw LibraryRenameConflict.destinationExists(name: name)
-            }
-        }
-    }
-
-    private func requireFTPDestinationFree(
-        newPath: String,
-        oldPath: String,
-        name: String
-    ) throws {
-        let normalizedNewName = name.precomposedStringWithCanonicalMapping
-        let normalizedOldName = Self.lastPathComponent(of: oldPath).precomposedStringWithCanonicalMapping
-        if normalizedNewName == normalizedOldName {
-            return
-        }
-        if let siblings = try? ftpClient.listDirectoryItemsInParent(of: oldPath) {
-            let collidesInListing = siblings.keys.contains { existing in
-                let normalizedExisting = existing.precomposedStringWithCanonicalMapping
-                return normalizedExisting == normalizedNewName && normalizedExisting != normalizedOldName
-            }
-            if collidesInListing {
-                throw LibraryRenameConflict.destinationExists(name: name)
-            }
-        }
-        if normalizedNewName.caseInsensitiveCompare(normalizedOldName) != .orderedSame {
-            let exists = (try? ftpClient.resourceExists(
-                at: newPath,
-                peerPathInSameDirectory: oldPath
-            )) == true
-            if exists {
-                throw LibraryRenameConflict.destinationExists(name: name)
-            }
-        }
-    }
-
-    private func requireNFSDestinationFree(
-        newPath: String,
-        oldPath: String,
-        name: String
-    ) throws {
-        let normalizedNewName = name.precomposedStringWithCanonicalMapping
-        let normalizedOldName = Self.lastPathComponent(of: oldPath).precomposedStringWithCanonicalMapping
-        if normalizedNewName == normalizedOldName {
-            return
-        }
-        if let siblings = try? nfsClient.listDirectoryItemsInParent(of: oldPath) {
-            let collidesInListing = siblings.keys.contains { existing in
-                let normalizedExisting = existing.precomposedStringWithCanonicalMapping
-                return normalizedExisting == normalizedNewName && normalizedExisting != normalizedOldName
-            }
-            if collidesInListing {
-                throw LibraryRenameConflict.destinationExists(name: name)
-            }
-        }
-        if normalizedNewName.caseInsensitiveCompare(normalizedOldName) != .orderedSame {
-            let exists = (try? nfsClient.resourceExists(
+            let exists = (try? remoteRouter.resourceExists(
                 at: newPath,
                 peerPathInSameDirectory: oldPath
             )) == true
@@ -688,26 +538,8 @@ public struct LibraryRenamer: Sendable {
         for step in plan.steps {
             if step.oldPath != step.newPath {
                 do {
-                    if step.oldPath.isWebDAVPath {
-                        try webdavClient.moveItem(
-                            fromPath: step.oldPath,
-                            toPath: step.newPath,
-                            isDirectory: isDirectoryRename
-                        )
-                    } else if step.oldPath.isSMBPath {
-                        try smbClient.moveItem(
-                            fromPath: step.oldPath,
-                            toPath: step.newPath,
-                            isDirectory: isDirectoryRename
-                        )
-                    } else if step.oldPath.isFTPPath {
-                        try ftpClient.moveItem(
-                            fromPath: step.oldPath,
-                            toPath: step.newPath,
-                            isDirectory: isDirectoryRename
-                        )
-                    } else if step.oldPath.isNFSPath {
-                        try nfsClient.moveItem(
+                    if step.oldPath.isRemoteMediaPath {
+                        try remoteRouter.moveItem(
                             fromPath: step.oldPath,
                             toPath: step.newPath,
                             isDirectory: isDirectoryRename
@@ -732,65 +564,27 @@ public struct LibraryRenamer: Sendable {
         }
 
         for subtitleMove in movedSubtitles where subtitleMove.oldPath.isRemoteMediaPath {
-            webdavSubtitleCache.moveCachedSubtitle(
+            remoteRouter.subtitleCache.moveCachedSubtitle(
                 from: URL.fromMediaPath(subtitleMove.oldPath),
                 to: URL.fromMediaPath(subtitleMove.newPath)
             )
         }
 
         if case .folder = plan.request {
-            for step in plan.steps {
-                if step.oldPath.isWebDAVPath {
-                    webdavConfigurationStore.rewriteFolderPathPrefix(
-                        from: step.oldPath,
-                        to: step.newPath
-                    )
-                } else if step.oldPath.isSMBPath {
-                    smbConfigurationStore.rewriteFolderPathPrefix(
-                        from: step.oldPath,
-                        to: step.newPath
-                    )
-                } else if step.oldPath.isFTPPath {
-                    ftpConfigurationStore.rewriteFolderPathPrefix(
-                        from: step.oldPath,
-                        to: step.newPath
-                    )
-                } else if step.oldPath.isNFSPath {
-                    nfsConfigurationStore.rewriteFolderPathPrefix(
-                        from: step.oldPath,
-                        to: step.newPath
-                    )
-                }
+            for step in plan.steps where step.oldPath.isRemoteMediaPath {
+                remoteRouter.rewriteFolderPathPrefix(from: step.oldPath, to: step.newPath)
             }
         }
 
         if plan.steps.contains(where: { $0.oldPath.isWebDAVPath }) {
-            webdavClient.clearResolvedPlayableCache()
+            remoteRouter.webdavClient.clearResolvedPlayableCache()
         }
     }
 
     private func restore(_ steps: [LibraryRenameStep], isDirectory: Bool) {
         for step in steps.reversed() where step.oldPath != step.newPath {
-            if step.newPath.isWebDAVPath {
-                try? webdavClient.moveItem(
-                    fromPath: step.newPath,
-                    toPath: step.oldPath,
-                    isDirectory: isDirectory
-                )
-            } else if step.newPath.isSMBPath {
-                try? smbClient.moveItem(
-                    fromPath: step.newPath,
-                    toPath: step.oldPath,
-                    isDirectory: isDirectory
-                )
-            } else if step.newPath.isFTPPath {
-                try? ftpClient.moveItem(
-                    fromPath: step.newPath,
-                    toPath: step.oldPath,
-                    isDirectory: isDirectory
-                )
-            } else if step.newPath.isNFSPath {
-                try? nfsClient.moveItem(
+            if step.newPath.isRemoteMediaPath {
+                try? remoteRouter.moveItem(
                     fromPath: step.newPath,
                     toPath: step.oldPath,
                     isDirectory: isDirectory

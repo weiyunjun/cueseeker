@@ -16,10 +16,7 @@ private struct IndexRunContext: Sendable {
     let coverDatabase: LibraryCoverDatabase
     let coverDirectory: URL
     let displayRenditionCommitToken: LibraryCoverDisplayRenditionCommitToken
-    let webdavClient: WebDAVClient
-    let smbClient: SMBClient
-    let ftpClient: FTPClient
-    let nfsClient: NFSClient
+    let remoteRouter: RemoteMediaRouter
 }
 
 /// Carries an already-worded failure to the task record.
@@ -44,19 +41,17 @@ private func performFolderIndex(
     coverDirectory: URL,
     displayRenditionCommitToken:
         LibraryCoverDisplayRenditionCommitToken,
-    webdavClient: WebDAVClient,
-    smbClient: SMBClient,
-    ftpClient: FTPClient,
-    nfsClient: NFSClient,
+    remoteRouter: RemoteMediaRouter,
     onProgress: @escaping @Sendable (TaskIndexStage, Int, Int) -> Void
 ) async throws -> CompletedFolderIndex {
     let folderStart = Date()
     onProgress(.scanningFiles, 0, 0)
     let result = try SubtitleIndexer(
-        webdavClient: webdavClient,
-        smbClient: smbClient,
-        ftpClient: ftpClient,
-        nfsClient: nfsClient
+        subtitleCache: remoteRouter.subtitleCache,
+        webdavClient: remoteRouter.webdavClient,
+        smbClient: remoteRouter.smbClient,
+        ftpClient: remoteRouter.ftpClient,
+        nfsClient: remoteRouter.nfsClient
     ).index(
         folder: folder,
         into: database
@@ -315,19 +310,7 @@ extension AppCoordinator {
                         of: indexing.selectedFolders
                     )
                 )
-                if folder.isWebDAVURL {
-                    WebDAVConfigurationStore.shared.remove(url: folder)
-                    WebDAVSubtitleCache.shared.removeCachedSubtitles(forRootURL: folder)
-                } else if folder.isSMBURL {
-                    SMBConfigurationStore.shared.remove(url: folder)
-                    WebDAVSubtitleCache.shared.removeCachedSubtitles(forRootURL: folder)
-                } else if folder.isFTPURL {
-                    FTPConfigurationStore.shared.remove(url: folder)
-                    WebDAVSubtitleCache.shared.removeCachedSubtitles(forRootURL: folder)
-                } else if folder.isNFSURL {
-                    NFSConfigurationStore.shared.remove(url: folder)
-                    WebDAVSubtitleCache.shared.removeCachedSubtitles(forRootURL: folder)
-                }
+                RemoteMediaRouter.shared.removeConfiguration(for: folder)
             } catch {
                 AppLogger.shared.warn(
                     .task,
@@ -375,18 +358,8 @@ extension AppCoordinator {
         }
         tasks.onCancelQueuedAddFolder = { [weak self] folder in
             guard let self else { return }
-            if folder.isWebDAVURL && !self.indexing.selectedFolders.contains(folder) {
-                WebDAVConfigurationStore.shared.remove(url: folder)
-                WebDAVSubtitleCache.shared.removeCachedSubtitles(forRootURL: folder)
-            } else if folder.isSMBURL && !self.indexing.selectedFolders.contains(folder) {
-                SMBConfigurationStore.shared.remove(url: folder)
-                WebDAVSubtitleCache.shared.removeCachedSubtitles(forRootURL: folder)
-            } else if folder.isFTPURL && !self.indexing.selectedFolders.contains(folder) {
-                FTPConfigurationStore.shared.remove(url: folder)
-                WebDAVSubtitleCache.shared.removeCachedSubtitles(forRootURL: folder)
-            } else if folder.isNFSURL && !self.indexing.selectedFolders.contains(folder) {
-                NFSConfigurationStore.shared.remove(url: folder)
-                WebDAVSubtitleCache.shared.removeCachedSubtitles(forRootURL: folder)
+            if !self.indexing.selectedFolders.contains(folder) {
+                RemoteMediaRouter.shared.removeConfiguration(for: folder)
             }
         }
         tasks.onCompleteFileStatusTask = { [weak self] taskID in
@@ -503,18 +476,8 @@ extension AppCoordinator {
                     details: "folder=\"\(IndexingStore.displayName(for: folder))\" error=\"\(error.localizedDescription)\""
                 )
             }
-            if folder.isWebDAVURL && !indexing.selectedFolders.contains(folder) {
-                WebDAVConfigurationStore.shared.remove(url: folder)
-                WebDAVSubtitleCache.shared.removeCachedSubtitles(forRootURL: folder)
-            } else if folder.isSMBURL && !indexing.selectedFolders.contains(folder) {
-                SMBConfigurationStore.shared.remove(url: folder)
-                WebDAVSubtitleCache.shared.removeCachedSubtitles(forRootURL: folder)
-            } else if folder.isFTPURL && !indexing.selectedFolders.contains(folder) {
-                FTPConfigurationStore.shared.remove(url: folder)
-                WebDAVSubtitleCache.shared.removeCachedSubtitles(forRootURL: folder)
-            } else if folder.isNFSURL && !indexing.selectedFolders.contains(folder) {
-                NFSConfigurationStore.shared.remove(url: folder)
-                WebDAVSubtitleCache.shared.removeCachedSubtitles(forRootURL: folder)
+            if !indexing.selectedFolders.contains(folder) {
+                RemoteMediaRouter.shared.removeConfiguration(for: folder)
             }
             search.reloadEmptySearchFacetDistribution()
             throw error
@@ -531,15 +494,7 @@ extension AppCoordinator {
             holdActiveFileRouteIfRemovingRoot(folder)
             try? indexingDatabase?.removeRootFolderMetadata(folder)
             indexing.removeFolder(folder)
-            if folder.isWebDAVURL {
-                WebDAVConfigurationStore.shared.remove(url: folder)
-            } else if folder.isSMBURL {
-                SMBConfigurationStore.shared.remove(url: folder)
-            } else if folder.isFTPURL {
-                FTPConfigurationStore.shared.remove(url: folder)
-            } else if folder.isNFSURL {
-                NFSConfigurationStore.shared.remove(url: folder)
-            }
+            RemoteMediaRouter.shared.removeConfiguration(for: folder)
             indexing.removedFolderNotice = folder
             return
         }
@@ -607,19 +562,7 @@ extension AppCoordinator {
             holdActiveFileRouteIfRemovingRoot(folder)
             try? indexingDatabase?.removeRootFolderMetadata(folder)
             indexing.removeFolder(folder)
-            if folder.isWebDAVURL {
-                WebDAVConfigurationStore.shared.remove(url: folder)
-                WebDAVSubtitleCache.shared.removeCachedSubtitles(forRootURL: folder)
-            } else if folder.isSMBURL {
-                SMBConfigurationStore.shared.remove(url: folder)
-                WebDAVSubtitleCache.shared.removeCachedSubtitles(forRootURL: folder)
-            } else if folder.isFTPURL {
-                FTPConfigurationStore.shared.remove(url: folder)
-                WebDAVSubtitleCache.shared.removeCachedSubtitles(forRootURL: folder)
-            } else if folder.isNFSURL {
-                NFSConfigurationStore.shared.remove(url: folder)
-                WebDAVSubtitleCache.shared.removeCachedSubtitles(forRootURL: folder)
-            }
+            RemoteMediaRouter.shared.removeConfiguration(for: folder)
             reconcilePlaybackAfterIndexedContentChange()
             indexing.folderRemovalStatus = .idle
             search.completeIndexedCueDataMutation(
@@ -637,19 +580,7 @@ extension AppCoordinator {
         }
         holdActiveWorkbenchRouteBeforeContentMutation()
         indexing.removeFolder(folder)
-        if folder.isWebDAVURL {
-            WebDAVConfigurationStore.shared.remove(url: folder)
-            WebDAVSubtitleCache.shared.removeCachedSubtitles(forRootURL: folder)
-        } else if folder.isSMBURL {
-            SMBConfigurationStore.shared.remove(url: folder)
-            WebDAVSubtitleCache.shared.removeCachedSubtitles(forRootURL: folder)
-        } else if folder.isFTPURL {
-            FTPConfigurationStore.shared.remove(url: folder)
-            WebDAVSubtitleCache.shared.removeCachedSubtitles(forRootURL: folder)
-        } else if folder.isNFSURL {
-            NFSConfigurationStore.shared.remove(url: folder)
-            WebDAVSubtitleCache.shared.removeCachedSubtitles(forRootURL: folder)
-        }
+        RemoteMediaRouter.shared.removeConfiguration(for: folder)
         clearSearchAndPlaybackState(under: folder)
         reconcilePlaybackAfterIndexedContentChange()
         indexing.folderRemovalStatus = .idle
@@ -710,10 +641,7 @@ extension AppCoordinator {
                 coverDirectory: coordinator.libraryCoverDirectory,
                 displayRenditionCommitToken:
                     coordinator.libraryDisplayRenditionCommitGate.beginGeneration(),
-                webdavClient: coordinator.webdavClient,
-                smbClient: coordinator.smbClient,
-                ftpClient: coordinator.ftpClient,
-                nfsClient: coordinator.nfsClient
+                remoteRouter: coordinator.remoteRouter
             )
         }
 
@@ -749,10 +677,7 @@ extension AppCoordinator {
                     coverDatabase: context.coverDatabase,
                     coverDirectory: context.coverDirectory,
                     displayRenditionCommitToken: context.displayRenditionCommitToken,
-                    webdavClient: context.webdavClient,
-                    smbClient: context.smbClient,
-                    ftpClient: context.ftpClient,
-                    nfsClient: context.nfsClient
+                    remoteRouter: context.remoteRouter
                 ) { stage, stageCompleted, stageTotal in
                     onProgress(
                         TaskIndexProgress(

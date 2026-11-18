@@ -18,43 +18,7 @@ final class IndexingStore: ObservableObject {
     private static let lastUpdatedTaskIDKey = "lastUpdatedTaskID"
 
     nonisolated static func displayName(for folder: URL) -> String {
-        if folder.isWebDAVURL {
-            if let config = WebDAVConfigurationStore.shared.config(for: folder) {
-                let trimmed = config.name.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !trimmed.isEmpty {
-                    return trimmed
-                }
-            }
-            return WebDAVAddress.defaultDisplayName(for: folder)
-        }
-        if folder.isSMBURL {
-            if let config = SMBConfigurationStore.shared.config(for: folder) {
-                let trimmed = config.name.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !trimmed.isEmpty {
-                    return trimmed
-                }
-            }
-            return SMBAddress.defaultDisplayName(for: folder)
-        }
-        if folder.isFTPURL {
-            if let config = FTPConfigurationStore.shared.config(for: folder) {
-                let trimmed = config.name.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !trimmed.isEmpty {
-                    return trimmed
-                }
-            }
-            return FTPAddress.defaultDisplayName(for: folder)
-        }
-        if folder.isNFSURL {
-            if let config = NFSConfigurationStore.shared.config(for: folder) {
-                let trimmed = config.name.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !trimmed.isEmpty {
-                    return trimmed
-                }
-            }
-            return NFSAddress.defaultDisplayName(for: folder)
-        }
-        return folder.lastPathComponent
+        RemoteMediaRouter.shared.displayName(for: folder)
     }
 
     @Published var selectedFolders: [URL]

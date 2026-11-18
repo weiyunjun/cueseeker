@@ -292,7 +292,7 @@ extension AppCoordinator {
                         }
                     }
                     if videoURL.isRemoteMediaURL {
-                        _ = WebDAVClient.shared.resolvePlayableInput(for: videoURL)
+                        _ = RemoteMediaRouter.shared.resolvePlayableInput(for: videoURL)
                     } else if needsVideoFileProbe {
                         availability.videoExists = FileManager.default.fileExists(atPath: videoURL.path)
                     }

@@ -200,11 +200,7 @@ public struct SubtitleIndexer {
     private let scanner: SubtitleFileScanner
     private let matcher: VideoMatcher
     private let languageAnalyzer: SubtitleLanguageAnalyzer
-    private let subtitleCache: WebDAVSubtitleCache
-    private let webdavClient: WebDAVClient
-    private let smbClient: SMBClient
-    private let ftpClient: FTPClient
-    private let nfsClient: NFSClient
+    private let remoteRouter: RemoteMediaRouter
     private let loadSubtitleData: (URL) throws -> Data
 
     public init(
@@ -217,37 +213,20 @@ public struct SubtitleIndexer {
         ftpClient: FTPClient = .shared,
         nfsClient: NFSClient = .shared
     ) {
-        self.init(
-            scanner: scanner,
-            matcher: matcher,
-            languageAnalyzer: languageAnalyzer,
-            subtitleCache: subtitleCache,
+        let router = RemoteMediaRouter(
             webdavClient: webdavClient,
             smbClient: smbClient,
             ftpClient: ftpClient,
             nfsClient: nfsClient,
+            subtitleCache: subtitleCache
+        )
+        self.init(
+            scanner: scanner,
+            matcher: matcher,
+            languageAnalyzer: languageAnalyzer,
+            remoteRouter: router,
             loadSubtitleData: { url in
-                if url.isWebDAVURL {
-                    let data = try webdavClient.downloadData(from: url)
-                    _ = try? subtitleCache.storeSubtitleData(data, for: url)
-                    return data
-                }
-                if url.isSMBURL {
-                    let data = try smbClient.downloadData(from: url)
-                    _ = try? subtitleCache.storeSubtitleData(data, for: url)
-                    return data
-                }
-                if url.isFTPURL {
-                    let data = try ftpClient.downloadData(from: url)
-                    _ = try? subtitleCache.storeSubtitleData(data, for: url)
-                    return data
-                }
-                if url.isNFSURL {
-                    let data = try nfsClient.downloadData(from: url)
-                    _ = try? subtitleCache.storeSubtitleData(data, for: url)
-                    return data
-                }
-                return try Data(contentsOf: url)
+                try router.downloadAndCacheSubtitleData(from: url)
             }
         )
     }
@@ -263,14 +242,32 @@ public struct SubtitleIndexer {
         nfsClient: NFSClient = .shared,
         loadSubtitleData: @escaping (URL) throws -> Data
     ) {
+        self.init(
+            scanner: scanner,
+            matcher: matcher,
+            languageAnalyzer: languageAnalyzer,
+            remoteRouter: RemoteMediaRouter(
+                webdavClient: webdavClient,
+                smbClient: smbClient,
+                ftpClient: ftpClient,
+                nfsClient: nfsClient,
+                subtitleCache: subtitleCache
+            ),
+            loadSubtitleData: loadSubtitleData
+        )
+    }
+
+    private init(
+        scanner: SubtitleFileScanner,
+        matcher: VideoMatcher,
+        languageAnalyzer: SubtitleLanguageAnalyzer,
+        remoteRouter: RemoteMediaRouter,
+        loadSubtitleData: @escaping (URL) throws -> Data
+    ) {
         self.scanner = scanner
         self.matcher = matcher
         self.languageAnalyzer = languageAnalyzer
-        self.subtitleCache = subtitleCache
-        self.webdavClient = webdavClient
-        self.smbClient = smbClient
-        self.ftpClient = ftpClient
-        self.nfsClient = nfsClient
+        self.remoteRouter = remoteRouter
         self.loadSubtitleData = loadSubtitleData
     }
 
@@ -293,7 +290,7 @@ public struct SubtitleIndexer {
         }
         let playbackDatabase = try PlaybackSubtitleDatabase(
             path: database.path,
-            subtitleCache: subtitleCache
+            subtitleCache: remoteRouter.subtitleCache
         )
 
         var result = SubtitleIndexingResult()
@@ -304,15 +301,7 @@ public struct SubtitleIndexer {
         if isWebDAV {
             let remoteFiles: [WebDAVRemoteFile]
             do {
-                if folder.isSMBURL {
-                    remoteFiles = try smbClient.scanDirectoryTree(rootURL: folder)
-                } else if folder.isFTPURL {
-                    remoteFiles = try ftpClient.scanDirectoryTree(rootURL: folder)
-                } else if folder.isNFSURL {
-                    remoteFiles = try nfsClient.scanDirectoryTree(rootURL: folder)
-                } else {
-                    remoteFiles = try webdavClient.scanDirectoryTree(rootURL: folder)
-                }
+                remoteFiles = try remoteRouter.scanDirectoryTree(rootURL: folder)
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
@@ -472,10 +461,10 @@ public struct SubtitleIndexer {
                 if !needsRawCueCountOrEncoding, !needsASSEventOffsetIndex {
                     keptSubtitlePaths.insert(subtitleMediaPath)
                     if isWebDAV {
-                        let cachedURL = subtitleCache.cachedFileURL(for: subtitleFile)
+                        let cachedURL = remoteRouter.subtitleCache.cachedFileURL(for: subtitleFile)
                         if !FileManager.default.fileExists(atPath: cachedURL.path),
                            let data = try? loadSubtitleData(subtitleFile) {
-                            _ = try? subtitleCache.storeSubtitleData(data, for: subtitleFile)
+                            _ = try? remoteRouter.subtitleCache.storeSubtitleData(data, for: subtitleFile)
                         }
                     }
                     if videoBindingNeedsRefresh(
@@ -543,7 +532,7 @@ public struct SubtitleIndexer {
                 let data: Data
                 do {
                     if isWebDAV {
-                        let cachedURL = subtitleCache.cachedFileURL(for: subtitleFile)
+                        let cachedURL = remoteRouter.subtitleCache.cachedFileURL(for: subtitleFile)
                         if FileManager.default.fileExists(atPath: cachedURL.path),
                            let cachedData = try? Data(contentsOf: cachedURL),
                            observation.fileSize == nil || Int64(cachedData.count) == observation.fileSize
@@ -551,7 +540,7 @@ public struct SubtitleIndexer {
                             data = cachedData
                         } else {
                             let loadedData = try loadSubtitleData(subtitleFile)
-                            _ = try? subtitleCache.storeSubtitleData(loadedData, for: subtitleFile)
+                            _ = try? remoteRouter.subtitleCache.storeSubtitleData(loadedData, for: subtitleFile)
                             data = loadedData
                         }
                     } else {

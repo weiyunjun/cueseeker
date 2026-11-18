@@ -2,50 +2,53 @@ import SwiftUI
 import CueSeekerCore
 
 @MainActor
-final class NFSFolderDialogSession: RemoteFolderDialogSessionProtocol {
-    typealias Config = NFSRootConfig
+final class NFSFolderDialogSession: RemoteFolderDialogSession<NFSRootConfig> {
+    override var protocolKind: RemoteMediaProtocol { .nfs }
 
-    let id = UUID()
-    @Published var step: Step = .connection
-    @Published var address: String = "" {
-        didSet {
-            let decoded = NFSAddress.decodedDisplayAddress(address)
-            if address != decoded {
-                address = decoded
-            }
-        }
+    override var connectionAccessibilityTargets: [WorkbenchDialogAccessibilityTarget] {
+        [.remoteAddressField]
     }
-    @Published var validationMessage: String? = nil
-    var validationMessageKey: String? = nil
-    @Published var isSubmitting: Bool = false
 
-    @Published var baseConfig: NFSRootConfig? = nil
-    @Published var breadcrumbNodes: [BreadcrumbNode] = []
-    @Published var items: [WebDAVBrowserItem] = []
-    @Published var selectedFolderPaths: Set<String> = []
-    @Published var existingRootFolders: [URL] = []
-    @Published var isLoadingDirectory: Bool = false
-    @Published var directoryErrorMessage: String? = nil
-
-    var validationTask: Task<Void, Never>?
-    var directoryTask: Task<Void, Never>?
-
-    var isAtHostRoot: Bool {
+    override var isAtHostRoot: Bool {
         guard let currentDirectoryURL else { return false }
         return NFSAddress.isHostRoot(currentDirectoryURL)
+    }
+
+    override func makeConnector(
+        using router: RemoteMediaRouter
+    ) -> (@Sendable () async throws -> RemoteFolderConnectResult)? {
+        let trimmedAddress = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedAddress.isEmpty,
+              NFSAddress.parseURL(from: trimmedAddress) != nil
+        else {
+            setValidationError(key: "nfs.error.invalid_address")
+            return nil
+        }
+        let rawAddress = address
+        let client = router.nfsClient
+        return {
+            let connected = try await client.connectAndBrowseDirectory(address: rawAddress)
+            return RemoteFolderConnectResult(config: connected.config, items: connected.items)
+        }
+    }
+
+    override func browseDirectory(
+        at folderURL: URL,
+        using router: RemoteMediaRouter
+    ) async throws -> [WebDAVBrowserItem] {
+        guard let baseConfig else { return [] }
+        return try await router.nfsClient.browseDirectory(at: folderURL, baseConfig: baseConfig)
+    }
+
+    override func saveScopedConfigs(for folders: [URL], using router: RemoteMediaRouter) {
+        saveScopedConfigs(for: folders) { router.nfsConfigurationStore.save($0) }
     }
 }
 
 struct NFSFolderDialog: View {
     private static let dialogStyle = RemoteFolderDialogStyle(
-        titleKey: "nfs.dialog.title",
-        connectTitleKey: "nfs.connect",
-        emptyFolderItemsKey: "nfs.empty_folder_items",
-        folderIcon: .folderNfs,
-        connectAccessibilityID: "nfs-connect",
-        backAccessibilityID: "nfs-back",
-        addAccessibilityID: "nfs-add",
-        browserFallbackID: "nfs-browser"
+        schemePrefix: "nfs",
+        folderIcon: .folderNfs
     )
 
     @ObservedObject var session: NFSFolderDialogSession

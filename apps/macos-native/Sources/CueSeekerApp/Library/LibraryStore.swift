@@ -9,10 +9,12 @@ final class FileDetailDialogCenter: ObservableObject {
 
 @MainActor
 final class RemoteFolderDialogCenter: ObservableObject {
-    @Published var webdavSession: WebDAVFolderDialogSession?
-    @Published var smbSession: SMBFolderDialogSession?
-    @Published var ftpSession: FTPFolderDialogSession?
-    @Published var nfsSession: NFSFolderDialogSession?
+    @Published var activeSession: RemoteFolderDialogSessionBase?
+
+    var webdavSession: WebDAVFolderDialogSession? { activeSession as? WebDAVFolderDialogSession }
+    var smbSession: SMBFolderDialogSession? { activeSession as? SMBFolderDialogSession }
+    var ftpSession: FTPFolderDialogSession? { activeSession as? FTPFolderDialogSession }
+    var nfsSession: NFSFolderDialogSession? { activeSession as? NFSFolderDialogSession }
 }
 
 @MainActor
@@ -139,19 +141,19 @@ final class LibraryStore: ObservableObject {
     let remoteFolderDialog = RemoteFolderDialogCenter()
     var webdavDialogSession: WebDAVFolderDialogSession? {
         get { remoteFolderDialog.webdavSession }
-        set { remoteFolderDialog.webdavSession = newValue }
+        set { remoteFolderDialog.activeSession = newValue }
     }
     var smbDialogSession: SMBFolderDialogSession? {
         get { remoteFolderDialog.smbSession }
-        set { remoteFolderDialog.smbSession = newValue }
+        set { remoteFolderDialog.activeSession = newValue }
     }
     var ftpDialogSession: FTPFolderDialogSession? {
         get { remoteFolderDialog.ftpSession }
-        set { remoteFolderDialog.ftpSession = newValue }
+        set { remoteFolderDialog.activeSession = newValue }
     }
     var nfsDialogSession: NFSFolderDialogSession? {
         get { remoteFolderDialog.nfsSession }
-        set { remoteFolderDialog.nfsSession = newValue }
+        set { remoteFolderDialog.activeSession = newValue }
     }
     let fileDetailDialog = FileDetailDialogCenter()
     var fileDetailSession: FileDetailDialogSession? {

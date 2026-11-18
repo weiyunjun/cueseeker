@@ -393,7 +393,7 @@ struct WorkbenchFileView: View {
                 isEnabled: !isFolderOperationBlocked,
                 isDestructive: false,
                 action: {
-                    appState.openWebDAVFolderDialog()
+                    appState.openRemoteFolderDialog(for: .webdav)
                 }
             ),
             FileCardMenuItem(
@@ -402,7 +402,7 @@ struct WorkbenchFileView: View {
                 isEnabled: !isFolderOperationBlocked,
                 isDestructive: false,
                 action: {
-                    appState.openSMBFolderDialog()
+                    appState.openRemoteFolderDialog(for: .smb)
                 }
             ),
             FileCardMenuItem(
@@ -411,7 +411,7 @@ struct WorkbenchFileView: View {
                 isEnabled: !isFolderOperationBlocked,
                 isDestructive: false,
                 action: {
-                    appState.openFTPFolderDialog()
+                    appState.openRemoteFolderDialog(for: .ftp)
                 }
             ),
             FileCardMenuItem(
@@ -420,7 +420,7 @@ struct WorkbenchFileView: View {
                 isEnabled: !isFolderOperationBlocked,
                 isDestructive: false,
                 action: {
-                    appState.openNFSFolderDialog()
+                    appState.openRemoteFolderDialog(for: .nfs)
                 }
             )
         ]
@@ -1304,69 +1304,39 @@ enum FileFolderGroupingResolver {
     }
 
     static func folderIcon(for folder: URL) -> AppIcon {
-        if folder.isWebDAVURL {
-            return .folderWebdav
-        }
-        if folder.isSMBURL {
-            return .folderSmb
-        }
-        if folder.isFTPURL {
-            return .folderFtp
-        }
-        if folder.isNFSURL {
-            return .folderNfs
-        }
-        return .folder
+        folderIcon(forProtocol: folder.remoteMediaProtocol)
     }
 
     static func folderIcon(forFolderPath folderPath: String) -> AppIcon {
-        if folderPath.isWebDAVPath {
+        folderIcon(forProtocol: folderPath.remoteMediaProtocol)
+    }
+
+    private static func folderIcon(forProtocol protocolKind: RemoteMediaProtocol?) -> AppIcon {
+        switch protocolKind {
+        case .webdav:
             return .folderWebdav
-        }
-        if folderPath.isSMBPath {
+        case .smb:
             return .folderSmb
-        }
-        if folderPath.isFTPPath {
+        case .ftp:
             return .folderFtp
-        }
-        if folderPath.isNFSPath {
+        case .nfs:
             return .folderNfs
+        case nil:
+            return .folder
         }
-        return .folder
     }
 
     static func rootSubtitle(for folder: URL) -> String {
-        if folder.isWebDAVURL {
-            let rawAddress = WebDAVConfigurationStore.shared.config(for: folder)?.address ?? folder.mediaPath
-            return WebDAVAddress.decodedDisplayAddress(rawAddress)
-        }
-        if folder.isSMBURL {
-            let rawAddress = SMBConfigurationStore.shared.config(for: folder)?.address ?? folder.mediaPath
-            return SMBAddress.decodedDisplayAddress(rawAddress)
-        }
-        if folder.isFTPURL {
-            let rawAddress = FTPConfigurationStore.shared.config(for: folder)?.address ?? folder.mediaPath
-            return FTPAddress.decodedDisplayAddress(rawAddress)
-        }
-        if folder.isNFSURL {
-            let rawAddress = NFSConfigurationStore.shared.config(for: folder)?.address ?? folder.mediaPath
-            return NFSAddress.decodedDisplayAddress(rawAddress)
+        if folder.isRemoteMediaURL {
+            let rawAddress = RemoteMediaRouter.shared.configuredAddress(for: folder) ?? folder.mediaPath
+            return RemoteAddressParser.decodedDisplayAddress(rawAddress)
         }
         return folder.path
     }
 
     static func subfolderSubtitle(for folderPath: String) -> String {
-        if folderPath.isWebDAVPath {
-            return WebDAVAddress.decodedDisplayAddress(folderPath)
-        }
-        if folderPath.isSMBPath {
-            return SMBAddress.decodedDisplayAddress(folderPath)
-        }
-        if folderPath.isFTPPath {
-            return FTPAddress.decodedDisplayAddress(folderPath)
-        }
-        if folderPath.isNFSPath {
-            return NFSAddress.decodedDisplayAddress(folderPath)
+        if folderPath.isRemoteMediaPath {
+            return RemoteAddressParser.decodedDisplayAddress(folderPath)
         }
         return folderPath
     }
