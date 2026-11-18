@@ -78,13 +78,11 @@ extension AppCoordinator {
             return false
         }
 
-        switch button {
-        case .leftShoulder:
-            return movePlaybackAccessibilityFocus(forward: false)
-        case .rightShoulder:
-            return movePlaybackAccessibilityFocus(forward: true)
-        default:
-            break
+        if button == .leftShoulder || button == .rightShoulder {
+            guard !resolvedTextInputState.hasMarkedText else {
+                return false
+            }
+            return movePlaybackAccessibilityFocus(forward: button == .rightShoulder)
         }
 
         if let commandPanel = playback.commandPanelPresentation,
@@ -198,10 +196,8 @@ extension AppCoordinator {
                 return false
             }
             return keyboardEquivalent(36, isRepeat, nil)
-        case .leftShoulder:
-            return movePlaybackAccessibilityFocus(forward: false)
-        case .rightShoulder:
-            return movePlaybackAccessibilityFocus(forward: true)
+        case .leftShoulder, .rightShoulder:
+            return false
         case .leftTrigger:
             return keyboardEquivalent(0, isRepeat, nil)
         case .rightTrigger:

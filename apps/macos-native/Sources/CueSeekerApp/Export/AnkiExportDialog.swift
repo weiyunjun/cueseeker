@@ -305,7 +305,7 @@ struct AnkiExportDialog: View {
         .onDisappear {
             workbenchAccessibility?.onTriggerAnkiAddFront = nil
             workbenchAccessibility?.onTriggerAnkiAddBack = nil
-            workbenchAccessibility?.unregisterDialogTextInput(.ankiLocation)
+            workbenchAccessibility?.unregisterTextInput(.dialog(.ankiLocation))
         }
         .overlay(alignment: .topLeading) {
             if let activeMenu {
@@ -629,7 +629,7 @@ struct AnkiExportDialog: View {
         items: [AnkiCardItem]
     ) {
         let startedAt = ProcessInfo.processInfo.systemUptime
-        workbenchAccessibility?.clearDialog(keepTextInputFocus: false)
+        workbenchAccessibility?.clearMainFocus(keepTextInputFocus: false)
         let measureStartedAt = ProcessInfo.processInfo.systemUptime
         let naturalSize = measuredMenuSize(for: items)
         let measureMs = max(0, (ProcessInfo.processInfo.systemUptime - measureStartedAt) * 1_000)
@@ -711,14 +711,14 @@ struct AnkiExportDialog: View {
                         accessibilityLabel: L("anki_export.location"),
                         onFocusChange: { focused in
                             isLocationFieldFocused = focused
-                            workbenchAccessibility?.setDialogTextInputActive(.ankiLocation, isActive: focused)
+                            workbenchAccessibility?.setTextInputActive(.dialog(.ankiLocation), isActive: focused)
                             if focused {
                                 isFileNameFocused = false
                             }
                         },
                         onBindTextField: { field in
-                            workbenchAccessibility?.registerDialogTextInput(
-                                .ankiLocation,
+                            workbenchAccessibility?.registerTextInput(
+                                .dialog(.ankiLocation),
                                 ownerToken: ObjectIdentifier(field),
                                 setFocused: { [weak field] focused in
                                     if focused {

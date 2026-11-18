@@ -302,9 +302,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         )
         window.onMouseDownClearAccessibility = { [appState] in
             MainActor.assumeIsolated {
-                _ = appState.workbenchAccessibility.clear()
-                _ = appState.workbenchAccessibility.clearDialog(keepTextInputFocus: true)
-                appState.clearPlaybackAccessibilityFocus(keepTextInputFocus: true)
+                _ = appState.workbenchAccessibility.clearMainFocus(keepTextInputFocus: true)
                 MenuHighlightModel.broadcastMouseDown()
             }
         }
@@ -541,10 +539,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         )
         settingsWindow.onMouseDownClearAccessibility = { [appState] in
             MainActor.assumeIsolated {
-                _ = appState.workbenchAccessibility.clearSettings(
+                _ = appState.workbenchAccessibility.clearSettingsFocus(
                     keepTextInputFocus: true
                 )
-                _ = appState.workbenchAccessibility.clearSettingsDialog()
                 MenuHighlightModel.broadcastMouseDown()
             }
         }
@@ -590,11 +587,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             pendingForegroundWindow = nil
         }
         appState.workbenchLayout.isSettingsWindowOpen = false
-        _ = appState.workbenchAccessibility.clearSettings(
+        _ = appState.workbenchAccessibility.clearSettingsFocus(
             keepTextInputFocus: false
         )
         appState.settings.activeSubtitleColorPopover = nil
-        _ = appState.workbenchAccessibility.clearSettingsDialog()
         if NSApp.isActive,
            let window,
            window.isVisible,

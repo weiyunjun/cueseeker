@@ -34,7 +34,7 @@ struct SettingsShortcutsCategory: View {
             let isRecording = recordingAction != nil
             settingsStore.isShortcutRecording = isRecording
             if isRecording {
-                _ = workbenchAccessibility?.clearSettings(keepTextInputFocus: false)
+                _ = workbenchAccessibility?.clearSettingsFocus(keepTextInputFocus: false)
                 settingsStore.activeSubtitleColorPopover = nil
             }
         }

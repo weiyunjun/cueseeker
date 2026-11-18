@@ -584,17 +584,17 @@ struct FileRouteNavigationTests {
         let firstOwner = ObjectIdentifier(firstOwnerObject)
         let secondOwner = ObjectIdentifier(secondOwnerObject)
         var triggeredBy = ""
-        coordinator.registerFileCardAction(id: "folder-1", ownerToken: firstOwner) {
+        coordinator.registerCardAction(scope: .fileCard, id: "folder-1", ownerToken: firstOwner) {
             triggeredBy = "first"
         }
-        coordinator.registerFileCardAction(id: "folder-1", ownerToken: secondOwner) {
+        coordinator.registerCardAction(scope: .fileCard, id: "folder-1", ownerToken: secondOwner) {
             triggeredBy = "second"
         }
-        coordinator.unregisterFileCardAction(id: "folder-1", ownerToken: firstOwner)
-        #expect(coordinator.activateFileCardAction(id: "folder-1") == true)
+        coordinator.unregisterCardAction(scope: .fileCard, id: "folder-1", ownerToken: firstOwner)
+        #expect(coordinator.activateCardAction(scope: .fileCard, id: "folder-1") == true)
         #expect(triggeredBy == "second")
-        coordinator.unregisterFileCardAction(id: "folder-1", ownerToken: secondOwner)
-        #expect(coordinator.activateFileCardAction(id: "folder-1") == false)
+        coordinator.unregisterCardAction(scope: .fileCard, id: "folder-1", ownerToken: secondOwner)
+        #expect(coordinator.activateCardAction(scope: .fileCard, id: "folder-1") == false)
     }
 
     @Test

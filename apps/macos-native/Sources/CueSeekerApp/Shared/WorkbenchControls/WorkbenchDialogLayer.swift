@@ -124,6 +124,9 @@ struct WorkbenchDialogLayer<Dialogs: View>: View {
         .onChange(of: allDialogIDs) { newDialogIDs in
             let oldDialogIDs = previousDialogIDs
             previousDialogIDs = newDialogIDs
+            if newDialogIDs != oldDialogIDs {
+                WorkbenchStaticTextSelectionCoordinator.shared.clearSelection()
+            }
             if let lastID = newDialogIDs.last {
                 DebugInteractionLatencyProbe.beginDialogOpenIfNeeded(
                     dialogID: String(describing: lastID),

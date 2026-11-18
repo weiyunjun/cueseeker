@@ -298,13 +298,13 @@ struct WorkbenchFormTextField: View {
                     onFocusChange: {
                         isFocused = $0
                         if let dialogInputKind {
-                            workbenchAccessibility?.setDialogTextInputActive(dialogInputKind, isActive: $0)
+                            workbenchAccessibility?.setTextInputActive(.dialog(dialogInputKind), isActive: $0)
                         }
                     },
                     onBindTextField: { field in
                         guard let dialogInputKind else { return }
-                        workbenchAccessibility?.registerDialogTextInput(
-                            dialogInputKind,
+                        workbenchAccessibility?.registerTextInput(
+                            .dialog(dialogInputKind),
                             ownerToken: ObjectIdentifier(field),
                             setFocused: { [weak field] focused in
                                 if focused {
@@ -375,13 +375,13 @@ struct WorkbenchFormTextArea: View {
                     onFocusChange: {
                         isFocused = $0
                         if let dialogInputKind {
-                            workbenchAccessibility?.setDialogTextInputActive(dialogInputKind, isActive: $0)
+                            workbenchAccessibility?.setTextInputActive(.dialog(dialogInputKind), isActive: $0)
                         }
                     },
                     onBindContainerView: { container in
                         guard let dialogInputKind else { return }
-                        workbenchAccessibility?.registerDialogTextInput(
-                            dialogInputKind,
+                        workbenchAccessibility?.registerTextInput(
+                            .dialog(dialogInputKind),
                             ownerToken: ObjectIdentifier(container),
                             setFocused: { [weak container] focused in
                                 if focused {
@@ -472,13 +472,13 @@ struct WorkbenchNumberField: View {
                     onFocusChange: {
                         isFocused = $0
                         if let settingsInputKind {
-                            workbenchAccessibility?.setSettingsTextInputActive(settingsInputKind, isActive: $0)
+                            workbenchAccessibility?.setTextInputActive(.settings(settingsInputKind), isActive: $0)
                         }
                     },
                     onBindTextField: { field in
                         guard let settingsInputKind else { return }
-                        workbenchAccessibility?.registerSettingsTextInput(
-                            settingsInputKind,
+                        workbenchAccessibility?.registerTextInput(
+                            .settings(settingsInputKind),
                             ownerToken: ObjectIdentifier(field),
                             setFocused: { [weak field] focused in
                                 if focused {
@@ -725,13 +725,13 @@ struct WorkbenchDialogFormTextField: View {
                         onFocusChange: {
                             isFocused = $0
                             if let dialogInputKind {
-                                workbenchAccessibility?.setDialogTextInputActive(dialogInputKind, isActive: $0)
+                                workbenchAccessibility?.setTextInputActive(.dialog(dialogInputKind), isActive: $0)
                             }
                         },
                         onBindTextField: { field in
                             guard let dialogInputKind else { return }
-                            workbenchAccessibility?.registerDialogTextInput(
-                                dialogInputKind,
+                            workbenchAccessibility?.registerTextInput(
+                                .dialog(dialogInputKind),
                                 ownerToken: ObjectIdentifier(field),
                                 setFocused: { [weak field] focused in
                                     if focused {
@@ -816,13 +816,13 @@ struct WorkbenchDialogFormPasswordField: View {
                         onFocusChange: {
                             isFocused = $0
                             if let dialogInputKind {
-                                workbenchAccessibility?.setDialogTextInputActive(dialogInputKind, isActive: $0)
+                                workbenchAccessibility?.setTextInputActive(.dialog(dialogInputKind), isActive: $0)
                             }
                         },
                         onBindSecureField: { field in
                             guard let dialogInputKind else { return }
-                            workbenchAccessibility?.registerDialogTextInput(
-                                dialogInputKind,
+                            workbenchAccessibility?.registerTextInput(
+                                .dialog(dialogInputKind),
                                 ownerToken: ObjectIdentifier(field),
                                 setFocused: { [weak field] focused in
                                     if focused {

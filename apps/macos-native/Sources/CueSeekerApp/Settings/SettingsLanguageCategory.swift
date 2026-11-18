@@ -115,7 +115,7 @@ struct SettingsLanguageCategory: View {
 
     private func openLanguageMenu() {
         let startedAt = ProcessInfo.processInfo.systemUptime
-        _ = workbenchAccessibility?.clearSettings(keepTextInputFocus: false)
+        _ = workbenchAccessibility?.clearSettingsFocus(keepTextInputFocus: false)
         let anchorFrame = viewportGeometry.anchorFrame(for: languageTriggerAnchor)
             ?? anchorFrames[Self.languageTriggerAnchorID]
             ?? CGRect(

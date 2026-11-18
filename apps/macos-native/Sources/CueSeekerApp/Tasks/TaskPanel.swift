@@ -391,7 +391,7 @@ struct TaskPanel: View {
             on: .dialog,
             in: appState.interfaceLayers
         )
-        workbenchAccessibility?.clearDialog(keepTextInputFocus: false)
+        workbenchAccessibility?.clearMainFocus(keepTextInputFocus: false)
         activeMenu = WorkbenchCardMenuState(
             cardID: cardID,
             anchorFrame: anchorFrame,
@@ -427,7 +427,7 @@ struct TaskPanel: View {
             on: .dialog,
             in: appState.interfaceLayers
         )
-        workbenchAccessibility?.clearDialog(keepTextInputFocus: false)
+        workbenchAccessibility?.clearMainFocus(keepTextInputFocus: false)
         activeMenu = WorkbenchCardMenuState(
             cardID: cardID,
             anchorFrame: nil,
@@ -545,13 +545,13 @@ private struct TaskCurrentCard: View {
                     }
                 )
                 .onAppear {
-                    workbenchAccessibility?.registerTaskCardAction(id: cardID) {
+                    workbenchAccessibility?.registerCardAction(scope: .taskCard, id: cardID) {
                         let frame = buttonProxy.frame(in: .named(TaskPanel.taskCardCoordinateSpaceName))
                         onOpenButtonMenu(frame)
                     }
                 }
                 .onDisappear {
-                    workbenchAccessibility?.unregisterTaskCardAction(id: cardID)
+                    workbenchAccessibility?.unregisterCardAction(scope: .taskCard, id: cardID)
                 }
             }
             .frame(
@@ -751,13 +751,13 @@ private struct TaskHistoryCard: View {
                     }
                 )
                 .onAppear {
-                    workbenchAccessibility?.registerTaskCardAction(id: cardID) {
+                    workbenchAccessibility?.registerCardAction(scope: .taskCard, id: cardID) {
                         let frame = buttonProxy.frame(in: .named(TaskPanel.taskCardCoordinateSpaceName))
                         onOpenButtonMenu(frame)
                     }
                 }
                 .onDisappear {
-                    workbenchAccessibility?.unregisterTaskCardAction(id: cardID)
+                    workbenchAccessibility?.unregisterCardAction(scope: .taskCard, id: cardID)
                 }
             }
             .frame(

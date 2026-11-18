@@ -31,7 +31,7 @@ enum WorkbenchDialogAccessibilityID: String, Equatable, Hashable {
     case taskDetail = "taskDetail"
 }
 
-enum SettingsNumberFieldID: String, CaseIterable, Equatable, Hashable {
+enum SettingsNumberFieldID: String, Equatable, Hashable {
     case autoSwitchGap
     case subtitleSize
     case subtitleLetterSpacing
@@ -48,16 +48,6 @@ enum SettingsNumberFieldID: String, CaseIterable, Equatable, Hashable {
 enum SettingsTextInputKind: Equatable, Hashable {
     case numberField(SettingsNumberFieldID)
     case subtitleColorField(SettingsSubtitleCategory.ColorFieldID)
-
-    static var allCases: [SettingsTextInputKind] {
-        SettingsNumberFieldID.allCases.map { .numberField($0) }
-            + [
-                .subtitleColorField(.textColor),
-                .subtitleColorField(.outlineColor),
-                .subtitleColorField(.backgroundColor),
-                .subtitleColorField(.shadowColor),
-            ]
-    }
 
     var settingsTarget: SettingsAccessibilityTarget {
         switch self {
@@ -129,7 +119,7 @@ enum SettingsAccessibilityTarget: Equatable, Hashable {
     }
 }
 
-enum WorkbenchDialogTextInputKind: String, CaseIterable, Equatable, Hashable {
+enum WorkbenchDialogTextInputKind: String, Equatable, Hashable {
     case excerptEditorName
     case excerptEditorDescription
     case renameNewName
@@ -433,34 +423,50 @@ enum PlaybackAccessibilityTarget: Equatable, Hashable {
     }
 }
 
+enum MainWindowAccessibilityFocus: Equatable {
+    case workbench(WorkbenchAccessibilityTarget)
+    case dialog(id: WorkbenchDialogAccessibilityID, target: WorkbenchDialogAccessibilityTarget)
+    case playback(surface: PlaybackAccessibilitySurface, target: PlaybackAccessibilityTarget)
+}
+
+enum SettingsWindowAccessibilityFocus: Equatable {
+    case page(SettingsAccessibilityTarget)
+    case dialog(WorkbenchDialogAccessibilityTarget)
+}
+
+enum AccessibilityActionScope: Hashable {
+    case mediaCard
+    case fileCard
+    case taskCard
+    case playbackOverlayCard
+    case commandPanelCard
+}
+
+enum AccessibilityTextInputDomain: Hashable {
+    case dialog
+    case settings
+}
+
+enum AccessibilityTextInputKey: Hashable {
+    case dialog(WorkbenchDialogTextInputKind)
+    case settings(SettingsTextInputKind)
+
+    var domain: AccessibilityTextInputDomain {
+        switch self {
+        case .dialog:
+            return .dialog
+        case .settings:
+            return .settings
+        }
+    }
+}
+
 @MainActor
 final class WorkbenchAccessibilityCoordinator: ObservableObject {
-    @Published private(set) var focusedTarget: WorkbenchAccessibilityTarget?
-    var activeDialogID: WorkbenchDialogAccessibilityID? {
-        didSet {
-            if activeDialogID != oldValue {
-                WorkbenchStaticTextSelectionCoordinator.shared.clearSelection()
-                if focusedDialogTarget != nil {
-                    objectWillChange.send()
-                }
-            }
-        }
-    }
-    @Published private(set) var focusedDialogTarget: WorkbenchDialogAccessibilityTarget?
+    @Published private(set) var mainFocus: MainWindowAccessibilityFocus?
+    @Published private(set) var settingsFocus: SettingsWindowAccessibilityFocus?
 
-    // Settings Window (Step 3: L-02 Settings)
-    @Published private(set) var focusedSettingsTarget: SettingsAccessibilityTarget?
-    @Published private(set) var focusedSettingsDialogTarget: WorkbenchDialogAccessibilityTarget?
-
-    // Playback Surfaces (Step 4: L-07 Player Stage, L-08 Playback Overlay, L-09 Command Panel)
-    var activePlaybackSurface: PlaybackAccessibilitySurface? {
-        didSet {
-            if activePlaybackSurface != oldValue, focusedPlaybackTarget != nil {
-                objectWillChange.send()
-            }
-        }
-    }
-    @Published private(set) var focusedPlaybackTarget: PlaybackAccessibilityTarget?
+    var onMainFocusChanged: ((MainWindowAccessibilityFocus?) -> Void)?
 
     /// Current column count of the active Workbench card grid (`Recent`,
     /// `Library` Overview & Detail, `Excerpt` Overview), updated by
@@ -476,14 +482,17 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
     /// and leaving `.toolbarSearchField` resigns first responder.
     weak var activeSearchTextField: WorkbenchNativeSingleLineTextField?
 
+    private struct ScopedActionKey: Hashable {
+        let scope: AccessibilityActionScope
+        let id: String
+    }
+
     private struct RegisteredCardMenuOpener {
         let ownerToken: ObjectIdentifier?
         let openMenu: () -> Void
     }
 
-    /// Closures registered by card grids (`Recent` Excerpt Lists, `Library` Overview,
-    /// `Excerpt` Overview) to open the card's `dots-three` menu by card ID.
-    private var mediaCardMenuOpeners: [String: RegisteredCardMenuOpener] = [:]
+    private var cardMenuOpeners: [ScopedActionKey: RegisteredCardMenuOpener] = [:]
 
     /// Closure registered by the active `SchemaWorkbenchSortMenuHost` to toggle
     /// its sort menu when `.toolbarSortButton` is activated.
@@ -517,22 +526,14 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
     /// menu when `.fileAddFolderButton` is activated.
     var onToggleFileAddFolderMenu: (() -> Void)?
 
-    /// Closures registered by `WorkbenchFileView` cards and file rows for
-    /// opening their `dots-three` menu by ID.
-    private var fileCardMenuOpeners: [String: RegisteredCardMenuOpener] = [:]
-
-    private struct RegisteredDialogTextInput {
+    private struct RegisteredTextInput {
         let ownerToken: ObjectIdentifier?
         let setFocused: (Bool) -> Void
         let isCurrentlyFocused: () -> Bool
     }
 
-    private var dialogTextInputs: [WorkbenchDialogTextInputKind: RegisteredDialogTextInput] = [:]
-    private var activeDialogTextInputs: Set<WorkbenchDialogTextInputKind> = []
-
-    /// Closures registered by `TaskPanel` cards (`current-<id>`, `history-<id>`)
-    /// to open their `dots-three` menu by ID.
-    private var taskCardMenuOpeners: [String: RegisteredCardMenuOpener] = [:]
+    private var textInputs: [AccessibilityTextInputKey: RegisteredTextInput] = [:]
+    private var activeTextInputs: Set<AccessibilityTextInputKey> = []
 
     /// Closure registered by the active Remote Folder Dialog (Step 1) to run
     /// its `connect()` validation and connection workflow when `.remoteConnect` is activated.
@@ -551,42 +552,82 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
     var onToggleSettingsLanguageMenu: (() -> Void)?
     var onToggleSettingsSubtitleFontMenu: (() -> Void)?
 
-    private var settingsTextInputs: [SettingsTextInputKind: RegisteredDialogTextInput] = [:]
-    private var activeSettingsTextInputs: Set<SettingsTextInputKind> = []
-
     /// Weak reference to the Command Panel Root search field's native text field.
     weak var activeCommandPanelSearchTextField: WorkbenchNativeSingleLineTextField?
-
-    /// Closures registered by `PlaybackLibraryOverlay` (`Video Playlist`) cards
-    /// to open their `dots-three` menu by card ID.
-    private var playbackOverlayCardMenuOpeners: [String: RegisteredCardMenuOpener] = [:]
-
-    /// Closures registered by `PlaybackCommandPanel` (`Recent Videos` & `Recent Excerpt Lists`)
-    /// cards to open their `dots-three` menu by card ID.
-    private var commandPanelCardMenuOpeners: [String: RegisteredCardMenuOpener] = [:]
 
     /// Closures registered by `PlaybackCommandPanelSearchResults` for Filter and Sort triggers.
     var onOpenCommandPanelFilterDialog: (() -> Void)?
     var onToggleCommandPanelSortMenu: (() -> Void)?
 
+    // MARK: - Window-Scoped Focus Queries
+
     var isActive: Bool {
         focusedTarget != nil
+    }
+
+    var focusedTarget: WorkbenchAccessibilityTarget? {
+        if case .workbench(let target) = mainFocus {
+            return target
+        }
+        return nil
     }
 
     var isDialogActive: Bool {
         focusedDialogTarget != nil
     }
 
+    var activeDialogID: WorkbenchDialogAccessibilityID? {
+        if case .dialog(let id, _) = mainFocus {
+            return id
+        }
+        return nil
+    }
+
+    var focusedDialogTarget: WorkbenchDialogAccessibilityTarget? {
+        if case .dialog(_, let target) = mainFocus {
+            return target
+        }
+        return nil
+    }
+
     var isSettingsActive: Bool {
         focusedSettingsTarget != nil
+    }
+
+    var focusedSettingsTarget: SettingsAccessibilityTarget? {
+        if case .page(let target) = settingsFocus {
+            return target
+        }
+        return nil
     }
 
     var isSettingsDialogActive: Bool {
         focusedSettingsDialogTarget != nil
     }
 
+    var focusedSettingsDialogTarget: WorkbenchDialogAccessibilityTarget? {
+        if case .dialog(let target) = settingsFocus {
+            return target
+        }
+        return nil
+    }
+
     var isPlaybackActive: Bool {
         focusedPlaybackTarget != nil
+    }
+
+    var activePlaybackSurface: PlaybackAccessibilitySurface? {
+        if case .playback(let surface, _) = mainFocus {
+            return surface
+        }
+        return nil
+    }
+
+    var focusedPlaybackTarget: PlaybackAccessibilityTarget? {
+        if case .playback(_, let target) = mainFocus {
+            return target
+        }
+        return nil
     }
 
     var focusedCardID: String? {
@@ -594,7 +635,7 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
     }
 
     func isFocused(_ target: WorkbenchAccessibilityTarget) -> Bool {
-        focusedTarget == target
+        mainFocus == .workbench(target)
     }
 
     func isPlaybackFocused(_ target: PlaybackAccessibilityTarget) -> Bool {
@@ -602,11 +643,11 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
     }
 
     func isSettingsFocused(_ target: SettingsAccessibilityTarget) -> Bool {
-        focusedSettingsTarget == target
+        settingsFocus == .page(target)
     }
 
     func isSettingsDialogFocused(_ target: WorkbenchDialogAccessibilityTarget) -> Bool {
-        focusedSettingsDialogTarget == target
+        settingsFocus == .dialog(target)
     }
 
     func isDialogFocused(
@@ -614,338 +655,436 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
         dialogID: WorkbenchDialogAccessibilityID? = nil
     ) -> Bool {
         if dialogID == .settingsConfirmation {
-            return focusedSettingsDialogTarget == target
+            return settingsFocus == .dialog(target)
         }
-        guard focusedDialogTarget == target else {
+        guard case .dialog(let activeID, let activeTarget) = mainFocus,
+              activeTarget == target
+        else {
             return false
         }
-        if let dialogID, let activeDialogID {
-            return dialogID == activeDialogID
+        if let dialogID {
+            return activeID == dialogID
         }
         return true
     }
 
-    func setSettingsDialogFocus(_ target: WorkbenchDialogAccessibilityTarget?) {
-        if focusedSettingsDialogTarget != target {
-            focusedSettingsDialogTarget = target
+    // MARK: - Unified Cyclic Stepping, Reconcile & Input State Machine
+
+    static func nextCyclicTarget<Target: Equatable>(
+        in targets: [Target],
+        current: Target?,
+        forward: Bool
+    ) -> Target? {
+        guard !targets.isEmpty else {
+            return nil
+        }
+        if let current, let index = targets.firstIndex(of: current) {
+            let nextIndex = forward
+                ? (index + 1) % targets.count
+                : (index - 1 + targets.count) % targets.count
+            return targets[nextIndex]
+        }
+        return forward ? targets.first : targets.last
+    }
+
+    static func handleAccessibilityKeyDown(
+        keyCode: UInt16,
+        modifierFlags: NSEvent.ModifierFlags,
+        isRepeat: Bool,
+        hasMarkedText: Bool,
+        isActive: Bool,
+        isFocusedTextInput: Bool,
+        activatesTextInputOnReturn: Bool = false,
+        swallowsUnfocusedReturn: Bool = false,
+        moveFocus: (_ forward: Bool) -> Bool,
+        clearFocusRing: () -> Bool,
+        onSecondaryExit: () -> Bool = { false },
+        onActivateFocused: () -> Bool
+    ) -> Bool? {
+        guard !hasMarkedText else {
+            return false
+        }
+        let flags = modifierFlags
+            .intersection(.deviceIndependentFlagsMask)
+            .subtracting([.capsLock, .numericPad, .function])
+        let disallowed: NSEvent.ModifierFlags = [.command, .control, .option]
+        guard flags.intersection(disallowed).isEmpty else {
+            return nil
+        }
+
+        switch keyCode {
+        case MenuGate.tabKeyCode:
+            return moveFocus(!flags.contains(.shift))
+
+        case 53: // Esc
+            guard !flags.contains(.shift) else {
+                return nil
+            }
+            guard !isRepeat else {
+                return true
+            }
+            if isActive {
+                _ = clearFocusRing()
+                return true
+            }
+            return onSecondaryExit()
+
+        case 49, 36, 76: // Space, Return, Keypad Enter
+            guard !flags.contains(.shift) else {
+                return nil
+            }
+            guard isActive else {
+                if (keyCode == 36 || keyCode == 76) && swallowsUnfocusedReturn {
+                    return true
+                }
+                return nil
+            }
+            if isFocusedTextInput {
+                if (keyCode == 36 || keyCode == 76) && activatesTextInputOnReturn {
+                    if !isRepeat {
+                        _ = onActivateFocused()
+                    }
+                    return true
+                }
+                return false
+            }
+            if !isRepeat {
+                _ = onActivateFocused()
+            }
+            return true
+
+        default:
+            return nil
         }
     }
 
     @discardableResult
-    func clearSettingsDialog() -> Bool {
-        let hadFocus = focusedSettingsDialogTarget != nil
+    static func handleAccessibilityControllerButton(
+        _ button: ControllerButton,
+        isRepeat: Bool,
+        hasMarkedText: Bool,
+        isActive: Bool,
+        moveFocus: (_ forward: Bool) -> Bool,
+        clearFocusRing: () -> Bool,
+        onSecondaryExit: () -> Bool = { false },
+        onActivateFocused: () -> Bool
+    ) -> Bool? {
+        guard !hasMarkedText else {
+            return false
+        }
+        switch button {
+        case .rightShoulder:
+            return moveFocus(true)
+        case .leftShoulder:
+            return moveFocus(false)
+        case .east:
+            guard !isRepeat else {
+                return true
+            }
+            if isActive {
+                _ = clearFocusRing()
+                return true
+            }
+            return onSecondaryExit()
+        case .south:
+            guard isActive else {
+                return nil
+            }
+            guard !isRepeat else {
+                return true
+            }
+            _ = onActivateFocused()
+            return true
+        default:
+            return nil
+        }
+    }
+
+    // MARK: - Window-Scoped Focus Mutations
+
+    func setMainFocus(
+        _ next: MainWindowAccessibilityFocus?,
+        isTargetEnabled: Bool = true
+    ) {
+        guard let next else {
+            _ = clearMainFocus(keepTextInputFocus: true)
+            return
+        }
+        let previous = mainFocus
+        if mainFocus != next {
+            mainFocus = next
+        }
+
+        if case .workbench = previous, case .workbench = next {
+            // Stay in workbench domain.
+        } else if case .workbench = previous {
+            CardHighlightModel.broadcastWorkbenchAccessibilitySelectedCardChanged(nil)
+            activeSubtitleTableCoordinator?.syncWorkbenchAccessibilityFocus(nil)
+        }
+
+        if case .dialog = previous {
+            if case .dialog = next {
+                // Dialog text inputs are synced below.
+            } else {
+                unfocusAllTextInputs(in: .dialog)
+            }
+        }
+
+        if case .playback = previous {
+            if case .playback = next {
+                // Command panel search field is synced below.
+            } else {
+                resignCommandPanelSearchFieldIfNeeded()
+            }
+        }
+
+        switch next {
+        case .workbench(let target):
+            if target.mediaCardID != nil {
+                PointerHoverScrollState.shared.noteSelectionMovedByKeyboardOrController()
+            }
+            CardHighlightModel.broadcastWorkbenchAccessibilitySelectedCardChanged(target.mediaCardID)
+            syncNativeSearchFieldFocus(to: target)
+            activeSubtitleTableCoordinator?.syncWorkbenchAccessibilityFocus(target)
+
+        case .dialog(_, let target):
+            if let inputKind = target.dialogTextInputKind {
+                focusTextInput(.dialog(inputKind), isEnabled: isTargetEnabled)
+            } else {
+                unfocusAllTextInputs(in: .dialog)
+            }
+
+        case .playback(_, let target):
+            syncCommandPanelSearchFieldFocus(to: target)
+        }
+
+        onMainFocusChanged?(mainFocus)
+    }
+
+    @discardableResult
+    func clearMainFocus(keepTextInputFocus: Bool = true) -> Bool {
+        let previous = mainFocus
+        let hadFocus = previous != nil
         if hadFocus {
-            focusedSettingsDialogTarget = nil
+            mainFocus = nil
+        }
+        if case .workbench = previous {
+            CardHighlightModel.broadcastWorkbenchAccessibilitySelectedCardChanged(nil)
+            activeSubtitleTableCoordinator?.syncWorkbenchAccessibilityFocus(nil)
+        }
+        if !keepTextInputFocus {
+            unfocusAllTextInputs(in: .dialog)
+            if let field = activeCommandPanelSearchTextField, field.isCurrentlyFocused {
+                _ = field.window?.makeFirstResponder(nil)
+            }
+        }
+        if hadFocus {
+            onMainFocusChanged?(nil)
         }
         return hadFocus
+    }
+
+    @discardableResult
+    func reconcileMainFocus<Target: Equatable>(
+        matching extract: (MainWindowAccessibilityFocus) -> Target?,
+        validTargets: [Target],
+        keepTextInputFocus: Bool = true
+    ) -> Bool {
+        guard let currentFocus = mainFocus,
+              let currentTarget = extract(currentFocus),
+              !validTargets.contains(currentTarget)
+        else {
+            return false
+        }
+        return clearMainFocus(keepTextInputFocus: keepTextInputFocus)
     }
 
     func setSettingsFocus(
-        _ target: SettingsAccessibilityTarget?,
+        _ next: SettingsWindowAccessibilityFocus?,
         isTargetEnabled: Bool = true
     ) {
-        let previous = focusedSettingsTarget
-        if focusedSettingsTarget != target {
-            focusedSettingsTarget = target
+        guard let next else {
+            _ = clearSettingsFocus(keepTextInputFocus: true)
+            return
         }
-        syncSettingsTextInputFocus(
-            from: previous,
-            to: target,
-            isTargetEnabled: isTargetEnabled
-        )
+        if settingsFocus != next {
+            settingsFocus = next
+        }
+        switch next {
+        case .page(let target):
+            if let inputKind = target.textInputKind {
+                focusTextInput(.settings(inputKind), isEnabled: isTargetEnabled)
+            } else {
+                unfocusAllTextInputs(in: .settings)
+            }
+        case .dialog:
+            unfocusAllTextInputs(in: .settings)
+        }
     }
 
     @discardableResult
-    func clearSettings(
+    func clearSettingsFocus(keepTextInputFocus: Bool = true) -> Bool {
+        let hadFocus = settingsFocus != nil
+        if hadFocus {
+            settingsFocus = nil
+        }
+        if !keepTextInputFocus {
+            unfocusAllTextInputs(in: .settings)
+        }
+        return hadFocus
+    }
+
+    @discardableResult
+    func reconcileSettingsFocus<Target: Equatable>(
+        matching extract: (SettingsWindowAccessibilityFocus) -> Target?,
+        validTargets: [Target],
         keepTextInputFocus: Bool = true
     ) -> Bool {
-        let hadFocus = focusedSettingsTarget != nil
-        if hadFocus {
-            focusedSettingsTarget = nil
+        guard let currentFocus = settingsFocus,
+              let currentTarget = extract(currentFocus),
+              !validTargets.contains(currentTarget)
+        else {
+            return false
         }
-        if !keepTextInputFocus {
-            unfocusAllSettingsTextInputs()
-        }
-        return hadFocus
+        return clearSettingsFocus(keepTextInputFocus: keepTextInputFocus)
     }
 
-    func registerSettingsTextInput(
-        _ kind: SettingsTextInputKind,
+    // MARK: - Unified Text Input Registry (Dialog & Settings)
+
+    func registerTextInput(
+        _ key: AccessibilityTextInputKey,
         ownerToken: ObjectIdentifier? = nil,
         setFocused: @escaping (Bool) -> Void,
         isCurrentlyFocused: @escaping () -> Bool
     ) {
-        settingsTextInputs[kind] = RegisteredDialogTextInput(
+        textInputs[key] = RegisteredTextInput(
             ownerToken: ownerToken,
             setFocused: setFocused,
             isCurrentlyFocused: isCurrentlyFocused
         )
         if isCurrentlyFocused() {
-            activeSettingsTextInputs.insert(kind)
+            activeTextInputs.insert(key)
         }
     }
 
-    func unregisterSettingsTextInput(
-        _ kind: SettingsTextInputKind,
+    func unregisterTextInput(
+        _ key: AccessibilityTextInputKey,
         ownerToken: ObjectIdentifier? = nil
     ) {
         if let ownerToken,
-           let existing = settingsTextInputs[kind],
+           let existing = textInputs[key],
            let existingToken = existing.ownerToken,
            existingToken != ownerToken {
             return
         }
-        settingsTextInputs.removeValue(forKey: kind)
-        activeSettingsTextInputs.remove(kind)
+        textInputs.removeValue(forKey: key)
+        activeTextInputs.remove(key)
     }
 
-    func setSettingsTextInputActive(_ kind: SettingsTextInputKind, isActive: Bool) {
+    func setTextInputActive(_ key: AccessibilityTextInputKey, isActive: Bool) {
         if isActive {
-            activeSettingsTextInputs.insert(kind)
+            activeTextInputs.insert(key)
         } else {
-            activeSettingsTextInputs.remove(kind)
+            activeTextInputs.remove(key)
         }
     }
 
-    func isSettingsTextInputActive(_ kind: SettingsTextInputKind) -> Bool {
-        if let entry = settingsTextInputs[kind], entry.isCurrentlyFocused() {
+    func isTextInputActive(_ key: AccessibilityTextInputKey) -> Bool {
+        if let entry = textInputs[key], entry.isCurrentlyFocused() {
             return true
         }
-        return activeSettingsTextInputs.contains(kind)
+        return activeTextInputs.contains(key)
     }
 
-    var isAnySettingsTextInputFocused: Bool {
-        for kind in SettingsTextInputKind.allCases {
-            if isSettingsTextInputActive(kind) {
-                return true
-            }
-        }
-        return !activeSettingsTextInputs.isEmpty
-    }
-
-    func focusSettingsTextInput(_ kind: SettingsTextInputKind, isEnabled: Bool = true) {
-        guard isEnabled else {
-            unfocusAllSettingsTextInputs()
-            return
-        }
-        unfocusAllSettingsTextInputs(except: kind)
-        activeSettingsTextInputs.insert(kind)
-        settingsTextInputs[kind]?.setFocused(true)
-    }
-
-    func unfocusSettingsTextInput(_ kind: SettingsTextInputKind) {
-        activeSettingsTextInputs.remove(kind)
-        settingsTextInputs[kind]?.setFocused(false)
-    }
-
-    func unfocusAllSettingsTextInputs(except keptKind: SettingsTextInputKind? = nil) {
-        for kind in SettingsTextInputKind.allCases where kind != keptKind {
-            activeSettingsTextInputs.remove(kind)
-            settingsTextInputs[kind]?.setFocused(false)
-        }
-        if keptKind == nil,
-           let window = CueSeekerWindow.activeKeyWindow,
-           (window.firstResponder is NSText || window.firstResponder is NSTextField) {
-            _ = window.makeFirstResponder(nil)
-        }
-    }
-
-    private func syncSettingsTextInputFocus(
-        from previous: SettingsAccessibilityTarget?,
-        to next: SettingsAccessibilityTarget?,
-        isTargetEnabled: Bool
-    ) {
-        if let inputKind = next?.textInputKind {
-            focusSettingsTextInput(inputKind, isEnabled: isTargetEnabled)
-        } else if next != nil {
-            unfocusAllSettingsTextInputs()
-        } else if let prevKind = previous?.textInputKind {
-            _ = prevKind
-        }
-    }
-
-    func setDialogFocus(
-        _ target: WorkbenchDialogAccessibilityTarget?,
-        dialogID: WorkbenchDialogAccessibilityID? = nil,
-        isTargetEnabled: Bool = true
-    ) {
-        if let dialogID, activeDialogID != dialogID {
-            activeDialogID = dialogID
-        }
-        let previous = focusedDialogTarget
-        if focusedDialogTarget != target {
-            focusedDialogTarget = target
-        }
-        syncDialogTextInputFocus(
-            from: previous,
-            to: target,
-            isTargetEnabled: isTargetEnabled
-        )
-    }
-
-    @discardableResult
-    func clearDialog(keepTextInputFocus: Bool = true) -> Bool {
-        let hadFocus = focusedDialogTarget != nil
-        if hadFocus {
-            focusedDialogTarget = nil
-        }
-        if !keepTextInputFocus {
-            unfocusAllDialogTextInputs()
-        }
-        return hadFocus
-    }
-
-    func registerDialogTextInput(
-        _ kind: WorkbenchDialogTextInputKind,
-        ownerToken: ObjectIdentifier? = nil,
-        setFocused: @escaping (Bool) -> Void,
-        isCurrentlyFocused: @escaping () -> Bool
-    ) {
-        dialogTextInputs[kind] = RegisteredDialogTextInput(
-            ownerToken: ownerToken,
-            setFocused: setFocused,
-            isCurrentlyFocused: isCurrentlyFocused
-        )
-        if isCurrentlyFocused() {
-            activeDialogTextInputs.insert(kind)
-        }
-    }
-
-    func unregisterDialogTextInput(
-        _ kind: WorkbenchDialogTextInputKind,
-        ownerToken: ObjectIdentifier? = nil
-    ) {
-        if let ownerToken,
-           let existing = dialogTextInputs[kind],
-           let existingToken = existing.ownerToken,
-           existingToken != ownerToken {
-            return
-        }
-        dialogTextInputs.removeValue(forKey: kind)
-        activeDialogTextInputs.remove(kind)
-    }
-
-    func setDialogTextInputActive(_ kind: WorkbenchDialogTextInputKind, isActive: Bool) {
-        if isActive {
-            activeDialogTextInputs.insert(kind)
-        } else {
-            activeDialogTextInputs.remove(kind)
-        }
-    }
-
-    func isDialogTextInputActive(_ kind: WorkbenchDialogTextInputKind) -> Bool {
-        if let entry = dialogTextInputs[kind], entry.isCurrentlyFocused() {
+    func isAnyTextInputFocused(in domain: AccessibilityTextInputDomain) -> Bool {
+        if activeTextInputs.contains(where: { $0.domain == domain }) {
             return true
         }
-        return activeDialogTextInputs.contains(kind)
-    }
-
-    var isAnyDialogTextInputFocused: Bool {
-        for kind in WorkbenchDialogTextInputKind.allCases {
-            if isDialogTextInputActive(kind) {
-                return true
-            }
+        return textInputs.contains { key, entry in
+            key.domain == domain && entry.isCurrentlyFocused()
         }
-        return !activeDialogTextInputs.isEmpty
     }
 
-    func focusDialogTextInput(_ kind: WorkbenchDialogTextInputKind, isEnabled: Bool = true) {
+    func focusTextInput(_ key: AccessibilityTextInputKey, isEnabled: Bool = true) {
         guard isEnabled else {
-            unfocusAllDialogTextInputs()
+            unfocusAllTextInputs(in: key.domain)
             return
         }
-        unfocusAllDialogTextInputs(except: kind)
-        activeDialogTextInputs.insert(kind)
-        dialogTextInputs[kind]?.setFocused(true)
+        unfocusAllTextInputs(in: key.domain, except: key)
+        activeTextInputs.insert(key)
+        textInputs[key]?.setFocused(true)
     }
 
-    func unfocusDialogTextInput(_ kind: WorkbenchDialogTextInputKind) {
-        activeDialogTextInputs.remove(kind)
-        dialogTextInputs[kind]?.setFocused(false)
+    func unfocusTextInput(_ key: AccessibilityTextInputKey) {
+        activeTextInputs.remove(key)
+        textInputs[key]?.setFocused(false)
     }
 
-    func unfocusAllDialogTextInputs(except keptKind: WorkbenchDialogTextInputKind? = nil) {
-        for kind in WorkbenchDialogTextInputKind.allCases where kind != keptKind {
-            activeDialogTextInputs.remove(kind)
-            dialogTextInputs[kind]?.setFocused(false)
-        }
-        if keptKind == nil,
-           let window = CueSeekerWindow.activeKeyWindow,
-           (window.firstResponder is NSText || window.firstResponder is NSTextField) {
-            _ = window.makeFirstResponder(nil)
-        }
-    }
-
-    private func syncDialogTextInputFocus(
-        from previous: WorkbenchDialogAccessibilityTarget?,
-        to next: WorkbenchDialogAccessibilityTarget?,
-        isTargetEnabled: Bool
+    func unfocusAllTextInputs(
+        in domain: AccessibilityTextInputDomain,
+        except keptKey: AccessibilityTextInputKey? = nil
     ) {
-        if let inputKind = next?.dialogTextInputKind {
-            focusDialogTextInput(inputKind, isEnabled: isTargetEnabled)
-        } else if next != nil {
-            unfocusAllDialogTextInputs()
-        } else if let prevKind = previous?.dialogTextInputKind {
-            _ = prevKind
+        let domainKeys = Set(activeTextInputs.filter { $0.domain == domain })
+            .union(textInputs.keys.filter { $0.domain == domain })
+        for key in domainKeys where key != keptKey {
+            activeTextInputs.remove(key)
+            textInputs[key]?.setFocused(false)
+        }
+        if keptKey == nil,
+           let window = CueSeekerWindow.activeKeyWindow,
+           (window.firstResponder is NSText || window.firstResponder is NSTextField)
+        {
+            let matchesDomain = (domain == .dialog && window is CueSeekerMainWindow)
+                || (domain == .settings && !(window is CueSeekerMainWindow))
+            if matchesDomain {
+                _ = window.makeFirstResponder(nil)
+            }
         }
     }
 
-    func registerTaskCardAction(
+    // MARK: - Unified Scoped Card Menu Action Registry
+
+    func registerCardAction(
+        scope: AccessibilityActionScope,
         id: String,
         ownerToken: ObjectIdentifier? = nil,
         openMenu: @escaping () -> Void
     ) {
-        taskCardMenuOpeners[id] = RegisteredCardMenuOpener(
+        let key = ScopedActionKey(scope: scope, id: id)
+        cardMenuOpeners[key] = RegisteredCardMenuOpener(
             ownerToken: ownerToken,
             openMenu: openMenu
         )
     }
 
-    func unregisterTaskCardAction(
+    func unregisterCardAction(
+        scope: AccessibilityActionScope,
         id: String,
         ownerToken: ObjectIdentifier? = nil
     ) {
+        let key = ScopedActionKey(scope: scope, id: id)
         if let ownerToken,
-           let existing = taskCardMenuOpeners[id],
+           let existing = cardMenuOpeners[key],
            let existingToken = existing.ownerToken,
            existingToken != ownerToken {
             return
         }
-        taskCardMenuOpeners.removeValue(forKey: id)
+        cardMenuOpeners.removeValue(forKey: key)
     }
 
     @discardableResult
-    func activateTaskCardAction(id: String) -> Bool {
-        guard let entry = taskCardMenuOpeners[id] else {
+    func activateCardAction(
+        scope: AccessibilityActionScope,
+        id: String
+    ) -> Bool {
+        guard let entry = cardMenuOpeners[ScopedActionKey(scope: scope, id: id)] else {
             return false
         }
         entry.openMenu()
         return true
     }
 
-    func setFocus(_ target: WorkbenchAccessibilityTarget?) {
-        let previous = focusedTarget
-        if focusedTarget != target {
-            focusedTarget = target
-        }
-        if target?.mediaCardID != nil {
-            PointerHoverScrollState.shared.noteSelectionMovedByKeyboardOrController()
-        }
-        CardHighlightModel.broadcastWorkbenchAccessibilitySelectedCardChanged(target?.mediaCardID)
-        syncNativeSearchFieldFocus(from: previous, to: target)
-        activeSubtitleTableCoordinator?.syncWorkbenchAccessibilityFocus(target)
-    }
-
-    @discardableResult
-    func clear() -> Bool {
-        guard focusedTarget != nil else {
-            return false
-        }
-        focusedTarget = nil
-        CardHighlightModel.broadcastWorkbenchAccessibilitySelectedCardChanged(nil)
-        activeSubtitleTableCoordinator?.syncWorkbenchAccessibilityFocus(nil)
-        return true
-    }
+    // MARK: - Native Search Field Focus Linkage
 
     @discardableResult
     func resignActiveSearchTextFieldIfFocused() -> Bool {
@@ -956,171 +1095,21 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
         return true
     }
 
-    func registerMediaCardAction(
-        id: String,
-        ownerToken: ObjectIdentifier? = nil,
-        openMenu: @escaping () -> Void
-    ) {
-        mediaCardMenuOpeners[id] = RegisteredCardMenuOpener(
-            ownerToken: ownerToken,
-            openMenu: openMenu
-        )
-    }
-
-    func unregisterMediaCardAction(
-        id: String,
-        ownerToken: ObjectIdentifier? = nil
-    ) {
-        if let ownerToken,
-           let existing = mediaCardMenuOpeners[id],
-           let existingToken = existing.ownerToken,
-           existingToken != ownerToken {
-            return
-        }
-        mediaCardMenuOpeners.removeValue(forKey: id)
-    }
-
-    func activateMediaCardAction(id: String) -> Bool {
-        guard let entry = mediaCardMenuOpeners[id] else {
-            return false
-        }
-        entry.openMenu()
-        return true
-    }
-
-    func registerFileCardAction(
-        id: String,
-        ownerToken: ObjectIdentifier? = nil,
-        openMenu: @escaping () -> Void
-    ) {
-        fileCardMenuOpeners[id] = RegisteredCardMenuOpener(
-            ownerToken: ownerToken,
-            openMenu: openMenu
-        )
-    }
-
-    func unregisterFileCardAction(
-        id: String,
-        ownerToken: ObjectIdentifier? = nil
-    ) {
-        if let ownerToken,
-           let existing = fileCardMenuOpeners[id],
-           let existingToken = existing.ownerToken,
-           existingToken != ownerToken {
-            return
-        }
-        fileCardMenuOpeners.removeValue(forKey: id)
-    }
-
-    @discardableResult
-    func activateFileCardAction(id: String) -> Bool {
-        guard let entry = fileCardMenuOpeners[id] else {
-            return false
-        }
-        entry.openMenu()
-        return true
-    }
-
-    func setPlaybackFocus(
-        _ target: PlaybackAccessibilityTarget?,
-        surface: PlaybackAccessibilitySurface? = nil
-    ) {
-        if let surface, activePlaybackSurface != surface {
-            activePlaybackSurface = surface
-        }
-        let previous = focusedPlaybackTarget
-        if focusedPlaybackTarget != target {
-            focusedPlaybackTarget = target
-        }
-        syncCommandPanelSearchFieldFocus(from: previous, to: target)
-    }
-
-    @discardableResult
-    func clearPlayback(keepTextInputFocus: Bool = true) -> Bool {
-        let hadFocus = focusedPlaybackTarget != nil
-        if hadFocus {
-            focusedPlaybackTarget = nil
-        }
-        if !keepTextInputFocus,
-           let field = activeCommandPanelSearchTextField,
-           field.isCurrentlyFocused
-        {
+    private func resignCommandPanelSearchFieldIfNeeded() {
+        if let field = activeCommandPanelSearchTextField, field.isCurrentlyFocused {
             _ = field.window?.makeFirstResponder(nil)
+        } else {
+            let activeWindow = NSApplication.shared.keyWindow
+                ?? NSApplication.shared.windows.first { $0 is CueSeekerMainWindow }
+            if let textView = activeWindow?.firstResponder as? NSTextView,
+               textView.isEditable
+            {
+                _ = activeWindow?.makeFirstResponder(nil)
+            }
         }
-        return hadFocus
     }
 
-    func registerPlaybackOverlayCardAction(
-        id: String,
-        ownerToken: ObjectIdentifier? = nil,
-        openMenu: @escaping () -> Void
-    ) {
-        playbackOverlayCardMenuOpeners[id] = RegisteredCardMenuOpener(
-            ownerToken: ownerToken,
-            openMenu: openMenu
-        )
-    }
-
-    func unregisterPlaybackOverlayCardAction(
-        id: String,
-        ownerToken: ObjectIdentifier? = nil
-    ) {
-        if let ownerToken,
-           let existing = playbackOverlayCardMenuOpeners[id],
-           let existingToken = existing.ownerToken,
-           existingToken != ownerToken {
-            return
-        }
-        playbackOverlayCardMenuOpeners.removeValue(forKey: id)
-    }
-
-    @discardableResult
-    func activatePlaybackOverlayCardAction(id: String) -> Bool {
-        guard let entry = playbackOverlayCardMenuOpeners[id] else {
-            return false
-        }
-        entry.openMenu()
-        return true
-    }
-
-    func registerCommandPanelCardAction(
-        id: String,
-        ownerToken: ObjectIdentifier? = nil,
-        openMenu: @escaping () -> Void
-    ) {
-        commandPanelCardMenuOpeners[id] = RegisteredCardMenuOpener(
-            ownerToken: ownerToken,
-            openMenu: openMenu
-        )
-    }
-
-    func unregisterCommandPanelCardAction(
-        id: String,
-        ownerToken: ObjectIdentifier? = nil
-    ) {
-        if let ownerToken,
-           let existing = commandPanelCardMenuOpeners[id],
-           let existingToken = existing.ownerToken,
-           existingToken != ownerToken {
-            return
-        }
-        commandPanelCardMenuOpeners.removeValue(forKey: id)
-    }
-
-    @discardableResult
-    func activateCommandPanelCardAction(id: String) -> Bool {
-        guard let entry = commandPanelCardMenuOpeners[id] else {
-            return false
-        }
-        entry.openMenu()
-        return true
-    }
-
-    private func syncCommandPanelSearchFieldFocus(
-        from previous: PlaybackAccessibilityTarget?,
-        to next: PlaybackAccessibilityTarget?
-    ) {
-        _ = previous
+    private func syncCommandPanelSearchFieldFocus(to next: PlaybackAccessibilityTarget) {
         if next == .commandPanelSearchField {
             activeCommandPanelSearchTextField?.focusFromAccessibility()
             DispatchQueue.main.async { [weak self] in
@@ -1131,34 +1120,19 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
                 }
                 self.activeCommandPanelSearchTextField?.focusFromAccessibility()
             }
-        } else if next != nil {
-            if let field = activeCommandPanelSearchTextField, field.isCurrentlyFocused {
-                _ = field.window?.makeFirstResponder(nil)
-            } else {
-                let activeWindow = NSApplication.shared.keyWindow
-                    ?? NSApplication.shared.windows.first { $0 is CueSeekerMainWindow }
-                if let textView = activeWindow?.firstResponder as? NSTextView,
-                   textView.isEditable
-                {
-                    _ = activeWindow?.makeFirstResponder(nil)
-                }
-            }
+        } else {
+            resignCommandPanelSearchFieldIfNeeded()
         }
     }
 
-    private func syncNativeSearchFieldFocus(
-        from previous: WorkbenchAccessibilityTarget?,
-        to next: WorkbenchAccessibilityTarget?
-    ) {
+    private func syncNativeSearchFieldFocus(to next: WorkbenchAccessibilityTarget) {
         if next == .toolbarSearchField {
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.focusedTarget == .toolbarSearchField else { return }
                 self.activeSearchTextField?.focusFromAccessibility()
             }
-        } else if next != nil {
-            if let field = activeSearchTextField, field.isCurrentlyFocused {
-                _ = field.window?.makeFirstResponder(nil)
-            }
+        } else if let field = activeSearchTextField, field.isCurrentlyFocused {
+            _ = field.window?.makeFirstResponder(nil)
         }
     }
 }

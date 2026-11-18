@@ -307,14 +307,14 @@ private struct LibraryVideoCard: View {
                 syncAccessibilityAction(accessibility, layer: layerContext.layer)
             }
             .onDisappear {
-                let token = ObjectIdentifier(moreMenuAnchor)
-                if isWorkbench {
-                    accessibility?.unregisterMediaCardAction(id: cardID, ownerToken: token)
-                } else if isPlaybackOverlay {
-                    accessibility?.unregisterPlaybackOverlayCardAction(id: cardID, ownerToken: token)
-                } else if isCommandPanel {
-                    accessibility?.unregisterCommandPanelCardAction(id: cardID, ownerToken: token)
+                guard let scope = accessibilityActionScope(for: layerContext.layer) else {
+                    return
                 }
+                accessibility?.unregisterCardAction(
+                    scope: scope,
+                    id: cardID,
+                    ownerToken: ObjectIdentifier(moreMenuAnchor)
+                )
             }
             .accessibilityLabel(
                 "\(content.folderTitle), \(episodeLabel), \(content.watchStatus.title)"
@@ -322,29 +322,35 @@ private struct LibraryVideoCard: View {
         }
     }
 
+    private func accessibilityActionScope(for layer: InterfaceLayer) -> AccessibilityActionScope? {
+        switch layer {
+        case .workbenchPage:
+            return .mediaCard
+        case .playbackOverlay:
+            return .playbackOverlayCard
+        case .commandPanel:
+            return .commandPanelCard
+        default:
+            return nil
+        }
+    }
+
     private func syncAccessibilityAction(
         _ accessibility: WorkbenchAccessibilityCoordinator?,
         layer: InterfaceLayer
     ) {
+        guard let scope = accessibilityActionScope(for: layer) else {
+            return
+        }
         let anchor = moreMenuAnchor
         let id = cardID
         let toggle = toggleAnchorMenu
-        let token = ObjectIdentifier(anchor)
-        switch layer {
-        case .workbenchPage:
-            accessibility?.registerMediaCardAction(id: id, ownerToken: token) {
-                toggle?(contextMenuItems, anchor, id)
-            }
-        case .playbackOverlay:
-            accessibility?.registerPlaybackOverlayCardAction(id: id, ownerToken: token) {
-                toggle?(contextMenuItems, anchor, id)
-            }
-        case .commandPanel:
-            accessibility?.registerCommandPanelCardAction(id: id, ownerToken: token) {
-                toggle?(contextMenuItems, anchor, id)
-            }
-        default:
-            break
+        accessibility?.registerCardAction(
+            scope: scope,
+            id: id,
+            ownerToken: ObjectIdentifier(anchor)
+        ) {
+            toggle?(contextMenuItems, anchor, id)
         }
     }
 
@@ -501,7 +507,8 @@ struct LibraryFolderCard: View {
                 syncAccessibilityAction(accessibility)
             }
             .onDisappear {
-                accessibility?.unregisterMediaCardAction(
+                accessibility?.unregisterCardAction(
+                    scope: .mediaCard,
                     id: cardID,
                     ownerToken: ObjectIdentifier(moreMenuAnchor)
                 )
@@ -515,7 +522,8 @@ struct LibraryFolderCard: View {
         let anchor = moreMenuAnchor
         let id = cardID
         let toggle = toggleAnchorMenu
-        accessibility?.registerMediaCardAction(
+        accessibility?.registerCardAction(
+            scope: .mediaCard,
             id: id,
             ownerToken: ObjectIdentifier(anchor)
         ) {

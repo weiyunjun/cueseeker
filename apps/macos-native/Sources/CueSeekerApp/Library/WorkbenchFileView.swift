@@ -208,7 +208,7 @@ struct WorkbenchFileView: View {
             on: .workbenchPage,
             in: appState.interfaceLayers
         )
-        workbenchAccessibility?.clear()
+        workbenchAccessibility?.clearMainFocus(keepTextInputFocus: true)
         activeMenu = FileCardMenuState(
             cardID: cardID,
             anchorFrame: anchorFrame,
@@ -244,7 +244,7 @@ struct WorkbenchFileView: View {
             on: .workbenchPage,
             in: appState.interfaceLayers
         )
-        workbenchAccessibility?.clear()
+        workbenchAccessibility?.clearMainFocus(keepTextInputFocus: true)
         activeMenu = FileCardMenuState(
             cardID: cardID,
             anchorFrame: nil,
@@ -1192,7 +1192,8 @@ private struct WorkbenchFileCard: View {
                     )
                     .onAppear {
                         guard !cardID.isEmpty else { return }
-                        workbenchAccessibility?.registerFileCardAction(
+                        workbenchAccessibility?.registerCardAction(
+                            scope: .fileCard,
                             id: cardID,
                             ownerToken: ObjectIdentifier(actionRegistrationToken)
                         ) {
@@ -1202,7 +1203,8 @@ private struct WorkbenchFileCard: View {
                     }
                     .onDisappear {
                         guard !cardID.isEmpty else { return }
-                        workbenchAccessibility?.unregisterFileCardAction(
+                        workbenchAccessibility?.unregisterCardAction(
+                            scope: .fileCard,
                             id: cardID,
                             ownerToken: ObjectIdentifier(actionRegistrationToken)
                         )

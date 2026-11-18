@@ -200,14 +200,27 @@ private struct ExcerptListCard: View {
                 syncAccessibilityAction(accessibility, layer: layerContext.layer)
             }
             .onDisappear {
-                let token = ObjectIdentifier(moreMenuAnchor)
-                if isWorkbench {
-                    accessibility?.unregisterMediaCardAction(id: cardID, ownerToken: token)
-                } else if isCommandPanel {
-                    accessibility?.unregisterCommandPanelCardAction(id: cardID, ownerToken: token)
+                guard let scope = accessibilityActionScope(for: layerContext.layer) else {
+                    return
                 }
+                accessibility?.unregisterCardAction(
+                    scope: scope,
+                    id: cardID,
+                    ownerToken: ObjectIdentifier(moreMenuAnchor)
+                )
             }
             .accessibilityLabel(summary.list.name)
+        }
+    }
+
+    private func accessibilityActionScope(for layer: InterfaceLayer) -> AccessibilityActionScope? {
+        switch layer {
+        case .workbenchPage:
+            return .mediaCard
+        case .commandPanel:
+            return .commandPanelCard
+        default:
+            return nil
         }
     }
 
@@ -215,21 +228,18 @@ private struct ExcerptListCard: View {
         _ accessibility: WorkbenchAccessibilityCoordinator?,
         layer: InterfaceLayer
     ) {
+        guard let scope = accessibilityActionScope(for: layer) else {
+            return
+        }
         let anchor = moreMenuAnchor
         let id = cardID
         let toggle = toggleAnchorMenu
-        let token = ObjectIdentifier(anchor)
-        switch layer {
-        case .workbenchPage:
-            accessibility?.registerMediaCardAction(id: id, ownerToken: token) {
-                toggle?(contextMenuItems, anchor, id)
-            }
-        case .commandPanel:
-            accessibility?.registerCommandPanelCardAction(id: id, ownerToken: token) {
-                toggle?(contextMenuItems, anchor, id)
-            }
-        default:
-            break
+        accessibility?.registerCardAction(
+            scope: scope,
+            id: id,
+            ownerToken: ObjectIdentifier(anchor)
+        ) {
+            toggle?(contextMenuItems, anchor, id)
         }
     }
 

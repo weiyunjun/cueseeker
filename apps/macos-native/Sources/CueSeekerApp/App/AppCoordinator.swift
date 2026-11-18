@@ -650,7 +650,23 @@ final class AppCoordinator: ObservableObject {
             }
         }
         settings.onCategorySwitchCleanup = { [weak workbenchAccessibility] in
-            workbenchAccessibility?.unfocusAllSettingsTextInputs()
+            workbenchAccessibility?.unfocusAllTextInputs(in: .settings)
+        }
+        workbenchAccessibility.onMainFocusChanged = { [weak self] focus in
+            guard let self else { return }
+            let isPlayerStageFocused: Bool
+            if case .playback(.playerStage, _) = focus {
+                isPlayerStageFocused = true
+            } else {
+                isPlayerStageFocused = false
+            }
+            self.playback.chromeVisibility.setAccessibilityFocused(isPlayerStageFocused)
+            if case .dialog = focus {
+                self.updateActiveDialogSessionSubscriptionIfNeeded()
+            } else {
+                self.activeDialogSessionObjectID = nil
+                self.activeDialogSessionCancellable = nil
+            }
         }
         search.externalRetainedCueIDsProvider = { [weak self] in
             self?.externalRetainedCueIDsForSearchReclamation() ?? []
@@ -745,11 +761,7 @@ final class AppCoordinator: ObservableObject {
         ])
         .sink { [weak self] _ in
             Task { @MainActor [weak self] in
-                self?.reconcileWorkbenchAccessibilityFocus()
-                self?.reconcileDialogAccessibilityFocus()
-                self?.reconcileSettingsAccessibilityFocus()
-                self?.reconcileSettingsDialogAccessibilityFocus()
-                self?.reconcilePlaybackAccessibilityFocus()
+                self?.reconcileActiveAccessibilityFocusIfNeeded()
             }
         }
         .store(in: &interfaceLayerCancellables)

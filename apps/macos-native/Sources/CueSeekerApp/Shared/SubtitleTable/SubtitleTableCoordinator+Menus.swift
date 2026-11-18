@@ -212,7 +212,7 @@ extension SubtitleTableView.Coordinator {
             return
         }
         cancelPendingTextInteraction()
-        workbenchAccessibility?.clear()
+        _ = workbenchAccessibility?.clearMainFocus(keepTextInputFocus: true)
         updateHoveredCueStateRow(nil)
         // The row the menu hangs off stays lit until the menu closes, so
         // it is said here rather than left to whatever the pointer happened

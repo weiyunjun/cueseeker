@@ -143,6 +143,7 @@ extension AppCoordinator {
                 keyCode: keyCode,
                 modifierFlags: modifierFlags,
                 isRepeat: isRepeat,
+                textInputState: textInputState,
                 shortcutKey: shortcutKey,
                 shortcuts: shortcuts
             )
@@ -164,6 +165,7 @@ extension AppCoordinator {
         return handlePlaybackStageKeyDown(
             viewModel: viewModel,
             keyCode: keyCode,
+            modifierFlags: modifierFlags,
             isRepeat: isRepeat,
             textInputState: textInputState,
             shortcutKey: shortcutKey,
@@ -202,9 +204,33 @@ extension AppCoordinator {
         keyCode: UInt16,
         modifierFlags: NSEvent.ModifierFlags,
         isRepeat: Bool,
+        textInputState: PlaybackKeyboardTextInputState,
         shortcutKey: PlaybackShortcutKey,
         shortcuts: PlaybackShortcutKeymap
     ) -> Bool {
+        if let handled = WorkbenchAccessibilityCoordinator.handleAccessibilityKeyDown(
+            keyCode: keyCode,
+            modifierFlags: modifierFlags,
+            isRepeat: isRepeat,
+            hasMarkedText: textInputState.hasMarkedText,
+            isActive: workbenchAccessibility.activePlaybackSurface == .playbackOverlay,
+            isFocusedTextInput: false,
+            moveFocus: movePlaybackAccessibilityFocus,
+            clearFocusRing: {
+                clearPlaybackAccessibilityFocus()
+                return true
+            },
+            onSecondaryExit: dismissPlaybackSubtitleFocusFromUser,
+            onActivateFocused: {
+                guard let focused = workbenchAccessibility.focusedPlaybackTarget else {
+                    return false
+                }
+                return activatePlaybackAccessibilityTarget(focused)
+            }
+        ) {
+            return handled
+        }
+
         if let overlayShortcut = shortcuts.action(for: shortcutKey, in: .overlay) {
             if !isRepeat {
                 switch overlayShortcut {
@@ -217,17 +243,6 @@ extension AppCoordinator {
                 }
             }
             return true
-        }
-        let disallowedModifiers: NSEvent.ModifierFlags = [
-            .command,
-            .control,
-            .option,
-        ]
-        if keyCode == 48,
-           modifierFlags.intersection(disallowedModifiers).isEmpty {
-            return movePlaybackAccessibilityFocus(
-                forward: !modifierFlags.contains(.shift)
-            )
         }
 
         let editingCollageModifiers: NSEvent.ModifierFlags = [
@@ -242,31 +257,7 @@ extension AppCoordinator {
         }
 
         switch keyCode {
-        case 53:
-            guard !isRepeat else {
-                return true
-            }
-            if workbenchAccessibility.isPlaybackActive {
-                clearPlaybackAccessibilityFocus()
-                return true
-            }
-            return dismissPlaybackSubtitleFocusFromUser()
-        case 49:
-            if let focused = workbenchAccessibility.focusedPlaybackTarget,
-               workbenchAccessibility.activePlaybackSurface == .playbackOverlay {
-                if !isRepeat {
-                    _ = activatePlaybackAccessibilityTarget(focused)
-                }
-            }
-            return true
         case 36, 76:
-            if let focused = workbenchAccessibility.focusedPlaybackTarget,
-               workbenchAccessibility.activePlaybackSurface == .playbackOverlay {
-                if !isRepeat {
-                    _ = activatePlaybackAccessibilityTarget(focused)
-                }
-                return true
-            }
             if !isRepeat {
                 _ = subtitleFocusSession.toggleFocusedCollageCueSelection()
             }
@@ -277,7 +268,7 @@ extension AppCoordinator {
         case 125:
             _ = subtitleFocusSession.requestKeyboardNavigation(.forward)
             return true
-        case 123, 124:
+        case 49, 123, 124:
             return true
         default:
             return true
@@ -292,39 +283,43 @@ extension AppCoordinator {
         textInputState: PlaybackKeyboardTextInputState,
         cueShortcutAction: PlaybackSubtitleFocusAction?
     ) -> Bool {
+        let hasCommandPanelMarkedText = commandPanel.page == .root
+            && (textInputState.isEditableFocused || workbenchAccessibility.focusedPlaybackTarget == .commandPanelSearchField)
+            && textInputState.hasMarkedText
+
+        if let handled = WorkbenchAccessibilityCoordinator.handleAccessibilityKeyDown(
+            keyCode: keyCode,
+            modifierFlags: modifierFlags,
+            isRepeat: isRepeat,
+            hasMarkedText: hasCommandPanelMarkedText,
+            isActive: workbenchAccessibility.isPlaybackActive,
+            isFocusedTextInput: workbenchAccessibility.focusedPlaybackTarget == .commandPanelSearchField,
+            activatesTextInputOnReturn: true,
+            moveFocus: movePlaybackAccessibilityFocus,
+            clearFocusRing: {
+                clearPlaybackAccessibilityFocus(keepTextInputFocus: true)
+                return true
+            },
+            onSecondaryExit: {
+                commandPanel.page == .root
+                    ? dismissPlaybackCommandPanelFromUser()
+                    : returnPlaybackCommandPanelToRoot()
+            },
+            onActivateFocused: {
+                guard let focused = workbenchAccessibility.focusedPlaybackTarget else {
+                    return false
+                }
+                return activatePlaybackAccessibilityTarget(focused)
+            }
+        ) {
+            return handled
+        }
+
         let disallowedModifiers: NSEvent.ModifierFlags = [
             .command,
             .control,
             .option,
         ]
-        if commandPanel.page == .root,
-           (textInputState.isEditableFocused || workbenchAccessibility.focusedPlaybackTarget == .commandPanelSearchField),
-           textInputState.hasMarkedText {
-            return false
-        }
-
-        if keyCode == 48,
-           modifierFlags.intersection(disallowedModifiers).isEmpty {
-            return movePlaybackAccessibilityFocus(
-                forward: !modifierFlags.contains(.shift)
-            )
-        }
-
-        if keyCode == 53,
-           modifierFlags.intersection(disallowedModifiers).isEmpty,
-           !modifierFlags.contains(.shift) {
-            guard !isRepeat else {
-                return true
-            }
-            if workbenchAccessibility.isPlaybackActive {
-                clearPlaybackAccessibilityFocus(keepTextInputFocus: true)
-                return true
-            }
-            if commandPanel.page == .root {
-                return dismissPlaybackCommandPanelFromUser()
-            }
-            return returnPlaybackCommandPanelToRoot()
-        }
 
         if let focused = workbenchAccessibility.focusedPlaybackTarget {
             if focused == .commandPanelSearchField {
@@ -335,11 +330,6 @@ extension AppCoordinator {
                 }
                 switch keyCode {
                 case 126, 125:
-                    return true
-                case 36, 76:
-                    if !isRepeat {
-                        _ = activatePlaybackAccessibilityTarget(focused)
-                    }
                     return true
                 default:
                     return false
@@ -359,10 +349,6 @@ extension AppCoordinator {
                 return false
             }
             switch keyCode {
-            case 49, 36, 76:
-                if !isRepeat {
-                    _ = activatePlaybackAccessibilityTarget(focused)
-                }
             case 123 where focused.commandPanelRecentCardID != nil:
                 _ = moveCommandPanelRecentCardSelectionFromAccessibility(.left)
             case 124 where focused.commandPanelRecentCardID != nil:
@@ -457,38 +443,30 @@ extension AppCoordinator {
         shortcuts: PlaybackShortcutKeymap,
         cueShortcutAction: PlaybackSubtitleFocusAction?
     ) -> Bool {
-        let disallowedModifiers: NSEvent.ModifierFlags = [.command, .control, .option]
-
-        if keyCode == 48,
-           modifierFlags.intersection(disallowedModifiers).isEmpty {
-            return movePlaybackAccessibilityFocus(
-                forward: !modifierFlags.contains(.shift)
-            )
-        }
-
-        if keyCode == 53,
-           modifierFlags.intersection(disallowedModifiers).isEmpty,
-           !modifierFlags.contains(.shift) {
-            guard !isRepeat else {
-                return true
-            }
-            if workbenchAccessibility.isPlaybackActive {
+        if let handled = WorkbenchAccessibilityCoordinator.handleAccessibilityKeyDown(
+            keyCode: keyCode,
+            modifierFlags: modifierFlags,
+            isRepeat: isRepeat,
+            hasMarkedText: textInputState.hasMarkedText,
+            isActive: workbenchAccessibility.activePlaybackSurface == .playbackOverlay,
+            isFocusedTextInput: false,
+            moveFocus: movePlaybackAccessibilityFocus,
+            clearFocusRing: {
                 clearPlaybackAccessibilityFocus()
                 return true
+            },
+            onSecondaryExit: dismissPlaybackSubtitleFocusFromUser,
+            onActivateFocused: {
+                guard let focused = workbenchAccessibility.focusedPlaybackTarget else {
+                    return false
+                }
+                return activatePlaybackAccessibilityTarget(focused)
             }
-            return dismissPlaybackSubtitleFocusFromUser()
+        ) {
+            return handled
         }
 
-        if (keyCode == 49 || keyCode == 36 || keyCode == 76),
-           modifierFlags.intersection(disallowedModifiers).isEmpty,
-           !modifierFlags.contains(.shift),
-           let focused = workbenchAccessibility.focusedPlaybackTarget,
-           workbenchAccessibility.activePlaybackSurface == .playbackOverlay {
-            if !isRepeat {
-                _ = activatePlaybackAccessibilityTarget(focused)
-            }
-            return true
-        }
+        let disallowedModifiers: NSEvent.ModifierFlags = [.command, .control, .option]
 
         let usesMediaPlaylist =
             subtitleFocusSession.selectedModule == .playlist
@@ -598,53 +576,44 @@ extension AppCoordinator {
     func handlePlaybackStageKeyDown(
         viewModel: PlaybackViewModel,
         keyCode: UInt16,
+        modifierFlags: NSEvent.ModifierFlags,
         isRepeat: Bool,
         textInputState: PlaybackKeyboardTextInputState,
         shortcutKey: PlaybackShortcutKey,
         shortcuts: PlaybackShortcutKeymap
     ) -> Bool {
-        let hasDisallowedModifiers = shortcutKey.command
-            || shortcutKey.option
-            || shortcutKey.control
-
-        if keyCode == 48,
-           !hasDisallowedModifiers,
-           !textInputState.hasMarkedText {
-            return movePlaybackAccessibilityFocus(forward: !shortcutKey.shift)
-        }
-
-        if keyCode == 53,
-           !hasDisallowedModifiers,
-           !shortcutKey.shift,
-           workbenchAccessibility.isPlaybackActive {
-            if !isRepeat {
-                clearPlaybackAccessibilityFocus()
-            }
-            return true
-        }
-
-        if Self.handlePlaybackFullscreenEscape(
+        if let handled = WorkbenchAccessibilityCoordinator.handleAccessibilityKeyDown(
             keyCode: keyCode,
+            modifierFlags: modifierFlags,
             isRepeat: isRepeat,
-            isFullscreen: playbackFullscreenManager.isFullscreen,
-            exitFullscreen: exitPlaybackFullscreenFromUser
+            hasMarkedText: textInputState.hasMarkedText,
+            isActive: workbenchAccessibility.activePlaybackSurface == .playerStage,
+            isFocusedTextInput: textInputState.isEditableFocused,
+            moveFocus: movePlaybackAccessibilityFocus,
+            clearFocusRing: {
+                clearPlaybackAccessibilityFocus()
+                return true
+            },
+            onSecondaryExit: {
+                Self.handlePlaybackFullscreenEscape(
+                    keyCode: 53,
+                    isRepeat: isRepeat,
+                    isFullscreen: playbackFullscreenManager.isFullscreen,
+                    exitFullscreen: exitPlaybackFullscreenFromUser
+                )
+            },
+            onActivateFocused: {
+                guard let focused = workbenchAccessibility.focusedPlaybackTarget else {
+                    return false
+                }
+                return activatePlaybackAccessibilityTarget(focused)
+            }
         ) {
-            return true
+            return handled
         }
 
         guard !textInputState.isEditableFocused else {
             return false
-        }
-
-        if (keyCode == 49 || keyCode == 36 || keyCode == 76),
-           !hasDisallowedModifiers,
-           !shortcutKey.shift,
-           let focused = workbenchAccessibility.focusedPlaybackTarget,
-           workbenchAccessibility.activePlaybackSurface == .playerStage {
-            if !isRepeat {
-                _ = activatePlaybackAccessibilityTarget(focused)
-            }
-            return true
         }
 
         let playbackShortcut = shortcuts.action(for: shortcutKey, in: .playback)

@@ -127,6 +127,9 @@ final class InterfaceLayerRegistry: ObservableObject {
         let isFullWindowSwitch = layer == .playbackPage || layer == .playbackOverlay
         if isOpen {
             openLayers.insert(layer)
+            if layer != .workbenchPage {
+                WorkbenchStaticTextSelectionCoordinator.shared.clearSelection()
+            }
             if layer.isDialog || layer == .playbackPage {
                 givePageFocusUp()
             }

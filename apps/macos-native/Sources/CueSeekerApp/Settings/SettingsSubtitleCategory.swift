@@ -415,7 +415,7 @@ struct SettingsSubtitleCategory: View {
 
     private func openFontMenu() {
         let startedAt = ProcessInfo.processInfo.systemUptime
-        _ = workbenchAccessibility?.clearSettings(keepTextInputFocus: false)
+        _ = workbenchAccessibility?.clearSettingsFocus(keepTextInputFocus: false)
         activeColorPopover = nil
         settingsStore.activeSubtitleColorPopover = nil
         let measureStartedAt = ProcessInfo.processInfo.systemUptime
@@ -1496,8 +1496,8 @@ struct SettingsSubtitleColorField: View {
                         normalizeDraft: Self.normalizeDraft,
                         onFocusChange: { focused in
                             isNativeFocused = focused
-                            workbenchAccessibility?.setSettingsTextInputActive(
-                                .subtitleColorField(fieldID),
+                            workbenchAccessibility?.setTextInputActive(
+                                .settings(.subtitleColorField(fieldID)),
                                 isActive: focused
                             )
                             if focused {
@@ -1508,8 +1508,8 @@ struct SettingsSubtitleColorField: View {
                         },
                         onBindTextField: { field in
                             let inputKind = SettingsTextInputKind.subtitleColorField(fieldID)
-                            workbenchAccessibility?.registerSettingsTextInput(
-                                inputKind,
+                            workbenchAccessibility?.registerTextInput(
+                                .settings(inputKind),
                                 ownerToken: ObjectIdentifier(field),
                                 setFocused: { [weak field] focused in
                                     if focused {
@@ -1536,7 +1536,7 @@ struct SettingsSubtitleColorField: View {
                         onSubmit: nil,
                         onCancel: {
                             if let workbenchAccessibility, workbenchAccessibility.isSettingsActive {
-                                _ = workbenchAccessibility.clearSettings(
+                                _ = workbenchAccessibility.clearSettingsFocus(
                                     keepTextInputFocus: true
                                 )
                                 return true

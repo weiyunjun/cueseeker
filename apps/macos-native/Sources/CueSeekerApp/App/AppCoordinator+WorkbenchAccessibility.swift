@@ -416,43 +416,78 @@ extension AppCoordinator {
 
     // MARK: - Reconcile & Navigation
 
+    func reconcileActiveAccessibilityFocusIfNeeded() {
+        switch workbenchAccessibility.mainFocus {
+        case .workbench:
+            reconcileWorkbenchAccessibilityFocus()
+        case .dialog:
+            reconcileDialogAccessibilityFocus()
+        case .playback:
+            reconcilePlaybackAccessibilityFocus()
+        case nil:
+            if workbenchAccessibility.isAnyTextInputFocused(in: .dialog)
+                || activeDialogSessionObjectID != nil
+            {
+                reconcileDialogAccessibilityFocus()
+            }
+            if playback.chromeVisibility.isAccessibilityFocused {
+                playback.chromeVisibility.setAccessibilityFocused(false)
+            }
+        }
+
+        switch workbenchAccessibility.settingsFocus {
+        case .page:
+            reconcileSettingsAccessibilityFocus()
+        case .dialog:
+            reconcileSettingsDialogAccessibilityFocus()
+        case nil:
+            if settings.confirmation.session != nil
+                || settingsInterfaceLayers.hasUncoveredOpenMenu
+                || settings.isShortcutRecording,
+               workbenchAccessibility.isAnyTextInputFocused(in: .settings)
+                || settings.activeSubtitleColorPopover != nil
+            {
+                reconcileSettingsAccessibilityFocus()
+            }
+        }
+    }
+
     func reconcileWorkbenchAccessibilityFocus() {
+        guard case .workbench = workbenchAccessibility.mainFocus else {
+            return
+        }
         if isPlaybackPageVisible
             || playbackFullscreenManager.isFullscreen
             || activeDialogAccessibilityID() != nil
             || interfaceLayers.isCovered(.workbenchPage)
             || interfaceLayers.isFrozen(.workbenchPage)
         {
-            workbenchAccessibility.clear()
-            return
-        }
-        guard let focused = workbenchAccessibility.focusedTarget else {
+            _ = workbenchAccessibility.clearMainFocus(keepTextInputFocus: true)
             return
         }
         let targets = currentWorkbenchAccessibilityTargets()
-        if !targets.contains(focused) {
-            workbenchAccessibility.clear()
-        }
+        workbenchAccessibility.reconcileMainFocus(
+            matching: {
+                if case .workbench(let target) = $0 { return target }
+                return nil
+            },
+            validTargets: targets,
+            keepTextInputFocus: true
+        )
     }
 
     @discardableResult
     func moveWorkbenchAccessibilityFocus(forward: Bool) -> Bool {
         let targets = currentWorkbenchAccessibilityTargets()
-        guard !targets.isEmpty else {
-            workbenchAccessibility.clear()
+        guard let next = WorkbenchAccessibilityCoordinator.nextCyclicTarget(
+            in: targets,
+            current: workbenchAccessibility.focusedTarget,
+            forward: forward
+        ) else {
+            _ = workbenchAccessibility.clearMainFocus(keepTextInputFocus: true)
             return true
         }
-
-        if let current = workbenchAccessibility.focusedTarget,
-           let index = targets.firstIndex(of: current)
-        {
-            let nextIndex = forward
-                ? (index + 1) % targets.count
-                : (index - 1 + targets.count) % targets.count
-            workbenchAccessibility.setFocus(targets[nextIndex])
-        } else {
-            workbenchAccessibility.setFocus(forward ? targets.first : targets.last)
-        }
+        workbenchAccessibility.setMainFocus(.workbench(next))
         return true
     }
 
@@ -521,7 +556,7 @@ extension AppCoordinator {
             columnCount: max(1, workbenchAccessibility.cardGridColumnCount),
             sectionItemCounts: sectionItemCounts
         ) {
-            workbenchAccessibility.setFocus(.mediaCard(orderedIDs[targetIndex]))
+            workbenchAccessibility.setMainFocus(.workbench(.mediaCard(orderedIDs[targetIndex])))
         }
         return true
     }
@@ -749,7 +784,7 @@ extension AppCoordinator {
             }
 
         case .mediaCardActionButton(let cardID):
-            return workbenchAccessibility.activateMediaCardAction(id: cardID)
+            return workbenchAccessibility.activateCardAction(scope: .mediaCard, id: cardID)
 
         case .noFolderGoToFileButton:
             guard !workbenchLayout.isVideoSizeTransitionInProgress else { return false }
@@ -813,7 +848,7 @@ extension AppCoordinator {
             }
 
         case .fileCardActionButton(let id), .fileRowActionButton(let id):
-            return workbenchAccessibility.activateFileCardAction(id: id)
+            return workbenchAccessibility.activateCardAction(scope: .fileCard, id: id)
         }
     }
 
@@ -886,7 +921,7 @@ extension AppCoordinator {
         }
     }
 
-    private func updateActiveDialogSessionSubscriptionIfNeeded() {
+    func updateActiveDialogSessionSubscriptionIfNeeded() {
         guard let (objectID, publisher) = activeDialogSessionPublisher() else {
             activeDialogSessionObjectID = nil
             activeDialogSessionCancellable = nil
@@ -1259,41 +1294,43 @@ extension AppCoordinator {
         updateActiveDialogSessionSubscriptionIfNeeded()
 
         guard let currentDialogID = activeDialogAccessibilityID() else {
-            if workbenchAccessibility.activeDialogID != nil {
-                workbenchAccessibility.activeDialogID = nil
-            }
-            if workbenchAccessibility.focusedDialogTarget != nil
-                || workbenchAccessibility.isAnyDialogTextInputFocused
-            {
-                workbenchAccessibility.clearDialog(keepTextInputFocus: false)
+            if workbenchAccessibility.isDialogActive {
+                _ = workbenchAccessibility.clearMainFocus(keepTextInputFocus: false)
+            } else {
+                workbenchAccessibility.unfocusAllTextInputs(in: .dialog)
             }
             return
         }
-
-        workbenchAccessibility.clear()
 
         if interfaceLayers.hasUncoveredOpenMenu {
-            if workbenchAccessibility.activeDialogID != currentDialogID {
-                workbenchAccessibility.activeDialogID = currentDialogID
+            if workbenchAccessibility.isDialogActive {
+                _ = workbenchAccessibility.clearMainFocus(keepTextInputFocus: false)
+            } else {
+                workbenchAccessibility.unfocusAllTextInputs(in: .dialog)
             }
-            workbenchAccessibility.clearDialog(keepTextInputFocus: false)
             return
         }
 
-        if workbenchAccessibility.activeDialogID != currentDialogID {
-            workbenchAccessibility.activeDialogID = currentDialogID
-            workbenchAccessibility.clearDialog(keepTextInputFocus: true)
+        guard case .dialog(let focusedDialogID, _) = workbenchAccessibility.mainFocus else {
             return
         }
 
-        guard let focused = workbenchAccessibility.focusedDialogTarget else {
+        if focusedDialogID != currentDialogID {
+            _ = workbenchAccessibility.clearMainFocus(keepTextInputFocus: true)
             return
         }
 
         let targets = currentDialogAccessibilityTargets()
-        if !targets.contains(focused) {
-            workbenchAccessibility.clearDialog(keepTextInputFocus: true)
-        }
+        workbenchAccessibility.reconcileMainFocus(
+            matching: {
+                if case .dialog(let id, let target) = $0, id == currentDialogID {
+                    return target
+                }
+                return nil
+            },
+            validTargets: targets,
+            keepTextInputFocus: true
+        )
     }
 
     @discardableResult
@@ -1301,39 +1338,34 @@ extension AppCoordinator {
         updateActiveDialogSessionSubscriptionIfNeeded()
 
         guard let activeDialogID = activeDialogAccessibilityID() else {
-            workbenchAccessibility.activeDialogID = nil
-            workbenchAccessibility.clearDialog(keepTextInputFocus: true)
+            if workbenchAccessibility.isDialogActive {
+                _ = workbenchAccessibility.clearMainFocus(keepTextInputFocus: true)
+            }
             return false
         }
 
-        workbenchAccessibility.clear()
-
         let targets = currentDialogAccessibilityTargets()
-        guard !targets.isEmpty else {
-            workbenchAccessibility.activeDialogID = activeDialogID
-            workbenchAccessibility.clearDialog(keepTextInputFocus: true)
+        let currentTarget: WorkbenchDialogAccessibilityTarget? = {
+            if case .dialog(let id, let target) = workbenchAccessibility.mainFocus,
+               id == activeDialogID {
+                return target
+            }
+            return nil
+        }()
+        guard let nextTarget = WorkbenchAccessibilityCoordinator.nextCyclicTarget(
+            in: targets,
+            current: currentTarget,
+            forward: forward
+        ) else {
+            _ = workbenchAccessibility.clearMainFocus(keepTextInputFocus: true)
             return true
-        }
-
-        let nextTarget: WorkbenchDialogAccessibilityTarget
-        if workbenchAccessibility.activeDialogID == activeDialogID,
-           let current = workbenchAccessibility.focusedDialogTarget,
-           let index = targets.firstIndex(of: current)
-        {
-            let nextIndex = forward
-                ? (index + 1) % targets.count
-                : (index - 1 + targets.count) % targets.count
-            nextTarget = targets[nextIndex]
-        } else {
-            nextTarget = forward ? targets[0] : targets[targets.count - 1]
         }
 
         PointerHoverScrollState.shared.noteSelectionMovedByKeyboardOrController()
 
         let isEnabled = isDialogAccessibilityTargetEnabled(nextTarget)
-        workbenchAccessibility.setDialogFocus(
-            nextTarget,
-            dialogID: activeDialogID,
+        workbenchAccessibility.setMainFocus(
+            .dialog(id: activeDialogID, target: nextTarget),
             isTargetEnabled: isEnabled
         )
         return true
@@ -1429,11 +1461,11 @@ extension AppCoordinator {
             return true
 
         case .excerptEditorNameField:
-            workbenchAccessibility.focusDialogTextInput(.excerptEditorName)
+            workbenchAccessibility.focusTextInput(.dialog(.excerptEditorName))
             return true
 
         case .excerptEditorDescriptionField:
-            workbenchAccessibility.focusDialogTextInput(.excerptEditorDescription)
+            workbenchAccessibility.focusTextInput(.dialog(.excerptEditorDescription))
             return true
 
         case .excerptEditorCancel:
@@ -1443,18 +1475,18 @@ extension AppCoordinator {
             guard let session = excerpt.listEditorSession else { return false }
             excerpt.validateExcerptListEditor(session)
             if session.nameValidationMessage != nil {
-                workbenchAccessibility.focusDialogTextInput(.excerptEditorName)
+                workbenchAccessibility.focusTextInput(.dialog(.excerptEditorName))
                 return true
             }
             if session.descriptionValidationMessage != nil {
-                workbenchAccessibility.focusDialogTextInput(.excerptEditorDescription)
+                workbenchAccessibility.focusTextInput(.dialog(.excerptEditorDescription))
                 return true
             }
             saveExcerptListEditor(session)
             return true
 
         case .renameNewNameField:
-            workbenchAccessibility.focusDialogTextInput(.renameNewName)
+            workbenchAccessibility.focusTextInput(.dialog(.renameNewName))
             return true
 
         case .renameCancel:
@@ -1463,26 +1495,26 @@ extension AppCoordinator {
         case .renameConfirm:
             guard let session = library.renameSession else { return false }
             guard session.validate() else {
-                workbenchAccessibility.focusDialogTextInput(.renameNewName)
+                workbenchAccessibility.focusTextInput(.dialog(.renameNewName))
                 return true
             }
             confirmRename(session)
             return true
 
         case .remoteAddressField:
-            workbenchAccessibility.focusDialogTextInput(.remoteAddress)
+            workbenchAccessibility.focusTextInput(.dialog(.remoteAddress))
             return true
 
         case .remotePortField:
-            workbenchAccessibility.focusDialogTextInput(.remotePort)
+            workbenchAccessibility.focusTextInput(.dialog(.remotePort))
             return true
 
         case .remoteUsernameField:
-            workbenchAccessibility.focusDialogTextInput(.remoteUsername)
+            workbenchAccessibility.focusTextInput(.dialog(.remoteUsername))
             return true
 
         case .remotePasswordField:
-            workbenchAccessibility.focusDialogTextInput(.remotePassword)
+            workbenchAccessibility.focusTextInput(.dialog(.remotePassword))
             return true
 
         case .remoteCancel:
@@ -1556,15 +1588,15 @@ extension AppCoordinator {
         case .ankiRemoveItem(let side, let item):
             guard let session = tasks.ankiExportSession else { return false }
             session.removeItem(item, from: side)
-            workbenchAccessibility.clearDialog(keepTextInputFocus: true)
+            _ = workbenchAccessibility.clearMainFocus(keepTextInputFocus: true)
             return true
 
         case .ankiFileNameField:
-            workbenchAccessibility.focusDialogTextInput(.ankiFileName)
+            workbenchAccessibility.focusTextInput(.dialog(.ankiFileName))
             return true
 
         case .ankiLocationField:
-            workbenchAccessibility.focusDialogTextInput(.ankiLocation)
+            workbenchAccessibility.focusTextInput(.dialog(.ankiLocation))
             return true
 
         case .ankiChooseFolderButton:
@@ -1579,9 +1611,9 @@ extension AppCoordinator {
             guard let session = tasks.ankiExportSession else { return false }
             guard session.validate() else {
                 if session.validationMessage != nil {
-                    workbenchAccessibility.focusDialogTextInput(.ankiFileName)
+                    workbenchAccessibility.focusTextInput(.dialog(.ankiFileName))
                 } else if session.locationValidationMessage != nil {
-                    workbenchAccessibility.focusDialogTextInput(.ankiLocation)
+                    workbenchAccessibility.focusTextInput(.dialog(.ankiLocation))
                 }
                 return true
             }
@@ -1634,126 +1666,78 @@ extension AppCoordinator {
             return true
 
         case .taskCardActionButton(let cardID):
-            return workbenchAccessibility.activateTaskCardAction(id: cardID)
+            return workbenchAccessibility.activateCardAction(scope: .taskCard, id: cardID)
         }
     }
 
     func handleDialogKeyDown(_ event: NSEvent) -> Bool {
-        guard !Self.hasMarkedTextInFocusedEditor(),
-              !interfaceLayers.hasUncoveredOpenMenu,
+        guard !interfaceLayers.hasUncoveredOpenMenu,
               activeDialogAccessibilityID() != nil
         else {
             return false
         }
-
-        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        let disallowed: NSEvent.ModifierFlags = [.command, .control, .option]
-        guard flags.intersection(disallowed).isEmpty else {
-            return false
-        }
-
-        switch event.keyCode {
-        case MenuGate.tabKeyCode:
-            let forward = !flags.contains(.shift)
-            return moveDialogAccessibilityFocus(forward: forward)
-
-        case 53:
-            guard !flags.contains(.shift) else {
-                return false
-            }
-            guard !event.isARepeat else {
-                return true
-            }
+        let hasMarkedText = Self.hasMarkedTextInFocusedEditor()
+        if !hasMarkedText {
             reconcileDialogAccessibilityFocus()
-            if workbenchAccessibility.isDialogActive {
-                workbenchAccessibility.clearDialog(keepTextInputFocus: true)
-                return true
-            }
-            return closeTopmostDialogFromAccessibility()
-
-        case 49, 36, 76:
-            guard !flags.contains(.shift) else {
-                return false
-            }
-            reconcileDialogAccessibilityFocus()
-            guard let focused = workbenchAccessibility.focusedDialogTarget else {
-                return false
-            }
-            if focused.dialogTextInputKind != nil {
-                return false
-            }
-            guard !event.isARepeat else {
-                return true
-            }
-            _ = activateDialogAccessibilityTarget(focused)
-            return true
-
-        default:
-            return false
         }
+        return WorkbenchAccessibilityCoordinator.handleAccessibilityKeyDown(
+            keyCode: event.keyCode,
+            modifierFlags: event.modifierFlags,
+            isRepeat: event.isARepeat,
+            hasMarkedText: hasMarkedText,
+            isActive: workbenchAccessibility.isDialogActive,
+            isFocusedTextInput: workbenchAccessibility.focusedDialogTarget?.dialogTextInputKind != nil,
+            moveFocus: moveDialogAccessibilityFocus,
+            clearFocusRing: { workbenchAccessibility.clearMainFocus(keepTextInputFocus: true) },
+            onSecondaryExit: closeTopmostDialogFromAccessibility,
+            onActivateFocused: {
+                guard let focused = workbenchAccessibility.focusedDialogTarget else {
+                    return false
+                }
+                return activateDialogAccessibilityTarget(focused)
+            }
+        ) ?? false
     }
 
     @discardableResult
     func handleDialogControllerInput(_ input: ControllerInput) -> Bool {
-        guard !Self.hasMarkedTextInFocusedEditor(),
-              !interfaceLayers.hasUncoveredOpenMenu,
+        guard !interfaceLayers.hasUncoveredOpenMenu,
               activeDialogAccessibilityID() != nil
         else {
             return false
         }
-
-        switch input {
-        case .button(let button, let isRepeat):
-            switch button {
-            case .rightShoulder:
-                return moveDialogAccessibilityFocus(forward: true)
-
-            case .leftShoulder:
-                return moveDialogAccessibilityFocus(forward: false)
-
-            case .south:
-                reconcileDialogAccessibilityFocus()
+        guard case .button(let button, let isRepeat) = input else {
+            return false
+        }
+        let hasMarkedText = Self.hasMarkedTextInFocusedEditor()
+        if !hasMarkedText {
+            reconcileDialogAccessibilityFocus()
+        }
+        return WorkbenchAccessibilityCoordinator.handleAccessibilityControllerButton(
+            button,
+            isRepeat: isRepeat,
+            hasMarkedText: hasMarkedText,
+            isActive: workbenchAccessibility.isDialogActive,
+            moveFocus: moveDialogAccessibilityFocus,
+            clearFocusRing: { workbenchAccessibility.clearMainFocus(keepTextInputFocus: true) },
+            onSecondaryExit: closeTopmostDialogFromAccessibility,
+            onActivateFocused: {
                 guard let focused = workbenchAccessibility.focusedDialogTarget else {
                     return false
                 }
-                guard !isRepeat else {
-                    return true
-                }
                 if let inputKind = focused.dialogTextInputKind {
                     let isEnabled = isDialogAccessibilityTargetEnabled(focused)
-                    workbenchAccessibility.focusDialogTextInput(inputKind, isEnabled: isEnabled)
+                    workbenchAccessibility.focusTextInput(.dialog(inputKind), isEnabled: isEnabled)
                     return true
                 }
-                _ = activateDialogAccessibilityTarget(focused)
-                return true
-
-            case .east:
-                guard !isRepeat else {
-                    return true
-                }
-                reconcileDialogAccessibilityFocus()
-                if workbenchAccessibility.isDialogActive {
-                    workbenchAccessibility.clearDialog(keepTextInputFocus: true)
-                    return true
-                }
-                return closeTopmostDialogFromAccessibility()
-
-            default:
-                return false
+                return activateDialogAccessibilityTarget(focused)
             }
-
-        case .direction:
-            return false
-        }
+        ) ?? false
     }
 
     // MARK: - Keyboard & Controller Routing
 
     func handleWorkbenchKeyDown(_ event: NSEvent) -> Bool {
-        guard !Self.hasMarkedTextInFocusedEditor() else {
-            return false
-        }
-
         if activeDialogAccessibilityID() != nil {
             guard !interfaceLayers.hasUncoveredOpenMenu else {
                 return false
@@ -1769,61 +1753,41 @@ extension AppCoordinator {
             return false
         }
 
+        if let handled = WorkbenchAccessibilityCoordinator.handleAccessibilityKeyDown(
+            keyCode: event.keyCode,
+            modifierFlags: event.modifierFlags,
+            isRepeat: event.isARepeat,
+            hasMarkedText: Self.hasMarkedTextInFocusedEditor(),
+            isActive: workbenchAccessibility.isActive,
+            isFocusedTextInput: workbenchAccessibility.focusedTarget == .toolbarSearchField,
+            moveFocus: moveWorkbenchAccessibilityFocus,
+            clearFocusRing: { workbenchAccessibility.clearMainFocus(keepTextInputFocus: true) },
+            onSecondaryExit: { workbenchAccessibility.resignActiveSearchTextFieldIfFocused() },
+            onActivateFocused: {
+                guard let focused = workbenchAccessibility.focusedTarget else {
+                    return false
+                }
+                return activateWorkbenchAccessibilityTarget(focused)
+            }
+        ) {
+            return handled
+        }
+
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        let disallowed: NSEvent.ModifierFlags = [.command, .control, .option]
+        let disallowed: NSEvent.ModifierFlags = [.command, .control, .option, .shift]
         guard flags.intersection(disallowed).isEmpty else {
             return false
         }
 
         switch event.keyCode {
-        case MenuGate.tabKeyCode:
-            let forward = !flags.contains(.shift)
-            return moveWorkbenchAccessibilityFocus(forward: forward)
-
-        case 53:
-            guard !flags.contains(.shift) else {
-                return false
-            }
-            if workbenchAccessibility.isActive {
-                guard !event.isARepeat else {
-                    return true
-                }
-                workbenchAccessibility.clear()
-                return true
-            }
-            if workbenchAccessibility.resignActiveSearchTextFieldIfFocused() {
-                return true
-            }
-            return false
-
-        case 49, 36, 76:
-            guard !flags.contains(.shift),
-                  let focused = workbenchAccessibility.focusedTarget
-            else {
-                return false
-            }
-            if focused == .toolbarSearchField {
-                return false
-            }
-            guard !event.isARepeat else {
-                return true
-            }
-            _ = activateWorkbenchAccessibilityTarget(focused)
-            return true
-
         case 123:
-            guard !flags.contains(.shift) else { return false }
             return moveWorkbenchCardSelection(.left)
         case 124:
-            guard !flags.contains(.shift) else { return false }
             return moveWorkbenchCardSelection(.right)
         case 125:
-            guard !flags.contains(.shift) else { return false }
             return moveWorkbenchCardSelection(.down)
         case 126:
-            guard !flags.contains(.shift) else { return false }
             return moveWorkbenchCardSelection(.up)
-
         default:
             return false
         }
@@ -1914,59 +1878,41 @@ extension AppCoordinator {
         guard !isPlaybackPageVisible,
               !playbackFullscreenManager.isFullscreen,
               !interfaceLayers.isCovered(.workbenchPage),
-              !interfaceLayers.isFrozen(.workbenchPage),
-              !Self.hasMarkedTextInFocusedEditor()
+              !interfaceLayers.isFrozen(.workbenchPage)
         else {
             return false
         }
 
         switch input {
         case .button(let button, let isRepeat):
-            switch button {
-            case .rightShoulder:
-                return moveWorkbenchAccessibilityFocus(forward: true)
-
-            case .leftShoulder:
-                return moveWorkbenchAccessibilityFocus(forward: false)
-
-            case .south:
-                guard let focused = workbenchAccessibility.focusedTarget else {
-                    return false
+            return WorkbenchAccessibilityCoordinator.handleAccessibilityControllerButton(
+                button,
+                isRepeat: isRepeat,
+                hasMarkedText: Self.hasMarkedTextInFocusedEditor(),
+                isActive: workbenchAccessibility.isActive,
+                moveFocus: moveWorkbenchAccessibilityFocus,
+                clearFocusRing: { workbenchAccessibility.clearMainFocus(keepTextInputFocus: true) },
+                onSecondaryExit: {
+                    if workbenchAccessibility.isTableInSelectionMode,
+                       let exitSelect = workbenchAccessibility.onExitTableSelectionMode
+                    {
+                        exitSelect()
+                        return true
+                    }
+                    return workbenchAccessibility.resignActiveSearchTextFieldIfFocused()
+                },
+                onActivateFocused: {
+                    guard let focused = workbenchAccessibility.focusedTarget else {
+                        return false
+                    }
+                    return activateWorkbenchAccessibilityTarget(focused)
                 }
-                guard !isRepeat else {
-                    return true
-                }
-                if focused == .toolbarSearchField {
-                    workbenchAccessibility.activeSearchTextField?.focusFromAccessibility()
-                    return true
-                }
-                _ = activateWorkbenchAccessibilityTarget(focused)
-                return true
-
-            case .east:
-                guard !isRepeat else {
-                    return true
-                }
-                if workbenchAccessibility.isActive {
-                    workbenchAccessibility.clear()
-                    return true
-                }
-                if workbenchAccessibility.isTableInSelectionMode,
-                   let exitSelect = workbenchAccessibility.onExitTableSelectionMode
-                {
-                    exitSelect()
-                    return true
-                }
-                if workbenchAccessibility.resignActiveSearchTextFieldIfFocused() {
-                    return true
-                }
-                return false
-
-            default:
-                return false
-            }
+            ) ?? false
 
         case .direction(let direction, _, _):
+            guard !Self.hasMarkedTextInFocusedEditor() else {
+                return false
+            }
             let selectionDirection: PlaybackMediaSelectionDirection
             switch direction {
             case .up: selectionDirection = .up
@@ -2094,14 +2040,21 @@ extension AppCoordinator {
             || settingsInterfaceLayers.hasUncoveredOpenMenu
             || settings.isShortcutRecording
         {
-            _ = clearSettingsAccessibility(
-                keepTextInputFocus: false,
-                keepColorPopoverOpen: false
-            )
+            if workbenchAccessibility.isSettingsActive {
+                _ = clearSettingsAccessibility(
+                    keepTextInputFocus: false,
+                    keepColorPopoverOpen: false
+                )
+            } else {
+                workbenchAccessibility.unfocusAllTextInputs(in: .settings)
+                if settings.activeSubtitleColorPopover != nil {
+                    settings.activeSubtitleColorPopover = nil
+                }
+            }
             return
         }
 
-        guard let focused = workbenchAccessibility.focusedSettingsTarget else {
+        guard case .page(let focused) = workbenchAccessibility.settingsFocus else {
             return
         }
 
@@ -2116,14 +2069,18 @@ extension AppCoordinator {
 
         if let inputKind = focused.textInputKind,
            !isSettingsAccessibilityTargetEnabled(focused) {
-            workbenchAccessibility.unfocusSettingsTextInput(inputKind)
+            workbenchAccessibility.unfocusTextInput(.settings(inputKind))
         }
     }
 
     @discardableResult
     func moveSettingsAccessibilityFocus(forward: Bool) -> Bool {
         let targets = currentSettingsAccessibilityTargets()
-        guard !targets.isEmpty else {
+        guard let nextTarget = WorkbenchAccessibilityCoordinator.nextCyclicTarget(
+            in: targets,
+            current: workbenchAccessibility.focusedSettingsTarget,
+            forward: forward
+        ) else {
             _ = clearSettingsAccessibility(
                 keepTextInputFocus: false,
                 keepColorPopoverOpen: false
@@ -2131,21 +2088,8 @@ extension AppCoordinator {
             return false
         }
 
-        let nextTarget: SettingsAccessibilityTarget
-        if let current = workbenchAccessibility.focusedSettingsTarget,
-           let index = targets.firstIndex(of: current)
-        {
-            if forward {
-                nextTarget = targets[(index + 1) % targets.count]
-            } else {
-                nextTarget = targets[(index - 1 + targets.count) % targets.count]
-            }
-        } else {
-            nextTarget = forward ? targets[0] : targets[targets.count - 1]
-        }
-
         let isEnabled = isSettingsAccessibilityTargetEnabled(nextTarget)
-        workbenchAccessibility.setSettingsFocus(nextTarget, isTargetEnabled: isEnabled)
+        workbenchAccessibility.setSettingsFocus(.page(nextTarget), isTargetEnabled: isEnabled)
         if let colorWellID = nextTarget.colorWellID {
             if settings.activeSubtitleColorPopover != colorWellID {
                 settings.activeSubtitleColorPopover = colorWellID
@@ -2231,7 +2175,7 @@ extension AppCoordinator {
 
         case .subtitleColorField(let id):
             settings.activeSubtitleColorPopover = id
-            workbenchAccessibility.focusSettingsTextInput(.subtitleColorField(id), isEnabled: true)
+            workbenchAccessibility.focusTextInput(.settings(.subtitleColorField(id)), isEnabled: true)
             return true
 
         case .subtitleColorPreset(let id, let index):
@@ -2261,7 +2205,7 @@ extension AppCoordinator {
 
         case .subtitleRestoreDefaults:
             settings.activeSubtitleColorPopover = nil
-            workbenchAccessibility.unfocusAllSettingsTextInputs()
+            workbenchAccessibility.unfocusAllTextInputs(in: .settings)
             settings.srtSubtitleStyle = SRTSubtitleStyle()
             return true
 
@@ -2274,7 +2218,7 @@ extension AppCoordinator {
             return true
 
         case .numberField(let id):
-            workbenchAccessibility.focusSettingsTextInput(.numberField(id), isEnabled: true)
+            workbenchAccessibility.focusTextInput(.settings(.numberField(id)), isEnabled: true)
             return true
         }
     }
@@ -2319,51 +2263,52 @@ extension AppCoordinator {
 
     func reconcileSettingsDialogAccessibilityFocus() {
         guard settings.confirmation.session != nil else {
-            _ = workbenchAccessibility.clearSettingsDialog()
+            if workbenchAccessibility.isSettingsDialogActive {
+                _ = workbenchAccessibility.clearSettingsFocus(keepTextInputFocus: true)
+            }
             return
         }
 
-        _ = clearSettingsAccessibility(
-            keepTextInputFocus: false,
-            keepColorPopoverOpen: false
-        )
-
-        guard let focused = workbenchAccessibility.focusedSettingsDialogTarget else {
-            return
+        if workbenchAccessibility.isSettingsActive {
+            _ = clearSettingsAccessibility(
+                keepTextInputFocus: false,
+                keepColorPopoverOpen: false
+            )
+        } else {
+            workbenchAccessibility.unfocusAllTextInputs(in: .settings)
+            if settings.activeSubtitleColorPopover != nil {
+                settings.activeSubtitleColorPopover = nil
+            }
         }
 
         let targets = currentSettingsDialogAccessibilityTargets()
-        if !targets.contains(focused) {
-            _ = workbenchAccessibility.clearSettingsDialog()
-        }
+        workbenchAccessibility.reconcileSettingsFocus(
+            matching: {
+                if case .dialog(let target) = $0 { return target }
+                return nil
+            },
+            validTargets: targets,
+            keepTextInputFocus: true
+        )
     }
 
     @discardableResult
     func moveSettingsDialogAccessibilityFocus(forward: Bool) -> Bool {
         guard settings.confirmation.session != nil else {
-            _ = workbenchAccessibility.clearSettingsDialog()
+            _ = workbenchAccessibility.clearSettingsFocus(keepTextInputFocus: true)
             return false
         }
         let targets = currentSettingsDialogAccessibilityTargets()
-        guard !targets.isEmpty else {
-            _ = workbenchAccessibility.clearSettingsDialog()
+        guard let nextTarget = WorkbenchAccessibilityCoordinator.nextCyclicTarget(
+            in: targets,
+            current: workbenchAccessibility.focusedSettingsDialogTarget,
+            forward: forward
+        ) else {
+            _ = workbenchAccessibility.clearSettingsFocus(keepTextInputFocus: true)
             return false
         }
 
-        let nextTarget: WorkbenchDialogAccessibilityTarget
-        if let current = workbenchAccessibility.focusedSettingsDialogTarget,
-           let index = targets.firstIndex(of: current)
-        {
-            if forward {
-                nextTarget = targets[(index + 1) % targets.count]
-            } else {
-                nextTarget = targets[(index - 1 + targets.count) % targets.count]
-            }
-        } else {
-            nextTarget = forward ? targets[0] : targets[targets.count - 1]
-        }
-
-        workbenchAccessibility.setSettingsDialogFocus(nextTarget)
+        workbenchAccessibility.setSettingsFocus(.dialog(nextTarget))
         return true
     }
 
@@ -2372,7 +2317,9 @@ extension AppCoordinator {
         guard settings.confirmation.session != nil else {
             return false
         }
-        _ = workbenchAccessibility.clearSettingsDialog()
+        if workbenchAccessibility.isSettingsDialogActive {
+            _ = workbenchAccessibility.clearSettingsFocus(keepTextInputFocus: true)
+        }
         settings.confirmation.session = nil
         return true
     }
@@ -2391,7 +2338,9 @@ extension AppCoordinator {
             guard let action = session.actions.first(where: { $0.id == actionID }) else {
                 return false
             }
-            _ = workbenchAccessibility.clearSettingsDialog()
+            if workbenchAccessibility.isSettingsDialogActive {
+                _ = workbenchAccessibility.clearSettingsFocus(keepTextInputFocus: true)
+            }
             action.action()
             settings.confirmation.session = nil
             return true
@@ -2403,97 +2352,69 @@ extension AppCoordinator {
     @discardableResult
     func handleSettingsDialogKeyDown(_ event: NSEvent) -> Bool {
         guard settings.confirmation.session != nil,
-              !settingsInterfaceLayers.hasUncoveredOpenMenu,
-              !Self.hasMarkedTextInFocusedEditor()
+              !settingsInterfaceLayers.hasUncoveredOpenMenu
         else {
             return false
         }
 
-        let modifiers = event.modifierFlags
-            .intersection(.deviceIndependentFlagsMask)
-            .subtracting([.numericPad, .function])
-
-        switch event.keyCode {
-        case 48: // Tab
-            if modifiers.isEmpty {
-                return moveSettingsDialogAccessibilityFocus(forward: true)
-            } else if modifiers == [.shift] {
-                return moveSettingsDialogAccessibilityFocus(forward: false)
+        return WorkbenchAccessibilityCoordinator.handleAccessibilityKeyDown(
+            keyCode: event.keyCode,
+            modifierFlags: event.modifierFlags,
+            isRepeat: event.isARepeat,
+            hasMarkedText: Self.hasMarkedTextInFocusedEditor(),
+            isActive: workbenchAccessibility.isSettingsDialogActive,
+            isFocusedTextInput: false,
+            swallowsUnfocusedReturn: true,
+            moveFocus: moveSettingsDialogAccessibilityFocus,
+            clearFocusRing: { workbenchAccessibility.clearSettingsFocus(keepTextInputFocus: true) },
+            onSecondaryExit: closeSettingsDialogFromAccessibility,
+            onActivateFocused: {
+                guard let focused = workbenchAccessibility.focusedSettingsDialogTarget else {
+                    return false
+                }
+                return activateSettingsDialogAccessibilityTarget(focused)
             }
-            return false
-
-        case 53: // Esc
-            guard modifiers.isEmpty else { return false }
-            guard !event.isARepeat else { return true }
-            if workbenchAccessibility.isSettingsDialogActive {
-                _ = workbenchAccessibility.clearSettingsDialog()
-                return true
-            }
-            return closeSettingsDialogFromAccessibility()
-
-        case 49: // Space
-            guard modifiers.isEmpty,
-                  let focused = workbenchAccessibility.focusedSettingsDialogTarget
-            else {
-                return false
-            }
-            guard !event.isARepeat else { return true }
-            _ = activateSettingsDialogAccessibilityTarget(focused)
-            return true
-
-        case 36, 76: // Return / Keypad Enter
-            guard modifiers.isEmpty else { return false }
-            guard let focused = workbenchAccessibility.focusedSettingsDialogTarget else {
-                return true
-            }
-            guard !event.isARepeat else { return true }
-            _ = activateSettingsDialogAccessibilityTarget(focused)
-            return true
-
-        default:
-            return false
-        }
+        ) ?? false
     }
 
     @discardableResult
     func handleSettingsDialogControllerInput(_ input: ControllerInput) -> Bool {
         guard settings.confirmation.session != nil,
               !settingsInterfaceLayers.hasUncoveredOpenMenu,
-              !Self.hasMarkedTextInFocusedEditor()
+              case .button(let button, let isRepeat) = input
         else {
             return false
         }
 
-        switch input {
-        case .button(let button, let isRepeat):
-            switch button {
-            case .rightShoulder:
-                return moveSettingsDialogAccessibilityFocus(forward: true)
-            case .leftShoulder:
-                return moveSettingsDialogAccessibilityFocus(forward: false)
-            case .south:
+        return WorkbenchAccessibilityCoordinator.handleAccessibilityControllerButton(
+            button,
+            isRepeat: isRepeat,
+            hasMarkedText: Self.hasMarkedTextInFocusedEditor(),
+            isActive: workbenchAccessibility.isSettingsDialogActive,
+            moveFocus: moveSettingsDialogAccessibilityFocus,
+            clearFocusRing: { workbenchAccessibility.clearSettingsFocus(keepTextInputFocus: true) },
+            onSecondaryExit: closeSettingsDialogFromAccessibility,
+            onActivateFocused: {
                 guard let focused = workbenchAccessibility.focusedSettingsDialogTarget else {
                     return false
                 }
-                guard !isRepeat else { return true }
-                _ = activateSettingsDialogAccessibilityTarget(focused)
-                return true
-            case .east:
-                guard !isRepeat else { return true }
-                if workbenchAccessibility.isSettingsDialogActive {
-                    _ = workbenchAccessibility.clearSettingsDialog()
-                    return true
-                }
-                return closeSettingsDialogFromAccessibility()
-            default:
-                return false
+                return activateSettingsDialogAccessibilityTarget(focused)
             }
-        case .direction:
-            return false
-        }
+        ) ?? false
     }
 
     // MARK: - Settings Window Keyboard & Controller Routing
+
+    private func dismissSettingsInputStateOnSecondaryExit() -> Bool {
+        guard settings.activeSubtitleColorPopover != nil
+            || workbenchAccessibility.isAnyTextInputFocused(in: .settings)
+        else {
+            return false
+        }
+        settings.activeSubtitleColorPopover = nil
+        workbenchAccessibility.unfocusAllTextInputs(in: .settings)
+        return true
+    }
 
     @discardableResult
     func handleSettingsKeyDown(_ event: NSEvent) -> Bool {
@@ -2505,70 +2426,28 @@ extension AppCoordinator {
             return handleSettingsDialogKeyDown(event)
         }
 
-        guard !settings.isShortcutRecording,
-              !Self.hasMarkedTextInFocusedEditor()
-        else {
+        guard !settings.isShortcutRecording else {
             return false
         }
 
-        let modifiers = event.modifierFlags
-            .intersection(.deviceIndependentFlagsMask)
-            .subtracting([.numericPad, .function])
-
-        switch event.keyCode {
-        case 48: // Tab
-            if modifiers.isEmpty {
-                return moveSettingsAccessibilityFocus(forward: true)
-            } else if modifiers == [.shift] {
-                return moveSettingsAccessibilityFocus(forward: false)
+        return WorkbenchAccessibilityCoordinator.handleAccessibilityKeyDown(
+            keyCode: event.keyCode,
+            modifierFlags: event.modifierFlags,
+            isRepeat: event.isARepeat,
+            hasMarkedText: Self.hasMarkedTextInFocusedEditor(),
+            isActive: workbenchAccessibility.isSettingsActive,
+            isFocusedTextInput: workbenchAccessibility.focusedSettingsTarget?.textInputKind != nil
+                || workbenchAccessibility.isAnyTextInputFocused(in: .settings),
+            moveFocus: moveSettingsAccessibilityFocus,
+            clearFocusRing: { workbenchAccessibility.clearSettingsFocus(keepTextInputFocus: true) },
+            onSecondaryExit: dismissSettingsInputStateOnSecondaryExit,
+            onActivateFocused: {
+                guard let focused = workbenchAccessibility.focusedSettingsTarget else {
+                    return false
+                }
+                return activateSettingsAccessibilityTarget(focused)
             }
-            return false
-
-        case 53: // Esc
-            guard modifiers.isEmpty else { return false }
-            guard !event.isARepeat else { return true }
-            if workbenchAccessibility.isSettingsActive {
-                _ = workbenchAccessibility.clearSettings(
-                    keepTextInputFocus: true
-                )
-                return true
-            }
-            if settings.activeSubtitleColorPopover != nil
-                || workbenchAccessibility.isAnySettingsTextInputFocused
-            {
-                settings.activeSubtitleColorPopover = nil
-                workbenchAccessibility.unfocusAllSettingsTextInputs()
-                return true
-            }
-            return false
-
-        case 49: // Space
-            guard modifiers.isEmpty else { return false }
-            if workbenchAccessibility.isAnySettingsTextInputFocused {
-                return false
-            }
-            guard let focused = workbenchAccessibility.focusedSettingsTarget else {
-                return false
-            }
-            guard !event.isARepeat else { return true }
-            _ = activateSettingsAccessibilityTarget(focused)
-            return true
-
-        case 36, 76: // Return / Keypad Enter
-            guard modifiers.isEmpty else { return false }
-            if workbenchAccessibility.isAnySettingsTextInputFocused {
-                return false
-            }
-            guard let focused = workbenchAccessibility.focusedSettingsTarget else {
-                return false
-            }
-            guard !event.isARepeat else { return true }
-            _ = activateSettingsAccessibilityTarget(focused)
-            return true
-
-        default:
-            return false
-        }
+        ) ?? false
     }
 
     @discardableResult
@@ -2582,47 +2461,26 @@ extension AppCoordinator {
         }
 
         guard !settings.isShortcutRecording,
-              !Self.hasMarkedTextInFocusedEditor()
+              case .button(let button, let isRepeat) = input
         else {
             return false
         }
 
-        switch input {
-        case .button(let button, let isRepeat):
-            switch button {
-            case .rightShoulder:
-                return moveSettingsAccessibilityFocus(forward: true)
-            case .leftShoulder:
-                return moveSettingsAccessibilityFocus(forward: false)
-            case .south:
+        return WorkbenchAccessibilityCoordinator.handleAccessibilityControllerButton(
+            button,
+            isRepeat: isRepeat,
+            hasMarkedText: Self.hasMarkedTextInFocusedEditor(),
+            isActive: workbenchAccessibility.isSettingsActive,
+            moveFocus: moveSettingsAccessibilityFocus,
+            clearFocusRing: { workbenchAccessibility.clearSettingsFocus(keepTextInputFocus: true) },
+            onSecondaryExit: dismissSettingsInputStateOnSecondaryExit,
+            onActivateFocused: {
                 guard let focused = workbenchAccessibility.focusedSettingsTarget else {
                     return false
                 }
-                guard !isRepeat else { return true }
-                _ = activateSettingsAccessibilityTarget(focused)
-                return true
-            case .east:
-                guard !isRepeat else { return true }
-                if workbenchAccessibility.isSettingsActive {
-                    _ = workbenchAccessibility.clearSettings(
-                        keepTextInputFocus: true
-                    )
-                    return true
-                }
-                if settings.activeSubtitleColorPopover != nil
-                    || workbenchAccessibility.isAnySettingsTextInputFocused
-                {
-                    settings.activeSubtitleColorPopover = nil
-                    workbenchAccessibility.unfocusAllSettingsTextInputs()
-                    return true
-                }
-                return false
-            default:
-                return false
+                return activateSettingsAccessibilityTarget(focused)
             }
-        case .direction:
-            return false
-        }
+        ) ?? false
     }
 
     // MARK: - Playback Surfaces Accessibility (Step 4: L-07 ~ L-09)
@@ -2800,7 +2658,14 @@ extension AppCoordinator {
     }
 
     func clearPlaybackAccessibilityFocus(keepTextInputFocus: Bool = true) {
-        _ = workbenchAccessibility.clearPlayback(keepTextInputFocus: keepTextInputFocus)
+        if case .playback = workbenchAccessibility.mainFocus {
+            _ = workbenchAccessibility.clearMainFocus(keepTextInputFocus: keepTextInputFocus)
+        } else if !keepTextInputFocus,
+                  let field = workbenchAccessibility.activeCommandPanelSearchTextField,
+                  field.isCurrentlyFocused
+        {
+            _ = field.window?.makeFirstResponder(nil)
+        }
         playback.chromeVisibility.setAccessibilityFocused(false)
     }
 
@@ -2812,8 +2677,7 @@ extension AppCoordinator {
             clearPlaybackAccessibilityFocus()
             return
         }
-        workbenchAccessibility.setPlaybackFocus(target, surface: surface)
-        playback.chromeVisibility.setAccessibilityFocused(surface == .playerStage)
+        workbenchAccessibility.setMainFocus(.playback(surface: surface, target: target))
 
         if let cardID = target.overlayVideoCardID {
             _ = playback.subtitleFocusSession?.libraryStore?.selectFromAccessibility(cardID)
@@ -2826,47 +2690,39 @@ extension AppCoordinator {
     }
 
     func reconcilePlaybackAccessibilityFocus() {
-        let hasOpenPlaybackMenu = interfaceLayers.hasUncoveredOpenMenu
-            || playback.isSpeedMenuOpen
-            || playback.subtitleMenu != nil
-            || playback.moreMenu != nil
-            || playback.excerptDestinationMenu != nil
-        if hasOpenPlaybackMenu {
-            if workbenchAccessibility.isPlaybackActive || playback.chromeVisibility.isAccessibilityFocused {
-                clearPlaybackAccessibilityFocus(keepTextInputFocus: true)
-            }
-            return
-        }
-
-        guard let surface = activePlaybackAccessibilitySurface() else {
-            if workbenchAccessibility.isPlaybackActive || playback.chromeVisibility.isAccessibilityFocused {
-                clearPlaybackAccessibilityFocus(keepTextInputFocus: true)
-            }
-            if workbenchAccessibility.activePlaybackSurface != nil {
-                workbenchAccessibility.activePlaybackSurface = nil
-            }
-            return
-        }
-
-        if workbenchAccessibility.activePlaybackSurface != surface {
-            clearPlaybackAccessibilityFocus(keepTextInputFocus: true)
-            workbenchAccessibility.activePlaybackSurface = surface
-            return
-        }
-
-        guard let focused = workbenchAccessibility.focusedPlaybackTarget else {
+        guard case .playback(let focusedSurface, _) = workbenchAccessibility.mainFocus else {
             if playback.chromeVisibility.isAccessibilityFocused {
                 playback.chromeVisibility.setAccessibilityFocused(false)
             }
             return
         }
 
-        let targets = currentPlaybackAccessibilityTargets()
-        if !targets.contains(focused) {
+        let hasOpenPlaybackMenu = interfaceLayers.hasUncoveredOpenMenu
+            || playback.isSpeedMenuOpen
+            || playback.subtitleMenu != nil
+            || playback.moreMenu != nil
+            || playback.excerptDestinationMenu != nil
+        if hasOpenPlaybackMenu {
             clearPlaybackAccessibilityFocus(keepTextInputFocus: true)
-        } else {
-            playback.chromeVisibility.setAccessibilityFocused(surface == .playerStage)
+            return
         }
+
+        guard let surface = activePlaybackAccessibilitySurface(),
+              surface == focusedSurface
+        else {
+            clearPlaybackAccessibilityFocus(keepTextInputFocus: true)
+            return
+        }
+
+        let targets = currentPlaybackAccessibilityTargets()
+        workbenchAccessibility.reconcileMainFocus(
+            matching: {
+                if case .playback(_, let target) = $0 { return target }
+                return nil
+            },
+            validTargets: targets,
+            keepTextInputFocus: true
+        )
     }
 
     @discardableResult
@@ -2876,21 +2732,22 @@ extension AppCoordinator {
             return false
         }
         let targets = currentPlaybackAccessibilityTargets()
-        guard !targets.isEmpty else {
+        let currentTarget: PlaybackAccessibilityTarget? = {
+            if case .playback(let activeSurface, let target) = workbenchAccessibility.mainFocus,
+               activeSurface == surface {
+                return target
+            }
+            return nil
+        }()
+        guard let nextTarget = WorkbenchAccessibilityCoordinator.nextCyclicTarget(
+            in: targets,
+            current: currentTarget,
+            forward: forward
+        ) else {
             clearPlaybackAccessibilityFocus()
             return true
         }
-
-        if let current = workbenchAccessibility.focusedPlaybackTarget,
-           let index = targets.firstIndex(of: current)
-        {
-            let nextIndex = forward
-                ? (index + 1) % targets.count
-                : (index - 1 + targets.count) % targets.count
-            applyPlaybackAccessibilityFocus(targets[nextIndex], surface: surface)
-        } else {
-            applyPlaybackAccessibilityFocus(forward ? targets.first : targets.last, surface: surface)
-        }
+        applyPlaybackAccessibilityFocus(nextTarget, surface: surface)
         return true
     }
 
@@ -3117,7 +2974,7 @@ extension AppCoordinator {
 
         case .overlayVideoCardActionButton(let id):
             _ = playback.subtitleFocusSession?.libraryStore?.selectFromAccessibility(id)
-            let opened = workbenchAccessibility.activatePlaybackOverlayCardAction(id: id)
+            let opened = workbenchAccessibility.activateCardAction(scope: .playbackOverlayCard, id: id)
             reconcilePlaybackAccessibilityFocus()
             return opened
 
@@ -3214,7 +3071,7 @@ extension AppCoordinator {
 
         case .commandPanelRecentCardActionButton(let id):
             selectPlaybackCommandPanelRecentCardFromAccessibility(id)
-            let opened = workbenchAccessibility.activateCommandPanelCardAction(id: id)
+            let opened = workbenchAccessibility.activateCardAction(scope: .commandPanelCard, id: id)
             reconcilePlaybackAccessibilityFocus()
             return opened
 
@@ -3253,9 +3110,12 @@ extension AppCoordinator {
         keepTextInputFocus: Bool,
         keepColorPopoverOpen: Bool
     ) -> Bool {
-        let clearedFocus = workbenchAccessibility.clearSettings(
-            keepTextInputFocus: keepTextInputFocus
-        )
+        let clearedFocus = workbenchAccessibility.isSettingsActive
+            ? workbenchAccessibility.clearSettingsFocus(keepTextInputFocus: keepTextInputFocus)
+            : false
+        if !workbenchAccessibility.isSettingsActive && !keepTextInputFocus {
+            workbenchAccessibility.unfocusAllTextInputs(in: .settings)
+        }
         let closedPopover = !keepColorPopoverOpen && settings.activeSubtitleColorPopover != nil
         if closedPopover {
             settings.activeSubtitleColorPopover = nil

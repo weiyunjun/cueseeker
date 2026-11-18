@@ -328,7 +328,7 @@ struct WorkbenchFileDetailDialog: View {
             if dialogSize != layoutMetrics.dialogSize {
                 dialogSize = layoutMetrics.dialogSize
             }
-            workbenchAccessibility?.clearDialog(keepTextInputFocus: false)
+            workbenchAccessibility?.clearMainFocus(keepTextInputFocus: false)
             menuHighlight.open(selectablePositions: Array(session.pairedItems.indices))
             DebugInteractionLatencyProbe.markMenuTriggerContext(
                 menuID: "file_detail_paired_switcher_menu",
