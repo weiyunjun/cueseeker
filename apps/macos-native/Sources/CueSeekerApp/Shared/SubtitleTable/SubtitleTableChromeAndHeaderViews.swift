@@ -154,105 +154,6 @@ final class SubtitleTableOutlineOverlayView: NSView {
     }
 }
 
-struct SubtitleTableScrollbarMetrics {
-    typealias Axis = TableScrollbarAxis
-
-    var viewportSize: CGSize
-    var contentSize: CGSize
-    var contentOffset: CGPoint
-
-    var presentation: TableScrollbarPresentation {
-        TableScrollbarPresentation(
-            vertical: axisPresentation(for: .vertical),
-            horizontal: axisPresentation(for: .horizontal)
-        )
-    }
-
-    func isVisible(_ axis: Axis) -> Bool {
-        contentLength(for: axis) > viewportLength(for: axis) + 0.5
-    }
-
-    func trackRect(for axis: Axis, in bounds: CGRect) -> CGRect? {
-        TableScrollbarGeometry(presentation: presentation)
-            .trackRect(for: axis, in: bounds)
-    }
-
-    func thumbRect(for axis: Axis, in bounds: CGRect) -> CGRect? {
-        TableScrollbarGeometry(presentation: presentation)
-            .thumbRect(for: axis, in: bounds)
-    }
-
-    func interactiveThumbRect(for axis: Axis, in bounds: CGRect) -> CGRect? {
-        TableScrollbarGeometry(presentation: presentation)
-            .interactiveThumbRect(for: axis, in: bounds)
-    }
-
-    func scrollOffset(
-        for axis: Axis,
-        thumbPosition: CGFloat,
-        in bounds: CGRect
-    ) -> CGFloat {
-        let fraction = TableScrollbarGeometry(presentation: presentation)
-            .positionFraction(
-                for: axis,
-                thumbPosition: thumbPosition,
-                in: bounds
-            )
-        return scrollOffset(for: axis, positionFraction: fraction)
-    }
-
-    func scrollOffset(
-        for axis: Axis,
-        dragStartThumbOrigin: CGFloat,
-        dragDelta: CGFloat,
-        in bounds: CGRect
-    ) -> CGFloat {
-        let fraction = TableScrollbarGeometry(presentation: presentation)
-            .positionFraction(
-                for: axis,
-                dragStartThumbOrigin: dragStartThumbOrigin,
-                dragDelta: dragDelta,
-                in: bounds
-            )
-        return scrollOffset(for: axis, positionFraction: fraction)
-    }
-
-    func scrollOffset(
-        for axis: Axis,
-        positionFraction: CGFloat
-    ) -> CGFloat {
-        maxScroll(for: axis) * min(1, max(0, positionFraction))
-    }
-
-    private func axisPresentation(
-        for axis: Axis
-    ) -> TableScrollbarAxisPresentation? {
-        guard isVisible(axis) else {
-            return nil
-        }
-        let viewportLength = viewportLength(for: axis)
-        let contentLength = contentLength(for: axis)
-        let maxScroll = maxScroll(for: axis)
-        let offset = axis == .vertical ? contentOffset.y : contentOffset.x
-        return TableScrollbarAxisPresentation(
-            visibleFraction: contentLength > 0 ? viewportLength / contentLength : 1,
-            positionFraction: maxScroll > 0 ? offset / maxScroll : 0
-        )
-    }
-
-    private func viewportLength(for axis: Axis) -> CGFloat {
-        axis == .vertical ? viewportSize.height : viewportSize.width
-    }
-
-    private func contentLength(for axis: Axis) -> CGFloat {
-        axis == .vertical ? contentSize.height : contentSize.width
-    }
-
-    private func maxScroll(for axis: Axis) -> CGFloat {
-        max(0, contentLength(for: axis) - viewportLength(for: axis))
-    }
-}
-
 final class SubtitleTableScrollbarOverlayView: TableScrollbarOverlayView {
     weak var scrollView: NSScrollView? {
         didSet {
@@ -263,14 +164,8 @@ final class SubtitleTableScrollbarOverlayView: TableScrollbarOverlayView {
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        presentationProvider = { [weak self] in
-            self?.metrics()?.presentation
-        }
-        onDrag = { [weak self] event in
-            self?.handleDrag(event)
-        }
-        onScrollWheel = { [weak self] event in
-            self?.scrollView?.scrollWheel(with: event)
+        bindScrollView { [weak self] in
+            self?.scrollView
         }
     }
 
@@ -281,43 +176,6 @@ final class SubtitleTableScrollbarOverlayView: TableScrollbarOverlayView {
 
     func scrollMetricsDidChange() {
         scrollbarMetricsDidChange()
-    }
-
-    private func handleDrag(_ event: TableScrollbarDragEvent) {
-        guard event.phase == .changed,
-              let scrollView,
-              let metrics = metrics()
-        else {
-            return
-        }
-
-        let nextOffset = metrics.scrollOffset(
-            for: event.axis,
-            positionFraction: event.positionFraction
-        )
-        var origin = scrollView.contentView.bounds.origin
-        switch event.axis {
-        case .vertical:
-            origin.y = nextOffset
-        case .horizontal:
-            origin.x = nextOffset
-        }
-        scrollView.contentView.scroll(to: origin)
-        scrollView.reflectScrolledClipView(scrollView.contentView)
-        scrollbarMetricsDidChange()
-    }
-
-    private func metrics() -> SubtitleTableScrollbarMetrics? {
-        guard let scrollView,
-              let documentView = scrollView.documentView
-        else {
-            return nil
-        }
-        return SubtitleTableScrollbarMetrics(
-            viewportSize: scrollView.contentView.bounds.size,
-            contentSize: documentView.frame.size,
-            contentOffset: scrollView.contentView.bounds.origin
-        )
     }
 }
 

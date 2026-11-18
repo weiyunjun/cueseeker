@@ -425,20 +425,19 @@ private final class WorkbenchTextAreaScrollbarView: TableScrollbarOverlayView {
     }
 
     var hasVerticalOverflow: Bool {
-        presentation()?.vertical != nil
+        currentPresentation()?.vertical != nil
     }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        presentationProvider = { [weak self] in
-            self?.presentation()
-        }
-        onDrag = { [weak self] event in
-            self?.handleDrag(event)
-        }
-        onScrollWheel = { [weak self] event in
-            self?.scrollView?.scrollWheel(with: event)
-        }
+        visibleAxes = [.vertical]
+        bindScrollView(
+            { [weak self] in self?.scrollView },
+            axes: { [.vertical] },
+            beforeDrag: { [weak self] _ in
+                self?.focusEditableContainerIfPossible()
+            }
+        )
     }
 
     @available(*, unavailable)
@@ -446,70 +445,19 @@ private final class WorkbenchTextAreaScrollbarView: TableScrollbarOverlayView {
         fatalError("init(coder:) has not been implemented")
     }
 
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
-        true
-    }
-
     override func mouseDown(with event: NSEvent) {
-        if let container = superview as? WorkbenchTextAreaContainerView,
-           container.textView.isEditable {
-            container.focusTextViewIfPossible()
-        }
+        focusEditableContainerIfPossible()
         super.mouseDown(with: event)
     }
 
     override func rightMouseDown(with event: NSEvent) {
+        focusEditableContainerIfPossible()
+    }
+
+    private func focusEditableContainerIfPossible() {
         if let container = superview as? WorkbenchTextAreaContainerView,
            container.textView.isEditable {
             container.focusTextViewIfPossible()
         }
-    }
-
-    private func presentation() -> TableScrollbarPresentation? {
-        guard let scrollView,
-              let documentView = scrollView.documentView
-        else {
-            return nil
-        }
-
-        let viewportHeight = scrollView.contentView.bounds.height
-        let contentHeight = documentView.frame.height
-        let maximumOffset = max(0, contentHeight - viewportHeight)
-        guard maximumOffset > 0.5 else {
-            return TableScrollbarPresentation()
-        }
-
-        return TableScrollbarPresentation(
-            vertical: TableScrollbarAxisPresentation(
-                visibleFraction: viewportHeight / contentHeight,
-                positionFraction: scrollView.contentView.bounds.minY
-                    / maximumOffset
-            )
-        )
-    }
-
-    private func handleDrag(_ event: TableScrollbarDragEvent) {
-        if let container = superview as? WorkbenchTextAreaContainerView,
-           container.textView.isEditable {
-            container.focusTextViewIfPossible()
-        }
-        guard event.axis == .vertical,
-              event.phase == .changed,
-              let scrollView,
-              let documentView = scrollView.documentView
-        else {
-            return
-        }
-
-        let maximumOffset = max(
-            0,
-            documentView.frame.height - scrollView.contentView.bounds.height
-        )
-        var origin = scrollView.contentView.bounds.origin
-        origin.x = 0
-        origin.y = maximumOffset * event.positionFraction
-        scrollView.contentView.scroll(to: origin)
-        scrollView.reflectScrolledClipView(scrollView.contentView)
-        scrollbarMetricsDidChange()
     }
 }

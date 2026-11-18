@@ -211,7 +211,6 @@ struct TableScrollbarDragEvent: Equatable {
 
 enum TableScrollbarAppearanceMode: Equatable {
     case inherited
-    case fixedDark
     case playerChrome
 }
 
@@ -248,12 +247,6 @@ class TableScrollbarOverlayView: NSView {
         didSet {
             guard trailingReserve != oldValue else { return }
             lastPresentation = nil
-            needsDisplay = true
-        }
-    }
-    var showsInteractiveThumb = false {
-        didSet {
-            guard showsInteractiveThumb != oldValue else { return }
             needsDisplay = true
         }
     }
@@ -492,9 +485,6 @@ class TableScrollbarOverlayView: NSView {
         switch appearanceMode {
         case .inherited:
             effectiveAppearance.performAsCurrentDrawingAppearance(draw)
-        case .fixedDark:
-            (NSAppearance(named: .darkAqua) ?? effectiveAppearance)
-                .performAsCurrentDrawingAppearance(draw)
         case .playerChrome:
             draw()
         }
@@ -716,7 +706,7 @@ class TableScrollbarOverlayView: NSView {
 
     func resolvedThumbColor(isInteractive: Bool) -> NSColor {
         switch appearanceMode {
-        case .inherited, .fixedDark:
+        case .inherited:
             return isInteractive
                 ? WorkbenchRedesignColors.NS.scrollbarThumbInteractive
                 : WorkbenchRedesignColors.NS.scrollbarThumbDefault
@@ -734,9 +724,7 @@ class TableScrollbarOverlayView: NSView {
         guard let rect = geometry.thumbRect(for: axis, in: geometryBounds) else {
             return
         }
-        let isInteractive = showsInteractiveThumb
-            || hoveredAxis == axis
-            || draggingAxis == axis
+        let isInteractive = hoveredAxis == axis || draggingAxis == axis
         let color = resolvedThumbColor(isInteractive: isInteractive)
         color.setFill()
         NSBezierPath(
@@ -744,5 +732,158 @@ class TableScrollbarOverlayView: NSView {
             xRadius: TableScrollbarPrimitiveMetrics.size / 2,
             yRadius: TableScrollbarPrimitiveMetrics.size / 2
         ).fill()
+    }
+}
+
+extension TableScrollbarOverlayView {
+    /// Connects this overlay to an AppKit `NSScrollView` for viewport ratio
+    /// calculation, thumb drag write-back, and freeze-aware wheel forwarding.
+    func bindScrollView(
+        _ scrollViewProvider: @escaping () -> NSScrollView?,
+        axes: @escaping () -> Set<TableScrollbarAxis> = { Set(TableScrollbarAxis.allCases) },
+        beforeDrag: ((TableScrollbarDragEvent) -> Void)? = nil,
+        afterDrag: (() -> Void)? = nil
+    ) {
+        presentationProvider = {
+            scrollViewProvider()?.scrollbarPresentation(axes: axes())
+        }
+        onDrag = { [weak self] event in
+            beforeDrag?(event)
+            guard let self,
+                  let scrollView = scrollViewProvider(),
+                  scrollView.applyScrollbarDrag(event)
+            else {
+                return
+            }
+            self.scrollbarMetricsDidChange()
+            afterDrag?()
+        }
+        onScrollWheel = { [weak self] event in
+            guard self?.isInteractionFrozen != true else {
+                return
+            }
+            scrollViewProvider()?.scrollWheel(with: event)
+        }
+    }
+}
+
+extension NSScrollView {
+    @MainActor
+    func scrollbarVerticalOffset() -> CGFloat {
+        guard let documentView else {
+            return 0
+        }
+        return scrollbarVerticalOffset(
+            visibleRect: documentVisibleRect,
+            documentView: documentView
+        )
+    }
+
+    @MainActor
+    func scrollbarVerticalOffset(
+        visibleRect: CGRect,
+        documentView: NSView
+    ) -> CGFloat {
+        if documentView.isFlipped {
+            return visibleRect.minY - documentView.frame.minY
+        }
+        return documentView.frame.maxY - visibleRect.maxY
+    }
+
+    @MainActor
+    func setScrollbarVerticalOffset(_ offset: CGFloat) {
+        guard let documentView else {
+            return
+        }
+        let viewportHeight = documentVisibleRect.height
+        let maximumOffset = max(0, documentView.frame.height - viewportHeight)
+        let clampedOffset = min(max(0, offset), maximumOffset)
+        var origin = contentView.bounds.origin
+        origin.y = documentView.isFlipped
+            ? documentView.frame.minY + clampedOffset
+            : max(
+                documentView.frame.minY,
+                documentView.frame.maxY - viewportHeight - clampedOffset
+            )
+        contentView.scroll(to: origin)
+        reflectScrolledClipView(contentView)
+    }
+
+    @MainActor
+    func scrollbarPresentation(
+        axes: Set<TableScrollbarAxis> = Set(TableScrollbarAxis.allCases)
+    ) -> TableScrollbarPresentation? {
+        guard let documentView else {
+            return nil
+        }
+        let visibleRect = documentVisibleRect
+        let contentSize = documentView.frame.size
+        return TableScrollbarPresentation(
+            vertical: axes.contains(.vertical)
+                ? Self.scrollbarAxisPresentation(
+                    viewportLength: visibleRect.height,
+                    contentLength: contentSize.height,
+                    offset: scrollbarVerticalOffset(
+                        visibleRect: visibleRect,
+                        documentView: documentView
+                    )
+                )
+                : nil,
+            horizontal: axes.contains(.horizontal)
+                ? Self.scrollbarAxisPresentation(
+                    viewportLength: visibleRect.width,
+                    contentLength: contentSize.width,
+                    offset: visibleRect.minX - documentView.frame.minX
+                )
+                : nil
+        )
+    }
+
+    @MainActor
+    @discardableResult
+    func applyScrollbarDrag(_ event: TableScrollbarDragEvent) -> Bool {
+        guard event.phase == .changed,
+              let documentView
+        else {
+            return false
+        }
+        let visibleRect = documentVisibleRect
+        var origin = contentView.bounds.origin
+        switch event.axis {
+        case .vertical:
+            let maximumOffset = max(
+                0,
+                documentView.frame.height - visibleRect.height
+            )
+            let offset = maximumOffset * event.positionFraction
+            origin.y = documentView.isFlipped
+                ? documentView.frame.minY + offset
+                : documentView.frame.maxY - visibleRect.height - offset
+        case .horizontal:
+            let maximumOffset = max(
+                0,
+                documentView.frame.width - visibleRect.width
+            )
+            origin.x = documentView.frame.minX
+                + maximumOffset * event.positionFraction
+        }
+        contentView.scroll(to: origin)
+        reflectScrolledClipView(contentView)
+        return true
+    }
+
+    private static func scrollbarAxisPresentation(
+        viewportLength: CGFloat,
+        contentLength: CGFloat,
+        offset: CGFloat
+    ) -> TableScrollbarAxisPresentation? {
+        let maximumOffset = max(0, contentLength - viewportLength)
+        guard maximumOffset > 0.5 else {
+            return nil
+        }
+        return TableScrollbarAxisPresentation(
+            visibleFraction: viewportLength / contentLength,
+            positionFraction: offset / maximumOffset
+        )
     }
 }

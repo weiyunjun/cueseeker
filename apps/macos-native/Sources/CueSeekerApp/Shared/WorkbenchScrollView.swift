@@ -197,13 +197,18 @@ private final class WorkbenchScrollViewBridge: NSObject, ObservableObject {
     private var lastReportedViewportHeight: CGFloat = -1
 
     var currentVerticalOffset: CGFloat {
-        guard let scrollView, let documentView = scrollView.documentView else {
-            return 0
+        scrollView?.scrollbarVerticalOffset() ?? 0
+    }
+
+    private var scrollbarAxes: Set<TableScrollbarAxis> {
+        var result: Set<TableScrollbarAxis> = []
+        if axes.contains(.vertical) {
+            result.insert(.vertical)
         }
-        return verticalOffset(
-            visibleRect: scrollView.documentVisibleRect,
-            documentView: documentView
-        )
+        if axes.contains(.horizontal) {
+            result.insert(.horizontal)
+        }
+        return result
     }
 
     var currentViewportHeight: CGFloat {
@@ -233,18 +238,11 @@ private final class WorkbenchScrollViewBridge: NSObject, ObservableObject {
     ) {
         self.axes = axes
         self.overlayView = overlayView
-        overlayView.presentationProvider = { [weak self] in
-            self?.presentation()
-        }
-        overlayView.onDrag = { [weak self] event in
-            self?.handleDrag(event)
-        }
-        overlayView.onScrollWheel = { [weak self, weak overlayView] event in
-            guard overlayView?.isInteractionFrozen != true else {
-                return
-            }
-            self?.scrollView?.scrollWheel(with: event)
-        }
+        overlayView.bindScrollView(
+            { [weak self] in self?.scrollView },
+            axes: { [weak self] in self?.scrollbarAxes ?? [] },
+            afterDrag: { [weak self] in self?.updatePresentation() }
+        )
         activateIfReady()
     }
 
@@ -270,7 +268,7 @@ private final class WorkbenchScrollViewBridge: NSObject, ObservableObject {
     }
 
     private func activateIfReady() {
-        guard let scrollView, let overlayView else { return }
+        guard let scrollView, overlayView != nil else { return }
 
         if !isObserving {
             scrollView.hasVerticalScroller = false
@@ -333,10 +331,9 @@ private final class WorkbenchScrollViewBridge: NSObject, ObservableObject {
 
     private func updatePresentation() {
         refreshDocumentObservation()
-        if let controller, let scrollView, let documentView = scrollView.documentView {
-            let visibleRect = scrollView.documentVisibleRect
-            let offset = verticalOffset(visibleRect: visibleRect, documentView: documentView)
-            let viewport = visibleRect.height
+        if let controller, let scrollView, scrollView.documentView != nil {
+            let offset = scrollView.scrollbarVerticalOffset()
+            let viewport = scrollView.documentVisibleRect.height
             if abs(offset - lastReportedOffset) > 0.1 || abs(viewport - lastReportedViewportHeight) > 0.1 {
                 lastReportedOffset = offset
                 lastReportedViewportHeight = viewport
@@ -344,9 +341,7 @@ private final class WorkbenchScrollViewBridge: NSObject, ObservableObject {
             }
         }
         guard let overlayView else { return }
-        let presentation = presentation()
-        overlayView.isPresented = presentation?.vertical != nil
-            || presentation?.horizontal != nil
+        overlayView.isPresented = overlayView.currentPresentation() != nil
         if overlayView.isPresented {
             overlayView.scrollbarMetricsDidChange()
         }
@@ -364,7 +359,7 @@ private final class WorkbenchScrollViewBridge: NSObject, ObservableObject {
         guard contentHeight > viewportHeight, viewportHeight > 0 else {
             return
         }
-        let currentOffset = verticalOffset(
+        let currentOffset = scrollView.scrollbarVerticalOffset(
             visibleRect: visibleRect,
             documentView: documentView
         )
@@ -381,28 +376,15 @@ private final class WorkbenchScrollViewBridge: NSObject, ObservableObject {
         guard abs(clampedOffset - currentOffset) > 0.01 else {
             return
         }
-        var origin = scrollView.contentView.bounds.origin
-        origin.y = documentView.isFlipped
-            ? documentView.frame.minY + clampedOffset
-            : documentView.frame.maxY - viewportHeight - clampedOffset
-        scrollView.contentView.scroll(to: origin)
-        scrollView.reflectScrolledClipView(scrollView.contentView)
+        scrollView.setScrollbarVerticalOffset(clampedOffset)
         updatePresentation()
     }
 
     func scrollToTop() {
-        guard let scrollView,
-              let documentView = scrollView.documentView
-        else {
+        guard let scrollView, scrollView.documentView != nil else {
             return
         }
-        let viewportHeight = scrollView.documentVisibleRect.height
-        var origin = scrollView.contentView.bounds.origin
-        origin.y = documentView.isFlipped
-            ? documentView.frame.minY
-            : max(documentView.frame.minY, documentView.frame.maxY - viewportHeight)
-        scrollView.contentView.scroll(to: origin)
-        scrollView.reflectScrolledClipView(scrollView.contentView)
+        scrollView.setScrollbarVerticalOffset(0)
         updatePresentation()
     }
 
@@ -428,89 +410,5 @@ private final class WorkbenchScrollViewBridge: NSObject, ObservableObject {
             ? (rawPoint.y - documentView.bounds.minY)
             : (documentView.bounds.maxY - rawPoint.y)
         return .inside(CGPoint(x: rawPoint.x - documentView.bounds.minX, y: topDownY))
-    }
-
-    private func presentation() -> TableScrollbarPresentation? {
-        guard let scrollView,
-              let documentView = scrollView.documentView
-        else {
-            return nil
-        }
-        let visibleRect = scrollView.documentVisibleRect
-        let contentSize = documentView.frame.size
-        return TableScrollbarPresentation(
-            vertical: axes.contains(.vertical)
-                ? axisPresentation(
-                    viewportLength: visibleRect.height,
-                    contentLength: contentSize.height,
-                    offset: verticalOffset(
-                        visibleRect: visibleRect,
-                        documentView: documentView
-                    )
-                )
-                : nil,
-            horizontal: axes.contains(.horizontal)
-                ? axisPresentation(
-                    viewportLength: visibleRect.width,
-                    contentLength: contentSize.width,
-                    offset: visibleRect.minX - documentView.frame.minX
-                )
-                : nil
-        )
-    }
-
-    private func axisPresentation(
-        viewportLength: CGFloat,
-        contentLength: CGFloat,
-        offset: CGFloat
-    ) -> TableScrollbarAxisPresentation? {
-        let maximumOffset = max(0, contentLength - viewportLength)
-        guard maximumOffset > 0.5 else { return nil }
-        return TableScrollbarAxisPresentation(
-            visibleFraction: viewportLength / contentLength,
-            positionFraction: offset / maximumOffset
-        )
-    }
-
-    private func verticalOffset(
-        visibleRect: CGRect,
-        documentView: NSView
-    ) -> CGFloat {
-        if documentView.isFlipped {
-            return visibleRect.minY - documentView.frame.minY
-        }
-        return documentView.frame.maxY - visibleRect.maxY
-    }
-
-    private func handleDrag(_ event: TableScrollbarDragEvent) {
-        guard event.phase == .changed,
-              let scrollView,
-              let documentView = scrollView.documentView
-        else {
-            return
-        }
-        let visibleRect = scrollView.documentVisibleRect
-        var origin = scrollView.contentView.bounds.origin
-        switch event.axis {
-        case .vertical:
-            let maximumOffset = max(
-                0,
-                documentView.frame.height - visibleRect.height
-            )
-            let offset = maximumOffset * event.positionFraction
-            origin.y = documentView.isFlipped
-                ? documentView.frame.minY + offset
-                : documentView.frame.maxY - visibleRect.height - offset
-        case .horizontal:
-            let maximumOffset = max(
-                0,
-                documentView.frame.width - visibleRect.width
-            )
-            origin.x = documentView.frame.minX
-                + maximumOffset * event.positionFraction
-        }
-        scrollView.contentView.scroll(to: origin)
-        scrollView.reflectScrolledClipView(scrollView.contentView)
-        updatePresentation()
     }
 }

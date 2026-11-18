@@ -163,3 +163,56 @@ Execute Step 3 (global pointer hover, pointer shape, occlusion/freeze synchroniz
 ## Outcome
 
 Step 3 is complete: `PointerHover.swift` consolidates its boolean and location gates, session delivery flow, and SwiftUI modifiers; `PointerHoverScrollState` and `InterfaceLayerRegistry` act as the single sources of truth for pointer-wake coordinates, scroll debounce, cursor visibility, and layer freeze synchronization; duplicate suppression ledgers and static broadcasts in `CardHighlightModel`, `MenuHighlightModel`, and `TooltipCenter` as well as unused tooltip shortcut text helpers are removed. All builds, static checks, targeted pure-logic tests, and engineering doc language checks pass.
+
+---
+
+# 2026-11-18 Step 4 Overlay Scrollbar Bridge Deduplication and Popup Menu Consolidation
+
+- **Covering Requirement**: `docs/human/requirements/20261118-Engineering-Shared UI Infrastructure And Custom Control Slimming.md`
+- **Referenced Engineering Documents**:
+  - `docs/engineering/02_git_workflow.md`
+  - `docs/engineering/04_architecture_rules.md`
+  - `docs/engineering/06_testing_rules.md`
+- **Referenced Design Documents**:
+  - `docs/human/design/ui/UI Components - Controls.md` (`C-04 Menus`, `C-07 Scrollbars`)
+  - `docs/human/design/ui/UI Interaction Rules.md` (Section 3 menu modality, Section 4 hover and selection)
+  - `docs/human/design/ui/UI Design Rules.md` (Section 4.1 scrollbar channel reservation)
+- **Branch / Baseline**: `main` (after Step 3 commit `705298d`)
+
+## Scope
+
+Execute Step 4 (overlay `NSScrollView` scrollbar bridge deduplication and popup menu fragment consolidation) within `apps/macos-native/Sources/CueSeekerApp/Shared/` while keeping `MenuAnchorProbe.swift`, `MenuPlacement.swift`, `MenuSubmenu.swift`, virtual table layout/selection internals, and `WorkbenchScrollViewController` public/internal query and scroll callbacks intact.
+
+## Summary of Changes
+
+1. **Unified `NSScrollView` Overlay Scrollbar Helpers and Removed Dead Scrollbar Branches**:
+   - `apps/macos-native/Sources/CueSeekerApp/Shared/TableScrollbarPrimitive.swift`: Removed the unreferenced `TableScrollbarAppearanceMode.fixedDark` enum case and `TableScrollbarOverlayView.showsInteractiveThumb` stored property, simplifying `draw(_:)`, `resolvedThumbColor(isInteractive:)`, and `drawThumb(axis:geometry:)`. Added `NSScrollView` helpers (`scrollbarVerticalOffset()`, `scrollbarVerticalOffset(visibleRect:documentView:)`, `setScrollbarVerticalOffset(_:)`, `scrollbarPresentation(axes:)`, `applyScrollbarDrag(_:)`, supporting both flipped and non-flipped `documentView`s) and `TableScrollbarOverlayView.bindScrollView(_:axes:beforeDrag:afterDrag:)` for shared viewport ratio calculation, drag write-back (`scroll(to:)` + `reflectScrolledClipView(_:)`), and freeze-aware wheel forwarding.
+   - `apps/macos-native/Sources/CueSeekerApp/Shared/WorkbenchScrollView.swift`: Replaced duplicated `presentation()`, `axisPresentation(...)`, `verticalOffset(...)`, and `handleDrag(_:)` inside `WorkbenchScrollViewBridge` with `TableScrollbarOverlayView.bindScrollView(...)` and the shared `NSScrollView` helpers; preserved `WorkbenchScrollViewController` (`queryPointerInDocument`, `currentOffsetY`, `currentViewportHeight`, `revealVerticalRange`, `scrollToTop`, `onVerticalScrollChange`) and fixed the unused `overlayView` binding warning in `activateIfReady()`.
+   - `apps/macos-native/Sources/CueSeekerApp/Shared/WorkbenchControls/WorkbenchTextAreaInput.swift`: Simplified `WorkbenchTextAreaScrollbarView` to bind through `bindScrollView(_:axes:beforeDrag:)` on `.vertical`, preserving text-view focusing on `mouseDown`, `rightMouseDown`, and drag start while deleting duplicated presentation and drag math.
+   - `apps/macos-native/Sources/CueSeekerApp/Shared/SubtitleTable/SubtitleTableChromeAndHeaderViews.swift`: Deleted the redundant `SubtitleTableScrollbarMetrics` struct and simplified `SubtitleTableScrollbarOverlayView` to delegate viewport calculation, drag write-back, and wheel forwarding via `bindScrollView`, preserving `WorkbenchPageScrollbar` cross-axis reserve calculation and `scrollMetricsDidChange()` calls without touching virtual table layout or text selection internals.
+
+2. **Consolidated Popup Menu Fragments and Removed Dead Menu Window Reader**:
+   - `apps/macos-native/Sources/CueSeekerApp/Shared/MenuGate.swift`: Merged `MenuOutsidePress` (excluding the zero-caller `MenuHostWindowReader` dead code, which was deleted) and `MenuInputBarrier` directly into `MenuGate.swift`, removing `MenuOutsidePress.swift` and `MenuInputBarrier.swift`.
+   - `apps/macos-native/Sources/CueSeekerApp/Shared/WorkbenchControls/WorkbenchPopoverControls.swift`: Merged `MenuMetrics`, `MenuItemStack`, `MenuHeightCap`, and `MenuHostingView` directly into `WorkbenchPopoverControls.swift`, removing `MenuMetrics.swift` and `MenuHostingView.swift`.
+   - Preserved `MenuAnchorProbe.swift`, `MenuPlacement.swift`, and `MenuSubmenu.swift` as clean, separate files.
+
+## Verification
+
+- **Static check on removed symbols and files**:
+  - Command: `rg -n "fixedDark|showsInteractiveThumb|MenuHostWindowReader|SubtitleTableScrollbarMetrics" apps/macos-native`
+  - Result: exited `1` (zero matches).
+- **Package, test, and app builds**:
+  - Command: `swift build --package-path apps/macos-native --build-tests`
+  - Result: exited `0` (`5.46s`, zero warnings or errors in modified files).
+  - Command: `swift build --package-path apps/macos-native --product CueSeeker`
+  - Result: exited `0` (`0.28s`).
+- **Targeted headless pure-logic tests (no window popups)**:
+  - Command: `swift test --package-path apps/macos-native --no-parallel --filter "WorkbenchPageScrollbarTests|PlaybackMediaSelectionTests|SubtitleTableRowActionMenuTests|WorkbenchAccessibilityStateTests|SettingsStorePlaybackTests"`
+  - Result: XCTest `0` of `0`; Swift Testing passed `21` of `21` tests (`0.110s`, zero tests matched `SubtitleTableRowActionMenuTests`, which is not a test suite in the current repository).
+- **Engineering documentation language check**:
+  - Command: `bash scripts/verify_engineering_doc_lang.sh docs/engineering/records/20261118-shared-ui-infrastructure-and-control-slimming.md`
+  - Result: exited `0`.
+
+## Outcome
+
+Step 4 and the full four-step shared UI infrastructure and custom control slimming requirement (`docs/human/requirements/20261118-Engineering-Shared UI Infrastructure And Custom Control Slimming.md`) are complete. All three `NSScrollView` overlay scrollbar bridges (`WorkbenchScrollViewBridge`, `WorkbenchTextAreaScrollbarView`, and `SubtitleTableScrollbarOverlayView`) share one flipped/non-flipped helper path in `TableScrollbarPrimitive.swift`, dead scrollbar/menu symbols (`fixedDark`, `showsInteractiveThumb`, `SubtitleTableScrollbarMetrics`, `MenuHostWindowReader`) are deleted, and the four single-purpose menu fragment files (`MenuOutsidePress.swift`, `MenuInputBarrier.swift`, `MenuMetrics.swift`, `MenuHostingView.swift`) are consolidated into `MenuGate.swift` and `WorkbenchPopoverControls.swift`. All builds, static checks, targeted pure-logic tests, and engineering documentation checks pass; end-to-end UI behavior remains ready for human acceptance.
