@@ -95,7 +95,7 @@ func playbackOverlaySessionCyclesModulesAndPreservesCurrentSelection() throws {
         focusPresentationSnapshot(),
         token: session.token
     ))
-    #expect(session.commitNativeReelSelection(ordinal: 13))
+    #expect(commitTestReelSelection(session, ordinal: 13))
 
     for expectedModule in [
         PlaybackOverlayModule.playlist,
@@ -136,7 +136,7 @@ func playbackOverlayCollageStripClickTravelsLikeAKey() throws {
     #expect(session.collageSelectionPlan.selectedCueCount == 1)
     #expect(session.collageSelectionPlan.contains(cueID: 13))
 
-    #expect(session.commitKeyboardNavigation(request))
+    #expect(commitTestKeyboardNavigation(session, request))
     #expect(session.collageSnapshot?.selectedOrdinal == 11)
     #expect(session.currentSnapshot?.selectedOrdinal == 12)
     // Already there, the click asks for nothing.
@@ -160,7 +160,7 @@ func playbackOverlayCollageTabPreservesDraftAcrossTabSwitchesAndKeepsIndependent
         token: session.token
     ))
     // Move focus in Current before ever visiting Collage: Collage still starts on the initial cue (#12, id: 13).
-    #expect(session.commitNativeReelSelection(ordinal: 15))
+    #expect(commitTestReelSelection(session, ordinal: 15))
     #expect(session.currentSnapshot?.selectedOrdinal == 15)
     #expect(session.collageSnapshot?.selectedOrdinal == 12)
     #expect(session.collageSelectionPlan.selectedCueCount == 1)
@@ -171,7 +171,7 @@ func playbackOverlayCollageTabPreservesDraftAcrossTabSwitchesAndKeepsIndependent
     #expect(session.collagePreviewStore != nil)
     #expect(session.toggleCollageCueSelection(at: 11) != .unchanged)
     #expect(session.collageSelectionPlan.contains(cueID: 12))
-    #expect(session.commitNativeReelSelection(ordinal: 13))
+    #expect(commitTestReelSelection(session, ordinal: 13))
     #expect(session.collageSnapshot?.selectedOrdinal == 13)
     #expect(session.currentSnapshot?.selectedOrdinal == 15)
 
@@ -274,7 +274,7 @@ func subtitleFocusCompleteCueBatchPublishesAfterInitialWindow() throws {
     #expect(session.publishInitialSnapshot(initial, token: session.token))
     #expect(session.completeCueLoadTotalCount == 20)
 
-    #expect(session.commitNativeReelSelection(ordinal: 10))
+    #expect(commitTestReelSelection(session, ordinal: 10))
     let complete = SubtitleFocusCueBatch(
         totalCount: 20,
         cues: focusCues(0..<20)
@@ -287,7 +287,7 @@ func subtitleFocusCompleteCueBatchPublishesAfterInitialWindow() throws {
     #expect(session.cue(at: 0)?.text == "cue 0")
     #expect(session.cue(at: 19)?.text == "cue 19")
     #expect(session.currentSnapshot?.selectedOrdinal == 10)
-    #expect(session.commitNativeReelSelection(ordinal: 19))
+    #expect(commitTestReelSelection(session, ordinal: 19))
     #expect(session.currentSnapshot?.selectedOrdinal == 19)
     #expect(session.currentSnapshot?.selectedCue == complete.cues[19])
 }
@@ -317,7 +317,7 @@ func subtitleFocusCompleteBatchPreservesPendingNavigationAndKeyboardAction() thr
     #expect(session.keyboardNavigationRequest == request)
     #expect(session.pendingKeyboardAction == .excerpt)
     #expect(!session.allowsNativeWheelInput())
-    #expect(session.commitKeyboardNavigation(request))
+    #expect(commitTestKeyboardNavigation(session, request))
     #expect(session.currentSnapshot?.selectedOrdinal == 13)
     #expect(session.consumeDeferredKeyboardActionIfReady() == nil)
     session.noteCueReelMotion(false)
@@ -465,6 +465,17 @@ func subtitleFocusSessionRejectsStaleGenerationAndSource() throws {
         focusPresentationSnapshot(),
         token: secondSession.token
     ))
+    #expect(!secondSession.commitReelSelection(PlaybackVirtualReelSelectionCommit(
+        datasetID: AnyHashable(PlaybackOverlayModule.current.rawValue),
+        generation: UInt64(firstToken.sessionGeneration),
+        ordinal: 13
+    )))
+    #expect(!secondSession.commitReelSelection(PlaybackVirtualReelSelectionCommit(
+        datasetID: AnyHashable(PlaybackOverlayModule.collage.rawValue),
+        generation: UInt64(secondSession.token.sessionGeneration),
+        ordinal: 13
+    )))
+    #expect(secondSession.currentSnapshot?.selectedOrdinal == 12)
     #expect(!secondSession.publishCompleteCueBatch(
         SubtitleFocusCueBatch(totalCount: 20, cues: focusCues(0..<20)),
         token: firstToken
@@ -526,11 +537,11 @@ func subtitleFocusSessionNavigatesOnlyThroughReelSelection() throws {
         focusPresentationSnapshot(),
         token: session.token
     ))
-    #expect(session.commitNativeReelSelection(ordinal: 13))
+    #expect(commitTestReelSelection(session, ordinal: 13))
     #expect(session.currentSnapshot?.selectedOrdinal == 13)
-    #expect(session.commitNativeReelSelection(ordinal: 9))
+    #expect(commitTestReelSelection(session, ordinal: 9))
     #expect(session.currentSnapshot?.selectedOrdinal == 9)
-    #expect(!session.commitNativeReelSelection(ordinal: 5))
+    #expect(!commitTestReelSelection(session, ordinal: 5))
     #expect(session.currentSnapshot?.selectedOrdinal == 9)
 }
 
@@ -548,7 +559,7 @@ func subtitleFocusSessionStopsAtDocumentAndInitialWindowBoundaries() throws {
     )
     #expect(firstSession.publishInitialSnapshot(firstSnapshot, token: firstSession.token))
     #expect(!firstSession.requestKeyboardNavigation(.backward))
-    #expect(!firstSession.commitNativeReelSelection(ordinal: -1))
+    #expect(!commitTestReelSelection(firstSession, ordinal: -1))
     #expect(firstSession.currentSnapshot?.selectedOrdinal == 0)
 
     let initialWindowEndSession = PlaybackSubtitleFocusSessionStore(
@@ -559,9 +570,9 @@ func subtitleFocusSessionStopsAtDocumentAndInitialWindowBoundaries() throws {
         focusPresentationSnapshot(),
         token: initialWindowEndSession.token
     ))
-    #expect(initialWindowEndSession.commitNativeReelSelection(ordinal: 15))
+    #expect(commitTestReelSelection(initialWindowEndSession, ordinal: 15))
     #expect(!initialWindowEndSession.requestKeyboardNavigation(.forward))
-    #expect(!initialWindowEndSession.commitNativeReelSelection(ordinal: 16))
+    #expect(!commitTestReelSelection(initialWindowEndSession, ordinal: 16))
     #expect(initialWindowEndSession.currentSnapshot?.selectedOrdinal == 15)
 
     let lastSession = PlaybackSubtitleFocusSessionStore(
@@ -575,7 +586,7 @@ func subtitleFocusSessionStopsAtDocumentAndInitialWindowBoundaries() throws {
     )
     #expect(lastSession.publishInitialSnapshot(lastSnapshot, token: lastSession.token))
     #expect(!lastSession.requestKeyboardNavigation(.forward))
-    #expect(!lastSession.commitNativeReelSelection(ordinal: 20))
+    #expect(!commitTestReelSelection(lastSession, ordinal: 20))
     #expect(lastSession.currentSnapshot?.selectedOrdinal == 19)
 }
 
@@ -599,7 +610,7 @@ func subtitleFocusSessionCloseClearsKeyboardActionsAndRejectsNavigation() throws
     #expect(session.activeKeyboardAction == nil)
     #expect(session.consumeDeferredKeyboardActionIfReady() == nil)
     #expect(!session.requestKeyboardNavigation(.forward))
-    #expect(!session.commitNativeReelSelection(ordinal: 11))
+    #expect(!commitTestReelSelection(session, ordinal: 11))
 }
 
 @MainActor
@@ -620,7 +631,7 @@ func subtitleFocusSessionKeepsOneCumulativeKeyboardTarget() throws {
     #expect(session.keyboardNavigationRequest?.targetOrdinal == 12)
     #expect(session.currentSnapshot?.selectedOrdinal == 12)
     let request = try #require(session.keyboardNavigationRequest)
-    #expect(session.commitKeyboardNavigation(request))
+    #expect(commitTestKeyboardNavigation(session, request))
     #expect(session.keyboardNavigationRequest == nil)
 }
 
@@ -652,7 +663,7 @@ func subtitleFocusKeyboardRepeatUsesConstantPendingState() throws {
     #expect(request.sequence == 100)
     #expect(request.targetOrdinal == 112)
     #expect(session.currentSnapshot?.selectedOrdinal == 12)
-    #expect(session.commitKeyboardNavigation(request))
+    #expect(commitTestKeyboardNavigation(session, request))
     #expect(session.currentSnapshot?.selectedOrdinal == 112)
     #expect(session.keyboardNavigationRequest == nil)
 }
@@ -712,7 +723,7 @@ func subtitleFocusImmediateKeyboardActionFreezesNavigationUntilFinished() throws
     #expect(session.activeKeyboardAction == execution)
     #expect(session.requestKeyboardAction(.copyCueText) == .rejected)
     #expect(!session.requestKeyboardNavigation(.forward))
-    #expect(!session.commitNativeReelSelection(ordinal: 13))
+    #expect(!commitTestReelSelection(session, ordinal: 13))
     #expect(!session.allowsNativeWheelInput())
     #expect(!session.allowsNativeScrollbarInput())
 
@@ -740,7 +751,7 @@ func subtitleFocusNativeWheelCommitsBeforeDeferredActionExecutesOnce() throws {
     #expect(!session.allowsNativeWheelInput())
     #expect(!session.requestKeyboardNavigation(.forward))
 
-    #expect(session.commitNativeReelSelection(ordinal: 13))
+    #expect(commitTestReelSelection(session, ordinal: 13))
     #expect(session.currentSnapshot?.selectedOrdinal == 13)
     #expect(session.consumeDeferredKeyboardActionIfReady() == nil)
     session.noteCueReelMotion(false)
@@ -768,7 +779,7 @@ func subtitleFocusScrollbarSettlesBeforeDeferredPlayClosesSession() throws {
     session.noteCueReelMotion(true)
     #expect(session.requestKeyboardAction(.playFromThisCue) == .deferred)
 
-    #expect(session.commitNativeReelSelection(ordinal: 14))
+    #expect(commitTestReelSelection(session, ordinal: 14))
     session.noteScrollbarDragging(false)
     #expect(session.consumeDeferredKeyboardActionIfReady() == nil)
     session.noteCueReelMotion(false)
@@ -825,6 +836,46 @@ func playbackSourceReplacementReleasesCompleteSubtitleFocusCollection() async th
     #expect(session.state == .closed)
     #expect(session.retainedCueCount == 0)
 }
+}
+
+@MainActor
+private func commitTestReelSelection(
+    _ session: PlaybackSubtitleFocusSessionStore,
+    ordinal: Int
+) -> Bool {
+    let module = session.selectedModule ?? .current
+    let datasetID: AnyHashable
+    let generation: UInt64
+    switch module {
+    case .current, .collage:
+        datasetID = AnyHashable(module.rawValue)
+        generation = UInt64(max(0, session.token.sessionGeneration))
+    case .playlist:
+        guard let window = session.playlistWindow,
+              let reelDatasetID = window.reelDatasetID
+        else {
+            return false
+        }
+        datasetID = AnyHashable(reelDatasetID)
+        generation = window.snapshot.generation
+    }
+    return session.commitReelSelection(PlaybackVirtualReelSelectionCommit(
+        datasetID: datasetID,
+        generation: generation,
+        ordinal: ordinal
+    ))
+}
+
+@MainActor
+private func commitTestKeyboardNavigation(
+    _ session: PlaybackSubtitleFocusSessionStore,
+    _ request: PlaybackSubtitleFocusKeyboardNavigationRequest
+) -> Bool {
+    session.commitReelSelection(PlaybackVirtualReelSelectionCommit(
+        datasetID: AnyHashable(request.contentDatasetID),
+        generation: request.contentGeneration,
+        ordinal: request.targetOrdinal
+    ))
 }
 
 private func focusOpenSnapshot(wasPlaying: Bool) -> PlaybackSubtitleFocusOpenSnapshot {

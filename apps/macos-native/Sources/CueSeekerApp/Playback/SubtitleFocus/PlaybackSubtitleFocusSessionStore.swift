@@ -73,22 +73,8 @@ struct PlaybackSubtitleFocusKeyboardNavigationRequest: Equatable, Sendable {
     let sequence: Int
     let direction: SubtitleFocusNavigationDirection
     let targetOrdinal: Int
-    let contentDatasetID: String?
-    let contentGeneration: UInt64?
-
-    init(
-        sequence: Int,
-        direction: SubtitleFocusNavigationDirection,
-        targetOrdinal: Int,
-        contentDatasetID: String? = nil,
-        contentGeneration: UInt64? = nil
-    ) {
-        self.sequence = sequence
-        self.direction = direction
-        self.targetOrdinal = targetOrdinal
-        self.contentDatasetID = contentDatasetID
-        self.contentGeneration = contentGeneration
-    }
+    let contentDatasetID: String
+    let contentGeneration: UInt64
 }
 
 private struct PlaybackCueResultObservedSnapshot {
@@ -175,12 +161,8 @@ final class PlaybackSubtitleFocusSessionStore: ObservableObject {
     private var keyboardNavigationSequence = 0
     private var pendingKeyboardNavigationTargetOrdinal: Int?
     private var pendingKeyboardNavigationTargetIdentity: PlaybackCueResultItemIdentity?
-    private var cueResultWindowSnapshotCancellables: [
-        PlaybackOverlayModule: AnyCancellable
-    ] = [:]
-    private var observedCueResultSnapshots: [
-        PlaybackOverlayModule: PlaybackCueResultObservedSnapshot
-    ] = [:]
+    private var playlistWindowSnapshotCancellable: AnyCancellable?
+    private var observedPlaylistSnapshot: PlaybackCueResultObservedSnapshot?
 
     @MainActor
     init(
@@ -212,7 +194,26 @@ final class PlaybackSubtitleFocusSessionStore: ObservableObject {
             sessionGeneration: sessionGeneration
         )
         if let playlistWindow {
-            observeCueResultWindow(playlistWindow, module: .playlist)
+            observePlaylistWindow(playlistWindow)
+        }
+    }
+
+    private var cueSliceContentGeneration: UInt64 {
+        UInt64(max(0, token.sessionGeneration))
+    }
+
+    func diagnosticLabel(for module: PlaybackOverlayModule?) -> String {
+        switch module {
+        case .current:
+            "playback_overlay_current"
+        case .playlist:
+            libraryStore != nil
+                ? "playback_overlay_library"
+                : "playback_overlay_playlist"
+        case .collage:
+            "playback_overlay_collage"
+        case nil:
+            "closed"
         }
     }
 
@@ -270,32 +271,10 @@ final class PlaybackSubtitleFocusSessionStore: ObservableObject {
             return false
         }
 
-        let fromLabel: String = {
-            switch selectedModule {
-            case .current:
-                return "playback_overlay_current"
-            case .playlist:
-                return libraryStore != nil ? "playback_overlay_library" : "playback_overlay_playlist"
-            case .collage:
-                return "playback_overlay_collage"
-            case .none:
-                return "none"
-            }
-        }()
-        let toLabel: String = {
-            switch module {
-            case .current:
-                return "playback_overlay_current"
-            case .playlist:
-                return libraryStore != nil ? "playback_overlay_library" : "playback_overlay_playlist"
-            case .collage:
-                return "playback_overlay_collage"
-            }
-        }()
         DebugInteractionLatencyProbe.beginNavigation(
             domain: "playback_overlay",
-            from: fromLabel,
-            to: toLabel,
+            from: selectedModule.map { diagnosticLabel(for: $0) } ?? "none",
+            to: diagnosticLabel(for: module),
             trigger: "overlay_tab_select",
             startedAt: startedAt
         )
@@ -620,8 +599,8 @@ final class PlaybackSubtitleFocusSessionStore: ObservableObject {
 
         let currentTarget: Int
         let totalCount: Int
-        let contentDatasetID: String?
-        let contentGeneration: UInt64?
+        let contentDatasetID: String
+        let contentGeneration: UInt64
         var targetIdentity: PlaybackCueResultItemIdentity?
         switch selectedModule {
         case .current:
@@ -631,8 +610,8 @@ final class PlaybackSubtitleFocusSessionStore: ObservableObject {
             currentTarget = pendingKeyboardNavigationTargetOrdinal
                 ?? snapshot.selectedOrdinal
             totalCount = snapshot.totalCount
-            contentDatasetID = nil
-            contentGeneration = nil
+            contentDatasetID = selectedModule.rawValue
+            contentGeneration = cueSliceContentGeneration
             targetIdentity = nil
         case .collage:
             guard let snapshot = collageSnapshot else {
@@ -641,11 +620,11 @@ final class PlaybackSubtitleFocusSessionStore: ObservableObject {
             currentTarget = pendingKeyboardNavigationTargetOrdinal
                 ?? snapshot.selectedOrdinal
             totalCount = snapshot.totalCount
-            contentDatasetID = nil
-            contentGeneration = nil
+            contentDatasetID = selectedModule.rawValue
+            contentGeneration = cueSliceContentGeneration
             targetIdentity = nil
         case .playlist:
-            guard let window = cueResultWindow(for: selectedModule),
+            guard let window = playlistWindow,
                   let selectedOrdinal = window.selectedOrdinal,
                   let reelDatasetID = window.reelDatasetID
             else {
@@ -670,7 +649,7 @@ final class PlaybackSubtitleFocusSessionStore: ObservableObject {
         }
         let direction: SubtitleFocusNavigationDirection = targetOrdinal
             < currentTarget ? .backward : .forward
-        if let window = cueResultWindow(for: selectedModule) {
+        if selectedModule == .playlist, let window = playlistWindow {
             targetIdentity = window.item(at: targetOrdinal)?.identity
                 ?? window.knownItemIdentity(at: targetOrdinal)
         }
@@ -688,67 +667,17 @@ final class PlaybackSubtitleFocusSessionStore: ObservableObject {
     }
 
     @discardableResult
-    func commitKeyboardNavigation(
-        _ request: PlaybackSubtitleFocusKeyboardNavigationRequest
-    ) -> Bool {
-        guard isSessionActive,
-              let selectedModule,
-              (selectedModule == .current || selectedModule == .collage),
-              keyboardNavigationRequest == request,
-              pendingKeyboardNavigationTargetOrdinal == request.targetOrdinal,
-              activeKeyboardAction == nil,
-              selectAvailableCue(ordinal: request.targetOrdinal, module: selectedModule)
-        else {
-            return false
-        }
-        pendingKeyboardNavigationTargetOrdinal = nil
-        keyboardNavigationRequest = nil
-        return true
-    }
-
-    @discardableResult
-    func commitNativeReelSelection(ordinal: Int) -> Bool {
-        guard let selectedModule else {
-            return false
-        }
-        return commitNativeReelSelection(ordinal: ordinal, module: selectedModule)
-    }
-
-    @discardableResult
-    func commitNativeReelSelection(
-        ordinal: Int,
-        module: PlaybackOverlayModule
-    ) -> Bool {
-        guard isSessionActive,
-              selectedModule == module,
-              (module == .current || module == .collage),
-              activeKeyboardAction == nil,
-              (pendingKeyboardAction == nil
-                  || isCueReelMotionActive
-                  || isScrollbarDragging),
-              pendingKeyboardNavigationTargetOrdinal == nil
-        else {
-            return false
-        }
-        let activeSnapshot = module == .collage ? collageSnapshot : currentSnapshot
-        if activeSnapshot?.selectedOrdinal == ordinal {
-            return true
-        }
-        return selectAvailableCue(ordinal: ordinal, module: module)
-    }
-
-    @discardableResult
-    func commitVirtualReelSelection(
+    func commitReelSelection(
         _ commit: PlaybackVirtualReelSelectionCommit
     ) -> Bool {
         guard let selectedModule else {
             return false
         }
-        return commitVirtualReelSelection(commit, module: selectedModule)
+        return commitReelSelection(commit, module: selectedModule)
     }
 
     @discardableResult
-    func commitVirtualReelSelection(
+    func commitReelSelection(
         _ commit: PlaybackVirtualReelSelectionCommit,
         module: PlaybackOverlayModule
     ) -> Bool {
@@ -756,19 +685,38 @@ final class PlaybackSubtitleFocusSessionStore: ObservableObject {
             pendingKeyboardNavigationTargetOrdinal == commit.ordinal
         guard isSessionActive,
               selectedModule == module,
-              let window = cueResultWindow(for: module),
               activeKeyboardAction == nil,
               (pendingKeyboardAction == nil
                   || isCueReelMotionActive
                   || isScrollbarDragging
                   || commitsPendingKeyboardIntent),
               pendingKeyboardNavigationTargetOrdinal == nil
-                  || commitsPendingKeyboardIntent,
-              window.commitSelection(commit)
+                  || commitsPendingKeyboardIntent
         else {
             return false
         }
-
+        switch module {
+        case .current, .collage:
+            guard commit.datasetID == AnyHashable(module.rawValue),
+                  commit.generation == cueSliceContentGeneration
+            else {
+                return false
+            }
+            let activeSnapshot = module == .collage
+                ? collageSnapshot
+                : currentSnapshot
+            guard activeSnapshot?.selectedOrdinal == commit.ordinal
+                || selectAvailableCue(ordinal: commit.ordinal, module: module)
+            else {
+                return false
+            }
+        case .playlist:
+            guard let playlistWindow,
+                  playlistWindow.commitSelection(commit)
+            else {
+                return false
+            }
+        }
         if commitsPendingKeyboardIntent {
             cancelKeyboardNavigationIntent()
         }
@@ -966,9 +914,8 @@ final class PlaybackSubtitleFocusSessionStore: ObservableObject {
         case .collage:
             return collageSnapshot?.selectedCue != nil
         case .playlist:
-            let window = cueResultWindow(for: selectedModule)
-            return window?.selectedOrdinal.flatMap {
-                window?.item(at: $0)
+            return playlistWindow?.selectedOrdinal.flatMap {
+                playlistWindow?.item(at: $0)
             } != nil
         }
     }
@@ -996,17 +943,6 @@ final class PlaybackSubtitleFocusSessionStore: ObservableObject {
             return .playlist(item)
         case .collage:
             return nil
-        }
-    }
-
-    func cueResultWindow(
-        for module: PlaybackOverlayModule
-    ) -> PlaybackCueResultSessionWindowStore? {
-        switch module {
-        case .playlist:
-            playlistWindow
-        case .current, .collage:
-            nil
         }
     }
 
@@ -1053,41 +989,39 @@ final class PlaybackSubtitleFocusSessionStore: ObservableObject {
         keyboardNavigationRequest = nil
     }
 
-    private func observeCueResultWindow(
-        _ window: PlaybackCueResultSessionWindowStore,
-        module: PlaybackOverlayModule
+    private func observePlaylistWindow(
+        _ window: PlaybackCueResultSessionWindowStore
     ) {
-        observedCueResultSnapshots[module] = PlaybackCueResultObservedSnapshot(
+        observedPlaylistSnapshot = PlaybackCueResultObservedSnapshot(
             datasetID: window.snapshot.datasetID,
             generation: window.snapshot.generation,
             revision: window.snapshot.revision
         )
-        cueResultWindowSnapshotCancellables[module] = window.$snapshot
+        playlistWindowSnapshotCancellable = window.$snapshot
             .dropFirst()
             .sink { [weak self] snapshot in
-                self?.observeCueResultSnapshot(snapshot, module: module)
+                self?.observePlaylistSnapshot(snapshot)
             }
     }
 
-    private func observeCueResultSnapshot(
-        _ snapshot: PlaybackVirtualReelSnapshot,
-        module: PlaybackOverlayModule
+    private func observePlaylistSnapshot(
+        _ snapshot: PlaybackVirtualReelSnapshot
     ) {
         guard isSessionActive else {
             return
         }
-        let observed = observedCueResultSnapshots[module]
+        let observed = observedPlaylistSnapshot
         let changesDataset = observed?.datasetID != snapshot.datasetID
             || observed?.generation != snapshot.generation
         let clearsSameDatasetWindow = !changesDataset
             && observed?.revision != snapshot.revision
             && snapshot.loadedItemCount == 0
-        observedCueResultSnapshots[module] = PlaybackCueResultObservedSnapshot(
+        observedPlaylistSnapshot = PlaybackCueResultObservedSnapshot(
             datasetID: snapshot.datasetID,
             generation: snapshot.generation,
             revision: snapshot.revision
         )
-        guard selectedModule == module,
+        guard selectedModule == .playlist,
               changesDataset || clearsSameDatasetWindow
         else {
             return
@@ -1104,13 +1038,12 @@ final class PlaybackSubtitleFocusSessionStore: ObservableObject {
         }
         let targetRemainsValid = snapshot.totalCount > targetOrdinal
             && pendingKeyboardNavigationTargetIdentity.map { identity in
-                cueResultWindow(for: module)?
-                    .knownItemIdentity(at: targetOrdinal).map {
+                playlistWindow?.knownItemIdentity(at: targetOrdinal).map {
                     $0 == identity
                 } ?? true
             } ?? true
         guard targetRemainsValid,
-              let reelDatasetID = cueResultWindow(for: module)?.reelDatasetID,
+              let reelDatasetID = playlistWindow?.reelDatasetID,
               let direction = keyboardNavigationRequest?.direction
         else {
             pendingKeyboardAction = nil
@@ -1144,11 +1077,9 @@ final class PlaybackSubtitleFocusSessionStore: ObservableObject {
         isScrollbarDragging = false
         isCueReelMotionActive = false
         completeCueBatch = nil
-        for cancellable in cueResultWindowSnapshotCancellables.values {
-            cancellable.cancel()
-        }
-        cueResultWindowSnapshotCancellables.removeAll(keepingCapacity: false)
-        observedCueResultSnapshots.removeAll(keepingCapacity: false)
+        playlistWindowSnapshotCancellable?.cancel()
+        playlistWindowSnapshotCancellable = nil
+        observedPlaylistSnapshot = nil
         playlistWindow?.invalidate()
         playlistWindow = nil
         libraryStore?.invalidate()

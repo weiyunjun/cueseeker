@@ -3,33 +3,103 @@ import CueSeekerCore
 import SwiftUI
 
 struct PlaybackSubtitleFocusReelRepresentable: NSViewRepresentable {
-    let cues: [SubtitleFocusCue]
-    let totalCount: Int
-    let selectedOrdinal: Int
-    let displayTitle: String
-    let contentGeneration: Int
+    enum Source {
+        case cueSlice(
+            cues: [SubtitleFocusCue],
+            totalCount: Int,
+            displayTitle: String,
+            datasetID: String,
+            contentGeneration: UInt64
+        )
+        case windowStore(
+            PlaybackCueResultSessionWindowStore,
+            showsCueGroup: Bool
+        )
+    }
+
+    @MainActor
+    final class Coordinator {
+        private enum Backing {
+            case cueSlice(PlaybackCueResultReelAdapter)
+            case windowStore(
+                PlaybackCueResultSessionWindowStore,
+                PlaybackCueResultReelAdapter
+            )
+        }
+
+        private var backing: Backing?
+
+        func resolvedAdapter(
+            for source: Source
+        ) -> PlaybackCueResultReelAdapter {
+            switch source {
+            case .cueSlice(
+                let cues,
+                let totalCount,
+                let displayTitle,
+                let datasetID,
+                let contentGeneration
+            ):
+                let adapter: PlaybackCueResultReelAdapter
+                if case .cueSlice(let existing) = backing {
+                    adapter = existing
+                } else {
+                    adapter = PlaybackCueResultReelAdapter()
+                    backing = .cueSlice(adapter)
+                }
+                adapter.update(
+                    cues: cues,
+                    totalCount: totalCount,
+                    displayTitle: displayTitle,
+                    datasetID: datasetID,
+                    generation: contentGeneration
+                )
+                return adapter
+            case .windowStore(let windowStore, let showsCueGroup):
+                let adapter: PlaybackCueResultReelAdapter
+                if case .windowStore(let existingStore, let existingAdapter) = backing,
+                   existingStore === windowStore {
+                    adapter = existingAdapter
+                } else {
+                    adapter = PlaybackCueResultReelAdapter(
+                        windowStore: windowStore,
+                        showsCueGroup: showsCueGroup
+                    )
+                    backing = .windowStore(windowStore, adapter)
+                }
+                _ = adapter.setShowsCueGroup(showsCueGroup)
+                return adapter
+            }
+        }
+    }
+
+    let source: Source
+    let selectedOrdinal: Int?
     let keyboardNavigationRequest: PlaybackSubtitleFocusKeyboardNavigationRequest?
     let reducesMotion: Bool
     let isInteractionEnabled: Bool
     let cancelsWheelMotion: Bool
-    let collageSelectedCueIDs: Set<Int64>?
-    let collageCanSelectAnotherCue: Bool
-    let onCommitKeyboardNavigation: (PlaybackSubtitleFocusKeyboardNavigationRequest) -> Bool
-    let onCommitNativeReelSelection: (Int) -> Bool
-    let onToggleCollageCueSelection: (Int) -> Void
+    var collageSelectedCueIDs: Set<Int64>? = nil
+    var collageCanSelectAnotherCue = true
+    let onCommitSelection: (PlaybackVirtualReelSelectionCommit) -> Bool
+    var onToggleCollageCueSelection: (Int) -> Void = { _ in }
     let onCopySelectedText: (String) -> Void
     let onSearchSelectedText: (String) -> Void
     let allowsNativeWheelInput: () -> Bool
     let allowsNativeScrollbarInput: () -> Bool
-    let onScrollbarDraggingChanged: (Bool) -> Void
-    let onNativeMotionGateChanged: (Bool) -> Void
-    let onKeyboardMotionChanged: (Bool) -> Void
+    var onScrollbarDraggingChanged: (Bool) -> Void = { _ in }
+    var onMotionChanged: (Bool) -> Void = { _ in }
     var interfaceLayers: InterfaceLayerRegistry?
+    var menuOwner: InterfaceLayer = .playbackOverlay
     var isCoveredByHigherLayer = false
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
 
     func makeNSView(context: Context) -> PlaybackSubtitleFocusReelContainerView {
         let view = PlaybackSubtitleFocusReelContainerView()
-        update(view)
+        update(view, coordinator: context.coordinator)
         return view
     }
 
@@ -37,35 +107,35 @@ struct PlaybackSubtitleFocusReelRepresentable: NSViewRepresentable {
         _ nsView: PlaybackSubtitleFocusReelContainerView,
         context: Context
     ) {
-        update(nsView)
+        update(nsView, coordinator: context.coordinator)
     }
 
     static func dismantleNSView(
         _ nsView: PlaybackSubtitleFocusReelContainerView,
-        coordinator: Void
+        coordinator: Coordinator
     ) {
         nsView.invalidate()
     }
 
-    private func update(_ view: PlaybackSubtitleFocusReelContainerView) {
-        view.onCommitKeyboardNavigation = onCommitKeyboardNavigation
-        view.onCommitNativeReelSelection = onCommitNativeReelSelection
+    private func update(
+        _ view: PlaybackSubtitleFocusReelContainerView,
+        coordinator: Coordinator
+    ) {
+        let adapter = coordinator.resolvedAdapter(for: source)
+        view.onCommitSelection = onCommitSelection
         view.onToggleCollageCueSelection = onToggleCollageCueSelection
         view.onCopySelectedText = onCopySelectedText
         view.onSearchSelectedText = onSearchSelectedText
         view.allowsNativeWheelInput = allowsNativeWheelInput
         view.allowsNativeScrollbarInput = allowsNativeScrollbarInput
         view.onScrollbarDraggingChanged = onScrollbarDraggingChanged
-        view.onNativeMotionGateChanged = onNativeMotionGateChanged
-        view.onKeyboardMotionChanged = onKeyboardMotionChanged
+        view.onMotionChanged = onMotionChanged
         view.interfaceLayers = interfaceLayers
+        view.menuOwner = menuOwner
         view.isCoveredByHigherLayer = isCoveredByHigherLayer
         view.update(
-            cues: cues,
-            totalCount: totalCount,
+            contentAdapter: adapter,
             selectedOrdinal: selectedOrdinal,
-            displayTitle: displayTitle,
-            contentGeneration: UInt64(max(0, contentGeneration)),
             keyboardNavigationRequest: keyboardNavigationRequest,
             reducesMotion: reducesMotion,
             isInteractionEnabled: isInteractionEnabled,
@@ -82,19 +152,51 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
         let generation: UInt64
     }
 
-    var onCommitKeyboardNavigation: (PlaybackSubtitleFocusKeyboardNavigationRequest) -> Bool = {
+    private enum AnimatedScrollTarget: Equatable {
+        case keyboard(
+            request: PlaybackSubtitleFocusKeyboardNavigationRequest,
+            contentGeneration: UInt64
+        )
+        case nativeSelection(
+            targetOrdinal: Int,
+            contentGeneration: UInt64
+        )
+
+        var targetOrdinal: Int {
+            switch self {
+            case .keyboard(let request, _):
+                request.targetOrdinal
+            case .nativeSelection(let targetOrdinal, _):
+                targetOrdinal
+            }
+        }
+
+        var contentGeneration: UInt64 {
+            switch self {
+            case .keyboard(_, let contentGeneration),
+                 .nativeSelection(_, let contentGeneration):
+                contentGeneration
+            }
+        }
+
+        var isKeyboard: Bool {
+            if case .keyboard = self {
+                return true
+            }
+            return false
+        }
+    }
+
+    var onCommitSelection: (PlaybackVirtualReelSelectionCommit) -> Bool = {
         _ in false
     }
-    var onCommitNativeReelSelection: (Int) -> Bool = { _ in false }
     var onToggleCollageCueSelection: (Int) -> Void = { _ in }
     var onCopySelectedText: (String) -> Void = { _ in }
     var onSearchSelectedText: (String) -> Void = { _ in }
-    var onCommitVirtualReelSelection: ((PlaybackVirtualReelSelectionCommit) -> Bool)?
     var allowsNativeWheelInput: () -> Bool = { false }
     var allowsNativeScrollbarInput: () -> Bool = { false }
     var onScrollbarDraggingChanged: (Bool) -> Void = { _ in }
-    var onNativeMotionGateChanged: (Bool) -> Void = { _ in }
-    var onKeyboardMotionChanged: (Bool) -> Void = { _ in }
+    var onMotionChanged: (Bool) -> Void = { _ in }
     /// The registry whose gate handles the selected-text menu's events, and
     /// which layer this reel's menu belongs to: the Playback Overlay for the
     /// overlay's reels, the Command Panel for the panel's.
@@ -115,7 +217,6 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
     private let scrollView = PlaybackSubtitleFocusNativeScrollView()
     private let documentView = PlaybackSubtitleFocusReelDocumentView()
     private let scrollbarView = PlaybackSubtitleFocusNativeScrollbarView()
-    private let currentCueAdapter = PlaybackCueResultReelAdapter()
     private var selectedTextMenuHost: MenuHostingView?
     /// What the selected-text menu settled on when it opened: the cue it hangs
     /// off, where inside that cue, how big it is, and the offset that carries it
@@ -143,44 +244,23 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
     private var reducesMotion = false
     private var hasCompleteItemCollection = false
     private var lastViewportSize: CGSize = .zero
+    private var lastHandledKeyboardToken: ContentToken?
     private var lastHandledKeyboardSequence = 0
-    private var lastHandledGeneratedKeyboardToken: ContentToken?
-    private var lastHandledGeneratedKeyboardSequence = 0
-    private var activeKeyboardRequest: PlaybackSubtitleFocusKeyboardNavigationRequest?
-    private var activeKeyboardContentGeneration: UInt64?
-    private var isKeyboardMotionActive = false
-    private var activeWheelTargetOrdinal: Int?
-    private var activeWheelContentGeneration: UInt64?
+    private var activeAnimatedTarget: AnimatedScrollTarget?
     private var hasUncommittedScrollbarPreview = false
     private var preciseGestureStartOrdinal: Int?
     private var wheelState = PlaybackSubtitleFocusNativeWheelState()
     private var preciseSettleTask: Task<Void, Never>?
     nonisolated(unsafe) private var eventMonitor: Any?
-    private var isWheelMotionActive = false
     private var isScrollbarDragging = false
-    private var isScrollbarMotionActive = false
-    private var reportedNativeMotionActive = false
-    private var motionCallbackGeneration = 0
-    private var motionCallbackTask: Task<Void, Never>?
-    private lazy var keyboardAnimator: PlaybackSubtitleFocusReelPositionAnimator = {
+    private var reportedMotionActive = false
+    private lazy var scrollAnimator: PlaybackSubtitleFocusReelPositionAnimator = {
         let animator = PlaybackSubtitleFocusReelPositionAnimator(
             onUpdate: { [weak self] position in
                 self?.handleScrollAnimatorTick(position: position)
             },
             onCompletion: { [weak self] in
-                self?.completeKeyboardMotion()
-            }
-        )
-        animator.hostView = self
-        return animator
-    }()
-    private lazy var wheelAnimator: PlaybackSubtitleFocusReelPositionAnimator = {
-        let animator = PlaybackSubtitleFocusReelPositionAnimator(
-            onUpdate: { [weak self] position in
-                self?.handleScrollAnimatorTick(position: position)
-            },
-            onCompletion: { [weak self] in
-                self?.completeWheelMotion()
+                self?.completeAnimatedScroll()
             }
         )
         animator.hostView = self
@@ -189,7 +269,7 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
 
     private func syncExternalScrollAnimatorState() {
         documentView.isDrivenByExternalScrollAnimator =
-            keyboardAnimator.hasActiveTimer || wheelAnimator.hasActiveTimer
+            scrollAnimator.hasActiveTimer
     }
 
     private func handleScrollAnimatorTick(position: CGFloat) {
@@ -241,9 +321,7 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
             self?.handleScrollbarDraggingChanged(isDragging)
         }
         addSubview(scrollbarView)
-        keyboardAnimator.hostView = self
-        wheelAnimator.hostView = self
-
+        scrollAnimator.hostView = self
     }
 
     @available(*, unavailable)
@@ -261,7 +339,7 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
         }
         if lastViewportSize != .zero,
            nextViewportSize != lastViewportSize,
-           !hasActiveNativeMotion,
+           !isMotionActive,
            let selectedOrdinal {
             fractionalOrdinal = CGFloat(selectedOrdinal)
         }
@@ -269,7 +347,7 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
         scrollView.frame = bounds
         scrollbarView.frame = bounds
         updateDocumentGeometry()
-        if !hasActiveNativeMotion {
+        if !isMotionActive {
             synchronizeFractionalOrdinalIfIdle()
         }
         updateScrollbarPresentation()
@@ -424,37 +502,6 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
     }
 
     func update(
-        cues: [SubtitleFocusCue],
-        totalCount: Int,
-        selectedOrdinal: Int,
-        displayTitle: String = "",
-        contentGeneration: UInt64 = 0,
-        keyboardNavigationRequest: PlaybackSubtitleFocusKeyboardNavigationRequest?,
-        reducesMotion: Bool,
-        isInteractionEnabled: Bool,
-        cancelsWheelMotion: Bool,
-        collageSelectedCueIDs: Set<Int64>? = nil,
-        collageCanSelectAnotherCue: Bool = true
-    ) {
-        currentCueAdapter.update(
-            cues: cues,
-            totalCount: totalCount,
-            displayTitle: displayTitle,
-            generation: contentGeneration
-        )
-        update(
-            contentAdapter: currentCueAdapter,
-            selectedOrdinal: selectedOrdinal,
-            keyboardNavigationRequest: keyboardNavigationRequest,
-            reducesMotion: reducesMotion,
-            isInteractionEnabled: isInteractionEnabled,
-            cancelsWheelMotion: cancelsWheelMotion,
-            collageSelectedCueIDs: collageSelectedCueIDs,
-            collageCanSelectAnotherCue: collageCanSelectAnotherCue
-        )
-    }
-
-    func update(
         contentAdapter: any PlaybackVirtualReelContentAdapter,
         selectedOrdinal: Int?,
         keyboardNavigationRequest: PlaybackSubtitleFocusKeyboardNavigationRequest?,
@@ -486,8 +533,7 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
         let changesDataset = previousSnapshot.map {
             !$0.belongsToSameDataset(as: snapshot)
         } ?? false
-        let activeTargetOrdinal = activeKeyboardRequest?.targetOrdinal
-            ?? activeWheelTargetOrdinal
+        let activeTargetOrdinal = activeAnimatedTarget?.targetOrdinal
             ?? preciseGestureStartOrdinal
         let removesActiveTarget = activeTargetOrdinal.map {
             !snapshot.loadedOrdinalRange.contains($0)
@@ -522,13 +568,13 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
         let wasInteractionEnabled = self.isInteractionEnabled
         self.isInteractionEnabled = isInteractionEnabled
         let wasInitialized = hasInitializedPosition
-        let willBeginKeyboardNavigation = hasUnhandledKeyboardNavigationRequest(
-            keyboardNavigationRequest
-        )
+        let willBeginKeyboardNavigation = validPendingKeyboardNavigationToken(
+            for: keyboardNavigationRequest
+        ) != nil
         // A keyboard motion already in flight owns the reel: wheel and
         // scrollbar input are gated off, and repeating the cancel would put
         // the highlight back on the committed row mid-motion.
-        if cancelsWheelMotion, !isKeyboardMotionActive {
+        if cancelsWheelMotion, activeAnimatedTarget?.isKeyboard != true {
             cancelActiveScrollbarDrag()
             resetWheelInteraction(
                 requiresNewGesture: true,
@@ -547,7 +593,7 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
             fractionalOrdinal = CGFloat(selectedOrdinal)
             hasInitializedPosition = true
         } else if previousSelectedOrdinal != self.selectedOrdinal,
-                  !hasActiveNativeMotion,
+                  !isMotionActive,
                   !willBeginKeyboardNavigation,
                   let selectedOrdinal = self.selectedOrdinal {
             fractionalOrdinal = CGFloat(selectedOrdinal)
@@ -559,7 +605,7 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
             documentView.setImmediateSelection(self.selectedOrdinal)
         } else if isScrollbarDragging, hasUncommittedScrollbarPreview {
             documentView.updateSelection(currentLayout.nearestOrdinal)
-        } else if !hasActiveNativeMotion, !willBeginKeyboardNavigation {
+        } else if !isMotionActive, !willBeginKeyboardNavigation {
             documentView.updateSelection(self.selectedOrdinal)
             synchronizeFractionalOrdinalIfIdle()
         }
@@ -602,16 +648,11 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
     }
 
     private func cancelMotionForContentReplacement() {
-        keyboardAnimator.cancel()
-        wheelAnimator.cancel()
+        scrollAnimator.cancel()
         syncExternalScrollAnimatorState()
-        preciseSettleTask?.cancel()
-        preciseSettleTask = nil
+        cancelPreciseSettle()
         wheelState.reset(requiresNewGesture: true)
-        activeKeyboardRequest = nil
-        activeKeyboardContentGeneration = nil
-        activeWheelTargetOrdinal = nil
-        activeWheelContentGeneration = nil
+        activeAnimatedTarget = nil
         hasUncommittedScrollbarPreview = false
         preciseGestureStartOrdinal = nil
         documentView.setImmediateSelection(selectedOrdinal)
@@ -619,52 +660,35 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
             isScrollbarDragging = false
             onScrollbarDraggingChanged(false)
         }
-        isKeyboardMotionActive = false
-        isWheelMotionActive = false
-        isScrollbarMotionActive = false
-        motionCallbackGeneration += 1
-        motionCallbackTask?.cancel()
-        motionCallbackTask = nil
-        if reportedNativeMotionActive {
-            reportedNativeMotionActive = false
-            onNativeMotionGateChanged(false)
-            onKeyboardMotionChanged(false)
+        updateScrollbarInteractionAvailability()
+        if reportedMotionActive {
+            reportedMotionActive = false
+            onMotionChanged(false)
         }
     }
 
     func invalidate() {
-        if reportedNativeMotionActive {
-            onNativeMotionGateChanged(false)
+        if reportedMotionActive {
+            onMotionChanged(false)
         }
-        motionCallbackGeneration += 1
-        motionCallbackTask?.cancel()
-        motionCallbackTask = nil
-        onCommitKeyboardNavigation = { _ in false }
-        onCommitNativeReelSelection = { _ in false }
+        onCommitSelection = { _ in false }
         onToggleCollageCueSelection = { _ in }
         onCopySelectedText = { _ in }
         onSearchSelectedText = { _ in }
-        onCommitVirtualReelSelection = nil
         allowsNativeWheelInput = { false }
         allowsNativeScrollbarInput = { false }
         if isScrollbarDragging {
             onScrollbarDraggingChanged(false)
         }
         onScrollbarDraggingChanged = { _ in }
-        onNativeMotionGateChanged = { _ in }
-        onKeyboardMotionChanged = { _ in }
-        keyboardAnimator.cancel()
-        wheelAnimator.cancel()
+        onMotionChanged = { _ in }
+        scrollAnimator.cancel()
         syncExternalScrollAnimatorState()
-        preciseSettleTask?.cancel()
-        preciseSettleTask = nil
+        cancelPreciseSettle()
         dismissSelectedTextActions()
         removeEventMonitor()
         wheelState.reset()
-        activeKeyboardRequest = nil
-        activeKeyboardContentGeneration = nil
-        activeWheelTargetOrdinal = nil
-        activeWheelContentGeneration = nil
+        activeAnimatedTarget = nil
         hasUncommittedScrollbarPreview = false
         preciseGestureStartOrdinal = nil
         scrollbarView.onDrag = { _ in }
@@ -673,11 +697,8 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
         scrollbarView.allowsInteraction = { false }
         scrollbarView.isPresented = false
         isScrollbarDragging = false
-        isKeyboardMotionActive = false
-        isWheelMotionActive = false
-        isScrollbarMotionActive = false
         lastViewportSize = .zero
-        reportedNativeMotionActive = false
+        reportedMotionActive = false
         contentSnapshot = nil
         mountedContentAdapter = nil
         selectedOrdinal = nil
@@ -686,9 +707,8 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
         totalCount = 0
         hasCompleteItemCollection = false
         hasInitializedPosition = false
+        lastHandledKeyboardToken = nil
         lastHandledKeyboardSequence = 0
-        lastHandledGeneratedKeyboardToken = nil
-        lastHandledGeneratedKeyboardSequence = 0
         isInteractionEnabled = false
         documentView.invalidate()
         scrollView.documentView = nil
@@ -937,9 +957,7 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
     }
 
     private func synchronizeFractionalOrdinalIfIdle() {
-        guard !keyboardAnimator.isRunning,
-              !wheelAnimator.isRunning,
-              preciseGestureStartOrdinal == nil,
+        guard !isMotionActive,
               let selectedOrdinal
         else {
             return
@@ -975,8 +993,8 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
         scrollbarView.acceptsInteraction = isInteractionEnabled
             && hasCompleteItemCollection
             && selectedOrdinal != nil
-            && !isKeyboardMotionActive
-            && !isWheelMotionActive
+            && activeAnimatedTarget == nil
+            && preciseGestureStartOrdinal == nil
     }
 
     private func cancelActiveScrollbarDrag() {
@@ -1015,122 +1033,104 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
         }
     }
 
-    private func hasUnhandledKeyboardNavigationRequest(
-        _ request: PlaybackSubtitleFocusKeyboardNavigationRequest?
-    ) -> Bool {
-        guard let request else {
-            return false
+    private func validPendingKeyboardNavigationToken(
+        for request: PlaybackSubtitleFocusKeyboardNavigationRequest?
+    ) -> ContentToken? {
+        guard let request,
+              let contentSnapshot,
+              AnyHashable(request.contentDatasetID) == contentSnapshot.datasetID,
+              request.contentGeneration == contentSnapshot.generation,
+              request.targetOrdinal >= 0,
+              request.targetOrdinal < totalCount,
+              loadedOrdinalRange.contains(request.targetOrdinal)
+        else {
+            return nil
         }
-        if let requestGeneration = request.contentGeneration {
-            guard let contentSnapshot,
-                  let contentDatasetID = request.contentDatasetID,
-                  AnyHashable(contentDatasetID) == contentSnapshot.datasetID,
-                  requestGeneration == contentSnapshot.generation
-            else {
-                return false
-            }
-            let token = ContentToken(
-                datasetID: contentSnapshot.datasetID,
-                generation: requestGeneration
-            )
-            let lastSequence = lastHandledGeneratedKeyboardToken == token
-                ? lastHandledGeneratedKeyboardSequence
-                : 0
-            guard request.sequence > lastSequence else {
-                return false
-            }
-        } else {
-            guard request.sequence > lastHandledKeyboardSequence else {
-                return false
-            }
+        let token = ContentToken(
+            datasetID: contentSnapshot.datasetID,
+            generation: request.contentGeneration
+        )
+        let lastSequence = lastHandledKeyboardToken == token
+            ? lastHandledKeyboardSequence
+            : 0
+        guard request.sequence > lastSequence else {
+            return nil
         }
-        return request.targetOrdinal >= 0
-            && request.targetOrdinal < totalCount
-            && loadedOrdinalRange.contains(request.targetOrdinal)
+        return token
     }
 
     private func handleKeyboardNavigation(
         _ request: PlaybackSubtitleFocusKeyboardNavigationRequest?,
         reducesMotion: Bool
     ) {
-        guard let request else {
-            return
-        }
-        if let requestGeneration = request.contentGeneration {
-            guard let contentSnapshot,
-                  let contentDatasetID = request.contentDatasetID,
-                  AnyHashable(contentDatasetID) == contentSnapshot.datasetID,
-                  requestGeneration == contentSnapshot.generation
-            else {
-                return
-            }
-            let token = ContentToken(
-                datasetID: contentSnapshot.datasetID,
-                generation: requestGeneration
-            )
-            if lastHandledGeneratedKeyboardToken != token {
-                lastHandledGeneratedKeyboardToken = token
-                lastHandledGeneratedKeyboardSequence = 0
-            }
-            guard request.sequence > lastHandledGeneratedKeyboardSequence else {
-                return
-            }
-            lastHandledGeneratedKeyboardSequence = request.sequence
-        } else {
-            guard request.sequence > lastHandledKeyboardSequence else {
-                return
-            }
-            lastHandledKeyboardSequence = request.sequence
-        }
-        guard request.targetOrdinal >= 0,
-              request.targetOrdinal < totalCount,
-              loadedOrdinalRange.contains(request.targetOrdinal)
+        guard let request,
+              let snapshot = contentSnapshot,
+              let token = validPendingKeyboardNavigationToken(for: request)
         else {
             return
         }
-        activeKeyboardRequest = request
-        activeKeyboardContentGeneration = contentSnapshot?.generation
-        documentView.beginNavigationSelection(
-            request.targetOrdinal,
-            reducesMotion: reducesMotion
+        lastHandledKeyboardToken = token
+        lastHandledKeyboardSequence = request.sequence
+        cancelPreciseSettle()
+        wheelState.finishPreciseGesture()
+        preciseGestureStartOrdinal = nil
+        startAnimatedScroll(
+            to: .keyboard(
+                request: request,
+                contentGeneration: snapshot.generation
+            ),
+            beginsNavigationSelection: true
         )
-        setKeyboardMotionActive(true)
-        keyboardAnimator.retarget(
+    }
+
+    private func startAnimatedScroll(
+        to target: AnimatedScrollTarget,
+        beginsNavigationSelection: Bool
+    ) {
+        activeAnimatedTarget = target
+        if beginsNavigationSelection {
+            documentView.beginNavigationSelection(
+                target.targetOrdinal,
+                reducesMotion: reducesMotion
+            )
+        } else {
+            documentView.updateSelection(target.targetOrdinal)
+        }
+        updateMotionGatingAndNotify()
+        scrollAnimator.retarget(
             from: fractionalOrdinal,
-            to: CGFloat(request.targetOrdinal),
+            to: CGFloat(target.targetOrdinal),
             duration: PlaybackSubtitleFocusMetrics
                 .resolvedReelTransitionDuration(reducesMotion: reducesMotion)
         )
         syncExternalScrollAnimatorState()
     }
 
-    private func completeKeyboardMotion() {
+    private func completeAnimatedScroll() {
         syncExternalScrollAnimatorState()
-        guard let request = activeKeyboardRequest,
-              activeKeyboardContentGeneration == contentSnapshot?.generation
+        guard let activeTarget = activeAnimatedTarget,
+              activeTarget.contentGeneration == contentSnapshot?.generation
         else {
+            activeAnimatedTarget = nil
+            updateMotionGatingAndNotify()
             return
         }
-        let didCommit: Bool
-        if let onCommitVirtualReelSelection {
-            didCommit = selectionCommit(for: request.targetOrdinal).map(
-                onCommitVirtualReelSelection
-            ) ?? false
-        } else {
-            didCommit = onCommitKeyboardNavigation(request)
-        }
-        guard didCommit else {
-            activeKeyboardRequest = nil
-            activeKeyboardContentGeneration = nil
+        let targetOrdinal = activeTarget.targetOrdinal
+        let didCommit = selectionCommit(for: targetOrdinal).map(
+            onCommitSelection
+        ) ?? false
+        activeAnimatedTarget = nil
+        if didCommit {
+            selectedOrdinal = targetOrdinal
+        } else if selectedOrdinal != nil {
             documentView.setImmediateSelection(selectedOrdinal)
-            setKeyboardMotionActive(false)
-            synchronizeFractionalOrdinalIfIdle()
-            return
+        } else {
+            restoreSelectedSelection()
         }
-        activeKeyboardRequest = nil
-        activeKeyboardContentGeneration = nil
-        selectedOrdinal = request.targetOrdinal
-        setKeyboardMotionActive(false)
+        updateMotionGatingAndNotify()
+        if !didCommit, selectedOrdinal != nil {
+            synchronizeFractionalOrdinalIfIdle()
+        }
     }
 
     func handleScrollbarDraggingChanged(_ isDragging: Bool) {
@@ -1148,15 +1148,14 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
             hasUncommittedScrollbarPreview = false
             isScrollbarDragging = true
             onScrollbarDraggingChanged(true)
-            setScrollbarMotionActive(true)
+            updateMotionGatingAndNotify()
         } else {
             isScrollbarDragging = false
             onScrollbarDraggingChanged(false)
-            setScrollbarMotionActive(false)
             if hasUncommittedScrollbarPreview {
                 restoreSelectedSelection()
             }
-            updateScrollbarInteractionAvailability()
+            updateMotionGatingAndNotify()
             scrollbarView.scrollbarMetricsDidChange()
         }
     }
@@ -1188,11 +1187,13 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
                 settleScrollbarDrag()
             }
         case .cancelled:
-            wheelAnimator.cancel()
-            syncExternalScrollAnimatorState()
-            activeWheelTargetOrdinal = nil
-            activeWheelContentGeneration = nil
+            if activeAnimatedTarget?.isKeyboard != true {
+                scrollAnimator.cancel()
+                syncExternalScrollAnimatorState()
+                activeAnimatedTarget = nil
+            }
             restoreSelectedSelection()
+            updateMotionGatingAndNotify()
         }
     }
 
@@ -1241,18 +1242,17 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
     }
 
     private func settleScrollbarDrag() {
+        guard let snapshot = contentSnapshot else {
+            return
+        }
         let targetOrdinal = currentLayout.nearestOrdinal
-        activeWheelTargetOrdinal = targetOrdinal
-        activeWheelContentGeneration = contentSnapshot?.generation
-        documentView.updateSelection(targetOrdinal)
-        setWheelMotionActive(true)
-        wheelAnimator.retarget(
-            from: fractionalOrdinal,
-            to: CGFloat(targetOrdinal),
-            duration: PlaybackSubtitleFocusMetrics
-                .resolvedReelTransitionDuration(reducesMotion: reducesMotion)
+        startAnimatedScroll(
+            to: .nativeSelection(
+                targetOrdinal: targetOrdinal,
+                contentGeneration: snapshot.generation
+            ),
+            beginsNavigationSelection: false
         )
-        syncExternalScrollAnimatorState()
     }
 
     private func installEventMonitorIfNeeded() {
@@ -1350,7 +1350,9 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
     ) {
         cancelPreciseSettle()
         wheelState.finishPreciseGesture()
-        guard let startOrdinal = activeWheelTargetOrdinal ?? selectedOrdinal else {
+        guard let snapshot = contentSnapshot,
+              let startOrdinal = activeAnimatedTarget?.targetOrdinal ?? selectedOrdinal
+        else {
             return
         }
         let delta = direction == .backward ? -stepCount : stepCount
@@ -1365,20 +1367,13 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
         }
 
         preciseGestureStartOrdinal = nil
-        activeWheelTargetOrdinal = targetOrdinal
-        activeWheelContentGeneration = contentSnapshot?.generation
-        documentView.beginNavigationSelection(
-            targetOrdinal,
-            reducesMotion: reducesMotion
+        startAnimatedScroll(
+            to: .nativeSelection(
+                targetOrdinal: targetOrdinal,
+                contentGeneration: snapshot.generation
+            ),
+            beginsNavigationSelection: true
         )
-        setWheelMotionActive(true)
-        wheelAnimator.retarget(
-            from: fractionalOrdinal,
-            to: CGFloat(targetOrdinal),
-            duration: PlaybackSubtitleFocusMetrics
-                .resolvedReelTransitionDuration(reducesMotion: reducesMotion)
-        )
-        syncExternalScrollAnimatorState()
     }
 
     private func handlePreciseWheel(
@@ -1393,10 +1388,9 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
         }
         if beginsGesture || preciseGestureStartOrdinal == nil {
             cancelPreciseSettle()
-            wheelAnimator.cancel()
+            scrollAnimator.cancel()
             syncExternalScrollAnimatorState()
-            activeWheelTargetOrdinal = nil
-            activeWheelContentGeneration = nil
+            activeAnimatedTarget = nil
             preciseGestureStartOrdinal = currentLayout.nearestOrdinal
         }
 
@@ -1415,7 +1409,7 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
         } else {
             documentView.updateSelection(currentLayout.nearestOrdinal)
         }
-        setWheelMotionActive(true)
+        updateMotionGatingAndNotify()
     }
 
     private func schedulePreciseSettle() {
@@ -1444,54 +1438,21 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
         wheelState.finishPreciseGesture()
         guard selectedOrdinal != nil,
               !loadedOrdinalRange.isEmpty,
-              preciseGestureStartOrdinal != nil
+              preciseGestureStartOrdinal != nil,
+              let snapshot = contentSnapshot
         else {
             return
         }
 
         let targetOrdinal = currentLayout.nearestOrdinal
-
         preciseGestureStartOrdinal = nil
-        activeWheelTargetOrdinal = targetOrdinal
-        activeWheelContentGeneration = contentSnapshot?.generation
-        documentView.updateSelection(targetOrdinal)
-        wheelAnimator.retarget(
-            from: fractionalOrdinal,
-            to: CGFloat(targetOrdinal),
-            duration: PlaybackSubtitleFocusMetrics
-                .resolvedReelTransitionDuration(reducesMotion: reducesMotion)
+        startAnimatedScroll(
+            to: .nativeSelection(
+                targetOrdinal: targetOrdinal,
+                contentGeneration: snapshot.generation
+            ),
+            beginsNavigationSelection: false
         )
-        syncExternalScrollAnimatorState()
-    }
-
-    private func completeWheelMotion() {
-        syncExternalScrollAnimatorState()
-        guard let targetOrdinal = activeWheelTargetOrdinal,
-              activeWheelContentGeneration == contentSnapshot?.generation
-        else {
-            return
-        }
-        let didCommit: Bool
-        if let onCommitVirtualReelSelection {
-            didCommit = selectionCommit(for: targetOrdinal).map(
-                onCommitVirtualReelSelection
-            ) ?? false
-        } else {
-            didCommit = onCommitNativeReelSelection(targetOrdinal)
-        }
-        activeWheelTargetOrdinal = nil
-        activeWheelContentGeneration = nil
-        if didCommit {
-            selectedOrdinal = targetOrdinal
-        } else if selectedOrdinal != nil {
-            documentView.setImmediateSelection(selectedOrdinal)
-        } else {
-            restoreSelectedSelection()
-        }
-        setWheelMotionActive(false)
-        if !didCommit, selectedOrdinal != nil {
-            synchronizeFractionalOrdinalIfIdle()
-        }
     }
 
     private func resetWheelInteraction(
@@ -1500,15 +1461,16 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
     ) {
         cancelPreciseSettle()
         wheelState.reset(requiresNewGesture: requiresNewGesture)
-        wheelAnimator.cancel()
-        syncExternalScrollAnimatorState()
-        activeWheelTargetOrdinal = nil
-        activeWheelContentGeneration = nil
+        if activeAnimatedTarget?.isKeyboard != true {
+            scrollAnimator.cancel()
+            syncExternalScrollAnimatorState()
+            activeAnimatedTarget = nil
+        }
         preciseGestureStartOrdinal = nil
         if restoresSelectionImmediately {
             documentView.setImmediateSelection(selectedOrdinal)
         }
-        setWheelMotionActive(false)
+        updateMotionGatingAndNotify()
         if restoresSelectionImmediately {
             synchronizeFractionalOrdinalIfIdle()
         }
@@ -1564,71 +1526,28 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
         return .none
     }
 
-    private func setKeyboardMotionActive(_ isActive: Bool) {
-        guard isKeyboardMotionActive != isActive else {
-            return
-        }
-        isKeyboardMotionActive = isActive
-        updateScrollbarInteractionAvailability()
-        updateReportedNativeMotion()
+    private var isWheelMotionActive: Bool {
+        preciseGestureStartOrdinal != nil
+            || activeAnimatedTarget?.isKeyboard == false
     }
 
-    private func setWheelMotionActive(_ isActive: Bool) {
-        guard isWheelMotionActive != isActive else {
-            return
-        }
-        isWheelMotionActive = isActive
-        updateScrollbarInteractionAvailability()
-        updateReportedNativeMotion()
-    }
-
-    private func setScrollbarMotionActive(_ isActive: Bool) {
-        guard isScrollbarMotionActive != isActive else {
-            return
-        }
-        isScrollbarMotionActive = isActive
-        updateReportedNativeMotion()
-    }
-
-    private var hasActiveNativeMotion: Bool {
-        isKeyboardMotionActive
-            || isWheelMotionActive
-            || activeKeyboardRequest != nil
-            || activeWheelTargetOrdinal != nil
+    private var isMotionActive: Bool {
+        activeAnimatedTarget != nil
             || preciseGestureStartOrdinal != nil
             || isScrollbarDragging
-            || keyboardAnimator.isRunning
-            || wheelAnimator.isRunning
+            || scrollAnimator.isRunning
     }
 
-    private func updateReportedNativeMotion() {
-        let isActive = isKeyboardMotionActive
-            || isWheelMotionActive
-            || isScrollbarMotionActive
-        guard reportedNativeMotionActive != isActive else {
+    private func updateMotionGatingAndNotify() {
+        updateScrollbarInteractionAvailability()
+        let isActive = isMotionActive
+        guard reportedMotionActive != isActive else {
             return
         }
-        reportedNativeMotionActive = isActive
-        onNativeMotionGateChanged(isActive)
-        motionCallbackGeneration += 1
-        let generation = motionCallbackGeneration
-        motionCallbackTask?.cancel()
-        motionCallbackTask = Task { @MainActor [weak self] in
-            guard let self,
-                  !Task.isCancelled,
-                  self.motionCallbackGeneration == generation,
-                  self.reportedNativeMotionActive == isActive
-            else {
-                return
-            }
-            self.motionCallbackTask = nil
-            self.onKeyboardMotionChanged(isActive)
-        }
+        reportedMotionActive = isActive
+        onMotionChanged(isActive)
     }
 }
-
-typealias PlaybackVirtualReelContainerView =
-    PlaybackSubtitleFocusReelContainerView
 
 private final class PlaybackSubtitleFocusNativeScrollView: NSScrollView {
     override func scrollWheel(with event: NSEvent) {

@@ -29,7 +29,7 @@ final class PlaybackCueResultReelAdapter: PlaybackVirtualReelContentAdapter {
     }
 
     private struct CueSliceState {
-        static let datasetID = AnyHashable("current")
+        static let defaultDatasetID = "current"
 
         var cues: [SubtitleFocusCue] = []
         var firstLoadedOrdinal = 0
@@ -37,7 +37,7 @@ final class PlaybackCueResultReelAdapter: PlaybackVirtualReelContentAdapter {
         var revision: UInt64 = 0
         var displayTitle = ""
         var snapshot = PlaybackVirtualReelSnapshot(
-            datasetID: datasetID,
+            datasetID: AnyHashable(defaultDatasetID),
             generation: 0,
             revision: 0,
             totalCount: 0,
@@ -120,6 +120,7 @@ final class PlaybackCueResultReelAdapter: PlaybackVirtualReelContentAdapter {
         cues: [SubtitleFocusCue],
         totalCount: Int,
         displayTitle: String,
+        datasetID: String = CueSliceState.defaultDatasetID,
         generation: UInt64
     ) {
         guard case .cueSlice(var state) = source else {
@@ -127,12 +128,14 @@ final class PlaybackCueResultReelAdapter: PlaybackVirtualReelContentAdapter {
             return
         }
         isActive = true
+        let resolvedDatasetID = AnyHashable(datasetID)
         let resolvedTotalCount = max(0, totalCount)
         let nextSignature = CueSliceSignature(
             cues: cues,
             totalCount: resolvedTotalCount
         )
-        if state.snapshot.generation != generation {
+        if state.snapshot.datasetID != resolvedDatasetID
+            || state.snapshot.generation != generation {
             state.revision = 0
             invalidateMeasurements()
         } else if state.signature != nextSignature
@@ -151,7 +154,7 @@ final class PlaybackCueResultReelAdapter: PlaybackVirtualReelContentAdapter {
             loadedOrdinalRange = 0..<0
         }
         state.snapshot = PlaybackVirtualReelSnapshot(
-            datasetID: CueSliceState.datasetID,
+            datasetID: resolvedDatasetID,
             generation: generation,
             revision: state.revision,
             totalCount: resolvedTotalCount,

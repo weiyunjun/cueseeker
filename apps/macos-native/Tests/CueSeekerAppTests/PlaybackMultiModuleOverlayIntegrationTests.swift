@@ -44,7 +44,11 @@ func playbackMultiModuleOverlayPreservesOneSessionThenReopensFresh() async throw
 
     searchStore.updateQuery("overlay")
     #expect(session.selectModule(.current))
-    #expect(session.commitNativeReelSelection(ordinal: 2))
+    #expect(session.commitReelSelection(PlaybackVirtualReelSelectionCommit(
+        datasetID: AnyHashable(PlaybackOverlayModule.current.rawValue),
+        generation: UInt64(session.token.sessionGeneration),
+        ordinal: 2
+    )))
 
     for expectedModule in [
         PlaybackOverlayModule.playlist,
@@ -140,10 +144,6 @@ func playbackMultiModuleStopCancelsSessionWorkButPreservesFeatureStores() async 
         initialSnapshotLoader: { subtitleFileID, _ in
             await probe.suspend(.current, subtitleFileID: subtitleFileID)
             return playbackMultiModuleCurrentSnapshot()
-        },
-        completeCueBatchLoader: { _, _ in
-            Issue.record("Cancelled initial load must not start completion")
-            return SubtitleFocusCueBatch(totalCount: 0, cues: [])
         }
     )
     _ = try #require(session.playlistWindow)
@@ -157,6 +157,8 @@ func playbackMultiModuleStopCancelsSessionWorkButPreservesFeatureStores() async 
     try await waitForPlaybackMultiModuleCondition {
         probe.cancelled == [.current]
     }
+
+    #expect(app.playbackSubtitleFocusCompleteLoadTask == nil)
 
     #expect(app.playback.subtitleFocusSession == nil)
     #expect(!session.isActive)

@@ -47,7 +47,6 @@ final class AppCoordinator: ObservableObject {
     var activeDialogSessionObjectID: ObjectIdentifier?
 
     let databaseURL: URL
-    let playbackSubtitleFocusDatabaseReader: PlaybackSubtitleFocusDatabaseReader
     let playbackSubtitleRenderCacheReader: PlaybackSubtitleRenderCacheReader
     var indexingDatabase: IndexingDatabase?
     let playbackSubtitleDatabase: PlaybackSubtitleDatabase?
@@ -74,34 +73,6 @@ final class AppCoordinator: ObservableObject {
                         duration: row.duration
                     )
                 }
-            )
-        }
-    }
-
-    static func makeExcerptFileGroups(
-        from excerpts: [Excerpt],
-        collapsedGroupPaths: Set<String>
-    ) -> [ExcerptFileGroup] {
-        let excerptsByPath = Dictionary(grouping: excerpts, by: \.subtitlePath)
-        // Every excerpt of one subtitle carries its video's Display Title.
-        let displayTitlesByPath = excerptsByPath.compactMapValues { $0.first?.displayTitle }
-
-        return excerptsByPath.keys.sorted { lhs, rhs in
-            let lhsDisplayTitle = displayTitlesByPath[lhs] ?? URL.fromMediaPath(lhs).lastPathComponent
-            let rhsDisplayTitle = displayTitlesByPath[rhs] ?? URL.fromMediaPath(rhs).lastPathComponent
-            let displayTitleComparison = SubtitleDisplayTitleResolver.compareDisplayTitles(lhsDisplayTitle, rhsDisplayTitle)
-            if displayTitleComparison != .orderedSame {
-                return displayTitleComparison == .orderedAscending
-            }
-
-            return lhs.localizedStandardCompare(rhs) == .orderedAscending
-        }
-        .map { path in
-            ExcerptFileGroup(
-                subtitlePath: path,
-                subtitleDisplayTitle: displayTitlesByPath[path] ?? URL.fromMediaPath(path).lastPathComponent,
-                excerpts: (excerptsByPath[path] ?? []).sorted(by: Self.excerptSort),
-                isCollapsed: collapsedGroupPaths.contains(path)
             )
         }
     }
@@ -392,8 +363,6 @@ final class AppCoordinator: ObservableObject {
     var heldWorkbenchRoute: WorkbenchRoute?
     var playbackSubtitleFocusInitialLoadTask: Task<Void, Never>?
     var playbackSubtitleFocusCompleteLoadTask: Task<Void, Never>?
-    var playbackSubtitleFocusActionTask: Task<Void, Never>?
-    var playbackSubtitleFocusActionGeneration = 0
     var databaseStorageStatsTask: Task<Void, Never>?
     var databaseCompactionTask: Task<Void, Never>?
     var videoSizeTransitionTask: Task<Void, Never>?
@@ -490,9 +459,6 @@ final class AppCoordinator: ObservableObject {
             smbClient: smbClient,
             ftpClient: ftpClient,
             nfsClient: nfsClient
-        )
-        playbackSubtitleFocusDatabaseReader = PlaybackSubtitleFocusDatabaseReader(
-            databaseURL: resolvedDatabaseURL
         )
         playbackSubtitleRenderCacheReader = PlaybackSubtitleRenderCacheReader(
             databaseURL: resolvedDatabaseURL
@@ -1201,14 +1167,6 @@ final class AppCoordinator: ObservableObject {
 
     static func normalizedFolderPath(_ path: String) -> String {
         MediaFolderPathMatching.normalizedFolderPath(path)
-    }
-
-    static func excerptSort(_ lhs: Excerpt, _ rhs: Excerpt) -> Bool {
-        if lhs.createdAt != rhs.createdAt {
-            return lhs.createdAt > rhs.createdAt
-        }
-
-        return lhs.id > rhs.id
     }
 
     nonisolated func aggregate(

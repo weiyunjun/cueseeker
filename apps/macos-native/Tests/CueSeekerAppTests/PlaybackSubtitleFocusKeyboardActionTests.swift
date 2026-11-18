@@ -323,7 +323,11 @@ func playbackCommandPanelResolvesCopyCurrentCueAcrossPlaybackAndOverlayStates() 
                 == "focused first\nfocused second"
         )
         // Mutating the overlay selection while Command Panel stays open keeps snapshot stable.
-        #expect(session.commitNativeReelSelection(ordinal: 11))
+        #expect(session.commitReelSelection(PlaybackVirtualReelSelectionCommit(
+            datasetID: AnyHashable(PlaybackOverlayModule.current.rawValue),
+            generation: UInt64(session.token.sessionGeneration),
+            ordinal: 11
+        )))
         #expect(
             app.playback.commandPanelPresentation?.currentCueText
                 == "focused first\nfocused second"
@@ -332,7 +336,11 @@ func playbackCommandPanelResolvesCopyCurrentCueAcrossPlaybackAndOverlayStates() 
 
         // Overlay open: Collage focuses selected Collage cue.
         #expect(session.selectModule(.collage))
-        #expect(session.commitNativeReelSelection(ordinal: 11))
+        #expect(session.commitReelSelection(PlaybackVirtualReelSelectionCommit(
+            datasetID: AnyHashable(PlaybackOverlayModule.collage.rawValue),
+            generation: UInt64(session.token.sessionGeneration),
+            ordinal: 11
+        )))
         #expect(session.collageSnapshot?.selectedCue?.ordinal == 11)
         #expect(app.presentPlaybackCommandPanel())
         #expect(
@@ -671,7 +679,7 @@ func playbackCommandPanelDatabaseSearchOpensCompletePlaylistOverlay() async thro
             let request = try #require(session.keyboardNavigationRequest)
             #expect(request.targetOrdinal == expectedOrdinal)
             let datasetID = try #require(playlistWindow.reelDatasetID)
-            #expect(session.commitVirtualReelSelection(
+            #expect(session.commitReelSelection(
                 PlaybackVirtualReelSelectionCommit(
                     datasetID: AnyHashable(datasetID),
                     generation: playlistWindow.snapshot.generation,
@@ -803,7 +811,11 @@ func subtitleFocusExcerptIdentityDistinguishesSameTimeSiblingCues() async throws
         #expect(app.handlePlaybackKeyDown(keyCode: 1, modifierFlagsRawValue: 0))
         #expect(try await saveThroughExcerptDestinationMenu(app))
         #expect(app.excerpt.tableDataRevision == tableRevisionBefore + 1)
-        #expect(session.commitNativeReelSelection(ordinal: 13))
+        #expect(session.commitReelSelection(PlaybackVirtualReelSelectionCommit(
+            datasetID: AnyHashable(PlaybackOverlayModule.current.rawValue),
+            generation: UInt64(session.token.sessionGeneration),
+            ordinal: 13
+        )))
 
         #expect(app.handlePlaybackKeyDown(keyCode: 1, modifierFlagsRawValue: 0))
         #expect(try await saveThroughExcerptDestinationMenu(app))
@@ -842,7 +854,11 @@ func subtitleFocusDownThenExcerptSavesTheFinalSettledCue() async throws {
         let navigation = try #require(session.keyboardNavigationRequest)
         #expect(session.requestKeyboardAction(.excerpt) == .deferred)
         session.noteCueReelMotion(true)
-        #expect(session.commitKeyboardNavigation(navigation))
+        #expect(session.commitReelSelection(PlaybackVirtualReelSelectionCommit(
+            datasetID: AnyHashable(navigation.contentDatasetID),
+            generation: navigation.contentGeneration,
+            ordinal: navigation.targetOrdinal
+        )))
         session.noteCueReelMotion(false)
         let execution = try #require(
             session.consumeDeferredKeyboardActionIfReady()
@@ -929,17 +945,12 @@ func playbackPlaylistEnterDispatchesSelectedTargetAndDestroysOverlaySession() as
             Issue.record("Expected an immediately ready Playlist play action")
             return
         }
-        var openedItem: PlaybackPlaylistItem?
-
-        #expect(app.executePlaybackSubtitleFocusAction(
-            execution,
-            playCurrentCue: { _ in false },
-            openPlaylistItem: { openedItem = $0 }
-        ))
+        #expect(app.executePlaybackSubtitleFocusAction(execution))
+        app.cancelPendingPlaybackOpenTask()
 
         #expect(app.playback.subtitleFocusSession == nil)
         #expect(session.state == .closed)
-        #expect(openedItem == item)
+        #expect(app.search.selectedSearchResult == result)
         #expect(app.playback.playbackViewModel?.feedback == nil)
     }
 }

@@ -792,9 +792,8 @@ private struct PlaybackCommandPanelSearchReel: View {
                 .padding(.horizontal, PlaybackCommandPanelMetrics.contentInset)
             }
         } else {
-            PlaybackCueResultReelRepresentable(
-                windowStore: windowStore,
-                showsCueGroup: showsCueGroup,
+            PlaybackSubtitleFocusReelRepresentable(
+                source: .windowStore(windowStore, showsCueGroup: showsCueGroup),
                 selectedOrdinal: windowStore.selectedOrdinal,
                 keyboardNavigationRequest: keyboardNavigationRequest,
                 reducesMotion: reducesMotion,
@@ -807,9 +806,6 @@ private struct PlaybackCommandPanelSearchReel: View {
                 // over the reel; the reel lets it through untouched.
                 allowsNativeWheelInput: { [isCovered = layerContext.isCovered] in !isCovered },
                 allowsNativeScrollbarInput: { true },
-                onScrollbarDraggingChanged: { _ in },
-                onNativeMotionGateChanged: { _ in },
-                onKeyboardMotionChanged: { _ in },
                 interfaceLayers: interfaceLayers,
                 menuOwner: .commandPanel,
                 isCoveredByHigherLayer: layerContext.isCovered

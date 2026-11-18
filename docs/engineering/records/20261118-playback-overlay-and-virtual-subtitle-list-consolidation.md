@@ -181,3 +181,64 @@ Execute only Step 3 (Section 5.3: wiring Collage preview scrollbar onto `TableSc
 ## Outcome
 
 Step 3 is complete: Collage preview scrolling reuses `TableScrollbarOverlayView.bindScrollView`, `PlaybackCollagePerformanceLogger` has a single enabled-guarded `record` path, all three Playback card grids (`Playlist`, `Recent Videos`, and `Recent Excerpt Lists`) share `PlaybackMediaSelectionStore` and `PlaybackMediaScrollPositionBridge` without polling loops or dead `PlaybackCommandPanelCardGrid` glue, and `PlaybackPageTransitionTracker` unifies async cover readiness gating across `PlaybackOverlay` and `PlaybackCommandPanel`. All builds and `97` targeted headless pure-logic tests (`43` prompt-filtered + `54` supplementary Playback/Command Panel/Excerpt/Invalidation suites) pass.
+
+---
+
+# 2026-11-19 Step 4 Playback Cue Reel Scroll Driver, Selection Commit, Overlay Session Consolidation, and Dead Entry Removal
+
+- **Covering Requirement**: `docs/human/requirements/20261118-Engineering-Playback Overlay And Virtual Subtitle List Consolidation.md`
+- **Referenced Engineering Documents**:
+  - `docs/engineering/02_git_workflow.md`
+  - `docs/engineering/04_architecture_rules.md`
+  - `docs/engineering/06_testing_rules.md`
+- **Referenced Design Documents**:
+  - `docs/human/design/ui/UI Interaction Rules.md`
+  - `docs/human/design/ui/UI Accessibility Rules.md`
+  - `docs/human/design/ui/UI Components - Domain.md` (`C-13.4`)
+  - `docs/human/design/ui/UI Layouts - Playback.md` (`L-08`, `L-09.3`)
+- **Branch / Baseline**: `main` (Step 3 commit `80129ea`)
+
+## Scope
+
+Execute only Step 4 (Section 5.4: unifying the dual `NSViewRepresentable` reel wrappers, dual keyboard request validation paths, dual position animators/motion gating states, dual selection commit channels, and outer deferred-action overlay boilerplate, slimming `PlaybackSubtitleFocusSessionStore`, folding `PlaybackSubtitleFocusDatabaseReader.swift` into `AppCoordinator+PlaybackSubtitleFocus.swift`, and removing verified dead coordinator entries), preserving all keyboard/controller navigation, discrete wheel, precise trackpad scroll + inertial settle, scrollbar drag, focus fade timing, selected-text menu, and Command Panel/dialog occlusion behavior, introducing no standalone shared frameworks or `*ForTesting` backdoors, and adding no fake-window or synthetic-event tests.
+
+## Summary of Changes
+
+1. **Unified Reel Representable Wrapper, Overlay Shell, and Deferred Action Trigger**:
+   - `apps/macos-native/Sources/CueSeekerApp/Playback/SubtitleFocus/PlaybackPlaylistReelAdapter.swift`: Updated `CueSliceState` and `update(cues:totalCount:displayTitle:datasetID:generation:)` to accept an explicit `datasetID` (defaulting to `"current"`) so `.current` and `.collage` both carry deterministic `datasetID` and `generation` tokens on `PlaybackVirtualReelSnapshot`.
+   - `apps/macos-native/Sources/CueSeekerApp/Playback/SubtitleFocus/PlaybackSubtitleFocusReel.swift`: Consolidated `PlaybackSubtitleFocusReelRepresentable` and `PlaybackCueResultReelRepresentable` into a single `PlaybackSubtitleFocusReelRepresentable` driven by `Source` (`.cueSlice` vs `.windowStore`) and `Coordinator.resolvedAdapter(for:)`; removed `PlaybackSubtitleFocusReelContainerView.currentCueAdapter`, its `update(cues:...)` overload, and unused `PlaybackVirtualReelContainerView`.
+   - `apps/macos-native/Sources/CueSeekerApp/Playback/SubtitleFocus/PlaybackSubtitleFocusOverlay.swift` and `apps/macos-native/Sources/CueSeekerApp/Playback/SubtitleFocus/PlaybackCommandPanel.swift`: Replaced `PlaybackSubtitleFocusOverlay` and `PlaybackCueResultOverlay` with a single `PlaybackCueReelOverlay` sharing deferred-action scheduling (`scheduleDeferredActionIfReady`), scrollbar/motion gating, and unified selection commit across `Current`, `Collage`, and `Playlist`; extracted `PlaybackOverlayCueFooter` for `Current` and `Playlist`; switched `PlaybackCommandPanelSearchReel` onto the unified `PlaybackSubtitleFocusReelRepresentable`; removed duplicate `overlayModuleDiagnosticLabel` in favor of `session.diagnosticLabel`.
+   - Deleted `apps/macos-native/Sources/CueSeekerApp/Playback/SubtitleFocus/PlaybackPlaylistOverlay.swift`.
+
+2. **Converged Dual Position Animators, Motion Gating, Keyboard Validation, and Selection Commit**:
+   - `apps/macos-native/Sources/CueSeekerApp/Playback/SubtitleFocus/PlaybackSubtitleFocusReel.swift`: Merged `keyboardAnimator` and `wheelAnimator` into one `scrollAnimator` (`PlaybackSubtitleFocusReelPositionAnimator`), collapsed duplicate `isKeyboardMotionActive` / `isWheelMotionActive` / `isScrollbarMotionActive` / `activeKeyboardRequest` / `activeWheelTargetOrdinal` states into `AnimatedScrollTarget` + `isMotionActive` + `startAnimatedScroll` + `completeAnimatedScroll` + `updateMotionGatingAndNotify()`, merged `onNativeMotionGateChanged` and `onKeyboardMotionChanged` (and removed `motionCallbackTask`/`motionCallbackGeneration`) into single `onMotionChanged`, unified dual keyboard sequence validation into `validPendingKeyboardNavigationToken(for:)` using `lastHandledKeyboardToken` and `lastHandledKeyboardSequence`, and replaced `onCommitKeyboardNavigation`, `onCommitNativeReelSelection`, and `onCommitVirtualReelSelection` with single `onCommitSelection: (PlaybackVirtualReelSelectionCommit) -> Bool`.
+   - `apps/macos-native/Sources/CueSeekerApp/Playback/SubtitleFocus/PlaybackSubtitleFocusSessionStore.swift` and `apps/macos-native/Sources/CueSeekerApp/Playback/PlaybackStore.swift`: Made `contentDatasetID: String` and `contentGeneration: UInt64` non-optional on `PlaybackSubtitleFocusKeyboardNavigationRequest`; converged `commitKeyboardNavigation`, `commitNativeReelSelection`, and `commitVirtualReelSelection` into unified `commitReelSelection(_:)` / `commitReelSelection(_:module:)`; replaced `[PlaybackOverlayModule: ...]` observation dictionaries and `cueResultWindow(for:)` with direct `playlistWindowSnapshotCancellable` and `observedPlaylistSnapshot` tracking.
+
+3. **Folded Isolated Background Reader and Removed Dead Coordinator Entries**:
+   - `apps/macos-native/Sources/CueSeekerApp/App/AppCoordinator+PlaybackSubtitleFocus.swift`: Moved `PlaybackSubtitleFocusDatabaseReader` in as a `private actor` scoped to `startPlaybackSubtitleFocusInitialLoad` and `startPlaybackSubtitleFocusCompleteLoadIfNeeded`; removed `cancelPlaybackSubtitleFocusActionTask()`, the zero-production-caller 3-parameter `executePlaybackSubtitleFocusAction` overload (and its `openPlaylistItem` closure parameter), and `PlaybackSubtitleFocusCompleteCueBatchLoader` / `completeCueBatchLoader`.
+   - `apps/macos-native/Sources/CueSeekerApp/App/AppCoordinator.swift`: Removed stored property `playbackSubtitleFocusDatabaseReader` (and its `init` construction), never-assigned `playbackSubtitleFocusActionTask` and `playbackSubtitleFocusActionGeneration`, and zero-caller `makeExcerptFileGroups` (plus its orphaned `excerptSort` helper).
+   - Deleted `apps/macos-native/Sources/CueSeekerApp/Playback/SubtitleFocus/PlaybackSubtitleFocusDatabaseReader.swift`.
+
+4. **Adapted Pure-Logic Tests**:
+   - `apps/macos-native/Tests/CueSeekerAppTests/PlaybackSubtitleFocusSessionStoreTests.swift`, `apps/macos-native/Tests/CueSeekerAppTests/PlaybackSubtitleFocusKeyboardActionTests.swift`, and `apps/macos-native/Tests/CueSeekerAppTests/PlaybackMultiModuleOverlayIntegrationTests.swift`: Adapted calls to unified `commitReelSelection`, added pure-logic assertions verifying `commitReelSelection` rejects stale generation and mismatched module `datasetID`, updated `playbackPlaylistEnterDispatchesSelectedTargetAndDestroysOverlaySession` to invoke the real 1-parameter `executePlaybackSubtitleFocusAction`, and removed the `completeCueBatchLoader` injection argument.
+
+## Verification
+
+- **Static check for removed symbols**:
+  - Command: `rg -n "PlaybackSubtitleFocusDatabaseReader|PlaybackCueResultOverlay|PlaybackCueResultReelRepresentable|playbackSubtitleFocusActionTask|playbackSubtitleFocusActionGeneration|cancelPlaybackSubtitleFocusActionTask|completeCueBatchLoader|PlaybackSubtitleFocusCompleteCueBatchLoader|makeExcerptFileGroups|onCommitKeyboardNavigation|onCommitNativeReelSelection|onCommitVirtualReelSelection|commitKeyboardNavigation|commitNativeReelSelection|commitVirtualReelSelection|keyboardAnimator|wheelAnimator|PlaybackVirtualReelContainerView" apps/macos-native/`
+  - Result: matched only the `private actor PlaybackSubtitleFocusDatabaseReader` helper inside `AppCoordinator+PlaybackSubtitleFocus.swift`; zero remaining matches for all removed symbols.
+- **Package, test, and executable builds**:
+  - Command: `swift build --package-path apps/macos-native --build-tests && swift build --package-path apps/macos-native --product CueSeeker`
+  - Result: exited `0` (`--build-tests` in `4.94s`, `--product CueSeeker` in `0.37s`; zero warnings in modified files; prior clean app build completed in `12.01s`).
+- **Targeted headless pure-logic tests (no window popups)**:
+  - Command: `swift test --package-path apps/macos-native --no-parallel --skip DebugE2EControllerTests --filter "PlaybackSubtitleFocus|PlaybackMultiModuleOverlay|PlaybackLibraryChange|playback|PlaybackSearchOverlay|PlaybackPlaylist"`
+  - Result: XCTest `0` of `0`; Swift Testing ran `151` tests (`148` passed in `8.498s`; `3` pre-existing unrelated SQLite-seeding failures in `PlaybackPlaylistSourceTests` at lines `290`, `397`, and `459`, already documented in Step 2).
+  - Command: `swift test --package-path apps/macos-native --no-parallel --skip DebugE2EControllerTests --filter "PlaybackSubtitleFocus|PlaybackMultiModuleOverlay|PlaybackLibraryChange|PlaybackSearchOverlay|PlaybackPlaylistReelAdapter|PlaybackNormalShortcut|PlaybackStoreTests|PlaybackLibraryOverlayTests|PlaybackCollagePreviewTests"`
+  - Result: XCTest `0` of `0`; Swift Testing passed `108` of `108` tests (`2.251s`).
+- **Engineering documentation language check**:
+  - Command: `bash scripts/verify_engineering_doc_lang.sh docs/engineering/records/20261118-playback-overlay-and-virtual-subtitle-list-consolidation.md`
+  - Result: exited `0`.
+
+## Outcome
+
+Step 4 is complete: `Current`, `Collage`, `Playlist`, and `Command Panel Search Results` share one `PlaybackSubtitleFocusReelRepresentable`, one `PlaybackCueReelOverlay` deferred-action shell (for the three overlay modules), one `scrollAnimator` + `AnimatedScrollTarget` motion driver, one unified keyboard request validation path, and one `PlaybackVirtualReelSelectionCommit` / `commitReelSelection` channel; `PlaybackSubtitleFocusDatabaseReader` is folded as a `private actor` inside `AppCoordinator+PlaybackSubtitleFocus.swift`; `PlaybackPlaylistOverlay.swift` and `PlaybackSubtitleFocusDatabaseReader.swift` are deleted along with verified dead coordinator entries. All builds and `108` targeted headless pure-logic tests pass (and `148` of `151` under the prompt filter excluding the `3` pre-existing `PlaybackPlaylistSourceTests` SQLite-seeding failures).

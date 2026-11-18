@@ -690,7 +690,11 @@ final class PlaybackStore: ObservableObject {
             itemIdentity: itemIdentity,
             at: ordinal
         ) == true
-        if didRestore, let previousOrdinal, previousOrdinal != ordinal {
+        if didRestore,
+           let previousOrdinal,
+           previousOrdinal != ordinal,
+           let datasetID,
+           let generation {
             commandPanelSearchKeyboardSequence += 1
             commandPanelSearchKeyboardNavigationRequest =
                 PlaybackSubtitleFocusKeyboardNavigationRequest(

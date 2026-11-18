@@ -8,11 +8,6 @@ typealias PlaybackSubtitleFocusInitialSnapshotLoader = @MainActor @Sendable (
     _ timestampMilliseconds: Int
 ) async throws -> SubtitleFocusSnapshot?
 
-typealias PlaybackSubtitleFocusCompleteCueBatchLoader = @MainActor @Sendable (
-    _ subtitleFileID: Int64,
-    _ totalCount: Int
-) async throws -> SubtitleFocusCueBatch
-
 @MainActor
 extension AppCoordinator {
     @discardableResult
@@ -121,7 +116,6 @@ extension AppCoordinator {
             return false
         }
 
-        cancelPlaybackSubtitleFocusActionTask()
         cancelPlaybackSubtitleFocusCueLoadTasks()
         guard let shouldResume = session.dismissByUser() else {
             playback.releaseSubtitleFocusSession(session)
@@ -148,7 +142,6 @@ extension AppCoordinator {
     }
 
     func invalidatePlaybackSubtitleFocusForSourceReplacement() {
-        cancelPlaybackSubtitleFocusActionTask()
         cancelPlaybackSubtitleFocusCueLoadTasks()
         DebugInteractionLatencyProbe.cancelPendingNavigation(domain: "playback_overlay")
         guard let session = playback.subtitleFocusSession else {
@@ -223,8 +216,7 @@ extension AppCoordinator {
             return executePlaybackSubtitleFocusAction(
                 execution,
                 session: session,
-                playCurrentCue: playPlaybackSubtitleFocusCurrentCue,
-                openPlaylistItem: openPlaybackPlaylistItem
+                playCurrentCue: playPlaybackSubtitleFocusCurrentCue
             )
         }
     }
@@ -239,8 +231,7 @@ extension AppCoordinator {
         return executePlaybackSubtitleFocusAction(
             execution,
             session: session,
-            playCurrentCue: playPlaybackSubtitleFocusCurrentCue,
-            openPlaylistItem: openPlaybackPlaylistItem
+            playCurrentCue: playPlaybackSubtitleFocusCurrentCue
         )
     }
 
@@ -255,33 +246,14 @@ extension AppCoordinator {
         return executePlaybackSubtitleFocusAction(
             execution,
             session: session,
-            playCurrentCue: playCurrentCue,
-            openPlaylistItem: openPlaybackPlaylistItem
-        )
-    }
-
-    @discardableResult
-    func executePlaybackSubtitleFocusAction(
-        _ execution: PlaybackSubtitleFocusActionExecution,
-        playCurrentCue: (PlaybackSubtitleFocusActionContext) -> Bool,
-        openPlaylistItem: (PlaybackPlaylistItem) -> Void
-    ) -> Bool {
-        guard let session = playback.subtitleFocusSession else {
-            return false
-        }
-        return executePlaybackSubtitleFocusAction(
-            execution,
-            session: session,
-            playCurrentCue: playCurrentCue,
-            openPlaylistItem: openPlaylistItem
+            playCurrentCue: playCurrentCue
         )
     }
 
     private func executePlaybackSubtitleFocusAction(
         _ execution: PlaybackSubtitleFocusActionExecution,
         session: PlaybackSubtitleFocusSessionStore,
-        playCurrentCue: (PlaybackSubtitleFocusActionContext) -> Bool,
-        openPlaylistItem: (PlaybackPlaylistItem) -> Void
+        playCurrentCue: (PlaybackSubtitleFocusActionContext) -> Bool
     ) -> Bool {
         guard playback.subtitleFocusSession === session,
                session.activeKeyboardAction == execution
@@ -311,7 +283,6 @@ extension AppCoordinator {
         }
 
         if overlayTargetLeftLibrary(execution.target) {
-            cancelPlaybackSubtitleFocusActionTask()
             cancelPlaybackSubtitleFocusCueLoadTasks()
             _ = session.closeAfterPlay(execution)
             playback.releaseSubtitleFocusSession(session)
@@ -321,13 +292,12 @@ extension AppCoordinator {
                 stopPlaybackForItemNotInLibrary()
             case .playlist(let item):
                 invalidatePlaybackSubtitleFocusForSourceReplacement()
-                openPlaylistItem(item)
+                openPlaybackPlaylistItem(item)
             }
             return true
         }
         switch execution.target {
         case .current(let context):
-            cancelPlaybackSubtitleFocusActionTask()
             cancelPlaybackSubtitleFocusCueLoadTasks()
             guard session.closeAfterPlay(execution) else {
                 return false
@@ -339,7 +309,7 @@ extension AppCoordinator {
             playback.playbackStatus = .playing
         case .playlist(let item):
             invalidatePlaybackSubtitleFocusForSourceReplacement()
-            openPlaylistItem(item)
+            openPlaybackPlaylistItem(item)
         }
         return true
     }
@@ -486,16 +456,9 @@ extension AppCoordinator {
         }
     }
 
-    func cancelPlaybackSubtitleFocusActionTask() {
-        playbackSubtitleFocusActionGeneration += 1
-        playbackSubtitleFocusActionTask?.cancel()
-        playbackSubtitleFocusActionTask = nil
-    }
-
     func startPlaybackSubtitleFocusInitialLoad(
         for session: PlaybackSubtitleFocusSessionStore,
-        initialSnapshotLoader: PlaybackSubtitleFocusInitialSnapshotLoader? = nil,
-        completeCueBatchLoader: PlaybackSubtitleFocusCompleteCueBatchLoader? = nil
+        initialSnapshotLoader: PlaybackSubtitleFocusInitialSnapshotLoader? = nil
     ) {
         playbackSubtitleFocusInitialLoadTask?.cancel()
         guard let subtitleFileID = session.openSnapshot.source.subtitleFileID else {
@@ -508,7 +471,9 @@ extension AppCoordinator {
         }
         let timestampMilliseconds = session.openSnapshot.timestampMilliseconds
         let token = session.token
-        let databaseReader = playbackSubtitleFocusDatabaseReader
+        let databaseReader = PlaybackSubtitleFocusDatabaseReader(
+            databaseURL: databaseURL
+        )
         let loadInitialSnapshot = initialSnapshotLoader ?? { subtitleFileID, timestamp in
             try await databaseReader.initialSnapshot(
                 subtitleFileID: subtitleFileID,
@@ -553,7 +518,7 @@ extension AppCoordinator {
                 )
                 self.startPlaybackSubtitleFocusCompleteLoadIfNeeded(
                     for: session,
-                    loader: completeCueBatchLoader
+                    databaseReader: databaseReader
                 )
             } catch is CancellationError {
                 return
@@ -571,9 +536,9 @@ extension AppCoordinator {
         }
     }
 
-    func startPlaybackSubtitleFocusCompleteLoadIfNeeded(
+    private func startPlaybackSubtitleFocusCompleteLoadIfNeeded(
         for session: PlaybackSubtitleFocusSessionStore,
-        loader: PlaybackSubtitleFocusCompleteCueBatchLoader? = nil
+        databaseReader: PlaybackSubtitleFocusDatabaseReader
     ) {
         guard let totalCount = session.completeCueLoadTotalCount else {
             return
@@ -584,22 +549,15 @@ extension AppCoordinator {
             return
         }
         let token = session.token
-        let databaseReader = playbackSubtitleFocusDatabaseReader
-        let loadCompleteCueBatch = loader ?? { subtitleFileID, totalCount in
-            try await databaseReader.completeCueBatch(
-                subtitleFileID: subtitleFileID,
-                totalCount: totalCount
-            )
-        }
         playbackSubtitleFocusCompleteLoadTask = Task { @MainActor [weak self, weak session] in
             guard let self, let session else {
                 return
             }
 
             do {
-                let batch = try await loadCompleteCueBatch(
-                    subtitleFileID,
-                    totalCount
+                let batch = try await databaseReader.completeCueBatch(
+                    subtitleFileID: subtitleFileID,
+                    totalCount: totalCount
                 )
                 try Task.checkCancellation()
                 guard self.playback.subtitleFocusSession === session else {
@@ -654,4 +612,50 @@ extension AppCoordinator {
         playbackSubtitleFocusCompleteLoadTask = nil
     }
 
+}
+
+private actor PlaybackSubtitleFocusDatabaseReader {
+    private let databaseURL: URL
+    private var playbackDatabase: PlaybackSubtitleDatabase?
+
+    init(databaseURL: URL) {
+        self.databaseURL = databaseURL
+    }
+
+    func initialSnapshot(
+        subtitleFileID: Int64,
+        timestampMilliseconds: Int
+    ) throws -> SubtitleFocusSnapshot? {
+        try Task.checkCancellation()
+        let snapshot = try resolvedPlaybackDatabase().subtitleFocusInitialSnapshot(
+            forSubtitleFileID: subtitleFileID,
+            atMilliseconds: timestampMilliseconds
+        )
+        try Task.checkCancellation()
+        return snapshot
+    }
+
+    func completeCueBatch(
+        subtitleFileID: Int64,
+        totalCount: Int
+    ) throws -> SubtitleFocusCueBatch {
+        try Task.checkCancellation()
+        let batch = try resolvedPlaybackDatabase().subtitleFocusCueBatch(
+            forSubtitleFileID: subtitleFileID,
+            totalCount: totalCount,
+            startingAtOrdinal: 0,
+            limit: totalCount
+        )
+        try Task.checkCancellation()
+        return batch
+    }
+
+    private func resolvedPlaybackDatabase() throws -> PlaybackSubtitleDatabase {
+        if let playbackDatabase {
+            return playbackDatabase
+        }
+        let database = try PlaybackSubtitleDatabase(path: databaseURL)
+        playbackDatabase = database
+        return database
+    }
 }
