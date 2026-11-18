@@ -449,34 +449,8 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
     @Published private(set) var focusedDialogTarget: WorkbenchDialogAccessibilityTarget?
 
     // Settings Window (Step 3: L-02 Settings)
-    private var isMutatingSettingsCategoryFromHistoryNavigation = false
-    @Published var selectedSettingsCategory: SettingsCategory = .general {
-        didSet {
-            if selectedSettingsCategory != oldValue {
-                WorkbenchStaticTextSelectionCoordinator.shared.clearSelection()
-            }
-            guard !isMutatingSettingsCategoryFromHistoryNavigation,
-                  selectedSettingsCategory != oldValue
-            else {
-                return
-            }
-            recordSettingsCategoryInHistory(selectedSettingsCategory)
-        }
-    }
-    @Published private(set) var settingsCategoryHistory: [SettingsCategory] = [.general]
-    @Published private(set) var settingsCategoryHistoryIndex: Int = 0
     @Published private(set) var focusedSettingsTarget: SettingsAccessibilityTarget?
     @Published private(set) var focusedSettingsDialogTarget: WorkbenchDialogAccessibilityTarget?
-    @Published var activeSubtitleColorPopover: SettingsSubtitleCategory.ColorFieldID?
-    @Published var isShortcutRecording: Bool = false
-
-    var canGoBackInSettings: Bool {
-        settingsCategoryHistoryIndex > 0
-    }
-
-    var canGoForwardInSettings: Bool {
-        settingsCategoryHistoryIndex + 1 < settingsCategoryHistory.count
-    }
 
     // Playback Surfaces (Step 4: L-07 Player Stage, L-08 Playback Overlay, L-09 Command Panel)
     var activePlaybackSurface: PlaybackAccessibilitySurface? {
@@ -657,71 +631,6 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
         }
     }
 
-    private func recordSettingsCategoryInHistory(_ category: SettingsCategory) {
-        if settingsCategoryHistoryIndex + 1 < settingsCategoryHistory.count {
-            settingsCategoryHistory.removeSubrange((settingsCategoryHistoryIndex + 1)...)
-        }
-        if settingsCategoryHistory.last != category {
-            settingsCategoryHistory.append(category)
-        }
-        settingsCategoryHistoryIndex = max(0, settingsCategoryHistory.count - 1)
-    }
-
-    private func performSettingsCategorySwitchCleanup() {
-        PointerHoverScrollState.shared.suppressHoverUntilMouseMoves()
-        TooltipCenter.shared.dismissFromUserInteraction()
-        activeSubtitleColorPopover = nil
-        unfocusAllSettingsTextInputs()
-    }
-
-    func resetSettingsCategoryHistory(to category: SettingsCategory) {
-        performSettingsCategorySwitchCleanup()
-        isMutatingSettingsCategoryFromHistoryNavigation = true
-        defer { isMutatingSettingsCategoryFromHistoryNavigation = false }
-        settingsCategoryHistory = [category]
-        settingsCategoryHistoryIndex = 0
-        selectedSettingsCategory = category
-    }
-
-    @discardableResult
-    func navigateSettingsCategory(to category: SettingsCategory) -> Bool {
-        TooltipCenter.shared.dismissFromUserInteraction()
-        guard selectedSettingsCategory != category else {
-            return false
-        }
-        performSettingsCategorySwitchCleanup()
-        selectedSettingsCategory = category
-        return true
-    }
-
-    @discardableResult
-    func goBackInSettings() -> Bool {
-        TooltipCenter.shared.dismissFromUserInteraction()
-        guard canGoBackInSettings else {
-            return false
-        }
-        performSettingsCategorySwitchCleanup()
-        isMutatingSettingsCategoryFromHistoryNavigation = true
-        defer { isMutatingSettingsCategoryFromHistoryNavigation = false }
-        settingsCategoryHistoryIndex -= 1
-        selectedSettingsCategory = settingsCategoryHistory[settingsCategoryHistoryIndex]
-        return true
-    }
-
-    @discardableResult
-    func goForwardInSettings() -> Bool {
-        TooltipCenter.shared.dismissFromUserInteraction()
-        guard canGoForwardInSettings else {
-            return false
-        }
-        performSettingsCategorySwitchCleanup()
-        isMutatingSettingsCategoryFromHistoryNavigation = true
-        defer { isMutatingSettingsCategoryFromHistoryNavigation = false }
-        settingsCategoryHistoryIndex += 1
-        selectedSettingsCategory = settingsCategoryHistory[settingsCategoryHistoryIndex]
-        return true
-    }
-
     @discardableResult
     func clearSettingsDialog() -> Bool {
         let hadFocus = focusedSettingsDialogTarget != nil
@@ -739,15 +648,6 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
         if focusedSettingsTarget != target {
             focusedSettingsTarget = target
         }
-        if let colorWellID = target?.colorWellID {
-            if activeSubtitleColorPopover != colorWellID {
-                activeSubtitleColorPopover = colorWellID
-            }
-        } else if target != nil {
-            if activeSubtitleColorPopover != nil {
-                activeSubtitleColorPopover = nil
-            }
-        }
         syncSettingsTextInputFocus(
             from: previous,
             to: target,
@@ -757,8 +657,7 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
 
     @discardableResult
     func clearSettings(
-        keepTextInputFocus: Bool = true,
-        keepColorPopoverOpen: Bool = true
+        keepTextInputFocus: Bool = true
     ) -> Bool {
         let hadFocus = focusedSettingsTarget != nil
         if hadFocus {
@@ -766,9 +665,6 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
         }
         if !keepTextInputFocus {
             unfocusAllSettingsTextInputs()
-        }
-        if !keepColorPopoverOpen, activeSubtitleColorPopover != nil {
-            activeSubtitleColorPopover = nil
         }
         return hadFocus
     }

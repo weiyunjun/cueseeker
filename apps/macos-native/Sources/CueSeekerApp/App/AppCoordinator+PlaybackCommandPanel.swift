@@ -228,10 +228,10 @@ extension AppCoordinator {
         case .recentVideos:
             flushPendingLibraryPlaybackHistoryPresentations()
             refreshRecentOnReappearanceIfNeeded()
-            refreshTestRecentWatching(preservesExistingSnapshot: true)
+            library.refreshTestRecentWatching(preservesExistingSnapshot: true)
         case .recentExcerpts:
             refreshExcerptOnReappearanceIfNeeded()
-            loadExcerptListOverviewIfNeeded()
+            excerpt.loadListOverviewIfNeeded()
         case .root, .searchResults:
             return false
         }
@@ -570,7 +570,7 @@ extension AppCoordinator {
             guard let self else {
                 return
             }
-            await prepareRecentLibraryNavigation(for: item)
+            await library.prepareRecentLibraryNavigation(for: item)
             openLibraryVideo(
                 item.libraryVideo,
                 displayTitle: item.displayTitle
@@ -718,7 +718,7 @@ extension AppCoordinator {
         if case .recentVideos = playback.commandPanelHeldPage {
             return false
         }
-        if library.testRecentWatchingStatus == .loading || recentNeedsReloadAfterIndexedMutation {
+        if library.testRecentWatchingStatus == .loading || library.recentNeedsReloadAfterIndexedMutation {
             return true
         }
         if indexing.selectedFolders.isEmpty {
@@ -732,7 +732,7 @@ extension AppCoordinator {
         if case .recentExcerpts = playback.commandPanelHeldPage {
             return false
         }
-        if excerptNeedsReloadAfterIndexedContentMutation {
+        if excerpt.needsReloadAfterIndexedContentMutation {
             return true
         }
         return !excerpt.hasLoadedListOverview && excerpt.recentListSummaries.isEmpty
@@ -786,8 +786,8 @@ extension AppCoordinator {
             if playback.commandPanelHeldPage == nil {
                 if isPlaybackCommandPanelRecentVideosLoading {
                     refreshRecentOnReappearanceIfNeeded()
-                    hydrateTestRecentWatchingAsync()
-                    await testRecentWatchingTask?.value
+                    library.hydrateTestRecentWatchingAsync()
+                    await library.testRecentWatchingTask?.value
                 }
                 guard !Task.isCancelled else {
                     return (DebugInteractionLatencyProbe.now(), .zero)
@@ -806,7 +806,7 @@ extension AppCoordinator {
         case .recentExcerpts:
             if playback.commandPanelHeldPage == nil {
                 refreshExcerptOnReappearanceIfNeeded()
-                loadExcerptListOverviewIfNeeded()
+                excerpt.loadListOverviewIfNeeded()
                 if isPlaybackCommandPanelRecentExcerptsLoading {
                     await excerpt.listOverviewTask?.value
                 }

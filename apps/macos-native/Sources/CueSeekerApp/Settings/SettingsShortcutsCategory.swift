@@ -14,6 +14,7 @@ enum SettingsShortcutsMetrics {
 struct SettingsShortcutsCategory: View {
     // Observed so the copy below is re-read when the language changes.
     @EnvironmentObject private var localization: AppLocalizationStore
+    @EnvironmentObject private var settingsStore: SettingsStore
     @EnvironmentObject private var shortcuts: PlaybackShortcutStore
     @Environment(\.workbenchAccessibility) private var workbenchAccessibility
     @StateObject private var recorder = PlaybackShortcutRecorder()
@@ -31,17 +32,15 @@ struct SettingsShortcutsCategory: View {
         .background(PlaybackShortcutKeyEquivalentCatcher { recorder.handleKey($0) })
         .onChange(of: recorder.recordingAction) { recordingAction in
             let isRecording = recordingAction != nil
-            workbenchAccessibility?.isShortcutRecording = isRecording
+            settingsStore.isShortcutRecording = isRecording
             if isRecording {
-                _ = workbenchAccessibility?.clearSettings(
-                    keepTextInputFocus: false,
-                    keepColorPopoverOpen: false
-                )
+                _ = workbenchAccessibility?.clearSettings(keepTextInputFocus: false)
+                settingsStore.activeSubtitleColorPopover = nil
             }
         }
         .onDisappear {
             recorder.stop()
-            workbenchAccessibility?.isShortcutRecording = false
+            settingsStore.isShortcutRecording = false
         }
     }
 

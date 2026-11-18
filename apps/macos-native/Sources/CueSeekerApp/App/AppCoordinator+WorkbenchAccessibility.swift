@@ -606,7 +606,7 @@ extension AppCoordinator {
                 guard let firstVideo = detail.videos.first else {
                     return false
                 }
-                prepareLibraryNavigationVideos(detail.videos)
+                library.prepareLibraryNavigationVideos(detail.videos)
                 openLibraryVideo(
                     firstVideo.libraryVideo,
                     displayTitle: firstVideo.displayTitle
@@ -714,7 +714,7 @@ extension AppCoordinator {
                     guard let summary = excerpt.recentListSummaries.first(where: { String($0.id) == cardID }) else {
                         return false
                     }
-                    openRecentExcerpt(summary)
+                    openExcerptListPlayback(summary)
                     return true
                 }
 
@@ -733,7 +733,7 @@ extension AppCoordinator {
                 else {
                     return false
                 }
-                prepareLibraryNavigationVideos(detail.videos)
+                library.prepareLibraryNavigationVideos(detail.videos)
                 openLibraryVideo(video.libraryVideo, displayTitle: video.displayTitle)
                 return true
 
@@ -801,11 +801,11 @@ extension AppCoordinator {
         case .fileCard(let path):
             switch workbenchLayout.currentRoute {
             case .file:
-                loadFileSubfolders(rootPath: path)
+                library.loadFileSubfolders(rootPath: path)
                 navigateWorkbench(to: .fileFolder(rootPath: path), trigger: "accessibility_file_card")
                 return true
             case .fileFolder(let rootPath):
-                loadFileObjects(folderPath: path)
+                library.loadFileObjects(folderPath: path)
                 navigateWorkbench(to: .fileFiles(rootPath: rootPath, folderPath: path), trigger: "accessibility_file_card")
                 return true
             default:
@@ -1367,7 +1367,7 @@ extension AppCoordinator {
             filterDialog.session = nil
             return true
         case .fileDetail:
-            closeFileDetailDialog()
+            library.closeFileDetailDialog()
             return true
         case .nfs, .ftp, .smb, .webdav:
             closeRemoteFolderDialog()
@@ -1379,13 +1379,13 @@ extension AppCoordinator {
             guard excerpt.listEditorSession?.isSaving != true else {
                 return false
             }
-            closeExcerptListEditor()
+            excerpt.closeExcerptListEditor()
             return true
         case .editCover:
             guard library.coverEditingSession?.isSaving != true else {
                 return false
             }
-            cancelLibraryCoverEditing()
+            library.cancelLibraryCoverEditing()
             return true
         }
     }
@@ -1410,7 +1410,7 @@ extension AppCoordinator {
 
         case .editCoverChooseImage:
             guard let session = library.coverEditingSession else { return false }
-            beginChoosingLibraryCover(session)
+            library.beginChoosingLibraryCover(session)
             return true
 
         case .editCoverCancel:
@@ -1420,12 +1420,12 @@ extension AppCoordinator {
             guard let session = library.coverEditingSession, session.canSave else {
                 return false
             }
-            saveLibraryCoverEditing(session)
+            library.saveLibraryCoverEditing(session)
             return true
 
         case .excerptEditorChooseImage:
             guard let session = excerpt.listEditorSession else { return false }
-            beginChoosingExcerptListCover(session)
+            excerpt.beginChoosingExcerptListCover(session)
             return true
 
         case .excerptEditorNameField:
@@ -1441,7 +1441,7 @@ extension AppCoordinator {
 
         case .excerptEditorSave:
             guard let session = excerpt.listEditorSession else { return false }
-            validateExcerptListEditor(session)
+            excerpt.validateExcerptListEditor(session)
             if session.nameValidationMessage != nil {
                 workbenchAccessibility.focusDialogTextInput(.excerptEditorName)
                 return true
@@ -1989,7 +1989,7 @@ extension AppCoordinator {
             .sidebarCategory($0)
         })
 
-        switch workbenchAccessibility.selectedSettingsCategory {
+        switch settings.selectedSettingsCategory {
         case .general:
             for mode in AppAppearanceMode.allCases {
                 targets.append(.appearanceMode(mode))
@@ -2062,7 +2062,7 @@ extension AppCoordinator {
         to targets: inout [SettingsAccessibilityTarget]
     ) {
         targets.append(.subtitleColorField(id))
-        if workbenchAccessibility.activeSubtitleColorPopover == id,
+        if settings.activeSubtitleColorPopover == id,
            workbenchAccessibility.focusedSettingsTarget?.colorWellID == id {
             for index in SettingsSubtitleColorField.presetHexColors.indices {
                 targets.append(.subtitleColorPreset(id, index))
@@ -2073,9 +2073,9 @@ extension AppCoordinator {
     func isSettingsAccessibilityTargetEnabled(_ target: SettingsAccessibilityTarget) -> Bool {
         switch target {
         case .topbarBackButton:
-            return workbenchAccessibility.canGoBackInSettings
+            return settings.canGoBackInSettings
         case .topbarForwardButton:
-            return workbenchAccessibility.canGoForwardInSettings
+            return settings.canGoForwardInSettings
         case .playAutoSwitch:
             return settings.autoPauseAfterCueFinishesEnabled
         case .shortcutRestoreDefault(let action):
@@ -2092,9 +2092,9 @@ extension AppCoordinator {
     func reconcileSettingsAccessibilityFocus() {
         if settings.confirmation.session != nil
             || settingsInterfaceLayers.hasUncoveredOpenMenu
-            || workbenchAccessibility.isShortcutRecording
+            || settings.isShortcutRecording
         {
-            _ = workbenchAccessibility.clearSettings(
+            _ = clearSettingsAccessibility(
                 keepTextInputFocus: false,
                 keepColorPopoverOpen: false
             )
@@ -2107,7 +2107,7 @@ extension AppCoordinator {
 
         let targets = currentSettingsAccessibilityTargets()
         if !targets.contains(focused) {
-            _ = workbenchAccessibility.clearSettings(
+            _ = clearSettingsAccessibility(
                 keepTextInputFocus: false,
                 keepColorPopoverOpen: false
             )
@@ -2124,7 +2124,7 @@ extension AppCoordinator {
     func moveSettingsAccessibilityFocus(forward: Bool) -> Bool {
         let targets = currentSettingsAccessibilityTargets()
         guard !targets.isEmpty else {
-            _ = workbenchAccessibility.clearSettings(
+            _ = clearSettingsAccessibility(
                 keepTextInputFocus: false,
                 keepColorPopoverOpen: false
             )
@@ -2146,6 +2146,13 @@ extension AppCoordinator {
 
         let isEnabled = isSettingsAccessibilityTargetEnabled(nextTarget)
         workbenchAccessibility.setSettingsFocus(nextTarget, isTargetEnabled: isEnabled)
+        if let colorWellID = nextTarget.colorWellID {
+            if settings.activeSubtitleColorPopover != colorWellID {
+                settings.activeSubtitleColorPopover = colorWellID
+            }
+        } else if settings.activeSubtitleColorPopover != nil {
+            settings.activeSubtitleColorPopover = nil
+        }
         return true
     }
 
@@ -2157,13 +2164,13 @@ extension AppCoordinator {
 
         switch target {
         case .topbarBackButton:
-            return workbenchAccessibility.goBackInSettings()
+            return settings.goBackInSettings()
 
         case .topbarForwardButton:
-            return workbenchAccessibility.goForwardInSettings()
+            return settings.goForwardInSettings()
 
         case .sidebarCategory(let category):
-            _ = workbenchAccessibility.navigateSettingsCategory(to: category)
+            _ = settings.navigateSettingsCategory(to: category)
             return true
 
         case .appearanceMode(let mode):
@@ -2204,7 +2211,7 @@ extension AppCoordinator {
 
         case .shortcutRestoreDefault(let action):
             settings.playbackShortcuts.reset(action)
-            _ = workbenchAccessibility.clearSettings(
+            _ = clearSettingsAccessibility(
                 keepTextInputFocus: false,
                 keepColorPopoverOpen: false
             )
@@ -2223,7 +2230,7 @@ extension AppCoordinator {
             return true
 
         case .subtitleColorField(let id):
-            workbenchAccessibility.activeSubtitleColorPopover = id
+            settings.activeSubtitleColorPopover = id
             workbenchAccessibility.focusSettingsTextInput(.subtitleColorField(id), isEnabled: true)
             return true
 
@@ -2253,7 +2260,7 @@ extension AppCoordinator {
             return true
 
         case .subtitleRestoreDefaults:
-            workbenchAccessibility.activeSubtitleColorPopover = nil
+            settings.activeSubtitleColorPopover = nil
             workbenchAccessibility.unfocusAllSettingsTextInputs()
             settings.srtSubtitleStyle = SRTSubtitleStyle()
             return true
@@ -2316,7 +2323,7 @@ extension AppCoordinator {
             return
         }
 
-        _ = workbenchAccessibility.clearSettings(
+        _ = clearSettingsAccessibility(
             keepTextInputFocus: false,
             keepColorPopoverOpen: false
         )
@@ -2498,7 +2505,7 @@ extension AppCoordinator {
             return handleSettingsDialogKeyDown(event)
         }
 
-        guard !workbenchAccessibility.isShortcutRecording,
+        guard !settings.isShortcutRecording,
               !Self.hasMarkedTextInFocusedEditor()
         else {
             return false
@@ -2522,15 +2529,14 @@ extension AppCoordinator {
             guard !event.isARepeat else { return true }
             if workbenchAccessibility.isSettingsActive {
                 _ = workbenchAccessibility.clearSettings(
-                    keepTextInputFocus: true,
-                    keepColorPopoverOpen: true
+                    keepTextInputFocus: true
                 )
                 return true
             }
-            if workbenchAccessibility.activeSubtitleColorPopover != nil
+            if settings.activeSubtitleColorPopover != nil
                 || workbenchAccessibility.isAnySettingsTextInputFocused
             {
-                workbenchAccessibility.activeSubtitleColorPopover = nil
+                settings.activeSubtitleColorPopover = nil
                 workbenchAccessibility.unfocusAllSettingsTextInputs()
                 return true
             }
@@ -2575,7 +2581,7 @@ extension AppCoordinator {
             return handleSettingsDialogControllerInput(input)
         }
 
-        guard !workbenchAccessibility.isShortcutRecording,
+        guard !settings.isShortcutRecording,
               !Self.hasMarkedTextInFocusedEditor()
         else {
             return false
@@ -2599,15 +2605,14 @@ extension AppCoordinator {
                 guard !isRepeat else { return true }
                 if workbenchAccessibility.isSettingsActive {
                     _ = workbenchAccessibility.clearSettings(
-                        keepTextInputFocus: true,
-                        keepColorPopoverOpen: true
+                        keepTextInputFocus: true
                     )
                     return true
                 }
-                if workbenchAccessibility.activeSubtitleColorPopover != nil
+                if settings.activeSubtitleColorPopover != nil
                     || workbenchAccessibility.isAnySettingsTextInputFocused
                 {
-                    workbenchAccessibility.activeSubtitleColorPopover = nil
+                    settings.activeSubtitleColorPopover = nil
                     workbenchAccessibility.unfocusAllSettingsTextInputs()
                     return true
                 }
@@ -3241,5 +3246,20 @@ extension AppCoordinator {
                 return false
             }
         }
+    }
+
+    @discardableResult
+    fileprivate func clearSettingsAccessibility(
+        keepTextInputFocus: Bool,
+        keepColorPopoverOpen: Bool
+    ) -> Bool {
+        let clearedFocus = workbenchAccessibility.clearSettings(
+            keepTextInputFocus: keepTextInputFocus
+        )
+        let closedPopover = !keepColorPopoverOpen && settings.activeSubtitleColorPopover != nil
+        if closedPopover {
+            settings.activeSubtitleColorPopover = nil
+        }
+        return clearedFocus || closedPopover
     }
 }

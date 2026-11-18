@@ -238,7 +238,7 @@ struct SettingsSubtitleCategory: View {
                     )
                 }
             }
-            .onChange(of: accessibility?.activeSubtitleColorPopover) { newPopover in
+            .onChange(of: settingsStore.activeSubtitleColorPopover) { newPopover in
                 if newPopover != nil {
                     closeFontMenu()
                 }
@@ -366,7 +366,7 @@ struct SettingsSubtitleCategory: View {
             workbenchAccessibility?.onToggleSettingsSubtitleFontMenu = {
                 toggleFontMenu()
             }
-            if let coordPopover = workbenchAccessibility?.activeSubtitleColorPopover {
+            if let coordPopover = settingsStore.activeSubtitleColorPopover {
                 activeColorPopover = coordPopover
             }
         }
@@ -376,14 +376,14 @@ struct SettingsSubtitleCategory: View {
             } else {
                 PointerHoverScrollState.shared.clearSuppressionForOverlayClose(recalculate: true)
             }
-            if workbenchAccessibility?.activeSubtitleColorPopover != newValue {
-                workbenchAccessibility?.activeSubtitleColorPopover = newValue
+            if settingsStore.activeSubtitleColorPopover != newValue {
+                settingsStore.activeSubtitleColorPopover = newValue
             }
         }
         .onChange(of: style.borderType) { _ in
             if activeColorPopover == .outlineColor || activeColorPopover == .backgroundColor {
                 activeColorPopover = nil
-                workbenchAccessibility?.activeSubtitleColorPopover = nil
+                settingsStore.activeSubtitleColorPopover = nil
             }
         }
         .onDisappear {
@@ -415,11 +415,9 @@ struct SettingsSubtitleCategory: View {
 
     private func openFontMenu() {
         let startedAt = ProcessInfo.processInfo.systemUptime
-        _ = workbenchAccessibility?.clearSettings(
-            keepTextInputFocus: false,
-            keepColorPopoverOpen: false
-        )
+        _ = workbenchAccessibility?.clearSettings(keepTextInputFocus: false)
         activeColorPopover = nil
+        settingsStore.activeSubtitleColorPopover = nil
         let measureStartedAt = ProcessInfo.processInfo.systemUptime
         if availableFonts.isEmpty {
             availableFonts = Self.loadSystemFonts()
@@ -570,7 +568,7 @@ struct SettingsSubtitleCategory: View {
         closeFontMenu()
         if activeColorPopover != nil {
             activeColorPopover = nil
-            workbenchAccessibility?.activeSubtitleColorPopover = nil
+            settingsStore.activeSubtitleColorPopover = nil
             CueSeekerWindow.activeKeyWindow?.makeFirstResponder(nil)
         }
     }
@@ -652,8 +650,8 @@ struct SettingsSubtitleCategory: View {
                         let startedAt = ProcessInfo.processInfo.systemUptime
                         closeFontMenu()
                         activeColorPopover = id
-                        if workbenchAccessibility?.activeSubtitleColorPopover != id {
-                            workbenchAccessibility?.activeSubtitleColorPopover = id
+                        if settingsStore.activeSubtitleColorPopover != id {
+                            settingsStore.activeSubtitleColorPopover = id
                         }
                         DebugInteractionLatencyProbe.recordPopoverOpen(
                             menuID: "settings_subtitle_color_popover_\(id.rawValue)",
@@ -663,8 +661,8 @@ struct SettingsSubtitleCategory: View {
                         )
                     } else if activeColorPopover == id {
                         activeColorPopover = nil
-                        if workbenchAccessibility?.activeSubtitleColorPopover == id {
-                            workbenchAccessibility?.activeSubtitleColorPopover = nil
+                        if settingsStore.activeSubtitleColorPopover == id {
+                            settingsStore.activeSubtitleColorPopover = nil
                         }
                     }
                 }
@@ -1453,6 +1451,7 @@ struct SettingsSubtitleColorField: View {
     @State private var lastCommittedHex = "FFFFFF"
     @FocusState private var isFocused: Bool
     @State private var isNativeFocused = false
+    @EnvironmentObject private var settingsStore: SettingsStore
     @Environment(\.workbenchAccessibility) private var workbenchAccessibility
 
     var body: some View {
@@ -1538,13 +1537,12 @@ struct SettingsSubtitleColorField: View {
                         onCancel: {
                             if let workbenchAccessibility, workbenchAccessibility.isSettingsActive {
                                 _ = workbenchAccessibility.clearSettings(
-                                    keepTextInputFocus: true,
-                                    keepColorPopoverOpen: true
+                                    keepTextInputFocus: true
                                 )
                                 return true
                             }
                             isPopoverOpen = false
-                            workbenchAccessibility?.activeSubtitleColorPopover = nil
+                            settingsStore.activeSubtitleColorPopover = nil
                             isFocused = false
                             CueSeekerWindow.activeKeyWindow?.makeFirstResponder(nil)
                             return true

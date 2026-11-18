@@ -213,7 +213,7 @@ func playbackCommandPanelPersistsSearchQueryAndReusesValidSearchSnapshot() async
 func playbackCommandPanelResolvesCopyCurrentCueAcrossPlaybackAndOverlayStates() async throws {
     try await withKeyboardActionApp { app, database in
         let source = keyboardActionSource()
-        let libraryDatabase = try #require(app.libraryDatabase)
+        let libraryDatabase = try #require(app.library.libraryDatabase)
         let playbackDatabase = try #require(app.playbackSubtitleDatabase)
         let recordedSubtitles = try #require(
             try libraryDatabase.videoSubtitles(
@@ -730,7 +730,7 @@ func subtitleFocusCopyKeyCopiesExactCueAndKeepsPausedSession() async throws {
 @Test
 func subtitleFocusExcerptKeySavesIdempotentlyAndKeepsPausedSession() async throws {
     try await withKeyboardActionApp { app, database in
-        let excerptDatabase = try #require(app.excerptDatabase)
+        let excerptDatabase = try #require(app.excerpt.database)
         let session = try #require(app.playback.beginSubtitleFocusSession(
             openSnapshot: keyboardActionOpenSnapshot(wasPlaying: true)
         ))
@@ -771,7 +771,7 @@ func subtitleFocusExcerptKeySavesIdempotentlyAndKeepsPausedSession() async throw
 @Test
 func subtitleFocusExcerptIdentityDistinguishesSameTimeSiblingCues() async throws {
     try await withKeyboardActionApp { app, database in
-        let excerptDatabase = try #require(app.excerptDatabase)
+        let excerptDatabase = try #require(app.excerpt.database)
         let session = try #require(app.playback.beginSubtitleFocusSession(
             openSnapshot: keyboardActionOpenSnapshot(wasPlaying: false)
         ))
@@ -829,7 +829,7 @@ func subtitleFocusExcerptIdentityDistinguishesSameTimeSiblingCues() async throws
 @Test
 func subtitleFocusDownThenExcerptSavesTheFinalSettledCue() async throws {
     try await withKeyboardActionApp { app, database in
-        let excerptDatabase = try #require(app.excerptDatabase)
+        let excerptDatabase = try #require(app.excerpt.database)
         let session = try #require(app.playback.beginSubtitleFocusSession(
             openSnapshot: keyboardActionOpenSnapshot(wasPlaying: false)
         ))
@@ -866,7 +866,7 @@ func subtitleFocusDownThenExcerptSavesTheFinalSettledCue() async throws {
 @Test
 func playbackPlaylistExcerptItemWithoutACueIdentityOpensNoDestinationMenu() async throws {
     try await withKeyboardActionApp { app, database in
-        let excerptDatabase = try #require(app.excerptDatabase)
+        let excerptDatabase = try #require(app.excerpt.database)
         let excerpt = Excerpt(
             id: 801,
             subtitlePath: "/subtitle/playlist-excerpt.ass",
@@ -1049,7 +1049,7 @@ func subtitleFocusExcerptOpensTheDestinationMenuAndSavingRemembersTheList() asyn
             listName: app.excerpt.listName(id: ExcerptListIdentity.defaultListID),
             report: .toast
         ))
-        await app.excerptMutationTask?.value
+        await app.excerpt.mutationTask?.value
 
         #expect(app.excerpt.tableDataRevision == tableRevisionBefore + 1)
         #expect(app.excerpt.tableRowsNeedReload)
@@ -1074,7 +1074,7 @@ private func saveThroughExcerptDestinationMenu(
         listName: app.excerpt.listName(id: listID),
         report: .toast
     )
-    await app.excerptMutationTask?.value
+    await app.excerpt.mutationTask?.value
     app.playback.closeExcerptDestinationMenu()
     return saved
 }
@@ -1103,9 +1103,9 @@ private func withKeyboardActionApp(
     _ = NSApplication.shared
     let app = AppCoordinator(userDefaults: userDefaults, databaseURL: databaseURL)
     let database = try #require(app.indexingDatabase)
-    _ = try app.excerptDatabase?.createExcerptList(name: "Default")
-    app.reloadExcerptListOverview()
-    await app.excerptListOverviewTask?.value
+    _ = try app.excerpt.database?.createExcerptList(name: "Default")
+    app.excerpt.reloadListOverview()
+    await app.excerpt.listOverviewTask?.value
     let source = keyboardActionSource()
     try database.replaceEntries(
         subtitleFile: URL(fileURLWithPath: source.subtitlePath),

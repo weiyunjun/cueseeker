@@ -12,20 +12,20 @@ struct WorkbenchInvalidationTests {
     func recentAndLibraryDeferReloadWhileActiveUntilReappearance() async throws {
         try await withWorkbenchInvalidationTestApp { app in
             app.activateWorkbenchPanelMode(.recentWatching)
-            app.refreshRecentWatching()
-            app.refreshLoadedTestRecentWatching()
-            #expect(app.recentNeedsReloadAfterIndexedMutation)
+            app.library.refreshRecentWatching()
+            app.library.refreshLoadedTestRecentWatching()
+            #expect(app.library.recentNeedsReloadAfterIndexedMutation)
 
             app.activateWorkbenchPanelMode(.testLibrary)
-            app.refreshLibrary()
-            app.refreshCompleteLibrary()
-            #expect(app.libraryNeedsReloadAfterIndexedMutation)
+            app.library.refreshLibrary()
+            app.library.refreshCompleteLibrary()
+            #expect(app.library.libraryNeedsReloadAfterIndexedMutation)
 
             app.refreshRecentOnReappearanceIfNeeded()
-            #expect(!app.recentNeedsReloadAfterIndexedMutation)
+            #expect(!app.library.recentNeedsReloadAfterIndexedMutation)
 
-            app.refreshLibraryOnReappearanceIfNeeded()
-            #expect(!app.libraryNeedsReloadAfterIndexedMutation)
+            app.library.refreshLibraryOnReappearanceIfNeeded()
+            #expect(!app.library.libraryNeedsReloadAfterIndexedMutation)
         }
     }
 
@@ -37,13 +37,13 @@ struct WorkbenchInvalidationTests {
             app.activateWorkbenchPanelMode(.testLibrary)
 
             #expect(app.library.completeLibraryStatus == .idle)
-            #expect(!app.libraryNeedsReloadAfterIndexedMutation)
+            #expect(!app.library.libraryNeedsReloadAfterIndexedMutation)
 
-            app.hydrateCompleteLibraryAsync()
+            app.library.hydrateCompleteLibraryAsync()
 
-            #expect(!app.libraryNeedsReloadAfterIndexedMutation)
+            #expect(!app.library.libraryNeedsReloadAfterIndexedMutation)
             #expect(app.library.completeLibraryStatus == .loading || app.library.completeLibraryStatus == .completed)
-            await app.completeLibraryTask?.value
+            await app.library.completeLibraryTask?.value
             #expect(app.library.completeLibraryStatus == .completed)
         }
     }
@@ -131,19 +131,19 @@ struct WorkbenchInvalidationTests {
 
             app.indexing.removeFolder(folderURL)
             app.clearSearchAndPlaybackState(under: folderURL)
-            app.refreshLibrary()
-            app.refreshCompleteLibrary()
+            app.library.refreshLibrary()
+            app.library.refreshCompleteLibrary()
 
             // Level 2 remains held: summaries preserved, route known
             #expect(!app.isWorkbenchRouteUnknown(.libraryFolder(folderPath: "/Media/Show")))
             #expect(app.library.completeLibraryFolderSummaries.contains { $0.folderPath == "/Media/Show" })
-            #expect(app.libraryNeedsReloadAfterIndexedMutation)
+            #expect(app.library.libraryNeedsReloadAfterIndexedMutation)
 
             // Returning to Level 1 clears hold and cleanses summaries
             app.navigateWorkbench(to: .library)
-            await app.completeLibraryTask?.value
+            await app.library.completeLibraryTask?.value
             #expect(app.heldWorkbenchRoute == nil)
-            #expect(!app.libraryNeedsReloadAfterIndexedMutation)
+            #expect(!app.library.libraryNeedsReloadAfterIndexedMutation)
             #expect(app.library.completeLibraryFolderSummaries.isEmpty)
             #expect(app.isWorkbenchRouteUnknown(.libraryFolder(folderPath: "/Media/Show")))
         }
@@ -252,7 +252,7 @@ struct WorkbenchInvalidationTests {
             app.indexing.selectedFolders = [rootURL]
 
             // Populate File page cache before video metadata enrichment runs
-            app.loadFileObjects(folderPath: folderPath)
+            app.library.loadFileObjects(folderPath: folderPath)
             let initialObjects = app.library.fileObjects(for: folderPath)
             #expect(initialObjects.count == 1)
             #expect(initialObjects[0].videoWidth == nil)
@@ -289,7 +289,7 @@ struct WorkbenchInvalidationTests {
             #expect(app.library.fileTreeRevision == revisionBefore + 1)
 
             // Reloading File objects reflects the enriched video metadata
-            app.loadFileObjects(folderPath: folderPath)
+            app.library.loadFileObjects(folderPath: folderPath)
             let refreshedObjects = app.library.fileObjects(for: folderPath)
             #expect(refreshedObjects.count == 1)
             #expect(
@@ -318,13 +318,13 @@ struct WorkbenchInvalidationTests {
                 refreshedAuxiliaryData: true,
                 status: .completed(rootURL, SubtitleIndexingResult())
             )
-            #expect(app.fileNeedsReloadAfterIndexedMutation)
+            #expect(app.library.fileNeedsReloadAfterIndexedMutation)
 
             app.navigateWorkbench(to: .fileFolder(rootPath: rootURL.mediaPath))
-            #expect(!app.fileNeedsReloadAfterIndexedMutation)
+            #expect(!app.library.fileNeedsReloadAfterIndexedMutation)
             #expect(app.library.fileObjectsByFolderPath[folderPath] == nil)
 
-            app.hydrateFileObjectsAsync(folderPath: folderPath)
+            app.library.hydrateFileObjectsAsync(folderPath: folderPath)
             await app.library.fileObjectTasks[URL.fromMediaPath(folderPath).mediaPath]?.value
             #expect(
                 FileCardSubtitleFormatter.videoSubtitle(for: app.library.fileObjects(for: folderPath)[0])

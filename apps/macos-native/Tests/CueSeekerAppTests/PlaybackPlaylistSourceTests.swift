@@ -420,7 +420,7 @@ func excerptPlaybackPlaylistReadsWorkbenchScopeOrderDirectly() throws {
         userDefaults: userDefaults,
         databaseURL: databaseURL
     )
-    app.excerptPlaybackNavigationScopeIDs = [9, 3, 7]
+    app.excerpt.playbackNavigationScopeIDs = [9, 3, 7]
     let relations = [9, 3, 7].map {
         ExcerptRelation(
             id: $0,

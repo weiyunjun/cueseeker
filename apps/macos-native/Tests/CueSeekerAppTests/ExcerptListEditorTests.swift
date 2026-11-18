@@ -70,8 +70,8 @@ func appCoordinatorCreatesEditsAndDeletesExcerptListsFromEditorSessions() async 
     _ = NSApplication.shared
     let app = AppCoordinator(userDefaults: userDefaults, databaseURL: databaseURL)
     app.indexing.selectedFolders = [URL(fileURLWithPath: "/Media/Anime", isDirectory: true)]
-    let database = try #require(app.excerptDatabase)
-    app.reloadExcerptListOverview()
+    let database = try #require(app.excerpt.database)
+    app.excerpt.reloadListOverview()
     try await waitForExcerptListEditorTasks(app)
     #expect(app.excerpt.hasLoadedListOverview)
     #expect(app.excerpt.listOverview.lists.isEmpty)
@@ -111,7 +111,7 @@ func appCoordinatorCreatesEditsAndDeletesExcerptListsFromEditorSessions() async 
     #expect(app.excerpt.listOverview.lists.map(\.id) == [created.id, second.id])
     #expect(app.excerpt.recentListSummaries.map(\.id) == [created.id, second.id])
 
-    app.beginEditingExcerptList(created)
+    app.excerpt.presentEditExcerptListEditor(created)
     let editSession = try #require(app.excerpt.listEditorSession)
     #expect(!editSession.hasUnsavedChanges)
     editSession.name = "Study Queue"
@@ -164,11 +164,11 @@ func deletingActiveLastExcerptListNavigatesBackToEmptyOnboardingAndClearsSearchD
     _ = NSApplication.shared
     let app = AppCoordinator(userDefaults: userDefaults, databaseURL: databaseURL)
     app.indexing.selectedFolders = [URL(fileURLWithPath: "/Media/Anime", isDirectory: true)]
-    let database = try #require(app.excerptDatabase)
+    let database = try #require(app.excerpt.database)
     let onlyList = try database.createExcerptList(name: "Only List")
 
     app.navigateWorkbench(to: .excerpt)
-    app.reloadExcerptListOverview()
+    app.excerpt.reloadListOverview()
     try await waitForExcerptListEditorTasks(app)
     #expect(app.excerpt.listOverview.lists.map(\.id) == [onlyList.id])
     let targetsWithList = app.currentWorkbenchAccessibilityTargets()
@@ -178,7 +178,7 @@ func deletingActiveLastExcerptListNavigatesBackToEmptyOnboardingAndClearsSearchD
 
     app.excerpt.overviewSearchDraft = "Only"
     app.openExcerptList(id: onlyList.id)
-    await app.excerptTableRowsTask?.value
+    await app.excerpt.tableRowsTask?.value
     #expect(app.workbenchLayout.currentRoute == .excerptList(id: onlyList.id))
     #expect(app.workbenchLayout.selectedExcerptListID == onlyList.id)
 
@@ -219,7 +219,7 @@ func savingCueWhenZeroListsExistShowsOnlyNewListAndSavesIntoCreatedList() async 
     _ = NSApplication.shared
     let app = AppCoordinator(userDefaults: userDefaults, databaseURL: databaseURL)
     let indexingDatabase = try #require(app.indexingDatabase)
-    let excerptDatabase = try #require(app.excerptDatabase)
+    let excerptDatabase = try #require(app.excerpt.database)
     try indexingDatabase.replaceEntries(
         subtitleFile: URL(fileURLWithPath: "/Media/FirstSave.srt"),
         videoFile: URL(fileURLWithPath: "/Media/FirstSave.mkv"),
@@ -236,7 +236,7 @@ func savingCueWhenZeroListsExistShowsOnlyNewListAndSavesIntoCreatedList() async 
     )
     let cue = try #require(try SearchDatabase(path: databaseURL).searchPage("First", limit: 10).results.first)
 
-    app.reloadExcerptListOverview()
+    app.excerpt.reloadListOverview()
     try await waitForExcerptListEditorTasks(app)
     #expect(app.excerpt.saveDestinations.isEmpty)
     #expect(ExcerptDestinationMenu.selectablePositions(destinationCount: app.excerpt.saveDestinations.count) == [0])
@@ -253,7 +253,7 @@ func savingCueWhenZeroListsExistShowsOnlyNewListAndSavesIntoCreatedList() async 
     session.name = "First Created"
     app.saveExcerptListEditor(session)
     try await waitForExcerptListEditorTasks(app)
-    await app.excerptMutationTask?.value
+    await app.excerpt.mutationTask?.value
 
     let created = try #require(try excerptDatabase.excerptLists().first)
     #expect(created.name == "First Created")
@@ -268,7 +268,7 @@ func savingCueWhenZeroListsExistShowsOnlyNewListAndSavesIntoCreatedList() async 
 @MainActor
 private func waitForExcerptListEditorTasks(_ app: AppCoordinator) async throws {
     for _ in 0..<200 {
-        if app.excerptListSaveTask == nil, app.excerptListOverviewTask == nil {
+        if app.excerpt.listSaveTask == nil, app.excerpt.listOverviewTask == nil {
             return
         }
         try await Task.sleep(nanoseconds: 10_000_000)

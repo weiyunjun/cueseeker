@@ -193,8 +193,35 @@ final class SettingsStore: ObservableObject {
 
     /// Release check state lives only in memory for the current app run.
     @Published private(set) var releaseUpdateState: ReleaseUpdateState = .idle
+    @Published var selectedSettingsCategory: SettingsCategory = .general {
+        didSet {
+            if selectedSettingsCategory != oldValue {
+                WorkbenchStaticTextSelectionCoordinator.shared.clearSelection()
+            }
+            guard !isMutatingSettingsCategoryFromHistoryNavigation,
+                  selectedSettingsCategory != oldValue
+            else {
+                return
+            }
+            recordSettingsCategoryInHistory(selectedSettingsCategory)
+        }
+    }
+    @Published private(set) var settingsCategoryHistory: [SettingsCategory] = [.general]
+    @Published private(set) var settingsCategoryHistoryIndex: Int = 0
+    @Published var activeSubtitleColorPopover: SettingsSubtitleCategory.ColorFieldID?
+    @Published var isShortcutRecording: Bool = false
+    var onCategorySwitchCleanup: () -> Void = {}
+    private var isMutatingSettingsCategoryFromHistoryNavigation = false
     private var releaseUpdateTask: Task<Void, Never>?
     private var cachedAboutAppIconImage: NSImage?
+
+    var canGoBackInSettings: Bool {
+        settingsCategoryHistoryIndex > 0
+    }
+
+    var canGoForwardInSettings: Bool {
+        settingsCategoryHistoryIndex + 1 < settingsCategoryHistory.count
+    }
 
     private let userDefaults: UserDefaults
 
@@ -696,6 +723,71 @@ final class SettingsStore: ObservableObject {
 
     func openGitHubRepository() {
         NSWorkspace.shared.open(GitHubReleaseUpdateChecker.repositoryURL)
+    }
+
+    private func recordSettingsCategoryInHistory(_ category: SettingsCategory) {
+        if settingsCategoryHistoryIndex + 1 < settingsCategoryHistory.count {
+            settingsCategoryHistory.removeSubrange((settingsCategoryHistoryIndex + 1)...)
+        }
+        if settingsCategoryHistory.last != category {
+            settingsCategoryHistory.append(category)
+        }
+        settingsCategoryHistoryIndex = max(0, settingsCategoryHistory.count - 1)
+    }
+
+    private func performSettingsCategorySwitchCleanup() {
+        PointerHoverScrollState.shared.suppressHoverUntilMouseMoves()
+        TooltipCenter.shared.dismissFromUserInteraction()
+        activeSubtitleColorPopover = nil
+        onCategorySwitchCleanup()
+    }
+
+    func resetSettingsCategoryHistory(to category: SettingsCategory) {
+        performSettingsCategorySwitchCleanup()
+        isMutatingSettingsCategoryFromHistoryNavigation = true
+        defer { isMutatingSettingsCategoryFromHistoryNavigation = false }
+        settingsCategoryHistory = [category]
+        settingsCategoryHistoryIndex = 0
+        selectedSettingsCategory = category
+    }
+
+    @discardableResult
+    func navigateSettingsCategory(to category: SettingsCategory) -> Bool {
+        TooltipCenter.shared.dismissFromUserInteraction()
+        guard selectedSettingsCategory != category else {
+            return false
+        }
+        performSettingsCategorySwitchCleanup()
+        selectedSettingsCategory = category
+        return true
+    }
+
+    @discardableResult
+    func goBackInSettings() -> Bool {
+        TooltipCenter.shared.dismissFromUserInteraction()
+        guard canGoBackInSettings else {
+            return false
+        }
+        performSettingsCategorySwitchCleanup()
+        isMutatingSettingsCategoryFromHistoryNavigation = true
+        defer { isMutatingSettingsCategoryFromHistoryNavigation = false }
+        settingsCategoryHistoryIndex -= 1
+        selectedSettingsCategory = settingsCategoryHistory[settingsCategoryHistoryIndex]
+        return true
+    }
+
+    @discardableResult
+    func goForwardInSettings() -> Bool {
+        TooltipCenter.shared.dismissFromUserInteraction()
+        guard canGoForwardInSettings else {
+            return false
+        }
+        performSettingsCategorySwitchCleanup()
+        isMutatingSettingsCategoryFromHistoryNavigation = true
+        defer { isMutatingSettingsCategoryFromHistoryNavigation = false }
+        settingsCategoryHistoryIndex += 1
+        selectedSettingsCategory = settingsCategoryHistory[settingsCategoryHistoryIndex]
+        return true
     }
 
 }

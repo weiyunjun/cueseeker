@@ -480,9 +480,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     @objc private func showAboutSettings(_ sender: Any?) {
         if settingsWindow == nil {
-            appState.workbenchAccessibility.resetSettingsCategoryHistory(to: .about)
+            appState.settings.resetSettingsCategoryHistory(to: .about)
         } else {
-            _ = appState.workbenchAccessibility.navigateSettingsCategory(to: .about)
+            _ = appState.settings.navigateSettingsCategory(to: .about)
         }
         showSettings(sender)
     }
@@ -490,7 +490,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc private func showSettings(_ sender: Any?) {
         let startedAt = DebugInteractionLatencyProbe.now()
         let wasCreated = settingsWindow != nil
-        let targetCategory = appState.workbenchAccessibility.selectedSettingsCategory.rawValue
+        let targetCategory = appState.settings.selectedSettingsCategory.rawValue
         AppLogger.shared.info(.app, "Settings window opened")
         appState.workbenchLayout.clearSearchFocus()
         appState.workbenchLayout.isSettingsWindowOpen = true
@@ -542,8 +542,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         settingsWindow.onMouseDownClearAccessibility = { [appState] in
             MainActor.assumeIsolated {
                 _ = appState.workbenchAccessibility.clearSettings(
-                    keepTextInputFocus: true,
-                    keepColorPopoverOpen: true
+                    keepTextInputFocus: true
                 )
                 _ = appState.workbenchAccessibility.clearSettingsDialog()
                 MenuHighlightModel.broadcastMouseDown()
@@ -592,9 +591,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         appState.workbenchLayout.isSettingsWindowOpen = false
         _ = appState.workbenchAccessibility.clearSettings(
-            keepTextInputFocus: false,
-            keepColorPopoverOpen: false
+            keepTextInputFocus: false
         )
+        appState.settings.activeSubtitleColorPopover = nil
         _ = appState.workbenchAccessibility.clearSettingsDialog()
         if NSApp.isActive,
            let window,

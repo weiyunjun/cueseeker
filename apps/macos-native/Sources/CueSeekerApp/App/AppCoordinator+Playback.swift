@@ -766,9 +766,9 @@ extension AppCoordinator {
                 refreshExcerptOnReappearanceIfNeeded()
                 refreshRecentOnReappearanceIfNeeded()
             case .library:
-                refreshLibraryOnReappearanceIfNeeded()
+                library.refreshLibraryOnReappearanceIfNeeded()
             case .file:
-                refreshFileOnReappearanceIfNeeded()
+                library.refreshFileOnReappearanceIfNeeded()
             case .search:
                 refreshSearchOnReappearanceIfNeeded()
             case .libraryFolder, .fileFolder, .fileFiles:

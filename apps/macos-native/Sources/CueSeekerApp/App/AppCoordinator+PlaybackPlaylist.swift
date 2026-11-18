@@ -78,7 +78,7 @@ extension AppCoordinator {
             folderPath: folderPath,
             initialVideoPath: initialVideoPath,
             requestFolderDetail: { [weak self] folderPath in
-                self?.hydrateCompleteLibraryFolderDetailAsync(
+                self?.library.hydrateCompleteLibraryFolderDetailAsync(
                     folderPath: folderPath
                 )
             }
@@ -275,7 +275,7 @@ extension AppCoordinator {
         let scope: PlaybackPlaylistExcerptScope
         if let requestedScope {
             scope = requestedScope
-        } else if let scopeIDs = excerptPlaybackNavigationScopeIDs {
+        } else if let scopeIDs = excerpt.playbackNavigationScopeIDs {
             scope = .explicitIDs(scopeIDs)
         } else {
             scope = .databaseOrder
@@ -321,7 +321,7 @@ extension AppCoordinator {
             if excerpt.residentDataRevision != nil {
                 excerpt.residentExcerptsByID.values.filter(\.isValid).count
             } else {
-                (try? excerptDatabase?.excerpts().filter(\.isValid).count) ?? 0
+                (try? excerpt.database?.excerpts().filter(\.isValid).count) ?? 0
             }
         case .table(let context):
             min(context.totalCount, excerpt.playbackTableResultExcerptIDs?.count ?? 0)
@@ -350,7 +350,7 @@ extension AppCoordinator {
                     excerpt.residentExcerptsByID[$0.id]
                 }.filter(\.isValid)
             } else {
-                items = (try? excerptDatabase?.excerpts())?.filter(\.isValid) ?? []
+                items = (try? excerpt.database?.excerpts())?.filter(\.isValid) ?? []
             }
             guard items.indices.contains(ordinal) else {
                 return nil
@@ -375,7 +375,7 @@ extension AppCoordinator {
                     itemOrdinal: ordinal
                 )
             }
-            guard let item = excerpt(withID: excerptID), item.isValid else {
+            guard let item = excerpt.excerpt(withID: excerptID), item.isValid else {
                 return nil
             }
             return PlaybackPlaylistItem(
@@ -407,7 +407,7 @@ extension AppCoordinator {
     ) -> ExcerptCuePresentation? {
         let cueID = excerpt.residentRelations.first {
             $0.id == excerptID
-        }?.cueID ?? (try? excerptDatabase?.cueID(forExcerptID: excerptID)) ?? nil
+        }?.cueID ?? (try? excerpt.database?.cueID(forExcerptID: excerptID)) ?? nil
         guard let cueID else {
             return nil
         }

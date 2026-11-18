@@ -8,10 +8,10 @@ import CueSeekerCore
 @Test
 func libraryRouteHydrationReusesCompletedSnapshotsUntilExplicitRefresh() async throws {
     try await withTemporaryLibraryRouteApp { app, database in
-        app.hydrateLibraryAsync()
-        app.hydrateRecentWatchingAsync()
-        app.hydrateTestRecentWatchingAsync()
-        app.hydrateCompleteLibraryAsync()
+        app.library.hydrateLibraryAsync()
+        app.library.hydrateRecentWatchingAsync()
+        app.library.hydrateTestRecentWatchingAsync()
+        app.library.hydrateCompleteLibraryAsync()
 
         #expect(app.library.libraryPresentationRevision == 0)
         #expect(app.library.recentWatchingRevision == 0)
@@ -20,20 +20,20 @@ func libraryRouteHydrationReusesCompletedSnapshotsUntilExplicitRefresh() async t
 
         let fixture = try prepareLibraryRouteFixture(
             in: database,
-            libraryDatabase: try #require(app.libraryDatabase)
+            libraryDatabase: try #require(app.library.libraryDatabase)
         )
         app.indexing.selectedFolders = [fixture.root]
 
-        app.hydrateLibraryAsync()
-        app.hydrateRecentWatchingAsync()
-        let displayBackfillTask = try #require(app.libraryDisplayRenditionTask)
-        app.hydrateTestRecentWatchingAsync()
-        app.hydrateCompleteLibraryAsync()
+        app.library.hydrateLibraryAsync()
+        app.library.hydrateRecentWatchingAsync()
+        let displayBackfillTask = try #require(app.library.libraryDisplayRenditionTask)
+        app.library.hydrateTestRecentWatchingAsync()
+        app.library.hydrateCompleteLibraryAsync()
 
-        await app.libraryTask?.value
-        await app.recentWatchingTask?.value
-        await app.testRecentWatchingTask?.value
-        await app.completeLibraryTask?.value
+        await app.library.libraryTask?.value
+        await app.library.recentWatchingTask?.value
+        await app.library.testRecentWatchingTask?.value
+        await app.library.completeLibraryTask?.value
         await displayBackfillTask.value
 
         #expect(app.library.libraryStatus == .completed)
@@ -49,7 +49,7 @@ func libraryRouteHydrationReusesCompletedSnapshotsUntilExplicitRefresh() async t
             app.library.completeLibraryFolderSummaries.first?.folderPath
         )
         let sharedDetail = try #require(
-            await app.completeLibraryFolderDetailFromStore(
+            await app.library.completeLibraryFolderDetailFromStore(
                 folderPath: folderPath
             )
         )
@@ -57,7 +57,7 @@ func libraryRouteHydrationReusesCompletedSnapshotsUntilExplicitRefresh() async t
             app.library.completeLibraryFolderDetailsByPath[folderPath]
                 == sharedDetail
         )
-        let cachedDetail = await app.completeLibraryFolderDetailFromStore(
+        let cachedDetail = await app.library.completeLibraryFolderDetailFromStore(
             folderPath: folderPath
         )
         #expect(cachedDetail == sharedDetail)
@@ -67,41 +67,41 @@ func libraryRouteHydrationReusesCompletedSnapshotsUntilExplicitRefresh() async t
         let testRecentRevision = app.library.testRecentWatchingRevision
         let completeRevision = app.library.completeLibraryRevision
 
-        app.libraryTask = nil
-        app.recentWatchingTask = nil
-        app.testRecentWatchingTask = nil
-        app.completeLibraryTask = nil
+        app.library.libraryTask = nil
+        app.library.recentWatchingTask = nil
+        app.library.testRecentWatchingTask = nil
+        app.library.completeLibraryTask = nil
 
-        app.hydrateLibraryAsync()
-        app.hydrateRecentWatchingAsync()
-        app.hydrateTestRecentWatchingAsync()
-        app.hydrateCompleteLibraryAsync()
+        app.library.hydrateLibraryAsync()
+        app.library.hydrateRecentWatchingAsync()
+        app.library.hydrateTestRecentWatchingAsync()
+        app.library.hydrateCompleteLibraryAsync()
         await Task.yield()
 
-        #expect(app.libraryTask == nil)
-        #expect(app.recentWatchingTask == nil)
-        #expect(app.testRecentWatchingTask == nil)
-        #expect(app.completeLibraryTask == nil)
+        #expect(app.library.libraryTask == nil)
+        #expect(app.library.recentWatchingTask == nil)
+        #expect(app.library.testRecentWatchingTask == nil)
+        #expect(app.library.completeLibraryTask == nil)
         #expect(app.library.libraryPresentationRevision == libraryRevision)
         #expect(app.library.recentWatchingRevision == recentRevision)
         #expect(app.library.testRecentWatchingRevision == testRecentRevision)
         #expect(app.library.completeLibraryRevision == completeRevision)
 
-        app.refreshCompleteLibrary(preservesExistingSnapshot: true)
+        app.library.refreshCompleteLibrary(preservesExistingSnapshot: true)
         #expect(app.library.completeLibraryStatus == .completed)
-        await app.completeLibraryTask?.value
+        await app.library.completeLibraryTask?.value
         #expect(app.library.completeLibraryRevision == completeRevision + 1)
         #expect(app.library.completeLibraryFolderDetailsByPath[folderPath] == sharedDetail)
 
-        app.refreshLibrary()
-        app.refreshRecentWatching()
-        app.refreshTestRecentWatching()
-        app.refreshCompleteLibrary()
+        app.library.refreshLibrary()
+        app.library.refreshRecentWatching()
+        app.library.refreshTestRecentWatching()
+        app.library.refreshCompleteLibrary()
 
-        await app.libraryTask?.value
-        await app.recentWatchingTask?.value
-        await app.testRecentWatchingTask?.value
-        await app.completeLibraryTask?.value
+        await app.library.libraryTask?.value
+        await app.library.recentWatchingTask?.value
+        await app.library.testRecentWatchingTask?.value
+        await app.library.completeLibraryTask?.value
 
         #expect(app.library.libraryPresentationRevision == libraryRevision + 1)
         #expect(app.library.recentWatchingRevision == recentRevision + 1)
@@ -117,17 +117,17 @@ func playbackHistoryChangesReloadRecentAndDetailWithoutRebuildingLibrarySummary(
     try await withTemporaryLibraryRouteApp { app, database in
         let fixture = try prepareLibraryRouteFixture(
             in: database,
-            libraryDatabase: try #require(app.libraryDatabase)
+            libraryDatabase: try #require(app.library.libraryDatabase)
         )
         app.indexing.selectedFolders = [fixture.root]
-        app.applyCompleteLibrary(
-            try #require(app.libraryDatabase).completeLibraryFolderSummaries(under: [fixture.root])
+        app.library.applyCompleteLibrary(
+            try #require(app.library.libraryDatabase).completeLibraryFolderSummaries(under: [fixture.root])
         )
         let folderPath = try #require(
             app.library.completeLibraryFolderSummaries.first?.folderPath
         )
         _ = try #require(
-            await app.completeLibraryFolderDetailFromStore(folderPath: folderPath)
+            await app.library.completeLibraryFolderDetailFromStore(folderPath: folderPath)
         )
         app.library.testRecentWatchingStatus = .completed
 
@@ -135,20 +135,20 @@ func playbackHistoryChangesReloadRecentAndDetailWithoutRebuildingLibrarySummary(
         let initialCompleteRevision = app.library.completeLibraryRevision
         app.recordRecentLibraryWatching(for: fixture.video)
 
-        await app.recentWatchingTask?.value
-        await app.testRecentWatchingTask?.value
+        await app.library.recentWatchingTask?.value
+        await app.library.testRecentWatchingTask?.value
 
         #expect(app.library.libraryPlaybackHistoryRevision == initialHistoryRevision + 1)
         #expect(app.library.completeLibraryRevision == initialCompleteRevision)
-        #expect(app.completeLibraryTask == nil)
+        #expect(app.library.completeLibraryTask == nil)
         #expect(app.library.recentWatchingItems.count == 1)
         #expect(app.library.testRecentWatchingItems.count == 1)
 
-        app.recentWatchingTask = nil
-        app.testRecentWatchingTask = nil
+        app.library.recentWatchingTask = nil
+        app.library.testRecentWatchingTask = nil
         let manualHistoryRevision = app.library.libraryPlaybackHistoryRevision
         let manualCompleteRevision = app.library.completeLibraryRevision
-        app.markLibraryVideo(fixture.video, as: .finished)
+        app.library.markLibraryVideo(fixture.video, as: .finished)
 
         try await waitForLibraryRouteCondition {
             app.library.libraryPlaybackHistoryRevision == manualHistoryRevision + 1
@@ -158,14 +158,14 @@ func playbackHistoryChangesReloadRecentAndDetailWithoutRebuildingLibrarySummary(
             app.library.completeLibraryFolderDetailStatusesByPath[folderPath]
                 == .completed
         )
-        await app.completeLibraryFolderDetailTasks[folderPath]?.value
-        await app.recentWatchingTask?.value
-        await app.testRecentWatchingTask?.value
+        await app.library.completeLibraryFolderDetailTasks[folderPath]?.value
+        await app.library.recentWatchingTask?.value
+        await app.library.testRecentWatchingTask?.value
 
         #expect(app.library.completeLibraryRevision == manualCompleteRevision)
-        #expect(app.completeLibraryTask == nil)
+        #expect(app.library.completeLibraryTask == nil)
         #expect(
-            try app.libraryDatabase?.libraryPlaybackHistory(forVideoFile: fixture.videoURL)?
+            try app.library.libraryDatabase?.libraryPlaybackHistory(forVideoFile: fixture.videoURL)?
                 .completedAt != nil
         )
         #expect(
@@ -181,22 +181,22 @@ func deferredPlaybackHistoryFlushUpdatesSharedRecentAndLibraryDetail() async thr
     try await withTemporaryLibraryRouteApp { app, database in
         let fixture = try prepareLibraryRouteFixture(
             in: database,
-            libraryDatabase: try #require(app.libraryDatabase)
+            libraryDatabase: try #require(app.library.libraryDatabase)
         )
-        try app.libraryDatabase?.setLibraryWatchState(
+        try app.library.libraryDatabase?.setLibraryWatchState(
             videoFile: fixture.videoURL,
             duration: fixture.video.duration,
             state: .unwatched
         )
         app.indexing.selectedFolders = [fixture.root]
-        app.applyCompleteLibrary(
-            try #require(app.libraryDatabase).completeLibraryFolderSummaries(under: [fixture.root])
+        app.library.applyCompleteLibrary(
+            try #require(app.library.libraryDatabase).completeLibraryFolderSummaries(under: [fixture.root])
         )
         let folderPath = try #require(
             app.library.completeLibraryFolderSummaries.first?.folderPath
         )
         let initialDetail = try #require(
-            await app.completeLibraryFolderDetailFromStore(folderPath: folderPath)
+            await app.library.completeLibraryFolderDetailFromStore(folderPath: folderPath)
         )
         #expect(initialDetail.videos.first?.watchState == .unwatched)
         app.library.testRecentWatchingItems = []
@@ -227,8 +227,8 @@ func deferredPlaybackHistoryFlushUpdatesSharedRecentAndLibraryDetail() async thr
         )
         #expect(app.library.testRecentWatchingItems.first?.videoPath == fixture.videoURL.path)
         #expect(app.library.testRecentWatchingItems.first?.watchState == .watching)
-        await app.completeLibraryFolderDetailTasks[folderPath]?.value
-        await app.testRecentWatchingTask?.value
+        await app.library.completeLibraryFolderDetailTasks[folderPath]?.value
+        await app.library.testRecentWatchingTask?.value
 
         #expect(
             app.library.completeLibraryFolderDetailsByPath[folderPath]?

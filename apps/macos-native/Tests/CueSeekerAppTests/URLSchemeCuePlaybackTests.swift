@@ -11,7 +11,7 @@ func urlSchemeCueDeepLinkBuildsOneItemPlaylistAndReturnsToSearch() async throws 
     defer { fixture.cleanup() }
     fixture.app.addFolder(fixture.root)
     await fixture.app.tasks.waitUntilIdle()
-    await fixture.app.libraryTask?.value
+    await fixture.app.library.libraryTask?.value
     guard case .completed = fixture.app.indexing.indexingStatus else {
         Issue.record("Fixture indexing did not complete: \(fixture.app.indexing.indexingStatus)")
         return

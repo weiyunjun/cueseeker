@@ -354,7 +354,7 @@ extension AppCoordinator {
         case .search, .file, .excerptList:
             return true
         case .recent(let section):
-            guard !recentNeedsReloadAfterIndexedMutation else {
+            guard !library.recentNeedsReloadAfterIndexedMutation else {
                 return false
             }
             switch section {
@@ -369,14 +369,14 @@ extension AppCoordinator {
                 return Self.areFirstScreenCoversReady(firstScreenRecentVideoCoverKeys())
             case .excerpts:
                 guard excerpt.hasLoadedListOverview,
-                      !excerptNeedsReloadAfterIndexedContentMutation
+                      !excerpt.needsReloadAfterIndexedContentMutation
                 else {
                     return false
                 }
                 return Self.areFirstScreenCoversReady(firstScreenRecentExcerptCoverKeys())
             }
         case .libraryRoot:
-            guard !libraryNeedsReloadAfterIndexedMutation else {
+            guard !library.libraryNeedsReloadAfterIndexedMutation else {
                 return false
             }
             if indexing.selectedFolders.isEmpty {
@@ -388,7 +388,7 @@ extension AppCoordinator {
             }
             return Self.areFirstScreenCoversReady(firstScreenLibraryRootCoverKeys())
         case .libraryFolder(let folderPath):
-            guard !libraryNeedsReloadAfterIndexedMutation else {
+            guard !library.libraryNeedsReloadAfterIndexedMutation else {
                 return false
             }
             if isWorkbenchRouteUnknown(.libraryFolder(folderPath: folderPath)) {
@@ -416,7 +416,7 @@ extension AppCoordinator {
             )
         case .excerptOverview:
             guard excerpt.hasLoadedListOverview,
-                  !excerptNeedsReloadAfterIndexedContentMutation
+                  !excerpt.needsReloadAfterIndexedContentMutation
             else {
                 return false
             }
@@ -436,9 +436,9 @@ extension AppCoordinator {
             refreshRecentOnReappearanceIfNeeded()
             switch section {
             case .videos:
-                hydrateTestRecentWatchingAsync()
+                library.hydrateTestRecentWatchingAsync()
                 if !Self.isLibraryStatusResolved(library.testRecentWatchingStatus) {
-                    await testRecentWatchingTask?.value
+                    await library.testRecentWatchingTask?.value
                 }
                 let dataReadyAt = DebugInteractionLatencyProbe.now()
                 guard !Task.isCancelled else { return (dataReadyAt, .zero) }
@@ -447,7 +447,7 @@ extension AppCoordinator {
                 )
                 return (dataReadyAt, stats)
             case .excerpts:
-                loadExcerptListOverviewIfNeeded()
+                excerpt.loadListOverviewIfNeeded()
                 if !excerpt.hasLoadedListOverview {
                     await excerpt.listOverviewTask?.value
                 }
@@ -459,11 +459,11 @@ extension AppCoordinator {
                 return (dataReadyAt, stats)
             }
         case .libraryRoot:
-            refreshLibraryOnReappearanceIfNeeded()
-            hydrateCompleteLibraryAsync()
-            hydrateTestRecentWatchingAsync()
+            library.refreshLibraryOnReappearanceIfNeeded()
+            library.hydrateCompleteLibraryAsync()
+            library.hydrateTestRecentWatchingAsync()
             if !Self.isLibraryStatusResolved(library.completeLibraryStatus) {
-                await completeLibraryTask?.value
+                await library.completeLibraryTask?.value
             }
             let dataReadyAt = DebugInteractionLatencyProbe.now()
             guard !Task.isCancelled else { return (dataReadyAt, .zero) }
@@ -472,11 +472,11 @@ extension AppCoordinator {
             )
             return (dataReadyAt, stats)
         case .libraryFolder(let folderPath):
-            refreshLibraryOnReappearanceIfNeeded()
-            hydrateCompleteLibraryAsync()
-            hydrateTestRecentWatchingAsync()
+            library.refreshLibraryOnReappearanceIfNeeded()
+            library.hydrateCompleteLibraryAsync()
+            library.hydrateTestRecentWatchingAsync()
             if !Self.isLibraryStatusResolved(library.completeLibraryStatus) {
-                await completeLibraryTask?.value
+                await library.completeLibraryTask?.value
             }
             guard !Task.isCancelled else {
                 return (DebugInteractionLatencyProbe.now(), .zero)
@@ -488,9 +488,9 @@ extension AppCoordinator {
             else {
                 return (DebugInteractionLatencyProbe.now(), .zero)
             }
-            hydrateCompleteLibraryFolderDetailAsync(folderPath: folderPath)
+            library.hydrateCompleteLibraryFolderDetailAsync(folderPath: folderPath)
             if library.completeLibraryFolderDetailsByPath[folderPath] == nil {
-                await completeLibraryFolderDetailTasks[folderPath]?.value
+                await library.completeLibraryFolderDetailTasks[folderPath]?.value
             }
             let dataReadyAt = DebugInteractionLatencyProbe.now()
             guard !Task.isCancelled else { return (dataReadyAt, .zero) }
@@ -507,7 +507,7 @@ extension AppCoordinator {
             return (dataReadyAt, stats)
         case .excerptOverview:
             refreshExcerptOnReappearanceIfNeeded()
-            loadExcerptListOverviewIfNeeded()
+            excerpt.loadListOverviewIfNeeded()
             if !excerpt.hasLoadedListOverview {
                 await excerpt.listOverviewTask?.value
             }

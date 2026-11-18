@@ -57,7 +57,7 @@ func libraryChangeCoverOpensEditorBeforeSourceSelection() throws {
         userDefaults: userDefaults,
         databaseURL: directory.appendingPathComponent("CueSeeker.sqlite")
     )
-    app.beginChangingLibraryCover(
+    app.library.beginChangingLibraryCover(
         target: .video(path: "/Media/Show/Episode 1.mkv"),
         currentCoverPath: nil,
         currentCoverRevision: nil
@@ -68,7 +68,7 @@ func libraryChangeCoverOpensEditorBeforeSourceSelection() throws {
     #expect(session.selectedSource == nil)
     #expect(!session.canSave)
 
-    app.cancelLibraryCoverEditing()
+    app.library.cancelLibraryCoverEditing()
     #expect(app.library.coverEditingSession == nil)
 }
 

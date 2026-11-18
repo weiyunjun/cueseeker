@@ -64,7 +64,7 @@ extension AppCoordinator {
             timestampMilliseconds: timestampMilliseconds,
             wasPlaying: playbackViewModel.isPlaying,
             videoPresentation: cachedVideoPresentation ?? (
-                try? libraryDatabase?
+                try? library.libraryDatabase?
                     .completeLibraryFolderDetail(folderPath: folderPath)?
                     .videos
                     .first { $0.videoPath == source.videoPath }
@@ -193,7 +193,7 @@ extension AppCoordinator {
         }
 
         // A folder kept through a database change still lists what left it.
-        prepareLibraryNavigationVideos(
+        library.prepareLibraryNavigationVideos(
             libraryStore.isHoldingDetail
                 ? detail.videos.filter { !libraryHasLost(videoPath: $0.videoPath) }
                 : detail.videos
@@ -469,7 +469,7 @@ extension AppCoordinator {
             }
             openExcerpt(
                 excerpt,
-                navigationScopeIDs: excerptPlaybackNavigationScopeIDs,
+                navigationScopeIDs: self.excerpt.playbackNavigationScopeIDs,
                 playlistScope: playlistScope,
                 playlistSelectedOrdinal: item.ordinal
             )

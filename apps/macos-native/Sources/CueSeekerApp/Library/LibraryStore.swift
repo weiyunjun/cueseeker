@@ -48,9 +48,11 @@ final class LibraryStore: ObservableObject {
 
     var selectedFoldersProvider: () -> [URL] = { [] }
     var panelModeProvider: () -> WorkbenchPanelMode = { .search }
-    var hasHeldWorkbenchRouteProvider: () -> Bool = { false }
+    var heldWorkbenchRouteProvider: () -> WorkbenchRoute? = { nil }
     var isIndexingBusyProvider: () -> Bool = { false }
     var onWatchStateChanged: () -> Void = {}
+    var onWillPresentFileDetailDialog: () -> Void = {}
+    var onDidUpdateFileDetailDialog: (_ isOpen: Bool) -> Void = { _ in }
 
     init(
         userDefaults: UserDefaults? = nil,

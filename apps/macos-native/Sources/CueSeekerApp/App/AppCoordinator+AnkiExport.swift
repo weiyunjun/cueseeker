@@ -199,7 +199,7 @@ extension AppCoordinator {
 
     /// Hands the queue the export runner.
     func configureAnkiExportRunner() {
-        let database = libraryDatabase
+        let database = library.libraryDatabase
         let cueContentDatabase = cueContentDatabase
         tasks.runExport = { items, options, destinationURL, onItemExported in
             let resolvedItems = Self.resolveDefaultAudioTracks(

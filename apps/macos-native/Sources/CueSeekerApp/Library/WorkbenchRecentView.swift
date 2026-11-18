@@ -76,8 +76,8 @@ struct WorkbenchRecentView: View {
             appState.refreshRecentOnReappearanceIfNeeded()
         }
         .task {
-            appState.hydrateTestRecentWatchingAsync()
-            appState.loadExcerptListOverviewIfNeeded()
+            appState.library.hydrateTestRecentWatchingAsync()
+            excerpt.loadListOverviewIfNeeded()
         }
         .onAppear {
             appState.refreshRecentOnReappearanceIfNeeded()
@@ -148,7 +148,7 @@ struct WorkbenchRecentView: View {
                 highlight: highlight,
                 groupsByRecentSection: true
             ) { summary in
-                appState.openRecentExcerpt(summary)
+                appState.openExcerptListPlayback(summary)
             }
             .workbenchMediaCardGridInlinePadding()
         } else if appState.showsNoFolderRecentExcerptsOnboarding {

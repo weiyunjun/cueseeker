@@ -13,18 +13,18 @@ func recentPlaybackNavigationPreparesSameFolderEpisodes() async throws {
         let episode2 = root.appendingPathComponent("Show/Episode 2.mkv")
         let episode3 = root.appendingPathComponent("Show/Episode 3.mkv")
         try indexRecentPlaybackVideos([episode1, episode2, episode3], in: database)
-        try app.libraryDatabase!.refreshPresentationAfterIndexedContentChange()
-        try app.libraryDatabase!.upsertLibraryPlaybackHistory(
+        try app.library.libraryDatabase!.refreshPresentationAfterIndexedContentChange()
+        try app.library.libraryDatabase!.upsertLibraryPlaybackHistory(
             videoFile: episode2,
             positionMilliseconds: 120_000,
             duration: 1_800
         )
 
         let recentItem = try #require(
-            try app.libraryDatabase!.recentLibraryWatching(under: [root], limit: 5).first
+            try app.library.libraryDatabase!.recentLibraryWatching(under: [root], limit: 5).first
         )
 
-        await app.prepareRecentLibraryNavigation(for: recentItem)
+        await app.library.prepareRecentLibraryNavigation(for: recentItem)
         app.library.selectedLibraryVideo = recentItem.libraryVideo
         app.activePlaybackSource = .library(videoPath: recentItem.videoPath)
 
@@ -51,22 +51,22 @@ func recordingLibraryPlaybackStartRefreshesLoadedRecentWatching() async throws {
         )
         let episode = root.appendingPathComponent("Show/Episode 1.mkv")
         try indexRecentPlaybackVideos([episode], in: database)
-        try app.libraryDatabase!.refreshPresentationAfterIndexedContentChange()
+        try app.library.libraryDatabase!.refreshPresentationAfterIndexedContentChange()
         app.indexing.selectedFolders = [root]
-        app.refreshRecentWatching()
-        app.refreshTestRecentWatching()
-        await app.recentWatchingTask?.value
-        await app.testRecentWatchingTask?.value
+        app.library.refreshRecentWatching()
+        app.library.refreshTestRecentWatching()
+        await app.library.recentWatchingTask?.value
+        await app.library.testRecentWatchingTask?.value
         #expect(app.library.recentWatchingItems.isEmpty)
         #expect(app.library.testRecentWatchingItems.map(\.videoPath) == [episode.path])
         #expect(app.library.testRecentWatchingItems.first?.updatedAt.isEmpty == true)
 
         let video = try #require(
-            try app.libraryDatabase!.libraryVideos(under: [root]).first
+            try app.library.libraryDatabase!.libraryVideos(under: [root]).first
         )
         app.recordRecentLibraryWatching(for: video)
-        await app.recentWatchingTask?.value
-        await app.testRecentWatchingTask?.value
+        await app.library.recentWatchingTask?.value
+        await app.library.testRecentWatchingTask?.value
 
         #expect(app.library.recentWatchingItems.first?.videoPath == episode.path)
         #expect(app.library.testRecentWatchingItems.first?.videoPath == episode.path)
@@ -81,15 +81,15 @@ func closingRecentLibraryPlaybackRefreshesRecentWatchingProgress() async throws 
         let root = URL(fileURLWithPath: "/Media")
         let episode = root.appendingPathComponent("Show/Episode 1.mkv")
         try indexRecentPlaybackVideos([episode], in: database)
-        try app.libraryDatabase!.refreshPresentationAfterIndexedContentChange()
-        try app.libraryDatabase!.upsertLibraryPlaybackHistory(
+        try app.library.libraryDatabase!.refreshPresentationAfterIndexedContentChange()
+        try app.library.libraryDatabase!.upsertLibraryPlaybackHistory(
             videoFile: episode,
             positionMilliseconds: 10_000,
             duration: 100
         )
         app.indexing.selectedFolders = [root]
-        app.refreshRecentWatching()
-        await app.recentWatchingTask?.value
+        app.library.refreshRecentWatching()
+        await app.library.recentWatchingTask?.value
         #expect(app.library.recentWatchingItems.first?.positionMilliseconds == 10_000)
 
         app.ensurePlayerInitialized()
@@ -101,7 +101,7 @@ func closingRecentLibraryPlaybackRefreshesRecentWatchingProgress() async throws 
         await Task.yield()
 
         app.saveCurrentLibraryPlaybackHistoryForPlaybackClose()
-        await app.recentWatchingTask?.value
+        await app.library.recentWatchingTask?.value
 
         #expect(app.library.recentWatchingItems.first?.positionMilliseconds == 42_500)
     }
@@ -114,15 +114,15 @@ func closingNonLibraryPlaybackFlushesPendingLibraryProgress() async throws {
         let root = URL(fileURLWithPath: "/Media")
         let episode = root.appendingPathComponent("Show/Episode 1.mkv")
         try indexRecentPlaybackVideos([episode], in: database)
-        try app.libraryDatabase!.refreshPresentationAfterIndexedContentChange()
-        try app.libraryDatabase!.upsertLibraryPlaybackHistory(
+        try app.library.libraryDatabase!.refreshPresentationAfterIndexedContentChange()
+        try app.library.libraryDatabase!.upsertLibraryPlaybackHistory(
             videoFile: episode,
             positionMilliseconds: 10_000,
             duration: 100
         )
         app.indexing.selectedFolders = [root]
-        app.refreshTestRecentWatching()
-        await app.testRecentWatchingTask?.value
+        app.library.refreshTestRecentWatching()
+        await app.library.testRecentWatchingTask?.value
         #expect(app.library.testRecentWatchingItems.first?.positionMilliseconds == 10_000)
 
         app.ensurePlayerInitialized()
@@ -136,7 +136,7 @@ func closingNonLibraryPlaybackFlushesPendingLibraryProgress() async throws {
         app.saveCurrentLibraryPlaybackHistory()
         app.activePlaybackSource = .search
         app.saveCurrentLibraryPlaybackHistoryForPlaybackClose()
-        await app.testRecentWatchingTask?.value
+        await app.library.testRecentWatchingTask?.value
 
         #expect(app.pendingLibraryPlaybackHistoryPresentationVideoPaths.isEmpty)
         #expect(app.library.testRecentWatchingItems.first?.positionMilliseconds == 42_500)
@@ -150,22 +150,22 @@ func presentingPlaybackCommandPanelPublishesPendingLibraryProgress() async throw
         let root = URL(fileURLWithPath: "/Media")
         let episode = root.appendingPathComponent("Show/Episode 1.mkv")
         try indexRecentPlaybackVideos([episode], in: database)
-        try app.libraryDatabase!.refreshPresentationAfterIndexedContentChange()
-        try app.libraryDatabase!.upsertLibraryPlaybackHistory(
+        try app.library.libraryDatabase!.refreshPresentationAfterIndexedContentChange()
+        try app.library.libraryDatabase!.upsertLibraryPlaybackHistory(
             videoFile: episode,
             positionMilliseconds: 10_000,
             duration: 100
         )
         app.indexing.selectedFolders = [root]
-        app.refreshRecentWatching()
-        app.refreshTestRecentWatching()
-        await app.recentWatchingTask?.value
-        await app.testRecentWatchingTask?.value
+        app.library.refreshRecentWatching()
+        app.library.refreshTestRecentWatching()
+        await app.library.recentWatchingTask?.value
+        await app.library.testRecentWatchingTask?.value
         #expect(app.library.recentWatchingItems.first?.positionMilliseconds == 10_000)
         #expect(app.library.testRecentWatchingItems.first?.positionMilliseconds == 10_000)
 
         let video = try #require(
-            try app.libraryDatabase!.libraryVideos(under: [root]).first
+            try app.library.libraryDatabase!.libraryVideos(under: [root]).first
         )
         app.library.selectedLibraryVideo = video
         app.playback.isPlaybackSurfaceExpanded = true
@@ -180,14 +180,14 @@ func presentingPlaybackCommandPanelPublishesPendingLibraryProgress() async throw
 
         #expect(app.presentPlaybackCommandPanel())
         let history = try #require(
-            try app.libraryDatabase!.libraryPlaybackHistory(forVideoFile: episode)
+            try app.library.libraryDatabase!.libraryPlaybackHistory(forVideoFile: episode)
         )
         #expect(app.pendingLibraryPlaybackHistoryPresentationVideoPaths.isEmpty)
         #expect(history.positionMilliseconds == 42_500)
         #expect(app.libraryResumePositionMilliseconds(for: video) == 42_500)
 
-        await app.recentWatchingTask?.value
-        await app.testRecentWatchingTask?.value
+        await app.library.recentWatchingTask?.value
+        await app.library.testRecentWatchingTask?.value
         #expect(
             app.library.recentWatchingItems.first?.positionMilliseconds
                 == 42_500
@@ -206,8 +206,8 @@ func synchronousPlaybackHistorySaveDrainsPendingWriteAfterSourceChange() async t
         let root = URL(fileURLWithPath: "/Media")
         let episode = root.appendingPathComponent("Show/Episode 1.mkv")
         try indexRecentPlaybackVideos([episode], in: database)
-        try app.libraryDatabase!.refreshPresentationAfterIndexedContentChange()
-        try app.libraryDatabase!.upsertLibraryPlaybackHistory(
+        try app.library.libraryDatabase!.refreshPresentationAfterIndexedContentChange()
+        try app.library.libraryDatabase!.upsertLibraryPlaybackHistory(
             videoFile: episode,
             positionMilliseconds: 10_000,
             duration: 100
@@ -222,7 +222,7 @@ func synchronousPlaybackHistorySaveDrainsPendingWriteAfterSourceChange() async t
         await Task.yield()
 
         let releaseWriter = DispatchSemaphore(value: 0)
-        app.libraryPlaybackHistoryWriter.queue.async {
+        app.library.libraryPlaybackHistoryWriter.queue.async {
             releaseWriter.wait()
         }
         app.saveCurrentLibraryPlaybackHistory()
@@ -235,7 +235,7 @@ func synchronousPlaybackHistorySaveDrainsPendingWriteAfterSourceChange() async t
         app.saveCurrentLibraryPlaybackHistorySynchronously()
 
         let history = try #require(
-            try app.libraryDatabase!.libraryPlaybackHistory(forVideoFile: episode)
+            try app.library.libraryDatabase!.libraryPlaybackHistory(forVideoFile: episode)
         )
         #expect(history.positionMilliseconds == 42_500)
         #expect(
@@ -253,50 +253,50 @@ func markingWatchStateWhileInRecentPanelModeRefreshesImmediately() async throws 
         let root = URL(fileURLWithPath: "/Media")
         let episode = root.appendingPathComponent("Show/Episode 1.mkv")
         try indexRecentPlaybackVideos([episode], in: database)
-        try app.libraryDatabase!.refreshPresentationAfterIndexedContentChange()
-        try app.libraryDatabase!.upsertLibraryPlaybackHistory(
+        try app.library.libraryDatabase!.refreshPresentationAfterIndexedContentChange()
+        try app.library.libraryDatabase!.upsertLibraryPlaybackHistory(
             videoFile: episode,
             positionMilliseconds: 10_000,
             duration: 100
         )
         app.indexing.selectedFolders = [root]
-        app.refreshTestRecentWatching()
-        await app.testRecentWatchingTask?.value
+        app.library.refreshTestRecentWatching()
+        await app.library.testRecentWatchingTask?.value
         #expect(app.library.testRecentWatchingItems.first?.watchState == .watching)
 
         app.activateWorkbenchPanelMode(.recentWatching)
         let video = try #require(
-            try app.libraryDatabase!.libraryVideos(under: [root]).first
+            try app.library.libraryDatabase!.libraryVideos(under: [root]).first
         )
 
         // 1. Mark as finished (watched)
-        app.testRecentWatchingTask = nil
-        app.markLibraryVideo(video, as: .finished)
+        app.library.testRecentWatchingTask = nil
+        app.library.markLibraryVideo(video, as: .finished)
 
         for _ in 0..<30 {
-            if let task = app.testRecentWatchingTask {
+            if let task = app.library.testRecentWatchingTask {
                 await task.value
                 break
             }
             try await Task.sleep(nanoseconds: 10_000_000)
         }
 
-        #expect(!app.recentNeedsReloadAfterIndexedMutation)
+        #expect(!app.library.recentNeedsReloadAfterIndexedMutation)
         #expect(app.library.testRecentWatchingItems.first?.watchState == .finished)
 
         // 2. Mark as unwatched
-        app.testRecentWatchingTask = nil
-        app.markLibraryVideo(video, as: .unwatched)
+        app.library.testRecentWatchingTask = nil
+        app.library.markLibraryVideo(video, as: .unwatched)
 
         for _ in 0..<30 {
-            if let task = app.testRecentWatchingTask {
+            if let task = app.library.testRecentWatchingTask {
                 await task.value
                 break
             }
             try await Task.sleep(nanoseconds: 10_000_000)
         }
 
-        #expect(!app.recentNeedsReloadAfterIndexedMutation)
+        #expect(!app.library.recentNeedsReloadAfterIndexedMutation)
         #expect(app.library.testRecentWatchingItems.first?.watchState == .unwatched)
     }
 }
@@ -309,26 +309,26 @@ func startingPlaybackWhileInRecentPanelModeRefreshesWithoutDeferral() async thro
         let episode1 = root.appendingPathComponent("Show/Episode 1.mkv")
         let episode2 = root.appendingPathComponent("Show/Episode 2.mkv")
         try indexRecentPlaybackVideos([episode1, episode2], in: database)
-        try app.libraryDatabase!.refreshPresentationAfterIndexedContentChange()
-        try app.libraryDatabase!.upsertLibraryPlaybackHistory(
+        try app.library.libraryDatabase!.refreshPresentationAfterIndexedContentChange()
+        try app.library.libraryDatabase!.upsertLibraryPlaybackHistory(
             videoFile: episode1,
             positionMilliseconds: 10_000,
             duration: 100
         )
         app.indexing.selectedFolders = [root]
-        app.refreshTestRecentWatching()
-        await app.testRecentWatchingTask?.value
+        app.library.refreshTestRecentWatching()
+        await app.library.testRecentWatchingTask?.value
         #expect(app.library.testRecentWatchingItems.count == 1)
         #expect(app.library.testRecentWatchingItems.first?.videoPath == episode1.path)
 
         app.activateWorkbenchPanelMode(.recentWatching)
         let video2 = try #require(
-            try app.libraryDatabase!.libraryVideos(under: [root]).first { $0.videoPath == episode2.path }
+            try app.library.libraryDatabase!.libraryVideos(under: [root]).first { $0.videoPath == episode2.path }
         )
         app.recordRecentLibraryWatching(for: video2)
-        await app.testRecentWatchingTask?.value
+        await app.library.testRecentWatchingTask?.value
 
-        #expect(!app.recentNeedsReloadAfterIndexedMutation)
+        #expect(!app.library.recentNeedsReloadAfterIndexedMutation)
         #expect(app.library.testRecentWatchingItems.first?.videoPath == episode2.path)
     }
 }
@@ -341,26 +341,26 @@ func commandPanelRecentVideosRefreshesWhenStatusAlreadyCompleted() async throws 
         let episode1 = root.appendingPathComponent("Show/Episode 1.mkv")
         let episode2 = root.appendingPathComponent("Show/Episode 2.mkv")
         try indexRecentPlaybackVideos([episode1, episode2], in: database)
-        try app.libraryDatabase!.refreshPresentationAfterIndexedContentChange()
-        try app.libraryDatabase!.upsertLibraryPlaybackHistory(
+        try app.library.libraryDatabase!.refreshPresentationAfterIndexedContentChange()
+        try app.library.libraryDatabase!.upsertLibraryPlaybackHistory(
             videoFile: episode1,
             positionMilliseconds: 10_000,
             duration: 100
         )
         app.indexing.selectedFolders = [root]
-        app.refreshTestRecentWatching()
-        await app.testRecentWatchingTask?.value
+        app.library.refreshTestRecentWatching()
+        await app.library.testRecentWatchingTask?.value
         #expect(app.library.testRecentWatchingStatus == .completed)
         #expect(app.library.testRecentWatchingItems.count == 1)
 
         let video1 = try #require(
-            try app.libraryDatabase!.libraryVideos(under: [root]).first { $0.videoPath == episode1.path }
+            try app.library.libraryDatabase!.libraryVideos(under: [root]).first { $0.videoPath == episode1.path }
         )
         app.library.selectedLibraryVideo = video1
         app.playback.isPlaybackSurfaceExpanded = true
 
         // Simulate switching to episode 2 in database
-        try app.libraryDatabase!.upsertLibraryPlaybackHistory(
+        try app.library.libraryDatabase!.upsertLibraryPlaybackHistory(
             videoFile: episode2,
             positionMilliseconds: 20_000,
             duration: 100
@@ -369,7 +369,7 @@ func commandPanelRecentVideosRefreshesWhenStatusAlreadyCompleted() async throws 
         // Open command panel and navigate to recentVideos page
         #expect(app.presentPlaybackCommandPanel())
         #expect(app.presentPlaybackCommandPanelPage(.recentVideos))
-        await app.testRecentWatchingTask?.value
+        await app.library.testRecentWatchingTask?.value
 
         #expect(app.playbackCommandPanelRecentVideos.first?.videoPath == episode2.path)
     }
@@ -382,15 +382,15 @@ func recordingLibraryPlaybackStartWhilePlaybackVisibleDefersPresentationRefreshU
         let root = URL(fileURLWithPath: "/Media")
         let episode = root.appendingPathComponent("Show/Episode 1.mkv")
         try indexRecentPlaybackVideos([episode], in: database)
-        try app.libraryDatabase!.refreshPresentationAfterIndexedContentChange()
+        try app.library.libraryDatabase!.refreshPresentationAfterIndexedContentChange()
         app.indexing.selectedFolders = [root]
-        app.refreshRecentWatching()
-        await app.recentWatchingTask?.value
-        app.recentWatchingTask = nil
+        app.library.refreshRecentWatching()
+        await app.library.recentWatchingTask?.value
+        app.library.recentWatchingTask = nil
         #expect(app.library.recentWatchingItems.isEmpty)
 
         let video = try #require(
-            try app.libraryDatabase!.libraryVideos(under: [root]).first
+            try app.library.libraryDatabase!.libraryVideos(under: [root]).first
         )
         app.library.selectedLibraryVideo = video
         app.playback.isPlaybackSurfaceExpanded = true
@@ -400,11 +400,11 @@ func recordingLibraryPlaybackStartWhilePlaybackVisibleDefersPresentationRefreshU
             existingHistory: nil,
             refreshPresentation: !app.isPlaybackPageVisible
         )
-        #expect(app.recentWatchingTask == nil)
+        #expect(app.library.recentWatchingTask == nil)
         #expect(app.library.recentWatchingItems.isEmpty)
 
         app.flushPendingLibraryPlaybackHistoryPresentations()
-        await app.recentWatchingTask?.value
+        await app.library.recentWatchingTask?.value
 
         #expect(app.library.recentWatchingItems.first?.videoPath == episode.path)
     }

@@ -323,7 +323,7 @@ private struct WorkbenchExcerptTableContent: View {
             LibraryCardContextMenuItem(
                 title: L("excerpt.edit_list"),
                 icon: .pencilSimple,
-                action: { appState.beginEditingExcerptList(summary.list) }
+                action: { excerptStore.presentEditExcerptListEditor(summary.list) }
             ),
             LibraryCardContextMenuItem(
                 title: L("excerpt.delete_list"),

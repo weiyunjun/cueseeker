@@ -5,144 +5,6 @@ import CueSeekerPlayback
 
 @MainActor
 extension AppCoordinator {
-    var libraryCoverDirectory: URL {
-        get { library.libraryCoverDirectory }
-        set { library.libraryCoverDirectory = newValue }
-    }
-
-    var libraryDatabase: LibraryDatabase? {
-        get { library.libraryDatabase }
-        set { library.libraryDatabase = newValue }
-    }
-
-    var indexedContentDatabase: IndexedContentDatabase? {
-        get { library.indexedContentDatabase }
-        set { library.indexedContentDatabase = newValue }
-    }
-
-    var libraryCoverDatabase: LibraryCoverDatabase? {
-        get { library.libraryCoverDatabase }
-        set { library.libraryCoverDatabase = newValue }
-    }
-
-    var libraryUserCoverService: LibraryUserCoverService? {
-        get { library.libraryUserCoverService }
-        set { library.libraryUserCoverService = newValue }
-    }
-
-    var libraryPlaybackHistoryWriter: LibraryPlaybackHistoryWriter {
-        get { library.libraryPlaybackHistoryWriter }
-        set { library.libraryPlaybackHistoryWriter = newValue }
-    }
-
-    var recentNeedsReloadAfterIndexedMutation: Bool {
-        get { library.recentNeedsReloadAfterIndexedMutation }
-        set { library.recentNeedsReloadAfterIndexedMutation = newValue }
-    }
-
-    var libraryNeedsReloadAfterIndexedMutation: Bool {
-        get { library.libraryNeedsReloadAfterIndexedMutation }
-        set { library.libraryNeedsReloadAfterIndexedMutation = newValue }
-    }
-
-    var fileNeedsReloadAfterIndexedMutation: Bool {
-        get { library.fileNeedsReloadAfterIndexedMutation }
-        set { library.fileNeedsReloadAfterIndexedMutation = newValue }
-    }
-
-    var libraryTask: Task<Void, Never>? {
-        get { library.libraryTask }
-        set { library.libraryTask = newValue }
-    }
-
-    var recentWatchingTask: Task<Void, Never>? {
-        get { library.recentWatchingTask }
-        set { library.recentWatchingTask = newValue }
-    }
-
-    var testRecentWatchingTask: Task<Void, Never>? {
-        get { library.testRecentWatchingTask }
-        set { library.testRecentWatchingTask = newValue }
-    }
-
-    var completeLibraryTask: Task<Void, Never>? {
-        get { library.completeLibraryTask }
-        set { library.completeLibraryTask = newValue }
-    }
-
-    var completeLibraryFolderDetailTasks: [String: Task<Void, Never>] {
-        get { library.completeLibraryFolderDetailTasks }
-        set { library.completeLibraryFolderDetailTasks = newValue }
-    }
-
-    var completeLibraryFolderDetailRequestIDs: [String: UUID] {
-        get { library.completeLibraryFolderDetailRequestIDs }
-        set { library.completeLibraryFolderDetailRequestIDs = newValue }
-    }
-
-    var completeLibraryFolderDetailGeneration: UInt64 {
-        get { library.completeLibraryFolderDetailGeneration }
-        set { library.completeLibraryFolderDetailGeneration = newValue }
-    }
-
-    var libraryDisplayRenditionCommitGate: LibraryCoverDisplayRenditionCommitGate {
-        library.libraryDisplayRenditionCommitGate
-    }
-
-    var libraryDisplayRenditionTask: Task<Void, Never>? {
-        get { library.libraryDisplayRenditionTask }
-        set { library.libraryDisplayRenditionTask = newValue }
-    }
-
-    var libraryDisplayRenditionAttemptedScopeKey: String? {
-        get { library.libraryDisplayRenditionAttemptedScopeKey }
-        set { library.libraryDisplayRenditionAttemptedScopeKey = newValue }
-    }
-
-    var libraryDisplayRenditionGeneration: Int {
-        get { library.libraryDisplayRenditionGeneration }
-        set { library.libraryDisplayRenditionGeneration = newValue }
-    }
-
-    var libraryCoverImportTask: Task<Void, Never>? {
-        get { library.libraryCoverImportTask }
-        set { library.libraryCoverImportTask = newValue }
-    }
-
-    var libraryCoverSaveTask: Task<Void, Never>? {
-        get { library.libraryCoverSaveTask }
-        set { library.libraryCoverSaveTask = newValue }
-    }
-
-    var libraryPlaybackHistoryTask: Task<Void, Never>? {
-        get { library.libraryPlaybackHistoryTask }
-        set { library.libraryPlaybackHistoryTask = newValue }
-    }
-
-    func beginChangingLibraryCover(
-        target: LibraryUserCoverTarget,
-        currentCoverPath: String?,
-        currentCoverRevision: String?
-    ) {
-        library.beginChangingLibraryCover(
-            target: target,
-            currentCoverPath: currentCoverPath,
-            currentCoverRevision: currentCoverRevision
-        )
-    }
-
-    func beginChoosingLibraryCover(_ session: LibraryCoverEditingSession) {
-        library.beginChoosingLibraryCover(session)
-    }
-
-    func cancelLibraryCoverEditing() {
-        library.cancelLibraryCoverEditing()
-    }
-
-    func saveLibraryCoverEditing(_ session: LibraryCoverEditingSession) {
-        library.saveLibraryCoverEditing(session)
-    }
-
     func openPreviousLibraryVideo() {
         guard !currentPlaybackItemLeftLibrary else {
             openFirstAvailablePlaybackItem(direction: .previous)
@@ -167,108 +29,18 @@ extension AppCoordinator {
         }
     }
 
-    func refreshLibrary(force: Bool = false) {
-        library.refreshLibrary(force: force)
-    }
-
-    func hydrateLibraryAsync() {
-        library.hydrateLibraryAsync()
-    }
-
-    func hydrateRecentWatchingAsync() {
-        library.hydrateRecentWatchingAsync()
-    }
-
-    func hydrateTestRecentWatchingAsync() {
-        library.hydrateTestRecentWatchingAsync()
-    }
-
-    func hydrateCompleteLibraryAsync() {
-        library.hydrateCompleteLibraryAsync()
-    }
-
-    func ensureLibraryDisplayRenditionsAsync() {
-        library.ensureLibraryDisplayRenditionsAsync()
-    }
-
-    func cancelLibraryDisplayRenditionTask() {
-        library.cancelLibraryDisplayRenditionTask()
-    }
-
-    func refreshRecentWatching(
-        force: Bool = false,
-        preservesExistingSnapshot: Bool = false
-    ) {
-        library.refreshRecentWatching(
-            force: force,
-            preservesExistingSnapshot: preservesExistingSnapshot
-        )
-    }
-
-    func refreshTestRecentWatching(preservesExistingSnapshot: Bool = false) {
-        library.refreshTestRecentWatching(
-            preservesExistingSnapshot: preservesExistingSnapshot
-        )
-    }
-
-    func refreshLoadedTestRecentWatching(
-        force: Bool = false,
-        preservesExistingSnapshot: Bool = false
-    ) {
-        library.refreshLoadedTestRecentWatching(
-            force: force,
-            preservesExistingSnapshot: preservesExistingSnapshot
-        )
-    }
-
     func refreshRecentOnReappearanceIfNeeded() {
-        guard recentNeedsReloadAfterIndexedMutation else {
+        guard library.recentNeedsReloadAfterIndexedMutation else {
             return
         }
-        recentNeedsReloadAfterIndexedMutation = false
-        refreshTestRecentWatching(preservesExistingSnapshot: true)
-        refreshRecentWatching(force: true, preservesExistingSnapshot: true)
-        reloadExcerptListOverview()
-    }
-
-    func refreshCompleteLibrary(
-        force: Bool = false,
-        preservesExistingSnapshot: Bool = false
-    ) {
-        library.refreshCompleteLibrary(
-            force: force,
-            preservesExistingSnapshot: preservesExistingSnapshot
-        )
-    }
-
-    func refreshLibraryOnReappearanceIfNeeded() {
-        library.refreshLibraryOnReappearanceIfNeeded()
-    }
-
-    func completeLibraryFolderDetailFromStore(
-        folderPath: String
-    ) async -> CompleteLibraryFolderDetailPresentation? {
-        await library.completeLibraryFolderDetailFromStore(folderPath: folderPath)
-    }
-
-    func hydrateCompleteLibraryFolderDetailAsync(folderPath: String) {
-        library.hydrateCompleteLibraryFolderDetailAsync(folderPath: folderPath)
-    }
-
-    func invalidateCompleteLibraryFolderDetails() {
-        library.invalidateCompleteLibraryFolderDetails()
-    }
-
-    func prepareLibraryNavigationVideos(_ videos: [CompleteLibraryVideoPresentation]) {
-        library.prepareLibraryNavigationVideos(videos)
-    }
-
-    func prepareRecentLibraryNavigation(for item: RecentLibraryWatchingPresentation) async {
-        await library.prepareRecentLibraryNavigation(for: item)
+        library.recentNeedsReloadAfterIndexedMutation = false
+        library.refreshTestRecentWatching(preservesExistingSnapshot: true)
+        library.refreshRecentWatching(force: true, preservesExistingSnapshot: true)
+        excerpt.reloadListOverview()
     }
 
     func openRecentLibraryWatching(_ item: RecentLibraryWatchingPresentation) async {
-        await prepareRecentLibraryNavigation(for: item)
+        await library.prepareRecentLibraryNavigation(for: item)
         openLibraryVideo(item.libraryVideo, displayTitle: item.displayTitle)
     }
 
@@ -280,69 +52,29 @@ extension AppCoordinator {
         guard let rootURL = indexing.selectedFolders
             .filter({ Self.path(folderPath, isUnder: $0) })
             .max(by: { $0.mediaPath.count < $1.mediaPath.count }),
-            (try? libraryDatabase?.completeLibraryFolderDetail(folderPath: folderPath)) != nil
+            (try? library.libraryDatabase?.completeLibraryFolderDetail(folderPath: folderPath)) != nil
         else {
             toast.show(LibraryToastRequest.folderNotInLibrary)
             return
         }
 
-        refreshFileOnReappearanceIfNeeded()
+        library.refreshFileOnReappearanceIfNeeded()
         let rootPath = rootURL.mediaPath
         let standardizedFolder = Self.normalizedFolderPath(URL.fromMediaPath(folderPath).mediaPath)
         let standardizedRoot = Self.normalizedFolderPath(URL.fromMediaPath(rootPath).mediaPath)
         if standardizedFolder == standardizedRoot {
-            loadFileSubfolders(rootPath: rootPath)
+            library.loadFileSubfolders(rootPath: rootPath)
             navigateWorkbench(
                 to: .fileFolder(rootPath: rootPath),
                 trigger: "view_in_file"
             )
         } else {
-            loadFileObjects(folderPath: folderPath)
+            library.loadFileObjects(folderPath: folderPath)
             navigateWorkbench(
                 to: .fileFiles(rootPath: rootPath, folderPath: folderPath),
                 trigger: "view_in_file"
             )
         }
-    }
-
-    func markLibraryVideo(_ video: LibraryVideo, as state: LibraryWatchState) {
-        library.markLibraryVideo(video, as: state)
-    }
-
-    func markCompleteLibraryFolder(folderPath: String, as state: LibraryWatchState) {
-        library.markCompleteLibraryFolder(folderPath: folderPath, as: state)
-    }
-
-    func refreshLibraryPlaybackHistoryPresentations(
-        affectedVideoPaths: Set<String>
-    ) {
-        library.refreshLibraryPlaybackHistoryPresentations(
-            affectedVideoPaths: affectedVideoPaths
-        )
-    }
-
-    func applyLibraryPresentation(_ snapshot: [LibraryFolderPresentation]) {
-        library.applyLibraryPresentation(snapshot)
-    }
-
-    func applyRecentWatching(_ snapshot: [RecentLibraryWatchingPresentation]) {
-        library.applyRecentWatching(snapshot)
-    }
-
-    func applyTestRecentWatching(_ snapshot: [RecentLibraryWatchingPresentation]) {
-        library.applyTestRecentWatching(snapshot)
-    }
-
-    func applyCompleteLibrary(_ snapshot: [CompleteLibraryFolderSummaryPresentation]) {
-        library.applyCompleteLibrary(snapshot)
-    }
-
-    func removeLibraryPresentation(under folder: URL) {
-        library.removeLibraryPresentation(under: folder)
-    }
-
-    func removeCompleteLibraryPresentation(under folder: URL) {
-        library.removeCompleteLibraryPresentation(under: folder)
     }
 
     func openLibraryVideo(
@@ -443,7 +175,7 @@ extension AppCoordinator {
             positionMilliseconds: existingHistory?.positionMilliseconds ?? 0,
             duration: existingHistory?.duration ?? video.duration
         )
-        libraryPlaybackHistoryWriter.save(snapshot)
+        library.libraryPlaybackHistoryWriter.save(snapshot)
         pendingLibraryPlaybackHistoryPresentationVideoPaths.insert(video.videoPath)
         guard refreshPresentation else {
             return
@@ -542,7 +274,7 @@ extension AppCoordinator {
 
     func saveCurrentLibraryPlaybackHistorySynchronously() {
         if !saveCurrentLibraryPlaybackHistory(waitUntilFinished: true) {
-            libraryPlaybackHistoryWriter.flush()
+            library.libraryPlaybackHistoryWriter.flush()
         }
     }
 
@@ -573,7 +305,7 @@ extension AppCoordinator {
         }
 
         pendingLibraryPlaybackHistoryPresentationVideoPaths.insert(videoPath)
-        libraryPlaybackHistoryWriter.save(snapshot)
+        library.libraryPlaybackHistoryWriter.save(snapshot)
     }
 
     func saveCurrentLibraryPlaybackHistoryForPlaybackClose() {
@@ -584,13 +316,13 @@ extension AppCoordinator {
     }
 
     func flushPendingLibraryPlaybackHistoryPresentations() {
-        libraryPlaybackHistoryWriter.flush()
+        library.libraryPlaybackHistoryWriter.flush()
         let affectedVideoPaths = pendingLibraryPlaybackHistoryPresentationVideoPaths
         guard !affectedVideoPaths.isEmpty else {
             return
         }
         pendingLibraryPlaybackHistoryPresentationVideoPaths = []
-        refreshLibraryPlaybackHistoryPresentations(
+        library.refreshLibraryPlaybackHistoryPresentations(
             affectedVideoPaths: affectedVideoPaths
         )
     }
@@ -624,9 +356,9 @@ extension AppCoordinator {
         pendingLibraryPlaybackHistoryPresentationVideoPaths.insert(videoPath)
 
         if waitUntilFinished {
-            libraryPlaybackHistoryWriter.saveAndWait(snapshot)
+            library.libraryPlaybackHistoryWriter.saveAndWait(snapshot)
         } else {
-            libraryPlaybackHistoryWriter.save(snapshot)
+            library.libraryPlaybackHistoryWriter.save(snapshot)
         }
         return true
     }
@@ -749,7 +481,7 @@ extension AppCoordinator {
         )
         libraryPlaybackCompletedMilestoneVideoPath = videoPath
         pendingLibraryPlaybackHistoryPresentationVideoPaths.insert(videoPath)
-        libraryPlaybackHistoryWriter.save(
+        library.libraryPlaybackHistoryWriter.save(
             LibraryPlaybackHistorySnapshot(
                 videoPath: videoPath,
                 positionMilliseconds: positionMilliseconds,
@@ -760,10 +492,10 @@ extension AppCoordinator {
     }
 
     func libraryPlaybackHistory(for video: LibraryVideo) -> LibraryPlaybackHistory? {
-        guard let database = libraryDatabase else {
+        guard let database = library.libraryDatabase else {
             return nil
         }
-        libraryPlaybackHistoryWriter.flush()
+        library.libraryPlaybackHistoryWriter.flush()
         do {
             return try database.libraryPlaybackHistory(
                 forVideoFile: URL.fromMediaPath(video.videoPath)
@@ -834,8 +566,8 @@ extension AppCoordinator {
         libraryPlaybackFinishMetadata = try? playbackSubtitleDatabase?
             .playbackFinishMetadata(forVideoFile: videoFile)
         libraryPlaybackCompletedMilestoneVideoPath = nil
-        libraryPlaybackHistoryTask?.cancel()
-        libraryPlaybackHistoryTask = Task { [weak self] in
+        library.libraryPlaybackHistoryTask?.cancel()
+        library.libraryPlaybackHistoryTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
                 guard !Task.isCancelled else {
@@ -848,8 +580,8 @@ extension AppCoordinator {
     }
 
     func stopLibraryPlaybackHistoryTracking() {
-        libraryPlaybackHistoryTask?.cancel()
-        libraryPlaybackHistoryTask = nil
+        library.libraryPlaybackHistoryTask?.cancel()
+        library.libraryPlaybackHistoryTask = nil
         libraryPlaybackCompletedMilestoneVideoPath = nil
         libraryPlaybackFinishMetadata = nil
     }

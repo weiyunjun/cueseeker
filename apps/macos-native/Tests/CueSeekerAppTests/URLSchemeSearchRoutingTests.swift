@@ -209,7 +209,7 @@ func urlSchemeDirectPlayUsesFirstResultFromExistingCompleteFirstPage() async thr
     let app = AppCoordinator(userDefaults: userDefaults, databaseURL: databaseURL)
     app.addFolder(fixtureRoot)
     await app.tasks.waitUntilIdle()
-    await app.libraryTask?.value
+    await app.library.libraryTask?.value
     app.settings.urlSchemePlayFirstSearchResultEnabled = true
     let longCueFilter = CueFacetFilter(
         durations: [.fiveSecondsOrMore]

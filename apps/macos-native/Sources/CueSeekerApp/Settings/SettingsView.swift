@@ -56,7 +56,7 @@ struct SettingsView: View {
     @StateObject private var ownedInterfaceLayers = InterfaceLayerRegistry()
 
     private var selectedCategory: SettingsCategory {
-        workbenchAccessibility.selectedSettingsCategory
+        settingsStore.selectedSettingsCategory
     }
 
     private var activeInterfaceLayers: InterfaceLayerRegistry {
@@ -157,23 +157,23 @@ struct SettingsView: View {
             boxSize: WorkbenchControlMetrics.redesignDialogCloseButtonSize,
             action: {
                 let startedAt = DebugInteractionLatencyProbe.now()
-                let previousCategory = workbenchAccessibility.selectedSettingsCategory
-                if workbenchAccessibility.goBackInSettings() {
+                let previousCategory = settingsStore.selectedSettingsCategory
+                if settingsStore.goBackInSettings() {
                     DebugInteractionLatencyProbe.completeImmediateNavigation(
                         domain: "settings",
                         from: "settings_\(previousCategory.rawValue)",
-                        to: "settings_\(workbenchAccessibility.selectedSettingsCategory.rawValue)",
+                        to: "settings_\(settingsStore.selectedSettingsCategory.rawValue)",
                         trigger: "settings_topbar_back",
                         startedAt: startedAt
                     )
                 }
             }
         )
-        .disabled(!workbenchAccessibility.canGoBackInSettings)
+        .disabled(!settingsStore.canGoBackInSettings)
         .workbenchTooltip(
             scenarioID: "topbar.navigation.back",
             surface: .settings,
-            label: workbenchAccessibility.canGoBackInSettings
+            label: settingsStore.canGoBackInSettings
                 ? L("topbar.back")
                 : L("tooltip.topbar.back.disabled")
         )
@@ -189,23 +189,23 @@ struct SettingsView: View {
             boxSize: WorkbenchControlMetrics.redesignDialogCloseButtonSize,
             action: {
                 let startedAt = DebugInteractionLatencyProbe.now()
-                let previousCategory = workbenchAccessibility.selectedSettingsCategory
-                if workbenchAccessibility.goForwardInSettings() {
+                let previousCategory = settingsStore.selectedSettingsCategory
+                if settingsStore.goForwardInSettings() {
                     DebugInteractionLatencyProbe.completeImmediateNavigation(
                         domain: "settings",
                         from: "settings_\(previousCategory.rawValue)",
-                        to: "settings_\(workbenchAccessibility.selectedSettingsCategory.rawValue)",
+                        to: "settings_\(settingsStore.selectedSettingsCategory.rawValue)",
                         trigger: "settings_topbar_forward",
                         startedAt: startedAt
                     )
                 }
             }
         )
-        .disabled(!workbenchAccessibility.canGoForwardInSettings)
+        .disabled(!settingsStore.canGoForwardInSettings)
         .workbenchTooltip(
             scenarioID: "topbar.navigation.forward",
             surface: .settings,
-            label: workbenchAccessibility.canGoForwardInSettings
+            label: settingsStore.canGoForwardInSettings
                 ? L("topbar.forward")
                 : L("tooltip.topbar.forward.disabled")
         )
@@ -221,8 +221,8 @@ struct SettingsView: View {
 
                 Button {
                     let startedAt = DebugInteractionLatencyProbe.now()
-                    let previousCategory = workbenchAccessibility.selectedSettingsCategory
-                    if workbenchAccessibility.navigateSettingsCategory(to: category) {
+                    let previousCategory = settingsStore.selectedSettingsCategory
+                    if settingsStore.navigateSettingsCategory(to: category) {
                         DebugInteractionLatencyProbe.completeImmediateNavigation(
                             domain: "settings",
                             from: "settings_\(previousCategory.rawValue)",

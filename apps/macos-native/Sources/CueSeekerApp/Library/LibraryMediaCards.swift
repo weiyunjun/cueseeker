@@ -162,14 +162,14 @@ struct LibraryCardActionHandlers {
             revealFile: { appState.revealFile(atPath: $0) },
             openFolder: { appState.openFolder(atPath: $0) },
             changeCover: { target, coverPath, coverRevision in
-                appState.beginChangingLibraryCover(
+                appState.library.beginChangingLibraryCover(
                     target: target,
                     currentCoverPath: coverPath,
                     currentCoverRevision: coverRevision
                 )
             },
-            markVideo: { appState.markLibraryVideo($0, as: $1) },
-            markFolder: { appState.markCompleteLibraryFolder(folderPath: $0, as: $1) }
+            markVideo: { appState.library.markLibraryVideo($0, as: $1) },
+            markFolder: { appState.library.markCompleteLibraryFolder(folderPath: $0, as: $1) }
         )
     }
 }

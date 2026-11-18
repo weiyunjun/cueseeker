@@ -527,7 +527,7 @@ struct WorkbenchFileView: View {
                             isEnabled: true,
                             isDestructive: false,
                             action: {
-                                appState.requestRootFolderDetail(for: folder)
+                                library.requestRootFolderDetail(for: folder)
                             }
                         ),
                         FileCardMenuItem(
@@ -568,7 +568,7 @@ struct WorkbenchFileView: View {
                         isCardFocused: accessibility?.isFocused(.fileCard(rootPath)) == true,
                         isActionFocused: accessibility?.isFocused(.fileCardActionButton(rootPath)) == true,
                         onTap: {
-                            appState.hydrateFileSubfoldersAsync(rootPath: rootPath)
+                            library.hydrateFileSubfoldersAsync(rootPath: rootPath)
                             appState.navigateWorkbench(
                                 to: .fileFolder(rootPath: rootPath),
                                 trigger: "file_card_open"
@@ -644,7 +644,7 @@ struct WorkbenchFileView: View {
                                         isEnabled: true,
                                         isDestructive: false,
                                         action: {
-                                            appState.requestSubfolderDetail(for: folder.folderPath)
+                                            library.requestSubfolderDetail(for: folder.folderPath)
                                         }
                                     ),
                                     FileCardMenuItem(
@@ -667,7 +667,7 @@ struct WorkbenchFileView: View {
                                     isCardFocused: accessibility?.isFocused(.fileCard(folder.folderPath)) == true,
                                     isActionFocused: accessibility?.isFocused(.fileCardActionButton(folder.folderPath)) == true,
                                     onTap: {
-                                        appState.hydrateFileObjectsAsync(folderPath: folder.folderPath)
+                                        library.hydrateFileObjectsAsync(folderPath: folder.folderPath)
                                         appState.navigateWorkbench(
                                             to: .fileFiles(rootPath: rootPath, folderPath: folder.folderPath),
                                             trigger: "file_card_open"
@@ -700,7 +700,7 @@ struct WorkbenchFileView: View {
             }
         }
         .task(id: "\(rootPath)|\(library.fileTreeRevision)") {
-            appState.hydrateFileSubfoldersAsync(rootPath: rootPath)
+            library.hydrateFileSubfoldersAsync(rootPath: rootPath)
         }
     }
 
@@ -744,7 +744,7 @@ struct WorkbenchFileView: View {
             }
         }
         .task(id: "\(folderPath)|\(library.fileTreeRevision)") {
-            appState.hydrateFileObjectsAsync(folderPath: folderPath)
+            library.hydrateFileObjectsAsync(folderPath: folderPath)
         }
     }
 
@@ -786,7 +786,7 @@ struct WorkbenchFileView: View {
                                 isEnabled: true,
                                 isDestructive: false,
                                 action: {
-                                    appState.requestVideoDetail(for: object.videoPath)
+                                    library.requestVideoDetail(for: object.videoPath)
                                 }
                             ),
                             FileCardMenuItem(
@@ -836,7 +836,7 @@ struct WorkbenchFileView: View {
                                 isEnabled: true,
                                 isDestructive: false,
                                 action: {
-                                    appState.requestSubtitleDetail(for: subtitle.path)
+                                    library.requestSubtitleDetail(for: subtitle.path)
                                 }
                             ),
                             FileCardMenuItem(

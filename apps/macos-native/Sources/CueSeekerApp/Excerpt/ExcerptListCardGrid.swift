@@ -82,7 +82,7 @@ struct ExcerptListCardGrid: View {
                 isSelected: highlight.isSelected(cardID),
                 isHovered: highlight.isHovered(cardID),
                 onOpen: { onOpen(summary) },
-                onEdit: { appState.beginEditingExcerptList(summary.list) },
+                onEdit: { appState.excerpt.presentEditExcerptListEditor(summary.list) },
                 onDelete: { requestDeletion(of: summary) },
                 openContextMenu: openContextMenu
             )

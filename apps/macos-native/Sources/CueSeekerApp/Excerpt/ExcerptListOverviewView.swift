@@ -97,7 +97,7 @@ struct ExcerptListOverviewView: View {
         .background(WorkbenchRedesignColors.bgSurface)
         .cardHighlightFreeze(highlight)
         .task {
-            appState.loadExcerptListOverviewIfNeeded()
+            excerptStore.loadListOverviewIfNeeded()
         }
         .onAppear {
             appState.refreshExcerptOnReappearanceIfNeeded()

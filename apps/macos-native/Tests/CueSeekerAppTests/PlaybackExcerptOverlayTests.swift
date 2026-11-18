@@ -37,7 +37,7 @@ func sharedExcerptPipelineAppliesLivePrimaryCueSearchBeforePlaybackProjection() 
         timestamp: 2_000
     )
     app.reloadExcerptTableRows()
-    await app.excerptTableRowsTask?.value
+    await app.excerpt.tableRowsTask?.value
 
     #expect(
         (0..<app.excerpt.tableRowStore.snapshot.totalRowCount)
@@ -97,12 +97,12 @@ func sharedExcerptFacetSelectionRestoresAndProjectsWithoutDatabaseReload() async
         timestamp: 2_000,
         durationMilliseconds: 4_000
     )
-    let listID = try #require(try app.excerptDatabase?.firstExcerptListID())
+    let listID = try #require(try app.excerpt.database?.firstExcerptListID())
     let persistedFilter = CueFacetFilter(durations: [.underOneSecond])
     app.settings.setExcerptFacetFilter(persistedFilter, forListID: listID)
 
     app.openExcerptList(id: listID)
-    await app.excerptTableRowsTask?.value
+    await app.excerpt.tableRowsTask?.value
 
     let initialSnapshotID = app.excerpt.tableResultSnapshotID
     #expect(app.excerpt.tableFacetFilter == persistedFilter)
@@ -121,7 +121,7 @@ func sharedExcerptFacetSelectionRestoresAndProjectsWithoutDatabaseReload() async
 
     app.updateExcerptFacetFilter(CueFacetFilter())
 
-    #expect(app.excerptTableRowsTask == nil)
+    #expect(app.excerpt.tableRowsTask == nil)
     #expect(app.excerpt.tableResultSnapshotID != initialSnapshotID)
     #expect(app.residentExcerptTableProjection(
         searchText: app.excerpt.tableSearchDraft,
@@ -136,7 +136,7 @@ func sharedExcerptFacetSelectionRestoresAndProjectsWithoutDatabaseReload() async
 
     app.updateExcerptFacetFilter(CueFacetFilter(languages: [.unknown]))
 
-    #expect(app.excerptTableRowsTask == nil)
+    #expect(app.excerpt.tableRowsTask == nil)
     #expect(app.excerpt.tableResultRowCount == 2)
     #expect(app.excerpt.tableRowStore.snapshot.totalRowCount == 2)
     #expect(Set(app.excerpt.playbackTableResultExcerptIDs ?? []) == [

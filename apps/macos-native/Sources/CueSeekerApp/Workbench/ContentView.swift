@@ -283,11 +283,11 @@ private struct ContentDialogLayerHost: View {
                 LibraryEditCoverDialog(
                     session: session,
                     onChooseImage: {
-                        appState.beginChoosingLibraryCover(session)
+                        libraryStore.beginChoosingLibraryCover(session)
                     },
-                    onCancel: appState.cancelLibraryCoverEditing,
+                    onCancel: libraryStore.cancelLibraryCoverEditing,
                     onSave: {
-                        appState.saveLibraryCoverEditing(session)
+                        libraryStore.saveLibraryCoverEditing(session)
                     }
                 )
                 .environment(\.workbenchDialogID, .editCover)
@@ -298,15 +298,15 @@ private struct ContentDialogLayerHost: View {
                 ExcerptListEditorDialog(
                     session: session,
                     onChooseImage: {
-                        appState.beginChoosingExcerptListCover(session)
+                        excerptStore.beginChoosingExcerptListCover(session)
                     },
                     onValidate: {
-                        appState.validateExcerptListEditor(session)
+                        excerptStore.validateExcerptListEditor(session)
                     },
                     onSave: {
                         appState.saveExcerptListEditor(session)
                     },
-                    onClose: appState.closeExcerptListEditor
+                    onClose: excerptStore.closeExcerptListEditor
                 )
                 .environment(\.workbenchDialogID, .excerptListEditor)
                 .workbenchDialog()
@@ -334,7 +334,7 @@ private struct ContentDialogLayerHost: View {
                 WorkbenchFileDetailDialog(
                     session: session,
                     menuGate: appState.interfaceLayers.menuGate,
-                    onClose: appState.closeFileDetailDialog
+                    onClose: libraryStore.closeFileDetailDialog
                 )
                 .environment(\.workbenchDialogID, .fileDetail)
                 .workbenchDialog()
@@ -830,7 +830,7 @@ private struct AppSidebar: View {
         // earliest place the overview is loaded, and the Excerpt table's
         // move-to-list destinations read it without loading it themselves.
         .task {
-            appState.loadExcerptListOverviewIfNeeded()
+            appState.excerpt.loadListOverviewIfNeeded()
         }
     }
 }

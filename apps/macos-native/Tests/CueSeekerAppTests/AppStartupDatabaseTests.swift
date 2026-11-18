@@ -43,7 +43,7 @@ func appStartupDoesNotRunDatabaseMaintenanceWhenIdle() async throws {
     let app = AppCoordinator(userDefaults: userDefaults, databaseURL: databaseURL)
 
     #expect(app.startupDatabaseTask == nil)
-    #expect(app.libraryDisplayRenditionTask == nil)
+    #expect(app.library.libraryDisplayRenditionTask == nil)
     #expect(try #require(app.search.database).searchResultCount("startup") == 1)
     #expect(app.indexing.databaseStorageStats == nil)
 }
@@ -88,7 +88,7 @@ func explicitIndexFolderKeepsSearchAndLibraryReady() async throws {
 
     app.addFolder(fixtureRoot)
     await app.tasks.waitUntilIdle()
-    await app.libraryTask?.value
+    await app.library.libraryTask?.value
     await app.databaseStorageStatsTask?.value
 
     let page = try #require(app.search.database).searchVisiblePage(
@@ -208,19 +208,19 @@ func libraryRouteBackfillsLegacyDisplayCoverWithoutStartupMaintenance() async th
     _ = NSApplication.shared
     let app = AppCoordinator(userDefaults: userDefaults, databaseURL: databaseURL)
     #expect(app.startupDatabaseTask == nil)
-    #expect(app.libraryDisplayRenditionTask == nil)
+    #expect(app.library.libraryDisplayRenditionTask == nil)
     #expect(
-        try app.libraryCoverDatabase?.libraryVideoCover(forVideoFileID: candidate.videoFileID)?
+        try app.library.libraryCoverDatabase?.libraryVideoCover(forVideoFileID: candidate.videoFileID)?
             .displayCoverPath == nil
     )
 
-    app.hydrateTestRecentWatchingAsync()
-    let backfillTask = try #require(app.libraryDisplayRenditionTask)
+    app.library.hydrateTestRecentWatchingAsync()
+    let backfillTask = try #require(app.library.libraryDisplayRenditionTask)
     await backfillTask.value
-    await app.testRecentWatchingTask?.value
+    await app.library.testRecentWatchingTask?.value
 
     let storedCover = try #require(
-        try app.libraryCoverDatabase?.libraryVideoCover(forVideoFileID: candidate.videoFileID)
+        try app.library.libraryCoverDatabase?.libraryVideoCover(forVideoFileID: candidate.videoFileID)
     )
     let displayPath = try #require(storedCover.displayCoverPath)
     #expect(storedCover.displayProfileVersion == LibraryCoverDisplayProfileVersion.current)
@@ -228,9 +228,9 @@ func libraryRouteBackfillsLegacyDisplayCoverWithoutStartupMaintenance() async th
     #expect(try Data(contentsOf: masterURL) == masterDataBefore)
     #expect(app.library.testRecentWatchingItems.first?.coverPath == displayPath)
     #expect(app.tasks.current.isEmpty)
-    #expect(app.libraryDisplayRenditionAttemptedScopeKey != nil)
+    #expect(app.library.libraryDisplayRenditionAttemptedScopeKey != nil)
     #expect(
-        try app.libraryCoverDatabase?.libraryVideoCover(
+        try app.library.libraryCoverDatabase?.libraryVideoCover(
             forVideoFileID: missingMasterCandidate.videoFileID
         )?.displayCoverPath == nil
     )
@@ -238,9 +238,9 @@ func libraryRouteBackfillsLegacyDisplayCoverWithoutStartupMaintenance() async th
     let displayModificationDate = try #require(
         try FileManager.default.attributesOfItem(atPath: displayPath)[.modificationDate] as? Date
     )
-    app.hydrateTestRecentWatchingAsync()
-    #expect(app.libraryDisplayRenditionTask == nil)
-    await app.testRecentWatchingTask?.value
+    app.library.hydrateTestRecentWatchingAsync()
+    #expect(app.library.libraryDisplayRenditionTask == nil)
+    await app.library.testRecentWatchingTask?.value
     #expect(
         try FileManager.default.attributesOfItem(atPath: displayPath)[.modificationDate] as? Date
             == displayModificationDate

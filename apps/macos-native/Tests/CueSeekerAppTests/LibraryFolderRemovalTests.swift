@@ -183,16 +183,16 @@ func libraryFolderRemovalKeepsUnavailableExcerptAndClearsCanonicalCueContent() a
         databaseURL: fixture.databaseURL
     )
     app.reloadExcerptTableRows()
-    await app.excerptTableRowsTask?.value
+    await app.excerpt.tableRowsTask?.value
     #expect(app.excerpt.residentRelations.map(\.cueID) == [cueID])
     #expect(app.excerpt.tableRowStore.snapshot.totalRowCount == 1)
     #expect(app.cueContent.content(for: cueID) != nil)
 
     app.removeFolder(fixture.folder)
     await app.tasks.waitUntilIdle()
-    #expect(app.excerptNeedsReloadAfterIndexedContentMutation == true)
+    #expect(app.excerpt.needsReloadAfterIndexedContentMutation == true)
     app.refreshExcerptOnReappearanceIfNeeded()
-    await app.excerptTableRowsTask?.value
+    await app.excerpt.tableRowsTask?.value
 
     #expect(app.excerpt.residentRelations.map(\.cueID) == [cueID])
     #expect(app.excerpt.tableRowStore.snapshot.totalRowCount == 1)
@@ -548,10 +548,10 @@ func addingOrRemovingEmptyFolderDoesNotMarkDeferredPageRefreshes() async throws 
 
     #expect(app.indexing.selectedFolders.contains(emptyFolder))
     #expect(app.search.pendingReappearanceRefreshMode == .none)
-    #expect(app.recentNeedsReloadAfterIndexedMutation == false)
-    #expect(app.libraryNeedsReloadAfterIndexedMutation == false)
-    #expect(app.excerptNeedsReloadAfterIndexedContentMutation == false)
-    #expect(app.fileNeedsReloadAfterIndexedMutation == false)
+    #expect(app.library.recentNeedsReloadAfterIndexedMutation == false)
+    #expect(app.library.libraryNeedsReloadAfterIndexedMutation == false)
+    #expect(app.excerpt.needsReloadAfterIndexedContentMutation == false)
+    #expect(app.library.fileNeedsReloadAfterIndexedMutation == false)
 
     // Remove the empty folder while staying on mediaFolder's File Level 2
     app.removeFolder(emptyFolder)
@@ -559,10 +559,10 @@ func addingOrRemovingEmptyFolderDoesNotMarkDeferredPageRefreshes() async throws 
 
     #expect(!app.indexing.selectedFolders.contains(emptyFolder))
     #expect(app.search.pendingReappearanceRefreshMode == .none)
-    #expect(app.recentNeedsReloadAfterIndexedMutation == false)
-    #expect(app.libraryNeedsReloadAfterIndexedMutation == false)
-    #expect(app.excerptNeedsReloadAfterIndexedContentMutation == false)
-    #expect(app.fileNeedsReloadAfterIndexedMutation == false)
+    #expect(app.library.recentNeedsReloadAfterIndexedMutation == false)
+    #expect(app.library.libraryNeedsReloadAfterIndexedMutation == false)
+    #expect(app.excerpt.needsReloadAfterIndexedContentMutation == false)
+    #expect(app.library.fileNeedsReloadAfterIndexedMutation == false)
     #expect(app.heldWorkbenchRoute == nil)
 
     // Add the empty folder again, navigate into emptyFolder's File Level 2, and remove it
@@ -643,7 +643,7 @@ func renameUpdatesFileSearchLibraryRecentAndExcerptInPlaceWithoutRerunningSearch
     let app = AppCoordinator(userDefaults: userDefaults, databaseURL: databaseURL)
     await app.startupDatabaseTask?.value
     app.reloadExcerptTableRows()
-    await app.excerptTableRowsTask?.value
+    await app.excerpt.tableRowsTask?.value
     app.submitSearch("masquerade")
     await app.search.searchTask?.value
     app.search.activateResidentSearchTableProjection()

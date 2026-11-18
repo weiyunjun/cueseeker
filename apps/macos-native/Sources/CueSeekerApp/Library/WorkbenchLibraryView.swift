@@ -84,19 +84,19 @@ struct WorkbenchLibraryView: View {
             highlight.reset()
         }
         .task {
-            appState.hydrateCompleteLibraryAsync()
-            appState.hydrateTestRecentWatchingAsync()
+            library.hydrateCompleteLibraryAsync()
+            library.hydrateTestRecentWatchingAsync()
         }
         .task(id: folderDetailTaskID) {
             guard let folderPath = selectedFolder?.folderPath else {
                 return
             }
-            appState.hydrateCompleteLibraryFolderDetailAsync(
+            library.hydrateCompleteLibraryFolderDetailAsync(
                 folderPath: folderPath
             )
         }
         .onAppear {
-            appState.refreshLibraryOnReappearanceIfNeeded()
+            library.refreshLibraryOnReappearanceIfNeeded()
         }
     }
 
@@ -286,7 +286,7 @@ struct WorkbenchLibraryView: View {
                     highlight: highlight,
                     emptyMinHeight: episodesEmptyMinHeight,
                     onOpen: { video in
-                        appState.prepareLibraryNavigationVideos(folderDetail.videos)
+                        library.prepareLibraryNavigationVideos(folderDetail.videos)
                         appState.openLibraryVideo(
                             video.libraryVideo,
                             displayTitle: video.displayTitle
@@ -401,7 +401,7 @@ struct WorkbenchLibraryView: View {
         guard let firstVideo = detail.videos.first else {
             return
         }
-        appState.prepareLibraryNavigationVideos(detail.videos)
+        library.prepareLibraryNavigationVideos(detail.videos)
         appState.openLibraryVideo(
             firstVideo.libraryVideo,
             displayTitle: firstVideo.displayTitle

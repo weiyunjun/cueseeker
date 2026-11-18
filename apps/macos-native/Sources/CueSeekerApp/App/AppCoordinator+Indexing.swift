@@ -437,13 +437,13 @@ extension AppCoordinator {
                 if !hadHeldCommandPanelPageBeforeAddition {
                     playback.clearCommandPanelHeldEmptyRecentPage()
                 }
-                libraryNeedsReloadAfterIndexedMutation = false
-                recentNeedsReloadAfterIndexedMutation = false
-                refreshLibrary()
-                refreshRecentWatching(force: true)
-                refreshTestRecentWatching()
-                refreshCompleteLibrary(force: true)
-                reloadExcerptListOverview()
+                library.libraryNeedsReloadAfterIndexedMutation = false
+                library.recentNeedsReloadAfterIndexedMutation = false
+                library.refreshLibrary()
+                library.refreshRecentWatching(force: true)
+                library.refreshTestRecentWatching()
+                library.refreshCompleteLibrary(force: true)
+                excerpt.reloadListOverview()
                 if workbenchLayout.currentRoute == .search,
                    !search.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     refreshCurrentSearch(clearExistingResults: true)
@@ -574,7 +574,7 @@ extension AppCoordinator {
             return
         }
 
-        prepareExcerptForIndexedContentMutation(under: [folder])
+        excerpt.prepareForIndexedContentMutation(under: [folder])
         if remainingRoots.isEmpty {
             holdActiveNoFolderWorkbenchSurfaceBeforeLastFolderRemoval()
         }
@@ -584,18 +584,18 @@ extension AppCoordinator {
         clearSearchAndPlaybackState(under: folder)
         reconcilePlaybackAfterIndexedContentChange()
         indexing.folderRemovalStatus = .idle
-        reloadExcerptAfterIndexedContentMutation()
+        excerpt.markReloadNeededAfterIndexedContentMutation()
         search.completeIndexedCueDataMutation(
             searchMutationToken,
             refreshMode: .pruneRemovedItems
         )
         indexing.removedFolderNotice = folder
-        refreshLibrary()
-        refreshRecentWatching()
-        refreshLoadedTestRecentWatching()
-        refreshCompleteLibrary()
+        library.refreshLibrary()
+        library.refreshRecentWatching()
+        library.refreshLoadedTestRecentWatching()
+        library.refreshCompleteLibrary()
         refreshDatabaseStorageStats()
-        invalidateFileTreeCache()
+        library.invalidateFileTreeCache()
     }
 
     /// Indexes the folders one after another and answers how many subtitle
@@ -617,8 +617,8 @@ extension AppCoordinator {
 
         let context = await MainActor.run { () -> IndexRunContext? in
             guard let database = coordinator.indexingDatabase,
-                  let libraryDatabase = coordinator.libraryDatabase,
-                  let coverDatabase = coordinator.libraryCoverDatabase
+                  let libraryDatabase = coordinator.library.libraryDatabase,
+                  let coverDatabase = coordinator.library.libraryCoverDatabase
             else {
                 coordinator.indexing.indexingStatus = .failed(
                     firstFolder,
@@ -638,9 +638,9 @@ extension AppCoordinator {
                 database: database,
                 libraryDatabase: libraryDatabase,
                 coverDatabase: coverDatabase,
-                coverDirectory: coordinator.libraryCoverDirectory,
+                coverDirectory: coordinator.library.libraryCoverDirectory,
                 displayRenditionCommitToken:
-                    coordinator.libraryDisplayRenditionCommitGate.beginGeneration(),
+                    coordinator.library.libraryDisplayRenditionCommitGate.beginGeneration(),
                 remoteRouter: coordinator.remoteRouter
             )
         }
@@ -839,10 +839,10 @@ extension AppCoordinator {
                 : result.affectedFolderPaths.map {
                     URL.fromMediaPath($0)
                 }
-            prepareExcerptForIndexedContentMutation(
+            excerpt.prepareForIndexedContentMutation(
                 under: affectedFolders
             )
-            reloadExcerptAfterIndexedContentMutation()
+            excerpt.markReloadNeededAfterIndexedContentMutation()
         }
 
         guard result.hasIndexedContentChanges else {
@@ -860,22 +860,22 @@ extension AppCoordinator {
             refreshMode: .rerunSearch
         )
         holdActiveWorkbenchRouteBeforeContentMutation()
-        refreshLibrary()
-        refreshRecentWatching()
-        refreshLoadedTestRecentWatching()
-        refreshCompleteLibrary()
+        library.refreshLibrary()
+        library.refreshRecentWatching()
+        library.refreshLoadedTestRecentWatching()
+        library.refreshCompleteLibrary()
         refreshDatabaseStorageStats()
-        invalidateFileTreeCache()
+        library.invalidateFileTreeCache()
     }
 
     private func refreshLibraryAfterAuxiliaryDataMutation() {
         invalidateCachedVideoPlaybackMetadata()
         holdActiveWorkbenchRouteBeforeContentMutation()
-        refreshLibrary()
-        refreshRecentWatching()
-        refreshLoadedTestRecentWatching()
-        refreshCompleteLibrary()
-        invalidateFileTreeCache()
+        library.refreshLibrary()
+        library.refreshRecentWatching()
+        library.refreshLoadedTestRecentWatching()
+        library.refreshCompleteLibrary()
+        library.invalidateFileTreeCache()
     }
 
     func holdActiveWorkbenchRouteBeforeContentMutation() {
@@ -1082,16 +1082,16 @@ extension AppCoordinator {
     }
 
     func cancelDatabaseReadTasksBeforeIndexing() {
-        cancelLibraryDisplayRenditionTask()
+        library.cancelLibraryDisplayRenditionTask()
         cancelStartupDatabaseTask()
-        libraryTask?.cancel()
-        libraryTask = nil
-        recentWatchingTask?.cancel()
-        recentWatchingTask = nil
-        testRecentWatchingTask?.cancel()
-        testRecentWatchingTask = nil
-        completeLibraryTask?.cancel()
-        completeLibraryTask = nil
+        library.libraryTask?.cancel()
+        library.libraryTask = nil
+        library.recentWatchingTask?.cancel()
+        library.recentWatchingTask = nil
+        library.testRecentWatchingTask?.cancel()
+        library.testRecentWatchingTask = nil
+        library.completeLibraryTask?.cancel()
+        library.completeLibraryTask = nil
 
         if case .loading = library.libraryStatus {
             library.libraryStatus = library.libraryVideos.isEmpty ? .idle : .completed

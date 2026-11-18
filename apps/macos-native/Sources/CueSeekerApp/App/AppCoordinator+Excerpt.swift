@@ -13,70 +13,7 @@ enum ExcerptSaveReport {
 
 @MainActor
 extension AppCoordinator {
-    // MARK: - Forwarding Store Properties
-
-    var excerptDatabase: ExcerptDatabase? {
-        excerpt.database
-    }
-
-    var excerptListCoverStorage: ExcerptListCoverStorage {
-        excerpt.coverStorage
-    }
-
-    var excerptNeedsReloadAfterIndexedContentMutation: Bool {
-        get { excerpt.needsReloadAfterIndexedContentMutation }
-        set { excerpt.needsReloadAfterIndexedContentMutation = newValue }
-    }
-
-    var pendingExcerptContentRemovalFolders: [URL] {
-        get { excerpt.pendingContentRemovalFolders }
-        set { excerpt.pendingContentRemovalFolders = newValue }
-    }
-
-    var excerptListCoverImportTask: Task<Void, Never>? {
-        get { excerpt.listCoverImportTask }
-        set { excerpt.listCoverImportTask = newValue }
-    }
-
-    var excerptListSaveTask: Task<Void, Never>? {
-        get { excerpt.listSaveTask }
-        set { excerpt.listSaveTask = newValue }
-    }
-
-    var excerptListOverviewTask: Task<Void, Never>? {
-        get { excerpt.listOverviewTask }
-        set { excerpt.listOverviewTask = newValue }
-    }
-
-    var excerptTableRowsTask: Task<Void, Never>? {
-        get { excerpt.tableRowsTask }
-        set { excerpt.tableRowsTask = newValue }
-    }
-
-    var excerptMutationTask: Task<Void, Never>? {
-        get { excerpt.mutationTask }
-        set { excerpt.mutationTask = newValue }
-    }
-
-    var excerptPlaybackNavigationScopeIDs: [Int64]? {
-        get { excerpt.playbackNavigationScopeIDs }
-        set { excerpt.playbackNavigationScopeIDs = newValue }
-    }
-
-    var excerptPlaybackNavigationSnapshot: (currentID: Int64, previousID: Int64?, nextID: Int64?)? {
-        get { excerpt.playbackNavigationSnapshot }
-        set { excerpt.playbackNavigationSnapshot = newValue }
-    }
-
     // MARK: - List Overview & Route Navigation
-
-    func loadExcerptListOverviewIfNeeded() {
-        excerpt.loadListOverviewIfNeeded()
-    }
-
-    func reloadExcerptListOverview() {
-        excerpt.reloadListOverview()
-    }
 
     func openExcerptList(id: Int64) {
         navigateWorkbench(
@@ -90,10 +27,6 @@ extension AppCoordinator {
             to: .excerpt,
             trigger: "excerpt_back_to_overview"
         )
-    }
-
-    func openRecentExcerpt(_ summary: ExcerptListSummary) {
-        openExcerptListPlayback(summary)
     }
 
     func openExcerptListPlayback(_ summary: ExcerptListSummary) {
@@ -134,7 +67,7 @@ extension AppCoordinator {
         )
     }
 
-    // MARK: - Excerpt List Editor Forwarding
+    // MARK: - Excerpt List Editor Orchestration
 
     func beginCreatingExcerptList(
         pendingTransfer: ExcerptListEditorPendingTransfer? = nil
@@ -154,22 +87,6 @@ extension AppCoordinator {
                 self?.toast.show(TableToastRequest.cueNotInLibrary(count: count))
             }
         )
-    }
-
-    func beginEditingExcerptList(_ list: ExcerptList) {
-        excerpt.presentEditExcerptListEditor(list)
-    }
-
-    func closeExcerptListEditor() {
-        excerpt.closeExcerptListEditor()
-    }
-
-    func validateExcerptListEditor(_ session: ExcerptListEditorSession) {
-        excerpt.validateExcerptListEditor(session)
-    }
-
-    func beginChoosingExcerptListCover(_ session: ExcerptListEditorSession) {
-        excerpt.beginChoosingExcerptListCover(session)
     }
 
     func saveExcerptListEditor(_ session: ExcerptListEditorSession) {
@@ -203,7 +120,7 @@ extension AppCoordinator {
         return deleted
     }
 
-    // MARK: - Table Rows, Projection & Refresh Forwarding
+    // MARK: - Table Rows, Projection & Refresh Orchestration
 
     func loadExcerptTableRowsIfNeeded() {
         excerpt.loadTableRowsIfNeeded(
@@ -225,14 +142,6 @@ extension AppCoordinator {
         )
     }
 
-    func prepareExcerptForIndexedContentMutation(under folders: [URL]) {
-        excerpt.prepareForIndexedContentMutation(under: folders)
-    }
-
-    func reloadExcerptAfterIndexedContentMutation() {
-        excerpt.markReloadNeededAfterIndexedContentMutation()
-    }
-
     func refreshExcerptOnReappearanceIfNeeded() {
         excerpt.refreshOnReappearanceIfNeeded(
             settings: settings,
@@ -241,25 +150,8 @@ extension AppCoordinator {
                 self?.refreshExcerptPlaybackPlaylistSource()
             },
             onRefreshRecentWatching: { [weak self] in
-                self?.refreshRecentWatching()
+                self?.library.refreshRecentWatching()
             }
-        )
-    }
-
-    func refreshExcerptForLibraryWatchStateChange() {
-        excerpt.refreshForLibraryWatchStateChange(
-            settings: settings,
-            normalizeFacetFilter: search.normalizedFacetFilter,
-            onProjectionApplied: { [weak self] in
-                self?.refreshExcerptPlaybackPlaylistSource()
-            }
-        )
-    }
-
-    func applyRenameToExcerpt(_ steps: [LibraryRenameStep]) {
-        excerpt.applyCompletedRename(
-            steps,
-            normalizeFacetFilter: search.normalizedFacetFilter
         )
     }
 
@@ -272,7 +164,7 @@ extension AppCoordinator {
                 self?.refreshExcerptPlaybackPlaylistSource()
             },
             onRefreshRecentWatching: { [weak self] in
-                self?.refreshRecentWatching()
+                self?.library.refreshRecentWatching()
             }
         )
     }
@@ -286,7 +178,7 @@ extension AppCoordinator {
                 self?.refreshExcerptPlaybackPlaylistSource()
             },
             onRefreshRecentWatching: { [weak self] in
-                self?.refreshRecentWatching()
+                self?.library.refreshRecentWatching()
             }
         )
     }
@@ -300,7 +192,7 @@ extension AppCoordinator {
                 self?.refreshExcerptPlaybackPlaylistSource()
             },
             onRefreshRecentWatching: { [weak self] in
-                self?.refreshRecentWatching()
+                self?.library.refreshRecentWatching()
             }
         )
     }
@@ -572,7 +464,7 @@ extension AppCoordinator {
         if let selectedID = excerpt.selectedExcerpt?.id,
            removedIDs.contains(selectedID) {
             excerpt.selectedExcerpt = nil
-            excerptPlaybackNavigationSnapshot = nil
+            excerpt.playbackNavigationSnapshot = nil
             clearPlaybackChromeSnapshot()
         } else if let selectedExcerpt = excerpt.selectedExcerpt {
             _ = refreshExcerptPlaybackNavigationSnapshot(for: selectedExcerpt)
@@ -631,10 +523,10 @@ extension AppCoordinator {
 
         let keepsExistingPlaylistSnapshot = resolvedPlaylistScope.map { scope in
             playback.playlistSource?.origin == .excerpt(scope: scope)
-                && excerptPlaybackNavigationScopeIDs != nil
+                && self.excerpt.playbackNavigationScopeIDs != nil
         } ?? false
         if !keepsExistingPlaylistSnapshot {
-            excerptPlaybackNavigationScopeIDs = validScopeIDs
+            self.excerpt.playbackNavigationScopeIDs = validScopeIDs
         }
         installExcerptPlaybackPlaylistSource(scope: resolvedPlaylistScope)
         let resolvedPlaylistOrdinal: Int?
@@ -652,7 +544,7 @@ extension AppCoordinator {
                 playback.clearPlaylistPosition()
             }
         } else {
-            excerptPlaybackNavigationSnapshot = (
+            self.excerpt.playbackNavigationSnapshot = (
                 currentID: excerpt.id,
                 previousID: nil,
                 nextID: nil
@@ -807,7 +699,7 @@ extension AppCoordinator {
             }
 
             playback.playbackViewModel?.bindPendingPresentation(to: generation)
-            recordRecentExcerptPlayback(for: excerpt)
+            self.excerpt.recordRecentExcerptPlayback(for: excerpt)
             return true
         } catch {
             handlePlaybackOpenFailure(
@@ -819,28 +711,24 @@ extension AppCoordinator {
         }
     }
 
-    func recordRecentExcerptPlayback(for item: Excerpt) {
-        excerpt.recordRecentExcerptPlayback(for: item)
-    }
-
     var canOpenPreviousExcerpt: Bool {
         guard activePlaybackSource == .excerpt,
               let selectedExcerpt = excerpt.selectedExcerpt,
-              excerptPlaybackNavigationSnapshot?.currentID == selectedExcerpt.id
+              excerpt.playbackNavigationSnapshot?.currentID == selectedExcerpt.id
         else {
             return false
         }
-        return excerptPlaybackNavigationSnapshot?.previousID != nil
+        return excerpt.playbackNavigationSnapshot?.previousID != nil
     }
 
     var canOpenNextExcerpt: Bool {
         guard activePlaybackSource == .excerpt,
               let selectedExcerpt = excerpt.selectedExcerpt,
-              excerptPlaybackNavigationSnapshot?.currentID == selectedExcerpt.id
+              excerpt.playbackNavigationSnapshot?.currentID == selectedExcerpt.id
         else {
             return false
         }
-        return excerptPlaybackNavigationSnapshot?.nextID != nil
+        return excerpt.playbackNavigationSnapshot?.nextID != nil
     }
 
     func openPreviousExcerpt() {
@@ -860,7 +748,7 @@ extension AppCoordinator {
             }
             openExcerpt(
                 target,
-                navigationScopeIDs: excerptPlaybackNavigationScopeIDs,
+                navigationScopeIDs: excerpt.playbackNavigationScopeIDs,
                 playlistScope: activeExcerptPlaybackPlaylistScope,
                 playlistSelectedOrdinal: targetOrdinal
             )
@@ -884,7 +772,7 @@ extension AppCoordinator {
             }
             openExcerpt(
                 target,
-                navigationScopeIDs: excerptPlaybackNavigationScopeIDs,
+                navigationScopeIDs: excerpt.playbackNavigationScopeIDs,
                 playlistScope: activeExcerptPlaybackPlaylistScope,
                 playlistSelectedOrdinal: targetOrdinal
             )
@@ -903,7 +791,7 @@ extension AppCoordinator {
     private func excerptPlaybackNavigationTarget(direction: ExcerptNavigationDirection) -> Excerpt? {
         guard activePlaybackSource == .excerpt,
               let selectedExcerpt = excerpt.selectedExcerpt,
-              let snapshot = excerptPlaybackNavigationSnapshot,
+              let snapshot = excerpt.playbackNavigationSnapshot,
               snapshot.currentID == selectedExcerpt.id
         else {
             return nil
@@ -916,7 +804,7 @@ extension AppCoordinator {
         case .next:
             targetID = snapshot.nextID
         }
-        return targetID.flatMap(excerpt(withID:))
+        return targetID.flatMap { excerpt.excerpt(withID: $0) }
     }
 
     func refreshExcerptPlaybackNavigationSnapshot(
@@ -928,9 +816,5 @@ extension AppCoordinator {
             preferredOrdinal: preferredOrdinal,
             playlistSource: playback.playlistSource
         )
-    }
-
-    func excerpt(withID id: Int64) -> Excerpt? {
-        excerpt.excerpt(withID: id)
     }
 }

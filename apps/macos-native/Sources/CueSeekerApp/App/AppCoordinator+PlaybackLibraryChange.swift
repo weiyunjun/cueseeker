@@ -81,7 +81,7 @@ extension AppCoordinator {
             )
             realignCueAutoStopPosition()
             if source.kind == .excerpt {
-                excerptPlaybackNavigationScopeIDs = keptItems.compactMap {
+                excerpt.playbackNavigationScopeIDs = keptItems.compactMap {
                     guard case .excerpt(let item) = $0.target else {
                         return nil
                     }
@@ -124,7 +124,7 @@ extension AppCoordinator {
                 direction: direction,
                 hasResult: true
             )
-            prepareLibraryNavigationVideos(detail.videos)
+            library.prepareLibraryNavigationVideos(detail.videos)
             openLibraryVideo(first.libraryVideo, displayTitle: first.displayTitle)
             return
         }
@@ -174,7 +174,7 @@ extension AppCoordinator {
             }
             openExcerpt(
                 target,
-                navigationScopeIDs: excerptPlaybackNavigationScopeIDs,
+                navigationScopeIDs: excerpt.playbackNavigationScopeIDs,
                 playlistScope: scope,
                 playlistSelectedOrdinal: item.ordinal
             )
@@ -220,7 +220,7 @@ extension AppCoordinator {
     /// the video playing.
     func isPlaybackSubtitleInLibrary(_ source: SubtitleFocusSourceIdentity) -> Bool {
         guard let subtitleFileID = source.subtitleFileID,
-              let subtitles = try? libraryDatabase?.videoSubtitles(
+              let subtitles = try? library.libraryDatabase?.videoSubtitles(
                   forVideoFile: URL.fromMediaPath(source.videoPath)
               )
         else {
@@ -285,7 +285,7 @@ extension AppCoordinator {
         guard !excerptIDs.isEmpty else {
             return []
         }
-        return (try? excerptDatabase?.validExcerptIDs(among: excerptIDs)) ?? []
+        return (try? excerpt.database?.validExcerptIDs(among: excerptIDs)) ?? []
     }
 
     /// The Library Playlist a video belongs to, its folder, as the database
@@ -293,7 +293,7 @@ extension AppCoordinator {
     private func libraryFolderDetailInLibrary(
         for video: LibraryVideo
     ) -> CompleteLibraryFolderDetailPresentation? {
-        try? libraryDatabase?.completeLibraryFolderDetail(
+        try? library.libraryDatabase?.completeLibraryFolderDetail(
             folderPath: URL.fromMediaPath(video.videoPath)
                 .deletingLastPathComponent()
                 .mediaPath

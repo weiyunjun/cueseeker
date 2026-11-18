@@ -234,7 +234,7 @@ func nextFromALibraryVideoTheLibraryDroppedGoesToTheFirstVideoOfItsFolder() asyn
             .refreshPresentationAfterIndexedContentChange()
         let media = URL(fileURLWithPath: "/Media")
         app.indexing.appendFolder(media)
-        let videos = try #require(app.libraryDatabase).libraryVideos(under: [media])
+        let videos = try #require(app.library.libraryDatabase).libraryVideos(under: [media])
         let videoA = try #require(videos.first { $0.videoPath == "/Media/A.mkv" })
         let videoB = try #require(videos.first { $0.videoPath == "/Media/B.mkv" })
         app.library.libraryVideos = videos
@@ -438,7 +438,7 @@ func aHeldLibraryPlaylistKeepsTheFolderItShowed() async throws {
         }
         try LibraryDatabase(path: database.path)
             .refreshPresentationAfterIndexedContentChange()
-        let libraryDatabase = try #require(app.libraryDatabase)
+        let libraryDatabase = try #require(app.library.libraryDatabase)
         let detail = try #require(
             try libraryDatabase.completeLibraryFolderDetail(folderPath: "/Media")
         )
@@ -463,7 +463,7 @@ func libraryOverlayOpenedAfterFolderLeavesDatabaseShowsPlaylistEmptyHintAndDoesN
         try indexLibraryChangeVideo("A", in: database)
         try LibraryDatabase(path: database.path)
             .refreshPresentationAfterIndexedContentChange()
-        let libraryDatabase = try #require(app.libraryDatabase)
+        let libraryDatabase = try #require(app.library.libraryDatabase)
         let detail = try #require(
             try libraryDatabase.completeLibraryFolderDetail(folderPath: "/Media")
         )
@@ -483,7 +483,7 @@ func libraryOverlayOpenedAfterFolderLeavesDatabaseShowsPlaylistEmptyHintAndDoesN
             )
         )
         app.reconcilePlaybackAfterIndexedContentChange()
-        app.removeCompleteLibraryPresentation(under: URL(fileURLWithPath: "/Media"))
+        app.library.removeCompleteLibraryPresentation(under: URL(fileURLWithPath: "/Media"))
 
         #expect(app.currentPlaybackItemLeftLibrary)
 
@@ -491,7 +491,7 @@ func libraryOverlayOpenedAfterFolderLeavesDatabaseShowsPlaylistEmptyHintAndDoesN
         let session = try #require(app.playback.subtitleFocusSession)
         #expect(session.selectModule(.playlist))
         let libraryStore = try #require(session.libraryStore)
-        await app.completeLibraryFolderDetailTasks["/Media"]?.value
+        await app.library.completeLibraryFolderDetailTasks["/Media"]?.value
 
         #expect(libraryStore.detail == nil)
         #expect(libraryStore.detailStatus != .loading)
@@ -589,7 +589,7 @@ func aRecentExcerptListWithNothingLeftInTheLibrarySaysSoAndStaysOpen() async thr
     try await withLibraryChangeApp { app, database in
         app.ensurePlayerInitialized()
         _ = try playLibraryChangeSearch(["A", "B"], selecting: 1, app: app, database: database)
-        let excerptDatabase = try #require(app.excerptDatabase)
+        let excerptDatabase = try #require(app.excerpt.database)
         let list = try excerptDatabase.createExcerptList(name: "Favorites")
         let selection = try #require(
             try PlaybackSubtitleDatabase(path: database.path).cueTextSelection(
@@ -651,7 +651,7 @@ func exitingPlaybackOfVideoThatLeftLibraryDoesNotSaveHistoryOrPolluteDatabase() 
             .refreshPresentationAfterIndexedContentChange()
         let media = URL(fileURLWithPath: "/Media")
         app.indexing.appendFolder(media)
-        let videos = try #require(app.libraryDatabase).libraryVideos(under: [media])
+        let videos = try #require(app.library.libraryDatabase).libraryVideos(under: [media])
         let videoA = try #require(videos.first { $0.videoPath == "/Media/A.mkv" })
         app.library.libraryVideos = videos
         app.openLibraryVideo(videoA)
@@ -680,19 +680,19 @@ func exitingPlaybackOfVideoThatLeftLibraryDoesNotSaveHistoryOrPolluteDatabase() 
 
         // User exits playback.
         app.stopPlayback()
-        app.libraryPlaybackHistoryWriter.flush()
+        app.library.libraryPlaybackHistoryWriter.flush()
 
         // Verify that database does not retain history or orphan records.
         let videoURL = URL(fileURLWithPath: videoA.videoPath)
-        #expect(try app.libraryDatabase?.libraryPlaybackHistory(forVideoFile: videoURL) == nil)
+        #expect(try app.library.libraryDatabase?.libraryPlaybackHistory(forVideoFile: videoURL) == nil)
 
         // Re-adding the folder should initialize the video with 0 progress and unwatched status.
         try indexLibraryChangeVideo("A", in: database)
         try LibraryDatabase(path: database.path)
             .refreshPresentationAfterIndexedContentChange()
-        let readdedVideos = try #require(app.libraryDatabase).libraryVideos(under: [media])
+        let readdedVideos = try #require(app.library.libraryDatabase).libraryVideos(under: [media])
         let readdedVideoA = try #require(readdedVideos.first { $0.videoPath == "/Media/A.mkv" })
-        #expect(try app.libraryDatabase?.libraryPlaybackHistory(forVideoFile: videoURL) == nil)
+        #expect(try app.library.libraryDatabase?.libraryPlaybackHistory(forVideoFile: videoURL) == nil)
         #expect(app.libraryResumePositionMilliseconds(for: readdedVideoA) == 0)
         let detail = try #require(
             try LibraryDatabase(path: database.path)

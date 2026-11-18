@@ -26,7 +26,7 @@ func selectedTextCopyUsesRequiredToast() throws {
 @Test
 func normalPlaybackQToggleSubtitlesWhileSAndCDoNothing() throws {
     try withNormalPlaybackApp { app, database in
-        let excerptDatabase = try #require(app.excerptDatabase)
+        let excerptDatabase = try #require(app.excerpt.database)
         let viewModel = try #require(app.playback.playbackViewModel)
 
         #expect(viewModel.areSubtitlesVisible)

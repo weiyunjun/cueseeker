@@ -105,15 +105,18 @@ extension AppCoordinator {
         settings.rewriteFacetFilterFolderPaths(plan.steps)
         search.applyRename(plan.steps, databaseURL: databaseURL)
         settings.searchFacetFilter = search.searchFacetFilter
-        applyRenameToExcerpt(plan.steps)
+        excerpt.applyCompletedRename(
+            plan.steps,
+            normalizeFacetFilter: search.normalizedFacetFilter
+        )
 
-        invalidateFileTreeCache(force: true)
+        library.invalidateFileTreeCache(force: true)
         switch workbenchLayout.currentRoute {
         case .fileFolder(let rootPath):
-            loadFileSubfolders(rootPath: rootPath)
+            library.loadFileSubfolders(rootPath: rootPath)
         case .fileFiles(let rootPath, let folderPath):
-            loadFileSubfolders(rootPath: rootPath)
-            loadFileObjects(folderPath: folderPath)
+            library.loadFileSubfolders(rootPath: rootPath)
+            library.loadFileObjects(folderPath: folderPath)
         default:
             break
         }
@@ -123,16 +126,16 @@ extension AppCoordinator {
         var updatedRecentWatching = false
         var updatedTestRecentWatching = false
         var updatedCompleteLibrary = false
-        if let libraryDatabase {
+        if let libraryDatabase = library.libraryDatabase {
             if let snapshot = try? libraryDatabase.libraryPresentation(under: folders) {
-                libraryTask?.cancel()
-                applyLibraryPresentation(snapshot)
+                library.libraryTask?.cancel()
+                library.applyLibraryPresentation(snapshot)
                 library.libraryStatus = .completed
                 updatedLibrary = true
             }
             if let snapshot = try? libraryDatabase.recentLibraryWatching(under: folders) {
-                recentWatchingTask?.cancel()
-                applyRecentWatching(snapshot)
+                library.recentWatchingTask?.cancel()
+                library.applyRecentWatching(snapshot)
                 library.recentWatchingStatus = .completed
                 updatedRecentWatching = true
             }
@@ -142,29 +145,29 @@ extension AppCoordinator {
                    limit: Int.max,
                    includesNeverPlayed: true
                ) {
-                testRecentWatchingTask?.cancel()
-                applyTestRecentWatching(snapshot)
+                library.testRecentWatchingTask?.cancel()
+                library.applyTestRecentWatching(snapshot)
                 library.testRecentWatchingStatus = .completed
                 updatedTestRecentWatching = true
             }
             if let snapshot = try? libraryDatabase.completeLibraryFolderSummaries(under: folders) {
-                completeLibraryTask?.cancel()
-                applyCompleteLibrary(snapshot)
+                library.completeLibraryTask?.cancel()
+                library.applyCompleteLibrary(snapshot)
                 library.completeLibraryStatus = .completed
                 updatedCompleteLibrary = true
             }
         }
         if !updatedLibrary {
-            refreshLibrary(force: true)
+            library.refreshLibrary(force: true)
         }
         if !updatedRecentWatching {
-            refreshRecentWatching(force: true)
+            library.refreshRecentWatching(force: true)
         }
         if !updatedTestRecentWatching {
-            refreshLoadedTestRecentWatching(force: true)
+            library.refreshLoadedTestRecentWatching(force: true)
         }
         if !updatedCompleteLibrary {
-            refreshCompleteLibrary(force: true)
+            library.refreshCompleteLibrary(force: true)
         }
     }
 }

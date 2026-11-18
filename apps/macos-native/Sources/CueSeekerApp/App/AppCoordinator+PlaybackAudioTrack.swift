@@ -30,7 +30,7 @@ extension AppCoordinator {
            cached.hasLoadedCodecAndAudioTrack {
             return (cached.codec, cached.defaultAudioTrackIndex, cached.expectedVideoSize)
         }
-        let openMetadata = libraryDatabase?.videoPlaybackOpenMetadata(forVideoPath: videoPath)
+        let openMetadata = library.libraryDatabase?.videoPlaybackOpenMetadata(forVideoPath: videoPath)
         let codec = openMetadata?.codec
         let expectedVideoSize: CGSize?
         if let width = openMetadata?.videoWidth,
@@ -42,7 +42,7 @@ extension AppCoordinator {
             expectedVideoSize = nil
         }
         let defaultAudioTrackIndex = recordedAudioTracks(forVideoPath: videoPath)?.defaultIndex ?? 0
-        if libraryDatabase != nil {
+        if library.libraryDatabase != nil {
             var entry = cachedVideoPlaybackMetadataByMediaPath[mediaPath]
                 ?? CachedVideoPlaybackMetadata(
                     codec: codec,
@@ -67,10 +67,10 @@ extension AppCoordinator {
            cached.hasLoadedStoredDisplayTitle {
             return cached.storedDisplayTitle
         }
-        let storedDisplayTitle = (try? libraryDatabase?.displayTitle(
+        let storedDisplayTitle = (try? library.libraryDatabase?.displayTitle(
             forVideoFile: URL.fromMediaPath(videoPath)
         ))?.trimmingCharacters(in: .whitespacesAndNewlines)
-        if libraryDatabase != nil {
+        if library.libraryDatabase != nil {
             var entry = cachedVideoPlaybackMetadataByMediaPath[mediaPath]
                 ?? CachedVideoPlaybackMetadata(
                     codec: nil,
@@ -187,7 +187,7 @@ extension AppCoordinator {
     }
 
     private func recordedAudioTracks(forVideoPath videoPath: String) -> VideoAudioTracks? {
-        guard let database = libraryDatabase else {
+        guard let database = library.libraryDatabase else {
             return nil
         }
         do {

@@ -618,8 +618,8 @@ final class AppCoordinator: ObservableObject {
         library.panelModeProvider = { [workbenchLayout] in
             workbenchLayout.panelMode
         }
-        library.hasHeldWorkbenchRouteProvider = { [weak self] in
-            self?.heldWorkbenchRoute != nil
+        library.heldWorkbenchRouteProvider = { [weak self] in
+            self?.heldWorkbenchRoute
         }
         library.isIndexingBusyProvider = { [indexing] in
             indexing.indexingStatus.isIndexing
@@ -627,7 +627,30 @@ final class AppCoordinator: ObservableObject {
                 || indexing.databaseMaintenanceStatus.isCompacting
         }
         library.onWatchStateChanged = { [weak self] in
-            self?.refreshExcerptForLibraryWatchStateChange()
+            guard let self else { return }
+            self.excerpt.refreshForLibraryWatchStateChange(
+                settings: self.settings,
+                normalizeFacetFilter: self.search.normalizedFacetFilter,
+                onProjectionApplied: { [weak self] in
+                    self?.refreshExcerptPlaybackPlaylistSource()
+                }
+            )
+        }
+        library.onWillPresentFileDetailDialog = { [weak self] in
+            self?.interfaceLayers.setOpen(.dialog, true)
+        }
+        library.onDidUpdateFileDetailDialog = { [weak self] isOpen in
+            guard let self else { return }
+            if isOpen {
+                self.reconcileWorkbenchAccessibilityFocus()
+                self.reconcileDialogAccessibilityFocus()
+            } else {
+                self.reconcileDialogAccessibilityFocus()
+                self.reconcileWorkbenchAccessibilityFocus()
+            }
+        }
+        settings.onCategorySwitchCleanup = { [weak workbenchAccessibility] in
+            workbenchAccessibility?.unfocusAllSettingsTextInputs()
         }
         search.externalRetainedCueIDsProvider = { [weak self] in
             self?.externalRetainedCueIDsForSearchReclamation() ?? []
@@ -760,8 +783,8 @@ final class AppCoordinator: ObservableObject {
                 guard let source,
                       case .excerpt = source.origin
                 else {
-                    self.excerptPlaybackNavigationScopeIDs = nil
-                    self.excerptPlaybackNavigationSnapshot = nil
+                    self.excerpt.playbackNavigationScopeIDs = nil
+                    self.excerpt.playbackNavigationSnapshot = nil
                     return
                 }
             }
@@ -1061,13 +1084,13 @@ final class AppCoordinator: ObservableObject {
                 excerpt.overviewSearchDraft = ""
             }
             refreshExcerptOnReappearanceIfNeeded()
-            loadExcerptListOverviewIfNeeded()
+            excerpt.loadListOverviewIfNeeded()
         case .excerptList(let id):
             guard !isWorkbenchRouteUnknown(route) else {
                 return
             }
             let listTitle = excerpt.listOverview.lists.first(where: { $0.id == id })?.list.name
-                ?? (try? excerptDatabase?.excerptList(id: id))?.name
+                ?? (try? excerpt.database?.excerptList(id: id))?.name
                 ?? ""
             ExcerptOpenPerformanceTracker.beginOpen(listID: id, title: listTitle)
             refreshExcerptOnReappearanceIfNeeded()
@@ -1083,9 +1106,9 @@ final class AppCoordinator: ObservableObject {
             refreshExcerptOnReappearanceIfNeeded()
             refreshRecentOnReappearanceIfNeeded()
         case .library:
-            refreshLibraryOnReappearanceIfNeeded()
+            library.refreshLibraryOnReappearanceIfNeeded()
         case .file, .fileFolder, .fileFiles:
-            refreshFileOnReappearanceIfNeeded()
+            library.refreshFileOnReappearanceIfNeeded()
         case .search:
             refreshSearchOnReappearanceIfNeeded()
         case .libraryFolder:
@@ -1133,8 +1156,8 @@ final class AppCoordinator: ObservableObject {
 
 
     func clearSearchAndPlaybackState(under folder: URL) {
-        removeLibraryPresentation(under: folder)
-        removeCompleteLibraryPresentation(under: folder)
+        library.removeLibraryPresentation(under: folder)
+        library.removeCompleteLibraryPresentation(under: folder)
         // What plays keeps playing, also once its video has left the library.
     }
 
@@ -1143,7 +1166,7 @@ final class AppCoordinator: ObservableObject {
     /// database row cannot be read counts as gone.
     func libraryHasLost(videoPath: String) -> Bool {
         guard indexing.selectedFolders.contains(where: { Self.path(videoPath, isUnder: $0) }),
-              let subtitles = try? libraryDatabase?.videoSubtitles(
+              let subtitles = try? library.libraryDatabase?.videoSubtitles(
                 forVideoFile: URL.fromMediaPath(videoPath)
               )
         else {
@@ -1310,12 +1333,12 @@ final class AppCoordinator: ObservableObject {
         if excerpt.listOverview.lists.isEmpty, !excerpt.overviewSearchDraft.isEmpty {
             excerpt.overviewSearchDraft = ""
         }
-        libraryNeedsReloadAfterIndexedMutation = false
-        refreshCompleteLibrary(force: true)
-        recentNeedsReloadAfterIndexedMutation = false
-        refreshTestRecentWatching()
-        refreshRecentWatching(force: true)
-        reloadExcerptListOverview()
+        library.libraryNeedsReloadAfterIndexedMutation = false
+        library.refreshCompleteLibrary(force: true)
+        library.recentNeedsReloadAfterIndexedMutation = false
+        library.refreshTestRecentWatching()
+        library.refreshRecentWatching(force: true)
+        excerpt.reloadListOverview()
         reconcileWorkbenchAccessibilityFocus()
     }
 }

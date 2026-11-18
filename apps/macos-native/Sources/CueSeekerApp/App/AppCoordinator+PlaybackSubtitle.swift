@@ -126,7 +126,7 @@ extension AppCoordinator {
     }
 
     private func recordedSubtitles(forVideoPath videoPath: String) -> VideoSubtitles? {
-        guard let database = libraryDatabase else {
+        guard let database = library.libraryDatabase else {
             return nil
         }
         do {

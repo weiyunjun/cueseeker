@@ -1166,7 +1166,7 @@ extension LibraryStore {
     }
 
     func removeLibraryPresentation(under folder: URL) {
-        if panelModeProvider() == .testLibrary || hasHeldWorkbenchRouteProvider() {
+        if panelModeProvider() == .testLibrary || heldWorkbenchRouteProvider() != nil {
             libraryNeedsReloadAfterIndexedMutation = true
             return
         }
@@ -1183,7 +1183,7 @@ extension LibraryStore {
     }
 
     func removeCompleteLibraryPresentation(under folder: URL) {
-        if panelModeProvider() == .testLibrary || hasHeldWorkbenchRouteProvider() {
+        if panelModeProvider() == .testLibrary || heldWorkbenchRouteProvider() != nil {
             libraryNeedsReloadAfterIndexedMutation = true
             return
         }
@@ -1193,5 +1193,368 @@ extension LibraryStore {
             !AppCoordinator.pathMatchesPrefixes(group.folderPath, prefixes: prefixes)
         }
         completeLibraryRevision += 1
+    }
+
+    // MARK: - File Tree On-Demand Loading & Invalidation
+
+    /// Loads subfolders and root-level direct content objects under a specific root folder on demand.
+    func loadFileSubfolders(rootPath: String) {
+        let standardized = URL.fromMediaPath(rootPath).mediaPath
+        guard let database = indexedContentDatabase else {
+            fileSubfolderStatusByRootPath[standardized] = .failed(L("status.database_not_initialized"))
+            return
+        }
+        if fileSubfoldersByRootPath[standardized] == nil {
+            let rootURL = URL.fromMediaPath(standardized)
+            do {
+                let subfolders = try database.subfolders(under: rootURL)
+                fileSubfoldersByRootPath[standardized] = subfolders
+                fileSubfolderStatusByRootPath[standardized] = .completed
+            } catch {
+                fileSubfoldersByRootPath[standardized] = []
+                fileSubfolderStatusByRootPath[standardized] = .failed(AppCoordinator.errorMessage(for: error))
+            }
+        }
+        loadFileObjects(folderPath: standardized)
+    }
+
+    /// Loads objects (videos and subtitles) in a specific folder on demand.
+    func loadFileObjects(folderPath: String) {
+        let standardized = URL.fromMediaPath(folderPath).mediaPath
+        guard let database = indexedContentDatabase else {
+            fileObjectStatusByFolderPath[standardized] = .failed(L("status.database_not_initialized"))
+            return
+        }
+        guard fileObjectsByFolderPath[standardized] == nil else {
+            return
+        }
+
+        do {
+            let objects = try database.objects(in: standardized)
+            fileObjectsByFolderPath[standardized] = objects
+            fileObjectStatusByFolderPath[standardized] = .completed
+        } catch {
+            fileObjectsByFolderPath[standardized] = []
+            fileObjectStatusByFolderPath[standardized] = .failed(AppCoordinator.errorMessage(for: error))
+        }
+    }
+
+    /// Hydrates subfolders under a specific root folder on demand off the main thread when not yet cached.
+    func hydrateFileSubfoldersAsync(rootPath: String) {
+        let standardized = URL.fromMediaPath(rootPath).mediaPath
+        guard let database = indexedContentDatabase else {
+            fileSubfolderStatusByRootPath[standardized] = .failed(L("status.database_not_initialized"))
+            return
+        }
+
+        let hasSubfoldersCached = fileSubfoldersByRootPath[standardized] != nil
+            || fileSubfoldersByRootPath[rootPath] != nil
+        let hasObjectsCached = fileObjectsByFolderPath[standardized] != nil
+            || fileObjectsByFolderPath[rootPath] != nil
+
+        if hasSubfoldersCached {
+            if !hasObjectsCached {
+                hydrateFileObjectsAsync(folderPath: standardized)
+            }
+            return
+        }
+
+        guard fileSubfolderTasks[standardized] == nil else {
+            return
+        }
+
+        let revision = fileTreeRevision
+        fileSubfolderStatusByRootPath[standardized] = .loading
+        if !hasObjectsCached {
+            fileObjectStatusByFolderPath[standardized] = .loading
+        }
+
+        let rootURL = URL.fromMediaPath(standardized)
+        fileSubfolderTasks[standardized] = Task { [weak self] in
+            guard let self else { return }
+            defer {
+                if self.fileTreeRevision == revision {
+                    self.fileSubfolderTasks[standardized] = nil
+                }
+            }
+
+            do {
+                let (subfolders, directObjects) = try await AppCoordinator.runCancellableDetached(priority: .userInitiated) {
+                    let loadedSubfolders = try database.subfolders(under: rootURL)
+                    let loadedObjects = try database.objects(in: standardized)
+                    return (loadedSubfolders, loadedObjects)
+                }
+                guard !Task.isCancelled, self.fileTreeRevision == revision else {
+                    return
+                }
+                self.fileSubfoldersByRootPath[standardized] = subfolders
+                self.fileSubfolderStatusByRootPath[standardized] = .completed
+                self.fileObjectsByFolderPath[standardized] = directObjects
+                self.fileObjectStatusByFolderPath[standardized] = .completed
+            } catch is CancellationError {
+                return
+            } catch {
+                guard !Task.isCancelled, self.fileTreeRevision == revision else {
+                    return
+                }
+                let message = AppCoordinator.errorMessage(for: error)
+                self.fileSubfoldersByRootPath[standardized] = []
+                self.fileSubfolderStatusByRootPath[standardized] = .failed(message)
+                self.fileObjectsByFolderPath[standardized] = []
+                self.fileObjectStatusByFolderPath[standardized] = .failed(message)
+            }
+        }
+    }
+
+    /// Hydrates objects (videos and subtitles) in a specific folder on demand off the main thread when not yet cached.
+    func hydrateFileObjectsAsync(folderPath: String) {
+        let standardized = URL.fromMediaPath(folderPath).mediaPath
+        guard let database = indexedContentDatabase else {
+            fileObjectStatusByFolderPath[standardized] = .failed(L("status.database_not_initialized"))
+            return
+        }
+        guard fileObjectsByFolderPath[standardized] == nil,
+              fileObjectsByFolderPath[folderPath] == nil,
+              fileObjectTasks[standardized] == nil
+        else {
+            return
+        }
+
+        let revision = fileTreeRevision
+        fileObjectStatusByFolderPath[standardized] = .loading
+        fileObjectTasks[standardized] = Task { [weak self] in
+            guard let self else { return }
+            defer {
+                if self.fileTreeRevision == revision {
+                    self.fileObjectTasks[standardized] = nil
+                }
+            }
+
+            do {
+                let objects = try await AppCoordinator.runCancellableDetached(priority: .userInitiated) {
+                    try database.objects(in: standardized)
+                }
+                guard !Task.isCancelled, self.fileTreeRevision == revision else {
+                    return
+                }
+                self.fileObjectsByFolderPath[standardized] = objects
+                self.fileObjectStatusByFolderPath[standardized] = .completed
+            } catch is CancellationError {
+                return
+            } catch {
+                guard !Task.isCancelled, self.fileTreeRevision == revision else {
+                    return
+                }
+                self.fileObjectsByFolderPath[standardized] = []
+                self.fileObjectStatusByFolderPath[standardized] = .failed(AppCoordinator.errorMessage(for: error))
+            }
+        }
+    }
+
+    /// Invalidates on-demand file subfolders and objects caches when library data mutates.
+    func invalidateFileTreeCache(force: Bool = false) {
+        if !force, let held = heldWorkbenchRouteProvider() {
+            switch held {
+            case .fileFolder, .fileFiles:
+                fileNeedsReloadAfterIndexedMutation = true
+                return
+            default:
+                break
+            }
+        }
+        for task in fileSubfolderTasks.values {
+            task.cancel()
+        }
+        fileSubfolderTasks.removeAll(keepingCapacity: false)
+        for task in fileObjectTasks.values {
+            task.cancel()
+        }
+        fileObjectTasks.removeAll(keepingCapacity: false)
+        fileSubfoldersByRootPath.removeAll(keepingCapacity: false)
+        fileObjectsByFolderPath.removeAll(keepingCapacity: false)
+        fileSubfolderStatusByRootPath.removeAll(keepingCapacity: false)
+        fileObjectStatusByFolderPath.removeAll(keepingCapacity: false)
+        fileTreeRevision += 1
+    }
+
+    func refreshFileOnReappearanceIfNeeded() {
+        guard fileNeedsReloadAfterIndexedMutation else {
+            return
+        }
+        fileNeedsReloadAfterIndexedMutation = false
+        invalidateFileTreeCache(force: true)
+    }
+
+    // MARK: - File Detail Dialog
+
+    func requestRootFolderDetail(for folder: URL) {
+        let startedAt = DebugInteractionLatencyProbe.now()
+        let folderPath = folder.isRemoteMediaURL
+            ? folder.mediaPath
+            : MediaFolderPathMatching.normalizedFolderPath(folder.path)
+        let name = IndexingStore.displayName(for: folder)
+        requestFolderDetail(
+            path: folderPath,
+            name: name,
+            isRootFolder: true,
+            logKind: "root_folder",
+            dialogID: "file_detail_root_folder",
+            startedAt: startedAt
+        )
+    }
+
+    func requestSubfolderDetail(for folderPath: String) {
+        let startedAt = DebugInteractionLatencyProbe.now()
+        let standardizedPath = folderPath.isRemoteMediaPath
+            ? URL.fromMediaPath(folderPath).standardizedMediaURL.mediaPath
+            : MediaFolderPathMatching.normalizedFolderPath(folderPath)
+        let name = folderPath.isRemoteMediaPath
+            ? URL.fromMediaPath(standardizedPath).lastPathComponent
+            : (standardizedPath as NSString).lastPathComponent
+        requestFolderDetail(
+            path: standardizedPath,
+            name: name,
+            isRootFolder: false,
+            logKind: "subfolder",
+            dialogID: "file_detail_subfolder",
+            startedAt: startedAt
+        )
+    }
+
+    private func requestFolderDetail(
+        path: String,
+        name: String,
+        isRootFolder: Bool,
+        logKind: String,
+        dialogID: String,
+        startedAt: UInt64
+    ) {
+        AppLogger.shared.info(
+            .library,
+            "File detail opened",
+            fields: [("kind", logKind), ("name", name)]
+        )
+        let info = (try? libraryDatabase?.fileDetailFolderInfo(
+            for: path,
+            name: name,
+            isRootFolder: isRootFolder
+        )) ?? FileDetailFolderInfo(
+            path: path,
+            name: name,
+            isRootFolder: isRootFolder,
+            folderCount: 0,
+            videoCount: 0,
+            subtitleCount: 0,
+            addedAt: nil,
+            updatedAt: nil
+        )
+        presentFileDetailDialog(
+            FileDetailDialogSession(kind: .folder(info)),
+            dialogID: dialogID,
+            startedAt: startedAt
+        )
+    }
+
+    func requestVideoDetail(for videoPath: String) {
+        let startedAt = DebugInteractionLatencyProbe.now()
+        AppLogger.shared.info(
+            .library,
+            "File detail opened",
+            fields: [("kind", "video"), ("file", URL.fromMediaPath(videoPath).lastPathComponent)]
+        )
+        let session: FileDetailDialogSession
+        if let libraryDatabase,
+           let items = try? libraryDatabase.fileDetailPairedItems(forVideoPath: videoPath),
+           !items.isEmpty {
+            let initialIndex = items.firstIndex(where: { $0.isVideo && $0.path == videoPath }) ?? 0
+            session = FileDetailDialogSession(
+                pairedItems: items,
+                initialSelectedIndex: initialIndex
+            )
+        } else {
+            let url = URL.fromMediaPath(videoPath)
+            let info = FileDetailVideoInfo(
+                path: videoPath,
+                name: url.lastPathComponent,
+                fileSize: 0,
+                duration: nil,
+                videoWidth: nil,
+                videoHeight: nil,
+                frameRate: nil,
+                videoCodec: nil,
+                videoBitDepth: nil,
+                videoPixelFormat: nil,
+                audioTracks: [],
+                subtitles: [],
+                createdAt: nil,
+                modifiedAt: nil
+            )
+            session = FileDetailDialogSession(kind: .video(info))
+        }
+        presentFileDetailDialog(
+            session,
+            dialogID: "file_detail_video",
+            startedAt: startedAt
+        )
+    }
+
+    func requestSubtitleDetail(for subtitlePath: String) {
+        let startedAt = DebugInteractionLatencyProbe.now()
+        AppLogger.shared.info(
+            .library,
+            "File detail opened",
+            fields: [("kind", "subtitle"), ("file", URL.fromMediaPath(subtitlePath).lastPathComponent)]
+        )
+        let session: FileDetailDialogSession
+        if let libraryDatabase,
+           let items = try? libraryDatabase.fileDetailPairedItems(forSubtitlePath: subtitlePath),
+           !items.isEmpty {
+            let initialIndex = items.firstIndex(where: { !$0.isVideo && $0.path == subtitlePath }) ?? 0
+            session = FileDetailDialogSession(
+                pairedItems: items,
+                initialSelectedIndex: initialIndex
+            )
+        } else {
+            let url = URL.fromMediaPath(subtitlePath)
+            let info = FileDetailSubtitleInfo(
+                path: subtitlePath,
+                name: url.lastPathComponent,
+                fileSize: 0,
+                format: SubtitleFormat(fileExtension: url.pathExtension) ?? .srt,
+                encoding: "-",
+                cueCount: 0,
+                rawCueCount: 0,
+                associatedVideoPath: nil,
+                createdAt: nil,
+                modifiedAt: nil
+            )
+            session = FileDetailDialogSession(kind: .subtitle(info))
+        }
+        presentFileDetailDialog(
+            session,
+            dialogID: "file_detail_subtitle",
+            startedAt: startedAt
+        )
+    }
+
+    private func presentFileDetailDialog(
+        _ session: FileDetailDialogSession,
+        dialogID: String,
+        startedAt: UInt64
+    ) {
+        onWillPresentFileDetailDialog()
+        fileDetailSession = session
+        onDidUpdateFileDetailDialog(true)
+        DebugInteractionLatencyProbe.beginDialogOpen(
+            dialogID: dialogID,
+            trigger: "get_info",
+            startedAt: startedAt,
+            syncPrepFinishedAt: DebugInteractionLatencyProbe.now()
+        )
+    }
+
+    func closeFileDetailDialog() {
+        fileDetailSession = nil
+        onDidUpdateFileDetailDialog(false)
     }
 }

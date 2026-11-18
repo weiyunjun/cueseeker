@@ -26,7 +26,7 @@ func removeExcerptDoesNotHydrateLegacyPresentationWhenTableOnly() async throws {
     _ = NSApplication.shared
     let app = AppCoordinator(userDefaults: userDefaults, databaseURL: databaseURL)
     let database = try #require(app.indexingDatabase)
-    let excerptDatabase = try #require(app.excerptDatabase)
+    let excerptDatabase = try #require(app.excerpt.database)
     let first = try makeExcerpt(
         in: database,
         id: 1,
@@ -72,7 +72,7 @@ func excerptOverviewAndTableLoadingFollowTheSelectedList() async throws {
     _ = NSApplication.shared
     let app = AppCoordinator(userDefaults: userDefaults, databaseURL: databaseURL)
     let indexingDatabase = try #require(app.indexingDatabase)
-    let excerptDatabase = try #require(app.excerptDatabase)
+    let excerptDatabase = try #require(app.excerpt.database)
     let defaultList = try excerptDatabase.createExcerptList(
         name: "Default",
         createdAt: Date(timeIntervalSince1970: 100)
@@ -98,7 +98,7 @@ func excerptOverviewAndTableLoadingFollowTheSelectedList() async throws {
         playedAt: Date(timeIntervalSince1970: 300)
     )
 
-    app.reloadExcerptListOverview()
+    app.excerpt.reloadListOverview()
     try await waitForExcerptTasksToFinish(app)
     #expect(app.excerpt.listOverview.lists.map(\.id) == [defaultList.id, secondList.id])
     #expect(app.excerpt.listOverview.lists.map(\.cueCount) == [1, 1])
@@ -117,7 +117,7 @@ func excerptOverviewAndTableLoadingFollowTheSelectedList() async throws {
     #expect(app.workbenchLayout.selectedExcerptListID == nil)
     #expect(app.excerpt.activeListID == defaultList.id)
     #expect(app.excerpt.residentRelations.map(\.id) == [defaultItem.id])
-    #expect(app.excerptListOverviewTask == nil)
+    #expect(app.excerpt.listOverviewTask == nil)
 
     app.openExcerptList(id: secondList.id)
     try await waitForExcerptTasksToFinish(app)
@@ -139,7 +139,7 @@ func excerptOverviewAndTableLoadingFollowTheSelectedList() async throws {
         name: "Empty",
         createdAt: Date(timeIntervalSince1970: 400)
     )
-    app.reloadExcerptListOverview()
+    app.excerpt.reloadListOverview()
     try await waitForExcerptTasksToFinish(app)
     #expect(app.excerpt.recentListSummaries.map(\.id) == [secondList.id, defaultList.id, emptyList.id])
     #expect(app.excerpt.recentListSummaries.last?.cueCount == 0)
@@ -174,7 +174,7 @@ func recentExcerptPlaybackRefreshesCommandPanelBeforeKeyboardNavigation() async 
     _ = NSApplication.shared
     let app = AppCoordinator(userDefaults: userDefaults, databaseURL: databaseURL)
     let indexingDatabase = try #require(app.indexingDatabase)
-    let excerptDatabase = try #require(app.excerptDatabase)
+    let excerptDatabase = try #require(app.excerpt.database)
     let firstList = try excerptDatabase.createExcerptList(
         name: "Default",
         createdAt: Date(timeIntervalSince1970: 100)
@@ -196,10 +196,10 @@ func recentExcerptPlaybackRefreshesCommandPanelBeforeKeyboardNavigation() async 
         listID: secondList.id
     )
 
-    app.recordRecentExcerptPlayback(for: firstItem)
+    app.excerpt.recordRecentExcerptPlayback(for: firstItem)
     #expect(app.excerpt.recentListSummaries.map(\.id) == [firstList.id])
 
-    app.recordRecentExcerptPlayback(for: secondItem)
+    app.excerpt.recordRecentExcerptPlayback(for: secondItem)
     #expect(app.excerpt.recentListSummaries.map(\.id) == [secondList.id, firstList.id])
     #expect(app.excerpt.recentListSummaries.first?.resumeExcerpt?.id == secondItem.id)
 
@@ -211,8 +211,8 @@ func recentExcerptPlaybackRefreshesCommandPanelBeforeKeyboardNavigation() async 
     #expect(app.movePlaybackCommandPanelSelection(1))
     #expect(app.playback.commandPanelPresentation?.selectedOrdinal == 1)
 
-    app.excerptListOverviewTask?.cancel()
-    await app.excerptListOverviewTask?.value
+    app.excerpt.listOverviewTask?.cancel()
+    await app.excerpt.listOverviewTask?.value
 }
 
 @MainActor
@@ -238,7 +238,7 @@ func excerptTransfersRefreshPresentationAndPublishRegisteredToasts() async throw
     _ = NSApplication.shared
     let app = AppCoordinator(userDefaults: userDefaults, databaseURL: databaseURL)
     let indexingDatabase = try #require(app.indexingDatabase)
-    let excerptDatabase = try #require(app.excerptDatabase)
+    let excerptDatabase = try #require(app.excerpt.database)
     let defaultList = try excerptDatabase.createExcerptList(
         name: "Default",
         createdAt: Date(timeIntervalSince1970: 100)
@@ -259,7 +259,7 @@ func excerptTransfersRefreshPresentationAndPublishRegisteredToasts() async throw
         content: "Duplicate this cue",
         listID: defaultList.id
     )
-    app.reloadExcerptListOverview()
+    app.excerpt.reloadListOverview()
     try await waitForExcerptTasksToFinish(app)
     app.openExcerptList(id: defaultList.id)
     try await waitForExcerptTasksToFinish(app)
@@ -349,7 +349,7 @@ func excerptTableRowsAndOverviewLoadDuringIndexing() async throws {
     _ = NSApplication.shared
     let app = AppCoordinator(userDefaults: userDefaults, databaseURL: databaseURL)
     let indexingDatabase = try #require(app.indexingDatabase)
-    let excerptDatabase = try #require(app.excerptDatabase)
+    let excerptDatabase = try #require(app.excerpt.database)
     let defaultList = try excerptDatabase.createExcerptList(name: "Default")
     let item = try makeExcerpt(
         in: indexingDatabase,
@@ -364,7 +364,7 @@ func excerptTableRowsAndOverviewLoadDuringIndexing() async throws {
     #expect(app.indexing.indexingStatus.isIndexing)
 
     // Verify overview loads during indexing
-    app.reloadExcerptListOverview()
+    app.excerpt.reloadListOverview()
     try await waitForExcerptTasksToFinish(app)
     #expect(app.excerpt.hasLoadedListOverview)
     #expect(app.excerpt.listOverview.lists.map(\.id) == [defaultList.id])
@@ -400,7 +400,7 @@ func openExcerptListTriggersPerformanceTrackingAndCompletesOnVisibleRows() async
     _ = NSApplication.shared
     let app = AppCoordinator(userDefaults: userDefaults, databaseURL: databaseURL)
     let indexingDatabase = try #require(app.indexingDatabase)
-    let excerptDatabase = try #require(app.excerptDatabase)
+    let excerptDatabase = try #require(app.excerpt.database)
     try SQLiteDatabase(path: databaseURL).execute(
         """
         INSERT INTO excerpt_lists(id, name, normalized_name, description, created_at)
@@ -445,7 +445,7 @@ func excerptListsKeepIndependentSearchFilterAndSortStateAndUseEarliestDateAddedT
     _ = NSApplication.shared
     let app = AppCoordinator(userDefaults: userDefaults, databaseURL: databaseURL)
     let indexingDatabase = try #require(app.indexingDatabase)
-    let excerptDatabase = try #require(app.excerptDatabase)
+    let excerptDatabase = try #require(app.excerpt.database)
     for index in 1...5 {
         _ = try excerptDatabase.createExcerptList(
             name: "Placeholder \(index)",
@@ -652,7 +652,7 @@ private func makeExcerpt(
 @MainActor
 private func waitForExcerptTasksToFinish(_ app: AppCoordinator) async throws {
     for _ in 0..<200 {
-        if app.excerptListOverviewTask == nil, app.excerptTableRowsTask == nil, app.excerptMutationTask == nil {
+        if app.excerpt.listOverviewTask == nil, app.excerpt.tableRowsTask == nil, app.excerpt.mutationTask == nil {
             return
         }
         try await Task.sleep(nanoseconds: 10_000_000)
