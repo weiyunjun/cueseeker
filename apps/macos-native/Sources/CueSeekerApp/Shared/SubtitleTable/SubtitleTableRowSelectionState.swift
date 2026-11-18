@@ -302,11 +302,4 @@ struct TableSandboxRowSelectionState: Equatable {
         storage = .explicit(newSelectedRows)
         anchorRow = newAnchorRow ?? newSelectedRows.max()
     }
-
-    var trackedIndexCountForTesting: Int {
-        switch storage {
-        case .explicit(let selectedRows), .allExcept(let selectedRows):
-            return selectedRows.count
-        }
-    }
 }

@@ -290,7 +290,6 @@ enum AppPointerShape {
         isMenuOpen = { false }
         allowsMenuModalIBeam = { false }
         pointerLocationOutside = nil
-        SubtitleTableActiveTextDragState.resetForTesting()
         model.clearHandCards()
         _ = model.reset()
     }

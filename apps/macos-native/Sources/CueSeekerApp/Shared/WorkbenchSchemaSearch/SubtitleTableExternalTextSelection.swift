@@ -613,17 +613,6 @@ struct SubtitleTableExternalTextSelectionEventMonitor: NSViewRepresentable {
             removeEventMonitor()
         }
 
-        @discardableResult
-        func routeForTesting(_ event: NSEvent) -> NSEvent? {
-            route(event)
-        }
-
-        func startContextForTesting(
-            atWindowPoint point: CGPoint
-        ) -> SubtitleTableExternalTextSelectionStartContext? {
-            resolvedStartContext(atWindowPoint: point)?.context
-        }
-
         deinit {
             if let eventMonitor {
                 NSEvent.removeMonitor(eventMonitor)

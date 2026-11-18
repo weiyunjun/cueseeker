@@ -590,10 +590,6 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
         isIndexHeaderHovered = isInside && layout.indexRect.contains(localLoc)
     }
 
-    func handleHeaderHoverForTesting(windowPoint: CGPoint) {
-        updateHoverState(windowLocation: windowPoint)
-    }
-
     override func draw(_ dirtyRect: NSRect) {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             super.draw(dirtyRect)
@@ -713,38 +709,10 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
         needsDisplay = true
     }
 
-    func textInteractionOverlayForTesting() -> SubtitleTableHeaderTextOverlayView? {
-        textInteractionOverlay
-    }
-
     private var showsSelectionHeaderCheckbox: Bool {
         coordinator?.isSelectionModeForRendering() == true
             || ((isHeaderHovered || coordinator?.isHeaderCheckboxAccessibilityFocused == true)
                 && coordinator?.canToggleSelectionForRendering() == true)
-    }
-
-    func selectionHeaderIsVisibleForTesting() -> Bool {
-        showsSelectionHeaderCheckbox
-            && indexHeaderHost?.isHidden == false
-    }
-
-    func sequenceHeaderIsVisibleForTesting() -> Bool {
-        !showsSelectionHeaderCheckbox
-            && indexHeaderHost?.isHidden == false
-    }
-
-    func headerBackgroundColorForTesting() -> NSColor? {
-        return isHeaderHovered
-            ? WorkbenchRedesignColors.NS.tableRowHover
-            : WorkbenchRedesignColors.NS.bgSurface
-    }
-
-    func shouldRouteTextSelectionMouseDownForTesting(at point: CGPoint) -> Bool {
-        guard let textInteractionOverlay else { return false }
-        return shouldRouteTextSelectionMouseDown(
-            at: point,
-            excluding: textInteractionOverlay
-        )
     }
 
     func shouldRouteTextSelectionMouseDown(

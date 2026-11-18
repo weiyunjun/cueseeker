@@ -328,9 +328,6 @@ extension SubtitleTableView.Coordinator {
     }
     @objc func systemColorsDidChange(_ notification: Notification) {
         guard isSelectionMode else { return }
-        #if DEBUG
-        didInvalidateForSystemColorsChangeForTesting = true
-        #endif
         invalidateVisibleDocument()
     }
 
@@ -494,7 +491,6 @@ extension SubtitleTableView.Coordinator {
         if textSelectionProjection(previousSelection, for: .header) !=
             textSelectionProjection(textSelection, for: .header)
         {
-            textSelectionInvalidationCount += 1
             headerView?.invalidateHeaderTextSelection()
         }
 
@@ -507,7 +503,6 @@ extension SubtitleTableView.Coordinator {
             textSelectionProjection(previousSelection, for: .body(row)) !=
             textSelectionProjection(textSelection, for: .body(row))
         {
-            textSelectionInvalidationCount += 1
             documentView.setNeedsDisplay(
                 rectForRow(row, width: documentView.bounds.width)
             )

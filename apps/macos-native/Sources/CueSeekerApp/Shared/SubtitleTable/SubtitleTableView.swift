@@ -33,10 +33,6 @@ enum SubtitleTableActiveTextDragState {
             AppPointerShape.reevaluate()
         }
     }
-
-    static func resetForTesting() {
-        activeCoordinator = nil
-    }
 }
 
 struct SubtitleTableView: NSViewRepresentable {
@@ -517,9 +513,6 @@ struct SubtitleTableView: NSViewRepresentable {
         var lastRowMeasurementLayoutKey: SubtitleTableRowMeasurementLayoutKey?
         var isApplyingDynamicReflow = false
         var isResizingDocument = false
-        var measurementComputeCount = 0
-        var drawnRowCount = 0
-        var textSelectionInvalidationCount = 0
         var hoveredRow: Int?
         var hoveredColumnID: String?
         var hoveredCueTextRow: Int?
@@ -533,10 +526,6 @@ struct SubtitleTableView: NSViewRepresentable {
         var lastNotifiedVisibleRows: Range<Int>?
         var lastHeaderHorizontalOffset: CGFloat?
         var isScrollbarDragging = false
-
-        #if DEBUG
-        var didInvalidateForSystemColorsChangeForTesting = false
-        #endif
 
         enum PendingDirectTextAction {
             case none

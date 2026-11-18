@@ -108,7 +108,6 @@ extension SubtitleTableView.Coordinator {
         for row in range {
             let rowRect = rectForRow(row, width: documentView.bounds.width)
             guard rowRect.intersects(viewportDirtyRect) else { continue }
-            drawnRowCount += 1
             drawRowBackground(row: row, rect: rowRect)
             drawCellTexts(row: row, rowRect: rowRect)
         }
@@ -1102,7 +1101,6 @@ extension SubtitleTableView.Coordinator {
             showsCueGroup: showsCueGroup,
             styleRevision: SubtitleTableCueGeometry.styleRevision
         ) {
-            measurementComputeCount += 1
             return rowMeasurement(
                 for: model,
                 documentWidth: documentWidth,
