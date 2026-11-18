@@ -1190,9 +1190,6 @@ struct SettingsSubtitleFontMenu: View {
                 lineWidth: WorkbenchControlMetrics.redesignControlBorderWidth
             )
         )
-        .subtitleTableTextSelectionNonInteractiveRegion(
-            cornerRadius: cornerRadius
-        )
         .onAppear {
             bindScrollController()
             revealHighlightedPosition()

@@ -197,7 +197,6 @@ struct LibraryRenameDialog: View {
                 session.validate()
             }
         }
-        .subtitleTableTextSelectionNonInteractiveRegion()
     }
 
     private func actions(accessibility: WorkbenchAccessibilityCoordinator?) -> some View {

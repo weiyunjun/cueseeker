@@ -30,7 +30,6 @@ struct WorkbenchPopoverRow: View {
             }
             .buttonStyle(StaticButtonStyle())
             .disabled(!isEnabled)
-            .subtitleTableTextSelectionInteractiveRegion(isActive: isEnabled)
             .focusable(false)
         } else {
             label
@@ -272,9 +271,6 @@ struct WorkbenchPopoverPanel<Content: View>: View {
                             )
                     }
                 }
-            )
-            .subtitleTableTextSelectionNonInteractiveRegion(
-                cornerRadius: cornerRadius
             )
             // The item highlighted when the menu opens can already be out of
             // reach — `Save to Excerpt` opens on the list saved to most

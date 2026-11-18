@@ -61,7 +61,6 @@ struct LibraryEditCoverDialog: View {
         .onReceive(NotificationCenter.default.publisher(for: .cueSeekerAppLanguageChanged)) { _ in
             languageRevision &+= 1
         }
-        .subtitleTableTextSelectionNonInteractiveRegion()
     }
 
     /// The cover across the content width; a chosen image is cropped in the

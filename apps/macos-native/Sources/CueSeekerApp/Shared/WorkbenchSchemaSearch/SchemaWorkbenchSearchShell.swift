@@ -179,7 +179,6 @@ final class SchemaWorkbenchSelectionMenuController: ObservableObject {
 }
 
 struct SchemaWorkbenchSearchShell<TableContent: View>: View {
-    @Environment(\.isWorkbenchPageCovered) private var isWorkbenchPageCovered
     // Observed so the copy below is re-read when the language changes.
     @EnvironmentObject private var localization: AppLocalizationStore
 
@@ -211,7 +210,6 @@ struct SchemaWorkbenchSearchShell<TableContent: View>: View {
     var onSearchSubmit: (() -> Void)?
     let tableContent: ([WorkbenchTableColumn]) -> TableContent
 
-    @StateObject private var externalTextSelectionSession = SubtitleTableExternalTextSelectionSession()
     @StateObject private var pageScrollbar = WorkbenchPageScrollbar()
     @StateObject private var internalSelectionMenuController = SchemaWorkbenchSelectionMenuController()
 
@@ -310,16 +308,7 @@ struct SchemaWorkbenchSearchShell<TableContent: View>: View {
                 .frame(width: geometry.size.width, height: geometry.size.height)
             }
         }
-        .environment(\.subtitleTableExternalTextSelectionSession, externalTextSelectionSession)
         .environment(\.workbenchPageScrollbar, pageScrollbar)
-        .onChange(of: externalTextSelectionIsBlocked) { isBlocked in
-            if isBlocked {
-                externalTextSelectionSession.cancel()
-            }
-        }
-        .onDisappear {
-            externalTextSelectionSession.cancel()
-        }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
@@ -331,13 +320,6 @@ struct SchemaWorkbenchSearchShell<TableContent: View>: View {
             Color.clear
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .allowsHitTesting(false)
-
-            SubtitleTableExternalTextSelectionEventMonitor(
-                session: externalTextSelectionSession,
-                startPolicy: externalTextSelectionStartPolicy
-            )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .allowsHitTesting(false)
 
             if summaryContent != nil, hostsPageChromeInTable {
                 tableContent(columns)
@@ -371,16 +353,6 @@ struct SchemaWorkbenchSearchShell<TableContent: View>: View {
 
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private var externalTextSelectionIsBlocked: Bool {
-        isWorkbenchPageCovered || isSelectionMode
-    }
-
-    private var externalTextSelectionStartPolicy: SubtitleTableExternalTextSelectionStartPolicy {
-        return SubtitleTableExternalTextSelectionStartPolicy(
-            isBlocked: externalTextSelectionIsBlocked
-        )
     }
 
     private var selectedCountText: String? {

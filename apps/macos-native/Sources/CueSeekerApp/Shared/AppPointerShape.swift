@@ -349,7 +349,7 @@ enum AppPointerShape {
         if let activeDragShape = WorkbenchStaticTextSelectionCoordinator.shared.activeDraggingPointerShape {
             return activeDragShape
         }
-        guard let content = window?.contentView else {
+        guard let window else {
             return .arrow
         }
         if let mainWindow = window as? CueSeekerMainWindow,
@@ -357,19 +357,33 @@ enum AppPointerShape {
            mainWindow.isOccludedWorkbenchPoint(windowPoint) {
             return .arrow
         }
-        let point = content.superview?.convert(windowPoint, from: nil) ?? windowPoint
-        var view = content.hitTest(point)
-        while let current = view {
-            if let surface = current as? PointerShapeProviding {
+        return resolvedViewPointerShape(in: window, atWindowPoint: windowPoint)
+    }
+
+    static func resolvedViewPointerShape(
+        in window: NSWindow,
+        atWindowPoint windowPoint: CGPoint
+    ) -> PointerShape {
+        guard let contentView = window.contentView else {
+            return .arrow
+        }
+        let contentFrame = contentView.convert(contentView.bounds, to: nil).standardized
+        guard contentFrame.contains(windowPoint) else {
+            return .arrow
+        }
+        let hitPoint = contentView.superview?.convert(windowPoint, from: nil) ?? windowPoint
+        var current = contentView.hitTest(hitPoint)
+        while let view = current {
+            if let surface = view as? PointerShapeProviding {
                 return surface.pointerShape(atWindowPoint: windowPoint)
             }
-            if let text = current as? NSTextView {
-                return text.isSelectable ? .iBeam : .arrow
+            if let textView = view as? NSTextView {
+                return textView.isSelectable ? .iBeam : .arrow
             }
-            if let field = current as? NSTextField {
-                return field.isEditable || field.isSelectable ? .iBeam : .arrow
+            if let textField = view as? NSTextField {
+                return (textField.isEditable || textField.isSelectable) ? .iBeam : .arrow
             }
-            view = current.superview
+            current = view.superview
         }
         return .arrow
     }

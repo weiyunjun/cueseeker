@@ -26,7 +26,6 @@ struct WorkbenchInlineClearButton: View {
         }
         .buttonStyle(PressableButtonStyle(isPressed: $isPressed, isHovered: $isHovered))
         .disabled(!isEnabled)
-        .subtitleTableTextSelectionInteractiveRegion(isActive: isEnabled)
         .focusable(false)
         .onPointerHover { isHovered = $0 }
     }
@@ -198,7 +197,6 @@ struct WorkbenchSearchField: View {
                 trailingExclusionRightInset: WorkbenchControlMetrics.redesignControlPaddingX
             )
         )
-        .subtitleTableTextSelectionInteractiveRegion(isActive: isEnabled)
         .onChange(of: isSearchAccessibilityFocused) { focused in
             if focused {
                 fieldRef.field?.focusFromAccessibility()
@@ -258,7 +256,6 @@ struct WorkbenchButton: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(PressableButtonStyle(isPressed: $isPressed, isHovered: $isHovered))
-        .subtitleTableTextSelectionInteractiveRegion(isActive: isEnabled)
         .focusable(false)
         .onPointerHover { isHovered = $0 }
     }
@@ -425,7 +422,6 @@ struct WorkbenchPrimaryButton: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(PressableButtonStyle(isPressed: $isPressed, isHovered: $isHovered))
-        .subtitleTableTextSelectionInteractiveRegion(isActive: isEnabled)
         .focusable(false)
         .onPointerHover { isHovered = $0 }
     }
@@ -486,7 +482,6 @@ struct WorkbenchDestructiveButton: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(PressableButtonStyle(isPressed: $isPressed, isHovered: $isHovered))
-        .subtitleTableTextSelectionInteractiveRegion(isActive: isEnabled)
         .focusable(false)
         .onPointerHover { isHovered = $0 }
     }
@@ -622,7 +617,6 @@ struct WorkbenchIconButton: View {
                 .buttonStyle(PressableButtonStyle(isPressed: $isPressed, isHovered: $isHovered))
                 .disabled(isFrozen)
                 .focusable(false)
-                .subtitleTableTextSelectionInteractiveRegion(isActive: isEnabled)
                 .onPointerHover { hovered in
                     isHovered = hovered
                     onHoverChange?(hovered)

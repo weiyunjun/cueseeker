@@ -687,9 +687,6 @@ struct AppTopBar: View {
         .buttonStyle(PressableButtonStyle(isPressed: $isSidebarTogglePressed, isHovered: $isSidebarToggleHovered))
         .disabled(layoutState.isVideoSizeTransitionInProgress)
         .onPointerHover { isSidebarToggleHovered = $0 }
-        .subtitleTableTextSelectionInteractiveRegion(
-            isActive: !layoutState.isVideoSizeTransitionInProgress
-        )
         .foregroundStyle(WorkbenchRedesignColors.textSecondary)
         .focusable(false)
         .workbenchTooltip(
@@ -870,7 +867,6 @@ private struct AppSidebarNavigationItem: View {
             cornerRadius: WorkbenchControlMetrics.redesignAppSidebarItemRadius
         )
         .disabled(!isEnabled)
-        .subtitleTableTextSelectionInteractiveRegion(isActive: isEnabled)
         .focusable(false)
         .accessibilityLabel(mode.sidebarLabel)
     }

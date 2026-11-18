@@ -305,7 +305,6 @@ struct WorkbenchFileDetailDialog: View {
                 onClose()
             }
         )
-        .subtitleTableTextSelectionNonInteractiveRegion()
         .onReceive(NotificationCenter.default.publisher(for: .cueSeekerAppLanguageChanged)) { _ in
             languageRevision &+= 1
         }
@@ -691,7 +690,6 @@ struct FileDetailPairedSwitcherTrigger: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(PressableButtonStyle(isPressed: $isPressed, isHovered: $isHovered))
-        .subtitleTableTextSelectionInteractiveRegion()
         .focusable(false)
         .onPointerHover { isHovered = $0 }
     }
@@ -805,9 +803,6 @@ struct FileDetailPairedSwitcherMenuPopover: View {
                         lineWidth: WorkbenchControlMetrics.redesignControlBorderWidth
                     )
             )
-            .subtitleTableTextSelectionNonInteractiveRegion(
-                cornerRadius: cornerRadius
-            )
             .onChange(of: highlight.keyboardMoveCount) { _ in
                 guard contentHeight + 2 * MenuMetrics.padding > floor(maximumHeight),
                       let position = highlight.revealPosition
@@ -897,7 +892,6 @@ struct FileDetailPairedMenuItemRow: View {
             }
         }
         .buttonStyle(StaticButtonStyle())
-        .subtitleTableTextSelectionInteractiveRegion()
         .focusable(false)
     }
 }

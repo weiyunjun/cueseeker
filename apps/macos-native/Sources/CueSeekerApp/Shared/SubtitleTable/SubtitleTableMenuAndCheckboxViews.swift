@@ -237,7 +237,6 @@ struct WorkbenchCheckboxButton: View {
         }
         .buttonStyle(StaticButtonStyle())
         .disabled(!isEnabled)
-        .subtitleTableTextSelectionInteractiveRegion(isActive: isEnabled)
         .focusable(false)
     }
 }

@@ -1073,7 +1073,6 @@ private struct CoverSummaryActionButton: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(PressableButtonStyle(isPressed: $isPressed, isHovered: $isHovered))
-        .subtitleTableTextSelectionInteractiveRegion(isActive: isEnabled)
         .focusable(false)
         .onPointerHover { isHovered = $0 }
     }

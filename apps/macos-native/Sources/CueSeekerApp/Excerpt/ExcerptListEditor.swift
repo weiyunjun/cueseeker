@@ -197,7 +197,6 @@ struct ExcerptListEditorDialog: View {
             languageRevision &+= 1
             session.refreshLocalizedValidationMessages()
         }
-        .subtitleTableTextSelectionNonInteractiveRegion()
     }
 
     /// Two columns while the window leaves room for the x-large dialog; below

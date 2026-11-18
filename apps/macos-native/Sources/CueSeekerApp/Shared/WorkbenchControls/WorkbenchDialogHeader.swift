@@ -117,7 +117,6 @@ struct WorkbenchDetailDialogContainer<Content: View>: View {
         .workbenchDialogWidth(WorkbenchControlMetrics.redesignDialogWidthXLarge)
         .background(WorkbenchRedesignColors.bgDialog)
         .workbenchDialogCloseButton(closesOnEscape: true, onClose: onClose)
-        .subtitleTableTextSelectionNonInteractiveRegion()
         .onReceive(NotificationCenter.default.publisher(for: .cueSeekerAppLanguageChanged)) { _ in
             languageRevision &+= 1
         }

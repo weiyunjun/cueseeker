@@ -52,3 +52,58 @@ Execute Step 1 (editable text fields and form control deduplication and slimming
 ## Outcome
 
 Step 1 is complete: `WorkbenchSingleLineContainerOverlayView` and `CueSeekerWindow` no longer walk the window view hierarchy or reimplement multi-click/drag selection, single-line plain and secure fields plus all five form wrappers and caller call sites share unified helpers, and autofocus polling timers are converged to deterministic run-loop mount/layout syncing. All builds and targeted pure-logic tests pass with zero warnings in modified files.
+
+---
+
+# 2026-11-18 Step 2 Read-Only Text Flow Selection and Cross-Region Drag-Entry Consolidation
+
+- **Covering Requirement**: `docs/human/requirements/20261118-Engineering-Shared UI Infrastructure And Custom Control Slimming.md`
+- **Referenced Engineering Documents**:
+  - `docs/engineering/02_git_workflow.md`
+  - `docs/engineering/04_architecture_rules.md`
+  - `docs/engineering/06_testing_rules.md`
+- **Referenced Design Documents**:
+  - `docs/human/design/ui/UI Text Selection Rules.md`
+  - `docs/human/design/ui/UI Interaction Rules.md`
+- **Branch / Baseline**: `main` (after Step 1 commit `3a4c231`)
+
+## Scope
+
+Execute Step 2 (read-only static text flow selection and external drag-entry consolidation) within `apps/macos-native/Sources/CueSeekerApp/` while preserving `SubtitleTableExternalTextSelectionTarget`, virtual table internals, composite business page layouts/filtering/sticky geometry, and Steps 3 and 4 untouched.
+
+## Summary of Changes
+
+1. **Merged External Drag-to-Select Flows and Removed Deprecated Transparent Region Markers**:
+   - `apps/macos-native/Sources/CueSeekerApp/Shared/WorkbenchControls/WorkbenchStaticTextSelectionCoordinator.swift`: Added `registerExternalSelectionTarget(_:hostView:)`, `unregisterExternalSelectionTarget(_:)`, `cancelExternalSelection(for:)`, and active external table drag session tracking (`activeExternalTableDragSession`) so `SubtitleTableExternalTextSelectionTarget` plugs directly into `CueSeekerWindow` and `WorkbenchStaticTextSelectionCoordinator`'s single external mouse-down, drag-entry threshold, originating control cancellation (`NSControl` / `NSSwitch` and `PressableButtonStyle`), and mouse-up routing via shared `externalDragDisposition(for:type:hadArmedControl:)`. Added cleanup on window resign-key and close notifications.
+   - `apps/macos-native/Sources/CueSeekerApp/Shared/WorkbenchSchemaSearch/SubtitleTableExternalTextSelection.swift`: Preserved `SubtitleTableExternalTextSelectionTarget` unchanged; removed `SubtitleTableExternalTextSelectionSession`, `subtitleTableExternalTextSelectionSession` environment key, `SubtitleTableExternalTextSelectionStartContext`, `SubtitleTableExternalTextSelectionStartPolicy`, `SubtitleTableExternalTextSelectionEventMonitor`, `SubtitleTableTextSelectionInteractiveView`, `SubtitleTableTextSelectionInteraction`, `SubtitleTableTextSelectionInteractiveRegionView`, `SubtitleTableTextSelectionInteractiveRegion`, `.subtitleTableTextSelectionInteractiveRegion`, `.subtitleTableTextSelectionNonInteractiveRegion`, and obsolete interactive-region hit-testing helpers (`isInteractive`, `containsInteractiveRegion`, `topmostSemanticInteraction`). Retained and slimmed `cueSeekerNativeDragRegion(isActive:)` via `CueSeekerNativeDragRegionView` and `CueSeekerNativeDragRegion` reading `interfaceLayerContext` and `isPlayerUIVisible`, with `containsActiveNativeDragRegion(atWindowPoint:in:)` used by `SubtitleTableTextSelectionHitTesting.ownsDragOrTextInputGesture`.
+   - `apps/macos-native/Sources/CueSeekerApp/Shared/SubtitleTable/SubtitleTableView.swift` and `apps/macos-native/Sources/CueSeekerApp/Shared/WorkbenchSchemaSearch/SchemaWorkbenchSearchShell.swift`: Replaced `SubtitleTableExternalTextSelectionSession` binding/unbinding/cancellation in `SubtitleTableView` with `WorkbenchStaticTextSelectionCoordinator.shared` registration and cancellation, and removed the standalone `SubtitleTableExternalTextSelectionEventMonitor`, session state, and start-policy boilerplate from `SchemaWorkbenchSearchShell` while keeping shell layout and toolbar structure untouched.
+   - `apps/macos-native/Sources/CueSeekerApp/Shared/SubtitleTable/SubtitleTableChromeAndHeaderViews.swift`: Replaced `SubtitleTableTextSelectionHitTesting.containsInteractiveRegion` in `SubtitleVirtualTableHeaderView.shouldRouteTextSelectionMouseDown(at:excluding:)` with direct checks against `indexHeaderHost`, `enclosingEnabledControl(of:)`, and `ownsDragOrTextInputGesture(...)`.
+   - Removed all 29 obsolete `.subtitleTableTextSelection*Region` modifiers and `SubtitleTableTextSelectionInteractiveView` conformances across `AnkiExportDialog.swift`, `ContentView.swift`, `ExcerptListEditor.swift`, `TitlebarBackgroundView.swift`, `TaskPanel.swift`, `SettingsSubtitleCategory.swift`, `CoverSummaryCard.swift`, `SubtitleTableMenuAndCheckboxViews.swift`, `RemoteFolderDialogSharedViews.swift`, `WorkbenchFileDetailDialog.swift`, `LibraryEditCoverDialog.swift`, `LibraryRenameDialog.swift`, `CueFacetFilterPanel.swift`, `WorkbenchControls.swift`, `WorkbenchConfirmationDialog.swift`, `WorkbenchPopoverControls.swift`, `WorkbenchDialogHeader.swift`, and `WorkbenchSelectableText.swift`, while keeping the 4 `cueSeekerNativeDragRegion` call sites intact.
+
+2. **Removed Dead Selection Helpers, Consolidated Pointer-Shape Hit Lookup, and Decoupled Viewport Occlusion Clipping**:
+   - `apps/macos-native/Sources/CueSeekerApp/Shared/WorkbenchControls/WorkbenchSelectableText.swift` and `WorkbenchStaticTextSelectionCoordinator.swift`: Removed zero-caller `WorkbenchSelectableTextNSView.selectAllText()`, `WorkbenchStaticTextSelectionCoordinator.beginSingleNodeInteraction(in:)`, and `WorkbenchStaticTextSelectionCoordinator.copyActiveSelection(to:)`.
+   - `apps/macos-native/Sources/CueSeekerApp/Shared/AppPointerShape.swift` and `WorkbenchStaticTextSelectionCoordinator.swift`: Extracted `AppPointerShape.resolvedViewPointerShape(in:atWindowPoint:)`, shared by `AppPointerShape.surfaceShape(at:)` and `WorkbenchStaticTextSelectionCoordinator.unlockDragCursorIfNeeded`, replacing the duplicated `nonManagedWindowPointerShape(in:atWindowPoint:)`.
+   - `apps/macos-native/Sources/CueSeekerApp/Shared/WorkbenchControls/WorkbenchSelectableText.swift`, `WorkbenchStaticTextSelectionCoordinator.swift`, and `SubtitleTableChromeAndHeaderViews.swift`: Added the lightweight `WorkbenchSelectableTextClipViewport` protocol and conformed `SubtitleTablePageChromeViewportView` to it, decoupling `clippedVisibleWindowRect(for:)`, `resolveScrollableViewport(for:)`, and `enclosingClipViewportChild(for:)` from hardcoded `SubtitleTablePageChromeViewportView`, `SubtitleTablePageChromeHostingView`, and `SubtitleVirtualTableHeaderView` class checks.
+
+## Verification
+
+- **Static check on removed symbols and decoupled viewport references**:
+  - Command: `rg -n "subtitleTableTextSelection|SubtitleTableTextSelectionInteractive|SubtitleTableExternalTextSelectionSession|SubtitleTableExternalTextSelectionEventMonitor|SubtitleTableExternalTextSelectionStart|containsInteractiveRegion|selectAllText|beginSingleNodeInteraction|nonManagedWindowPointerShape|WorkbenchStaticTextSelectionCoordinator.*copyActiveSelection" apps/macos-native`
+  - Result: exited `1` (zero matches).
+  - Command: `rg -n "SubtitleTablePageChromeViewportView|SubtitleTablePageChromeHostingView|SubtitleVirtualTableHeaderView" apps/macos-native/Sources/CueSeekerApp/Shared/WorkbenchControls`
+  - Result: exited `1` (zero matches).
+- **Package, test, and app builds**:
+  - Command: `swift build --package-path apps/macos-native --build-tests`
+  - Result: exited `0` (`6.84s`, zero warnings or errors in modified files).
+  - Command: `swift build --package-path apps/macos-native --product CueSeeker`
+  - Result: exited `0` (`0.19s`).
+- **Targeted headless pure-logic tests (no window popups)**:
+  - Command: `swift test --package-path apps/macos-native --no-parallel --filter "SubtitleTableClipboardTests|SubtitleTableCueGeometryTests|SubtitleTextLayoutTests|WorkbenchAccessibilityStateTests|FileDetailDialogTests|SearchStoreTests|ExcerptPresentationTests"`
+  - Result: XCTest `0` of `0`; Swift Testing passed `75` of `75` tests (`1.557s`).
+- **Engineering documentation language check**:
+  - Command: `bash scripts/verify_engineering_doc_lang.sh docs/engineering/records/20261118-shared-ui-infrastructure-and-control-slimming.md`
+  - Result: exited `0`.
+
+## Outcome
+
+Step 2 is complete: `SubtitleTableExternalTextSelectionTarget` now routes through `CueSeekerWindow` and `WorkbenchStaticTextSelectionCoordinator` with `SubtitleTableExternalTextSelectionEventMonitor` and all 29 obsolete `.subtitleTableTextSelection*Region` / `SubtitleTableTextSelectionInteractiveView` sites removed, only the 4 `cueSeekerNativeDragRegion` sites retained, dead selection/copy wrappers removed, pointer-shape view-tree lookup unified in `AppPointerShape`, and `WorkbenchSelectableTextNSView` / coordinator viewport clipping decoupled via `WorkbenchSelectableTextClipViewport`. All builds and targeted pure-logic tests pass with zero warnings in modified files.

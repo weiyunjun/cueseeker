@@ -323,11 +323,18 @@ private struct WorkbenchSelectableTextRepresentable: NSViewRepresentable {
     }
 }
 
+/// Lightweight clipping viewport contract for scrollable chrome containers so
+/// static selectable text stays decoupled from concrete table/header view classes.
+@MainActor
+protocol WorkbenchSelectableTextClipViewport: NSView {
+    var textSelectionAssociatedScrollView: NSScrollView? { get }
+    func isOpaqueTextOccluder(_ subview: NSView) -> Bool
+}
+
 @MainActor
 final class WorkbenchSelectableTextNSView:
     NSView,
     PointerShapeProviding,
-    SubtitleTableTextSelectionInteractiveView,
     NSMenuItemValidation
 {
     static let dragThreshold: CGFloat = 2.0
@@ -491,10 +498,6 @@ final class WorkbenchSelectableTextNSView:
             }
         }
         return true
-    }
-
-    var subtitleTableTextSelectionInteraction: SubtitleTableTextSelectionInteraction {
-        canInteract ? .interactive : .nonInteractive
     }
 
     override init(frame frameRect: NSRect) {
@@ -781,7 +784,7 @@ final class WorkbenchSelectableTextNSView:
         var viewportRect = window.contentView.map {
             $0.convert($0.bounds, to: nil).standardized
         } ?? candidateWindowRect
-        var pageChromeChildren: [(viewport: SubtitleTablePageChromeViewportView, child: NSView)] = []
+        var clipViewportChildren: [(viewport: any WorkbenchSelectableTextClipViewport, child: NSView)] = []
         var current = superview
         while !viewportRect.isNull, !viewportRect.isEmpty, let ancestor = current {
             guard !ancestor.isHidden, ancestor.alphaValue > 0 else {
@@ -789,13 +792,13 @@ final class WorkbenchSelectableTextNSView:
             }
             if ancestor is NSClipView
                 || ancestor is NSScrollView
-                || ancestor is SubtitleTablePageChromeViewportView
+                || ancestor is any WorkbenchSelectableTextClipViewport
             {
                 let ancestorRect = ancestor.convert(ancestor.bounds, to: nil).standardized
                 viewportRect = viewportRect.intersection(ancestorRect)
             }
-            if let pageViewport = ancestor.superview as? SubtitleTablePageChromeViewportView {
-                pageChromeChildren.append((pageViewport, ancestor))
+            if let clipViewport = ancestor.superview as? any WorkbenchSelectableTextClipViewport {
+                clipViewportChildren.append((clipViewport, ancestor))
             }
             current = ancestor.superview
         }
@@ -809,15 +812,14 @@ final class WorkbenchSelectableTextNSView:
             return nil
         }
 
-        // Pass 2: subtract upper intersecting opaque sibling sticky toolbar hosts and fixed table headers.
+        // Pass 2: subtract upper intersecting opaque sibling bands inside clip viewports.
         var yBands: [(minY: CGFloat, maxY: CGFloat)] = [(rect.minY, rect.maxY)]
-        for (pageViewport, child) in pageChromeChildren {
-            guard let myIndex = pageViewport.subviews.firstIndex(of: child) else {
+        for (clipViewport, child) in clipViewportChildren {
+            guard let myIndex = clipViewport.subviews.firstIndex(of: child) else {
                 continue
             }
-            for sibling in pageViewport.subviews[(myIndex + 1)...] {
-                guard sibling is SubtitleTablePageChromeHostingView
-                        || sibling is SubtitleVirtualTableHeaderView,
+            for sibling in clipViewport.subviews[(myIndex + 1)...] {
+                guard clipViewport.isOpaqueTextOccluder(sibling),
                       !sibling.isHidden,
                       sibling.alphaValue > 0
                 else {
@@ -1032,17 +1034,6 @@ final class WorkbenchSelectableTextNSView:
             return CueSeekerWindow.canCopyActiveSelection(in: window)
         }
         return true
-    }
-
-    func selectAllText() {
-        guard canInteract else { return }
-        WorkbenchStaticTextSelectionCoordinator.shared.beginSingleNodeInteraction(in: self)
-        _ = window?.makeFirstResponder(self)
-        updateTextLayout()
-        let fullRange = NSRange(location: 0, length: textStorage.length)
-        anchorRange = fullRange
-        selectedRange = fullRange.length > 0 ? fullRange : nil
-        needsDisplay = true
     }
 
     func clearSelection(notifyCoordinator: Bool) {

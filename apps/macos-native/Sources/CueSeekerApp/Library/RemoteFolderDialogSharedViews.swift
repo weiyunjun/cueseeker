@@ -383,7 +383,6 @@ struct RemoteFolderDialogContainer<
             languageRevision &+= 1
             session.refreshLocalizedValidationMessage()
         }
-        .subtitleTableTextSelectionNonInteractiveRegion()
     }
 
     private func connectionStepView(accessibility: WorkbenchAccessibilityCoordinator?) -> some View {

@@ -157,7 +157,6 @@ struct WorkbenchConfirmationDialog: View {
             .onReceive(NotificationCenter.default.publisher(for: .cueSeekerAppLanguageChanged)) { _ in
                 languageRevision &+= 1
             }
-            .subtitleTableTextSelectionNonInteractiveRegion()
             .background(WindowKeyDownMonitor(handle: handleKey))
         }
     }

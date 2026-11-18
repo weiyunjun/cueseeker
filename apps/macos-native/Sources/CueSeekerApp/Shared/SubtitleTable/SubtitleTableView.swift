@@ -40,7 +40,6 @@ struct SubtitleTableView: NSViewRepresentable {
     @Environment(\.isWorkbenchPageCovered) var isWorkbenchPageCovered
     @Environment(\.interfaceLayers) private var interfaceLayers
     @Environment(\.interfaceLayerContext) private var interfaceLayerContext
-    @Environment(\.subtitleTableExternalTextSelectionSession) private var externalTextSelectionSession
     @Environment(\.workbenchAccessibility) private var workbenchAccessibility
     var tableName: String
     var rowCount: Int
@@ -186,7 +185,10 @@ struct SubtitleTableView: NSViewRepresentable {
             pageChromeViewport: pageChromeViewport,
             outlineOverlay: outlineOverlay
         )
-        context.coordinator.bindExternalTextSelectionSession(externalTextSelectionSession)
+        WorkbenchStaticTextSelectionCoordinator.shared.registerExternalSelectionTarget(
+            context.coordinator,
+            hostView: container
+        )
         NotificationCenter.default.addObserver(
             context.coordinator,
             selector: #selector(Coordinator.scrollContentDidChange),
@@ -269,7 +271,10 @@ struct SubtitleTableView: NSViewRepresentable {
             workbenchAccessibility?.activeSubtitleTableCoordinator = context.coordinator
         }
         context.coordinator.updatePageChrome(pageChrome)
-        context.coordinator.bindExternalTextSelectionSession(externalTextSelectionSession)
+        WorkbenchStaticTextSelectionCoordinator.shared.registerExternalSelectionTarget(
+            context.coordinator,
+            hostView: nsView
+        )
         context.coordinator.update(
             tableName: tableName,
             rowCount: rowCount,
@@ -320,7 +325,7 @@ struct SubtitleTableView: NSViewRepresentable {
         if coordinator.workbenchAccessibility?.activeSubtitleTableCoordinator === coordinator {
             coordinator.workbenchAccessibility?.activeSubtitleTableCoordinator = nil
         }
-        coordinator.unbindExternalTextSelectionSession()
+        WorkbenchStaticTextSelectionCoordinator.shared.unregisterExternalSelectionTarget(coordinator)
         coordinator.bindPageScrollbar(nil)
         coordinator.cancelPendingTextInteraction()
         coordinator.hideCueStateTip()
@@ -374,6 +379,7 @@ struct SubtitleTableView: NSViewRepresentable {
             didSet {
                 guard oldValue != isEnabled else { return }
                 if !isEnabled {
+                    WorkbenchStaticTextSelectionCoordinator.shared.cancelExternalSelection(for: self)
                     clearFocusedCheckbox()
                     cancelPendingTextInteraction()
                     updateHoveredColumnID(nil)
@@ -435,7 +441,6 @@ struct SubtitleTableView: NSViewRepresentable {
         nonisolated(unsafe) var keyboardFocusEventMonitor: Any?
         nonisolated(unsafe) var textCopyTask: Task<Void, Never>?
         nonisolated(unsafe) var textDragAutoScrollTimer: Timer?
-        weak var externalTextSelectionSession: SubtitleTableExternalTextSelectionSession?
 
         enum ActiveMenuAnchor {
             /// A right-click anchor is kept in document coordinates, so the
@@ -461,7 +466,7 @@ struct SubtitleTableView: NSViewRepresentable {
                     // A surface above the table takes its input and leaves row
                     // hover and any open menu alone, while clearing active text
                     // selection and stopping in-flight interaction.
-                    externalTextSelectionSession?.cancel()
+                    WorkbenchStaticTextSelectionCoordinator.shared.cancelExternalSelection(for: self)
                     clearTextSelection()
                     hideCueStateTip()
                 } else {
@@ -487,7 +492,7 @@ struct SubtitleTableView: NSViewRepresentable {
                 }
                 updatePageChromeHosts()
                 if interfaceLayerContext.isCovered && !oldValue.isCovered {
-                    externalTextSelectionSession?.cancel()
+                    WorkbenchStaticTextSelectionCoordinator.shared.cancelExternalSelection(for: self)
                     clearTextSelection()
                     hideCueStateTip()
                 }
@@ -741,20 +746,6 @@ struct SubtitleTableView: NSViewRepresentable {
                 object: nil
             )
             installKeyboardFocusEventMonitor()
-        }
-
-        func bindExternalTextSelectionSession(
-            _ session: SubtitleTableExternalTextSelectionSession?
-        ) {
-            guard externalTextSelectionSession !== session else { return }
-            externalTextSelectionSession?.unbind(self)
-            externalTextSelectionSession = session
-            session?.bind(self)
-        }
-
-        func unbindExternalTextSelectionSession() {
-            externalTextSelectionSession?.unbind(self)
-            externalTextSelectionSession = nil
         }
 
         func updatePageChrome(_ pageChrome: SubtitleTablePageChrome?) {
@@ -1136,6 +1127,9 @@ struct SubtitleTableView: NSViewRepresentable {
                 rowsUpdateInvalidatesTextSelection = false
             }
             if tableChanged || shouldResetScroll || rowsUpdateInvalidatesTextSelection || columnVisibilityChanged || headerTitleChanged || showCueGroupChanged || selectionModeChanged {
+                if selectionModeChanged {
+                    WorkbenchStaticTextSelectionCoordinator.shared.cancelExternalSelection(for: self)
+                }
                 clearTextSelection()
             }
             if selectionModeChanged {

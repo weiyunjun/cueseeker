@@ -131,11 +131,24 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         weak var armedControl: NSControl?
     }
 
+    private struct ExternalTableTargetEntry {
+        weak var target: (any SubtitleTableExternalTextSelectionTarget)?
+        weak var hostView: NSView?
+    }
+
+    private struct ActiveExternalTableDragSession {
+        weak var target: (any SubtitleTableExternalTextSelectionTarget)?
+        weak var window: CueSeekerWindow?
+        weak var armedControl: NSControl?
+    }
+
     private var selectedViewRefs: [WeakBox<WorkbenchSelectableTextNSView>] = []
     private var activeScope: StaticTextFlowScope?
     private weak var activeResponderView: WorkbenchSelectableTextNSView?
     private var externalArmedSession: ExternalArmedSession?
     private var activeDragSession: ActiveFlowDragSession?
+    private var externalTableTargetEntry = ExternalTableTargetEntry()
+    private var activeExternalTableDragSession: ActiveExternalTableDragSession?
     private weak var cursorLockedWindow: NSWindow?
     private var autoScrollTimer: Timer?
 
@@ -226,19 +239,41 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         return selectedViewRefs.contains { $0.value === view }
     }
 
-    func beginSingleNodeInteraction(in view: WorkbenchSelectableTextNSView) {
-        stopAutoScroll()
-        externalArmedSession = nil
-        activeDragSession = nil
-        unlockDragCursorIfNeeded()
-        clearSelectedViews(except: view)
-        activeResponderView = view
-        activeScope = view.flowScope
-        selectedViewRefs = [WeakBox(view)]
-        NotificationCenter.default.post(
-            name: .cueSeekerClearTextSelection,
-            object: view
+    func registerExternalSelectionTarget(
+        _ target: any SubtitleTableExternalTextSelectionTarget,
+        hostView: NSView
+    ) {
+        if let current = externalTableTargetEntry.target, current !== target {
+            cancelExternalSelection(for: current)
+        }
+        externalTableTargetEntry = ExternalTableTargetEntry(
+            target: target,
+            hostView: hostView
         )
+    }
+
+    func unregisterExternalSelectionTarget(
+        _ target: any SubtitleTableExternalTextSelectionTarget
+    ) {
+        guard externalTableTargetEntry.target === target else {
+            return
+        }
+        cancelExternalSelection(for: target)
+        externalTableTargetEntry = ExternalTableTargetEntry()
+    }
+
+    func cancelExternalSelection(
+        for target: any SubtitleTableExternalTextSelectionTarget
+    ) {
+        guard activeExternalTableDragSession?.target === target else {
+            return
+        }
+        let dragWindow = activeExternalTableDragSession?.window
+        activeExternalTableDragSession = nil
+        target.cancelExternalTextSelection()
+        if let dragWindow, AppPointerShape.manages(dragWindow) {
+            AppPointerShape.reevaluate()
+        }
     }
 
     func clearSelection() {
@@ -249,6 +284,7 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         stopAutoScroll()
         externalArmedSession = nil
         activeDragSession = nil
+        cancelActiveExternalTableDrag()
         let reapplyPoint: CGPoint? = {
             guard reapplyCursorInActiveWindow,
                   let locked = cursorLockedWindow,
@@ -299,6 +335,7 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         stopAutoScroll()
         externalArmedSession = nil
         activeDragSession = nil
+        cancelActiveExternalTableDrag()
         unlockDragCursorIfNeeded()
         clearSelectedViews(except: view)
         activeResponderView = view
@@ -437,6 +474,7 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         stopAutoScroll()
         externalArmedSession = nil
         activeDragSession = nil
+        cancelActiveExternalTableDrag()
         unlockDragCursorIfNeeded()
 
         guard let contentView = window.contentView else {
@@ -472,6 +510,7 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
 
         if Self.isInsideDedicatedTextSelectionSurface(hitView)
             || SubtitleTableActiveTextDragState.isDraggingSelection
+            || eligibleExternalTableTarget(in: window, atWindowPoint: windowPoint) != nil
         {
             return
         }
@@ -499,6 +538,34 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
     ) -> WindowMouseEventDisposition {
         let currentWindowPoint = event.locationInWindow
 
+        if let tableDrag = activeExternalTableDragSession {
+            guard tableDrag.window === window,
+                  let target = tableDrag.target,
+                  target.updateExternalTextSelection(windowPoint: currentWindowPoint)
+            else {
+                let hadArmedControl = tableDrag.armedControl != nil
+                cancelActiveExternalTableDrag()
+                if hadArmedControl,
+                   let redirected = SubtitleTableTextSelectionHitTesting.offscreenMouseEvent(
+                       from: event,
+                       type: .leftMouseDragged
+                   )
+                {
+                    return .redirect(redirected)
+                }
+                return .passthrough
+            }
+            PointerHoverScrollState.shared.notePointerMoved()
+            if AppPointerShape.manages(window) {
+                AppPointerShape.pointerMoved(in: window, at: currentWindowPoint)
+            }
+            return externalDragDisposition(
+                for: event,
+                type: .leftMouseDragged,
+                hadArmedControl: tableDrag.armedControl != nil
+            )
+        }
+
         if var dragSession = activeDragSession, dragSession.isExternalEntry {
             guard dragSession.window === window,
                   let snapshot = buildFlowSnapshot(in: window, preferredScope: dragSession.scope)
@@ -520,15 +587,11 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
             }
             updateAutoScrollState()
             updateDragPointer(in: window, at: currentWindowPoint)
-            if dragSession.armedControl != nil,
-               let redirected = SubtitleTableTextSelectionHitTesting.offscreenMouseEvent(
-                   from: event,
-                   type: .leftMouseDragged
-               )
-            {
-                return .redirect(redirected)
-            }
-            return .consume
+            return externalDragDisposition(
+                for: event,
+                type: .leftMouseDragged,
+                hadArmedControl: dragSession.armedControl != nil
+            )
         }
 
         guard var armed = externalArmedSession else {
@@ -551,6 +614,24 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
             currentWindowPoint.y - armed.startWindowPoint.y
         ) >= Self.externalDragThreshold else {
             return .passthrough
+        }
+
+        if let tableTarget = eligibleExternalTableTarget(
+            in: window,
+            atWindowPoint: currentWindowPoint
+        ),
+           beginExternalTableDrag(
+               target: tableTarget,
+               armed: armed,
+               currentWindowPoint: currentWindowPoint,
+               triggerEvent: event
+           )
+        {
+            return externalDragDisposition(
+                for: event,
+                type: .leftMouseDragged,
+                hadArmedControl: armed.armedControl != nil
+            )
         }
 
         guard let snapshot = buildFlowSnapshot(in: window, preferredScope: nil),
@@ -604,15 +685,11 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         updateAutoScrollState()
         updateDragPointer(in: window, at: currentWindowPoint)
 
-        if armed.armedControl != nil,
-           let redirected = SubtitleTableTextSelectionHitTesting.offscreenMouseEvent(
-               from: event,
-               type: .leftMouseDragged
-           )
-        {
-            return .redirect(redirected)
-        }
-        return .consume
+        return externalDragDisposition(
+            for: event,
+            type: .leftMouseDragged,
+            hadArmedControl: armed.armedControl != nil
+        )
     }
 
     func handleWindowLeftMouseUp(
@@ -620,6 +697,29 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         event: NSEvent
     ) -> WindowMouseEventDisposition {
         externalArmedSession = nil
+
+        if let tableDrag = activeExternalTableDragSession {
+            activeExternalTableDragSession = nil
+            let currentWindowPoint = event.locationInWindow
+            let hadArmedControl = tableDrag.armedControl != nil
+            if tableDrag.window === window, let target = tableDrag.target {
+                let handled = target.endExternalTextSelection(windowPoint: currentWindowPoint)
+                if !handled {
+                    target.cancelExternalTextSelection()
+                }
+            } else {
+                tableDrag.target?.cancelExternalTextSelection()
+            }
+            if AppPointerShape.manages(window) {
+                AppPointerShape.pointerMoved(in: window, at: currentWindowPoint)
+            }
+            return externalDragDisposition(
+                for: event,
+                type: .leftMouseUp,
+                hadArmedControl: hadArmedControl
+            )
+        }
+
         guard let dragSession = activeDragSession, dragSession.isExternalEntry else {
             return .passthrough
         }
@@ -644,10 +744,85 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
             clearSelection(reapplyCursorInActiveWindow: false)
         }
 
+        return externalDragDisposition(
+            for: event,
+            type: .leftMouseUp,
+            hadArmedControl: hadArmedControl
+        )
+    }
+
+    private func eligibleExternalTableTarget(
+        in window: NSWindow,
+        atWindowPoint windowPoint: CGPoint
+    ) -> (any SubtitleTableExternalTextSelectionTarget)? {
+        guard let target = externalTableTargetEntry.target,
+              let hostView = externalTableTargetEntry.hostView,
+              hostView.window === window,
+              !hostView.isHiddenOrHasHiddenAncestor,
+              target.canBeginExternalTextSelection,
+              let rect = target.externalTextSelectionWindowRect,
+              rect.width > 0,
+              rect.height > 0,
+              !rect.isNull,
+              !rect.isInfinite,
+              rect.contains(windowPoint)
+        else {
+            return nil
+        }
+        return target
+    }
+
+    private func beginExternalTableDrag(
+        target: any SubtitleTableExternalTextSelectionTarget,
+        armed: ExternalArmedSession,
+        currentWindowPoint: CGPoint,
+        triggerEvent: NSEvent
+    ) -> Bool {
+        guard let window = armed.window else {
+            return false
+        }
+        guard target.beginExternalTextSelection(
+            startWindowPoint: armed.startWindowPoint,
+            currentWindowPoint: currentWindowPoint
+        ) else {
+            return false
+        }
+        externalArmedSession = nil
+        activeExternalTableDragSession = ActiveExternalTableDragSession(
+            target: target,
+            window: window,
+            armedControl: armed.armedControl
+        )
+        SubtitleTableTextSelectionHitTesting.cancelOriginatingControlPress(
+            hitView: armed.armedHitView,
+            control: armed.armedControl,
+            in: window,
+            triggerEvent: triggerEvent
+        )
+        PointerHoverScrollState.shared.notePointerMoved()
+        if AppPointerShape.manages(window) {
+            AppPointerShape.pointerMoved(in: window, at: currentWindowPoint)
+        }
+        return true
+    }
+
+    private func cancelActiveExternalTableDrag() {
+        guard let tableDrag = activeExternalTableDragSession else {
+            return
+        }
+        activeExternalTableDragSession = nil
+        tableDrag.target?.cancelExternalTextSelection()
+    }
+
+    private func externalDragDisposition(
+        for event: NSEvent,
+        type: NSEvent.EventType,
+        hadArmedControl: Bool
+    ) -> WindowMouseEventDisposition {
         if hadArmedControl,
            let redirected = SubtitleTableTextSelectionHitTesting.offscreenMouseEvent(
                from: event,
-               type: .leftMouseUp
+               type: type
            )
         {
             return .redirect(redirected)
@@ -809,10 +984,10 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         }
         var current = view.superview
         while let ancestor = current {
-            if let pageViewport = ancestor as? SubtitleTablePageChromeViewportView,
-               let scrollView = pageViewport.scrollView
+            if let clipViewport = ancestor as? any WorkbenchSelectableTextClipViewport,
+               let scrollView = clipViewport.textSelectionAssociatedScrollView
             {
-                let viewport = pageViewport.convert(pageViewport.bounds, to: nil).standardized
+                let viewport = clipViewport.convert(clipViewport.bounds, to: nil).standardized
                 guard !viewport.isNull, !viewport.isEmpty else { return nil }
                 return (scrollView, viewport)
             }
@@ -821,13 +996,13 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         return nil
     }
 
-    private static func enclosingPageChromeChild(
+    private static func enclosingClipViewportChild(
         for view: NSView
-    ) -> (viewport: SubtitleTablePageChromeViewportView, child: NSView)? {
+    ) -> (viewport: any WorkbenchSelectableTextClipViewport, child: NSView)? {
         var current = view.superview
         while let ancestor = current {
-            if let pageViewport = ancestor.superview as? SubtitleTablePageChromeViewportView {
-                return (pageViewport, ancestor)
+            if let clipViewport = ancestor.superview as? any WorkbenchSelectableTextClipViewport {
+                return (clipViewport, ancestor)
             }
             current = ancestor.superview
         }
@@ -935,25 +1110,25 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
                 continue
             }
 
-            if let (pageViewport, pageChild) = Self.enclosingPageChromeChild(for: view) {
-                let viewportWindowRect = pageViewport.convert(pageViewport.bounds, to: nil).standardized
+            if let (clipViewport, viewportChild) = Self.enclosingClipViewportChild(for: view) {
+                let viewportWindowRect = clipViewport.convert(clipViewport.bounds, to: nil).standardized
                 let viewportVisualTopY = refHeight - viewportWindowRect.maxY
-                let childTopInViewport = pageViewport.isFlipped
-                    ? pageChild.frame.minY
-                    : (pageViewport.bounds.maxY - pageChild.frame.maxY)
-                let childLineRect = Self.topDownRect(view.convert(firstLocalLine, to: pageChild), in: pageChild)
-                let childBounds = Self.topDownRect(view.convert(view.bounds, to: pageChild), in: pageChild)
+                let childTopInViewport = clipViewport.isFlipped
+                    ? viewportChild.frame.minY
+                    : (clipViewport.bounds.maxY - viewportChild.frame.maxY)
+                let childLineRect = Self.topDownRect(view.convert(firstLocalLine, to: viewportChild), in: viewportChild)
+                let childBounds = Self.topDownRect(view.convert(view.bounds, to: viewportChild), in: viewportChild)
                 rawNodes.append(
                     FlowNode(
                         view: view,
-                        containerID: ObjectIdentifier(pageChild),
+                        containerID: ObjectIdentifier(viewportChild),
                         containerTopY: viewportVisualTopY,
                         containerSubRank: 2,
                         allowsInvisiblePeerMerge: false,
                         innerSortMinY: childTopInViewport + childLineRect.minY,
                         innerSortMaxY: childTopInViewport + childLineRect.maxY,
-                        innerSortMinX: pageChild.frame.minX + childBounds.minX,
-                        innerSortMaxX: pageChild.frame.minX + childBounds.maxX,
+                        innerSortMinX: viewportChild.frame.minX + childBounds.minX,
+                        innerSortMaxX: viewportChild.frame.minX + childBounds.maxX,
                         visualBounds: visualBounds,
                         visibleVisualLineRects: visibleVisualLines
                     )
@@ -1393,11 +1568,6 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         return pasteboard.setString(text, forType: .string)
     }
 
-    @discardableResult
-    func copyActiveSelection(to pasteboard: NSPasteboard = .general) -> Bool {
-        copySelection(in: liveSelectedViews.first(where: \.canInteract)?.window, to: pasteboard)
-    }
-
     private func serializedSelectionText(for window: NSWindow?) -> String? {
         guard let window else { return nil }
         let matchingViews = liveSelectedViews.filter { $0.window === window && $0.canInteract }
@@ -1494,35 +1664,7 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         else {
             return
         }
-        Self.nonManagedWindowPointerShape(in: locked, atWindowPoint: windowPoint).cursor.set()
-    }
-
-    private static func nonManagedWindowPointerShape(
-        in window: NSWindow,
-        atWindowPoint windowPoint: CGPoint
-    ) -> PointerShape {
-        guard let contentView = window.contentView else {
-            return .arrow
-        }
-        let contentFrame = contentView.convert(contentView.bounds, to: nil).standardized
-        guard contentFrame.contains(windowPoint) else {
-            return .arrow
-        }
-        let hitPoint = contentView.superview?.convert(windowPoint, from: nil) ?? windowPoint
-        var current = contentView.hitTest(hitPoint)
-        while let view = current {
-            if let surface = view as? PointerShapeProviding {
-                return surface.pointerShape(atWindowPoint: windowPoint)
-            }
-            if let textView = view as? NSTextView {
-                return textView.isSelectable ? .iBeam : .arrow
-            }
-            if let textField = view as? NSTextField {
-                return (textField.isEditable || textField.isSelectable) ? .iBeam : .arrow
-            }
-            current = view.superview
-        }
-        return .arrow
+        AppPointerShape.resolvedViewPointerShape(in: locked, atWindowPoint: windowPoint).cursor.set()
     }
 
     @objc private func handleClearTextSelectionNotification(_ notification: Notification) {
@@ -1546,6 +1688,7 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
             || liveSelectedViews.contains(where: { $0.window === resignedWindow })
             || activeDragSession?.window === resignedWindow
             || externalArmedSession?.window === resignedWindow
+            || activeExternalTableDragSession?.window === resignedWindow
             || cursorLockedWindow === resignedWindow
         {
             clearSelection(reapplyCursorInActiveWindow: false)
@@ -1560,6 +1703,7 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
             || liveSelectedViews.contains(where: { $0.window === closingWindow })
             || activeDragSession?.window === closingWindow
             || externalArmedSession?.window === closingWindow
+            || activeExternalTableDragSession?.window === closingWindow
             || cursorLockedWindow === closingWindow
         {
             clearSelection(reapplyCursorInActiveWindow: false)

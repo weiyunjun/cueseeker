@@ -42,7 +42,7 @@ struct TitlebarBackgroundView: NSViewRepresentable {
     }
 }
 
-final class DraggableNSView: NSView, SubtitleTableTextSelectionInteractiveView {
+final class DraggableNSView: NSView {
     var allowsHitTesting = true
     var onDoubleClickZoom: ((NSWindow) -> Bool)?
     var backgroundColor: NSColor = .clear {

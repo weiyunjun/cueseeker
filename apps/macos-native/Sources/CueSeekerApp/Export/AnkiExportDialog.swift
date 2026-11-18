@@ -380,7 +380,6 @@ struct AnkiExportDialog: View {
                 session.validate()
             }
         }
-        .subtitleTableTextSelectionNonInteractiveRegion()
     }
 
     /// One side column (Front or Back) with header row (`Front`/`Back` + `+` button)

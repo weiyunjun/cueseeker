@@ -90,7 +90,6 @@ struct TaskPanel: View {
         .workbenchDialogWidth(WorkbenchControlMetrics.redesignDialogWidthXLarge)
         .frame(height: WorkbenchControlMetrics.redesignTaskPanelHeight)
         .background(WorkbenchRedesignColors.bgDialog)
-        .subtitleTableTextSelectionNonInteractiveRegion()
         .workbenchDialogCloseButton(
             closesOnEscape: confirmation.session == nil && tasks.detailTaskID == nil,
             onClose: {

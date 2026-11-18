@@ -373,7 +373,6 @@ struct CueFacetFilterDialog: View {
         .onReceive(NotificationCenter.default.publisher(for: .cueSeekerAppLanguageChanged)) { _ in
             languageRevision &+= 1
         }
-        .subtitleTableTextSelectionNonInteractiveRegion()
     }
 
     private func sectionView(

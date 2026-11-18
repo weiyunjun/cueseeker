@@ -48,9 +48,18 @@ final class SubtitleTableContainerView: NSView {
     }
 }
 
-final class SubtitleTablePageChromeViewportView: NSView {
+final class SubtitleTablePageChromeViewportView: NSView, WorkbenchSelectableTextClipViewport {
     weak var scrollView: NSScrollView?
     weak var coordinator: SubtitleTableView.Coordinator?
+
+    var textSelectionAssociatedScrollView: NSScrollView? {
+        scrollView
+    }
+
+    func isOpaqueTextOccluder(_ subview: NSView) -> Bool {
+        subview is SubtitleTablePageChromeHostingView
+            || subview is SubtitleVirtualTableHeaderView
+    }
 
     override var isFlipped: Bool { true }
 
@@ -728,17 +737,24 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
         if coordinator?.isHeaderTextHitForInteraction(at: point) == true {
             return true
         }
-        if SubtitleTableTextSelectionHitTesting.containsInteractiveRegion(
-            atWindowPoint: convert(point, to: nil),
-            in: self
-        ) {
-            return false
-        }
 
         let wasHidden = overlay.isHidden
         overlay.isHidden = true
         defer { overlay.isHidden = wasHidden }
-        return !SubtitleTableTextSelectionHitTesting.isInteractive(hitTest(point))
+        let hitView = hitTest(point)
+        if showsSelectionHeaderCheckbox,
+           let indexHeaderHost,
+           let hitView,
+           hitView === indexHeaderHost || hitView.isDescendant(of: indexHeaderHost)
+        {
+            return false
+        }
+        return SubtitleTableTextSelectionHitTesting.enclosingEnabledControl(of: hitView) == nil
+            && !SubtitleTableTextSelectionHitTesting.ownsDragOrTextInputGesture(
+                hitView,
+                atWindowPoint: convert(point, to: nil),
+                in: window
+            )
     }
 
     @IBAction func copy(_ sender: Any?) {
