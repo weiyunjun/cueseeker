@@ -466,11 +466,19 @@ final class AppCoordinator: ObservableObject {
     var pendingURLSchemeCuePlaybackIntent: URLSchemeCuePlaybackIntent?
     var urlSchemeCueLookupTask: Task<Void, Never>?
     let libraryFolderRemovalExecutor: any LibraryFolderRemovalExecuting
+    let webdavClient: WebDAVClient
+    let smbClient: SMBClient
+    let ftpClient: FTPClient
+    let nfsClient: NFSClient
 
     init(
         userDefaults: UserDefaults? = nil,
         databaseURL: URL? = nil,
-        libraryFolderRemovalExecutor: any LibraryFolderRemovalExecuting = LibraryFolderRemovalExecutor()
+        libraryFolderRemovalExecutor: any LibraryFolderRemovalExecuting = LibraryFolderRemovalExecutor(),
+        webdavClient: WebDAVClient = .shared,
+        smbClient: SMBClient = .shared,
+        ftpClient: FTPClient = .shared,
+        nfsClient: NFSClient = .shared
     ) {
         let userDefaults = userDefaults ?? ApplicationPersistence.sharedUserDefaults()
         self.userDefaults = userDefaults
@@ -480,6 +488,10 @@ final class AppCoordinator: ObservableObject {
             .appendingPathComponent("Covers", isDirectory: true)
         self.databaseURL = resolvedDatabaseURL
         self.libraryFolderRemovalExecutor = libraryFolderRemovalExecutor
+        self.webdavClient = webdavClient
+        self.smbClient = smbClient
+        self.ftpClient = ftpClient
+        self.nfsClient = nfsClient
         playbackSubtitleFocusDatabaseReader = PlaybackSubtitleFocusDatabaseReader(
             databaseURL: resolvedDatabaseURL
         )

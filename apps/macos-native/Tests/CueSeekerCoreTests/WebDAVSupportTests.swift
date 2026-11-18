@@ -239,7 +239,6 @@ struct WebDAVSupportTests {
         try FileManager.default.createDirectory(at: tempRoot, withIntermediateDirectories: true)
         let rootURL = URL.fromMediaPath("http://192.168.1.173:5244/115/云下载/NieR:Automata")
         defer {
-            WebDAVClient.shared.setCustomHTTPHandlerForTesting(nil)
             WebDAVConfigurationStore.shared.remove(url: rootURL)
             try? FileManager.default.removeItem(at: tempRoot)
         }
@@ -264,7 +263,7 @@ struct WebDAVSupportTests {
         WebDAV indexed subtitle line.
         """
 
-        WebDAVClient.shared.setCustomHTTPHandlerForTesting { request in
+        let webdavClient = WebDAVClient { request in
             let method = request.httpMethod ?? "GET"
             let path = request.url?.path ?? ""
             if method == "PROPFIND" {
@@ -332,7 +331,7 @@ struct WebDAVSupportTests {
         try DatabaseBootstrap.prepare(at: databaseURL)
         let indexingDatabase = try IndexingDatabase(path: databaseURL)
         let libraryID = try indexingDatabase.addSearchPath(rootURL)
-        let result = try SubtitleIndexer().index(folder: rootURL, into: indexingDatabase)
+        let result = try SubtitleIndexer(webdavClient: webdavClient).index(folder: rootURL, into: indexingDatabase)
         try LibraryDatabase(path: databaseURL).refreshPresentationAfterIndexedContentChange(
             libraryID: libraryID
         )
@@ -483,7 +482,6 @@ struct WebDAVSupportTests {
         let rootURL = URL.fromMediaPath("http://192.168.1.173:5244/115/云下载/Show")
         let renamedRootURL = URL.fromMediaPath("http://192.168.1.173:5244/115/云下载/Show Renamed")
         defer {
-            WebDAVClient.shared.setCustomHTTPHandlerForTesting(nil)
             WebDAVConfigurationStore.shared.remove(url: rootURL)
             WebDAVConfigurationStore.shared.remove(url: renamedRootURL)
             try? FileManager.default.removeItem(at: tempDir)
@@ -514,7 +512,7 @@ struct WebDAVSupportTests {
         let moveHistory = LockedBox<[(from: String, to: String)]>([])
         let failSecondMove = LockedBox<Bool>(false)
 
-        WebDAVClient.shared.setCustomHTTPHandlerForTesting { request in
+        let webdavClient = WebDAVClient { request in
             let method = request.httpMethod ?? "GET"
             let rawPath = request.url?.path ?? ""
             let decodedPath = (rawPath.removingPercentEncoding ?? rawPath).precomposedStringWithCanonicalMapping
@@ -659,10 +657,10 @@ struct WebDAVSupportTests {
         try DatabaseBootstrap.prepare(at: databaseURL)
         let indexingDatabase = try IndexingDatabase(path: databaseURL)
         let libraryID = try indexingDatabase.addSearchPath(rootURL)
-        _ = try SubtitleIndexer().index(folder: rootURL, into: indexingDatabase)
+        _ = try SubtitleIndexer(webdavClient: webdavClient).index(folder: rootURL, into: indexingDatabase)
         try LibraryDatabase(path: databaseURL).refreshPresentationAfterIndexedContentChange(libraryID: libraryID)
 
-        let renamer = LibraryRenamer(database: indexingDatabase)
+        let renamer = LibraryRenamer(database: indexingDatabase, webdavClient: webdavClient)
         let initialVideoPath = "http://192.168.1.173:5244/115/云下载/Show/EP01.mkv"
         let initialSubtitlePath = "http://192.168.1.173:5244/115/云下载/Show/EP01.srt"
 
@@ -891,7 +889,6 @@ struct WebDAVSupportTests {
         let isolatedCache = WebDAVSubtitleCache(cacheDirectoryURL: cacheDirectoryURL)
         let rootURL = URL.fromMediaPath("http://192.168.1.173:5244/115/Anime")
         defer {
-            WebDAVClient.shared.setCustomHTTPHandlerForTesting(nil)
             WebDAVConfigurationStore.shared.remove(url: rootURL)
             try? FileManager.default.removeItem(at: tempRoot)
         }
@@ -920,7 +917,9 @@ struct WebDAVSupportTests {
         """
         let assData = Data(assContent.utf8)
 
-        WebDAVClient.shared.setCustomHTTPHandlerForTesting { request in
+        let networkCalls = LockedBox(0)
+        let webdavClient = WebDAVClient { request in
+            networkCalls.withValue { $0 += 1 }
             let method = request.httpMethod ?? "GET"
             let path = request.url?.path ?? ""
             if method == "PROPFIND" {
@@ -986,24 +985,16 @@ struct WebDAVSupportTests {
         try DatabaseBootstrap.prepare(at: databaseURL)
         let indexingDatabase = try IndexingDatabase(path: databaseURL)
         _ = try indexingDatabase.addSearchPath(rootURL)
-        let indexResult = try SubtitleIndexer(subtitleCache: isolatedCache).index(
+        let indexResult = try SubtitleIndexer(
+            subtitleCache: isolatedCache,
+            webdavClient: webdavClient
+        ).index(
             folder: rootURL,
             into: indexingDatabase
         )
         #expect(indexResult.indexedSubtitleFiles == 1)
-
-        // Replace HTTP handler with a trap counter to prove read-only validation & slicing trigger ZERO network calls!
-        let unexpectedNetworkCalls = LockedBox(0)
-        WebDAVClient.shared.setCustomHTTPHandlerForTesting { request in
-            unexpectedNetworkCalls.withValue { $0 += 1 }
-            let response = HTTPURLResponse(
-                url: request.url!,
-                statusCode: 500,
-                httpVersion: "HTTP/1.1",
-                headerFields: nil
-            )!
-            return (Data(), response)
-        }
+        let callsDuringIndexing = networkCalls.withValue { $0 }
+        #expect(callsDuringIndexing > 0)
 
         let remoteSubtitleURL = URL.fromMediaPath("http://192.168.1.173:5244/115/Anime/EP01.ass")
         let reader = PlaybackSubtitleRenderCacheReader(
@@ -1021,7 +1012,7 @@ struct WebDAVSupportTests {
             )
         )
         #expect(secondLine == ["Dialogue: 0,0:00:05.00,0:00:07.50,Default,,0,0,0,,WebDAV ASS cached line 2"])
-        #expect(unexpectedNetworkCalls.withValue { $0 } == 0)
+        #expect(networkCalls.withValue { $0 } == callsDuringIndexing)
 
         isolatedCache.removeCachedSubtitle(for: remoteSubtitleURL)
         #expect(try reader.validatedASSEventOffsetIndex(forSubtitleFile: remoteSubtitleURL) == nil)
@@ -1032,6 +1023,6 @@ struct WebDAVSupportTests {
                 subtitleCache: isolatedCache
             ) == nil
         )
-        #expect(unexpectedNetworkCalls.withValue { $0 } == 0)
+        #expect(networkCalls.withValue { $0 } == callsDuringIndexing)
     }
 }

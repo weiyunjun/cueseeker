@@ -106,9 +106,6 @@ public final class PlaybackPlayer: NSObject, @unchecked Sendable {
     private var pendingManualSubtitleSwitchSource: PlaybackSubtitleSource?
     private var isEvaluatingPendingPresentationGate = false
     internal var subtitleFirstFrameWaitTimeoutSeconds: TimeInterval = 1.0
-    internal var hasPendingManualSubtitleSwitchForTesting: Bool {
-        pendingManualSubtitleSwitchSource != nil
-    }
     private var reachedAutoStopBoundaryMilliseconds: Int?
     private var persistentAutoPauseBoundary: PlaybackAutoStopBoundary?
     private var autoPauseAuthorization: PlaybackAutoPauseAuthorization?
@@ -175,14 +172,6 @@ public final class PlaybackPlayer: NSObject, @unchecked Sendable {
         DispatchQueue.global(qos: .utility).async {
             warmUpSubtitleEnvironment()
         }
-    }
-
-    internal static var assEngineInitializationCountForTesting: Int {
-        Int(SFXASSRenderer.engineInitializationCountForTesting())
-    }
-
-    internal static func resetASSEnginePoolForTesting() {
-        SFXASSRenderer.resetFontEnvironmentPoolForTesting()
     }
 
     public static func setHDRScreenshotEnabled(_ enabled: Bool) {
@@ -1031,10 +1020,6 @@ public final class PlaybackPlayer: NSObject, @unchecked Sendable {
         storedVolume
     }
 
-    internal var nativeAudioMainMixerOutputVolumeForTesting: Float {
-        nativePlayer.nativeAudioMainMixerOutputVolume
-    }
-
     public func setVolume(_ value: Double) {
         storedVolume = min(max(value, 0), 100)
         nativePlayer.volume = Float(storedVolume / 100)
@@ -1823,20 +1808,6 @@ public final class PlaybackRenderContainerView: NSView {
     var assRenderingFailureHandler: ((String) -> Void)?
     var subtitleSourceLoadFailureHandler: ((URL) -> Void)?
     var stagedSubtitleReadyHandler: (() -> Void)?
-
-    internal var hasDisplayedSubtitleImageForTesting: Bool {
-        guard currentSubtitlesVisible else { return false }
-        return (sourceFaithfulASSOverlayView?.hasDisplayedSubtitleImage == true)
-            || (srtSubtitleOverlayView?.hasDisplayedSubtitleImage == true)
-    }
-
-    internal var assOverlayViewForTesting: SourceFaithfulASSSubtitleOverlayView? {
-        sourceFaithfulASSOverlayView
-    }
-
-    internal var srtOverlayViewForTesting: SRTSubtitleOverlayView? {
-        srtSubtitleOverlayView
-    }
 
     init() {
         super.init(frame: .zero)

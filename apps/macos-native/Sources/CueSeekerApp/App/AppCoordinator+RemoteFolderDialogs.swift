@@ -38,8 +38,9 @@ extension AppCoordinator {
         let password = session.password
         let rawAddress = session.address
 
+        let webdavClient = self.webdavClient
         runRemoteConnectionValidation(session, sessionKeyPath: \.webdavDialogSession) {
-            try await WebDAVClient.shared.connectAndBrowseDirectory(
+            try await webdavClient.connectAndBrowseDirectory(
                 address: rawAddress,
                 username: trimmedUsername,
                 password: password
@@ -55,8 +56,9 @@ extension AppCoordinator {
         _ item: WebDAVBrowserItem,
         in session: WebDAVFolderDialogSession
     ) {
+        let webdavClient = self.webdavClient
         openRemoteSubfolder(item, in: session, sessionKeyPath: \.webdavDialogSession) { folderURL, baseConfig in
-            try await WebDAVClient.shared.browseDirectory(
+            try await webdavClient.browseDirectory(
                 at: folderURL,
                 baseConfig: baseConfig
             )
@@ -67,8 +69,9 @@ extension AppCoordinator {
         to node: WebDAVFolderDialogSession.BreadcrumbNode,
         in session: WebDAVFolderDialogSession
     ) {
+        let webdavClient = self.webdavClient
         navigateRemoteBreadcrumb(to: node, in: session, sessionKeyPath: \.webdavDialogSession) { folderURL, baseConfig in
-            try await WebDAVClient.shared.browseDirectory(
+            try await webdavClient.browseDirectory(
                 at: folderURL,
                 baseConfig: baseConfig
             )
@@ -126,8 +129,9 @@ extension AppCoordinator {
         let rawAddress = session.address
         let rawPort = session.port
 
+        let smbClient = self.smbClient
         runRemoteConnectionValidation(session, sessionKeyPath: \.smbDialogSession) {
-            try await SMBClient.shared.connectAndBrowseDirectory(
+            try await smbClient.connectAndBrowseDirectory(
                 address: rawAddress,
                 port: rawPort,
                 username: trimmedUsername,
@@ -144,8 +148,9 @@ extension AppCoordinator {
         _ item: WebDAVBrowserItem,
         in session: SMBFolderDialogSession
     ) {
+        let smbClient = self.smbClient
         openRemoteSubfolder(item, in: session, sessionKeyPath: \.smbDialogSession) { folderURL, baseConfig in
-            try await SMBClient.shared.browseDirectory(
+            try await smbClient.browseDirectory(
                 at: folderURL,
                 baseConfig: baseConfig
             )
@@ -156,8 +161,9 @@ extension AppCoordinator {
         to node: SMBFolderDialogSession.BreadcrumbNode,
         in session: SMBFolderDialogSession
     ) {
+        let smbClient = self.smbClient
         navigateRemoteBreadcrumb(to: node, in: session, sessionKeyPath: \.smbDialogSession) { folderURL, baseConfig in
-            try await SMBClient.shared.browseDirectory(
+            try await smbClient.browseDirectory(
                 at: folderURL,
                 baseConfig: baseConfig
             )
@@ -215,8 +221,9 @@ extension AppCoordinator {
         let rawAddress = session.address
         let rawPort = session.port
 
+        let ftpClient = self.ftpClient
         runRemoteConnectionValidation(session, sessionKeyPath: \.ftpDialogSession) {
-            try await FTPClient.shared.connectAndBrowseDirectory(
+            try await ftpClient.connectAndBrowseDirectory(
                 address: rawAddress,
                 port: rawPort,
                 username: trimmedUsername,
@@ -233,8 +240,9 @@ extension AppCoordinator {
         _ item: WebDAVBrowserItem,
         in session: FTPFolderDialogSession
     ) {
+        let ftpClient = self.ftpClient
         openRemoteSubfolder(item, in: session, sessionKeyPath: \.ftpDialogSession) { folderURL, baseConfig in
-            try await FTPClient.shared.browseDirectory(
+            try await ftpClient.browseDirectory(
                 at: folderURL,
                 baseConfig: baseConfig
             )
@@ -245,8 +253,9 @@ extension AppCoordinator {
         to node: FTPFolderDialogSession.BreadcrumbNode,
         in session: FTPFolderDialogSession
     ) {
+        let ftpClient = self.ftpClient
         navigateRemoteBreadcrumb(to: node, in: session, sessionKeyPath: \.ftpDialogSession) { folderURL, baseConfig in
-            try await FTPClient.shared.browseDirectory(
+            try await ftpClient.browseDirectory(
                 at: folderURL,
                 baseConfig: baseConfig
             )
@@ -295,8 +304,9 @@ extension AppCoordinator {
 
         let rawAddress = session.address
 
+        let nfsClient = self.nfsClient
         runRemoteConnectionValidation(session, sessionKeyPath: \.nfsDialogSession) {
-            try await NFSClient.shared.connectAndBrowseDirectory(
+            try await nfsClient.connectAndBrowseDirectory(
                 address: rawAddress
             )
         }
@@ -310,8 +320,9 @@ extension AppCoordinator {
         _ item: WebDAVBrowserItem,
         in session: NFSFolderDialogSession
     ) {
+        let nfsClient = self.nfsClient
         openRemoteSubfolder(item, in: session, sessionKeyPath: \.nfsDialogSession) { folderURL, baseConfig in
-            try await NFSClient.shared.browseDirectory(
+            try await nfsClient.browseDirectory(
                 at: folderURL,
                 baseConfig: baseConfig
             )
@@ -322,8 +333,9 @@ extension AppCoordinator {
         to node: NFSFolderDialogSession.BreadcrumbNode,
         in session: NFSFolderDialogSession
     ) {
+        let nfsClient = self.nfsClient
         navigateRemoteBreadcrumb(to: node, in: session, sessionKeyPath: \.nfsDialogSession) { folderURL, baseConfig in
-            try await NFSClient.shared.browseDirectory(
+            try await nfsClient.browseDirectory(
                 at: folderURL,
                 baseConfig: baseConfig
             )

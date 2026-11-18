@@ -649,8 +649,6 @@ final class ASSFontAliasResolver: @unchecked Sendable {
     private var isBuilding = false
     private var needsEnvironmentRefresh = true
     private var environmentGeneration: UInt64 = 0
-    private var snapshotScanCount = 0
-    private var tableBuildCount = 0
     private var fontChangeObserver: NSObjectProtocol?
 
     convenience init(observeSystemFontChanges: Bool = true) {
@@ -700,31 +698,6 @@ final class ASSFontAliasResolver: @unchecked Sendable {
         }
     }
 
-    func resetForTesting() {
-        condition.lock()
-        while isBuilding {
-            condition.wait()
-        }
-        cachedTable = nil
-        needsEnvironmentRefresh = true
-        environmentGeneration &+= 1
-        snapshotScanCount = 0
-        tableBuildCount = 0
-        condition.unlock()
-    }
-
-    var snapshotScanCountForTesting: Int {
-        condition.lock()
-        defer { condition.unlock() }
-        return snapshotScanCount
-    }
-
-    var tableBuildCountForTesting: Int {
-        condition.lock()
-        defer { condition.unlock() }
-        return tableBuildCount
-    }
-
     func rewriteRenderScript(_ script: String, requestedFontNames: [String]? = nil) -> String {
         let aliases = aliasTable()
         guard ASSFontAliasRewritePlanner.shouldRewriteScript(
@@ -757,20 +730,13 @@ final class ASSFontAliasResolver: @unchecked Sendable {
 
         let installedFontSnapshot = Self.installedFontEnvironmentSnapshot()
         let resolvedTable: ASSFontAliasTable
-        let didBuildNewTable: Bool
         if let previousCached, previousCached.snapshot == installedFontSnapshot {
             resolvedTable = previousCached.table
-            didBuildNewTable = false
         } else {
             resolvedTable = Self.buildAliasTable(for: installedFontSnapshot)
-            didBuildNewTable = true
         }
 
         condition.lock()
-        snapshotScanCount += 1
-        if didBuildNewTable {
-            tableBuildCount += 1
-        }
         cachedTable = (snapshot: installedFontSnapshot, table: resolvedTable)
         if buildGeneration == environmentGeneration {
             needsEnvironmentRefresh = false

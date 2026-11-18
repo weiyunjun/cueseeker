@@ -57,14 +57,26 @@ extension AppCoordinator {
         guard let coordinator else {
             throw CancellationError()
         }
-        let database = await MainActor.run {
-            coordinator.indexingDatabase
+        let (database, webdavClient, smbClient, ftpClient, nfsClient) = await MainActor.run {
+            (
+                coordinator.indexingDatabase,
+                coordinator.webdavClient,
+                coordinator.smbClient,
+                coordinator.ftpClient,
+                coordinator.nfsClient
+            )
         }
         guard let database else {
             throw LibraryRenameError.databaseUpdateFailed(L("status.database_not_initialized"))
         }
 
-        let renamer = LibraryRenamer(database: database)
+        let renamer = LibraryRenamer(
+            database: database,
+            webdavClient: webdavClient,
+            smbClient: smbClient,
+            ftpClient: ftpClient,
+            nfsClient: nfsClient
+        )
         let plan = try await Task.detached(priority: .userInitiated) {
             try renamer.checkConflicts(request)
         }.value

@@ -889,14 +889,6 @@ allowAutomaticSoftwareRecycle:(BOOL)allowAutomaticSoftwareRecycle
     }
 }
 
-- (void)requestAudioOutputRecoveryForTesting {
-    SFXNativePlaybackSession *session = nil;
-    @synchronized (self) {
-        session = _session;
-    }
-    [session requestAudioOutputRecovery];
-}
-
 - (BOOL)setPaused:(BOOL)paused error:(NSError **)error {
     if (_session == nil) {
         if (error != NULL) {

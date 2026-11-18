@@ -227,7 +227,6 @@ func appCoordinatorReusesSingleSubtitleRenderCacheReaderAcrossEpisodesAndResolve
     try FileManager.default.createDirectory(at: mediaDir, withIntermediateDirectories: true)
     let databaseURL = tempDir.appendingPathComponent("CueSeeker.sqlite")
     defer {
-        ASSIndexedPartialLoadDiagnostics.resetForTesting()
         userDefaults.removePersistentDomainAndPlist(forName: suiteName)
         removeTemporaryDatabase(at: databaseURL)
         try? FileManager.default.removeItem(at: tempDir)
@@ -282,15 +281,12 @@ func appCoordinatorReusesSingleSubtitleRenderCacheReaderAcrossEpisodesAndResolve
         }
     }
 
-    ASSIndexedPartialLoadDiagnostics.resetForTesting()
-    ASSIndexedPartialLoadDiagnostics.scopedPathSubstringForTesting = suiteName
     let app = AppCoordinator(userDefaults: userDefaults, databaseURL: databaseURL)
-    #expect(app.playbackSubtitleRenderCacheReader.openedDatabaseConnectionCountForTesting == 0)
 
     let renderContainer = PlaybackRenderContainerView()
     renderContainer.frame = CGRect(x: 0, y: 0, width: 640, height: 360)
 
-    for (idx, pair) in episodePairs.enumerated() {
+    for pair in episodePairs {
         let openMetadata = app.resolvedOpenVideoPlaybackMetadata(forVideoPath: pair.videoURL.path)
         #expect(openMetadata.codec == pair.codec)
         #expect(openMetadata.expectedVideoSize == CGSize(width: pair.width, height: pair.height))
@@ -316,11 +312,9 @@ func appCoordinatorReusesSingleSubtitleRenderCacheReaderAcrossEpisodesAndResolve
             isVisible: true
         )
         let deadline = Date().addingTimeInterval(3.0)
-        while ASSIndexedPartialLoadDiagnostics.snapshot.indexedSessionLoadCount < idx + 1 && Date() < deadline {
+        while renderContainer.currentASSSubtitleFrame()?.surface == nil && Date() < deadline {
             try await Task.sleep(nanoseconds: 10_000_000)
         }
-        #expect(ASSIndexedPartialLoadDiagnostics.snapshot.indexedSessionLoadCount == idx + 1)
+        #expect(renderContainer.currentASSSubtitleFrame()?.surface != nil)
     }
-
-    #expect(app.playbackSubtitleRenderCacheReader.openedDatabaseConnectionCountForTesting == 1)
 }

@@ -325,13 +325,12 @@ struct SMBSupportTests {
         #expect(SMBAddress.defaultDisplayName(for: hostOnly) == "LEDE")
 
         // Verify SMBHostResolver passes IPv4/IPv6 directly and resolves friendly names to IP
-        defer { SMBHostResolver.shared.setCustomResolverForTesting(nil) }
-        SMBHostResolver.shared.setCustomResolverForTesting { friendly in
+        let resolver = SMBHostResolver { friendly in
             friendly == "weiyunjun的Mac mini" ? "192.0.2.55" : nil
         }
-        #expect(try SMBHostResolver.shared.resolveConnectionHost("192.0.2.10") == "192.0.2.10")
-        #expect(try SMBHostResolver.shared.resolveConnectionHost("[fe80::1]") == "fe80::1")
-        #expect(try SMBHostResolver.shared.resolveConnectionHost("weiyunjun的Mac mini") == "192.0.2.55")
+        #expect(try resolver.resolveConnectionHost("192.0.2.10") == "192.0.2.10")
+        #expect(try resolver.resolveConnectionHost("[fe80::1]") == "fe80::1")
+        #expect(try resolver.resolveConnectionHost("weiyunjun的Mac mini") == "192.0.2.55")
     }
 
     @Test
@@ -372,7 +371,6 @@ struct SMBSupportTests {
         let rootURL = URL.fromMediaPath("smb://nas.local/Media/动漫/NieR:Automata")
         let renamedRootURL = URL.fromMediaPath("smb://nas.local/Media/动漫/NieR Automata Ver1.1a")
         defer {
-            SMBClient.shared.setCustomBackendForTesting(nil)
             SMBConfigurationStore.shared.remove(url: rootURL)
             SMBConfigurationStore.shared.remove(url: renamedRootURL)
             try? FileManager.default.removeItem(at: tempRoot)
@@ -403,7 +401,7 @@ struct SMBSupportTests {
             relativePath: "动漫/NieR:Automata/Episode 01.srt",
             data: Data(srtContent.utf8)
         )
-        SMBClient.shared.setCustomBackendForTesting(backend)
+        let smbClient = SMBClient(customBackend: backend)
 
         let config = SMBRootConfig(
             rootPath: rootURL.mediaPath,
@@ -418,7 +416,7 @@ struct SMBSupportTests {
         try DatabaseBootstrap.prepare(at: databaseURL)
         let indexingDatabase = try IndexingDatabase(path: databaseURL)
         let libraryID = try indexingDatabase.addSearchPath(rootURL)
-        let result = try SubtitleIndexer().index(folder: rootURL, into: indexingDatabase)
+        let result = try SubtitleIndexer(smbClient: smbClient).index(folder: rootURL, into: indexingDatabase)
         try LibraryDatabase(path: databaseURL).refreshPresentationAfterIndexedContentChange(
             libraryID: libraryID
         )
@@ -442,7 +440,7 @@ struct SMBSupportTests {
 
         // Verify loopback HTTP Range server for SMB video streaming
         let videoURL = URL.fromMediaPath("smb://nas.local/Media/动漫/NieR:Automata/Episode 01.mkv")
-        let playable = SMBClient.shared.resolvePlayableInput(for: videoURL)
+        let playable = smbClient.resolvePlayableInput(for: videoURL)
         #expect(playable.inputPath.hasPrefix("http://127.0.0.1:"))
 
         let streamURL = try #require(URL(string: playable.inputPath))
@@ -454,7 +452,7 @@ struct SMBSupportTests {
         #expect(rangeData == fakeVideoBytes.subdata(in: 100..<300))
 
         // Verify in-App SMB folder rename updates remote share, database, and configuration store
-        let renamer = LibraryRenamer(database: indexingDatabase)
+        let renamer = LibraryRenamer(database: indexingDatabase, smbClient: smbClient)
         let renamePlan = try renamer.checkConflicts(
             .folder(path: rootURL.mediaPath, newName: "NieR Automata Ver1.1a")
         )

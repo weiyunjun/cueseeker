@@ -9,11 +9,11 @@ func ankiTextHTMLPreservesAllLineEndingsEmptyLinesAndWhitespace() {
     let text = "  A&B  \r\n\r\n<B>\nC\rD\""
 
     #expect(
-        AnkiPackageExporter._textHTMLForTesting(text)
+        AnkiPackageExporter.textHTML(for: text)
             == "  A&amp;B  <br><br>&lt;B&gt;<br>C<br>D&quot;"
     )
-    #expect(AnkiPackageExporter._textHTMLForTesting("\n") == "<br>")
-    #expect(AnkiPackageExporter._textHTMLForTesting("") == "")
+    #expect(AnkiPackageExporter.textHTML(for: "\n") == "<br>")
+    #expect(AnkiPackageExporter.textHTML(for: "") == "")
 }
 
 @Test
@@ -165,7 +165,7 @@ func ankiCardTemplatesPutItemsOnTheChosenSidesInOrder() {
         frontItems: [.displayTitle, .audio],
         backItems: [.cueText, .screenshot]
     )
-    let templates = AnkiPackageExporter._cardTemplatesForTesting(options: options)
+    let templates = AnkiPackageExporter.cardTemplates(options: options)
     #expect(templates.question.contains("{{DisplayTitle}}"))
     #expect(templates.question.contains("{{Audio}}"))
     #expect(!templates.question.contains("{{Text}}"))
@@ -184,8 +184,8 @@ func ankiNoteTypesOfDifferentLayoutsHaveDistinctIDs() {
     let options1 = AnkiExportOptions(frontItems: [.audio], backItems: [.cueText])
     let options2 = AnkiExportOptions(frontItems: [.cueText], backItems: [.audio])
 
-    let type1 = AnkiPackageExporter._noteTypeForTesting(options: options1)
-    let type2 = AnkiPackageExporter._noteTypeForTesting(options: options2)
+    let type1 = AnkiPackageExporter.noteType(for: options1)
+    let type2 = AnkiPackageExporter.noteType(for: options2)
 
     #expect(type1.id != type2.id)
 }

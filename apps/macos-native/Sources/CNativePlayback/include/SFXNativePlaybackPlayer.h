@@ -202,7 +202,6 @@ autoStopAtMilliseconds:(NSInteger)endMilliseconds
     NS_SWIFT_NAME(requestTimelineThumbnail(atMilliseconds:targetPixelWidth:completion:));
 - (void)cancelTimelineThumbnailRequests;
 - (void)invalidateTimelineThumbnailCache;
-- (void)requestAudioOutputRecoveryForTesting;
 - (BOOL)commitPreparedPresentationForGeneration:(NSUInteger)presentationGeneration
     NS_SWIFT_NAME(commitPreparedPresentation(forGeneration:));
 - (void)stop;

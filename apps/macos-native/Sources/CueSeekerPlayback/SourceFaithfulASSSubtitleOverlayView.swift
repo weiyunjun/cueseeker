@@ -124,142 +124,6 @@ private struct ASSRenderWorkerError: Error, Sendable {
     let message: String
 }
 
-enum ASSIndexedPartialLoadDiagnostics {
-    struct Snapshot: Equatable, Sendable {
-        var indexedSessionLoadCount: Int = 0
-        var fullFallbackSessionLoadCount: Int = 0
-        var databaseIndexValidationCount: Int = 0
-        var memoryCacheReuseCount: Int = 0
-        var partialChunkReadCount: Int = 0
-        var partialChunkBytesRead: Int = 0
-    }
-
-    private static let lock = NSLock()
-    private static var storedSnapshot = Snapshot()
-    private static var storedArtificialLoadDelaySeconds: TimeInterval = 0
-    private static var storedArtificialRenderDelaySeconds: TimeInterval = 0
-    private static var storedScopedPathSubstring: String?
-
-    static var snapshot: Snapshot {
-        lock.lock()
-        defer { lock.unlock() }
-        return storedSnapshot
-    }
-
-    static var scopedPathSubstringForTesting: String? {
-        get {
-            lock.lock()
-            defer { lock.unlock() }
-            return storedScopedPathSubstring
-        }
-        set {
-            lock.lock()
-            storedScopedPathSubstring = newValue
-            lock.unlock()
-        }
-    }
-
-    static var artificialLoadDelaySecondsForTesting: TimeInterval {
-        get {
-            lock.lock()
-            defer { lock.unlock() }
-            return storedArtificialLoadDelaySeconds
-        }
-        set {
-            lock.lock()
-            storedArtificialLoadDelaySeconds = max(0, newValue)
-            lock.unlock()
-        }
-    }
-
-    static var artificialRenderDelaySecondsForTesting: TimeInterval {
-        get {
-            lock.lock()
-            defer { lock.unlock() }
-            return storedArtificialRenderDelaySeconds
-        }
-        set {
-            lock.lock()
-            storedArtificialRenderDelaySeconds = max(0, newValue)
-            lock.unlock()
-        }
-    }
-
-    static func artificialLoadDelaySeconds(forSourcePath sourcePath: String) -> TimeInterval {
-        scopedDelaySecondsLocked(forSourcePath: sourcePath, delay: storedArtificialLoadDelaySeconds)
-    }
-
-    static func artificialRenderDelaySeconds(forSourcePath sourcePath: String) -> TimeInterval {
-        scopedDelaySecondsLocked(forSourcePath: sourcePath, delay: storedArtificialRenderDelaySeconds)
-    }
-
-    private static func scopedDelaySecondsLocked(
-        forSourcePath sourcePath: String,
-        delay: @autoclosure () -> TimeInterval
-    ) -> TimeInterval {
-        lock.lock()
-        defer { lock.unlock() }
-        guard matchesScopeLocked(sourcePath) else { return 0 }
-        return delay()
-    }
-
-    private static func matchesScopeLocked(_ sourcePath: String) -> Bool {
-        guard let substring = storedScopedPathSubstring else { return true }
-        return sourcePath.contains(substring)
-    }
-
-    static func recordIndexedSessionLoad(sourcePath: String) {
-        lock.lock()
-        if matchesScopeLocked(sourcePath) {
-            storedSnapshot.indexedSessionLoadCount += 1
-        }
-        lock.unlock()
-    }
-
-    static func recordFullFallbackSessionLoad(sourcePath: String) {
-        lock.lock()
-        if matchesScopeLocked(sourcePath) {
-            storedSnapshot.fullFallbackSessionLoadCount += 1
-        }
-        lock.unlock()
-    }
-
-    static func recordDatabaseIndexValidation(sourcePath: String) {
-        lock.lock()
-        if matchesScopeLocked(sourcePath) {
-            storedSnapshot.databaseIndexValidationCount += 1
-        }
-        lock.unlock()
-    }
-
-    static func recordMemoryCacheReuse(sourcePath: String) {
-        lock.lock()
-        if matchesScopeLocked(sourcePath) {
-            storedSnapshot.memoryCacheReuseCount += 1
-        }
-        lock.unlock()
-    }
-
-    static func recordChunkRead(sourcePath: String, bytes: Int) {
-        lock.lock()
-        if matchesScopeLocked(sourcePath) {
-            storedSnapshot.partialChunkReadCount += 1
-            storedSnapshot.partialChunkBytesRead += max(0, bytes)
-        }
-        lock.unlock()
-    }
-
-    static func resetForTesting() {
-        lock.lock()
-        storedSnapshot = Snapshot()
-        storedArtificialLoadDelaySeconds = 0
-        storedArtificialRenderDelaySeconds = 0
-        storedScopedPathSubstring = nil
-        lock.unlock()
-        ValidatedASSOffsetIndexMemoryCache.shared.clear()
-    }
-}
-
 private final class ValidatedASSOffsetIndexMemoryCache: @unchecked Sendable {
     static let shared = ValidatedASSOffsetIndexMemoryCache()
 
@@ -279,12 +143,6 @@ private final class ValidatedASSOffsetIndexMemoryCache: @unchecked Sendable {
     private let lock = NSLock()
     private var entries: [Entry] = []
     private let maxEntries = 8
-
-    func clear() {
-        lock.lock()
-        entries.removeAll()
-        lock.unlock()
-    }
 
     func invalidate(mediaPath: String, cacheScopeID: String?) {
         lock.lock()
@@ -356,7 +214,6 @@ private final class ValidatedASSOffsetIndexMemoryCache: @unchecked Sendable {
                 entries.remove(at: existingIdx)
                 entries.append(existing)
                 lock.unlock()
-                ASSIndexedPartialLoadDiagnostics.recordMemoryCacheReuse(sourcePath: key.mediaPath)
                 return (
                     existing.index,
                     existing.requestedFontNames,
@@ -368,7 +225,6 @@ private final class ValidatedASSOffsetIndexMemoryCache: @unchecked Sendable {
         }
         lock.unlock()
 
-        ASSIndexedPartialLoadDiagnostics.recordDatabaseIndexValidation(sourcePath: key.mediaPath)
         let validated: ASSEventOffsetIndex?
         if let actualModifiedAt {
             validated = try cacheProvider.validatedASSEventOffsetIndex(
@@ -446,13 +302,6 @@ private final class SourceFaithfulASSRendererWorker: @unchecked Sendable {
                 return
             }
 
-            let delaySeconds = ASSIndexedPartialLoadDiagnostics.artificialLoadDelaySeconds(
-                forSourcePath: sourcePath
-            )
-            guard self.waitForArtificialDelayIfNeeded(delaySeconds) else {
-                return
-            }
-
             do {
                 self.clearState()
                 self.sourcePath = sourcePath
@@ -514,15 +363,6 @@ private final class SourceFaithfulASSRendererWorker: @unchecked Sendable {
         queue.async {
             guard !self.isInvalidated else {
                 return
-            }
-
-            if let sourcePath = self.sourcePath {
-                let renderDelaySeconds = ASSIndexedPartialLoadDiagnostics.artificialRenderDelaySeconds(
-                    forSourcePath: sourcePath
-                )
-                guard self.waitForArtificialDelayIfNeeded(renderDelaySeconds) else {
-                    return
-                }
             }
 
             do {
@@ -613,20 +453,6 @@ private final class SourceFaithfulASSRendererWorker: @unchecked Sendable {
         }
     }
 
-    private func waitForArtificialDelayIfNeeded(_ delaySeconds: TimeInterval) -> Bool {
-        guard delaySeconds > 0 else {
-            return !isInvalidated
-        }
-        let deadline = CACurrentMediaTime() + delaySeconds
-        while CACurrentMediaTime() < deadline {
-            if isInvalidated {
-                return false
-            }
-            Thread.sleep(forTimeInterval: min(0.01, max(0, deadline - CACurrentMediaTime())))
-        }
-        return !isInvalidated
-    }
-
     private var isInvalidated: Bool {
         invalidationLock.lock()
         defer {
@@ -708,13 +534,7 @@ private final class SourceFaithfulASSRendererWorker: @unchecked Sendable {
                             guard let decodedLines = try index.readAndDecodeEventLines(
                                 ranges,
                                 from: sourceURL,
-                                subtitleCache: subtitleCache,
-                                onChunkRead: { _, byteCount in
-                                    ASSIndexedPartialLoadDiagnostics.recordChunkRead(
-                                        sourcePath: sourcePath,
-                                        bytes: byteCount
-                                    )
-                                }
+                                subtitleCache: subtitleCache
                             ) else {
                                 errorPtr?.pointee = NSError(
                                     domain: SFXASSRenderingErrorDomain,
@@ -741,7 +561,6 @@ private final class SourceFaithfulASSRendererWorker: @unchecked Sendable {
                     }
                 )
                 self.usingIndexedSession = true
-                ASSIndexedPartialLoadDiagnostics.recordIndexedSessionLoad(sourcePath: sourcePath)
                 return indexedSession
             }
 
@@ -772,7 +591,6 @@ private final class SourceFaithfulASSRendererWorker: @unchecked Sendable {
             frameHeight: frameHeight
         )
         self.usingIndexedSession = false
-        ASSIndexedPartialLoadDiagnostics.recordFullFallbackSessionLoad(sourcePath: sourcePath)
         return fallbackSession
     }
 
@@ -880,19 +698,6 @@ final class SourceFaithfulASSSubtitleOverlayView: NSView {
     private var subtitleSurfaceLayer: CALayer?
     private let workerQueue: DispatchQueue
     private var rendererWorker: SourceFaithfulASSRendererWorker
-    private(set) var rendererLoadCountForTesting = 0
-    private(set) var rendererInPlaceResizeCountForTesting = 0
-    private(set) var rendererRenderDispatchCountForTesting = 0
-    private(set) var rendererRenderCompletionCountForTesting = 0
-    private(set) var layerClearCountForTesting = 0
-
-    var isRenderInFlightForTesting: Bool {
-        isRenderInFlight
-    }
-
-    var pendingTimestampMillisecondsForTesting: Int? {
-        pendingTimestampMilliseconds
-    }
 
     var hasDisplayedSubtitleImage: Bool {
         !subtitleContainerLayer.isHidden && subtitleSurfaceLayer?.contents != nil
@@ -930,10 +735,6 @@ final class SourceFaithfulASSSubtitleOverlayView: NSView {
 
     deinit {
         rendererWorker.invalidate()
-    }
-
-    var rendererWorkerIdentityForTesting: ObjectIdentifier {
-        ObjectIdentifier(rendererWorker)
     }
 
     func currentPresentationFrame() -> ASSSparseFrame? {
@@ -1474,7 +1275,6 @@ final class SourceFaithfulASSSubtitleOverlayView: NSView {
                 }
             })
         }
-        rendererLoadCountForTesting += 1
         generation = loadGeneration
     }
 
@@ -1514,7 +1314,6 @@ final class SourceFaithfulASSSubtitleOverlayView: NSView {
         }
 
         frameSizeRevision &+= 1
-        rendererInPlaceResizeCountForTesting += 1
         renderedTimestampMilliseconds = nil
         renderedValidRangeMilliseconds = nil
         renderedActiveSetRangeMilliseconds = nil
@@ -1590,7 +1389,6 @@ final class SourceFaithfulASSSubtitleOverlayView: NSView {
 
         pendingTimestampMilliseconds = nil
         isRenderInFlight = true
-        rendererRenderDispatchCountForTesting += 1
         nextRenderSequence &+= 1
         let renderSequence = nextRenderSequence
         let requestFrameSizeRevision = frameSizeRevision
@@ -1605,7 +1403,6 @@ final class SourceFaithfulASSSubtitleOverlayView: NSView {
                 }
 
                 self.isRenderInFlight = false
-                self.rendererRenderCompletionCountForTesting += 1
 
                 guard requestFrameSizeRevision == self.frameSizeRevision else {
                     if self.pendingTimestampMilliseconds != nil, let generation = self.generation {
@@ -1847,9 +1644,6 @@ final class SourceFaithfulASSSubtitleOverlayView: NSView {
     }
 
     private func clearSubtitleLayers() {
-        if subtitleSurfaceLayer != nil {
-            layerClearCountForTesting += 1
-        }
         subtitleSurfaceLayer?.removeFromSuperlayer()
         subtitleSurfaceLayer = nil
         displayedFrame = nil

@@ -39,7 +39,7 @@ func subtitleScreenshotCollageFilenameUsesTimelineBoundsAndCount() throws {
 @Test
 func subtitleScreenshotExporterUsesSharedSRTDrawingCore() throws {
     let baseImage = try #require(makeBlackExportTestImage(width: 640, height: 360))
-    let rendered = try SubtitleScreenshotExporter._renderSRTFrameForTesting(
+    let rendered = try SubtitleScreenshotExporter.renderSRTFrame(
         cues: [
             PlaybackSubtitleCue(
                 sourceOrdinal: 0,
@@ -50,7 +50,7 @@ func subtitleScreenshotExporterUsesSharedSRTDrawingCore() throws {
         ],
         timestampMilliseconds: 2_000,
         frameImage: baseImage
-    )
+    ).image
 
     #expect(rendered.width == 640)
     #expect(rendered.height == 360)
@@ -89,7 +89,7 @@ func subtitleCollageASSRenderScriptKeepsOnlySelectedDialogueEvents() throws {
     """
 
     let selectedScript = try #require(
-        SubtitleScreenshotExporter._selectedASSRenderScriptForTesting(
+        SubtitleScreenshotExporter.selectedASSRenderScript(
             sourceScript,
             eventIndices: [1]
         )
@@ -107,7 +107,7 @@ func subtitleCollageASSRenderScriptKeepsOnlySelectedDialogueEvents() throws {
     #expect(!selectedScript.contains("[Fonts]"))
     #expect(!selectedScript.contains("[Graphics]"))
     #expect(
-        SubtitleScreenshotExporter._selectedASSRenderScriptForTesting(
+        SubtitleScreenshotExporter.selectedASSRenderScript(
             sourceScript,
             eventIndices: [2]
         ) == nil
@@ -116,7 +116,7 @@ func subtitleCollageASSRenderScriptKeepsOnlySelectedDialogueEvents() throws {
 
 @Test
 func subtitleScreenshotVideoFrameArgumentsSkipInternalSubtitlesOnlyForSupportedMatroskaInputs() throws {
-    let mkvArgs = SubtitleScreenshotExporter._videoFrameArgumentsForTesting(
+    let mkvArgs = SubtitleScreenshotExporter.videoFrameArguments(
         videoPath: "/tmp/episode.mkv",
         timestampMilliseconds: 1_500,
         supportsSkipInternalSubtitles: true,
@@ -142,7 +142,7 @@ func subtitleScreenshotVideoFrameArgumentsSkipInternalSubtitlesOnlyForSupportedM
     #expect(dataDisableIndex > inputFlagIndex)
     #expect(mkvArgs.contains("scale='max(1,round(iw*sar))':ih:reset_sar=1"))
 
-    let mp4Args = SubtitleScreenshotExporter._videoFrameArgumentsForTesting(
+    let mp4Args = SubtitleScreenshotExporter.videoFrameArguments(
         videoPath: "/tmp/episode.mp4",
         timestampMilliseconds: 1_500,
         supportsSkipInternalSubtitles: true,
@@ -157,7 +157,7 @@ func subtitleScreenshotVideoFrameArgumentsSkipInternalSubtitlesOnlyForSupportedM
     #expect(mp4Args.contains("-dn"))
     #expect(!mp4Args.contains("-cueseeker_skip_internal_subtitles"))
 
-    let unsupportedMkvArgs = SubtitleScreenshotExporter._videoFrameArgumentsForTesting(
+    let unsupportedMkvArgs = SubtitleScreenshotExporter.videoFrameArguments(
         videoPath: "/tmp/episode.mkv",
         timestampMilliseconds: 1_500,
         supportsSkipInternalSubtitles: false,
@@ -173,7 +173,7 @@ func subtitleScreenshotVideoFrameArgumentsSkipInternalSubtitlesOnlyForSupportedM
     #expect(!unsupportedMkvArgs.contains("-cueseeker_skip_internal_subtitles"))
 
     // Disguised Matroska file with .mp4 extension still enables skip_internal_subtitles and -nofind_stream_info
-    let disguisedMkvArgs = SubtitleScreenshotExporter._videoFrameArgumentsForTesting(
+    let disguisedMkvArgs = SubtitleScreenshotExporter.videoFrameArguments(
         videoPath: "/tmp/episode.mp4",
         timestampMilliseconds: 1_500,
         supportsSkipInternalSubtitles: true,
@@ -186,7 +186,7 @@ func subtitleScreenshotVideoFrameArgumentsSkipInternalSubtitlesOnlyForSupportedM
     #expect(disguisedMkvArgs.contains("-cueseeker_skip_internal_subtitles"))
 
     // Non-Matroska file disguised with .mkv extension omits both -cueseeker_skip_internal_subtitles and -nofind_stream_info when stream probing is needed
-    let disguisedNonMkvArgs = SubtitleScreenshotExporter._videoFrameArgumentsForTesting(
+    let disguisedNonMkvArgs = SubtitleScreenshotExporter.videoFrameArguments(
         videoPath: "/tmp/episode.mkv",
         timestampMilliseconds: 1_500,
         supportsSkipInternalSubtitles: true,
@@ -198,7 +198,7 @@ func subtitleScreenshotVideoFrameArgumentsSkipInternalSubtitlesOnlyForSupportedM
     #expect(!disguisedNonMkvArgs.contains("-nofind_stream_info"))
     #expect(!disguisedNonMkvArgs.contains("-cueseeker_skip_internal_subtitles"))
 
-    let rotatedArgs = SubtitleScreenshotExporter._videoFrameArgumentsForTesting(
+    let rotatedArgs = SubtitleScreenshotExporter.videoFrameArguments(
         videoPath: "/tmp/rotated.mp4",
         timestampMilliseconds: 1_500,
         supportsSkipInternalSubtitles: true,
@@ -210,7 +210,7 @@ func subtitleScreenshotVideoFrameArgumentsSkipInternalSubtitlesOnlyForSupportedM
     )
     #expect(rotatedArgs.contains("scale=iw:'max(1,round(ih/sar))':reset_sar=1"))
 
-    let untaggedHDArgs = SubtitleScreenshotExporter._videoFrameArgumentsForTesting(
+    let untaggedHDArgs = SubtitleScreenshotExporter.videoFrameArguments(
         videoPath: "/tmp/untagged_hd.mkv",
         timestampMilliseconds: 1_500,
         supportsSkipInternalSubtitles: true,
@@ -269,16 +269,6 @@ func subtitleCollageCompositionKeepsFirstFrameAndCropsLaterSubtitleBands() throw
     let first = try #require(makeBlackExportTestImage(width: 20, height: 10))
     let second = try #require(makeBlackExportTestImage(width: 20, height: 10))
 
-    let collage = try #require(
-        SubtitleScreenshotExporter._composeCollageForTesting(frames: [
-            (image: first, subtitleBands: []),
-            (image: second, subtitleBands: [2...4, 7...8]),
-        ])
-    )
-
-    #expect(collage.width == 20)
-    #expect(collage.height == 15)
-
     let composition = try SubtitleScreenshotExporter.composeCollage([
         SubtitleCollageRenderedGroup(image: first, subtitleBands: []),
         SubtitleCollageRenderedGroup(
@@ -287,8 +277,8 @@ func subtitleCollageCompositionKeepsFirstFrameAndCropsLaterSubtitleBands() throw
         ),
     ])
     let reusableCollage = composition.image
-    #expect(reusableCollage.width == collage.width)
-    #expect(reusableCollage.height == collage.height)
+    #expect(reusableCollage.width == 20)
+    #expect(reusableCollage.height == 15)
     // The first group is its whole frame; the second is its two bands stacked.
     #expect(composition.groupHeights == [10, 5])
 
@@ -368,7 +358,7 @@ func subtitleCollageASSRenderScriptKeepsTheClippedCopiesOfASelectedDialogue() th
     """
 
     let selectedScript = try #require(
-        SubtitleScreenshotExporter._selectedASSRenderScriptForTesting(
+        SubtitleScreenshotExporter.selectedASSRenderScript(
             sourceScript,
             eventIndices: [0]
         )

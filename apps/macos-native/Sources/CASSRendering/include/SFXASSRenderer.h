@@ -112,8 +112,6 @@ typedef NSArray<NSString *> * _Nullable (^SFXASSWindowEventLinesProviderBlock)(
 
 + (void)warmUpFontEnvironment;
 + (void)invalidateFontEnvironmentPool;
-+ (NSUInteger)engineInitializationCountForTesting;
-+ (void)resetFontEnvironmentPoolForTesting;
 
 + (nullable SFXASSRenderOutput *)renderASSFileAtPath:(NSString *)path
                                           frameWidth:(NSInteger)frameWidth

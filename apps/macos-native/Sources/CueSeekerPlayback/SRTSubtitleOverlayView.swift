@@ -5,9 +5,6 @@ import QuartzCore
 
 @MainActor
 final class SRTSubtitleOverlayView: NSView {
-    nonisolated(unsafe) static var artificialLoadDelaySecondsForTesting: TimeInterval = 0
-    nonisolated(unsafe) static var artificialLoadDelayPathSubstringForTesting: String?
-
     var areSubtitlesVisible = true {
         didSet {
             guard !isApplyingPresentation,
@@ -73,9 +70,6 @@ final class SRTSubtitleOverlayView: NSView {
     private var pendingTelemetry: PendingTelemetryRender?
     private var isEvaluatingSynchronousTelemetry = false
     private let imageLayer = CALayer()
-
-    private(set) var sourceLoadCountForTesting = 0
-    private(set) var layoutBuildCountForTesting = 0
 
     var hasDisplayedSubtitleImage: Bool {
         !imageLayer.isHidden && imageLayer.contents != nil
@@ -317,18 +311,9 @@ final class SRTSubtitleOverlayView: NSView {
             displayedImage = nil
             imageLayer.contents = nil
         }
-        sourceLoadCountForTesting += 1
 
         loadTask = Task.detached(priority: .userInitiated) { [weak self] in
             do {
-                let filter = Self.artificialLoadDelayPathSubstringForTesting
-                let matchesFilter = filter == nil || source.url.mediaPath.contains(filter!)
-                let artificialDelay = matchesFilter ? Self.artificialLoadDelaySecondsForTesting : 0
-                if artificialDelay > 0 {
-                    try await Task.sleep(
-                        nanoseconds: UInt64((artificialDelay * 1_000_000_000).rounded())
-                    )
-                }
                 guard !Task.isCancelled else { return }
                 let cues = try SRTSubtitleRenderer.loadPlaybackCues(
                     from: source,
@@ -641,7 +626,6 @@ final class SRTSubtitleOverlayView: NSView {
         }
         let cues = self.cues
         let style = self.style
-        layoutBuildCountForTesting += 1
         layoutTask = Task.detached(priority: .userInitiated) { [weak self] in
             let layout = SRTSubtitleRenderer.makeLayout(
                 cues: cues,

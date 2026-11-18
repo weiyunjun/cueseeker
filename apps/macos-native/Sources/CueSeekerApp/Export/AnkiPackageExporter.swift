@@ -824,7 +824,7 @@ enum AnkiPackageExporter {
     }
 
     /// Stable note type derived from the exact items and order on Front and Back.
-    private static func noteType(
+    static func noteType(
         for options: AnkiExportOptions
     ) -> (id: Int64, name: String, templateName: String) {
         let signature = "front:" + options.frontItems.map(\.rawValue).joined(separator: ",")
@@ -833,21 +833,9 @@ enum AnkiPackageExporter {
         return (id, "CueSeeker Media Recall", "Cue Card")
     }
 
-    static func _noteTypeForTesting(
-        options: AnkiExportOptions
-    ) -> (id: Int64, name: String, templateName: String) {
-        noteType(for: options)
-    }
-
-    static func _cardTemplatesForTesting(
-        options: AnkiExportOptions
-    ) -> (question: String, answer: String) {
-        cardTemplates(options: options)
-    }
-
     /// Front items sit on the question face in order. Back items sit on the answer
     /// face below the divider in order.
-    private static func cardTemplates(
+    static func cardTemplates(
         options: AnkiExportOptions
     ) -> (question: String, answer: String) {
         let questionBlock = options.frontItems
@@ -1048,10 +1036,6 @@ enum AnkiPackageExporter {
         return String(data: data, encoding: .utf8) ?? "{}"
     }
 
-    static func _textHTMLForTesting(_ text: String) -> String {
-        textHTML(for: text)
-    }
-
     /// The item's detail fields. An item not included in options or with nothing
     /// to show is left empty, and an empty field is not rendered by the card.
     static func detailFields(
@@ -1097,7 +1081,7 @@ enum AnkiPackageExporter {
         }
     )
 
-    private static func textHTML(for text: String) -> String {
+    static func textHTML(for text: String) -> String {
         let normalizedLineEndings = text
             .replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: "\r", with: "\n")

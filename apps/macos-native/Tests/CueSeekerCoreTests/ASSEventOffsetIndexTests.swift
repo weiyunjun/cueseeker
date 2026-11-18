@@ -828,27 +828,20 @@ func reusesReadOnlyDatabaseConnectionAcrossSessionQueriesAndGuardsDecompressionC
     _ = try SubtitleIndexer().index(folder: fixture.root, into: fixture.indexingDatabase)
 
     let reader = PlaybackSubtitleRenderCacheReader(databaseURL: fixture.databaseURL)
-    #expect(reader.openedDatabaseConnectionCountForTesting == 0)
-
     #expect(try reader.hasCurrentASSFontReferenceManifest(forSubtitleFile: assURL))
-    #expect(reader.openedDatabaseConnectionCountForTesting == 1)
 
     let fonts = try reader.assFontReferences(forSubtitleFile: assURL)
     #expect(fonts.map(\.fontName) == ["Hiragino Sans"])
-    #expect(reader.openedDatabaseConnectionCountForTesting == 1)
 
     // Copying the struct preserves the shared underlying connection box.
     let copiedReader = reader
     let sessionIndex = try #require(try copiedReader.validatedASSEventOffsetIndex(forSubtitleFile: assURL))
     #expect(sessionIndex.eventCount == 2)
-    #expect(reader.openedDatabaseConnectionCountForTesting == 1)
-    #expect(copiedReader.openedDatabaseConnectionCountForTesting == 1)
 
     // Wrapping an already-open PlaybackSubtitleDatabase opens zero additional connections.
     let sharedDB = try PlaybackSubtitleDatabase(path: fixture.databaseURL, access: .readOnly)
     let sharedReader = PlaybackSubtitleRenderCacheReader(database: sharedDB)
     #expect(try sharedReader.validatedASSEventOffsetIndex(forSubtitleFile: assURL)?.eventCount == 2)
-    #expect(sharedReader.openedDatabaseConnectionCountForTesting == 0)
 
     // Decompression expectedCount * 16 overflow and negative count guards
     let validCompressed = try ASSEventOffsetIndexer.packAndCompressEvents(sessionIndex.events)

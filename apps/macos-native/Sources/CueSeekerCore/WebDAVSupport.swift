@@ -729,7 +729,7 @@ public final class WebDAVClient: @unchecked Sendable {
 
     private let configurationStore: WebDAVConfigurationStore
     private let lock = NSLock()
-    private var customHTTPHandler: HTTPHandler?
+    private let customHTTPHandler: HTTPHandler?
     private var resolvedPlayableCache: [String: ResolvedCacheEntry] = [:]
     private var knownAListDAVOrigins: Set<String> = []
     private let resolvedCacheTTL: TimeInterval = 60
@@ -740,14 +740,6 @@ public final class WebDAVClient: @unchecked Sendable {
     ) {
         self.configurationStore = configurationStore
         self.customHTTPHandler = customHTTPHandler
-    }
-
-    public func setCustomHTTPHandlerForTesting(_ handler: HTTPHandler?) {
-        lock.lock()
-        customHTTPHandler = handler
-        resolvedPlayableCache.removeAll()
-        knownAListDAVOrigins.removeAll()
-        lock.unlock()
     }
 
     public func clearResolvedPlayableCache() {
@@ -1615,11 +1607,7 @@ public final class WebDAVClient: @unchecked Sendable {
             preparedRequest.setValue(Self.defaultUserAgent, forHTTPHeaderField: "User-Agent")
         }
 
-        lock.lock()
-        let handler = customHTTPHandler
-        lock.unlock()
-
-        if let handler {
+        if let handler = customHTTPHandler {
             return try handler(preparedRequest)
         }
 

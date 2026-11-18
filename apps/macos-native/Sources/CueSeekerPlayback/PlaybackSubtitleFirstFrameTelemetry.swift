@@ -66,13 +66,6 @@ public enum PlaybackSubtitleFirstFrameTelemetry {
         observerState.lock.unlock()
     }
 
-    public static func resetForTesting() {
-        observerState.lock.lock()
-        observerState.firstFrameObserver = nil
-        observerState.presentationCommitObserver = nil
-        observerState.lock.unlock()
-    }
-
     static func emitPresentationCommit(
         generation: UInt,
         targetMilliseconds: Int,

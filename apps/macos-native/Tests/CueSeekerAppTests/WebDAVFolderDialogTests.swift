@@ -29,7 +29,6 @@ struct WebDAVFolderDialogTests {
         }
 
         func cleanUp() {
-            WebDAVClient.shared.setCustomHTTPHandlerForTesting(nil)
             userDefaults.removePersistentDomainAndPlist(forName: suiteName)
             try? FileManager.default.removeItem(at: root)
         }
@@ -40,9 +39,22 @@ struct WebDAVFolderDialogTests {
         let fixture = try DialogTestFixture()
         defer { fixture.cleanUp() }
 
+        // Blank username/password is allowed (anonymous access); if server requires auth (401),
+        // it stays on Step 1, restores input state, and shows inline authentication error without toast
+        let webdavClient = WebDAVClient { request in
+            #expect(request.value(forHTTPHeaderField: "Authorization") == nil)
+            let response = HTTPURLResponse(
+                url: request.url!,
+                statusCode: 401,
+                httpVersion: "HTTP/1.1",
+                headerFields: nil
+            )!
+            return (Data(), response)
+        }
         let app = AppCoordinator(
             userDefaults: fixture.userDefaults,
-            databaseURL: fixture.databaseURL
+            databaseURL: fixture.databaseURL,
+            webdavClient: webdavClient
         )
 
         app.openWebDAVFolderDialog()
@@ -62,19 +74,6 @@ struct WebDAVFolderDialogTests {
         #expect(session.validationMessage == L("webdav.error.invalid_address"))
         #expect(app.toast.visibleItems.isEmpty)
 
-        // Blank username/password is allowed (anonymous access); if server requires auth (401),
-        // it stays on Step 1, restores input state, and shows inline authentication error without toast
-        WebDAVClient.shared.setCustomHTTPHandlerForTesting { request in
-            #expect(request.value(forHTTPHeaderField: "Authorization") == nil)
-            let response = HTTPURLResponse(
-                url: request.url!,
-                statusCode: 401,
-                httpVersion: "HTTP/1.1",
-                headerFields: nil
-            )!
-            return (Data(), response)
-        }
-
         session.address = "http://192.168.1.173:5244/115/云下载/NieR:Automata"
         app.confirmWebDAVFolderDialog(session)
         await session.validationTask?.value
@@ -91,13 +90,8 @@ struct WebDAVFolderDialogTests {
         let fixture = try DialogTestFixture()
         defer { fixture.cleanUp() }
 
-        let app = AppCoordinator(
-            userDefaults: fixture.userDefaults,
-            databaseURL: fixture.databaseURL
-        )
-
         let gate = DispatchSemaphore(value: 0)
-        WebDAVClient.shared.setCustomHTTPHandlerForTesting { request in
+        let webdavClient = WebDAVClient { request in
             _ = gate.wait(timeout: .now() + 5)
             let response = HTTPURLResponse(
                 url: request.url!,
@@ -107,6 +101,11 @@ struct WebDAVFolderDialogTests {
             )!
             return (Data(), response)
         }
+        let app = AppCoordinator(
+            userDefaults: fixture.userDefaults,
+            databaseURL: fixture.databaseURL,
+            webdavClient: webdavClient
+        )
 
         app.openWebDAVFolderDialog()
         let session = try #require(app.library.webdavDialogSession)
@@ -131,16 +130,11 @@ struct WebDAVFolderDialogTests {
         let fixture = try DialogTestFixture()
         defer { fixture.cleanUp() }
 
-        let app = AppCoordinator(
-            userDefaults: fixture.userDefaults,
-            databaseURL: fixture.databaseURL
-        )
-
         let rootAddress = "192.168.1.173:5244/115/%E4%BA%91%E4%B8%8B%E8%BD%BD/NieR:Automata"
         let rootURL = try #require(WebDAVAddress.parseURL(from: rootAddress))
         defer { WebDAVConfigurationStore.shared.remove(url: rootURL) }
 
-        WebDAVClient.shared.setCustomHTTPHandlerForTesting { request in
+        let webdavClient = WebDAVClient { request in
             #expect(request.url?.scheme == "http")
             let xml = """
             <?xml version="1.0" encoding="utf-8"?>
@@ -164,6 +158,11 @@ struct WebDAVFolderDialogTests {
             )!
             return (Data(xml.utf8), response)
         }
+        let app = AppCoordinator(
+            userDefaults: fixture.userDefaults,
+            databaseURL: fixture.databaseURL,
+            webdavClient: webdavClient
+        )
 
         app.openWebDAVFolderDialog()
         let session = try #require(app.library.webdavDialogSession)
@@ -202,11 +201,6 @@ struct WebDAVFolderDialogTests {
         let fixture = try DialogTestFixture()
         defer { fixture.cleanUp() }
 
-        let app = AppCoordinator(
-            userDefaults: fixture.userDefaults,
-            databaseURL: fixture.databaseURL
-        )
-
         let rootURL = try #require(WebDAVAddress.parseURL(from: "http://192.168.1.5:5244/dav/115/动漫"))
         let showAURL = try #require(WebDAVAddress.parseURL(from: "http://192.168.1.5:5244/dav/115/动漫/01. 进击的巨人"))
         let showBURL = try #require(WebDAVAddress.parseURL(from: "http://192.168.1.5:5244/dav/115/动漫/02. 葬送的芙莉莲"))
@@ -219,7 +213,7 @@ struct WebDAVFolderDialogTests {
         }
 
         var shouldFailSubfolderLoad = false
-        WebDAVClient.shared.setCustomHTTPHandlerForTesting { request in
+        let webdavClient = WebDAVClient { request in
             let decodedPath = (request.url?.path.removingPercentEncoding ?? request.url?.path ?? "")
                 .precomposedStringWithCanonicalMapping
             if shouldFailSubfolderLoad && decodedPath.contains("01. 进击的巨人") {
@@ -311,6 +305,11 @@ struct WebDAVFolderDialogTests {
             )!
             return (Data(xml.utf8), response)
         }
+        let app = AppCoordinator(
+            userDefaults: fixture.userDefaults,
+            databaseURL: fixture.databaseURL,
+            webdavClient: webdavClient
+        )
 
         app.openWebDAVFolderDialog()
         let session = try #require(app.library.webdavDialogSession)
@@ -411,16 +410,11 @@ struct WebDAVFolderDialogTests {
         let fixture = try DialogTestFixture()
         defer { fixture.cleanUp() }
 
-        let app = AppCoordinator(
-            userDefaults: fixture.userDefaults,
-            databaseURL: fixture.databaseURL
-        )
-
         let rootURL = try #require(WebDAVAddress.parseURL(from: "http://192.168.1.5:5244/dav/115/动漫"))
         let showAURL = try #require(WebDAVAddress.parseURL(from: "http://192.168.1.5:5244/dav/115/动漫/01. 进击的巨人"))
         let showBURL = try #require(WebDAVAddress.parseURL(from: "http://192.168.1.5:5244/dav/115/动漫/02. 葬送的芙莉莲"))
 
-        WebDAVClient.shared.setCustomHTTPHandlerForTesting { request in
+        let webdavClient = WebDAVClient { request in
             let decodedPath = (request.url?.path.removingPercentEncoding ?? request.url?.path ?? "")
                 .precomposedStringWithCanonicalMapping
             let xml: String
@@ -500,6 +494,11 @@ struct WebDAVFolderDialogTests {
             )!
             return (Data(xml.utf8), response)
         }
+        let app = AppCoordinator(
+            userDefaults: fixture.userDefaults,
+            databaseURL: fixture.databaseURL,
+            webdavClient: webdavClient
+        )
 
         // Pre-populate showBURL as an already-added root folder in Library
         app.indexing.appendFolder(showBURL)

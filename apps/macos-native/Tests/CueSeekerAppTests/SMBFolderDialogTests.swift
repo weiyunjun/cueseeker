@@ -111,7 +111,6 @@ struct SMBFolderDialogTests {
         }
 
         func cleanUp() {
-            SMBClient.shared.setCustomBackendForTesting(nil)
             userDefaults.removePersistentDomainAndPlist(forName: suiteName)
             try? FileManager.default.removeItem(at: root)
         }
@@ -122,9 +121,13 @@ struct SMBFolderDialogTests {
         let fixture = try DialogTestFixture()
         defer { fixture.cleanUp() }
 
+        let backend = MockDialogSMBBackend()
+        backend.shouldFailAuth = true
+        let smbClient = SMBClient(customBackend: backend)
         let app = AppCoordinator(
             userDefaults: fixture.userDefaults,
-            databaseURL: fixture.databaseURL
+            databaseURL: fixture.databaseURL,
+            smbClient: smbClient
         )
 
         app.openSMBFolderDialog()
@@ -162,10 +165,6 @@ struct SMBFolderDialogTests {
         #expect(app.toast.visibleItems.isEmpty)
 
         // Auth failure -> stays on Step 1 with inline auth error
-        let backend = MockDialogSMBBackend()
-        backend.shouldFailAuth = true
-        SMBClient.shared.setCustomBackendForTesting(backend)
-
         session.port = "445"
         app.confirmSMBFolderDialog(session)
         await session.validationTask?.value
@@ -180,11 +179,6 @@ struct SMBFolderDialogTests {
         let fixture = try DialogTestFixture()
         defer { fixture.cleanUp() }
 
-        let app = AppCoordinator(
-            userDefaults: fixture.userDefaults,
-            databaseURL: fixture.databaseURL
-        )
-
         let backend = MockDialogSMBBackend()
         backend.shares = ["Media", "Archive", "IPC$"]
         backend.entriesByPath["Media"] = [
@@ -192,7 +186,12 @@ struct SMBFolderDialogTests {
             SMBDirectoryEntry(name: "02. Series B", isDirectory: true, fileSize: 0, modifiedAt: Date(timeIntervalSince1970: 1_700_000_000)),
             SMBDirectoryEntry(name: "Preview.mp4", isDirectory: false, fileSize: 1024, modifiedAt: Date(timeIntervalSince1970: 1_700_000_000)),
         ]
-        SMBClient.shared.setCustomBackendForTesting(backend)
+        let smbClient = SMBClient(customBackend: backend)
+        let app = AppCoordinator(
+            userDefaults: fixture.userDefaults,
+            databaseURL: fixture.databaseURL,
+            smbClient: smbClient
+        )
 
         let seriesAURL = try #require(SMBAddress.parseURL(from: "smb://nas.local/Media/01. Series A"))
         let seriesBURL = try #require(SMBAddress.parseURL(from: "smb://nas.local/Media/02. Series B"))

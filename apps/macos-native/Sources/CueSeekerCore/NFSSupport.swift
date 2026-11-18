@@ -404,88 +404,12 @@ public final class NativeNFSBackend: NFSBackendProtocol, @unchecked Sendable {
     }
 }
 
-private struct HostRoutingNFSBackend: NFSBackendProtocol {
-    let byHost: [String: any NFSBackendProtocol]
-    let fallback: any NFSBackendProtocol
-
-    private func backend(for host: String) -> any NFSBackendProtocol {
-        byHost[host.lowercased()] ?? fallback
-    }
-
-    func listExports(host: String) throws -> [String] {
-        try backend(for: host).listExports(host: host)
-    }
-
-    func listDirectory(
-        host: String,
-        relativePath: String
-    ) throws -> [NFSDirectoryEntry] {
-        try backend(for: host).listDirectory(
-            host: host,
-            relativePath: relativePath
-        )
-    }
-
-    func stat(
-        host: String,
-        relativePath: String
-    ) throws -> (isDirectory: Bool, fileSize: Int64, modifiedAt: Date) {
-        try backend(for: host).stat(
-            host: host,
-            relativePath: relativePath
-        )
-    }
-
-    func readRange(
-        host: String,
-        relativePath: String,
-        offset: UInt64,
-        maxLength: UInt64
-    ) throws -> (data: Data, totalSize: UInt64) {
-        try backend(for: host).readRange(
-            host: host,
-            relativePath: relativePath,
-            offset: offset,
-            maxLength: maxLength
-        )
-    }
-
-    func streamRange(
-        host: String,
-        relativePath: String,
-        offset: UInt64,
-        maxLength: UInt64,
-        writeChunk: (UnsafeRawPointer, Int) -> Bool
-    ) throws {
-        try backend(for: host).streamRange(
-            host: host,
-            relativePath: relativePath,
-            offset: offset,
-            maxLength: maxLength,
-            writeChunk: writeChunk
-        )
-    }
-
-    func rename(
-        host: String,
-        oldRelativePath: String,
-        newRelativePath: String
-    ) throws {
-        try backend(for: host).rename(
-            host: host,
-            oldRelativePath: oldRelativePath,
-            newRelativePath: newRelativePath
-        )
-    }
-}
-
 public final class NFSClient: @unchecked Sendable {
     public static let shared = NFSClient()
 
     private let configurationStore: NFSConfigurationStore
     private let lock = NSLock()
-    private var customBackend: (any NFSBackendProtocol)?
-    private var customBackendsByHost: [String: any NFSBackendProtocol] = [:]
+    private let customBackend: (any NFSBackendProtocol)?
     private var cachedFileSizes: [String: UInt64] = [:]
 
     public init(
@@ -496,33 +420,8 @@ public final class NFSClient: @unchecked Sendable {
         self.customBackend = customBackend
     }
 
-    public func setCustomBackendForTesting(
-        _ backend: (any NFSBackendProtocol)?,
-        forHost host: String? = nil
-    ) {
-        lock.lock()
-        if let host {
-            let key = host.lowercased()
-            if let backend {
-                customBackendsByHost[key] = backend
-            } else {
-                customBackendsByHost.removeValue(forKey: key)
-            }
-        } else {
-            customBackend = backend
-        }
-        cachedFileSizes.removeAll()
-        lock.unlock()
-    }
-
     var activeBackend: any NFSBackendProtocol {
-        lock.lock()
-        defer { lock.unlock() }
-        let fallback = customBackend ?? NativeNFSBackend.shared
-        if customBackendsByHost.isEmpty {
-            return fallback
-        }
-        return HostRoutingNFSBackend(byHost: customBackendsByHost, fallback: fallback)
+        customBackend ?? NativeNFSBackend.shared
     }
 
     public func connectAndBrowseDirectory(

@@ -152,8 +152,6 @@ struct FTPNFSFolderDialogTests {
         }
 
         func cleanUp() {
-            FTPClient.shared.setCustomBackendForTesting(nil, forHost: "dialog-ftp.local")
-            NFSClient.shared.setCustomBackendForTesting(nil, forHost: "192.168.1.200")
             userDefaults.removePersistentDomainAndPlist(forName: suiteName)
             try? FileManager.default.removeItem(at: root)
         }
@@ -164,9 +162,16 @@ struct FTPNFSFolderDialogTests {
         let fixture = try DialogTestFixture()
         defer { fixture.cleanUp() }
 
+        let backend = MockDialogFTPBackend()
+        backend.entriesByPath[""] = [
+            FTPDirectoryEntry(name: "Movies", isDirectory: true, fileSize: 0, modifiedAt: Date(timeIntervalSince1970: 1_700_000_000)),
+            FTPDirectoryEntry(name: "Preview.mp4", isDirectory: false, fileSize: 1024, modifiedAt: Date(timeIntervalSince1970: 1_700_000_000)),
+        ]
+        let ftpClient = FTPClient(customBackend: backend)
         let app = AppCoordinator(
             userDefaults: fixture.userDefaults,
-            databaseURL: fixture.databaseURL
+            databaseURL: fixture.databaseURL,
+            ftpClient: ftpClient
         )
 
         app.openFTPFolderDialog()
@@ -196,13 +201,6 @@ struct FTPNFSFolderDialogTests {
         #expect(app.toast.visibleItems.isEmpty)
 
         // Connect anonymously to FTP root ("dialog-ftp.local" with empty username/password)
-        let backend = MockDialogFTPBackend()
-        backend.entriesByPath[""] = [
-            FTPDirectoryEntry(name: "Movies", isDirectory: true, fileSize: 0, modifiedAt: Date(timeIntervalSince1970: 1_700_000_000)),
-            FTPDirectoryEntry(name: "Preview.mp4", isDirectory: false, fileSize: 1024, modifiedAt: Date(timeIntervalSince1970: 1_700_000_000)),
-        ]
-        FTPClient.shared.setCustomBackendForTesting(backend, forHost: "dialog-ftp.local")
-
         session.address = "dialog-ftp.local"
         session.port = "21"
         session.username = ""
@@ -228,11 +226,6 @@ struct FTPNFSFolderDialogTests {
         let fixture = try DialogTestFixture()
         defer { fixture.cleanUp() }
 
-        let app = AppCoordinator(
-            userDefaults: fixture.userDefaults,
-            databaseURL: fixture.databaseURL
-        )
-
         let backend = MockDialogNFSBackend()
         backend.exports = ["/volume1/video", "/volume2/archive"]
         backend.entriesByPath["volume1/video"] = [
@@ -240,7 +233,12 @@ struct FTPNFSFolderDialogTests {
             NFSDirectoryEntry(name: "02. Drama", isDirectory: true, fileSize: 0, modifiedAt: Date(timeIntervalSince1970: 1_700_000_000)),
             NFSDirectoryEntry(name: "Sample.mkv", isDirectory: false, fileSize: 2048, modifiedAt: Date(timeIntervalSince1970: 1_700_000_000)),
         ]
-        NFSClient.shared.setCustomBackendForTesting(backend, forHost: "192.168.1.200")
+        let nfsClient = NFSClient(customBackend: backend)
+        let app = AppCoordinator(
+            userDefaults: fixture.userDefaults,
+            databaseURL: fixture.databaseURL,
+            nfsClient: nfsClient
+        )
 
         app.openNFSFolderDialog()
         let session = try #require(app.library.nfsDialogSession)

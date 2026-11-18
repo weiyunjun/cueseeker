@@ -241,7 +241,6 @@ static NSUInteger gSFXASSEnginePoolCount = 0;
 static BOOL gSFXASSIsWarmingUp = NO;
 static BOOL gSFXASSHasCompletedWarmup = NO;
 static NSUInteger gSFXASSEnginePoolGeneration = 0;
-static NSUInteger gSFXASSEngineInitCountForTesting = 0;
 
 static inline void SFXApplyASSRendererFrameSize(
     ASS_Renderer *renderer,
@@ -281,10 +280,6 @@ static BOOL SFXCreateASSEngineContext(
     SFXApplyASSRendererFrameSize(renderer, initialWidth, initialHeight);
     ass_set_cache_limits(renderer, kSFXASSMaxCachedGlyphs, kSFXASSMaxBitmapCacheMegabytes);
     ass_set_fonts(renderer, NULL, "Helvetica", ASS_FONTPROVIDER_AUTODETECT, NULL, 1);
-
-    pthread_mutex_lock(&gSFXASSEnginePoolMutex);
-    gSFXASSEngineInitCountForTesting += 1;
-    pthread_mutex_unlock(&gSFXASSEnginePoolMutex);
 
     *outLibrary = library;
     *outRenderer = renderer;
@@ -2007,43 +2002,6 @@ static BOOL SFXMapFileAtPath(NSString *path, const char **outBytes, size_t *outL
 
 + (void)invalidateFontEnvironmentPool {
     SFXInvalidateASSFontEnvironmentPool();
-}
-
-+ (NSUInteger)engineInitializationCountForTesting {
-    pthread_mutex_lock(&gSFXASSEnginePoolMutex);
-    NSUInteger count = gSFXASSEngineInitCountForTesting;
-    pthread_mutex_unlock(&gSFXASSEnginePoolMutex);
-    return count;
-}
-
-+ (void)resetFontEnvironmentPoolForTesting {
-    SFXASSEngineContext toDestroy[kSFXASSEnginePoolCapacity];
-    NSUInteger destroyCount = 0;
-
-    pthread_mutex_lock(&gSFXASSEnginePoolMutex);
-    while (gSFXASSIsWarmingUp) {
-        pthread_cond_wait(&gSFXASSEnginePoolCond, &gSFXASSEnginePoolMutex);
-    }
-    destroyCount = gSFXASSEnginePoolCount;
-    for (NSUInteger i = 0; i < destroyCount; i++) {
-        toDestroy[i] = gSFXASSEnginePool[i];
-        gSFXASSEnginePool[i].library = NULL;
-        gSFXASSEnginePool[i].renderer = NULL;
-    }
-    gSFXASSEnginePoolCount = 0;
-    gSFXASSHasCompletedWarmup = NO;
-    gSFXASSEnginePoolGeneration += 1;
-    gSFXASSEngineInitCountForTesting = 0;
-    pthread_mutex_unlock(&gSFXASSEnginePoolMutex);
-
-    for (NSUInteger i = 0; i < destroyCount; i++) {
-        if (toDestroy[i].renderer != NULL) {
-            ass_renderer_done(toDestroy[i].renderer);
-        }
-        if (toDestroy[i].library != NULL) {
-            ass_library_done(toDestroy[i].library);
-        }
-    }
 }
 
 + (nullable SFXASSRenderOutput *)renderASSFileAtPath:(NSString *)path

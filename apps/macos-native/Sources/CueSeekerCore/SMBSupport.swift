@@ -177,16 +177,11 @@ public final class SMBHostResolver: @unchecked Sendable {
 
     private let lock = NSLock()
     private var cacheByHost: [String: CacheEntry] = [:]
-    private var customResolver: (@Sendable (String) -> String?)?
+    private let customResolver: (@Sendable (String) -> String?)?
     private let cacheTTL: TimeInterval = 300
 
-    public init() {}
-
-    public func setCustomResolverForTesting(_ resolver: (@Sendable (String) -> String?)?) {
-        lock.lock()
-        customResolver = resolver
-        cacheByHost.removeAll()
-        lock.unlock()
+    public init(customResolver: (@Sendable (String) -> String?)? = nil) {
+        self.customResolver = customResolver
     }
 
     public func invalidateCachedHost(_ host: String) {
@@ -207,9 +202,7 @@ public final class SMBHostResolver: @unchecked Sendable {
                 throw SMBError.invalidAddress
             }
             let key = Self.cacheKey(for: friendlyName)
-            let overrideResolver: (@Sendable (String) -> String?)?
             lock.lock()
-            overrideResolver = customResolver
             if allowCache,
                let cached = cacheByHost[key],
                Date().timeIntervalSince(cached.resolvedAt) < cacheTTL {
@@ -220,8 +213,8 @@ public final class SMBHostResolver: @unchecked Sendable {
             lock.unlock()
 
             let resolvedIP: String?
-            if let overrideResolver {
-                resolvedIP = overrideResolver(friendlyName)
+            if let customResolver {
+                resolvedIP = customResolver(friendlyName)
             } else {
                 resolvedIP = Self.resolveFriendlyNameToIPAddress(friendlyName)
             }
@@ -1103,7 +1096,7 @@ public final class SMBClient: @unchecked Sendable {
 
     private let configurationStore: SMBConfigurationStore
     private let lock = NSLock()
-    private var customBackend: (any SMBBackendProtocol)?
+    private let customBackend: (any SMBBackendProtocol)?
     private var cachedFileSizes: [String: UInt64] = [:]
 
     public init(
@@ -1114,17 +1107,8 @@ public final class SMBClient: @unchecked Sendable {
         self.customBackend = customBackend
     }
 
-    public func setCustomBackendForTesting(_ backend: (any SMBBackendProtocol)?) {
-        lock.lock()
-        customBackend = backend
-        cachedFileSizes.removeAll()
-        lock.unlock()
-    }
-
     var activeBackend: any SMBBackendProtocol {
-        lock.lock()
-        defer { lock.unlock() }
-        return customBackend ?? NativeCSMBBackend.shared
+        customBackend ?? NativeCSMBBackend.shared
     }
 
     public func connectAndBrowseDirectory(

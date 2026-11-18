@@ -474,114 +474,12 @@ public final class NativeFTPBackend: FTPBackendProtocol, @unchecked Sendable {
     }
 }
 
-private struct HostRoutingFTPBackend: FTPBackendProtocol {
-    let byHost: [String: any FTPBackendProtocol]
-    let fallback: any FTPBackendProtocol
-
-    private func backend(for host: String) -> any FTPBackendProtocol {
-        byHost[host.lowercased()] ?? fallback
-    }
-
-    func listDirectory(
-        host: String,
-        port: Int,
-        relativePath: String,
-        username: String,
-        password: String
-    ) throws -> [FTPDirectoryEntry] {
-        try backend(for: host).listDirectory(
-            host: host,
-            port: port,
-            relativePath: relativePath,
-            username: username,
-            password: password
-        )
-    }
-
-    func stat(
-        host: String,
-        port: Int,
-        relativePath: String,
-        username: String,
-        password: String
-    ) throws -> (isDirectory: Bool, fileSize: Int64, modifiedAt: Date) {
-        try backend(for: host).stat(
-            host: host,
-            port: port,
-            relativePath: relativePath,
-            username: username,
-            password: password
-        )
-    }
-
-    func readRange(
-        host: String,
-        port: Int,
-        relativePath: String,
-        offset: UInt64,
-        maxLength: UInt64,
-        username: String,
-        password: String
-    ) throws -> (data: Data, totalSize: UInt64) {
-        try backend(for: host).readRange(
-            host: host,
-            port: port,
-            relativePath: relativePath,
-            offset: offset,
-            maxLength: maxLength,
-            username: username,
-            password: password
-        )
-    }
-
-    func streamRange(
-        host: String,
-        port: Int,
-        relativePath: String,
-        offset: UInt64,
-        maxLength: UInt64,
-        username: String,
-        password: String,
-        writeChunk: (UnsafeRawPointer, Int) -> Bool
-    ) throws {
-        try backend(for: host).streamRange(
-            host: host,
-            port: port,
-            relativePath: relativePath,
-            offset: offset,
-            maxLength: maxLength,
-            username: username,
-            password: password,
-            writeChunk: writeChunk
-        )
-    }
-
-    func rename(
-        host: String,
-        port: Int,
-        oldRelativePath: String,
-        newRelativePath: String,
-        username: String,
-        password: String
-    ) throws {
-        try backend(for: host).rename(
-            host: host,
-            port: port,
-            oldRelativePath: oldRelativePath,
-            newRelativePath: newRelativePath,
-            username: username,
-            password: password
-        )
-    }
-}
-
 public final class FTPClient: @unchecked Sendable {
     public static let shared = FTPClient()
 
     private let configurationStore: FTPConfigurationStore
     private let lock = NSLock()
-    private var customBackend: (any FTPBackendProtocol)?
-    private var customBackendsByHost: [String: any FTPBackendProtocol] = [:]
+    private let customBackend: (any FTPBackendProtocol)?
     private var cachedFileSizes: [String: UInt64] = [:]
 
     public init(
@@ -592,33 +490,8 @@ public final class FTPClient: @unchecked Sendable {
         self.customBackend = customBackend
     }
 
-    public func setCustomBackendForTesting(
-        _ backend: (any FTPBackendProtocol)?,
-        forHost host: String? = nil
-    ) {
-        lock.lock()
-        if let host {
-            let key = host.lowercased()
-            if let backend {
-                customBackendsByHost[key] = backend
-            } else {
-                customBackendsByHost.removeValue(forKey: key)
-            }
-        } else {
-            customBackend = backend
-        }
-        cachedFileSizes.removeAll()
-        lock.unlock()
-    }
-
     var activeBackend: any FTPBackendProtocol {
-        lock.lock()
-        defer { lock.unlock() }
-        let fallback = customBackend ?? NativeFTPBackend.shared
-        if customBackendsByHost.isEmpty {
-            return fallback
-        }
-        return HostRoutingFTPBackend(byHost: customBackendsByHost, fallback: fallback)
+        customBackend ?? NativeFTPBackend.shared
     }
 
     public func connectAndBrowseDirectory(

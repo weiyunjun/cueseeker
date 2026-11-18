@@ -16,6 +16,10 @@ private struct IndexRunContext: Sendable {
     let coverDatabase: LibraryCoverDatabase
     let coverDirectory: URL
     let displayRenditionCommitToken: LibraryCoverDisplayRenditionCommitToken
+    let webdavClient: WebDAVClient
+    let smbClient: SMBClient
+    let ftpClient: FTPClient
+    let nfsClient: NFSClient
 }
 
 /// Carries an already-worded failure to the task record.
@@ -40,11 +44,20 @@ private func performFolderIndex(
     coverDirectory: URL,
     displayRenditionCommitToken:
         LibraryCoverDisplayRenditionCommitToken,
+    webdavClient: WebDAVClient,
+    smbClient: SMBClient,
+    ftpClient: FTPClient,
+    nfsClient: NFSClient,
     onProgress: @escaping @Sendable (TaskIndexStage, Int, Int) -> Void
 ) async throws -> CompletedFolderIndex {
     let folderStart = Date()
     onProgress(.scanningFiles, 0, 0)
-    let result = try SubtitleIndexer().index(
+    let result = try SubtitleIndexer(
+        webdavClient: webdavClient,
+        smbClient: smbClient,
+        ftpClient: ftpClient,
+        nfsClient: nfsClient
+    ).index(
         folder: folder,
         into: database
     ) { indexed, total in
@@ -696,7 +709,11 @@ extension AppCoordinator {
                 coverDatabase: coverDatabase,
                 coverDirectory: coordinator.libraryCoverDirectory,
                 displayRenditionCommitToken:
-                    coordinator.libraryDisplayRenditionCommitGate.beginGeneration()
+                    coordinator.libraryDisplayRenditionCommitGate.beginGeneration(),
+                webdavClient: coordinator.webdavClient,
+                smbClient: coordinator.smbClient,
+                ftpClient: coordinator.ftpClient,
+                nfsClient: coordinator.nfsClient
             )
         }
 
@@ -731,7 +748,11 @@ extension AppCoordinator {
                     libraryDatabase: context.libraryDatabase,
                     coverDatabase: context.coverDatabase,
                     coverDirectory: context.coverDirectory,
-                    displayRenditionCommitToken: context.displayRenditionCommitToken
+                    displayRenditionCommitToken: context.displayRenditionCommitToken,
+                    webdavClient: context.webdavClient,
+                    smbClient: context.smbClient,
+                    ftpClient: context.ftpClient,
+                    nfsClient: context.nfsClient
                 ) { stage, stageCompleted, stageTotal in
                     onProgress(
                         TaskIndexProgress(

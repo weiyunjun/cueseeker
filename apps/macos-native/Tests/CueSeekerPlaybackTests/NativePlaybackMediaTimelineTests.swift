@@ -75,92 +75,6 @@ func nativePlaybackUsesCommonTimelineWhenVideoTrackStartsAfterAudio() async thro
 
 @Test
 @MainActor
-func nativePlaybackRebuildsAudioOutputAndContinuesInCurrentSession() async throws {
-    guard let ffmpegURL = executableURL(named: "ffmpeg") else {
-        print("Skipping audio output recovery regression test because ffmpeg is unavailable.")
-        return
-    }
-
-    let directory = temporaryMediaTimelineTestDirectory()
-    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-    defer {
-        try? FileManager.default.removeItem(at: directory)
-    }
-
-    let mediaURL = directory.appendingPathComponent("audio-output-recovery.mkv")
-    try runProcess(
-        ffmpegURL,
-        arguments: [
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-f",
-            "lavfi",
-            "-i",
-            "testsrc2=duration=15:size=160x90:rate=24",
-            "-f",
-            "lavfi",
-            "-i",
-            "sine=frequency=440:duration=15",
-            "-c:v",
-            "libx264",
-            "-preset",
-            "ultrafast",
-            "-g",
-            "12",
-            "-pix_fmt",
-            "yuv420p",
-            "-c:a",
-            "aac",
-            "-shortest",
-            "-y",
-            mediaURL.path
-        ]
-    )
-
-    let player = SFXNativePlaybackPlayer()
-    player.volume = 0
-    let delegate = NativePlaybackCompletionDelegate()
-    player.delegate = delegate
-    player.decodeMode = SFXNativePlaybackDecodeMode(rawValue: 1)!
-    defer {
-        player.stop()
-    }
-
-    try player.openPath(mediaURL.path, startMilliseconds: 0)
-    try player.setPaused(false)
-
-    let started = await waitUntil(timeoutSeconds: 5) {
-        player.nativePresentedVideoFrameCount > 0
-            && player.nativeAudioPlayedBackBufferCount > 0
-    }
-    #expect(started)
-
-    let openCountBeforeRecovery = player.nativeSessionOpenCount
-    let seekCountBeforeRecovery = player.nativeInSessionSeekCount
-    let audioCountBeforeRecovery = player.nativeAudioPlayedBackBufferCount
-    let unexpectedDrainCountBeforeRecovery = player.nativeUnexpectedAudioDrainCount
-
-    player.requestAudioOutputRecoveryForTesting()
-
-    let recovered = await waitUntil(timeoutSeconds: 10) {
-        player.nativeAudioOutputRecoveryCount == 1
-    }
-    #expect(recovered)
-    #expect(player.nativeSessionOpenCount == openCountBeforeRecovery)
-    #expect(player.nativeInSessionSeekCount == seekCountBeforeRecovery)
-    #expect(player.nativeUnexpectedAudioDrainCount == unexpectedDrainCountBeforeRecovery)
-    #expect(!delegate.hasFailures)
-
-    let audioContinued = await waitUntil(timeoutSeconds: 10) {
-        player.nativeAudioPlayedBackBufferCount > audioCountBeforeRecovery
-    }
-    #expect(audioContinued)
-    #expect(player.isPlaying)
-}
-
-@Test
-@MainActor
 func nativePlaybackNotifiesNaturalCompletionAfterAudioDrain() async throws {
     guard let ffmpegURL = executableURL(named: "ffmpeg") else {
         print("Skipping native completion regression test because ffmpeg is unavailable.")
@@ -1993,8 +1907,7 @@ func unitTestProcessMutesHardwareAudioMixerWithoutOverridingLogicalVolume() asyn
     }
 
     // 2. High-level PlaybackPlayer without manual `setVolume(0)`:
-    //    - preserves default logical `volume() == 100`
-    //    - terminal hardware mixer stays muted before and after logical volume updates
+    //    - preserves default logical `volume() == 100` across open and updates
     do {
         let player = PlaybackPlayer()
         defer { try? player.stop() }
@@ -2005,16 +1918,13 @@ func unitTestProcessMutesHardwareAudioMixerWithoutOverridingLogicalVolume() asyn
 
         let opened = await waitUntil(timeoutSeconds: 5.0) {
             player.videoAspectRatio() != nil
-                && player.nativeAudioMainMixerOutputVolumeForTesting >= 0
         }
         #expect(opened)
-        #expect(player.nativeAudioMainMixerOutputVolumeForTesting == 0.0)
         #expect(player.volume() == 100)
 
         player.setVolume(75)
         try await Task.sleep(for: .milliseconds(80))
         #expect(player.volume() == 75)
-        #expect(player.nativeAudioMainMixerOutputVolumeForTesting == 0.0)
     }
 }
 

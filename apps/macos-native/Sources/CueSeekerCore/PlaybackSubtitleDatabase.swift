@@ -23,7 +23,6 @@ public struct PlaybackSubtitleRenderCacheReader: PlaybackSubtitleRenderCacheProv
         private let databaseURL: URL
         private let subtitleCache: WebDAVSubtitleCache
         private var cachedDatabase: PlaybackSubtitleDatabase?
-        private(set) var openedConnectionCount = 0
 
         init(databaseURL: URL, subtitleCache: WebDAVSubtitleCache) {
             self.databaseURL = databaseURL
@@ -48,14 +47,7 @@ public struct PlaybackSubtitleRenderCacheReader: PlaybackSubtitleRenderCacheProv
                 subtitleCache: subtitleCache
             )
             cachedDatabase = opened
-            openedConnectionCount += 1
             return opened
-        }
-
-        var currentOpenedConnectionCount: Int {
-            lock.lock()
-            defer { lock.unlock() }
-            return openedConnectionCount
         }
     }
 
@@ -91,10 +83,6 @@ public struct PlaybackSubtitleRenderCacheReader: PlaybackSubtitleRenderCacheProv
     ) -> Bool {
         lhs.databaseURL.standardizedFileURL.path == rhs.databaseURL.standardizedFileURL.path
             && lhs.subtitleCache.standardizedCacheDirectoryPath == rhs.subtitleCache.standardizedCacheDirectoryPath
-    }
-
-    var openedDatabaseConnectionCountForTesting: Int {
-        connectionBox.currentOpenedConnectionCount
     }
 
     public var cacheScopeID: String {

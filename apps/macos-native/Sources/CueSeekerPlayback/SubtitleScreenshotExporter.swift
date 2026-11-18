@@ -555,7 +555,7 @@ public enum SubtitleScreenshotExporter {
         }
     }
 
-    fileprivate struct SubtitleBand: Equatable {
+    struct SubtitleBand: Equatable {
         let y1: Int
         let y2: Int
 
@@ -564,7 +564,7 @@ public enum SubtitleScreenshotExporter {
         }
     }
 
-    fileprivate struct RenderedSubtitleFrame {
+    struct RenderedSubtitleFrame {
         let image: CGImage
         let subtitleBands: [SubtitleBand]
     }
@@ -731,7 +731,7 @@ public enum SubtitleScreenshotExporter {
         }
     }
 
-    private static func videoFrameArguments(
+    static func videoFrameArguments(
         videoPath: String,
         timestampMilliseconds: Int,
         supportsSkipInternalSubtitles: Bool,
@@ -813,11 +813,11 @@ public enum SubtitleScreenshotExporter {
         )
     }
 
-    private static func renderSRTFrame(
+    static func renderSRTFrame(
         cues: [PlaybackSubtitleCue],
         timestampMilliseconds: Int,
         frameImage: CGImage,
-        style: SRTSubtitleStyle
+        style: SRTSubtitleStyle = SRTSubtitleStyle()
     ) throws -> RenderedSubtitleFrame {
         let width = frameImage.width
         let height = frameImage.height
@@ -940,57 +940,7 @@ public enum SubtitleScreenshotExporter {
         )
     }
 
-    static func _videoFrameArgumentsForTesting(
-        videoPath: String,
-        timestampMilliseconds: Int,
-        supportsSkipInternalSubtitles: Bool,
-        containerProbe: VideoContainerProbeResult? = nil
-    ) -> [String] {
-        videoFrameArguments(
-            videoPath: videoPath,
-            timestampMilliseconds: timestampMilliseconds,
-            supportsSkipInternalSubtitles: supportsSkipInternalSubtitles,
-            containerProbe: containerProbe
-        )
-    }
-
-    static func _renderSRTFrameForTesting(
-        cues: [PlaybackSubtitleCue],
-        timestampMilliseconds: Int,
-        frameImage: CGImage,
-        style: SRTSubtitleStyle = SRTSubtitleStyle()
-    ) throws -> CGImage {
-        try renderSRTFrame(
-            cues: cues,
-            timestampMilliseconds: timestampMilliseconds,
-            frameImage: frameImage,
-            style: style
-        ).image
-    }
-
-    static func _selectedASSRenderScriptForTesting(
-        _ sourceScript: String,
-        eventIndices: Set<Int>
-    ) -> String? {
-        selectedASSRenderScript(sourceScript, eventIndices: eventIndices)
-    }
-
-    static func _composeCollageForTesting(
-        frames: [(image: CGImage, subtitleBands: [ClosedRange<Int>])]
-    ) -> CGImage? {
-        collageComposition(
-            from: frames.map { frame in
-                RenderedSubtitleFrame(
-                    image: frame.image,
-                    subtitleBands: frame.subtitleBands.map {
-                        SubtitleBand(y1: $0.lowerBound, y2: $0.upperBound)
-                    }
-                )
-            }
-        )?.image
-    }
-
-    private static func selectedASSRenderScript(
+    static func selectedASSRenderScript(
         _ sourceScript: String,
         eventIndices: Set<Int>
     ) -> String? {

@@ -631,8 +631,6 @@ struct FTPNFSSupportTests {
         let nfsRenamedRootURL = URL.fromMediaPath("nfs://192.168.1.100/volume1/video/动漫/Sousou no Frieren")
 
         defer {
-            FTPClient.shared.setCustomBackendForTesting(nil, forHost: "nas.local")
-            NFSClient.shared.setCustomBackendForTesting(nil, forHost: "192.168.1.100")
             FTPConfigurationStore.shared.remove(url: ftpRootURL)
             FTPConfigurationStore.shared.remove(url: ftpRenamedRootURL)
             NFSConfigurationStore.shared.remove(url: nfsRootURL)
@@ -660,7 +658,7 @@ struct FTPNFSSupportTests {
             relativePath: "Media/动漫/NieR:Automata/Episode 01.srt",
             data: Data(ftpSRT.utf8)
         )
-        FTPClient.shared.setCustomBackendForTesting(ftpBackend, forHost: "nas.local")
+        let ftpClient = FTPClient(customBackend: ftpBackend)
         FTPConfigurationStore.shared.save(
             FTPRootConfig(
                 rootPath: ftpRootURL.mediaPath,
@@ -691,7 +689,7 @@ struct FTPNFSSupportTests {
             relativeSubpath: "动漫/Frieren/Episode 01.srt",
             data: Data(nfsSRT.utf8)
         )
-        NFSClient.shared.setCustomBackendForTesting(nfsBackend, forHost: "192.168.1.100")
+        let nfsClient = NFSClient(customBackend: nfsBackend)
         NFSConfigurationStore.shared.save(
             NFSRootConfig(
                 rootPath: nfsRootURL.mediaPath,
@@ -702,15 +700,16 @@ struct FTPNFSSupportTests {
 
         try DatabaseBootstrap.prepare(at: databaseURL)
         let indexingDatabase = try IndexingDatabase(path: databaseURL)
+        let subtitleIndexer = SubtitleIndexer(ftpClient: ftpClient, nfsClient: nfsClient)
 
         let ftpLibID = try indexingDatabase.addSearchPath(ftpRootURL)
-        let ftpResult = try SubtitleIndexer().index(folder: ftpRootURL, into: indexingDatabase)
+        let ftpResult = try subtitleIndexer.index(folder: ftpRootURL, into: indexingDatabase)
         try LibraryDatabase(path: databaseURL).refreshPresentationAfterIndexedContentChange(libraryID: ftpLibID)
         #expect(ftpResult.indexedSubtitleFiles == 1)
         #expect(ftpResult.indexedSubtitleEntries == 1)
 
         let nfsLibID = try indexingDatabase.addSearchPath(nfsRootURL)
-        let nfsResult = try SubtitleIndexer().index(folder: nfsRootURL, into: indexingDatabase)
+        let nfsResult = try subtitleIndexer.index(folder: nfsRootURL, into: indexingDatabase)
         try LibraryDatabase(path: databaseURL).refreshPresentationAfterIndexedContentChange(libraryID: nfsLibID)
         #expect(nfsResult.indexedSubtitleFiles == 1)
         #expect(nfsResult.indexedSubtitleEntries == 1)
@@ -726,7 +725,7 @@ struct FTPNFSSupportTests {
         let ftpReadCallsBeforeStream = ftpBackend.readRangeCallCount
         let ftpStreamCallsBeforeStream = ftpBackend.streamRangeCallCount
         let ftpVideoURL = URL.fromMediaPath("ftp://nas.local:2121/Media/动漫/NieR:Automata/Episode 01.mkv")
-        let ftpPlayable = FTPClient.shared.resolvePlayableInput(for: ftpVideoURL)
+        let ftpPlayable = ftpClient.resolvePlayableInput(for: ftpVideoURL)
         #expect(ftpPlayable.inputPath.hasPrefix("http://127.0.0.1:"))
 
         let ftpStreamURL = try #require(URL(string: ftpPlayable.inputPath))
@@ -741,7 +740,7 @@ struct FTPNFSSupportTests {
         let nfsReadCallsBeforeStream = nfsBackend.readRangeCallCount
         let nfsStreamCallsBeforeStream = nfsBackend.streamRangeCallCount
         let nfsVideoURL = URL.fromMediaPath("nfs://192.168.1.100/volume1/video/动漫/Frieren/Episode 01.mkv")
-        let nfsPlayable = NFSClient.shared.resolvePlayableInput(for: nfsVideoURL)
+        let nfsPlayable = nfsClient.resolvePlayableInput(for: nfsVideoURL)
         #expect(nfsPlayable.inputPath.hasPrefix("http://127.0.0.1:"))
 
         let nfsStreamURL = try #require(URL(string: nfsPlayable.inputPath))
@@ -754,7 +753,7 @@ struct FTPNFSSupportTests {
         #expect(nfsBackend.readRangeCallCount == nfsReadCallsBeforeStream)
 
         // Verify in-app folder rename for both FTP and NFS
-        let renamer = LibraryRenamer(database: indexingDatabase)
+        let renamer = LibraryRenamer(database: indexingDatabase, ftpClient: ftpClient, nfsClient: nfsClient)
         let ftpPlan = try renamer.checkConflicts(
             .folder(path: ftpRootURL.mediaPath, newName: "NieR Automata Ver1.1a")
         )
