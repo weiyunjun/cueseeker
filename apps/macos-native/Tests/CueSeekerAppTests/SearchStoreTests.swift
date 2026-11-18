@@ -1137,8 +1137,7 @@ func indexedCueMutationInvalidatesUnownedProjectionAndAdvancesRevision() {
             content: "Stale indexed Cue",
             searchRank: 0
         )],
-        cueContentProvider: { _ in nil },
-        tableName: "test-search"
+        cueContentProvider: { _ in nil }
     )
     let mutation = search.beginIndexedCueDataMutation()
 

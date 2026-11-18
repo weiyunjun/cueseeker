@@ -242,3 +242,60 @@ Execute only Step 4 (Section 5.4: unifying the dual `NSViewRepresentable` reel w
 ## Outcome
 
 Step 4 is complete: `Current`, `Collage`, `Playlist`, and `Command Panel Search Results` share one `PlaybackSubtitleFocusReelRepresentable`, one `PlaybackCueReelOverlay` deferred-action shell (for the three overlay modules), one `scrollAnimator` + `AnimatedScrollTarget` motion driver, one unified keyboard request validation path, and one `PlaybackVirtualReelSelectionCommit` / `commitReelSelection` channel; `PlaybackSubtitleFocusDatabaseReader` is folded as a `private actor` inside `AppCoordinator+PlaybackSubtitleFocus.swift`; `PlaybackPlaylistOverlay.swift` and `PlaybackSubtitleFocusDatabaseReader.swift` are deleted along with verified dead coordinator entries. All builds and `108` targeted headless pure-logic tests pass (and `148` of `151` under the prompt filter excluding the `3` pre-existing `PlaybackPlaylistSourceTests` SQLite-seeding failures).
+
+---
+
+# 2026-11-19 Step 1 Follow-up Slimming: Virtual Subtitle Table Digest, Cache Pruning, and Dead Parameter Removal
+
+- **Covering Requirement**: `docs/human/requirements/20261118-Engineering-Playback Overlay And Virtual Subtitle List Consolidation.md` (Step 1 follow-up consolidation)
+- **Referenced Engineering Documents**:
+  - `docs/engineering/02_git_workflow.md`
+  - `docs/engineering/04_architecture_rules.md`
+  - `docs/engineering/06_testing_rules.md`
+- **Referenced Design Documents**:
+  - `docs/human/design/ui/UI Design Rules.md`
+  - `docs/human/design/ui/UI Components - Controls.md` (`C-06`)
+  - `docs/human/design/ui/UI Layouts - Workbench.md` (`L-05.3` ~ `L-05.5`)
+- **Branch / Baseline**: `main` (Step 4 commit `bc128cc`)
+
+## Scope
+
+Execute only the Step 1 follow-up cleanup in place without touching Step 5 table header, drawing, external text selection (`SubtitleTableExternalTextSelection.swift`), or menu files, introducing no standalone modules/manager layers or `*ForTesting` backdoors, and adding no fake-window or synthetic-event UI tests.
+
+## Summary of Changes
+
+1. **Replaced Hand-Rolled Byte Digest Mixer with Standard `Hasher` Digest**:
+   - `apps/macos-native/Sources/CueSeekerApp/Shared/WorkbenchTags/WorkbenchTag.swift`: Added `Hashable` conformance to `WorkbenchTag` and `WorkbenchTagColorID`.
+   - `apps/macos-native/Sources/CueSeekerCore/ExcerptDatabaseModels.swift`: Added `Hashable` conformance to `ExcerptUnavailableReason`.
+   - `apps/macos-native/Sources/CueSeekerApp/Shared/SubtitleTable/SubtitleTableRow.swift`: Added `Hashable` conformance to `SubtitleTableCueState`, deleted `SubtitleTableRowDigestMixer`, and slimmed `SubtitleTableRowMeasurementDigest` to store only `primaryCueIdentity: SubtitleTablePrimaryCueIdentity` and `contentDigest: Int` computed via standard `Hasher` across `id`, `primaryCueID`, `primaryGroupIndex`, `dateAdded`, `displayTitle`, `timeRange`, `primaryCueText`, `cueGroupTexts`, `tags`, and `cueState` (preserving zero retained strings or tags).
+   - `apps/macos-native/Tests/CueSeekerAppTests/SubtitleTableRowHeightCacheTests.swift`: Simplified `containsDisallowedRetainedValues` by removing the redundant `.dictionary` traversal branch and separate `containsAnyString` helper.
+
+2. **Removed Unused Legacy Snapshot Pruning Methods from `SubtitleTableRowHeightCache.swift`**:
+   - `apps/macos-native/Sources/CueSeekerApp/Shared/SubtitleTable/SubtitleTableRowHeightCache.swift`: Removed `prune(to rows: [SubtitleTableRow])` and `prune(rowCount: Int, rowProvider: (Int) -> SubtitleTableRow?)`, leaving `retain(rowIndices:)`, `remove(rowIndex:)`, and `removeAll()` as the active cache eviction paths.
+   - `apps/macos-native/Tests/CueSeekerAppTests/SubtitleTableRowHeightCacheTests.swift`: Removed `subtitleTableRowHeightCachePrunesRowsNotInSnapshot` covering the deleted `prune` method.
+
+3. **Removed Unused `tableName` and `isHydration` Parameters from `TableSandboxRowModelStore`**:
+   - `apps/macos-native/Sources/CueSeekerApp/Shared/SubtitleTable/SubtitleTableRowModelStore.swift`: Removed unused `tableName: String` and `isHydration: Bool` parameters from `refreshReferencedCueContent`, `updateResidentSearchResults`, `updateResidentSearchReferences`, `updateResidentExcerptRelations`, and `removeResidentExcerpts`.
+   - Updated production call sites in `apps/macos-native/Sources/CueSeekerApp/Search/SearchStore.swift`, `apps/macos-native/Sources/CueSeekerApp/Search/WorkbenchSearchView.swift`, `apps/macos-native/Sources/CueSeekerApp/Excerpt/ExcerptStore.swift` (also removing orphaned `tableName` parameters on `clearTableRowsForReload` and `invalidateTableRows`), and `apps/macos-native/Sources/CueSeekerApp/Excerpt/ExcerptStore+Execution.swift`.
+   - Updated unit test call sites in `apps/macos-native/Tests/CueSeekerAppTests/CueContentStoreTests.swift`, `apps/macos-native/Tests/CueSeekerAppTests/SearchStoreTests.swift`, `apps/macos-native/Tests/CueSeekerAppTests/TableSandboxRowModelStoreTests.swift`, and `apps/macos-native/Tests/CueSeekerAppTests/PlaybackMultiModuleOverlayIntegrationTests.swift`.
+
+## Verification
+
+- **Static check for removed symbols**:
+  - Command: `rg -n "SubtitleTableRowDigestMixer|\.prune\(|isHydration|contentDigestA|contentDigestB" apps/macos-native/`
+  - Result: exited `1` (zero matches).
+- **Package, test, and executable builds**:
+  - Command: `swift build --package-path apps/macos-native`
+  - Result: exited `0` (`15.63s`).
+  - Command: `swift build --package-path apps/macos-native --build-tests && swift build --package-path apps/macos-native --product CueSeeker`
+  - Result: exited `0` (`--build-tests` in `30.35s`, `--product CueSeeker` in `0.32s`; zero warnings in modified files).
+- **Targeted headless pure-logic tests (no window popups)**:
+  - Command: `swift test --package-path apps/macos-native --no-parallel --skip DebugE2EControllerTests --filter "SubtitleTableRowHeightCacheTests|TableSandboxRowModelStoreTests|SubtitleTableCueGeometryTests|SubtitleTableClipboardTests|SearchStoreTests|CueContentStoreTests|ExcerptLifecycleAndInvalidItemsTests|ExcerptPresentationTests|PlaybackMultiModuleOverlayIntegrationTests"`
+  - Result: XCTest `0` of `0`; Swift Testing passed `109` of `109` tests (`2.043s`).
+- **Engineering documentation language check**:
+  - Command: `bash scripts/verify_engineering_doc_lang.sh docs/engineering/records/20261118-playback-overlay-and-virtual-subtitle-list-consolidation.md`
+  - Result: exited `0`.
+
+## Outcome
+
+Step 1 follow-up slimming is complete: `SubtitleTableRowMeasurementDigest` uses standard `Hasher` with native `Hashable` conformances instead of `SubtitleTableRowDigestMixer`, obsolete `prune(...)` helpers are removed from `SubtitleTableRowHeightCache`, and unused `tableName` / `isHydration` parameters are removed from `TableSandboxRowModelStore` and its callers. All builds and `109` targeted headless pure-logic tests pass without warnings in modified files.

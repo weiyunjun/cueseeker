@@ -35,8 +35,7 @@ func tableSandboxRowModelStoreProjectsResidentExcerptRowsWithoutMaterializingCol
                 cueID: cueID,
                 content: "Cue \(cueID)"
             )
-        },
-        tableName: "excerpt"
+        }
     )
 
     #expect(store.snapshot.totalRowCount == 10_000)
@@ -107,8 +106,7 @@ func tableSandboxRowModelStoreProjectsExcerptLifecycleStatesAndExactSnapshot() {
             cueID == changedRelation.cueID
                 ? residentCueContent(cueID: cueID, content: "Current")
                 : nil
-        },
-        tableName: "excerpt"
+        }
     )
 
     let unavailableRow = store.snapshot.row(at: 0)
@@ -142,8 +140,7 @@ func tableSandboxRowModelStoreProjectsSearchCueIDsWithoutMaterializingRows() {
 
     store.updateResidentSearchResults(
         results,
-        cueContentProvider: { cueStore.content(for: $0) },
-        tableName: "search"
+        cueContentProvider: { cueStore.content(for: $0) }
     )
 
     #expect(store.snapshot.totalRowCount == 10_000)
@@ -166,8 +163,7 @@ func tableSandboxSearchProjectionReloadsWhenCanonicalCueContentChanges() {
         ranksByCueID: [original.cueID: 0],
         cueContentProvider: { cueStore.content(for: $0) },
         cueContentRevision: cueStore.revision,
-        sourceRevision: 1,
-        tableName: "search"
+        sourceRevision: 1
     )
     let originalVersion = store.snapshot.version
     cueStore.install([changed])
@@ -176,8 +172,7 @@ func tableSandboxSearchProjectionReloadsWhenCanonicalCueContentChanges() {
         ranksByCueID: [original.cueID: 0],
         cueContentProvider: { cueStore.content(for: $0) },
         cueContentRevision: cueStore.revision,
-        sourceRevision: 1,
-        tableName: "search"
+        sourceRevision: 1
     )
 
     #expect(store.snapshot.version == originalVersion + 1)
@@ -297,16 +292,14 @@ func tableSandboxExcerptProjectionReloadsWhenCanonicalCueContentChanges() {
     store.updateResidentExcerptRelations(
         relations,
         cueContentProvider: { cueStore.content(for: $0) },
-        cueContentRevision: cueStore.revision,
-        tableName: "excerpt"
+        cueContentRevision: cueStore.revision
     )
     let originalVersion = store.snapshot.version
     cueStore.install([changed])
     store.updateResidentExcerptRelations(
         relations,
         cueContentProvider: { cueStore.content(for: $0) },
-        cueContentRevision: cueStore.revision,
-        tableName: "excerpt"
+        cueContentRevision: cueStore.revision
     )
 
     #expect(store.snapshot.version == originalVersion + 1)
@@ -404,8 +397,7 @@ func excerptStoreKeepsTableStateAndRowsForViewRemounts() {
     let cue = residentCueContent(cueID: 1, content: "cached excerpt")
     store.tableRowStore.updateResidentExcerptRelations(
         [relation],
-        cueContentProvider: { $0 == 1 ? cue : nil },
-        tableName: "excerpt"
+        cueContentProvider: { $0 == 1 ? cue : nil }
     )
     store.tableResultRowCount = 37
     store.tableViewportAnchor = TableViewportAnchor(entryID: 1, rowIndex: 0)
@@ -439,8 +431,7 @@ func excerptStoreInvalidatesTableRowsWithoutResettingControls() {
     let cue = residentCueContent(cueID: 1, content: "old excerpt")
     store.tableRowStore.updateResidentExcerptRelations(
         [relation],
-        cueContentProvider: { $0 == 1 ? cue : nil },
-        tableName: "excerpt"
+        cueContentProvider: { $0 == 1 ? cue : nil }
     )
     store.tableResultRowCount = 12
     store.markTableRowsLoaded(totalSavedRowCount: 1)

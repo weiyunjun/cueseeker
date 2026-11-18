@@ -80,21 +80,6 @@ struct SubtitleTableRowHeightCacheTests {
     }
 
     @Test
-    func subtitleTableRowHeightCachePrunesRowsNotInSnapshot() {
-        var cache = SubtitleTableRowHeightCache()
-        let kept = SubtitleTableRow(id: 1, displayTitle: "Episode 01", cues: "line one")
-        let removed = SubtitleTableRow(id: 2, displayTitle: "Episode 02", cues: "line two")
-        _ = cache.lookup(rowIndex: 0, row: kept, layoutKey: testLayoutKey(cuesWidth: 640), showsCueGroup: false, styleRevision: 1) { testRowMeasurement(42) }
-        _ = cache.lookup(rowIndex: 1, row: removed, layoutKey: testLayoutKey(cuesWidth: 640), showsCueGroup: false, styleRevision: 1) { testRowMeasurement(50) }
-
-        cache.prune(to: [kept])
-
-        #expect(cache.count == 1)
-        #expect(cache.lookup(rowIndex: 0, row: kept, layoutKey: testLayoutKey(cuesWidth: 640), showsCueGroup: false, styleRevision: 1) { testRowMeasurement(99) }.isCacheHit)
-        #expect(!cache.lookup(rowIndex: 1, row: removed, layoutKey: testLayoutKey(cuesWidth: 640), showsCueGroup: false, styleRevision: 1) { testRowMeasurement(100) }.isCacheHit)
-    }
-
-    @Test
     func subtitleTableRowHeightCacheRetainsOnlyThePresentationRange() {
         var cache = SubtitleTableRowHeightCache()
         for index in 0..<100 {
@@ -318,34 +303,20 @@ struct SubtitleTableRowHeightCacheTests {
         #expect(!containsDisallowedRetainedValues(cache))
     }
 
-    private func containsDisallowedRetainedValues(_ root: Any) -> Bool {
-        if root is SubtitleTableRow || root is WorkbenchTag || root is SubtitleTableCueState {
+    private func containsDisallowedRetainedValues(
+        _ root: Any,
+        allowsStrings: Bool = false
+    ) -> Bool {
+        if root is SubtitleTableRow
+            || root is WorkbenchTag
+            || root is SubtitleTableCueState
+            || (!allowsStrings && root is String) {
             return true
         }
-        let mirror = Mirror(reflecting: root)
-        if mirror.displayStyle == .dictionary {
-            for child in mirror.children {
-                if let pair = child.value as? (Any, Any), containsDisallowedRetainedValues(pair.1) {
-                    return true
-                }
-            }
+        let childAllowsStrings = allowsStrings || root is SubtitleTableRowMeasurementLayoutKey
+        return Mirror(reflecting: root).children.contains {
+            containsDisallowedRetainedValues($0.value, allowsStrings: childAllowsStrings)
         }
-        for child in mirror.children {
-            if child.label == "validationDigest", containsAnyString(child.value) {
-                return true
-            }
-            if containsDisallowedRetainedValues(child.value) {
-                return true
-            }
-        }
-        return false
-    }
-
-    private func containsAnyString(_ value: Any) -> Bool {
-        if value is String {
-            return true
-        }
-        return Mirror(reflecting: value).children.contains { containsAnyString($0.value) }
     }
 
     private func testRowMeasurement(_ height: CGFloat) -> SubtitleTableRowMeasurement {

@@ -106,22 +106,6 @@ struct SubtitleTableRowHeightCache {
     mutating func retain(rowIndices: Range<Int>) {
         entries = entries.filter { rowIndices.contains($0.key) }
     }
-
-    mutating func prune(to rows: [SubtitleTableRow]) {
-        prune(rowCount: rows.count) { index in
-            guard rows.indices.contains(index) else { return nil }
-            return rows[index]
-        }
-    }
-
-    mutating func prune(rowCount: Int, rowProvider: (Int) -> SubtitleTableRow?) {
-        entries = entries.filter { index, entry in
-            guard index >= 0, index < rowCount, let row = rowProvider(index) else {
-                return false
-            }
-            return entry.validationDigest == row.measurementDigest
-        }
-    }
 }
 
 private struct CacheEntry {

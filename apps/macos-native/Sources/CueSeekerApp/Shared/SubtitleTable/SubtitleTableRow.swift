@@ -1,7 +1,7 @@
 import Foundation
 import CueSeekerCore
 
-enum SubtitleTableCueState: Equatable {
+enum SubtitleTableCueState: Hashable {
     case normal
     case contentChanged(previous: String, current: String)
     case unavailable(ExcerptUnavailableReason)
@@ -216,119 +216,22 @@ enum SubtitleTablePrimaryCueIdentity: Hashable {
 /// Lightweight scalar fingerprint used by the row measurement cache to detect
 /// identity or layout-affecting content changes without retaining row strings or tags.
 struct SubtitleTableRowMeasurementDigest: Equatable {
-    let rowID: Int
     let primaryCueIdentity: SubtitleTablePrimaryCueIdentity
-    let primaryGroupIndex: Int?
-    let contentDigestA: UInt64
-    let contentDigestB: UInt64
+    private let contentDigest: Int
 
     init(row: SubtitleTableRow) {
-        rowID = row.id
         primaryCueIdentity = row.primaryCueIdentity
-        primaryGroupIndex = row.primaryGroupIndex
-
-        var mixer = SubtitleTableRowDigestMixer()
-        mixer.mix(row.id)
-        switch row.primaryCueID {
-        case .some(let cueID):
-            mixer.mix(UInt8(1))
-            mixer.mix(cueID)
-        case .none:
-            mixer.mix(UInt8(0))
-        }
-        switch row.primaryGroupIndex {
-        case .some(let index):
-            mixer.mix(UInt8(1))
-            mixer.mix(index)
-        case .none:
-            mixer.mix(UInt8(0))
-        }
-        mixer.mix(string: row.dateAdded)
-        mixer.mix(string: row.displayTitle)
-        mixer.mix(string: row.timeRange)
-        mixer.mix(string: row.primaryCueText)
-        mixer.mix(strings: row.cueGroupTexts)
-        mixer.mix(tags: row.tags)
-        mixer.mix(cueState: row.cueState)
-        (contentDigestA, contentDigestB) = mixer.finalize()
-    }
-}
-
-private struct SubtitleTableRowDigestMixer {
-    private var hasher = Hasher()
-    private var fnvHash: UInt64 = 0xcbf2_9ce4_8422_2325
-
-    mutating func mix(_ value: Int) {
-        hasher.combine(value)
-        mixFNV64(UInt64(bitPattern: Int64(value)))
-    }
-
-    mutating func mix(_ value: Int64) {
-        hasher.combine(value)
-        mixFNV64(UInt64(bitPattern: value))
-    }
-
-    mutating func mix(_ byte: UInt8) {
-        hasher.combine(byte)
-        fnvHash ^= UInt64(byte)
-        fnvHash &*= 0x0000_0100_0000_01b3
-    }
-
-    mutating func mix(string: String) {
-        let utf8 = string.utf8
-        mix(utf8.count)
-        hasher.combine(string)
-        for byte in utf8 {
-            fnvHash ^= UInt64(byte)
-            fnvHash &*= 0x0000_0100_0000_01b3
-        }
-    }
-
-    mutating func mix(strings: [String]) {
-        mix(strings.count)
-        for string in strings {
-            mix(string: string)
-        }
-    }
-
-    mutating func mix(tags: [WorkbenchTag]) {
-        mix(tags.count)
-        for tag in tags {
-            mix(string: tag.key)
-            mix(string: tag.label)
-            mix(string: tag.colorID.rawValue)
-        }
-    }
-
-    mutating func mix(cueState: SubtitleTableCueState) {
-        switch cueState {
-        case .normal:
-            mix(UInt8(0))
-        case .contentChanged(let previous, let current):
-            mix(UInt8(1))
-            mix(string: previous)
-            mix(string: current)
-        case .unavailable(let reason):
-            mix(UInt8(2))
-            mix(string: reason.rawValue)
-        }
-    }
-
-    func finalize() -> (UInt64, UInt64) {
-        let primary = UInt64(bitPattern: Int64(hasher.finalize()))
-        var secondary = fnvHash
-        secondary = (secondary ^ (secondary >> 30)) &* 0xbf58_476d_1ce4_e5b9
-        secondary = (secondary ^ (secondary >> 27)) &* 0x94d0_49bb_1331_11eb
-        secondary ^= secondary >> 31
-        return (primary, secondary)
-    }
-
-    private mutating func mixFNV64(_ value: UInt64) {
-        var remaining = value
-        for _ in 0..<8 {
-            fnvHash ^= UInt64(truncatingIfNeeded: remaining) & 0xff
-            fnvHash &*= 0x0000_0100_0000_01b3
-            remaining >>= 8
-        }
+        var hasher = Hasher()
+        hasher.combine(row.id)
+        hasher.combine(row.primaryCueID)
+        hasher.combine(row.primaryGroupIndex)
+        hasher.combine(row.dateAdded)
+        hasher.combine(row.displayTitle)
+        hasher.combine(row.timeRange)
+        hasher.combine(row.primaryCueText)
+        hasher.combine(row.cueGroupTexts)
+        hasher.combine(row.tags)
+        hasher.combine(row.cueState)
+        contentDigest = hasher.finalize()
     }
 }

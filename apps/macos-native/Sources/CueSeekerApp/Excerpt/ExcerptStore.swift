@@ -561,13 +561,10 @@ final class ExcerptStore: ObservableObject {
     }
 
     private func refreshReferencedCueContent(_ change: CueContentStoreChange) {
-        tableRowStore.refreshReferencedCueContent(
-            change,
-            tableName: "excerpt"
-        )
+        tableRowStore.refreshReferencedCueContent(change)
     }
 
-    func clearTableRowsForReload(tableName: String = "excerpt") {
+    func clearTableRowsForReload() {
         tableRowsNeedReload = false
         if tableHasLoadedInitialPage {
             tableHasLoadedInitialPage = false
@@ -584,8 +581,7 @@ final class ExcerptStore: ObservableObject {
         cachedValidResultOrdinalByExcerptID = [:]
         tableRowStore.updateResidentExcerptRelations(
             [],
-            cueContentProvider: { _ in nil },
-            tableName: tableName
+            cueContentProvider: { _ in nil }
         )
     }
 
@@ -752,10 +748,7 @@ final class ExcerptStore: ObservableObject {
             )
             tableSelectionEntryIDs = remainingEntryIDs
         }
-        tableRowStore.removeResidentExcerpts(
-            ids: ids,
-            tableName: "excerpt"
-        )
+        tableRowStore.removeResidentExcerpts(ids: ids)
     }
 
     func invalidateCachedResidentSnapshot(forListID listID: Int64) {
@@ -768,11 +761,11 @@ final class ExcerptStore: ObservableObject {
         }
     }
 
-    func invalidateTableRows(tableName: String = "excerpt") {
+    func invalidateTableRows() {
         residentSnapshotsByListID.removeAll()
         residentDataRevisionsByListID.removeAll()
         clearResidentSnapshot()
-        clearTableRowsForReload(tableName: tableName)
+        clearTableRowsForReload()
         tableDataRevision += 1
     }
 

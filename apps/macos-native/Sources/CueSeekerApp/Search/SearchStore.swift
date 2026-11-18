@@ -453,8 +453,7 @@ final class SearchStore: ObservableObject {
                 cueContentStore.content(for: cueID)
             },
             cueContentRevision: cueContentStore.revision,
-            sourceRevision: tableProjectionRevision,
-            tableName: "test-search"
+            sourceRevision: tableProjectionRevision
         )
     }
 
@@ -468,10 +467,7 @@ final class SearchStore: ObservableObject {
     }
 
     private func refreshReferencedCueContent(_ change: CueContentStoreChange) {
-        tableRowStore.refreshReferencedCueContent(
-            change,
-            tableName: "test-search"
-        )
+        tableRowStore.refreshReferencedCueContent(change)
     }
 
     func clearTableProjectionSource() {
@@ -495,8 +491,7 @@ final class SearchStore: ObservableObject {
             cueContentProvider: { [cueContentStore] cueID in
                 cueContentStore.content(for: cueID)
             },
-            cueContentRevision: cueContentStore.revision,
-            tableName: "test-search"
+            cueContentRevision: cueContentStore.revision
         )
         return token
     }

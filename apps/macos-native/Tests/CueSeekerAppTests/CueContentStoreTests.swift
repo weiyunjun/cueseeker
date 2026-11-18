@@ -139,8 +139,7 @@ func canonicalCueChangeAutomaticallyReloadsResidentExcerptTableProjection() {
     excerptStore.tableRowStore.updateResidentExcerptRelations(
         [relation],
         cueContentProvider: { cueStore.content(for: $0) },
-        cueContentRevision: cueStore.revision,
-        tableName: "excerpt"
+        cueContentRevision: cueStore.revision
     )
     let originalSnapshotVersion = excerptStore.tableRowStore.snapshot.version
 
@@ -167,8 +166,7 @@ func unrelatedCanonicalCueChangeDoesNotReloadCoveredResidentExcerpt() {
     excerptStore.tableRowStore.updateResidentExcerptRelations(
         [relation],
         cueContentProvider: { cueStore.content(for: $0) },
-        cueContentRevision: cueStore.revision,
-        tableName: "excerpt"
+        cueContentRevision: cueStore.revision
     )
     let originalSnapshotVersion = excerptStore.tableRowStore.snapshot.version
 

@@ -215,10 +215,7 @@ final class TableSandboxRowModelStore: ObservableObject {
     private var observedCueContentRevision: UInt64 = 0
     private var referencedCueContentRevision: UInt64 = 0
 
-    func refreshReferencedCueContent(
-        _ change: CueContentStoreChange,
-        tableName: String
-    ) {
+    func refreshReferencedCueContent(_ change: CueContentStoreChange) {
         guard change.revision > observedCueContentRevision else {
             return
         }
@@ -254,9 +251,7 @@ final class TableSandboxRowModelStore: ObservableObject {
     func updateResidentSearchResults(
         _ results: [SubtitleSearchResult],
         cueContentProvider: @escaping (Int64) -> CueContent?,
-        cueContentRevision: UInt64 = 0,
-        tableName: String,
-        isHydration: Bool = false
+        cueContentRevision: UInt64 = 0
     ) {
         let cueIDs = results.map(\.entryID)
         let ranks = Dictionary(uniqueKeysWithValues: results.map {
@@ -266,9 +261,7 @@ final class TableSandboxRowModelStore: ObservableObject {
             cueIDs: cueIDs,
             ranksByCueID: ranks,
             cueContentProvider: cueContentProvider,
-            cueContentRevision: cueContentRevision,
-            tableName: tableName,
-            isHydration: isHydration
+            cueContentRevision: cueContentRevision
         )
     }
 
@@ -277,9 +270,7 @@ final class TableSandboxRowModelStore: ObservableObject {
         ranksByCueID ranks: [Int64: Int],
         cueContentProvider: @escaping (Int64) -> CueContent?,
         cueContentRevision: UInt64,
-        sourceRevision: UInt64? = nil,
-        tableName: String,
-        isHydration: Bool = false
+        sourceRevision: UInt64? = nil
     ) {
         acknowledgeCueContentRevision(cueContentRevision)
         if let sourceRevision,
@@ -323,8 +314,7 @@ final class TableSandboxRowModelStore: ObservableObject {
         _ relations: [ExcerptRelation],
         resolvedExcerptsByID: [Int64: Excerpt] = [:],
         cueContentProvider: @escaping (Int64) -> CueContent?,
-        cueContentRevision: UInt64 = 0,
-        tableName: String
+        cueContentRevision: UInt64 = 0
     ) {
         acknowledgeCueContentRevision(cueContentRevision)
         let normalizedExcerpts = Dictionary(
@@ -356,10 +346,7 @@ final class TableSandboxRowModelStore: ObservableObject {
         )
     }
 
-    func removeResidentExcerpts(
-        ids: Set<Int64>,
-        tableName: String
-    ) {
+    func removeResidentExcerpts(ids: Set<Int64>) {
         guard !ids.isEmpty,
               snapshot.excerptRelations.contains(where: { ids.contains($0.id) })
         else {

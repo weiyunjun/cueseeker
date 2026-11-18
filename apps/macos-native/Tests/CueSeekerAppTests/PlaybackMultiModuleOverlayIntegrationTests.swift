@@ -355,8 +355,7 @@ private func installPlaybackMultiModuleExcerpt(
     store.tableRowStore.updateResidentExcerptRelations(
         [relation],
         resolvedExcerptsByID: [excerpt.id: excerpt],
-        cueContentProvider: { $0 == excerpt.id ? cueContent : nil },
-        tableName: "excerpt"
+        cueContentProvider: { $0 == excerpt.id ? cueContent : nil }
     )
     store.installTableResultExcerptIDs([excerpt.id])
     store.markTableRowsLoaded(totalSavedRowCount: 1)

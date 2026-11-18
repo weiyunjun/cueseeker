@@ -1,6 +1,6 @@
 import AppKit
 
-struct WorkbenchTag: Equatable {
+struct WorkbenchTag: Hashable {
     let key: String
     let label: String
     let colorID: WorkbenchTagColorID
@@ -12,7 +12,7 @@ struct WorkbenchTag: Equatable {
     }
 }
 
-enum WorkbenchTagColorID: String, Equatable {
+enum WorkbenchTagColorID: String, Hashable {
     case gray
     case blue
 

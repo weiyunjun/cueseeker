@@ -508,8 +508,7 @@ struct WorkbenchSearchView: View {
         rowStore.updateResidentSearchResults(
             [],
             cueContentProvider: searchCueContentProvider,
-            cueContentRevision: search.cachedCueContentRevision,
-            tableName: "test-search"
+            cueContentRevision: search.cachedCueContentRevision
         )
         if resetScroll {
             search.tableViewportAnchor = nil

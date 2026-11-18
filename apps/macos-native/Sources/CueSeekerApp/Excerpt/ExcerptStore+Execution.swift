@@ -1099,8 +1099,7 @@ extension ExcerptStore {
             cueContentProvider: { [cueContentStore] cueID in
                 cueContentStore.content(for: cueID)
             },
-            cueContentRevision: cueContentStore.revision,
-            tableName: "excerpt"
+            cueContentRevision: cueContentStore.revision
         )
         onProjectionApplied()
     }

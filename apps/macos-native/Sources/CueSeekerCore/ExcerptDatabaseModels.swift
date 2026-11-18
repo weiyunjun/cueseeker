@@ -240,7 +240,7 @@ public struct ExcerptBatchTransferResult: Equatable, Sendable {
     }
 }
 
-public enum ExcerptUnavailableReason: String, Equatable, Sendable {
+public enum ExcerptUnavailableReason: String, Equatable, Hashable, Sendable {
     case libraryUnavailable = "library_unavailable"
     case videoMissing = "video_missing"
     case subtitleMissing = "subtitle_missing"
