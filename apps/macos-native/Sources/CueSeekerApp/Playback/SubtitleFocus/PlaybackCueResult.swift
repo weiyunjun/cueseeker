@@ -1,6 +1,7 @@
 import AppKit
+import CueSeekerCore
 
-/// Presentation-only data for one Playlist, Search, or Excerpt reel result.
+/// Presentation-only data for one Current, Collage, Playlist, or Search reel item.
 /// Module action payloads intentionally remain outside this renderer model.
 struct PlaybackCueResult: Equatable {
     /// Stable identity of this occurrence in its owning module data source.
@@ -24,6 +25,25 @@ struct PlaybackCueResult: Equatable {
         self.primaryCueText = primaryCueText
         self.additionalCueTexts = additionalCueTexts
         self.metadata = metadata
+    }
+
+    init(cue: SubtitleFocusCue, displayTitle: String) {
+        let metadata: PlaybackCueMetadata? = displayTitle.isEmpty
+            ? nil
+            : PlaybackCueMetadata(
+                displayTitle: displayTitle,
+                timeRange: PlaybackCueInformationText.timeRange(
+                    startMilliseconds: cue.startMilliseconds,
+                    endMilliseconds: cue.endMilliseconds
+                )
+            )
+        self.init(
+            itemID: AnyHashable(cue.id),
+            primaryCueIdentity: AnyHashable(cue.id),
+            primaryCueText: cue.text,
+            additionalCueTexts: [],
+            metadata: metadata
+        )
     }
 }
 
@@ -153,40 +173,12 @@ struct PlaybackCueMetadataPlan: Equatable {
 
 @MainActor
 enum PlaybackCueMetadataLayout {
-    private struct PlanCacheKey: Hashable {
-        let ordinal: Int?
-        let displayTitle: String
-        let timeRange: String
-        let width: CGFloat
-    }
-
-    private struct PlanCacheEntry {
-        let plan: PlaybackCueMetadataPlan
-        var lastAccess: UInt64
-    }
-
-    private static let planCacheCapacity = 128
-    private static var planCache: [PlanCacheKey: PlanCacheEntry] = [:]
-    private static var planCacheAccessSequence: UInt64 = 0
-
     static func makePlan(
         metadata: PlaybackCueMetadata?,
         width: CGFloat
     ) -> PlaybackCueMetadataPlan? {
         guard let metadata, !metadata.isEmpty, width > 0 else {
             return nil
-        }
-        planCacheAccessSequence &+= 1
-        let cacheKey = PlanCacheKey(
-            ordinal: metadata.ordinal,
-            displayTitle: metadata.displayTitle,
-            timeRange: metadata.timeRange,
-            width: width
-        )
-        if var cached = planCache[cacheKey] {
-            cached.lastAccess = planCacheAccessSequence
-            planCache[cacheKey] = cached
-            return cached.plan
         }
         let ordinalText = metadata.ordinalText
         let hasOrdinal = !ordinalText.isEmpty
@@ -223,7 +215,7 @@ enum PlaybackCueMetadataLayout {
             max(0, remainingWidth - timeWidth - gap)
         )
         let timeX = leading + (hasDisplayTitle ? displayTitleWidth + gap : 0)
-        let plan = PlaybackCueMetadataPlan(
+        return PlaybackCueMetadataPlan(
             ordinalText: ordinalText,
             displayTitle: hasDisplayTitle ? metadata.displayTitle : "",
             timeRange: hasTimeRange ? metadata.timeRange : "",
@@ -246,17 +238,6 @@ enum PlaybackCueMetadataLayout {
                 height: PlaybackSubtitleFocusMetrics.metadataLineHeight
             )
         )
-        planCache[cacheKey] = PlanCacheEntry(
-            plan: plan,
-            lastAccess: planCacheAccessSequence
-        )
-        while planCache.count > planCacheCapacity,
-              let oldestKey = planCache.min(by: {
-                  $0.value.lastAccess < $1.value.lastAccess
-              })?.key {
-            planCache.removeValue(forKey: oldestKey)
-        }
-        return plan
     }
 
     static func draw(
@@ -342,7 +323,7 @@ struct PlaybackCueResultLayoutPlan {
     let selectionProgress: CGFloat
     let visualLinePlan: PlaybackVisualLineStackPlan
     let visualLines: [PlaybackCueResultVisualLine]
-    let metadata: PlaybackCueMetadataPlan?
+    let metadata: PlaybackCueMetadata?
     let resultWidth: CGFloat
     let cueTextWidth: CGFloat
     let extent: PlaybackVirtualReelItemExtent
@@ -386,7 +367,7 @@ struct PlaybackCueResultLayoutPlan {
     }
 
     func metadataRect(in resultRect: CGRect) -> CGRect? {
-        guard metadata != nil else {
+        guard let metadata, !metadata.isEmpty else {
             return nil
         }
         return CGRect(
@@ -412,6 +393,8 @@ final class PlaybackCueResultLayout {
         showsCueGroup: Bool,
         isSelected: Bool,
         selectionProgress: CGFloat? = nil,
+        isEnabled: Bool = true,
+        updatesColors: Bool = true,
         width: CGFloat,
         viewportHeight: CGFloat
     ) -> PlaybackCueResultLayoutPlan {
@@ -435,13 +418,16 @@ final class PlaybackCueResultLayout {
             PlaybackVisualLineStackSegment(
                 text: text,
                 font: style.font,
-                color: style.color(selectionProgress: resolvedSelectionProgress),
+                color: isEnabled
+                    ? style.color(selectionProgress: resolvedSelectionProgress)
+                    : WorkbenchRedesignColors.NS.textDisabled,
                 nominalLineHeight: style.nominalLineHeight
             )
         }
         let visualLinePlan = visualLineLayout.prepare(
             segments: segments,
-            width: cueTextWidth
+            width: cueTextWidth,
+            updatesColors: updatesColors
         )
         let visualLines = visualLinePlan.lines.map { line in
             let segmentIndex = min(
@@ -452,21 +438,24 @@ final class PlaybackCueResultLayout {
             return PlaybackCueResultVisualLine(
                 role: roles[segmentIndex],
                 style: style,
-                color: style.color(selectionProgress: resolvedSelectionProgress),
+                color: isEnabled
+                    ? style.color(selectionProgress: resolvedSelectionProgress)
+                    : WorkbenchRedesignColors.NS.textDisabled,
                 line: line
             )
         }
-        let metadata = PlaybackCueMetadataLayout.makePlan(
-            metadata: result.metadata,
-            width: safeWidth
+        let hasMetadata = result.metadata?.isEmpty == false
+        let metadataHeight = hasMetadata
+            ? PlaybackSubtitleFocusMetrics.metadataHeight
+            : 0
+        let cueBlockHeight = max(
+            PlaybackSubtitleFocusMetrics.minimumNaturalCueHeight,
+            visualLinePlan.resolvedContentHeight
+                + PlaybackSubtitleFocusMetrics.cueVerticalPadding * 2
         )
-        let metadataHeight = metadata == nil
-            ? 0
-            : PlaybackSubtitleFocusMetrics.metadataHeight
         let resolvedContentHeight = visualLinePlan.resolvedContentHeight
             + metadataHeight
-        let naturalHeight = resolvedContentHeight
-            + PlaybackSubtitleFocusMetrics.cueVerticalPadding * 2
+        let naturalHeight = cueBlockHeight + metadataHeight
         let safeViewportHeight = max(0, viewportHeight)
         let extent = PlaybackVirtualReelItemExtent(
             visualLineCount: visualLinePlan.visualLineCount,
@@ -490,7 +479,7 @@ final class PlaybackCueResultLayout {
             selectionProgress: resolvedSelectionProgress,
             visualLinePlan: visualLinePlan,
             visualLines: visualLines,
-            metadata: metadata,
+            metadata: hasMetadata ? result.metadata : nil,
             resultWidth: safeWidth,
             cueTextWidth: cueTextWidth,
             extent: extent
@@ -530,9 +519,13 @@ final class PlaybackCueResultLayout {
             )
         }
         visualLineLayout.drawPreparedPlan(in: cueTextRect)
-        if let metadataRect {
+        if let metadataRect,
+           let metadataPlan = PlaybackCueMetadataLayout.makePlan(
+               metadata: plan.metadata,
+               width: metadataRect.width
+           ) {
             PlaybackCueMetadataLayout.draw(
-                plan.metadata,
+                metadataPlan,
                 in: metadataRect,
                 isSelected: plan.isSelected,
                 selectionProgress: plan.selectionProgress,
@@ -579,8 +572,6 @@ final class PlaybackCueResultMeasurementCache {
         let showsCueGroup: Bool
         let hasMetadata: Bool
         let width: CGFloat
-        let viewportHeight: CGFloat
-        let styleRevision: Int
     }
 
     private struct Entry {
@@ -601,7 +592,6 @@ final class PlaybackCueResultMeasurementCache {
     func extent(
         for result: PlaybackCueResult,
         showsCueGroup: Bool,
-        isSelected _: Bool = false,
         width: CGFloat,
         viewportHeight: CGFloat
     ) -> PlaybackVirtualReelItemExtent {
@@ -613,30 +603,39 @@ final class PlaybackCueResultMeasurementCache {
             additionalCueTexts: result.additionalCueTexts,
             showsCueGroup: showsCueGroup,
             hasMetadata: result.metadata?.isEmpty == false,
-            width: width,
-            viewportHeight: viewportHeight,
-            styleRevision: 2
+            width: width
         )
-        let baseExtent: PlaybackVirtualReelItemExtent
+        let natural: PlaybackVirtualReelItemExtent
         if var entry = entries[key] {
             entry.lastAccess = accessSequence
             entries[key] = entry
-            baseExtent = entry.extent
+            natural = entry.extent
         } else {
-            baseExtent = layout.prepare(
+            natural = layout.prepare(
                 result: result,
                 showsCueGroup: showsCueGroup,
                 isSelected: false,
+                updatesColors: false,
                 width: width,
-                viewportHeight: viewportHeight
+                viewportHeight: .greatestFiniteMagnitude
             ).extent
             entries[key] = Entry(
-                extent: baseExtent,
+                extent: natural,
                 lastAccess: accessSequence
             )
             evictIfNeeded()
         }
-        return baseExtent
+
+        let safeViewportHeight = max(0, viewportHeight)
+        return PlaybackVirtualReelItemExtent(
+            visualLineCount: natural.visualLineCount,
+            visualLineStackHeight: natural.visualLineStackHeight,
+            resolvedContentHeight: natural.resolvedContentHeight,
+            firstVisualLineCenterOffset: natural.firstVisualLineCenterOffset,
+            naturalHeight: natural.naturalHeight,
+            resolvedHeight: min(natural.naturalHeight, safeViewportHeight),
+            isOversized: natural.naturalHeight > safeViewportHeight
+        )
     }
 
     func removeAll() {

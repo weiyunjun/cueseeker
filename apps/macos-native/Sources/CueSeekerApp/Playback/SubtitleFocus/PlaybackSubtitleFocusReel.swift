@@ -115,7 +115,7 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
     private let scrollView = PlaybackSubtitleFocusNativeScrollView()
     private let documentView = PlaybackSubtitleFocusReelDocumentView()
     private let scrollbarView = PlaybackSubtitleFocusNativeScrollbarView()
-    private let currentCueAdapter = PlaybackSubtitleFocusCueReelAdapter()
+    private let currentCueAdapter = PlaybackCueResultReelAdapter()
     private var selectedTextMenuHost: MenuHostingView?
     /// What the selected-text menu settled on when it opened: the cue it hangs
     /// off, where inside that cue, how big it is, and the offset that carries it

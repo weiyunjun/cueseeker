@@ -147,32 +147,11 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
         var duration: TimeInterval
     }
 
-    private static let sRGBColorSpace = CGColorSpace(name: CGColorSpace.sRGB)
     private static let dragSelectionThreshold: CGFloat = 3.0
 
     private struct ArmedNonTextSelectionDrag {
         let startPoint: CGPoint
         var lastPoint: CGPoint
-    }
-
-    private struct RowBitmapCacheKey: Hashable {
-        let itemID: AnyHashable
-        let ordinal: Int
-        let datasetID: AnyHashable
-        let generation: UInt64
-        let presentationStyleToken: AnyHashable
-        let pixelWidth: Int
-        let pixelHeight: Int
-        let isSelectedSteadyState: Bool
-        let isEnabled: Bool
-        let isEditingCollage: Bool
-        let isChecked: Bool
-        let isDarkAppearance: Bool
-    }
-
-    private struct RowBitmapCacheEntry {
-        let image: CGImage
-        var lastAccess: UInt64
     }
 
     var onToggleCollageCueSelection: (Int) -> Void = { _ in }
@@ -197,9 +176,6 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
     private var focusDisplayLink: AnyObject?
     private var focusFadeInDebounceDeadline: TimeInterval?
     private var focusClockTime: TimeInterval = ProcessInfo.processInfo.systemUptime
-    private let rowBitmapCacheCapacity = 18
-    private var rowBitmapCache: [RowBitmapCacheKey: RowBitmapCacheEntry] = [:]
-    private var rowBitmapCacheAccessSequence: UInt64 = 0
     var isDrivenByExternalScrollAnimator = false {
         didSet {
             guard isDrivenByExternalScrollAnimator != oldValue else {
@@ -233,16 +209,8 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
         true
     }
 
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        if window == nil {
-            rowBitmapCache.removeAll(keepingCapacity: false)
-        }
-    }
-
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
-        rowBitmapCache.removeAll(keepingCapacity: true)
         needsDisplay = true
     }
 
@@ -268,7 +236,6 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
                 previousAdapter.invalidate()
                 self.contentAdapter = contentAdapter
                 lastPresentationStyleToken = presentationStyleToken
-                rowBitmapCache.removeAll(keepingCapacity: true)
                 resolveLocalPlacementsIfNeeded()
                 needsDisplay = true
             }
@@ -288,10 +255,10 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
             return
         }
         let isSameDataset = contentSnapshot?.belongsToSameDataset(as: snapshot) == true
-        let preservesRowBitmaps = isSameDataset
+        let preservesPresentationState = isSameDataset
             && self.contentAdapter === contentAdapter
             && lastPresentationStyleToken == presentationStyleToken
-        if !preservesRowBitmaps {
+        if !preservesPresentationState {
             clearTextSelection()
         }
         if let previousAdapter = self.contentAdapter,
@@ -305,15 +272,12 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
             cueFocusAnimations.removeAll(keepingCapacity: true)
             placements.removeAll(keepingCapacity: true)
         }
-        if !preservesRowBitmaps {
-            rowBitmapCache.removeAll(keepingCapacity: true)
-        }
         let previousPlacements = placements
         self.contentAdapter = contentAdapter
         contentSnapshot = snapshot
         lastPresentationStyleToken = presentationStyleToken
         resolveLocalPlacementsIfNeeded()
-        if !preservesRowBitmaps || placements != previousPlacements {
+        if !preservesPresentationState || placements != previousPlacements {
             needsDisplay = true
         }
     }
@@ -588,7 +552,6 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
         stopFocusAnimationTimer()
         focusFadeInDebounceDeadline = nil
         cueFocusAnimations.removeAll(keepingCapacity: false)
-        rowBitmapCache.removeAll(keepingCapacity: false)
         contentAdapter?.invalidate()
         contentAdapter = nil
         contentSnapshot = nil
@@ -620,123 +583,14 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
             let selectedTextRange = textSelection?.ordinal == placement.ordinal
                 ? textSelection?.range
                 : nil
-            let isSteadyColor = selectedTextRange == nil
-                && (selectionProgress <= 0.000_5 || selectionProgress >= 0.999_5)
-
-            if isSteadyColor,
-               placement.rect.width > 0,
-               placement.rect.height > 0 {
-                let scale = max(
-                    1,
-                    window?.backingScaleFactor
-                        ?? NSScreen.main?.backingScaleFactor
-                        ?? 2
-                )
-                let pixelWidth = max(
-                    1,
-                    Int((placement.rect.width * scale).rounded())
-                )
-                let pixelHeight = max(
-                    1,
-                    Int((placement.rect.height * scale).rounded())
-                )
-                let isSelectedSteadyState = selectionProgress >= 0.999_5
-                let isDarkAppearance = effectiveAppearance.bestMatch(
-                    from: [.darkAqua, .aqua]
-                ) == .darkAqua
-                let snapshot = contentSnapshot ?? contentAdapter?.snapshot
-                let presentationStyleToken = contentAdapter?.presentationStyleToken
-                    ?? lastPresentationStyleToken
-                let key = RowBitmapCacheKey(
-                    itemID: placement.itemID,
-                    ordinal: placement.ordinal,
-                    datasetID: snapshot?.datasetID ?? AnyHashable(0),
-                    generation: snapshot?.generation ?? 0,
-                    presentationStyleToken: presentationStyleToken,
-                    pixelWidth: pixelWidth,
-                    pixelHeight: pixelHeight,
-                    isSelectedSteadyState: isSelectedSteadyState,
-                    isEnabled: canToggle,
-                    isEditingCollage: isEditingCollage,
-                    isChecked: isChecked,
-                    isDarkAppearance: isDarkAppearance
-                )
-                if var cached = rowBitmapCache[key] {
-                    rowBitmapCacheAccessSequence &+= 1
-                    cached.lastAccess = rowBitmapCacheAccessSequence
-                    rowBitmapCache[key] = cached
-                    drawCachedRowImage(cached.image, in: placement.rect)
-                    continue
-                }
-                let renderedImage: CGImage? = autoreleasepool {
-                    guard let colorSpace = Self.sRGBColorSpace,
-                          let bitmapContext = CGContext(
-                              data: nil,
-                              width: pixelWidth,
-                              height: pixelHeight,
-                              bitsPerComponent: 8,
-                              bytesPerRow: 0,
-                              space: colorSpace,
-                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-                          )
-                    else {
-                        return nil
-                    }
-                    bitmapContext.translateBy(x: 0, y: CGFloat(pixelHeight))
-                    bitmapContext.scaleBy(x: scale, y: -scale)
-                    bitmapContext.translateBy(
-                        x: -placement.rect.minX,
-                        y: -placement.rect.minY
-                    )
-                    let previousGraphicsContext = NSGraphicsContext.current
-                    NSGraphicsContext.current = NSGraphicsContext(
-                        cgContext: bitmapContext,
-                        flipped: true
-                    )
-                    drawRowDirectly(
-                        placement: placement,
-                        isSelected: isSelectedSteadyState,
-                        selectionProgress: isSelectedSteadyState ? 1 : 0,
-                        isEnabled: canToggle,
-                        isChecked: isChecked,
-                        selectedTextRange: nil
-                    )
-                    NSGraphicsContext.current = previousGraphicsContext
-                    return bitmapContext.makeImage()
-                }
-                if let image = renderedImage {
-                    rowBitmapCacheAccessSequence &+= 1
-                    if rowBitmapCache.count >= rowBitmapCacheCapacity,
-                       let oldestKey = rowBitmapCache.min(by: {
-                           $0.value.lastAccess < $1.value.lastAccess
-                       })?.key {
-                        rowBitmapCache.removeValue(forKey: oldestKey)
-                    }
-                    rowBitmapCache[key] = RowBitmapCacheEntry(
-                        image: image,
-                        lastAccess: rowBitmapCacheAccessSequence
-                    )
-                    drawCachedRowImage(image, in: placement.rect)
-                    continue
-                }
-                drawRowDirectly(
-                    placement: placement,
-                    isSelected: isSelectedSteadyState,
-                    selectionProgress: isSelectedSteadyState ? 1 : 0,
-                    isEnabled: canToggle,
-                    isChecked: isChecked,
-                    selectedTextRange: nil
-                )
-            } else {
-                drawRowDirectly(
-                    placement: placement,
-                    isSelected: placement.ordinal == selectedOrdinal,
-                    selectionProgress: selectionProgress,
-                    isEnabled: canToggle,
-                    isChecked: isChecked,
-                    selectedTextRange: selectedTextRange
-                )
-            }
+            drawRowDirectly(
+                placement: placement,
+                isSelected: placement.ordinal == selectedOrdinal,
+                selectionProgress: selectionProgress,
+                isEnabled: canToggle,
+                isChecked: isChecked,
+                selectedTextRange: selectedTextRange
+            )
         }
     }
 
@@ -764,20 +618,6 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
                 in: timelineLayout.markerRect
             )
         }
-    }
-
-    private func drawCachedRowImage(
-        _ image: CGImage,
-        in rect: CGRect
-    ) {
-        guard let cgContext = NSGraphicsContext.current?.cgContext else {
-            return
-        }
-        cgContext.saveGState()
-        cgContext.translateBy(x: rect.minX, y: rect.maxY)
-        cgContext.scaleBy(x: 1, y: -1)
-        cgContext.draw(image, in: CGRect(origin: .zero, size: rect.size))
-        cgContext.restoreGState()
     }
 
     func fractionalOrdinal(

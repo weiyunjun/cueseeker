@@ -1,6 +1,5 @@
 import AppKit
 import CoreText
-import CueSeekerCore
 
 struct PlaybackVisualLineStackSegment {
     let text: String
@@ -38,17 +37,6 @@ struct PlaybackVisualLineStackPlan: Equatable {
 
     var visualLineCount: Int {
         lines.count
-    }
-
-    func typographicRects(in contentRect: CGRect) -> [CGRect] {
-        lines.map { line in
-            CGRect(
-                x: contentRect.minX + line.usedRect.minX,
-                y: contentRect.minY + line.typographicTop,
-                width: line.usedRect.width,
-                height: line.typographicHeight
-            )
-        }
     }
 }
 
@@ -110,28 +98,9 @@ final class PlaybackVisualLineStackLayout {
 
     @discardableResult
     func prepare(
-        text: String,
-        color: NSColor,
-        width: CGFloat
-    ) -> PlaybackVisualLineStackPlan {
-        prepare(
-            segments: [PlaybackVisualLineStackSegment(
-                text: text,
-                font: NSFont.systemFont(
-                    ofSize: PlaybackSubtitleFocusMetrics.cueFontSize,
-                    weight: PlaybackSubtitleFocusMetrics.cueFontWeight
-                ),
-                color: color,
-                nominalLineHeight: PlaybackSubtitleFocusMetrics.cueLineHeight
-            )],
-            width: width
-        )
-    }
-
-    @discardableResult
-    func prepare(
         segments: [PlaybackVisualLineStackSegment],
-        width: CGFloat
+        width: CGFloat,
+        updatesColors: Bool = true
     ) -> PlaybackVisualLineStackPlan {
         let resolvedSegments = segments.isEmpty
             ? [PlaybackVisualLineStackSegment(
@@ -156,29 +125,31 @@ final class PlaybackVisualLineStackLayout {
             width: resolvedWidth
         )
         if preparedGeometrySignature == nextSignature {
-            let nextColors = resolvedSegments.map(\.color)
-            if appliedSegmentColors != nextColors {
-                textStorage.beginEditing()
-                for (index, segment) in resolvedSegments.enumerated() {
-                    let hasColorChanged = index >= appliedSegmentColors.count
-                        || appliedSegmentColors[index] != segment.color
-                    guard hasColorChanged else {
-                        continue
+            if updatesColors {
+                let nextColors = resolvedSegments.map(\.color)
+                if appliedSegmentColors != nextColors {
+                    textStorage.beginEditing()
+                    for (index, segment) in resolvedSegments.enumerated() {
+                        let hasColorChanged = index >= appliedSegmentColors.count
+                            || appliedSegmentColors[index] != segment.color
+                        guard hasColorChanged else {
+                            continue
+                        }
+                        if index < segmentCharacterRanges.count,
+                           segmentCharacterRanges[index].length > 0 {
+                            textStorage.addAttribute(
+                                .foregroundColor,
+                                value: segment.color,
+                                range: segmentCharacterRanges[index]
+                            )
+                        }
+                        if index < appliedSegmentColors.count {
+                            appliedSegmentColors[index] = segment.color
+                        }
                     }
-                    if index < segmentCharacterRanges.count,
-                       segmentCharacterRanges[index].length > 0 {
-                        textStorage.addAttribute(
-                            .foregroundColor,
-                            value: segment.color,
-                            range: segmentCharacterRanges[index]
-                        )
-                    }
-                    if index < appliedSegmentColors.count {
-                        appliedSegmentColors[index] = segment.color
-                    }
+                    textStorage.endEditing()
+                    appliedSegmentColors = nextColors
                 }
-                textStorage.endEditing()
-                appliedSegmentColors = nextColors
             }
             return plan
         }
@@ -725,135 +696,5 @@ final class PlaybackVisualLineStackLayout {
         text
             .replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: "\r", with: "\n")
-    }
-}
-
-@MainActor
-final class PlaybackSubtitleFocusCueTextMeasurer {
-    private let visualLineLayout = PlaybackVisualLineStackLayout()
-
-    func measurement(
-        text: String,
-        width: CGFloat,
-        viewportHeight: CGFloat
-    ) -> PlaybackSubtitleFocusCueMeasurement {
-        let plan = visualLineLayout.prepare(
-            text: text,
-            color: .white,
-            width: width
-        )
-        let naturalHeight = max(
-            PlaybackSubtitleFocusMetrics.minimumNaturalCueHeight,
-            plan.resolvedContentHeight
-                + PlaybackSubtitleFocusMetrics.cueVerticalPadding * 2
-        )
-        let safeViewportHeight = max(0, viewportHeight)
-        return PlaybackSubtitleFocusCueMeasurement(
-            visualLineCount: plan.visualLineCount,
-            visualLineStackHeight: plan.stackHeight,
-            resolvedContentHeight: plan.resolvedContentHeight,
-            firstVisualLineCenterOffset:
-                PlaybackSubtitleFocusMetrics.cueVerticalPadding
-                    + (plan.lines.first?.visibleCenterY
-                        ?? PlaybackSubtitleFocusMetrics.cueLineHeight / 2),
-            naturalHeight: naturalHeight,
-            resolvedHeight: min(naturalHeight, safeViewportHeight),
-            isOversized: naturalHeight > safeViewportHeight
-        )
-    }
-
-}
-
-@MainActor
-final class PlaybackSubtitleFocusNativeTextLayout {
-    private let visualLineLayout = PlaybackVisualLineStackLayout()
-
-    func draw(
-        text: String,
-        color: NSColor,
-        selectedTextRange: NSRange? = nil,
-        in rect: CGRect
-    ) {
-        let textRect = Self.textRect(in: rect)
-        guard textRect.width > 0, textRect.height > 0 else {
-            return
-        }
-        visualLineLayout.prepare(
-            text: text,
-            color: color,
-            width: textRect.width
-        )
-        if let selectedTextRange {
-            visualLineLayout.drawSelection(
-                forUTF16Range: selectedTextRange,
-                in: textRect,
-                clipRect: rect
-            )
-        }
-        visualLineLayout.drawPreparedPlan(in: textRect)
-    }
-
-    func textSelectionHit(
-        text: String,
-        point: CGPoint,
-        in rect: CGRect,
-        constrainedToLine lineUTF16Range: NSRange? = nil
-    ) -> PlaybackTextSelectionHit? {
-        let textRect = Self.textRect(in: rect)
-        guard textRect.width > 0, textRect.height > 0 else {
-            return nil
-        }
-        visualLineLayout.prepare(
-            text: text,
-            color: .white,
-            width: textRect.width
-        )
-        return visualLineLayout.textSelectionHit(
-            at: point,
-            in: textRect,
-            constrainedToLine: lineUTF16Range
-        )
-    }
-
-    func selectedText(range: NSRange) -> String? {
-        return visualLineLayout.selectedText(forUTF16Range: range)
-    }
-
-    func visibleLineRects(
-        text: String,
-        in rect: CGRect
-    ) -> [CGRect] {
-        let textRect = Self.textRect(in: rect)
-        guard textRect.width > 0, textRect.height > 0 else {
-            return []
-        }
-        let plan = visualLineLayout.prepare(
-            text: text,
-            color: .white,
-            width: textRect.width
-        )
-        return plan.typographicRects(in: textRect).compactMap { lineRect in
-            let visibleRect = lineRect.intersection(textRect)
-            guard !visibleRect.isNull,
-                  visibleRect.width > 0,
-                  visibleRect.height > 0
-            else {
-                return nil
-            }
-            return visibleRect
-        }
-    }
-
-    private static func textRect(in cueRect: CGRect) -> CGRect {
-        CGRect(
-            x: cueRect.minX,
-            y: cueRect.minY + PlaybackSubtitleFocusMetrics.cueVerticalPadding,
-            width: cueRect.width,
-            height: max(
-                0,
-                cueRect.height
-                    - PlaybackSubtitleFocusMetrics.cueVerticalPadding * 2
-            )
-        )
     }
 }
