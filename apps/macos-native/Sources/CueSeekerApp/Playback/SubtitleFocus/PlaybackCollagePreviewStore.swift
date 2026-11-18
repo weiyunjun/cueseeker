@@ -70,17 +70,24 @@ struct PlaybackCollagePerformanceLogger: Sendable {
         composeMilliseconds: Double,
         timestamp: Date = Date()
     ) {
-        let details = formatDetails(
-            action: action,
-            totalGroupCount: totalGroupCount,
-            newGroups: newGroups,
-            cachedGroupCount: cachedGroupCount,
-            totalMilliseconds: totalMilliseconds,
-            subtitleLoadMilliseconds: subtitleLoadMilliseconds,
-            frameGrabMilliseconds: frameGrabMilliseconds,
-            subtitleRenderMilliseconds: subtitleRenderMilliseconds,
-            composeMilliseconds: composeMilliseconds
-        )
+        guard appLogger.isEnabled else {
+            return
+        }
+        let targets = newGroups.map { group in
+            let firstOrdinal = group.cues.map(\.ordinal).min() ?? 0
+            return "#\(firstOrdinal + 1)@\(Self.formattedTimestamp(milliseconds: group.renderTimestampMilliseconds))"
+        }.joined(separator: ",")
+        let ms = { (value: Double) in String(format: "%.1f", max(0, value)) }
+        let details = "action=\(action.rawValue) "
+            + "video=\"\(videoFileName)\" "
+            + "sub=\"\(subtitleFileName)\" "
+            + "groups=\(totalGroupCount)(new=\(newGroups.count),cached=\(cachedGroupCount)) "
+            + "target=\(targets) "
+            + "total_ms=\(ms(totalMilliseconds)) "
+            + "sub_load_ms=\(ms(subtitleLoadMilliseconds)) "
+            + "frame_grab_ms=\(ms(frameGrabMilliseconds)) "
+            + "sub_render_ms=\(ms(subtitleRenderMilliseconds)) "
+            + "compose_ms=\(ms(composeMilliseconds))"
         appLogger.info(
             .playback,
             "Collage rendered",
@@ -89,72 +96,7 @@ struct PlaybackCollagePerformanceLogger: Sendable {
         )
     }
 
-    func formatLine(
-        action: Action,
-        totalGroupCount: Int,
-        newGroups: [SubtitleCollageGroup],
-        cachedGroupCount: Int,
-        totalMilliseconds: Double,
-        subtitleLoadMilliseconds: Double,
-        frameGrabMilliseconds: Double,
-        subtitleRenderMilliseconds: Double,
-        composeMilliseconds: Double,
-        timestamp: Date = Date()
-    ) -> String {
-        AppLogger.formatLine(
-            level: .info,
-            category: .playback,
-            message: "Collage rendered",
-            details: formatDetails(
-                action: action,
-                totalGroupCount: totalGroupCount,
-                newGroups: newGroups,
-                cachedGroupCount: cachedGroupCount,
-                totalMilliseconds: totalMilliseconds,
-                subtitleLoadMilliseconds: subtitleLoadMilliseconds,
-                frameGrabMilliseconds: frameGrabMilliseconds,
-                subtitleRenderMilliseconds: subtitleRenderMilliseconds,
-                composeMilliseconds: composeMilliseconds
-            ),
-            timestamp: timestamp
-        )
-    }
-
-    func formatDetails(
-        action: Action,
-        totalGroupCount: Int,
-        newGroups: [SubtitleCollageGroup],
-        cachedGroupCount: Int,
-        totalMilliseconds: Double,
-        subtitleLoadMilliseconds: Double,
-        frameGrabMilliseconds: Double,
-        subtitleRenderMilliseconds: Double,
-        composeMilliseconds: Double
-    ) -> String {
-        let targets = newGroups
-            .map(Self.targetDescription(for:))
-            .joined(separator: ",")
-        return "action=\(action.rawValue) "
-            + "video=\"\(videoFileName)\" "
-            + "sub=\"\(subtitleFileName)\" "
-            + "groups=\(totalGroupCount)(new=\(newGroups.count),cached=\(cachedGroupCount)) "
-            + "target=\(targets) "
-            + "total_ms=\(Self.formattedMilliseconds(totalMilliseconds)) "
-            + "sub_load_ms=\(Self.formattedMilliseconds(subtitleLoadMilliseconds)) "
-            + "frame_grab_ms=\(Self.formattedMilliseconds(frameGrabMilliseconds)) "
-            + "sub_render_ms=\(Self.formattedMilliseconds(subtitleRenderMilliseconds)) "
-            + "compose_ms=\(Self.formattedMilliseconds(composeMilliseconds))"
-    }
-
-    static func targetDescription(for group: SubtitleCollageGroup) -> String {
-        let firstCueOrdinal = group.cues.map(\.ordinal).min() ?? 0
-        let timestamp = formattedTimestamp(
-            milliseconds: group.renderTimestampMilliseconds
-        )
-        return "#\(firstCueOrdinal + 1)@\(timestamp)"
-    }
-
-    static func formattedTimestamp(milliseconds: Int) -> String {
+    private static func formattedTimestamp(milliseconds: Int) -> String {
         let clamped = max(0, milliseconds)
         let totalSeconds = clamped / 1_000
         let hours = totalSeconds / 3_600
@@ -162,24 +104,9 @@ struct PlaybackCollagePerformanceLogger: Sendable {
         let seconds = totalSeconds % 60
         let centiseconds = (clamped % 1_000) / 10
         if hours > 0 {
-            return String(
-                format: "%02d:%02d:%02d.%02d",
-                hours,
-                minutes,
-                seconds,
-                centiseconds
-            )
+            return String(format: "%02d:%02d:%02d.%02d", hours, minutes, seconds, centiseconds)
         }
-        return String(
-            format: "%02d:%02d.%02d",
-            minutes,
-            seconds,
-            centiseconds
-        )
-    }
-
-    private static func formattedMilliseconds(_ value: Double) -> String {
-        String(format: "%.1f", max(0, value))
+        return String(format: "%02d:%02d.%02d", minutes, seconds, centiseconds)
     }
 }
 

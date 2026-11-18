@@ -240,6 +240,7 @@ extension AppCoordinator {
         presentation.selectedOrdinal =
             playbackCommandPanelItemCount(for: page) > 0 ? 0 : nil
         playback.presentCommandPanel(presentation)
+        synchronizeCommandPanelRecentCardSelection(resetsSelection: true)
         preparePlaybackKeyboardFocus()
         DebugInteractionLatencyProbe.markNavigationSyncPrepFinished(domain: "command_panel")
         return true
@@ -269,6 +270,16 @@ extension AppCoordinator {
         let target = min(max(0, current + offset), itemCount - 1)
         presentation.selectedOrdinal = target
         playback.presentCommandPanel(presentation)
+        if presentation.page.showsRecentCardGrid {
+            synchronizeCommandPanelRecentCardSelection()
+            let itemIDs = playback.commandPanelRecentCardSelection.orderedItemIDs
+            if itemIDs.indices.contains(target) {
+                playback.commandPanelRecentCardSelection.selectItem(
+                    itemIDs[target],
+                    scrollsIntoView: target != current
+                )
+            }
+        }
         return true
     }
 
@@ -284,14 +295,9 @@ extension AppCoordinator {
         }
         presentation.selectedOrdinal = ordinal
         playback.presentCommandPanel(presentation)
-    }
-
-    func updatePlaybackCommandPanelRecentCardGridLayout(
-        columnCount: Int
-    ) {
-        playback.updateCommandPanelRecentCardGridLayout(
-            columnCount: columnCount
-        )
+        if presentation.page.showsRecentCardGrid {
+            synchronizeCommandPanelRecentCardSelection()
+        }
     }
 
     @discardableResult
@@ -303,31 +309,21 @@ extension AppCoordinator {
         else {
             return false
         }
-        PointerHoverScrollState.shared.noteSelectionMovedByKeyboardOrController()
-        let itemIDs = playbackCommandPanelRecentCardItemIDs(
-            for: presentation.page
-        )
-        guard let selectedOrdinal = presentation.selectedOrdinal,
-              itemIDs.indices.contains(selectedOrdinal)
+        synchronizeCommandPanelRecentCardSelection()
+        let itemIDs = playback.commandPanelRecentCardSelection.orderedItemIDs
+        guard !itemIDs.isEmpty,
+              playback.commandPanelRecentCardSelection.selectedItemID != nil
         else {
             synchronizePlaybackCommandPanelSelection()
             return true
         }
-        guard let targetOrdinal = PlaybackMediaSelectionStore.targetIndex(
-            from: selectedOrdinal,
-            direction: direction,
-            orderedItemIDs: itemIDs,
-            availableItemIDs: Set(itemIDs),
-            columnCount: playback.commandPanelRecentCardColumnCount,
-            sectionItemCounts: playbackCommandPanelRecentCardSectionItemCounts(
-                for: presentation.page
-            )
-        ) else {
+        guard playback.commandPanelRecentCardSelection.move(direction),
+              let selectedID = playback.commandPanelRecentCardSelection.selectedItemID,
+              let targetOrdinal = itemIDs.firstIndex(of: selectedID)
+        else {
             return true
         }
-
         presentation.selectedOrdinal = targetOrdinal
-        playback.noteCommandPanelRecentCardSelectionMoved()
         playback.presentCommandPanel(presentation)
         return true
     }
@@ -335,32 +331,65 @@ extension AppCoordinator {
     func playbackCommandPanelRecentCardItemIDs(
         for page: PlaybackCommandPanelPage
     ) -> [String] {
+        playbackCommandPanelRecentCardGrid(for: page).itemIDs
+    }
+
+    private func playbackCommandPanelRecentCardGrid(
+        for page: PlaybackCommandPanelPage
+    ) -> (itemIDs: [String], sectionItemCounts: [Int]) {
         switch page {
         case .recentVideos:
-            return playbackCommandPanelRecentVideos.map(\.id)
+            return (
+                itemIDs: playbackCommandPanelRecentVideos.map(\.id),
+                sectionItemCounts: RecentTimeSection.group(
+                    playbackCommandPanelRecentVideos,
+                    timestamp: \.updatedAt
+                ).map(\.items.count)
+            )
         case .recentExcerpts:
-            return playbackCommandPanelRecentExcerpts.map { String($0.id) }
+            return (
+                itemIDs: playbackCommandPanelRecentExcerpts.map { String($0.id) },
+                sectionItemCounts: RecentTimeSection.group(
+                    playbackCommandPanelRecentExcerpts,
+                    timestamp: \.list.recentPlayedAt
+                ).map(\.items.count)
+            )
         case .root, .searchResults:
-            return []
+            return (itemIDs: [], sectionItemCounts: [])
         }
     }
 
-    private func playbackCommandPanelRecentCardSectionItemCounts(
-        for page: PlaybackCommandPanelPage
-    ) -> [Int] {
-        switch page {
-        case .recentVideos:
-            return RecentTimeSection.group(
-                playbackCommandPanelRecentVideos,
-                timestamp: \.updatedAt
-            ).map(\.items.count)
-        case .recentExcerpts:
-            return RecentTimeSection.group(
-                playbackCommandPanelRecentExcerpts,
-                timestamp: \.list.recentPlayedAt
-            ).map(\.items.count)
-        case .root, .searchResults:
-            return []
+    func synchronizeCommandPanelRecentCardSelection(
+        resetsSelection: Bool = false
+    ) {
+        guard let presentation = playback.commandPanelPresentation,
+              presentation.page.showsRecentCardGrid
+        else {
+            playback.commandPanelRecentCardSelection.reset()
+            return
+        }
+        let grid = playbackCommandPanelRecentCardGrid(for: presentation.page)
+        let preferredID: String? = if !resetsSelection,
+                                      let ordinal = presentation.selectedOrdinal,
+                                      grid.itemIDs.indices.contains(ordinal) {
+            grid.itemIDs[ordinal]
+        } else {
+            nil
+        }
+        playback.commandPanelRecentCardSelection.replaceItems(
+            orderedItemIDs: grid.itemIDs,
+            availableItemIDs: Set(grid.itemIDs),
+            resetsSelection: resetsSelection,
+            preferredSelectionID: preferredID,
+            sectionItemCounts: grid.sectionItemCounts
+        )
+        if !resetsSelection,
+           let preferredID,
+           playback.commandPanelRecentCardSelection.selectedItemID != preferredID {
+            playback.commandPanelRecentCardSelection.selectItem(
+                preferredID,
+                scrollsIntoView: false
+            )
         }
     }
 
@@ -377,6 +406,9 @@ extension AppCoordinator {
             ? min(max(0, presentation.selectedOrdinal ?? 0), itemCount - 1)
             : nil
         playback.presentCommandPanel(presentation)
+        if presentation.page.showsRecentCardGrid {
+            synchronizeCommandPanelRecentCardSelection()
+        }
     }
 
     @discardableResult

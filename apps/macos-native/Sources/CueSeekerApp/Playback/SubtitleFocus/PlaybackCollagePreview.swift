@@ -79,7 +79,7 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
     // Enlarged strips live here, above the scroll view and below the
     // scrollbar: outside the clip, so a strip can grow past the image's edges.
     private let spillView = PlaybackCollagePreviewSpillView()
-    private let scrollbarView = PlaybackCollagePreviewScrollbarView()
+    private let scrollbarView = TableScrollbarOverlayView()
     private var trackingArea: NSTrackingArea?
     private var image: CGImage?
     private var segments: [PlaybackCollagePreviewSegment] = []
@@ -96,7 +96,11 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
     nonisolated(unsafe) private var pointerMonitor: Any?
 
     weak var interfaceLayers: InterfaceLayerRegistry?
-    var isInteractionEnabled = true
+    var isInteractionEnabled = true {
+        didSet {
+            scrollbarView.isInteractionFrozen = !isInteractionEnabled
+        }
+    }
     var onJumpToCue: (Int) -> Void = { _ in }
 
     override var isFlipped: Bool {
@@ -129,7 +133,12 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
         imageDocumentView.addSubview(imageView)
         scrollView.documentView = imageDocumentView
 
-        scrollbarView.scrollView = scrollView
+        scrollbarView.visibleAxes = [.vertical]
+        scrollbarView.isInteractionFrozen = !isInteractionEnabled
+        scrollbarView.bindScrollView(
+            { [weak self] in self?.scrollView },
+            axes: { [.vertical] }
+        )
         addSubview(scrollView)
         addSubview(spillView)
         addSubview(scrollbarView)
@@ -730,76 +739,5 @@ private final class PlaybackCollagePreviewSpillView: NSView {
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         nil
-    }
-}
-
-private final class PlaybackCollagePreviewScrollbarView:
-    TableScrollbarOverlayView
-{
-    weak var scrollView: NSScrollView? {
-        didSet {
-            scrollbarMetricsDidChange()
-        }
-    }
-
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        presentationProvider = { [weak self] in
-            self?.presentation()
-        }
-        onDrag = { [weak self] event in
-            self?.handleDrag(event)
-        }
-        onScrollWheel = { [weak self] event in
-            self?.scrollView?.scrollWheel(with: event)
-        }
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    private func presentation() -> TableScrollbarPresentation? {
-        guard let scrollView,
-              let documentView = scrollView.documentView
-        else {
-            return nil
-        }
-
-        let viewportHeight = scrollView.contentView.bounds.height
-        let contentHeight = documentView.frame.height
-        let maximumOffset = max(0, contentHeight - viewportHeight)
-        guard maximumOffset > 0.5 else {
-            return TableScrollbarPresentation()
-        }
-
-        return TableScrollbarPresentation(
-            vertical: TableScrollbarAxisPresentation(
-                visibleFraction: viewportHeight / contentHeight,
-                positionFraction: scrollView.contentView.bounds.minY
-                    / maximumOffset
-            )
-        )
-    }
-
-    private func handleDrag(_ event: TableScrollbarDragEvent) {
-        guard event.axis == .vertical,
-              event.phase == .changed,
-              let scrollView,
-              let documentView = scrollView.documentView
-        else {
-            return
-        }
-
-        let maximumOffset = max(
-            0,
-            documentView.frame.height - scrollView.contentView.bounds.height
-        )
-        var origin = scrollView.contentView.bounds.origin
-        origin.y = maximumOffset * event.positionFraction
-        scrollView.contentView.scroll(to: origin)
-        scrollView.reflectScrolledClipView(scrollView.contentView)
-        scrollbarMetricsDidChange()
     }
 }

@@ -2,18 +2,6 @@ import AppKit
 import CueSeekerCore
 import SwiftUI
 
-private final class PlaybackCommandPanelTransitionTracker {
-    var lastTargetPage: PlaybackCommandPanelPage?
-    var lastPresentedPage: PlaybackCommandPanelPage?
-    var lastRecordedPage: PlaybackCommandPanelPage?
-    var asyncPreparedPage: PlaybackCommandPanelPage?
-    var preparationTask: Task<Void, Never>?
-
-    deinit {
-        preparationTask?.cancel()
-    }
-}
-
 struct PlaybackCommandPanel: View {
     // Observed so the copy below is re-read when the language changes.
     @EnvironmentObject private var localization: AppLocalizationStore
@@ -26,25 +14,17 @@ struct PlaybackCommandPanel: View {
     @ObservedObject var searchStore: SearchStore
     @ObservedObject var libraryStore: LibraryStore
     @ObservedObject var excerptStore: ExcerptStore
-    @State private var transitionTracker = PlaybackCommandPanelTransitionTracker()
+    @State private var transitionTracker = PlaybackPageTransitionTracker<PlaybackCommandPanelPage>()
     @State private var asyncPreparedPageRevision: UInt64 = 0
 
     private func activePage(
         for presentation: PlaybackCommandPanelPresentation
     ) -> PlaybackCommandPanelPage {
         _ = asyncPreparedPageRevision
-        let target = presentation.page
-        if transitionTracker.lastTargetPage != target {
-            transitionTracker.lastTargetPage = target
-            transitionTracker.asyncPreparedPage = nil
-        }
-        if transitionTracker.asyncPreparedPage == target
-            || appState.isPlaybackCommandPanelPageReadyForPresentation(target)
-        {
-            transitionTracker.lastPresentedPage = target
-            return target
-        }
-        return transitionTracker.lastPresentedPage ?? .root
+        return transitionTracker.resolvedDestination(
+            for: presentation.page,
+            isReady: appState.isPlaybackCommandPanelPageReadyForPresentation
+        ) ?? .root
     }
 
     var body: some View {
@@ -127,8 +107,7 @@ struct PlaybackCommandPanel: View {
                             )
                         case .recentVideos:
                             PlaybackCommandPanelRecentVideos(
-                                presentation: presentation,
-                                scrollSequence: playback.commandPanelRecentCardScrollSequence,
+                                selection: playback.commandPanelRecentCardSelection,
                                 items: appState.playbackCommandPanelRecentVideos,
                                 isLoading: appState.isPlaybackCommandPanelRecentVideosLoading,
                                 showsNoFolderOnboarding: appState.showsPlaybackCommandPanelNoFolderRecentVideosOnboarding,
@@ -142,16 +121,6 @@ struct PlaybackCommandPanel: View {
                                     appState
                                         .synchronizePlaybackCommandPanelSelection()
                                 },
-                                onGridLayoutChange: {
-                                    appState
-                                        .updatePlaybackCommandPanelRecentCardGridLayout(
-                                            columnCount: $0
-                                        )
-                                },
-                                onSelect: {
-                                    appState
-                                        .selectPlaybackCommandPanelItem(at: $0)
-                                },
                                 onOpen: {
                                     appState.openPlaybackCommandPanelRecentVideo(
                                         at: $0
@@ -161,8 +130,7 @@ struct PlaybackCommandPanel: View {
                             )
                         case .recentExcerpts:
                             PlaybackCommandPanelRecentExcerpts(
-                                presentation: presentation,
-                                scrollSequence: playback.commandPanelRecentCardScrollSequence,
+                                selection: playback.commandPanelRecentCardSelection,
                                 summaries: appState.playbackCommandPanelRecentExcerpts,
                                 isLoading: appState.isPlaybackCommandPanelRecentExcerptsLoading,
                                 showsNoFolderOnboarding: appState.showsPlaybackCommandPanelNoFolderRecentExcerptsOnboarding,
@@ -175,16 +143,6 @@ struct PlaybackCommandPanel: View {
                                 onSynchronize: {
                                     appState
                                         .synchronizePlaybackCommandPanelSelection()
-                                },
-                                onGridLayoutChange: {
-                                    appState
-                                        .updatePlaybackCommandPanelRecentCardGridLayout(
-                                            columnCount: $0
-                                        )
-                                },
-                                onSelect: {
-                                    appState
-                                        .selectPlaybackCommandPanelItem(at: $0)
                                 },
                                 onOpen: {
                                     appState.openPlaybackCommandPanelRecentExcerpt(
@@ -260,12 +218,7 @@ struct PlaybackCommandPanel: View {
                 schedulePagePreparationIfNeeded(for: newPage)
             }
             .onDisappear {
-                transitionTracker.preparationTask?.cancel()
-                transitionTracker.preparationTask = nil
-                transitionTracker.lastTargetPage = nil
-                transitionTracker.lastPresentedPage = nil
-                transitionTracker.lastRecordedPage = nil
-                transitionTracker.asyncPreparedPage = nil
+                transitionTracker.reset()
             }
         }
     }
@@ -273,60 +226,19 @@ struct PlaybackCommandPanel: View {
     private func schedulePagePreparationIfNeeded(
         for page: PlaybackCommandPanelPage?
     ) {
-        let preparationStartedAt = DebugInteractionLatencyProbe.now()
-        let previousLabel = transitionTracker.lastRecordedPage?.diagnosticLabel ?? "closed"
-        let didChangePage = transitionTracker.lastRecordedPage != page
-            || DebugInteractionLatencyProbe.hasPendingNavigation(domain: "command_panel")
-        transitionTracker.preparationTask?.cancel()
-        transitionTracker.preparationTask = nil
-        guard let page else {
-            transitionTracker.lastTargetPage = nil
-            transitionTracker.lastPresentedPage = nil
-            transitionTracker.lastRecordedPage = nil
-            transitionTracker.asyncPreparedPage = nil
-            return
-        }
-        if appState.isPlaybackCommandPanelPageReadyForPresentation(page) {
-            transitionTracker.lastPresentedPage = page
-            transitionTracker.lastRecordedPage = page
-            if didChangePage {
-                let swapAt = DebugInteractionLatencyProbe.now()
-                DebugInteractionLatencyProbe.recordNavigationPreparation(
-                    domain: "command_panel",
-                    from: previousLabel,
-                    to: page.diagnosticLabel,
-                    fallbackTrigger: "command_panel_ready",
-                    preparationStartedAt: preparationStartedAt,
-                    dataReadyAt: swapAt,
-                    coverStats: appState.cachedCommandPanelCoverStats(for: page),
-                    containerSwapAt: swapAt
-                )
+        transitionTracker.schedulePreparationIfNeeded(
+            for: page,
+            domain: "command_panel",
+            readyTrigger: "command_panel_ready",
+            asyncTrigger: "command_panel_async_prepare",
+            diagnosticLabel: { $0?.diagnosticLabel ?? "closed" },
+            isReady: appState.isPlaybackCommandPanelPageReadyForPresentation,
+            cachedCoverStats: appState.cachedCommandPanelCoverStats,
+            prepare: appState.preparePlaybackCommandPanelPageForPresentation,
+            onPrepared: {
+                asyncPreparedPageRevision &+= 1
             }
-            return
-        }
-        transitionTracker.preparationTask = Task { @MainActor in
-            let metrics = await appState.preparePlaybackCommandPanelPageForPresentation(page)
-            guard !Task.isCancelled else {
-                return
-            }
-            let swapAt = DebugInteractionLatencyProbe.now()
-            transitionTracker.preparationTask = nil
-            transitionTracker.lastTargetPage = page
-            transitionTracker.asyncPreparedPage = page
-            transitionTracker.lastPresentedPage = page
-            transitionTracker.lastRecordedPage = page
-            asyncPreparedPageRevision &+= 1
-            DebugInteractionLatencyProbe.recordNavigationPreparation(
-                domain: "command_panel",
-                from: previousLabel,
-                to: page.diagnosticLabel,
-                fallbackTrigger: "command_panel_async_prepare",
-                preparationStartedAt: preparationStartedAt,
-                dataReadyAt: metrics.dataReadyAt,
-                coverStats: metrics.coverStats,
-                containerSwapAt: swapAt
-            )
-        }
+        )
     }
 
     /// The footer's Open button and Return run the same path.
@@ -918,12 +830,10 @@ private struct PlaybackCommandPanelSearchReel: View {
 /// highlight ownership are the same for both, so one page serves them.
 private struct PlaybackCommandPanelRecentCards<Grid: View>: View {
     let title: String
-    let presentation: PlaybackCommandPanelPresentation
-    let scrollSequence: UInt64
+    @ObservedObject var selection: PlaybackMediaSelectionStore
     /// In display order, so the panel's ordinal and the card the pointer is on
     /// name the same item.
     let itemIDs: [String]
-    let sectionItemCounts: [Int]
     let isLoading: Bool
     let emptyIcon: AppEmptyStateIcon
     let emptyMessage: String
@@ -934,8 +844,6 @@ private struct PlaybackCommandPanelRecentCards<Grid: View>: View {
     let footerStatus: String?
     let onBack: () -> Bool
     let onSynchronize: () -> Void
-    let onGridLayoutChange: (Int) -> Void
-    let onSelect: (Int) -> Void
     let onOpenSelectedItem: () -> Void
     @ViewBuilder let grid: (
         _ highlight: CardHighlightModel,
@@ -943,41 +851,11 @@ private struct PlaybackCommandPanelRecentCards<Grid: View>: View {
         _ onItemFramesChange: @escaping ([String: CGRect]) -> Void
     ) -> Grid
 
-    private final class ItemFramesStorage {
-        var framesByID: [String: CGRect] = [:]
-    }
-
     private let coordinateSpaceName =
         "playback-command-panel-recent-cards-scroll"
-    @State private var itemFramesStorage = ItemFramesStorage()
-    @State private var itemFramesRevision: UInt64 = 0
-    /// The page keeps navigating with its own ordinal; this owns which card is
-    /// lit and decides when the pointer may move it.
-    @StateObject private var highlight = CardHighlightModel(
-        keepsCurrentWhenPointerLeaves: true
-    )
-
-    private var selectedItemID: String? {
-        guard let ordinal = presentation.selectedOrdinal,
-              itemIDs.indices.contains(ordinal)
-        else {
-            return nil
-        }
-        return itemIDs[ordinal]
-    }
-
-    private var scrollRequest: PlaybackMediaSelectionScrollRequest? {
-        guard scrollSequence > 0, let selectedItemID else {
-            return nil
-        }
-        return PlaybackMediaSelectionScrollRequest(
-            sequence: scrollSequence,
-            itemID: selectedItemID
-        )
-    }
 
     var body: some View {
-        let _ = highlight.syncSelectedDuringRender(selectedItemID)
+        let _ = selection.highlight.syncSelectedDuringRender(selection.selectedItemID)
 
         VStack(spacing: 0) {
             PlaybackCommandPanelSecondaryHeader(
@@ -991,25 +869,8 @@ private struct PlaybackCommandPanelRecentCards<Grid: View>: View {
                     geometry.size.width
                         - PlaybackCommandPanelMetrics.contentInset * 2
                 )
-                let columnCount = PlaybackCommandPanelCardGrid.columnCount(
-                    containerWidth: gridWidth
-                )
-                let isFirstRowSelection: Bool = {
-                    guard let ordinal = presentation.selectedOrdinal,
-                          itemIDs.indices.contains(ordinal)
-                    else {
-                        return false
-                    }
-                    return PlaybackMediaSelectionStore.isFirstRow(
-                        index: ordinal,
-                        itemCount: itemIDs.count,
-                        columnCount: columnCount,
-                        sectionItemCounts: sectionItemCounts
-                    )
-                }()
-
-                if itemIDs.isEmpty {
-                    Group {
+                Group {
+                    if itemIDs.isEmpty {
                         if isLoading {
                             Color.clear
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1024,55 +885,41 @@ private struct PlaybackCommandPanelRecentCards<Grid: View>: View {
                             )
                             .padding(.horizontal, PlaybackCommandPanelMetrics.contentInset)
                         }
-                    }
-                    .onAppear {
-                        onGridLayoutChange(columnCount)
-                    }
-                    .onChange(of: columnCount) { newColumnCount in
-                        onGridLayoutChange(newColumnCount)
-                    }
-                } else {
-                    let _ = itemFramesRevision
-                    WorkbenchScrollView {
-                        grid(highlight, coordinateSpaceName) { frames in
-                            guard itemFramesStorage.framesByID != frames else {
-                                return
+                    } else {
+                        WorkbenchScrollView {
+                            grid(selection.highlight, coordinateSpaceName) { frames in
+                                selection.recordVisibleFrames(
+                                    frames,
+                                    viewportHeight: geometry.size.height
+                                )
                             }
-                            itemFramesStorage.framesByID = frames
-                            if scrollRequest != nil {
-                                itemFramesRevision &+= 1
+                            .environment(\.mediaCardGridContainerWidth, gridWidth)
+                            .background(alignment: .topLeading) {
+                                PlaybackMediaScrollPositionBridge(
+                                    selection: selection,
+                                    restoresScrollOffset: false,
+                                    topPadding: WorkbenchControlMetrics.redesignSpacing2,
+                                    bottomPadding: WorkbenchControlMetrics.redesignSpacing2
+                                )
+                                .frame(width: 0, height: 0)
                             }
-                        }
-                        .environment(\.mediaCardGridContainerWidth, gridWidth)
-                        .background(alignment: .topLeading) {
-                            PlaybackMediaScrollPositionBridge(
-                                restorationOffsetY: 0,
-                                restoresInitialOffset: false,
-                                scrollRequest: scrollRequest,
-                                isFirstRowSelection: isFirstRowSelection,
-                                itemFramesByID: itemFramesStorage.framesByID,
-                                topPadding: WorkbenchControlMetrics.redesignSpacing2,
-                                bottomPadding: WorkbenchControlMetrics.redesignSpacing2,
-                                onOffsetChanged: { _ in }
+                            .padding(
+                                .horizontal,
+                                PlaybackCommandPanelMetrics.contentInset
                             )
-                            .frame(width: 0, height: 0)
+                            .padding(
+                                .vertical,
+                                WorkbenchControlMetrics.redesignSpacing2
+                            )
+                            .coordinateSpace(name: coordinateSpaceName)
                         }
-                        .padding(
-                            .horizontal,
-                            PlaybackCommandPanelMetrics.contentInset
-                        )
-                        .padding(
-                            .vertical,
-                            WorkbenchControlMetrics.redesignSpacing2
-                        )
-                        .coordinateSpace(name: coordinateSpaceName)
                     }
-                    .onAppear {
-                        onGridLayoutChange(columnCount)
-                    }
-                    .onChange(of: columnCount) { newColumnCount in
-                        onGridLayoutChange(newColumnCount)
-                    }
+                }
+                .onAppear {
+                    selection.updateAdaptiveGrid(containerWidth: gridWidth)
+                }
+                .onChange(of: gridWidth) { newGridWidth in
+                    selection.updateAdaptiveGrid(containerWidth: newGridWidth)
                 }
             }
 
@@ -1081,13 +928,9 @@ private struct PlaybackCommandPanelRecentCards<Grid: View>: View {
                 onOpenSelectedItem: onOpenSelectedItem
             )
         }
-        .cardHighlightFreeze(highlight)
+        .cardHighlightFreeze(selection.highlight)
         .onAppear {
-            highlight.setSelected(selectedItemID)
             onSynchronize()
-        }
-        .onChange(of: selectedItemID) { itemID in
-            highlight.setSelected(itemID)
         }
         .onChange(of: itemIDs) { _ in
             onSynchronize()
@@ -1095,77 +938,24 @@ private struct PlaybackCommandPanelRecentCards<Grid: View>: View {
     }
 }
 
-/// How wide a row of Recent cards is, and where the panel has to scroll to put
-/// the keyboard's card on screen.
-enum PlaybackCommandPanelCardGrid {
-    static func columnCount(containerWidth: CGFloat) -> Int {
-        WorkbenchControlMetrics.mediaCardGridColumnCount(
-            containerWidth: containerWidth,
-            maxColumns: WorkbenchControlMetrics
-                .redesignLibraryRecentGridMaxColumnsWithoutSidebar
-        )
-    }
-
-    static func scrollAnchor(
-        for itemID: String,
-        orderedItemIDs: [String],
-        itemFramesByID: [String: CGRect],
-        viewportHeight: CGFloat
-    ) -> UnitPoint? {
-        if let frame = itemFramesByID[itemID] {
-            if frame.minY < 0 {
-                return .top
-            }
-            if frame.maxY > viewportHeight {
-                return .bottom
-            }
-            return nil
-        }
-
-        guard let selectedOrdinal = orderedItemIDs.firstIndex(of: itemID) else {
-            return nil
-        }
-        let measuredOrdinals = itemFramesByID.keys.compactMap { measuredID in
-            orderedItemIDs.firstIndex(of: measuredID)
-        }
-        if let firstMeasuredOrdinal = measuredOrdinals.min(),
-           selectedOrdinal < firstMeasuredOrdinal {
-            return .top
-        }
-        if let lastMeasuredOrdinal = measuredOrdinals.max(),
-           selectedOrdinal > lastMeasuredOrdinal {
-            return .bottom
-        }
-        return nil
-    }
-}
-
 private struct PlaybackCommandPanelRecentVideos: View {
     @EnvironmentObject private var localization: AppLocalizationStore
     @Environment(\.workbenchAccessibility) private var workbenchAccessibility
-    let presentation: PlaybackCommandPanelPresentation
-    let scrollSequence: UInt64
+    @ObservedObject var selection: PlaybackMediaSelectionStore
     let items: [RecentLibraryWatchingPresentation]
     let isLoading: Bool
     let showsNoFolderOnboarding: Bool
     let onGoToFile: () -> Void
     let onBack: () -> Bool
     let onSynchronize: () -> Void
-    let onGridLayoutChange: (Int) -> Void
-    let onSelect: (Int) -> Void
     let onOpen: (Int) -> Void
     let onOpenSelectedItem: () -> Void
 
     var body: some View {
         PlaybackCommandPanelRecentCards(
             title: L("sidebar.recent_videos"),
-            presentation: presentation,
-            scrollSequence: scrollSequence,
+            selection: selection,
             itemIDs: items.map(\.id),
-            sectionItemCounts: RecentTimeSection.group(
-                items,
-                timestamp: \.updatedAt
-            ).map(\.items.count),
             isLoading: isLoading,
             emptyIcon: showsNoFolderOnboarding ? .folderHint : .video,
             emptyMessage: showsNoFolderOnboarding
@@ -1181,8 +971,6 @@ private struct PlaybackCommandPanelRecentVideos: View {
             footerStatus: PlaybackCueFooterStatus.videos(totalCount: items.count),
             onBack: onBack,
             onSynchronize: onSynchronize,
-            onGridLayoutChange: onGridLayoutChange,
-            onSelect: onSelect,
             onOpenSelectedItem: onOpenSelectedItem
         ) { highlight, coordinateSpaceName, onItemFramesChange in
             RecentWatchingGrid(
@@ -1202,29 +990,21 @@ private struct PlaybackCommandPanelRecentVideos: View {
 private struct PlaybackCommandPanelRecentExcerpts: View {
     @EnvironmentObject private var localization: AppLocalizationStore
     @Environment(\.workbenchAccessibility) private var workbenchAccessibility
-    let presentation: PlaybackCommandPanelPresentation
-    let scrollSequence: UInt64
+    @ObservedObject var selection: PlaybackMediaSelectionStore
     let summaries: [ExcerptListSummary]
     let isLoading: Bool
     let showsNoFolderOnboarding: Bool
     let onGoToFile: () -> Void
     let onBack: () -> Bool
     let onSynchronize: () -> Void
-    let onGridLayoutChange: (Int) -> Void
-    let onSelect: (Int) -> Void
     let onOpen: (Int) -> Void
     let onOpenSelectedItem: () -> Void
 
     var body: some View {
         PlaybackCommandPanelRecentCards(
             title: L("sidebar.recent_excerpts"),
-            presentation: presentation,
-            scrollSequence: scrollSequence,
+            selection: selection,
             itemIDs: summaries.map { String($0.id) },
-            sectionItemCounts: RecentTimeSection.group(
-                summaries,
-                timestamp: \.list.recentPlayedAt
-            ).map(\.items.count),
             isLoading: isLoading,
             emptyIcon: showsNoFolderOnboarding ? .folderHint : .excerpt,
             emptyMessage: showsNoFolderOnboarding
@@ -1240,8 +1020,6 @@ private struct PlaybackCommandPanelRecentExcerpts: View {
             footerStatus: PlaybackCueFooterStatus.excerptLists(totalCount: summaries.count),
             onBack: onBack,
             onSynchronize: onSynchronize,
-            onGridLayoutChange: onGridLayoutChange,
-            onSelect: onSelect,
             onOpenSelectedItem: onOpenSelectedItem
         ) { highlight, coordinateSpaceName, onItemFramesChange in
             ExcerptListCardGrid(

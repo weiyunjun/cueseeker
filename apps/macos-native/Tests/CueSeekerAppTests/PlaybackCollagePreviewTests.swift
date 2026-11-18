@@ -772,16 +772,15 @@ func playbackCollagePerformanceLoggerRecordsInitialAndIncrementalCommitsAndTrims
         try? FileManager.default.removeItem(at: rotatingDirURL)
     }
     let sampleGroup = plan.groups[0]
-    let singleLineLength = logger.formatLine(
-        action: .initial,
-        totalGroupCount: 1,
-        newGroups: [sampleGroup],
-        cachedGroupCount: 0,
-        totalMilliseconds: 10,
-        subtitleLoadMilliseconds: 1,
-        frameGrabMilliseconds: 5,
-        subtitleRenderMilliseconds: 3,
-        composeMilliseconds: 1
+    let sampleDetails =
+        "action=initial video=\"Episode 01.mkv\" sub=\"Episode 01.ass\" "
+        + "groups=1(new=1,cached=0) target=#1@00:01.50 "
+        + "total_ms=10.0 sub_load_ms=1.0 frame_grab_ms=5.0 sub_render_ms=3.0 compose_ms=1.0"
+    let singleLineLength = AppLogger.formatLine(
+        level: .info,
+        category: .playback,
+        message: "Collage rendered",
+        details: sampleDetails
     ).utf8.count + 1
     let rotatingAppLogger = AppLogger(
         logDirectoryURL: rotatingDirURL,

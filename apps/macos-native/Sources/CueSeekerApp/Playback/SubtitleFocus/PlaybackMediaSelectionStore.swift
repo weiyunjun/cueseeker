@@ -30,6 +30,7 @@ final class PlaybackMediaSelectionStore: ObservableObject {
 
     private(set) var orderedItemIDs: [String] = []
     private(set) var availableItemIDs: Set<String> = []
+    private(set) var sectionItemCounts: [Int]?
     private(set) var scrollAnchorItemID: String?
     private(set) var scrollOffsetY: CGFloat = 0
     private(set) var columnCount = 1
@@ -45,6 +46,20 @@ final class PlaybackMediaSelectionStore: ObservableObject {
         scrollAnchorItemID ?? selectedItemID
     }
 
+    var isFirstRowSelection: Bool {
+        guard let selectedItemID,
+              let selectedIndex = orderedItemIDs.firstIndex(of: selectedItemID)
+        else {
+            return false
+        }
+        return Self.isFirstRow(
+            index: selectedIndex,
+            itemCount: orderedItemIDs.count,
+            columnCount: columnCount,
+            sectionItemCounts: sectionItemCounts
+        )
+    }
+
     var pendingScrollRequest: PlaybackMediaSelectionScrollRequest? {
         guard let scrollRequest,
               scrollRequest.sequence > handledScrollRequestSequence
@@ -58,7 +73,8 @@ final class PlaybackMediaSelectionStore: ObservableObject {
         orderedItemIDs: [String],
         availableItemIDs: Set<String>,
         resetsSelection: Bool,
-        preferredSelectionID: String? = nil
+        preferredSelectionID: String? = nil,
+        sectionItemCounts: [Int]? = nil
     ) {
         guard isActive else {
             return
@@ -69,6 +85,7 @@ final class PlaybackMediaSelectionStore: ObservableObject {
         let normalizedAvailability = availableItemIDs.intersection(normalizedOrder)
         self.orderedItemIDs = normalizedOrder
         self.availableItemIDs = normalizedAvailability
+        self.sectionItemCounts = sectionItemCounts
 
         itemFramesByID = itemFramesByID.filter { normalizedOrder.contains($0.key) }
         if resetsSelection {
@@ -81,10 +98,15 @@ final class PlaybackMediaSelectionStore: ObservableObject {
                 ),
                 forcesScroll: true
             )
-        } else if selectedItemID.map({ !normalizedAvailability.contains($0) }) == true {
-            select(normalizedOrder.first(where: normalizedAvailability.contains))
-        } else if selectedItemID == nil {
-            select(normalizedOrder.first(where: normalizedAvailability.contains))
+        } else if selectedItemID == nil
+            || selectedItemID.map({ !normalizedAvailability.contains($0) }) == true {
+            select(
+                preferredSelectionID.flatMap {
+                    normalizedAvailability.contains($0) ? $0 : nil
+                } ?? normalizedOrder.first(
+                    where: normalizedAvailability.contains
+                )
+            )
         }
 
         if let scrollAnchorItemID,
@@ -95,8 +117,9 @@ final class PlaybackMediaSelectionStore: ObservableObject {
 
     func updateAdaptiveGrid(
         containerWidth: CGFloat,
-        minimumItemWidth: CGFloat,
-        itemGap: CGFloat,
+        minimumItemWidth: CGFloat = WorkbenchControlMetrics
+            .redesignLibraryRecentCardMinWidth,
+        itemGap: CGFloat = WorkbenchControlMetrics.redesignLibraryRecentGridGap,
         maxColumns: Int = WorkbenchControlMetrics
             .redesignLibraryRecentGridMaxColumnsWithoutSidebar
     ) {
@@ -141,7 +164,8 @@ final class PlaybackMediaSelectionStore: ObservableObject {
                   direction: direction,
                   orderedItemIDs: orderedItemIDs,
                   availableItemIDs: availableItemIDs,
-                  columnCount: columnCount
+                  columnCount: columnCount,
+                  sectionItemCounts: sectionItemCounts
               )
         else {
             return false
@@ -159,6 +183,21 @@ final class PlaybackMediaSelectionStore: ObservableObject {
         PointerHoverScrollState.shared.noteSelectionMovedByKeyboardOrController()
         select(itemID)
         return true
+    }
+
+    func selectItem(_ itemID: String?, scrollsIntoView: Bool = true) {
+        guard isActive else {
+            return
+        }
+        let target = itemID.flatMap { availableItemIDs.contains($0) ? $0 : nil }
+        if scrollsIntoView {
+            select(target, forcesScroll: target != nil && selectedItemID == target)
+        } else {
+            highlight.setSelected(target)
+            if target == nil {
+                scrollRequest = nil
+            }
+        }
     }
 
     func recordVisibleFrames(
@@ -216,13 +255,10 @@ final class PlaybackMediaSelectionStore: ObservableObject {
         )
     }
 
-    func invalidate() {
-        guard isActive else {
-            return
-        }
-        isActive = false
+    func reset() {
         orderedItemIDs = []
         availableItemIDs = []
+        sectionItemCounts = nil
         highlight.reset()
         scrollAnchorItemID = nil
         scrollOffsetY = 0
@@ -230,6 +266,14 @@ final class PlaybackMediaSelectionStore: ObservableObject {
         handledScrollRequestSequence = 0
         columnCount = 1
         itemFramesByID = [:]
+    }
+
+    func invalidate() {
+        guard isActive else {
+            return
+        }
+        isActive = false
+        reset()
     }
 
     private func select(_ itemID: String?, forcesScroll: Bool = false) {

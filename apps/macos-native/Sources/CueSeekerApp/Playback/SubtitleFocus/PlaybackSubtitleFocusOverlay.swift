@@ -69,15 +69,112 @@ struct PlaybackSubtitleFocusLayer: View {
     }
 }
 
-private final class PlaybackOverlayModuleTransitionTracker {
-    var lastTargetModule: PlaybackOverlayModule?
-    var lastPresentedModule: PlaybackOverlayModule?
-    var lastRecordedModule: PlaybackOverlayModule?
-    var asyncPreparedModule: PlaybackOverlayModule?
-    var preparationTask: Task<Void, Never>?
+@MainActor
+final class PlaybackPageTransitionTracker<Destination: Equatable> {
+    private var lastTarget: Destination?
+    private var lastPresented: Destination?
+    private var lastRecorded: Destination?
+    private var asyncPrepared: Destination?
+    private var preparationTask: Task<Void, Never>?
 
     deinit {
         preparationTask?.cancel()
+    }
+
+    func resolvedDestination(
+        for target: Destination?,
+        isReady: (Destination) -> Bool
+    ) -> Destination? {
+        if lastTarget != target {
+            lastTarget = target
+            asyncPrepared = nil
+        }
+        guard let target else {
+            lastPresented = nil
+            return nil
+        }
+        if asyncPrepared == target || isReady(target) {
+            lastPresented = target
+            return target
+        }
+        return lastPresented
+    }
+
+    func reset() {
+        preparationTask?.cancel()
+        preparationTask = nil
+        lastTarget = nil
+        lastPresented = nil
+        lastRecorded = nil
+        asyncPrepared = nil
+    }
+
+    func schedulePreparationIfNeeded(
+        for destination: Destination?,
+        domain: String,
+        readyTrigger: String,
+        asyncTrigger: String,
+        diagnosticLabel: (Destination?) -> String,
+        isReady: (Destination) -> Bool,
+        cachedCoverStats: (Destination) -> LibraryCoverPrewarmStats,
+        prepare: @escaping (Destination) async -> (
+            dataReadyAt: UInt64,
+            coverStats: LibraryCoverPrewarmStats
+        ),
+        onPrepared: @escaping () -> Void
+    ) {
+        let preparationStartedAt = DebugInteractionLatencyProbe.now()
+        let previousLabel = diagnosticLabel(lastRecorded)
+        let targetLabel = diagnosticLabel(destination)
+        let didChange = lastRecorded != destination
+            || DebugInteractionLatencyProbe.hasPendingNavigation(domain: domain)
+        preparationTask?.cancel()
+        preparationTask = nil
+        guard let destination else {
+            reset()
+            return
+        }
+        if isReady(destination) {
+            lastPresented = destination
+            lastRecorded = destination
+            if didChange {
+                let swapAt = DebugInteractionLatencyProbe.now()
+                DebugInteractionLatencyProbe.recordNavigationPreparation(
+                    domain: domain,
+                    from: previousLabel,
+                    to: targetLabel,
+                    fallbackTrigger: readyTrigger,
+                    preparationStartedAt: preparationStartedAt,
+                    dataReadyAt: swapAt,
+                    coverStats: cachedCoverStats(destination),
+                    containerSwapAt: swapAt
+                )
+            }
+            return
+        }
+        preparationTask = Task { @MainActor [weak self] in
+            let metrics = await prepare(destination)
+            guard let self, !Task.isCancelled else {
+                return
+            }
+            let swapAt = DebugInteractionLatencyProbe.now()
+            self.preparationTask = nil
+            self.lastTarget = destination
+            self.asyncPrepared = destination
+            self.lastPresented = destination
+            self.lastRecorded = destination
+            onPrepared()
+            DebugInteractionLatencyProbe.recordNavigationPreparation(
+                domain: domain,
+                from: previousLabel,
+                to: targetLabel,
+                fallbackTrigger: asyncTrigger,
+                preparationStartedAt: preparationStartedAt,
+                dataReadyAt: metrics.dataReadyAt,
+                coverStats: metrics.coverStats,
+                containerSwapAt: swapAt
+            )
+        }
     }
 }
 
@@ -95,11 +192,11 @@ struct PlaybackOverlay: View {
     let onSearchSelectedText: (String) -> Void
     let onOpenLibraryEpisode: (CompleteLibraryVideoPresentation) -> Bool
     let onReturn: () -> Void
-    @State private var moduleTransitionTracker = PlaybackOverlayModuleTransitionTracker()
+    @State private var moduleTransitionTracker = PlaybackPageTransitionTracker<PlaybackOverlayModule>()
     @State private var asyncPreparedModuleRevision: UInt64 = 0
 
     private func isModuleReadyForPresentation(
-        _ module: PlaybackOverlayModule?
+        _ module: PlaybackOverlayModule
     ) -> Bool {
         guard module == .playlist,
               let libraryStore = session.libraryStore
@@ -111,18 +208,10 @@ struct PlaybackOverlay: View {
 
     private var activeModule: PlaybackOverlayModule? {
         _ = asyncPreparedModuleRevision
-        let target = session.selectedModule
-        if moduleTransitionTracker.lastTargetModule != target {
-            moduleTransitionTracker.lastTargetModule = target
-            moduleTransitionTracker.asyncPreparedModule = nil
-        }
-        if moduleTransitionTracker.asyncPreparedModule == target
-            || isModuleReadyForPresentation(target)
-        {
-            moduleTransitionTracker.lastPresentedModule = target
-            return target
-        }
-        return moduleTransitionTracker.lastPresentedModule
+        return moduleTransitionTracker.resolvedDestination(
+            for: session.selectedModule,
+            isReady: isModuleReadyForPresentation
+        )
     }
 
     var body: some View {
@@ -151,12 +240,7 @@ struct PlaybackOverlay: View {
             scheduleModulePreparationIfNeeded(for: newModule)
         }
         .onDisappear {
-            moduleTransitionTracker.preparationTask?.cancel()
-            moduleTransitionTracker.preparationTask = nil
-            moduleTransitionTracker.lastTargetModule = nil
-            moduleTransitionTracker.lastPresentedModule = nil
-            moduleTransitionTracker.lastRecordedModule = nil
-            moduleTransitionTracker.asyncPreparedModule = nil
+            moduleTransitionTracker.reset()
         }
     }
 
@@ -180,64 +264,28 @@ struct PlaybackOverlay: View {
     private func scheduleModulePreparationIfNeeded(
         for module: PlaybackOverlayModule?
     ) {
-        let preparationStartedAt = DebugInteractionLatencyProbe.now()
-        let previousLabel = overlayModuleDiagnosticLabel(
-            moduleTransitionTracker.lastRecordedModule
-        )
-        let targetLabel = overlayModuleDiagnosticLabel(module)
-        let didChangeModule = moduleTransitionTracker.lastRecordedModule != module
-            || DebugInteractionLatencyProbe.hasPendingNavigation(domain: "playback_overlay")
-        moduleTransitionTracker.preparationTask?.cancel()
-        moduleTransitionTracker.preparationTask = nil
-        if isModuleReadyForPresentation(module) {
-            moduleTransitionTracker.lastPresentedModule = module
-            moduleTransitionTracker.lastRecordedModule = module
-            if didChangeModule, let module {
-                let swapAt = DebugInteractionLatencyProbe.now()
-                let coverStats = module == .playlist
+        moduleTransitionTracker.schedulePreparationIfNeeded(
+            for: module,
+            domain: "playback_overlay",
+            readyTrigger: "overlay_module_ready",
+            asyncTrigger: "overlay_module_async_prepare",
+            diagnosticLabel: overlayModuleDiagnosticLabel,
+            isReady: isModuleReadyForPresentation,
+            cachedCoverStats: { destination in
+                destination == .playlist
                     ? (session.libraryStore?.cachedFirstScreenCoverStats ?? .zero)
                     : .zero
-                DebugInteractionLatencyProbe.recordNavigationPreparation(
-                    domain: "playback_overlay",
-                    from: previousLabel,
-                    to: targetLabel,
-                    fallbackTrigger: "overlay_module_ready",
-                    preparationStartedAt: preparationStartedAt,
-                    dataReadyAt: swapAt,
-                    coverStats: coverStats,
-                    containerSwapAt: swapAt
-                )
+            },
+            prepare: { _ in
+                guard let libraryStore = session.libraryStore else {
+                    return (DebugInteractionLatencyProbe.now(), .zero)
+                }
+                return await libraryStore.prepareForPresentation()
+            },
+            onPrepared: {
+                asyncPreparedModuleRevision &+= 1
             }
-            return
-        }
-        guard let libraryStore = session.libraryStore else {
-            moduleTransitionTracker.lastPresentedModule = module
-            moduleTransitionTracker.lastRecordedModule = module
-            return
-        }
-        moduleTransitionTracker.preparationTask = Task { @MainActor in
-            let metrics = await libraryStore.prepareForPresentation()
-            guard !Task.isCancelled else {
-                return
-            }
-            let swapAt = DebugInteractionLatencyProbe.now()
-            moduleTransitionTracker.preparationTask = nil
-            moduleTransitionTracker.lastTargetModule = module
-            moduleTransitionTracker.asyncPreparedModule = module
-            moduleTransitionTracker.lastPresentedModule = module
-            moduleTransitionTracker.lastRecordedModule = module
-            asyncPreparedModuleRevision &+= 1
-            DebugInteractionLatencyProbe.recordNavigationPreparation(
-                domain: "playback_overlay",
-                from: previousLabel,
-                to: targetLabel,
-                fallbackTrigger: "overlay_module_async_prepare",
-                preparationStartedAt: preparationStartedAt,
-                dataReadyAt: metrics.dataReadyAt,
-                coverStats: metrics.coverStats,
-                containerSwapAt: swapAt
-            )
-        }
+        )
     }
 
     @ViewBuilder

@@ -339,16 +339,15 @@ extension AppCoordinator {
         else {
             return
         }
-        let itemIDs = playbackCommandPanelRecentCardItemIDs(for: presentation.page)
-        guard let ordinal = itemIDs.firstIndex(of: cardID) else {
-            return
-        }
-        PointerHoverScrollState.shared.noteSelectionMovedByKeyboardOrController()
-        guard presentation.selectedOrdinal != ordinal else {
+        synchronizeCommandPanelRecentCardSelection()
+        let itemIDs = playback.commandPanelRecentCardSelection.orderedItemIDs
+        guard let ordinal = itemIDs.firstIndex(of: cardID),
+              playback.commandPanelRecentCardSelection.selectFromAccessibility(cardID),
+              presentation.selectedOrdinal != ordinal
+        else {
             return
         }
         presentation.selectedOrdinal = ordinal
-        playback.noteCommandPanelRecentCardSelectionMoved()
         playback.presentCommandPanel(presentation)
     }
 

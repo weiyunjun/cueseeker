@@ -119,3 +119,65 @@ Execute only Step 2 (Section 5.2: unifying the Playback cue reel single-cue and 
 ## Outcome
 
 Step 2 is complete: `Current / Collage` and `Playlist / Command Panel Search Results` share one `PlaybackCueResultReelAdapter`, `PlaybackCueResultMeasurementCache`, and `PlaybackCueResultLayout` pipeline over `PlaybackVisualLineStackLayout`, the duplicated `PlaybackSubtitleFocusCueReelAdapter`, `PlaybackSubtitleFocusCueMeasurementCache`, `PlaybackSubtitleFocusCueTextMeasurer`, and `PlaybackSubtitleFocusNativeTextLayout` types are removed, and both the 12-field `RowBitmapCache` and 128-entry static metadata `planCache` are removed. All builds and `82` targeted headless pure-logic tests pass (excluding the `3` pre-existing SQLite-seeding failures in `PlaybackPlaylistSourceTests`).
+
+---
+
+# 2026-11-19 Step 3 Playback Media Card Grid Positioning Bridge and Collage Preview Slimming
+
+- **Covering Requirement**: `docs/human/requirements/20261118-Engineering-Playback Overlay And Virtual Subtitle List Consolidation.md`
+- **Referenced Engineering Documents**:
+  - `docs/engineering/02_git_workflow.md`
+  - `docs/engineering/04_architecture_rules.md`
+  - `docs/engineering/06_testing_rules.md`
+- **Referenced Design Documents**:
+  - `docs/human/design/ui/UI Design Rules.md` (Section 5 cover anti-flicker readiness)
+  - `docs/human/design/ui/UI Interaction Rules.md` (Section 4 hover/selection and Collage preview hover scale/click jump)
+  - `docs/human/design/ui/UI Components - Domain.md` (`C-11.5`)
+  - `docs/human/design/ui/UI Layouts - Playback.md` (`L-08.5`, `L-08.6`, `L-09`)
+- **Branch / Baseline**: `main` (Step 2 commit `8eda4c3`)
+
+## Scope
+
+Execute only Step 3 (Section 5.3: wiring Collage preview scrollbar onto `TableScrollbarPrimitive`, slimming `PlaybackCollagePerformanceLogger`, removing dead Command Panel card grid anchors, unifying Playback Overlay Video Playlist and Command Panel Recent Videos / Recent Excerpt Lists card frame/first-row/scroll positioning, replacing the dual 10ms polling loops in `PlaybackMediaScrollPositionBridge`, and consolidating the duplicated Overlay/Command Panel page transition readiness trackers), leaving Steps 4 and 5 untouched and adding no standalone public frameworks, `*ForTesting` backdoors, or fake-window/synthetic-event UI tests.
+
+## Summary of Changes
+
+1. **Connected Collage Preview Scrollbar to `TableScrollbarPrimitive` and Slimmed `PlaybackCollagePerformanceLogger`**:
+   - `apps/macos-native/Sources/CueSeekerApp/Playback/SubtitleFocus/PlaybackCollagePreview.swift`: Removed the 70-line custom `PlaybackCollagePreviewScrollbarView` subclass and configured `TableScrollbarOverlayView` directly with `visibleAxes = [.vertical]`, `isInteractionFrozen = !isInteractionEnabled`, and `bindScrollView({ [weak self] in self?.scrollView }, axes: { [.vertical] })`, preserving strip hover growth beyond image edges, continuous shrink-back across preview updates, and click-to-jump to the group's first cue.
+   - `apps/macos-native/Sources/CueSeekerApp/Playback/SubtitleFocus/PlaybackCollagePreviewStore.swift`: Slimmed `PlaybackCollagePerformanceLogger` by removing the duplicate `formatLine`, `formatDetails`, `targetDescription`, and `formattedMilliseconds` wrappers, formatting directly inside `record(...)` only when `appLogger.isEnabled` is true.
+   - `apps/macos-native/Tests/CueSeekerAppTests/PlaybackCollagePreviewTests.swift`: Updated log rotation line-length calculation to use `AppLogger.formatLine(...)` instead of the removed `PlaybackCollagePerformanceLogger.formatLine(...)`.
+
+2. **Unified Playback Card Grid Selection, Frame Recording, and Scroll Positioning Across All Three Playback Card Grids**:
+   - `apps/macos-native/Sources/CueSeekerApp/Playback/SubtitleFocus/PlaybackMediaSelectionStore.swift`: Added stored `sectionItemCounts`, `isFirstRowSelection`, default adaptive grid metrics on `updateAdaptiveGrid`, `selectItem(_:scrollsIntoView:)`, and `reset()` (reused by `invalidate()`); passed `sectionItemCounts` inside `move(_:)` and preserved `preferredSelectionID` fallback when `selectedItemID` is nil.
+   - `apps/macos-native/Sources/CueSeekerApp/Playback/PlaybackStore.swift`, `apps/macos-native/Sources/CueSeekerApp/App/AppCoordinator+PlaybackCommandPanel.swift`, and `apps/macos-native/Sources/CueSeekerApp/App/AppCoordinator+PlaybackAccessibility.swift`: Replaced `commandPanelRecentCardColumnCount`, `commandPanelRecentCardScrollSequence`, and their update/reset helpers with a shared `commandPanelRecentCardSelection: PlaybackMediaSelectionStore` synchronized via `synchronizeCommandPanelRecentCardSelection(resetsSelection:)`.
+   - `apps/macos-native/Sources/CueSeekerApp/Playback/SubtitleFocus/PlaybackCommandPanel.swift` and `apps/macos-native/Sources/CueSeekerApp/Playback/SubtitleFocus/PlaybackLibraryOverlay.swift`: Removed `PlaybackCommandPanelCardGrid` (including dead `scrollAnchor(...)`), `ItemFramesStorage`, `itemFramesRevision`, duplicate `CardHighlightModel`, unused `onSelect`/`onGridLayoutChange` plumbing, and duplicated `isFirstRowSelection` calculations; both `PlaybackLibraryOverlay` (`Playlist`) and `PlaybackCommandPanelRecentCards` (`Recent Videos` / `Recent Excerpt Lists`) now bind `PlaybackMediaScrollPositionBridge(selection:restoresScrollOffset:topPadding:bottomPadding:)` over `PlaybackMediaSelectionStore`.
+   - `apps/macos-native/Tests/CueSeekerAppTests/PlaybackMediaSelectionTests.swift`: Added pure-logic unit coverage for `sectionItemCounts` storage, `isFirstRowSelection`, `selectItem`, and `reset()`.
+
+3. **Eliminated Dual `Task.sleep` Polling Loops in `PlaybackMediaScrollPositionBridge.swift`**:
+   - `apps/macos-native/Sources/CueSeekerApp/Playback/SubtitleFocus/PlaybackMediaScrollPositionBridge.swift`: Removed `attachmentTask` and `restorationTask` (`Task.sleep(for: .milliseconds(10))` loops). `AttachmentView` now triggers attachment deterministically on `viewDidMoveToSuperview()`, `viewDidMoveToWindow()`, and `layout()`, while `Coordinator` observes `NSClipView` bounds/frame notifications and `documentView` frame notifications to restore saved offsets synchronously on layout without clobbering `scrollOffsetY` before restoration (with a single `DispatchQueue.main.async` clamped fallback if content height remains shorter than the saved offset).
+
+4. **Consolidated Overlay and Command Panel Page Transition Readiness Tracking**:
+   - `apps/macos-native/Sources/CueSeekerApp/Playback/SubtitleFocus/PlaybackSubtitleFocusOverlay.swift` and `apps/macos-native/Sources/CueSeekerApp/Playback/SubtitleFocus/PlaybackCommandPanel.swift`: Merged the duplicated `PlaybackOverlayModuleTransitionTracker` and `PlaybackCommandPanelTransitionTracker` classes into a single generic `PlaybackPageTransitionTracker<Destination: Equatable>` preserving full-page cover readiness gating before swapping modules or Command Panel secondary pages.
+
+## Verification
+
+- **Static check for removed symbols and polling loops**:
+  - Command: `rg -n "PlaybackCollagePreviewScrollbarView|PlaybackCommandPanelCardGrid|scrollAnchor\(|PlaybackOverlayModuleTransitionTracker|PlaybackCommandPanelTransitionTracker|commandPanelRecentCardColumnCount|commandPanelRecentCardScrollSequence|updateCommandPanelRecentCardGridLayout|noteCommandPanelRecentCardSelectionMoved|updatePlaybackCommandPanelRecentCardGridLayout" apps/macos-native/`
+  - Result: exited `1` (zero matches).
+  - Command: `rg -n "Task\.sleep|attachmentTask|restorationTask" apps/macos-native/Sources/CueSeekerApp/Playback/SubtitleFocus/PlaybackMediaScrollPositionBridge.swift`
+  - Result: exited `1` (zero matches).
+- **Package, test, and executable builds**:
+  - Command: `swift build --package-path apps/macos-native --build-tests && swift build --package-path apps/macos-native --product CueSeeker`
+  - Result: exited `0` (`--build-tests` in `0.30s`, `--product CueSeeker` in `0.30s`; prior full build after edits completed in `12.33s` and `28.85s` with zero warnings in modified files).
+- **Targeted headless pure-logic tests (no window popups)**:
+  - Command: `swift test --package-path apps/macos-native --no-parallel --skip DebugE2EControllerTests --filter "PlaybackMediaSelectionTests|PlaybackLibraryOverlayTests|PlaybackCollagePreviewTests|PlaybackPresentationTransitionTests|PlaybackSearchOverlayTests|WorkbenchAccessibility"`
+  - Result: XCTest `0` of `0`; Swift Testing passed `43` of `43` tests (`2.197s`).
+  - Command: `swift test --package-path apps/macos-native --no-parallel --skip DebugE2EControllerTests --filter "ExcerptPresentationTests|PlaybackLibraryChangeTests|WorkbenchInvalidationTests|PlaybackSubtitleFocusKeyboardActionTests|PlaybackStoreTests"`
+  - Result: XCTest `0` of `0`; Swift Testing passed `54` of `54` tests (`2.397s`).
+- **Engineering documentation language check**:
+  - Command: `bash scripts/verify_engineering_doc_lang.sh docs/engineering/records/20261118-playback-overlay-and-virtual-subtitle-list-consolidation.md`
+  - Result: exited `0`.
+
+## Outcome
+
+Step 3 is complete: Collage preview scrolling reuses `TableScrollbarOverlayView.bindScrollView`, `PlaybackCollagePerformanceLogger` has a single enabled-guarded `record` path, all three Playback card grids (`Playlist`, `Recent Videos`, and `Recent Excerpt Lists`) share `PlaybackMediaSelectionStore` and `PlaybackMediaScrollPositionBridge` without polling loops or dead `PlaybackCommandPanelCardGrid` glue, and `PlaybackPageTransitionTracker` unifies async cover readiness gating across `PlaybackOverlay` and `PlaybackCommandPanel`. All builds and `97` targeted headless pure-logic tests (`43` prompt-filtered + `54` supplementary Playback/Command Panel/Excerpt/Invalidation suites) pass.

@@ -18,6 +18,26 @@ struct PlaybackMediaScrollPositionBridge: NSViewRepresentable {
     let onScrollRequestHandled: (UInt64) -> Void
 
     init(
+        selection: PlaybackMediaSelectionStore,
+        restoresScrollOffset: Bool = true,
+        topPadding: CGFloat = 0,
+        bottomPadding: CGFloat = 0
+    ) {
+        self.init(
+            restorationOffsetY: selection.scrollOffsetY,
+            restoresInitialOffset: restoresScrollOffset
+                && selection.pendingScrollRequest == nil,
+            scrollRequest: selection.pendingScrollRequest,
+            isFirstRowSelection: selection.isFirstRowSelection,
+            itemFramesByID: selection.itemFramesByID,
+            topPadding: topPadding,
+            bottomPadding: bottomPadding,
+            onOffsetChanged: selection.recordScrollOffsetY,
+            onScrollRequestHandled: selection.markScrollRequestHandled
+        )
+    }
+
+    init(
         restorationOffsetY: CGFloat,
         restoresInitialOffset: Bool = true,
         scrollRequest: PlaybackMediaSelectionScrollRequest? = nil,
@@ -84,6 +104,7 @@ struct PlaybackMediaScrollPositionBridge: NSViewRepresentable {
     @MainActor
     final class Coordinator: NSObject {
         private weak var scrollView: NSScrollView?
+        private weak var observedDocumentView: NSView?
         private var restorationOffsetY: CGFloat
         private var scrollRequest: PlaybackMediaSelectionScrollRequest?
         private var isFirstRowSelection: Bool
@@ -93,8 +114,7 @@ struct PlaybackMediaScrollPositionBridge: NSViewRepresentable {
         private var onOffsetChanged: (CGFloat) -> Void
         private var onScrollRequestHandled: (UInt64) -> Void
         private var lastHandledRequestSequence: UInt64 = 0
-        private var attachmentTask: Task<Void, Never>?
-        private var restorationTask: Task<Void, Never>?
+        private var clampedRestorationWorkItem: DispatchWorkItem?
         private var didRestore = false
         private var suppressesInitialRestoration: Bool
 
@@ -121,6 +141,11 @@ struct PlaybackMediaScrollPositionBridge: NSViewRepresentable {
             self.onScrollRequestHandled = onScrollRequestHandled
         }
 
+        deinit {
+            clampedRestorationWorkItem?.cancel()
+            NotificationCenter.default.removeObserver(self)
+        }
+
         func update(
             restorationOffsetY: CGFloat,
             restoresInitialOffset: Bool,
@@ -142,66 +167,47 @@ struct PlaybackMediaScrollPositionBridge: NSViewRepresentable {
             self.onScrollRequestHandled = onScrollRequestHandled
             if !restoresInitialOffset, !suppressesInitialRestoration {
                 suppressesInitialRestoration = true
-                restorationTask?.cancel()
-                restorationTask = nil
+                clampedRestorationWorkItem?.cancel()
+                clampedRestorationWorkItem = nil
                 didRestore = true
             }
             performPendingSelectionScrollIfNeeded()
         }
 
         func attach(toEnclosingScrollViewOf view: NSView) {
-            attachmentTask?.cancel()
-            guard attachIfAvailable(toEnclosingScrollViewOf: view) else {
-                attachmentTask = Task { @MainActor [weak self, weak view] in
-                    while !Task.isCancelled {
-                        guard let self, let view, !Task.isCancelled else {
-                            return
-                        }
-                        if attachIfAvailable(toEnclosingScrollViewOf: view) {
-                            attachmentTask = nil
-                            return
-                        }
-                        try? await Task.sleep(for: .milliseconds(10))
-                    }
-                }
+            guard let resolvedScrollView = Self.enclosingScrollView(of: view) else {
                 return
             }
-        }
-
-        private func attachIfAvailable(
-            toEnclosingScrollViewOf view: NSView
-        ) -> Bool {
-            guard let resolvedScrollView = Self.enclosingScrollView(of: view) else {
-                return false
+            if scrollView !== resolvedScrollView {
+                clampedRestorationWorkItem?.cancel()
+                clampedRestorationWorkItem = nil
+                didRestore = suppressesInitialRestoration
+                stopObserving()
+                scrollView = resolvedScrollView
+                let clipView = resolvedScrollView.contentView
+                clipView.postsBoundsChangedNotifications = true
+                clipView.postsFrameChangedNotifications = true
+                NotificationCenter.default.addObserver(
+                    self,
+                    selector: #selector(scrollGeometryDidChange(_:)),
+                    name: NSView.boundsDidChangeNotification,
+                    object: clipView
+                )
+                NotificationCenter.default.addObserver(
+                    self,
+                    selector: #selector(scrollGeometryDidChange(_:)),
+                    name: NSView.frameDidChangeNotification,
+                    object: clipView
+                )
             }
-            guard scrollView !== resolvedScrollView else {
-                scheduleRestorationIfNeeded()
-                performPendingSelectionScrollIfNeeded()
-                return true
-            }
-
-            restorationTask?.cancel()
-            restorationTask = nil
-            didRestore = suppressesInitialRestoration
-            stopObserving()
-            scrollView = resolvedScrollView
-            resolvedScrollView.contentView.postsBoundsChangedNotifications = true
-            NotificationCenter.default.addObserver(
-                self,
-                selector: #selector(clipViewBoundsDidChange(_:)),
-                name: NSView.boundsDidChangeNotification,
-                object: resolvedScrollView.contentView
-            )
-            scheduleRestorationIfNeeded()
+            refreshDocumentViewObservationIfNeeded()
+            tryRestoreInitialOffsetIfNeeded()
             performPendingSelectionScrollIfNeeded()
-            return true
         }
 
         func invalidate() {
-            attachmentTask?.cancel()
-            attachmentTask = nil
-            restorationTask?.cancel()
-            restorationTask = nil
+            clampedRestorationWorkItem?.cancel()
+            clampedRestorationWorkItem = nil
             stopObserving()
             onOffsetChanged = { _ in }
             onScrollRequestHandled = { _ in }
@@ -248,60 +254,111 @@ struct PlaybackMediaScrollPositionBridge: NSViewRepresentable {
         }
 
         @objc
-        private func clipViewBoundsDidChange(_ notification: Notification) {
-            guard let clipView = notification.object as? NSClipView,
-                  clipView === scrollView?.contentView
+        private func scrollGeometryDidChange(_ notification: Notification) {
+            guard let scrollView else {
+                return
+            }
+            refreshDocumentViewObservationIfNeeded()
+            if notification.name == NSView.boundsDidChangeNotification,
+               notification.object as? NSClipView === scrollView.contentView {
+                tryRestoreInitialOffsetIfNeeded()
+                if didRestore {
+                    onOffsetChanged(max(0, scrollView.contentView.bounds.origin.y))
+                }
+                return
+            }
+            tryRestoreInitialOffsetIfNeeded()
+            performPendingSelectionScrollIfNeeded()
+        }
+
+        private func refreshDocumentViewObservationIfNeeded() {
+            let documentView = scrollView?.documentView
+            guard documentView !== observedDocumentView else {
+                return
+            }
+            if let observedDocumentView {
+                NotificationCenter.default.removeObserver(
+                    self,
+                    name: NSView.frameDidChangeNotification,
+                    object: observedDocumentView
+                )
+            }
+            observedDocumentView = documentView
+            guard let documentView else {
+                return
+            }
+            documentView.postsFrameChangedNotifications = true
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(scrollGeometryDidChange(_:)),
+                name: NSView.frameDidChangeNotification,
+                object: documentView
+            )
+        }
+
+        private func tryRestoreInitialOffsetIfNeeded() {
+            guard !didRestore,
+                  let scrollView,
+                  let documentView = scrollView.documentView
             else {
                 return
             }
-            onOffsetChanged(max(0, clipView.bounds.origin.y))
-        }
-
-        private func scheduleRestorationIfNeeded() {
-            guard !didRestore,
-                  restorationTask == nil,
-                  let scrollView
-            else {
+            let clipView = scrollView.contentView
+            let viewportHeight = clipView.bounds.height
+            let documentHeight = documentView.frame.height
+            guard viewportHeight > 0, documentHeight > 0 else {
                 return
             }
             let targetOffsetY = restorationOffsetY
-            restorationTask = Task { @MainActor [weak self, weak scrollView] in
-                await Task.yield()
-                for attempt in 0..<100 {
+            var targetBounds = clipView.bounds
+            targetBounds.origin.y = targetOffsetY
+            let constrainedBounds = clipView.constrainBoundsRect(targetBounds)
+            let targetIsAvailable = targetOffsetY < 0.5
+                || abs(constrainedBounds.origin.y - targetOffsetY) < 0.5
+            if targetIsAvailable {
+                applyRestorationScroll(to: constrainedBounds.origin, in: scrollView)
+            } else if clampedRestorationWorkItem == nil {
+                // Document frame may grow across one layout pass before final height settles;
+                // clamp on the next main run-loop turn if content stays shorter than targetOffsetY.
+                let workItem = DispatchWorkItem { [weak self, weak scrollView] in
                     guard let self,
                           let scrollView,
-                          !Task.isCancelled,
+                          !self.didRestore,
                           self.scrollView === scrollView
                     else {
                         return
                     }
+                    self.clampedRestorationWorkItem = nil
                     let clipView = scrollView.contentView
-                    var targetBounds = clipView.bounds
-                    targetBounds.origin.y = targetOffsetY
-                    let constrainedBounds = clipView.constrainBoundsRect(targetBounds)
-                    let targetIsAvailable = targetOffsetY < 0.5
-                        || abs(constrainedBounds.origin.y - targetOffsetY) < 0.5
-                    if targetIsAvailable || attempt == 99 {
-                        clipView.scroll(to: constrainedBounds.origin)
-                        scrollView.reflectScrolledClipView(clipView)
-                        didRestore = true
-                        onOffsetChanged(max(0, clipView.bounds.origin.y))
-                        restorationTask = nil
-                        return
-                    }
-                    try? await Task.sleep(for: .milliseconds(10))
+                    var bounds = clipView.bounds
+                    bounds.origin.y = self.restorationOffsetY
+                    let constrained = clipView.constrainBoundsRect(bounds)
+                    self.applyRestorationScroll(to: constrained.origin, in: scrollView)
                 }
+                clampedRestorationWorkItem = workItem
+                DispatchQueue.main.async(execute: workItem)
             }
         }
 
+        private func applyRestorationScroll(
+            to origin: CGPoint,
+            in scrollView: NSScrollView
+        ) {
+            clampedRestorationWorkItem?.cancel()
+            clampedRestorationWorkItem = nil
+            didRestore = true
+            let clipView = scrollView.contentView
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            clipView.scroll(to: origin)
+            scrollView.reflectScrolledClipView(clipView)
+            CATransaction.commit()
+            onOffsetChanged(max(0, clipView.bounds.origin.y))
+        }
+
         private func stopObserving() {
-            if let scrollView {
-                NotificationCenter.default.removeObserver(
-                    self,
-                    name: NSView.boundsDidChangeNotification,
-                    object: scrollView.contentView
-                )
-            }
+            NotificationCenter.default.removeObserver(self)
+            observedDocumentView = nil
             scrollView = nil
         }
 
@@ -331,6 +388,11 @@ struct PlaybackMediaScrollPositionBridge: NSViewRepresentable {
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
+            onHierarchyChanged?(self)
+        }
+
+        override func layout() {
+            super.layout()
             onHierarchyChanged?(self)
         }
     }

@@ -237,4 +237,50 @@ struct PlaybackMediaSelectionTests {
             ) == 0
         )
     }
+
+    @Test
+    func playbackMediaSelectionStoresSectionCountsTracksFirstRowAndResetsCleanly() {
+        let selection = PlaybackMediaSelectionStore()
+        let orderedIDs = (0..<9).map(String.init)
+        selection.updateColumnCount(4)
+        selection.replaceItems(
+            orderedItemIDs: orderedIDs,
+            availableItemIDs: Set(orderedIDs),
+            resetsSelection: true,
+            sectionItemCounts: [5, 4]
+        )
+
+        #expect(selection.selectedItemID == "0")
+        #expect(selection.isFirstRowSelection)
+
+        #expect(selection.move(.right))
+        #expect(selection.selectedItemID == "1")
+        #expect(selection.isFirstRowSelection)
+
+        #expect(selection.move(.down))
+        #expect(selection.selectedItemID == "4")
+        #expect(!selection.isFirstRowSelection)
+
+        #expect(selection.move(.down))
+        #expect(selection.selectedItemID == "5")
+        #expect(!selection.isFirstRowSelection)
+
+        selection.selectItem("6", scrollsIntoView: true)
+        #expect(selection.selectedItemID == "6")
+        #expect(selection.move(.up))
+        #expect(selection.selectedItemID == "4")
+
+        selection.reset()
+        #expect(selection.selectedItemID == nil)
+        #expect(selection.orderedItemIDs.isEmpty)
+        #expect(selection.sectionItemCounts == nil)
+        #expect(selection.columnCount == 1)
+
+        selection.replaceItems(
+            orderedItemIDs: ["a", "b"],
+            availableItemIDs: ["a", "b"],
+            resetsSelection: true
+        )
+        #expect(selection.selectedItemID == "a")
+    }
 }

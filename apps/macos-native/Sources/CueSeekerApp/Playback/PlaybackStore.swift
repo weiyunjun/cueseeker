@@ -209,9 +209,7 @@ final class PlaybackStore: ObservableObject {
     private var commandPanelSearchKeyboardSequence = 0
     private var commandPanelSearchSource: PlaybackCueResultSource?
     private var commandPanelSearchPreviewItems: [PlaybackCueResultItem] = []
-    private(set) var commandPanelRecentCardColumnCount = WorkbenchControlMetrics
-        .redesignLibraryRecentGridMaxColumnsWithoutSidebar
-    private(set) var commandPanelRecentCardScrollSequence: UInt64 = 0
+    let commandPanelRecentCardSelection = PlaybackMediaSelectionStore()
     @Published private(set) var playlistSource: PlaybackPlaylistSource?
     var onPlaylistSourceDidChange: (() -> Void)?
     private(set) var playbackSearchPlaylistOrdinal: Int?
@@ -590,12 +588,12 @@ final class PlaybackStore: ObservableObject {
     func presentCommandPanel(_ presentation: PlaybackCommandPanelPresentation) {
         if presentation.page != commandPanelPresentation?.page {
             commandPanelHeldPage = nil
+            commandPanelRecentCardSelection.reset()
             if commandPanelPresentation != nil {
                 PointerHoverScrollState.shared.suppressHoverUntilMouseMoves()
             }
-        }
-        if !presentation.page.showsRecentCardGrid {
-            resetCommandPanelRecentCardGridLayout()
+        } else if !presentation.page.showsRecentCardGrid {
+            commandPanelRecentCardSelection.reset()
         }
         if presentation.page != .searchResults {
             releaseCommandPanelSearchPreview()
@@ -717,21 +715,6 @@ final class PlaybackStore: ObservableObject {
         return didCommit
     }
 
-    func updateCommandPanelRecentCardGridLayout(
-        columnCount: Int
-    ) {
-        guard let page = commandPanelPresentation?.page,
-              page.showsRecentCardGrid
-        else {
-            return
-        }
-        commandPanelRecentCardColumnCount = max(1, columnCount)
-    }
-
-    func noteCommandPanelRecentCardSelectionMoved() {
-        commandPanelRecentCardScrollSequence &+= 1
-    }
-
     func holdCommandPanelPage(_ page: PlaybackCommandPanelHeldPage) {
         guard commandPanelPresentation != nil, commandPanelHeldPage == nil else {
             return
@@ -769,16 +752,10 @@ final class PlaybackStore: ObservableObject {
         defer {
             commandPanelHeldPage = nil
             commandPanelPresentation = nil
-            resetCommandPanelRecentCardGridLayout()
+            commandPanelRecentCardSelection.reset()
             releaseCommandPanelSearchPreview()
         }
         return commandPanelPresentation
-    }
-
-    private func resetCommandPanelRecentCardGridLayout() {
-        commandPanelRecentCardColumnCount = WorkbenchControlMetrics
-            .redesignLibraryRecentGridMaxColumnsWithoutSidebar
-        commandPanelRecentCardScrollSequence = 0
     }
 
     private func releaseCommandPanelSearchPreview() {

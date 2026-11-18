@@ -80,19 +80,6 @@ private struct PlaybackLibraryEpisodeList: View {
         self.onOpenEpisode = onOpenEpisode
     }
 
-    private var isFirstRowSelection: Bool {
-        guard let selectedItemID = selection.selectedItemID,
-              let selectedIndex = selection.orderedItemIDs.firstIndex(of: selectedItemID)
-        else {
-            return false
-        }
-        return PlaybackMediaSelectionStore.isFirstRow(
-            index: selectedIndex,
-            itemCount: selection.orderedItemIDs.count,
-            columnCount: selection.columnCount
-        )
-    }
-
     var body: some View {
         let _ = selection.highlight.syncSelectedDuringRender(selection.selectedItemID)
         GeometryReader { geometry in
@@ -153,15 +140,10 @@ private struct PlaybackLibraryEpisodeList: View {
             )
             .background(alignment: .topLeading) {
                 PlaybackMediaScrollPositionBridge(
-                    restorationOffsetY: selection.scrollOffsetY,
-                    restoresInitialOffset: selection.pendingScrollRequest == nil,
-                    scrollRequest: selection.pendingScrollRequest,
-                    isFirstRowSelection: isFirstRowSelection,
-                    itemFramesByID: selection.itemFramesByID,
+                    selection: selection,
+                    restoresScrollOffset: true,
                     topPadding: 0,
-                    bottomPadding: PlaybackSubtitleFocusMetrics.contentInset,
-                    onOffsetChanged: selection.recordScrollOffsetY,
-                    onScrollRequestHandled: selection.markScrollRequestHandled
+                    bottomPadding: PlaybackSubtitleFocusMetrics.contentInset
                 )
                 .frame(width: 0, height: 0)
             }
@@ -184,10 +166,7 @@ private struct PlaybackLibraryEpisodeList: View {
                 0,
                 containerWidth
                     - PlaybackSubtitleFocusMetrics.contentInset * 2
-            ),
-            minimumItemWidth: WorkbenchControlMetrics
-                .redesignLibraryRecentCardMinWidth,
-            itemGap: WorkbenchControlMetrics.redesignLibraryRecentGridGap
+            )
         )
     }
 }
