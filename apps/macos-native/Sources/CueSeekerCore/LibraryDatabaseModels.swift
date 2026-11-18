@@ -344,13 +344,6 @@ public struct LibraryCoverDisplayCandidate: Equatable, Sendable, Identifiable {
     }
 }
 
-public struct LibraryFolderCover: Equatable, Sendable {
-    public let folderPath: String
-    public let masterCoverPath: String
-    public let sourceVideoFileID: Int64
-    public let generatedAt: String
-}
-
 public struct LibraryUserCover: Equatable, Sendable {
     public let displayCoverPath: String
     public let revision: String
@@ -876,28 +869,6 @@ public struct CompleteLibraryFolderDetailPresentation: Equatable, Sendable, Iden
             coverPath: chosenVideo.coverPath,
             coverRevision: chosenVideo.coverRevision
         )
-    }
-}
-
-public struct CompleteLibraryFolderPresentation: Equatable, Sendable, Identifiable {
-    public let folderPath: String
-    public let folderTitle: String
-    public let folderCoverPath: String?
-    public let folderCoverRevision: String?
-    public let lastWatchedEpisodeNumber: Int?
-    public let lastWatchedVideoPath: String?
-    public let videos: [CompleteLibraryVideoPresentation]
-
-    public var id: String {
-        folderPath
-    }
-
-    public var continueWatchingVideo: CompleteLibraryVideoPresentation? {
-        lastWatchedVideoPath.flatMap { videoPath in
-            videos.first { $0.videoPath == videoPath }
-        }
-            ?? videos.first { $0.watchState == .unwatched }
-            ?? videos.first
     }
 }
 

@@ -35,7 +35,7 @@ func indexesFolderIntoSQLiteSearchDatabase() throws {
     #expect(result.indexedSubtitleEntries == 2)
     #expect(result.skippedMissingVideo == 0)
 
-    let searchResults = try SearchDatabase(path: fixture.databaseURL).search("searchable")
+    let searchResults = try SearchDatabase(path: fixture.databaseURL).searchPage("searchable", limit: 10).results
     #expect(searchResults.count == 1)
     #expect(searchResults[0].videoName == "Movie.mkv")
     #expect(searchResults[0].startMilliseconds == 1_000)
@@ -73,12 +73,12 @@ func indexesUTF16LEASSWithTheSameTextUsedByPlayback() throws {
     let indexedSubtitlePath = try #require(
         try database.subtitleFiles().first?.subtitlePath
     )
-    let playbackEntries = try PlaybackSubtitleDatabase(path: fixture.databaseURL)
-        .entries(forSubtitleFile: URL(fileURLWithPath: indexedSubtitlePath))
+    let playbackRecords = try PlaybackSubtitleDatabase(path: fixture.databaseURL)
+        .cueLineRecords(forSubtitleFile: URL(fileURLWithPath: indexedSubtitlePath))
 
     #expect(result.indexedSubtitleFiles == 1)
     #expect(result.indexedSubtitleEntries == 1)
-    #expect(playbackEntries.first?.content == text)
+    #expect(playbackRecords.first?.line.content == text)
 }
 
 @Test
@@ -103,7 +103,7 @@ func indexingPrefersCompleteBasenameMatchAndStoresOneAssociation() throws {
     let database = try IndexingDatabase(path: fixture.databaseURL)
     let result = try SubtitleIndexer().index(folder: fixture.root, into: database)
     let subtitleFiles = try database.subtitleFiles()
-    let searchResults = try SearchDatabase(path: fixture.databaseURL).search("priority")
+    let searchResults = try SearchDatabase(path: fixture.databaseURL).searchPage("priority", limit: 10).results
     let storedVideo = URL(
         fileURLWithPath: try #require(subtitleFiles.first?.videoPath)
     ).resolvingSymlinksInPath()
@@ -199,13 +199,17 @@ func indexingSRTStoresLanguageAnalysisAfterVideoMatch() throws {
     #expect(detection.scope == .file)
     #expect(detection.languages == [.japanese])
 
-    let storedEntries = try PlaybackSubtitleDatabase(path: fixture.databaseURL)
-        .entries(forSubtitleFile: indexedSubtitleURL)
-    let firstEntry = try #require(storedEntries.first)
-    let secondEntry = try #require(storedEntries.dropFirst().first)
+    let storedRecords = try PlaybackSubtitleDatabase(path: fixture.databaseURL)
+        .cueLineRecords(forSubtitleFile: indexedSubtitleURL)
+    var cueGroupIDs: [Int64] = []
+    for record in storedRecords where cueGroupIDs.last != record.cueGroupID {
+        cueGroupIDs.append(record.cueGroupID)
+    }
+    let firstCueGroupID = try #require(cueGroupIDs.first)
+    let secondCueGroupID = try #require(cueGroupIDs.dropFirst().first)
     let languagesByCueGroupID = try database.cueGroupLanguages(forSubtitleFile: indexedSubtitleURL)
-    #expect(languagesByCueGroupID[firstEntry.id] == [.japanese])
-    #expect(languagesByCueGroupID[secondEntry.id] == [.japanese])
+    #expect(languagesByCueGroupID[firstCueGroupID] == [.japanese])
+    #expect(languagesByCueGroupID[secondCueGroupID] == [.japanese])
 }
 
 @Test
@@ -234,7 +238,7 @@ func skipsSubtitleFileWhenMatchingVideoIsMissing() throws {
     #expect(result.indexedSubtitleFiles == 0)
     #expect(result.indexedSubtitleEntries == 0)
     #expect(result.skippedMissingVideo == 1)
-    #expect(try SearchDatabase(path: fixture.databaseURL).search("indexed").isEmpty)
+    #expect(try SearchDatabase(path: fixture.databaseURL).searchPage("indexed", limit: 10).results.isEmpty)
 }
 
 @Test
@@ -259,7 +263,7 @@ func reindexingFolderRemovesStaleSubtitleEntries() throws {
     let indexer = SubtitleIndexer()
 
     _ = try indexer.index(folder: fixture.root, into: database)
-    #expect(try SearchDatabase(path: fixture.databaseURL).search("Old").count == 1)
+    #expect(try SearchDatabase(path: fixture.databaseURL).searchPage("Old", limit: 10).results.count == 1)
 
     try FileManager.default.removeItem(at: subtitleURL)
 
@@ -267,7 +271,7 @@ func reindexingFolderRemovesStaleSubtitleEntries() throws {
 
     #expect(result.scannedSubtitleFiles == 0)
     #expect(result.indexedSubtitleFiles == 0)
-    #expect(try SearchDatabase(path: fixture.databaseURL).search("Old").isEmpty)
+    #expect(try SearchDatabase(path: fixture.databaseURL).searchPage("Old", limit: 10).results.isEmpty)
     #expect(try database.subtitleFiles().isEmpty)
 }
 
@@ -307,9 +311,9 @@ func reindexingFolderReplacesChangedSubtitleContent() throws {
     let result = try indexer.index(folder: fixture.root, into: database)
 
     #expect(result.indexedSubtitleEntries == 1)
-    #expect(try SearchDatabase(path: fixture.databaseURL).search("Old").isEmpty)
+    #expect(try SearchDatabase(path: fixture.databaseURL).searchPage("Old", limit: 10).results.isEmpty)
 
-    let freshResults = try SearchDatabase(path: fixture.databaseURL).search("Fresh")
+    let freshResults = try SearchDatabase(path: fixture.databaseURL).searchPage("Fresh", limit: 10).results
     #expect(freshResults.count == 1)
     #expect(freshResults[0].startMilliseconds == 9_000)
 }
@@ -344,7 +348,7 @@ func reindexingUnchangedSubtitleFileSkipsRewrite() throws {
     #expect(unchangedResult.indexedSubtitleEntries == 0)
     #expect(unchangedResult.skippedUnchangedSubtitleFiles == 1)
 
-    let searchResults = try SearchDatabase(path: fixture.databaseURL).search("Stable")
+    let searchResults = try SearchDatabase(path: fixture.databaseURL).searchPage("Stable", limit: 10).results
     #expect(searchResults.count == 1)
     #expect(searchResults[0].content == "Stable searchable text.")
 }
@@ -412,11 +416,11 @@ func sameSizeAndModificationDateIsTreatedAsUnchanged() throws {
     #expect(result.skippedUnchangedSubtitleFiles == 1)
     #expect(
         try SearchDatabase(path: fixture.databaseURL)
-            .search("AAAA").count == 1
+            .searchPage("AAAA", limit: 10).results.count == 1
     )
     #expect(
         try SearchDatabase(path: fixture.databaseURL)
-            .search("BBBB").isEmpty
+            .searchPage("BBBB", limit: 10).results.isEmpty
     )
     #expect(
         try sqliteRowID(
@@ -574,7 +578,7 @@ func presentationFailureKeepsPublishedSearchAndRetriesUnchangedIndex()
     )
     #expect(
         try SearchDatabase(path: fixture.databaseURL)
-            .search("Newly published searchable cue").count == 1
+            .searchPage("Newly published searchable cue", limit: 10).results.count == 1
     )
     var presentationFailed = false
     do {
@@ -914,10 +918,10 @@ func failedMultiFilePublicationRollsBackTheWholeLibraryIndex() throws {
     }
 
     let search = try SearchDatabase(path: fixture.databaseURL)
-    #expect(try search.search("Original first").count == 1)
-    #expect(try search.search("Original second").count == 1)
-    #expect(try search.search("Updated first").isEmpty)
-    #expect(try search.search("Updated second").isEmpty)
+    #expect(try search.searchPage("Original first", limit: 10).results.count == 1)
+    #expect(try search.searchPage("Original second", limit: 10).results.count == 1)
+    #expect(try search.searchPage("Updated first", limit: 10).results.isEmpty)
+    #expect(try search.searchPage("Updated second", limit: 10).results.isEmpty)
 }
 
 @Test
@@ -978,17 +982,17 @@ func malformedSubtitleKeepsItsLastIndexWhileOtherFilesPublish() throws {
     #expect(result.failedFiles.first?.path.hasSuffix("Episode.srt") == true)
     #expect(
         try SearchDatabase(path: fixture.databaseURL)
-            .search("Last successful")
+            .searchPage("Last successful", limit: 10).results
             .count == 1
     )
     #expect(
         try SearchDatabase(path: fixture.databaseURL)
-            .search("Updated other")
+            .searchPage("Updated other", limit: 10).results
             .count == 1
     )
     #expect(
         try SearchDatabase(path: fixture.databaseURL)
-            .search("Original other")
+            .searchPage("Original other", limit: 10).results
             .isEmpty
     )
 }
@@ -1033,9 +1037,9 @@ func unreadableSubtitleKeepsItsLastIndexWhileOtherFilesPublish() throws {
 
     #expect(result.indexedSubtitleFiles == 1)
     #expect(result.failedFiles.count == 1)
-    #expect(try search.search("Original unreadable").count == 1)
-    #expect(try search.search("Unreadable replacement").isEmpty)
-    #expect(try search.search("Updated readable").count == 1)
+    #expect(try search.searchPage("Original unreadable", limit: 10).results.count == 1)
+    #expect(try search.searchPage("Unreadable replacement", limit: 10).results.isEmpty)
+    #expect(try search.searchPage("Updated readable", limit: 10).results.count == 1)
 }
 
 @Test
@@ -1073,9 +1077,9 @@ func subtitleChangedDuringPreparationIsSkippedWithoutMixingFileStates() throws {
 
     #expect(result.indexedSubtitleFiles == 0)
     #expect(result.failedFiles.count == 1)
-    #expect(try search.search("Last consistent").count == 1)
-    #expect(try search.search("Prepared but stale").isEmpty)
-    #expect(try search.search("Changed during preparation").isEmpty)
+    #expect(try search.searchPage("Last consistent", limit: 10).results.count == 1)
+    #expect(try search.searchPage("Prepared but stale", limit: 10).results.isEmpty)
+    #expect(try search.searchPage("Changed during preparation", limit: 10).results.isEmpty)
 }
 
 @Test
@@ -1108,8 +1112,8 @@ func videoDirectoryFailureCancelsPublicationAndPreservesLastIndex() throws {
         try indexer.index(folder: fixture.root, into: database)
     }
     let search = try SearchDatabase(path: fixture.databaseURL)
-    #expect(try search.search("Last published video match").count == 1)
-    #expect(try search.search("Must not publish").isEmpty)
+    #expect(try search.searchPage("Last published video match", limit: 10).results.count == 1)
+    #expect(try search.searchPage("Must not publish", limit: 10).results.isEmpty)
 }
 
 @Test
@@ -1170,8 +1174,8 @@ func reversedSRTBlockIsSkippedWhileValidBlocksPublish() throws {
     let search = try SearchDatabase(path: fixture.databaseURL)
 
     #expect(result.indexedSubtitleFiles == 1)
-    #expect(try search.search("First Cue").count == 1)
-    #expect(try search.search("Second Cue").isEmpty)
+    #expect(try search.searchPage("First Cue", limit: 10).results.count == 1)
+    #expect(try search.searchPage("Second Cue", limit: 10).results.isEmpty)
 }
 
 @Test
@@ -1300,7 +1304,7 @@ func indexesASSFilesAsGroupedCueResults() throws {
     #expect(result.indexedSubtitleFiles == 1)
     #expect(result.indexedSubtitleEntries == 2)
 
-    let searchResults = try SearchDatabase(path: fixture.databaseURL).search("English")
+    let searchResults = try SearchDatabase(path: fixture.databaseURL).searchPage("English", limit: 10).results
     #expect(searchResults.count == 1)
     #expect(searchResults[0].subtitleFormat == .ass)
     #expect(searchResults[0].videoName == "Movie.mkv")
@@ -1308,7 +1312,7 @@ func indexesASSFilesAsGroupedCueResults() throws {
     #expect(searchResults[0].cueGroupLines == ["日本語ライン", "English line"])
     #expect(searchResults[0].startMilliseconds == 1_000)
 
-    let kanaResults = try SearchDatabase(path: fixture.databaseURL).search("ライン")
+    let kanaResults = try SearchDatabase(path: fixture.databaseURL).searchPage("ライン", limit: 10).results
     #expect(kanaResults.count == 1)
     #expect(kanaResults[0].subtitleFormat == .ass)
     #expect(kanaResults[0].cueLines == ["日本語ライン"])
@@ -1359,13 +1363,17 @@ func indexingASSStoresUsedStyleLanguageAnalysisOnly() throws {
     #expect(detections.first { $0.scopeKey == "CN" }?.languages == [.simplifiedChinese])
     #expect(detections.first { $0.scopeKey == "JP" }?.languages == [.japanese])
 
-    let storedEntries = try PlaybackSubtitleDatabase(path: fixture.databaseURL)
-        .entries(forSubtitleFile: indexedSubtitleURL)
-    let firstEntry = try #require(storedEntries.first)
-    let secondEntry = try #require(storedEntries.dropFirst().first)
+    let storedRecords = try PlaybackSubtitleDatabase(path: fixture.databaseURL)
+        .cueLineRecords(forSubtitleFile: indexedSubtitleURL)
+    var cueGroupIDs: [Int64] = []
+    for record in storedRecords where cueGroupIDs.last != record.cueGroupID {
+        cueGroupIDs.append(record.cueGroupID)
+    }
+    let firstCueGroupID = try #require(cueGroupIDs.first)
+    let secondCueGroupID = try #require(cueGroupIDs.dropFirst().first)
     let languagesByCueGroupID = try database.cueGroupLanguages(forSubtitleFile: indexedSubtitleURL)
-    #expect(languagesByCueGroupID[firstEntry.id] == [.japanese, .simplifiedChinese])
-    #expect(languagesByCueGroupID[secondEntry.id] == [.japanese])
+    #expect(languagesByCueGroupID[firstCueGroupID] == [.japanese, .simplifiedChinese])
+    #expect(languagesByCueGroupID[secondCueGroupID] == [.japanese])
 }
 
 @Test
@@ -1390,8 +1398,8 @@ func addingASSStylesDoesNotChangeUnmodifiedJapaneseCueIDs() throws {
     let indexer = SubtitleIndexer()
     _ = try indexer.index(folder: fixture.root, into: database)
     let search = try SearchDatabase(path: fixture.databaseURL)
-    let firstCueID = try #require(try search.search("ライブ").first?.entryID)
-    let secondCueID = try #require(try search.search("スタジオ").first?.entryID)
+    let firstCueID = try #require(try search.searchPage("ライブ", limit: 10).results.first?.entryID)
+    let secondCueID = try #require(try search.searchPage("スタジオ", limit: 10).results.first?.entryID)
 
     try """
     [Events]
@@ -1403,8 +1411,8 @@ func addingASSStylesDoesNotChangeUnmodifiedJapaneseCueIDs() throws {
     """.write(to: subtitleURL, atomically: false, encoding: .utf8)
     _ = try indexer.index(folder: fixture.root, into: database)
 
-    #expect(try search.search("ライブ").first?.entryID == firstCueID)
-    #expect(try search.search("スタジオ").first?.entryID == secondCueID)
+    #expect(try search.searchPage("ライブ", limit: 10).results.first?.entryID == firstCueID)
+    #expect(try search.searchPage("スタジオ", limit: 10).results.first?.entryID == secondCueID)
 }
 
 @Test
@@ -1434,8 +1442,8 @@ func ambiguousSameTimeSRTContentChangesReceiveNewCueIDs() throws {
     _ = try indexer.index(folder: fixture.root, into: database)
     let search = try SearchDatabase(path: fixture.databaseURL)
     let oldCueIDs = Set([
-        try #require(try search.search("First original").first?.entryID),
-        try #require(try search.search("Second original").first?.entryID)
+        try #require(try search.searchPage("First original", limit: 10).results.first?.entryID),
+        try #require(try search.searchPage("Second original", limit: 10).results.first?.entryID)
     ])
 
     try """
@@ -1451,8 +1459,8 @@ func ambiguousSameTimeSRTContentChangesReceiveNewCueIDs() throws {
     _ = try indexer.index(folder: fixture.root, into: database)
 
     let newCueIDs = Set([
-        try #require(try search.search("First replacement").first?.entryID),
-        try #require(try search.search("Second replacement").first?.entryID)
+        try #require(try search.searchPage("First replacement", limit: 10).results.first?.entryID),
+        try #require(try search.searchPage("Second replacement", limit: 10).results.first?.entryID)
     ])
     #expect(oldCueIDs.isDisjoint(with: newCueIDs))
 }
@@ -1479,7 +1487,7 @@ func inheritedTextChangeNoticeLastsForOneSuccessfulIndex() throws {
     let indexer = SubtitleIndexer()
     _ = try indexer.index(folder: fixture.root, into: database)
     let search = try SearchDatabase(path: fixture.databaseURL)
-    let originalCueID = try #require(try search.search("Previous").first?.entryID)
+    let originalCueID = try #require(try search.searchPage("Previous", limit: 10).results.first?.entryID)
 
     try """
     1
@@ -1489,7 +1497,7 @@ func inheritedTextChangeNoticeLastsForOneSuccessfulIndex() throws {
     """.write(to: subtitleURL, atomically: false, encoding: .utf8)
     _ = try indexer.index(folder: fixture.root, into: database)
 
-    #expect(try search.search("Current edited").first?.entryID == originalCueID)
+    #expect(try search.searchPage("Current edited", limit: 10).results.first?.entryID == originalCueID)
     #expect(
         try queryString(
             at: fixture.databaseURL,
@@ -1833,8 +1841,8 @@ func referencedCueTombstoneSurvivesMissingResourcesAndReturningFiles() throws {
             == subtitleFile.resolvingSymlinksInPath()
     )
     #expect(try database.subtitleFiles().isEmpty)
-    #expect(try SearchDatabase(path: fixture.databaseURL).search("Persisted").isEmpty)
-    #expect(try SearchDatabase(path: fixture.databaseURL).search("Unreferenced").isEmpty)
+    #expect(try SearchDatabase(path: fixture.databaseURL).searchPage("Persisted", limit: 10).results.isEmpty)
+    #expect(try SearchDatabase(path: fixture.databaseURL).searchPage("Unreferenced", limit: 10).results.isEmpty)
     #expect(try libraryDatabase.libraryPresentation(under: [fixture.root]).isEmpty)
     #expect(try libraryDatabase.recentLibraryWatching(under: [fixture.root]).isEmpty)
     // Both the video and the unpaired subtitle left the current scan result.
@@ -1873,7 +1881,7 @@ func referencedCueTombstoneSurvivesMissingResourcesAndReturningFiles() throws {
     #expect(try excerptDatabase.excerpt(id: saved.id)?.isValid == true)
     #expect(try excerptDatabase.cueID(forExcerptID: saved.id) == originalCueID)
     #expect(try sqliteRowCount(in: "cue_tombstones", databaseURL: fixture.databaseURL) == 0)
-    #expect(try SearchDatabase(path: fixture.databaseURL).search("Unreferenced").count == 1)
+    #expect(try SearchDatabase(path: fixture.databaseURL).searchPage("Unreferenced", limit: 10).results.count == 1)
 
     try FileManager.default.removeItem(at: subtitleFile)
     _ = try indexer.index(folder: fixture.root, into: database)
@@ -2041,7 +2049,7 @@ func reindexingClearedSRTOrHeaderOnlyASSRemovesSubtitleWithoutFailure() throws {
     let indexer = SubtitleIndexer()
     _ = try indexer.index(folder: fixture.root, into: database)
     #expect(try database.subtitleFiles().count == 2)
-    #expect(try SearchDatabase(path: fixture.databaseURL).search("before clearing").count == 2)
+    #expect(try SearchDatabase(path: fixture.databaseURL).searchPage("before clearing", limit: 10).results.count == 2)
 
     // Clear Episode1.srt to UTF-8 BOM only (like blank.srt) and Episode2.ass to headers only.
     try Data([0xEF, 0xBB, 0xBF]).write(to: srtURL, options: .atomic)
@@ -2064,7 +2072,7 @@ func reindexingClearedSRTOrHeaderOnlyASSRemovesSubtitleWithoutFailure() throws {
     #expect(result.skippedUnreadableSubtitle == 0)
     #expect(result.failedFiles.isEmpty)
     #expect(try database.subtitleFiles().isEmpty)
-    #expect(try SearchDatabase(path: fixture.databaseURL).search("before clearing").isEmpty)
+    #expect(try SearchDatabase(path: fixture.databaseURL).searchPage("before clearing", limit: 10).results.isEmpty)
 }
 
 @Test
@@ -2130,9 +2138,9 @@ func clearingOneSubtitleOfMultiSubtitleEpisodePreservesSharedVideoAndWatchState(
     #expect(remainingFiles.allSatisfy { $0.videoPath != nil })
 
     let searchDatabase = try SearchDatabase(path: fixture.databaseURL)
-    #expect(try searchDatabase.search("Temporary blank track").isEmpty)
-    #expect(try searchDatabase.search("简体中文台词保留").count == 1)
-    #expect(try searchDatabase.search("日本語の台詞").count == 1)
+    #expect(try searchDatabase.searchPage("Temporary blank track", limit: 10).results.isEmpty)
+    #expect(try searchDatabase.searchPage("简体中文台词保留", limit: 10).results.count == 1)
+    #expect(try searchDatabase.searchPage("日本語の台詞", limit: 10).results.count == 1)
 
     let folders = try libraryDatabase.libraryPresentation(under: [fixture.root])
     #expect(folders.first?.videos.count == 1)

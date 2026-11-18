@@ -132,7 +132,12 @@ func folderRenameKeepsTheDefaultSubtitle() throws {
     let chinese = try #require(
         try library.videoSubtitles(forVideoFile: oldVideo)?.subtitles.first { $0.subtitlePath.hasSuffix("/EP01.zh.srt") }
     )
-    try library.setDefaultSubtitleFileID(chinese.subtitleFileID, forVideoFile: oldVideo)
+    let statement = try fixture.database.database.prepare(
+        "UPDATE video_files SET default_subtitle_file_id = ? WHERE path = ?;"
+    )
+    try statement.bind(chinese.subtitleFileID, at: 1)
+    try statement.bind(oldVideo.mediaPath, at: 2)
+    try statement.run()
 
     let renamer = LibraryRenamer(database: fixture.database)
     try renamer.perform(try renamer.checkConflicts(.folder(path: fixture.show.path, newName: "Show Renamed")))
@@ -390,7 +395,7 @@ func renamingLocalSubfolderToComposedKanaNormalizesPathAndAllowsSubsequentRename
     #expect(detail.videoCount == 2)
     #expect(detail.addedAt != nil)
 
-    try fixture.database.reconcileIndexedContent(activeFolders: [])
+    _ = try fixture.database.removeIndexedFolder(fixture.root)
     #expect(try fixture.database.subtitleFiles().isEmpty)
 }
 
@@ -431,11 +436,19 @@ func fileGroupAndFolderRenamePreserveHDRMetadata() throws {
     let renamer = LibraryRenamer(database: fixture.database)
     try renamer.perform(try renamer.checkConflicts(.fileGroup(videoPath: oldVideo, newBaseName: "EP09")))
     let renamedEpisodePath = oldVideo.replacingOccurrences(of: "EP01.mkv", with: "EP09.mkv")
-    #expect(try library.fileDetailVideoInfo(for: renamedEpisodePath)?.hdrMetadata == expectedHDR)
+    let renamedVideoInfo = try library.fileDetailPairedItems(forVideoPath: renamedEpisodePath).compactMap {
+        if case .video(let info) = $0 { return info }
+        return nil
+    }.first
+    #expect(renamedVideoInfo?.hdrMetadata == expectedHDR)
 
     let folderPlan = try renamer.checkConflicts(.folder(path: fixture.show.path, newName: "Show HDR"))
     try renamer.perform(folderPlan)
     let movedEpisodePath = renamedEpisodePath.replacingOccurrences(of: "/Show/", with: "/Show HDR/")
-    #expect(try library.fileDetailVideoInfo(for: movedEpisodePath)?.hdrMetadata == expectedHDR)
+    let movedVideoInfo = try library.fileDetailPairedItems(forVideoPath: movedEpisodePath).compactMap {
+        if case .video(let info) = $0 { return info }
+        return nil
+    }.first
+    #expect(movedVideoInfo?.hdrMetadata == expectedHDR)
 }
 

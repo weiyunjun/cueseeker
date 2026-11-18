@@ -700,7 +700,9 @@ func validatesAndSlicesRemoteCachedSubtitlesReadOnlyAndHandlesCacheMissOrSizeMis
             encodingName: decoded.encodingName
         )
 
-        _ = try fixture.indexingDatabase.addSearchPath(folderURL)
+        _ = try fixture.indexingDatabase.database.withImmediateTransaction {
+            try fixture.indexingDatabase.bindSearchPathInCurrentTransaction(folderURL)
+        }
         _ = try fixture.indexingDatabase.publishLibraryIndex(
             PreparedLibraryIndex(
                 folder: folderURL,

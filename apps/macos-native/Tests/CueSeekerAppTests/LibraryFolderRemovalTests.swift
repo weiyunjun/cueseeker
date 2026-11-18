@@ -106,7 +106,9 @@ func libraryFolderRemovalExecutorCommitsTargetedDatabaseDeletion() async throws 
 
     try DatabaseBootstrap.prepare(at: fixture.databaseURL)
     let database = try IndexingDatabase(path: fixture.databaseURL)
-    _ = try database.addSearchPath(fixture.folder)
+    _ = try database.database.withImmediateTransaction {
+        try database.bindSearchPathInCurrentTransaction(fixture.folder)
+    }
     try database.replaceEntries(
         subtitleFile: fixture.folder.appendingPathComponent("Episode.srt"),
         videoFile: fixture.folder.appendingPathComponent("Episode.mkv"),
@@ -134,7 +136,7 @@ func libraryFolderRemovalExecutorCommitsTargetedDatabaseDeletion() async throws 
     #expect(app.indexing.folderRemovalStatus == .idle)
     #expect(app.indexing.removedFolderNotice == fixture.folder)
     #expect(app.indexing.selectedFolders.isEmpty)
-    #expect(try app.search.database?.search("Actual").isEmpty == true)
+    #expect(try app.search.database?.searchPage("Actual", limit: 10).results.isEmpty == true)
 }
 
 @MainActor
@@ -145,7 +147,9 @@ func libraryFolderRemovalKeepsUnavailableExcerptAndClearsCanonicalCueContent() a
 
     try DatabaseBootstrap.prepare(at: fixture.databaseURL)
     let database = try IndexingDatabase(path: fixture.databaseURL)
-    _ = try database.addSearchPath(fixture.folder)
+    _ = try database.database.withImmediateTransaction {
+        try database.bindSearchPathInCurrentTransaction(fixture.folder)
+    }
     let subtitleFile = fixture.folder.appendingPathComponent("Saved Episode.srt")
     let videoFile = fixture.folder.appendingPathComponent("Saved Episode.mkv")
     try database.replaceEntries(
@@ -327,7 +331,9 @@ func indexedCueMutationFailureRecoveryReloadsPrunedResidentSearch() async throws
 
     try DatabaseBootstrap.prepare(at: fixture.databaseURL)
     let database = try IndexingDatabase(path: fixture.databaseURL)
-    _ = try database.addSearchPath(fixture.folder)
+    _ = try database.database.withImmediateTransaction {
+        try database.bindSearchPathInCurrentTransaction(fixture.folder)
+    }
     try database.replaceEntries(
         subtitleFile: fixture.folder.appendingPathComponent("Episode.srt"),
         videoFile: fixture.folder.appendingPathComponent("Episode.mkv"),
@@ -447,7 +453,9 @@ func libraryFolderRemovalPreservesSearchStoreResultsAndCueContent() async throws
 
     try DatabaseBootstrap.prepare(at: fixture.databaseURL)
     let database = try IndexingDatabase(path: fixture.databaseURL)
-    _ = try database.addSearchPath(fixture.folder)
+    _ = try database.database.withImmediateTransaction {
+        try database.bindSearchPathInCurrentTransaction(fixture.folder)
+    }
     let subtitleFile = fixture.folder.appendingPathComponent("Search Preserved Episode.srt")
     let videoFile = fixture.folder.appendingPathComponent("Search Preserved Episode.mkv")
     try database.replaceEntries(

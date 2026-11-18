@@ -702,23 +702,27 @@ struct FTPNFSSupportTests {
         let indexingDatabase = try IndexingDatabase(path: databaseURL)
         let subtitleIndexer = SubtitleIndexer(ftpClient: ftpClient, nfsClient: nfsClient)
 
-        let ftpLibID = try indexingDatabase.addSearchPath(ftpRootURL)
+        let ftpLibID = try indexingDatabase.database.withImmediateTransaction {
+            try indexingDatabase.bindSearchPathInCurrentTransaction(ftpRootURL)
+        }
         let ftpResult = try subtitleIndexer.index(folder: ftpRootURL, into: indexingDatabase)
         try LibraryDatabase(path: databaseURL).refreshPresentationAfterIndexedContentChange(libraryID: ftpLibID)
         #expect(ftpResult.indexedSubtitleFiles == 1)
         #expect(ftpResult.indexedSubtitleEntries == 1)
 
-        let nfsLibID = try indexingDatabase.addSearchPath(nfsRootURL)
+        let nfsLibID = try indexingDatabase.database.withImmediateTransaction {
+            try indexingDatabase.bindSearchPathInCurrentTransaction(nfsRootURL)
+        }
         let nfsResult = try subtitleIndexer.index(folder: nfsRootURL, into: indexingDatabase)
         try LibraryDatabase(path: databaseURL).refreshPresentationAfterIndexedContentChange(libraryID: nfsLibID)
         #expect(nfsResult.indexedSubtitleFiles == 1)
         #expect(nfsResult.indexedSubtitleEntries == 1)
 
         // Search verification
-        let ftpSearch = try SearchDatabase(path: databaseURL).search("FTP indexed")
+        let ftpSearch = try SearchDatabase(path: databaseURL).searchPage("FTP indexed", limit: 10).results
         #expect(ftpSearch.first?.videoPath == "ftp://nas.local:2121/Media/动漫/NieR:Automata/Episode 01.mkv")
 
-        let nfsSearch = try SearchDatabase(path: databaseURL).search("NFS indexed")
+        let nfsSearch = try SearchDatabase(path: databaseURL).searchPage("NFS indexed", limit: 10).results
         #expect(nfsSearch.first?.videoPath == "nfs://192.168.1.100/volume1/video/动漫/Frieren/Episode 01.mkv")
 
         // Verify loopback HTTP Range server for FTP & NFS video streaming uses a single continuous stream

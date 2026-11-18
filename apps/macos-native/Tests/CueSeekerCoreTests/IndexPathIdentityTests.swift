@@ -74,7 +74,7 @@ func removedLibraryCanBeAddedAgainAtTheSamePath() throws {
 
     let second = try indexer.index(folder: fixture.root, into: database)
     #expect(second.indexedSubtitleFiles == 1)
-    #expect(try SearchDatabase(path: fixture.databaseURL).search("Findable").count == 1)
+    #expect(try SearchDatabase(path: fixture.databaseURL).searchPage("Findable", limit: 10).results.count == 1)
 }
 
 /// A returning folder and video at the exact same path restore manual covers,
@@ -115,7 +115,12 @@ func returningFolderRestoresCoverWatchStateAndProgressWithoutRestoringRecent() t
         forVideoFile: episode.video,
         displayCoverPath: "/Covers/episode1-manual.jpg"
     )
-    try libraryDatabase.setDefaultAudioTrackIndex(2, forVideoFile: episode.video)
+    let defaultTrackStatement = try database.database.prepare(
+        "UPDATE video_files SET default_audio_track_index = ? WHERE path = ?;"
+    )
+    try defaultTrackStatement.bind(2, at: 1)
+    try defaultTrackStatement.bind(episode.video.mediaPath, at: 2)
+    try defaultTrackStatement.run()
     try libraryDatabase.upsertLibraryPlaybackHistory(
         videoFile: episode.video,
         positionMilliseconds: 42_000,
@@ -180,14 +185,13 @@ func returningFolderRestoresCoverWatchStateAndProgressWithoutRestoringRecent() t
     #expect(restoredHistory.updatedAt.isEmpty)
     #expect(try libraryDatabase.recentLibraryWatching(under: [fixture.root]).isEmpty)
 
-    let folderPresentation = try #require(
-        try libraryDatabase.completeLibraryPresentation(under: [fixture.root]).first
+    let folderDetail = try #require(
+        try libraryDatabase.completeLibraryFolderDetail(folderPath: folder.mediaPath)
     )
-    #expect(folderPresentation.lastWatchedEpisodeNumber == nil)
-    #expect(folderPresentation.lastWatchedVideoPath == nil)
-    #expect(folderPresentation.videos.first?.positionMilliseconds == 42_000)
-    #expect(folderPresentation.videos.first?.completedAt != nil)
-    #expect(folderPresentation.videos.first?.historyUpdatedAt == nil)
+    #expect(folderDetail.recentWatchingPresentation(includesNeverPlayed: false) == nil)
+    #expect(folderDetail.videos.first?.positionMilliseconds == 42_000)
+    #expect(folderDetail.videos.first?.completedAt != nil)
+    #expect(folderDetail.videos.first?.historyUpdatedAt == nil)
 }
 
 /// Replacing a matched video with a different format (e.g. .mov -> .mkv) must
@@ -339,7 +343,15 @@ func shorterNewVideoDurationResetsProgressAndWatchStateForBothDirectReplacementA
     // Case A: Direct same-path replacement of Episode1 with a 10:00 (600s) video.
     try Data([0x09, 0x08, 0x07]).write(to: ep1.video)
     _ = try indexer.index(folder: fixture.root, into: database)
-    try libraryDatabase.updateVideoDuration(videoFile: ep1.video, duration: 600)
+    try libraryDatabase.updateVideoMetadata(
+        videoFile: ep1.video,
+        duration: 600,
+        videoWidth: nil,
+        videoHeight: nil,
+        frameRate: nil,
+        videoCodec: nil,
+        audioTracks: []
+    )
 
     #expect(try libraryDatabase.libraryPlaybackHistory(forVideoFile: ep1.video) == nil)
 
@@ -426,7 +438,10 @@ func resurrectingVideoAndCueDoesNotAlterExistingFolderOrExcerptListResumeOrder()
 
     // Folder Resume and Recent watching fall back to Episode 1; Excerpt List permanently clears target cue while keeping played timestamp.
     #expect(try libraryDatabase.recentLibraryWatching(under: [fixture.root]).map(\.videoPath) == [ep1.video.mediaPath])
-    #expect(try libraryDatabase.completeLibraryPresentation(under: [fixture.root]).first?.lastWatchedEpisodeNumber == 1)
+    let folderDetailDuringTombstone = try #require(
+        try libraryDatabase.completeLibraryFolderDetail(folderPath: ep1.video.deletingLastPathComponent().mediaPath)
+    )
+    #expect(folderDetailDuringTombstone.recentWatchingPresentation(includesNeverPlayed: false)?.episodeNumber == 1)
     let summaryDuringTombstone = try #require(try excerptDatabase.recentExcerptListSummaries().first)
     #expect(summaryDuringTombstone.resumeExcerpt == nil)
     #expect(summaryDuringTombstone.resumePosition == nil)
@@ -443,7 +458,10 @@ func resurrectingVideoAndCueDoesNotAlterExistingFolderOrExcerptListResumeOrder()
 
     #expect(try libraryDatabase.libraryPlaybackHistory(forVideoFile: ep2.video)?.positionMilliseconds == 90_000)
     #expect(try libraryDatabase.recentLibraryWatching(under: [fixture.root]).map(\.videoPath) == [ep1.video.mediaPath])
-    #expect(try libraryDatabase.completeLibraryPresentation(under: [fixture.root]).first?.lastWatchedEpisodeNumber == 1)
+    let folderDetailAfterResurrection = try #require(
+        try libraryDatabase.completeLibraryFolderDetail(folderPath: ep1.video.deletingLastPathComponent().mediaPath)
+    )
+    #expect(folderDetailAfterResurrection.recentWatchingPresentation(includesNeverPlayed: false)?.episodeNumber == 1)
 
     let restoredExcerpt2 = try #require(try excerptDatabase.excerpt(id: saved2.id))
     #expect(restoredExcerpt2.isValid)
@@ -471,7 +489,7 @@ func failedScanKeepsThePreviousIndex() throws {
     #expect(throws: (any Error).self) {
         _ = try indexer.index(folder: missingRoot, into: database)
     }
-    #expect(try SearchDatabase(path: fixture.databaseURL).search("Findable").count == 1)
+    #expect(try SearchDatabase(path: fixture.databaseURL).searchPage("Findable", limit: 10).results.count == 1)
 }
 
 /// Same path and file name always keep the permanent IDs, and size plus
@@ -519,8 +537,8 @@ func samePathKeepsPermanentIDsAcrossContentChange() throws {
     let result = try indexer.index(folder: fixture.root, into: database)
 
     #expect(result.indexedSubtitleFiles == 1)
-    #expect(try SearchDatabase(path: fixture.databaseURL).search("Rewritten").count == 1)
-    #expect(try SearchDatabase(path: fixture.databaseURL).search("Original").isEmpty)
+    #expect(try SearchDatabase(path: fixture.databaseURL).searchPage("Rewritten", limit: 10).results.count == 1)
+    #expect(try SearchDatabase(path: fixture.databaseURL).searchPage("Original", limit: 10).results.isEmpty)
     #expect(
         try sqliteRowID(
             table: "subtitle_files",

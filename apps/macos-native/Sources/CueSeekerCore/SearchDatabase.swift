@@ -31,21 +31,6 @@ public final class SearchDatabase: @unchecked Sendable {
         try CueFacetCountCache.load(from: database)
     }
 
-    public func cueOccurrenceCount(
-        for query: String,
-        under folders: [URL]? = nil
-    ) throws -> Int {
-        let trimmedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedQuery.isEmpty else {
-            return 0
-        }
-
-        return try searchResultCount(
-            trimmedQuery,
-            under: folders
-        )
-    }
-
     public func searchResultCount(
         _ query: String,
         under folders: [URL]? = nil,
@@ -141,32 +126,6 @@ public final class SearchDatabase: @unchecked Sendable {
             }
         }
         return bindIndex
-    }
-
-    public func search(
-        _ query: String,
-        limit: Int = 50,
-        offset: Int = 0,
-        under folders: [URL]? = nil,
-        inSubtitlePath subtitlePath: String? = nil,
-        languageFilter: SubtitleSearchLanguageFilter = .all,
-        watchStateFilter: SubtitleSearchWatchStateFilter = .all,
-        filterSet: SubtitleSearchFilterSet = SubtitleSearchFilterSet(),
-        facetFilter: CueFacetFilter = CueFacetFilter(),
-        sortOrder: SearchSortOrder = .default
-    ) throws -> [SubtitleSearchResult] {
-        try searchPage(
-            query,
-            limit: limit,
-            offset: offset,
-            under: folders,
-            inSubtitlePath: subtitlePath,
-            languageFilter: languageFilter,
-            watchStateFilter: watchStateFilter,
-            filterSet: filterSet,
-            facetFilter: facetFilter,
-            sortOrder: sortOrder
-        ).results
     }
 
     public func searchPage(

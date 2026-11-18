@@ -289,31 +289,6 @@ public final class LibraryCoverDatabase: @unchecked Sendable {
         try statement.run()
     }
 
-    public func libraryFolderCover(folderPath: String) throws -> LibraryFolderCover? {
-        let folderID = try libraryFolderID(forPath: folderPath)
-        let statement = try database.prepare(
-            """
-            SELECT folder_path, cover_path, source_video_file_id, generated_at
-            FROM folder_covers
-            WHERE folder_id = ?
-               OR (folder_id IS NULL AND folder_path = ?)
-            ORDER BY CASE WHEN folder_id IS NULL THEN 1 ELSE 0 END
-            LIMIT 1;
-            """
-        )
-        try bind(folderID, to: statement, at: 1)
-        try statement.bind(folderPath, at: 2)
-        guard try statement.step() else {
-            return nil
-        }
-        return LibraryFolderCover(
-            folderPath: statement.stringColumn(0),
-            masterCoverPath: statement.stringColumn(1),
-            sourceVideoFileID: statement.int64Column(2),
-            generatedAt: statement.stringColumn(3)
-        )
-    }
-
     public func upsertLibraryFolderCover(
         folderPath: String,
         masterCoverPath: String,

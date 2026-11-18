@@ -415,7 +415,9 @@ struct SMBSupportTests {
 
         try DatabaseBootstrap.prepare(at: databaseURL)
         let indexingDatabase = try IndexingDatabase(path: databaseURL)
-        let libraryID = try indexingDatabase.addSearchPath(rootURL)
+        let libraryID = try indexingDatabase.database.withImmediateTransaction {
+            try indexingDatabase.bindSearchPathInCurrentTransaction(rootURL)
+        }
         let result = try SubtitleIndexer(smbClient: smbClient).index(folder: rootURL, into: indexingDatabase)
         try LibraryDatabase(path: databaseURL).refreshPresentationAfterIndexedContentChange(
             libraryID: libraryID
@@ -431,7 +433,7 @@ struct SMBSupportTests {
         let cachedFile = WebDAVSubtitleCache.shared.cachedFileURL(for: expectedSubtitleURL)
         #expect(FileManager.default.fileExists(atPath: cachedFile.path))
 
-        let searchResults = try SearchDatabase(path: databaseURL).search("designed")
+        let searchResults = try SearchDatabase(path: databaseURL).searchPage("designed", limit: 10).results
         #expect(searchResults.count == 1)
         #expect(
             searchResults.first?.videoPath
@@ -461,7 +463,7 @@ struct SMBSupportTests {
         let updatedConfig = try #require(SMBConfigurationStore.shared.config(for: renamedRootURL))
         #expect(updatedConfig.name == "NieR Automata Ver1.1a")
 
-        let postRenameResults = try SearchDatabase(path: databaseURL).search("designed")
+        let postRenameResults = try SearchDatabase(path: databaseURL).searchPage("designed", limit: 10).results
         #expect(postRenameResults.first?.videoPath == "smb://nas.local/Media/动漫/NieR Automata Ver1.1a/Episode 01.mkv")
     }
 }

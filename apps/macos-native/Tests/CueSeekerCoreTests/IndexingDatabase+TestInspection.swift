@@ -1,6 +1,20 @@
 import Foundation
 @testable import CueSeekerCore
 
+public struct StoredSubtitleLanguageDetection: Equatable, Sendable {
+    public let subtitlePath: String
+    public let scope: SubtitleLanguageDetectionScope
+    public let scopeKey: String?
+    public let algorithmVersion: Int
+    public let confidence: Double
+    public let confidenceBand: SubtitleLanguageConfidenceBand
+    public let segmentCount: Int
+    public let effectiveCharacterCount: Int
+    public let languages: Set<SubtitleLanguageCode>
+    public let distribution: [SubtitleLanguageDistribution]
+    public let detectedAt: String
+}
+
 extension IndexingDatabase {
     public func languageDetections(
         forSubtitleFile subtitleFile: URL

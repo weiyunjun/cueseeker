@@ -1,31 +1,5 @@
 import Foundation
 
-public struct PlaybackSubtitleEntry: Equatable, Sendable {
-    public let id: Int64
-    public let subtitlePath: String
-    public let subtitleFormat: SubtitleFormat
-    public let videoPath: String
-    public let videoName: String
-    public let sequenceNumber: Int?
-    public let startTimecode: String
-    public let endTimecode: String
-    public let startMilliseconds: Int
-    public let endMilliseconds: Int
-    public let content: String
-}
-
-public struct PlaybackSubtitleEntryIndexItem: Equatable, Sendable {
-    public let id: Int64
-    public let startMilliseconds: Int
-    public let endMilliseconds: Int
-
-    public init(id: Int64, startMilliseconds: Int, endMilliseconds: Int) {
-        self.id = id
-        self.startMilliseconds = startMilliseconds
-        self.endMilliseconds = endMilliseconds
-    }
-}
-
 public struct SubtitleCueTiming: Equatable, Sendable {
     public let startMilliseconds: Int
     public let endMilliseconds: Int
@@ -175,20 +149,6 @@ public struct SubtitleFileMetadata: Equatable, Sendable {
 public enum SubtitleLanguageDetectionScope: String, Equatable, Sendable {
     case file
     case style
-}
-
-public struct StoredSubtitleLanguageDetection: Equatable, Sendable {
-    public let subtitlePath: String
-    public let scope: SubtitleLanguageDetectionScope
-    public let scopeKey: String?
-    public let algorithmVersion: Int
-    public let confidence: Double
-    public let confidenceBand: SubtitleLanguageConfidenceBand
-    public let segmentCount: Int
-    public let effectiveCharacterCount: Int
-    public let languages: Set<SubtitleLanguageCode>
-    public let distribution: [SubtitleLanguageDistribution]
-    public let detectedAt: String
 }
 
 public struct ASSFontReference: Equatable, Sendable {

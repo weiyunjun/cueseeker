@@ -234,7 +234,7 @@ func savingCueWhenZeroListsExistShowsOnlyNewListAndSavesIntoCreatedList() async 
             )
         ]
     )
-    let cue = try #require(try SearchDatabase(path: databaseURL).search("First").first)
+    let cue = try #require(try SearchDatabase(path: databaseURL).searchPage("First", limit: 10).results.first)
 
     app.reloadExcerptListOverview()
     try await waitForExcerptListEditorTasks(app)

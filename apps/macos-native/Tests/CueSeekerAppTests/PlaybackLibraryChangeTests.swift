@@ -42,7 +42,8 @@ func previousAndNextFromASearchResultTheLibraryDroppedGoToTheFirstResultStillInI
             try indexLibraryChangeVideo(name, in: database)
         }
         let results = try SearchDatabase(path: database.path)
-            .search("placeholder")
+            .searchPage("placeholder", limit: 100)
+            .results
             .sorted { $0.videoPath < $1.videoPath }
         #expect(results.map(\.videoName) == ["A.mkv", "B.mkv", "C.mkv"])
         app.search.replaceResultState(
@@ -109,7 +110,8 @@ func aPlaylistShownThroughADatabaseChangeDropsWhatLeftOnlyOnceTheOverlayCloses()
             try indexLibraryChangeVideo(name, in: database)
         }
         let results = try SearchDatabase(path: database.path)
-            .search("placeholder")
+            .searchPage("placeholder", limit: 100)
+            .results
             .sorted { $0.videoPath < $1.videoPath }
         app.search.replaceResultState(
             results: results,
@@ -241,7 +243,15 @@ func nextFromALibraryVideoTheLibraryDroppedGoesToTheFirstVideoOfItsFolder() asyn
         app.activePlaybackSource = .library(videoPath: videoB.videoPath)
 
         // B leaves the library with its only subtitle and plays on.
-        try database.removeStaleEntries(under: media, keeping: ["/Media/A.srt"])
+        _ = try database.publishLibraryIndex(
+            PreparedLibraryIndex(
+                folder: media,
+                changedFiles: [],
+                bindingRefreshes: [],
+                missingVideoSubtitleFiles: [],
+                keptSubtitlePaths: ["/Media/A.srt"]
+            )
+        )
         try LibraryDatabase(path: database.path)
             .refreshPresentationAfterIndexedContentChange()
         app.reconcilePlaybackAfterIndexedContentChange()
@@ -255,7 +265,15 @@ func nextFromALibraryVideoTheLibraryDroppedGoesToTheFirstVideoOfItsFolder() asyn
         #expect(!app.currentPlaybackItemLeftLibrary)
 
         // A leaves too: there is no video left in the folder.
-        try database.removeStaleEntries(under: media, keeping: [])
+        _ = try database.publishLibraryIndex(
+            PreparedLibraryIndex(
+                folder: media,
+                changedFiles: [],
+                bindingRefreshes: [],
+                missingVideoSubtitleFiles: [],
+                keptSubtitlePaths: []
+            )
+        )
         try LibraryDatabase(path: database.path)
             .refreshPresentationAfterIndexedContentChange()
         app.reconcilePlaybackAfterIndexedContentChange()
@@ -280,9 +298,14 @@ func theOverlayOpensOnASubtitleTheLibraryDroppedAndStillOffersThePlaylist() asyn
 
         // A leaves the library with its subtitle; B stays.
         app.holdPlaybackBeforeIndexedContentChange()
-        try database.removeStaleEntries(
-            under: URL(fileURLWithPath: "/Media"),
-            keeping: ["/Media/B.srt"]
+        _ = try database.publishLibraryIndex(
+            PreparedLibraryIndex(
+                folder: URL(fileURLWithPath: "/Media"),
+                changedFiles: [],
+                bindingRefreshes: [],
+                missingVideoSubtitleFiles: [],
+                keptSubtitlePaths: ["/Media/B.srt"]
+            )
         )
         app.reconcilePlaybackAfterIndexedContentChange()
         #expect(app.currentPlaybackItemLeftLibrary)
@@ -321,9 +344,14 @@ func anOpenOverlayKeepsItsPlaylistAndRefusesWhatLeftTheLibrary() async throws {
 
         // B leaves the library while the overlay shows it.
         app.holdPlaybackBeforeIndexedContentChange()
-        try database.removeStaleEntries(
-            under: URL(fileURLWithPath: "/Media"),
-            keeping: ["/Media/A.srt"]
+        _ = try database.publishLibraryIndex(
+            PreparedLibraryIndex(
+                folder: URL(fileURLWithPath: "/Media"),
+                changedFiles: [],
+                bindingRefreshes: [],
+                missingVideoSubtitleFiles: [],
+                keptSubtitlePaths: ["/Media/A.srt"]
+            )
         )
         app.reconcilePlaybackAfterIndexedContentChange()
 
@@ -371,9 +399,14 @@ func openingInvalidSearchResultEntersPlaybackWithStoppedPlayerAndNotInLibraryErr
         app.ensurePlayerInitialized()
         let results = try playLibraryChangeSearch(["A", "B"], selecting: 0, app: app, database: database)
         // B leaves the library
-        try database.removeStaleEntries(
-            under: URL(fileURLWithPath: "/Media"),
-            keeping: ["/Media/A.srt"]
+        _ = try database.publishLibraryIndex(
+            PreparedLibraryIndex(
+                folder: URL(fileURLWithPath: "/Media"),
+                changedFiles: [],
+                bindingRefreshes: [],
+                missingVideoSubtitleFiles: [],
+                keptSubtitlePaths: ["/Media/A.srt"]
+            )
         )
 
         // Try to open B directly (which is now invalid / out of library)
@@ -440,9 +473,14 @@ func libraryOverlayOpenedAfterFolderLeavesDatabaseShowsPlaylistEmptyHintAndDoesN
         app.playback.playbackStatus = .paused
 
         app.holdPlaybackBeforeIndexedContentChange()
-        try database.removeStaleEntries(
-            under: URL(fileURLWithPath: "/Media"),
-            keeping: []
+        _ = try database.publishLibraryIndex(
+            PreparedLibraryIndex(
+                folder: URL(fileURLWithPath: "/Media"),
+                changedFiles: [],
+                bindingRefreshes: [],
+                missingVideoSubtitleFiles: [],
+                keptSubtitlePaths: []
+            )
         )
         app.reconcilePlaybackAfterIndexedContentChange()
         app.removeCompleteLibraryPresentation(under: URL(fileURLWithPath: "/Media"))
@@ -510,9 +548,14 @@ func commandPanelSearchResultsKeepTheirRowsAndRefuseWhatLeftTheLibrary() async t
 
         // B leaves the library; the search behind the page moves on.
         app.holdPlaybackBeforeIndexedContentChange()
-        try database.removeStaleEntries(
-            under: URL(fileURLWithPath: "/Media"),
-            keeping: ["/Media/A.srt"]
+        _ = try database.publishLibraryIndex(
+            PreparedLibraryIndex(
+                folder: URL(fileURLWithPath: "/Media"),
+                changedFiles: [],
+                bindingRefreshes: [],
+                missingVideoSubtitleFiles: [],
+                keptSubtitlePaths: ["/Media/A.srt"]
+            )
         )
         app.reconcilePlaybackAfterIndexedContentChange()
         app.search.replaceResultState(
@@ -561,9 +604,14 @@ func aRecentExcerptListWithNothingLeftInTheLibrarySaysSoAndStaysOpen() async thr
         app.excerpt.installRecentListSummaries(
             try excerptDatabase.recentExcerptListSummaries()
         )
-        try database.removeStaleEntries(
-            under: URL(fileURLWithPath: "/Media"),
-            keeping: ["/Media/B.srt"]
+        _ = try database.publishLibraryIndex(
+            PreparedLibraryIndex(
+                folder: URL(fileURLWithPath: "/Media"),
+                changedFiles: [],
+                bindingRefreshes: [],
+                missingVideoSubtitleFiles: [],
+                keptSubtitlePaths: ["/Media/B.srt"]
+            )
         )
         let summariesAfterRemoval = try excerptDatabase.recentExcerptListSummaries()
         #expect(summariesAfterRemoval.map(\.id) == [list.id])
@@ -616,7 +664,15 @@ func exitingPlaybackOfVideoThatLeftLibraryDoesNotSaveHistoryOrPolluteDatabase() 
         await Task.yield()
 
         // Video leaves the library while playing.
-        try database.removeStaleEntries(under: media, keeping: [])
+        _ = try database.publishLibraryIndex(
+            PreparedLibraryIndex(
+                folder: media,
+                changedFiles: [],
+                bindingRefreshes: [],
+                missingVideoSubtitleFiles: [],
+                keptSubtitlePaths: []
+            )
+        )
         try LibraryDatabase(path: database.path)
             .refreshPresentationAfterIndexedContentChange()
         app.reconcilePlaybackAfterIndexedContentChange()
@@ -683,7 +739,8 @@ private func playLibraryChangeSearch(
         try indexLibraryChangeVideo(name, in: database)
     }
     let results = try SearchDatabase(path: database.path)
-        .search("placeholder")
+        .searchPage("placeholder", limit: 100)
+        .results
         .sorted { $0.videoPath < $1.videoPath }
     app.search.replaceResultState(
         results: results,

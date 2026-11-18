@@ -32,7 +32,10 @@ func reportsStorageStatsAndCompactsFreelistPages() throws {
         videoFile: videoFile,
         entries: entries
     )
-    try database.reconcileIndexedContent(activeFolders: [])
+    _ = try database.removeIndexedFolder(
+        URL(fileURLWithPath: "/Media"),
+        compactAfterRemovingSubtitles: false
+    )
     // Move the cleared pages into the main file so the size comparison below does
     // not depend on whether the writes so far happened to trigger a checkpoint.
     try executeDatabaseTestSQLite(at: databaseURL, "PRAGMA wal_checkpoint(TRUNCATE);")

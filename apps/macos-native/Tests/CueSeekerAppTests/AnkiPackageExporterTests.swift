@@ -1,5 +1,5 @@
 import AppKit
-import CueSeekerCore
+@testable import CueSeekerCore
 import Foundation
 import Testing
 @testable import CueSeekerApp
@@ -342,7 +342,12 @@ func ankiExportResolvesDefaultAudioTracksInBackground() throws {
         videoCodec: "h264",
         audioTracks: tracks
     )
-    try library.setDefaultAudioTrackIndex(1, forVideoFile: videoFile)
+    let statement = try library.database.prepare(
+        "UPDATE video_files SET default_audio_track_index = ? WHERE path = ?;"
+    )
+    try statement.bind(1, at: 1)
+    try statement.bind(videoFile.mediaPath, at: 2)
+    try statement.run()
 
     let item = ankiCardItem(videoPath: videoFile.path)
     #expect(item.audioTrackIndex == 0)

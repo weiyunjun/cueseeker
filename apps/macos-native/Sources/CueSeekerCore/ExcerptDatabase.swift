@@ -962,17 +962,6 @@ public final class ExcerptDatabase: @unchecked Sendable {
         return excerpts
     }
 
-    public func excerptCount(listID requestedListID: Int64? = nil) throws -> Int {
-        guard let listID = try requestedListID ?? firstExcerptListID() else {
-            return 0
-        }
-        let statement = try database.prepare(
-            "SELECT COUNT(*) FROM excerpts WHERE list_id = ?;"
-        )
-        try statement.bind(listID, at: 1)
-        return try statement.step() ? statement.intColumn(0) : 0
-    }
-
     private func transferExcerpt(
         id: Int64,
         toListID destinationListID: Int64,

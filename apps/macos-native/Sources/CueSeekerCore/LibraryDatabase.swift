@@ -70,36 +70,6 @@ public final class LibraryDatabase: @unchecked Sendable {
         return videosByPath.values.sorted(by: Self.libraryVideoSort)
     }
 
-    public func refreshVideoFileMetadata(_ videoFile: URL) throws {
-        _ = try upsertVideoFile(videoFile)
-    }
-
-    public func updateVideoDuration(videoFile: URL, duration: Double?) throws {
-        let normalizedDuration = Self.normalizedDuration(duration)
-        try database.withImmediateTransaction {
-            let statement = try database.prepare(
-                """
-                UPDATE video_files
-                SET duration = ?,
-                    duration_retry_pending = 0
-                WHERE path = ?;
-                """
-            )
-            try bind(normalizedDuration, to: statement, at: 1)
-            try statement.bind(videoFile.mediaPath, at: 2)
-            try statement.run()
-
-            try updatePresentationDuration(
-                videoFile: videoFile,
-                duration: normalizedDuration
-            )
-            try reconcilePlaybackStateForUpdatedDuration(
-                videoFile: videoFile,
-                duration: normalizedDuration
-            )
-        }
-    }
-
     public func updateVideoMetadata(
         videoFile: URL,
         duration: Double?,
@@ -225,19 +195,6 @@ public final class LibraryDatabase: @unchecked Sendable {
         return VideoAudioTracks(tracks: tracks, defaultIndex: statement.intColumn(1))
     }
 
-    public func setDefaultAudioTrackIndex(_ index: Int, forVideoFile videoFile: URL) throws {
-        let statement = try database.prepare(
-            """
-            UPDATE video_files
-            SET default_audio_track_index = ?
-            WHERE path = ?;
-            """
-        )
-        try statement.bind(max(0, index), at: 1)
-        try statement.bind(videoFile.mediaPath, at: 2)
-        try statement.run()
-    }
-
     public func videoPlaybackOpenMetadata(forVideoPath videoPath: String) -> VideoPlaybackOpenMetadata {
         guard let statement = try? database.prepare(
             """
@@ -324,19 +281,6 @@ public final class LibraryDatabase: @unchecked Sendable {
             subtitles: subtitles,
             defaultSubtitleFileID: defaultSubtitleFileID
         )
-    }
-
-    public func setDefaultSubtitleFileID(_ subtitleFileID: Int64, forVideoFile videoFile: URL) throws {
-        let statement = try database.prepare(
-            """
-            UPDATE video_files
-            SET default_subtitle_file_id = ?
-            WHERE path = ?;
-            """
-        )
-        try statement.bind(subtitleFileID, at: 1)
-        try statement.bind(videoFile.mediaPath, at: 2)
-        try statement.run()
     }
 
     private func updatePresentationDuration(videoFile: URL, duration: Double?) throws {

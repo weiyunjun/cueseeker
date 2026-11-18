@@ -3,7 +3,7 @@ import Foundation
 import ImageIO
 import Testing
 import UniformTypeIdentifiers
-import CueSeekerCore
+@testable import CueSeekerCore
 @testable import CueSeekerPlayback
 
 @Test
@@ -179,11 +179,16 @@ func failedAutomaticCoverRefreshPreservesPreviousAutomaticCover() async throws {
     )
     #expect(try Data(contentsOf: masterURL) == oldMasterData)
     #expect(try Data(contentsOf: displayURL) == oldDisplayData)
-    #expect(
-        try fixture.coverDatabase.libraryFolderCover(
-            folderPath: video.folderPath
-        )?.masterCoverPath == masterURL.path
+    let sqliteDatabase = try SQLiteDatabase(
+        path: fixture.root.appendingPathComponent("CueSeeker.sqlite"),
+        access: .readOnly
     )
+    let folderCoverStatement = try sqliteDatabase.prepare(
+        "SELECT cover_path FROM folder_covers WHERE folder_path = ?;"
+    )
+    try folderCoverStatement.bind(video.folderPath, at: 1)
+    #expect(try folderCoverStatement.step())
+    #expect(folderCoverStatement.stringColumn(0) == masterURL.path)
 }
 
 @Test
@@ -366,9 +371,14 @@ private func makeAutomaticCoverFixture() throws -> AutomaticCoverFixture {
             )
         ]
     )
-    try LibraryDatabase(path: databaseURL).updateVideoDuration(
+    try LibraryDatabase(path: databaseURL).updateVideoMetadata(
         videoFile: videoURL,
-        duration: 100
+        duration: 100,
+        videoWidth: nil,
+        videoHeight: nil,
+        frameRate: nil,
+        videoCodec: nil,
+        audioTracks: []
     )
     return AutomaticCoverFixture(
         root: root,
@@ -404,9 +414,14 @@ private func addAutomaticCoverVideos(
                 )
             ]
         )
-        try libraryDatabase.updateVideoDuration(
+        try libraryDatabase.updateVideoMetadata(
             videoFile: videoURL,
-            duration: 100
+            duration: 100,
+            videoWidth: nil,
+            videoHeight: nil,
+            frameRate: nil,
+            videoCodec: nil,
+            audioTracks: []
         )
     }
 }
@@ -556,7 +571,15 @@ func singleOpenInProcessCoverSamplingGeneratesMasterAndDisplayCovers() async thr
     let libraryDatabase = try LibraryDatabase(
         path: fixture.root.appendingPathComponent("CueSeeker.sqlite")
     )
-    try libraryDatabase.updateVideoDuration(videoFile: fixture.videoURL, duration: 5.0)
+    try libraryDatabase.updateVideoMetadata(
+        videoFile: fixture.videoURL,
+        duration: 5.0,
+        videoWidth: nil,
+        videoHeight: nil,
+        frameRate: nil,
+        videoCodec: nil,
+        audioTracks: []
+    )
 
     let indexer = LibraryCoverIndexer(
         configuration: .init(

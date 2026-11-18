@@ -54,10 +54,10 @@ func persistsSRTLanguageAnalysisWithCueGroupLanguages() throws {
     #expect(detections[0].languages == [.japanese])
     #expect(detections[0].confidence >= SubtitleLanguageRecognizer.defaultConfidenceThreshold)
 
-    let storedEntries = try PlaybackSubtitleDatabase(path: database.path).entries(forSubtitleFile: subtitleFile)
+    let storedRecords = try PlaybackSubtitleDatabase(path: database.path).cueLineRecords(forSubtitleFile: subtitleFile)
     let languagesByCueGroupID = try database.cueGroupLanguages(forSubtitleFile: subtitleFile)
-    #expect(languagesByCueGroupID[storedEntries[0].id] == [.japanese])
-    #expect(languagesByCueGroupID[storedEntries[1].id] == [.japanese])
+    #expect(languagesByCueGroupID[storedRecords[0].cueGroupID] == [.japanese])
+    #expect(languagesByCueGroupID[storedRecords[1].cueGroupID] == [.japanese])
 }
 
 @Test
@@ -107,10 +107,15 @@ func persistsASSStyleLanguageAnalysisForUsedStylesOnly() throws {
     #expect(detections.first { $0.scopeKey == "CN" }?.languages == [.simplifiedChinese])
     #expect(detections.first { $0.scopeKey == "JP" }?.languages == [.japanese])
 
-    let storedEntries = try PlaybackSubtitleDatabase(path: database.path).entries(forSubtitleFile: subtitleFile)
+    let storedRecords = try PlaybackSubtitleDatabase(path: database.path).cueLineRecords(forSubtitleFile: subtitleFile)
+    var cueGroupIDs: [Int64] = []
+    for record in storedRecords where cueGroupIDs.last != record.cueGroupID {
+        cueGroupIDs.append(record.cueGroupID)
+    }
+    #expect(cueGroupIDs.count == 2)
     let languagesByCueGroupID = try database.cueGroupLanguages(forSubtitleFile: subtitleFile)
-    #expect(languagesByCueGroupID[storedEntries[0].id] == [.japanese, .simplifiedChinese])
-    #expect(languagesByCueGroupID[storedEntries[1].id] == [.japanese])
+    #expect(languagesByCueGroupID[cueGroupIDs[0]] == [.japanese, .simplifiedChinese])
+    #expect(languagesByCueGroupID[cueGroupIDs[1]] == [.japanese])
 }
 
 @Test
@@ -154,7 +159,7 @@ func searchLanguageFilterMatchesCueGroupLanguagesOrUnknown() throws {
         languageAnalysis: analysis
     )
 
-    #expect(try SearchDatabase(path: database.path).search("shared", languageFilter: .all).map(\.content) == [
+    #expect(try SearchDatabase(path: database.path).searchPage("shared", limit: 10, languageFilter: .all).results.map(\.content) == [
         "Shared Japanese cue",
         "Shared English cue",
         "Shared Unknown cue",
@@ -162,27 +167,27 @@ func searchLanguageFilterMatchesCueGroupLanguagesOrUnknown() throws {
         "Shared Mixed cue",
         "Shared Traditional cue"
     ])
-    #expect(try SearchDatabase(path: database.path).search("shared", languageFilter: .japanese).map(\.content) == [
+    #expect(try SearchDatabase(path: database.path).searchPage("shared", limit: 10, languageFilter: .japanese).results.map(\.content) == [
         "Shared Japanese cue",
         "Shared Unknown cue",
         "Shared Mixed cue"
     ])
-    #expect(try SearchDatabase(path: database.path).search("shared", languageFilter: .english).map(\.content) == [
+    #expect(try SearchDatabase(path: database.path).searchPage("shared", limit: 10, languageFilter: .english).results.map(\.content) == [
         "Shared English cue",
         "Shared Unknown cue"
     ])
-    #expect(try SearchDatabase(path: database.path).search("shared", languageFilter: .chinese).map(\.content) == [
+    #expect(try SearchDatabase(path: database.path).searchPage("shared", limit: 10, languageFilter: .chinese).results.map(\.content) == [
         "Shared Unknown cue",
         "Shared Generic Chinese cue",
         "Shared Mixed cue",
         "Shared Traditional cue"
     ])
-    #expect(try SearchDatabase(path: database.path).search("shared", languageFilter: .simplifiedChinese).map(\.content) == [
+    #expect(try SearchDatabase(path: database.path).searchPage("shared", limit: 10, languageFilter: .simplifiedChinese).results.map(\.content) == [
         "Shared Unknown cue",
         "Shared Generic Chinese cue",
         "Shared Mixed cue"
     ])
-    #expect(try SearchDatabase(path: database.path).search("shared", languageFilter: .traditionalChinese).map(\.content) == [
+    #expect(try SearchDatabase(path: database.path).searchPage("shared", limit: 10, languageFilter: .traditionalChinese).results.map(\.content) == [
         "Shared Unknown cue",
         "Shared Generic Chinese cue",
         "Shared Traditional cue"
@@ -325,19 +330,19 @@ func searchLanguageFilterAppliesToMatchingLinesBeforeMergedDisplayGroups() throw
         languageAnalysis: analysis
     )
 
-    #expect(try SearchDatabase(path: database.path).search("今天", languageFilter: .all).map(\.startMilliseconds) == [
+    #expect(try SearchDatabase(path: database.path).searchPage("今天", limit: 10, languageFilter: .all).results.map(\.startMilliseconds) == [
         1_000,
         3_000
     ])
-    #expect(try SearchDatabase(path: database.path).search("今天", languageFilter: .japanese).map(\.startMilliseconds) == [
+    #expect(try SearchDatabase(path: database.path).searchPage("今天", limit: 10, languageFilter: .japanese).results.map(\.startMilliseconds) == [
         3_000
     ])
-    #expect(try SearchDatabase(path: database.path).search("今天", languageFilter: .chinese).map(\.startMilliseconds) == [
+    #expect(try SearchDatabase(path: database.path).searchPage("今天", limit: 10, languageFilter: .chinese).results.map(\.startMilliseconds) == [
         1_000,
         3_000
     ])
 
-    let japaneseResults = try SearchDatabase(path: database.path).search("今日", languageFilter: .japanese)
+    let japaneseResults = try SearchDatabase(path: database.path).searchPage("今日", limit: 10, languageFilter: .japanese).results
     #expect(japaneseResults.map(\.startMilliseconds) == [2_000])
     #expect(japaneseResults.first?.cueLines == ["今日は大丈夫です"])
     #expect(japaneseResults.first?.cueGroupLines == [
@@ -345,7 +350,7 @@ func searchLanguageFilterAppliesToMatchingLinesBeforeMergedDisplayGroups() throw
         "今日は大丈夫です"
     ])
     #expect(japaneseResults.first?.languages == [.japanese])
-    #expect(try SearchDatabase(path: database.path).search("今日", languageFilter: .chinese).isEmpty)
+    #expect(try SearchDatabase(path: database.path).searchPage("今日", limit: 10, languageFilter: .chinese).results.isEmpty)
 
     let visiblePage = try SearchDatabase(path: database.path).searchVisiblePage(
         "今天",
@@ -377,7 +382,7 @@ func searchLanguageFilterTreatsMissingLanguageRowsAsUnknown() throws {
         ]
     )
 
-    #expect(try SearchDatabase(path: database.path).search("legacy", languageFilter: .japanese).map(\.content) == [
+    #expect(try SearchDatabase(path: database.path).searchPage("legacy", limit: 10, languageFilter: .japanese).results.map(\.content) == [
         "Legacy shared row"
     ])
 }

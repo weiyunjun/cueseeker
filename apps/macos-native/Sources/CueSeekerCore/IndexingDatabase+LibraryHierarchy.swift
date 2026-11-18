@@ -1,13 +1,6 @@
 import Foundation
 
 extension IndexingDatabase {
-    @discardableResult
-    public func addSearchPath(_ folder: URL, type: String = "local") throws -> Int64 {
-        try database.withImmediateTransaction {
-            try bindSearchPathInCurrentTransaction(folder, type: type)
-        }
-    }
-
     /// Binds a Library to its absolute path. The path is the only identity.
     func bindSearchPathInCurrentTransaction(
         _ folder: URL,

@@ -13,7 +13,7 @@ struct ExcerptLifecycleAndInvalidItemsTests {
             try indexExcerptVideo("Episode1", in: database)
             let excerptDB = try #require(app.excerptDatabase)
             let list = try excerptDB.createExcerptList(name: "Favorites", description: "")
-            let cue = try #require(try SearchDatabase(path: database.path).search("placeholder").first)
+            let cue = try #require(try SearchDatabase(path: database.path).searchPage("placeholder", limit: 10).results.first)
             _ = try excerptDB.upsertExcerpt(cueID: cue.entryID, listID: list.id)
             app.excerpt.setActiveListID(list.id)
             app.reloadExcerptTableRows()
@@ -50,7 +50,7 @@ struct ExcerptLifecycleAndInvalidItemsTests {
             try indexExcerptVideo("Episode1", in: database)
             let excerptDB = try #require(app.excerptDatabase)
             let list = try excerptDB.createExcerptList(name: "Favorites", description: "")
-            let cue = try #require(try SearchDatabase(path: database.path).search("placeholder").first)
+            let cue = try #require(try SearchDatabase(path: database.path).searchPage("placeholder", limit: 10).results.first)
             let saved = try excerptDB.upsertExcerpt(cueID: cue.entryID, listID: list.id)
 
             // Now remove the video from library so cue becomes invalid
@@ -84,7 +84,7 @@ struct ExcerptLifecycleAndInvalidItemsTests {
             try indexExcerptVideo("Episode1", in: database)
             let excerptDB = try #require(app.excerptDatabase)
             let list = try excerptDB.createExcerptList(name: "Favorites", description: "")
-            let cue = try #require(try SearchDatabase(path: database.path).search("placeholder").first)
+            let cue = try #require(try SearchDatabase(path: database.path).searchPage("placeholder", limit: 10).results.first)
             let saved = try excerptDB.upsertExcerpt(cueID: cue.entryID, listID: list.id)
 
             // Remove video from library
@@ -133,8 +133,8 @@ struct ExcerptLifecycleAndInvalidItemsTests {
             try indexExcerptVideo("Episode2", in: database)
             let excerptDB = try #require(app.excerptDatabase)
             let list = try excerptDB.createExcerptList(name: "Favorites", description: "")
-            let cue1 = try #require(try SearchDatabase(path: database.path).search("Episode1").first)
-            let cue2 = try #require(try SearchDatabase(path: database.path).search("Episode2").first)
+            let cue1 = try #require(try SearchDatabase(path: database.path).searchPage("Episode1", limit: 10).results.first)
+            let cue2 = try #require(try SearchDatabase(path: database.path).searchPage("Episode2", limit: 10).results.first)
             let saved1 = try excerptDB.upsertExcerpt(cueID: cue1.entryID, listID: list.id)
             let saved2 = try excerptDB.upsertExcerpt(cueID: cue2.entryID, listID: list.id)
 
@@ -191,7 +191,7 @@ struct ExcerptLifecycleAndInvalidItemsTests {
             let excerptDB = try #require(app.excerptDatabase)
             let list1 = try excerptDB.createExcerptList(name: "List1", description: "")
             let list2 = try excerptDB.createExcerptList(name: "List2", description: "")
-            let cue = try #require(try SearchDatabase(path: database.path).search("placeholder").first)
+            let cue = try #require(try SearchDatabase(path: database.path).searchPage("placeholder", limit: 10).results.first)
             let saved = try excerptDB.upsertExcerpt(cueID: cue.entryID, listID: list1.id)
 
             // Remove video from library so cue becomes invalid
@@ -230,8 +230,8 @@ struct ExcerptLifecycleAndInvalidItemsTests {
             try indexExcerptVideo("Episode2", in: database)
             let excerptDB = try #require(app.excerptDatabase)
             let list = try excerptDB.createExcerptList(name: "MixedList", description: "")
-            let cue1 = try #require(try SearchDatabase(path: database.path).search("Episode1").first)
-            let cue2 = try #require(try SearchDatabase(path: database.path).search("Episode2").first)
+            let cue1 = try #require(try SearchDatabase(path: database.path).searchPage("Episode1", limit: 10).results.first)
+            let cue2 = try #require(try SearchDatabase(path: database.path).searchPage("Episode2", limit: 10).results.first)
             _ = try excerptDB.upsertExcerpt(cueID: cue1.entryID, listID: list.id)
             _ = try excerptDB.upsertExcerpt(cueID: cue2.entryID, listID: list.id)
 
@@ -269,8 +269,8 @@ struct ExcerptLifecycleAndInvalidItemsTests {
             try indexExcerptVideo("Episode2", in: database)
             let excerptDB = try #require(app.excerptDatabase)
             let list = try excerptDB.createExcerptList(name: "FreezeList", description: "")
-            let cue1 = try #require(try SearchDatabase(path: database.path).search("Episode1").first)
-            let cue2 = try #require(try SearchDatabase(path: database.path).search("Episode2").first)
+            let cue1 = try #require(try SearchDatabase(path: database.path).searchPage("Episode1", limit: 10).results.first)
+            let cue2 = try #require(try SearchDatabase(path: database.path).searchPage("Episode2", limit: 10).results.first)
             _ = try excerptDB.upsertExcerpt(cueID: cue1.entryID, listID: list.id)
             _ = try excerptDB.upsertExcerpt(cueID: cue2.entryID, listID: list.id)
 
@@ -307,8 +307,8 @@ struct ExcerptLifecycleAndInvalidItemsTests {
             try indexExcerptVideo("Episode2", in: database)
             let excerptDB = try #require(app.excerptDatabase)
             let list = try excerptDB.createExcerptList(name: "FrozenRemoveList", description: "")
-            let cue1 = try #require(try SearchDatabase(path: database.path).search("Episode1").first)
-            let cue2 = try #require(try SearchDatabase(path: database.path).search("Episode2").first)
+            let cue1 = try #require(try SearchDatabase(path: database.path).searchPage("Episode1", limit: 10).results.first)
+            let cue2 = try #require(try SearchDatabase(path: database.path).searchPage("Episode2", limit: 10).results.first)
             let saved1 = try excerptDB.upsertExcerpt(cueID: cue1.entryID, listID: list.id)
             let saved2 = try excerptDB.upsertExcerpt(cueID: cue2.entryID, listID: list.id)
 
@@ -370,7 +370,7 @@ struct ExcerptLifecycleAndInvalidItemsTests {
                 description: "",
                 createdAt: Date(timeIntervalSince1970: 200)
             )
-            let cue = try #require(try SearchDatabase(path: database.path).search("Episode1").first)
+            let cue = try #require(try SearchDatabase(path: database.path).searchPage("Episode1", limit: 10).results.first)
             let saved = try excerptDB.upsertExcerpt(cueID: cue.entryID, listID: playedList.id)
             let pastPlayedAt = Date(timeIntervalSince1970: 1_700_000_000)
             let expectedPlayedAt = ISO8601DateFormatter().string(from: pastPlayedAt)
@@ -454,9 +454,9 @@ struct ExcerptLifecycleAndInvalidItemsTests {
             let listC = try excerptDB.createExcerptList(name: "ListC", description: "")
 
             let searchDB = try SearchDatabase(path: database.path)
-            let cue1 = try #require(try searchDB.search("Episode1").first)
-            let cue2 = try #require(try searchDB.search("Episode2").first)
-            let cue3 = try #require(try searchDB.search("Episode3").first)
+            let cue1 = try #require(try searchDB.searchPage("Episode1", limit: 10).results.first)
+            let cue2 = try #require(try searchDB.searchPage("Episode2", limit: 10).results.first)
+            let cue3 = try #require(try searchDB.searchPage("Episode3", limit: 10).results.first)
 
             app.reloadExcerptListOverview()
             await app.excerptListOverviewTask?.value
@@ -559,8 +559,8 @@ struct ExcerptLifecycleAndInvalidItemsTests {
             try indexExcerptVideo("Episode2", in: database)
             let excerptDB = try #require(app.excerptDatabase)
             let searchDB = try SearchDatabase(path: database.path)
-            let cue1 = try #require(try searchDB.search("Episode1").first)
-            let cue2 = try #require(try searchDB.search("Episode2").first)
+            let cue1 = try #require(try searchDB.searchPage("Episode1", limit: 10).results.first)
+            let cue2 = try #require(try searchDB.searchPage("Episode2", limit: 10).results.first)
 
             app.reloadExcerptListOverview()
             await app.excerptListOverviewTask?.value
@@ -682,8 +682,8 @@ struct ExcerptLifecycleAndInvalidItemsTests {
 
             let excerptDB = try #require(app.excerptDatabase)
             let list = try excerptDB.createExcerptList(name: "StudyList", description: "")
-            let cueA = try #require(try SearchDatabase(path: database.path).search("alpha").first)
-            let cueB = try #require(try SearchDatabase(path: database.path).search("beta").first)
+            let cueA = try #require(try SearchDatabase(path: database.path).searchPage("alpha", limit: 10).results.first)
+            let cueB = try #require(try SearchDatabase(path: database.path).searchPage("beta", limit: 10).results.first)
             let savedA = try excerptDB.upsertExcerpt(
                 cueID: cueA.entryID,
                 listID: list.id,
@@ -814,8 +814,8 @@ struct ExcerptLifecycleAndInvalidItemsTests {
             try indexExcerptVideo("Episode2", in: database)
             let excerptDB = try #require(app.excerptDatabase)
             let list = try excerptDB.createExcerptList(name: "FrozenTargetRemove", description: "")
-            let cue1 = try #require(try SearchDatabase(path: database.path).search("Episode1").first)
-            let cue2 = try #require(try SearchDatabase(path: database.path).search("Episode2").first)
+            let cue1 = try #require(try SearchDatabase(path: database.path).searchPage("Episode1", limit: 10).results.first)
+            let cue2 = try #require(try SearchDatabase(path: database.path).searchPage("Episode2", limit: 10).results.first)
             let saved1 = try excerptDB.upsertExcerpt(
                 cueID: cue1.entryID,
                 listID: list.id,

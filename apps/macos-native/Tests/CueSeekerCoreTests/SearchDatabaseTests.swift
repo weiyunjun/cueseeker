@@ -251,12 +251,11 @@ func storesSubtitleEntriesAndSearchesWithFTS5() throws {
         entries: entries
     )
 
-    let storedEntries = try PlaybackSubtitleDatabase(path: database.path).entries(forSubtitleFile: subtitleFile)
-    #expect(storedEntries.count == 2)
-    #expect(storedEntries[0].content == "Hello world.")
-    #expect(storedEntries[0].videoName == "Movie.mkv")
+    let storedRecords = try PlaybackSubtitleDatabase(path: database.path).cueLineRecords(forSubtitleFile: subtitleFile)
+    #expect(storedRecords.count == 2)
+    #expect(storedRecords[0].line.content == "Hello world.")
 
-    let results = try SearchDatabase(path: database.path).search("world")
+    let results = try SearchDatabase(path: database.path).searchPage("world", limit: 10).results
     #expect(results.count == 1)
     #expect(results[0].subtitleFileID != nil)
     #expect(results[0].content == "Hello world.")
@@ -317,14 +316,14 @@ func searchFiltersByLibraryWatchState() throws {
         state: .finished
     )
 
-    let allResults = try SearchDatabase(path: database.path).search("scope shared", watchStateFilter: .all)
+    let allResults = try SearchDatabase(path: database.path).searchPage("scope shared", limit: 10, watchStateFilter: .all).results
     #expect(allResults.map(\.videoName).sorted() == [
         "Finished.mkv",
         "Unwatched.mkv",
         "Watching.mkv"
     ])
 
-    let onlyFinishedResults = try SearchDatabase(path: database.path).search("scope shared", watchStateFilter: .onlyFinished)
+    let onlyFinishedResults = try SearchDatabase(path: database.path).searchPage("scope shared", limit: 10, watchStateFilter: .onlyFinished).results
     #expect(onlyFinishedResults.map(\.videoName) == ["Finished.mkv"])
 
     let watchingAndFinishedPage = try SearchDatabase(path: database.path).searchVisiblePage(
@@ -369,8 +368,8 @@ func searchPaginatesBeyondDefaultResultLimit() throws {
         entries: entries
     )
 
-    let firstPage = try SearchDatabase(path: database.path).search("shared", limit: 50)
-    let secondPage = try SearchDatabase(path: database.path).search("shared", limit: 50, offset: 50)
+    let firstPage = try SearchDatabase(path: database.path).searchPage("shared", limit: 50).results
+    let secondPage = try SearchDatabase(path: database.path).searchPage("shared", limit: 50, offset: 50).results
 
     #expect(firstPage.count == 50)
     #expect(secondPage.count == 5)
@@ -1009,19 +1008,19 @@ func cueOccurrenceCountMatchesSearchPageExactTotals() throws {
     )
 
     let allCJKPage = try SearchDatabase(path: database.path).searchPage("一級", limit: 10)
-    #expect(try SearchDatabase(path: database.path).cueOccurrenceCount(for: " 一級 ") == allCJKPage.totalCount)
+    #expect(try SearchDatabase(path: database.path).searchResultCount(" 一級 ") == allCJKPage.totalCount)
     #expect(allCJKPage.totalCount == 3)
 
     let scopedCJKPage = try SearchDatabase(path: database.path).searchPage("一級", limit: 10, under: [mediaFolder])
-    #expect(try SearchDatabase(path: database.path).cueOccurrenceCount(for: "一級", under: [mediaFolder]) == scopedCJKPage.totalCount)
+    #expect(try SearchDatabase(path: database.path).searchResultCount("一級", under: [mediaFolder]) == scopedCJKPage.totalCount)
     #expect(scopedCJKPage.totalCount == 2)
 
     let phrasePage = try SearchDatabase(path: database.path).searchPage("一級試験", limit: 10)
-    #expect(try SearchDatabase(path: database.path).cueOccurrenceCount(for: "一級試験") == phrasePage.totalCount)
+    #expect(try SearchDatabase(path: database.path).searchResultCount("一級試験") == phrasePage.totalCount)
     #expect(phrasePage.totalCount == 2)
 
     let latinPage = try SearchDatabase(path: database.path).searchPage("mag", limit: 10)
-    #expect(try SearchDatabase(path: database.path).cueOccurrenceCount(for: "mag") == latinPage.totalCount)
+    #expect(try SearchDatabase(path: database.path).searchResultCount("mag") == latinPage.totalCount)
     #expect(latinPage.totalCount == 1)
 }
 
@@ -1361,11 +1360,11 @@ func searchLoadsRowsForSpecificSubtitleFileOutsideGlobalPage() throws {
     )
 
     let globalPage = try SearchDatabase(path: database.path).searchPage("shared", limit: 100)
-    let zetaRows = try SearchDatabase(path: database.path).search(
+    let zetaRows = try SearchDatabase(path: database.path).searchPage(
         "shared",
         limit: 100,
         inSubtitlePath: zetaSubtitle.path
-    )
+    ).results
 
     #expect(globalPage.totalCount == 101)
     #expect(globalPage.results.count == 100)
@@ -1415,11 +1414,11 @@ func scopedSearchOnlyReturnsEntriesUnderActiveFolders() throws {
         ]
     )
 
-    #expect(try SearchDatabase(path: database.path).search("Shared").count == 2)
-    #expect(try SearchDatabase(path: database.path).search("Shared", under: [activeFolder]).map(\.subtitlePath) == [
+    #expect(try SearchDatabase(path: database.path).searchPage("Shared", limit: 10).results.count == 2)
+    #expect(try SearchDatabase(path: database.path).searchPage("Shared", limit: 10, under: [activeFolder]).results.map(\.subtitlePath) == [
         activeFolder.appendingPathComponent("Episode.srt").path
     ])
-    #expect(try SearchDatabase(path: database.path).search("Shared", under: []).isEmpty)
+    #expect(try SearchDatabase(path: database.path).searchPage("Shared", limit: 10, under: []).results.isEmpty)
 }
 
 @Test
@@ -1432,8 +1431,8 @@ func emptySearchQueryReturnsNoResults() throws {
     let database = try IndexingDatabase(path: databaseURL)
     try DatabaseBootstrap.prepare(at: databaseURL)
 
-    #expect(try SearchDatabase(path: database.path).search("").isEmpty)
-    #expect(try SearchDatabase(path: database.path).search("   ").isEmpty)
+    #expect(try SearchDatabase(path: database.path).searchPage("", limit: 10).results.isEmpty)
+    #expect(try SearchDatabase(path: database.path).searchPage("   ", limit: 10).results.isEmpty)
 }
 
 @Test
@@ -1472,10 +1471,10 @@ func searchTreatsQuotesColonAndPunctuationAsLiteralCharacters() throws {
         ]
     )
 
-    let quotedResults = try SearchDatabase(path: database.path).search(#""hello""#)
+    let quotedResults = try SearchDatabase(path: database.path).searchPage(#""hello""#, limit: 10).results
     #expect(quotedResults.map(\.content) == ["He said \"hello\" to spider-man again."])
-    #expect(try SearchDatabase(path: database.path).search(#""hello": spider-man"#).isEmpty)
-    #expect(try SearchDatabase(path: database.path).search(":::").isEmpty)
+    #expect(try SearchDatabase(path: database.path).searchPage(#""hello": spider-man"#, limit: 10).results.isEmpty)
+    #expect(try SearchDatabase(path: database.path).searchPage(":::", limit: 10).results.isEmpty)
 }
 
 @Test
@@ -1503,10 +1502,10 @@ func searchMatchesSubstringsInsideWordsRegardlessOfPosition() throws {
         ]
     )
 
-    #expect(try SearchDatabase(path: database.path).search("spi").map(\.content) == ["Spider-man returns."])
-    #expect(try SearchDatabase(path: database.path).search("man").map(\.content) == ["Spider-man returns."])
-    #expect(try SearchDatabase(path: database.path).search("ider").map(\.content) == ["Spider-man returns."])
-    #expect(try SearchDatabase(path: database.path).search("spiderman").isEmpty)
+    #expect(try SearchDatabase(path: database.path).searchPage("spi", limit: 10).results.map(\.content) == ["Spider-man returns."])
+    #expect(try SearchDatabase(path: database.path).searchPage("man", limit: 10).results.map(\.content) == ["Spider-man returns."])
+    #expect(try SearchDatabase(path: database.path).searchPage("ider", limit: 10).results.map(\.content) == ["Spider-man returns."])
+    #expect(try SearchDatabase(path: database.path).searchPage("spiderman", limit: 10).results.isEmpty)
 }
 
 @Test
@@ -1550,7 +1549,7 @@ func searchRequiresContiguousSpaceSeparatedLatinSubstrings() throws {
         ]
     )
 
-    let results = try SearchDatabase(path: database.path).search("alpha beta")
+    let results = try SearchDatabase(path: database.path).searchPage("alpha beta", limit: 10).results
 
     #expect(results.map(\.content) == ["alpha beta gamma"])
 }
@@ -1588,7 +1587,7 @@ func searchSegmentsCJKContentLikeFlutter() throws {
         ]
     )
 
-    let results = try SearchDatabase(path: database.path).search("好世")
+    let results = try SearchDatabase(path: database.path).searchPage("好世", limit: 10).results
 
     #expect(results.map(\.content) == ["你好世界"])
 }
@@ -1626,10 +1625,10 @@ func searchSegmentsJapaneseKanaContent() throws {
         ]
     )
 
-    #expect(try SearchDatabase(path: database.path).search("ライン").map(\.content) == ["日本語ラインかなカナﾃｽﾄ"])
-    #expect(try SearchDatabase(path: database.path).search("かな").map(\.content) == ["日本語ラインかなカナﾃｽﾄ"])
-    #expect(try SearchDatabase(path: database.path).search("カナ").map(\.content) == ["日本語ラインかなカナﾃｽﾄ"])
-    #expect(try SearchDatabase(path: database.path).search("ﾃｽﾄ").map(\.content) == ["日本語ラインかなカナﾃｽﾄ"])
+    #expect(try SearchDatabase(path: database.path).searchPage("ライン", limit: 10).results.map(\.content) == ["日本語ラインかなカナﾃｽﾄ"])
+    #expect(try SearchDatabase(path: database.path).searchPage("かな", limit: 10).results.map(\.content) == ["日本語ラインかなカナﾃｽﾄ"])
+    #expect(try SearchDatabase(path: database.path).searchPage("カナ", limit: 10).results.map(\.content) == ["日本語ラインかなカナﾃｽﾄ"])
+    #expect(try SearchDatabase(path: database.path).searchPage("ﾃｽﾄ", limit: 10).results.map(\.content) == ["日本語ラインかなカナﾃｽﾄ"])
 }
 
 @Test
@@ -1666,8 +1665,8 @@ func searchTreatsASCIIAndIdeographicSpacesAsEquivalent() throws {
     )
 
     let expectedContents = ["日本 語", "日本　語"]
-    #expect(try SearchDatabase(path: database.path).search("日本 語").map(\.content) == expectedContents)
-    #expect(try SearchDatabase(path: database.path).search("日本　語").map(\.content) == expectedContents)
+    #expect(try SearchDatabase(path: database.path).searchPage("日本 語", limit: 10).results.map(\.content) == expectedContents)
+    #expect(try SearchDatabase(path: database.path).searchPage("日本　語", limit: 10).results.map(\.content) == expectedContents)
 }
 
 @Test
@@ -1703,8 +1702,8 @@ func trailingOperatorKeywordIsSearchedLiterallyWithoutFTSSyntaxError() throws {
         ]
     )
 
-    #expect(try SearchDatabase(path: database.path).search("hello AND").map(\.content) == ["hello AND world"])
-    #expect(try SearchDatabase(path: database.path).search("hello OR").isEmpty)
+    #expect(try SearchDatabase(path: database.path).searchPage("hello AND", limit: 10).results.map(\.content) == ["hello AND world"])
+    #expect(try SearchDatabase(path: database.path).searchPage("hello OR", limit: 10).results.isEmpty)
 }
 
 @Test
@@ -1765,7 +1764,7 @@ func searchesIndividualCuesAndRejectsCrossCueOnlyMatches() throws {
         cueGroups: [cueGroup]
     )
 
-    let alphaResults = try SearchDatabase(path: database.path).search("alpha")
+    let alphaResults = try SearchDatabase(path: database.path).searchPage("alpha", limit: 10).results
     #expect(alphaResults.count == 1)
     #expect(alphaResults[0].subtitleFormat == .ass)
     #expect(alphaResults[0].content == "alpha")
@@ -1776,7 +1775,7 @@ func searchesIndividualCuesAndRejectsCrossCueOnlyMatches() throws {
     #expect(alphaResults[0].videoPath == videoFile.path)
     #expect(alphaResults[0].startMilliseconds == 1_000)
 
-    #expect(try SearchDatabase(path: database.path).search("alpha beta").isEmpty)
+    #expect(try SearchDatabase(path: database.path).searchPage("alpha beta", limit: 10).results.isEmpty)
 }
 
 @Test
@@ -1967,12 +1966,12 @@ func searchKeepsOneCueWithSourceLineBreaksAsOneResult() throws {
         ]
     )
 
-    let results = try SearchDatabase(path: database.path).search("shared first line shared second")
+    let results = try SearchDatabase(path: database.path).searchPage("shared first line shared second", limit: 10).results
     #expect(results.count == 1)
     #expect(results[0].content == content)
     #expect(results[0].cueLines == [content])
     #expect(results[0].cueGroupLines == [content])
-    #expect(try SearchDatabase(path: database.path).search("shared first second").isEmpty)
+    #expect(try SearchDatabase(path: database.path).searchPage("shared first second", limit: 10).results.isEmpty)
 }
 
 @Test
@@ -2002,9 +2001,9 @@ func searchCueFiltersDoNotLeakFromSiblingCue() throws {
     let siblingCueFilter = SubtitleSearchFilterSet(rules: [
         SubtitleSearchFilterRule(field: .cues, operatorID: .contains, value: "secret")
     ])
-    #expect(try SearchDatabase(path: database.path).search("target", filterSet: siblingCueFilter).isEmpty)
+    #expect(try SearchDatabase(path: database.path).searchPage("target", limit: 10, filterSet: siblingCueFilter).results.isEmpty)
 
-    let siblingResults = try SearchDatabase(path: database.path).search("secret")
+    let siblingResults = try SearchDatabase(path: database.path).searchPage("secret", limit: 10).results
     #expect(siblingResults.map(\.content) == ["secret sibling cue"])
 }
 
@@ -2044,11 +2043,12 @@ func searchReadsASSIndexTimePhysicalOrderWithoutRuntimeReordering() throws {
         cueGroups: cueGroups
     )
 
-    #expect(try PlaybackSubtitleDatabase(path: database.path).entries(forSubtitleFile: subtitleFile).map(\.content) == [
-        "Chinese upper line\nJapanese lower line"
+    #expect(try PlaybackSubtitleDatabase(path: database.path).cueLineRecords(forSubtitleFile: subtitleFile).map(\.line.content) == [
+        "Chinese upper line",
+        "Japanese lower line"
     ])
 
-    let results = try SearchDatabase(path: database.path).search("Chinese")
+    let results = try SearchDatabase(path: database.path).searchPage("Chinese", limit: 10).results
     #expect(results.map(\.content) == ["Chinese upper line"])
     #expect(results.first?.cueLines == ["Chinese upper line"])
     #expect(results.first?.cueGroupLines == ["Chinese upper line", "Japanese lower line"])
@@ -2116,8 +2116,8 @@ func paginatedSearchContinuesPastFilteredFTSCandidates() throws {
         cueGroups: cueGroups
     )
 
-    let firstPage = try SearchDatabase(path: database.path).search("alpha beta", limit: 2)
-    let secondPage = try SearchDatabase(path: database.path).search("alpha beta", limit: 2, offset: 2)
+    let firstPage = try SearchDatabase(path: database.path).searchPage("alpha beta", limit: 2).results
+    let secondPage = try SearchDatabase(path: database.path).searchPage("alpha beta", limit: 2, offset: 2).results
 
     #expect(firstPage.map(\.content) == ["alpha beta page 100", "alpha beta page 101"])
     #expect(secondPage.map(\.content) == ["alpha beta page 102"])

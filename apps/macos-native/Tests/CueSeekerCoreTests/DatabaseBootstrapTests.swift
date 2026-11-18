@@ -59,7 +59,9 @@ func currentSchemaValidationDoesNotMutateStoredData() throws {
     try DatabaseBootstrap.prepare(at: databaseURL)
     let database = try IndexingDatabase(path: databaseURL)
     let folder = URL(fileURLWithPath: "/Media/Current Schema")
-    _ = try database.addSearchPath(folder)
+    _ = try database.database.withImmediateTransaction {
+        try database.bindSearchPathInCurrentTransaction(folder)
+    }
 
     try DatabaseBootstrap.prepare(at: databaseURL)
 
@@ -326,7 +328,7 @@ func readOnlyConnectionRejectsWrites() throws {
     let database = try IndexingDatabase(path: databaseURL, access: .readOnly)
 
     #expect(throws: SQLiteDatabaseError.self) {
-        _ = try database.addSearchPath(URL(fileURLWithPath: "/Media/Read Only"))
+        _ = try database.bindSearchPathInCurrentTransaction(URL(fileURLWithPath: "/Media/Read Only"))
     }
     #expect(try sqliteRowCount(in: "search_paths", databaseURL: databaseURL) == 0)
 }
@@ -798,12 +800,13 @@ func sqliteConnectionsUseBusyTimeoutAndWALMode() throws {
 
     try DatabaseBootstrap.prepare(at: databaseURL)
     let database = try DatabaseMaintenanceDatabase(path: databaseURL)
+    let sqliteDatabase = try SQLiteDatabase(path: databaseURL)
 
     #expect(try database.busyTimeoutMilliseconds() == DatabaseMaintenanceDatabase.configuredBusyTimeoutMilliseconds)
-    #expect(try database.journalMode().lowercased() == "wal")
-    #expect(try database.synchronousMode() == 1)
-    #expect(try database.cacheSize() == -DatabaseMaintenanceDatabase.configuredCacheSizeKibibytes)
-    #expect(try database.mmapSize() == DatabaseMaintenanceDatabase.configuredMmapSizeBytes)
+    #expect(try sqliteDatabase.stringPragma("journal_mode").lowercased() == "wal")
+    #expect(try sqliteDatabase.intPragma("synchronous") == 1)
+    #expect(try sqliteDatabase.intPragma("cache_size") == -SQLiteDatabase.cacheSizeKibibytes)
+    #expect(try sqliteDatabase.intPragma("mmap_size") == SQLiteDatabase.mmapSizeBytes)
 }
 
 @Test
@@ -1860,7 +1863,7 @@ func schema69UpgradesTo70RebuildingSingleCharacterFTSWithoutScanningMediaFiles()
         cueGroups: [bilingualGroup]
     )
     let firstCueID = try #require(
-        try SearchDatabase(path: databaseURL).search("3万円").first?.entryID
+        try SearchDatabase(path: databaseURL).searchPage("3万円", limit: 10).results.first?.entryID
     )
     let excerptDB = try ExcerptDatabase(path: databaseURL)
     _ = try excerptDB.createExcerptList(name: "Default")
@@ -1899,15 +1902,15 @@ func schema69UpgradesTo70RebuildingSingleCharacterFTSWithoutScanningMediaFiles()
     )
 
     let search = try SearchDatabase(path: databaseURL)
-    #expect(try search.search("...").map(\.content) == ["真的吗 我还什么都…"])
-    #expect(try search.search("~").map(\.content) == ["1〜2週間くらい"])
-    #expect(try search.search("3").map(\.content) == ["３万円くらいなら。"])
-    #expect(try search.search("sumimi").map(\.content) == ["ｓｕｍｉｍｉの初華"])
-    #expect(try search.search("Pastel*Palettes").map(\.content) == ["睦は　Ｐａｓｔｅｌ＊Ｐａｌｅｔｔｅｓでしたっけ"])
-    #expect(try search.search("Mère").map(\.content) == ["这首曲子是拉威尔的「Ma Mère l'Oye」"])
-    #expect(try search.search("Mere").isEmpty)
-    #expect(try search.search("ありかとう").isEmpty)
-    #expect(try search.search("\"hello\"").map(\.content) == ["He said \"hello\" to me."])
-    #expect(try search.search("退出 辞め").isEmpty)
+    #expect(try search.searchPage("...", limit: 10).results.map(\.content) == ["真的吗 我还什么都…"])
+    #expect(try search.searchPage("~", limit: 10).results.map(\.content) == ["1〜2週間くらい"])
+    #expect(try search.searchPage("3", limit: 10).results.map(\.content) == ["３万円くらいなら。"])
+    #expect(try search.searchPage("sumimi", limit: 10).results.map(\.content) == ["ｓｕｍｉｍｉの初華"])
+    #expect(try search.searchPage("Pastel*Palettes", limit: 10).results.map(\.content) == ["睦は　Ｐａｓｔｅｌ＊Ｐａｌｅｔｔｅｓでしたっけ"])
+    #expect(try search.searchPage("Mère", limit: 10).results.map(\.content) == ["这首曲子是拉威尔的「Ma Mère l'Oye」"])
+    #expect(try search.searchPage("Mere", limit: 10).results.isEmpty)
+    #expect(try search.searchPage("ありかとう", limit: 10).results.isEmpty)
+    #expect(try search.searchPage("\"hello\"", limit: 10).results.map(\.content) == ["He said \"hello\" to me."])
+    #expect(try search.searchPage("退出 辞め", limit: 10).results.isEmpty)
 }
 

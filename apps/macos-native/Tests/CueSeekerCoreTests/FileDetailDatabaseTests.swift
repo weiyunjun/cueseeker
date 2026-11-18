@@ -57,7 +57,11 @@ func testFileDetailDatabaseQueries() throws {
     try statement.bind(1700000000.0, at: 12)
     _ = try statement.step()
 
-    let videoInfo = try database.fileDetailVideoInfo(for: videoPath)
+    let pairedItems = try database.fileDetailPairedItems(forVideoPath: videoPath)
+    let videoInfo: FileDetailVideoInfo? = pairedItems.compactMap {
+        if case .video(let info) = $0 { return info }
+        return nil
+    }.first
     #expect(videoInfo != nil)
     #expect(videoInfo?.name == "TestVideo.mkv")
     #expect(videoInfo?.videoWidth == 1920)
@@ -85,7 +89,10 @@ func testFileDetailDatabaseQueries() throws {
         containerFormat: "mp4",
         audioTracks: tracks
     )
-    let updatedVideoInfo = try database.fileDetailVideoInfo(for: videoPath)
+    let updatedVideoInfo: FileDetailVideoInfo? = try database.fileDetailPairedItems(forVideoPath: videoPath).compactMap {
+        if case .video(let info) = $0 { return info }
+        return nil
+    }.first
     #expect(updatedVideoInfo?.containerFormat == "mp4")
 }
 
@@ -202,7 +209,10 @@ func testSubtitleIndexerStoresRawCueCountAndReindexesWhenNull() throws {
 
     let libraryDatabase = try LibraryDatabase(path: databaseURL)
     let detailInfo = try #require(
-        try libraryDatabase.fileDetailSubtitleInfo(for: storedMetadata.subtitlePath)
+        try libraryDatabase.fileDetailPairedItems(forSubtitlePath: storedMetadata.subtitlePath).compactMap {
+            if case .subtitle(let info) = $0 { return info }
+            return nil
+        }.first
     )
     #expect(detailInfo.rawCueCount == 3)
     #expect(detailInfo.cueCount == 1)
@@ -247,7 +257,10 @@ func testSubtitleIndexerStoresRawCueCountAndReindexesWhenNull() throws {
     )
     #expect(try indexingDatabase.subtitleFiles().first?.encoding == nil)
     let nullEncodingDetailInfo = try #require(
-        try libraryDatabase.fileDetailSubtitleInfo(for: storedMetadata.subtitlePath)
+        try libraryDatabase.fileDetailPairedItems(forSubtitlePath: storedMetadata.subtitlePath).compactMap {
+            if case .subtitle(let info) = $0 { return info }
+            return nil
+        }.first
     )
     #expect(nullEncodingDetailInfo.encoding == "-")
 
@@ -262,7 +275,10 @@ func testSubtitleIndexerStoresRawCueCountAndReindexesWhenNull() throws {
     try FileManager.default.removeItem(at: subtitleURL)
     try FileManager.default.removeItem(at: videoURL)
     let snapshotSubtitleInfo = try #require(
-        try libraryDatabase.fileDetailSubtitleInfo(for: storedMetadata.subtitlePath)
+        try libraryDatabase.fileDetailPairedItems(forSubtitlePath: storedMetadata.subtitlePath).compactMap {
+            if case .subtitle(let info) = $0 { return info }
+            return nil
+        }.first
     )
     #expect(snapshotSubtitleInfo.encoding == "UTF-8")
     #expect(snapshotSubtitleInfo.rawCueCount == 3)
@@ -288,7 +304,9 @@ func testFileDetailFolderInfoCountsAndDirectVsNestedFiles() throws {
     let indexer = SubtitleIndexer()
 
     // 1. Empty root folder added with 0 paired files
-    try indexingDatabase.addSearchPath(mediaRoot)
+    _ = try indexingDatabase.database.withImmediateTransaction {
+        try indexingDatabase.bindSearchPathInCurrentTransaction(mediaRoot)
+    }
     let emptyRootInfo = try libraryDatabase.fileDetailFolderInfo(
         for: mediaRoot.path,
         isRootFolder: true
@@ -762,11 +780,21 @@ func testVideoHDRMetadataPersistenceClearPendingForSDRAndIndexedReads() throws {
     let repeatResult = try indexer.index(folder: mediaDir, into: indexingDB)
     #expect(repeatResult.pendingVideoMetadataPaths.isEmpty)
 
-    let hdrDetail = try #require(try libraryDB.fileDetailVideoInfo(for: canonicalHDRPath))
+    let hdrDetail = try #require(
+        try libraryDB.fileDetailPairedItems(forVideoPath: canonicalHDRPath).compactMap {
+            if case .video(let info) = $0 { return info }
+            return nil
+        }.first
+    )
     #expect(hdrDetail.hdrMetadata == hdr)
     #expect(hdrDetail.hdrMetadata?.standards == [.dolbyVision, .hdr10, .hlg])
 
-    let sdrDetail = try #require(try libraryDB.fileDetailVideoInfo(for: canonicalSDRPath))
+    let sdrDetail = try #require(
+        try libraryDB.fileDetailPairedItems(forVideoPath: canonicalSDRPath).compactMap {
+            if case .video(let info) = $0 { return info }
+            return nil
+        }.first
+    )
     #expect(sdrDetail.hdrMetadata == nil)
 
     try libraryDB.refreshPresentationAfterIndexedContentChange()
@@ -778,11 +806,6 @@ func testVideoHDRMetadataPersistenceClearPendingForSDRAndIndexedReads() throws {
     #expect(hdrObject.hdrMetadata == hdr)
     let sdrObject = try #require(objects.first(where: { $0.videoPath == canonicalSDRPath }))
     #expect(sdrObject.hdrMetadata == nil)
-    let treeObjects = try indexedDB.contentTree().flatMap(\.folders).flatMap(\.objects)
-    let treeHDRObject = try #require(treeObjects.first(where: { $0.videoPath == canonicalHDRPath }))
-    #expect(treeHDRObject.hdrMetadata == hdr)
-    let treeSDRObject = try #require(treeObjects.first(where: { $0.videoPath == canonicalSDRPath }))
-    #expect(treeSDRObject.hdrMetadata == nil)
 }
 
 @Test

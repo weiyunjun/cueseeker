@@ -38,13 +38,13 @@ func removeExcerptDoesNotHydrateLegacyPresentationWhenTableOnly() async throws {
         content: "second saved cue"
     )
 
-    #expect(try excerptDatabase.excerptCount() == 2)
+    #expect(try excerptDatabase.excerpts().count == 2)
     #expect(app.excerpt.residentRelations.isEmpty)
 
     #expect(app.removeExcerpt(first, reloadPresentation: true))
     try await waitForExcerptTasksToFinish(app)
 
-    #expect(try excerptDatabase.excerptCount() == 1)
+    #expect(try excerptDatabase.excerpts().count == 1)
     #expect(app.excerpt.residentRelations.isEmpty)
     #expect(!app.excerpt.tableHasLoadedInitialPage)
 }

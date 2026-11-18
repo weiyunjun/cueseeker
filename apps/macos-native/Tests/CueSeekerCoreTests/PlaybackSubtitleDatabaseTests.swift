@@ -3,47 +3,6 @@ import Testing
 @testable import CueSeekerCore
 
 @Test
-func subtitleEntryIndexAndWindowLoadCurrentSubtitleRows() throws {
-    let databaseURL = temporaryDatabaseURL()
-    defer {
-        removeTemporaryDatabase(at: databaseURL)
-    }
-
-    let database = try IndexingDatabase(path: databaseURL)
-    try DatabaseBootstrap.prepare(at: databaseURL)
-
-    let subtitleFile = URL(fileURLWithPath: "/Media/WindowedSubtitles.srt")
-    let videoFile = URL(fileURLWithPath: "/Media/WindowedSubtitles.mkv")
-    let entries = (0..<6).map { index in
-        SubtitleEntry(
-            sequenceNumber: index + 1,
-            startTimecode: String(format: "00:00:%02d,000", index),
-            endTimecode: String(format: "00:00:%02d,500", index),
-            startMilliseconds: index * 1_000,
-            endMilliseconds: index * 1_000 + 500,
-            text: "Current subtitle row \(index)"
-        )
-    }
-
-    try database.replaceEntries(
-        subtitleFile: subtitleFile,
-        videoFile: videoFile,
-        entries: entries
-    )
-
-    let index = try PlaybackSubtitleDatabase(path: database.path).subtitleEntryIndex(forSubtitleFile: subtitleFile)
-    #expect(index.count == 6)
-    #expect(index.map(\.startMilliseconds) == [0, 1_000, 2_000, 3_000, 4_000, 5_000])
-
-    let window = try PlaybackSubtitleDatabase(path: database.path).entries(forSubtitleFile: subtitleFile, limit: 2, offset: 3)
-    #expect(window.map(\.content) == [
-        "Current subtitle row 3",
-        "Current subtitle row 4",
-    ])
-    #expect(try PlaybackSubtitleDatabase(path: database.path).entries(forSubtitleFile: subtitleFile, limit: 0, offset: 3).isEmpty)
-}
-
-@Test
 func storesAndLoadsASSFontReferences() throws {
     let databaseURL = temporaryDatabaseURL()
     defer {

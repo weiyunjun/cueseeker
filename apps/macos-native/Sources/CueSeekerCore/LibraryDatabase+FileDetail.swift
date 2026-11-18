@@ -171,7 +171,7 @@ public enum FileDetailPairedItem: Equatable, Sendable, Identifiable {
 }
 
 extension LibraryDatabase {
-    public func fileDetailVideoInfo(for videoPath: String) throws -> FileDetailVideoInfo? {
+    private func fileDetailVideoInfo(for videoPath: String) throws -> FileDetailVideoInfo? {
         let statement = try database.prepare(
             """
             SELECT vf.path, vf.video_name, vf.file_size, vf.duration,
@@ -228,7 +228,7 @@ extension LibraryDatabase {
         )
     }
 
-    public func fileDetailSubtitleInfo(for subtitlePath: String) throws -> FileDetailSubtitleInfo? {
+    private func fileDetailSubtitleInfo(for subtitlePath: String) throws -> FileDetailSubtitleInfo? {
         let statement = try database.prepare(
             """
             SELECT sf.id, sf.subtitle_path, sf.format, sf.file_size, sf.modified_at,

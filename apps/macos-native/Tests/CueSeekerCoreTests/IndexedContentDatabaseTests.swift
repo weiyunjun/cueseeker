@@ -76,36 +76,35 @@ func indexedContentDatabaseReusesLibraryFolderSetAndOrder() throws {
         """
     )
 
-    let roots = try IndexedContentDatabase(path: databaseURL).contentTree()
+    let indexedDatabase = try IndexedContentDatabase(path: databaseURL)
+    let alphaRoot = URL(fileURLWithPath: "/Volumes/Alpha")
+    let zetaRoot = URL(fileURLWithPath: "/Volumes/Zeta")
+    let alphaFolders = try indexedDatabase.subfolders(under: alphaRoot)
+    let zetaFolders = try indexedDatabase.subfolders(under: zetaRoot)
     let libraryFolders = try LibraryDatabase(
         path: databaseURL,
         access: .readOnly
-    ).libraryPresentation(under: [URL(fileURLWithPath: "/Volumes/Alpha")])
+    ).libraryPresentation(under: [alphaRoot])
 
-    #expect(roots.map(\.id) == [1, 2])
-    #expect(roots.map(\.displayPath) == ["Volumes/Alpha", "Volumes/Zeta"])
-    #expect(roots[0].folders.map(\.id) == [11, 10])
-    #expect(roots[0].folders.map(\.displayPath) == [
+    #expect(alphaFolders.map(\.id) == [11, 10])
+    #expect(alphaFolders.map(\.displayPath) == [
         "Movie",
         "Show/Season 2"
     ])
+    #expect(alphaFolders.map(\.folderPath) == libraryFolders.map(\.folderPath))
     #expect(
-        roots[0].folders.map { "/Volumes/Alpha/\($0.displayPath)" }
-            == libraryFolders.map(\.folderPath)
-    )
-    #expect(
-        roots[0].folders.map { $0.objects.map(\.id) }
+        try alphaFolders.map { try indexedDatabase.objects(in: $0.folderPath).map(\.id) }
             == libraryFolders.map { $0.videos.map(\.videoFileID) }
     )
 
-    let movieObjects = roots[0].folders[0].objects
+    let movieObjects = try indexedDatabase.objects(in: "/Volumes/Alpha/Movie")
     #expect(movieObjects.map(\.id) == [100, 101])
     #expect(movieObjects.map(\.displayTitle) == ["Movie B", "Movie A"])
     #expect(movieObjects[0].videoName == "B.mkv")
     #expect(movieObjects[0].subtitles.map(\.id) == [201, 200])
     #expect(movieObjects[0].subtitles.map(\.name) == ["B.a.ass", "B.z.ass"])
-    #expect(roots[0].folders[1].objects.map(\.id) == [102])
-    #expect(roots[1].folders.isEmpty)
+    #expect(try indexedDatabase.objects(in: "/Volumes/Alpha/Show/Season 2").map(\.id) == [102])
+    #expect(zetaFolders.isEmpty)
 }
 
 @Test
@@ -355,41 +354,38 @@ func indexedContentDatabasePreservesNullVsZeroAndLoadsRichCardMetadata() throws 
     )
 
     let indexedDatabase = try IndexedContentDatabase(path: databaseURL)
-    let folderObjects = try indexedDatabase.objects(in: "/Volumes/Alpha/Show")
-    let treeObjects = try indexedDatabase.contentTree()[0].folders[0].objects
+    let objects = try indexedDatabase.objects(in: "/Volumes/Alpha/Show")
 
-    for objects in [folderObjects, treeObjects] {
-        #expect(objects.count == 3)
+    #expect(objects.count == 3)
 
-        // Full metadata video + subtitle
-        #expect(objects[0].fileSize == 831_650_000)
-        #expect(objects[0].videoWidth == 1920)
-        #expect(objects[0].videoHeight == 1080)
-        #expect(objects[0].videoCodec == "hevc")
-        #expect(objects[0].duration == 1422.0)
-        #expect(objects[0].subtitles[0].fileSize == 128_400)
-        #expect(objects[0].subtitles[0].rawCueCount == 523)
-        #expect(objects[0].subtitles[0].validCueCount == 3)
+    // Full metadata video + subtitle
+    #expect(objects[0].fileSize == 831_650_000)
+    #expect(objects[0].videoWidth == 1920)
+    #expect(objects[0].videoHeight == 1080)
+    #expect(objects[0].videoCodec == "hevc")
+    #expect(objects[0].duration == 1422.0)
+    #expect(objects[0].subtitles[0].fileSize == 128_400)
+    #expect(objects[0].subtitles[0].rawCueCount == 523)
+    #expect(objects[0].subtitles[0].validCueCount == 3)
 
-        // NULL metadata must stay nil (never coerced to 0)
-        #expect(objects[1].fileSize == nil)
-        #expect(objects[1].videoWidth == nil)
-        #expect(objects[1].videoHeight == nil)
-        #expect(objects[1].videoCodec == nil)
-        #expect(objects[1].duration == nil)
-        #expect(objects[1].subtitles[0].fileSize == nil)
-        #expect(objects[1].subtitles[0].rawCueCount == nil)
-        #expect(objects[1].subtitles[0].validCueCount == 0)
+    // NULL metadata must stay nil (never coerced to 0)
+    #expect(objects[1].fileSize == nil)
+    #expect(objects[1].videoWidth == nil)
+    #expect(objects[1].videoHeight == nil)
+    #expect(objects[1].videoCodec == nil)
+    #expect(objects[1].duration == nil)
+    #expect(objects[1].subtitles[0].fileSize == nil)
+    #expect(objects[1].subtitles[0].rawCueCount == nil)
+    #expect(objects[1].subtitles[0].validCueCount == 0)
 
-        // Authentic zero byte size & zero cue counts must remain 0 (not nil)
-        #expect(objects[2].fileSize == 0)
-        #expect(objects[2].videoWidth == 1280)
-        #expect(objects[2].videoHeight == 720)
-        #expect(objects[2].videoCodec == "h264")
-        #expect(objects[2].duration == 185.0)
-        #expect(objects[2].subtitles[0].fileSize == 0)
-        #expect(objects[2].subtitles[0].rawCueCount == 0)
-        #expect(objects[2].subtitles[0].validCueCount == 0)
-    }
+    // Authentic zero byte size & zero cue counts must remain 0 (not nil)
+    #expect(objects[2].fileSize == 0)
+    #expect(objects[2].videoWidth == 1280)
+    #expect(objects[2].videoHeight == 720)
+    #expect(objects[2].videoCodec == "h264")
+    #expect(objects[2].duration == 185.0)
+    #expect(objects[2].subtitles[0].fileSize == 0)
+    #expect(objects[2].subtitles[0].rawCueCount == 0)
+    #expect(objects[2].subtitles[0].validCueCount == 0)
 }
 

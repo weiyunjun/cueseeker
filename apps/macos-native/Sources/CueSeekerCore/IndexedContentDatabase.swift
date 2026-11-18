@@ -14,66 +14,9 @@ public final class IndexedContentDatabase: @unchecked Sendable {
         libraryDatabase = try LibraryDatabase(path: path, access: access)
     }
 
-    public func contentTree() throws -> [IndexedContentRoot] {
-        var roots = try loadRootBuilders()
-        let rootIndexes = Dictionary(
-            uniqueKeysWithValues: roots.enumerated().map {
-                ($0.element.id, $0.offset)
-            }
-        )
-        let videoLocations = try loadVideoLocations()
-        let libraryFolders = try libraryDatabase.libraryPresentation(
-            under: roots.map { URL.fromMediaPath($0.path) }
-        )
-        var objectLocations: [Int64: ObjectLocation] = [:]
-
-        for libraryFolder in libraryFolders {
-            guard
-                let firstVideo = libraryFolder.videos.first,
-                let videoLocation = videoLocations[firstVideo.videoFileID],
-                let rootIndex = rootIndexes[videoLocation.rootID]
-            else {
-                continue
-            }
-
-            let folderIndex = roots[rootIndex].folders.count
-            roots[rootIndex].folders.append(FolderBuilder(
-                id: videoLocation.folderID,
-                relativePath: videoLocation.relativePath,
-                folderPath: libraryFolder.folderPath,
-                objects: libraryFolder.videos.map { video in
-                    ObjectBuilder(
-                        id: video.videoFileID,
-                        displayTitle: video.displayTitle,
-                        videoPath: video.videoPath,
-                        videoName: video.videoName,
-                        fileSize: videoLocations[video.videoFileID]?.fileSize,
-                        videoWidth: videoLocations[video.videoFileID]?.videoWidth,
-                        videoHeight: videoLocations[video.videoFileID]?.videoHeight,
-                        videoCodec: videoLocations[video.videoFileID]?.videoCodec,
-                        duration: videoLocations[video.videoFileID]?.duration,
-                        hdrMetadata: videoLocations[video.videoFileID]?.hdrMetadata,
-                        subtitles: []
-                    )
-                }
-            ))
-
-            for (objectIndex, video) in libraryFolder.videos.enumerated() {
-                objectLocations[video.videoFileID] = ObjectLocation(
-                    rootIndex: rootIndex,
-                    folderIndex: folderIndex,
-                    objectIndex: objectIndex
-                )
-            }
-        }
-
-        try loadSubtitles(into: &roots, objectLocations: objectLocations)
-        return roots.map(\.snapshot)
-    }
-
     /// Returns the folders under a specific root folder without loading objects or subtitles.
     public func subfolders(under rootURL: URL) throws -> [IndexedContentFolder] {
-        let roots = try loadRootBuilders()
+        let roots = try loadRoots()
         let standardizedRootURL = rootURL.standardizedMediaURL
         let standardizedRootPath = standardizedRootURL.mediaPath
         let exactMatch = roots.first(where: {
@@ -215,7 +158,7 @@ public final class IndexedContentDatabase: @unchecked Sendable {
         return objects
     }
 
-    private func loadRootBuilders() throws -> [RootBuilder] {
+    private func loadRoots() throws -> [(id: Int64, path: String)] {
         let statement = try database.prepare(
             """
             SELECT sp.id,
@@ -225,58 +168,14 @@ public final class IndexedContentDatabase: @unchecked Sendable {
             """
         )
 
-        var roots: [RootBuilder] = []
+        var roots: [(id: Int64, path: String)] = []
         while try statement.step() {
-            roots.append(RootBuilder(
+            roots.append((
                 id: statement.int64Column(0),
-                path: statement.stringColumn(1),
-                folders: []
+                path: statement.stringColumn(1)
             ))
         }
         return roots
-    }
-
-    private func loadVideoLocations(forRootID rootID: Int64? = nil) throws -> [Int64: VideoLocation] {
-        let fromClause = rootID == nil
-            ? "FROM search_paths sp JOIN video_files vf ON vf.library_id = sp.id"
-            : "FROM video_files vf"
-        let whereClause = rootID == nil ? "" : "WHERE vf.library_id = ?"
-        let sql = """
-            SELECT vf.id,
-                   vf.library_id,
-                   vf.folder_id,
-                   lf.relative_path,
-                   vf.file_size,
-                   vf.video_width,
-                   vf.video_height,
-                   vf.video_codec,
-                   vf.duration,
-                   vf.hdr_metadata
-            \(fromClause)
-            JOIN library_folders lf
-              ON lf.id = vf.folder_id
-            \(whereClause);
-            """
-        let statement = try database.prepare(sql)
-        if let rootID {
-            try statement.bind(rootID, at: 1)
-        }
-
-        var locations: [Int64: VideoLocation] = [:]
-        while try statement.step() {
-            locations[statement.int64Column(0)] = VideoLocation(
-                rootID: statement.int64Column(1),
-                folderID: statement.int64Column(2),
-                relativePath: statement.stringColumn(3),
-                fileSize: statement.nullableInt64Column(4),
-                videoWidth: statement.nullableIntColumn(5),
-                videoHeight: statement.nullableIntColumn(6),
-                videoCodec: statement.nullableStringColumn(7),
-                duration: statement.nullableDoubleColumn(8),
-                hdrMetadata: VideoHDRMetadata.decode(jsonString: statement.nullableStringColumn(9))
-            )
-        }
-        return locations
     }
 
     private func loadSubtitles(
@@ -307,7 +206,7 @@ public final class IndexedContentDatabase: @unchecked Sendable {
         for (i, id) in videoIDs.enumerated() {
             try statement.bind(id, at: Int32(i + 1))
         }
-        let parsed = try readMatchedSubtitles(from: statement, filteringVideoID: { _ in true })
+        let parsed = try readMatchedSubtitles(from: statement)
         for (videoID, subs) in parsed {
             if let index = objectIndices[videoID] {
                 let sortedSubs = Self.sortedSubtitles(subs, forVideoPath: objects[index].videoPath)
@@ -316,62 +215,14 @@ public final class IndexedContentDatabase: @unchecked Sendable {
         }
     }
 
-    private func loadSubtitles(
-        into roots: inout [RootBuilder],
-        objectLocations: [Int64: ObjectLocation]
-    ) throws {
-        let statement = try database.prepare(
-            """
-            SELECT match.video_file_id,
-                   sf.id,
-                   sf.subtitle_path,
-                   sf.format,
-                   sf.file_size,
-                   sf.raw_cue_count
-            FROM subtitle_video_matches match
-            JOIN subtitle_files sf
-              ON sf.id = match.subtitle_file_id
-            WHERE match.is_active = 1
-            ORDER BY match.video_file_id ASC,
-                     sf.subtitle_path ASC,
-                     sf.id ASC;
-            """
-        )
-
-        let parsed = try readMatchedSubtitles(
-            from: statement,
-            filteringVideoID: { objectLocations[$0] != nil }
-        )
-
-        for (videoID, subs) in parsed {
-            guard let objectLocation = objectLocations[videoID] else {
-                continue
-            }
-            let videoPath = roots[objectLocation.rootIndex]
-                .folders[objectLocation.folderIndex]
-                .objects[objectLocation.objectIndex]
-                .videoPath
-            let sortedSubs = Self.sortedSubtitles(subs, forVideoPath: videoPath)
-            roots[objectLocation.rootIndex]
-                .folders[objectLocation.folderIndex]
-                .objects[objectLocation.objectIndex]
-                .subtitles = sortedSubs
-        }
-    }
-
     private func readMatchedSubtitles(
-        from statement: SQLiteStatement,
-        filteringVideoID: (Int64) -> Bool
+        from statement: SQLiteStatement
     ) throws -> [Int64: [(subtitle: IndexedContentSubtitle, format: SubtitleFormat)]] {
         var subtitlesByVideoID: [Int64: [(subtitle: IndexedContentSubtitle, format: SubtitleFormat)]] = [:]
         var subtitleIDs: [Int64] = []
 
         while try statement.step() {
             let videoID = statement.int64Column(0)
-            guard filteringVideoID(videoID) else {
-                continue
-            }
-
             let subtitleID = statement.int64Column(1)
             let subtitlePath = statement.stringColumn(2)
             let format = SubtitleFormat(rawValue: statement.stringColumn(3)) ?? .srt
@@ -448,82 +299,4 @@ public final class IndexedContentDatabase: @unchecked Sendable {
             )
         }.map(\.subtitle)
     }
-}
-
-private struct RootBuilder {
-    let id: Int64
-    let path: String
-    var folders: [FolderBuilder]
-
-    var snapshot: IndexedContentRoot {
-        IndexedContentRoot(
-            id: id,
-            path: path,
-            folders: folders.map(\.snapshot)
-        )
-    }
-}
-
-private struct FolderBuilder {
-    let id: Int64
-    let relativePath: String
-    let folderPath: String
-    var objects: [ObjectBuilder]
-
-    var snapshot: IndexedContentFolder {
-        IndexedContentFolder(
-            id: id,
-            relativePath: relativePath,
-            folderPath: folderPath,
-            objects: objects.map(\.snapshot)
-        )
-    }
-}
-
-private struct ObjectBuilder {
-    let id: Int64
-    let displayTitle: String
-    let videoPath: String
-    let videoName: String
-    let fileSize: Int64?
-    let videoWidth: Int?
-    let videoHeight: Int?
-    let videoCodec: String?
-    let duration: Double?
-    let hdrMetadata: VideoHDRMetadata?
-    var subtitles: [IndexedContentSubtitle]
-
-    var snapshot: IndexedContentObject {
-        IndexedContentObject(
-            id: id,
-            displayTitle: displayTitle,
-            videoPath: videoPath,
-            videoName: videoName,
-            fileSize: fileSize,
-            videoWidth: videoWidth,
-            videoHeight: videoHeight,
-            videoCodec: videoCodec,
-            duration: duration,
-            hdrMetadata: hdrMetadata,
-            subtitles: subtitles
-        )
-    }
-}
-
-private struct VideoLocation {
-    let rootID: Int64
-    let folderID: Int64
-    let relativePath: String
-    let fileSize: Int64?
-    let videoWidth: Int?
-    let videoHeight: Int?
-    let videoCodec: String?
-    let duration: Double?
-    let hdrMetadata: VideoHDRMetadata?
-}
-
-private struct ObjectLocation {
-    let rootIndex: Int
-    let folderIndex: Int
-    let objectIndex: Int
 }

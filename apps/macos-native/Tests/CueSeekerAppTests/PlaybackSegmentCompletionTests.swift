@@ -243,7 +243,7 @@ func preTarget2msFrameCommitAndIEEE754RoundtripNeverRollbackRepeatOrOverlaySelec
         )
 
         let searchResults = try #require(app.search.database)
-            .search("今宵月下の庭園")
+            .searchPage("今宵月下の庭園", limit: 10).results
         let targetResult = try #require(searchResults.first)
         #expect(targetResult.startMilliseconds == 1_099_350)
 

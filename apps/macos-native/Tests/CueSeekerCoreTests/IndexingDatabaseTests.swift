@@ -20,15 +20,21 @@ func movingLibraryRootGetsNewLibraryIDAndOldPathKeepsTheOriginalID() throws {
     )
     try DatabaseBootstrap.prepare(at: databaseURL)
     let database = try IndexingDatabase(path: databaseURL)
-    let originalID = try database.addSearchPath(originalRoot)
+    let originalID = try database.database.withImmediateTransaction {
+        try database.bindSearchPathInCurrentTransaction(originalRoot)
+    }
 
     try FileManager.default.moveItem(at: originalRoot, to: movedRoot)
-    let movedID = try database.addSearchPath(movedRoot)
+    let movedID = try database.database.withImmediateTransaction {
+        try database.bindSearchPathInCurrentTransaction(movedRoot)
+    }
     try FileManager.default.createDirectory(
         at: originalRoot,
         withIntermediateDirectories: true
     )
-    let replacementID = try database.addSearchPath(originalRoot)
+    let replacementID = try database.database.withImmediateTransaction {
+        try database.bindSearchPathInCurrentTransaction(originalRoot)
+    }
 
     // The absolute path is the Library identity: a moved root is a new Library,
     // and whatever appears at the old path keeps the original LibraryID.
@@ -120,7 +126,9 @@ func movingLibraryFolderCreatesNewVideoSubtitleAndCueIDs() throws {
 
     try DatabaseBootstrap.prepare(at: databaseURL)
     let database = try IndexingDatabase(path: databaseURL)
-    _ = try database.addSearchPath(root)
+    _ = try database.database.withImmediateTransaction {
+        try database.bindSearchPathInCurrentTransaction(root)
+    }
     try database.replaceEntries(
         subtitleFile: originalSubtitle,
         videoFile: originalVideo,
@@ -208,7 +216,9 @@ func userFolderCoverStaysWithItsFolderPath() throws {
 
     try DatabaseBootstrap.prepare(at: databaseURL)
     let database = try IndexingDatabase(path: databaseURL)
-    _ = try database.addSearchPath(root)
+    _ = try database.database.withImmediateTransaction {
+        try database.bindSearchPathInCurrentTransaction(root)
+    }
     try database.replaceEntries(
         subtitleFile: originalSubtitle,
         videoFile: originalVideo,
@@ -287,7 +297,9 @@ func filesReturningToPreviousPathReusePathBoundMediaIDs() throws {
 
     try DatabaseBootstrap.prepare(at: databaseURL)
     let database = try IndexingDatabase(path: databaseURL)
-    _ = try database.addSearchPath(root)
+    _ = try database.database.withImmediateTransaction {
+        try database.bindSearchPathInCurrentTransaction(root)
+    }
     try database.replaceEntries(
         subtitleFile: originalSubtitle,
         videoFile: originalVideo,
@@ -379,7 +391,9 @@ func samePathVideoReplacementKeepsPathBoundPlaybackHistory() throws {
 
     try DatabaseBootstrap.prepare(at: databaseURL)
     let database = try IndexingDatabase(path: databaseURL)
-    _ = try database.addSearchPath(root)
+    _ = try database.database.withImmediateTransaction {
+        try database.bindSearchPathInCurrentTransaction(root)
+    }
     try database.replaceEntries(
         subtitleFile: subtitle,
         videoFile: video,
@@ -436,7 +450,9 @@ func copiedSubtitleAtDifferentPathReceivesNewSubtitleID() throws {
 
     try DatabaseBootstrap.prepare(at: databaseURL)
     let database = try IndexingDatabase(path: databaseURL)
-    _ = try database.addSearchPath(root)
+    _ = try database.database.withImmediateTransaction {
+        try database.bindSearchPathInCurrentTransaction(root)
+    }
     try database.replaceEntries(
         subtitleFile: originalSubtitle,
         videoFile: video,
@@ -491,7 +507,9 @@ func sameContentAtDifferentPathGetsNewSubtitleID() throws {
 
     try DatabaseBootstrap.prepare(at: databaseURL)
     let database = try IndexingDatabase(path: databaseURL)
-    _ = try database.addSearchPath(root)
+    _ = try database.database.withImmediateTransaction {
+        try database.bindSearchPathInCurrentTransaction(root)
+    }
     try database.replaceEntries(
         subtitleFile: firstSubtitle,
         videoFile: video,
@@ -550,7 +568,9 @@ func indexedMediaStoresLibraryIDAndRelativePaths() throws {
 
     let database = try IndexingDatabase(path: databaseURL)
     try DatabaseBootstrap.prepare(at: databaseURL)
-    let libraryID = try database.addSearchPath(libraryFolder)
+    let libraryID = try database.database.withImmediateTransaction {
+        try database.bindSearchPathInCurrentTransaction(libraryFolder)
+    }
     let subtitleFile = libraryFolder
         .appendingPathComponent("Season 1")
         .appendingPathComponent("Episode 1.srt")
@@ -604,7 +624,9 @@ func reindexPreservesSubtitleIDAndLibraryStateReferencesVideoID() throws {
 
     let database = try IndexingDatabase(path: databaseURL)
     try DatabaseBootstrap.prepare(at: databaseURL)
-    _ = try database.addSearchPath(libraryFolder)
+    _ = try database.database.withImmediateTransaction {
+        try database.bindSearchPathInCurrentTransaction(libraryFolder)
+    }
     let subtitleFile = libraryFolder.appendingPathComponent("Episode.srt")
     let videoFile = libraryFolder.appendingPathComponent("Episode.mkv")
 
@@ -676,8 +698,12 @@ func upsertsSearchPathAndReturnsStableID() throws {
     try DatabaseBootstrap.prepare(at: databaseURL)
 
     let folder = URL(fileURLWithPath: "/tmp/CueSeeker/Subtitles")
-    let firstID = try database.addSearchPath(folder)
-    let secondID = try database.addSearchPath(folder)
+    let firstID = try database.database.withImmediateTransaction {
+        try database.bindSearchPathInCurrentTransaction(folder)
+    }
+    let secondID = try database.database.withImmediateTransaction {
+        try database.bindSearchPathInCurrentTransaction(folder)
+    }
 
     #expect(firstID == secondID)
 }
@@ -768,9 +794,9 @@ func replacingEntriesRemovesStaleFTSRows() throws {
         ]
     )
 
-    #expect(try SearchDatabase(path: database.path).search("Old").isEmpty)
+    #expect(try SearchDatabase(path: database.path).searchPage("Old", limit: 10).results.isEmpty)
 
-    let freshResults = try SearchDatabase(path: database.path).search("Fresh")
+    let freshResults = try SearchDatabase(path: database.path).searchPage("Fresh", limit: 10).results
     #expect(freshResults.count == 1)
     #expect(freshResults[0].startMilliseconds == 9_000)
 }
@@ -787,8 +813,12 @@ func removingIndexedFolderDeletesIndexedRowsAndSearchPath() throws {
 
     let removedFolder = URL(fileURLWithPath: "/Media/Removed")
     let keptFolder = URL(fileURLWithPath: "/Media/Kept")
-    let removedSearchPathID = try database.addSearchPath(removedFolder)
-    _ = try database.addSearchPath(keptFolder)
+    let removedSearchPathID = try database.database.withImmediateTransaction {
+        try database.bindSearchPathInCurrentTransaction(removedFolder)
+    }
+    _ = try database.database.withImmediateTransaction {
+        try database.bindSearchPathInCurrentTransaction(keptFolder)
+    }
 
     try database.replaceEntries(
         subtitleFile: removedFolder.appendingPathComponent("Episode.srt"),
@@ -821,13 +851,15 @@ func removingIndexedFolderDeletesIndexedRowsAndSearchPath() throws {
 
     try database.removeIndexedFolder(removedFolder)
 
-    #expect(try SearchDatabase(path: database.path).search("Removed").isEmpty)
-    #expect(try SearchDatabase(path: database.path).search("Kept").count == 1)
+    #expect(try SearchDatabase(path: database.path).searchPage("Removed", limit: 10).results.isEmpty)
+    #expect(try SearchDatabase(path: database.path).searchPage("Kept", limit: 10).results.count == 1)
     #expect(try database.subtitleFiles().map(\.subtitlePath) == [
         keptFolder.appendingPathComponent("Episode.srt").path
     ])
 
-    let newRemovedSearchPathID = try database.addSearchPath(removedFolder)
+    let newRemovedSearchPathID = try database.database.withImmediateTransaction {
+        try database.bindSearchPathInCurrentTransaction(removedFolder)
+    }
     #expect(newRemovedSearchPathID != removedSearchPathID)
 }
 
@@ -847,7 +879,9 @@ func removingIndexedFolderPreservesRetainedDerivedSearchRows() throws {
     let firstKeptFolder = URL(fileURLWithPath: "/Media/10 Kept")
     let secondKeptFolder = URL(fileURLWithPath: "/Media/20 Kept")
     for folder in [removedFolder, firstKeptFolder, secondKeptFolder] {
-        _ = try database.addSearchPath(folder)
+        _ = try database.database.withImmediateTransaction {
+            try database.bindSearchPathInCurrentTransaction(folder)
+        }
         try database.replaceEntries(
             subtitleFile: folder.appendingPathComponent("Episode.srt"),
             videoFile: folder.appendingPathComponent("Episode.mkv"),
@@ -887,101 +921,10 @@ func removingIndexedFolderPreservesRetainedDerivedSearchRows() throws {
         cueGroupID: secondKeptCueGroupID,
         databaseURL: databaseURL
     ) == secondKeptRowIDBefore)
-    #expect(try SearchDatabase(path: database.path).search("Shared").map(\.videoPath) == [
+    #expect(try SearchDatabase(path: database.path).searchPage("Shared", limit: 10).results.map(\.videoPath) == [
         firstKeptFolder.appendingPathComponent("Episode.mkv").path,
         secondKeptFolder.appendingPathComponent("Episode.mkv").path
     ])
-}
-
-@Test
-func reconcileIndexedContentClearsAllDataWhenNoFoldersAreActive() throws {
-    let databaseURL = temporaryDatabaseURL()
-    defer {
-        removeTemporaryDatabase(at: databaseURL)
-    }
-
-    let database = try IndexingDatabase(path: databaseURL)
-    try DatabaseBootstrap.prepare(at: databaseURL)
-
-    let folder = URL(fileURLWithPath: "/Media/Removed")
-    let searchPathID = try database.addSearchPath(folder)
-    try database.replaceEntries(
-        subtitleFile: folder.appendingPathComponent("Episode.srt"),
-        videoFile: folder.appendingPathComponent("Episode.mkv"),
-        entries: [
-            SubtitleEntry(
-                sequenceNumber: 1,
-                startTimecode: "00:00:01,000",
-                endTimecode: "00:00:03,000",
-                startMilliseconds: 1_000,
-                endMilliseconds: 3_000,
-                text: "Temporary recovery searchable text."
-            )
-        ]
-    )
-
-    try database.reconcileIndexedContent(activeFolders: [])
-
-    #expect(try SearchDatabase(path: database.path).search("Temporary").isEmpty)
-    #expect(try database.subtitleFiles().isEmpty)
-
-    let newSearchPathID = try database.addSearchPath(folder)
-    #expect(newSearchPathID != searchPathID)
-}
-
-@Test
-func reconcileIndexedContentPrunesDataOutsideActiveFolders() throws {
-    let databaseURL = temporaryDatabaseURL()
-    defer {
-        removeTemporaryDatabase(at: databaseURL)
-    }
-
-    let database = try IndexingDatabase(path: databaseURL)
-    try DatabaseBootstrap.prepare(at: databaseURL)
-
-    let activeFolder = URL(fileURLWithPath: "/Media/Active")
-    let staleFolder = URL(fileURLWithPath: "/Media/Stale")
-    _ = try database.addSearchPath(activeFolder)
-    let staleSearchPathID = try database.addSearchPath(staleFolder)
-    try database.replaceEntries(
-        subtitleFile: activeFolder.appendingPathComponent("Episode.srt"),
-        videoFile: activeFolder.appendingPathComponent("Episode.mkv"),
-        entries: [
-            SubtitleEntry(
-                sequenceNumber: 1,
-                startTimecode: "00:00:01,000",
-                endTimecode: "00:00:03,000",
-                startMilliseconds: 1_000,
-                endMilliseconds: 3_000,
-                text: "Active folder searchable text."
-            )
-        ]
-    )
-    try database.replaceEntries(
-        subtitleFile: staleFolder.appendingPathComponent("Episode.srt"),
-        videoFile: staleFolder.appendingPathComponent("Episode.mkv"),
-        entries: [
-            SubtitleEntry(
-                sequenceNumber: 1,
-                startTimecode: "00:00:04,000",
-                endTimecode: "00:00:06,000",
-                startMilliseconds: 4_000,
-                endMilliseconds: 6_000,
-                text: "Stale folder searchable text."
-            )
-        ]
-    )
-
-    try database.reconcileIndexedContent(activeFolders: [activeFolder])
-
-    #expect(try SearchDatabase(path: database.path).search("Active").count == 1)
-    #expect(try SearchDatabase(path: database.path).search("Stale").isEmpty)
-    #expect(try database.subtitleFiles().map(\.subtitlePath) == [
-        activeFolder.appendingPathComponent("Episode.srt").path
-    ])
-
-    let newStaleSearchPathID = try database.addSearchPath(staleFolder)
-    #expect(newStaleSearchPathID != staleSearchPathID)
 }
 
 @Test
@@ -995,7 +938,9 @@ func removingDecomposedKanaRootFolderCleansUpSubtitlesVideosAndPlaybackState() t
     try DatabaseBootstrap.prepare(at: databaseURL)
 
     let folder = URL(fileURLWithPath: "/Volumes/Test/机动战士ガンダム")
-    _ = try database.addSearchPath(folder)
+    _ = try database.database.withImmediateTransaction {
+        try database.bindSearchPathInCurrentTransaction(folder)
+    }
     let subtitleURL = folder.appendingPathComponent("Episode01.srt")
     let videoURL = folder.appendingPathComponent("Episode01.mkv")
     try database.replaceEntries(
@@ -1020,7 +965,7 @@ func removingDecomposedKanaRootFolderCleansUpSubtitlesVideosAndPlaybackState() t
         duration: 120
     )
 
-    try database.reconcileIndexedContent(activeFolders: [])
+    _ = try database.removeIndexedFolder(folder)
 
     #expect(try database.subtitleFiles().isEmpty)
     #expect(try database.searchPaths().isEmpty)

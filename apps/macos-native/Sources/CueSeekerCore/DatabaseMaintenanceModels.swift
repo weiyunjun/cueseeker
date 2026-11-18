@@ -9,16 +9,8 @@ public struct DatabaseStorageStats: Equatable, Sendable {
     public let freelistCount: Int
     public let autoVacuumMode: Int
 
-    public var allocatedBytes: Int64 {
-        Int64(pageSize) * Int64(pageCount)
-    }
-
     public var freelistBytes: Int64 {
         Int64(pageSize) * Int64(freelistCount)
-    }
-
-    public var usedBytesEstimate: Int64 {
-        Int64(pageSize) * Int64(max(0, pageCount - freelistCount))
     }
 
     public var freelistRatio: Double {

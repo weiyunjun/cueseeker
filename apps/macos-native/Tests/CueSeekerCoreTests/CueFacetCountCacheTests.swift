@@ -139,7 +139,7 @@ func cueFacetCountsTrackIndexedDataAndLanguageMembership() throws {
     )
     #expect(try SearchDatabase(path: databaseURL).cueFacetDistribution().totalCount == 1)
 
-    try database.removeStaleEntries(under: URL(fileURLWithPath: "/Media"), keeping: [])
+    _ = try database.removeIndexedFolder(URL(fileURLWithPath: "/Media"))
     #expect(try SearchDatabase(path: databaseURL).cueFacetDistribution().totalCount == 0)
 }
 

@@ -2,8 +2,6 @@ import Foundation
 
 public final class DatabaseMaintenanceDatabase: @unchecked Sendable {
     public static let configuredBusyTimeoutMilliseconds = Int(SQLiteDatabase.busyTimeoutMilliseconds)
-    public static let configuredCacheSizeKibibytes = SQLiteDatabase.cacheSizeKibibytes
-    public static let configuredMmapSizeBytes = SQLiteDatabase.mmapSizeBytes
 
     private let path: URL
     private let database: SQLiteDatabase
@@ -18,22 +16,6 @@ public final class DatabaseMaintenanceDatabase: @unchecked Sendable {
 
     public func busyTimeoutMilliseconds() throws -> Int {
         try database.intPragma("busy_timeout")
-    }
-
-    public func journalMode() throws -> String {
-        try database.stringPragma("journal_mode")
-    }
-
-    public func synchronousMode() throws -> Int {
-        try database.intPragma("synchronous")
-    }
-
-    public func cacheSize() throws -> Int {
-        try database.intPragma("cache_size")
-    }
-
-    public func mmapSize() throws -> Int {
-        try database.intPragma("mmap_size")
     }
 
     public func storageStats() throws -> DatabaseStorageStats {

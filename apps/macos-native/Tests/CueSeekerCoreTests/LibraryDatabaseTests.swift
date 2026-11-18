@@ -108,7 +108,15 @@ func libraryVideosDeduplicateSortNaturallyAndExposeDuration() throws {
         entries: [databaseTestEntry(text: "Shared other folder")]
     )
 
-    try LibraryDatabase(path: databaseURL).updateVideoDuration(videoFile: show2Episode2Video, duration: 125.4)
+    try LibraryDatabase(path: databaseURL).updateVideoMetadata(
+        videoFile: show2Episode2Video,
+        duration: 125.4,
+        videoWidth: nil,
+        videoHeight: nil,
+        frameRate: nil,
+        videoCodec: nil,
+        audioTracks: []
+    )
 
     let videos = try LibraryDatabase(path: databaseURL).libraryVideos(under: [URL(fileURLWithPath: "/Media")])
 
@@ -155,7 +163,15 @@ func libraryCoverEligibleVideosFollowSubtitleMatchesAndLibraryOrder() throws {
         videoFile: otherFolderVideo,
         entries: [databaseTestEntry(text: "Other folder episode")]
     )
-    try LibraryDatabase(path: databaseURL).updateVideoDuration(videoFile: episode2Video, duration: 125.4)
+    try LibraryDatabase(path: databaseURL).updateVideoMetadata(
+        videoFile: episode2Video,
+        duration: 125.4,
+        videoWidth: nil,
+        videoHeight: nil,
+        frameRate: nil,
+        videoCodec: nil,
+        audioTracks: []
+    )
 
     let coverDatabase = try LibraryCoverDatabase(path: databaseURL)
     let videos = try coverDatabase.libraryCoverEligibleVideos(
@@ -200,7 +216,15 @@ func libraryCoverRecordsStoreVideoSnapshotAndFolderReference() throws {
         videoFile: videoURL,
         entries: [databaseTestEntry(text: "Cover candidate")]
     )
-    try LibraryDatabase(path: databaseURL).updateVideoDuration(videoFile: videoURL, duration: 1440.25)
+    try LibraryDatabase(path: databaseURL).updateVideoMetadata(
+        videoFile: videoURL,
+        duration: 1440.25,
+        videoWidth: nil,
+        videoHeight: nil,
+        frameRate: nil,
+        videoCodec: nil,
+        audioTracks: []
+    )
 
     let videos = try LibraryCoverDatabase(path: databaseURL).libraryCoverEligibleVideos(under: [URL(fileURLWithPath: "/Media")])
     let video = try #require(videos.first)
@@ -241,11 +265,14 @@ func libraryCoverRecordsStoreVideoSnapshotAndFolderReference() throws {
         sourceVideoFileID: video.videoFileID
     )
 
-    let storedFolderCover = try LibraryCoverDatabase(path: databaseURL).libraryFolderCover(folderPath: video.folderPath)
-    let folderCover = try #require(storedFolderCover)
-    #expect(folderCover.folderPath == "/Media/Show")
-    #expect(folderCover.masterCoverPath == cover.masterCoverPath)
-    #expect(folderCover.sourceVideoFileID == video.videoFileID)
+    let folderCoverStatement = try database.database.prepare(
+        "SELECT folder_path, cover_path, source_video_file_id FROM folder_covers WHERE folder_path = ?;"
+    )
+    try folderCoverStatement.bind(video.folderPath, at: 1)
+    #expect(try folderCoverStatement.step())
+    #expect(folderCoverStatement.stringColumn(0) == "/Media/Show")
+    #expect(folderCoverStatement.stringColumn(1) == cover.masterCoverPath)
+    #expect(folderCoverStatement.int64Column(2) == video.videoFileID)
 
     try LibraryCoverDatabase(path: databaseURL).updateLibraryVideoDisplayCover(
         videoFileID: video.videoFileID,
@@ -331,14 +358,6 @@ func userLibraryCoversOverrideIndexCoversWithoutMutatingThem() throws {
     #expect(recent.coverPath == userVideoCover.displayCoverPath)
     #expect(recent.coverRevision == userVideoCover.revision)
 
-    let complete = try #require(
-        try LibraryDatabase(path: database.path).completeLibraryPresentation(under: [root]).first
-    )
-    #expect(complete.folderCoverPath == userFolderCover.displayCoverPath)
-    #expect(complete.folderCoverRevision == userFolderCover.revision)
-    #expect(complete.videos.first?.coverPath == userVideoCover.displayCoverPath)
-    #expect(complete.videos.first?.coverRevision == userVideoCover.revision)
-
     let summary = try #require(
         try LibraryDatabase(path: database.path).completeLibraryFolderSummaries(under: [root]).first
     )
@@ -420,7 +439,15 @@ func libraryPresentationSnapshotStoresReadyDisplayRows() throws {
         videoFile: episode11Video,
         entries: [databaseTestEntry(text: "Later episode")]
     )
-    try LibraryDatabase(path: databaseURL).updateVideoDuration(videoFile: episode2Video, duration: 125.4)
+    try LibraryDatabase(path: databaseURL).updateVideoMetadata(
+        videoFile: episode2Video,
+        duration: 125.4,
+        videoWidth: nil,
+        videoHeight: nil,
+        frameRate: nil,
+        videoCodec: nil,
+        audioTracks: []
+    )
 
     #expect(
         try LibraryDatabase(path: database.path)
@@ -904,114 +931,6 @@ func recentLibraryWatchingUsesFractionalUpdatedAtWithinSameSecond() throws {
 }
 
 @Test
-func completeLibraryPresentationBuildsFolderCardsAndContinueTargets() throws {
-    let databaseURL = temporaryDatabaseURL()
-    defer {
-        removeTemporaryDatabase(at: databaseURL)
-    }
-
-    let database = try IndexingDatabase(path: databaseURL)
-    try DatabaseBootstrap.prepare(at: databaseURL)
-
-    let root = URL(fileURLWithPath: "/Media")
-    let show = root.appendingPathComponent("Show")
-    let episode1 = show.appendingPathComponent("Episode 1.mkv")
-    let episode2 = show.appendingPathComponent("Episode 2.mkv")
-    let episode3 = show.appendingPathComponent("Episode 3.mkv")
-    let episode4 = show.appendingPathComponent("Episode 4.mkv")
-
-    for videoFile in [episode1, episode2, episode3, episode4] {
-        try database.replaceEntries(
-            subtitleFile: videoFile.deletingPathExtension().appendingPathExtension("srt"),
-            videoFile: videoFile,
-            entries: [databaseTestEntry(text: videoFile.lastPathComponent)]
-        )
-        try LibraryDatabase(path: databaseURL).updateVideoDuration(videoFile: videoFile, duration: 1_000.0)
-    }
-
-    try LibraryDatabase(path: database.path).refreshPresentationAfterIndexedContentChange()
-
-    let baseDate = Date(timeIntervalSince1970: 1_800_000_000)
-    try LibraryDatabase(path: databaseURL).upsertLibraryPlaybackHistory(
-        videoFile: episode2,
-        positionMilliseconds: 960_000,
-        duration: 1_000.0,
-        updatedAt: baseDate.addingTimeInterval(1),
-        markCompleted: true
-    )
-    try LibraryDatabase(path: databaseURL).upsertLibraryPlaybackHistory(
-        videoFile: episode3,
-        positionMilliseconds: 300_000,
-        duration: 1_000.0,
-        updatedAt: baseDate.addingTimeInterval(3)
-    )
-    try LibraryDatabase(path: databaseURL).upsertLibraryPlaybackHistory(
-        videoFile: episode4,
-        positionMilliseconds: 400_000,
-        duration: 1_000.0,
-        updatedAt: baseDate.addingTimeInterval(2)
-    )
-
-    let groups = try LibraryDatabase(path: database.path).completeLibraryPresentation(under: [root])
-    let group = try #require(groups.first)
-
-    #expect(groups.count == 1)
-    #expect(group.folderTitle == "Show")
-    #expect(group.lastWatchedEpisodeNumber == 3)
-    #expect(group.videos.map(\.episodeNumber) == [1, 2, 3, 4])
-    #expect(group.videos.map(\.watchState) == [.unwatched, .finished, .watching, .watching])
-    #expect(group.continueWatchingVideo?.videoPath == episode3.path)
-}
-
-@Test
-func completeLibraryContinueTargetUsesLatestHistoryThenFallsBackToFirstEpisode() throws {
-    let databaseURL = temporaryDatabaseURL()
-    defer {
-        removeTemporaryDatabase(at: databaseURL)
-    }
-
-    let database = try IndexingDatabase(path: databaseURL)
-    try DatabaseBootstrap.prepare(at: databaseURL)
-
-    let root = URL(fileURLWithPath: "/Media")
-    let showA1 = root.appendingPathComponent("Show A/Episode 1.mkv")
-    let showA2 = root.appendingPathComponent("Show A/Episode 2.mkv")
-    let showB1 = root.appendingPathComponent("Show B/Episode 1.mkv")
-    let showB2 = root.appendingPathComponent("Show B/Episode 2.mkv")
-
-    for videoFile in [showA1, showA2, showB1, showB2] {
-        try database.replaceEntries(
-            subtitleFile: videoFile.deletingPathExtension().appendingPathExtension("srt"),
-            videoFile: videoFile,
-            entries: [databaseTestEntry(text: videoFile.lastPathComponent)]
-        )
-        try LibraryDatabase(path: databaseURL).updateVideoDuration(videoFile: videoFile, duration: 1_000.0)
-    }
-    try LibraryDatabase(path: database.path).refreshPresentationAfterIndexedContentChange()
-
-    let baseDate = Date(timeIntervalSince1970: 1_800_000_000)
-    try LibraryDatabase(path: databaseURL).upsertLibraryPlaybackHistory(
-        videoFile: showB1,
-        positionMilliseconds: 960_000,
-        duration: 1_000.0,
-        updatedAt: baseDate.addingTimeInterval(1)
-    )
-    try LibraryDatabase(path: databaseURL).upsertLibraryPlaybackHistory(
-        videoFile: showB2,
-        positionMilliseconds: 960_000,
-        duration: 1_000.0,
-        updatedAt: baseDate.addingTimeInterval(2)
-    )
-
-    let groups = try LibraryDatabase(path: database.path).completeLibraryPresentation(under: [root])
-    let showA = try #require(groups.first { $0.folderTitle == "Show A" })
-    let showB = try #require(groups.first { $0.folderTitle == "Show B" })
-
-    #expect(showA.continueWatchingVideo?.videoPath == showA1.path)
-    #expect(showB.continueWatchingVideo?.videoPath == showB2.path)
-}
-
-@Test
 func completeLibraryFolderSummariesAndDetailSplitFolderAndEpisodeData() throws {
     let databaseURL = temporaryDatabaseURL()
     defer {
@@ -1032,7 +951,15 @@ func completeLibraryFolderSummariesAndDetailSplitFolderAndEpisodeData() throws {
             videoFile: videoFile,
             entries: [databaseTestEntry(text: videoFile.lastPathComponent)]
         )
-        try LibraryDatabase(path: databaseURL).updateVideoDuration(videoFile: videoFile, duration: 1_000.0)
+        try LibraryDatabase(path: databaseURL).updateVideoMetadata(
+            videoFile: videoFile,
+            duration: 1_000.0,
+            videoWidth: nil,
+            videoHeight: nil,
+            frameRate: nil,
+            videoCodec: nil,
+            audioTracks: []
+        )
     }
     try LibraryDatabase(path: databaseURL).updateVideoMetadata(
         videoFile: showA1,
@@ -1145,13 +1072,6 @@ func libraryCoverPresentationsNeverFallBackToMasterRendition() throws {
     )
     #expect(masterOnlyRecent.coverPath == nil)
     #expect(masterOnlyRecent.coverRevision == nil)
-    let masterOnlyFull = try #require(
-        try LibraryDatabase(path: database.path).completeLibraryPresentation(under: [root]).first
-    )
-    #expect(masterOnlyFull.folderCoverPath == nil)
-    #expect(masterOnlyFull.folderCoverRevision == nil)
-    #expect(masterOnlyFull.videos.first?.coverPath == nil)
-    #expect(masterOnlyFull.videos.first?.coverRevision == nil)
     let masterOnlySummary = try #require(
         try LibraryDatabase(path: database.path).completeLibraryFolderSummaries(under: [root]).first
     )
@@ -1179,13 +1099,6 @@ func libraryCoverPresentationsNeverFallBackToMasterRendition() throws {
     )
     #expect(displayRecent.coverPath == displayPath)
     #expect(displayRecent.coverRevision == displayRevision)
-    let displayFull = try #require(
-        try LibraryDatabase(path: database.path).completeLibraryPresentation(under: [root]).first
-    )
-    #expect(displayFull.folderCoverPath == displayPath)
-    #expect(displayFull.folderCoverRevision == displayRevision)
-    #expect(displayFull.videos.first?.coverPath == displayPath)
-    #expect(displayFull.videos.first?.coverRevision == displayRevision)
     let displaySummary = try #require(
         try LibraryDatabase(path: database.path).completeLibraryFolderSummaries(under: [root]).first
     )
@@ -1226,7 +1139,9 @@ func removingIndexedFolderForgetsLibraryPlaybackHistory() throws {
     try DatabaseBootstrap.prepare(at: databaseURL)
 
     let folder = URL(fileURLWithPath: "/Media/Show")
-    _ = try database.addSearchPath(folder)
+    _ = try database.database.withImmediateTransaction {
+        try database.bindSearchPathInCurrentTransaction(folder)
+    }
     let videoFile = folder.appendingPathComponent("Episode 1.mkv")
     try database.replaceEntries(
         subtitleFile: folder.appendingPathComponent("Episode 1.srt"),
@@ -1270,7 +1185,9 @@ func upsertLibraryPlaybackHistoryRefusesToInsertOrphanRecordForVideoOutsideSearc
     try DatabaseBootstrap.prepare(at: databaseURL)
 
     let folder = URL(fileURLWithPath: "/Media/Show")
-    _ = try database.addSearchPath(folder)
+    _ = try database.database.withImmediateTransaction {
+        try database.bindSearchPathInCurrentTransaction(folder)
+    }
 
     let outsideVideo = URL(fileURLWithPath: "/Outside/Show/Episode 1.mkv")
     let libraryDatabase = try LibraryDatabase(path: databaseURL)
@@ -1318,7 +1235,12 @@ func videoAudioTracksKeepTheRecordedListAndTheDefaultTrackAsSet() throws {
         audioTracks: tracks
     )
 
-    try library.setDefaultAudioTrackIndex(2, forVideoFile: videoFile)
+    let defaultTrackStatement = try database.database.prepare(
+        "UPDATE video_files SET default_audio_track_index = ? WHERE path = ?;"
+    )
+    try defaultTrackStatement.bind(2, at: 1)
+    try defaultTrackStatement.bind(videoFile.mediaPath, at: 2)
+    try defaultTrackStatement.run()
     #expect(
         try library.videoAudioTracks(forVideoFile: videoFile)
             == VideoAudioTracks(tracks: tracks, defaultIndex: 2)
@@ -1412,7 +1334,12 @@ func videoSubtitlesKeepTheDefaultAsSetThroughIndex() throws {
     #expect(recorded.defaultSubtitleFileID == nil)
 
     let japanese = recorded.subtitles[2]
-    try library.setDefaultSubtitleFileID(japanese.subtitleFileID, forVideoFile: videoFile)
+    let defaultSubtitleStatement = try database.database.prepare(
+        "UPDATE video_files SET default_subtitle_file_id = ? WHERE path = ?;"
+    )
+    try defaultSubtitleStatement.bind(japanese.subtitleFileID, at: 1)
+    try defaultSubtitleStatement.bind(videoFile.mediaPath, at: 2)
+    try defaultSubtitleStatement.run()
     #expect(try library.videoSubtitles(forVideoFile: videoFile)?.effectiveDefault == japanese)
 
     // Index again after another subtitle changed: the default stays as set.
@@ -1507,10 +1434,11 @@ func indexesSearchesAndReconcilesWebVTTSubtitleFiles() throws {
     #expect(indexResult.indexedSubtitleEntries == 2)
 
     let searchDatabase = try SearchDatabase(path: databaseURL)
-    let results = try searchDatabase.search(
+    let results = try searchDatabase.searchPage(
         "hear me clearly",
+        limit: 10,
         under: [root]
-    )
+    ).results
     #expect(results.count == 1)
     let matched = try #require(results.first)
     #expect(matched.subtitleFormat == .vtt)
@@ -1544,10 +1472,11 @@ func indexesSearchesAndReconcilesWebVTTSubtitleFiles() throws {
     )
 
     _ = try SubtitleIndexer().index(folder: root, into: database)
-    let updatedResults = try searchDatabase.search(
+    let updatedResults = try searchDatabase.searchPage(
         "loud and clearly",
+        limit: 10,
         under: [root]
-    )
+    ).results
     #expect(updatedResults.count == 1)
     #expect(updatedResults.first?.entryID == matched.entryID)
 }

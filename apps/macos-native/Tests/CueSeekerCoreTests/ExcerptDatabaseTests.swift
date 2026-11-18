@@ -1049,7 +1049,7 @@ func excerptStoresSameTimeSiblingCuesSeparatelyAndDeduplicatesOneIdentity() thro
     #expect(top.cueIdentity == topSelection.cueIdentity)
     #expect(bottom.cueIdentity == bottomSelection.cueIdentity)
     #expect(duplicateBottom.createdAt == bottom.createdAt)
-    #expect(try ExcerptDatabase(path: database.path).excerptCount() == 2)
+    #expect(try ExcerptDatabase(path: database.path).excerpts().count == 2)
     #expect(try ExcerptDatabase(path: database.path).removeExcerpt(id: bottom.id))
     #expect(try ExcerptDatabase(path: database.path).excerpt(id: top.id) != nil)
     #expect(try ExcerptDatabase(path: database.path).excerpt(id: bottom.id) == nil)
@@ -1093,7 +1093,7 @@ func removingIndexedFolderPreservesCueBoundExcerptRelation() throws {
 
     try database.removeIndexedFolder(folder)
 
-    #expect(try SearchDatabase(path: database.path).search("Excerpt").isEmpty)
+    #expect(try SearchDatabase(path: database.path).searchPage("Excerpt", limit: 10).results.isEmpty)
     let unavailableExcerpt = try #require(
         try ExcerptDatabase(path: database.path).excerpts().first
     )
@@ -1150,7 +1150,7 @@ func excerptSavesByCueIDIntoEachListWithoutDuplicatingWithinOne() throws {
 
     // The same Cue still reaches another list.
     _ = try excerptDatabase.upsertExcerpt(cueID: cueID, listID: secondList.id)
-    #expect(try excerptDatabase.excerptCount(listID: secondList.id) == 1)
+    #expect(try excerptDatabase.excerpts(listID: secondList.id).count == 1)
 
     // Saving again into a list that already holds the Cue adds nothing.
     let repeated = try excerptDatabase.upsertExcerpt(
@@ -1158,7 +1158,7 @@ func excerptSavesByCueIDIntoEachListWithoutDuplicatingWithinOne() throws {
         listID: defaultListID
     )
     #expect(repeated.id == saved.id)
-    #expect(try excerptDatabase.excerptCount(listID: defaultListID) == 1)
+    #expect(try excerptDatabase.excerpts(listID: defaultListID).count == 1)
     #expect(try excerptDatabase.uniqueExcerptCueCount() == 1)
 }
 

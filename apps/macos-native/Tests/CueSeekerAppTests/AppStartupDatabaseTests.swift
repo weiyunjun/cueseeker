@@ -37,14 +37,14 @@ func appStartupDoesNotRunDatabaseMaintenanceWhenIdle() async throws {
             )
         ]
     )
-    #expect(try SearchDatabase(path: databaseURL).cueOccurrenceCount(for: "startup") == 1)
+    #expect(try SearchDatabase(path: databaseURL).searchResultCount("startup") == 1)
 
     _ = NSApplication.shared
     let app = AppCoordinator(userDefaults: userDefaults, databaseURL: databaseURL)
 
     #expect(app.startupDatabaseTask == nil)
     #expect(app.libraryDisplayRenditionTask == nil)
-    #expect(try #require(app.search.database).cueOccurrenceCount(for: "startup") == 1)
+    #expect(try #require(app.search.database).searchResultCount("startup") == 1)
     #expect(app.indexing.databaseStorageStats == nil)
 }
 

@@ -520,77 +520,6 @@ extension PlaybackSubtitleDatabase {
         }
     }
 
-    public func entries(forSubtitleFile subtitleFile: URL) throws -> [PlaybackSubtitleEntry] {
-        try entries(forSubtitleFile: subtitleFile, limit: Int.max, offset: 0)
-    }
-
-    public func subtitleEntryIndex(
-        forSubtitleFile subtitleFile: URL
-    ) throws -> [PlaybackSubtitleEntryIndexItem] {
-        let statement = try database.prepare(
-            """
-            SELECT g.id, g.start_ms, g.end_ms
-            FROM subtitle_cue_groups g
-            JOIN subtitle_files sf ON sf.id = g.subtitle_file_id
-            JOIN subtitle_video_matches m ON m.subtitle_file_id = sf.id AND m.is_active = 1
-            JOIN video_files vf ON vf.id = m.video_file_id
-            WHERE sf.subtitle_path = ?
-            ORDER BY g.start_ms ASC, g.id ASC;
-            """
-        )
-
-        try statement.bind(subtitleFile.mediaPath, at: 1)
-
-        var index: [PlaybackSubtitleEntryIndexItem] = []
-        while try statement.step() {
-            index.append(
-                PlaybackSubtitleEntryIndexItem(
-                    id: statement.int64Column(0),
-                    startMilliseconds: statement.intColumn(1),
-                    endMilliseconds: statement.intColumn(2)
-                )
-            )
-        }
-
-        return index
-    }
-
-    public func entries(
-        forSubtitleFile subtitleFile: URL,
-        limit: Int,
-        offset: Int
-    ) throws -> [PlaybackSubtitleEntry] {
-        let requestedLimit = max(0, limit)
-        guard requestedLimit > 0 else {
-            return []
-        }
-
-        let statement = try database.prepare(
-            """
-            SELECT g.id, sf.subtitle_path, sf.format, vf.path, vf.video_name,
-                   g.seq, g.start_time, g.end_time, g.start_ms, g.end_ms, g.search_content
-            FROM subtitle_cue_groups g
-            JOIN subtitle_files sf ON sf.id = g.subtitle_file_id
-            JOIN subtitle_video_matches m ON m.subtitle_file_id = sf.id AND m.is_active = 1
-            JOIN video_files vf ON vf.id = m.video_file_id
-            WHERE sf.subtitle_path = ?
-            ORDER BY g.start_ms ASC, g.id ASC
-            LIMIT ? OFFSET ?;
-            """
-        )
-
-        try statement.bind(subtitleFile.mediaPath, at: 1)
-        try statement.bind(requestedLimit, at: 2)
-        try statement.bind(max(0, offset), at: 3)
-
-        var entries: [PlaybackSubtitleEntry] = []
-        while try statement.step() {
-            entries.append(entry(from: statement))
-        }
-
-        return entries
-    }
-
     public func cueLineRecords(forSubtitleFile subtitleFile: URL) throws -> [SubtitleCueLineRecord] {
         let statement = try database.prepare(
             """
@@ -614,22 +543,6 @@ extension PlaybackSubtitleDatabase {
             records.append(cueLineRecord(from: statement))
         }
         return records
-    }
-
-    private func entry(from statement: SQLiteStatement) -> PlaybackSubtitleEntry {
-        PlaybackSubtitleEntry(
-            id: statement.int64Column(0),
-            subtitlePath: statement.stringColumn(1),
-            subtitleFormat: SubtitleFormat(rawValue: statement.stringColumn(2)) ?? .srt,
-            videoPath: statement.stringColumn(3),
-            videoName: statement.stringColumn(4),
-            sequenceNumber: statement.nullableIntColumn(5),
-            startTimecode: statement.stringColumn(6),
-            endTimecode: statement.stringColumn(7),
-            startMilliseconds: statement.intColumn(8),
-            endMilliseconds: statement.intColumn(9),
-            content: statement.stringColumn(10)
-        )
     }
 
     private func cueLineRecord(from statement: SQLiteStatement) -> SubtitleCueLineRecord {

@@ -174,7 +174,6 @@ public final class IndexingDatabase: @unchecked Sendable {
                     index.missingVideoSubtitleFiles.map(\.mediaPath)
                 ),
                 removeSearchPath: false,
-                rebuildSearchDerivedIndex: false,
                 unavailableReason: .subtitleMissing
             )
             changedSubtitlePaths.formUnion(removal.removedSubtitlePaths)
@@ -439,28 +438,8 @@ public final class IndexingDatabase: @unchecked Sendable {
         videoFile: URL,
         entries: [SubtitleEntry],
         fileSize: Int64? = nil,
-        modifiedAt: Date? = nil
-    ) throws {
-        try replaceCueGroupsPersistingLanguageAnalysis(
-            subtitleFile: subtitleFile,
-            videoFile: videoFile,
-            format: .srt,
-            cueGroups: entries.enumerated().map { index, entry in
-                entry.cueGroup(eventIndex: index)
-            },
-            fileSize: fileSize,
-            modifiedAt: modifiedAt,
-            languageAnalysis: nil
-        )
-    }
-
-    public func replaceEntries(
-        subtitleFile: URL,
-        videoFile: URL,
-        entries: [SubtitleEntry],
-        fileSize: Int64? = nil,
         modifiedAt: Date? = nil,
-        languageAnalysis: SubtitleLanguageAnalysis
+        languageAnalysis: SubtitleLanguageAnalysis? = nil
     ) throws {
         try replaceCueGroupsPersistingLanguageAnalysis(
             subtitleFile: subtitleFile,
@@ -482,29 +461,8 @@ public final class IndexingDatabase: @unchecked Sendable {
         cueGroups: [SubtitleCueGroup],
         assFontReferences: [ASSFontReferenceIntent] = [],
         fileSize: Int64? = nil,
-        modifiedAt: Date? = nil
-    ) throws {
-        try replaceCueGroupsPersistingLanguageAnalysis(
-            subtitleFile: subtitleFile,
-            videoFile: videoFile,
-            format: format,
-            cueGroups: cueGroups,
-            assFontReferences: assFontReferences,
-            fileSize: fileSize,
-            modifiedAt: modifiedAt,
-            languageAnalysis: nil
-        )
-    }
-
-    public func replaceCueGroups(
-        subtitleFile: URL,
-        videoFile: URL,
-        format: SubtitleFormat,
-        cueGroups: [SubtitleCueGroup],
-        assFontReferences: [ASSFontReferenceIntent] = [],
-        fileSize: Int64? = nil,
         modifiedAt: Date? = nil,
-        languageAnalysis: SubtitleLanguageAnalysis
+        languageAnalysis: SubtitleLanguageAnalysis? = nil
     ) throws {
         try replaceCueGroupsPersistingLanguageAnalysis(
             subtitleFile: subtitleFile,
@@ -515,29 +473,6 @@ public final class IndexingDatabase: @unchecked Sendable {
             fileSize: fileSize,
             modifiedAt: modifiedAt,
             languageAnalysis: languageAnalysis
-        )
-    }
-
-    func replaceCueGroupsForIndexingBatch(
-        subtitleFile: URL,
-        videoFile: URL,
-        format: SubtitleFormat,
-        cueGroups: [SubtitleCueGroup],
-        assFontReferences: [ASSFontReferenceIntent],
-        fileSize: Int64?,
-        modifiedAt: Date?,
-        languageAnalysis: SubtitleLanguageAnalysis
-    ) throws {
-        try replaceCueGroupsPersistingLanguageAnalysis(
-            subtitleFile: subtitleFile,
-            videoFile: videoFile,
-            format: format,
-            cueGroups: cueGroups,
-            assFontReferences: assFontReferences,
-            fileSize: fileSize,
-            modifiedAt: modifiedAt,
-            languageAnalysis: languageAnalysis,
-            rebuildSearchDerivedIndex: false
         )
     }
 
@@ -549,8 +484,7 @@ public final class IndexingDatabase: @unchecked Sendable {
         assFontReferences: [ASSFontReferenceIntent] = [],
         fileSize: Int64? = nil,
         modifiedAt: Date? = nil,
-        languageAnalysis: SubtitleLanguageAnalysis?,
-        rebuildSearchDerivedIndex: Bool = true
+        languageAnalysis: SubtitleLanguageAnalysis?
     ) throws {
         try validateLanguageAnalysis(languageAnalysis, format: format, cueGroupCount: cueGroups.count)
         let playbackFinishMetadata = Self.playbackFinishMetadata(format: format, cueGroups: cueGroups)
@@ -566,12 +500,10 @@ public final class IndexingDatabase: @unchecked Sendable {
                 languageAnalysis: languageAnalysis,
                 playbackFinishMetadata: playbackFinishMetadata,
                 libraryID: nil,
-                rebuildSearchDerivedIndex: rebuildSearchDerivedIndex
+                rebuildSearchDerivedIndex: true
             )
             try deleteOrphanedVideoFiles()
-            if rebuildSearchDerivedIndex {
-                try CueFacetCountCache.rebuildAll(on: database)
-            }
+            try CueFacetCountCache.rebuildAll(on: database)
         }
     }
 
@@ -828,33 +760,6 @@ public final class IndexingDatabase: @unchecked Sendable {
         return files
     }
 
-    public func reconcileIndexedContent(activeFolders folders: [URL]) throws {
-        let folders = folders.map(\.standardizedMediaURL)
-        try database.withImmediateTransaction {
-            var removedIndexedContent = false
-            let inactiveSearchPaths = try searchPaths()
-                .filter { !Self.folderPath($0, matchesAny: folders) }
-            for searchPath in inactiveSearchPaths {
-                let removal = try removeIndexedDataInCurrentTransaction(
-                    under: URL.fromMediaPath(searchPath),
-                    keeping: [],
-                    removeSearchPath: true,
-                    rebuildSearchDerivedIndex: false,
-                    unavailableReason: .libraryUnavailable
-                )
-                removedIndexedContent = removedIndexedContent || !removal.affectedFolderPaths.isEmpty
-            }
-
-            try deleteOrphanedVideoFiles()
-            if folders.isEmpty {
-                try rebuildSearchDerivedIndexInCurrentTransaction()
-            }
-            if removedIndexedContent {
-                try CueFacetCountCache.rebuildAll(on: database)
-            }
-        }
-    }
-
     private func rebuildSearchOrderRows() throws {
         try LibraryDatabase(sharing: database).refreshVideoDisplayTitles(inFolderPaths: nil)
         try database.execute("DELETE FROM subtitle_search_order_rows;")
@@ -1089,16 +994,6 @@ public final class IndexingDatabase: @unchecked Sendable {
 
 
 
-    public func removeStaleEntries(under folder: URL, keeping subtitleFiles: Set<String>) throws {
-        try removeIndexedData(
-            under: folder,
-            keeping: subtitleFiles,
-            removeSearchPath: false,
-            rebuildSearchDerivedIndex: true,
-            unavailableReason: .subtitleMissing
-        )
-    }
-
     /// Removes a root and what it holds, except what lies inside the roots
     /// that stay: each of those becomes a Library of its own again, keeping
     public func compactStorage() throws {
@@ -1124,7 +1019,6 @@ public final class IndexingDatabase: @unchecked Sendable {
                 under: folder,
                 keeping: keptSubtitlePaths,
                 removeSearchPath: true,
-                rebuildSearchDerivedIndex: false,
                 unavailableReason: .libraryUnavailable
             )
             if !removal.affectedFolderPaths.isEmpty {
@@ -1149,33 +1043,11 @@ public final class IndexingDatabase: @unchecked Sendable {
         let subtitleFileName: String
     }
 
-    private func removeIndexedData(
-        under folder: URL,
-        keeping subtitleFiles: Set<String>,
-        removeSearchPath: Bool,
-        rebuildSearchDerivedIndex: Bool,
-        unavailableReason: ExcerptUnavailableReason
-    ) throws {
-        try database.withImmediateTransaction {
-            let removal = try removeIndexedDataInCurrentTransaction(
-                under: folder,
-                keeping: subtitleFiles,
-                removeSearchPath: removeSearchPath,
-                rebuildSearchDerivedIndex: rebuildSearchDerivedIndex,
-                unavailableReason: unavailableReason
-            )
-            if !removal.affectedFolderPaths.isEmpty {
-                try CueFacetCountCache.rebuildAll(on: database)
-            }
-        }
-    }
-
     private func removeIndexedDataInCurrentTransaction(
         under folder: URL,
         keeping subtitleFiles: Set<String>,
         missingVideoSubtitlePaths: Set<String> = [],
         removeSearchPath: Bool,
-        rebuildSearchDerivedIndex: Bool,
         unavailableReason: ExcerptUnavailableReason
     ) throws -> (affectedFolderPaths: Set<String>, removedSubtitlePaths: Set<String>) {
         let folderPathPrefixes = Self.folderPathPrefixes(for: folder)
@@ -1469,12 +1341,6 @@ public final class IndexingDatabase: @unchecked Sendable {
                     try deleteSearchPath(searchPath)
                 }
             }
-
-        if rebuildSearchDerivedIndex {
-            try refreshSearchOrderRows(
-                affectedFolderPaths: affectedFolderPaths
-            )
-        }
         return (affectedFolderPaths, removedSubtitlePaths)
     }
 

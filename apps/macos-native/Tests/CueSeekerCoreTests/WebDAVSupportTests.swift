@@ -330,7 +330,9 @@ struct WebDAVSupportTests {
 
         try DatabaseBootstrap.prepare(at: databaseURL)
         let indexingDatabase = try IndexingDatabase(path: databaseURL)
-        let libraryID = try indexingDatabase.addSearchPath(rootURL)
+        let libraryID = try indexingDatabase.database.withImmediateTransaction {
+            try indexingDatabase.bindSearchPathInCurrentTransaction(rootURL)
+        }
         let result = try SubtitleIndexer(webdavClient: webdavClient).index(folder: rootURL, into: indexingDatabase)
         try LibraryDatabase(path: databaseURL).refreshPresentationAfterIndexedContentChange(
             libraryID: libraryID
@@ -346,17 +348,17 @@ struct WebDAVSupportTests {
         let cachedFile = WebDAVSubtitleCache.shared.cachedFileURL(for: expectedSubtitleURL)
         #expect(FileManager.default.fileExists(atPath: cachedFile.path))
 
-        let searchResults = try SearchDatabase(path: databaseURL).search("mankind")
+        let searchResults = try SearchDatabase(path: databaseURL).searchPage("mankind", limit: 10).results
         #expect(searchResults.count == 1)
         #expect(
             searchResults.first?.videoPath
                 == "http://192.168.1.173:5244/115/云下载/NieR:Automata/Episode 01.mkv"
         )
 
-        let playbackEntries = try PlaybackSubtitleDatabase(path: databaseURL)
-            .entries(forSubtitleFile: expectedSubtitleURL)
-        #expect(playbackEntries.count == 2)
-        #expect(playbackEntries.first?.content == "Glory to mankind.")
+        let playbackRecords = try PlaybackSubtitleDatabase(path: databaseURL)
+            .cueLineRecords(forSubtitleFile: expectedSubtitleURL)
+        #expect(playbackRecords.count == 2)
+        #expect(playbackRecords.first?.line.content == "Glory to mankind.")
 
         let contentDatabase = try IndexedContentDatabase(path: databaseURL)
         let subfolders = try contentDatabase.subfolders(under: rootURL)
@@ -656,7 +658,9 @@ struct WebDAVSupportTests {
 
         try DatabaseBootstrap.prepare(at: databaseURL)
         let indexingDatabase = try IndexingDatabase(path: databaseURL)
-        let libraryID = try indexingDatabase.addSearchPath(rootURL)
+        let libraryID = try indexingDatabase.database.withImmediateTransaction {
+            try indexingDatabase.bindSearchPathInCurrentTransaction(rootURL)
+        }
         _ = try SubtitleIndexer(webdavClient: webdavClient).index(folder: rootURL, into: indexingDatabase)
         try LibraryDatabase(path: databaseURL).refreshPresentationAfterIndexedContentChange(libraryID: libraryID)
 
@@ -689,7 +693,7 @@ struct WebDAVSupportTests {
                 atPath: WebDAVSubtitleCache.shared.cachedFileURL(for: movedSubtitleURL).path
             )
         )
-        let searchAfterFileRename = try SearchDatabase(path: databaseURL).search("Anonymous")
+        let searchAfterFileRename = try SearchDatabase(path: databaseURL).searchPage("Anonymous", limit: 10).results
         #expect(
             searchAfterFileRename.first?.videoPath
                 == "http://192.168.1.173:5244/115/云下载/Show/EP02.mkv"
@@ -707,7 +711,7 @@ struct WebDAVSupportTests {
         #expect(updatedConfig.address == "http://192.168.1.173:5244/115/云下载/Show Renamed")
         #expect(updatedConfig.name == "Show Renamed")
 
-        let searchAfterFolderRename = try SearchDatabase(path: databaseURL).search("Anonymous")
+        let searchAfterFolderRename = try SearchDatabase(path: databaseURL).searchPage("Anonymous", limit: 10).results
         #expect(
             searchAfterFolderRename.first?.videoPath
                 == "http://192.168.1.173:5244/115/云下载/Show Renamed/EP02.mkv"
@@ -984,7 +988,9 @@ struct WebDAVSupportTests {
 
         try DatabaseBootstrap.prepare(at: databaseURL)
         let indexingDatabase = try IndexingDatabase(path: databaseURL)
-        _ = try indexingDatabase.addSearchPath(rootURL)
+        _ = try indexingDatabase.database.withImmediateTransaction {
+            try indexingDatabase.bindSearchPathInCurrentTransaction(rootURL)
+        }
         let indexResult = try SubtitleIndexer(
             subtitleCache: isolatedCache,
             webdavClient: webdavClient

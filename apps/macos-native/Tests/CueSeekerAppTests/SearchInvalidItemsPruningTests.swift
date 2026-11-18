@@ -14,7 +14,8 @@ struct SearchInvalidItemsPruningTests {
                 try indexPruningVideo(name, in: database)
             }
             let results = try SearchDatabase(path: database.path)
-                .search("placeholder")
+                .searchPage("placeholder", limit: 100)
+                .results
                 .sorted { $0.videoPath < $1.videoPath }
             #expect(results.count == 3)
 
@@ -60,7 +61,8 @@ struct SearchInvalidItemsPruningTests {
                 try indexPruningVideo(name, in: database)
             }
             let results = try SearchDatabase(path: database.path)
-                .search("placeholder")
+                .searchPage("placeholder", limit: 100)
+                .results
                 .sorted { $0.videoPath < $1.videoPath }
 
             app.search.replaceResultState(
@@ -148,7 +150,9 @@ struct SearchInvalidItemsPruningTests {
         try await withPruningTestApp { app, database in
             app.navigateWorkbench(to: .search)
             let mediaRoot = URL(fileURLWithPath: "/Media").standardizedFileURL
-            _ = try database.addSearchPath(mediaRoot)
+            _ = try database.database.withImmediateTransaction {
+                try database.bindSearchPathInCurrentTransaction(mediaRoot)
+            }
             app.indexing.selectedFolders = [mediaRoot]
 
             for name in ["A", "B"] {
@@ -203,7 +207,9 @@ struct SearchInvalidItemsPruningTests {
     func searchRerunsQueryWhenBothRemovalAndIndexOccurredBeforeReappearance() async throws {
         try await withPruningTestApp { app, database in
             let mediaRoot = URL(fileURLWithPath: "/Media").standardizedFileURL
-            _ = try database.addSearchPath(mediaRoot)
+            _ = try database.database.withImmediateTransaction {
+                try database.bindSearchPathInCurrentTransaction(mediaRoot)
+            }
             app.indexing.selectedFolders = [mediaRoot]
 
             for name in ["A", "B"] {
@@ -243,7 +249,9 @@ struct SearchInvalidItemsPruningTests {
         try await withPruningTestApp { app, database in
             app.navigateWorkbench(to: .search)
             let mediaRoot = URL(fileURLWithPath: "/Media").standardizedFileURL
-            _ = try database.addSearchPath(mediaRoot)
+            _ = try database.database.withImmediateTransaction {
+                try database.bindSearchPathInCurrentTransaction(mediaRoot)
+            }
             app.indexing.selectedFolders = [mediaRoot]
 
             for name in ["A", "B"] {
@@ -282,7 +290,8 @@ struct SearchInvalidItemsPruningTests {
                 try indexPruningVideo(name, in: database)
             }
             let results = try SearchDatabase(path: database.path)
-                .search("placeholder")
+                .searchPage("placeholder", limit: 100)
+                .results
                 .sorted { $0.videoPath < $1.videoPath }
 
             app.search.replaceResultState(
@@ -323,7 +332,7 @@ struct SearchInvalidItemsPruningTests {
         try await withPruningTestApp { app, database in
             app.ensurePlayerInitialized()
             try indexPruningVideo("A", in: database)
-            let results = try SearchDatabase(path: database.path).search("placeholder")
+            let results = try SearchDatabase(path: database.path).searchPage("placeholder", limit: 100).results
 
             app.search.replaceResultState(
                 results: results,
@@ -363,7 +372,8 @@ struct SearchInvalidItemsPruningTests {
                 try indexPruningVideo(name, in: database)
             }
             let results = try SearchDatabase(path: database.path)
-                .search("placeholder")
+                .searchPage("placeholder", limit: 100)
+                .results
                 .sorted { $0.videoPath < $1.videoPath }
 
             app.search.replaceResultState(

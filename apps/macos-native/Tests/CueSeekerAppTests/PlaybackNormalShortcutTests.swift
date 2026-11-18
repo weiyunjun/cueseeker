@@ -40,7 +40,7 @@ func normalPlaybackQToggleSubtitlesWhileSAndCDoNothing() throws {
 
         #expect(!viewModel.areSubtitlesVisible)
         #expect(viewModel.feedback == feedbackAfterQ)
-        #expect(try excerptDatabase.excerptCount() == 0)
+        #expect(try excerptDatabase.excerpts().count == 0)
     }
 }
 

@@ -1,21 +1,5 @@
 import Foundation
 
-public struct IndexedContentRoot: Identifiable, Equatable, Sendable {
-    public let id: Int64
-    public let path: String
-    public let folders: [IndexedContentFolder]
-
-    public init(id: Int64, path: String, folders: [IndexedContentFolder] = []) {
-        self.id = id
-        self.path = path
-        self.folders = folders
-    }
-
-    public var displayPath: String {
-        path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-    }
-}
-
 public struct IndexedContentFolder: Identifiable, Equatable, Sendable {
     public let id: Int64
     public let relativePath: String
