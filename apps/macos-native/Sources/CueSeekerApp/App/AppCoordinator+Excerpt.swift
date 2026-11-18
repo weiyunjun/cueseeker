@@ -90,6 +90,18 @@ extension AppCoordinator {
     }
 
     func saveExcerptListEditor(_ session: ExcerptListEditorSession) {
+        guard excerpt.listEditorSession?.id == session.id, !session.isSaving else {
+            return
+        }
+        excerpt.validateExcerptListEditor(session)
+        if session.nameValidationMessage != nil {
+            workbenchAccessibility.focusTextInput(.dialog(.excerptEditorName))
+            return
+        }
+        if session.descriptionValidationMessage != nil {
+            workbenchAccessibility.focusTextInput(.dialog(.excerptEditorDescription))
+            return
+        }
         excerpt.saveExcerptListEditor(session) {
             [weak self] pendingTransfer, listID, listName in
             self?.runExcerptListEditorPendingTransfer(

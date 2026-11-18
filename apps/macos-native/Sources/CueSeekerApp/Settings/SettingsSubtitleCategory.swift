@@ -19,6 +19,19 @@ struct SettingsSubtitleCategory: View {
         case outlineColor
         case backgroundColor
         case shadowColor
+
+        var styleKeyPath: WritableKeyPath<SRTSubtitleStyle, SRTSubtitleStyle.Color> {
+            switch self {
+            case .textColor:
+                return \.textColor
+            case .outlineColor:
+                return \.outlineColor
+            case .backgroundColor:
+                return \.backgroundColor
+            case .shadowColor:
+                return \.shadowColor
+            }
+        }
     }
 
     // Observed so the copy below is re-read when the language changes.
@@ -227,7 +240,7 @@ struct SettingsSubtitleCategory: View {
                         isFocused: accessibility?.isSettingsFocused(.subtitleRestoreDefaults) == true
                     ) {
                         closeAllPopovers()
-                        settingsStore.srtSubtitleStyle = SRTSubtitleStyle()
+                        settingsStore.restoreDefaultSubtitleStyle()
                     }
                     .disabled(style == SRTSubtitleStyle())
                     .workbenchTooltip(
@@ -673,17 +686,7 @@ struct SettingsSubtitleCategory: View {
     }
 
     private func colorBinding(for id: ColorFieldID) -> Binding<SRTSubtitleStyle.Color> {
-        let keyPath: WritableKeyPath<SRTSubtitleStyle, SRTSubtitleStyle.Color>
-        switch id {
-        case .textColor:
-            keyPath = \.textColor
-        case .outlineColor:
-            keyPath = \.outlineColor
-        case .backgroundColor:
-            keyPath = \.backgroundColor
-        case .shadowColor:
-            keyPath = \.shadowColor
-        }
+        let keyPath = id.styleKeyPath
         return Binding(
             get: { settingsStore.srtSubtitleStyle[keyPath: keyPath] },
             set: { settingsStore.srtSubtitleStyle[keyPath: keyPath] = $0 }
@@ -695,15 +698,7 @@ struct SettingsSubtitleCategory: View {
             menuID: "settings_subtitle_color_popover_\(id.rawValue)",
             item: presetHex
         ) {
-            guard let rgb = SettingsSubtitleColorField.parseRGB(fromHex: presetHex) else {
-                return
-            }
-            let binding = colorBinding(for: id)
-            var updated = binding.wrappedValue
-            updated.red = rgb.red
-            updated.green = rgb.green
-            updated.blue = rgb.blue
-            binding.wrappedValue = updated
+            settingsStore.applySubtitlePresetColor(presetHex, for: id)
         }
     }
 

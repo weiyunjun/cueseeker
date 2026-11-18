@@ -384,6 +384,31 @@ extension AppCoordinator {
         }
     }
 
+    var currentFileStatusInfo: FileStatusInfo {
+        FileStatusResolver.resolve(
+            indexingStatus: indexing.indexingStatus,
+            folderRemovalStatus: indexing.folderRemovalStatus,
+            operationNotice: indexing.operationNotice,
+            lastUpdatedDate: indexing.lastUpdatedDate
+        )
+    }
+
+    var canOpenFileStatusTaskDetail: Bool {
+        if case .idle = currentFileStatusInfo, indexing.lastUpdatedDate == nil {
+            return false
+        }
+        return true
+    }
+
+    @discardableResult
+    func openCurrentFileStatusTaskDetail() -> Bool {
+        guard canOpenFileStatusTaskDetail else {
+            return false
+        }
+        openFileStatusTaskDetail(for: currentFileStatusInfo)
+        return true
+    }
+
     func openFileStatusTaskDetail(for statusInfo: FileStatusInfo) {
         if case .idle = statusInfo, indexing.lastUpdatedDate == nil {
             return

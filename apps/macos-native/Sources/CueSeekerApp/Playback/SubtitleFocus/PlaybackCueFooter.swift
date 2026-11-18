@@ -84,10 +84,37 @@ enum PlaybackCueFooterKeys: Equatable {
     case shortcut(PlaybackShortcutAction)
 }
 
+enum PlaybackCueFooterActionID: String, Hashable, CaseIterable {
+    case excerpt
+    case copyCueText = "copy-cue-text"
+    case copyDeepLink = "copy-deep-link"
+    case play
+    case copyCollage = "copy-collage"
+    case exportCollage = "export-collage"
+    case select
+    case close
+    case open
+
+    var subtitleFocusAction: PlaybackSubtitleFocusAction? {
+        switch self {
+        case .excerpt:
+            return .excerpt
+        case .copyCueText:
+            return .copyCueText
+        case .copyDeepLink:
+            return .copyCueMarkdownLink
+        case .play:
+            return .playFromThisCue
+        case .copyCollage, .exportCollage, .select, .close, .open:
+            return nil
+        }
+    }
+}
+
 /// One footer action: what it says, which key does the same thing, and the
 /// work itself. Clicking runs exactly what the shortcut runs.
 struct PlaybackCueFooterAction: Identifiable {
-    let id: String
+    let id: PlaybackCueFooterActionID
     let title: String
     let keys: PlaybackCueFooterKeys
     /// Whether the action hangs the Excerpt destination menu off its button
@@ -96,44 +123,60 @@ struct PlaybackCueFooterAction: Identifiable {
     var opensExcerptDestinationMenu = false
     let perform: () -> Void
 
+    static let cueActionIDs: [PlaybackCueFooterActionID] = [
+        .excerpt,
+        .copyCueText,
+        .copyDeepLink,
+        .play,
+    ]
+
+    static let collageActionIDs: [PlaybackCueFooterActionID] = [
+        .copyCollage,
+        .exportCollage,
+        .select,
+    ]
+
     /// The four cue actions shared by Current, the subtitle Playlist and the
     /// Command Panel's search results.
     static func cueActions(
         playTitle: String,
         request: @escaping (PlaybackSubtitleFocusAction) -> Void
     ) -> [Self] {
-        [
-            Self(
-                id: "excerpt",
-                title: L("playback.save_to_excerpt"),
-                keys: .shortcut(.saveToExcerpt),
-                opensExcerptDestinationMenu: true,
-                perform: { request(.excerpt) }
-            ),
-            Self(
-                id: "copy-cue-text",
-                title: L("row_menu.copy_cue_text"),
-                keys: .shortcut(.copyCueText),
-                perform: { request(.copyCueText) }
-            ),
-            Self(
-                id: "copy-deep-link",
-                title: L("row_menu.copy_deep_link"),
-                keys: .shortcut(.copyDeepLink),
-                perform: { request(.copyCueMarkdownLink) }
-            ),
-            Self(
-                id: "play",
-                title: playTitle,
-                keys: .returnKey,
-                perform: { request(.playFromThisCue) }
-            ),
-        ]
+        cueActionIDs.compactMap { actionID in
+            guard let subtitleAction = actionID.subtitleFocusAction else {
+                return nil
+            }
+            let title: String
+            let keys: PlaybackCueFooterKeys
+            switch actionID {
+            case .excerpt:
+                title = L("playback.save_to_excerpt")
+                keys = .shortcut(.saveToExcerpt)
+            case .copyCueText:
+                title = L("row_menu.copy_cue_text")
+                keys = .shortcut(.copyCueText)
+            case .copyDeepLink:
+                title = L("row_menu.copy_deep_link")
+                keys = .shortcut(.copyDeepLink)
+            case .play:
+                title = playTitle
+                keys = .returnKey
+            case .copyCollage, .exportCollage, .select, .close, .open:
+                return nil
+            }
+            return Self(
+                id: actionID,
+                title: title,
+                keys: keys,
+                opensExcerptDestinationMenu: actionID == .excerpt,
+                perform: { request(subtitleAction) }
+            )
+        }
     }
 
     /// The single action of a footer whose only key is Return.
     static func primary(
-        id: String,
+        id: PlaybackCueFooterActionID,
         title: String,
         perform: @escaping () -> Void
     ) -> Self {
@@ -143,7 +186,7 @@ struct PlaybackCueFooterAction: Identifiable {
     /// Dismisses the Command Panel root, paired with the fixed Esc keycap.
     static func close(perform: @escaping () -> Void) -> Self {
         Self(
-            id: "close",
+            id: .close,
             title: L("common.close"),
             keys: .escapeKey,
             perform: perform
@@ -158,19 +201,19 @@ struct PlaybackCueFooterAction: Identifiable {
     ) -> [Self] {
         [
             Self(
-                id: "copy-collage",
+                id: .copyCollage,
                 title: L("playback.collage.copy"),
                 keys: .shortcut(.copyCollage),
                 perform: onCopy
             ),
             Self(
-                id: "export-collage",
+                id: .exportCollage,
                 title: L("playback.collage.export"),
                 keys: .shortcut(.exportCollage),
                 perform: onExport
             ),
             Self(
-                id: "select",
+                id: .select,
                 title: L("playback.select"),
                 keys: .returnKey,
                 perform: onSelect
@@ -281,7 +324,7 @@ struct PlaybackCueFooter: View {
             }
 
             WorkbenchAccessibilityReader { accessibility in
-                let focusedActionID: String? = {
+                let focusedActionID: PlaybackCueFooterActionID? = {
                     guard let accessibility else { return nil }
                     for action in actions {
                         let target: PlaybackAccessibilityTarget = switch surface {
@@ -676,7 +719,7 @@ private struct PlaybackCueFooterActionButton: View {
         ) { anchor in
             action.opensExcerptDestinationMenu ? anchor : nil
         }
-        .accessibilityIdentifier("playback-cue-footer-action-\(action.id)")
+        .accessibilityIdentifier("playback-cue-footer-action-\(action.id.rawValue)")
     }
 }
 

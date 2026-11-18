@@ -24,7 +24,11 @@ extension AppCoordinator {
     /// already applied the name rules; the disk and the database are checked
     /// by the task itself when it starts.
     func confirmRename(_ session: LibraryRenameSession) {
+        guard library.renameSession?.id == session.id else {
+            return
+        }
         guard session.validate() else {
+            workbenchAccessibility.focusTextInput(.dialog(.renameNewName))
             return
         }
         tasks.enqueueRename(

@@ -149,6 +149,14 @@ extension AppCoordinator {
         guard tasks.ankiExportSession?.id == session.id else {
             return
         }
+        guard session.validate() else {
+            if session.validationMessage != nil {
+                workbenchAccessibility.focusTextInput(.dialog(.ankiFileName))
+            } else if session.locationValidationMessage != nil {
+                workbenchAccessibility.focusTextInput(.dialog(.ankiLocation))
+            }
+            return
+        }
 
         let destinationURL = session.destinationURL
         guard FileManager.default.fileExists(atPath: destinationURL.path) else {

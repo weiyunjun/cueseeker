@@ -585,4 +585,41 @@ extension AppCoordinator {
         libraryPlaybackCompletedMilestoneVideoPath = nil
         libraryPlaybackFinishMetadata = nil
     }
+
+    func recentLibraryWatchingItem(forFolderPath folderPath: String) -> RecentLibraryWatchingPresentation? {
+        library.testRecentWatchingItems.first {
+            $0.folderPath == folderPath && !$0.updatedAt.isEmpty
+        }
+    }
+
+    func isLibraryFolderSummaryPlaybackEnabled(forFolderPath folderPath: String) -> Bool {
+        guard let detail = library.completeLibraryFolderDetailsByPath[folderPath] else {
+            return false
+        }
+        // A video the database holds can always be opened; a file missing on
+        // disk is the player's load failure, not a reason to refuse entry.
+        return recentLibraryWatchingItem(forFolderPath: folderPath) != nil || !detail.videos.isEmpty
+    }
+
+    @discardableResult
+    func openLibraryFolderSummaryPlayback(forFolderPath folderPath: String) -> Bool {
+        guard let detail = library.completeLibraryFolderDetailsByPath[folderPath] else {
+            return false
+        }
+        if let recentItem = recentLibraryWatchingItem(forFolderPath: folderPath) {
+            Task {
+                await openRecentLibraryWatching(recentItem)
+            }
+            return true
+        }
+        guard let firstVideo = detail.videos.first else {
+            return false
+        }
+        library.prepareLibraryNavigationVideos(detail.videos)
+        openLibraryVideo(
+            firstVideo.libraryVideo,
+            displayTitle: firstVideo.displayTitle
+        )
+        return true
+    }
 }

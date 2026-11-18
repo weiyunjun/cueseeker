@@ -55,7 +55,7 @@ struct PlaybackSubtitleFocusLayoutTests {
             onExport: { exported += 1 },
             onSelect: { selected += 1 }
         )
-        #expect(collageActions.map(\.id) == ["copy-collage", "export-collage", "select"])
+        #expect(collageActions.map(\.id) == [.copyCollage, .exportCollage, .select])
         #expect(collageActions.map(\.title) == ["Copy Collage", "Export Collage", "Select"])
         #expect(collageActions.map(\.keys) == [
             .shortcut(.copyCollage),
@@ -71,7 +71,7 @@ struct PlaybackSubtitleFocusLayoutTests {
 
         var closed = 0
         let closeAction = PlaybackCueFooterAction.close { closed += 1 }
-        #expect(closeAction.id == "close")
+        #expect(closeAction.id == .close)
         #expect(closeAction.title == L("common.close"))
         #expect(closeAction.keys == .escapeKey)
         #expect(PlaybackCueFooterKeycap.escapeKey == .text("Esc"))

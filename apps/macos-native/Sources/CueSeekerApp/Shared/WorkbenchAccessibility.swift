@@ -348,7 +348,7 @@ enum PlaybackAccessibilityTarget: Equatable, Hashable {
     case overlayVideoCardActionButton(String)
 
     // L-08 Playback Overlay - Bottom Bar (L-08.3)
-    case overlayFooterAction(String)
+    case overlayFooterAction(PlaybackCueFooterActionID)
 
     // L-09 Command Panel - Root (L-09.1)
     case commandPanelSearchField
@@ -366,7 +366,7 @@ enum PlaybackAccessibilityTarget: Equatable, Hashable {
     case commandPanelRecentCardActionButton(String)
 
     // L-09 Command Panel - Footer (L-09.1 / L-09.2 / L-09.3)
-    case commandPanelFooterAction(String)
+    case commandPanelFooterAction(PlaybackCueFooterActionID)
 
     var isPlayerStageTarget: Bool {
         switch self {
@@ -518,10 +518,6 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
     /// to toggle the Cover Summary `More` menu when `.coverSummaryMoreButton` is activated.
     var onToggleCoverSummaryMoreMenu: (() -> Void)?
 
-    /// Closure registered by `WorkbenchExcerptTableView` to toggle the `Move to`
-    /// menu in batch selection mode when `.toolbarSelectionAction(.moveTo)` is activated.
-    var onToggleSelectionMoveToMenu: (() -> Void)?
-
     /// Closure registered by `WorkbenchFileView` to toggle the `Add Folder`
     /// menu when `.fileAddFolderButton` is activated.
     var onToggleFileAddFolderMenu: (() -> Void)?
@@ -534,10 +530,6 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
 
     private var textInputs: [AccessibilityTextInputKey: RegisteredTextInput] = [:]
     private var activeTextInputs: Set<AccessibilityTextInputKey> = []
-
-    /// Closure registered by the active Remote Folder Dialog (Step 1) to run
-    /// its `connect()` validation and connection workflow when `.remoteConnect` is activated.
-    var onRemoteDialogConnect: (() -> Void)?
 
     /// Closures registered by `AnkiExportDialog` for activating the Front / Back `+` buttons.
     var onTriggerAnkiAddFront: (() -> Void)?

@@ -214,17 +214,9 @@ struct LibraryRenameDialog: View {
             WorkbenchPrimaryButton(
                 title: L("rename.confirm"),
                 isFocused: accessibility?.isDialogFocused(.renameConfirm, dialogID: dialogID) == true,
-                action: confirm
+                action: onConfirm
             )
             .accessibilityIdentifier("rename-confirm")
         }
-    }
-
-    private func confirm() {
-        guard session.validate() else {
-            isNameFocused = true
-            return
-        }
-        onConfirm()
     }
 }

@@ -417,15 +417,34 @@ struct CueFacetFilterDialog: View {
         }
     }
 
+    static func isResetEnabled(
+        filter: CueFacetFilter,
+        availableFolders: [CueFacetFolderOption]
+    ) -> Bool {
+        !filter.normalizingFolders(listed: availableFolders.map(\.path)).isEmpty
+    }
+
+    static func isShowEnabled(
+        source: CueFacetFilterDialogSession.Source,
+        isQueryEmpty: Bool,
+        counts: CueFacetFilterCounts
+    ) -> Bool {
+        !(source == .search && isQueryEmpty) ? counts.totalCount != nil : true
+    }
+
     private func footer(
         accessibility: WorkbenchAccessibilityCoordinator?,
         selectedFilterCount: Int
     ) -> some View {
-        let isResetDisabled = session.filter.normalizingFolders(
-            listed: availableFolders.map(\.path)
-        ).isEmpty
-        let showsCalculatingPrimaryAction =
-            !(session.source == .search && isQueryEmpty) && counts.totalCount == nil
+        let isResetDisabled = !Self.isResetEnabled(
+            filter: session.filter,
+            availableFolders: availableFolders
+        )
+        let showsCalculatingPrimaryAction = !Self.isShowEnabled(
+            source: session.source,
+            isQueryEmpty: isQueryEmpty,
+            counts: counts
+        )
 
         return HStack(spacing: WorkbenchControlMetrics.redesignSpacing4) {
             // Reset clears the dialog's selection only; the table waits for
@@ -715,34 +734,114 @@ struct ExcerptFacetFilterDialog: View {
     let appState: AppCoordinator
     let onClose: () -> Void
 
-    var body: some View {
-        CueFacetFilterDialog(
-            session: session,
+    @MainActor
+    static func resolveState(
+        for filter: CueFacetFilter,
+        excerptStore: ExcerptStore,
+        appState: AppCoordinator
+    ) -> (
+        counts: CueFacetFilterCounts,
+        availableLanguages: [SubtitleLanguageCode],
+        availableFolders: [CueFacetFolderOption]
+    ) {
+        let availableLanguages = SubtitleLanguageCode.listed(
+            emptyDistribution: appState.search.emptySearchFacetDistribution,
+            snapshot: excerptStore.residentFacetSnapshot
+        )
+        let availableFolders = CueFacetFolderOption.listed(
+            emptyDistribution: appState.search.emptySearchFacetDistribution,
+            snapshot: excerptStore.residentFacetSnapshot
+        )
+        let counts: CueFacetFilterCounts
+        if excerptStore.residentFacetSnapshot != nil {
+            let projection = appState.residentExcerptTableProjection(
+                searchText: excerptStore.tableSearchDraft,
+                facetFilter: filter
+            )
+            counts = CueFacetFilterCounts(
+                distribution: projection.distribution,
+                isCalculating: false,
+                totalCount: projection.distribution.totalCount
+            )
+        } else {
+            counts = .unknown
+        }
+        return (
             counts: counts,
-            availableLanguages: SubtitleLanguageCode.listed(
-                emptyDistribution: appState.search.emptySearchFacetDistribution,
-                snapshot: excerptStore.residentFacetSnapshot
-            ),
-            availableFolders: CueFacetFolderOption.listed(
-                emptyDistribution: appState.search.emptySearchFacetDistribution,
-                snapshot: excerptStore.residentFacetSnapshot
-            ),
-            onClose: onClose
+            availableLanguages: availableLanguages,
+            availableFolders: availableFolders
         )
     }
 
-    private var counts: CueFacetFilterCounts {
-        guard excerptStore.residentFacetSnapshot != nil else {
-            return .unknown
-        }
-        let projection = appState.residentExcerptTableProjection(
-            searchText: excerptStore.tableSearchDraft,
-            facetFilter: session.filter
+    var body: some View {
+        let resolved = Self.resolveState(
+            for: session.filter,
+            excerptStore: excerptStore,
+            appState: appState
         )
-        return CueFacetFilterCounts(
-            distribution: projection.distribution,
-            isCalculating: false,
-            totalCount: projection.distribution.totalCount
+        CueFacetFilterDialog(
+            session: session,
+            counts: resolved.counts,
+            availableLanguages: resolved.availableLanguages,
+            availableFolders: resolved.availableFolders,
+            onClose: onClose
+        )
+    }
+}
+
+@MainActor
+extension AppCoordinator {
+    func filterDialogPresentationState(
+        for session: CueFacetFilterDialogSession
+    ) -> (
+        sections: [CueFacetSection],
+        isResetEnabled: Bool,
+        isShowEnabled: Bool
+    ) {
+        let counts: CueFacetFilterCounts
+        let availableLanguages: [SubtitleLanguageCode]
+        let availableFolders: [CueFacetFolderOption]
+        let isQueryEmpty: Bool
+
+        switch session.source {
+        case .search:
+            let state = SearchFacetDialogSearchState(search)
+            counts = state.counts(for: session.filter)
+            availableLanguages = state.availableLanguages
+            availableFolders = state.availableFolders
+            isQueryEmpty = state.isQueryEmpty
+        case .excerpt:
+            let resolved = ExcerptFacetFilterDialog.resolveState(
+                for: session.filter,
+                excerptStore: excerpt,
+                appState: self
+            )
+            counts = resolved.counts
+            availableLanguages = resolved.availableLanguages
+            availableFolders = resolved.availableFolders
+            isQueryEmpty = false
+        }
+
+        let sections = CueFacetSection.sections(
+            counts: counts,
+            availableLanguages: availableLanguages,
+            availableFolders: availableFolders,
+            selection: session.filter,
+            update: { change in change(&session.filter) }
+        )
+        let isResetEnabled = CueFacetFilterDialog.isResetEnabled(
+            filter: session.filter,
+            availableFolders: availableFolders
+        )
+        let isShowEnabled = CueFacetFilterDialog.isShowEnabled(
+            source: session.source,
+            isQueryEmpty: isQueryEmpty,
+            counts: counts
+        )
+        return (
+            sections: sections,
+            isResetEnabled: isResetEnabled,
+            isShowEnabled: isShowEnabled
         )
     }
 }

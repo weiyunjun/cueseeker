@@ -35,7 +35,7 @@ struct PlaybackLibraryOverlay: View {
                     )
                     : nil,
                 actions: [
-                    .primary(id: "play", title: L("playback.play")) {
+                    .primary(id: .play, title: L("playback.play")) {
                         // The same path Return takes: resolve the selected
                         // episode, then open it.
                         guard let video = store.primaryActionVideo() else {

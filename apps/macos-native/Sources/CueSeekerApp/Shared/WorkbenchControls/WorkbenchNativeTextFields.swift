@@ -17,6 +17,7 @@ final class WorkbenchNativeSingleLineTextField: NSTextField {
     }
 
     var onFocusChange: ((Bool) -> Void)?
+    var onClearBinding: (() -> Void)?
     var normalizeDraft: ((String) -> String)?
     var autofocus = false
     var selectsAllOnAutofocus = true
@@ -305,6 +306,7 @@ final class WorkbenchNativeSingleLineTextField: NSTextField {
             stringValue = ""
             isApplyingProgrammaticText = false
         }
+        onClearBinding?()
         needsDisplay = true
     }
 

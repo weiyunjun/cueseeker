@@ -790,4 +790,23 @@ final class SettingsStore: ObservableObject {
         return true
     }
 
+    func applySubtitlePresetColor(
+        _ presetHex: String,
+        for id: SettingsSubtitleCategory.ColorFieldID
+    ) {
+        guard let rgb = SettingsSubtitleColorField.parseRGB(fromHex: presetHex) else {
+            return
+        }
+        let keyPath = id.styleKeyPath
+        var updated = srtSubtitleStyle[keyPath: keyPath]
+        updated.red = rgb.red
+        updated.green = rgb.green
+        updated.blue = rgb.blue
+        srtSubtitleStyle[keyPath: keyPath] = updated
+    }
+
+    func restoreDefaultSubtitleStyle() {
+        activeSubtitleColorPopover = nil
+        srtSubtitleStyle = SRTSubtitleStyle()
+    }
 }

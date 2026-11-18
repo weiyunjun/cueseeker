@@ -165,8 +165,11 @@ struct WorkbenchSearchField: View {
                     isEnabled: isEnabled,
                     isFocused: isClearAccessibilityFocused
                 ) {
-                    textFieldBox.field?.clearTextAndFocus()
-                    text = ""
+                    if let field = textFieldBox.field {
+                        field.clearTextAndFocus()
+                    } else {
+                        text = ""
+                    }
                 }
                 .workbenchTooltip(
                     scenarioID: "input.search.clear",

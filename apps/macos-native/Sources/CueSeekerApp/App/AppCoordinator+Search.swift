@@ -22,6 +22,16 @@ extension AppCoordinator {
     /// A changed Filter Menu selection is answered from the complete counts
     /// when they exist (requirement 4.4); otherwise it searches again with the
     /// new filter, so the first page and every later row are already filtered.
+    func openSearchFacetFilterDialog() {
+        filterDialog.session = CueFacetFilterDialogSession(
+            source: .search,
+            filter: search.searchFacetFilter,
+            apply: { [weak self] newFilter in
+                self?.applySearchFacetFilter(newFilter)
+            }
+        )
+    }
+
     func applySearchFacetFilter(_ filter: CueFacetFilter) {
         let normalizedFilter = search.normalizedFacetFilter(filter)
         if workbenchLayout.route.heldNoFolderSurface == .search,

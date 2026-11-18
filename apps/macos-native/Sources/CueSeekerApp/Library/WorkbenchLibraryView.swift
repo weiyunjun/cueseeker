@@ -311,7 +311,7 @@ struct WorkbenchLibraryView: View {
         toggleAnchorMenu: @escaping ([LibraryCardContextMenuItem], MenuAnchorHandle, String) -> Void,
         activeMenuOwnerID: String?
     ) -> some View {
-        let recentItem = recentWatchingItem(for: detail)
+        let recentItem = appState.recentLibraryWatchingItem(forFolderPath: detail.folderPath)
         let itemCount = detail.videos.count
         let moreMenuOwnerID = "cover-summary-more:\(folder.id)"
         let progress = recentItem.map { item in
@@ -332,15 +332,9 @@ struct WorkbenchLibraryView: View {
             ),
             progress: progress,
             actionKind: recentItem == nil ? .play : .resume,
-            isActionEnabled: isFolderSummaryPlaybackEnabled(
-                detail: detail,
-                recentItem: recentItem
-            ),
+            isActionEnabled: appState.isLibraryFolderSummaryPlaybackEnabled(forFolderPath: detail.folderPath),
             action: {
-                openFolderSummaryPlayback(
-                    detail: detail,
-                    recentItem: recentItem
-                )
+                appState.openLibraryFolderSummaryPlayback(forFolderPath: detail.folderPath)
             },
             secondaryAction: CoverSummarySecondaryAction(
                 title: L("library.view_in_file"),
@@ -368,44 +362,6 @@ struct WorkbenchLibraryView: View {
                 imageVerticalAlignment: .center
             )
         }
-    }
-
-    private func isFolderSummaryPlaybackEnabled(
-        detail: CompleteLibraryFolderDetailPresentation,
-        recentItem: RecentLibraryWatchingPresentation?
-    ) -> Bool {
-        // A video the database holds can always be opened; a file missing on
-        // disk is the player's load failure, not a reason to refuse entry.
-        recentItem != nil || !detail.videos.isEmpty
-    }
-
-    private func recentWatchingItem(
-        for detail: CompleteLibraryFolderDetailPresentation
-    ) -> RecentLibraryWatchingPresentation? {
-        library.testRecentWatchingItems.first {
-            $0.folderPath == detail.folderPath && !$0.updatedAt.isEmpty
-        }
-    }
-
-    private func openFolderSummaryPlayback(
-        detail: CompleteLibraryFolderDetailPresentation,
-        recentItem: RecentLibraryWatchingPresentation?
-    ) {
-        if let recentItem {
-            Task {
-                await appState.openRecentLibraryWatching(recentItem)
-            }
-            return
-        }
-
-        guard let firstVideo = detail.videos.first else {
-            return
-        }
-        library.prepareLibraryNavigationVideos(detail.videos)
-        appState.openLibraryVideo(
-            firstVideo.libraryVideo,
-            displayTitle: firstVideo.displayTitle
-        )
     }
 
     private var folderDetailTaskID: String {

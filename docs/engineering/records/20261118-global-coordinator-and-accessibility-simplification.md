@@ -97,3 +97,68 @@ Execute only Step 2 of `docs/human/requirements/20261118-Engineering-Global Coor
 ### Outcome
 
 Step 2 is complete across `20` modified tracked files plus `1` new headless test file (`WorkbenchAccessibilityStateTests.swift`) and this engineering record, with zero edits under `docs/human/` and all verified builds and tests passing cleanly.
+
+
+---
+
+## Step 3: Accessibility Action Reuse, Validation Unification, and Responsibility Split
+
+### Scope
+
+Execute only Step 3 of `docs/human/requirements/20261118-Engineering-Global Coordinator And Accessibility Focus Navigation Simplification.md` while keeping data-order target-list generation (without introducing any view-coordinate scanning framework), preserving existing UI accessibility behavior and zero regressions across disabled/selected states, virtualized scroll-reveal, and on-demand action controls, and without touching Step 4 playback three-path consolidation:
+1. Remove duplicated Filter dialog counting/section logic from accessibility and reuse `CueFacetFilterPanel.swift` calculations directly.
+2. Flatten remaining `.webdav` / `.smb` / `.ftp` / `.nfs` protocol switches in `isDialogAccessibilityTargetEnabled` onto `library.remoteFolderDialog.activeSession`.
+3. Consolidate Excerpt List Editor, Rename, and Anki Export primary-button validation and invalid-field focusing between dialog views and dialog accessibility, and merge duplicated main Confirmation vs. Settings Confirmation accessibility handling.
+4. Reuse existing page/view/store entry points across Library detail cover summary `Resume / Play`, File status detail opening, inline search clearing, Settings subtitle color presets / default reset, and Command Panel filter opening, and replace hardcoded footer string IDs with a type-safe enum.
+5. Split accessibility coordinator extensions cleanly by UI domain and keep `ExcerptListEditorTests.swift` / `PlaybackSubtitleFocusLayoutTests.swift` aligned and verified.
+
+### Summary of Changes
+
+1. **Filter Dialog Deduplication (`CueFacetFilterPanel.swift`, `AppCoordinator+DialogAccessibility.swift`)**:
+   - Removed `filterDialogCountsAndOptions(for:)` and `filterDialogSections(for:)` from accessibility code.
+   - Extracted `ExcerptFacetFilterDialog.resolveState(for:excerptStore:appState:)`, `CueFacetFilterDialog.isResetEnabled(filter:availableFolders:)`, `CueFacetFilterDialog.isShowEnabled(source:isQueryEmpty:counts:)`, and `AppCoordinator.filterDialogPresentationState(for:)` in `apps/macos-native/Sources/CueSeekerApp/Shared/WorkbenchSchemaSearch/CueFacetFilterPanel.swift` so Filter dialog views and `.filter` / `.filterReset` / `.filterShow` / `.filterChip` accessibility paths share one implementation.
+
+2. **Remote Folder Dialog Flattening (`AppCoordinator+DialogAccessibility.swift`, `WorkbenchAccessibility.swift`)**:
+   - Collapsed all 4 remaining `.webdav / .smb / .ftp / .nfs` switches inside `isDialogAccessibilityTargetEnabled` onto direct queries against `library.remoteFolderDialog.activeSession`.
+   - Removed unused legacy closures `onToggleSelectionMoveToMenu` and `onRemoteDialogConnect` from `WorkbenchAccessibilityCoordinator`.
+
+3. **Dialog Validation & Confirmation Unification (`AppCoordinator+Excerpt.swift`, `ExcerptListEditor.swift`, `AppCoordinator+LibraryRename.swift`, `LibraryRenameDialog.swift`, `AppCoordinator+AnkiExport.swift`, `AnkiExportDialog.swift`, `AppCoordinator+DialogAccessibility.swift`, `AppCoordinator+SettingsAccessibility.swift`)**:
+   - Moved validation + error-input focusing into `AppCoordinator.saveExcerptListEditor(_:)`, `AppCoordinator.confirmRename(_:)`, and `AppCoordinator.confirmAnkiExport(_:)`, removing duplicate validation/focus logic from `ExcerptListEditorDialog`, `LibraryRenameDialog`, `AnkiExportDialog`, and dialog accessibility activation.
+   - Merged main Confirmation (`confirmation.session`) and Settings Confirmation (`settings.confirmation.session`) target generation, dismissal, and button activation into shared `confirmationAccessibilityTargets(for:)`, `closeConfirmationAccessibilityDialog(in:isSettings:)`, and `activateConfirmationAccessibilityTarget(_:in:isSettings:)` helpers.
+
+4. **Workbench, Settings, & Playback Action Reuse (`AppCoordinator+Library.swift`, `WorkbenchLibraryView.swift`, `AppCoordinator+Indexing.swift`, `WorkbenchFileView.swift`, `WorkbenchNativeTextFields.swift`, `WorkbenchFormControls.swift`, `WorkbenchControls.swift`, `SettingsStore.swift`, `SettingsSubtitleCategory.swift`, `AppCoordinator+Search.swift`, `PlaybackCueFooter.swift`, `PlaybackLibraryOverlay.swift`, `PlaybackCommandPanel.swift`, `PlaybackSubtitleFocusLayoutTests.swift`)**:
+   - Moved Library detail cover summary helpers (`recentLibraryWatchingItem(forFolderPath:)`, `isLibraryFolderSummaryPlaybackEnabled(forFolderPath:)`, `openLibraryFolderSummaryPlayback(forFolderPath:)`) to `AppCoordinator+Library.swift` for shared use by `WorkbenchLibraryView.swift` and `.coverSummaryPrimaryButton`.
+   - Added `currentFileStatusInfo`, `canOpenFileStatusTaskDetail`, and `openCurrentFileStatusTaskDetail()` on `AppCoordinator+Indexing.swift` for shared use by `WorkbenchFileView.swift` and File accessibility.
+   - Added `onClearBinding` wiring on `WorkbenchNativeSingleLineTextField` (`WorkbenchSingleLineTextInput.Coordinator.clearBoundText()`) so `clearTextAndFocus()` updates the SwiftUI search binding directly, allowing both `WorkbenchControls.swift`'s inline clear button and `.toolbarSearchClearButton` / `.commandPanelSearchClearButton` to share one path without the 4-route clear `switch`.
+   - Moved subtitle preset color application (`applySubtitlePresetColor`) and default style reset (`restoreDefaultSubtitleStyle`) onto `SettingsStore` alongside `ColorFieldID.styleKeyPath` on `SettingsSubtitleCategory`.
+   - Extracted `AppCoordinator.openSearchFacetFilterDialog()` and introduced type-safe `PlaybackCueFooterActionID` (with shared `cueActionIDs`, `collageActionIDs`, and `subtitleFocusAction` mapping) across `PlaybackCueFooter.swift`, `PlaybackLibraryOverlay.swift`, `PlaybackCommandPanel.swift`, `WorkbenchAccessibility.swift`, `AppCoordinator+PlaybackAccessibility.swift`, and `PlaybackSubtitleFocusLayoutTests.swift`.
+
+5. **Domain Responsibility Split & Line-Count Comparison**:
+   - Split the 3,125-line `AppCoordinator+WorkbenchAccessibility.swift` into four domain-focused files:
+     - `AppCoordinator+WorkbenchAccessibility.swift`: `971` lines
+     - `AppCoordinator+DialogAccessibility.swift`: `801` lines
+     - `AppCoordinator+PlaybackAccessibility.swift`: `615` lines
+     - `AppCoordinator+SettingsAccessibility.swift`: `525` lines
+   - Accessibility file line-count comparison (before Step 3 -> after Step 3):
+     - `AppCoordinator+*Accessibility.swift`: `3,125` lines -> `2,912` lines (`-213` lines)
+     - `WorkbenchAccessibility.swift`: `1,287` lines -> `1,279` lines (`-8` lines)
+     - Combined accessibility coordination codebase: `4,412` lines -> `4,191` lines (`-221` lines), with zero duplicated UI/dialog/footer business branches remaining.
+   - Verified `ExcerptListEditorTests.swift` `currentWorkbenchAccessibilityTargets()` assertions compile and pass without modification.
+
+### Verification
+
+- **Full App and Test Target Compilation**:
+  - Command: `swift build --package-path apps/macos-native --build-tests`
+  - Result: Exited `0` in `30.06s`; both `CueSeekerApp` and `CueSeekerNativePackageTests` compiled and linked cleanly.
+- **Required Headless Step 3 Suites**:
+  - Command: `swift test --package-path apps/macos-native --filter "WorkbenchAccessibilityStateTests|ExcerptListEditorTests|NoFolderOnboardingAndFileEmptyStateTests|WebDAVFolderDialogTests|SMBFolderDialogTests|FTPNFSFolderDialogTests|TaskQueueStoreTests|PlaybackMultiModuleOverlayIntegrationTests"`
+  - Result: `54` of `54` Swift Testing tests passed in `0.489s` with zero window popups.
+- **Touched-Area Headless Regression Check**:
+  - Command: `swift test --package-path apps/macos-native --filter "PlaybackSubtitleFocusLayoutTests|SettingsStorePlaybackTests|ExcerptLifecycleAndInvalidItemsTests|FileRouteNavigationTests"`
+  - Result: `39` of `39` Swift Testing tests passed in `0.604s`.
+- **Engineering Documentation Language Verification**:
+  - Verified with `bash scripts/verify_engineering_doc_lang.sh docs/engineering/records/20261118-global-coordinator-and-accessibility-simplification.md`.
+
+### Outcome
+
+Step 3 is complete across `23` modified tracked files, `3` new accessibility extension files (`AppCoordinator+DialogAccessibility.swift`, `AppCoordinator+SettingsAccessibility.swift`, `AppCoordinator+PlaybackAccessibility.swift`), and this engineering record, with zero edits under `docs/human/` and all verified builds and tests passing cleanly.

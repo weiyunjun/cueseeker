@@ -1277,7 +1277,7 @@ private struct PlaybackCommandPanelFooter: View {
         }
         actions.append(
             .primary(
-                id: "open",
+                id: .open,
                 title: primaryActionTitle ?? L("playback.open")
             ) {
                 onOpenSelectedItem()

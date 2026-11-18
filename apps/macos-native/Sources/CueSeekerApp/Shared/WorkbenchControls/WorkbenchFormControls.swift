@@ -46,6 +46,9 @@ struct WorkbenchSingleLineTextInput: NSViewRepresentable {
         field.onFocusChange = { [weak coordinator = context.coordinator] focused in
             coordinator?.setFocus(focused)
         }
+        field.onClearBinding = { [weak coordinator = context.coordinator] in
+            coordinator?.clearBoundText()
+        }
         field.configure(with: self, isEnabled: isEnabled)
         field.stringValue = field.normalizeFullString(text)
         field.wantsFocusFromSwiftUI = initialFocus
@@ -240,6 +243,12 @@ struct WorkbenchSingleLineTextInput: NSViewRepresentable {
                 return false
             default:
                 return false
+            }
+        }
+
+        func clearBoundText() {
+            if !parent.text.isEmpty {
+                parent.text = ""
             }
         }
 

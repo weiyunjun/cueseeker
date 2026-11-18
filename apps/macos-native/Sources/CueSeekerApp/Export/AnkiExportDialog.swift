@@ -790,22 +790,12 @@ struct AnkiExportDialog: View {
             WorkbenchPrimaryButton(
                 title: L("anki_export.export"),
                 isFocused: accessibility?.isDialogFocused(.ankiExport, dialogID: dialogID) == true,
-                action: export
+                action: {
+                    dismissMenu()
+                    onExport()
+                }
             )
         }
-    }
-
-    private func export() {
-        dismissMenu()
-        guard session.validate() else {
-            if session.validationMessage != nil {
-                isFileNameFocused = true
-            } else if session.locationValidationMessage != nil {
-                isLocationFocused = true
-            }
-            return
-        }
-        onExport()
     }
 }
 

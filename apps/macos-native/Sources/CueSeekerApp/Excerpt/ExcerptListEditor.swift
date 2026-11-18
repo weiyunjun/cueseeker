@@ -290,21 +290,10 @@ struct ExcerptListEditorDialog: View {
             WorkbenchPrimaryButton(
                 title: session.mode.primaryActionTitle,
                 isFocused: accessibility?.isDialogFocused(.excerptEditorSave, dialogID: dialogID) == true,
-                action: save
+                action: onSave
             )
             .disabled(session.isSaving)
         }
-    }
-
-    private func save() {
-        onValidate()
-        guard session.nameValidationMessage == nil,
-              session.descriptionValidationMessage == nil
-        else {
-            focusFirstErrorIfNeeded()
-            return
-        }
-        onSave()
     }
 
     private func revalidateIfNeeded() {

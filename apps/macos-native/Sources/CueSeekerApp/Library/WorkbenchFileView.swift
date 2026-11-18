@@ -1005,21 +1005,15 @@ struct WorkbenchFileView: View {
     }
 
     private var currentStatusInfo: FileStatusInfo {
-        FileStatusResolver.resolve(
-            indexingStatus: indexing.indexingStatus,
-            folderRemovalStatus: indexing.folderRemovalStatus,
-            operationNotice: indexing.operationNotice,
-            lastUpdatedDate: indexing.lastUpdatedDate
-        )
+        appState.currentFileStatusInfo
     }
 
     private var statusTapAction: (() -> Void)? {
-        if case .idle = currentStatusInfo, indexing.lastUpdatedDate == nil {
+        guard appState.canOpenFileStatusTaskDetail else {
             return nil
         }
-        let statusInfo = currentStatusInfo
         return {
-            appState.openFileStatusTaskDetail(for: statusInfo)
+            _ = appState.openCurrentFileStatusTaskDetail()
         }
     }
 
