@@ -15,7 +15,7 @@ struct AppLocalizationTests {
         ]
 
         for (language, expectedTitle) in expectedTitles {
-            let bundle = AppLocalization._bundleForTesting(language)
+            let bundle = AppLocalization.bundle(for: language)
             #expect(
                 bundle.localizedString(
                     forKey: "settings.category.language",
@@ -28,7 +28,7 @@ struct AppLocalizationTests {
 
     @Test
     func followSystemResolvesToABundledLocalization() {
-        let bundle = AppLocalization._bundleForTesting(.followSystem)
+        let bundle = AppLocalization.bundle(for: .followSystem)
         let title = bundle.localizedString(
             forKey: "settings.category.language",
             value: "",
@@ -130,7 +130,7 @@ struct AppLocalizationTests {
     }
 
     private func localizableEntries(for language: AppLanguage) -> [String: String] {
-        let bundle = AppLocalization._bundleForTesting(language)
+        let bundle = AppLocalization.bundle(for: language)
         guard let path = bundle.path(forResource: "Localizable", ofType: "strings"),
               let entries = NSDictionary(contentsOfFile: path) as? [String: String]
         else {

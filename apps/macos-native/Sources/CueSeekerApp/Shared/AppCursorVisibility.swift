@@ -32,10 +32,4 @@ enum AppCursorVisibility {
         MenuHighlightModel.broadcastCursorHiddenChanged(shouldHide)
         PointerHoverScrollState.shared.noteCursorHiddenChanged(shouldHide)
     }
-
-    static func resetForTesting() {
-        setHidden(false)
-        PointerHoverScrollState.shared.resetForTesting()
-        AppPointerShape.resetForTesting()
-    }
 }

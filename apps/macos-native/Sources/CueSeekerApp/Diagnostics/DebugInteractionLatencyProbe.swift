@@ -111,15 +111,15 @@ enum DebugInteractionLatencyProbe {
         var lastActionStartedAt: UInt64?
         var lastRunLoopActivity = "none"
         var lastRunLoopActivityAt: UInt64?
-        var buildConfigurationOverrideForTesting: AppBuildConfiguration?
-        var onEventLoggedForTesting: (@Sendable (LoggedEvent) -> Void)?
+        var buildConfigurationOverride: AppBuildConfiguration?
+        var eventObserver: (@Sendable (LoggedEvent) -> Void)?
     }
 
     private static let state = State()
 
     private static var effectiveBuildConfiguration: AppBuildConfiguration {
         state.lock.lock()
-        let override = state.buildConfigurationOverrideForTesting
+        let override = state.buildConfigurationOverride
         state.lock.unlock()
         return override ?? AppBuildConfiguration.current
     }
@@ -222,19 +222,19 @@ enum DebugInteractionLatencyProbe {
         ]
     }
 
-    static func setTestObserver(_ observer: (@Sendable (LoggedEvent) -> Void)?) {
+    static func setEventObserver(_ observer: (@Sendable (LoggedEvent) -> Void)?) {
         state.lock.lock()
-        state.onEventLoggedForTesting = observer
+        state.eventObserver = observer
         state.lock.unlock()
     }
 
-    static func setBuildConfigurationForTesting(_ configuration: AppBuildConfiguration?) {
+    static func setBuildConfigurationOverride(_ configuration: AppBuildConfiguration?) {
         state.lock.lock()
-        state.buildConfigurationOverrideForTesting = configuration
+        state.buildConfigurationOverride = configuration
         state.lock.unlock()
     }
 
-    static func resetForTesting() {
+    static func reset() {
         state.lock.lock()
         state.pendingNavigationsByDomain.removeAll()
         state.activeMenuContext = nil
@@ -248,8 +248,8 @@ enum DebugInteractionLatencyProbe {
         state.lastActionStartedAt = nil
         state.lastRunLoopActivity = "none"
         state.lastRunLoopActivityAt = nil
-        state.buildConfigurationOverrideForTesting = nil
-        state.onEventLoggedForTesting = nil
+        state.buildConfigurationOverride = nil
+        state.eventObserver = nil
         state.lock.unlock()
     }
 
@@ -1122,7 +1122,7 @@ enum DebugInteractionLatencyProbe {
             details: AppLogger.formatFields(fields.map { ($0.0, Optional($0.1)) })
         )
         state.lock.lock()
-        let observer = state.onEventLoggedForTesting
+        let observer = state.eventObserver
         state.lock.unlock()
         if let observer {
             var dictionary: [String: String] = [:]

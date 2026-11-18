@@ -273,23 +273,6 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
         retire(strip)
     }
 
-    var renderedImageSizeForTesting: CGSize {
-        imageView.frame.size
-    }
-
-    var isVerticalScrollbarPresentedForTesting: Bool {
-        scrollbarView.isPresented
-    }
-
-    /// The hovered strip's target scale, or nil without one.
-    var hoveredStripScaleForTesting: CGFloat? {
-        hoveredStrip?.targetScale
-    }
-
-    var retiringStripIndicesForTesting: [Int] {
-        retiringStrips.map(\.index)
-    }
-
     /// A real pointer movement, from the window's event: the hover goes to
     /// the strip under the pointer, or away when there is none.
     func pointerMoved(toWindowPoint windowPoint: CGPoint) {

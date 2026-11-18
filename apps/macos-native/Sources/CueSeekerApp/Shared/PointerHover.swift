@@ -91,10 +91,6 @@ final class PointerHoverScrollState: ObservableObject {
         }
     }
 
-    var activeHoverListenerCountForTesting: Int {
-        activeHoverListeners.count
-    }
-
     func setActiveHoverListener(id: UUID, listener: (() -> Void)?) {
         if let listener {
             activeHoverListeners[id] = listener
@@ -294,18 +290,6 @@ final class PointerHoverScrollState: ObservableObject {
             postNotification: true,
             recheckCardsAndMenus: false
         )
-    }
-
-    func resetForTesting() {
-        debounceTask?.cancel()
-        debounceTask = nil
-        suppressedOriginScreenLocation = nil
-        isWorkbenchTransitionTrackingActive = false
-        pendingWorkbenchTransitionRevision = 0
-        completedWorkbenchTransitionRevision = 0
-        isScrolling = false
-        isSuppressedByKeyboardOrController = false
-        isCursorHidden = AppCursorVisibility.isCursorHidden
     }
 }
 

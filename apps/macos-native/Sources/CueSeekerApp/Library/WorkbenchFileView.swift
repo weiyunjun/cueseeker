@@ -12,7 +12,6 @@ struct WorkbenchFileView: View {
     @EnvironmentObject private var routeState: WorkbenchRouteState
     @EnvironmentObject private var library: LibraryStore
     static let fileCardCoordinateSpaceName = "WorkbenchFileViewCoordinateSpace"
-    static var lastZeroFolderMainBodyFrameForTesting: CGRect?
     private static let addFolderMenuID = "__add_folder_menu__"
 
     /// Observed because any library task disables the folder controls and the
@@ -336,18 +335,6 @@ struct WorkbenchFileView: View {
 
                 addFolderButton(accessibility: accessibility)
             }
-            .background(
-                GeometryReader { geo in
-                    let frame = geo.frame(in: .named(Self.fileCardCoordinateSpaceName))
-                    Color.clear
-                        .onAppear {
-                            Self.lastZeroFolderMainBodyFrameForTesting = frame
-                        }
-                        .onChange(of: frame) { newFrame in
-                            Self.lastZeroFolderMainBodyFrameForTesting = newFrame
-                        }
-                }
-            )
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("file-empty-main-body")
 

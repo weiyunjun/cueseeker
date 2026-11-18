@@ -406,10 +406,6 @@ final class PlaybackCueResultLayout {
     private let visualLineLayout = PlaybackVisualLineStackLayout()
     private(set) var plan: PlaybackCueResultLayoutPlan?
 
-    var geometryPreparationCountForTesting: Int {
-        visualLineLayout.geometryPreparationCountForTesting
-    }
-
     @discardableResult
     func prepare(
         result: PlaybackCueResult,
@@ -596,15 +592,10 @@ final class PlaybackCueResultMeasurementCache {
     private let layout: PlaybackCueResultLayout
     private var entries: [Key: Entry] = [:]
     private var accessSequence: UInt64 = 0
-    private(set) var measurementCount = 0
 
     init(capacity: Int = 64) {
         self.capacity = max(1, capacity)
         layout = PlaybackCueResultLayout()
-    }
-
-    var count: Int {
-        entries.count
     }
 
     func extent(
@@ -639,7 +630,6 @@ final class PlaybackCueResultMeasurementCache {
                 width: width,
                 viewportHeight: viewportHeight
             ).extent
-            measurementCount += 1
             entries[key] = Entry(
                 extent: baseExtent,
                 lastAccess: accessSequence

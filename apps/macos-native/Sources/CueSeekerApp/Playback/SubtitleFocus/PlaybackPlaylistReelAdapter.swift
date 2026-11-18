@@ -14,8 +14,6 @@ final class PlaybackCueResultReelAdapter: PlaybackVirtualReelContentAdapter {
     private var itemLayoutAccessSequence: UInt64 = 0
     private var lastSelectionLayout: PlaybackCueResultLayout?
     private var presentationRevision: UInt64 = 0
-    private var measurementAccessSequence: UInt64 = 0
-    private var measuredOrdinalAccess: [Int: UInt64] = [:]
     private var isActive = true
 
     private(set) var showsCueGroup: Bool
@@ -47,23 +45,8 @@ final class PlaybackCueResultReelAdapter: PlaybackVirtualReelContentAdapter {
         )
     }
 
-    var measurementCacheCountForTesting: Int {
-        measurementCache.count
-    }
-
     var presentationStyleToken: AnyHashable {
         AnyHashable(showsCueGroup)
-    }
-
-    var measuredOrdinalsForTesting: Set<Int> {
-        Set(measuredOrdinalAccess.keys)
-    }
-
-    func geometryPreparationCountForTesting(at ordinal: Int) -> Int {
-        guard let result = cueResult(at: ordinal) else {
-            return 0
-        }
-        return itemLayouts[result.itemID]?.geometryPreparationCountForTesting ?? 0
     }
 
     @discardableResult
@@ -104,7 +87,6 @@ final class PlaybackCueResultReelAdapter: PlaybackVirtualReelContentAdapter {
         guard let result = cueResult(at: ordinal) else {
             return nil
         }
-        recordMeasuredOrdinal(ordinal)
         return measurementCache.extent(
             for: result,
             showsCueGroup: showsCueGroup,
@@ -194,7 +176,6 @@ final class PlaybackCueResultReelAdapter: PlaybackVirtualReelContentAdapter {
 
     func invalidateMeasurements() {
         measurementCache.removeAll()
-        measuredOrdinalAccess.removeAll(keepingCapacity: true)
         itemLayouts.removeAll(keepingCapacity: true)
         itemLayoutAccess.removeAll(keepingCapacity: true)
         lastSelectionLayout = nil
@@ -216,17 +197,6 @@ final class PlaybackCueResultReelAdapter: PlaybackVirtualReelContentAdapter {
             return datasetID
         }
         return AnyHashable(uuid.uuidString)
-    }
-
-    private func recordMeasuredOrdinal(_ ordinal: Int) {
-        measurementAccessSequence &+= 1
-        measuredOrdinalAccess[ordinal] = measurementAccessSequence
-        while measuredOrdinalAccess.count > measurementCacheCapacity,
-              let oldestOrdinal = measuredOrdinalAccess.min(by: {
-                  $0.value < $1.value
-              })?.key {
-            measuredOrdinalAccess.removeValue(forKey: oldestOrdinal)
-        }
     }
 
     private func cachedLayout(

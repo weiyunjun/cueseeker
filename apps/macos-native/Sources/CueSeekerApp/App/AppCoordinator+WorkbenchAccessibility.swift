@@ -379,9 +379,7 @@ extension AppCoordinator {
             targets.append(.toolbarFilterButton)
             targets.append(.toolbarSortButton)
         }
-        if let overrideTargets = workbenchAccessibility.tableTargetsOverrideForTesting {
-            targets.append(contentsOf: overrideTargets())
-        } else if let tableCoordinator = workbenchAccessibility.activeSubtitleTableCoordinator {
+        if let tableCoordinator = workbenchAccessibility.activeSubtitleTableCoordinator {
             targets.append(contentsOf: tableCoordinator.accessibilityTargets())
         }
     }

@@ -20,10 +20,6 @@ final class WorkbenchScrollViewController {
         bridge?.currentViewportHeight ?? 0
     }
 
-    var scrollViewForTesting: NSScrollView? {
-        bridge?.scrollViewForTesting
-    }
-
     func revealVerticalRange(minY: CGFloat, maxY: CGFloat) {
         bridge?.revealVerticalRange(minY: minY, maxY: maxY)
     }
@@ -96,15 +92,6 @@ struct WorkbenchScrollView<Content: View>: View {
 }
 
 @MainActor
-final class WorkbenchScrollViewOverlayView: TableScrollbarOverlayView {
-    private(set) weak var targetScrollViewForTesting: NSScrollView?
-
-    func setTargetScrollView(_ scrollView: NSScrollView?) {
-        targetScrollViewForTesting = scrollView
-    }
-}
-
-@MainActor
 private struct WorkbenchScrollViewBindingRepresentable: NSViewRepresentable {
     let axes: Axis.Set
     let bridge: WorkbenchScrollViewBridge
@@ -147,8 +134,8 @@ private struct WorkbenchScrollViewOverlayRepresentable: NSViewRepresentable {
         ignoresLayerFreeze ? layerContext.isCovered : layerContext.isFrozen
     }
 
-    func makeNSView(context: Context) -> WorkbenchScrollViewOverlayView {
-        let view = WorkbenchScrollViewOverlayView()
+    func makeNSView(context: Context) -> TableScrollbarOverlayView {
+        let view = TableScrollbarOverlayView()
         view.isInteractionFrozen = isFrozen
         view.edgeInset = scrollbarInset
         view.appearanceMode = scrollbarAppearanceMode
@@ -157,7 +144,7 @@ private struct WorkbenchScrollViewOverlayRepresentable: NSViewRepresentable {
     }
 
     func updateNSView(
-        _ nsView: WorkbenchScrollViewOverlayView,
+        _ nsView: TableScrollbarOverlayView,
         context: Context
     ) {
         nsView.isInteractionFrozen = isFrozen
@@ -167,10 +154,9 @@ private struct WorkbenchScrollViewOverlayRepresentable: NSViewRepresentable {
     }
 
     static func dismantleNSView(
-        _ nsView: WorkbenchScrollViewOverlayView,
+        _ nsView: TableScrollbarOverlayView,
         coordinator: Void
     ) {
-        nsView.setTargetScrollView(nil)
         nsView.presentationProvider = { nil }
         nsView.onDrag = { _ in }
         nsView.onScrollWheel = nil
@@ -202,17 +188,13 @@ private final class WorkbenchScrollViewBindingView: NSView {
 private final class WorkbenchScrollViewBridge: NSObject, ObservableObject {
     private weak var bindingView: WorkbenchScrollViewBindingView?
     private weak var scrollView: NSScrollView?
-    private weak var overlayView: WorkbenchScrollViewOverlayView?
+    private weak var overlayView: TableScrollbarOverlayView?
     private weak var observedDocumentView: NSView?
     private weak var controller: WorkbenchScrollViewController?
     private var axes: Axis.Set = .vertical
     private var isObserving = false
     private var lastReportedOffset: CGFloat = -1
     private var lastReportedViewportHeight: CGFloat = -1
-
-    var scrollViewForTesting: NSScrollView? {
-        scrollView
-    }
 
     var currentVerticalOffset: CGFloat {
         guard let scrollView, let documentView = scrollView.documentView else {
@@ -246,7 +228,7 @@ private final class WorkbenchScrollViewBridge: NSObject, ObservableObject {
     }
 
     func register(
-        overlayView: WorkbenchScrollViewOverlayView,
+        overlayView: TableScrollbarOverlayView,
         axes: Axis.Set
     ) {
         self.axes = axes
@@ -298,7 +280,6 @@ private final class WorkbenchScrollViewBridge: NSObject, ObservableObject {
             isObserving = true
         }
 
-        overlayView.setTargetScrollView(scrollView)
         updatePresentation()
     }
 
@@ -339,7 +320,6 @@ private final class WorkbenchScrollViewBridge: NSObject, ObservableObject {
 
     private func detachScrollView() {
         NotificationCenter.default.removeObserver(self)
-        overlayView?.setTargetScrollView(nil)
         overlayView?.isPresented = false
         observedDocumentView = nil
         isObserving = false

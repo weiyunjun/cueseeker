@@ -200,9 +200,6 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
     private let rowBitmapCacheCapacity = 18
     private var rowBitmapCache: [RowBitmapCacheKey: RowBitmapCacheEntry] = [:]
     private var rowBitmapCacheAccessSequence: UInt64 = 0
-    private(set) var rowBitmapCacheHitCountForTesting = 0
-    private(set) var rowBitmapCacheMissCountForTesting = 0
-    private(set) var dynamicRowDrawCountForTesting = 0
     var isDrivenByExternalScrollAnimator = false {
         didSet {
             guard isDrivenByExternalScrollAnimator != oldValue else {
@@ -249,26 +246,8 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
         needsDisplay = true
     }
 
-    func resetRowDrawCountersForTesting() {
-        rowBitmapCacheHitCountForTesting = 0
-        rowBitmapCacheMissCountForTesting = 0
-        dynamicRowDrawCountForTesting = 0
-    }
-
-    var selectedOrdinalForTesting: Int? {
-        selectedOrdinal
-    }
-
     func cueSelectionProgress(at ordinal: Int) -> CGFloat {
         cueFocusAnimations[ordinal]?.currentProgress ?? 0
-    }
-
-    func cueSelectionProgressForTesting(at ordinal: Int) -> CGFloat {
-        cueSelectionProgress(at: ordinal)
-    }
-
-    var isFocusFadeInDebouncingForTesting: Bool {
-        focusFadeInDebounceDeadline != nil
     }
 
     private var hasRunningCueFocusAnimation: Bool {
@@ -493,13 +472,6 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
         }
     }
 
-    func advanceFocusTransitionForTesting(by deltaSeconds: TimeInterval) {
-        isDrivenByExternalScrollAnimator = false
-        stopFocusAnimationTimer()
-        focusClockTime += max(0, deltaSeconds)
-        stepFocusTransitions(at: focusClockTime)
-    }
-
     private func startFocusAnimationTimerIfNeeded() {
         guard focusAnimationTimer == nil,
               focusDisplayLink == nil,
@@ -690,14 +662,12 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
                     isDarkAppearance: isDarkAppearance
                 )
                 if var cached = rowBitmapCache[key] {
-                    rowBitmapCacheHitCountForTesting += 1
                     rowBitmapCacheAccessSequence &+= 1
                     cached.lastAccess = rowBitmapCacheAccessSequence
                     rowBitmapCache[key] = cached
                     drawCachedRowImage(cached.image, in: placement.rect)
                     continue
                 }
-                rowBitmapCacheMissCountForTesting += 1
                 let renderedImage: CGImage? = autoreleasepool {
                     guard let colorSpace = Self.sRGBColorSpace,
                           let bitmapContext = CGContext(
@@ -758,7 +728,6 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
                     selectedTextRange: nil
                 )
             } else {
-                dynamicRowDrawCountForTesting += 1
                 drawRowDirectly(
                     placement: placement,
                     isSelected: placement.ordinal == selectedOrdinal,
@@ -919,14 +888,6 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
         return max(1, count)
     }
 
-    var measurementCacheCount: Int {
-        contentAdapter?.measurementCacheCountForTesting ?? 0
-    }
-
-    var measuredOrdinals: Set<Int> {
-        contentAdapter?.measuredOrdinalsForTesting ?? []
-    }
-
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         clearTextSelection()
@@ -1054,58 +1015,6 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
             in: cueContentRect(for: placement.rect)
         ).contains { $0.contains(point) }
         return isOverText ? .iBeam : .arrow
-    }
-
-    func toggleCollageCueForTesting(at ordinal: Int) -> Bool {
-        toggleCollageCue(at: ordinal)
-    }
-
-    func toggleCollageCueForTesting(at point: CGPoint) -> Bool {
-        guard let placement = collagePlacement(containing: point) else {
-            return false
-        }
-        return toggleCollageCue(at: placement.ordinal)
-    }
-
-    func collageCheckboxRectForTesting(at ordinal: Int) -> CGRect? {
-        placements.first { $0.ordinal == ordinal }.map(collageCheckboxRect)
-    }
-
-    func cueContentRectForTesting(at ordinal: Int) -> CGRect? {
-        placements.first { $0.ordinal == ordinal }.map {
-            cueContentRect(for: $0.rect)
-        }
-    }
-
-    var hasTextSelectionForTesting: Bool {
-        textSelection != nil
-    }
-
-    /// The lines of a cue that can be selected, where they sit in the document.
-    func selectableTextRectsForTesting(at ordinal: Int) -> [CGRect] {
-        guard let placement = placements.first(where: { $0.ordinal == ordinal }),
-              let contentAdapter
-        else {
-            return []
-        }
-        return contentAdapter.selectableTextRects(
-            at: ordinal,
-            in: cueContentRect(for: placement.rect)
-        )
-    }
-
-    var cueTimelineConnectorRectsForTesting: [CGRect] {
-        cueTimelineConnectorRects
-    }
-
-    func isCueHighlightedForTesting(at ordinal: Int) -> Bool {
-        ordinal == selectedOrdinal
-    }
-
-    func isCollageCueEnabledForTesting(at ordinal: Int) -> Bool {
-        !isEditingCollage
-            || isCollageCueChecked(at: ordinal)
-            || collageCanSelectAnotherCue
     }
 
     private func beginTextSelection(at point: CGPoint) {
@@ -1559,15 +1468,6 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
         placements.first { $0.ordinal == ordinal }.map {
             cueContentRect(for: $0.rect).origin
         }
-    }
-
-    private func collageCheckboxRect(
-        for placement: PlaybackSubtitleFocusCuePlacement
-    ) -> CGRect {
-        guard isEditingCollage else {
-            return .null
-        }
-        return cueTimelineRowLayout(for: placement).markerRect
     }
 
     private func cueTimelineRowLayout(

@@ -15,79 +15,9 @@ public enum PlaybackSubtitleCommitSyncState: String, Sendable, Equatable {
     case asyncPending = "async_pending"
 }
 
-public struct PlaybackSubtitleFirstFrameTelemetryEvent: Sendable, Equatable {
-    public let trigger: PlaybackSubtitleFirstFrameTrigger
-    public let format: PlaybackSubtitleSourceFormat
-    public let subtitleFileName: String
-    public let preparationMilliseconds: Double
-    public let firstFrameMilliseconds: Double
-    public let lagMilliseconds: Double
-    public let totalMilliseconds: Double
-    public let targetMilliseconds: Int
-    public let isSynchronousAtCommit: Bool
-    public let level: AppLogLevel
-    public let presentationGeneration: UInt?
-}
-
-public struct PlaybackPresentationCommitTelemetryEvent: Sendable, Equatable {
-    public let generation: UInt
-    public let targetMilliseconds: Int
-    public let presentedMilliseconds: Int
-    public let subtitleSyncState: PlaybackSubtitleCommitSyncState
-    public let subtitleFileName: String?
-    public let videoFileName: String?
-}
-
 public enum PlaybackSubtitleFirstFrameTelemetry {
     public static let warnLagThresholdMilliseconds = 33.0
     public static let warnTotalThresholdMilliseconds = 200.0
-
-    private final class ObserverState: @unchecked Sendable {
-        let lock = NSLock()
-        var firstFrameObserver: (@Sendable (PlaybackSubtitleFirstFrameTelemetryEvent) -> Void)?
-        var presentationCommitObserver: (@Sendable (PlaybackPresentationCommitTelemetryEvent) -> Void)?
-    }
-
-    private static let observerState = ObserverState()
-
-    public static func setTestObserver(
-        _ observer: (@Sendable (PlaybackSubtitleFirstFrameTelemetryEvent) -> Void)?
-    ) {
-        observerState.lock.lock()
-        observerState.firstFrameObserver = observer
-        observerState.lock.unlock()
-    }
-
-    public static func setPresentationCommitTestObserver(
-        _ observer: (@Sendable (PlaybackPresentationCommitTelemetryEvent) -> Void)?
-    ) {
-        observerState.lock.lock()
-        observerState.presentationCommitObserver = observer
-        observerState.lock.unlock()
-    }
-
-    static func emitPresentationCommit(
-        generation: UInt,
-        targetMilliseconds: Int,
-        presentedMilliseconds: Int,
-        subtitleSyncState: PlaybackSubtitleCommitSyncState,
-        subtitleFileName: String?,
-        videoFileName: String? = nil
-    ) {
-        observerState.lock.lock()
-        let observer = observerState.presentationCommitObserver
-        observerState.lock.unlock()
-        observer?(
-            PlaybackPresentationCommitTelemetryEvent(
-                generation: generation,
-                targetMilliseconds: targetMilliseconds,
-                presentedMilliseconds: presentedMilliseconds,
-                subtitleSyncState: subtitleSyncState,
-                subtitleFileName: subtitleFileName,
-                videoFileName: videoFileName
-            )
-        )
-    }
 
     static func emitFirstFrame(
         attempt: PlaybackSubtitleFirstFrameAttempt,
@@ -123,25 +53,6 @@ public enum PlaybackSubtitleFirstFrameTelemetry {
             category: .playback,
             message: "Subtitle first frame presented",
             details: AppLogger.formatFields(fields)
-        )
-
-        observerState.lock.lock()
-        let observer = observerState.firstFrameObserver
-        observerState.lock.unlock()
-        observer?(
-            PlaybackSubtitleFirstFrameTelemetryEvent(
-                trigger: attempt.trigger,
-                format: attempt.source.format,
-                subtitleFileName: subtitleFileName,
-                preparationMilliseconds: preparationMilliseconds,
-                firstFrameMilliseconds: firstFrameMilliseconds,
-                lagMilliseconds: lagMilliseconds,
-                totalMilliseconds: totalMilliseconds,
-                targetMilliseconds: attempt.targetMilliseconds,
-                isSynchronousAtCommit: attempt.wasSynchronousAtCommit,
-                level: level,
-                presentationGeneration: attempt.presentationGeneration
-            )
         )
     }
 

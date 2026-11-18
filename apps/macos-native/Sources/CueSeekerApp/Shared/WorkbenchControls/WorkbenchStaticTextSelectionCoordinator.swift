@@ -702,11 +702,6 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         _ = stepAutoScroll()
     }
 
-    @discardableResult
-    func stepAutoScrollForTesting() -> Bool {
-        stepAutoScroll()
-    }
-
     private func stepAutoScroll() -> Bool {
         guard let session = activeDragSession,
               let window = session.window,

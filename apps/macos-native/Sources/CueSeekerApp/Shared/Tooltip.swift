@@ -377,17 +377,6 @@ final class TooltipCenter: ObservableObject {
         if activeItem != nil { activeItem = nil }
     }
 
-    /// Immediately reveals the pending hovered target if its delay has elapsed (used in deterministic tests).
-    func revealPendingNowForTesting() {
-        guard !isBlocked, !isSuppressed,
-              let target = hoveredTarget, suppressedTargetID != target.targetID
-        else { return }
-        hoverTask?.cancel()
-        hoverTask = nil
-        lastHoverDismissedAt = nil
-        activeItem = target.item
-    }
-
     private func scheduleShow(for target: HoveredTarget) {
         let delayNanoseconds = UInt64(max(0, target.hoverDelay) * 1_000_000_000)
         let targetID = target.targetID

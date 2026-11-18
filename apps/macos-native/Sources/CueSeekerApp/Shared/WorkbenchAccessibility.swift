@@ -496,7 +496,6 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
     /// Current SubtitleTableView coordinator when `Search` or `Excerpt` Detail
     /// is mounted on the Workbench page.
     weak var activeSubtitleTableCoordinator: SubtitleTableView.Coordinator?
-    var tableTargetsOverrideForTesting: (() -> [WorkbenchAccessibilityTarget])?
 
     /// Weak reference to the active Workbench search field's native text field,
     /// so focusing `.toolbarSearchField` places the insertion point inside it

@@ -7,11 +7,11 @@ import XCTest
 final class DebugInteractionLatencyProbeTests: XCTestCase {
     override func setUp() {
         super.setUp()
-        DebugInteractionLatencyProbe.resetForTesting()
+        DebugInteractionLatencyProbe.reset()
     }
 
     override func tearDown() {
-        DebugInteractionLatencyProbe.resetForTesting()
+        DebugInteractionLatencyProbe.reset()
         super.tearDown()
     }
 
@@ -19,7 +19,7 @@ final class DebugInteractionLatencyProbeTests: XCTestCase {
         let expectation = expectation(description: "Navigation log emitted")
         var captured: DebugInteractionLatencyProbe.LoggedEvent?
 
-        DebugInteractionLatencyProbe.setTestObserver { event in
+        DebugInteractionLatencyProbe.setEventObserver { event in
             if event.message == "Workbench navigation completed" {
                 captured = event
                 expectation.fulfill()
@@ -74,7 +74,7 @@ final class DebugInteractionLatencyProbeTests: XCTestCase {
         let actionExpectation = expectation(description: "Menu action log emitted")
         var events: [DebugInteractionLatencyProbe.LoggedEvent] = []
 
-        DebugInteractionLatencyProbe.setTestObserver { event in
+        DebugInteractionLatencyProbe.setEventObserver { event in
             events.append(event)
             if event.message == "Menu open completed" {
                 openExpectation.fulfill()
@@ -116,7 +116,7 @@ final class DebugInteractionLatencyProbeTests: XCTestCase {
         let filePanelExpectation = expectation(description: "File panel log emitted")
         var events: [DebugInteractionLatencyProbe.LoggedEvent] = []
 
-        DebugInteractionLatencyProbe.setTestObserver { event in
+        DebugInteractionLatencyProbe.setEventObserver { event in
             events.append(event)
             switch event.message {
             case "Dialog open completed":
@@ -191,7 +191,7 @@ final class DebugInteractionLatencyProbeTests: XCTestCase {
 
     func testMainThreadStallThresholdFiltering() {
         var events: [DebugInteractionLatencyProbe.LoggedEvent] = []
-        DebugInteractionLatencyProbe.setTestObserver { event in
+        DebugInteractionLatencyProbe.setEventObserver { event in
             events.append(event)
         }
 
@@ -244,8 +244,8 @@ final class DebugInteractionLatencyProbeTests: XCTestCase {
 
     func testReleaseMenuDenoisingAndDuplicatePopoverDeduplication() async {
         var events: [DebugInteractionLatencyProbe.LoggedEvent] = []
-        DebugInteractionLatencyProbe.setBuildConfigurationForTesting(.release)
-        DebugInteractionLatencyProbe.setTestObserver { event in
+        DebugInteractionLatencyProbe.setBuildConfigurationOverride(.release)
+        DebugInteractionLatencyProbe.setEventObserver { event in
             events.append(event)
         }
 
@@ -272,9 +272,9 @@ final class DebugInteractionLatencyProbeTests: XCTestCase {
 
         // Switch back to Debug and verify duplicate in-flight menu open for same owner/kind only logs once.
         events.removeAll()
-        DebugInteractionLatencyProbe.setBuildConfigurationForTesting(.debug)
+        DebugInteractionLatencyProbe.setBuildConfigurationOverride(.debug)
         let openExpectation = expectation(description: "Single deduplicated popover open emitted")
-        DebugInteractionLatencyProbe.setTestObserver { event in
+        DebugInteractionLatencyProbe.setEventObserver { event in
             if event.message == "Menu open completed" {
                 events.append(event)
                 openExpectation.fulfill()
@@ -319,7 +319,7 @@ final class DebugInteractionLatencyProbeTests: XCTestCase {
         let expectation = expectation(description: "Overlay close log emitted")
         var captured: DebugInteractionLatencyProbe.LoggedEvent?
 
-        DebugInteractionLatencyProbe.setTestObserver { event in
+        DebugInteractionLatencyProbe.setEventObserver { event in
             if event.message == "Overlay module transition completed" {
                 captured = event
                 expectation.fulfill()
@@ -359,7 +359,7 @@ final class DebugInteractionLatencyProbeTests: XCTestCase {
         expectation.expectedFulfillmentCount = 2
         var events: [DebugInteractionLatencyProbe.LoggedEvent] = []
 
-        DebugInteractionLatencyProbe.setTestObserver { event in
+        DebugInteractionLatencyProbe.setEventObserver { event in
             if event.message == "Menu open completed" {
                 events.append(event)
                 expectation.fulfill()

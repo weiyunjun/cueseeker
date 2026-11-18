@@ -519,9 +519,9 @@ struct FileDetailDialogTests {
 
         #expect(WorkbenchFileDetailDialog.hdrPropertyItems(for: nil).isEmpty)
 
-        let enBundle = AppLocalization._bundleForTesting(.english)
-        let hansBundle = AppLocalization._bundleForTesting(.simplifiedChinese)
-        let hantBundle = AppLocalization._bundleForTesting(.traditionalChinese)
+        let enBundle = AppLocalization.bundle(for: .english)
+        let hansBundle = AppLocalization.bundle(for: .simplifiedChinese)
+        let hantBundle = AppLocalization.bundle(for: .traditionalChinese)
 
         let expectedTranslations: [(String, String, String, String)] = [
             ("file_detail.hdr", "HDR", "HDR", "HDR"),

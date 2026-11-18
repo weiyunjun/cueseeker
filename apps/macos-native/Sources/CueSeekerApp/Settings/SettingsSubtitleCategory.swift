@@ -1214,10 +1214,6 @@ struct SettingsSubtitleFontMenu: View {
         }
     }
 
-    var mountedFontRangeForTesting: Range<Int> {
-        visibleFontSliceRange()
-    }
-
     private func visibleFontSliceRange() -> Range<Int> {
         guard !availableFonts.isEmpty else {
             return 0..<0

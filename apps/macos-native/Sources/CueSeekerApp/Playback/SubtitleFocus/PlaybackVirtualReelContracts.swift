@@ -55,8 +55,6 @@ typealias PlaybackTextSelectionHit = (
 protocol PlaybackVirtualReelContentAdapter: AnyObject {
     var snapshot: PlaybackVirtualReelSnapshot { get }
     var presentationStyleToken: AnyHashable { get }
-    var measurementCacheCountForTesting: Int { get }
-    var measuredOrdinalsForTesting: Set<Int> { get }
 
     func itemID(at ordinal: Int) -> AnyHashable?
     func extent(
@@ -95,14 +93,6 @@ protocol PlaybackVirtualReelContentAdapter: AnyObject {
 extension PlaybackVirtualReelContentAdapter {
     var presentationStyleToken: AnyHashable {
         AnyHashable(0)
-    }
-
-    var measurementCacheCountForTesting: Int {
-        0
-    }
-
-    var measuredOrdinalsForTesting: Set<Int> {
-        []
     }
 
     func drawItem(
@@ -313,7 +303,6 @@ private final class PlaybackSubtitleFocusCueMeasurementCache {
 
     private struct Entry {
         let measurement: PlaybackSubtitleFocusCueMeasurement
-        let ordinal: Int
         var lastAccess: UInt64
     }
 
@@ -321,18 +310,9 @@ private final class PlaybackSubtitleFocusCueMeasurementCache {
     private let measurer = PlaybackSubtitleFocusCueTextMeasurer()
     private var entries: [Key: Entry] = [:]
     private var accessSequence: UInt64 = 0
-    private(set) var measurementCount = 0
 
     init(capacity: Int = 64) {
         self.capacity = max(1, capacity)
-    }
-
-    var count: Int {
-        entries.count
-    }
-
-    var measuredOrdinals: Set<Int> {
-        Set(entries.values.map(\.ordinal))
     }
 
     func measurement(
@@ -358,10 +338,8 @@ private final class PlaybackSubtitleFocusCueMeasurementCache {
                 width: width,
                 viewportHeight: .greatestFiniteMagnitude
             )
-            measurementCount += 1
             entries[key] = Entry(
                 measurement: natural,
-                ordinal: cue.ordinal,
                 lastAccess: accessSequence
             )
             evictIfNeeded()
@@ -442,27 +420,8 @@ final class PlaybackSubtitleFocusCueReelAdapter:
         isComplete: true
     )
 
-    var measurementCacheCountForTesting: Int {
-        measurementCache.count
-    }
-
     var presentationStyleToken: AnyHashable {
         AnyHashable(displayTitle)
-    }
-
-    var measuredOrdinalsForTesting: Set<Int> {
-        measurementCache.measuredOrdinals
-    }
-
-    var measurementCountForTesting: Int {
-        measurementCache.measurementCount
-    }
-
-    func geometryPreparationCountForTesting(at ordinal: Int) -> Int {
-        guard let cue = cue(at: ordinal) else {
-            return 0
-        }
-        return cueLayouts[cue.id]?.geometryPreparationCountForTesting ?? 0
     }
 
     func update(

@@ -92,7 +92,6 @@ final class PlaybackVisualLineStackLayout {
     private var preparedGeometrySignature: GeometrySignature?
     private var segmentCharacterRanges: [NSRange] = []
     private var appliedSegmentColors: [NSColor] = []
-    private(set) var geometryPreparationCountForTesting = 0
     private(set) var plan = PlaybackVisualLineStackPlan(
         lines: [],
         stackHeight: 0,
@@ -184,7 +183,6 @@ final class PlaybackVisualLineStackLayout {
             return plan
         }
 
-        geometryPreparationCountForTesting += 1
         let (attributedText, characterRanges) = Self.attributedText(
             for: resolvedSegments
         )
@@ -769,10 +767,6 @@ final class PlaybackSubtitleFocusCueTextMeasurer {
 @MainActor
 final class PlaybackSubtitleFocusNativeTextLayout {
     private let visualLineLayout = PlaybackVisualLineStackLayout()
-
-    var geometryPreparationCountForTesting: Int {
-        visualLineLayout.geometryPreparationCountForTesting
-    }
 
     func draw(
         text: String,

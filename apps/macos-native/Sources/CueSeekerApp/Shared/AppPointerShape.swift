@@ -285,15 +285,6 @@ enum AppPointerShape {
         }
     }
 
-    static func resetForTesting() {
-        window = nil
-        isMenuOpen = { false }
-        allowsMenuModalIBeam = { false }
-        pointerLocationOutside = nil
-        model.clearHandCards()
-        _ = model.reset()
-    }
-
     /// Resets the pointer shape to `.arrow` (e.g. while a menu owns input).
     static func reset() {
         set(model.reset())

@@ -252,8 +252,6 @@ private struct PlaybackExcerptMenuAnchorKey: PreferenceKey {
 }
 
 struct PlaybackCueFooter: View {
-    static var lastFocusedActionIDForTesting: String?
-
     // Observed so the copy below is re-read when the language changes.
     @EnvironmentObject private var localization: AppLocalizationStore
     @EnvironmentObject private var appState: AppCoordinator
@@ -624,11 +622,6 @@ private struct PlaybackCueFooterActionButton: View {
     }
 
     var body: some View {
-        let _ = {
-            if isFocused {
-                PlaybackCueFooter.lastFocusedActionIDForTesting = action.id
-            }
-        }()
         Button(action: action.perform) {
             HStack(spacing: WorkbenchControlMetrics.redesignSpacing2) {
                 Text(action.title)

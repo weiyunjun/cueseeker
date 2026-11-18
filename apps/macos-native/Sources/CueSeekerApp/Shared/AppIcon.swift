@@ -240,16 +240,6 @@ enum AppIconStore {
         }
     }
 
-    #if DEBUG
-    static func clearTintedCacheForTesting() {
-        tintedCache.removeAll()
-    }
-
-    static func tintedCacheCountForTesting() -> Int {
-        tintedCache.count
-    }
-    #endif
-
     private static func assetName(_ icon: AppIcon, weight: AppIconWeight) -> String {
         switch weight {
         case .regular:

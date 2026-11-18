@@ -1554,14 +1554,6 @@ public final class PlaybackPlayer: NSObject, @unchecked Sendable {
                 subtitleSyncState.rawValue
             )
         )
-        PlaybackSubtitleFirstFrameTelemetry.emitPresentationCommit(
-            generation: generation,
-            targetMilliseconds: pending.targetMilliseconds,
-            presentedMilliseconds: safeMilliseconds,
-            subtitleSyncState: subtitleSyncState,
-            subtitleFileName: targetSubtitleSource?.url.lastPathComponent,
-            videoFileName: videoName
-        )
     }
 
     @MainActor

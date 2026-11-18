@@ -225,8 +225,6 @@ struct WorkbenchSearchField: View {
 }
 
 struct WorkbenchButton: View {
-    static var lastFocusedButtonTitleForTesting: String?
-
     var title: String? = nil
     var icon: AppIcon? = nil
     /// A spinner in the icon's place, while the button waits for what its
@@ -247,11 +245,6 @@ struct WorkbenchButton: View {
     @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
-        let _ = {
-            if isFocused {
-                Self.lastFocusedButtonTitleForTesting = title
-            }
-        }()
         Button(action: action) {
             content
                 .padding(.horizontal, horizontalPadding)
@@ -574,8 +567,6 @@ struct WorkbenchBadge: View {
 }
 
 struct WorkbenchIconButton: View {
-    static var lastFocusedIconForTesting: AppIcon?
-
     let icon: AppIcon
     var iconWeight: AppIconWeight? = nil
     /// The button stays lit for as long as the menu or panel it hangs off is
@@ -630,11 +621,6 @@ struct WorkbenchIconButton: View {
     @State private var isPressed = false
 
     var body: some View {
-        let _ = {
-            if isFocused {
-                Self.lastFocusedIconForTesting = icon
-            }
-        }()
         Group {
             if let action {
                 Button(action: action) {

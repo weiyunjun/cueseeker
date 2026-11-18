@@ -51,18 +51,14 @@ enum AppLocalization {
 
     static func apply(_ language: AppLanguage) {
         activeLocalization = resolvedLocalization(for: language)
-        activeBundle = resolvedBundle(for: language)
+        activeBundle = bundle(for: language)
     }
 
     private static var fallbackBundle: Bundle {
         bundle(forLocalization: "en") ?? .appResources
     }
 
-    static func _bundleForTesting(_ language: AppLanguage) -> Bundle {
-        resolvedBundle(for: language)
-    }
-
-    private static func resolvedBundle(for language: AppLanguage) -> Bundle {
+    static func bundle(for language: AppLanguage) -> Bundle {
         bundle(forLocalization: resolvedLocalization(for: language)) ?? fallbackBundle
     }
 

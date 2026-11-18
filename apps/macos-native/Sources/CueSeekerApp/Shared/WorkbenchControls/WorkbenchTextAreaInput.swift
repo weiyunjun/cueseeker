@@ -204,26 +204,6 @@ final class WorkbenchTextAreaContainerView: NSView {
         return bounds.contains(localPoint)
     }
 
-    var contentInsetForTesting: NSSize {
-        textView.textContainerInset
-    }
-
-    var lineFragmentPaddingForTesting: CGFloat {
-        textView.textContainer?.lineFragmentPadding ?? -1
-    }
-
-    var usesNativeScrollbarsForTesting: Bool {
-        scrollView.hasVerticalScroller || scrollView.hasHorizontalScroller
-    }
-
-    var hasVerticalOverflowForTesting: Bool {
-        scrollbarView.hasVerticalOverflow
-    }
-
-    var isScrollbarVisibleForTesting: Bool {
-        scrollbarView.isPresented
-    }
-
     private func configureViews() {
         wantsLayer = true
         layer?.backgroundColor = NSColor.clear.cgColor
