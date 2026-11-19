@@ -1052,9 +1052,9 @@
 
 ##### Interaction
 
-- Volume Button Click：Toggle Mute
+- Volume Button Click：Toggle Mute（按住静音按钮移出整个音量控件时退回默认外观并收起音量条，未松手移回恢复）
 - Container Hover：Expanded
-- Slider Drag：Change Volume
+- Slider Drag：Change Volume（拖动音量滑块期间持续保持音量条展开，且不触发静音按钮 `Pressed` 态）
 
 ##### States
 
