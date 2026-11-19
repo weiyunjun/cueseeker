@@ -309,6 +309,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 appState.interfaceLayers.hasUncoveredOpenMenu
             }
         }
+        window.interfaceLayers = appState.interfaceLayers
         window.dialogSize = { [appState] in
             MainActor.assumeIsolated {
                 appState.interfaceLayers.topDialogSize
@@ -548,6 +549,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                     || settingsInterfaceLayers.hasOpenDialog
             }
         }
+        settingsWindow.interfaceLayers = settingsInterfaceLayers
         settingsWindow.title = L("settings.window.title")
         settingsWindow.titleVisibility = .hidden
         settingsWindow.titlebarAppearsTransparent = true

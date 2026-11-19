@@ -8,6 +8,7 @@ class CueSeekerWindow: NSWindow {
     private(set) var hasUserFocusedTextInput = false
     /// Set by the App once the interface layer registry exists.
     var isFocusLocked: () -> Bool = { false }
+    weak var interfaceLayers: InterfaceLayerRegistry?
     /// Clears any active keyboard/controller accessibility focus when the user clicks with the mouse.
     var onMouseDownClearAccessibility: (() -> Void)?
 
@@ -238,7 +239,9 @@ class CueSeekerWindow: NSWindow {
     @MainActor func endPressCursorRectsLockIfNeeded() {
         guard isCursorRectsLockedForPress else { return }
         isCursorRectsLockedForPress = false; enableCursorRects(); resetCursorRects()
-        if !PointerHoverScrollState.shared.isHoverBlocked {
+        if interfaceLayers?.hasUncoveredOpenMenu == true {
+            NSCursor.arrow.set()
+        } else if !PointerHoverScrollState.shared.isHoverBlocked {
             AppPointerShape.resolvedViewPointerShape(in: self, atWindowPoint: mouseLocationOutsideOfEventStream).cursor.set()
         }
     }
@@ -247,7 +250,12 @@ class CueSeekerWindow: NSWindow {
         let fallbackMask = event.type == .rightMouseDown ? 2 : (event.type == .otherMouseDown ? 4 : 1)
         let mask = NSEvent.pressedMouseButtons != 0 ? Int(NSEvent.pressedMouseButtons) : fallbackMask
         MainActor.assumeIsolated {
-            PointerHoverSession.beginPress(in: self, atWindowPoint: event.locationInWindow, buttonMask: mask)
+            PointerHoverSession.beginPress(
+                in: self,
+                atWindowPoint: event.locationInWindow,
+                buttonMask: mask,
+                isMenuDrag: interfaceLayers?.menuGate.isTrackingMenuItemDrag == true
+            )
             lockCursorRectsForPressIfNeeded()
         }
     }
@@ -261,7 +269,7 @@ class CueSeekerWindow: NSWindow {
                 AppPointerShape.pointerMoved(in: self, at: windowPoint)
             } else if !PointerHoverScrollState.shared.isHoverBlocked {
                 let state = PointerHoverSession.pressState(in: self)
-                let shape: PointerShape = if state?.blocksAllHover == true { .arrow }
+                let shape: PointerShape = if state?.blocksAllHover == true || state?.isMenuDrag == true { .arrow }
                 else if WorkbenchStaticTextSelectionCoordinator.shared.activeDraggingPointerShape != nil
                     || state?.hasEditableTextPress == true { .iBeam }
                 else if PointerHoverSession.hasActivePressedHandHover(in: self) { .grab }
@@ -457,8 +465,6 @@ final class CueSeekerMainWindow: CueSeekerWindow {
         }
         super.toggleFullScreen(sender)
     }
-
-    weak var interfaceLayers: InterfaceLayerRegistry?
 
     @MainActor
     override func isOccludedWorkbenchPoint(_ windowPoint: CGPoint) -> Bool {

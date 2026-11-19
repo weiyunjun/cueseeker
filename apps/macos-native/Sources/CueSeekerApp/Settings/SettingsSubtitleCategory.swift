@@ -1268,6 +1268,9 @@ struct SettingsSubtitleFontMenu: View {
     }
 
     private func syncHoverAfterScrollSettled(itemStackWidth: CGFloat) {
+        guard !PointerHoverSession.hasActiveNonMenuDragPress() else {
+            return
+        }
         switch activeScrollController.queryPointerInDocument() {
         case .windowNotFocused:
             break
