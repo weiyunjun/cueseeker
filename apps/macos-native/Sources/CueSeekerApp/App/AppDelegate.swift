@@ -10,9 +10,6 @@ extension Notification.Name {
     /// Posted when a menu opens. Every surface holding selected text drops it,
     /// so no selection outlives the menu that covered it.
     static let cueSeekerClearTextSelection = Notification.Name("cueSeekerClearTextSelection")
-    /// Posted when a pointer press on a click-only control transitions into
-    /// external table text selection, cancelling any pressed visual state.
-    static let cueSeekerCancelControlPress = Notification.Name("cueSeekerCancelControlPress")
 }
 
 enum CueSeekerPointerEventRouter {

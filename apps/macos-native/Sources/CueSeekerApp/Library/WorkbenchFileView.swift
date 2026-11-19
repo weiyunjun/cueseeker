@@ -1004,6 +1004,7 @@ struct WorkbenchFileView: View {
                         .foregroundStyle(WorkbenchRedesignColors.textPrimary)
                         .lineLimit(1)
                         .truncationMode(.tail)
+                        .cueSeekerInteractiveControl()
                 }
             }
         }

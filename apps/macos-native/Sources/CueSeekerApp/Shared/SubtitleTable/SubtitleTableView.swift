@@ -512,8 +512,8 @@ struct SubtitleTableView: NSViewRepresentable {
         }
 
         enum PendingRowSelectionTarget {
-            case rowCheckbox(row: Int, startWindowPoint: CGPoint)
-            case rowActionButton(row: Int, startWindowPoint: CGPoint)
+            case rowCheckbox(row: Int)
+            case rowActionButton(row: Int)
             case selectionModeRow(row: Int, isShiftPressed: Bool)
         }
 
@@ -522,7 +522,6 @@ struct SubtitleTableView: NSViewRepresentable {
             let anchor: SubtitleTableTextPosition?
             let directAction: PendingDirectTextAction
             var initialRange: (start: SubtitleTableTextPosition, end: SubtitleTableTextPosition)? = nil
-            var requiresSelectableDataRegionEntry = false
             var didDrag = false
             var selectionHasBegun = false
             var latestWindowPoint: CGPoint

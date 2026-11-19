@@ -83,6 +83,7 @@ private struct PlaybackChromeIconButtonStyle: ButtonStyle {
                 )
                 .fill(backgroundColor(isPressed: configuration.isPressed))
             )
+            .cueSeekerInteractiveControl()
             .onPointerHover { isHovered = $0 }
             .onChange(of: configuration.isPressed) { newValue in
                 if newValue {

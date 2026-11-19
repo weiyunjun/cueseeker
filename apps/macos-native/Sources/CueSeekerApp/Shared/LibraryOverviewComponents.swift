@@ -1114,6 +1114,7 @@ struct LibraryOverviewCardSurface<Content: View>: View {
             // included, so the press, the hand and Hover share one area. The
             // rounded background is appearance only and does not narrow it.
             .contentShape(Rectangle())
+            .cueSeekerInteractiveControl()
             .opacity(isEnabled ? 1 : 0.55)
             .workbenchAccessibilityFocusRing(
                 isFocused: isFocused,
@@ -1193,6 +1194,7 @@ struct LibraryOverviewCardButtonStyle: ButtonStyle {
             // included, so the press, the hand and Hover share one area. The
             // rounded background is appearance only and does not narrow it.
             .contentShape(Rectangle())
+            .cueSeekerInteractiveControl()
             .opacity(isEnabled ? 1 : 0.55)
             .animation(nil, value: isSelected)
             .animation(hoverAnimation, value: isHovered)

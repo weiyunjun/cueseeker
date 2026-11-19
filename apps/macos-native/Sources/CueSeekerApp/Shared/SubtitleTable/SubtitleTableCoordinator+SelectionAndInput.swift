@@ -1476,10 +1476,7 @@ extension SubtitleTableView.Coordinator {
         clearTextSelection()
         if let row, isPointInRowActionButton(row: row, point: point) {
             cancelPendingTextInteraction()
-            pendingRowSelectionTarget = .rowActionButton(
-                row: row,
-                startWindowPoint: windowPoint
-            )
+            pendingRowSelectionTarget = .rowActionButton(row: row)
             updatePressedRowActionRow(row)
             return true
         }
@@ -1489,23 +1486,25 @@ extension SubtitleTableView.Coordinator {
                   row < rowCount,
                   rowProvider(row)?.cueState.isUnavailable != true
             else {
-                return false
+                pendingRowSelectionTarget = nil
+                return true
             }
-            pendingRowSelectionTarget = .rowCheckbox(
-                row: row,
-                startWindowPoint: windowPoint
-            )
+            pendingRowSelectionTarget = .rowCheckbox(row: row)
             return true
         }
         if let row, isPointInCueStateIndicator(row: row, point: point) {
             cancelPendingTextInteraction()
-            pendingTextInteraction = PendingTextInteraction(
-                startPoint: windowPoint,
-                anchor: textPosition(atWindowPoint: windowPoint, requiresTextHit: false),
-                directAction: .none,
-                requiresSelectableDataRegionEntry: true,
-                latestWindowPoint: windowPoint
-            )
+            pendingRowSelectionTarget = nil
+            return true
+        }
+
+        let layout = tableColumnLayout(
+            contentWidth: documentView.bounds.width,
+            height: max(1, currentTableBodyVisibleRect.height)
+        )
+        if point.x < layout.indexRect.maxX {
+            cancelPendingTextInteraction()
+            pendingRowSelectionTarget = nil
             return true
         }
 
@@ -1533,14 +1532,7 @@ extension SubtitleTableView.Coordinator {
             return true
         }
 
-        let layout = tableColumnLayout(
-            contentWidth: documentView.bounds.width,
-            height: max(1, currentTableBodyVisibleRect.height)
-        )
-        let isInsideIndexColumn = point.x < layout.indexRect.maxX
-        let exactAnchor = isInsideIndexColumn
-            ? nil
-            : textPosition(atDocumentPoint: point, requiresTextHit: true)
+        let exactAnchor = textPosition(atDocumentPoint: point, requiresTextHit: true)
         let anchor = exactAnchor ?? textPosition(
             atDocumentPoint: point,
             requiresTextHit: false
@@ -1554,7 +1546,6 @@ extension SubtitleTableView.Coordinator {
             startPoint: windowPoint,
             anchor: anchor,
             directAction: directAction,
-            requiresSelectableDataRegionEntry: isInsideIndexColumn,
             latestWindowPoint: windowPoint
         )
         return true
@@ -1574,7 +1565,12 @@ extension SubtitleTableView.Coordinator {
             return false
         }
         let point = headerView.convert(windowPoint, from: nil)
+        let headerLayout = headerColumnLayoutForRendering(
+            viewportWidth: headerView.bounds.width,
+            height: headerView.bounds.height
+        )
         guard headerView.bounds.contains(point),
+              !headerLayout.indexRect.contains(point),
               let anchor = headerTextPosition(at: point, requiresTextHit: false)
         else {
             return false
@@ -1593,16 +1589,10 @@ extension SubtitleTableView.Coordinator {
             return true
         }
 
-        let headerLayout = headerColumnLayoutForRendering(
-            viewportWidth: headerView.bounds.width,
-            height: headerView.bounds.height
-        )
-        let isInsideIndexColumn = headerLayout.indexRect.contains(point)
         pendingTextInteraction = PendingTextInteraction(
             startPoint: windowPoint,
             anchor: anchor,
             directAction: .none,
-            requiresSelectableDataRegionEntry: isInsideIndexColumn,
             latestWindowPoint: windowPoint
         )
         return true
@@ -1610,34 +1600,15 @@ extension SubtitleTableView.Coordinator {
 
     func handleMouseDragged(windowPoint: CGPoint) -> Bool {
         switch pendingRowSelectionTarget {
-        case .rowCheckbox(_, let startWindowPoint),
-             .rowActionButton(_, let startWindowPoint):
-            let distance = hypot(
-                windowPoint.x - startWindowPoint.x,
-                windowPoint.y - startWindowPoint.y
-            )
-            if distance >= Self.textDragThreshold,
-               isWindowPointInSelectableDataRegion(windowPoint)
-            {
-                pendingRowSelectionTarget = nil
-                updatePressedRowActionRow(nil)
-                updateHoveredRowActionRow(nil)
-                if beginProjectedDragTextSelection(
-                    startWindowPoint: startWindowPoint,
-                    currentWindowPoint: windowPoint
-                ) {
-                    return true
-                }
-            }
-            if case .rowActionButton(let row, _) = pendingRowSelectionTarget {
-                guard let documentView else { return false }
-                let point = documentView.convert(windowPoint, from: nil)
-                let isInside = currentTableBodyVisibleRect.contains(point)
-                    && isPointInRowActionButton(row: row, point: point)
-                updatePressedRowActionRow(isInside ? row : nil)
-                updateHoveredRowActionRow(isInside ? row : nil)
-                return true
-            }
+        case .rowCheckbox:
+            return true
+        case .rowActionButton(let row):
+            guard let documentView else { return false }
+            let point = documentView.convert(windowPoint, from: nil)
+            let isInside = currentTableBodyVisibleRect.contains(point)
+                && isPointInRowActionButton(row: row, point: point)
+            updatePressedRowActionRow(isInside ? row : nil)
+            updateHoveredRowActionRow(isInside ? row : nil)
             return true
         case .selectionModeRow, nil:
             break
@@ -1655,14 +1626,7 @@ extension SubtitleTableView.Coordinator {
             interaction.didDrag = true
         }
         if interaction.didDrag {
-            if !interaction.requiresSelectableDataRegionEntry
-                || isWindowPointInSelectableDataRegion(windowPoint)
-            {
-                if interaction.requiresSelectableDataRegionEntry {
-                    hideCueStateTip()
-                }
-                beginPendingTextSelectionIfPossible(&interaction)
-            }
+            beginPendingTextSelectionIfPossible(&interaction)
         }
         pendingTextInteraction = interaction
         if interaction.didDrag && interaction.selectionHasBegun {
@@ -1688,11 +1652,11 @@ extension SubtitleTableView.Coordinator {
                 return true
             }
             switch selectionTarget {
-            case .rowCheckbox(let row, _):
+            case .rowCheckbox(let row):
                 if !isSelectionMode, isPointInCheckbox(row: row, point: point) {
                     _ = toggleRowCheckboxFromMouse(row: row)
                 }
-            case .rowActionButton(let row, _):
+            case .rowActionButton(let row):
                 if !isSelectionMode,
                    isPointInRowActionButton(row: row, point: point),
                    let buttonFrame = rowActionButtonFrameInContainer(for: row)
@@ -1728,14 +1692,7 @@ extension SubtitleTableView.Coordinator {
             interaction.didDrag = true
         }
         if interaction.didDrag {
-            if !interaction.requiresSelectableDataRegionEntry
-                || isWindowPointInSelectableDataRegion(windowPoint)
-            {
-                if interaction.requiresSelectableDataRegionEntry {
-                    hideCueStateTip()
-                }
-                beginPendingTextSelectionIfPossible(&interaction)
-            }
+            beginPendingTextSelectionIfPossible(&interaction)
             if interaction.selectionHasBegun {
                 updateTextSelectionFocus(atWindowPoint: windowPoint, for: interaction)
             }

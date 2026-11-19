@@ -177,6 +177,7 @@ struct PlaybackChromeMenuButtonStyle: ButtonStyle {
                 )
                 .fill(backgroundColor)
             )
+            .cueSeekerInteractiveControl()
             .overlay(
                 Group {
                     if isAccessibilityFocused {

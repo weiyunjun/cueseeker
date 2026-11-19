@@ -600,10 +600,11 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
         at point: CGPoint,
         excluding overlay: SubtitleTableHeaderTextOverlayView
     ) -> Bool {
-        guard bounds.contains(point), !overlay.isHidden else { return false }
-        if showsSelectionHeaderCheckbox,
-           currentHeaderLayout().indexRect.contains(point)
-        {
+        guard bounds.contains(point),
+              !overlay.isHidden,
+              coordinator?.isSelectionMode != true,
+              !currentHeaderLayout().indexRect.contains(point)
+        else {
             return false
         }
         if coordinator?.isHeaderTextHitForInteraction(at: point) == true {
@@ -621,7 +622,7 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
         {
             return false
         }
-        return SubtitleTableTextSelectionHitTesting.enclosingEnabledControl(of: hitView) == nil
+        return SubtitleTableTextSelectionHitTesting.enclosingControl(of: hitView) == nil
             && !SubtitleTableTextSelectionHitTesting.ownsDragOrTextInputGesture(
                 hitView,
                 atWindowPoint: convert(point, to: nil),

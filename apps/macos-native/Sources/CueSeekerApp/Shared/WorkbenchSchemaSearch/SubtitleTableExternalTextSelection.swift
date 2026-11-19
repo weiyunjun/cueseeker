@@ -17,14 +17,106 @@ protocol SubtitleTableExternalTextSelectionTarget: AnyObject {
 
 @MainActor
 final class CueSeekerNativeDragRegionView: NSView {
+    private static let registeredRegions = NSHashTable<CueSeekerNativeDragRegionView>.weakObjects()
+
     var isActive = true
+    weak var interfaceLayers: InterfaceLayerRegistry?
+    var layerContext = InterfaceLayerContext()
+
+    static func containsActiveRegion(atWindowPoint point: CGPoint, in window: NSWindow) -> Bool {
+        registeredRegions.allObjects.contains {
+            $0.window === window && $0.contains(windowPoint: point)
+        }
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil {
+            Self.registeredRegions.add(self)
+        } else {
+            Self.registeredRegions.remove(self)
+        }
+    }
+
+    func unregisterFromRegistry() {
+        Self.registeredRegions.remove(self)
+    }
 
     func contains(windowPoint: CGPoint) -> Bool {
-        guard isActive, window != nil else {
+        let resolvedLayers = interfaceLayers ?? (window as? CueSeekerMainWindow)?.interfaceLayers
+        guard isActive,
+              let window,
+              !layerContext.isCovered,
+              resolvedLayers?.isCovered(layerContext.layer) != true,
+              resolvedLayers?.isPointOccluded(
+                  windowPoint,
+                  on: layerContext.layer,
+                  sublayer: layerContext.sublayer
+              ) != true,
+              !isHiddenOrHasHiddenAncestor,
+              alphaValue > 0.001,
+              bounds.width > 0,
+              bounds.height > 0
+        else {
             return false
         }
+
         let localPoint = convert(windowPoint, from: nil)
-        return bounds.contains(localPoint)
+        guard bounds.contains(localPoint) else {
+            return false
+        }
+
+        let contentLayer = window.contentView?.layer
+        var currentLayer = layer
+        while let checkedLayer = currentLayer {
+            guard !checkedLayer.isHidden, checkedLayer.opacity > 0.001 else {
+                return false
+            }
+            if checkedLayer === contentLayer {
+                break
+            }
+            currentLayer = checkedLayer.superlayer
+        }
+
+        var current: NSView? = self
+        while let ancestor = current {
+            guard !ancestor.isHidden, ancestor.alphaValue > 0.001 else {
+                return false
+            }
+            if let clipViewport = ancestor.superview as? any WorkbenchSelectableTextClipViewport,
+               let index = clipViewport.subviews.firstIndex(of: ancestor)
+            {
+                for sibling in clipViewport.subviews[(index + 1)...] {
+                    guard clipViewport.isOpaqueTextOccluder(sibling),
+                          !sibling.isHidden,
+                          sibling.alphaValue > 0.001
+                    else {
+                        continue
+                    }
+                    let siblingPoint = sibling.convert(windowPoint, from: nil)
+                    if sibling.bounds.contains(siblingPoint) {
+                        return false
+                    }
+                }
+            }
+            if ancestor is NSClipView
+                || ancestor is NSScrollView
+                || ancestor is any WorkbenchSelectableTextClipViewport
+                || ancestor === window.contentView
+                || ancestor.layer?.masksToBounds == true
+            {
+                let ancestorPoint = ancestor.convert(windowPoint, from: nil)
+                guard ancestor.bounds.contains(ancestorPoint) else {
+                    return false
+                }
+            }
+            if ancestor === window.contentView {
+                break
+            }
+            current = ancestor.superview
+        }
+
+        return true
     }
 
     override func hitTest(_: NSPoint) -> NSView? {
@@ -35,21 +127,35 @@ final class CueSeekerNativeDragRegionView: NSView {
 private struct CueSeekerNativeDragRegion: NSViewRepresentable {
     let isActive: Bool
 
+    @Environment(\.interfaceLayers) private var interfaceLayers
     @Environment(\.interfaceLayerContext) private var layerContext
     @Environment(\.isPlayerUIVisible) private var isPlayerUIVisible
 
     private var effectivelyActive: Bool {
-        isActive && !layerContext.isFrozen && isPlayerUIVisible
+        isActive
+            && isPlayerUIVisible
+            && !layerContext.isCovered
+            && interfaceLayers?.isCovered(layerContext.layer) != true
     }
 
     func makeNSView(context _: Context) -> CueSeekerNativeDragRegionView {
         let view = CueSeekerNativeDragRegionView()
-        view.isActive = effectivelyActive
+        applyState(to: view)
         return view
     }
 
     func updateNSView(_ nsView: CueSeekerNativeDragRegionView, context _: Context) {
-        nsView.isActive = effectivelyActive
+        applyState(to: nsView)
+    }
+
+    static func dismantleNSView(_ nsView: CueSeekerNativeDragRegionView, coordinator _: ()) {
+        nsView.unregisterFromRegistry()
+    }
+
+    private func applyState(to view: CueSeekerNativeDragRegionView) {
+        view.isActive = effectivelyActive
+        view.interfaceLayers = interfaceLayers
+        view.layerContext = layerContext
     }
 }
 
@@ -60,69 +166,23 @@ extension View {
                 .allowsHitTesting(false)
         )
     }
+
+    func cueSeekerInteractiveControl(isActive: Bool = true) -> some View {
+        cueSeekerNativeDragRegion(isActive: isActive)
+    }
 }
 
 @MainActor
 enum SubtitleTableTextSelectionHitTesting {
-    nonisolated static let offscreenMouseLocation = CGPoint(x: -10_000, y: -10_000)
-
-    static func enclosingEnabledControl(of hitView: NSView?) -> NSControl? {
+    static func enclosingControl(of hitView: NSView?) -> NSControl? {
         var candidate = hitView
         while let view = candidate {
-            if let control = view as? NSControl, control.isEnabled {
+            if let control = view as? NSControl {
                 return control
             }
             candidate = view.superview
         }
         return nil
-    }
-
-    static func offscreenMouseEvent(
-        from event: NSEvent,
-        type: NSEvent.EventType,
-        locationInWindow: CGPoint = offscreenMouseLocation
-    ) -> NSEvent? {
-        NSEvent.mouseEvent(
-            with: type,
-            location: locationInWindow,
-            modifierFlags: event.modifierFlags,
-            timestamp: event.timestamp,
-            windowNumber: event.windowNumber,
-            context: nil,
-            eventNumber: event.eventNumber,
-            clickCount: 1,
-            pressure: type == .leftMouseUp ? 0 : 1
-        )
-    }
-
-    static func cancelOriginatingControlPress(
-        hitView: NSView?,
-        control: NSControl?,
-        in window: NSWindow?,
-        triggerEvent: NSEvent
-    ) {
-        NotificationCenter.default.post(
-            name: .cueSeekerCancelControlPress,
-            object: window ?? control?.window ?? hitView?.window
-        )
-        if let control {
-            control.cell?.isHighlighted = false
-            control.needsDisplay = true
-            return
-        }
-        guard let hitView else { return }
-        if let dragEvent = offscreenMouseEvent(
-            from: triggerEvent,
-            type: .leftMouseDragged
-        ) {
-            hitView.mouseDragged(with: dragEvent)
-        }
-        if let upEvent = offscreenMouseEvent(
-            from: triggerEvent,
-            type: .leftMouseUp
-        ) {
-            hitView.mouseUp(with: upEvent)
-        }
     }
 
     static func ownsDragOrTextInputGesture(
@@ -148,18 +208,23 @@ enum SubtitleTableTextSelectionHitTesting {
 
         var candidate = hitView
         while let view = candidate {
-            if let draggable = view as? DraggableNSView, draggable.allowsHitTesting {
-                return true
-            }
-            if let dragRegion = view as? CueSeekerNativeDragRegionView, dragRegion.isActive {
-                return true
-            }
             if let selectable = view as? WorkbenchSelectableTextNSView, selectable.canInteract {
                 return true
             }
-            if let overlay = view as? WorkbenchSingleLineContainerOverlayView,
-               overlay.isEnabled,
-               overlay.onPressRelease == nil
+            if let draggable = view as? DraggableNSView, draggable.allowsHitTesting {
+                return true
+            }
+            if let dragRegion = view as? CueSeekerNativeDragRegionView,
+               dragRegion.contains(windowPoint: point)
+            {
+                return true
+            }
+            if view is NSControl
+                || view is WorkbenchSingleLineContainerOverlayView
+                || view is WorkbenchTextAreaContainerView
+                || view is PlaybackCollagePreviewScrollContainerView
+                || view is NSScroller
+                || view is TableScrollbarOverlayView
             {
                 return true
             }
@@ -168,61 +233,14 @@ enum SubtitleTableTextSelectionHitTesting {
             {
                 return true
             }
-            if let textField = view as? NSTextField,
-               textField.isEditable || textField.isSelectable
-            {
-                return true
-            }
-            if view is NSScroller
-                || view is TableScrollbarOverlayView
-                || view is NSSlider
-            {
-                return true
-            }
             candidate = view.superview
         }
 
-        if let rootView = window?.contentView,
-           containsActiveNativeDragRegion(atWindowPoint: point, in: rootView)
+        if let window,
+           CueSeekerNativeDragRegionView.containsActiveRegion(atWindowPoint: point, in: window)
         {
             return true
         }
         return false
-    }
-
-    private static func containsActiveNativeDragRegion(
-        atWindowPoint point: CGPoint,
-        in rootView: NSView
-    ) -> Bool {
-        guard rootView.window != nil,
-              !rootView.isHiddenOrHasHiddenAncestor,
-              rootView.alphaValue > 0,
-              windowBounds(of: rootView).contains(point)
-        else {
-            return false
-        }
-        if let dragRegion = rootView as? CueSeekerNativeDragRegionView,
-           dragRegion.contains(windowPoint: point)
-        {
-            return true
-        }
-        return rootView.subviews.reversed().contains {
-            containsActiveNativeDragRegion(atWindowPoint: point, in: $0)
-        }
-    }
-
-    private static func windowBounds(of view: NSView) -> CGRect {
-        var rect = view.convert(view.bounds, to: nil).standardized
-        var ancestor = view.superview
-        while !rect.isNull, !rect.isEmpty, let current = ancestor {
-            guard !current.isHidden, current.alphaValue > 0 else {
-                return .null
-            }
-            rect = rect.intersection(
-                current.convert(current.bounds, to: nil).standardized
-            )
-            ancestor = current.superview
-        }
-        return rect
     }
 }

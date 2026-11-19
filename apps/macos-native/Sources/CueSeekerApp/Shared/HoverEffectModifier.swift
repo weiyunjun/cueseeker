@@ -8,6 +8,7 @@ import SwiftUI
 struct StaticButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
+            .cueSeekerInteractiveControl()
     }
 }
 
@@ -26,6 +27,7 @@ struct PressableButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
+            .cueSeekerInteractiveControl()
             .onChange(of: configuration.isPressed) { newValue in
                 isPressed = newValue
                 if newValue {
@@ -35,12 +37,6 @@ struct PressableButtonStyle: ButtonStyle {
                 } else {
                     clearHoverIfBlockedOrPressed()
                 }
-            }
-            .onReceive(NotificationCenter.default.publisher(for: .cueSeekerCancelControlPress)) { _ in
-                if isPressed {
-                    isPressed = false
-                }
-                clearHoverIfBlockedOrPressed()
             }
             .onDisappear {
                 if isPressed {

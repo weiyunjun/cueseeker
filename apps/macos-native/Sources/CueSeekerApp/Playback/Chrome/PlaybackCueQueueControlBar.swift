@@ -146,6 +146,7 @@ private struct PlaybackCueQueueToggleButtonStyle: ButtonStyle {
                 )
                 .fill(backgroundColor(isPressed: configuration.isPressed))
             )
+            .cueSeekerInteractiveControl()
             .onPointerHover { isHovered = $0 }
             .onChange(of: configuration.isPressed) { newValue in
                 if newValue {
@@ -334,6 +335,7 @@ private struct PlaybackCueQueueStepperIconButtonStyle: ButtonStyle {
                 )
                 .fill(backgroundColor(isPressed: configuration.isPressed))
             )
+            .cueSeekerInteractiveControl()
             .onPointerHover { isHovered = $0 }
             .onChange(of: configuration.isPressed) { newValue in
                 if newValue {

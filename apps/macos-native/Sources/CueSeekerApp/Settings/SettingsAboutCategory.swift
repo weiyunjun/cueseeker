@@ -189,6 +189,7 @@ struct SettingsAboutCategory: View {
                     }
                 )
             )
+            .cueSeekerInteractiveControl()
         }
         .contentShape(Rectangle())
         .onPointerHover(showsHand: true) { isHovered in
