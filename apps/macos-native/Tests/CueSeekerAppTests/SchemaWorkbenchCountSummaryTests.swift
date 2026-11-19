@@ -70,6 +70,104 @@ func schemaWorkbenchSelectionModeRequiresExactResultsWithASelectableRow() {
 }
 
 @Test
+func schemaWorkbenchApplyRowSelectionClickInterceptsWhenNotReady() {
+    var selection = TableSandboxRowSelectionState()
+    var isSelectionMode = false
+
+    let didToggleRow = schemaWorkbenchApplyRowSelectionClick(
+        canEnterSelectionMode: false,
+        rowSelection: &selection,
+        isSelectionMode: &isSelectionMode,
+        rowCount: 5
+    ) {
+        $0.toggle(row: 1, rowCount: 5)
+    }
+    #expect(!didToggleRow)
+    #expect(!isSelectionMode)
+    #expect(selection == TableSandboxRowSelectionState())
+
+    let didShiftSelect = schemaWorkbenchApplyRowSelectionClick(
+        canEnterSelectionMode: false,
+        rowSelection: &selection,
+        isSelectionMode: &isSelectionMode,
+        rowCount: 5
+    ) {
+        $0.shiftClick(row: 3, rowCount: 5)
+    }
+    #expect(!didShiftSelect)
+    #expect(!isSelectionMode)
+    #expect(selection == TableSandboxRowSelectionState())
+
+    let didToggleAll = schemaWorkbenchApplyRowSelectionClick(
+        canEnterSelectionMode: false,
+        rowSelection: &selection,
+        isSelectionMode: &isSelectionMode,
+        rowCount: 5
+    ) {
+        $0.toggleAll(rowCount: 5)
+    }
+    #expect(!didToggleAll)
+    #expect(!isSelectionMode)
+    #expect(selection == TableSandboxRowSelectionState())
+}
+
+@Test
+func schemaWorkbenchApplyRowSelectionClickUpdatesSelectionAndModeWhenReady() {
+    var selection = TableSandboxRowSelectionState()
+    var isSelectionMode = false
+    let unselectable: Set<Int> = [1]
+
+    let didClickUnavailable = schemaWorkbenchApplyRowSelectionClick(
+        canEnterSelectionMode: true,
+        rowSelection: &selection,
+        isSelectionMode: &isSelectionMode,
+        rowCount: 4
+    ) {
+        $0.toggle(row: 1, rowCount: 4, unselectableRows: unselectable)
+    }
+    #expect(didClickUnavailable)
+    #expect(!isSelectionMode)
+    #expect(selection.selectedCount(rowCount: 4) == 0)
+
+    let didClickRow = schemaWorkbenchApplyRowSelectionClick(
+        canEnterSelectionMode: true,
+        rowSelection: &selection,
+        isSelectionMode: &isSelectionMode,
+        rowCount: 4
+    ) {
+        $0.toggle(row: 0, rowCount: 4, unselectableRows: unselectable)
+    }
+    #expect(didClickRow)
+    #expect(isSelectionMode)
+    #expect(selection.selectedRows(rowCount: 4) == [0])
+
+    let didShiftExtend = schemaWorkbenchApplyRowSelectionClick(
+        canEnterSelectionMode: true,
+        rowSelection: &selection,
+        isSelectionMode: &isSelectionMode,
+        rowCount: 4
+    ) {
+        $0.shiftClick(row: 3, rowCount: 4, unselectableRows: unselectable)
+    }
+    #expect(didShiftExtend)
+    #expect(isSelectionMode)
+    #expect(selection.selectedRows(rowCount: 4) == [0, 2, 3])
+    #expect(selection.headerState(rowCount: 4, unselectableRows: unselectable) == .checked)
+
+    let didToggleAllOff = schemaWorkbenchApplyRowSelectionClick(
+        canEnterSelectionMode: true,
+        rowSelection: &selection,
+        isSelectionMode: &isSelectionMode,
+        rowCount: 4
+    ) {
+        $0.toggleAll(rowCount: 4, unselectableRows: unselectable)
+    }
+    #expect(didToggleAllOff)
+    #expect(!isSelectionMode)
+    #expect(selection.selectedCount(rowCount: 4) == 0)
+}
+
+@Test
 func schemaWorkbenchTablesUseDocumentedColumnWeightsAndMinimums() {
     #expect(SchemaWorkbenchSearchDefaults.columns.map(\.id) == [
         "rowNumber", "cues", "display", "time",

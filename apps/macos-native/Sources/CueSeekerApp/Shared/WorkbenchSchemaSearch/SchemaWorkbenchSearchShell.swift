@@ -79,6 +79,27 @@ func schemaWorkbenchCanEnterSelectionMode(
     hasExactResultSet && selectableRowCount > 0
 }
 
+/// Applies a row or header selection mutation only when selection mode can be
+/// entered, keeping `isSelectionMode` aligned with the resulting selection.
+@discardableResult
+func schemaWorkbenchApplyRowSelectionClick(
+    canEnterSelectionMode: Bool,
+    rowSelection: inout TableSandboxRowSelectionState,
+    isSelectionMode: inout Bool,
+    rowCount: Int,
+    mutate: (inout TableSandboxRowSelectionState) -> Void
+) -> Bool {
+    guard canEnterSelectionMode else { return false }
+    mutate(&rowSelection)
+    let count = rowSelection.selectedCount(rowCount: rowCount)
+    if !isSelectionMode, count > 0 {
+        isSelectionMode = true
+    } else if isSelectionMode, count == 0 {
+        isSelectionMode = false
+    }
+    return true
+}
+
 enum SchemaWorkbenchSearchDefaults {
     static var columns: [WorkbenchTableColumn] {
         [

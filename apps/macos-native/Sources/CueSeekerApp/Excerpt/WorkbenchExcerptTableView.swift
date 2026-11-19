@@ -1021,47 +1021,32 @@ private struct WorkbenchExcerptTableContent: View {
     }
 
     private func toggleRowSelection(_ row: Int) {
-        rowSelection.toggle(
-            row: row,
-            rowCount: rowStore.snapshot.totalRowCount,
-            unselectableRows: rowStore.snapshot.unavailableRows
-        )
-        let count = rowSelection.selectedCount(rowCount: rowStore.snapshot.totalRowCount)
-        if !isSelectionMode, count > 0 {
-            isSelectionMode = true
-        } else if isSelectionMode, count == 0 {
-            isSelectionMode = false
-        }
-        appState.workbenchAccessibility.isTableInSelectionMode = isSelectionMode
-        persistSelection()
+        applySelectionClick { $0.toggle(row: row, rowCount: $1, unselectableRows: $2) }
     }
 
     private func shiftSelectRow(_ row: Int) {
-        rowSelection.shiftClick(
-            row: row,
-            rowCount: rowStore.snapshot.totalRowCount,
-            unselectableRows: rowStore.snapshot.unavailableRows
-        )
-        let count = rowSelection.selectedCount(rowCount: rowStore.snapshot.totalRowCount)
-        if !isSelectionMode, count > 0 {
-            isSelectionMode = true
-        } else if isSelectionMode, count == 0 {
-            isSelectionMode = false
-        }
-        appState.workbenchAccessibility.isTableInSelectionMode = isSelectionMode
-        persistSelection()
+        applySelectionClick { $0.shiftClick(row: row, rowCount: $1, unselectableRows: $2) }
     }
 
     private func toggleAllRowSelection() {
-        rowSelection.toggleAll(
-            rowCount: rowStore.snapshot.totalRowCount,
-            unselectableRows: rowStore.snapshot.unavailableRows
-        )
-        let count = rowSelection.selectedCount(rowCount: rowStore.snapshot.totalRowCount)
-        if !isSelectionMode, count > 0 {
-            isSelectionMode = true
-        } else if isSelectionMode, count == 0 {
-            isSelectionMode = false
+        applySelectionClick { $0.toggleAll(rowCount: $1, unselectableRows: $2) }
+    }
+
+    private func applySelectionClick(
+        _ mutate: (inout TableSandboxRowSelectionState, Int, Set<Int>) -> Void
+    ) {
+        let rowCount = rowStore.snapshot.totalRowCount
+        let unselectableRows = rowStore.snapshot.unavailableRows
+        guard schemaWorkbenchApplyRowSelectionClick(
+            canEnterSelectionMode: canEnterSelectionMode,
+            rowSelection: &rowSelection,
+            isSelectionMode: &isSelectionMode,
+            rowCount: rowCount,
+            mutate: { (selection: inout TableSandboxRowSelectionState) in
+                mutate(&selection, rowCount, unselectableRows)
+            }
+        ) else {
+            return
         }
         appState.workbenchAccessibility.isTableInSelectionMode = isSelectionMode
         persistSelection()
