@@ -68,7 +68,6 @@ public final class ExcerptDatabase: @unchecked Sendable {
         LEFT JOIN cue_change_notices n ON n.cue_id = s.cue_id
         """
 
-    private let path: URL
     public let access: DatabaseConnectionAccess
     private let database: SQLiteDatabase
 
@@ -76,7 +75,6 @@ public final class ExcerptDatabase: @unchecked Sendable {
         path: URL,
         access: DatabaseConnectionAccess = .readWrite
     ) throws {
-        self.path = path
         self.access = access
         database = try SQLiteDatabase(path: path, access: access)
     }
@@ -397,67 +395,71 @@ public final class ExcerptDatabase: @unchecked Sendable {
     }
 
     public func recentExcerptListSummaries() throws -> [ExcerptListSummary] {
-        let statement = try database.prepare(
-            """
-            SELECT id, name, description, cover_path, created_at,
-                   recent_cue_id, recent_sort_order, recent_played_at
-            FROM excerpt_lists
-            ORDER BY CASE WHEN recent_played_at IS NOT NULL THEN 0 ELSE 1 END ASC,
-                     CASE WHEN recent_played_at IS NOT NULL THEN recent_played_at END DESC,
-                     CASE WHEN recent_played_at IS NOT NULL THEN id END DESC,
-                     created_at ASC, id ASC;
-            """
-        )
-        var recentLists: [ExcerptList] = []
-        while try statement.step() {
-            recentLists.append(excerptList(from: statement))
-        }
-
-        var summaries: [ExcerptListSummary] = []
-        for list in recentLists {
-            let relations = try excerptRelations(listID: list.id)
-            let resolvedByID = Dictionary(
-                uniqueKeysWithValues: try excerpts(listID: list.id).map { ($0.id, $0) }
+        try database.withReadTransaction {
+            let statement = try database.prepare(
+                """
+                SELECT id, name, description, cover_path, created_at,
+                       recent_cue_id, recent_sort_order, recent_played_at
+                FROM excerpt_lists
+                ORDER BY CASE WHEN recent_played_at IS NOT NULL THEN 0 ELSE 1 END ASC,
+                         CASE WHEN recent_played_at IS NOT NULL THEN recent_played_at END DESC,
+                         CASE WHEN recent_played_at IS NOT NULL THEN id END DESC,
+                         created_at ASC, id ASC;
+                """
             )
-            let playable = relations.compactMap { relation -> Excerpt? in
-                guard let excerpt = resolvedByID[relation.id], excerpt.isValid else {
-                    return nil
-                }
-                return excerpt
-            }
-            guard !playable.isEmpty else {
-                summaries.append(ExcerptListSummary(
-                    list: list,
-                    cueCount: 0,
-                    resumeExcerpt: nil,
-                    resumePosition: nil
-                ))
-                continue
+            var recentLists: [ExcerptList] = []
+            while try statement.step() {
+                recentLists.append(excerptList(from: statement))
             }
 
-            if list.recentPlayedAt != nil,
-               let recentCueID = list.recentCueID,
-               let anchoredID = relations.first(where: { relation in
-                   relation.cueID == recentCueID
-                       && resolvedByID[relation.id]?.isValid == true
-               })?.id,
-               let position = playable.firstIndex(where: { $0.id == anchoredID }) {
-                summaries.append(ExcerptListSummary(
-                    list: list,
-                    cueCount: playable.count,
-                    resumeExcerpt: playable[position],
-                    resumePosition: position + 1
-                ))
-            } else {
-                summaries.append(ExcerptListSummary(
-                    list: list,
-                    cueCount: playable.count,
-                    resumeExcerpt: nil,
-                    resumePosition: nil
-                ))
+            var summaries: [ExcerptListSummary] = []
+            summaries.reserveCapacity(recentLists.count)
+            for list in recentLists {
+                let playableRows = try loadSnapshotRows(listID: list.id).filter {
+                    $0.unavailableReason == nil
+                }
+                guard !playableRows.isEmpty else {
+                    summaries.append(ExcerptListSummary(
+                        list: list,
+                        cueCount: 0,
+                        resumeExcerpt: nil,
+                        resumePosition: nil
+                    ))
+                    continue
+                }
+
+                if list.recentPlayedAt != nil,
+                   let recentCueID = list.recentCueID,
+                   let position = playableRows.firstIndex(where: { $0.cueID == recentCueID }) {
+                    let row = playableRows[position]
+                    let displayTitles = try row.subtitleFileID.map {
+                        try displayTitlesBySubtitleFileID(for: [$0])
+                    } ?? [:]
+                    let cueGroups = try (row.cueGroupLineCount != 1 ? row.cueGroupID : nil).map {
+                        try cueGroupDataByID(for: [$0])
+                    } ?? [:]
+                    let resumeExcerpt = makeResolvedExcerpt(
+                        from: row,
+                        displayTitles: displayTitles,
+                        cueGroupsByID: cueGroups
+                    ).excerpt
+                    summaries.append(ExcerptListSummary(
+                        list: list,
+                        cueCount: playableRows.count,
+                        resumeExcerpt: resumeExcerpt,
+                        resumePosition: position + 1
+                    ))
+                } else {
+                    summaries.append(ExcerptListSummary(
+                        list: list,
+                        cueCount: playableRows.count,
+                        resumeExcerpt: nil,
+                        resumePosition: nil
+                    ))
+                }
             }
+            return summaries
         }
-        return summaries
     }
 
     public func uniqueExcerptCueCount() throws -> Int {
@@ -641,128 +643,368 @@ public final class ExcerptDatabase: @unchecked Sendable {
     }
 
     public func excerptResidentSnapshot(
-        listID: Int64? = nil
+        listID requestedListID: Int64? = nil
     ) throws -> ExcerptResidentSnapshot {
-        let relations = try excerptRelations(listID: listID)
-        let resolvedExcerpts = try excerpts(listID: listID)
-        let availableExcerptIDs = Set(
-            resolvedExcerpts.lazy.filter(\.isValid).map(\.id)
-        )
-        let cueContents = try CueContentDatabase(path: path).cueContents(
-            forCueIDs: relations.compactMap { relation in
-                availableExcerptIDs.contains(relation.id)
-                    ? relation.cueID
-                    : nil
+        try database.withReadTransaction {
+            guard let listID = try requestedListID ?? firstExcerptListID() else {
+                return Self.emptyResidentSnapshot
             }
-        )
-        let watchStatesByExcerptID = try relations.first.map {
-            try excerptWatchStatesByID(listID: $0.listID)
-        } ?? [:]
-        return ExcerptResidentSnapshot(
-            relations: relations,
-            resolvedExcerpts: resolvedExcerpts,
-            cueContents: cueContents,
-            facetSnapshot: excerptFacetSnapshot(
+            let rows = try loadSnapshotRows(listID: listID)
+            guard !rows.isEmpty else {
+                return Self.emptyResidentSnapshot
+            }
+
+            var subtitleFileIDs: [Int64] = []
+            var seenSubtitleFileIDs = Set<Int64>()
+            var multiLineGroupIDs: [Int64] = []
+            var seenMultiLineGroupIDs = Set<Int64>()
+            var fallbackLanguageCueIDs: [Int64] = []
+            for row in rows {
+                if let sfID = row.subtitleFileID, seenSubtitleFileIDs.insert(sfID).inserted {
+                    subtitleFileIDs.append(sfID)
+                }
+                if row.cueGroupLineCount != 1, let groupID = row.cueGroupID,
+                   seenMultiLineGroupIDs.insert(groupID).inserted {
+                    multiLineGroupIDs.append(groupID)
+                }
+                if row.unavailableReason == nil, (row.languageMask & 0x3F) == 0 {
+                    fallbackLanguageCueIDs.append(row.cueID)
+                }
+            }
+
+            let displayTitles = try displayTitlesBySubtitleFileID(for: subtitleFileIDs)
+            let cueGroupsByID = try cueGroupDataByID(for: multiLineGroupIDs)
+            let fallbackLanguagesByCueID = fallbackLanguageCueIDs.isEmpty
+                ? [:]
+                : try CueLineLanguages.languages(forCueIDs: fallbackLanguageCueIDs, on: database)
+
+            var relations: [ExcerptRelation] = []
+            var resolvedExcerpts: [Excerpt] = []
+            var cueContents: [CueContent] = []
+            var cueIDs: [Int64] = []
+            var durationFacets: [CueDurationFacet] = []
+            var characterFacets: [CueCharacterFacet] = []
+            var characterWidths: [Int] = []
+            var languageFacets: [Set<SubtitleLanguageCode>] = []
+            var watchStateFacets: [LibraryWatchState] = []
+            var folderFacets: [String] = []
+            var folderPathCache: [String: String] = [:]
+            relations.reserveCapacity(rows.count)
+            resolvedExcerpts.reserveCapacity(rows.count)
+            cueContents.reserveCapacity(rows.count)
+            cueIDs.reserveCapacity(rows.count)
+            durationFacets.reserveCapacity(rows.count)
+            characterFacets.reserveCapacity(rows.count)
+            characterWidths.reserveCapacity(rows.count)
+            languageFacets.reserveCapacity(rows.count)
+            watchStateFacets.reserveCapacity(rows.count)
+            folderFacets.reserveCapacity(rows.count)
+
+            for row in rows {
+                let resolved = makeResolvedExcerpt(
+                    from: row,
+                    displayTitles: displayTitles,
+                    cueGroupsByID: cueGroupsByID
+                )
+                relations.append(ExcerptRelation(
+                    id: row.excerptID,
+                    listID: listID,
+                    cueID: row.cueID,
+                    createdAt: row.createdAt
+                ))
+                resolvedExcerpts.append(resolved.excerpt)
+
+                let isValid = row.unavailableReason == nil
+                let languages: Set<SubtitleLanguageCode>
+                if isValid, let cueGroupID = row.cueGroupID {
+                    if (row.languageMask & 0x3F) != 0 {
+                        languages = CueLineLanguages.languages(forMask: row.languageMask)
+                    } else if let fallback = fallbackLanguagesByCueID[row.cueID], !fallback.isEmpty {
+                        languages = fallback
+                    } else {
+                        languages = [.unknown]
+                    }
+                    cueContents.append(CueContent(
+                        cueID: row.cueID,
+                        cueGroupID: cueGroupID,
+                        subtitleFileID: row.subtitleFileID,
+                        cueEventIndex: row.cueEventIndex ?? 0,
+                        cueDisplayOrder: row.cueDisplayOrder ?? 0,
+                        primaryGroupIndex: resolved.primaryGroupIndex,
+                        subtitlePath: row.subtitlePath,
+                        subtitleFormat: row.subtitleFormat,
+                        videoPath: row.videoPath,
+                        videoName: row.videoName,
+                        displayTitle: resolved.cueContentDisplayTitle,
+                        timeRange: row.cueGroupTimeRange ?? "",
+                        startMilliseconds: row.startMilliseconds,
+                        endMilliseconds: row.endMilliseconds,
+                        durationMilliseconds: row.durationMilliseconds,
+                        characterWidth: row.characterWidth,
+                        content: row.content,
+                        cueLines: [row.content],
+                        cueGroupLines: resolved.cueGroupLines,
+                        languages: languages
+                    ))
+                } else {
+                    languages = [.unknown]
+                }
+
+                cueIDs.append(row.cueID)
+                durationFacets.append(CueDurationFacet(durationMilliseconds: resolved.excerpt.durationMilliseconds))
+                characterFacets.append(CueCharacterFacet(characterCount: resolved.excerpt.characterWidth))
+                characterWidths.append(resolved.excerpt.characterWidth)
+                languageFacets.append(languages)
+                watchStateFacets.append(isValid ? (row.watchState ?? .unwatched) : .unwatched)
+                if let cachedFolder = folderPathCache[row.subtitlePath] {
+                    folderFacets.append(cachedFolder)
+                } else {
+                    let folder = (row.subtitlePath as NSString).deletingLastPathComponent
+                    folderPathCache[row.subtitlePath] = folder
+                    folderFacets.append(folder)
+                }
+            }
+
+            return ExcerptResidentSnapshot(
                 relations: relations,
                 resolvedExcerpts: resolvedExcerpts,
                 cueContents: cueContents,
-                watchStatesByExcerptID: watchStatesByExcerptID
+                facetSnapshot: CueFacetSnapshot(
+                    cueIDs: cueIDs,
+                    durationFacets: durationFacets,
+                    characterFacets: characterFacets,
+                    characterWidths: characterWidths,
+                    languageFacets: languageFacets,
+                    watchStateFacets: watchStateFacets,
+                    folderFacets: folderFacets
+                )
             )
-        )
-    }
-
-    private func excerptFacetSnapshot(
-        relations: [ExcerptRelation],
-        resolvedExcerpts: [Excerpt],
-        cueContents: [CueContent],
-        watchStatesByExcerptID: [Int64: LibraryWatchState]
-    ) -> CueFacetSnapshot {
-        let resolvedExcerptsByID = Dictionary(
-            uniqueKeysWithValues: resolvedExcerpts.map { ($0.id, $0) }
-        )
-        let cueContentsByID = Dictionary(
-            uniqueKeysWithValues: cueContents.map { ($0.cueID, $0) }
-        )
-        var cueIDs: [Int64] = []
-        var durationFacets: [CueDurationFacet] = []
-        var characterFacets: [CueCharacterFacet] = []
-        var characterWidths: [Int] = []
-        var languageFacets: [Set<SubtitleLanguageCode>] = []
-        var watchStateFacets: [LibraryWatchState] = []
-        var folderFacets: [String] = []
-        var folderPathCache: [String: String] = [:]
-        cueIDs.reserveCapacity(relations.count)
-        durationFacets.reserveCapacity(relations.count)
-        characterFacets.reserveCapacity(relations.count)
-        characterWidths.reserveCapacity(relations.count)
-        languageFacets.reserveCapacity(relations.count)
-        watchStateFacets.reserveCapacity(relations.count)
-        folderFacets.reserveCapacity(relations.count)
-
-        for relation in relations {
-            guard let excerpt = resolvedExcerptsByID[relation.id] else {
-                continue
-            }
-            let content = cueContentsByID[relation.cueID]
-            cueIDs.append(relation.cueID)
-            let durationMilliseconds = content?.durationMilliseconds ?? excerpt.durationMilliseconds
-            durationFacets.append(CueDurationFacet(
-                durationMilliseconds: durationMilliseconds
-            ))
-            let characterWidth = content?.characterWidth ?? excerpt.characterWidth
-            characterFacets.append(CueCharacterFacet(
-                characterCount: characterWidth
-            ))
-            characterWidths.append(characterWidth)
-            languageFacets.append(content?.languages ?? [.unknown])
-            watchStateFacets.append(
-                watchStatesByExcerptID[relation.id] ?? .unwatched
-            )
-            // The same folder the search order rows give the cue.
-            let subtitlePath = content?.subtitlePath ?? excerpt.subtitlePath
-            if let cachedFolder = folderPathCache[subtitlePath] {
-                folderFacets.append(cachedFolder)
-            } else {
-                let folder = (subtitlePath as NSString).deletingLastPathComponent
-                folderPathCache[subtitlePath] = folder
-                folderFacets.append(folder)
-            }
         }
-        return CueFacetSnapshot(
-            cueIDs: cueIDs,
-            durationFacets: durationFacets,
-            characterFacets: characterFacets,
-            characterWidths: characterWidths,
-            languageFacets: languageFacets,
-            watchStateFacets: watchStateFacets,
-            folderFacets: folderFacets
-        )
     }
 
-    private func excerptWatchStatesByID(
-        listID: Int64
-    ) throws -> [Int64: LibraryWatchState] {
+    private static let emptyResidentSnapshot = ExcerptResidentSnapshot(
+        relations: [],
+        resolvedExcerpts: [],
+        cueContents: [],
+        facetSnapshot: .empty
+    )
+
+    private struct SnapshotRow {
+        let excerptID: Int64
+        let cueID: Int64
+        let createdAt: String
+        let cueGroupID: Int64?
+        let cueEventIndex: Int?
+        let cueDisplayOrder: Int?
+        let languageMask: Int
+        let cueGroupLineCount: Int?
+        let cueGroupTimeRange: String?
+        let subtitleFileID: Int64?
+        let subtitlePath: String
+        let subtitleFormat: SubtitleFormat
+        let videoPath: String
+        let videoName: String
+        let fallbackDisplayTitle: String
+        let tombstoneCueGroupContent: String
+        let startMilliseconds: Int
+        let endMilliseconds: Int
+        let durationMilliseconds: Int
+        let characterWidth: Int
+        let content: String
+        let unavailableReason: ExcerptUnavailableReason?
+        let contentChange: ExcerptCueContentChange?
+        let watchState: LibraryWatchState?
+
+        init(statement: SQLiteStatement) {
+            excerptID = statement.int64Column(0)
+            cueID = statement.int64Column(1)
+            createdAt = statement.stringColumn(2)
+            cueGroupID = statement.nullableInt64Column(3)
+            cueEventIndex = statement.nullableIntColumn(4)
+            cueDisplayOrder = statement.nullableIntColumn(5)
+            languageMask = statement.intColumn(6)
+            cueGroupLineCount = statement.nullableIntColumn(7)
+            cueGroupTimeRange = statement.nullableStringColumn(8)
+            subtitleFileID = statement.nullableInt64Column(9)
+            subtitlePath = statement.stringColumn(10)
+            subtitleFormat = SubtitleFormat(rawValue: statement.stringColumn(11)) ?? .srt
+            videoPath = statement.stringColumn(12)
+            videoName = statement.stringColumn(13)
+            fallbackDisplayTitle = statement.stringColumn(14)
+            tombstoneCueGroupContent = statement.stringColumn(15)
+            startMilliseconds = statement.intColumn(16)
+            endMilliseconds = statement.intColumn(17)
+            durationMilliseconds = statement.intColumn(18)
+            characterWidth = statement.intColumn(19)
+            content = statement.stringColumn(20)
+            unavailableReason = statement.nullableStringColumn(21)
+                .flatMap(ExcerptUnavailableReason.init(rawValue:))
+            if let prev = statement.nullableStringColumn(22),
+               let curr = statement.nullableStringColumn(23) {
+                contentChange = ExcerptCueContentChange(previousContent: prev, currentContent: curr)
+            } else {
+                contentChange = nil
+            }
+            watchState = statement.nullableStringColumn(24)
+                .flatMap(LibraryWatchState.init(rawValue:))
+        }
+    }
+
+    private struct CueGroupData {
+        let cueIDs: [Int64]
+        let lines: [String]
+        let joinedContent: String
+    }
+
+    private func loadSnapshotRows(listID: Int64) throws -> [SnapshotRow] {
         let statement = try database.prepare(
             """
-            SELECT s.id, COALESCE(ws.state, '\(LibraryWatchState.unwatched.rawValue)')
+            SELECT s.id, s.cue_id, s.created_at,
+                   l.cue_group_id, l.event_index, l.display_order, COALESCE(l.language_mask, 0),
+                   g.line_count, g.time_range,
+                   sf.id, COALESCE(sf.subtitle_path, t.subtitle_path, ''), COALESCE(sf.format, t.source_format, 'srt'),
+                   COALESCE(vf.path, t.video_path, ''), COALESCE(vf.video_name, t.display_title, ''),
+                   COALESCE(t.display_title, vf.video_name, ''), COALESCE(t.cue_group_content, t.content, ''),
+                   COALESCE(l.start_ms, t.start_ms, 0), COALESCE(l.end_ms, t.end_ms, 0),
+                   COALESCE(l.duration_ms, t.duration_ms, 0), COALESCE(l.character_width, t.character_width, 0),
+                   COALESCE(l.content, t.content, ''),
+                   CASE
+                     WHEN l.id IS NULL THEN COALESCE(t.unavailable_reason, 'cue_missing')
+                     WHEN sf.id IS NULL THEN 'subtitle_missing'
+                     WHEN vf.id IS NULL THEN 'video_missing'
+                     ELSE NULL
+                   END,
+                   n.previous_content, n.current_content, ws.state
             FROM excerpts s
             LEFT JOIN subtitle_cue_lines l ON l.id = s.cue_id
-            LEFT JOIN subtitle_files sf ON sf.id = l.subtitle_file_id
-            LEFT JOIN subtitle_video_matches m
-              ON m.subtitle_file_id = sf.id AND m.is_active = 1
+            LEFT JOIN cue_tombstones t ON t.cue_id = s.cue_id
+            LEFT JOIN subtitle_files sf ON sf.id = COALESCE(l.subtitle_file_id, t.subtitle_file_id)
+            LEFT JOIN subtitle_cue_groups g ON g.id = l.cue_group_id
+            LEFT JOIN subtitle_video_matches m ON m.subtitle_file_id = sf.id AND m.is_active = 1
             LEFT JOIN video_files vf ON vf.id = m.video_file_id
             LEFT JOIN library_watch_states ws ON ws.video_file_id = vf.id
-            WHERE s.list_id = ?;
+            LEFT JOIN cue_change_notices n ON n.cue_id = s.cue_id
+            WHERE s.list_id = ?
+            ORDER BY s.created_at ASC, s.id ASC;
             """
         )
         try statement.bind(listID, at: 1)
-        var states: [Int64: LibraryWatchState] = [:]
+        var rows: [SnapshotRow] = []
         while try statement.step() {
-            states[statement.int64Column(0)] = LibraryWatchState(
-                rawValue: statement.stringColumn(1)
-            ) ?? .unwatched
+            rows.append(SnapshotRow(statement: statement))
         }
-        return states
+        return rows
+    }
+
+    private func displayTitlesBySubtitleFileID(for subtitleFileIDs: [Int64]) throws -> [Int64: String] {
+        var titles: [Int64: String] = [:]
+        titles.reserveCapacity(subtitleFileIDs.count)
+        try database.forEachBatch(of: subtitleFileIDs) { batch, placeholders in
+            let statement = try database.prepare(
+                """
+                SELECT subtitle_file_id, display_title
+                FROM subtitle_search_order_rows
+                WHERE subtitle_file_id IN (\(placeholders))
+                ORDER BY subtitle_file_id ASC, updated_at DESC, subtitle_path ASC;
+                """
+            )
+            try statement.bindValues(batch)
+            while try statement.step() {
+                let sfID = statement.int64Column(0)
+                if titles[sfID] == nil {
+                    titles[sfID] = statement.stringColumn(1)
+                }
+            }
+        }
+        return titles
+    }
+
+    private func cueGroupDataByID(for cueGroupIDs: [Int64]) throws -> [Int64: CueGroupData] {
+        var rawByGroupID: [Int64: [(cueID: Int64, content: String)]] = [:]
+        rawByGroupID.reserveCapacity(cueGroupIDs.count)
+        try database.forEachBatch(of: cueGroupIDs) { batch, placeholders in
+            let statement = try database.prepare(
+                """
+                SELECT cue_group_id, id, content
+                FROM subtitle_cue_lines
+                WHERE cue_group_id IN (\(placeholders))
+                ORDER BY cue_group_id ASC, display_order ASC, event_index ASC, id ASC;
+                """
+            )
+            try statement.bindValues(batch)
+            while try statement.step() {
+                rawByGroupID[statement.int64Column(0), default: []].append(
+                    (cueID: statement.int64Column(1), content: statement.stringColumn(2))
+                )
+            }
+        }
+        return rawByGroupID.mapValues { entries in
+            let lines = entries.map(\.content)
+            return CueGroupData(
+                cueIDs: entries.map(\.cueID),
+                lines: lines,
+                joinedContent: lines.joined(separator: Excerpt.cueGroupContentSeparator)
+            )
+        }
+    }
+
+    private func makeResolvedExcerpt(
+        from row: SnapshotRow,
+        displayTitles: [Int64: String],
+        cueGroupsByID: [Int64: CueGroupData]
+    ) -> (excerpt: Excerpt, cueGroupLines: [String], primaryGroupIndex: Int, cueContentDisplayTitle: String) {
+        let sorDisplayTitle = row.subtitleFileID.flatMap { displayTitles[$0] }
+        let cueGroupLines: [String]
+        let primaryGroupIndex: Int
+        let cueGroupContent: String
+        if let cueGroupID = row.cueGroupID {
+            if row.cueGroupLineCount == 1 {
+                cueGroupLines = [row.content]
+                primaryGroupIndex = 0
+                cueGroupContent = row.content
+            } else if let group = cueGroupsByID[cueGroupID], !group.lines.isEmpty {
+                cueGroupLines = group.lines
+                primaryGroupIndex = group.cueIDs.firstIndex(of: row.cueID) ?? 0
+                cueGroupContent = group.joinedContent
+            } else {
+                cueGroupLines = [row.content]
+                primaryGroupIndex = 0
+                cueGroupContent = row.content
+            }
+        } else {
+            cueGroupLines = []
+            primaryGroupIndex = 0
+            cueGroupContent = row.tombstoneCueGroupContent
+        }
+
+        let excerpt = Excerpt(
+            id: row.excerptID,
+            subtitleFileID: row.subtitleFileID,
+            subtitlePath: row.subtitlePath,
+            subtitleFormat: row.subtitleFormat,
+            videoPath: row.videoPath,
+            videoName: row.videoName,
+            displayTitle: sorDisplayTitle ?? row.fallbackDisplayTitle,
+            timeRange: "",
+            startMilliseconds: row.startMilliseconds,
+            endMilliseconds: row.endMilliseconds,
+            durationMilliseconds: row.durationMilliseconds,
+            characterWidth: row.characterWidth,
+            cueEventIndex: row.cueEventIndex,
+            cueDisplayOrder: row.cueDisplayOrder,
+            content: row.content,
+            cueGroupContent: cueGroupContent,
+            isValid: row.unavailableReason == nil,
+            unavailableReason: row.unavailableReason,
+            contentChange: row.contentChange,
+            createdAt: row.createdAt
+        )
+        return (
+            excerpt: excerpt,
+            cueGroupLines: cueGroupLines,
+            primaryGroupIndex: primaryGroupIndex,
+            cueContentDisplayTitle: sorDisplayTitle ?? excerpt.displayTitle
+        )
     }
 
     public func excerptRelation(id: Int64) throws -> ExcerptRelation? {
@@ -1170,15 +1412,22 @@ public final class ExcerptDatabase: @unchecked Sendable {
         else {
             return
         }
-        let relations = try excerptRelations(listID: listID)
-        let resolvedByID = Dictionary(
-            uniqueKeysWithValues: try excerpts(listID: listID).map { ($0.id, $0) }
+        let statement = try database.prepare(
+            """
+            SELECT 1
+            FROM excerpts s
+            JOIN subtitle_cue_lines l ON l.id = s.cue_id
+            JOIN subtitle_files sf ON sf.id = l.subtitle_file_id
+            JOIN subtitle_video_matches m
+              ON m.subtitle_file_id = sf.id AND m.is_active = 1
+            JOIN video_files vf ON vf.id = m.video_file_id
+            WHERE s.list_id = ? AND s.cue_id = ?
+            LIMIT 1;
+            """
         )
-        let hasAnchoredPlayableCue = relations.contains { relation in
-            relation.cueID == recentCueID
-                && resolvedByID[relation.id]?.isValid == true
-        }
-        if !hasAnchoredPlayableCue {
+        try statement.bind(listID, at: 1)
+        try statement.bind(recentCueID, at: 2)
+        if try !statement.step() {
             try clearRecentExcerptCueAnchor(listID: listID)
         }
     }

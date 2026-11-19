@@ -1552,3 +1552,588 @@ func overviewAndExcerptMatchersFollowUnifiedNormalizationAndLiteralSubstringRule
     #expect(!SubtitleSearchQueryMatcher.matches("ありがとう", query: "ありかとう"))
     #expect(!SubtitleSearchQueryMatcher.matches("lässt", query: "lasst"))
 }
+
+@Test
+func excerptResidentSnapshotHandlesEmptyMultiLineGroupsChangeNoticesLanguageMaskFallbackAndFacets() throws {
+    let databaseURL = temporaryDatabaseURL()
+    defer {
+        removeTemporaryDatabase(at: databaseURL)
+    }
+
+    try DatabaseBootstrap.prepare(at: databaseURL)
+    let indexing = try IndexingDatabase(path: databaseURL)
+    let excerptDB = try ExcerptDatabase(path: databaseURL)
+
+    // Empty database & missing list ID.
+    let noListSnapshot = try excerptDB.excerptResidentSnapshot()
+    #expect(noListSnapshot.relations.isEmpty)
+    #expect(noListSnapshot.resolvedExcerpts.isEmpty)
+    #expect(noListSnapshot.cueContents.isEmpty)
+    #expect(noListSnapshot.facetSnapshot == .empty)
+
+    let missingListSnapshot = try excerptDB.excerptResidentSnapshot(listID: 999_999)
+    #expect(missingListSnapshot.relations.isEmpty)
+    #expect(missingListSnapshot.resolvedExcerpts.isEmpty)
+    #expect(missingListSnapshot.cueContents.isEmpty)
+    #expect(missingListSnapshot.facetSnapshot == .empty)
+
+    let list = try excerptDB.createExcerptList(name: "Resident List")
+    let emptyListSnapshot = try excerptDB.excerptResidentSnapshot(listID: list.id)
+    #expect(emptyListSnapshot.relations.isEmpty)
+    #expect(emptyListSnapshot.facetSnapshot == .empty)
+
+    // 1) Multi-line ASS CueGroup (3 lines) with style languages encoded in language_mask.
+    let assSubtitle = URL(fileURLWithPath: "/Media/Anime/MultiLine.ass")
+    let assVideo = URL(fileURLWithPath: "/Media/Anime/MultiLine.mkv")
+    let assGroup = SubtitleCueGroup(
+        sequenceNumber: nil,
+        startTimecode: "0:00:01.00",
+        endTimecode: "0:00:03.50",
+        startMilliseconds: 1_000,
+        endMilliseconds: 3_500,
+        searchContent: "Top line\nMiddle line\nBottom line",
+        cueLines: [
+            testCueLine(
+                eventIndex: 20,
+                startMilliseconds: 1_000,
+                endMilliseconds: 3_500,
+                content: "Top line",
+                displayOrder: 0,
+                sourceStyle: "ZH"
+            ),
+            testCueLine(
+                eventIndex: 10,
+                startMilliseconds: 1_000,
+                endMilliseconds: 3_500,
+                content: "Middle line",
+                displayOrder: 1,
+                sourceStyle: "JP"
+            ),
+            testCueLine(
+                eventIndex: 11,
+                startMilliseconds: 1_000,
+                endMilliseconds: 3_500,
+                content: "Bottom line",
+                displayOrder: 1,
+                sourceStyle: "JP"
+            ),
+        ]
+    )
+    let assAnalysis = SubtitleLanguageAnalysis(
+        format: .ass,
+        fileDetection: nil,
+        styleDetections: [
+            "ZH": SubtitleLanguageDetectionResult(
+                languages: [.simplifiedChinese],
+                confidence: 1,
+                segmentCount: 1,
+                effectiveCharacterCount: 8,
+                distribution: []
+            ),
+            "JP": SubtitleLanguageDetectionResult(
+                languages: [.japanese],
+                confidence: 1,
+                segmentCount: 2,
+                effectiveCharacterCount: 22,
+                distribution: []
+            ),
+        ],
+        cueGroupLanguages: [[.japanese, .simplifiedChinese]]
+    )
+    try indexing.replaceCueGroups(
+        subtitleFile: assSubtitle,
+        videoFile: assVideo,
+        format: .ass,
+        cueGroups: [assGroup],
+        languageAnalysis: assAnalysis
+    )
+
+    // 2) Single-line SRT cues for contentChange + language_mask=0 fallback tests.
+    let srtSubtitle = URL(fileURLWithPath: "/Media/Drama/SingleLine.srt")
+    let srtVideo = URL(fileURLWithPath: "/Media/Drama/SingleLine.mkv")
+    try indexing.replaceEntries(
+        subtitleFile: srtSubtitle,
+        videoFile: srtVideo,
+        entries: [
+            SubtitleEntry(
+                sequenceNumber: 1,
+                startTimecode: "00:00:01,000",
+                endTimecode: "00:00:02,000",
+                startMilliseconds: 1_000,
+                endMilliseconds: 2_000,
+                text: "Before edit"
+            ),
+            SubtitleEntry(
+                sequenceNumber: 2,
+                startTimecode: "00:00:05,000",
+                endTimecode: "00:00:06,500",
+                startMilliseconds: 5_000,
+                endMilliseconds: 6_500,
+                text: "Mask fallback cue"
+            ),
+            SubtitleEntry(
+                sequenceNumber: 3,
+                startTimecode: "00:00:08,000",
+                endTimecode: "00:00:09,000",
+                startMilliseconds: 8_000,
+                endMilliseconds: 9_000,
+                text: "Unknown language cue"
+            ),
+        ]
+    )
+
+    let playbackDB = try PlaybackSubtitleDatabase(path: databaseURL)
+    let assLines = try playbackDB.cueLineRecords(forSubtitleFile: assSubtitle)
+    let middleLine = try #require(assLines.first { $0.line.content == "Middle line" })
+    let bottomLine = try #require(assLines.first { $0.line.content == "Bottom line" })
+
+    let srtLines = try playbackDB.cueLineRecords(forSubtitleFile: srtSubtitle)
+    let editedCue = try #require(srtLines.first { $0.line.content == "Before edit" })
+    let maskFallbackCue = try #require(srtLines.first { $0.line.content == "Mask fallback cue" })
+    let unknownLangCue = try #require(srtLines.first { $0.line.content == "Unknown language cue" })
+
+    _ = try excerptDB.upsertExcerpt(
+        selection: excerptSelection(middleLine),
+        listID: list.id,
+        createdAt: Date(timeIntervalSince1970: 100)
+    )
+    _ = try excerptDB.upsertExcerpt(
+        selection: excerptSelection(bottomLine),
+        listID: list.id,
+        createdAt: Date(timeIntervalSince1970: 200)
+    )
+    _ = try excerptDB.upsertExcerpt(
+        selection: excerptSelection(editedCue),
+        listID: list.id,
+        createdAt: Date(timeIntervalSince1970: 300)
+    )
+    _ = try excerptDB.upsertExcerpt(
+        selection: excerptSelection(maskFallbackCue),
+        listID: list.id,
+        createdAt: Date(timeIntervalSince1970: 400)
+    )
+    _ = try excerptDB.upsertExcerpt(
+        selection: excerptSelection(unknownLangCue),
+        listID: list.id,
+        createdAt: Date(timeIntervalSince1970: 500)
+    )
+
+    // Trigger cue_change_notices for the first SRT cue while keeping cues 2 & 3 intact.
+    try indexing.replaceEntries(
+        subtitleFile: srtSubtitle,
+        videoFile: srtVideo,
+        entries: [
+            SubtitleEntry(
+                sequenceNumber: 1,
+                startTimecode: "00:00:01,000",
+                endTimecode: "00:00:02,000",
+                startMilliseconds: 1_000,
+                endMilliseconds: 2_000,
+                text: "After edit"
+            ),
+            SubtitleEntry(
+                sequenceNumber: 2,
+                startTimecode: "00:00:05,000",
+                endTimecode: "00:00:06,500",
+                startMilliseconds: 5_000,
+                endMilliseconds: 6_500,
+                text: "Mask fallback cue"
+            ),
+            SubtitleEntry(
+                sequenceNumber: 3,
+                startTimecode: "00:00:08,000",
+                endTimecode: "00:00:09,000",
+                startMilliseconds: 8_000,
+                endMilliseconds: 9_000,
+                text: "Unknown language cue"
+            ),
+        ],
+        languageAnalysis: SubtitleLanguageAnalysis(
+            format: .srt,
+            fileDetection: SubtitleLanguageDetectionResult(
+                languages: [.english],
+                confidence: 1,
+                segmentCount: 3,
+                effectiveCharacterCount: 40,
+                distribution: []
+            ),
+            styleDetections: [:],
+            cueGroupLanguages: [[.english], [.english], [.english]]
+        )
+    )
+
+    // Clear language_mask on cues 2 and 3; give cue 2 explicit rows in subtitle_cue_line_languages
+    // and remove all rows for cue 3 to verify fallback to [.unknown].
+    try executeDatabaseTestSQLite(
+        at: databaseURL,
+        """
+        UPDATE subtitle_cue_lines
+        SET language_mask = 0
+        WHERE id IN (\(maskFallbackCue.id), \(unknownLangCue.id));
+        DELETE FROM subtitle_cue_line_languages
+        WHERE cue_id IN (\(maskFallbackCue.id), \(unknownLangCue.id));
+        INSERT INTO subtitle_cue_line_languages(cue_id, language_code)
+        VALUES (\(maskFallbackCue.id), 'en'), (\(maskFallbackCue.id), 'ja');
+        """
+    )
+
+    let libraryDB = try LibraryDatabase(path: databaseURL)
+    try libraryDB.setLibraryWatchState(videoFile: assVideo, duration: nil, state: .finished)
+    try libraryDB.setLibraryWatchState(videoFile: srtVideo, duration: nil, state: .watching)
+
+    let snapshot = try ExcerptDatabase(path: databaseURL, access: .readOnly)
+        .excerptResidentSnapshot(listID: list.id)
+
+    #expect(snapshot.relations.map(\.cueID) == [
+        middleLine.id,
+        bottomLine.id,
+        editedCue.id,
+        maskFallbackCue.id,
+        unknownLangCue.id,
+    ])
+    #expect(snapshot.resolvedExcerpts.count == 5)
+    #expect(snapshot.cueContents.count == 5)
+
+    let excerptByCueID = Dictionary(
+        uniqueKeysWithValues: zip(snapshot.relations.map(\.cueID), snapshot.resolvedExcerpts)
+    )
+    let contentByCueID = Dictionary(
+        uniqueKeysWithValues: snapshot.cueContents.map { ($0.cueID, $0) }
+    )
+
+    // Multi-line CueGroup checks
+    let expectedGroupLines = ["Top line", "Middle line", "Bottom line"]
+    let expectedJoinedGroup = expectedGroupLines.joined(separator: Excerpt.cueGroupContentSeparator)
+    #expect(excerptByCueID[middleLine.id]?.cueGroupContent == expectedJoinedGroup)
+    #expect(excerptByCueID[bottomLine.id]?.cueGroupContent == expectedJoinedGroup)
+    #expect(contentByCueID[middleLine.id]?.cueGroupLines == expectedGroupLines)
+    #expect(contentByCueID[middleLine.id]?.primaryGroupIndex == 1)
+    #expect(contentByCueID[bottomLine.id]?.cueGroupLines == expectedGroupLines)
+    #expect(contentByCueID[bottomLine.id]?.primaryGroupIndex == 2)
+    #expect(contentByCueID[middleLine.id]?.timeRange == "00:01 - 00:03")
+    #expect(excerptByCueID[middleLine.id]?.timeRange == "00:01 - 00:03")
+    #expect(contentByCueID[middleLine.id]?.durationMilliseconds == 2_500)
+    #expect(contentByCueID[middleLine.id]?.languages == [.japanese])
+
+    // Single-line group + contentChange checks
+    let resolvedEdited = try #require(excerptByCueID[editedCue.id])
+    let contentEdited = try #require(contentByCueID[editedCue.id])
+    #expect(resolvedEdited.content == "After edit")
+    #expect(resolvedEdited.cueGroupContent == "After edit")
+    #expect(resolvedEdited.contentChange == ExcerptCueContentChange(
+        previousContent: "Before edit",
+        currentContent: "After edit"
+    ))
+    #expect(contentEdited.cueGroupLines == ["After edit"])
+    #expect(contentEdited.primaryGroupIndex == 0)
+    #expect(contentEdited.languages == [.english])
+    #expect(contentEdited.characterWidth == CueCharacterFacet.characterWidth(of: "After edit"))
+
+    // Language mask fallback checks
+    #expect(contentByCueID[maskFallbackCue.id]?.languages == [.english, .japanese])
+    #expect(contentByCueID[unknownLangCue.id]?.languages == [.unknown])
+
+    // FacetSnapshot accuracy checks
+    #expect(snapshot.facetSnapshot.cueIDs == [
+        middleLine.id,
+        bottomLine.id,
+        editedCue.id,
+        maskFallbackCue.id,
+        unknownLangCue.id,
+    ])
+    #expect(snapshot.facetSnapshot.watchStateFacets == [
+        .finished,
+        .finished,
+        .watching,
+        .watching,
+        .watching,
+    ])
+    #expect(snapshot.facetSnapshot.languageFacets == [
+        [.japanese],
+        [.japanese],
+        [.english],
+        [.english, .japanese],
+        [.unknown],
+    ])
+    #expect(snapshot.facetSnapshot.distribution.totalCount == 5)
+    #expect(snapshot.facetSnapshot.distribution.watchStateCounts == [
+        .finished: 2,
+        .watching: 3,
+    ])
+    #expect(snapshot.facetSnapshot.distribution.languageCounts == [
+        .japanese: 3,
+        .english: 2,
+        .unknown: 1,
+    ])
+    #expect(snapshot.facetSnapshot.distribution.folderCounts == [
+        "/Media/Anime": 2,
+        "/Media/Drama": 3,
+    ])
+}
+
+@Test
+func excerptResidentSnapshotPreservesTombstoneReasonsAndDisplayTitleFallbacks() throws {
+    let databaseURL = temporaryDatabaseURL()
+    defer {
+        removeTemporaryDatabase(at: databaseURL)
+    }
+
+    try DatabaseBootstrap.prepare(at: databaseURL)
+    let indexing = try IndexingDatabase(path: databaseURL)
+    let excerptDB = try ExcerptDatabase(path: databaseURL)
+    let list = try excerptDB.createExcerptList(name: "Tombstone & Title")
+
+    // File A: cue_missing (cue removed on reindex while subtitle + finished video stay).
+    let fileASubtitle = URL(fileURLWithPath: "/Media/ShowA/Ep1.srt")
+    let fileAVideo = URL(fileURLWithPath: "/Media/ShowA/Ep1.mkv")
+    try indexing.replaceEntries(
+        subtitleFile: fileASubtitle,
+        videoFile: fileAVideo,
+        entries: [
+            SubtitleEntry(
+                sequenceNumber: 1,
+                startTimecode: "00:00:01,000",
+                endTimecode: "00:00:02,000",
+                startMilliseconds: 1_000,
+                endMilliseconds: 2_000,
+                text: "Staying A"
+            ),
+            SubtitleEntry(
+                sequenceNumber: 2,
+                startTimecode: "00:00:04,000",
+                endTimecode: "00:00:05,500",
+                startMilliseconds: 4_000,
+                endMilliseconds: 5_500,
+                text: "Removed A"
+            ),
+        ]
+    )
+
+    // File B: will have multiple subtitle_search_order_rows entries to verify tie-breaker.
+    let fileBSubtitle = URL(fileURLWithPath: "/Media/ShowB/Ep1.srt")
+    let fileBVideo = URL(fileURLWithPath: "/Media/ShowB/Ep1.mkv")
+    try indexing.replaceEntries(
+        subtitleFile: fileBSubtitle,
+        videoFile: fileBVideo,
+        entries: [
+            SubtitleEntry(
+                sequenceNumber: 1,
+                startTimecode: "00:00:02,000",
+                endTimecode: "00:00:03,000",
+                startMilliseconds: 2_000,
+                endMilliseconds: 3_000,
+                text: "Valid B"
+            )
+        ]
+    )
+
+    // File C: will lose subtitle_search_order_rows + active video match -> video_missing fallback to video_name.
+    let fileCSubtitle = URL(fileURLWithPath: "/Media/ShowC/Ep1.srt")
+    let fileCVideo = URL(fileURLWithPath: "/Media/ShowC/VideoFallback.mkv")
+    try indexing.replaceEntries(
+        subtitleFile: fileCSubtitle,
+        videoFile: fileCVideo,
+        entries: [
+            SubtitleEntry(
+                sequenceNumber: 1,
+                startTimecode: "00:00:03,000",
+                endTimecode: "00:00:04,000",
+                startMilliseconds: 3_000,
+                endMilliseconds: 4_000,
+                text: "Valid no sor"
+            ),
+            SubtitleEntry(
+                sequenceNumber: 2,
+                startTimecode: "00:00:05,000",
+                endTimecode: "00:00:06,000",
+                startMilliseconds: 5_000,
+                endMilliseconds: 6_000,
+                text: "Missing video live"
+            ),
+        ]
+    )
+
+    // File D: multi-line ASS removed with folder -> library_unavailable tombstone.
+    let fileDFolder = URL(fileURLWithPath: "/Media/ShowD")
+    let fileDSubtitle = fileDFolder.appendingPathComponent("Ep1.ass")
+    let fileDVideo = fileDFolder.appendingPathComponent("Ep1.mkv")
+    try indexing.replaceCueGroups(
+        subtitleFile: fileDSubtitle,
+        videoFile: fileDVideo,
+        format: .ass,
+        cueGroups: [
+            SubtitleCueGroup(
+                sequenceNumber: nil,
+                startTimecode: "0:00:01.00",
+                endTimecode: "0:00:03.00",
+                startMilliseconds: 1_000,
+                endMilliseconds: 3_000,
+                searchContent: "D Line 1\nD Line 2",
+                cueLines: [
+                    testCueLine(eventIndex: 1, startMilliseconds: 1_000, endMilliseconds: 3_000, content: "D Line 1", displayOrder: 0),
+                    testCueLine(eventIndex: 2, startMilliseconds: 1_000, endMilliseconds: 3_000, content: "D Line 2", displayOrder: 1),
+                ]
+            )
+        ]
+    )
+
+    let playbackDB = try PlaybackSubtitleDatabase(path: databaseURL)
+    let removedACue = try #require(
+        try playbackDB.cueLineRecords(forSubtitleFile: fileASubtitle).first { $0.line.content == "Removed A" }
+    )
+    let validBCue = try #require(
+        try playbackDB.cueLineRecords(forSubtitleFile: fileBSubtitle).first
+    )
+    let validNoSorCue = try #require(
+        try playbackDB.cueLineRecords(forSubtitleFile: fileCSubtitle).first { $0.line.content == "Valid no sor" }
+    )
+    let videoMissingLiveCue = try #require(
+        try playbackDB.cueLineRecords(forSubtitleFile: fileCSubtitle).first { $0.line.content == "Missing video live" }
+    )
+    let libraryUnavailableCue = try #require(
+        try playbackDB.cueLineRecords(forSubtitleFile: fileDSubtitle).first
+    )
+
+    let eCueMissing = try excerptDB.upsertExcerpt(
+        selection: excerptSelection(removedACue),
+        listID: list.id,
+        createdAt: Date(timeIntervalSince1970: 100)
+    )
+    let eValidB = try excerptDB.upsertExcerpt(
+        selection: excerptSelection(validBCue),
+        listID: list.id,
+        createdAt: Date(timeIntervalSince1970: 200)
+    )
+    let eValidNoSor = try excerptDB.upsertExcerpt(
+        selection: excerptSelection(validNoSorCue),
+        listID: list.id,
+        createdAt: Date(timeIntervalSince1970: 300)
+    )
+    let eLibraryUnavailable = try excerptDB.upsertExcerpt(
+        selection: excerptSelection(libraryUnavailableCue),
+        listID: list.id,
+        createdAt: Date(timeIntervalSince1970: 400)
+    )
+    let eSubtitleMissing = try excerptDB.upsertExcerpt(
+        selection: excerptSelection(videoMissingLiveCue),
+        listID: list.id,
+        createdAt: Date(timeIntervalSince1970: 500)
+    )
+
+    // Set fileA finished and remove cue 2 -> cue_missing tombstone with finished video still attached.
+    try LibraryDatabase(path: databaseURL).setLibraryWatchState(videoFile: fileAVideo, duration: nil, state: .finished)
+    try indexing.replaceEntries(
+        subtitleFile: fileASubtitle,
+        videoFile: fileAVideo,
+        entries: [
+            SubtitleEntry(
+                sequenceNumber: 1,
+                startTimecode: "00:00:01,000",
+                endTimecode: "00:00:02,000",
+                startMilliseconds: 1_000,
+                endMilliseconds: 2_000,
+                text: "Staying A"
+            )
+        ]
+    )
+
+    // Remove folder D -> library_unavailable tombstone with multi-line cue_group_content.
+    try indexing.removeIndexedFolder(fileDFolder)
+
+    // Add multiple subtitle_search_order_rows for fileB to verify updated_at DESC, subtitle_path ASC tie-breaker;
+    // drop sor row for fileC so validNoSor falls back to video_name;
+    // turn eSubtitleMissing into a subtitle_missing tombstone and add a video_missing tombstone row.
+    let detachedVideoMissingCueID: Int64 = 888_001
+    let fileBSubID = try #require(
+        try ExcerptDatabase(path: databaseURL).excerpt(id: eValidB.id)?.subtitleFileID
+    )
+    let fileCSubID = try #require(
+        try ExcerptDatabase(path: databaseURL).excerpt(id: eValidNoSor.id)?.subtitleFileID
+    )
+    try executeDatabaseTestSQLite(
+        at: databaseURL,
+        """
+        DELETE FROM subtitle_search_order_rows WHERE subtitle_file_id = \(fileBSubID);
+        INSERT INTO subtitle_search_order_rows(
+            subtitle_path, subtitle_file_id, folder_path, folder_title,
+            subtitle_file_name, display_title, folder_order, file_order, updated_at
+        ) VALUES
+            ('/Media/ShowB/Older.srt', \(fileBSubID), '/Media/ShowB', 'ShowB', 'Older.srt', 'Older Title', 0, 0, '2026-01-01T00:00:00Z'),
+            ('/Media/ShowB/Zebra.srt', \(fileBSubID), '/Media/ShowB', 'ShowB', 'Zebra.srt', 'Tie Path Z', 0, 1, '2026-02-01T00:00:00Z'),
+            ('/Media/ShowB/Alpha.srt', \(fileBSubID), '/Media/ShowB', 'ShowB', 'Alpha.srt', 'Tie Path A Winner', 0, 2, '2026-02-01T00:00:00Z');
+        DELETE FROM subtitle_search_order_rows WHERE subtitle_file_id = \(fileCSubID);
+        INSERT INTO cue_tombstones(
+            cue_id, subtitle_file_id, source_format, source_style, source_identity_remainder,
+            start_time, end_time, start_ms, end_ms, duration_ms, character_width,
+            content, cue_group_content, display_title, subtitle_path, video_path,
+            unavailable_reason, tombstoned_at, updated_at
+        ) VALUES (
+            \(videoMissingLiveCue.id), 999991, 'srt', NULL, '',
+            '00:00:05,000', '00:00:06,000', 5000, 6000, 1000, 18,
+            'Missing subtitle tomb', 'Missing subtitle tomb', 'Tombstone Title C',
+            '/Media/ShowC/Removed.srt', '/Media/ShowC/Removed.mkv',
+            'subtitle_missing', '2026-02-01T00:00:00Z', '2026-02-01T00:00:00Z'
+        ), (
+            \(detachedVideoMissingCueID), 999992, 'srt', NULL, '',
+            '00:00:07,000', '00:00:08,500', 7000, 8500, 1500, 12,
+            'Missing video tomb', 'Missing video tomb', 'Tombstone Video D',
+            '/Media/ShowE/Ep1.srt', '/Media/ShowE/Ep1.mkv',
+            'video_missing', '2026-02-01T00:00:00Z', '2026-02-01T00:00:00Z'
+        );
+        DELETE FROM subtitle_cue_lines WHERE id = \(videoMissingLiveCue.id);
+        INSERT INTO excerpts(list_id, cue_id, created_at)
+        VALUES (\(list.id), \(detachedVideoMissingCueID), '2026-02-01T00:00:00Z');
+        """
+    )
+
+    let snapshot = try ExcerptDatabase(path: databaseURL).excerptResidentSnapshot(listID: list.id)
+    let resolvedByID = Dictionary(
+        uniqueKeysWithValues: snapshot.resolvedExcerpts.map { ($0.id, $0) }
+    )
+    let contentByCueID = Dictionary(
+        uniqueKeysWithValues: snapshot.cueContents.map { ($0.cueID, $0) }
+    )
+
+    #expect(snapshot.relations.count == 6)
+    #expect(Set(snapshot.cueContents.map(\.cueID)) == [validBCue.id, validNoSorCue.id])
+
+    // cue_missing keeps tombstone content, unavailableReason, and unwatched facet state.
+    let cueMissing = try #require(resolvedByID[eCueMissing.id])
+    #expect(!cueMissing.isValid)
+    #expect(cueMissing.unavailableReason == .cueMissing)
+    #expect(cueMissing.content == "Removed A")
+    #expect(cueMissing.cueGroupContent == "Removed A")
+
+    // Tie-broken sor.display_title winner.
+    let validB = try #require(resolvedByID[eValidB.id])
+    #expect(validB.displayTitle == "Tie Path A Winner")
+    #expect(contentByCueID[validBCue.id]?.displayTitle == "Tie Path A Winner")
+
+    // Missing sor falls back to video_files.video_name.
+    let validNoSor = try #require(resolvedByID[eValidNoSor.id])
+    #expect(validNoSor.displayTitle == "VideoFallback.mkv")
+    #expect(contentByCueID[validNoSorCue.id]?.displayTitle == "VideoFallback.mkv")
+
+    // library_unavailable preserves multi-line tombstone cue_group_content.
+    let libraryUnavailable = try #require(resolvedByID[eLibraryUnavailable.id])
+    #expect(libraryUnavailable.unavailableReason == .libraryUnavailable)
+    #expect(libraryUnavailable.cueGroupContent == "D Line 1\u{001F}D Line 2")
+
+    // subtitle_missing & video_missing tombstones preserve display_title & reason.
+    let subtitleMissing = try #require(resolvedByID[eSubtitleMissing.id])
+    #expect(subtitleMissing.unavailableReason == .subtitleMissing)
+    #expect(subtitleMissing.displayTitle == "Tombstone Title C")
+    #expect(subtitleMissing.content == "Missing subtitle tomb")
+
+    let videoMissingRelation = try #require(snapshot.relations.first { $0.cueID == detachedVideoMissingCueID })
+    let videoMissing = try #require(resolvedByID[videoMissingRelation.id])
+    #expect(videoMissing.unavailableReason == .videoMissing)
+    #expect(videoMissing.displayTitle == "Tombstone Video D")
+    #expect(videoMissing.durationMilliseconds == 1_500)
+
+    // Watch states: cue_missing keeps .unwatched just like baseline.
+    let cueMissingIndex = try #require(snapshot.facetSnapshot.cueIDs.firstIndex(of: removedACue.id))
+    #expect(snapshot.facetSnapshot.watchStateFacets[cueMissingIndex] == .unwatched)
+    #expect(snapshot.facetSnapshot.languageFacets[cueMissingIndex] == [.unknown])
+    #expect(snapshot.facetSnapshot.distribution.totalCount == 6)
+}
