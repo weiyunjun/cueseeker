@@ -18,7 +18,7 @@
 
 ## 一、Workbench 表格操作（Table Toast）
 
-### 1. 复制单行台词文本
+### 复制单行台词文本
 - 英文：Cue Text Copied
 - 简体中文：已复制台词文本
 - 繁体中文：已拷貝台詞文字
@@ -28,7 +28,7 @@
 - 出现位置：App Center
 - 动画：Default
 
-### 2. 复制单行 Deep Link
+### 复制单行 Deep Link
 - 英文：Deep Link Copied
 - 简体中文：已复制 Deep Link
 - 繁体中文：已拷貝 Deep Link
@@ -38,7 +38,7 @@
 - 出现位置：App Center
 - 动画：Default
 
-### 3. 复制单行台词组文本
+### 复制单行台词组文本
 - 英文：Cue Group Text Copied
 - 简体中文：已复制台词组文本
 - 繁体中文：已拷貝台詞組文字
@@ -48,7 +48,7 @@
 - 出现位置：App Center
 - 动画：Default
 
-### 4. 复制单行时间范围
+### 复制单行时间范围
 - 英文：Time Range Copied
 - 简体中文：已复制时间范围
 - 繁体中文：已拷貝時間範圍
@@ -58,7 +58,7 @@
 - 出现位置：App Center
 - 动画：Default
 
-### 5. 复制选中多行 Deep Links
+### 复制选中多行 Deep Links
 - 英文：Deep Links Copied
 - 简体中文：已复制 Deep Links
 - 繁体中文：已拷貝 Deep Links
@@ -68,7 +68,7 @@
 - 出现位置：App Center
 - 动画：Default
 
-### 6. 复制选中多行表格内容
+### 复制选中多行表格内容
 - 英文：Table Copied
 - 简体中文：已复制表格
 - 繁体中文：已拷貝表格
@@ -82,7 +82,7 @@
 
 ## 二、摘录管理相关（Excerpt Toast）
 
-### 7. 目标写入成功，且已从来源列表移除
+### 目标写入成功，且已从来源列表移除
 - 英文：Moved to “{List Name}”
 - 简体中文：已移动到“{List Name}”
 - 繁体中文：已移動至「{List Name}」
@@ -92,7 +92,7 @@
 - 出现位置：App Center
 - 动画：Default
 
-### 8. 目标副本创建成功
+### 目标副本创建成功
 - 英文：Duplicated to “{List Name}”
 - 简体中文：已复制到“{List Name}”
 - 繁体中文：已複製至「{List Name}」
@@ -102,7 +102,7 @@
 - 出现位置：App Center
 - 动画：Default
 
-### 9. 保存成功
+### 保存成功
 - 英文：Saved to “{List Name}”
 - 简体中文：已保存到“{List Name}”
 - 繁体中文：已儲存至「{List Name}」
@@ -112,7 +112,7 @@
 - 出现位置：App Center
 - 动画：Default
 
-### 10. 执行时目标列表已经不存在
+### 执行时目标列表已经不存在
 - 英文：“{List Name}” is no longer available
 - 简体中文：“{List Name}”已不存在
 - 繁体中文：「{List Name}」已不存在
@@ -122,7 +122,7 @@
 - 出现位置：App Center
 - 动画：Default
 
-### 11. 目标列表已经包含同一CueID的目标
+### 目标列表已经包含同一CueID的目标
 - 英文：This excerpt already exists in “{List Name}”
 - 简体中文：“{List Name}”中已存在该摘录
 - 繁体中文：「{List Name}」中已有此摘錄
@@ -132,7 +132,7 @@
 - 出现位置：App Center
 - 动画：Default
 
-### 12. 非目标消失原因导致移动失败，来源数据保持不变
+### 非目标消失原因导致移动失败，来源数据保持不变
 - 英文：Couldn’t move the excerpt
 - 简体中文：移动摘录出错
 - 繁体中文：移動摘錄時發生錯誤
@@ -142,7 +142,7 @@
 - 出现位置：App Center
 - 动画：Default
 
-### 13. 非目标消失原因导致保存失败
+### 非目标消失原因导致保存失败
 - 英文：Couldn’t save to “{List Name}”
 - 简体中文：保存到“{List Name}”出错
 - 繁体中文：儲存至「{List Name}」時發生錯誤
@@ -152,7 +152,7 @@
 - 出现位置：App Center
 - 动画：Default
 
-### 14. 非目标消失原因导致复制失败
+### 非目标消失原因导致复制失败
 - 英文：Couldn’t duplicate the excerpt
 - 简体中文：复制摘录出错
 - 繁体中文：複製摘錄時發生錯誤
@@ -166,7 +166,7 @@
 
 ## 三、媒体库边界拦截（Library Interception Toast）
 
-### 15. 台词不在媒体库中
+### 台词不在媒体库中
 - 英文：Cue Not in Library
 - 简体中文：台词不在媒体库中
 - 繁体中文：台詞不在媒體庫中
@@ -177,7 +177,7 @@
 - 动画：Default
 - 说明：在 Workbench 表格行菜单或批量选择工具栏中，当所属视频已从媒体库移除，用户点击 `Copy Deep Link`（`Copy Deep Links`）或 `Save to Excerpt List` 时触发拦截。
 
-### 16. 文件夹不在媒体库中
+### 文件夹不在媒体库中
 - 英文：Folder Not in Library
 - 简体中文：文件夹不在媒体库中
 - 繁体中文：資料夾不在媒體庫中
@@ -188,13 +188,24 @@
 - 动画：Default
 - 说明：在 Library 二级界面点击 `View in File` 按钮时，若该文件夹已从媒体库中移除，触发拦截。
 
+### 远程文件夹不支持打开本地目录
+- 英文：Only local folders can be opened
+- 简体中文：仅支持打开本地文件夹
+- 繁体中文：僅支援開啟本機資料夾
+- 图标：warning
+- 持续时间：3秒
+- Scenario ID：library.folder.remote_open_unsupported
+- 出现位置：Bottom Right
+- 动画：Default
+- 说明：对远程文件夹（WebDAV / SMB / FTP / NFS）及其下属视频或字幕，保留菜单项并在点击 `Open Folder`（文件夹/视频卡片菜单、Library 二级顶部更多菜单）或 `Open Subtitle Folder`（Search / Excerpt 表格行菜单）时触发拦截。
+
 ---
 
 ## 四、Playback Overlay 与 Command Panel 操作（Playback Toast）
 
-### 4.1 轻提示（1.5秒）
+### 轻提示（1.5秒）
 
-#### 16. 复制选中的字幕文本
+#### 复制选中的字幕文本
 - 英文：Selected Text Copied
 - 简体中文：已复制选中文本
 - 繁体中文：已拷貝選取文字
@@ -204,7 +215,7 @@
 - 出现位置：Bottom Right
 - 动画：Default
 
-#### 17. 复制单句字幕台词
+#### 复制单句字幕台词
 - 英文：Cue Text Copied
 - 简体中文：已复制台词文本
 - 繁体中文：已拷貝台詞文字
@@ -214,7 +225,7 @@
 - 出现位置：Bottom Right
 - 动画：Default
 
-#### 18. 复制单句 Deep Link
+#### 复制单句 Deep Link
 - 英文：Deep Link Copied
 - 简体中文：已复制 Deep Link
 - 繁体中文：已拷貝 Deep Link
@@ -224,7 +235,7 @@
 - 出现位置：Bottom Right
 - 动画：Default
 
-#### 19. 复制台词长截图
+#### 复制台词长截图
 - 英文：Collage Copied
 - 简体中文：已复制长截图
 - 繁体中文：已拷貝長截圖
@@ -234,7 +245,7 @@
 - 出现位置：Bottom Right
 - 动画：Default
 
-#### 20. 导出台词长截图
+#### 导出台词长截图
 - 英文：Collage Exported
 - 简体中文：已导出长截图
 - 繁体中文：已匯出長截圖
@@ -246,9 +257,9 @@
 
 ---
 
-### 4.2 报错与警示（3秒）
+### 报错与警示（3秒）
 
-#### 21. 当前无字幕
+#### 当前无字幕
 - 英文：No Subtitle
 - 简体中文：无字幕
 - 繁体中文：沒有字幕
@@ -258,7 +269,7 @@
 - 出现位置：Bottom Right
 - 动画：Default
 
-#### 22. 复制失败
+#### 复制失败
 - 英文：Copy Failed
 - 简体中文：复制失败
 - 繁体中文：拷貝失敗
@@ -268,7 +279,7 @@
 - 出现位置：Bottom Right
 - 动画：Default
 
-#### 23. 导出失败
+#### 导出失败
 - 英文：Export Failed
 - 简体中文：导出失败
 - 繁体中文：匯出失敗
@@ -278,7 +289,7 @@
 - 出现位置：Bottom Right
 - 动画：Default
 
-#### 24. 台词长截图未就绪
+#### 台词长截图未就绪
 - 英文：Collage Not Ready
 - 简体中文：长截图未就绪
 - 繁体中文：長截圖未就緒
@@ -288,7 +299,7 @@
 - 出现位置：Bottom Right
 - 动画：Default
 
-#### 25. 台词长截图未选择台词
+#### 台词长截图未选择台词
 - 英文：Select at Least One Cue
 - 简体中文：请至少选择一条台词
 - 繁体中文：請至少選擇一條台詞
@@ -298,7 +309,7 @@
 - 出现位置：Bottom Right
 - 动画：Default
 
-#### 26. 台词不在媒体库中
+#### 台词不在媒体库中
 - 英文：Cue Not in Library
 - 简体中文：台词不在媒体库中
 - 繁体中文：台詞不在媒體庫中
@@ -313,9 +324,9 @@
 
 ## 四（续）、播放器画面反馈与 HUD（Playback Feedback）
 
-### 4.3 播放器画面反馈（Player Top-Left）
+### 播放器画面反馈（Player Top-Left）
 
-#### 27. 复制视频截图
+#### 复制视频截图
 - 英文：Screenshot Copied
 - 简体中文：已复制截图
 - 繁体中文：已拷貝截圖
@@ -325,7 +336,7 @@
 - 出现位置：Player Top-Left
 - 动画：None
 
-#### 28. 加载中
+#### 加载中
 - 英文：Loading
 - 简体中文：加载中
 - 繁体中文：加載中
@@ -335,7 +346,7 @@
 - 出现位置：Player Top-Left
 - 动画：None
 
-#### 29. 播放 / 暂停
+#### 播放 / 暂停
 - 英文：Play / Pause
 - 简体中文：播放 / 暂停
 - 繁体中文：播放 / 暫停
@@ -345,7 +356,7 @@
 - 出现位置：Player Top-Left
 - 动画：None
 
-#### 30. 自动暂停
+#### 自动暂停
 - 英文：Auto Pause
 - 简体中文：自动暂停
 - 繁体中文：自動暫停
@@ -355,7 +366,7 @@
 - 出现位置：Player Top-Left
 - 动画：None
 
-#### 31. 快进 / 快退
+#### 快进 / 快退
 - 英文：+ {N}s / - {N}s
 - 简体中文：+ {N}秒 / - {N}秒
 - 繁体中文：+ {N}秒 / - {N}秒
@@ -365,7 +376,7 @@
 - 出现位置：Player Top-Left
 - 动画：None
 
-#### 32. 音量调节与静音
+#### 音量调节与静音
 - 英文：{volume}% / Muted
 - 简体中文：{volume}% / 已静音
 - 繁体中文：{volume}% / 已靜音
@@ -375,7 +386,7 @@
 - 出现位置：Player Top-Left
 - 动画：None
 
-#### 33. 倍速调节
+#### 倍速调节
 - 英文：{speed}x
 - 简体中文：{speed}x
 - 繁体中文：{speed}x
@@ -385,7 +396,7 @@
 - 出现位置：Player Top-Left
 - 动画：None
 
-#### 34. 字幕开关与切换
+#### 字幕开关与切换
 - 英文：Subtitles On / Subtitles Off / Subtitle Switched
 - 简体中文：字幕已开 / 字幕已关 / 字幕已切换
 - 繁体中文：字幕已開 / 字幕已關 / 字幕已切換
@@ -395,7 +406,7 @@
 - 出现位置：Player Top-Left
 - 动画：None
 
-#### 35. 全屏切换
+#### 全屏切换
 - 英文：Enter Fullscreen / Exit Fullscreen
 - 简体中文：进入全屏 / 退出全屏
 - 繁体中文：進入全螢幕 / 退出全螢幕
@@ -405,7 +416,7 @@
 - 出现位置：Player Top-Left
 - 动画：None
 
-#### 36. 播放列表导航
+#### 播放列表导航
 - 英文：Previous Result / Next Result / Previous Library Video / Next Library Video / Previous Excerpt / Next Excerpt
 - 简体中文：上一条结果 / 下一条结果 / 上一个媒体库视频 / 下一个媒体库视频 / 上一条摘录 / 下一条摘录
 - 繁体中文：上一筆結果 / 下一筆結果 / 上一部媒體庫影片 / 下一部媒體庫影片 / 上一條摘錄 / 下一條摘錄
@@ -415,7 +426,7 @@
 - 出现位置：Player Top-Left
 - 动画：None
 
-#### 37. 播放列表到达边界
+#### 播放列表到达边界
 - 英文：Already at First Result / Already at Last Result / Already at First Video / Already at Last Video / Already at First Excerpt / Already at Last Excerpt
 - 简体中文：已经是第一条结果 / 已经是最后一条结果 / 已经是第一个视频 / 已经是最后一个视频 / 已经是第一条摘录 / 已经是最后一条摘录
 - 繁体中文：已經是第一筆結果 / 已經是最後一筆結果 / 已經是第一部影片 / 已經是最後一部影片 / 已經是第一條摘錄 / 已經是最後一條摘錄
@@ -425,7 +436,7 @@
 - 出现位置：Player Top-Left
 - 动画：None
 
-#### 38. 搜索播放列表无可用结果
+#### 搜索播放列表无可用结果
 - 英文：No Available Results
 - 简体中文：没有可用的结果
 - 繁体中文：沒有可用的結果
@@ -436,7 +447,7 @@
 - 动画：None
 - 说明：搜索播放列表中所有项目失效不可用时切集触发。
 
-#### 38.1 无可用摘录
+#### 无可用摘录
 - 英文：No Available Excerpts
 - 简体中文：没有可用的摘录
 - 繁体中文：沒有可用的摘錄
@@ -446,7 +457,7 @@
 - 出现位置：Player Top-Left（摘录播放列表切集无有效项时）/ Bottom Right（两处 Recent Excerpt Lists 或未刷新的 Excerpt 二级界面 Play / Resume 打开在当前搜索与筛选下无有效摘录的列表时）
 - 动画：None（Player Top-Left）/ Default（Toast）
 
-#### 39. 播放列表无可用视频
+#### 播放列表无可用视频
 - 英文：No Available Videos
 - 简体中文：没有可用的视频
 - 繁体中文：沒有可用的影片
@@ -460,7 +471,7 @@
 
 ## 五、任务队列与卡片操作（Task Toast）
 
-### 40. 任务状态已经改变
+### 任务状态已经改变
 - 英文：Task status has changed
 - 简体中文：任务状态已经改变
 - 繁体中文：任務狀態已經改變
@@ -471,7 +482,7 @@
 - 动画：Default
 - 说明：在 Task 卡片弹出菜单打开期间，若任务状态已改变（如进行中转为已结束），用户点击移除任务时触发拦截报错。
 
-### 41. 任务记录已不存在
+### 任务记录已不存在
 - 英文：Task record no longer exists
 - 简体中文：任务记录已不存在
 - 繁体中文：任務記錄已不存在

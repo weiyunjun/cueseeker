@@ -125,7 +125,7 @@
 | **File 一/二/三级**（`L-04.5` / `L-04.6`） | 顶部状态文字中 `Last Updated: -`（`I-beam`）与其余可点击状态文字（`Grab`，单击打开 `Task Info`）；一级 `All Folders` 标题；二/三级单集分组顶部 `Display Title` 标题栏、单集内视频/字幕文件行的文件名与副标题；空状态提示语（`I-beam`） | `Add Folder` / `Index All` 按钮、状态指示器左侧图标、**整条 `C-05.6 Breadcrumb` 面包屑（含上级节点、分隔符与当前目录末级节点）**、一/二级独立文件夹卡片整体、文件行左侧大图标与右侧 `dots-three` 按钮 |
 | **Search**（`L-05.4` / `L-05.5`） | 搜索框（输入 `I-beam`）；工具栏 `xx results`、`Select Mode` 下 `xx / yy rows selected` 与批量选择提示文案、空状态提示语（页面流 `I-beam`）；普通模式表头数据列标题、表体 `Display Title` / `Time Range` 及失效行 `Cues` 文本（表格流 `I-beam`），有效行 `Cues` 文本（表格流 `Grab`，单击播放） | 工具栏全部按钮、`Select Mode` 下整张表格、普通模式表格首列 `#` 复选框/序号槽位、失效行 `?` 图标、行尾 `dots-three` 按钮 |
 | **Excerpt 一级**（`L-05.1`） | 搜索框（输入 `I-beam`）；`xx lists  yy cues` 统计文字、空状态提示语（`I-beam`） | 排序按钮、`+ New List` 按钮、全部摘录集封面卡片 |
-| **Excerpt 二级详情**（`L-05.3` ~ `L-05.5`） | `Cover Summary` 主标题、`xx excerpts  Created ...`、完整单行描述 / `No description`、进度文字（页面流 `I-beam`）；截断或含换行的描述（页面流 `Grab`，单击展开浮层）；展开态 `Description Detail Popover` 全文（独立浮层流 `I-beam`）；工具栏与表格（含 `Date Added` 列）同 `Search` | `Cover Summary` 封面图、进度条、底部按钮；工具栏按钮与表格非数据列槽位 |
+| **Excerpt 二级详情**（`L-05.3` ~ `L-05.5`） | `Cover Summary` 主标题、`xx cues  Created ...`、完整单行描述 / `No description`、进度文字（页面流 `I-beam`）；截断或含换行的描述（页面流 `Grab`，单击展开浮层）；展开态 `Description Detail Popover` 全文（独立浮层流 `I-beam`）；工具栏与表格（含 `Date Added` 列）同 `Search` | `Cover Summary` 封面图、进度条、底部按钮；工具栏按钮与表格非数据列槽位 |
 
 ## 5.2 Settings 设置窗口（`L-02.1` ~ `L-02.6`）
 

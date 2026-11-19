@@ -176,7 +176,7 @@
 - Icon Size：`--size-control-icon`
 - Gap：`--spacing-2`
 - Selection：Enabled（详见 `UI Text Selection Rules.md`）
-- Usage：File `Last Updated`、Search `xx results`、Excerpt `xx excerpts`、Select Mode `xx / yy rows selected`、Library `xx folders`、Excerpt `xx lists  yy cues`、Settings / About `Software Update`
+- Usage：File `Last Updated`、Search `xx results`、Excerpt `xx cues`、Select Mode `xx / yy rows selected`、Library `xx folders`、Excerpt `xx lists  yy cues`、Settings / About `Software Update`
 
 ##### Cue State Indicator
 
@@ -867,6 +867,7 @@
   - 判定区域为整张卡片的矩形，四角在内；Radius 只作用于背景外观
   - Pointer：Grab（封面右下角 `dots-three` 按钮除外）
 - Content Slot
+  - Title：最多显示 2 行，超出尾部省略 `...`，顶部左对齐；同一排卡片的标题区高度由该排最高标题决定（全排均为 1 行时按 1 行高度占位；任一卡片折为 2 行时整排均按 2 行高度占位，1 行标题顶部对齐下方留空），不同排互不影响
 
 ##### Sizes
 
