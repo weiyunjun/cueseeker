@@ -19,6 +19,8 @@ struct TableSandboxRowsSnapshot {
     /// Rows whose Cue is unavailable. They stay in the table but cannot be
     /// selected.
     let unavailableRows: Set<Int>
+    let selectableRowCount: Int
+    let hasSelectableRows: Bool
     private let displayIndexByRowIndex: [Int: Int]
 
     init(
@@ -63,9 +65,18 @@ struct TableSandboxRowsSnapshot {
         })
         unavailableRows = computedUnavailableRows
         let rowCount = !excerptRelations.isEmpty ? excerptRelations.count : searchCueIDs.count
+        let safeTotalRowCount = max(0, totalRowCount)
+        let computedSelectableRowCount: Int
         if computedUnavailableRows.isEmpty {
+            computedSelectableRowCount = safeTotalRowCount
             displayIndexByRowIndex = [:]
         } else {
+            let unavailableWithinTotal = safeTotalRowCount == rowCount
+                ? computedUnavailableRows.count
+                : computedUnavailableRows.reduce(0) { count, row in
+                    row >= 0 && row < safeTotalRowCount ? count + 1 : count
+                }
+            computedSelectableRowCount = max(0, safeTotalRowCount - unavailableWithinTotal)
             var mapping: [Int: Int] = [:]
             mapping.reserveCapacity(max(0, rowCount - computedUnavailableRows.count))
             var nextDisplayIndex = 1
@@ -75,6 +86,8 @@ struct TableSandboxRowsSnapshot {
             }
             displayIndexByRowIndex = mapping
         }
+        selectableRowCount = computedSelectableRowCount
+        hasSelectableRows = computedSelectableRowCount > 0
     }
 
     var loadedReferenceCount: Int {
@@ -90,7 +103,9 @@ struct TableSandboxRowsSnapshot {
     }
 
     func displayIndex(forRow index: Int) -> Int? {
-        guard index >= 0, !unavailableRows.contains(index) else { return nil }
+        guard index >= 0, index < loadedReferenceCount, !unavailableRows.contains(index) else {
+            return nil
+        }
         if unavailableRows.isEmpty {
             return index + 1
         }
@@ -458,16 +473,63 @@ private func tableSandboxCueGroupSnapshotTexts(_ content: String) -> [String] {
         .filter { !$0.isEmpty }
 }
 
+private enum SharedExcerptDateFormatters {
+    static let lock = NSLock()
+    nonisolated(unsafe) static let iso8601 = ISO8601DateFormatter()
+    static let dateTime = makeDisplayFormatter(dateFormat: "yyyy-MM-dd HH:mm:ss")
+    static let dateOnly = makeDisplayFormatter(dateFormat: "yyyy-MM-dd")
+
+    private static func makeDisplayFormatter(dateFormat: String) -> DateFormatter {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = dateFormat
+        return formatter
+    }
+
+    static func format(
+        date: Date,
+        formatter: DateFormatter,
+        timeZone: TimeZone
+    ) -> String {
+        lock.lock()
+        defer { lock.unlock() }
+        return formatLocked(date: date, formatter: formatter, timeZone: timeZone)
+    }
+
+    static func formatISO8601(
+        _ value: String,
+        formatter: DateFormatter,
+        timeZone: TimeZone
+    ) -> String? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let date = iso8601.date(from: value) else {
+            return nil
+        }
+        return formatLocked(date: date, formatter: formatter, timeZone: timeZone)
+    }
+
+    private static func formatLocked(
+        date: Date,
+        formatter: DateFormatter,
+        timeZone: TimeZone
+    ) -> String {
+        if formatter.timeZone != timeZone {
+            formatter.timeZone = timeZone
+        }
+        return formatter.string(from: date)
+    }
+}
+
 func tableSandboxExcerptDateAddedDisplayText(
     for value: String,
     timeZone: TimeZone = .current
 ) -> String {
-    let isoFormatter = ISO8601DateFormatter()
-    guard let date = isoFormatter.date(from: value) else {
-        return value
-    }
-
-    return tableSandboxExcerptDateAddedDisplayText(for: date, timeZone: timeZone)
+    SharedExcerptDateFormatters.formatISO8601(
+        value,
+        formatter: SharedExcerptDateFormatters.dateTime,
+        timeZone: timeZone
+    ) ?? value
 }
 
 /// The one date shape the App shows a reader. The Excerpt table's Date Added
@@ -476,11 +538,22 @@ func tableSandboxExcerptDateAddedDisplayText(
     for date: Date,
     timeZone: TimeZone = .current
 ) -> String {
-    let displayFormatter = DateFormatter()
-    displayFormatter.locale = Locale(identifier: "en_US_POSIX")
-    displayFormatter.timeZone = timeZone
-    displayFormatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
-    return displayFormatter.string(from: date)
+    SharedExcerptDateFormatters.format(
+        date: date,
+        formatter: SharedExcerptDateFormatters.dateTime,
+        timeZone: timeZone
+    )
+}
+
+func tableSandboxExcerptDateOnlyDisplayText(
+    for value: String,
+    timeZone: TimeZone = .current
+) -> String? {
+    SharedExcerptDateFormatters.formatISO8601(
+        value,
+        formatter: SharedExcerptDateFormatters.dateOnly,
+        timeZone: timeZone
+    )
 }
 
 func tableSandboxCueTimeText(milliseconds: Int) -> String {

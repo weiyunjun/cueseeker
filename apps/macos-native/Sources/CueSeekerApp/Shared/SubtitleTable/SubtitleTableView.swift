@@ -69,6 +69,8 @@ struct SubtitleTableView: NSViewRepresentable {
         var isSelectionMode = false
         var isRowSelected: (Int) -> Bool = { _ in false }
         var headerState: WorkbenchCheckboxState = .unchecked
+        var hasSelectableRows: Bool? = nil
+        var unselectableRows: Set<Int> = []
         var onToggleRow: (Int) -> Void = { _ in }
         var onShiftRow: (Int) -> Void = { _ in }
         var onToggleAll: () -> Void = {}
@@ -98,6 +100,7 @@ struct SubtitleTableView: NSViewRepresentable {
         var tableName: String
         var rowCount: Int
         var rowProvider: (Int) -> SubtitleTableRow?
+        var displayIndexProvider: ((Int) -> Int?)?
         var rowsVersion: Int
         var columns: Columns
         var showsCueGroup: Bool
@@ -118,6 +121,7 @@ struct SubtitleTableView: NSViewRepresentable {
     var tableName: String
     var rowCount: Int
     var rowProvider: (Int) -> SubtitleTableRow?
+    var displayIndexProvider: ((Int) -> Int?)? = nil
     var rowsVersion: Int
     var rowsUpdate: TableSandboxRowsUpdate
     var columns: Columns
@@ -140,6 +144,7 @@ struct SubtitleTableView: NSViewRepresentable {
             tableName: tableName,
             rowCount: safeRowCount,
             rowProvider: rowProvider,
+            displayIndexProvider: displayIndexProvider,
             rowsVersion: rowsVersion,
             columns: columns,
             showsCueGroup: showsCueGroup,
@@ -336,6 +341,7 @@ struct SubtitleTableView: NSViewRepresentable {
         var tableName: String { config.tableName }
         var rowCount: Int { config.rowCount }
         var rowProvider: (Int) -> SubtitleTableRow? { config.rowProvider }
+        var displayIndexProvider: ((Int) -> Int?)? { config.displayIndexProvider }
         var rowsVersion: Int { config.rowsVersion }
         var columns: Columns { config.columns }
         var showsCueGroup: Bool { config.showsCueGroup }
@@ -878,6 +884,8 @@ struct SubtitleTableView: NSViewRepresentable {
             let shouldResetScroll = next.scrollResetToken != previous.scrollResetToken
             let selectionModeChanged = next.selection.isSelectionMode != previous.selection.isSelectionMode
             let selectionHeaderChanged = next.selection.headerState != previous.selection.headerState
+            let selectionAvailabilityChanged =
+                next.selection.hasSelectableRows != previous.selection.hasSelectableRows
             self.config = next
 
             if rowsChanged || shouldResetScroll {
@@ -962,10 +970,10 @@ struct SubtitleTableView: NSViewRepresentable {
                     dismissMenu()
                 }
             }
-            if tableChanged || rowsChanged || columnVisibilityChanged || headerTitleChanged || selectionHeaderChanged || selectionModeChanged {
+            if tableChanged || rowsChanged || columnVisibilityChanged || headerTitleChanged || selectionHeaderChanged || selectionModeChanged || selectionAvailabilityChanged {
                 headerView?.refreshHeaderHosts()
             }
-            if columnVisibilityChanged || headerTitleChanged || selectionHeaderChanged || selectionModeChanged {
+            if columnVisibilityChanged || headerTitleChanged || selectionHeaderChanged || selectionModeChanged || selectionAvailabilityChanged {
                 headerView?.needsDisplay = true
             }
             if columnVisibilityChanged || selectionModeChanged {
@@ -976,7 +984,13 @@ struct SubtitleTableView: NSViewRepresentable {
 
         func canToggleSelectionForRendering() -> Bool {
             guard isEnabled, rowCount > 0 else { return false }
-            return (0..<rowCount).contains { rowProvider($0)?.cueState.isUnavailable != true }
+            if let hasSelectableRows = selection.hasSelectableRows {
+                return hasSelectableRows
+            }
+            if selection.unselectableRows.isEmpty {
+                return true
+            }
+            return (0..<rowCount).contains { !selection.unselectableRows.contains($0) }
         }
 
         func tableOutlineFrameInContainer() -> CGRect? {
@@ -1463,14 +1477,12 @@ struct SubtitleTableView: NSViewRepresentable {
                 targets.append(.tableHeaderCheckbox)
             }
             if isSelectionMode {
-                for row in 0..<rowCount {
-                    if rowProvider(row)?.cueState.isUnavailable != true {
-                        targets.append(.tableRowCheckbox(row))
-                    }
+                for row in 0..<rowCount where !selection.unselectableRows.contains(row) {
+                    targets.append(.tableRowCheckbox(row))
                 }
             } else {
                 for row in 0..<rowCount {
-                    if rowProvider(row)?.cueState.isUnavailable == true {
+                    if selection.unselectableRows.contains(row) {
                         targets.append(.tableRowActionButton(row))
                     } else {
                         targets.append(.tableRowCheckbox(row))

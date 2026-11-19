@@ -114,18 +114,22 @@ struct TableSandboxRowSelectionState: Equatable {
     /// every selectable row is.
     func headerState(
         rowCount: Int,
-        unselectableRows: Set<Int> = []
+        unselectableRows: Set<Int> = [],
+        selectableRowCount: Int? = nil
     ) -> WorkbenchCheckboxState {
-        let selectableCount = Self.selectableCount(
-            rowCount: rowCount,
+        let safeRowCount = max(0, rowCount)
+        let resolvedSelectableCount = selectableRowCount.map {
+            min(safeRowCount, max(0, $0))
+        } ?? Self.selectableCount(
+            rowCount: safeRowCount,
             unselectableRows: unselectableRows
         )
-        guard selectableCount > 0 else { return .unchecked }
-        let count = selectedCount(rowCount: rowCount)
+        guard resolvedSelectableCount > 0 else { return .unchecked }
+        let count = selectedCount(rowCount: safeRowCount)
         if count == 0 {
             return .unchecked
         }
-        if count == selectableCount {
+        if count == resolvedSelectableCount {
             return .checked
         }
         return .indeterminate

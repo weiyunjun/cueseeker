@@ -94,6 +94,7 @@ private struct WorkbenchExcerptTableContent: View {
                     tableName: "excerpt",
                     rowCount: rowStore.snapshot.totalRowCount,
                     rowProvider: { rowStore.snapshot.row(at: $0) },
+                    displayIndexProvider: { rowStore.snapshot.displayIndex(forRow: $0) },
                     rowsVersion: rowStore.snapshot.version,
                     rowsUpdate: rowStore.snapshot.update,
                     columns: .init(tableColumns),
@@ -113,8 +114,10 @@ private struct WorkbenchExcerptTableContent: View {
                         isRowSelected: { rowSelection.isSelected($0, rowCount: rowStore.snapshot.totalRowCount) },
                         headerState: rowSelection.headerState(
                             rowCount: rowStore.snapshot.totalRowCount,
-                            unselectableRows: rowStore.snapshot.unavailableRows
+                            selectableRowCount: rowStore.snapshot.selectableRowCount
                         ),
+                        hasSelectableRows: rowStore.snapshot.hasSelectableRows,
+                        unselectableRows: rowStore.snapshot.unavailableRows,
                         onToggleRow: toggleRowSelection,
                         onShiftRow: shiftSelectRow,
                         onToggleAll: toggleAllRowSelection,
@@ -222,12 +225,15 @@ private struct WorkbenchExcerptTableContent: View {
             excerptStore.tableResultRowCount,
             rowStore.snapshot.totalRowCount
         )
-        return SchemaWorkbenchTableSummary(
-            totalRowCount: totalRowCount,
-            selectableRowCount: TableSandboxRowSelectionState.selectableCount(
+        let selectableRowCount = totalRowCount == rowStore.snapshot.totalRowCount
+            ? rowStore.snapshot.selectableRowCount
+            : TableSandboxRowSelectionState.selectableCount(
                 rowCount: totalRowCount,
                 unselectableRows: rowStore.snapshot.unavailableRows
-            ),
+            )
+        return SchemaWorkbenchTableSummary(
+            totalRowCount: totalRowCount,
+            selectableRowCount: selectableRowCount,
             selectedRowCount: isSelectionMode
                 ? rowSelection.selectedCount(rowCount: rowStore.snapshot.totalRowCount)
                 : 0
@@ -1179,15 +1185,8 @@ func excerptListCreatedDateDisplayText(
     for value: String,
     timeZone: TimeZone = .current
 ) -> String {
-    let isoFormatter = ISO8601DateFormatter()
-    if let date = isoFormatter.date(from: value) {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = timeZone
-        formatter.dateFormat = "yyyy-MM-dd"
-        return formatter.string(from: date)
-    }
-    return String(value.prefix(10))
+    tableSandboxExcerptDateOnlyDisplayText(for: value, timeZone: timeZone)
+        ?? String(value.prefix(10))
 }
 
 func excerptCoverSummaryCuePreviewText(_ content: String) -> String {

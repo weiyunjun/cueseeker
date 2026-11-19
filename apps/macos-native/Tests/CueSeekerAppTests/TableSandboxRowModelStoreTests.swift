@@ -6,6 +6,7 @@ import Testing
 @Test
 func tableSandboxExcerptDateAddedDisplayConvertsUTCToLocalTime() throws {
     let shanghaiTimeZone = try #require(TimeZone(identifier: "Asia/Shanghai"))
+    let utcTimeZone = try #require(TimeZone(identifier: "UTC"))
 
     #expect(
         tableSandboxExcerptDateAddedDisplayText(
@@ -13,6 +14,69 @@ func tableSandboxExcerptDateAddedDisplayConvertsUTCToLocalTime() throws {
             timeZone: shanghaiTimeZone
         ) == "2026-07-24 02:20:49"
     )
+    #expect(
+        tableSandboxExcerptDateAddedDisplayText(
+            for: "2026-07-23T18:20:49Z",
+            timeZone: utcTimeZone
+        ) == "2026-07-23 18:20:49"
+    )
+    #expect(
+        tableSandboxExcerptDateAddedDisplayText(
+            for: "not-an-iso-timestamp",
+            timeZone: shanghaiTimeZone
+        ) == "not-an-iso-timestamp"
+    )
+    #expect(
+        excerptListCreatedDateDisplayText(
+            for: "2026-07-23T18:20:49Z",
+            timeZone: shanghaiTimeZone
+        ) == "2026-07-24"
+    )
+    #expect(
+        excerptListCreatedDateDisplayText(
+            for: "2026-07-23T18:20:49Z",
+            timeZone: utcTimeZone
+        ) == "2026-07-23"
+    )
+    #expect(
+        excerptListCreatedDateDisplayText(
+            for: "2026-07-23 18:20:49",
+            timeZone: shanghaiTimeZone
+        ) == "2026-07-23"
+    )
+}
+
+@Test
+func sharedDateFormattersStayAccurateAcrossConcurrentTimeZoneCalls() async throws {
+    let utc = try #require(TimeZone(identifier: "UTC"))
+    let shanghai = try #require(TimeZone(identifier: "Asia/Shanghai"))
+    let losAngeles = try #require(TimeZone(identifier: "America/Los_Angeles"))
+    let timestamp = "2026-07-23T18:20:49Z"
+    let date = try #require(ISO8601DateFormatter().date(from: timestamp))
+
+    await withTaskGroup(of: Bool.self) { group in
+        for iteration in 0..<120 {
+            group.addTask {
+                switch iteration % 3 {
+                case 0:
+                    return tableSandboxExcerptDateAddedDisplayText(for: timestamp, timeZone: utc) == "2026-07-23 18:20:49"
+                        && tableSandboxExcerptDateAddedDisplayText(for: date, timeZone: utc) == "2026-07-23 18:20:49"
+                        && excerptListCreatedDateDisplayText(for: timestamp, timeZone: utc) == "2026-07-23"
+                case 1:
+                    return tableSandboxExcerptDateAddedDisplayText(for: timestamp, timeZone: shanghai) == "2026-07-24 02:20:49"
+                        && tableSandboxExcerptDateAddedDisplayText(for: date, timeZone: shanghai) == "2026-07-24 02:20:49"
+                        && excerptListCreatedDateDisplayText(for: timestamp, timeZone: shanghai) == "2026-07-24"
+                default:
+                    return tableSandboxExcerptDateAddedDisplayText(for: timestamp, timeZone: losAngeles) == "2026-07-23 11:20:49"
+                        && tableSandboxExcerptDateAddedDisplayText(for: date, timeZone: losAngeles) == "2026-07-23 11:20:49"
+                        && excerptListCreatedDateDisplayText(for: timestamp, timeZone: losAngeles) == "2026-07-23"
+                }
+            }
+        }
+        for await matched in group {
+            #expect(matched)
+        }
+    }
 }
 
 @MainActor
@@ -444,6 +508,102 @@ func excerptStoreInvalidatesTableRowsWithoutResettingControls() {
     #expect(store.tableResultRowCount == 0)
     #expect(store.tableRowStore.snapshot.totalRowCount == 0)
     #expect(store.tableRowStore.snapshot.row(at: 0) == nil)
+}
+
+@MainActor
+@Test
+func tableSandboxRowsSnapshotPrecomputesSelectableCountAndDisplayIndexMapping() {
+    let store = TableSandboxRowModelStore()
+    #expect(store.snapshot.selectableRowCount == 0)
+    #expect(!store.snapshot.hasSelectableRows)
+    #expect(store.snapshot.displayIndex(forRow: 0) == nil)
+
+    // All-available search snapshot uses O(1) index + 1 without dictionary allocation.
+    let cueStore = CueContentStore()
+    let searchResults = (1...3).map { value in
+        SubtitleSearchResult(
+            cueContent: residentCueContent(cueID: Int64(value), content: "Cue \(value)"),
+            searchRank: value - 1
+        )
+    }
+    cueStore.install(searchResults.map(\.cueContent))
+    store.updateResidentSearchResults(
+        searchResults,
+        cueContentProvider: { cueStore.content(for: $0) }
+    )
+    #expect(store.snapshot.unavailableRows.isEmpty)
+    #expect(store.snapshot.selectableRowCount == 3)
+    #expect(store.snapshot.hasSelectableRows)
+    #expect(store.snapshot.displayIndex(forRow: -1) == nil)
+    #expect(store.snapshot.displayIndex(forRow: 0) == 1)
+    #expect(store.snapshot.displayIndex(forRow: 2) == 3)
+    #expect(store.snapshot.displayIndex(forRow: 3) == nil)
+
+    // Mixed available and unavailable excerpt rows skip unavailable rows in numbering.
+    let relations = (1...4).map { value in
+        ExcerptRelation(
+            id: Int64(value),
+            listID: ExcerptListIdentity.defaultListID,
+            cueID: Int64(value),
+            createdAt: "2026-07-21T12:00:00Z"
+        )
+    }
+    let unavailable1 = Excerpt(
+        id: 1,
+        subtitlePath: "/tmp/CueSeeker/Series/ep1.ass",
+        subtitleFormat: .ass,
+        videoPath: "/tmp/CueSeeker/Series/ep1.mkv",
+        videoName: "ep1.mkv",
+        startMilliseconds: 1_000,
+        endMilliseconds: 2_000,
+        content: "Missing 1",
+        isValid: false,
+        unavailableReason: .videoMissing,
+        createdAt: "2026-07-21T12:00:00Z"
+    )
+    let unavailable3 = Excerpt(
+        id: 3,
+        subtitlePath: "/tmp/CueSeeker/Series/ep3.ass",
+        subtitleFormat: .ass,
+        videoPath: "/tmp/CueSeeker/Series/ep3.mkv",
+        videoName: "ep3.mkv",
+        startMilliseconds: 1_000,
+        endMilliseconds: 2_000,
+        content: "Missing 3",
+        isValid: false,
+        unavailableReason: .cueMissing,
+        createdAt: "2026-07-21T12:00:00Z"
+    )
+    store.updateResidentExcerptRelations(
+        relations,
+        resolvedExcerptsByID: [1: unavailable1, 3: unavailable3],
+        cueContentProvider: { cueID in
+            (cueID == 2 || cueID == 4)
+                ? residentCueContent(cueID: cueID, content: "Available \(cueID)")
+                : nil
+        }
+    )
+    #expect(store.snapshot.unavailableRows == [0, 2])
+    #expect(store.snapshot.selectableRowCount == 2)
+    #expect(store.snapshot.hasSelectableRows)
+    #expect(store.snapshot.displayIndex(forRow: 0) == nil)
+    #expect(store.snapshot.displayIndex(forRow: 1) == 1)
+    #expect(store.snapshot.displayIndex(forRow: 2) == nil)
+    #expect(store.snapshot.displayIndex(forRow: 3) == 2)
+    #expect(store.snapshot.row(at: 1)?.displayIndex == 1)
+    #expect(store.snapshot.row(at: 3)?.displayIndex == 2)
+
+    // All-unavailable excerpt snapshot reports zero selectable rows.
+    store.updateResidentExcerptRelations(
+        [relations[0], relations[2]],
+        resolvedExcerptsByID: [1: unavailable1, 3: unavailable3],
+        cueContentProvider: { _ in nil }
+    )
+    #expect(store.snapshot.unavailableRows == [0, 1])
+    #expect(store.snapshot.selectableRowCount == 0)
+    #expect(!store.snapshot.hasSelectableRows)
+    #expect(store.snapshot.displayIndex(forRow: 0) == nil)
+    #expect(store.snapshot.displayIndex(forRow: 1) == nil)
 }
 
 private func residentCueContent(cueID: Int64, content: String) -> CueContent {

@@ -260,8 +260,11 @@ extension SubtitleTableView.Coordinator {
 
     func displayIndex(forRow row: Int, model: SubtitleTableRow?) -> Int? {
         guard row >= 0, row < rowCount else { return nil }
-        if model?.cueState.isUnavailable == true {
+        if model?.cueState.isUnavailable == true || selection.unselectableRows.contains(row) {
             return nil
+        }
+        if let displayIndexProvider {
+            return displayIndexProvider(row)
         }
         if let displayIndex = model?.displayIndex {
             return displayIndex

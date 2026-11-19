@@ -126,6 +126,7 @@ struct WorkbenchSearchView: View {
                         tableName: "test-search",
                         rowCount: snapshot.totalRowCount,
                         rowProvider: { snapshot.row(at: $0) },
+                        displayIndexProvider: { snapshot.displayIndex(forRow: $0) },
                         rowsVersion: snapshot.version,
                         rowsUpdate: snapshot.update,
                         columns: .init(tableColumns),
@@ -139,8 +140,10 @@ struct WorkbenchSearchView: View {
                             isRowSelected: { rowSelection.isSelected($0, rowCount: snapshot.totalRowCount) },
                             headerState: rowSelection.headerState(
                                 rowCount: snapshot.totalRowCount,
-                                unselectableRows: snapshot.unavailableRows
+                                selectableRowCount: snapshot.selectableRowCount
                             ),
+                            hasSelectableRows: snapshot.hasSelectableRows,
+                            unselectableRows: snapshot.unavailableRows,
                             onToggleRow: toggleRowSelection,
                             onShiftRow: shiftSelectRow,
                             onToggleAll: toggleAllRowSelection,
@@ -423,12 +426,15 @@ struct WorkbenchSearchView: View {
 
     private var tableSummary: SchemaWorkbenchTableSummary {
         let totalRowCount = tableSummaryTotalRowCount
-        return SchemaWorkbenchTableSummary(
-            totalRowCount: totalRowCount,
-            selectableRowCount: TableSandboxRowSelectionState.selectableCount(
+        let selectableRowCount = totalRowCount == rowStore.snapshot.totalRowCount
+            ? rowStore.snapshot.selectableRowCount
+            : TableSandboxRowSelectionState.selectableCount(
                 rowCount: totalRowCount,
                 unselectableRows: rowStore.snapshot.unavailableRows
-            ),
+            )
+        return SchemaWorkbenchTableSummary(
+            totalRowCount: totalRowCount,
+            selectableRowCount: selectableRowCount,
             selectedRowCount: isSelectionMode
                 ? rowSelection.selectedCount(rowCount: totalRowCount)
                 : 0

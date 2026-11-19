@@ -314,4 +314,21 @@ struct TableSandboxRowSelectionStateTests {
         #expect(selection.selectedRows(rowCount: 6) == [0, 3, 4, 5])
         #expect(!selection.isSelected(2, rowCount: 6))
     }
+
+    @Test
+    func tableSandboxHeaderStateAcceptsPrecomputedSelectableRowCount() {
+        var selection = TableSandboxRowSelectionState()
+        let unselectable: Set<Int> = [1, 4]
+
+        #expect(selection.headerState(rowCount: 5, selectableRowCount: 3) == .unchecked)
+
+        selection.toggle(row: 0, rowCount: 5, unselectableRows: unselectable)
+        #expect(selection.headerState(rowCount: 5, selectableRowCount: 3) == .indeterminate)
+
+        selection.toggleAll(rowCount: 5, unselectableRows: unselectable)
+        #expect(selection.headerState(rowCount: 5, selectableRowCount: 3) == .checked)
+
+        #expect(selection.headerState(rowCount: 2, selectableRowCount: 0) == .unchecked)
+        #expect(selection.headerState(rowCount: 0, selectableRowCount: 3) == .unchecked)
+    }
 }
