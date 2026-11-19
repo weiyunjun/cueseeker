@@ -611,6 +611,177 @@ func excerptListsKeepIndependentSearchFilterAndSortStateAndUseEarliestDateAddedT
     #expect(restartedApp.excerpt.tableSortOrder == .mostCharacters)
 }
 
+@MainActor
+@Test
+func precomputedExcerptSortOrdersStayAccurateOverThousandPlusItemsWithFilteringSearchingAndRemovals() async throws {
+    let suiteName = "CueSeekerExcerptPrecomputedSortTests-\(UUID().uuidString)"
+    let userDefaults = try #require(UserDefaults.temporary(suiteName: suiteName))
+    let fixtureRoot = FileManager.default.temporaryDirectory
+        .appendingPathComponent(suiteName, isDirectory: true)
+    let databaseURL = fixtureRoot.appendingPathComponent("CueSeeker.sqlite")
+    defer {
+        userDefaults.removePersistentDomainAndPlist(forName: suiteName)
+        try? FileManager.default.removeItem(at: fixtureRoot)
+    }
+    try FileManager.default.createDirectory(
+        at: fixtureRoot,
+        withIntermediateDirectories: true
+    )
+
+    _ = NSApplication.shared
+    let app = AppCoordinator(userDefaults: userDefaults, databaseURL: databaseURL)
+    let indexingDatabase = try #require(app.indexingDatabase)
+    let excerptDatabase = try #require(app.excerpt.database)
+    let list = try excerptDatabase.createExcerptList(
+        name: "Large Precomputed Sort List",
+        createdAt: Date(timeIntervalSince1970: 100)
+    )
+
+    let totalCount = 1_200
+    let entries = (0..<totalCount).map { index in
+        let text: String
+        switch index % 6 {
+        case 0:
+            text = "k \(index % 10)"
+        case 1:
+            text = "needle a"
+        case 2:
+            text = "other b"
+        case 3:
+            text = "needle medium line"
+        case 4:
+            text = "needle xy"
+        default:
+            text = "needle \(String(repeating: "z", count: 15))"
+        }
+        let start = (index + 1) * 1_000
+        return SubtitleEntry(
+            sequenceNumber: index + 1,
+            startTimecode: "00:00:01,000",
+            endTimecode: "00:00:02,000",
+            startMilliseconds: start,
+            endMilliseconds: start + 800,
+            text: text
+        )
+    }
+    try indexingDatabase.replaceEntries(
+        subtitleFile: URL(fileURLWithPath: "/Media/LargePrecomputedSort.srt"),
+        videoFile: URL(fileURLWithPath: "/Media/LargePrecomputedSort.mkv"),
+        entries: entries
+    )
+
+    var cueIDs: [Int64] = []
+    cueIDs.reserveCapacity(totalCount)
+    let statement = try SQLiteDatabase(path: databaseURL).prepare(
+        "SELECT id FROM subtitle_cue_lines ORDER BY event_index ASC;"
+    )
+    while try statement.step() {
+        cueIDs.append(statement.int64Column(0))
+    }
+    #expect(cueIDs.count == totalCount)
+
+    let batchSize = totalCount / 3
+    for batch in 0..<3 {
+        let start = batch * batchSize
+        let end = batch == 2 ? totalCount : start + batchSize
+        _ = try excerptDatabase.upsertExcerpts(
+            cueIDs: Array(cueIDs[start..<end]),
+            listID: list.id,
+            createdAt: Date(timeIntervalSince1970: Double(1_000 + batch * 100))
+        )
+    }
+
+    app.openExcerptList(id: list.id)
+    try await waitForExcerptTasksToFinish(app)
+
+    let earliestRelations = app.excerpt.residentRelations
+    #expect(earliestRelations.count == totalCount)
+    let earliestIDs = earliestRelations.map(\.id)
+    let latestIDs = Array(earliestIDs.reversed())
+    let widthByID = app.excerpt.residentExcerptsByID.mapValues(\.characterWidth)
+    let earliestOrdinalByID = Dictionary(
+        uniqueKeysWithValues: earliestIDs.enumerated().map { ($1, $0) }
+    )
+    let mostIDs = earliestIDs.sorted { lhs, rhs in
+        let lhsWidth = widthByID[lhs] ?? 0
+        let rhsWidth = widthByID[rhs] ?? 0
+        if lhsWidth != rhsWidth {
+            return lhsWidth > rhsWidth
+        }
+        return (earliestOrdinalByID[lhs] ?? 0) < (earliestOrdinalByID[rhs] ?? 0)
+    }
+    let fewestIDs = earliestIDs.sorted { lhs, rhs in
+        let lhsWidth = widthByID[lhs] ?? 0
+        let rhsWidth = widthByID[rhs] ?? 0
+        if lhsWidth != rhsWidth {
+            return lhsWidth < rhsWidth
+        }
+        return (earliestOrdinalByID[lhs] ?? 0) < (earliestOrdinalByID[rhs] ?? 0)
+    }
+
+    let expectedByOrder: [(ExcerptSortOrder, [Int64])] = [
+        (.earliestDateAdded, earliestIDs),
+        (.latestDateAdded, latestIDs),
+        (.mostCharacters, mostIDs),
+        (.fewestCharacters, fewestIDs),
+    ]
+    for (order, expectedIDs) in expectedByOrder {
+        app.updateExcerptSortOrder(order)
+        #expect(app.excerpt.tableResultExcerptIDs == expectedIDs)
+        #expect(app.excerpt.tableRowStore.snapshot.orderedEntryIDs.map(Int64.init) == expectedIDs)
+    }
+
+    // Combined search + facet filter preserves each precomputed sort order.
+    let characterFilter = CueFacetFilter(characters: [.oneToTen])
+    app.updateExcerptSearchQuery("needle")
+    app.updateExcerptFacetFilter(characterFilter)
+    let matchingSet = Set(
+        earliestRelations.compactMap { relation -> Int64? in
+            guard let excerpt = app.excerpt.residentExcerptsByID[relation.id],
+                  excerpt.content.contains("needle"),
+                  CueCharacterFacet(characterCount: excerpt.characterWidth) == .oneToTen
+            else {
+                return nil
+            }
+            return relation.id
+        }
+    )
+    #expect(matchingSet.count == 400)
+    for (order, expectedIDs) in expectedByOrder {
+        app.updateExcerptSortOrder(order)
+        let filteredExpected = expectedIDs.filter { matchingSet.contains($0) }
+        #expect(app.excerpt.tableResultExcerptIDs == filteredExpected)
+        let projection = app.residentExcerptTableProjection(
+            searchText: "needle",
+            facetFilter: characterFilter,
+            sortOrder: order
+        )
+        #expect(projection.relations.map(\.id) == filteredExpected)
+        #expect(projection.distribution.totalCount == 400)
+    }
+
+    // Removing items preserves all 4 cached sequences without resorting.
+    app.updateExcerptSearchQuery("")
+    app.updateExcerptFacetFilter(CueFacetFilter())
+    let removedIDs: Set<Int64> = [
+        earliestIDs[0],
+        earliestIDs[1],
+        earliestIDs[405],
+        earliestIDs[803],
+        earliestIDs[totalCount - 1],
+    ]
+    let removedExcerpts = removedIDs.compactMap { app.excerpt.residentExcerptsByID[$0] }
+    #expect(app.removeExcerpts(removedExcerpts))
+    try await waitForExcerptTasksToFinish(app)
+
+    for (order, expectedIDs) in expectedByOrder {
+        app.updateExcerptSortOrder(order)
+        let remainingExpected = expectedIDs.filter { !removedIDs.contains($0) }
+        #expect(app.excerpt.tableResultExcerptIDs == remainingExpected)
+        #expect(app.excerpt.tableRowStore.snapshot.orderedEntryIDs.map(Int64.init) == remainingExpected)
+    }
+}
+
 private func makeExcerpt(
     in database: IndexingDatabase,
     id: Int,

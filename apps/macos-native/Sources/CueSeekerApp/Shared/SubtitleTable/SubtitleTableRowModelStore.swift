@@ -8,7 +8,7 @@ struct TableSandboxRowsSnapshot {
     fileprivate var searchRankByCueID: [Int64: Int] = [:]
     fileprivate var searchCueContentProvider: ((Int64) -> CueContent?)?
     fileprivate var searchSourceRevision: UInt64?
-    var excerptsByEntryID: [Int: Excerpt] = [:]
+    var resolvedExcerptsByID: [Int64: Excerpt] = [:]
     fileprivate var excerptRelations: [ExcerptRelation] = []
     fileprivate var excerptRelationIndexByEntryID: [Int: Int] = [:]
     fileprivate var cueContentProvider: ((Int64) -> CueContent?)?
@@ -28,7 +28,7 @@ struct TableSandboxRowsSnapshot {
         searchRankByCueID: [Int64: Int] = [:],
         searchCueContentProvider: ((Int64) -> CueContent?)? = nil,
         searchSourceRevision: UInt64? = nil,
-        excerptsByEntryID: [Int: Excerpt] = [:],
+        resolvedExcerptsByID: [Int64: Excerpt] = [:],
         excerptRelations: [ExcerptRelation] = [],
         cueContentProvider: ((Int64) -> CueContent?)? = nil,
         cueContentRevision: UInt64 = 0,
@@ -47,22 +47,27 @@ struct TableSandboxRowsSnapshot {
         self.searchRankByCueID = searchRankByCueID
         self.searchCueContentProvider = searchCueContentProvider
         self.searchSourceRevision = searchSourceRevision
-        self.excerptsByEntryID = excerptsByEntryID
+        self.resolvedExcerptsByID = resolvedExcerptsByID
         self.excerptRelations = excerptRelations
-        self.excerptRelationIndexByEntryID = Dictionary(
-            uniqueKeysWithValues: excerptRelations.enumerated().map { index, relation in
-                (Int(relation.id), index)
+        var relationIndexByEntryID: [Int: Int] = [:]
+        var computedUnavailableRows = Set<Int>()
+        if !excerptRelations.isEmpty {
+            relationIndexByEntryID.reserveCapacity(excerptRelations.count)
+            let checkUnavailable = !resolvedExcerptsByID.isEmpty
+            for index in excerptRelations.indices {
+                let relationID = excerptRelations[index].id
+                relationIndexByEntryID[Int(relationID)] = index
+                if checkUnavailable, resolvedExcerptsByID[relationID]?.unavailableReason != nil {
+                    computedUnavailableRows.insert(index)
+                }
             }
-        )
+        }
+        self.excerptRelationIndexByEntryID = relationIndexByEntryID
         self.cueContentProvider = cueContentProvider
         self.cueContentRevision = cueContentRevision
         self.version = version
         self.update = update
         self.totalRowCount = totalRowCount
-        // The same test the rows themselves use for their unavailable state.
-        let computedUnavailableRows = Set(excerptRelations.indices.filter {
-            excerptsByEntryID[Int(excerptRelations[$0].id)]?.unavailableReason != nil
-        })
         unavailableRows = computedUnavailableRows
         let rowCount = !excerptRelations.isEmpty ? excerptRelations.count : searchCueIDs.count
         let safeTotalRowCount = max(0, totalRowCount)
@@ -116,7 +121,7 @@ struct TableSandboxRowsSnapshot {
         guard index >= 0 else { return nil }
         if excerptRelations.indices.contains(index) {
             let relation = excerptRelations[index]
-            let resolvedExcerpt = excerptsByEntryID[Int(relation.id)]
+            let resolvedExcerpt = resolvedExcerptsByID[relation.id]
             if let cueContent = cueContentProvider?(relation.cueID) {
                 var row = tableSandboxExcerptRow(
                     relation: relation,
@@ -186,7 +191,7 @@ struct TableSandboxRowsSnapshot {
     }
 
     func excerpt(entryID: Int) -> Excerpt? {
-        if let excerpt = excerptsByEntryID[entryID] {
+        if let excerpt = resolvedExcerptsByID[Int64(entryID)] {
             return excerpt
         }
         guard let index = excerptRelationIndexByEntryID[entryID],
@@ -209,7 +214,7 @@ struct TableSandboxRowsSnapshot {
         if let cueContent = cueContentProvider?(relation.cueID) {
             return ExcerptCuePresentation(cueContent: cueContent)
         }
-        guard let excerpt = excerptsByEntryID[entryID] else {
+        guard let excerpt = resolvedExcerptsByID[Int64(entryID)] else {
             return nil
         }
         let groupTexts = tableSandboxCueGroupSnapshotTexts(excerpt.cueGroupContent)
@@ -250,7 +255,7 @@ final class TableSandboxRowModelStore: ObservableObject {
         if affectsExcerpt, let cueContentProvider = nextSnapshot.cueContentProvider {
             for relation in nextSnapshot.excerptRelations where change.cueIDs.contains(relation.cueID) {
                 if let content = cueContentProvider(relation.cueID) {
-                    nextSnapshot.excerptsByEntryID[Int(relation.id)] = Excerpt(
+                    nextSnapshot.resolvedExcerptsByID[relation.id] = Excerpt(
                         relation: relation,
                         cueContent: content
                     )
@@ -332,16 +337,14 @@ final class TableSandboxRowModelStore: ObservableObject {
         cueContentRevision: UInt64 = 0
     ) {
         acknowledgeCueContentRevision(cueContentRevision)
-        let normalizedExcerpts = Dictionary(
-            uniqueKeysWithValues: resolvedExcerptsByID.map { key, value in
-                (Int(key), value)
+        let relationsChanged = relations != snapshot.excerptRelations
+        let cueContentChanged = snapshot.cueContentRevision != referencedCueContentRevision
+        if !relationsChanged, !cueContentChanged {
+            guard resolvedExcerptsByID != snapshot.resolvedExcerptsByID
+                    || snapshot.totalRowCount != relations.count
+            else {
+                return
             }
-        )
-        let contentChanged = relations != snapshot.excerptRelations
-            || normalizedExcerpts != snapshot.excerptsByEntryID
-            || snapshot.cueContentRevision != referencedCueContentRevision
-        guard contentChanged || snapshot.totalRowCount != relations.count else {
-            return
         }
 
         let update: TableSandboxRowsUpdate = if snapshot.totalRowCount == 0,
@@ -351,7 +354,7 @@ final class TableSandboxRowModelStore: ObservableObject {
             .reload
         }
         snapshot = TableSandboxRowsSnapshot(
-            excerptsByEntryID: normalizedExcerpts,
+            resolvedExcerptsByID: resolvedExcerptsByID,
             excerptRelations: relations,
             cueContentProvider: cueContentProvider,
             cueContentRevision: referencedCueContentRevision,
@@ -367,10 +370,13 @@ final class TableSandboxRowModelStore: ObservableObject {
         else {
             return
         }
-        let entryIDSet = Set(ids.map(Int.init))
         let relations = snapshot.excerptRelations.filter { !ids.contains($0.id) }
+        var remainingExcerpts = snapshot.resolvedExcerptsByID
+        for id in ids {
+            remainingExcerpts.removeValue(forKey: id)
+        }
         snapshot = TableSandboxRowsSnapshot(
-            excerptsByEntryID: snapshot.excerptsByEntryID.filter { !entryIDSet.contains($0.key) },
+            resolvedExcerptsByID: remainingExcerpts,
             excerptRelations: relations,
             cueContentProvider: snapshot.cueContentProvider,
             cueContentRevision: snapshot.cueContentRevision,

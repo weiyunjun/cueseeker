@@ -765,8 +765,15 @@ public final class ExcerptDatabase: @unchecked Sendable {
                 }
             }
 
+            let characterSortOrders = ExcerptResidentSnapshot.precomputedCharacterSortOrders(
+                relations: relations,
+                characterWidths: characterWidths
+            )
             return ExcerptResidentSnapshot(
                 relations: relations,
+                latestDateAddedRelations: Array(relations.reversed()),
+                mostCharactersRelations: characterSortOrders.mostCharacters,
+                fewestCharactersRelations: characterSortOrders.fewestCharacters,
                 resolvedExcerpts: resolvedExcerpts,
                 cueContents: cueContents,
                 facetSnapshot: CueFacetSnapshot(
@@ -784,6 +791,9 @@ public final class ExcerptDatabase: @unchecked Sendable {
 
     private static let emptyResidentSnapshot = ExcerptResidentSnapshot(
         relations: [],
+        latestDateAddedRelations: [],
+        mostCharactersRelations: [],
+        fewestCharactersRelations: [],
         resolvedExcerpts: [],
         cueContents: [],
         facetSnapshot: .empty

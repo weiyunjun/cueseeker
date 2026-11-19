@@ -88,13 +88,13 @@ extension ExcerptStore {
             let cueContentsByID = Dictionary(
                 uniqueKeysWithValues: snapshot.cueContents.map { ($0.cueID, $0) }
             )
+            let sortOrder = settings.excerptSortOrder(forListID: listID)
             let projectedRelations = Self.projectRelations(
-                relations: snapshot.relations,
+                baseRelations: snapshot.relations(for: sortOrder),
                 resolvedExcerptsByID: resolvedByID,
                 facetSnapshot: snapshot.facetSnapshot,
                 searchText: tableSearchQuery(forListID: listID),
                 facetFilter: settings.excerptFacetFilter(forListID: listID),
-                sortOrder: settings.excerptSortOrder(forListID: listID),
                 includeDistribution: false,
                 normalizeFacetFilter: normalizeFacetFilter,
                 cueContentProvider: { [cueContentStore] cueID in
@@ -952,13 +952,13 @@ extension ExcerptStore {
         includeDistribution: Bool = true,
         normalizeFacetFilter: (CueFacetFilter) -> CueFacetFilter = { $0 }
     ) -> (relations: [ExcerptRelation], distribution: CueFacetDistribution) {
-        Self.projectRelations(
-            relations: residentRelations,
+        let resolvedSortOrder = sortOrder ?? tableSortOrder
+        return Self.projectRelations(
+            baseRelations: residentRelations(for: resolvedSortOrder),
             resolvedExcerptsByID: residentExcerptsByID,
             facetSnapshot: residentFacetSnapshot,
             searchText: searchText,
             facetFilter: facetFilter,
-            sortOrder: sortOrder ?? tableSortOrder,
             includeDistribution: includeDistribution,
             normalizeFacetFilter: normalizeFacetFilter,
             cueContentProvider: { [cueContentStore] cueID in
@@ -968,12 +968,11 @@ extension ExcerptStore {
     }
 
     static func projectRelations(
-        relations: [ExcerptRelation],
+        baseRelations: [ExcerptRelation],
         resolvedExcerptsByID: [Int64: Excerpt],
         facetSnapshot: CueFacetSnapshot?,
         searchText: String,
         facetFilter: CueFacetFilter,
-        sortOrder: ExcerptSortOrder,
         includeDistribution: Bool = true,
         normalizeFacetFilter: (CueFacetFilter) -> CueFacetFilter = { $0 },
         cueContentProvider: (Int64) -> CueContent?
@@ -982,61 +981,72 @@ extension ExcerptStore {
             in: .whitespacesAndNewlines
         )
         let normalizedFilter = normalizeFacetFilter(facetFilter)
-        let matchingExcerptIDs = Set(
-            facetProjection(
-                relations: relations,
-                facetSnapshot: facetSnapshot,
-                using: normalizedFilter
-            ).excerptIDs
-        )
+        if trimmedSearchText.isEmpty, normalizedFilter.isEmpty, !includeDistribution {
+            return (baseRelations, .zero)
+        }
+
+        let matchingCueIDs: Set<Int64>?
+        if normalizedFilter.isEmpty {
+            matchingCueIDs = nil
+        } else if let facetSnapshot {
+            matchingCueIDs = Set(
+                facetSnapshot.filteredCueIDs(
+                    using: normalizedFilter,
+                    limit: facetSnapshot.cueIDs.count
+                ).cueIDs
+            )
+        } else {
+            matchingCueIDs = []
+        }
+
+        let needsSearchMatch = !trimmedSearchText.isEmpty
         var validSearchMatchingCueIDs = Set<Int64>()
-        let filteredRelations = relations.filter { relation in
-            let content = cueContentProvider(relation.cueID)
-            guard let resolved = resolvedExcerptsByID[relation.id] else {
-                return false
-            }
-            let cueText = content?.content ?? resolved.content
-            let matchesSearch = trimmedSearchText.isEmpty
-                || SubtitleSearchQueryMatcher.matches(
-                    cueText,
-                    query: trimmedSearchText
-                )
-            if matchesSearch, resolved.isValid {
-                validSearchMatchingCueIDs.insert(relation.cueID)
-            }
-            guard matchingExcerptIDs.contains(relation.id) else {
-                return false
-            }
-            return matchesSearch
+        if includeDistribution {
+            validSearchMatchingCueIDs.reserveCapacity(baseRelations.count)
         }
-        let sortedRelations: [ExcerptRelation]
-        switch sortOrder {
-        case .earliestDateAdded:
-            sortedRelations = filteredRelations
-        case .latestDateAdded:
-            sortedRelations = filteredRelations.enumerated().sorted { lhs, rhs in
-                if lhs.element.createdAt != rhs.element.createdAt {
-                    return lhs.element.createdAt > rhs.element.createdAt
+
+        let projectedRelations: [ExcerptRelation]
+        if !needsSearchMatch, matchingCueIDs == nil {
+            var missingAnyResolved = false
+            for relation in baseRelations {
+                guard let resolved = resolvedExcerptsByID[relation.id] else {
+                    missingAnyResolved = true
+                    continue
                 }
-                return lhs.offset > rhs.offset
-            }.map(\.element)
-        case .mostCharacters, .fewestCharacters:
-            let widths = filteredRelations.map { relation -> Int in
-                cueContentProvider(relation.cueID)?.characterWidth
-                    ?? resolvedExcerptsByID[relation.id]?.characterWidth
-                    ?? 0
+                if resolved.isValid {
+                    validSearchMatchingCueIDs.insert(relation.cueID)
+                }
             }
-            sortedRelations = filteredRelations.indices.sorted { lhs, rhs in
-                if widths[lhs] != widths[rhs] {
-                    return sortOrder == .mostCharacters
-                        ? widths[lhs] > widths[rhs]
-                        : widths[lhs] < widths[rhs]
+            projectedRelations = missingAnyResolved
+                ? baseRelations.filter { resolvedExcerptsByID[$0.id] != nil }
+                : baseRelations
+        } else {
+            projectedRelations = baseRelations.filter { relation in
+                guard let resolved = resolvedExcerptsByID[relation.id] else {
+                    return false
                 }
-                return lhs < rhs
-            }.map { filteredRelations[$0] }
+                if !includeDistribution,
+                   let matchingCueIDs,
+                   !matchingCueIDs.contains(relation.cueID) {
+                    return false
+                }
+                let matchesSearch = !needsSearchMatch
+                    || SubtitleSearchQueryMatcher.matches(
+                        cueContentProvider(relation.cueID)?.content ?? resolved.content,
+                        query: trimmedSearchText
+                    )
+                if includeDistribution, matchesSearch, resolved.isValid {
+                    validSearchMatchingCueIDs.insert(relation.cueID)
+                }
+                if let matchingCueIDs, !matchingCueIDs.contains(relation.cueID) {
+                    return false
+                }
+                return matchesSearch
+            }
         }
+
         guard includeDistribution else {
-            return (sortedRelations, .zero)
+            return (projectedRelations, .zero)
         }
         let validFacetSnapshot = facetSnapshot?.keeping(
             cueIDs: validSearchMatchingCueIDs
@@ -1045,7 +1055,7 @@ extension ExcerptStore {
             using: normalizedFilter,
             limit: validFacetSnapshot.cueIDs.count
         ).distribution
-        return (sortedRelations, validDistribution)
+        return (projectedRelations, validDistribution)
     }
 
     func applyResidentExcerptTableProjection(

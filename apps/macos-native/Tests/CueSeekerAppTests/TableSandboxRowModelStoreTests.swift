@@ -606,6 +606,95 @@ func tableSandboxRowsSnapshotPrecomputesSelectableCountAndDisplayIndexMapping() 
     #expect(store.snapshot.displayIndex(forRow: 1) == nil)
 }
 
+@MainActor
+@Test
+func tableSandboxRowModelStoreReusesExcerptsAndRemapsUnavailableRowsOnSortOrderSwitch() {
+    let store = TableSandboxRowModelStore()
+    let totalCount = 1_200
+    let unavailableIDs: Set<Int64> = [50, 900]
+    let relations = (1...totalCount).map { value in
+        ExcerptRelation(
+            id: Int64(value),
+            listID: ExcerptListIdentity.defaultListID,
+            cueID: Int64(value),
+            createdAt: "2026-07-21T12:00:00Z"
+        )
+    }
+    var cueContentsByID: [Int64: CueContent] = [:]
+    var resolvedExcerptsByID: [Int64: Excerpt] = [:]
+    cueContentsByID.reserveCapacity(totalCount)
+    resolvedExcerptsByID.reserveCapacity(totalCount)
+    for relation in relations {
+        let isUnavailable = unavailableIDs.contains(relation.id)
+        let text = isUnavailable ? "Unavailable \(relation.id)" : "Cue \(relation.id)"
+        let excerpt = Excerpt(
+            id: relation.id,
+            subtitlePath: "/tmp/CueSeeker/Series/ep-\(relation.id).ass",
+            subtitleFormat: .ass,
+            videoPath: "/tmp/CueSeeker/Series/ep-\(relation.id).mkv",
+            videoName: "ep-\(relation.id).mkv",
+            startMilliseconds: 1_000,
+            endMilliseconds: 2_000,
+            content: text,
+            isValid: !isUnavailable,
+            unavailableReason: isUnavailable ? .videoMissing : nil,
+            createdAt: relation.createdAt
+        )
+        resolvedExcerptsByID[relation.id] = excerpt
+        if !isUnavailable {
+            cueContentsByID[relation.cueID] = residentCueContent(cueID: relation.cueID, content: text)
+        }
+    }
+
+    store.updateResidentExcerptRelations(
+        relations,
+        resolvedExcerptsByID: resolvedExcerptsByID,
+        cueContentProvider: { cueContentsByID[$0] },
+        cueContentRevision: 1
+    )
+    let initialVersion = store.snapshot.version
+    #expect(store.snapshot.totalRowCount == totalCount)
+    #expect(store.snapshot.unavailableRows == [49, 899])
+    #expect(store.snapshot.selectableRowCount == totalCount - 2)
+
+    let reversedRelations = Array(relations.reversed())
+    store.updateResidentExcerptRelations(
+        reversedRelations,
+        resolvedExcerptsByID: resolvedExcerptsByID,
+        cueContentProvider: { cueContentsByID[$0] },
+        cueContentRevision: 1
+    )
+    #expect(store.snapshot.version == initialVersion + 1)
+    #expect(store.snapshot.update == .reload)
+    #expect(store.snapshot.totalRowCount == totalCount)
+    #expect(store.snapshot.row(at: 0)?.id == totalCount)
+    #expect(store.snapshot.row(at: totalCount - 1)?.id == 1)
+    #expect(store.snapshot.excerpt(entryID: totalCount)?.content == "Cue \(totalCount)")
+    #expect(store.snapshot.excerpt(entryID: 50)?.unavailableReason == .videoMissing)
+    #expect(store.snapshot.rowIndex(entryID: 900) == 300)
+    #expect(store.snapshot.rowIndex(entryID: 50) == 1_150)
+    #expect(store.snapshot.unavailableRows == [300, 1_150])
+    #expect(store.snapshot.displayIndex(forRow: 300) == nil)
+    #expect(store.snapshot.displayIndex(forRow: 301) == 301)
+
+    // Reapplying identical relation order and excerpt map produces no redundant snapshot reload.
+    store.updateResidentExcerptRelations(
+        reversedRelations,
+        resolvedExcerptsByID: resolvedExcerptsByID,
+        cueContentProvider: { cueContentsByID[$0] },
+        cueContentRevision: 1
+    )
+    #expect(store.snapshot.version == initialVersion + 1)
+
+    store.removeResidentExcerpts(ids: [50, Int64(totalCount)])
+    #expect(store.snapshot.totalRowCount == totalCount - 2)
+    #expect(store.snapshot.excerpt(entryID: 50) == nil)
+    #expect(store.snapshot.excerpt(entryID: totalCount) == nil)
+    #expect(store.snapshot.rowIndex(entryID: 900) == 299)
+    #expect(store.snapshot.unavailableRows == [299])
+    #expect(store.snapshot.selectableRowCount == totalCount - 3)
+}
+
 private func residentCueContent(cueID: Int64, content: String) -> CueContent {
     CueContent(
         cueID: cueID,

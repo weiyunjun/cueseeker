@@ -69,6 +69,9 @@ final class ExcerptStore: ObservableObject {
     private var cachedPlaybackTableResultExcerptIDs: [Int64]?
     private var cachedValidResultOrdinalByExcerptID: [Int64: Int] = [:]
     private(set) var residentRelations: [ExcerptRelation] = []
+    private var residentLatestDateAddedRelations: [ExcerptRelation] = []
+    private var residentMostCharactersRelations: [ExcerptRelation] = []
+    private var residentFewestCharactersRelations: [ExcerptRelation] = []
     private(set) var residentExcerptsByID: [Int64: Excerpt] = [:]
     private var residentCueIDByExcerptID: [Int64: Int64] = [:]
     private var residentExcerptIDByCueID: [Int64: Int64] = [:]
@@ -493,19 +496,47 @@ final class ExcerptStore: ObservableObject {
         }
         if let cached = residentSnapshotsByListID[listID],
            residentDataRevisionsByListID[listID] == tableDataRevision {
-            residentRelations = cached.relations
-            residentExcerptsByID = Dictionary(
-                uniqueKeysWithValues: cached.resolvedExcerpts.map { ($0.id, $0) }
+            applyResidentSnapshotState(
+                cached,
+                listID: listID,
+                dataRevision: tableDataRevision
             )
-            residentFacetSnapshot = cached.facetSnapshot
-            residentListID = listID
-            residentDataRevision = tableDataRevision
-            syncResidentRelationLookups()
-            rebuildPlaybackTableResultCache()
         } else {
             clearResidentSnapshot()
             clearTableRowsForReload()
         }
+    }
+
+    func residentRelations(for sortOrder: ExcerptSortOrder) -> [ExcerptRelation] {
+        switch sortOrder {
+        case .earliestDateAdded:
+            residentRelations
+        case .latestDateAdded:
+            residentLatestDateAddedRelations
+        case .mostCharacters:
+            residentMostCharactersRelations
+        case .fewestCharacters:
+            residentFewestCharactersRelations
+        }
+    }
+
+    private func applyResidentSnapshotState(
+        _ snapshot: ExcerptResidentSnapshot,
+        listID: Int64,
+        dataRevision: Int
+    ) {
+        residentRelations = snapshot.relations
+        residentLatestDateAddedRelations = snapshot.latestDateAddedRelations
+        residentMostCharactersRelations = snapshot.mostCharactersRelations
+        residentFewestCharactersRelations = snapshot.fewestCharactersRelations
+        residentExcerptsByID = Dictionary(
+            uniqueKeysWithValues: snapshot.resolvedExcerpts.map { ($0.id, $0) }
+        )
+        residentFacetSnapshot = snapshot.facetSnapshot
+        residentListID = listID
+        residentDataRevision = dataRevision
+        syncResidentRelationLookups()
+        rebuildPlaybackTableResultCache()
     }
 
     private func syncResidentRelationLookups() {
@@ -642,15 +673,11 @@ final class ExcerptStore: ObservableObject {
     ) {
         residentSnapshotsByListID[listID] = snapshot
         residentDataRevisionsByListID[listID] = dataRevision
-        residentRelations = snapshot.relations
-        residentExcerptsByID = Dictionary(
-            uniqueKeysWithValues: snapshot.resolvedExcerpts.map { ($0.id, $0) }
+        applyResidentSnapshotState(
+            snapshot,
+            listID: listID,
+            dataRevision: dataRevision
         )
-        residentFacetSnapshot = snapshot.facetSnapshot
-        residentListID = listID
-        residentDataRevision = dataRevision
-        syncResidentRelationLookups()
-        rebuildPlaybackTableResultCache()
     }
 
     func residentFacetProjection(
@@ -684,6 +711,9 @@ final class ExcerptStore: ObservableObject {
 
     func clearResidentSnapshot() {
         residentRelations = []
+        residentLatestDateAddedRelations = []
+        residentMostCharactersRelations = []
+        residentFewestCharactersRelations = []
         residentExcerptsByID = [:]
         residentCueIDByExcerptID = [:]
         residentExcerptIDByCueID = [:]
@@ -709,6 +739,9 @@ final class ExcerptStore: ObservableObject {
             residentRelations.lazy.filter { ids.contains($0.id) }.map(\.cueID)
         )
         residentRelations.removeAll { ids.contains($0.id) }
+        residentLatestDateAddedRelations.removeAll { ids.contains($0.id) }
+        residentMostCharactersRelations.removeAll { ids.contains($0.id) }
+        residentFewestCharactersRelations.removeAll { ids.contains($0.id) }
         for id in ids {
             residentExcerptsByID[id] = nil
         }
@@ -718,10 +751,16 @@ final class ExcerptStore: ObservableObject {
         )
         if let listID = activeListID, let cached = residentSnapshotsByListID[listID] {
             let updatedRelations = cached.relations.filter { !ids.contains($0.id) }
+            let updatedLatest = cached.latestDateAddedRelations.filter { !ids.contains($0.id) }
+            let updatedMost = cached.mostCharactersRelations.filter { !ids.contains($0.id) }
+            let updatedFewest = cached.fewestCharactersRelations.filter { !ids.contains($0.id) }
             let updatedResolved = cached.resolvedExcerpts.filter { !ids.contains($0.id) }
             let updatedFacet = cached.facetSnapshot.removingCueIDs(removedCueIDs)
             residentSnapshotsByListID[listID] = ExcerptResidentSnapshot(
                 relations: updatedRelations,
+                latestDateAddedRelations: updatedLatest,
+                mostCharactersRelations: updatedMost,
+                fewestCharactersRelations: updatedFewest,
                 resolvedExcerpts: updatedResolved,
                 cueContents: cached.cueContents,
                 facetSnapshot: updatedFacet
@@ -807,6 +846,9 @@ final class ExcerptStore: ObservableObject {
             }
             residentSnapshotsByListID[listID] = ExcerptResidentSnapshot(
                 relations: cached.relations,
+                latestDateAddedRelations: cached.latestDateAddedRelations,
+                mostCharactersRelations: cached.mostCharactersRelations,
+                fewestCharactersRelations: cached.fewestCharactersRelations,
                 resolvedExcerpts: updatedResolved,
                 cueContents: updatedContents,
                 facetSnapshot: cached.facetSnapshot.rewritingFolderPaths(steps)
