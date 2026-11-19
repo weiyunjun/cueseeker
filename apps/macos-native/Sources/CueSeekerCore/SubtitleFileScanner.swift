@@ -1,9 +1,20 @@
 import Foundation
 
-public enum SubtitleFileScanningError: Error, Equatable, Sendable {
+public enum SubtitleFileScanningError: LocalizedError, Equatable, Sendable {
     case rootIsNotReadableDirectory(String)
     case enumerationFailed(String)
     case metadataReadFailed(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .rootIsNotReadableDirectory(let path):
+            return "Folder is missing or not readable: \(path)"
+        case .enumerationFailed(let path):
+            return "Failed to list folder contents: \(path)"
+        case .metadataReadFailed(let path):
+            return "Failed to read file metadata: \(path)"
+        }
+    }
 }
 
 public struct SubtitleFileScanner {

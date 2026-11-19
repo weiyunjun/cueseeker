@@ -191,7 +191,7 @@ func removingAQueuedTaskRecordsItAsCancelled() throws {
 
     #expect(store.current.map(\.record.fileName) == ["First.apkg"])
     #expect(store.incomplete.map(\.fileName) == ["Second.apkg"])
-    #expect(store.incomplete.first?.errorMessage == L("task.error.cancelled"))
+    #expect(store.incomplete.first?.displayErrorMessage == L("task.error.cancelled"))
     #expect(store.remainingTaskCount == 1)
 }
 
@@ -257,7 +257,7 @@ func aLaunchClosesOutWhateverThePreviousOneLeftRunning() throws {
     ])
     #expect(
         secondLaunch.incomplete.allSatisfy {
-            $0.errorMessage == L("task.error.interrupted")
+            $0.displayErrorMessage == L("task.error.interrupted")
         }
     )
 }
@@ -349,7 +349,7 @@ func aFailedExportMovesToIncompleteCarryingItsError() async throws {
     #expect(store.completed.isEmpty)
     #expect(store.incomplete.map(\.fileName) == ["First.apkg"])
     #expect(
-        store.incomplete.first?.errorMessage
+        store.incomplete.first?.displayErrorMessage
             == AnkiPackageExportError.ffmpegNotFound.description
     )
 }
@@ -397,7 +397,7 @@ func removingARunningTaskStopsItAndRecordsTheRemoval() async throws {
     await waitUntil { store.current.isEmpty }
 
     #expect(store.incomplete.map(\.fileName) == ["First.apkg"])
-    #expect(store.incomplete.first?.errorMessage == L("task.error.cancelled"))
+    #expect(store.incomplete.first?.displayErrorMessage == L("task.error.cancelled"))
 }
 
 /// Removing the running task must not strand the queue behind it.
@@ -463,7 +463,7 @@ func aRefusedRenameCarriesTheConflictItHit() async throws {
     store.enqueueRename(showFolderRename, oldPaths: ["/Videos/Show"], newPaths: ["/Videos/Show Renamed"])
     await waitUntil { store.current.isEmpty }
 
-    #expect(store.incomplete.first?.errorMessage == L("rename.error.exists", "Show Renamed"))
+    #expect(store.incomplete.first?.displayErrorMessage == L("rename.error.exists", "Show Renamed"))
 }
 
 @MainActor
@@ -502,7 +502,7 @@ func anExportGivesWayToARunningRenameOfItsFiles() async throws {
     await waitUntil { !store.incomplete.isEmpty }
 
     #expect(store.incomplete.map(\.fileName) == ["Show.apkg"])
-    #expect(store.incomplete.first?.errorMessage == L("anki_export.error.rename_running"))
+    #expect(store.incomplete.first?.displayErrorMessage == L("anki_export.error.rename_running"))
     #expect(store.current.map(\.record.kind) == [.renameFolder])
 }
 
@@ -594,7 +594,7 @@ func aRunningIndexOrAddFolderCanBeRemoved() async throws {
     await waitUntil { store.current.isEmpty }
 
     #expect(store.incomplete.map(\.kind) == [.addFolder, .index])
-    #expect(store.incomplete.allSatisfy { $0.errorMessage == L("task.error.cancelled") })
+    #expect(store.incomplete.allSatisfy { $0.displayErrorMessage == L("task.error.cancelled") })
 }
 
 /// A folder removal is one transaction: once it runs it cannot be stopped.
@@ -657,7 +657,7 @@ func relaunchAnswersTheFolderAdditionsItClosedOut() throws {
 
     #expect(unfinished == [URL(fileURLWithPath: "/Videos/Added")])
     #expect(secondLaunch.incomplete.map(\.kind) == [.addFolder])
-    #expect(secondLaunch.incomplete.first?.errorMessage == L("task.error.interrupted"))
+    #expect(secondLaunch.incomplete.first?.displayErrorMessage == L("task.error.interrupted"))
     #expect(secondLaunch.loadPersistedRecords().isEmpty)
 }
 
@@ -1165,7 +1165,7 @@ func ankiExportTracksSucceededAndFailedCountsAcrossRunningCompletedAndIncomplete
     #expect(failedRecord.failedCount == 10)
     #expect(failedRecord.ankiSucceededCount == 0)
     #expect(failedRecord.ankiFailedCount == 10)
-    #expect(failedRecord.errorMessage == L("export.error.all_cards_failed"))
+    #expect(failedRecord.displayErrorMessage == L("export.error.all_cards_failed"))
 
     // Reopening from the database preserves both completed and incomplete counts.
     let reopenedDatabase = try TaskRecordDatabase(path: databaseURL)
@@ -1317,6 +1317,160 @@ func startedAtIsNilWhileQueuedSetWhenRunningAndPreservedInHistory() async throws
     let completedSecond = try #require(store.completed.first(where: { $0.id == secondEntry.id }))
     #expect(completedSecond.startedAt != nil)
 }
+
+@MainActor
+@Test
+func taskErrorsPersistAsPayloadsAndSwitchLanguagesDynamicallyAcrossReload() async throws {
+    defer { AppLocalization.apply(.english) }
+    AppLocalization.apply(.simplifiedChinese)
+
+    let databaseURL = taskQueueTestDatabaseURL()
+    defer { removeTemporaryDatabase(at: databaseURL) }
+    try DatabaseBootstrap.prepare(at: databaseURL)
+    #expect(DatabaseBootstrap.currentSchemaVersion == 70)
+
+    let cases: [(name: String, error: Error, requiredArgs: [String])] = [
+        ("AllFailed.apkg", AnkiPackageExportError.allCardsFailed, []),
+        ("ProcessExit.apkg", AnkiPackageExportError.processFailed("ffmpeg", 2), ["ffmpeg", "2"]),
+        ("RenameConflict", LibraryRenameConflict.destinationExists(name: "Show Renamed"), ["Show Renamed"]),
+        ("LocalMissing", SubtitleFileScanningError.rootIsNotReadableDirectory("/Videos/Missing"), ["/Videos/Missing"]),
+        ("VideoMatch", SubtitleIndexingError.incomplete(
+            path: "/Videos/Show",
+            stage: .videoMatching,
+            cause: .videoMatching(.directoryEnumerationFailed("/Videos/Show"))
+        ), ["/Videos/Show"]),
+        ("WebDAV503", SubtitleIndexingError.incomplete(
+            path: "webdav://nas/Shows",
+            stage: .libraryScan,
+            cause: .webdav(.httpError(statusCode: 503))
+        ), ["503", "webdav://nas/Shows"]),
+        ("SMBAuth", SubtitleIndexingError.incomplete(
+            path: "smb://nas/Shows",
+            stage: .libraryScan,
+            cause: .smb(.authenticationFailed)
+        ), ["SMB", "smb://nas/Shows"]),
+        ("FTPExists", FTPError.targetAlreadyExists, ["FTP"]),
+        ("NFSDenied", NFSError.authenticationFailed, ["NFS"]),
+        ("RemoveFail", LibraryTaskFailure.folderIndexRemovalFailed(SQLiteDatabaseError.executeFailed("disk full")), ["disk full"]),
+    ]
+
+    let store = TaskQueueStore(
+        database: try TaskRecordDatabase(path: databaseURL),
+        runExport: { _, _, url, _ in
+            if url.lastPathComponent == "Hold.apkg" {
+                try await Task.sleep(nanoseconds: .max)
+            }
+            if let match = cases.first(where: { $0.name == url.lastPathComponent }) {
+                throw match.error
+            }
+        },
+        runRename: { _, _ in throw LibraryRenameConflict.destinationExists(name: "Show Renamed") },
+        runIndex: { folders, _ in
+            let target = folders.first?.path ?? ""
+            if let match = cases.first(where: { target.hasSuffix($0.name) }) {
+                throw match.error
+            }
+            return 0
+        },
+        runRemoveFolder: { _ in throw LibraryTaskFailure.folderIndexRemovalFailed(SQLiteDatabaseError.executeFailed("disk full")) }
+    )
+
+    store.enqueueAnkiExport(items: exportItems(1), options: AnkiExportOptions(), destinationURL: URL(fileURLWithPath: "/Exports/AllFailed.apkg"))
+    store.enqueueAnkiExport(items: exportItems(1), options: AnkiExportOptions(), destinationURL: URL(fileURLWithPath: "/Exports/ProcessExit.apkg"))
+    await store.waitUntilIdle()
+    store.enqueueRename(showFolderRename, oldPaths: ["/Videos/Show"], newPaths: ["/Videos/Show Renamed"])
+    await store.waitUntilIdle()
+    for name in ["LocalMissing", "VideoMatch", "WebDAV503", "SMBAuth", "FTPExists", "NFSDenied"] {
+        store.enqueueIndex(folders: [URL(fileURLWithPath: "/Test/\(name)")])
+        await store.waitUntilIdle()
+    }
+    store.enqueueRemoveFolder(showRootFolder)
+    await store.waitUntilIdle()
+
+    // Leave one queued export and one running export to exercise relaunch closeout and cancellation.
+    store.enqueueAnkiExport(items: exportItems(1), options: AnkiExportOptions(), destinationURL: URL(fileURLWithPath: "/Exports/Hold.apkg"))
+    store.enqueueAnkiExport(items: exportItems(1), options: AnkiExportOptions(), destinationURL: URL(fileURLWithPath: "/Exports/Cancelled.apkg"))
+    let queuedID = try #require(store.current.last?.id)
+    store.removeCurrentTask(id: queuedID)
+
+    let reloaded = TaskQueueStore(database: try TaskRecordDatabase(path: databaseURL))
+    reloaded.loadPersistedRecords()
+    #expect(reloaded.incomplete.count == cases.count + 2)
+
+    let holdRecord = try #require(reloaded.incomplete.first { $0.fileName == "Hold.apkg" })
+    let cancelledRecord = try #require(reloaded.incomplete.first { $0.fileName == "Cancelled.apkg" })
+
+    for language in [AppLanguage.english, .simplifiedChinese, .traditionalChinese] {
+        AppLocalization.apply(language)
+        #expect(holdRecord.displayErrorMessage == L("task.error.interrupted"))
+        #expect(cancelledRecord.displayErrorMessage == L("task.error.cancelled"))
+        for item in cases {
+            let record = reloaded.incomplete.first { $0.fileName == item.name || $0.oldPaths.first?.hasSuffix(item.name) == true || ($0.kind == .renameFolder && item.name == "RenameConflict") || ($0.kind == .removeFolder && item.name == "RemoveFail") }
+            let resolved = try #require(record?.displayErrorMessage)
+            #expect(!resolved.hasPrefix("{"))
+            for arg in item.requiredArgs {
+                #expect(resolved.contains(arg), "Missing arg \(arg) in \(language): \(resolved)")
+            }
+        }
+    }
+
+    // Verify outputs actually switch across all three languages for representative records.
+    let renderAcrossLanguages: (TaskRecord) -> [String?] = { record in
+        [AppLanguage.english, .simplifiedChinese, .traditionalChinese].map { lang in
+            AppLocalization.apply(lang)
+            return record.displayErrorMessage
+        }
+    }
+    for target in [holdRecord, cancelledRecord, try #require(reloaded.incomplete.first { $0.fileName == "ProcessExit.apkg" }), try #require(reloaded.incomplete.first { $0.oldPaths.first?.hasSuffix("WebDAV503") == true })] {
+        let rendered = renderAcrossLanguages(target)
+        #expect(Set(rendered.compactMap { $0 }).count == 3)
+    }
+}
+
+@Test
+func legacyAndMalformedTaskErrorPayloadsFallbackSafely() {
+    defer { AppLocalization.apply(.english) }
+    AppLocalization.apply(.simplifiedChinese)
+
+    let deepNested = (0..<5).reduce("base error") { inner, _ in
+        TaskErrorCodec.encoded(key: "status.folder_index_removal_failed", args: [inner])
+    }
+    let fallbackInputs = [
+        "Cancelled by user",
+        "{legacy plain text without json structure}",
+        #"{"cueSeekerTaskError":99,"key":"task.error.cancelled"}"#,
+        #"{"cueSeekerTaskError":1,"key":"task.error.nonexistent_key"}"#,
+        #"{"cueSeekerTaskError":1,"key":"rename.error.exists"}"#,
+        #"{"cueSeekerTaskError":1,"key":"task.error.cancelled","args":["extra"]}"#,
+        #"{"cueSeekerTaskError":1,"key":"task.progress.exported","args":["1","2"]}"#,
+        #"{"cueSeekerTaskError":1,"key":"export.error.process_exit","args":["ffmpeg","not_an_int"]}"#,
+    ]
+    for input in fallbackInputs {
+        #expect(TaskErrorCodec.displayText(for: input) == input)
+    }
+    let renderedDeep = TaskErrorCodec.displayText(for: deepNested)
+    #expect(renderedDeep.contains(#""cueSeekerTaskError":1"#))
+}
+
+@Test
+func taskErrorDiagnosticLogTextUsesReadableEnglishWithoutRawJSON() {
+    defer { AppLocalization.apply(.english) }
+    AppLocalization.apply(.simplifiedChinese)
+
+    let samples: [Error] = [
+        AnkiPackageExportError.processFailed("ffmpeg", 1),
+        SubtitleIndexingError.incomplete(path: "webdav://nas/Shows", stage: .libraryScan, cause: .webdav(.httpError(statusCode: 404))),
+        LibraryTaskFailure.folderIndexRemovalFailed(WebDAVError.authenticationFailed),
+    ]
+    for error in samples {
+        let encoded = TaskErrorCodec.encoded(for: error)
+        let logText = TaskErrorCodec.englishText(for: encoded)
+        #expect(!logText.hasPrefix("{"))
+        #expect(!logText.contains("cueSeekerTaskError"))
+    }
+    #expect(TaskErrorCodec.englishText(for: TaskErrorCodec.encoded(for: AnkiPackageExportError.processFailed("ffmpeg", 1))) == "ffmpeg exited with status 1.")
+}
+
 
 
 

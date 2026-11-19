@@ -404,7 +404,7 @@ final class TaskQueueStore: ObservableObject {
                 .filter { $0.kind == .addFolder && ($0.state == .running || $0.state == .queued) }
                 .compactMap { $0.oldPaths.first.map { URL.fromMediaPath($0) } }
             try database.markUnfinishedTasksIncomplete(
-                message: L("task.error.interrupted")
+                message: TaskErrorCodec.interruptedPayload
             )
             let records = try database.records()
             completed = records.filter { $0.state == .completed }
@@ -643,7 +643,7 @@ final class TaskQueueStore: ObservableObject {
             moveToHistory(
                 id: id,
                 state: .incomplete,
-                errorMessage: L("task.error.cancelled")
+                errorMessage: TaskErrorCodec.cancelledPayload
             )
             return
         }
@@ -830,7 +830,7 @@ final class TaskQueueStore: ObservableObject {
             do {
                 itemCount = try await work()
             } catch {
-                failure = Self.message(for: error)
+                failure = TaskErrorCodec.encoded(for: error)
             }
             self?.finishRunningTask(id: id, failure: failure, itemCount: itemCount)
         }
@@ -840,7 +840,7 @@ final class TaskQueueStore: ObservableObject {
     /// same path a task that failed at once would.
     private func refuse(id: Int64, reason: Error) {
         runningTasks[id] = Task { [weak self] in
-            self?.finishRunningTask(id: id, failure: Self.message(for: reason))
+            self?.finishRunningTask(id: id, failure: TaskErrorCodec.encoded(for: reason))
         }
     }
 
@@ -918,16 +918,17 @@ final class TaskQueueStore: ObservableObject {
             moveToHistory(
                 id: id,
                 state: .incomplete,
-                errorMessage: L("task.error.cancelled")
+                errorMessage: TaskErrorCodec.cancelledPayload
             )
         } else if let failure {
             if isFileStatusTask {
                 lastFileStatusNoticeTaskID = id
             }
+            let logError = TaskErrorCodec.englishText(for: failure)
             AppLogger.shared.error(
                 logCategory,
                 "Task failed",
-                details: "id=\(id) kind=\(kindLabel) target=\"\(targetName)\" elapsed_ms=\(String(format: "%.1f", elapsedMs)) error=\"\(failure)\""
+                details: "id=\(id) kind=\(kindLabel) target=\"\(targetName)\" elapsed_ms=\(String(format: "%.1f", elapsedMs)) error=\"\(logError)\""
             )
             moveToHistory(id: id, state: .incomplete, errorMessage: failure)
         } else {
@@ -1031,34 +1032,5 @@ final class TaskQueueStore: ObservableObject {
                 )
             }
         }
-    }
-
-    private static func message(for error: Error) -> String {
-        if let exportError = error as? AnkiPackageExportError {
-            return exportError.description
-        }
-        if let conflict = error as? LibraryRenameConflict {
-            switch conflict {
-            case .filesChangedSinceIndex:
-                return L("rename.error.files_changed")
-            case .destinationExists(let name):
-                return L("rename.error.exists", name)
-            }
-        }
-        if let renameError = error as? LibraryRenameError {
-            switch renameError {
-            case .renameFailed(let path):
-                return L("rename.error.rename_failed", path)
-            case .databaseUpdateFailed:
-                return L("rename.error.database_failed")
-            }
-        }
-        if let refusal = error as? AnkiExportRefusal {
-            switch refusal {
-            case .renameRunning:
-                return L("anki_export.error.rename_running")
-            }
-        }
-        return error.localizedDescription
     }
 }

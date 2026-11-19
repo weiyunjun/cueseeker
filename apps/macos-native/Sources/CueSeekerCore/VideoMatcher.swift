@@ -1,8 +1,17 @@
 import Foundation
 
-public enum VideoMatchingError: Error, Equatable, Sendable {
+public enum VideoMatchingError: LocalizedError, Equatable, Sendable {
     case directoryEnumerationFailed(String)
     case metadataReadFailed(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .directoryEnumerationFailed(let path):
+            return "Failed to list video folder contents: \(path)"
+        case .metadataReadFailed(let path):
+            return "Failed to read video file metadata: \(path)"
+        }
+    }
 }
 
 public struct VideoMatcher {

@@ -28,6 +28,7 @@ struct TaskPanel: View {
     @State private var viewportSize: CGSize = .zero
 
     var body: some View {
+        let _ = localization.language
         WorkbenchAccessibilityReader { accessibility in
             VStack(spacing: WorkbenchControlMetrics.redesignSpacing4) {
                 headerRow(accessibility: accessibility)
@@ -517,6 +518,7 @@ private struct TaskCurrentCard: View {
     @Environment(\.workbenchAccessibility) private var workbenchAccessibility
 
     var body: some View {
+        let _ = localization.language
         TaskCardContainer(
             isCardMenuOpen: isCardMenuOpen,
             isActionFocused: isActionFocused,
@@ -708,6 +710,7 @@ private struct TaskHistoryCard: View {
     @Environment(\.workbenchAccessibility) private var workbenchAccessibility
 
     var body: some View {
+        let _ = localization.language
         TaskCardContainer(
             isCardMenuOpen: isCardMenuOpen,
             isActionFocused: isActionFocused,
@@ -728,7 +731,7 @@ private struct TaskHistoryCard: View {
                      truncationMode: .middle
                  )
  
-                 if record.state == .incomplete, let errorMessage = record.errorMessage {
+                 if record.state == .incomplete, let errorMessage = record.displayErrorMessage {
                      WorkbenchSelectableText(
                          errorMessage,
                          fontSize: WorkbenchControlMetrics.redesignFontSizeCaption,
@@ -1172,7 +1175,7 @@ struct TaskDetailDialog: View {
                 SettingsRowDivider()
                 FileDetailRow(
                     label: L("task_detail.failure_reason"),
-                    value: record.errorMessage ?? "-",
+                    value: record.displayErrorMessage ?? "-",
                     valueColor: WorkbenchRedesignColors.dangerText
                 )
             }

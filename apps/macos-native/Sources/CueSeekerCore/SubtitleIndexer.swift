@@ -40,8 +40,82 @@ public struct SubtitleIndexingFailure: Equatable, Sendable {
     public let reason: String
 }
 
-public enum SubtitleIndexingError: Error, Equatable, Sendable {
-    case incomplete(path: String, reason: String)
+public enum SubtitleIndexingError: LocalizedError, Equatable, Sendable {
+    public enum Stage: Equatable, Sendable {
+        case libraryScan
+        case videoMatching
+    }
+
+    public enum Cause: Equatable, Sendable {
+        case scanning(SubtitleFileScanningError)
+        case videoMatching(VideoMatchingError)
+        case webdav(WebDAVError)
+        case smb(SMBError)
+        case ftp(FTPError)
+        case nfs(NFSError)
+        case raw(String)
+
+        public init(_ error: Error) {
+            switch error {
+            case let error as SubtitleFileScanningError:
+                self = .scanning(error)
+            case let error as VideoMatchingError:
+                self = .videoMatching(error)
+            case let error as WebDAVError:
+                self = .webdav(error)
+            case let error as SMBError:
+                self = .smb(error)
+            case let error as FTPError:
+                self = .ftp(error)
+            case let error as NFSError:
+                self = .nfs(error)
+            default:
+                if let localized = (error as? LocalizedError)?.errorDescription, !localized.isEmpty {
+                    self = .raw(localized)
+                } else if let dbError = error as? SQLiteDatabaseError {
+                    self = .raw(dbError.description)
+                } else if let bootstrapError = error as? DatabaseBootstrapError {
+                    self = .raw(bootstrapError.description)
+                } else {
+                    self = .raw(error.localizedDescription)
+                }
+            }
+        }
+
+        public var underlyingError: (any Error)? {
+            switch self {
+            case .scanning(let error): error
+            case .videoMatching(let error): error
+            case .webdav(let error): error
+            case .smb(let error): error
+            case .ftp(let error): error
+            case .nfs(let error): error
+            case .raw: nil
+            }
+        }
+
+        public var errorDescription: String {
+            underlyingError?.localizedDescription ?? {
+                if case .raw(let message) = self { return message }
+                return ""
+            }()
+        }
+    }
+
+    case incomplete(path: String, stage: Stage, cause: Cause)
+
+    public var errorDescription: String? {
+        switch self {
+        case let .incomplete(path, stage, cause):
+            let prefix = switch stage {
+            case .libraryScan:
+                "Library scan did not complete"
+            case .videoMatching:
+                "Video matching scan did not complete"
+            }
+            return "\(prefix): \(cause.errorDescription) Index publication was cancelled for \(path)."
+        }
+    }
 }
 
 struct PreparedSubtitleIndexFile: Sendable {
@@ -307,7 +381,8 @@ public struct SubtitleIndexer {
             } catch {
                 throw SubtitleIndexingError.incomplete(
                     path: folder.mediaPath,
-                    reason: "Library scan did not complete: \(error)"
+                    stage: .libraryScan,
+                    cause: .init(error)
                 )
             }
             for remoteFile in remoteFiles {
@@ -337,7 +412,8 @@ public struct SubtitleIndexer {
             } catch {
                 throw SubtitleIndexingError.incomplete(
                     path: folder.mediaPath,
-                    reason: "Library scan did not complete: \(error)"
+                    stage: .libraryScan,
+                    cause: .init(error)
                 )
             }
             result.scannedSubtitleFiles = subtitleFiles.count
@@ -348,7 +424,8 @@ public struct SubtitleIndexer {
             } catch {
                 throw SubtitleIndexingError.incomplete(
                     path: folder.mediaPath,
-                    reason: "Video matching scan did not complete: \(error)"
+                    stage: .videoMatching,
+                    cause: .init(error)
                 )
             }
         }
@@ -883,14 +960,5 @@ public struct SubtitleIndexer {
                     } ?? false
                 } ?? false
         )
-    }
-}
-
-extension SubtitleIndexingError: LocalizedError {
-    public var errorDescription: String? {
-        switch self {
-        case let .incomplete(path, reason):
-            return "\(reason) Index publication was cancelled for \(path)."
-        }
     }
 }

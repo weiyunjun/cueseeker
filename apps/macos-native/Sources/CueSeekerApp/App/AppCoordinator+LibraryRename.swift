@@ -68,7 +68,7 @@ extension AppCoordinator {
             )
         }
         guard let database else {
-            throw LibraryRenameError.databaseUpdateFailed(L("status.database_not_initialized"))
+            throw LibraryTaskFailure.databaseNotInitialized
         }
 
         let renamer = LibraryRenamer(

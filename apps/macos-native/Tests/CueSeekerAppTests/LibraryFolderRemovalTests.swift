@@ -318,7 +318,7 @@ func failedLibraryFolderRemovalPreservesFolderAndPresentationState() async throw
     #expect(app.tasks.current.isEmpty)
     #expect(app.tasks.incomplete.map(\.kind) == [.removeFolder])
     #expect(
-        app.tasks.incomplete.first?.errorMessage?
+        app.tasks.incomplete.first?.displayErrorMessage?
             .contains("Failed to remove folder index") == true
     )
 }

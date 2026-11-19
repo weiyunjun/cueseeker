@@ -19,11 +19,19 @@ private struct IndexRunContext: Sendable {
     let remoteRouter: RemoteMediaRouter
 }
 
-/// Carries an already-worded failure to the task record.
-struct LibraryTaskFailure: LocalizedError {
-    let message: String
+/// Structured task-level failure thrown by library indexing and removal paths.
+enum LibraryTaskFailure: LocalizedError {
+    case databaseNotInitialized
+    case folderIndexRemovalFailed(Error)
 
-    var errorDescription: String? { message }
+    var errorDescription: String? {
+        switch self {
+        case .databaseNotInitialized:
+            return "Database is not initialized"
+        case .folderIndexRemovalFailed(let error):
+            return "Failed to remove folder index: \(AppCoordinator.errorMessage(for: error))"
+        }
+    }
 }
 
 /// Indexes one folder through the four stages. A removed task stops once the
@@ -525,7 +533,7 @@ extension AppCoordinator {
         }
 
         guard indexingDatabase != nil else {
-            throw LibraryTaskFailure(message: L("status.database_not_initialized"))
+            throw LibraryTaskFailure.databaseNotInitialized
         }
 
         let searchMutationToken = search.beginIndexedCueDataMutation()
@@ -577,7 +585,7 @@ extension AppCoordinator {
             indexing.operationNotice = .removalFailed(
                 folderName: IndexingStore.displayName(for: folder)
             )
-            throw LibraryTaskFailure(message: message)
+            throw LibraryTaskFailure.folderIndexRemovalFailed(error)
         }
 
         guard didRemoveIndexedContent else {
@@ -671,7 +679,7 @@ extension AppCoordinator {
         }
 
         guard let context else {
-            throw LibraryTaskFailure(message: L("status.database_not_initialized"))
+            throw LibraryTaskFailure.databaseNotInitialized
         }
 
         var aggregateResult: SubtitleIndexingResult?
@@ -743,7 +751,7 @@ extension AppCoordinator {
                     refreshedAuxiliaryData: refreshedAuxiliaryData,
                     status: .failed(folder, message)
                 )
-                throw LibraryTaskFailure(message: message)
+                throw error
             }
         }
 

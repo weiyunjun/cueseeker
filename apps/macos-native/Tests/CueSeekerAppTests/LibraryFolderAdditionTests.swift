@@ -62,7 +62,7 @@ func aRemovedFolderAdditionLeavesNothingBehind() async throws {
     #expect(app.indexing.removedFolderNotice == nil)
     #expect(app.indexing.folderRemovalStatus == .idle)
     #expect(app.tasks.incomplete.map(\.kind) == [.addFolder])
-    #expect(app.tasks.incomplete.first?.errorMessage == L("task.error.cancelled"))
+    #expect(app.tasks.incomplete.first?.displayErrorMessage == L("task.error.cancelled"))
     #expect(try IndexingDatabase(path: fixture.databaseURL).subtitleFiles().isEmpty)
 }
 
@@ -118,7 +118,7 @@ func anUnfinishedFolderAdditionIsTakenBackAtLaunch() async throws {
     let app = fixture.makeApp()
 
     #expect(app.tasks.incomplete.map(\.kind) == [.addFolder])
-    #expect(app.tasks.incomplete.first?.errorMessage == L("task.error.interrupted"))
+    #expect(app.tasks.incomplete.first?.displayErrorMessage == L("task.error.interrupted"))
     #expect(try database.subtitleFiles().map {
         URL(fileURLWithPath: $0.subtitlePath).lastPathComponent
     } == ["Episode 1.srt"])
