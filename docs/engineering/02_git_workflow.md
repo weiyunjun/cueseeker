@@ -333,16 +333,79 @@ Rules:
   if a user asks the AI to update a human-owned document. In that case, the AI
   may only provide proposed text, review notes, or a suggested change for the
   human owner to apply manually.
-- When the AI proposes edits to a human-owned document, it must present each
-  change on its own: the section it belongs to as plain text, then the before
-  text and the after text each in its own fenced code block that holds only
-  the document's verbatim lines. The section name and the words marking the
-  before and after halves stay outside the blocks, so every block can be
-  copied whole and pasted into the document's search as-is.
+- When the AI proposes edits to a human-owned document after acceptance, it must
+  first evaluate whether product behavior, UI, interaction boundaries, data
+  meaning, or accepted workflows actually changed; if the change is strictly a
+  performance optimization or internal refactor that preserves existing rules,
+  the AI must state explicitly that no `docs/human/` modification is needed and
+  why. When edits are needed, make minimal product-level updates excluding
+  engineering implementation details, and present each change on its own: the
+  target file/section as plain text (or readable link), followed by standalone
+  before/after labels outside code blocks, and verbatim before/after document
+  lines each in its own fenced code block so every block can be copied and
+  searched as-is.
 - Requirement documents under `docs/human/requirements/` record historical
   change requests or implementation requests. Design and planning documents
   under `docs/human/design/` record stabilized product content and expected
   behavior.
+- When drafting a requirement document for `docs/human/requirements/`, the AI
+  must name it `YYYYMMDD-<Category>-<English Title>.md` (`Feature`, `Bug`,
+  `UI`, `Performance`, `Engineering`, `Docs`) and always output two separate
+  fenced code blocks: first a `text` fenced code block containing only the bare
+  filename without directory paths or numbering (never substituting plain
+  headings or inline code), and second a `markdown` fenced code block containing
+  only the concise requirement content (version, related design, requirement
+  description, and acceptance criteria), without engineering rules,
+  implementation plans, code identifiers, or machine-local paths.
+- Session collaboration roles distinguish `Plan` (alignment and requirement
+  drafting), `Execution` (implementation, verification, records, and commits),
+  and `Review` (Code Review, acceptance checks, and post-acceptance design sync):
+  - Unless the user explicitly states otherwise, the default mode after
+    alignment is **`Plan + Review` separated from `Execution`**: when the user
+    asks to output a requirement document, the current session outputs the
+    requirement block(s) and automatically appends ready-to-copy `Execution`
+    session prompt(s), then waits to perform Code Review on the resulting
+    execution commits.
+  - When explicitly requested by the user, switch to full 3-way separation
+    (`Plan`, `Execution`, and `Review` in separate sessions) or 3-in-1
+    (`Plan + Execution + Review` in the current session, outputting no separate
+    `Execution` prompt).
+  - Never force-split a task by default. Whenever the user requests
+    requirement output without explicitly stating whether to keep a single
+    execution or split into serial steps or serial requirements, the AI must
+    briefly confirm the splitting choice first regardless of task size before
+    emitting the final requirement and prompt(s).
+- Every generated `Execution` session prompt must be enclosed in its own `text`
+  fenced code block and include five mandatory items: (1) required reading
+  (`docs/engineering/02_git_workflow.md` Section 11,
+  `docs/engineering/04_architecture_rules.md` Section 2.4 and relevant domain
+  sections, `docs/engineering/06_testing_rules.md`, cited `docs/human/design/`
+  files, and the target `docs/human/requirements/` path); (2) pre-edit `git
+  status` check (commit the user-saved requirement file standalone if
+  untracked/modified, stop immediately and remind the user if missing, and never
+  create/edit/overwrite `docs/human/`); (3) explicit implementation scope and
+  non-overlap boundaries; (4) Occam's Razor and headless testing guardrails
+  (`swift build --package-path apps/macos-native` for intermediate checks,
+  targeted pure-logic `--filter` runs only, no unfiltered `swift test`, no
+  synthetic window harnesses or production test backdoors); and (5) closing
+  requirements (English record in `docs/engineering/records/` passing
+  `scripts/verify_engineering_doc_lang.sh`, single-line ASCII commit citing
+  `(docs/human/requirements/<requirement>.md)`, no `git push` or branch
+  switching/creation, and reporting before/after 7-character Git short hashes,
+  change scale, and build/test results).
+- When serial multi-session execution is chosen, adapt the output explicitly by
+  split shape:
+  - For one shared requirement split into `N` serial steps: output 1 filename
+    block, 1 requirement body block, and `N` numbered `Execution` prompts
+    (`Step 1/N` to `Step N/N`), where Step 1 standalone-commits the requirement
+    file and Steps `2..N` verify the requirement is already committed in Git.
+  - For `N` sequential independent requirements: output each item `1..N` in
+    order with its own filename block, requirement body block, and `Execution`
+    prompt block, where each Step `k` standalone-commits its own requirement `k`.
+  - Each serial prompt `k` must state its prerequisite (prior steps/requirements
+    `1..k-1` committed and reviewed/accepted), strictly forbid implementing work
+    belonging to subsequent steps/requirements `k+1..N`, and summarize the
+    serial execution/review handoff sequence outside the code block.
 - When `docs/human/` conflicts with AI-maintained documentation,
   implementation assumptions, source comments, or code names, the AI must treat
   `docs/human/` as the stronger product/documentation authority, report the

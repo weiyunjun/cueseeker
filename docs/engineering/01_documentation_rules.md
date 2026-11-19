@@ -98,8 +98,19 @@ Rules:
 
 - A new change request must have its own committed requirement document even
   when the requested behavior is already described in `docs/human/design/`.
-- The requirement should cite the relevant design document or section and
-  focus on the requested delta, execution scope, and acceptance criteria.
+- Name requirement documents using `YYYYMMDD-<Category>-<English Title>.md`
+  (choosing `<Category>` from existing conventions such as `Feature`, `Bug`,
+  `UI`, `Performance`, `Engineering`, or `Docs`).
+- The requirement should cite the relevant design document or section, remain
+  concise, and cover only the requested delta, execution scope, and acceptance
+  criteria; never embed engineering rules, implementation plans, code symbols,
+  or machine-local paths inside requirement documents.
+- Design documents under `docs/human/design/` record stabilized post-acceptance
+  product meaning, UI, and interaction rules rather than acting as engineering
+  implementation guides. Pure performance optimizations or internal refactors
+  that preserve all documented behavior require no `docs/human/design/` edits
+  (state that explicitly during post-acceptance review); when updates are
+  needed, propose minimal product-level wording excluding engineering details.
 - Design documents should record project-specific outcomes, decisions,
   constraints, workflows, edge cases, and unresolved ambiguity.
 - Commonplace implementation details with a clear, broadly accepted practice
