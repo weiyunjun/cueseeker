@@ -44,3 +44,20 @@ Unified press-and-drag hover, `Pressed` feedback, clickable-link interaction, an
 - `swift build --package-path apps/macos-native`: passed (`0` errors; zero new warnings across modified lines; pre-existing Swift 6 concurrency, duplicate `-rpath`, and backward trailing-closure warnings outside the diff unchanged).
 - `swift test --package-path apps/macos-native --no-parallel --filter "PlaybackSubtitleFocusLayoutTests|SubtitleTextLayoutTests|PointerHoverPressStateTests"`: `8` tests passed (`PlaybackSubtitleFocusLayoutTests`: `3`, `PointerHoverPressStateTests`: `3`, `SubtitleTextLayoutTests`: `2`), `0` failures in `0.091s`.
 - `bash scripts/verify_engineering_doc_lang.sh docs/engineering/records/20261119-unified-control-and-text-press-drag-hover-and-pointer.md`: verified English documentation compliance prior to commit.
+
+## Follow-up Fix: Keep `...` Press Tracking Alive Across Card Exit and Re-Entry (Baseline `b16bfac`)
+
+Fixed the verified Step 2 regression across the `3` targeted production Swift files (`35` insertions, `15` deletions, net `+20` lines) without touching excluded files or `docs/human/`:
+
+1. **Root Cause**:
+   - `LibraryCoverMoreButton` (`LibraryCoverViews.swift`), `WorkbenchFileCard` (`WorkbenchFileView.swift`), and `TaskCurrentCard` / `TaskHistoryCard` (`TaskPanel.swift`) previously assigned `isPressingMoreButton = pressed` directly inside `WorkbenchIconButton.onPressChange`. Dragging out of the `...` button inside the card flipped SwiftUI `Button` `isPressed` to `false`, clearing `isPressingMoreButton` early so subsequent exit from the outer card unmounted the button (`LibraryCoverMoreButton`) or disabled hit-testing (`WorkbenchFileCard` / `TaskPanel`), preventing `Pressed` recovery and menu opening upon dragging back in.
+
+2. **Fix Applied**:
+   - Updated `onPressChange` in all `4` callsites (`LibraryCoverMoreButton`, `WorkbenchFileCard`, `TaskCurrentCard`, `TaskHistoryCard`) to latch only on press (`if $0 { isPressingMoreButton = true }`).
+   - Attached an on-demand conditional `.background` observer (`if isPressingMoreButton`) listening to `.cueSeekerMousePressEnded` plus `.onDisappear { ... }` cleanup so idle cards hold zero notification subscriptions while keeping pressed `...` buttons mounted and hit-testable until `mouseUp` (after `super.sendEvent` dispatches `action()`) or focus/close interruption settles the press.
+
+### Follow-up Verification
+
+- `swift build --package-path apps/macos-native`: passed (`0` errors in `5.44s`; pre-existing Swift 6 concurrency and linker duplicate-rpath warnings outside the diff unchanged).
+- `swift test --package-path apps/macos-native --no-parallel --filter "PointerHoverPressStateTests|PlaybackSubtitleFocusLayoutTests|SubtitleTextLayoutTests"`: `8` tests passed (`PointerHoverPressStateTests`: `3`, `PlaybackSubtitleFocusLayoutTests`: `3`, `SubtitleTextLayoutTests`: `2`), `0` failures in `0.173s`.
+- `bash scripts/verify_engineering_doc_lang.sh docs/engineering/records/20261119-unified-control-and-text-press-drag-hover-and-pointer.md`: verified English documentation compliance prior to commit.

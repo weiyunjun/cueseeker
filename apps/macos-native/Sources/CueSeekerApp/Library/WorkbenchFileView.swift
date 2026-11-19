@@ -1190,9 +1190,7 @@ private struct WorkbenchFileCard: View {
                             ? Color.clear
                             : WorkbenchRedesignColors.rowSelected,
                         pressedBackground: WorkbenchRedesignColors.rowActionBgPressed,
-                        onPressChange: { pressed in
-                            isPressingMoreButton = pressed
-                        },
+                        onPressChange: { if $0 { isPressingMoreButton = true } },
                         action: {
                             let frame = buttonProxy.frame(in: .named(WorkbenchFileView.fileCardCoordinateSpaceName))
                             onOpenButtonMenu(frame)
@@ -1305,6 +1303,14 @@ private struct WorkbenchFileCard: View {
             style: .continuous
         ))
         .onPointerHover { isHovered = $0 }
+        .background {
+            if isPressingMoreButton {
+                Color.clear.onReceive(NotificationCenter.default.publisher(for: .cueSeekerMousePressEnded)) { _ in
+                    isPressingMoreButton = false
+                }
+            }
+        }
+        .onDisappear { isPressingMoreButton = false }
     }
 }
 

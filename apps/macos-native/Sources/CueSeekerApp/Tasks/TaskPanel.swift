@@ -550,9 +550,7 @@ private struct TaskCurrentCard: View {
                         ? Color.clear
                         : WorkbenchRedesignColors.rowSelected,
                     pressedBackground: WorkbenchRedesignColors.rowActionBgPressed,
-                    onPressChange: { pressed in
-                        isPressingMoreButton = pressed
-                    },
+                    onPressChange: { if $0 { isPressingMoreButton = true } },
                     action: {
                         let frame = buttonProxy.frame(in: .named(TaskPanel.taskCardCoordinateSpaceName))
                         onOpenButtonMenu(frame)
@@ -576,6 +574,14 @@ private struct TaskCurrentCard: View {
             .allowsHitTesting(isHovered || isCardMenuOpen || isActionFocused || isPressingMoreButton)
             .padding(.top, WorkbenchControlMetrics.redesignCardTrailingIconButtonTopOffset)
         }
+        .background {
+            if isPressingMoreButton {
+                Color.clear.onReceive(NotificationCenter.default.publisher(for: .cueSeekerMousePressEnded)) { _ in
+                    isPressingMoreButton = false
+                }
+            }
+        }
+        .onDisappear { isPressingMoreButton = false }
     }
 }
 
@@ -761,9 +767,7 @@ private struct TaskHistoryCard: View {
                         ? Color.clear
                         : WorkbenchRedesignColors.rowSelected,
                     pressedBackground: WorkbenchRedesignColors.rowActionBgPressed,
-                    onPressChange: { pressed in
-                        isPressingMoreButton = pressed
-                    },
+                    onPressChange: { if $0 { isPressingMoreButton = true } },
                     action: {
                         let frame = buttonProxy.frame(in: .named(TaskPanel.taskCardCoordinateSpaceName))
                         onOpenButtonMenu(frame)
@@ -787,6 +791,14 @@ private struct TaskHistoryCard: View {
             .allowsHitTesting(isHovered || isCardMenuOpen || isActionFocused || isPressingMoreButton)
             .padding(.top, WorkbenchControlMetrics.redesignCardTrailingIconButtonTopOffset)
          }
+         .background {
+             if isPressingMoreButton {
+                 Color.clear.onReceive(NotificationCenter.default.publisher(for: .cueSeekerMousePressEnded)) { _ in
+                     isPressingMoreButton = false
+                 }
+             }
+         }
+         .onDisappear { isPressingMoreButton = false }
      }
  
      private var subtitleText: String {

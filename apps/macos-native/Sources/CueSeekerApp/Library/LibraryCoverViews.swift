@@ -59,9 +59,7 @@ struct LibraryCoverMoreButton: View {
                         isButtonHovered = hovered
                         onHoverChange(hovered && isVisible)
                     },
-                    onPressChange: { pressed in
-                        isPressingMoreButton = pressed
-                    },
+                    onPressChange: { if $0 { isPressingMoreButton = true } },
                     action: {
                         didOpenFromButton = !isOpen
                         action()
@@ -99,10 +97,14 @@ struct LibraryCoverMoreButton: View {
                 didOpenFromButton = false
             }
         }
-        .onDisappear {
-            isButtonHovered = false
-            isPressingMoreButton = false
+        .background {
+            if isPressingMoreButton {
+                Color.clear.onReceive(NotificationCenter.default.publisher(for: .cueSeekerMousePressEnded)) { _ in
+                    isPressingMoreButton = false
+                }
+            }
         }
+        .onDisappear { isButtonHovered = false; isPressingMoreButton = false }
     }
 }
 
