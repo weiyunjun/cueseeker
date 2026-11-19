@@ -564,6 +564,11 @@ extension SubtitleTableView.Coordinator {
                         event.locationInWindow
                     ) ?? false
                 },
+                isPointerOnAnchorControl: { [weak self] event in
+                    self?.isWindowPointInsideRowActionAnchor(
+                        event.locationInWindow
+                    ) ?? false
+                },
                 notePointer: { [weak self] event in
                     self?.noteMenuPointer(
                         windowPoint: event.locationInWindow
@@ -614,6 +619,22 @@ extension SubtitleTableView.Coordinator {
             ),
             submenuFrame: submenuHost.frame
         )
+    }
+
+    func isWindowPointInsideRowActionAnchor(_ windowPoint: CGPoint) -> Bool {
+        guard isMenuOpen,
+              !isSelectionMode,
+              !isCoveredByHigherLayer,
+              !isPointOccluded(windowPoint),
+              case .rowActionButton(let row, _) = activeMenuAnchor,
+              let documentView,
+              let buttonRect = rowActionButtonFrameInDocument(for: row)
+        else {
+            return false
+        }
+        let point = documentView.convert(windowPoint, from: nil)
+        return currentTableBodyVisibleRect.contains(point)
+            && buttonRect.contains(point)
     }
 
     func isWindowPointInsideOpenMenu(_ windowPoint: CGPoint) -> Bool {

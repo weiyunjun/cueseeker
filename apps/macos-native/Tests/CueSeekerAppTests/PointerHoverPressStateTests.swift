@@ -146,6 +146,10 @@ struct PointerHoverPressStateTests {
     @Test
     @MainActor
     func submenuSafeAreaExitDefersSettleUntilAfterSessionSync() async {
+        PointerHoverScrollState.shared.clearSuppressionForOverlayClose(recalculate: false)
+        defer {
+            PointerHoverScrollState.shared.clearSuppressionForOverlayClose(recalculate: false)
+        }
         let highlight = MenuHighlightModel()
         highlight.open(selectablePositions: [0, 1, 2])
         let submenu = MenuSubmenuState<TestSubmenu>()

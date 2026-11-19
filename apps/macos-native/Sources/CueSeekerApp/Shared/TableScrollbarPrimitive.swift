@@ -387,8 +387,12 @@ class TableScrollbarOverlayView: NSView {
         for name in [
             NSApplication.didBecomeActiveNotification,
             NSWindow.didBecomeKeyNotification,
+            NSApplication.didResignActiveNotification,
+            NSWindow.didResignKeyNotification,
+            NSWindow.willCloseNotification,
             .cueSeekerScrollDebounceSettled,
             .cueSeekerHoverSuppressed,
+            .cueSeekerMousePressEnded,
         ] {
             let token = center.addObserver(
                 forName: name,
@@ -410,6 +414,16 @@ class TableScrollbarOverlayView: NSView {
         focusObserverTokens.removeAll()
     }
 
+    private var hasExternalActivePress: Bool {
+        guard draggingAxis == nil else {
+            return false
+        }
+        if (NSEvent.pressedMouseButtons & 0b111) != 0 {
+            return true
+        }
+        return window.map { PointerHoverSession.hasActivePress(in: $0) } ?? false
+    }
+
     private func handleFocusNotification(_ notification: Notification) {
         if notification.name == .cueSeekerHoverSuppressed {
             let clearsFrozenHover =
@@ -419,21 +433,57 @@ class TableScrollbarOverlayView: NSView {
             }
             return
         }
-        guard let window else {
+        if let window,
+           let notificationWindow = notification.object as? NSWindow,
+           notificationWindow !== window
+        {
             return
         }
-        if let notificationWindow = notification.object as? NSWindow,
-           notificationWindow !== window {
+        if notification.name == .cueSeekerMousePressEnded {
+            let clearsHover = (notification.userInfo?["clearsHover"] as? Bool) == true
+            if clearsHover {
+                cancelActiveDrag()
+                hoveredAxis = nil
+            } else if draggingAxis != nil {
+                cancelActiveDrag()
+            }
             return
         }
+        if notification.name == NSApplication.didResignActiveNotification
+            || notification.name == NSWindow.didResignKeyNotification
+            || notification.name == NSWindow.willCloseNotification
+        {
+            if draggingAxis != nil {
+                cancelActiveDrag()
+                hoveredAxis = nil
+            }
+            return
+        }
+        recomputeHoveredAxis(checkingWindowPressSession: true)
+    }
+
+    private func recomputeHoveredAxis(
+        atWindowPoint explicitWindowPoint: CGPoint? = nil,
+        checkingWindowPressSession: Bool
+    ) {
         guard draggingAxis == nil, !isInteractionFrozen else {
+            return
+        }
+        guard let window else {
+            hoveredAxis = nil
+            return
+        }
+        let hasActivePress = (NSEvent.pressedMouseButtons & 0b111) != 0
+            || (checkingWindowPressSession && PointerHoverSession.hasActivePress(in: window))
+        guard !hasActivePress else {
+            hoveredAxis = nil
             return
         }
         let isPointerOverWindow = NSWindow.windowNumber(
             at: NSEvent.mouseLocation,
             belowWindowWithWindowNumber: 0
         ) == window.windowNumber
-        let windowPoint = window.mouseLocationOutsideOfEventStream
+        let windowPoint = explicitWindowPoint ?? window.mouseLocationOutsideOfEventStream
         guard !AppCursorVisibility.isCursorHidden,
               !PointerHoverScrollState.shared.isHoverSuppressed,
               isPointerOverWindow,
@@ -493,9 +543,14 @@ class TableScrollbarOverlayView: NSView {
     override func mouseMoved(with event: NSEvent) {
         super.mouseMoved(with: event)
         guard window != nil,
+              draggingAxis == nil,
               !isInteractionFrozen,
               !PointerHoverScrollState.shared.isHoverSuppressed
         else {
+            return
+        }
+        guard !hasExternalActivePress else {
+            hoveredAxis = nil
             return
         }
         if isPointOccluded(atWindowPoint: event.locationInWindow) {
@@ -517,7 +572,11 @@ class TableScrollbarOverlayView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
-        guard !isPointOccluded(atWindowPoint: event.locationInWindow) else { return }
+        guard !isPointOccluded(atWindowPoint: event.locationInWindow),
+              (NSEvent.pressedMouseButtons & ~1) == 0
+        else {
+            return
+        }
         let point = convert(event.locationInWindow, from: nil)
         guard let axis = axis(at: point),
               let geometry = geometry(),
@@ -540,10 +599,28 @@ class TableScrollbarOverlayView: NSView {
         ))
     }
 
+    override func rightMouseDown(with event: NSEvent) {
+        if !isInteractionFrozen, draggingAxis == nil {
+            hoveredAxis = nil
+        }
+        super.rightMouseDown(with: event)
+    }
+
+    override func otherMouseDown(with event: NSEvent) {
+        if !isInteractionFrozen, draggingAxis == nil {
+            hoveredAxis = nil
+        }
+        super.otherMouseDown(with: event)
+    }
+
     override func mouseDragged(with event: NSEvent) {
         guard let draggingAxis,
               let geometry = geometry()
         else {
+            if !isInteractionFrozen {
+                hoveredAxis = nil
+            }
+            super.mouseDragged(with: event)
             return
         }
         let point = convert(event.locationInWindow, from: nil)
@@ -587,7 +664,10 @@ class TableScrollbarOverlayView: NSView {
             positionFraction: lastDragPositionFraction
         ))
         self.draggingAxis = nil
-        hoveredAxis = axis(at: convert(event.locationInWindow, from: nil))
+        recomputeHoveredAxis(
+            atWindowPoint: event.locationInWindow,
+            checkingWindowPressSession: false
+        )
         super.mouseUp(with: event)
     }
 

@@ -21,7 +21,9 @@ enum SubtitleTableActiveTextDragState {
         if active {
             let wasActive = activeCoordinator === coordinator
             activeCoordinator = coordinator
-            if !wasActive, let window = coordinator.documentView?.window {
+            if !wasActive,
+               let window = coordinator.documentView?.window ?? coordinator.headerView?.window
+            {
                 AppPointerShape.pointerMoved(
                     in: window,
                     at: coordinator.pendingTextInteraction?.latestWindowPoint
@@ -357,6 +359,7 @@ struct SubtitleTableView: NSViewRepresentable {
                 if !isEnabled {
                     WorkbenchStaticTextSelectionCoordinator.shared.cancelExternalSelection(for: self)
                     cancelPendingTextInteraction()
+                    headerView?.endActivePress(clearsHover: true)
                     updateHoveredColumnID(nil)
                     updateHoveredCueTextRow(nil)
                     updateHoveredCueStateRow(nil)
@@ -477,6 +480,7 @@ struct SubtitleTableView: NSViewRepresentable {
                 }
                 if interfaceLayerContext.isFrozen {
                     cancelPendingTextInteraction()
+                    headerView?.endActivePress(clearsHover: false)
                     hideCueStateTip()
                 } else {
                     reevaluateHoverFromCurrentPointer()
@@ -506,21 +510,19 @@ struct SubtitleTableView: NSViewRepresentable {
         var lastHeaderHorizontalOffset: CGFloat?
         var isScrollbarDragging = false
 
-        enum PendingDirectTextAction {
-            case none
-            case play(row: Int)
-        }
-
         enum PendingRowSelectionTarget {
             case rowCheckbox(row: Int)
+            case rowIndexBlank(row: Int)
+            case cueStateIndicator(row: Int)
             case rowActionButton(row: Int)
+            case cueTextLink(row: Int)
             case selectionModeRow(row: Int, isShiftPressed: Bool)
+            case openMenuRowActionAnchor(row: Int)
         }
 
         struct PendingTextInteraction {
             let startPoint: CGPoint
             let anchor: SubtitleTableTextPosition?
-            let directAction: PendingDirectTextAction
             var initialRange: (start: SubtitleTableTextPosition, end: SubtitleTableTextPosition)? = nil
             var didDrag = false
             var selectionHasBegun = false
@@ -529,6 +531,16 @@ struct SubtitleTableView: NSViewRepresentable {
 
         var pendingTextInteraction: PendingTextInteraction? {
             didSet {
+                let wasActive = oldValue?.didDrag == true && oldValue?.selectionHasBegun == true
+                let isActive = pendingTextInteraction?.didDrag == true
+                    && pendingTextInteraction?.selectionHasBegun == true
+                if !wasActive && isActive {
+                    clearHover()
+                    headerView?.clearHoverState()
+                    PointerHoverSession.markTextSelectionActivated(
+                        in: documentView?.window ?? headerView?.window
+                    )
+                }
                 SubtitleTableActiveTextDragState.update(for: self)
             }
         }
@@ -633,6 +645,12 @@ struct SubtitleTableView: NSViewRepresentable {
                 self,
                 selector: #selector(hoverDidSuppress),
                 name: .cueSeekerHoverSuppressed,
+                object: nil
+            )
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(mousePressDidEnd),
+                name: .cueSeekerMousePressEnded,
                 object: nil
             )
         }
@@ -930,6 +948,8 @@ struct SubtitleTableView: NSViewRepresentable {
                 clearTextSelection()
             }
             if selectionModeChanged {
+                cancelPendingTextInteraction()
+                headerView?.endActivePress(clearsHover: true)
                 updateHoveredRow(nil)
                 updateHoveredColumnID(nil)
                 updateHoveredCueTextRow(nil)

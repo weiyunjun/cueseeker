@@ -23,6 +23,7 @@ struct PlaybackCollagePreviewPane: View {
                 segments: store.segments,
                 isInteractionEnabled: !layerContext.isFrozen && !isEmpty,
                 interfaceLayers: interfaceLayers,
+                layerContext: layerContext,
                 onJumpToCue: onJumpToCue
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -46,6 +47,7 @@ struct PlaybackCollagePreviewImageScrollView: NSViewRepresentable {
     let segments: [PlaybackCollagePreviewSegment]
     let isInteractionEnabled: Bool
     var interfaceLayers: InterfaceLayerRegistry? = nil
+    var layerContext = InterfaceLayerContext(layer: .playbackOverlay)
     let onJumpToCue: (Int) -> Void
 
     func makeNSView(context: Context) -> PlaybackCollagePreviewScrollContainerView {
@@ -64,6 +66,7 @@ struct PlaybackCollagePreviewImageScrollView: NSViewRepresentable {
     private func configure(_ view: PlaybackCollagePreviewScrollContainerView) {
         view.isInteractionEnabled = isInteractionEnabled
         view.interfaceLayers = interfaceLayers
+        view.layerContext = layerContext
         view.onJumpToCue = onJumpToCue
         view.updateImage(image, segments: segments)
     }
@@ -88,6 +91,7 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
     /// only ends it until the pointer moves again.
     private(set) var hoveredSegmentIndex: Int?
     private var pressedSegmentIndex: Int?
+    private weak var activePressWindow: NSWindow?
     private var lastPointerWindowPoint: CGPoint?
     /// The strip under the pointer, growing or grown.
     private var hoveredStrip: PlaybackCollagePreviewStrip?
@@ -96,9 +100,13 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
     nonisolated(unsafe) private var pointerMonitor: Any?
 
     weak var interfaceLayers: InterfaceLayerRegistry?
+    var layerContext = InterfaceLayerContext(layer: .playbackOverlay)
     var isInteractionEnabled = true {
         didSet {
             scrollbarView.isInteractionFrozen = !isInteractionEnabled
+            if !isInteractionEnabled {
+                pressedSegmentIndex = nil
+            }
         }
     }
     var onJumpToCue: (Int) -> Void = { _ in }
@@ -167,16 +175,66 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
             name: .cueSeekerHoverSuppressed,
             object: nil
         )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(mousePressDidEnd(_:)),
+            name: .cueSeekerMousePressEnded,
+            object: nil
+        )
+        for name in [
+            NSApplication.didResignActiveNotification,
+            NSWindow.didResignKeyNotification,
+            NSWindow.willCloseNotification,
+        ] {
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(windowOrAppDidResign(_:)),
+                name: name,
+                object: nil
+            )
+        }
     }
 
     @objc private func hoverDidSuppress(_ notification: Notification) {
         let clearsFrozenHover =
             (notification.userInfo?["clearsFrozenHover"] as? Bool) == true
-        let isFrozen = interfaceLayers?.isFrozen(.playbackOverlay) ?? !isInteractionEnabled
+        let isFrozen = interfaceLayers?.isFrozen(layerContext.layer) ?? !isInteractionEnabled
         guard clearsFrozenHover || !isFrozen else {
             return
         }
         setHoveredSegment(nil)
+    }
+
+    @objc private func mousePressDidEnd(_ notification: Notification) {
+        if let notificationWindow = notification.object as? NSWindow,
+           let window,
+           notificationWindow !== window
+        {
+            return
+        }
+        let clearsHover = (notification.userInfo?["clearsHover"] as? Bool) == true
+        pressedSegmentIndex = nil
+        activePressWindow = nil
+        if clearsHover, isInteractionEnabled {
+            setHoveredSegment(nil)
+        }
+    }
+
+    @objc private func windowOrAppDidResign(_ notification: Notification) {
+        if let notificationWindow = notification.object as? NSWindow,
+           let window,
+           notificationWindow !== window
+        {
+            return
+        }
+        guard pressedSegmentIndex != nil else {
+            return
+        }
+        pressedSegmentIndex = nil
+        activePressWindow = nil
+        if isInteractionEnabled {
+            setHoveredSegment(nil)
+        }
     }
 
     @available(*, unavailable)
@@ -207,12 +265,7 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
 
     override func mouseExited(with event: NSEvent) {
         super.mouseExited(with: event)
-        if let window,
-           window.windowNumber > 0,
-           NSWindow.windowNumber(
-               at: NSEvent.mouseLocation,
-               belowWindowWithWindowNumber: 0
-           ) != window.windowNumber {
+        if let window, !isPointerOverWindow(window) {
             if isInteractionEnabled {
                 setHoveredSegment(nil)
             }
@@ -228,6 +281,17 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
         super.viewDidMoveToWindow()
         if window == nil {
             removePointerMonitor()
+            if pressedSegmentIndex != nil {
+                let oldWindow = activePressWindow
+                pressedSegmentIndex = nil
+                activePressWindow = nil
+                if let oldWindow {
+                    PointerHoverSession.endPressIfNeeded(in: oldWindow, clearsHover: true)
+                }
+                if isInteractionEnabled {
+                    setHoveredSegment(nil)
+                }
+            }
         } else {
             installPointerMonitorIfNeeded()
         }
@@ -282,11 +346,63 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
         retire(strip)
     }
 
+    private func isPointOccluded(_ windowPoint: CGPoint) -> Bool {
+        guard let layers = interfaceLayers ?? (window as? CueSeekerWindow)?.interfaceLayers else {
+            return false
+        }
+        return layers.isPointOccluded(
+            windowPoint,
+            on: layerContext.layer,
+            sublayer: layerContext.sublayer
+        )
+    }
+
+    private func isPointerOverWindow(_ window: NSWindow) -> Bool {
+        window.windowNumber <= 0
+            || NSWindow.windowNumber(
+                at: NSEvent.mouseLocation,
+                belowWindowWithWindowNumber: 0
+            ) == window.windowNumber
+    }
+
     /// A real pointer movement, from the window's event: the hover goes to
     /// the strip under the pointer, or away when there is none.
     func pointerMoved(toWindowPoint windowPoint: CGPoint) {
         lastPointerWindowPoint = windowPoint
         guard isInteractionEnabled else {
+            return
+        }
+        guard let window else {
+            setHoveredSegment(nil)
+            return
+        }
+        if (NSEvent.pressedMouseButtons & ~1) != 0
+            || PointerHoverSession.pressState(in: window)?.blocksAllHover == true
+        {
+            pressedSegmentIndex = nil
+            activePressWindow = nil
+            setHoveredSegment(nil)
+            return
+        }
+        let isAccessible = !isPointOccluded(windowPoint) && isPointerOverWindow(window)
+        if let pressedSegmentIndex {
+            guard isAccessible,
+                  segmentIndex(atWindowPoint: windowPoint) == pressedSegmentIndex
+            else {
+                setHoveredSegment(nil)
+                return
+            }
+            setHoveredSegment(pressedSegmentIndex)
+            return
+        }
+        if (NSEvent.pressedMouseButtons & 0b111) != 0
+            || PointerHoverSession.hasActivePress(in: window)
+        {
+            setHoveredSegment(nil)
+            return
+        }
+        guard isAccessible else {
+            setHoveredSegment(nil)
             return
         }
         setHoveredSegment(segmentIndex(atWindowPoint: windowPoint))
@@ -304,18 +420,37 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
     func release(atWindowPoint windowPoint: CGPoint) {
         let pressed = pressedSegmentIndex
         pressedSegmentIndex = nil
-        guard isInteractionEnabled,
-              let index = segmentIndex(atWindowPoint: windowPoint),
-              index == pressed
-        else {
+        guard isInteractionEnabled else {
             return
         }
-        if !PointerHoverScrollState.shared.isHoverSuppressed
-            && !AppCursorVisibility.isCursorHidden
-        {
-            setHoveredSegment(index)
+        guard let window else {
+            setHoveredSegment(nil)
+            return
         }
-        onJumpToCue(segments[index].firstCueOrdinal)
+        let isAccessible = !isPointOccluded(windowPoint) && isPointerOverWindow(window)
+        let canEvaluateHover = isAccessible
+            && !PointerHoverScrollState.shared.isHoverSuppressed
+            && !AppCursorVisibility.isCursorHidden
+            && (NSEvent.pressedMouseButtons & 0b111) == 0
+        let hitIndex = (
+            isAccessible
+                && scrollbarView.hitTest(convert(windowPoint, from: nil)) == nil
+        ) ? segmentIndex(atWindowPoint: windowPoint) : nil
+
+        if let hitIndex, hitIndex == pressed {
+            if canEvaluateHover {
+                setHoveredSegment(hitIndex)
+            }
+            onJumpToCue(segments[hitIndex].firstCueOrdinal)
+            return
+        }
+        if canEvaluateHover,
+           scrollbarView.hitTest(convert(windowPoint, from: nil)) == nil
+        {
+            setHoveredSegment(hitIndex)
+        } else {
+            setHoveredSegment(nil)
+        }
     }
 
     private func installPointerMonitorIfNeeded() {
@@ -328,19 +463,43 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
         // never reach — and a synthesized move drives it too. A click that
         // lands on a strip is the preview's and goes no further.
         pointerMonitor = NSEvent.addLocalMonitorForEvents(
-            matching: [.mouseMoved, .leftMouseDragged, .leftMouseDown, .leftMouseUp]
+            matching: [
+                .mouseMoved,
+                .leftMouseDragged,
+                .leftMouseDown,
+                .leftMouseUp,
+                .rightMouseDown,
+                .otherMouseDown,
+            ]
         ) { [weak self] event in
             var consumed = false
             MainActor.assumeIsolated {
-                guard let self,
-                      let window = self.window,
-                      event.window === window
-                else {
+                guard let self, let window = self.window else {
+                    return
+                }
+                if event.window !== window {
+                    if event.type == .leftMouseUp, self.pressedSegmentIndex != nil {
+                        self.pressedSegmentIndex = nil
+                        self.activePressWindow = nil
+                        if self.isInteractionEnabled {
+                            self.setHoveredSegment(nil)
+                        }
+                        if (NSEvent.pressedMouseButtons & 0b111) == 0 {
+                            PointerHoverSession.endPressIfNeeded(in: window, clearsHover: false)
+                            PointerHoverScrollState.shared.syncAfterMouseButtonReleased(
+                                atScreenLocation: NSEvent.mouseLocation
+                            )
+                        }
+                    } else if event.type == .leftMouseDragged, self.pressedSegmentIndex != nil {
+                        let windowPoint = window.convertPoint(fromScreen: NSEvent.mouseLocation)
+                        self.pointerMoved(toWindowPoint: windowPoint)
+                    }
                     return
                 }
                 consumed = self.handlePointerEvent(
                     type: event.type,
-                    atWindowPoint: event.locationInWindow
+                    atWindowPoint: event.locationInWindow,
+                    in: window
                 )
             }
             return consumed ? nil : event
@@ -355,15 +514,15 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
            notificationWindow !== window {
             return
         }
-        let isPointerOverWindow = NSWindow.windowNumber(
-            at: NSEvent.mouseLocation,
-            belowWindowWithWindowNumber: 0
-        ) == window.windowNumber
+        let isOverWindow = isPointerOverWindow(window)
         guard isInteractionEnabled,
               !AppCursorVisibility.isCursorHidden,
               !PointerHoverScrollState.shared.isHoverSuppressed,
-              isPointerOverWindow
+              isOverWindow
         else {
+            if isInteractionEnabled, !isOverWindow {
+                setHoveredSegment(nil)
+            }
             return
         }
         pointerMoved(toWindowPoint: window.mouseLocationOutsideOfEventStream)
@@ -372,24 +531,58 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
     /// Returns whether the event was the preview's to keep.
     private func handlePointerEvent(
         type: NSEvent.EventType,
-        atWindowPoint point: CGPoint
+        atWindowPoint point: CGPoint,
+        in window: NSWindow
     ) -> Bool {
         switch type {
         case .leftMouseDown:
-            guard isInteractionEnabled,
+            guard isInteractionEnabled, !isPointOccluded(point) else {
+                return false
+            }
+            guard (NSEvent.pressedMouseButtons & ~1) == 0,
                   scrollbarView.hitTest(convert(point, from: nil)) == nil,
                   segmentIndex(atWindowPoint: point) != nil
             else {
+                setHoveredSegment(nil)
                 return false
             }
             press(atWindowPoint: point)
-            return NSApp.isActive && window?.isKeyWindow == true
+            let shouldConsume = NSApp.isActive && window.isKeyWindow
+            if shouldConsume {
+                WorkbenchStaticTextSelectionCoordinator.shared.clearSelection()
+                activePressWindow = window
+                PointerHoverSession.beginPress(in: window, atWindowPoint: point, buttonMask: 1)
+            }
+            return shouldConsume
         case .leftMouseUp:
             guard pressedSegmentIndex != nil else {
                 return false
             }
             release(atWindowPoint: point)
+            activePressWindow = nil
+            if (NSEvent.pressedMouseButtons & 0b111) == 0 {
+                PointerHoverSession.endPressIfNeeded(in: window, clearsHover: false)
+                PointerHoverScrollState.shared.syncAfterMouseButtonReleased(
+                    atScreenLocation: NSEvent.mouseLocation
+                )
+            }
             return true
+        case .rightMouseDown, .otherMouseDown:
+            if isInteractionEnabled {
+                pressedSegmentIndex = nil
+                activePressWindow = nil
+                setHoveredSegment(nil)
+            }
+            return false
+        case .leftMouseDragged:
+            if pressedSegmentIndex == nil {
+                if isInteractionEnabled {
+                    setHoveredSegment(nil)
+                }
+                return false
+            }
+            pointerMoved(toWindowPoint: point)
+            return false
         default:
             guard !PointerHoverScrollState.shared.isHoverSuppressed else {
                 return false

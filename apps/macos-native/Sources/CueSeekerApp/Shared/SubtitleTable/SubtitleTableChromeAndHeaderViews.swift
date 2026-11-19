@@ -264,6 +264,11 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
     private var lastHeaderLayout: SubtitleTableColumnLayout?
 
     private var hoverTracking: NSTrackingArea?
+    private var hasActiveIndexCheckboxPress = false
+    private var isSelectModeHeaderPressed = false
+    var hasActivePress: Bool {
+        hasActiveIndexCheckboxPress || isSelectModeHeaderPressed
+    }
     private var isHeaderHovered = false {
         didSet {
             guard isHeaderHovered != oldValue else { return }
@@ -351,17 +356,43 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
             super.mouseDown(with: event)
             return
         }
+        isSelectModeHeaderPressed = true
+        updateHoverState(windowLocation: event.locationInWindow)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard isSelectModeHeaderPressed else {
+            super.mouseDragged(with: event)
+            return
+        }
+        updateHoverState(windowLocation: event.locationInWindow)
     }
 
     override func mouseUp(with event: NSEvent) {
-        guard coordinator?.acceptsSelectModeHeaderClick == true else {
+        guard isSelectModeHeaderPressed else {
             super.mouseUp(with: event)
             return
         }
-        guard bounds.contains(convert(event.locationInWindow, from: nil)) else {
-            return
+        isSelectModeHeaderPressed = false
+        let localPoint = convert(event.locationInWindow, from: nil)
+        let isInside = bounds.contains(localPoint)
+            && coordinator?.isPointOccluded(event.locationInWindow) != true
+        if coordinator?.acceptsSelectModeHeaderClick == true, isInside {
+            coordinator?.toggleAllRowSelection()
         }
-        coordinator?.toggleAllRowSelection()
+        refreshHoverFromWindow()
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        clearHoverState()
+        coordinator?.clearHover()
+        super.rightMouseDown(with: event)
+    }
+
+    override func otherMouseDown(with event: NSEvent) {
+        clearHoverState()
+        coordinator?.clearHover()
+        super.otherMouseDown(with: event)
     }
 
     override func mouseEntered(with event: NSEvent) {
@@ -409,6 +440,42 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
         isIndexHeaderHovered = false
     }
 
+    func endActivePress(clearsHover: Bool) {
+        let hadPress = hasActiveIndexCheckboxPress || isSelectModeHeaderPressed
+        hasActiveIndexCheckboxPress = false
+        isSelectModeHeaderPressed = false
+        guard hadPress || clearsHover else {
+            return
+        }
+        if clearsHover, coordinator?.isPointerFrozen != true {
+            isHeaderHovered = false
+            isIndexHeaderHovered = false
+        }
+        refreshIndexHeaderHost()
+    }
+
+    private func handleIndexCheckboxPressChange(_ isPressed: Bool) {
+        if isPressed {
+            hasActiveIndexCheckboxPress = true
+            if coordinator?.isPointerFrozen != true,
+               coordinator?.isCoveredByHigherLayer != true,
+               !PointerHoverScrollState.shared.isHoverBlocked,
+               (NSEvent.pressedMouseButtons & ~1) == 0
+            {
+                isHeaderHovered = true
+                isIndexHeaderHovered = true
+            }
+            return
+        }
+        guard hasActiveIndexCheckboxPress, (NSEvent.pressedMouseButtons & 1) != 0 else {
+            return
+        }
+        if coordinator?.isPointerFrozen != true {
+            isHeaderHovered = false
+            isIndexHeaderHovered = false
+        }
+    }
+
     func refreshHoverFromWindow() {
         guard !AppCursorVisibility.isCursorHidden,
               !PointerHoverScrollState.shared.isHoverSuppressed,
@@ -440,6 +507,28 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
         if coordinator?.isPointerFrozen == true {
             return
         }
+        let pressedButtonsMask = Int(NSEvent.pressedMouseButtons) & 0b111
+        let hasWindowPress = window.map { PointerHoverSession.hasActivePress(in: $0) } ?? false
+        let blocksAllHover = (pressedButtonsMask & ~1) != 0
+            || (window.flatMap { PointerHoverSession.pressState(in: $0)?.blocksAllHover } == true)
+        if blocksAllHover || SubtitleTableActiveTextDragState.isDraggingSelection {
+            isHeaderHovered = false
+            isIndexHeaderHovered = false
+            return
+        }
+        if !hasActivePress {
+            if pressedButtonsMask != 0
+                || hasWindowPress
+                || coordinator?.pendingRowSelectionTarget != nil
+            {
+                isHeaderHovered = false
+                isIndexHeaderHovered = false
+                return
+            }
+            if coordinator?.pendingTextInteraction != nil {
+                return
+            }
+        }
         if windowLocation == nil {
             guard !PointerHoverScrollState.shared.isHoverSuppressed else {
                 return
@@ -464,9 +553,15 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
         }
         let localLoc = convert(mouseLoc, from: nil)
         let isInside = bounds.contains(localLoc)
-        isHeaderHovered = isInside
         let layout = currentHeaderLayout()
-        isIndexHeaderHovered = isInside && layout.indexRect.contains(localLoc)
+        if hasActiveIndexCheckboxPress {
+            let isInsideCheckbox = isInside && layout.indexRect.contains(localLoc)
+            isHeaderHovered = isInsideCheckbox
+            isIndexHeaderHovered = isInsideCheckbox
+        } else {
+            isHeaderHovered = isInside
+            isIndexHeaderHovered = isInside && layout.indexRect.contains(localLoc)
+        }
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -572,10 +667,16 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
 
     func refreshHeaderFramesForHorizontalScroll() {
         let layout = currentHeaderLayout()
-        if showsSelectionHeaderCheckbox {
+        if hasActiveIndexCheckboxPress {
             indexHeaderHost?.frame = layout.indexRect
             indexHeaderHost?.isHidden = false
+            indexHeaderHost?.alphaValue = showsSelectionHeaderCheckbox ? 1 : 0
+        } else if showsSelectionHeaderCheckbox {
+            indexHeaderHost?.frame = layout.indexRect
+            indexHeaderHost?.alphaValue = 1
+            indexHeaderHost?.isHidden = false
         } else {
+            indexHeaderHost?.alphaValue = 1
             indexHeaderHost?.isHidden = true
         }
         needsDisplay = true
@@ -674,9 +775,14 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
 
     private func refreshIndexHeaderHost(layout: SubtitleTableColumnLayout? = nil) {
         let currentLayout = layout ?? currentHeaderLayout()
-        if showsSelectionHeaderCheckbox {
+        if hasActiveIndexCheckboxPress {
+            indexHeaderHost?.frame = currentLayout.indexRect
+            indexHeaderHost?.isHidden = false
+            indexHeaderHost?.alphaValue = showsSelectionHeaderCheckbox ? 1 : 0
+        } else if showsSelectionHeaderCheckbox {
             updateSelectionHeaderHost(frame: currentLayout.indexRect)
         } else {
+            indexHeaderHost?.alphaValue = 1
             indexHeaderHost?.isHidden = true
         }
         needsDisplay = true
@@ -688,6 +794,9 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
             state: coordinator.selection.headerState,
             isEnabled: coordinator.canToggleSelectionForRendering(),
             isFocused: coordinator.isHeaderCheckboxAccessibilityFocused,
+            onPressChange: { [weak self] isPressed in
+                self?.handleIndexCheckboxPressChange(isPressed)
+            },
             action: { [weak self] in
                 self?.coordinator?.toggleAllRowSelection()
             }
@@ -703,6 +812,7 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
             host.coordinator = coordinator
             host.rootView = anyView
             host.frame = frame
+            host.alphaValue = 1
             host.isHidden = false
         } else {
             let host = SubtitleTablePageChromeHostingView(rootView: anyView)
@@ -712,6 +822,7 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
             addSubview(host)
             indexHeaderHost = host
             host.frame = frame
+            host.alphaValue = 1
             host.isHidden = false
         }
     }
@@ -789,12 +900,15 @@ final class SubtitleVirtualTableDocumentView: NSView, PointerShapeProviding {
     }
 
     override func mouseDown(with event: NSEvent) {
+        let wasMenuOpen = coordinator?.isMenuOpen == true
         if coordinator?.handleMouseDown(
             windowPoint: event.locationInWindow,
             isShiftPressed: event.modifierFlags.contains(.shift),
             clickCount: event.clickCount
         ) == true {
-            claimTableFirstResponder(self, coordinator: coordinator)
+            if !wasMenuOpen {
+                claimTableFirstResponder(self, coordinator: coordinator)
+            }
             return
         }
         super.mouseDown(with: event)
@@ -819,6 +933,14 @@ final class SubtitleVirtualTableDocumentView: NSView, PointerShapeProviding {
             return
         }
         super.rightMouseDown(with: event)
+    }
+
+    override func otherMouseDown(with event: NSEvent) {
+        if coordinator?.isPointerFrozen != true {
+            coordinator?.clearHover()
+            coordinator?.headerView?.clearHoverState()
+        }
+        super.otherMouseDown(with: event)
     }
 
     @IBAction func copy(_ sender: Any?) {
