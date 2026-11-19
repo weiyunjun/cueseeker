@@ -9,6 +9,9 @@ extension Notification.Name {
     static let cueSeekerHoverSuppressed = Notification.Name(
         "CueSeekerHoverSuppressed"
     )
+    static let cueSeekerMousePressEnded = Notification.Name(
+        "CueSeekerMousePressEnded"
+    )
 }
 
 /// Coordinates the 300ms scroll-end debounce, hover suppression, and wake
@@ -34,6 +37,9 @@ final class PointerHoverScrollState {
         for name in [
             NSApplication.didBecomeActiveNotification,
             NSWindow.didBecomeKeyNotification,
+            NSApplication.didResignActiveNotification,
+            NSWindow.didResignKeyNotification,
+            NSWindow.willCloseNotification,
         ] {
             let token = center.addObserver(
                 forName: name,
@@ -42,6 +48,16 @@ final class PointerHoverScrollState {
             ) { notification in
                 MainActor.assumeIsolated {
                     let window = notification.object as? NSWindow
+                    if name == NSApplication.didResignActiveNotification
+                        || name == NSWindow.didResignKeyNotification
+                        || name == NSWindow.willCloseNotification
+                    {
+                        PointerHoverSession.endPressIfNeeded(
+                            in: name == NSApplication.didResignActiveNotification ? nil : window,
+                            clearsHover: true
+                        )
+                        return
+                    }
                     PointerHoverSession.syncWindowFocusChanged(in: window)
                     if NSApp?.isActive == true {
                         AppPointerShape.reevaluate()
@@ -282,11 +298,13 @@ extension View {
     func onPointerHoverSession(
         showsHand: Bool = false,
         ignoresLayerFreeze: Bool = false,
+        isTooltip: Bool = false,
         _ action: @escaping (PointerHoverSession, Bool) -> Void
     ) -> some View {
         modifier(PointerHoverModifier(
             showsHand: showsHand,
             ignoresLayerFreeze: ignoresLayerFreeze,
+            isTooltip: isTooltip,
             onSessionHover: action
         ))
     }
@@ -395,6 +413,38 @@ struct PointerHoverGate: Equatable {
     }
 }
 
+/// Pure press-drag hover policy for one window while at least one mouse button is held down.
+struct PointerHoverPressState: Equatable {
+    var pressedButtonsMask: Int
+    var blocksAllHover: Bool
+    var originSessionIDs: Set<ObjectIdentifier>
+    var hasActivatedTextSelection = false
+    var suppressesCardHandShape = false
+    var hasEditableTextPress = false
+
+    func allowsHover(for sessionID: ObjectIdentifier, isTooltip: Bool, isFrozen: Bool) -> Bool {
+        if isFrozen { return true }
+        if isTooltip || blocksAllHover { return false }
+        return originSessionIDs.contains(sessionID)
+    }
+
+    mutating func updatePressedButtonsMask(_ mask: Int) {
+        pressedButtonsMask = mask
+        if (mask & ~1) != 0 {
+            blocksAllHover = true
+            originSessionIDs.removeAll()
+            suppressesCardHandShape = false
+            hasEditableTextPress = false
+        }
+    }
+
+    mutating func handleSessionHoverEvaluation(sessionID: ObjectIdentifier, isInside: Bool) {
+        if hasActivatedTextSelection, !isInside {
+            originSessionIDs.remove(sessionID)
+        }
+    }
+}
+
 @MainActor
 final class PointerHoverSession: ObservableObject {
     private enum ProbeSample: Equatable {
@@ -407,8 +457,186 @@ final class PointerHoverSession: ObservableObject {
         weak var value: PointerHoverSession?
     }
 
+    private struct WindowPressContext {
+        weak var window: NSWindow?
+        var state: PointerHoverPressState
+        weak var pointerShapeTargetView: NSView?
+    }
+
     private static var registeredSessions: [ObjectIdentifier: WeakBox] = [:]
     private static var activeHoverSessions: [ObjectIdentifier: WeakBox] = [:]
+    private static var windowPressContexts: [ObjectIdentifier: WindowPressContext] = [:]
+
+    static func hasActivePress(in window: NSWindow? = nil) -> Bool {
+        if let window { return windowPressContexts[ObjectIdentifier(window)] != nil }
+        return !windowPressContexts.isEmpty
+    }
+
+    static func pressState(in window: NSWindow) -> PointerHoverPressState? {
+        windowPressContexts[ObjectIdentifier(window)]?.state
+    }
+
+    static func pressedPointerShapeTarget(in window: NSWindow) -> NSView? {
+        windowPressContexts[ObjectIdentifier(window)]?.pointerShapeTargetView
+    }
+
+    static func shouldOverrideHandCardsDuringPress(in window: NSWindow) -> Bool {
+        guard let state = windowPressContexts[ObjectIdentifier(window)]?.state else { return false }
+        return state.suppressesCardHandShape || state.blocksAllHover || state.hasEditableTextPress
+    }
+
+    static func hasActivePressedHandHover(in window: NSWindow) -> Bool {
+        guard let state = windowPressContexts[ObjectIdentifier(window)]?.state, !state.blocksAllHover else {
+            return false
+        }
+        return registeredSessions.values.contains { box in
+            guard let session = box.value,
+                  session.showsHand,
+                  session.probeView?.window === window,
+                  state.originSessionIDs.contains(ObjectIdentifier(session))
+            else { return false }
+            return session.hasActiveHover
+        }
+    }
+
+    static func beginPress(in window: NSWindow, atWindowPoint windowPoint: CGPoint, buttonMask: Int) {
+        let key = ObjectIdentifier(window)
+        let resolvedMask = buttonMask != 0 ? buttonMask : 1
+        if windowPressContexts[key] != nil {
+            updateExistingPressMask(key: key, window: window, windowPoint: windowPoint, resolvedMask: resolvedMask)
+            return
+        }
+        registeredSessions = registeredSessions.filter { $0.value.value != nil }
+        let blocksAllHover = (resolvedMask & ~1) != 0
+        var originIDs: Set<ObjectIdentifier> = []
+        var nonLocationCount = 0
+        if !blocksAllHover {
+            for box in registeredSessions.values {
+                guard let session = box.value,
+                      session.probeView?.window === window,
+                      !session.isFrozen,
+                      !session.isTooltip,
+                      session.hasVisibleOpacity,
+                      !session.isWindowPointOccluded(windowPoint),
+                      session.probeLocalPointIfInside(windowPoint) != nil
+                else { continue }
+                originIDs.insert(ObjectIdentifier(session))
+                if !session.tracksLocation { nonLocationCount += 1 }
+            }
+        }
+        let targetView = blocksAllHover ? nil : AppPointerShape.pointerShapeTarget(in: window, atWindowPoint: windowPoint)
+        let state = PointerHoverPressState(
+            pressedButtonsMask: resolvedMask,
+            blocksAllHover: blocksAllHover,
+            originSessionIDs: originIDs,
+            suppressesCardHandShape: nonLocationCount > 1 && targetView == nil,
+            hasEditableTextPress: !blocksAllHover && AppPointerShape.isEditableTextTarget(targetView)
+        )
+        windowPressContexts[key] = WindowPressContext(window: window, state: state, pointerShapeTargetView: targetView)
+        syncSessionsDuringPress(in: window, atWindowPoint: windowPoint, clearsAllNonFrozen: blocksAllHover)
+    }
+
+    static func handleWindowMouseDragged(in window: NSWindow, at windowPoint: CGPoint, buttonMask: Int) {
+        let key = ObjectIdentifier(window)
+        let resolvedMask = buttonMask != 0 ? buttonMask : 1
+        if windowPressContexts[key] != nil {
+            let cleared = updateExistingPressMask(
+                key: key,
+                window: window,
+                windowPoint: windowPoint,
+                resolvedMask: resolvedMask
+            )
+            syncSessionsDuringPress(in: window, atWindowPoint: windowPoint, clearsAllNonFrozen: cleared)
+            return
+        }
+        let fallbackState = PointerHoverPressState(
+            pressedButtonsMask: resolvedMask,
+            blocksAllHover: (resolvedMask & ~1) != 0,
+            originSessionIDs: []
+        )
+        windowPressContexts[key] = WindowPressContext(window: window, state: fallbackState, pointerShapeTargetView: nil)
+        if let cueWindow = window as? CueSeekerWindow, !AppPointerShape.manages(cueWindow) {
+            cueWindow.lockCursorRectsForPressIfNeeded()
+        }
+        syncSessionsDuringPress(in: window, atWindowPoint: windowPoint, clearsAllNonFrozen: true)
+    }
+
+    @discardableResult
+    private static func updateExistingPressMask(
+        key: ObjectIdentifier,
+        window: NSWindow,
+        windowPoint: CGPoint,
+        resolvedMask: Int
+    ) -> Bool {
+        guard var context = windowPressContexts[key], context.state.pressedButtonsMask != resolvedMask else {
+            return false
+        }
+        let wasBlocked = context.state.blocksAllHover
+        context.state.updatePressedButtonsMask(resolvedMask)
+        if context.state.blocksAllHover { context.pointerShapeTargetView = nil }
+        windowPressContexts[key] = context
+        return !wasBlocked && context.state.blocksAllHover
+    }
+
+    static func markTextSelectionActivated(in window: NSWindow?) {
+        guard let window else { return }
+        let key = ObjectIdentifier(window)
+        guard var context = windowPressContexts[key], !context.state.hasActivatedTextSelection else { return }
+        context.state.hasActivatedTextSelection = true
+        windowPressContexts[key] = context
+        syncSessionsDuringPress(in: window, atWindowPoint: window.mouseLocationOutsideOfEventStream)
+    }
+
+    static func endPressIfNeeded(in window: NSWindow? = nil, clearsHover: Bool) {
+        if let window {
+            guard windowPressContexts.removeValue(forKey: ObjectIdentifier(window)) != nil else { return }
+            finishPress(in: window, clearsHover: clearsHover)
+            return
+        }
+        guard !windowPressContexts.isEmpty else { return }
+        let entries = Array(windowPressContexts.values)
+        windowPressContexts.removeAll()
+        for entry in entries {
+            if let activeWindow = entry.window {
+                finishPress(in: activeWindow, clearsHover: clearsHover)
+            } else {
+                NotificationCenter.default.post(name: .cueSeekerMousePressEnded, object: nil, userInfo: ["clearsHover": clearsHover])
+            }
+        }
+    }
+
+    private static func finishPress(in window: NSWindow, clearsHover: Bool) {
+        NotificationCenter.default.post(name: .cueSeekerMousePressEnded, object: window, userInfo: ["clearsHover": clearsHover])
+        (window as? CueSeekerWindow)?.endPressCursorRectsLockIfNeeded()
+        guard clearsHover else { return }
+        registeredSessions = registeredSessions.filter { $0.value.value != nil }
+        for box in registeredSessions.values {
+            guard let session = box.value, session.probeView?.window === window, !session.isFrozen, session.hasActiveHover else {
+                continue
+            }
+            session.clearHoverForInterfaceSwitch()
+        }
+        CardHighlightModel.syncAllForPointerStateChange()
+        PlaybackSubtitleFocusReelDocumentView.clearActiveTextDrag(in: window)
+        if AppPointerShape.manages(window) { AppPointerShape.reset() }
+    }
+
+    private static func syncSessionsDuringPress(
+        in window: NSWindow,
+        atWindowPoint windowPoint: CGPoint?,
+        clearsAllNonFrozen: Bool = false
+    ) {
+        registeredSessions = registeredSessions.filter { $0.value.value != nil }
+        let originIDs = windowPressContexts[ObjectIdentifier(window)]?.state.originSessionIDs ?? []
+        for box in registeredSessions.values {
+            guard let session = box.value, !session.isFrozen, !session.isTooltip, session.probeView?.window === window else {
+                continue
+            }
+            if originIDs.contains(ObjectIdentifier(session)) || session.hasActiveHover || clearsAllNonFrozen {
+                session.handleStateChanged(atWindowPoint: windowPoint)
+            }
+        }
+    }
 
     static func syncActiveHoverWindowRectsIfNeeded() {
         guard !activeHoverSessions.isEmpty else { return }
@@ -512,6 +740,7 @@ final class PointerHoverSession: ObservableObject {
     var ignoresLayerFreeze = false
     var tracksLocation = false
     var showsHand = false
+    var isTooltip = false
     var action: ((Bool) -> Void)?
     var locationAction: ((CGPoint?) -> Void)?
     var windowHitRect: (() -> CGRect?)?
@@ -679,36 +908,73 @@ final class PointerHoverSession: ObservableObject {
         handleStateChanged()
     }
 
-    func report(_ value: PointerHoverValue, atWindowPoint windowPoint: CGPoint? = nil) {
-        if !tracksLocation,
-           !isFrozen,
-           probeView?.window != nil,
-           (NSEvent.pressedMouseButtons & 0b11) != 0
-        {
-            return
+    private var hasVisibleOpacity: Bool {
+        guard let probeView else { return false }
+        var view: NSView? = probeView
+        while let current = view {
+            if current.isHidden || current.alphaValue <= 0.001 { return false }
+            view = current.superview
         }
+        var layer = probeView.layer
+        while let current = layer {
+            if current.isHidden || current.opacity <= 0.001 { return false }
+            layer = current.superlayer
+        }
+        return true
+    }
+
+    private func resolvePressFilteredValue(candidate value: PointerHoverValue, windowPoint: CGPoint?) -> PointerHoverValue? {
+        guard let window = probeView?.window,
+              var context = Self.windowPressContexts[ObjectIdentifier(window)]
+        else { return value }
+        if isTooltip { return isFrozen ? value : nil }
+        guard context.state.allowsHover(for: ObjectIdentifier(self), isTooltip: false, isFrozen: isFrozen) else {
+            return .outside
+        }
+        if value.isHovered, isWindowPointOccluded(windowPoint) { return .outside }
+        context.state.handleSessionHoverEvaluation(sessionID: ObjectIdentifier(self), isInside: value.isHovered)
+        Self.windowPressContexts[ObjectIdentifier(window)] = context
+        return value
+    }
+
+    private func deliverEvaluatedHover(
+        _ value: PointerHoverValue,
+        isFrozen: Bool,
+        isScrolling: Bool,
+        isCursorHidden: Bool,
+        isSuppressedByKeyboard: Bool
+    ) {
+        let delivered = gate.report(
+            value,
+            isFrozen: isFrozen,
+            isScrolling: isScrolling,
+            isCursorHidden: isCursorHidden,
+            isSuppressedByKeyboard: isSuppressedByKeyboard
+        )
+        syncActiveHoverTracking()
+        if let delivered { emitDelivery(delivered) }
+    }
+
+    func report(_ value: PointerHoverValue, atWindowPoint windowPoint: CGPoint? = nil) {
+        let resolvedPoint = windowPoint ?? probeView?.window?.mouseLocationOutsideOfEventStream
+        guard let pressFiltered = resolvePressFilteredValue(candidate: value, windowPoint: resolvedPoint) else { return }
         let effectiveValue: PointerHoverValue =
-            value.isHovered && !isWindowPointOccluded(windowPoint) ? value : .outside
+            pressFiltered.isHovered && !isWindowPointOccluded(resolvedPoint) ? pressFiltered : .outside
         if !tracksLocation, !effectiveValue.isHovered, let probe = probeView as? PointerHoverProbeView {
             probe.setAssumesMouseInside(false)
         }
         let scrollState = PointerHoverScrollState.shared
         let isCursorHidden = AppCursorVisibility.isCursorHidden
         if !tracksLocation, !isFrozen, !scrollState.isSuppressedByKeyboardOrController {
-            let followsPointer = !scrollState.isScrolling && !isCursorHidden
-            syncPointerHandShape(effectiveValue.isHovered, followsPointer: followsPointer)
+            syncPointerHandShape(effectiveValue.isHovered, followsPointer: !scrollState.isScrolling && !isCursorHidden)
         }
-        let delivered = gate.report(
+        deliverEvaluatedHover(
             effectiveValue,
             isFrozen: isFrozen,
             isScrolling: scrollState.isScrolling,
             isCursorHidden: isCursorHidden,
             isSuppressedByKeyboard: scrollState.isSuppressedByKeyboardOrController
         )
-        syncActiveHoverTracking()
-        if let delivered {
-            emitDelivery(delivered)
-        }
     }
 
     func handleWindowMouseMoved(locationInWindow: CGPoint) {
@@ -723,36 +989,27 @@ final class PointerHoverSession: ObservableObject {
     }
 
     func handleStateChanged(atWindowPoint explicitWindowPoint: CGPoint? = nil) {
+        if isTooltip, !isFrozen, let window = probeView?.window, Self.hasActivePress(in: window) { return }
         let scrollState = PointerHoverScrollState.shared
         let isCursorHidden = AppCursorVisibility.isCursorHidden
         if !isFrozen,
            !scrollState.isScrolling,
            !isCursorHidden,
            !scrollState.isSuppressedByKeyboardOrController {
-            let sample = currentPointerSampleInView(atWindowPoint: explicitWindowPoint)
+            let windowPoint = explicitWindowPoint ?? probeView?.window?.mouseLocationOutsideOfEventStream
+            let sample = currentPointerSampleInView(atWindowPoint: windowPoint)
             if sample != .unavailable {
-                let nextValue: PointerHoverValue = switch sample {
-                case .inside(let localPoint):
-                    tracksLocation ? .located(localPoint) : .hovered
-                case .outside, .unavailable:
-                    .outside
+                let rawValue: PointerHoverValue = switch sample {
+                case .inside(let localPoint): tracksLocation ? .located(localPoint) : .hovered
+                case .outside, .unavailable: .outside
                 }
+                guard let nextValue = resolvePressFilteredValue(candidate: rawValue, windowPoint: windowPoint) else { return }
                 if nextValue != .outside || !tracksLocation || gate.hasActiveHover {
                     if !tracksLocation {
                         (probeView as? PointerHoverProbeView)?.setAssumesMouseInside(nextValue.isHovered)
                         syncPointerHandShape(nextValue.isHovered, followsPointer: true)
                     }
-                    let delivered = gate.report(
-                        nextValue,
-                        isFrozen: false,
-                        isScrolling: false,
-                        isCursorHidden: false,
-                        isSuppressedByKeyboard: false
-                    )
-                    syncActiveHoverTracking()
-                    if let delivered {
-                        emitDelivery(delivered)
-                    }
+                    deliverEvaluatedHover(nextValue, isFrozen: false, isScrolling: false, isCursorHidden: false, isSuppressedByKeyboard: false)
                     return
                 }
             }
@@ -972,6 +1229,7 @@ private struct PointerHoverModifier: ViewModifier {
     var tracksLocation = false
     var showsHand = false
     var ignoresLayerFreeze = false
+    var isTooltip = false
     var onSessionHover: ((PointerHoverSession, Bool) -> Void)? = nil
     var onLocation: ((CGPoint?) -> Void)? = nil
     @Environment(\.interfaceLayers) private var interfaceLayers
@@ -992,6 +1250,7 @@ private struct PointerHoverModifier: ViewModifier {
     private func syncSessionConfiguration() {
         session.tracksLocation = tracksLocation
         session.showsHand = showsHand
+        session.isTooltip = isTooltip
         session.ignoresLayerFreeze = !tracksLocation && ignoresLayerFreeze
         session.registry = interfaceLayers
         session.layer = layerContext.layer

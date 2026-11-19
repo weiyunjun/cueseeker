@@ -21,6 +21,7 @@ struct WorkbenchSelectableText: View {
     var showsUnderline: Bool = false
     var allowsMenuModalInteraction: Bool = false
     var onTap: (() -> Void)? = nil
+    var tapContainsWindowPoint: ((CGPoint) -> Bool)? = nil
     var truncationTooltipScenarioID: String? = nil
     var truncationTooltipSurface: TooltipSurface = .main
 
@@ -43,6 +44,7 @@ struct WorkbenchSelectableText: View {
         showsUnderline: Bool = false,
         allowsMenuModalInteraction: Bool = false,
         onTap: (() -> Void)? = nil,
+        tapContainsWindowPoint: ((CGPoint) -> Bool)? = nil,
         truncationTooltipScenarioID: String? = nil,
         truncationTooltipSurface: TooltipSurface = .main
     ) {
@@ -61,6 +63,7 @@ struct WorkbenchSelectableText: View {
         self.showsUnderline = showsUnderline
         self.allowsMenuModalInteraction = allowsMenuModalInteraction
         self.onTap = onTap
+        self.tapContainsWindowPoint = tapContainsWindowPoint
         self.truncationTooltipScenarioID = truncationTooltipScenarioID
         self.truncationTooltipSurface = truncationTooltipSurface
     }
@@ -134,6 +137,7 @@ struct WorkbenchSelectableText: View {
                     showsUnderline: showsUnderline,
                     allowsMenuModalInteraction: allowsMenuModalInteraction,
                     onTap: onTap,
+                    tapContainsWindowPoint: tapContainsWindowPoint,
                     truncationTooltipScenarioID: truncationTooltipScenarioID,
                     truncationTooltipSurface: truncationTooltipSurface,
                     interfaceLayerContext: interfaceLayerContext,
@@ -293,6 +297,7 @@ private struct WorkbenchSelectableTextRepresentable: NSViewRepresentable {
     let showsUnderline: Bool
     let allowsMenuModalInteraction: Bool
     let onTap: (() -> Void)?
+    let tapContainsWindowPoint: ((CGPoint) -> Bool)?
     let truncationTooltipScenarioID: String?
     let truncationTooltipSurface: TooltipSurface
     let interfaceLayerContext: InterfaceLayerContext
@@ -333,6 +338,7 @@ private struct WorkbenchSelectableTextRepresentable: NSViewRepresentable {
             showsUnderline: showsUnderline,
             allowsMenuModalInteraction: allowsMenuModalInteraction,
             onTap: onTap,
+            tapContainsWindowPoint: tapContainsWindowPoint,
             truncationTooltipScenarioID: truncationTooltipScenarioID,
             truncationTooltipSurface: truncationTooltipSurface,
             isPlayerUIVisible: environment.isPlayerUIVisible,
@@ -392,6 +398,7 @@ final class WorkbenchSelectableTextNSView:
     private(set) var showsUnderline: Bool = false
     private(set) var allowsMenuModalInteraction: Bool = false
     var onTap: (() -> Void)?
+    var tapContainsWindowPoint: ((CGPoint) -> Bool)?
     private(set) var truncationTooltipScenarioID: String? = nil
     private(set) var truncationTooltipSurface: TooltipSurface = .main
     private(set) var isPlayerUIVisible: Bool = true
@@ -557,6 +564,7 @@ final class WorkbenchSelectableTextNSView:
         showsUnderline: Bool,
         allowsMenuModalInteraction: Bool = false,
         onTap: (() -> Void)?,
+        tapContainsWindowPoint: ((CGPoint) -> Bool)? = nil,
         truncationTooltipScenarioID: String? = nil,
         truncationTooltipSurface: TooltipSurface = .main,
         isPlayerUIVisible: Bool = true,
@@ -601,6 +609,7 @@ final class WorkbenchSelectableTextNSView:
         self.showsUnderline = showsUnderline
         self.allowsMenuModalInteraction = allowsMenuModalInteraction
         self.onTap = onTap
+        self.tapContainsWindowPoint = tapContainsWindowPoint
         self.truncationTooltipScenarioID = truncationTooltipScenarioID
         self.truncationTooltipSurface = truncationTooltipSurface
         self.isPlayerUIVisible = isPlayerUIVisible
@@ -690,6 +699,7 @@ final class WorkbenchSelectableTextNSView:
         }
         let session = tooltipSession ?? {
             let created = PointerHoverSession()
+            created.isTooltip = true
             created.windowHitRect = { [weak self] in self?.visibleWindowClipRect() }
             created.action = { [weak self] _ in self?.syncTruncationTooltip() }
             created.onDisappear = { [targetID = created.id] in
@@ -925,12 +935,17 @@ final class WorkbenchSelectableTextNSView:
         activeClickCount = clickCount
         isTrackingMouse = true
 
-        let initialSelection: NSRange?
         if onTap != nil {
-            anchorRange = NSRange(location: offset, length: 0)
-            initialSelection = nil
+            anchorRange = NSRange(location: 0, length: 0)
+            selectedRange = nil
             didDrag = false
-        } else if clickCount >= 3 {
+            WorkbenchStaticTextSelectionCoordinator.shared.clearSelection()
+            needsDisplay = true
+            return
+        }
+
+        let initialSelection: NSRange?
+        if clickCount >= 3 {
             let fullRange = NSRange(location: 0, length: textStorage.length)
             anchorRange = fullRange
             initialSelection = fullRange.length > 0 ? fullRange : nil
@@ -963,6 +978,9 @@ final class WorkbenchSelectableTextNSView:
         }
         guard canInteract else {
             clearSelection(notifyCoordinator: true)
+            return
+        }
+        guard onTap == nil else {
             return
         }
         let windowPoint = event.locationInWindow
@@ -998,6 +1016,17 @@ final class WorkbenchSelectableTextNSView:
         }
 
         let windowPoint = event.locationInWindow
+        if let onTap {
+            let point = convert(windowPoint, from: nil)
+            let isInsideHotspot = tapContainsWindowPoint?(windowPoint)
+                ?? (visibleWindowClipRect()?.contains(windowPoint) == true && layoutBounds.contains(point))
+            WorkbenchStaticTextSelectionCoordinator.shared.clearSelection()
+            if !isPointOccluded(windowPoint), isInsideHotspot {
+                onTap()
+            }
+            return
+        }
+
         if !didDrag {
             let distance = hypot(
                 windowPoint.x - startWindowPoint.x,
@@ -1023,11 +1052,7 @@ final class WorkbenchSelectableTextNSView:
             return
         }
 
-        let point = convert(windowPoint, from: nil)
         WorkbenchStaticTextSelectionCoordinator.shared.clearSelection()
-        if let onTap, layoutBounds.insetBy(dx: -2, dy: -2).contains(point) {
-            onTap()
-        }
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {

@@ -38,6 +38,17 @@ struct PressableButtonStyle: ButtonStyle {
                     clearHoverIfBlockedOrPressed()
                 }
             }
+            .background {
+                if isPressed {
+                    Color.clear
+                        .onReceive(NotificationCenter.default.publisher(for: .cueSeekerMousePressEnded)) { notification in
+                            isPressed = false
+                            if (notification.userInfo?["clearsHover"] as? Bool) == true {
+                                isHovered?.wrappedValue = false
+                            }
+                        }
+                }
+            }
             .onDisappear {
                 if isPressed {
                     isPressed = false

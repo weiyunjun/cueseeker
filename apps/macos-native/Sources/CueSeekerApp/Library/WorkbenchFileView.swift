@@ -1131,6 +1131,7 @@ private struct WorkbenchFileCard: View {
     @Environment(\.workbenchAccessibility) private var workbenchAccessibility
     @State private var isHovered = false
     @State private var isPressed = false
+    @State private var isPressingMoreButton = false
     @State private var actionRegistrationToken = NSObject()
 
     private var rowCornerRadius: CGFloat {
@@ -1189,6 +1190,9 @@ private struct WorkbenchFileCard: View {
                             ? Color.clear
                             : WorkbenchRedesignColors.rowSelected,
                         pressedBackground: WorkbenchRedesignColors.rowActionBgPressed,
+                        onPressChange: { pressed in
+                            isPressingMoreButton = pressed
+                        },
                         action: {
                             let frame = buttonProxy.frame(in: .named(WorkbenchFileView.fileCardCoordinateSpaceName))
                             onOpenButtonMenu(frame)
@@ -1219,7 +1223,7 @@ private struct WorkbenchFileCard: View {
                     height: WorkbenchControlMetrics.redesignIconButtonSize
                 )
                 .opacity(isHovered || isCardMenuOpen || isActionFocused ? 1 : 0)
-                .allowsHitTesting(isHovered || isCardMenuOpen || isActionFocused)
+                .allowsHitTesting(isHovered || isCardMenuOpen || isActionFocused || isPressingMoreButton)
 
                 if showsChevron {
                     AppIconImage(

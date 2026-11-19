@@ -602,6 +602,7 @@ struct WorkbenchIconButton: View {
     var countBackground: Color = WorkbenchRedesignColors.badgeNeutralBg
     var countTextColor: Color = WorkbenchRedesignColors.textSecondary
     var onHoverChange: ((Bool) -> Void)? = nil
+    var onPressChange: ((Bool) -> Void)? = nil
     var action: (() -> Void)? = nil
 
     @Environment(\.isEnabled) private var isEnabled
@@ -620,6 +621,16 @@ struct WorkbenchIconButton: View {
                 .onPointerHover { hovered in
                     isHovered = hovered
                     onHoverChange?(hovered)
+                }
+                .onChange(of: isPressed) { pressed in
+                    onPressChange?(pressed)
+                }
+                .onDisappear {
+                    isHovered = false
+                    if isPressed {
+                        isPressed = false
+                    }
+                    onPressChange?(false)
                 }
             } else {
                 label

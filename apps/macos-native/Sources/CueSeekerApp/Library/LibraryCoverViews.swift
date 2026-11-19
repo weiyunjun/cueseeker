@@ -37,10 +37,12 @@ struct LibraryCoverMoreButton: View {
     let action: () -> Void
 
     @State private var didOpenFromButton = false
+    @State private var isPressingMoreButton = false
+    @State private var isButtonHovered = false
 
     var body: some View {
         Group {
-            if isVisible || isOpen || isFocused {
+            if isVisible || isOpen || isFocused || isPressingMoreButton {
                 WorkbenchIconButton(
                     icon: .dotsThree,
                     iconWeight: .fill,
@@ -54,7 +56,11 @@ struct LibraryCoverMoreButton: View {
                     openIconColor: WorkbenchRedesignColors.libraryTimeBadgeText,
                     isFrozen: layerContext.isFrozen && !isOpen,
                     onHoverChange: { hovered in
+                        isButtonHovered = hovered
                         onHoverChange(hovered && isVisible)
+                    },
+                    onPressChange: { pressed in
+                        isPressingMoreButton = pressed
                     },
                     action: {
                         didOpenFromButton = !isOpen
@@ -79,21 +85,23 @@ struct LibraryCoverMoreButton: View {
                     }
                 }
                 .opacity(isVisible ? 1 : 0)
-                .allowsHitTesting(isVisible)
+                .allowsHitTesting(isVisible || isPressingMoreButton)
                 .padding(.trailing, WorkbenchLibraryMetrics.timeBadgeInset)
                 .padding(.bottom, WorkbenchLibraryMetrics.timeBadgeInset)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
             }
         }
         .onChange(of: isVisible) { visible in
-            if !visible {
-                onHoverChange(false)
-            }
+            onHoverChange(isButtonHovered && visible)
         }
         .onChange(of: isOpen) { open in
             if !open {
                 didOpenFromButton = false
             }
+        }
+        .onDisappear {
+            isButtonHovered = false
+            isPressingMoreButton = false
         }
     }
 }

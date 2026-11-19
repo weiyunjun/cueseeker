@@ -210,9 +210,14 @@ enum AppPointerShape {
         }
     }
 
+    static func manages(_ candidateWindow: NSWindow) -> Bool {
+        window === candidateWindow
+    }
+
     static var hasActiveTextDrag: Bool {
         SubtitleTableActiveTextDragState.isDraggingSelection
             || WorkbenchStaticTextSelectionCoordinator.shared.activeDraggingPointerShape != nil
+            || PlaybackSubtitleFocusReelDocumentView.isActivelyDraggingSelection
     }
 
     private static func reclaimAfterRealMovement() {
@@ -322,11 +327,13 @@ enum AppPointerShape {
             return
         }
         let isActiveTextDrag = hasActiveTextDrag
+        let overridesHandCards = isActiveTextDrag
+            || (window.map { PointerHoverSession.shouldOverrideHandCardsDuringPress(in: $0) } ?? false)
         set(model.pointerMoved(
             over: surfaceShape(at: windowPoint),
             isMenuOpen: isMenuOpen(),
             allowsMenuModalIBeam: allowsMenuModalIBeam(),
-            overridesHandCards: isActiveTextDrag
+            overridesHandCards: overridesHandCards
         ))
     }
 
@@ -339,6 +346,9 @@ enum AppPointerShape {
         if let activeDragShape = WorkbenchStaticTextSelectionCoordinator.shared.activeDraggingPointerShape {
             return activeDragShape
         }
+        if PlaybackSubtitleFocusReelDocumentView.isActivelyDraggingSelection {
+            return .iBeam
+        }
         guard let window else {
             return .arrow
         }
@@ -347,35 +357,71 @@ enum AppPointerShape {
            mainWindow.isOccludedWorkbenchPoint(windowPoint) {
             return .arrow
         }
+        if let pressState = PointerHoverSession.pressState(in: window) {
+            if pressState.blocksAllHover {
+                return .arrow
+            }
+            guard let target = PointerHoverSession.pressedPointerShapeTarget(in: window) else {
+                return .arrow
+            }
+            return pointerShape(for: target, atWindowPoint: windowPoint)
+        }
         return resolvedViewPointerShape(in: window, atWindowPoint: windowPoint)
+    }
+
+    static func pointerShapeTarget(
+        in window: NSWindow,
+        atWindowPoint windowPoint: CGPoint
+    ) -> NSView? {
+        guard let contentView = window.contentView else {
+            return nil
+        }
+        let contentFrame = contentView.convert(contentView.bounds, to: nil).standardized
+        guard contentFrame.contains(windowPoint) else {
+            return nil
+        }
+        let hitPoint = contentView.superview?.convert(windowPoint, from: nil) ?? windowPoint
+        var current = contentView.hitTest(hitPoint)
+        while let view = current {
+            if view is PointerShapeProviding
+                || (view as? NSTextView)?.isSelectable == true
+                || (view as? NSTextField).map({ $0.isEditable || $0.isSelectable }) == true
+            {
+                return view
+            }
+            current = view.superview
+        }
+        return nil
+    }
+
+    static func isEditableTextTarget(_ view: NSView?) -> Bool {
+        view is NSTextView || view is NSTextField
+    }
+
+    static func pointerShape(
+        for view: NSView,
+        atWindowPoint windowPoint: CGPoint
+    ) -> PointerShape {
+        if let surface = view as? PointerShapeProviding {
+            return surface.pointerShape(atWindowPoint: windowPoint)
+        }
+        if let textView = view as? NSTextView {
+            return textView.isSelectable ? .iBeam : .arrow
+        }
+        if let textField = view as? NSTextField {
+            return (textField.isEditable || textField.isSelectable) ? .iBeam : .arrow
+        }
+        return .arrow
     }
 
     static func resolvedViewPointerShape(
         in window: NSWindow,
         atWindowPoint windowPoint: CGPoint
     ) -> PointerShape {
-        guard let contentView = window.contentView else {
+        guard let target = pointerShapeTarget(in: window, atWindowPoint: windowPoint) else {
             return .arrow
         }
-        let contentFrame = contentView.convert(contentView.bounds, to: nil).standardized
-        guard contentFrame.contains(windowPoint) else {
-            return .arrow
-        }
-        let hitPoint = contentView.superview?.convert(windowPoint, from: nil) ?? windowPoint
-        var current = contentView.hitTest(hitPoint)
-        while let view = current {
-            if let surface = view as? PointerShapeProviding {
-                return surface.pointerShape(atWindowPoint: windowPoint)
-            }
-            if let textView = view as? NSTextView {
-                return textView.isSelectable ? .iBeam : .arrow
-            }
-            if let textField = view as? NSTextField {
-                return (textField.isEditable || textField.isSelectable) ? .iBeam : .arrow
-            }
-            current = view.superview
-        }
-        return .arrow
+        return pointerShape(for: target, atWindowPoint: windowPoint)
     }
 
     private static var rectShape: PointerShape = .arrow

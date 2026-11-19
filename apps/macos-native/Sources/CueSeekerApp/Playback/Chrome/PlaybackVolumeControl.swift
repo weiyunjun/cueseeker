@@ -11,6 +11,7 @@ struct PlaybackVolumeControl: View {
 
     var body: some View {
         let _ = (localizationRevision, localizationObserver.revision)
+        let isExpanded = isHovered || timeline.isDraggingVolume
         HStack(spacing: 0) {
             Button {
                 viewModel.toggleMute()
@@ -30,7 +31,7 @@ struct PlaybackVolumeControl: View {
                         style: .continuous
                     )
                     .fill(
-                        isSpeakerPressed
+                        isSpeakerPressed && !timeline.isDraggingVolume
                             ? PlaybackTheme.controlPressedBackground
                             : Color.clear
                     )
@@ -47,7 +48,8 @@ struct PlaybackVolumeControl: View {
                     )
                 )
             }
-            .buttonStyle(PressableButtonStyle(isPressed: $isSpeakerPressed, isHovered: $isHovered))
+            .buttonStyle(PressableButtonStyle(isPressed: $isSpeakerPressed))
+            .allowsHitTesting(!timeline.isDraggingVolume)
             .focusable(false)
             .workbenchTooltip(
                 scenarioID: "player.control.mute",
@@ -55,7 +57,7 @@ struct PlaybackVolumeControl: View {
             )
             .accessibilityLabel(L("playback.mute"))
 
-            if isHovered {
+            if isExpanded {
                 HStack(spacing: WorkbenchControlMetrics.redesignSpacing1) {
                     PlaybackVolumeSlider(
                         volume: Binding(
@@ -87,7 +89,7 @@ struct PlaybackVolumeControl: View {
             }
         }
         .frame(
-            width: isHovered
+            width: isExpanded
                 ? PlaybackChromeMetrics.volumeExpandedWidth
                 : WorkbenchControlMetrics.redesignIconButtonSize,
             height: WorkbenchControlMetrics.redesignIconButtonSize,
@@ -99,7 +101,7 @@ struct PlaybackVolumeControl: View {
                 style: .continuous
             )
             .fill(
-                isHovered
+                isExpanded
                     ? PlaybackTheme.controlHoverBackground
                     : Color.clear
             )
@@ -155,6 +157,14 @@ private struct PlaybackVolumeSlider: View {
                         timeline.isDraggingVolume = false
                     }
             )
+        }
+        .background {
+            if timeline.isDraggingVolume {
+                Color.clear
+                    .onReceive(NotificationCenter.default.publisher(for: .cueSeekerMousePressEnded)) { _ in
+                        timeline.isDraggingVolume = false
+                    }
+            }
         }
         .onDisappear {
             timeline.isDraggingVolume = false

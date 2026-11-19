@@ -516,6 +516,7 @@ private struct TaskCurrentCard: View {
     let onOpenContextMenu: (CGPoint) -> Void
 
     @Environment(\.workbenchAccessibility) private var workbenchAccessibility
+    @State private var isPressingMoreButton = false
 
     var body: some View {
         let _ = localization.language
@@ -549,6 +550,9 @@ private struct TaskCurrentCard: View {
                         ? Color.clear
                         : WorkbenchRedesignColors.rowSelected,
                     pressedBackground: WorkbenchRedesignColors.rowActionBgPressed,
+                    onPressChange: { pressed in
+                        isPressingMoreButton = pressed
+                    },
                     action: {
                         let frame = buttonProxy.frame(in: .named(TaskPanel.taskCardCoordinateSpaceName))
                         onOpenButtonMenu(frame)
@@ -569,7 +573,7 @@ private struct TaskCurrentCard: View {
                 height: WorkbenchControlMetrics.redesignIconButtonSize
             )
             .opacity(isHovered || isCardMenuOpen || isActionFocused ? 1 : 0)
-            .allowsHitTesting(isHovered || isCardMenuOpen || isActionFocused)
+            .allowsHitTesting(isHovered || isCardMenuOpen || isActionFocused || isPressingMoreButton)
             .padding(.top, WorkbenchControlMetrics.redesignCardTrailingIconButtonTopOffset)
         }
     }
@@ -708,6 +712,7 @@ private struct TaskHistoryCard: View {
     let onOpenContextMenu: (CGPoint) -> Void
 
     @Environment(\.workbenchAccessibility) private var workbenchAccessibility
+    @State private var isPressingMoreButton = false
 
     var body: some View {
         let _ = localization.language
@@ -756,6 +761,9 @@ private struct TaskHistoryCard: View {
                         ? Color.clear
                         : WorkbenchRedesignColors.rowSelected,
                     pressedBackground: WorkbenchRedesignColors.rowActionBgPressed,
+                    onPressChange: { pressed in
+                        isPressingMoreButton = pressed
+                    },
                     action: {
                         let frame = buttonProxy.frame(in: .named(TaskPanel.taskCardCoordinateSpaceName))
                         onOpenButtonMenu(frame)
@@ -776,7 +784,7 @@ private struct TaskHistoryCard: View {
                 height: WorkbenchControlMetrics.redesignIconButtonSize
             )
             .opacity(isHovered || isCardMenuOpen || isActionFocused ? 1 : 0)
-            .allowsHitTesting(isHovered || isCardMenuOpen || isActionFocused)
+            .allowsHitTesting(isHovered || isCardMenuOpen || isActionFocused || isPressingMoreButton)
             .padding(.top, WorkbenchControlMetrics.redesignCardTrailingIconButtonTopOffset)
          }
      }

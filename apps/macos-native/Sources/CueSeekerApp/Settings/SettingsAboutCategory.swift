@@ -7,6 +7,7 @@ struct SettingsAboutCategory: View {
     @EnvironmentObject private var settingsStore: SettingsStore
 
     @State private var isRepositoryHovered = false
+    @StateObject private var repositoryHotspot = SettingsLinkHotspotBox()
 
     var body: some View {
         // Read localization language to force body evaluation when switching languages.
@@ -162,6 +163,9 @@ struct SettingsAboutCategory: View {
                 showsUnderline: isRepositoryHovered,
                 onTap: {
                     settingsStore.openGitHubRepository()
+                },
+                tapContainsWindowPoint: { windowPoint in
+                    repositoryHotspot.containsWindowPoint(windowPoint)
                 }
             )
             .fixedSize(horizontal: true, vertical: true)
@@ -184,6 +188,9 @@ struct SettingsAboutCategory: View {
             .overlay(
                 SettingsPointerCursorArea(
                     pointerShape: isRepositoryHovered ? .grab : .arrow,
+                    hotspotContainsWindowPoint: { windowPoint in
+                        repositoryHotspot.containsWindowPoint(windowPoint)
+                    },
                     onTap: {
                         settingsStore.openGitHubRepository()
                     }
@@ -191,6 +198,7 @@ struct SettingsAboutCategory: View {
             )
             .cueSeekerInteractiveControl()
         }
+        .background(SettingsLinkHotspotAnchor(box: repositoryHotspot))
         .contentShape(Rectangle())
         .onPointerHover(showsHand: true) { isHovered in
             isRepositoryHovered = isHovered
@@ -207,14 +215,54 @@ struct SettingsAboutCategory: View {
     }
 }
 
+@MainActor
+private final class SettingsLinkHotspotBox: ObservableObject {
+    weak var anchorView: NSView?
+
+    func containsWindowPoint(_ windowPoint: CGPoint) -> Bool {
+        guard let anchorView,
+              anchorView.window != nil,
+              !anchorView.isHiddenOrHasHiddenAncestor
+        else {
+            return false
+        }
+        let visibleBounds = anchorView.bounds.intersection(anchorView.visibleRect)
+        guard !visibleBounds.isEmpty else {
+            return false
+        }
+        return anchorView.convert(visibleBounds, to: nil).standardized.contains(windowPoint)
+    }
+}
+
+private struct SettingsLinkHotspotAnchor: NSViewRepresentable {
+    let box: SettingsLinkHotspotBox
+
+    func makeNSView(context: Context) -> SettingsLinkHotspotProbeView {
+        let view = SettingsLinkHotspotProbeView()
+        box.anchorView = view
+        return view
+    }
+
+    func updateNSView(_ nsView: SettingsLinkHotspotProbeView, context: Context) {
+        box.anchorView = nsView
+    }
+}
+
+private final class SettingsLinkHotspotProbeView: NSView {
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
 /// Cursor-rect and non-drag click surface for the non-text segment of the link hotspot inside the Settings window.
 private struct SettingsPointerCursorArea: NSViewRepresentable {
     let pointerShape: PointerShape
+    let hotspotContainsWindowPoint: ((CGPoint) -> Bool)?
     let onTap: () -> Void
 
     func makeNSView(context: Context) -> SettingsPointerCursorAreaNSView {
         let view = SettingsPointerCursorAreaNSView()
         view.pointerShape = pointerShape
+        view.hotspotContainsWindowPoint = hotspotContainsWindowPoint
         view.onTap = onTap
         return view
     }
@@ -222,6 +270,7 @@ private struct SettingsPointerCursorArea: NSViewRepresentable {
     func updateNSView(_ nsView: SettingsPointerCursorAreaNSView, context: Context) {
         let shapeChanged = nsView.pointerShape != pointerShape
         nsView.pointerShape = pointerShape
+        nsView.hotspotContainsWindowPoint = hotspotContainsWindowPoint
         nsView.onTap = onTap
         if shapeChanged {
             nsView.window?.invalidateCursorRects(for: nsView)
@@ -232,13 +281,16 @@ private struct SettingsPointerCursorArea: NSViewRepresentable {
 @MainActor
 private final class SettingsPointerCursorAreaNSView: NSView, PointerShapeProviding {
     var pointerShape: PointerShape = .arrow
+    var hotspotContainsWindowPoint: ((CGPoint) -> Bool)?
     var onTap: (() -> Void)?
-    private var mouseDownWindowPoint: CGPoint?
+    private var isTrackingPress = false
 
     override var isFlipped: Bool { true }
 
     func pointerShape(atWindowPoint point: CGPoint) -> PointerShape {
-        pointerShape
+        let localPoint = convert(point, from: nil)
+        let isInside = hotspotContainsWindowPoint?(point) ?? bounds.contains(localPoint)
+        return isInside ? pointerShape : .arrow
     }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
@@ -250,31 +302,25 @@ private final class SettingsPointerCursorAreaNSView: NSView, PointerShapeProvidi
     }
 
     override func mouseDown(with event: NSEvent) {
-        mouseDownWindowPoint = event.locationInWindow
+        isTrackingPress = true
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard let start = mouseDownWindowPoint else {
+        guard isTrackingPress else {
+            super.mouseDragged(with: event)
             return
-        }
-        let deltaX = event.locationInWindow.x - start.x
-        let deltaY = event.locationInWindow.y - start.y
-        if hypot(deltaX, deltaY) >= 2.0 {
-            mouseDownWindowPoint = nil
         }
     }
 
     override func mouseUp(with event: NSEvent) {
-        guard let start = mouseDownWindowPoint else {
+        guard isTrackingPress else {
+            super.mouseUp(with: event)
             return
         }
-        mouseDownWindowPoint = nil
-        let end = event.locationInWindow
-        guard hypot(end.x - start.x, end.y - start.y) < 2.0 else {
-            return
-        }
-        let localPoint = convert(end, from: nil)
-        if bounds.contains(localPoint) {
+        isTrackingPress = false
+        let windowPoint = event.locationInWindow
+        let localPoint = convert(windowPoint, from: nil)
+        if hotspotContainsWindowPoint?(windowPoint) ?? bounds.contains(localPoint) {
             onTap?()
         }
     }

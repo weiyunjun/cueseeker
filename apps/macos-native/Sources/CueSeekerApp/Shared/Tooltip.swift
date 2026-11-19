@@ -664,7 +664,7 @@ private struct TooltipModifier: ViewModifier {
         let current = spec
         specBox.spec = current
         return viewContent
-            .onPointerHoverSession { session, isHovered in
+            .onPointerHoverSession(isTooltip: true) { session, isHovered in
                 if isHovered {
                     hoverSession = session
                     Self.bind(session: session)

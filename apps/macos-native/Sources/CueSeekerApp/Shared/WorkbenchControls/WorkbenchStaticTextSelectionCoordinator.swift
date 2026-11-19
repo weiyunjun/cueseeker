@@ -360,6 +360,7 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
                     clickCount: clickCount,
                     anchor: anchor
                 )
+                PointerHoverSession.markTextSelectionActivated(in: window)
                 if !AppPointerShape.manages(window) {
                     syncDragCursorLock(for: window)
                 }
@@ -411,6 +412,7 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
                 clickCount: originView.onTap == nil ? clickCount : 1,
                 anchor: anchor
             )
+            PointerHoverSession.markTextSelectionActivated(in: window)
         } else {
             activeDragSession?.latestWindowPoint = currentWindowPoint
         }
@@ -537,7 +539,7 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
                 cancelActiveExternalTableDrag()
                 return .passthrough
             }
-            PointerHoverScrollState.shared.notePointerMoved()
+            PointerHoverScrollState.shared.notePointerMoved(atScreenLocation: NSEvent.mouseLocation)
             if AppPointerShape.manages(window) {
                 AppPointerShape.pointerMoved(in: window, at: currentWindowPoint)
             }
@@ -630,6 +632,7 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
             clickCount: 1,
             anchor: anchor
         )
+        PointerHoverSession.markTextSelectionActivated(in: window)
         applyFlowSelection(
             anchor: anchor,
             focus: focusPos,
@@ -739,7 +742,8 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
             target: target,
             window: window
         )
-        PointerHoverScrollState.shared.notePointerMoved()
+        PointerHoverSession.markTextSelectionActivated(in: window)
+        PointerHoverScrollState.shared.notePointerMoved(atScreenLocation: NSEvent.mouseLocation)
         if AppPointerShape.manages(window) {
             AppPointerShape.pointerMoved(in: window, at: currentWindowPoint)
         }

@@ -148,6 +148,32 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
     }
 
     private static let dragSelectionThreshold: CGFloat = 3.0
+    private static weak var activeTextDragView: PlaybackSubtitleFocusReelDocumentView?
+
+    @MainActor
+    static var isActivelyDraggingSelection: Bool {
+        guard let view = activeTextDragView else { return false }
+        return view.window != nil && view.isSelectingText
+    }
+
+    @MainActor
+    static func clearActiveTextDrag(in window: NSWindow? = nil) {
+        guard let view = activeTextDragView else { return }
+        if let window, view.window != nil, view.window !== window { return }
+        view.isSelectingText = false
+        view.armedNonTextSelectionDrag = nil
+        activeTextDragView = nil
+    }
+
+    private func syncActiveTextDrag(_ isActive: Bool) {
+        if isActive {
+            guard Self.activeTextDragView !== self else { return }
+            Self.activeTextDragView = self
+            PointerHoverSession.markTextSelectionActivated(in: window)
+        } else if Self.activeTextDragView === self {
+            Self.activeTextDragView = nil
+        }
+    }
 
     private struct ArmedNonTextSelectionDrag {
         let startPoint: CGPoint
@@ -547,7 +573,17 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
         }
     }
 
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil {
+            syncActiveTextDrag(false)
+        }
+    }
+
     func invalidate() {
+        syncActiveTextDrag(false)
+        isSelectingText = false
+        armedNonTextSelectionDrag = nil
         isDrivenByExternalScrollAnimator = false
         stopFocusAnimationTimer()
         focusFadeInDebounceDeadline = nil
@@ -745,8 +781,10 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
         guard !isEditingCollage else {
             isSelectingText = false
             armedNonTextSelectionDrag = nil
+            syncActiveTextDrag(false)
             return
         }
+        syncActiveTextDrag(false)
         beginTextSelection(at: point)
         isSelectingText = textSelection != nil
         if isSelectingText {
@@ -769,6 +807,7 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
             if enteredSelection {
                 armedNonTextSelectionDrag = nil
                 isSelectingText = true
+                syncActiveTextDrag(true)
                 AppPointerShape.reevaluateAfterInterfaceChange()
                 return
             }
@@ -778,6 +817,7 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
         guard isSelectingText else {
             return
         }
+        syncActiveTextDrag(true)
         updateTextSelection(focusPoint: point)
     }
 
@@ -799,9 +839,11 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
         // not be read as a finished selection and open the menu straight back
         // up.
         guard isSelectingText else {
+            syncActiveTextDrag(false)
             return
         }
         isSelectingText = false
+        syncActiveTextDrag(false)
         AppPointerShape.reevaluateAfterInterfaceChange()
 
         let point = convert(event.locationInWindow, from: nil)
@@ -1076,6 +1118,7 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
     private func clearTextSelection() {
         armedNonTextSelectionDrag = nil
         isSelectingText = false
+        syncActiveTextDrag(false)
         guard let textSelection else {
             return
         }
@@ -1089,6 +1132,7 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
     func discardTextSelection() {
         armedNonTextSelectionDrag = nil
         isSelectingText = false
+        syncActiveTextDrag(false)
         guard let textSelection else {
             return
         }

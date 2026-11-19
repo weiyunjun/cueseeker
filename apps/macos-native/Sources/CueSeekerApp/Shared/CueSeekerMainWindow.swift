@@ -141,24 +141,48 @@ class CueSeekerWindow: NSWindow {
         )
     }
 
+    private var isCursorRectsLockedForPress = false
+
+    override func nextEvent(
+        matching mask: NSEvent.EventTypeMask,
+        until expiration: Date?,
+        inMode mode: RunLoop.Mode,
+        dequeue deqFlag: Bool
+    ) -> NSEvent? {
+        let event = super.nextEvent(matching: mask, until: expiration, inMode: mode, dequeue: deqFlag)
+        if deqFlag, let event, event.isPressDragEvent, MainActor.assumeIsolated({ PointerHoverSession.hasActivePress(in: self) }) {
+            handleMouseDraggedSync(atWindowPoint: event.locationInWindow)
+        }
+        return event
+    }
+
+    override func trackEvents(
+        matching mask: NSEvent.EventTypeMask,
+        timeout: TimeInterval,
+        mode: RunLoop.Mode,
+        handler trackingHandler: (NSEvent?, UnsafeMutablePointer<ObjCBool>) -> Void
+    ) {
+        super.trackEvents(matching: mask, timeout: timeout, mode: mode) { event, stop in
+            if let event, event.isPressDragEvent, MainActor.assumeIsolated({ PointerHoverSession.hasActivePress(in: self) }) {
+                handleMouseDraggedSync(atWindowPoint: event.locationInWindow)
+            }
+            trackingHandler(event, stop)
+        }
+    }
+
     override func sendEvent(_ event: NSEvent) {
         switch event.type {
-        case .scrollWheel:
-            PointerHoverScrollState.shared.noteScrolled()
-        case .mouseMoved:
-            PointerHoverScrollState.shared.notePointerMoved(atScreenLocation: NSEvent.mouseLocation)
-        default:
-            break
+        case .scrollWheel: PointerHoverScrollState.shared.noteScrolled()
+        case .mouseMoved: PointerHoverScrollState.shared.notePointerMoved(atScreenLocation: NSEvent.mouseLocation)
+        default: break
         }
         switch event.type {
         case .cursorUpdate:
-            if MainActor.assumeIsolated({
-                WorkbenchStaticTextSelectionCoordinator.shared.isDragCursorLocked(for: self)
-            }) {
-                NSCursor.iBeam.set()
-                return
+            if MainActor.assumeIsolated({ WorkbenchStaticTextSelectionCoordinator.shared.isDragCursorLocked(for: self) }) {
+                NSCursor.iBeam.set(); return
             }
         case .leftMouseDown:
+            beginWindowPress(for: event)
             let isOccluded = isOccludedEvent(event)
             MainActor.assumeIsolated {
                 if isOccluded { WorkbenchStaticTextSelectionCoordinator.shared.clearSelection() }
@@ -167,89 +191,93 @@ class CueSeekerWindow: NSWindow {
             cancelFocusedTextInputIfOutside(at: event.locationInWindow)
             onMouseDownClearAccessibility?()
         case .leftMouseDragged:
-            let disposition = MainActor.assumeIsolated {
-                WorkbenchStaticTextSelectionCoordinator.shared.handleWindowLeftMouseDragged(
-                    window: self,
-                    event: event
-                )
-            }
-            switch disposition {
-            case .passthrough:
-                break
-            case .consume:
-                return
-            }
+            let disposition = MainActor.assumeIsolated { WorkbenchStaticTextSelectionCoordinator.shared.handleWindowLeftMouseDragged(window: self, event: event) }
+            if case .consume = disposition { handleMouseDraggedSync(atWindowPoint: event.locationInWindow); return }
         case .leftMouseUp:
-            let disposition = MainActor.assumeIsolated {
-                WorkbenchStaticTextSelectionCoordinator.shared.handleWindowLeftMouseUp(
-                    window: self,
-                    event: event
-                )
-            }
-            switch disposition {
-            case .passthrough:
-                break
-            case .consume:
-                PointerHoverScrollState.shared.syncAfterMouseButtonReleased(
-                    atScreenLocation: NSEvent.mouseLocation
-                )
-                return
-            }
+            let disposition = MainActor.assumeIsolated { WorkbenchStaticTextSelectionCoordinator.shared.handleWindowLeftMouseUp(window: self, event: event) }
+            if case .consume = disposition { finishMouseButtonReleaseIfNeeded(); return }
         case .rightMouseDown:
-            MainActor.assumeIsolated {
-                WorkbenchStaticTextSelectionCoordinator.shared.clearSelection()
-            }
+            beginWindowPress(for: event)
+            MainActor.assumeIsolated { WorkbenchStaticTextSelectionCoordinator.shared.clearSelection() }
             onMouseDownClearAccessibility?()
             if isOccludedEvent(event) {
                 if hasFocusedTextInput { _ = makeFirstResponder(nil) }
                 break
             }
-            if isPointInsideFocusedTextInput(at: event.locationInWindow) {
-                hasUserFocusedTextInput = true
-                return
-            }
+            if isPointInsideFocusedTextInput(at: event.locationInWindow) { hasUserFocusedTextInput = true; return }
             cancelFocusedTextInputIfOutside(at: event.locationInWindow)
             if handleRightMouseDownOnUnfocusedTextInput(with: event) {
-                hasUserFocusedTextInput = hasFocusedTextInput
-                refreshFocusedTextInputInsertionPoint()
-                return
+                hasUserFocusedTextInput = hasFocusedTextInput; refreshFocusedTextInputInsertionPoint(); return
             }
         case .otherMouseDown:
-            MainActor.assumeIsolated {
-                WorkbenchStaticTextSelectionCoordinator.shared.clearSelection()
-            }
+            beginWindowPress(for: event)
+            MainActor.assumeIsolated { WorkbenchStaticTextSelectionCoordinator.shared.clearSelection() }
             onMouseDownClearAccessibility?()
-        default:
-            break
+        default: break
         }
-        let hadPressedMouseButtonsBeforeSend = (NSEvent.pressedMouseButtons & 0b11) != 0
+        let hadActivePressBeforeSend = MainActor.assumeIsolated { PointerHoverSession.hasActivePress(in: self) }
         super.sendEvent(event)
-        if event.type == .mouseMoved, !PointerHoverScrollState.shared.isHoverSuppressed {
-            TooltipCenter.shared.notePointerMoved()
-        }
-        let didFinishMouseButtonTracking =
-            event.type == .leftMouseUp
-            || event.type == .rightMouseUp
-            || (hadPressedMouseButtonsBeforeSend
-                && (event.type == .leftMouseDown || event.type == .rightMouseDown)
-                && (NSEvent.pressedMouseButtons & 0b11) == 0)
-        if didFinishMouseButtonTracking {
-            PointerHoverScrollState.shared.syncAfterMouseButtonReleased(
-                atScreenLocation: NSEvent.mouseLocation
-            )
-        }
-        if event.type == .leftMouseDragged,
-           MainActor.assumeIsolated({
-               WorkbenchStaticTextSelectionCoordinator.shared.isDragCursorLocked(for: self)
-           })
-        {
+        if event.type == .mouseMoved, !PointerHoverScrollState.shared.isHoverSuppressed { TooltipCenter.shared.notePointerMoved() }
+        if event.isPressDragEvent { handleMouseDraggedSync(atWindowPoint: event.locationInWindow) }
+        if event.type == .leftMouseUp || event.type == .rightMouseUp || event.type == .otherMouseUp
+            || (hadActivePressBeforeSend && NSEvent.pressedMouseButtons == 0) { finishMouseButtonReleaseIfNeeded() }
+        if event.type == .leftMouseDragged, MainActor.assumeIsolated({ WorkbenchStaticTextSelectionCoordinator.shared.isDragCursorLocked(for: self) }) {
             NSCursor.iBeam.set()
         }
         if event.type == .leftMouseDown || event.type == .rightMouseDown {
             hasUserFocusedTextInput = hasFocusedTextInput
-            if hasFocusedTextInput {
-                refreshFocusedTextInputInsertionPoint()
+            if hasFocusedTextInput { refreshFocusedTextInputInsertionPoint() }
+        }
+    }
+
+    @MainActor func lockCursorRectsForPressIfNeeded() {
+        guard !AppPointerShape.manages(self), !isCursorRectsLockedForPress else { return }
+        isCursorRectsLockedForPress = true; disableCursorRects()
+    }
+
+    @MainActor func endPressCursorRectsLockIfNeeded() {
+        guard isCursorRectsLockedForPress else { return }
+        isCursorRectsLockedForPress = false; enableCursorRects(); resetCursorRects()
+        if !PointerHoverScrollState.shared.isHoverBlocked {
+            AppPointerShape.resolvedViewPointerShape(in: self, atWindowPoint: mouseLocationOutsideOfEventStream).cursor.set()
+        }
+    }
+
+    private func beginWindowPress(for event: NSEvent) {
+        let fallbackMask = event.type == .rightMouseDown ? 2 : (event.type == .otherMouseDown ? 4 : 1)
+        let mask = NSEvent.pressedMouseButtons != 0 ? Int(NSEvent.pressedMouseButtons) : fallbackMask
+        MainActor.assumeIsolated {
+            PointerHoverSession.beginPress(in: self, atWindowPoint: event.locationInWindow, buttonMask: mask)
+            lockCursorRectsForPressIfNeeded()
+        }
+    }
+
+    private func handleMouseDraggedSync(atWindowPoint windowPoint: CGPoint) {
+        let mask = Int(NSEvent.pressedMouseButtons)
+        MainActor.assumeIsolated {
+            _ = PointerHoverScrollState.shared.notePointerMoved(atScreenLocation: NSEvent.mouseLocation)
+            PointerHoverSession.handleWindowMouseDragged(in: self, at: windowPoint, buttonMask: mask)
+            if AppPointerShape.manages(self) {
+                AppPointerShape.pointerMoved(in: self, at: windowPoint)
+            } else if !PointerHoverScrollState.shared.isHoverBlocked {
+                let state = PointerHoverSession.pressState(in: self)
+                let shape: PointerShape = if state?.blocksAllHover == true { .arrow }
+                else if WorkbenchStaticTextSelectionCoordinator.shared.activeDraggingPointerShape != nil
+                    || state?.hasEditableTextPress == true { .iBeam }
+                else if PointerHoverSession.hasActivePressedHandHover(in: self) { .grab }
+                else if let target = PointerHoverSession.pressedPointerShapeTarget(in: self) {
+                    AppPointerShape.pointerShape(for: target, atWindowPoint: windowPoint)
+                } else { .arrow }
+                shape.cursor.set()
             }
+        }
+    }
+
+    private func finishMouseButtonReleaseIfNeeded() {
+        guard NSEvent.pressedMouseButtons == 0 else { return }
+        MainActor.assumeIsolated {
+            PointerHoverSession.endPressIfNeeded(in: self, clearsHover: false)
+            PointerHoverScrollState.shared.syncAfterMouseButtonReleased(atScreenLocation: NSEvent.mouseLocation)
         }
     }
 
@@ -443,20 +471,13 @@ final class CueSeekerMainWindow: CueSeekerWindow {
     /// answered the movement first.
     override func sendEvent(_ event: NSEvent) {
         super.sendEvent(event)
-        switch event.type {
-        case .mouseMoved:
+        if event.type == .mouseMoved {
             MainActor.assumeIsolated {
                 if !PointerHoverScrollState.shared.isHoverSuppressed, interfaceLayers?.hasWindowOcclusionRegions == true {
                     PointerHoverSession.syncWindowOcclusionPointerMoved(in: self, at: event.locationInWindow)
                 }
             }
             AppPointerShape.pointerMoved(in: self, at: event.locationInWindow)
-        case .leftMouseDragged, .rightMouseDragged:
-            if AppPointerShape.hasActiveTextDrag {
-                AppPointerShape.pointerMoved(in: self, at: event.locationInWindow)
-            }
-        default:
-            break
         }
     }
 
@@ -599,5 +620,11 @@ final class CueSeekerMainWindow: CueSeekerWindow {
         return hit === target
             || hit.isDescendant(of: target)
             || (hit !== content && target.isDescendant(of: hit))
+    }
+}
+
+private extension NSEvent {
+    var isPressDragEvent: Bool {
+        type == .leftMouseDragged || type == .rightMouseDragged || type == .otherMouseDragged
     }
 }
