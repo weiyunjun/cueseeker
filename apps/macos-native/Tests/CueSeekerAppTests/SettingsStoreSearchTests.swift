@@ -453,28 +453,36 @@ func filterDialogPrimaryActionTitleCoversEmptySearchTrilingualCountsAndPreserves
         ) == "Show 1234 results"
     )
 
-    for isQueryEmpty in [false, true] {
-        #expect(
-            CueFacetFilterDialogSession.Source.excerpt.primaryActionTitle(
-                totalCount: nil,
-                selectedFilterCount: 2,
-                isQueryEmpty: isQueryEmpty
-            ) == "Calculating"
-        )
-        #expect(
-            CueFacetFilterDialogSession.Source.excerpt.primaryActionTitle(
-                totalCount: 1,
-                selectedFilterCount: 2,
-                isQueryEmpty: isQueryEmpty
-            ) == "Show 1 excerpt"
-        )
-        #expect(
-            CueFacetFilterDialogSession.Source.excerpt.primaryActionTitle(
-                totalCount: 2,
-                selectedFilterCount: 2,
-                isQueryEmpty: isQueryEmpty
-            ) == "Show 2 excerpts"
-        )
+    let expectedExcerptByLanguage: [(AppLanguage, String, String)] = [
+        (.english, "Show 1 cue", "Show 2 cues"),
+        (.simplifiedChinese, "显示 1 条台词", "显示 2 条台词"),
+        (.traditionalChinese, "顯示 1 條台詞", "顯示 2 條台詞"),
+    ]
+    for (language, expectedOne, expectedTwo) in expectedExcerptByLanguage {
+        AppLocalization.apply(language)
+        for isQueryEmpty in [false, true] {
+            #expect(
+                CueFacetFilterDialogSession.Source.excerpt.primaryActionTitle(
+                    totalCount: nil,
+                    selectedFilterCount: 2,
+                    isQueryEmpty: isQueryEmpty
+                ) == L("facet.calculating")
+            )
+            #expect(
+                CueFacetFilterDialogSession.Source.excerpt.primaryActionTitle(
+                    totalCount: 1,
+                    selectedFilterCount: 2,
+                    isQueryEmpty: isQueryEmpty
+                ) == expectedOne
+            )
+            #expect(
+                CueFacetFilterDialogSession.Source.excerpt.primaryActionTitle(
+                    totalCount: 2,
+                    selectedFilterCount: 2,
+                    isQueryEmpty: isQueryEmpty
+                ) == expectedTwo
+            )
+        }
     }
 }
 

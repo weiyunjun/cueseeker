@@ -104,7 +104,9 @@ struct WorkbenchSelectableText: View {
             font: nsFont,
             lineLimit: lineLimit,
             lineHeight: resolvedLineHeight,
-            truncatesTail: truncationMode == .tail
+            truncationMode: truncationMode,
+            truncatesTail: truncationMode == .tail,
+            isEffectivelySelectable: isEffectivelySelectable
         ) {
             Text(text)
                 .font(swiftUIFont)
@@ -187,7 +189,9 @@ private struct WorkbenchSelectableTextSizingLayout: Layout {
     let font: NSFont
     let lineLimit: Int?
     let lineHeight: CGFloat?
+    let truncationMode: Text.TruncationMode
     let truncatesTail: Bool
+    let isEffectivelySelectable: Bool
 
     func sizeThatFits(
         proposal: ProposedViewSize,
@@ -195,6 +199,22 @@ private struct WorkbenchSelectableTextSizingLayout: Layout {
         cache: inout ()
     ) -> CGSize {
         guard let subview = subviews.first else { return .zero }
+        if isEffectivelySelectable, lineLimit == 1 {
+            let resolvedWidth = WorkbenchSelectableTextNSView.measuredSingleLineWidth(
+                for: text,
+                font: font,
+                truncationMode: truncationMode,
+                truncatesTail: truncatesTail,
+                availableWidth: proposal.width
+            )
+            let resolvedHeight: CGFloat
+            if let lineHeight, lineHeight > 0 {
+                resolvedHeight = lineHeight
+            } else {
+                resolvedHeight = subview.sizeThatFits(.unspecified).height
+            }
+            return CGSize(width: resolvedWidth, height: resolvedHeight)
+        }
         let baseSize = subview.sizeThatFits(proposal)
         guard let lineHeight, lineHeight > 0 else {
             return baseSize
@@ -1098,31 +1118,32 @@ final class WorkbenchSelectableTextNSView:
         let paragraphLineBreak: NSLineBreakMode
         var singleLineTruncated: Bool?
         if lineLimit == 1 {
-            let naturalWidth = Self.measuredSingleLineWidth(for: text, font: font)
-            let wantsTruncation: Bool
-            let truncatingBreakMode: NSLineBreakMode
-            switch truncationMode {
-            case .middle:
-                wantsTruncation = true
-                truncatingBreakMode = .byTruncatingMiddle
-            case .head:
-                wantsTruncation = true
-                truncatingBreakMode = .byTruncatingHead
-            case .tail, .none:
-                wantsTruncation = truncatesTail
-                truncatingBreakMode = .byTruncatingTail
-            @unknown default:
-                wantsTruncation = truncatesTail
-                truncatingBreakMode = .byTruncatingTail
-            }
-            let isTruncated = wantsTruncation && availableWidth > 0 && availableWidth < naturalWidth - 1.5
+            let naturalWidth = Self.measuredSingleLineNaturalWidth(for: text, font: font)
+            let truncatingBreakMode = Self.singleLineLineBreakMode(
+                truncationMode: truncationMode,
+                truncatesTail: truncatesTail
+            )
+            let wantsTruncation = truncatingBreakMode != .byClipping
+            let isTruncated = wantsTruncation && availableWidth > 0 && availableWidth < naturalWidth - 0.01
             singleLineTruncated = isTruncated
-            effectiveAlignment = isTruncated ? alignment : .left
+            effectiveAlignment = .left
             paragraphLineBreak = isTruncated ? truncatingBreakMode : .byClipping
             textContainer.maximumNumberOfLines = 1
             textContainer.lineBreakMode = paragraphLineBreak
+            let resolvedContainerWidth: CGFloat
+            if isTruncated {
+                resolvedContainerWidth = Self.measuredSingleLineTruncatedContainerWidth(
+                    for: text,
+                    font: font,
+                    breakMode: truncatingBreakMode,
+                    availableWidth: availableWidth,
+                    naturalWidth: naturalWidth
+                ).containerWidth
+            } else {
+                resolvedContainerWidth = max(availableWidth, naturalWidth + 8)
+            }
             textContainer.size = CGSize(
-                width: isTruncated ? availableWidth : max(availableWidth, naturalWidth + 8),
+                width: resolvedContainerWidth,
                 height: .greatestFiniteMagnitude
             )
         } else {
@@ -1193,9 +1214,166 @@ final class WorkbenchSelectableTextNSView:
         return attributes
     }
 
-    nonisolated static func measuredSingleLineWidth(for text: String, font: NSFont) -> CGFloat {
+    nonisolated static func singleLineLineBreakMode(
+        truncationMode: Text.TruncationMode?,
+        truncatesTail: Bool
+    ) -> NSLineBreakMode {
+        switch truncationMode {
+        case .middle:
+            return .byTruncatingMiddle
+        case .head:
+            return .byTruncatingHead
+        case .tail, .none:
+            return truncatesTail ? .byTruncatingTail : .byClipping
+        @unknown default:
+            return truncatesTail ? .byTruncatingTail : .byClipping
+        }
+    }
+
+    nonisolated private static func makeSingleLineTextLayout(
+        for text: String,
+        font: NSFont,
+        breakMode: NSLineBreakMode,
+        initialWidth: CGFloat
+    ) -> (textStorage: NSTextStorage, layoutManager: NSLayoutManager, textContainer: NSTextContainer) {
+        let textStorage = NSTextStorage()
+        let layoutManager = NSLayoutManager()
+        let textContainer = NSTextContainer(
+            size: CGSize(width: initialWidth, height: CGFloat.greatestFiniteMagnitude)
+        )
+        textContainer.lineFragmentPadding = 0
+        textContainer.maximumNumberOfLines = 1
+        textContainer.lineBreakMode = breakMode
+        layoutManager.usesFontLeading = true
+        layoutManager.addTextContainer(textContainer)
+        textStorage.addLayoutManager(layoutManager)
+
+        textStorage.setAttributedString(
+            NSAttributedString(
+                string: text,
+                attributes: makeTextAttributes(
+                    font: font,
+                    alignment: .left,
+                    lineBreakMode: breakMode,
+                    lineHeight: nil
+                )
+            )
+        )
+        return (textStorage, layoutManager, textContainer)
+    }
+
+    nonisolated static func measuredSingleLineNaturalWidth(
+        for text: String,
+        font: NSFont
+    ) -> CGFloat {
         guard !text.isEmpty else { return 0 }
-        return ceil((text as NSString).size(withAttributes: [.font: font]).width)
+        let (textStorage, layoutManager, textContainer) = makeSingleLineTextLayout(
+            for: text,
+            font: font,
+            breakMode: .byClipping,
+            initialWidth: .greatestFiniteMagnitude
+        )
+        return withExtendedLifetime(textStorage) {
+            layoutManager.ensureLayout(for: textContainer)
+            return layoutManager.usedRect(for: textContainer).width
+        }
+    }
+
+    nonisolated static func measuredSingleLineTruncatedContainerWidth(
+        for text: String,
+        font: NSFont,
+        breakMode: NSLineBreakMode,
+        availableWidth: CGFloat,
+        naturalWidth: CGFloat
+    ) -> (containerWidth: CGFloat, usedWidth: CGFloat) {
+        let (textStorage, layoutManager, textContainer) = makeSingleLineTextLayout(
+            for: text,
+            font: font,
+            breakMode: breakMode,
+            initialWidth: availableWidth
+        )
+        return withExtendedLifetime(textStorage) {
+            func usedWidth(forContainerWidth width: CGFloat) -> CGFloat {
+                textContainer.size = CGSize(width: width, height: CGFloat.greatestFiniteMagnitude)
+                layoutManager.ensureLayout(for: textContainer)
+                return layoutManager.usedRect(for: textContainer).width
+            }
+
+            let baseUsedWidth = usedWidth(forContainerWidth: availableWidth)
+            guard baseUsedWidth <= availableWidth, availableWidth - baseUsedWidth > 0.5 else {
+                return (availableWidth, baseUsedWidth)
+            }
+
+            let slack = max(24, ceil(font.pointSize * 2))
+            var low = availableWidth
+            var high = min(naturalWidth - 0.05, availableWidth + slack)
+            guard high > low else {
+                return (availableWidth, baseUsedWidth)
+            }
+
+            var bestContainerWidth = availableWidth
+            var bestUsedWidth = baseUsedWidth
+
+            let highUsedWidth = usedWidth(forContainerWidth: high)
+            if highUsedWidth <= availableWidth {
+                if highUsedWidth > bestUsedWidth {
+                    bestContainerWidth = high
+                    bestUsedWidth = highUsedWidth
+                }
+                return (bestContainerWidth, bestUsedWidth)
+            }
+
+            for _ in 0..<7 {
+                let mid = (low + high) / 2
+                let candidateUsedWidth = usedWidth(forContainerWidth: mid)
+                if candidateUsedWidth <= availableWidth {
+                    if candidateUsedWidth >= bestUsedWidth {
+                        bestContainerWidth = mid
+                        bestUsedWidth = candidateUsedWidth
+                    }
+                    low = mid
+                } else {
+                    high = mid
+                }
+            }
+            return (bestContainerWidth, bestUsedWidth)
+        }
+    }
+
+    nonisolated static func measuredSingleLineWidth(
+        for text: String,
+        font: NSFont,
+        truncationMode: Text.TruncationMode? = nil,
+        truncatesTail: Bool = true,
+        availableWidth: CGFloat? = nil
+    ) -> CGFloat {
+        guard !text.isEmpty else { return 0 }
+        if let availableWidth, availableWidth.isFinite, availableWidth <= 0 {
+            return 0
+        }
+        let naturalWidth = measuredSingleLineNaturalWidth(for: text, font: font)
+        guard let availableWidth, availableWidth.isFinite else {
+            return ceil(naturalWidth)
+        }
+        if availableWidth >= naturalWidth - 0.01 {
+            return min(availableWidth, ceil(naturalWidth))
+        }
+        let breakMode = singleLineLineBreakMode(
+            truncationMode: truncationMode,
+            truncatesTail: truncatesTail
+        )
+        guard breakMode != .byClipping else {
+            return availableWidth
+        }
+
+        let resolved = measuredSingleLineTruncatedContainerWidth(
+            for: text,
+            font: font,
+            breakMode: breakMode,
+            availableWidth: availableWidth,
+            naturalWidth: naturalWidth
+        )
+        return min(availableWidth, ceil(resolved.usedWidth))
     }
 
     nonisolated static func measuredMultilineHeight(
@@ -1248,7 +1426,7 @@ final class WorkbenchSelectableTextNSView:
             : (lineHeight != nil
                 ? contentBounds.minY
                 : contentBounds.minY + max(0, (contentBounds.height - usedRect.height) / 2))
-        if lineLimit == 1, textContainer.lineBreakMode == .byClipping {
+        if lineLimit == 1 {
             switch alignment {
             case .center:
                 return CGPoint(

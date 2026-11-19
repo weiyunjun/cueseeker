@@ -1,3 +1,4 @@
+import AppKit
 import CoreGraphics
 import SwiftUI
 
@@ -11,6 +12,10 @@ private struct MediaCardGridContainerWidthKey: EnvironmentKey {
 
 private struct MediaCardCoverSizeKey: EnvironmentKey {
     static let defaultValue: CGSize? = nil
+}
+
+private struct MediaCardRowTitleHeightKey: EnvironmentKey {
+    static let defaultValue: CGFloat? = nil
 }
 
 private struct IsLibraryCoverDecodeActiveKey: EnvironmentKey {
@@ -31,6 +36,11 @@ extension EnvironmentValues {
     var mediaCardCoverSize: CGSize? {
         get { self[MediaCardCoverSizeKey.self] }
         set { self[MediaCardCoverSizeKey.self] = newValue }
+    }
+
+    var mediaCardRowTitleHeight: CGFloat? {
+        get { self[MediaCardRowTitleHeightKey.self] }
+        set { self[MediaCardRowTitleHeightKey.self] = newValue }
     }
 
     var isLibraryCoverDecodeActive: Bool {
@@ -78,14 +88,11 @@ struct WorkbenchOverviewActionBarLayout: Layout {
         }
 
         let availableForSearch = resolvedAvailableWidth - firstRowGaps - buttonsWidth
-        let clampedSearchWidth = min(
-            preferredSearchWidth,
-            max(minSearchWidth, availableForSearch)
-        )
+        let expandedSearchWidth = max(minSearchWidth, availableForSearch)
         let totalHeight = controlHeight
             + (statusSize.height > 0 ? verticalRowSpacing + statusSize.height : 0)
         return Resolution(
-            searchFieldWidth: clampedSearchWidth,
+            searchFieldWidth: expandedSearchWidth,
             wrapsStatusToSecondRow: true,
             totalSize: CGSize(
                 width: resolvedAvailableWidth,
@@ -176,8 +183,9 @@ struct WorkbenchOverviewActionBarLayout: Layout {
             } else {
                 let statusY = bounds.minY
                     + (WorkbenchControlMetrics.redesignHeight - statusSize.height) / 2
+                let statusX = max(currentX, bounds.maxX - statusSize.width)
                 statusSubview.place(
-                    at: CGPoint(x: currentX, y: statusY),
+                    at: CGPoint(x: statusX, y: statusY),
                     anchor: .topLeading,
                     proposal: ProposedViewSize(statusSize)
                 )
@@ -325,6 +333,86 @@ struct LibraryOverviewLayout<Content: View>: View {
     }
 }
 
+enum LibraryMediaCardTitleLayout {
+    static let defaultFont: NSFont = .systemFont(
+        ofSize: WorkbenchControlMetrics.redesignFontSizeLibraryTitle,
+        weight: .semibold
+    )
+
+    static func titleHeight(
+        for title: String,
+        contentWidth: CGFloat,
+        font: NSFont = defaultFont,
+        maximumNumberOfLines: Int = 2
+    ) -> CGFloat {
+        maxTitleHeight(
+            for: [title],
+            contentWidth: contentWidth,
+            font: font,
+            maximumNumberOfLines: maximumNumberOfLines
+        ) ?? ceil(NSLayoutManager().defaultLineHeight(for: font))
+    }
+
+    static func maxTitleHeight(
+        for titles: [String],
+        contentWidth: CGFloat,
+        font: NSFont = defaultFont,
+        maximumNumberOfLines: Int = 2
+    ) -> CGFloat? {
+        guard contentWidth.isFinite, contentWidth > 0, !titles.isEmpty else {
+            return nil
+        }
+
+        let layoutManager = NSLayoutManager()
+        let singleLineFloor = ceil(layoutManager.defaultLineHeight(for: font))
+        let textStorage = NSTextStorage()
+        let textContainer = NSTextContainer(
+            size: CGSize(width: contentWidth, height: .greatestFiniteMagnitude)
+        )
+        let clampedLineLimit = max(1, maximumNumberOfLines)
+        textContainer.lineFragmentPadding = 0
+        textContainer.maximumNumberOfLines = clampedLineLimit
+        textContainer.lineBreakMode = .byTruncatingTail
+        layoutManager.usesFontLeading = true
+        layoutManager.addTextContainer(textContainer)
+        textStorage.addLayoutManager(layoutManager)
+
+        let paragraphStyle = NSMutableParagraphStyle()
+        paragraphStyle.alignment = .left
+        paragraphStyle.lineBreakMode = .byWordWrapping
+        paragraphStyle.tighteningFactorForTruncation = 0
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .paragraphStyle: paragraphStyle,
+        ]
+
+        var cachedHeightsByTitle: [String: CGFloat] = [:]
+        var maxHeight: CGFloat = singleLineFloor
+        for title in titles {
+            if let cached = cachedHeightsByTitle[title] {
+                maxHeight = max(maxHeight, cached)
+                continue
+            }
+            let measuredHeight: CGFloat
+            if title.isEmpty {
+                measuredHeight = singleLineFloor
+            } else {
+                textStorage.setAttributedString(
+                    NSAttributedString(string: title, attributes: attributes)
+                )
+                layoutManager.ensureLayout(for: textContainer)
+                measuredHeight = max(
+                    singleLineFloor,
+                    ceil(layoutManager.usedRect(for: textContainer).height)
+                )
+            }
+            cachedHeightsByTitle[title] = measuredHeight
+            maxHeight = max(maxHeight, measuredHeight)
+        }
+        return maxHeight
+    }
+}
+
 struct LibraryOverviewGrid<Data: RandomAccessCollection, ItemContent: View>: View
 where Data.Element: Identifiable {
     @Environment(\.interfaceLayerContext) private var layerContext
@@ -334,13 +422,16 @@ where Data.Element: Identifiable {
     @State private var measuredContainerWidth: CGFloat = 0
     @State private var activeCoverRowRange: ClosedRange<Int>?
     private let items: [Data.Element]
+    private let itemTitle: ((Data.Element) -> String)?
     private let content: (Data.Element) -> ItemContent
 
     init(
         items: Data,
+        itemTitle: ((Data.Element) -> String)? = nil,
         @ViewBuilder content: @escaping (Data.Element) -> ItemContent
     ) {
         self.items = Array(items)
+        self.itemTitle = itemTitle
         self.content = content
     }
 
@@ -438,6 +529,15 @@ where Data.Element: Identifiable {
             spacing: WorkbenchControlMetrics.redesignLibraryRecentGridGap
         ) {
             ForEach(Array(currentRows.enumerated()), id: \.offset) { rowIndex, rowItems in
+                let rowTitleHeight: CGFloat? = {
+                    guard let itemTitle, let coverWidth = coverSize?.width, coverWidth > 0 else {
+                        return nil
+                    }
+                    return LibraryMediaCardTitleLayout.maxTitleHeight(
+                        for: rowItems.map(itemTitle),
+                        contentWidth: coverWidth
+                    )
+                }()
                 HStack(
                     alignment: .top,
                     spacing: WorkbenchControlMetrics.redesignLibraryRecentGridGap
@@ -461,6 +561,7 @@ where Data.Element: Identifiable {
                         }
                     }
                 }
+                .environment(\.mediaCardRowTitleHeight, rowTitleHeight)
                 .environment(
                     \.isLibraryCoverDecodeActive,
                     isRowCoverDecodeActive(rowIndex)
@@ -885,6 +986,7 @@ struct LibraryCoverFillImage: View {
 }
 
 struct LibraryOverviewCardContent<Cover: View>: View {
+    @Environment(\.mediaCardRowTitleHeight) private var rowTitleHeight
     let title: String
     let description: String?
     private let cover: Cover
@@ -912,9 +1014,10 @@ struct LibraryOverviewCardContent<Cover: View>: View {
                     weight: .semibold
                 ))
                 .foregroundStyle(WorkbenchRedesignColors.textPrimary)
-                .lineLimit(1)
+                .lineLimit(2)
                 .truncationMode(.tail)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, minHeight: rowTitleHeight, alignment: .topLeading)
                 .allowsHitTesting(false)
 
             if let description {

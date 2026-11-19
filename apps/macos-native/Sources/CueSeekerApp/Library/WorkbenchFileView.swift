@@ -1066,13 +1066,15 @@ struct WorkbenchFileView: View {
     }
 
     private func statusAndActionRow(accessibility: WorkbenchAccessibilityCoordinator?) -> some View {
-        HStack(alignment: .center, spacing: WorkbenchControlMetrics.redesignSpacing4) {
+        HStack(alignment: .center, spacing: 0) {
             actionRow(accessibility: accessibility)
+                .layoutPriority(1)
+
+            Spacer(minLength: WorkbenchControlMetrics.redesignSpacing4)
 
             statusIndicator(accessibility: accessibility)
-
-            Spacer(minLength: 0)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .frame(height: WorkbenchControlMetrics.redesignHeight)
     }
 }

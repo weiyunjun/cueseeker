@@ -633,7 +633,7 @@ struct SchemaWorkbenchSearchToolbar: View {
 
             Spacer(minLength: 0)
 
-            WorkbenchDestructiveButton(
+            WorkbenchButton(
                 title: L("table.exit_select"),
                 icon: .signOut,
                 isFocused: accessibility?.isFocused(.toolbarExitSelectButton) == true,

@@ -169,6 +169,15 @@ enum LibraryToastRequest {
             duration: ToastDuration.alert
         )
     }
+
+    static var remoteFolderOpenUnsupported: ToastRequest {
+        ToastRequest(
+            scenarioID: "library.folder.remote_open_unsupported",
+            message: L("toast.library.remote_folder_open_unsupported"),
+            icon: .warning,
+            duration: ToastDuration.alert
+        )
+    }
 }
 
 enum TaskToastRequest {

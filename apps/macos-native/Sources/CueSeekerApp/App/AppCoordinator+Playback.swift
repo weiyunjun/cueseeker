@@ -875,6 +875,10 @@ extension AppCoordinator {
     }
 
     func revealFile(atPath path: String) {
+        guard !path.isRemoteMediaPath else {
+            toast.show(LibraryToastRequest.remoteFolderOpenUnsupported)
+            return
+        }
         NSWorkspace.shared.activateFileViewerSelecting([
             URL(fileURLWithPath: path)
         ])

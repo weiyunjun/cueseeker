@@ -68,14 +68,14 @@
 "table.state.cue_missing" = "This cue could not be found in the current subtitle file";
 "table.result_count.one" = "1 result";
 "table.result_count.other" = "%d results";
-"table.excerpt_count.one" = "1 excerpt";
-"table.excerpt_count.other" = "%d excerpts";
+"table.excerpt_count.one" = "1 cue";
+"table.excerpt_count.other" = "%d cues";
 "table.selected_count" = "%d / %d rows selected";
 "table.filter" = "Filter";
 "filter_dialog.show_results.one" = "Show 1 result";
 "filter_dialog.show_results.other" = "Show %d results";
-"filter_dialog.show_excerpts.one" = "Show 1 excerpt";
-"filter_dialog.show_excerpts.other" = "Show %d excerpts";
+"filter_dialog.show_excerpts.one" = "Show 1 cue";
+"filter_dialog.show_excerpts.other" = "Show %d cues";
 "filter_dialog.apply_filters.one" = "Apply 1 filter";
 "filter_dialog.apply_filters.other" = "Apply %d filters";
 "table.select" = "Select";
@@ -132,7 +132,7 @@
 "facet.watch_status.unwatched" = "Unwatched";
 
 /* Excerpt table */
-"excerpt.table.search_placeholder" = "Search excerpts";
+"excerpt.table.search_placeholder" = "Search cues";
 "excerpt.table.empty_hint" = "Save cues from search results or playback to collect excerpts.";
 "excerpt.table.no_results" = "No matching excerpts found.";
 "excerpt.remove.title" = "Remove Excerpt";
@@ -230,6 +230,7 @@
 "toast.cue_not_in_library" = "Cue Not in Library";
 "toast.cues_not_in_library" = "Cues Not in Library";
 "toast.library.folder_not_in_library" = "Folder Not in Library";
+"toast.library.remote_folder_open_unsupported" = "Only local folders can be opened";
 
 /* Playback chrome */
 "playback.play" = "Play";

@@ -45,6 +45,10 @@ extension AppCoordinator {
     }
 
     func openFolder(atPath path: String) {
+        guard !path.isRemoteMediaPath else {
+            toast.show(LibraryToastRequest.remoteFolderOpenUnsupported)
+            return
+        }
         NSWorkspace.shared.open(URL(fileURLWithPath: path, isDirectory: true))
     }
 

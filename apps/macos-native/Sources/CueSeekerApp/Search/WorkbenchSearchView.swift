@@ -153,6 +153,7 @@ struct WorkbenchSearchView: View {
                         },
                         actions: .init(
                             onPlay: play,
+                            onOpenSubtitleFile: { appState.revealFile(atPath: $0) },
                             rowActionDestinations: rowActionDestinations,
                             onSaveExcerpt: saveExcerpt,
                             onCreateExcerptList: createExcerptList,

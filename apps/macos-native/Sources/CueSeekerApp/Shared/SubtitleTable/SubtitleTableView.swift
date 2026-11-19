@@ -80,6 +80,7 @@ struct SubtitleTableView: NSViewRepresentable {
     struct Actions {
         var onPlay: (SubtitleTableRow) -> Void
         var onOpenSubtitleFile: (String) -> Void = { path in
+            guard !path.isRemoteMediaPath else { return }
             NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
         }
         var rowActionMenuStyle: SubtitleTableRowActionMenuStyle = .search

@@ -74,7 +74,7 @@ struct ExcerptListCardGrid: View {
         summaries: [ExcerptListSummary],
         openContextMenu: @escaping ([LibraryCardContextMenuItem], CGPoint, String) -> Void
     ) -> some View {
-        LibraryOverviewGrid(items: summaries) { summary in
+        LibraryOverviewGrid(items: summaries, itemTitle: \.list.name) { summary in
             let cardID = String(summary.id)
             ExcerptListCard(
                 summary: summary,

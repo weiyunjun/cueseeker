@@ -126,6 +126,7 @@ private struct WorkbenchExcerptTableContent: View {
                     },
                     actions: .init(
                         onPlay: openExcerpt,
+                        onOpenSubtitleFile: { appState.revealFile(atPath: $0) },
                         rowActionMenuStyle: .excerpt,
                         rowActionDestinations: rowActionDestinations,
                         onMoveExcerpt: moveExcerpt,

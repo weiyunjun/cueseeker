@@ -68,14 +68,14 @@
 "table.state.cue_missing" = "在目前的字幕檔案中找不到此台詞";
 "table.result_count.one" = "1 筆結果";
 "table.result_count.other" = "%d 筆結果";
-"table.excerpt_count.one" = "1 條摘錄";
-"table.excerpt_count.other" = "%d 條摘錄";
+"table.excerpt_count.one" = "1 條台詞";
+"table.excerpt_count.other" = "%d 條台詞";
 "table.selected_count" = "已選 %d / %d 行";
 "table.filter" = "篩選";
 "filter_dialog.show_results.one" = "顯示 1 筆結果";
 "filter_dialog.show_results.other" = "顯示 %d 筆結果";
-"filter_dialog.show_excerpts.one" = "顯示 1 條摘錄";
-"filter_dialog.show_excerpts.other" = "顯示 %d 條摘錄";
+"filter_dialog.show_excerpts.one" = "顯示 1 條台詞";
+"filter_dialog.show_excerpts.other" = "顯示 %d 條台詞";
 "filter_dialog.apply_filters.one" = "套用 1 個篩選條件";
 "filter_dialog.apply_filters.other" = "套用 %d 個篩選條件";
 "table.select" = "選取";
@@ -132,7 +132,7 @@
 "facet.watch_status.unwatched" = "未觀看";
 
 /* Excerpt table */
-"excerpt.table.search_placeholder" = "搜尋摘錄";
+"excerpt.table.search_placeholder" = "搜尋台詞";
 "excerpt.table.empty_hint" = "從搜尋結果中或在播放時儲存台詞，即可收集摘錄。";
 "excerpt.table.no_results" = "未找到相符的摘錄。";
 "excerpt.remove.title" = "移除摘錄";
@@ -230,6 +230,7 @@
 "toast.cue_not_in_library" = "台詞不在媒體庫中";
 "toast.cues_not_in_library" = "台詞不在媒體庫中";
 "toast.library.folder_not_in_library" = "資料夾不在媒體庫中";
+"toast.library.remote_folder_open_unsupported" = "僅支援開啟本機資料夾";
 
 /* Playback chrome */
 "playback.play" = "播放";
