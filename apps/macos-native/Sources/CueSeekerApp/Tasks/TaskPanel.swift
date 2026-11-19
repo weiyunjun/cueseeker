@@ -75,6 +75,7 @@ struct TaskPanel: View {
                                 WorkbenchCardMenuPopover(
                                     items: activeMenu.items,
                                     highlight: menuHighlight,
+                                    maximumHeight: activeMenu.maximumHeight,
                                     onDismiss: { dismissMenu() }
                                 )
                                 .offset(x: menuFrame.minX, y: menuFrame.minY)
@@ -362,29 +363,68 @@ struct TaskPanel: View {
     }
 
     private func openButtonMenu(for cardID: String, anchorFrame: CGRect, items: [WorkbenchCardMenuItem]) {
+        openMenu(
+            for: cardID,
+            anchor: anchorFrame,
+            anchorFrame: anchorFrame,
+            items: items,
+            menuID: "task_card_button_menu",
+            trigger: "button_anchor"
+        )
+    }
+
+    private func openContextMenu(for cardID: String, at point: CGPoint, items: [WorkbenchCardMenuItem]) {
+        openMenu(
+            for: cardID,
+            anchor: CGRect(origin: point, size: .zero),
+            anchorFrame: nil,
+            items: items,
+            menuID: "task_card_context_menu",
+            trigger: "right_click"
+        )
+    }
+
+    private func openMenu(
+        for cardID: String,
+        anchor: CGRect,
+        anchorFrame: CGRect?,
+        items: [WorkbenchCardMenuItem],
+        menuID: String,
+        trigger: String
+    ) {
         let startedAt = ProcessInfo.processInfo.systemUptime
         let measureStartedAt = ProcessInfo.processInfo.systemUptime
-        let naturalSize = measuredMenuSize(for: items)
+        let container = CGRect(origin: .zero, size: viewportSize)
+        let place = { (menuSize: CGSize) in
+            MenuPlacement.openingFrame(
+                anchor: anchor,
+                menuSize: menuSize,
+                in: container,
+                gap: WorkbenchControlMetrics.redesignSpacing1,
+                edgeInset: WorkbenchControlMetrics.redesignSpacing2,
+                shrinksToFit: true
+            )
+        }
+        let naturalSize = measuredMenuSize(
+            for: items,
+            maximumHeight: MenuMetrics.maximumHeight
+        )
+        var maximumHeight = MenuMetrics.maximumHeight
+        var openingFrame = place(naturalSize)
+        if openingFrame.height < naturalSize.height {
+            maximumHeight = openingFrame.height
+            let scrollingSize = measuredMenuSize(
+                for: items,
+                maximumHeight: maximumHeight
+            )
+            openingFrame = place(scrollingSize)
+        }
         let measureMs = max(0, (ProcessInfo.processInfo.systemUptime - measureStartedAt) * 1_000)
         DebugInteractionLatencyProbe.markMenuTriggerContext(
-            menuID: "task_card_button_menu",
-            trigger: "button_anchor",
+            menuID: menuID,
+            trigger: trigger,
             startedAt: startedAt,
             measureMs: measureMs
-        )
-        let container = CGRect(origin: .zero, size: viewportSize)
-        let anchorForPlacement = CGRect(
-            x: anchorFrame.maxX - naturalSize.width,
-            y: anchorFrame.minY,
-            width: naturalSize.width,
-            height: anchorFrame.height
-        )
-        let openingFrame = MenuPlacement.openingFrame(
-            anchor: anchorForPlacement,
-            menuSize: naturalSize,
-            in: container,
-            gap: WorkbenchControlMetrics.redesignSpacing1,
-            shrinksToFit: false
         )
         PointerHoverSession.resyncHoverForMenuRelay(
             on: .dialog,
@@ -395,42 +435,7 @@ struct TaskPanel: View {
             cardID: cardID,
             anchorFrame: anchorFrame,
             menuFrame: openingFrame,
-            items: items
-        )
-        menuHighlight.open(
-            selectablePositions: items.indices.filter { items[$0].isEnabled },
-            allPositions: Array(items.indices)
-        )
-    }
-
-    private func openContextMenu(for cardID: String, at point: CGPoint, items: [WorkbenchCardMenuItem]) {
-        let startedAt = ProcessInfo.processInfo.systemUptime
-        let measureStartedAt = ProcessInfo.processInfo.systemUptime
-        let naturalSize = measuredMenuSize(for: items)
-        let measureMs = max(0, (ProcessInfo.processInfo.systemUptime - measureStartedAt) * 1_000)
-        DebugInteractionLatencyProbe.markMenuTriggerContext(
-            menuID: "task_card_context_menu",
-            trigger: "right_click",
-            startedAt: startedAt,
-            measureMs: measureMs
-        )
-        let container = CGRect(origin: .zero, size: viewportSize)
-        let openingFrame = MenuPlacement.openingFrame(
-            anchor: CGRect(origin: point, size: .zero),
-            menuSize: naturalSize,
-            in: container,
-            gap: WorkbenchControlMetrics.redesignSpacing1,
-            shrinksToFit: false
-        )
-        PointerHoverSession.resyncHoverForMenuRelay(
-            on: .dialog,
-            in: appState.interfaceLayers
-        )
-        workbenchAccessibility?.clearMainFocus(keepTextInputFocus: false)
-        activeMenu = WorkbenchCardMenuState(
-            cardID: cardID,
-            anchorFrame: nil,
-            menuFrame: openingFrame,
+            maximumHeight: maximumHeight,
             items: items
         )
         menuHighlight.open(
@@ -460,11 +465,15 @@ struct TaskPanel: View {
         return true
     }
 
-    private func measuredMenuSize(for items: [WorkbenchCardMenuItem]) -> CGSize {
+    private func measuredMenuSize(
+        for items: [WorkbenchCardMenuItem],
+        maximumHeight: CGFloat
+    ) -> CGSize {
         let host = NSHostingView(
             rootView: WorkbenchCardMenuPopover(
                 items: items,
                 highlight: menuHighlight,
+                maximumHeight: maximumHeight,
                 onDismiss: {}
             )
         )

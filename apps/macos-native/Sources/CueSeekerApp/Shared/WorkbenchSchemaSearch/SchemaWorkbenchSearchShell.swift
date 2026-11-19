@@ -212,6 +212,7 @@ struct SchemaWorkbenchSearchShell<TableContent: View>: View {
 
     @StateObject private var pageScrollbar = WorkbenchPageScrollbar()
     @StateObject private var internalSelectionMenuController = SchemaWorkbenchSelectionMenuController()
+    @State private var pageMenuOverlay = SubtitleTablePageMenuOverlay()
 
     init(
         searchDraft: Binding<String>,
@@ -304,11 +305,15 @@ struct SchemaWorkbenchSearchShell<TableContent: View>: View {
                         scrollbar: pageScrollbar,
                         axis: .vertical
                     )
+
+                    SchemaWorkbenchTableMenuOverlay(overlay: pageMenuOverlay)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 .frame(width: geometry.size.width, height: geometry.size.height)
             }
         }
         .environment(\.workbenchPageScrollbar, pageScrollbar)
+        .environment(\.subtitleTablePageMenuOverlay, pageMenuOverlay)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
@@ -1280,5 +1285,27 @@ struct SchemaWorkbenchSortMenuPopover: View {
             }
             .fixedSize(horizontal: true, vertical: false)
         }
+    }
+}
+
+private struct SchemaWorkbenchTableMenuOverlay: NSViewRepresentable {
+    let overlay: SubtitleTablePageMenuOverlay
+
+    func makeNSView(context _: Context) -> SubtitleTableMenuClipView {
+        let view = SubtitleTableMenuClipView(frame: .zero)
+        view.isHidden = true
+        overlay.attach(view)
+        return view
+    }
+
+    func updateNSView(_ nsView: SubtitleTableMenuClipView, context _: Context) {
+        overlay.attach(nsView)
+    }
+
+    static func dismantleNSView(
+        _ nsView: SubtitleTableMenuClipView,
+        coordinator _: Void
+    ) {
+        nsView.onLayoutSizeChange = nil
     }
 }

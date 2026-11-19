@@ -486,6 +486,7 @@ struct WorkbenchCardMenuState: Identifiable {
     let cardID: String
     let anchorFrame: CGRect?
     let menuFrame: CGRect
+    var maximumHeight: CGFloat = MenuMetrics.maximumHeight
     let items: [WorkbenchCardMenuItem]
 
     var isButtonAnchored: Bool {
@@ -648,11 +649,12 @@ struct WorkbenchCardRightClickMonitor: NSViewRepresentable {
 struct WorkbenchCardMenuPopover: View {
     let items: [WorkbenchCardMenuItem]
     @ObservedObject var highlight: MenuHighlightModel
+    var maximumHeight: CGFloat = MenuMetrics.maximumHeight
     let onDismiss: () -> Void
 
     var body: some View {
         WorkbenchPopoverPanel(
-            maximumHeight: MenuMetrics.maximumHeight,
+            maximumHeight: maximumHeight,
             highlight: highlight
         ) {
             VStack(alignment: .leading, spacing: 0) {

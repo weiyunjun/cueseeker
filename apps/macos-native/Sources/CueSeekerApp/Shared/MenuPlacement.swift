@@ -14,14 +14,25 @@ enum MenuPlacement {
     /// The menu's frame when it opens. `anchor` is the button's rectangle, or a
     /// zero-size rectangle at the pointer for a menu opened by right-click.
     ///
-    /// Below the anchor first, above it when the menu would not fit below.
+    /// Both right-click (`0×0`) and button (`CGRect`) anchors share the same
+    /// placement rule: spacing -> dual-axis mirror flip -> edge-clamp slide
+    /// inside the container -> height shrink when `shrinksToFit` is true.
     ///
-    /// When neither single side can hold the menu whole, the menu keeps its full
-    /// height whenever the container's total vertical room can hold it and slides
-    /// along the container edge (so the pointer or trigger sits beside the middle
-    /// of the menu instead of forcing a premature scrollbar). Only when the
-    /// container's total vertical room is shorter than the menu does a scrolling
-    /// menu (`shrinksToFit: true`) cut its height down to the container's room.
+    /// Vertically: below the anchor first, above it when the menu would not fit
+    /// below. When neither single side can hold the menu whole, the menu keeps
+    /// its full height whenever the container's total vertical room can hold it
+    /// and slides along the container edge. Only when the container's total
+    /// vertical room is shorter than the menu does a scrolling menu
+    /// (`shrinksToFit: true`) cut its height down to the container's room.
+    ///
+    /// Horizontally: aligns leading edges (`anchor.minX`) first; when that
+    /// overflows `maxX`, flips to align trailing edges (`anchor.maxX`) whenever
+    /// `anchor.maxX - menuSize.width >= minX`; otherwise clamps within
+    /// `[minX, maxX - menuSize.width]`. When vertical edge sliding forces a
+    /// button-anchored menu (`anchor.width > 0 && anchor.width < menuSize.width`)
+    /// to overlap the trigger button vertically, the menu shifts horizontally to
+    /// the side of the button (`gap` clearance, trying right then left) so the
+    /// `Open` trigger remains uncovered.
     static func openingFrame(
         anchor: CGRect,
         menuSize: CGSize,
@@ -53,19 +64,24 @@ enum MenuPlacement {
         y = clamp(y, min: minY, max: maxY - height)
 
         var x = anchor.minX
-        if x + menuSize.width > maxX {
-            if anchor.width == 0, anchor.minX - menuSize.width >= minX {
-                x = anchor.minX - menuSize.width
-            } else if anchor.width > 0,
-                      anchor.width < menuSize.width,
-                      y < anchor.maxY,
-                      y + height > anchor.minY,
-                      anchor.minX - gap - menuSize.width >= minX
-            {
+        let overlapsButtonVertically = anchor.width > 0
+            && anchor.width < menuSize.width
+            && y < anchor.maxY
+            && y + height > anchor.minY
+        if overlapsButtonVertically {
+            if anchor.maxX + gap + menuSize.width <= maxX {
+                x = anchor.maxX + gap
+            } else if anchor.minX - gap - menuSize.width >= minX {
                 x = anchor.minX - gap - menuSize.width
-            } else {
-                x = maxX - menuSize.width
+            } else if x + menuSize.width > maxX,
+                      anchor.maxX - menuSize.width >= minX
+            {
+                x = anchor.maxX - menuSize.width
             }
+        } else if x + menuSize.width > maxX,
+                  anchor.maxX - menuSize.width >= minX
+        {
+            x = anchor.maxX - menuSize.width
         }
         x = clamp(x, min: minX, max: maxX - menuSize.width)
 

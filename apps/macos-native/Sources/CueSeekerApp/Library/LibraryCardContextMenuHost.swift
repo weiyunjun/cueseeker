@@ -326,6 +326,7 @@ struct LibraryCardContextMenuHost<Content: View>: View {
                 menuSize: menuSize,
                 in: geometry.visibleRect,
                 gap: WorkbenchControlMetrics.redesignSpacing1,
+                edgeInset: WorkbenchControlMetrics.redesignSpacing2,
                 shrinksToFit: true
             )
         }

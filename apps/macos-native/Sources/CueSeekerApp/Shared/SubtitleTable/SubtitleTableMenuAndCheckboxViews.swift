@@ -158,11 +158,14 @@ enum CueStateTipGeometry {
     }
 }
 
-/// Holds the table's menus and cuts off whatever leaves the table body.
+/// Holds the table's menus and cuts off whatever leaves the menu boundary.
 ///
-/// Its bounds are set to its frame, so a menu inside it is placed in the
-/// container's coordinates like everything else the table positions.
+/// Its bounds match its frame, so a menu inside it is placed in the
+/// boundary view's coordinates.
 final class SubtitleTableMenuClipView: NSView {
+    var onLayoutSizeChange: (() -> Void)?
+    private var lastLaidOutSize: CGSize = .zero
+
     override var isFlipped: Bool { true }
 
     override init(frame frameRect: NSRect) {
@@ -173,6 +176,13 @@ final class SubtitleTableMenuClipView: NSView {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func layout() {
+        super.layout()
+        guard bounds.size != lastLaidOutSize else { return }
+        lastLaidOutSize = bounds.size
+        onLayoutSizeChange?()
+    }
 
     /// Transparent itself, so a press that misses the menus keeps travelling.
     override func hitTest(_ point: NSPoint) -> NSView? {

@@ -131,6 +131,7 @@ struct SubtitleTableView: NSViewRepresentable {
     var showsHeader: Bool = true
     var pageChrome: SubtitleTablePageChrome?
     @Environment(\.workbenchPageScrollbar) private var pageScrollbar
+    @Environment(\.subtitleTablePageMenuOverlay) private var pageMenuOverlay
 
     private var coordinatorConfiguration: Configuration {
         let safeRowCount = max(0, rowCount)
@@ -208,6 +209,7 @@ struct SubtitleTableView: NSViewRepresentable {
             pageChromeViewport: pageChromeViewport,
             outlineOverlay: outlineOverlay
         )
+        context.coordinator.bindPageMenuOverlay(pageMenuOverlay)
         WorkbenchStaticTextSelectionCoordinator.shared.registerExternalSelectionTarget(
             context.coordinator,
             hostView: container
@@ -284,6 +286,7 @@ struct SubtitleTableView: NSViewRepresentable {
 
     func updateNSView(_ nsView: SubtitleTableContainerView, context: Context) {
         context.coordinator.bindPageScrollbar(pageScrollbar)
+        context.coordinator.bindPageMenuOverlay(pageMenuOverlay)
         context.coordinator.showsHeader = showsHeader
         context.coordinator.isEnabled = isEnabled
         context.coordinator.isCoveredByHigherLayer = isWorkbenchPageCovered
@@ -308,10 +311,16 @@ struct SubtitleTableView: NSViewRepresentable {
         _ nsView: SubtitleTableContainerView,
         coordinator: Coordinator
     ) {
+        if coordinator.isMenuOpen {
+            coordinator.dismissMenu()
+        }
+        coordinator.menuHost?.removeFromSuperview()
+        coordinator.submenuHost?.removeFromSuperview()
         if coordinator.workbenchAccessibility?.activeSubtitleTableCoordinator === coordinator {
             coordinator.workbenchAccessibility?.activeSubtitleTableCoordinator = nil
         }
         WorkbenchStaticTextSelectionCoordinator.shared.unregisterExternalSelectionTarget(coordinator)
+        coordinator.bindPageMenuOverlay(nil)
         coordinator.bindPageScrollbar(nil)
         coordinator.cancelPendingTextInteraction()
         coordinator.hideCueStateTip()
@@ -377,6 +386,7 @@ struct SubtitleTableView: NSViewRepresentable {
         weak var headerView: SubtitleVirtualTableHeaderView?
         weak var scrollView: NSScrollView?
         var pageScrollbar: WorkbenchPageScrollbar?
+        var pageMenuOverlay: SubtitleTablePageMenuOverlay?
         weak var documentView: SubtitleVirtualTableDocumentView?
         weak var pageChromeViewport: SubtitleTablePageChromeViewportView?
         weak var outlineOverlayView: SubtitleTableOutlineOverlayView?
@@ -1026,6 +1036,15 @@ struct SubtitleTableView: NSViewRepresentable {
             configureScrollbars()
         }
 
+        func bindPageMenuOverlay(_ overlay: SubtitleTablePageMenuOverlay?) {
+            guard pageMenuOverlay !== overlay else { return }
+            pageMenuOverlay?.onLayout = nil
+            pageMenuOverlay = overlay
+            overlay?.onLayout = { [weak self] in
+                self?.repositionOpenMenu()
+            }
+        }
+
         func configureScrollbars() {
             guard let scrollView else { return }
             scrollView.hasVerticalScroller = false
@@ -1528,5 +1547,33 @@ extension SubtitleTableView.Columns {
             showsTimeColumn: titlesByID["time"] != nil,
             showsLanguageColumn: titlesByID["language"] != nil
         )
+    }
+}
+
+/// Bridges the enclosing Workbench page's full-viewport menu overlay (`SchemaWorkbenchSearchShell`)
+/// to `SubtitleTableView.Coordinator` so row menus and submenus span the entire page viewport.
+@MainActor
+final class SubtitleTablePageMenuOverlay {
+    weak var view: SubtitleTableMenuClipView?
+    var onLayout: (() -> Void)?
+
+    func attach(_ view: SubtitleTableMenuClipView) {
+        if self.view !== view {
+            self.view = view
+        }
+        view.onLayoutSizeChange = { [weak self] in
+            self?.onLayout?()
+        }
+    }
+}
+
+private struct SubtitleTablePageMenuOverlayKey: EnvironmentKey {
+    static let defaultValue: SubtitleTablePageMenuOverlay? = nil
+}
+
+extension EnvironmentValues {
+    var subtitleTablePageMenuOverlay: SubtitleTablePageMenuOverlay? {
+        get { self[SubtitleTablePageMenuOverlayKey.self] }
+        set { self[SubtitleTablePageMenuOverlayKey.self] = newValue }
     }
 }

@@ -46,36 +46,44 @@ extension SubtitleTableView.Coordinator {
         }
     }
 
-    /// The table's menu boundary in container coordinates. Menus and submenus
-    /// can span the full vertical height of the table container (including the
-    /// header and any hosted page chrome above the body) while staying aligned
-    /// to the horizontal scroll viewport.
-    func menuBodyFrameInContainer() -> CGRect {
+    /// The host view whose coordinate space owns row menus and submenus:
+    /// the enclosing workbench page's full-viewport menu overlay when hosted
+    /// inside `SchemaWorkbenchSearchShell`, falling back to `container`.
+    var menuBoundaryView: NSView? {
+        pageMenuOverlay?.view ?? container
+    }
+
+    /// The menu and submenu boundary in `menuBoundaryView`'s coordinates: the
+    /// full workbench page visible area (topbar bottom edge to window bottom
+    /// edge, full page width) when hosted inside `SchemaWorkbenchSearchShell`.
+    func menuBoundaryFrame() -> CGRect {
+        if let overlayView = pageMenuOverlay?.view,
+           !overlayView.bounds.isEmpty
+        {
+            return overlayView.bounds
+        }
         guard let container else {
             return .zero
         }
-        let horizontalBounds = scrollView?.frame ?? container.bounds
-        let body = CGRect(
-            x: horizontalBounds.minX,
-            y: container.bounds.minY,
-            width: horizontalBounds.width,
-            height: container.bounds.height
-        )
-        let clipped = body.intersection(container.bounds)
-        return clipped.isNull ? .zero : clipped
+        return container.bounds
     }
 
-    /// The clip view, kept the size of the menu boundary and above the dismiss
-    /// overlay so a press on a menu still reaches it.
+    /// The clip view, kept the size of the menu boundary and above the page
+    /// content so row menus and submenus span the whole page viewport without
+    /// altering table borders or scrollbars.
     @discardableResult
     func ensureMenuClipView(in container: NSView) -> SubtitleTableMenuClipView {
+        if let overlayView = pageMenuOverlay?.view {
+            overlayView.isHidden = false
+            return overlayView
+        }
         let clipView = menuClipView ?? {
             let created = SubtitleTableMenuClipView(frame: .zero)
             menuClipView = created
             return created
         }()
         container.addSubview(clipView, positioned: .above, relativeTo: nil)
-        let body = menuBodyFrameInContainer()
+        let body = container.bounds
         clipView.frame = body
         // Matching bounds to frame keeps one coordinate space either side
         // of the clip view.
@@ -86,9 +94,13 @@ extension SubtitleTableView.Coordinator {
 
     func setMenuHost<Content: View>(_ content: Content, in container: NSView) {
         let wrapped = AnyView(content)
+        let clipView = ensureMenuClipView(in: container)
         if let menuHost {
             menuHost.rootView = wrapped
             menuHost.invalidateIntrinsicContentSize()
+            if menuHost.superview !== clipView {
+                clipView.addSubview(menuHost)
+            }
         } else {
             let host = MenuHostingView(rootView: wrapped)
             host.wantsLayer = true
@@ -96,7 +108,7 @@ extension SubtitleTableView.Coordinator {
             host.onIntrinsicContentSizeInvalidated = { [weak self] in
                 self?.requestOpenMenuReposition()
             }
-            ensureMenuClipView(in: container).addSubview(host)
+            clipView.addSubview(host)
             menuHost = host
         }
     }
@@ -106,14 +118,18 @@ extension SubtitleTableView.Coordinator {
         in container: NSView
     ) {
         let wrapped = AnyView(content)
+        let clipView = ensureMenuClipView(in: container)
         if let submenuHost {
             submenuHost.rootView = wrapped
             submenuHost.invalidateIntrinsicContentSize()
+            if submenuHost.superview !== clipView {
+                clipView.addSubview(submenuHost)
+            }
         } else {
             let host = MenuHostingView(rootView: wrapped)
             host.wantsLayer = true
             host.layer?.masksToBounds = false
-            ensureMenuClipView(in: container).addSubview(host)
+            clipView.addSubview(host)
             submenuHost = host
         }
     }
@@ -128,28 +144,49 @@ extension SubtitleTableView.Coordinator {
         }
     }
 
-    /// The rectangle the open menu hangs off, in container coordinates.
+    private func menuSpaceRect(fromContainerRect rect: CGRect) -> CGRect {
+        guard let container,
+              let boundaryView = menuBoundaryView,
+              boundaryView !== container,
+              let window = container.window,
+              boundaryView.window === window
+        else {
+            return rect
+        }
+        return boundaryView.convert(rect, from: container)
+    }
+
+    /// The rectangle the open menu hangs off, in `menuBoundaryView` coordinates.
     /// A right-click anchor is stored in document coordinates so it follows
     /// the row the pointer landed on while the table scrolls.
-    func menuAnchorFrameInContainer(
+    func menuAnchorFrameInMenuSpace(
         _ anchor: ActiveMenuAnchor
     ) -> CGRect {
         switch anchor {
         case .row(let row, let columnID, let anchorFrame, let clickPointInDocument):
-            if let clickPointInDocument, let container, let documentView {
-                let point = container.convert(
+            if let clickPointInDocument,
+               let boundaryView = menuBoundaryView,
+               let documentView,
+               let window = documentView.window,
+               boundaryView.window === window
+            {
+                let point = boundaryView.convert(
                     clickPointInDocument,
                     from: documentView
                 )
                 return CGRect(origin: point, size: .zero)
             }
-            return rowMenuTriggerFrameInContainer(
-                row: row,
-                columnID: columnID,
-                fallback: anchorFrame
+            return menuSpaceRect(
+                fromContainerRect: rowMenuTriggerFrameInContainer(
+                    row: row,
+                    columnID: columnID,
+                    fallback: anchorFrame
+                )
             )
         case .rowActionButton(let row, let fallbackFrame):
-            return rowActionButtonFrameInContainer(for: row) ?? fallbackFrame
+            return menuSpaceRect(
+                fromContainerRect: rowActionButtonFrameInContainer(for: row) ?? fallbackFrame
+            )
         }
     }
 
@@ -163,16 +200,16 @@ extension SubtitleTableView.Coordinator {
     }
 
     func openingMenuFrame(
-        anchorFrameInContainer: CGRect,
+        anchorFrameInMenuSpace: CGRect,
         menuSize: CGSize
     ) -> CGRect {
         integralMenuFrame(
             MenuPlacement.openingFrame(
-                anchor: anchorFrameInContainer,
+                anchor: anchorFrameInMenuSpace,
                 menuSize: menuSize,
-                in: menuBodyFrameInContainer(),
+                in: menuBoundaryFrame(),
                 gap: WorkbenchControlMetrics.redesignSpacing1,
-                edgeInset: SubtitleTableMetrics.trailingInset,
+                edgeInset: WorkbenchControlMetrics.redesignSpacing2,
                 shrinksToFit: true
             )
         )
@@ -289,16 +326,16 @@ extension SubtitleTableView.Coordinator {
         setMenuHost(menuView(MenuMetrics.maximumHeight), in: container)
 
         let clipView = ensureMenuClipView(in: container)
-        if let menuHost {
+        if let menuHost, menuHost.superview !== clipView {
             clipView.addSubview(menuHost)
         }
 
         menuHost?.layout()
         let menuSize = menuHost?.fittingSize ?? CGSize(width: 172, height: 128)
 
-        let anchorFrame = activeMenuAnchor.map(menuAnchorFrameInContainer) ?? .zero
+        let anchorFrame = activeMenuAnchor.map(menuAnchorFrameInMenuSpace) ?? .zero
         var finalMenuFrame = openingMenuFrame(
-            anchorFrameInContainer: anchorFrame,
+            anchorFrameInMenuSpace: anchorFrame,
             menuSize: menuSize
         )
         if finalMenuFrame.height < menuSize.height {
@@ -309,7 +346,7 @@ extension SubtitleTableView.Coordinator {
             setMenuHost(menuView(finalMenuFrame.height), in: container)
             menuHost?.layout()
             finalMenuFrame = openingMenuFrame(
-                anchorFrameInContainer: anchorFrame,
+                anchorFrameInMenuSpace: anchorFrame,
                 menuSize: menuHost?.fittingSize ?? finalMenuFrame.size
             )
         }
@@ -438,16 +475,20 @@ extension SubtitleTableView.Coordinator {
         else {
             return
         }
-        ensureMenuClipView(in: container).addSubview(submenuHost)
+        let clipView = ensureMenuClipView(in: container)
+        if submenuHost.superview !== clipView {
+            clipView.addSubview(submenuHost)
+        }
         submenuHost.layoutSubtreeIfNeeded()
-        let visibleRect = menuBodyFrameInContainer()
+        let visibleRect = menuBoundaryFrame()
         var submenuSize = submenuHost.fittingSize
         var submenuFrame = integralMenuFrame(
             MenuSubmenuGeometry.frame(
                 parentMenuFrame: menuHost.frame,
                 parentItemFrame: parentItemFrame,
                 submenuSize: submenuSize,
-                visibleRect: visibleRect
+                visibleRect: visibleRect,
+                edgeInset: WorkbenchControlMetrics.redesignSpacing2
             )
         )
         if submenuFrame.height < submenuSize.height {
@@ -462,7 +503,8 @@ extension SubtitleTableView.Coordinator {
                     parentMenuFrame: menuHost.frame,
                     parentItemFrame: parentItemFrame,
                     submenuSize: submenuSize,
-                    visibleRect: visibleRect
+                    visibleRect: visibleRect,
+                    edgeInset: WorkbenchControlMetrics.redesignSpacing2
                 )
             )
         }
@@ -498,6 +540,7 @@ extension SubtitleTableView.Coordinator {
         menuHost?.invalidateIntrinsicContentSize()
         menuHost?.isHidden = true
         hideRowActionDestinationSubmenu()
+        pageMenuOverlay?.view?.isHidden = true
         menuClipView?.isHidden = true
         closeMenuGateSession()
         reevaluateHoverFromCurrentPointer()
@@ -547,9 +590,9 @@ extension SubtitleTableView.Coordinator {
     }
 
     /// The open submenu's whole account of where the pointer is. Every
-    /// frame is in the container's space, which the menu clip view shares.
+    /// frame is in `menuBoundaryView`'s space, which the menu clip view owns.
     func noteMenuPointer(windowPoint: CGPoint) {
-        guard let container,
+        guard let boundaryView = menuBoundaryView,
               let submenuState = rowActionSubmenuState,
               let openParent = submenuState.openParent,
               let menuHost,
@@ -563,7 +606,7 @@ extension SubtitleTableView.Coordinator {
             return
         }
         submenuState.notePointer(
-            container.convert(windowPoint, from: nil),
+            boundaryView.convert(windowPoint, from: nil),
             parentMenuFrame: menuHost.frame,
             triggerFrame: parentItemFrame.offsetBy(
                 dx: menuHost.frame.minX,
@@ -608,7 +651,7 @@ extension SubtitleTableView.Coordinator {
             height: menuSize.height > 0 ? menuSize.height : menuHost.frame.height
         )
 
-        let anchorFrame = menuAnchorFrameInContainer(activeMenuAnchor)
+        let anchorFrame = menuAnchorFrameInMenuSpace(activeMenuAnchor)
         // The side was chosen when the menu opened. Moving the anchor only
         // moves the menu; it never sends it to the other side mid-scroll.
         let offset = menuPlacementOffset ?? MenuPlacement.offset(

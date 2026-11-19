@@ -387,28 +387,36 @@ enum MenuSubmenuGeometry {
         parentMenuFrame: CGRect,
         parentItemFrame: CGRect,
         submenuSize: CGSize,
-        visibleRect: CGRect
+        visibleRect: CGRect,
+        edgeInset: CGFloat = 0
     ) -> CGRect {
+        let minX = visibleRect.minX + edgeInset
+        let maxX = max(minX, visibleRect.maxX - edgeInset)
+        let minY = visibleRect.minY + edgeInset
+        let maxY = max(minY, visibleRect.maxY - edgeInset)
+        let availableHeight = max(0, maxY - minY)
+
         let width = max(0, submenuSize.width)
         // A submenu never flips to the other side of its parent. When the
         // boundary cannot hold it, it gives up height and scrolls the rest.
-        let height = max(0, min(submenuSize.height, visibleRect.height))
+        let height = max(0, min(submenuSize.height, availableHeight))
 
         var x = parentMenuFrame.maxX + horizontalGap
-        if x + width > visibleRect.maxX {
+        if x + width > maxX {
             x = parentMenuFrame.minX - horizontalGap - width
         }
-        x = max(
-            visibleRect.minX,
-            min(x, visibleRect.maxX - width)
-        )
+        if maxX - width > minX {
+            x = max(minX, min(x, maxX - width))
+        } else {
+            x = minX
+        }
 
         var y = parentMenuFrame.minY + parentItemFrame.minY
-        if y < visibleRect.minY {
-            y = visibleRect.minY
+        if y < minY {
+            y = minY
         }
-        if y + height > visibleRect.maxY {
-            y = max(visibleRect.minY, visibleRect.maxY - height)
+        if y + height > maxY {
+            y = max(minY, maxY - height)
         }
 
         return CGRect(x: x, y: y, width: width, height: height)
