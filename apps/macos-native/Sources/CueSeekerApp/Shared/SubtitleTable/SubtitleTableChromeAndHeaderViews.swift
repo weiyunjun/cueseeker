@@ -179,6 +179,20 @@ final class SubtitleTableScrollbarOverlayView: TableScrollbarOverlayView {
     }
 }
 
+@MainActor
+private weak var activeTableFirstResponderHandoffCoordinator: SubtitleTableView.Coordinator?
+
+@MainActor
+private func claimTableFirstResponder(
+    _ view: NSView,
+    coordinator: SubtitleTableView.Coordinator?
+) {
+    let previous = activeTableFirstResponderHandoffCoordinator
+    activeTableFirstResponderHandoffCoordinator = coordinator
+    defer { activeTableFirstResponderHandoffCoordinator = previous }
+    _ = view.window?.makeFirstResponder(view)
+}
+
 final class SubtitleTableHeaderTextOverlayView: NSView {
     weak var coordinator: SubtitleTableView.Coordinator?
 
@@ -191,7 +205,9 @@ final class SubtitleTableHeaderTextOverlayView: NSView {
     }
 
     override func resignFirstResponder() -> Bool {
-        coordinator?.cancelPendingTextInteraction()
+        if let coordinator, coordinator !== activeTableFirstResponderHandoffCoordinator {
+            coordinator.cancelPendingTextInteraction()
+        }
         return super.resignFirstResponder()
     }
 
@@ -210,11 +226,11 @@ final class SubtitleTableHeaderTextOverlayView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
-        window?.makeFirstResponder(self)
         if coordinator?.handleHeaderMouseDown(
             windowPoint: event.locationInWindow,
             clickCount: event.clickCount
         ) == true {
+            claimTableFirstResponder(self, coordinator: coordinator)
             return
         }
         super.mouseDown(with: event)
@@ -720,7 +736,9 @@ final class SubtitleVirtualTableDocumentView: NSView, PointerShapeProviding {
     }
 
     override func resignFirstResponder() -> Bool {
-        coordinator?.cancelPendingTextInteraction()
+        if let coordinator, coordinator !== activeTableFirstResponderHandoffCoordinator {
+            coordinator.cancelPendingTextInteraction()
+        }
         return super.resignFirstResponder()
     }
 
@@ -771,12 +789,12 @@ final class SubtitleVirtualTableDocumentView: NSView, PointerShapeProviding {
     }
 
     override func mouseDown(with event: NSEvent) {
-        window?.makeFirstResponder(self)
         if coordinator?.handleMouseDown(
             windowPoint: event.locationInWindow,
             isShiftPressed: event.modifierFlags.contains(.shift),
             clickCount: event.clickCount
         ) == true {
+            claimTableFirstResponder(self, coordinator: coordinator)
             return
         }
         super.mouseDown(with: event)

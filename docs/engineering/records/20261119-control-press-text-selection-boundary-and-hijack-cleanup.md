@@ -38,3 +38,21 @@ Removed the legacy mid-press control-to-text-selection hijack and `NSSwitch` rol
 - `swift build --package-path apps/macos-native`: passed (`0` errors, zero warnings across all `17` modified files).
 - `swift test --package-path apps/macos-native --no-parallel --filter "SubtitleTableClipboardTests|SubtitleTableCueGeometryTests|SubtitleTableVirtualRowTests|SubtitleTextLayoutTests|TableSandboxRowSelectionStateTests"`: `53` tests passed in `0.107s`, `0` failures.
 - `bash scripts/verify_engineering_doc_lang.sh docs/engineering/records/20261119-control-press-text-selection-boundary-and-hijack-cleanup.md`: verified English documentation compliance prior to commit.
+
+## Follow-up Boundary Fixes (Baseline `edcb7b7`)
+
+Fixed two Step 1 text-selection boundary regressions across `5` production Swift files (`38` insertions, `10` deletions, net `+28` lines) without touching excluded Steps `2`-`4` files or `docs/human/`:
+
+1. **`Excerpt` Detail `Cover Summary` Whitespace Drag Entry & Frozen Popover Underlay Guard**:
+   - `WorkbenchStaticTextSelectionCoordinator.swift`: updated `isInsideDedicatedTextSelectionSurface(_:atWindowPoint:)` to accept `windowPoint` and return `true` for `SubtitleVirtualTableDocumentView` only when `documentView.coordinator?.currentTableBodyVisibleRect.contains(documentView.convert(windowPoint, from: nil)) == true`, allowing presses in the scroll canvas spacer behind `Cover Summary` and the pinned toolbar to arm `externalArmedSession`.
+   - `SubtitleTableChromeAndHeaderViews.swift`: moved first-responder claiming inside `if coordinator?.handleMouseDown(...) == true` in `SubtitleVirtualTableDocumentView.mouseDown(with:)` and `if coordinator?.handleHeaderMouseDown(...) == true` in `SubtitleTableHeaderTextOverlayView.mouseDown(with:)`, while skipping `cancelPendingTextInteraction()` during synchronous header-body responder handoff on the same coordinator so `CueSeekerWindow.makeFirstResponder` no longer clears `externalArmedSession` on `Cover Summary` cover-image/whitespace clicks or drops header-to-body interactions.
+   - `SubtitleTableExternalTextSelection.swift`: added `!layerContext.isFrozen` checks to `CueSeekerNativeDragRegion.effectivelyActive` and `CueSeekerNativeDragRegionView.contains(windowPoint:)` (preserving `isCovered` and `isPointOccluded`, without querying `resolvedLayers?.isFrozen` so open-menu items remain unblocked) so frozen `Cover Summary` buttons under an open `Description Detail Popover` do not intercept blank-padding drag selection inside the popover.
+
+2. **Breadcrumb Separator & Gap Drag-Selection Exclusion**:
+   - `WorkbenchFileView.swift` (`breadcrumbRow`) & `RemoteFolderDialogSharedViews.swift` (`RemoteFolderBreadcrumbBar`): moved `.cueSeekerInteractiveControl()` from the trailing `Text(node.title)` onto the enclosing breadcrumb `HStack` before `.frame(maxWidth: .infinity, alignment: .leading)`, covering ancestor nodes, `caret-right` separators, inter-item gaps, and the trailing current-directory node without covering trailing row whitespace.
+
+### Follow-up Verification
+
+- `swift build --package-path apps/macos-native`: passed (`0` errors, `0` warnings across all `5` modified files; pre-existing Swift 6 concurrency and linker duplicate-rpath warnings outside the change set unchanged).
+- `swift test --package-path apps/macos-native --no-parallel --filter "SubtitleTableClipboardTests|SubtitleTableCueGeometryTests|SubtitleTableVirtualRowTests|SubtitleTextLayoutTests|TableSandboxRowSelectionStateTests"`: `53` tests passed in `0.112s`, `0` failures.
+- `bash scripts/verify_engineering_doc_lang.sh docs/engineering/records/20261119-control-press-text-selection-boundary-and-hijack-cleanup.md`: verified English documentation compliance prior to commit.

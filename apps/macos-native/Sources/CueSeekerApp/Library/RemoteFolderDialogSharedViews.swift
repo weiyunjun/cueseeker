@@ -575,11 +575,11 @@ struct RemoteFolderBreadcrumbBar: View {
                         .foregroundStyle(WorkbenchRedesignColors.textPrimary)
                         .lineLimit(1)
                         .truncationMode(.tail)
-                        .cueSeekerInteractiveControl()
                 }
             }
         }
         .lineLimit(1)
+        .cueSeekerInteractiveControl()
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

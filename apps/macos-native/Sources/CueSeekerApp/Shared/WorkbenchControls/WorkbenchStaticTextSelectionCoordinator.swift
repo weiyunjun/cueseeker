@@ -501,7 +501,7 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
             return
         }
 
-        if Self.isInsideDedicatedTextSelectionSurface(hitView)
+        if Self.isInsideDedicatedTextSelectionSurface(hitView, atWindowPoint: windowPoint)
             || SubtitleTableActiveTextDragState.isDraggingSelection
             || eligibleExternalTableTarget(in: window, atWindowPoint: windowPoint) != nil
         {
@@ -1400,11 +1400,19 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
 
     // MARK: - Hit Testing & Clipboard Serialization
 
-    private static func isInsideDedicatedTextSelectionSurface(_ hitView: NSView?) -> Bool {
+    private static func isInsideDedicatedTextSelectionSurface(
+        _ hitView: NSView?,
+        atWindowPoint windowPoint: CGPoint
+    ) -> Bool {
         var current = hitView
         while let view = current {
-            if view is SubtitleVirtualTableDocumentView
-                || view is SubtitleVirtualTableHeaderView
+            if let documentView = view as? SubtitleVirtualTableDocumentView {
+                if documentView.coordinator?.currentTableBodyVisibleRect.contains(
+                    documentView.convert(windowPoint, from: nil)
+                ) == true {
+                    return true
+                }
+            } else if view is SubtitleVirtualTableHeaderView
                 || view is SubtitleTableHeaderTextOverlayView
                 || view is PlaybackSubtitleFocusReelDocumentView
             {

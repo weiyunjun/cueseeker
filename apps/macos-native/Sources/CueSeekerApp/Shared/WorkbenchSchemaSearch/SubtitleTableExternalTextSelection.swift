@@ -47,6 +47,7 @@ final class CueSeekerNativeDragRegionView: NSView {
         guard isActive,
               let window,
               !layerContext.isCovered,
+              !layerContext.isFrozen,
               resolvedLayers?.isCovered(layerContext.layer) != true,
               resolvedLayers?.isPointOccluded(
                   windowPoint,
@@ -135,6 +136,7 @@ private struct CueSeekerNativeDragRegion: NSViewRepresentable {
         isActive
             && isPlayerUIVisible
             && !layerContext.isCovered
+            && !layerContext.isFrozen
             && interfaceLayers?.isCovered(layerContext.layer) != true
     }
 
