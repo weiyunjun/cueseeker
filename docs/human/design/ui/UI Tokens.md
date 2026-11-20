@@ -160,6 +160,9 @@ Dark 下越上层越亮：Sidebar < 页面 < 表格与设置卡片 < 对话框 <
 - `--color-library-time-badge-bg`: Light `rgba(15,23,42,0.72)`; Dark `rgba(15,23,42,0.72)`
 - `--color-library-time-badge-text`: Light `#FFFFFF`; Dark `#FFFFFF`
 - `--color-library-cover-placeholder-bg`: Light `#E5E7EB`; Dark `#2E2E33`
+- `--color-library-cover-placeholder-icon-base`: Light `rgba(107,114,128,0.16)`; Dark `rgba(255,255,255,0.09)`
+- `--color-library-cover-placeholder-icon-mid`: Light `rgba(107,114,128,0.24)`; Dark `rgba(255,255,255,0.14)`
+- `--color-library-cover-placeholder-icon-foreground`: Light `rgba(107,114,128,0.36)`; Dark `rgba(255,255,255,0.24)`
 - `--color-library-cover-crop-accent`: macOS accent color
 - `--color-library-cover-crop-mask`: macOS shadow color with Alpha `0.55`
 - `--color-library-cover-edit-overlay`: Same as `--color-library-cover-crop-mask`
@@ -347,6 +350,7 @@ Dark 下越上层越亮：Sidebar < 页面 < 表格与设置卡片 < 对话框 <
 - `--size-menu-item-symbol-font-size-macos`: `18px`
 - `--size-button-icon`: `18px`
 - `--size-library-cover-edit-overlay-icon`: `42px`
+- `--size-library-cover-placeholder-icon`: `56px`
 - `--size-control-icon`: `21px`
 - `--size-dialog-close-icon`: `16px`
 - `--size-dialog-close-button`: `24px`

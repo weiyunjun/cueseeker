@@ -98,7 +98,7 @@
 
 1. **封面页面整页就绪上屏**：切换到包含封面卡片网格的界面（Workbench 的 `Recent`、`Library`、`Excerpt`，Playback Overlay 的 `Video Playlist`，以及 Command Panel 的 `Recent Videos`、`Recent Excerpt Lists`）时，待列表数据与首屏封面就绪后一次性完整上屏，不展示瞬时 `Spinner`、未就绪空状态或 `0` 计数过渡态。
 2. **单卡封面图层同步显现**：封面加载期间区域保持透明空白（不展示深灰色占位块或骨架屏），左下角角标与底部进度条暂不显示；待封面就绪后，底图、角标与进度条同步直出显现。
-3. **默认封面兜底**：无自定义封面或封面加载失败的项，直接呈现静态默认封面（占位底色 `--color-library-cover-placeholder-bg` 与默认图标），并与角标、进度条同步显示。
+3. **默认封面兜底**：无自定义封面或封面加载失败的项，直接呈现静态默认封面（占位底色 `--color-library-cover-placeholder-bg` 与对应中性双色调图标；`Cover Summary` 的 `Backdrop Form` 下仅展示占位底色与 Scrim，不显示占位图标），并与角标、进度条同步显示。
 4. **严禁破坏原图比例**：封面统一采用原比例 `Aspect Fill` 与 `Center Crop`，严禁拉伸、补边、扩图、镜像、重绘或修改封面源文件。
 
 ---

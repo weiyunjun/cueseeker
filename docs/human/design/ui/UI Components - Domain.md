@@ -664,6 +664,10 @@
   - Placeholder Background：`--color-library-cover-placeholder-bg`
 - Image
 - Placeholder
+  - 居中中性双色调图标（尺寸 `--size-library-cover-placeholder-icon`，与 `C-09.2 Empty State` 同源造型）：
+    - 视频默认封面：圆角视频框底板（`--color-library-cover-placeholder-icon-base`）+ 居中实心播放三角（`--color-library-cover-placeholder-icon-foreground`）
+    - 文件夹默认封面：文件夹后盖顶签（`--color-library-cover-placeholder-icon-mid`）+ 前盖主体（`--color-library-cover-placeholder-icon-base`）
+    - Excerpt List 默认封面：单层圆角燕尾书签底板（`--color-library-cover-placeholder-icon-mid`）
 - Badge Slot
   - Presence：Optional
   - Placement：左下角，距左、下边缘各 `--spacing-2`（位于 Progress Slot 上方）
@@ -760,7 +764,7 @@
 
 - 可用宽度不小于 Form Switch Width 时使用 Split Form，否则使用 Backdrop Form。
 - Split Form：Cover 在左并锁定尺寸，Content 在右占满剩余宽度，无背景与 Scrim。
-- Backdrop Form：Cover 填满组件边界并由组件 Radius 裁切，Content 压在 Cover 上。
+- Backdrop Form：Cover 填满组件边界并由组件 Radius 裁切，Content 压在 Cover 上；呈现默认封面时仅显示占位底色与 Scrim，不显示占位图标。
 - Cover 保持原始比例，使用 Aspect Fill 与 Center Crop，Hover 时不显示封面编辑遮罩。
 - Backdrop Form 高度固定，最窄宽度下不裁剪，宽度越大上下裁剪越多。
 - 两种形态的 Content 高度相同，Title 与 Supporting Content 在上，Progress 与 Action Row 在左下角（无 Progress 时 Action Row 保持贴底对齐）。
