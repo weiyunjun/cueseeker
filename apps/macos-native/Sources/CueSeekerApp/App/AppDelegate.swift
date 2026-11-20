@@ -359,17 +359,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             hostingView.safeAreaRegions = []
         }
         window.contentView = hostingView
-        AppPointerShape.attach(
-            to: window,
-            preservesNativeIBeamDuringHoverSuppression: false,
-            isMenuOpen: { [appState] in
-                appState.interfaceLayers.hasUncoveredOpenMenu
-            },
-            allowsMenuModalIBeam: { [appState] in
-                appState.interfaceLayers.menuGate.isOpen(.coverSummaryDescriptionPopover)
-                    || appState.interfaceLayers.menuGate.isOnlyUncoveredMenuColorPicker
-            }
-        )
 
         if let screen = window.screen ?? NSScreen.main {
             window.setFrame(screen.visibleFrame, display: true)
@@ -397,6 +386,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 guard !self.appState.interfaceLayers.hasOpenDialog else {
                     return false
                 }
+                let wasAccessibilityFocused = self.appState.workbenchAccessibility.isPlaybackActive
                 let wasHandled = self.appState.handlePlaybackKeyDown(
                     keyCode: keyCode,
                     modifierFlagsRawValue: modifierFlags,
@@ -404,7 +394,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                     window: event.window
                 )
                 if wasHandled {
-                    TooltipCenter.shared.dismissFromUserInteraction()
+                    let flags = NSEvent.ModifierFlags(rawValue: modifierFlags)
+                        .intersection(.deviceIndependentFlagsMask)
+                        .subtracting([.capsLock, .numericPad, .function])
+                    let isNonSelectAccessibilityPassThrough =
+                        (keyCode == MenuGate.tabKeyCode && flags.subtracting(.shift).isEmpty)
+                        || (keyCode == 53 && flags.isEmpty && wasAccessibilityFocused)
+                    if !isNonSelectAccessibilityPassThrough {
+                        TooltipCenter.shared.dismissFromUserInteraction()
+                    }
                 }
                 return wasHandled
             }
@@ -566,10 +564,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         settingsWindow.isReleasedWhenClosed = false
         settingsWindow.acceptsMouseMovedEvents = true
         settingsWindow.contentView = CueSeekerHostingView(rootView: contentView)
-        AppPointerShape.attach(
-            to: settingsWindow,
-            preservesNativeIBeamDuringHoverSuppression: true
-        )
         settingsWindow.center()
         self.settingsWindow = settingsWindow
         // The topbar's Settings button stays lit while this window is open, so

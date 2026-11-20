@@ -294,11 +294,7 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
     }
 
     override func cursorUpdate(with event: NSEvent) {
-        if AppPointerShape.manages(window) {
-            AppPointerShape.restate(in: window)
-        } else {
-            super.cursorUpdate(with: event)
-        }
+        AppPointerShape.restate(in: window)
     }
 
     func pointerShape(atWindowPoint point: CGPoint) -> PointerShape {
@@ -872,11 +868,7 @@ final class SubtitleVirtualTableDocumentView: NSView, PointerShapeProviding {
     }
 
     override func cursorUpdate(with event: NSEvent) {
-        if AppPointerShape.manages(window) {
-            AppPointerShape.restate(in: window)
-        } else {
-            super.cursorUpdate(with: event)
-        }
+        AppPointerShape.restate(in: window)
     }
 
     func pointerShape(atWindowPoint point: CGPoint) -> PointerShape {

@@ -488,6 +488,7 @@ extension AppCoordinator {
                .intersection(.deviceIndependentFlagsMask)
                .contains(.command)
         {
+            TooltipCenter.shared.dismissFromUserInteraction()
             return true
         }
         return false

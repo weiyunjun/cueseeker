@@ -879,11 +879,7 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
     }
 
     override func cursorUpdate(with event: NSEvent) {
-        if AppPointerShape.manages(window) {
-            AppPointerShape.restate(in: window)
-        } else {
-            super.cursorUpdate(with: event)
-        }
+        AppPointerShape.restate(in: window)
     }
 
     /// The reel's answer to the pointer, asked by `AppPointerShape` when the

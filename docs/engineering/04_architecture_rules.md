@@ -799,16 +799,17 @@ Replacement and simplicity rules:
 - To achieve custom offsets for native traffic light buttons, the app uses a Proxy View reparenting pattern to extract buttons from the system's `_NSTitlebarContainerView` rather than fighting the private AppKit layout engine with frame or bounds overrides.
 - Window dragging must be handled explicitly by the custom titlebar (`performDrag(with:)`) with `window.isMovableByWindowBackground` set to `false`. Relying on window background dragging causes conflicts with SwiftUI drag gestures on transparent views.
 - Resizable dividers must use a custom `NSView` overlay to natively handle `resetCursorRects`, `NSTrackingArea`, and drag events (`mouseDown`/`mouseDragged`). SwiftUI's `.onHover` with `NSCursor.push()` is unreliable due to AppKit's continuous cursor rect evaluation, and SwiftUI's `DragGesture` can conflict with window event routing.
-- The pointer shape has one owner, `AppPointerShape`, attaching an isomorphic
-  per-window `WindowController` to every `CueSeekerWindow` (both Main Window and
-  the independent Settings Window). Pointer shape is derived directly from
-  single-point window hit testing (`surfaceShape(in:at:)`), live hover/card
-  state, active text drags, and hover-suppression policy (Main Window collapses
-  `.grab` and `.iBeam` to `.arrow`; Settings Window preserves native `.iBeam`
-  over editable/selectable text while suppressing `.grab`), with no separate
-  hand-card ID registry or non-managed cursor-rect lock bypasses. Every
-  surface carries the window's decided shape in a cursor rect rebuilt when the
-  decision changes, and hosting views/controls restate `AppPointerShape.restate(in: window)`.
+- The pointer shape has one owner, `AppPointerShape`, where every
+  `CueSeekerWindow` (both Main Window and the independent Settings Window) owns
+  an isomorphic `AppPointerShape.WindowController` instance. Pointer shape is
+  derived directly from single-point window hit testing (`surfaceShape(in:at:)`),
+  live hover/card state, active text drags, and hover-suppression policy (Main
+  Window collapses `.grab` and `.iBeam` to `.arrow`; Settings Window preserves
+  native `.iBeam` over editable/selectable text while suppressing `.grab`), with
+  no separate hand-card ID registry or non-managed cursor-rect lock bypasses.
+  Every surface carries the window's decided shape in a cursor rect rebuilt
+  when the decision changes, and hosting views/controls restate
+  `AppPointerShape.restate(in: window)`.
 - An AppKit surface with a shape of its own conforms to `PointerShapeProviding`;
   a SwiftUI cover card grid exposes active card hover via
   `CardHighlightModel.hasActiveHandCard(in:)`. Editable and selectable text
@@ -830,10 +831,12 @@ Replacement and simplicity rules:
   fallback `InterfaceLayerRegistry` instances. Only Toast does not participate
   in the layer list at all.
 - `TooltipCenter` is driven by window input (`CueSeekerWindow.sendEvent`,
-  playback key-down handling, `PointerHoverScrollState.noteScrolled()`, and
-  exposed single-point hover sessions) through `TooltipDelayGroupState`
-  (`FloatingDelayGroup`-aligned shared `isInstantPhase` skip window), with no
-  private `NSEvent.addLocalMonitorForEvents` monitor.
+  `CueSeekerWindow.performKeyEquivalent(with:)`, consumed non-focus-ring
+  `WindowKeyDownMonitor` / `MenuGate` key-down handlers, playback key-down
+  handling, `PointerHoverScrollState.noteScrolled()`, and exposed single-point
+  hover sessions) through `TooltipDelayGroupState` (timestamp-based cross-target
+  skip window and `pointerMoveGeneration` wake gating), with no private
+  `NSEvent.addLocalMonitorForEvents` monitor.
 - An AppKit surface that takes `mouseMoved` from its own tracking area is
   outside `onPointerHover` and must carry the freeze answer itself, the way the
   Scrollbar does. Reaching for a new one is a reason to check this rule.

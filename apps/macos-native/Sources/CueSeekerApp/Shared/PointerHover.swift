@@ -31,7 +31,6 @@ enum PointerDisplacementGate {
 final class PointerHoverScrollState {
     static let shared = PointerHoverScrollState()
     static let debounceNanoseconds: UInt64 = 300_000_000
-    static let wakeMovementThreshold: CGFloat = PointerDisplacementGate.wakeMovementThreshold
 
     private(set) var isScrolling = false
     private(set) var isSuppressedByKeyboardOrController = false
@@ -53,11 +52,7 @@ final class PointerHoverScrollState {
             NSWindow.didResignKeyNotification,
             NSWindow.willCloseNotification,
         ] {
-            let token = center.addObserver(
-                forName: name,
-                object: nil,
-                queue: .main
-            ) { notification in
+            let token = center.addObserver(forName: name, object: nil, queue: .main) { notification in
                 MainActor.assumeIsolated {
                     let window = notification.object as? NSWindow
                     if name == NSApplication.didResignActiveNotification
@@ -74,9 +69,7 @@ final class PointerHoverScrollState {
                         return
                     }
                     PointerHoverSession.evaluateExposedWindows()
-                    if NSApp?.isActive == true {
-                        AppPointerShape.reevaluate(in: window)
-                    }
+                    if NSApp?.isActive == true { AppPointerShape.reevaluate(in: window) }
                 }
             }
             focusObserverTokens.append(token)
@@ -149,10 +142,6 @@ final class PointerHoverScrollState {
         }
     }
 
-    private static func hasMovedAtLeastWakeThreshold(from origin: CGPoint, to current: CGPoint) -> Bool {
-        PointerDisplacementGate.hasMovedAtLeastWakeThreshold(from: origin, to: current)
-    }
-
     func suppressHoverUntilMouseMoves(clearsFrozenHover: Bool = false) {
         wakeOriginScreenLocation = NSEvent.mouseLocation
         let didChange = !isSuppressedByKeyboardOrController
@@ -205,14 +194,14 @@ final class PointerHoverScrollState {
         }
         if let screenLocation,
            let origin = wakeOriginScreenLocation,
-           !Self.hasMovedAtLeastWakeThreshold(from: origin, to: screenLocation)
+           !PointerDisplacementGate.hasMovedAtLeastWakeThreshold(from: origin, to: screenLocation)
         {
             return !isSuppressedByKeyboardOrController
         }
         if let screenLocation,
            isScrolling,
            let scrollOrigin = scrollWakeOriginScreenLocation,
-           !Self.hasMovedAtLeastWakeThreshold(from: scrollOrigin, to: screenLocation)
+           !PointerDisplacementGate.hasMovedAtLeastWakeThreshold(from: scrollOrigin, to: screenLocation)
         {
             return !isSuppressedByKeyboardOrController
         }
@@ -230,97 +219,56 @@ final class PointerHoverScrollState {
         let didWakeMenu = MenuHighlightModel.syncAllForPointerMove(wasGloballySuppressed: wasSuppressed)
         if !deferWindowEvaluation {
             if wasSuppressed || wasScrolling {
-                recalculateHoverState(
-                    postNotification: true,
-                    recheckCards: true,
-                    recheckMenus: false
-                )
+                recalculateHoverState(postNotification: true, recheckCards: true, recheckMenus: false)
             } else if didWakeMenu, NSApp?.isActive == true {
                 AppPointerShape.reevaluate()
             }
         } else if wasSuppressed || wasScrolling {
             CardHighlightModel.syncAllForPointerStateChange()
-            NotificationCenter.default.post(
-                name: .cueSeekerScrollDebounceSettled,
-                object: nil
-            )
+            NotificationCenter.default.post(name: .cueSeekerScrollDebounceSettled, object: nil)
         }
         return true
     }
 
-    private func recalculateHoverState(
-        postNotification: Bool,
-        recheckCards: Bool,
-        recheckMenus: Bool = false
-    ) {
+    private func recalculateHoverState(postNotification: Bool, recheckCards: Bool, recheckMenus: Bool = false) {
         PointerHoverSession.evaluateExposedWindows()
-        if recheckCards {
-            CardHighlightModel.syncAllForPointerStateChange()
-        }
-        if recheckMenus {
-            MenuHighlightModel.syncAllForPointerStateChange()
-        }
+        if recheckCards { CardHighlightModel.syncAllForPointerStateChange() }
+        if recheckMenus { MenuHighlightModel.syncAllForPointerStateChange() }
         if postNotification {
-            NotificationCenter.default.post(
-                name: .cueSeekerScrollDebounceSettled,
-                object: nil
-            )
+            NotificationCenter.default.post(name: .cueSeekerScrollDebounceSettled, object: nil)
         }
-        if NSApp?.isActive == true {
-            AppPointerShape.reevaluate()
-        }
+        if NSApp?.isActive == true { AppPointerShape.reevaluate() }
     }
 
     func settleScroll() {
         debounceTask?.cancel()
         debounceTask = nil
         scrollWakeOriginScreenLocation = nil
-        if isScrolling {
-            isScrolling = false
-        }
-        guard !isSuppressedByKeyboardOrController else {
-            return
-        }
-        recalculateHoverState(
-            postNotification: true,
-            recheckCards: true,
-            recheckMenus: true
-        )
+        if isScrolling { isScrolling = false }
+        guard !isSuppressedByKeyboardOrController else { return }
+        recalculateHoverState(postNotification: true, recheckCards: true, recheckMenus: true)
     }
 
     func noteCursorHiddenChanged(_ isHidden: Bool) {
-        if isHidden {
-            TooltipCenter.shared.hideImmediately()
-        }
+        if isHidden { TooltipCenter.shared.hideImmediately() }
         PointerHoverSession.evaluateExposedWindows(includeFrozen: isHidden)
         CardHighlightModel.syncAllForPointerStateChange()
         MenuHighlightModel.syncAllForPointerStateChange()
-        if isHidden {
-            AppPointerShape.reset()
-        } else {
-            AppPointerShape.reevaluate()
-        }
+        if isHidden { AppPointerShape.reset() } else { AppPointerShape.reevaluate() }
     }
 
     func syncAfterMouseButtonReleased(atScreenLocation screenLocation: CGPoint) {
-        guard !AppCursorVisibility.isCursorHidden else {
-            return
-        }
+        guard !AppCursorVisibility.isCursorHidden else { return }
         if isHoverSuppressed {
             guard !isScrolling,
                   !isAwaitingWorkbenchTransitionPresentation,
                   let origin = wakeOriginScreenLocation,
-                  Self.hasMovedAtLeastWakeThreshold(from: origin, to: screenLocation)
-            else {
-                return
-            }
+                  PointerDisplacementGate.hasMovedAtLeastWakeThreshold(from: origin, to: screenLocation)
+            else { return }
             _ = notePointerMoved(atScreenLocation: screenLocation)
             return
         }
-        recalculateHoverState(
-            postNotification: true,
-            recheckCards: false
-        )
+        recalculateHoverState(postNotification: true, recheckCards: false)
     }
 }
 
@@ -332,10 +280,7 @@ extension View {
         ignoresLayerFreeze: Bool = false,
         _ action: @escaping (Bool) -> Void
     ) -> some View {
-        onPointerHoverSession(
-            showsHand: showsHand,
-            ignoresLayerFreeze: ignoresLayerFreeze
-        ) { _, isHovered in
+        onPointerHoverSession(showsHand: showsHand, ignoresLayerFreeze: ignoresLayerFreeze) { _, isHovered in
             action(isHovered)
         }
     }
@@ -355,10 +300,7 @@ extension View {
     }
 
     func onPointerHoverLocation(_ action: @escaping (CGPoint?) -> Void) -> some View {
-        modifier(PointerHoverModifier(
-            tracksLocation: true,
-            onLocation: action
-        ))
+        modifier(PointerHoverModifier(tracksLocation: true, onLocation: action))
     }
 }
 
@@ -500,12 +442,6 @@ struct PointerHoverPressState: Equatable {
 
 @MainActor
 final class PointerHoverSession: ObservableObject {
-    private enum ProbeSample: Equatable {
-        case unavailable
-        case outside
-        case inside(CGPoint)
-    }
-
     private struct WeakBox {
         weak var value: PointerHoverSession?
     }
@@ -519,6 +455,11 @@ final class PointerHoverSession: ObservableObject {
     private static var registeredSessions: [ObjectIdentifier: WeakBox] = [:]
     private static var activeHoverSessions: [ObjectIdentifier: WeakBox] = [:]
     private static var windowPressContexts: [ObjectIdentifier: WindowPressContext] = [:]
+
+    private static func liveSessions() -> [PointerHoverSession] {
+        registeredSessions = registeredSessions.filter { $0.value.value != nil }
+        return registeredSessions.values.compactMap(\.value)
+    }
 
     static func hasActivePress(in window: NSWindow? = nil) -> Bool {
         if let window { return windowPressContexts[ObjectIdentifier(window)] != nil }
@@ -538,31 +479,22 @@ final class PointerHoverSession: ObservableObject {
         return state.suppressesCardHandShape || state.blocksAllHover || state.hasEditableTextPress
     }
 
-    static func hasActivePressedHandHover(in window: NSWindow) -> Bool {
-        guard let state = windowPressContexts[ObjectIdentifier(window)]?.state, !state.blocksAllHover else {
-            return false
+    static func hasActiveHandSession(in window: NSWindow, duringPress: Bool = false) -> Bool {
+        let originIDs: Set<ObjectIdentifier>?
+        if duringPress {
+            guard let state = windowPressContexts[ObjectIdentifier(window)]?.state, !state.blocksAllHover else {
+                return false
+            }
+            originIDs = state.originSessionIDs
+        } else {
+            originIDs = nil
         }
-        registeredSessions = registeredSessions.filter { $0.value.value != nil }
-        return registeredSessions.values.contains { box in
-            guard let session = box.value,
-                  session.showsHand,
-                  !session.isFrozen,
-                  session.probeView?.window === window,
-                  state.originSessionIDs.contains(ObjectIdentifier(session))
-            else { return false }
-            return session.gate.deliveredIsHovered
-        }
-    }
-
-    static func hasActiveHandSession(in window: NSWindow) -> Bool {
-        registeredSessions = registeredSessions.filter { $0.value.value != nil }
-        return registeredSessions.values.contains { box in
-            guard let session = box.value,
-                  session.showsHand,
-                  !session.isFrozen,
-                  session.probeView?.window === window
-            else { return false }
-            return session.gate.deliveredIsHovered
+        return liveSessions().contains { session in
+            session.showsHand
+                && !session.isFrozen
+                && session.probeView?.window === window
+                && session.gate.deliveredIsHovered
+                && (originIDs?.contains(ObjectIdentifier(session)) ?? true)
         }
     }
 
@@ -586,15 +518,13 @@ final class PointerHoverSession: ObservableObject {
             updateExistingPressMask(key: key, window: window, windowPoint: windowPoint, resolvedMask: resolvedMask)
             return
         }
-        registeredSessions = registeredSessions.filter { $0.value.value != nil }
         let blocksAllHover = (resolvedMask & ~1) != 0
         let effectiveIsMenuDrag = isMenuDrag && !blocksAllHover && (resolvedMask & 1) != 0
         var originIDs: Set<ObjectIdentifier> = []
         var nonLocationCount = 0
         if !blocksAllHover {
-            for box in registeredSessions.values {
-                guard let session = box.value,
-                      session.probeView?.window === window,
+            for session in liveSessions() {
+                guard session.probeView?.window === window,
                       !session.isFrozen,
                       !session.isTooltip,
                       session.hasVisibleOpacity,
@@ -689,11 +619,7 @@ final class PointerHoverSession: ObservableObject {
     private static func finishPress(in window: NSWindow, clearsHover: Bool) {
         NotificationCenter.default.post(name: .cueSeekerMousePressEnded, object: window, userInfo: ["clearsHover": clearsHover])
         guard clearsHover else { return }
-        registeredSessions = registeredSessions.filter { $0.value.value != nil }
-        for box in registeredSessions.values {
-            guard let session = box.value, session.probeView?.window === window, !session.isFrozen, session.hasActiveHover else {
-                continue
-            }
+        for session in liveSessions() where session.probeView?.window === window && !session.isFrozen && session.hasActiveHover {
             session.clearHoverForInterfaceSwitch()
         }
         CardHighlightModel.syncAllForPointerStateChange()
@@ -706,117 +632,51 @@ final class PointerHoverSession: ObservableObject {
         atWindowPoint windowPoint: CGPoint?,
         clearsAllNonFrozen: Bool = false
     ) {
-        registeredSessions = registeredSessions.filter { $0.value.value != nil }
         let state = windowPressContexts[ObjectIdentifier(window)]?.state
         let originIDs = state?.originSessionIDs ?? []
         let isMenuDrag = state?.isMenuDrag == true && state?.blocksAllHover != true
-        for box in registeredSessions.values {
-            guard let session = box.value, !session.isFrozen, !session.isTooltip, session.probeView?.window === window else {
-                continue
-            }
+        for session in liveSessions() where !session.isFrozen && !session.isTooltip && session.probeView?.window === window {
             if originIDs.contains(ObjectIdentifier(session))
                 || session.hasActiveHover
                 || clearsAllNonFrozen
                 || (isMenuDrag && session.ignoresLayerFreeze)
             {
-                session.handleStateChanged(atWindowPoint: windowPoint)
+                session.evaluate(atWindowPoint: windowPoint)
             }
         }
     }
 
-    /// Evaluates open-menu sessions that ignore layer freeze against a relayed
-    /// menu pointer coordinate using Leave-then-Enter ordering.
-    static func syncMenuSessionsPointerMoved(in window: NSWindow, at windowPoint: CGPoint) {
-        registeredSessions = registeredSessions.filter { $0.value.value != nil }
-        let scrollState = PointerHoverScrollState.shared
-        let isScrolling = scrollState.isScrolling
-        let isCursorHidden = AppCursorVisibility.isCursorHidden
-        let isSuppressedByKeyboard = scrollState.isSuppressedByKeyboardOrController
-        var enterCandidates: [(session: PointerHoverSession, candidate: PointerHoverValue)] = []
-
-        for box in registeredSessions.values {
-            guard let session = box.value,
-                  !session.isFrozen,
-                  !session.isTooltip,
-                  session.ignoresLayerFreeze,
-                  session.probeView?.window === window
-            else {
-                continue
-            }
-            if isScrolling || isCursorHidden || isSuppressedByKeyboard {
-                session.applyGateFreezeOrSuppression(
-                    isFrozen: false,
-                    isScrolling: isScrolling,
-                    isCursorHidden: isCursorHidden,
-                    isSuppressedByKeyboard: isSuppressedByKeyboard
-                )
-                continue
-            }
-            guard let candidate = session.singlePointCandidate(
-                in: window,
-                atWindowPoint: windowPoint,
-                forceOutside: false
-            ) else {
-                continue
-            }
-            if candidate.isHovered {
-                enterCandidates.append((session, candidate))
-            } else {
-                session.deliverSinglePointCandidate(
-                    candidate,
-                    isScrolling: false,
-                    isCursorHidden: false,
-                    isSuppressedByKeyboard: false
-                )
-            }
-        }
-        for (session, candidate) in enterCandidates {
-            session.deliverSinglePointCandidate(
-                candidate,
-                isScrolling: false,
-                isCursorHidden: false,
-                isSuppressedByKeyboard: false
-            )
-        }
+    private static func isTopmostWindowOwner(_ window: NSWindow, topWindowNumber: Int? = nil) -> Bool {
+        let top = topWindowNumber ?? NSWindow.windowNumber(at: NSEvent.mouseLocation, belowWindowWithWindowNumber: 0)
+        return window.isVisible && !window.isMiniaturized && window.windowNumber == top
     }
 
     /// Single-point Leave-then-Enter evaluation across every registered window
     /// according to topmost WindowServer ownership at `NSEvent.mouseLocation`.
     static func evaluateExposedWindows(includeFrozen: Bool = false) {
-        registeredSessions = registeredSessions.filter { $0.value.value != nil }
-        let screenLocation = NSEvent.mouseLocation
-        let serverTopWindowNumber = NSWindow.windowNumber(at: screenLocation, belowWindowWithWindowNumber: 0)
+        let serverTopWindowNumber = NSWindow.windowNumber(at: NSEvent.mouseLocation, belowWindowWithWindowNumber: 0)
         var windowsByID: [ObjectIdentifier: NSWindow] = [:]
         var detachedSessions: [PointerHoverSession] = []
-        let scrollState = PointerHoverScrollState.shared
         let isCursorHidden = AppCursorVisibility.isCursorHidden
-        let isSuppressedByKeyboard = scrollState.isSuppressedByKeyboardOrController
-        for box in registeredSessions.values {
-            guard let session = box.value else { continue }
+        let isSuppressedByKeyboard = PointerHoverScrollState.shared.isSuppressedByKeyboardOrController
+        for session in liveSessions() {
             if let window = session.probeView?.window {
                 windowsByID[ObjectIdentifier(window)] = window
-            } else if session.hasActiveHover || includeFrozen {
+            } else if (session.hasActiveHover || includeFrozen) && (includeFrozen || !session.isFrozen) {
                 detachedSessions.append(session)
             }
         }
         for session in detachedSessions {
-            guard includeFrozen || !session.isFrozen else { continue }
-            session.deliverSinglePointCandidate(
-                .outside,
-                isScrolling: false,
-                isCursorHidden: isCursorHidden,
-                isSuppressedByKeyboard: isSuppressedByKeyboard
-            )
+            session.applyGate(.outside, isScrolling: false, isCursorHidden: isCursorHidden, isSuppressedByKeyboard: isSuppressedByKeyboard)
         }
         for window in windowsByID.values {
-            let isExposedOwner = window.isVisible
-                && !window.isMiniaturized
-                && window.windowNumber == serverTopWindowNumber
+            let isExposedOwner = isTopmostWindowOwner(window, topWindowNumber: serverTopWindowNumber)
             evaluateWindow(
                 window,
                 atWindowPoint: isExposedOwner ? window.mouseLocationOutsideOfEventStream : nil,
                 forceOutside: !isExposedOwner,
-                includeFrozen: includeFrozen
+                includeFrozen: includeFrozen,
+                serverTopWindowNumber: serverTopWindowNumber
             )
         }
     }
@@ -824,87 +684,54 @@ final class PointerHoverSession: ObservableObject {
     /// Clears unfrozen hover sessions in `window` when `window` is no longer
     /// the topmost exposed owner under the pointer.
     static func evaluateWindowIfNeededForExit(_ window: NSWindow) {
-        registeredSessions = registeredSessions.filter { $0.value.value != nil }
-        let hasActiveHover = registeredSessions.values.contains { box in
-            guard let session = box.value, session.probeView?.window === window, !session.isFrozen else {
-                return false
-            }
-            return session.hasActiveHover
-        }
-        guard hasActiveHover else { return }
+        guard liveSessions().contains(where: { $0.probeView?.window === window && !$0.isFrozen && $0.hasActiveHover }) else { return }
         evaluateWindow(window, atWindowPoint: nil, forceOutside: true)
     }
 
-    /// Two-phase single-point Leave-then-Enter evaluation for all sessions in `window`.
+    /// Two-phase single-point Leave-then-Enter evaluation for sessions in `window`.
     static func evaluateWindow(
         _ window: NSWindow,
         atWindowPoint explicitWindowPoint: CGPoint? = nil,
         forceOutside: Bool = false,
-        includeFrozen: Bool = false
+        includeFrozen: Bool = false,
+        menuOnly: Bool = false,
+        serverTopWindowNumber: Int? = nil
     ) {
-        registeredSessions = registeredSessions.filter { $0.value.value != nil }
         let scrollState = PointerHoverScrollState.shared
         let isScrolling = scrollState.isScrolling
         let isCursorHidden = AppCursorVisibility.isCursorHidden
         let isSuppressedByKeyboard = scrollState.isSuppressedByKeyboardOrController
-        let serverOwnsWindow = !forceOutside
-            && window.isVisible
-            && !window.isMiniaturized
-            && NSWindow.windowNumber(at: NSEvent.mouseLocation, belowWindowWithWindowNumber: 0) == window.windowNumber
+        let serverOwnsWindow = !forceOutside && (menuOnly || isTopmostWindowOwner(window, topWindowNumber: serverTopWindowNumber))
         let windowPoint = serverOwnsWindow ? (explicitWindowPoint ?? window.mouseLocationOutsideOfEventStream) : nil
         let effectiveForceOutside = !serverOwnsWindow || forceOutside
         var enterCandidates: [(session: PointerHoverSession, candidate: PointerHoverValue)] = []
 
         // Phase 1 (Leave): clear all sessions that no longer contain the single point before firing any Enter.
-        for box in registeredSessions.values {
-            guard let session = box.value, session.probeView?.window === window else { continue }
+        for session in liveSessions() where session.probeView?.window === window {
+            if menuOnly && (session.isFrozen || session.isTooltip || !session.ignoresLayerFreeze) { continue }
             if session.isFrozen {
                 if includeFrozen {
-                    session.applyGateFreezeOrSuppression(
-                        isFrozen: true,
-                        isScrolling: isScrolling,
-                        isCursorHidden: isCursorHidden,
-                        isSuppressedByKeyboard: isSuppressedByKeyboard
-                    )
+                    session.applyGate(isScrolling: isScrolling, isCursorHidden: isCursorHidden, isSuppressedByKeyboard: isSuppressedByKeyboard)
                 }
                 continue
             }
-            if !effectiveForceOutside, (isScrolling || isCursorHidden || isSuppressedByKeyboard) {
-                session.applyGateFreezeOrSuppression(
-                    isFrozen: false,
-                    isScrolling: isScrolling,
-                    isCursorHidden: isCursorHidden,
-                    isSuppressedByKeyboard: isSuppressedByKeyboard
-                )
+            if !effectiveForceOutside, isScrolling || isCursorHidden || isSuppressedByKeyboard {
+                session.applyGate(isScrolling: isScrolling, isCursorHidden: isCursorHidden, isSuppressedByKeyboard: isSuppressedByKeyboard)
                 continue
             }
-            guard let candidate = session.singlePointCandidate(
-                in: window,
-                atWindowPoint: windowPoint,
-                forceOutside: effectiveForceOutside
-            ) else {
+            guard let candidate = session.singlePointCandidate(in: window, atWindowPoint: windowPoint, forceOutside: effectiveForceOutside) else {
                 continue
             }
             if candidate.isHovered {
                 enterCandidates.append((session, candidate))
             } else {
-                session.deliverSinglePointCandidate(
-                    candidate,
-                    isScrolling: effectiveForceOutside ? false : isScrolling,
-                    isCursorHidden: isCursorHidden,
-                    isSuppressedByKeyboard: isSuppressedByKeyboard
-                )
+                session.applyGate(candidate, isScrolling: effectiveForceOutside ? false : isScrolling, isCursorHidden: isCursorHidden, isSuppressedByKeyboard: isSuppressedByKeyboard)
             }
         }
 
         // Phase 2 (Enter): notify surfaces containing the single pointer coordinate.
         for (session, candidate) in enterCandidates {
-            session.deliverSinglePointCandidate(
-                candidate,
-                isScrolling: isScrolling,
-                isCursorHidden: isCursorHidden,
-                isSuppressedByKeyboard: isSuppressedByKeyboard
-            )
+            session.applyGate(candidate, isScrolling: isScrolling, isCursorHidden: isCursorHidden, isSuppressedByKeyboard: isSuppressedByKeyboard)
         }
     }
 
@@ -915,19 +742,16 @@ final class PointerHoverSession: ObservableObject {
             guard let session = box.value,
                   session.currentVisibleWindowRect() != session.lastSyncedWindowRect
             else { continue }
-            session.scheduleBoundsChangedSyncIfNeeded()
+            session.scheduleSyncIfNeeded()
         }
     }
 
     static func syncFrozenStates(in registry: InterfaceLayerRegistry) {
-        registeredSessions = registeredSessions.filter { $0.value.value != nil }
         var affectedWindows: [ObjectIdentifier: NSWindow] = [:]
         var unfrozenTrackLocations: [ObjectIdentifier: PointerHoverValue] = [:]
         var hasDetachedHover = false
-        for box in registeredSessions.values {
-            guard let session = box.value,
-                  session.registry === registry || (!session.ignoresLayerFreeze && session.registry == nil)
-            else {
+        for session in liveSessions() {
+            guard session.registry === registry || (!session.ignoresLayerFreeze && session.registry == nil) else {
                 continue
             }
             let wasFrozen = session.isFrozen
@@ -969,23 +793,20 @@ final class PointerHoverSession: ObservableObject {
         on layer: InterfaceLayer,
         in registry: InterfaceLayerRegistry? = nil
     ) {
-        registeredSessions = registeredSessions.filter { $0.value.value != nil }
         var unfrozenWindows: [ObjectIdentifier: NSWindow] = [:]
-        for box in registeredSessions.values {
-            guard let session = box.value,
-                  (registry == nil || session.registry == nil || session.registry === registry),
+        for session in liveSessions() {
+            guard (registry == nil || session.registry == nil || session.registry === registry),
                   session.layer == layer
             else {
                 continue
             }
-            let remainedFrozen = session.isFrozen
-            if remainedFrozen {
+            if session.isFrozen {
                 session.setFrozen(false)
                 session.setFrozen(true)
             } else if let window = session.probeView?.window {
                 unfrozenWindows[ObjectIdentifier(window)] = window
             } else {
-                session.handleStateChanged()
+                session.evaluate()
             }
         }
         for window in unfrozenWindows.values {
@@ -994,9 +815,8 @@ final class PointerHoverSession: ObservableObject {
     }
 
     static func broadcastClearHoverForInterfaceSwitch() {
-        registeredSessions = registeredSessions.filter { $0.value.value != nil }
-        for box in registeredSessions.values {
-            box.value?.clearHoverForInterfaceSwitch()
+        for session in liveSessions() {
+            session.clearHoverForInterfaceSwitch()
         }
     }
 
@@ -1051,17 +871,8 @@ final class PointerHoverSession: ObservableObject {
         }
     }
 
-    func handleProbeBoundsChanged() {
-        handleStateChanged()
-    }
-
-    func scheduleBoundsChangedSyncIfNeeded() {
-        guard hasActiveHover else { return }
-        scheduleInitialOrBoundsSyncIfNeeded()
-    }
-
-    func scheduleInitialOrBoundsSyncIfNeeded() {
-        guard hasActiveHover || (!isFrozen && !PointerHoverScrollState.shared.isHoverBlocked) else {
+    func scheduleSyncIfNeeded(detachedOnly: Bool = false) {
+        guard hasActiveHover || (!detachedOnly && !isFrozen && !PointerHoverScrollState.shared.isHoverBlocked) else {
             return
         }
         lastSyncedWindowRect = currentVisibleWindowRect()
@@ -1070,29 +881,20 @@ final class PointerHoverSession: ObservableObject {
         Task { @MainActor [weak self] in
             guard let self else { return }
             self.isBoundsSyncScheduled = false
-            guard self.hasActiveHover || (!self.isFrozen && !PointerHoverScrollState.shared.isHoverBlocked) else {
+            if detachedOnly, self.probeView?.window != nil {
+                return
+            }
+            guard self.hasActiveHover || (!detachedOnly && !self.isFrozen && !PointerHoverScrollState.shared.isHoverBlocked) else {
                 return
             }
             let wasHovered = self.gate.deliveredIsHovered
             self.lastSyncedWindowRect = self.currentVisibleWindowRect()
-            self.handleProbeBoundsChanged()
+            self.evaluate()
             if self.hasActiveHover {
                 self.onBoundsChanged?()
             }
-            if self.showsHand, wasHovered != self.gate.deliveredIsHovered, let window = self.probeView?.window {
-                AppPointerShape.reevaluate(in: window)
-            }
-        }
-    }
-
-    func handleProbeDetachedFromWindow() {
-        guard hasActiveHover else { return }
-        Task { @MainActor [weak self] in
-            guard let self, self.probeView?.window == nil, self.hasActiveHover else { return }
-            let wasHovered = self.gate.deliveredIsHovered
-            self.handleStateChanged()
             if self.showsHand, wasHovered != self.gate.deliveredIsHovered {
-                AppPointerShape.reevaluate()
+                AppPointerShape.reevaluate(in: self.probeView?.window)
             }
         }
     }
@@ -1112,7 +914,7 @@ final class PointerHoverSession: ObservableObject {
         guard wasFrozen != isFrozen || tracksLocation || gate.hasActiveHover else {
             return
         }
-        handleStateChanged(reemitTracksLocationOnUnfreeze: tracksLocation && wasFrozen && !isFrozen)
+        evaluate(reemitTracksLocationOnUnfreeze: tracksLocation && wasFrozen && !isFrozen)
     }
 
     private var hasVisibleOpacity: Bool {
@@ -1149,7 +951,7 @@ final class PointerHoverSession: ObservableObject {
         return value
     }
 
-    fileprivate func singlePointCandidate(
+    private func singlePointCandidate(
         in window: NSWindow,
         atWindowPoint windowPoint: CGPoint?,
         forceOutside: Bool
@@ -1167,85 +969,57 @@ final class PointerHoverSession: ObservableObject {
         return resolvePressFilteredValue(candidate: rawValue, windowPoint: windowPoint)
     }
 
-    fileprivate func deliverSinglePointCandidate(
-        _ value: PointerHoverValue,
+    private func applyGate(
+        _ value: PointerHoverValue? = nil,
         isScrolling: Bool,
         isCursorHidden: Bool,
         isSuppressedByKeyboard: Bool
     ) {
-        let delivered = gate.report(
-            value,
-            isFrozen: isFrozen,
-            isScrolling: isScrolling,
-            isCursorHidden: isCursorHidden,
-            isSuppressedByKeyboard: isSuppressedByKeyboard
-        )
-        syncActiveHoverTracking()
-        if let delivered {
-            emitDelivery(delivered)
+        let delivered = if let value {
+            gate.report(
+                value,
+                isFrozen: isFrozen,
+                isScrolling: isScrolling,
+                isCursorHidden: isCursorHidden,
+                isSuppressedByKeyboard: isSuppressedByKeyboard
+            )
+        } else {
+            gate.freezeChanged(
+                isFrozen: isFrozen,
+                isScrolling: isScrolling,
+                isCursorHidden: isCursorHidden,
+                isSuppressedByKeyboard: isSuppressedByKeyboard
+            )
         }
+        syncActiveHoverTracking()
+        if let delivered { emitDelivery(delivered) }
     }
 
-    fileprivate func applyGateFreezeOrSuppression(
-        isFrozen: Bool,
-        isScrolling: Bool,
-        isCursorHidden: Bool,
-        isSuppressedByKeyboard: Bool
-    ) {
-        let delivered = gate.freezeChanged(
-            isFrozen: isFrozen,
-            isScrolling: isScrolling,
-            isCursorHidden: isCursorHidden,
-            isSuppressedByKeyboard: isSuppressedByKeyboard
-        )
-        syncActiveHoverTracking()
-        if let delivered {
-            emitDelivery(delivered)
-        }
-    }
-
-    func handleStateChanged(
-        atWindowPoint explicitWindowPoint: CGPoint? = nil,
-        reemitTracksLocationOnUnfreeze: Bool = false
-    ) {
-        if isTooltip, !isFrozen, let window = probeView?.window, Self.hasActivePress(in: window) { return }
+    func evaluate(atWindowPoint explicitWindowPoint: CGPoint? = nil, reemitTracksLocationOnUnfreeze: Bool = false) {
         let scrollState = PointerHoverScrollState.shared
+        let isScrolling = scrollState.isScrolling
         let isCursorHidden = AppCursorVisibility.isCursorHidden
-        if !isFrozen,
-           !scrollState.isScrolling,
-           !isCursorHidden,
-           !scrollState.isSuppressedByKeyboardOrController {
-            let window = probeView?.window
-            let windowPoint = explicitWindowPoint ?? window?.mouseLocationOutsideOfEventStream
-            let sample = currentPointerSampleInView(atWindowPoint: windowPoint)
-            let rawValue: PointerHoverValue = switch sample {
-            case .inside(let localPoint): tracksLocation ? .located(localPoint) : .hovered
-            case .outside, .unavailable: .outside
-            }
-            if sample != .unavailable || hasActiveHover {
-                guard let nextValue = resolvePressFilteredValue(candidate: rawValue, windowPoint: windowPoint) else { return }
-                let delivered = gate.report(
-                    nextValue,
-                    isFrozen: false,
-                    isScrolling: false,
-                    isCursorHidden: false,
-                    isSuppressedByKeyboard: false
-                )
-                syncActiveHoverTracking()
-                if let delivered {
-                    emitDelivery(delivered)
-                } else if reemitTracksLocationOnUnfreeze, tracksLocation, nextValue.isHovered {
-                    emitDelivery(nextValue)
-                }
-                return
-            }
+        let isSuppressedByKeyboard = scrollState.isSuppressedByKeyboardOrController
+        guard !isFrozen, !isScrolling, !isCursorHidden, !isSuppressedByKeyboard else {
+            applyGate(isScrolling: isScrolling, isCursorHidden: isCursorHidden, isSuppressedByKeyboard: isSuppressedByKeyboard)
+            return
         }
-        applyGateFreezeOrSuppression(
-            isFrozen: isFrozen,
-            isScrolling: scrollState.isScrolling,
-            isCursorHidden: isCursorHidden,
-            isSuppressedByKeyboard: scrollState.isSuppressedByKeyboardOrController
-        )
+        guard let window = probeView?.window else {
+            if hasActiveHover {
+                applyGate(.outside, isScrolling: false, isCursorHidden: false, isSuppressedByKeyboard: false)
+            }
+            return
+        }
+        let serverOwnsWindow = Self.isTopmostWindowOwner(window)
+        let windowPoint = serverOwnsWindow ? (explicitWindowPoint ?? window.mouseLocationOutsideOfEventStream) : nil
+        guard let candidate = singlePointCandidate(in: window, atWindowPoint: windowPoint, forceOutside: !serverOwnsWindow) else {
+            return
+        }
+        let previousDelivered = gate.deliveredValue
+        applyGate(candidate, isScrolling: false, isCursorHidden: false, isSuppressedByKeyboard: false)
+        if reemitTracksLocationOnUnfreeze, tracksLocation, candidate.isHovered, previousDelivered == candidate {
+            emitDelivery(candidate)
+        }
     }
 
     func clearHoverForInterfaceSwitch() {
@@ -1324,23 +1098,6 @@ final class PointerHoverSession: ObservableObject {
         guard let rect = currentVisibleWindowRect(), rect.contains(windowPoint) else { return nil }
         return probeView?.convert(windowPoint, from: nil)
     }
-
-    private func currentPointerSampleInView(atWindowPoint explicitWindowPoint: CGPoint? = nil) -> ProbeSample {
-        guard let window = probeView?.window else { return .unavailable }
-        guard window.isVisible,
-              !window.isMiniaturized,
-              NSWindow.windowNumber(at: NSEvent.mouseLocation, belowWindowWithWindowNumber: 0) == window.windowNumber
-        else {
-            return .outside
-        }
-        let locationInWindow = explicitWindowPoint ?? window.mouseLocationOutsideOfEventStream
-        guard !isWindowPointOccluded(locationInWindow),
-              let localPoint = probeLocalPointIfInside(locationInWindow)
-        else {
-            return .outside
-        }
-        return .inside(localPoint)
-    }
 }
 
 /// Pure geometric probe view with zero `NSTrackingArea` allocations: single-point
@@ -1359,33 +1116,29 @@ final class PointerHoverProbeView: NSView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window != nil {
-            session?.scheduleInitialOrBoundsSyncIfNeeded()
-        } else {
-            session?.handleProbeDetachedFromWindow()
-        }
+        session?.scheduleSyncIfNeeded(detachedOnly: window == nil)
     }
 
     override func viewDidHide() {
         super.viewDidHide()
-        session?.scheduleInitialOrBoundsSyncIfNeeded()
+        session?.scheduleSyncIfNeeded()
     }
 
     override func viewDidUnhide() {
         super.viewDidUnhide()
-        session?.scheduleInitialOrBoundsSyncIfNeeded()
+        session?.scheduleSyncIfNeeded()
     }
 
     override func setFrameSize(_ newSize: NSSize) {
         let oldSize = frame.size
         super.setFrameSize(newSize)
-        if oldSize != newSize { session?.scheduleInitialOrBoundsSyncIfNeeded() }
+        if oldSize != newSize { session?.scheduleSyncIfNeeded() }
     }
 
     override func setFrameOrigin(_ newOrigin: NSPoint) {
         let oldOrigin = frame.origin
         super.setFrameOrigin(newOrigin)
-        if oldOrigin != newOrigin { session?.scheduleInitialOrBoundsSyncIfNeeded() }
+        if oldOrigin != newOrigin { session?.scheduleSyncIfNeeded() }
     }
 }
 

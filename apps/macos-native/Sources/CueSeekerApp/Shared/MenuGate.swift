@@ -449,6 +449,7 @@ final class MenuGate {
                 {
                     return event
                 }
+                TooltipCenter.shared.dismissFromUserInteraction()
                 return nil
             }
             let effectiveKeyCode: UInt16
@@ -462,14 +463,19 @@ final class MenuGate {
             }
             if !isFromAnotherWindow,
                client.handleKey(effectiveKeyCode, event.isARepeat) {
+                TooltipCenter.shared.dismissFromUserInteraction()
                 return nil
             }
-            return MenuInputBarrier.passesKey(
+            let passes = MenuInputBarrier.passesKey(
                 isFromAnotherWindow: isFromAnotherWindow,
                 isShortcut: event.modifierFlags
                     .intersection(.deviceIndependentFlagsMask)
                     .contains(.command)
-            ) ? event : nil
+            )
+            if !passes {
+                TooltipCenter.shared.dismissFromUserInteraction()
+            }
+            return passes ? event : nil
 
         case .scrollWheel:
             guard !isFromAnotherWindow else {
@@ -556,9 +562,10 @@ final class MenuGate {
                 if client.kind != .coverSummaryDescriptionPopover,
                    let menuWindow
                 {
-                    PointerHoverSession.syncMenuSessionsPointerMoved(
-                        in: menuWindow,
-                        at: event.locationInWindow
+                    PointerHoverSession.evaluateWindow(
+                        menuWindow,
+                        atWindowPoint: event.locationInWindow,
+                        menuOnly: true
                     )
                 }
             }

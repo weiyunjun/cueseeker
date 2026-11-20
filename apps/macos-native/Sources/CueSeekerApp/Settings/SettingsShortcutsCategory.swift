@@ -365,6 +365,7 @@ final class PlaybackShortcutRecorder: ObservableObject {
         else {
             return false
         }
+        TooltipCenter.shared.dismissFromUserInteraction()
         if Int(event.keyCode) == kVK_Escape {
             stop()
             return true

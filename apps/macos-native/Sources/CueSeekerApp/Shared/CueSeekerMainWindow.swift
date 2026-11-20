@@ -76,6 +76,9 @@ class CueSeekerWindow: NSWindow {
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if event.type == .keyDown {
+            MainActor.assumeIsolated {
+                TooltipCenter.shared.dismissFromUserInteraction()
+            }
             let flags = event.modifierFlags
                 .intersection(.deviceIndependentFlagsMask)
                 .subtracting([.numericPad, .function])
@@ -144,6 +147,7 @@ class CueSeekerWindow: NSWindow {
 
     var preservesNativeIBeamDuringHoverSuppression: Bool { true }
     var tooltipSurface: TooltipSurface { .settings }
+    @MainActor lazy var pointerController = AppPointerShape.WindowController(window: self)
     private var isDispatchingSendEventMouseMove = false
 
     override func nextEvent(
@@ -174,17 +178,8 @@ class CueSeekerWindow: NSWindow {
     }
 
     @MainActor
-    func handleRootTrackingMouseEntered(_ event: NSEvent) {
-        _ = PointerHoverScrollState.shared.notePointerMoved(
-            atScreenLocation: NSEvent.mouseLocation,
-            deferWindowEvaluation: true
-        )
-        handleUnifiedPointerMoved(atWindowPoint: event.locationInWindow)
-    }
-
-    @MainActor
-    func handleRootTrackingMouseMoved(_ event: NSEvent) {
-        guard !isDispatchingSendEventMouseMove else { return }
+    func handleRootTrackingPointerEvent(_ event: NSEvent, respectDispatchGuard: Bool = false) {
+        guard !respectDispatchGuard || !isDispatchingSendEventMouseMove else { return }
         _ = PointerHoverScrollState.shared.notePointerMoved(
             atScreenLocation: NSEvent.mouseLocation,
             deferWindowEvaluation: true

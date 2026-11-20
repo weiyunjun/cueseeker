@@ -752,29 +752,11 @@ final class WorkbenchSelectableTextNSView:
     }
 
     override func resetCursorRects() {
-        if AppPointerShape.manages(window) {
-            addCursorRect(visibleRect, cursor: AppPointerShape.rectCursor(for: window))
-        } else if canInteract {
-            updateTextLayout()
-            let origin = textOrigin()
-            let contentBounds = layoutBounds
-            for rect in lineUsedRects(at: origin) {
-                let clipped = rect.intersection(contentBounds)
-                if !clipped.isNull, clipped.width > 0, clipped.height > 0 {
-                    addCursorRect(clipped, cursor: preferredPointerShape.cursor)
-                }
-            }
-        } else {
-            super.resetCursorRects()
-        }
+        addCursorRect(visibleRect, cursor: AppPointerShape.rectCursor(for: window))
     }
 
     override func cursorUpdate(with event: NSEvent) {
-        if AppPointerShape.manages(window) {
-            AppPointerShape.restate(in: window)
-        } else {
-            super.cursorUpdate(with: event)
-        }
+        AppPointerShape.restate(in: window)
     }
 
     func pointerShape(atWindowPoint windowPoint: CGPoint) -> PointerShape {

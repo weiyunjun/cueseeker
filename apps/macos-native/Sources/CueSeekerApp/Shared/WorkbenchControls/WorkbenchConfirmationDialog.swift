@@ -176,6 +176,7 @@ struct WorkbenchConfirmationDialog: View {
             if !event.isARepeat {
                 onClose()
             }
+            TooltipCenter.shared.dismissFromUserInteraction()
             return true
         default:
             return false

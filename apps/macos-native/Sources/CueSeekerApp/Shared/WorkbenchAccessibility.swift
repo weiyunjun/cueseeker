@@ -716,13 +716,20 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
                 return nil
             }
             guard !isRepeat else {
+                if !isActive {
+                    TooltipCenter.shared.dismissFromUserInteraction()
+                }
                 return true
             }
             if isActive {
                 _ = clearFocusRing()
                 return true
             }
-            return onSecondaryExit()
+            if onSecondaryExit() {
+                TooltipCenter.shared.dismissFromUserInteraction()
+                return true
+            }
+            return false
 
         case 49, 36, 76: // Space, Return, Keypad Enter
             guard !flags.contains(.shift) else {
@@ -730,6 +737,7 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
             }
             guard isActive else {
                 if (keyCode == 36 || keyCode == 76) && swallowsUnfocusedReturn {
+                    TooltipCenter.shared.dismissFromUserInteraction()
                     return true
                 }
                 return nil
@@ -739,6 +747,7 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
                     if !isRepeat {
                         _ = onActivateFocused()
                     }
+                    TooltipCenter.shared.dismissFromUserInteraction()
                     return true
                 }
                 return false
@@ -746,6 +755,7 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
             if !isRepeat {
                 _ = onActivateFocused()
             }
+            TooltipCenter.shared.dismissFromUserInteraction()
             return true
 
         default:

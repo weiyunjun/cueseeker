@@ -689,6 +689,7 @@ struct SchemaWorkbenchSearchToolbar: View {
             if !event.isARepeat {
                 onToggleSelectionMode()
             }
+            TooltipCenter.shared.dismissFromUserInteraction()
             return true
         }
         guard let action = selectionActions.first(where: { $0.keyCode == event.keyCode }) else {
@@ -697,6 +698,7 @@ struct SchemaWorkbenchSearchToolbar: View {
         if !event.isARepeat {
             triggerSelectionAction(action)
         }
+        TooltipCenter.shared.dismissFromUserInteraction()
         return true
     }
 }

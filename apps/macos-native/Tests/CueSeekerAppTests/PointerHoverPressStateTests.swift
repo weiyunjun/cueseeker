@@ -141,6 +141,7 @@ struct PointerHoverPressStateTests {
         let scrollOrigin = NSEvent.mouseLocation
         PointerHoverScrollState.shared.noteScrolled()
         #expect(PointerHoverScrollState.shared.isScrolling)
+        #expect(!PointerHoverScrollState.shared.isSuppressedByKeyboardOrController)
 
         // Zero-delta / sub-threshold scroll reflow keeps scroll debounce active.
         _ = PointerHoverScrollState.shared.notePointerMoved(
@@ -163,8 +164,10 @@ struct PointerHoverPressStateTests {
         var group = TooltipDelayGroupState()
         let idA = UUID()
         let idB = UUID()
+        let idC = UUID()
         let rectA = CGRect(x: 10, y: 10, width: 30, height: 20)
         let rectB = CGRect(x: 50, y: 10, width: 30, height: 20)
+        let rectC = CGRect(x: 90, y: 10, width: 30, height: 20)
         let targetA = TooltipHoveredTarget(
             item: TooltipActiveItem(
                 targetID: idA,
@@ -185,27 +188,63 @@ struct PointerHoverPressStateTests {
             ),
             hoverDelay: 0.5
         )
+        let targetC = TooltipHoveredTarget(
+            item: TooltipActiveItem(
+                targetID: idC,
+                surface: .main,
+                scenarioID: "c",
+                anchorRect: rectC,
+                content: .standard(label: "C", shortcut: .none, wrapsText: false)
+            ),
+            hoverDelay: 0.5
+        )
+        let t0 = Date(timeIntervalSinceReferenceDate: 1000)
 
-        #expect(group.hoverBegan(targetA, isBlocked: false, isSuppressed: false) == .scheduleShow(targetA))
+        let scheduleA = group.hoverBegan(targetA, isBlocked: false, isSuppressed: false, now: t0)
+        #expect(scheduleA == true)
         group.completeScheduledShow(for: idA, isBlocked: false, isSuppressed: false)
         #expect(group.activeItem?.targetID == idA)
-        #expect(group.isInstantPhase)
+        #expect(group.isWithinSkipWindow(at: t0))
 
-        // Leaving target A with skip window enabled enters skip-window cooldown without clearing instant phase.
-        #expect(group.hoverEnded(targetID: idA, allowSkipWindow: true) == .startSkipWindowTimeout)
+        // Leaving target A with skip window enabled records timestamp without requiring an async task.
+        let endedA = group.hoverEnded(targetID: idA, allowSkipWindow: true, now: t0)
+        #expect(endedA)
         #expect(group.activeItem == nil)
-        #expect(group.isInstantPhase)
+        #expect(group.isWithinSkipWindow(at: t0.addingTimeInterval(TooltipCenter.defaultSkipWindowDelay)))
+        #expect(!group.isWithinSkipWindow(at: t0.addingTimeInterval(TooltipCenter.defaultSkipWindowDelay + 0.01)))
 
-        // Entering target B while instant phase is active displays immediately.
-        #expect(group.hoverBegan(targetB, isBlocked: false, isSuppressed: false) == .cancelAllTasks)
+        // Entering target B within the skip window displays immediately.
+        let scheduleB = group.hoverBegan(
+            targetB,
+            isBlocked: false,
+            isSuppressed: false,
+            now: t0.addingTimeInterval(TooltipCenter.defaultSkipWindowDelay * 0.5)
+        )
+        #expect(scheduleB == false)
         #expect(group.activeItem?.targetID == idB)
 
-        // Immediate dismissal suppresses target B until pointerMoveGeneration advances.
-        #expect(group.hideImmediately(moveGenerationCheckpoint: 4) == .cancelAllTasks)
+        // Immediate dismissal clears skip window and suppresses target B until pointerMoveGeneration advances.
+        group.hideImmediately(moveGenerationCheckpoint: 4)
         #expect(group.activeItem == nil)
-        #expect(!group.isInstantPhase)
-        #expect(group.pointerMoved(currentMoveGeneration: 4, isBlocked: false, isSuppressed: false, hasPendingHoverTask: false) == .none)
-        #expect(group.pointerMoved(currentMoveGeneration: 5, isBlocked: false, isSuppressed: false, hasPendingHoverTask: false) == .scheduleShow(targetB))
+        #expect(!group.isWithinSkipWindow(at: t0))
+        let wokeAt4 = group.pointerMoved(currentMoveGeneration: 4, isBlocked: false, isSuppressed: false, hasPendingHoverTask: false)
+        #expect(wokeAt4 == nil)
+        let wokeAt5 = group.pointerMoved(currentMoveGeneration: 5, isBlocked: false, isSuppressed: false, hasPendingHoverTask: false)
+        #expect(wokeAt5 == targetB)
+        group.completeScheduledShow(for: idB, isBlocked: false, isSuppressed: false)
+        #expect(group.activeItem?.targetID == idB)
+
+        // Entering target C after leaving B beyond the skip window waits for hoverDelay again.
+        let endedB = group.hoverEnded(targetID: idB, allowSkipWindow: true, now: t0)
+        #expect(endedB)
+        let scheduleC = group.hoverBegan(
+            targetC,
+            isBlocked: false,
+            isSuppressed: false,
+            now: t0.addingTimeInterval(TooltipCenter.defaultSkipWindowDelay + 0.1)
+        )
+        #expect(scheduleC == true)
+        #expect(group.activeItem == nil)
     }
 
     @Test
