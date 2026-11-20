@@ -132,38 +132,21 @@ final class MenuGate {
         }
     }
 
-    enum ActiveDragKind: Equatable {
-        case menuItem
-        case menuScrollbar
-        case anchorControl
-        case descriptionPopover
-        case colorPicker
+    enum MouseDownOutcome: Equatable {
+        case passthrough(menuDragKind: PointerHoverPressState.MenuDragKind?)
+        case consumedByDismiss
+        case consumedOnMenu(clearsAccessibility: Bool)
     }
 
     private unowned let interfaceLayers: InterfaceLayerRegistry
     private var clients: [(id: UUID, client: Client)] = []
     nonisolated(unsafe) private var eventMonitor: Any?
-    nonisolated(unsafe) private var lifecycleObserverTokens: [NSObjectProtocol] = []
-    /// Which kind of drag is active from a left mouse down on an uncovered menu
-    /// or its open anchor control until all buttons release or focus resigns.
-    private var activeDragKind: ActiveDragKind?
-
-    var isTrackingMenuItemDrag: Bool {
-        activeDragKind == .menuItem
-    }
-
-    private var isTrackingActiveDrag: Bool {
-        activeDragKind != nil
-    }
 
     init(interfaceLayers: InterfaceLayerRegistry) {
         self.interfaceLayers = interfaceLayers
     }
 
     deinit {
-        for token in lifecycleObserverTokens {
-            NotificationCenter.default.removeObserver(token)
-        }
         if let eventMonitor {
             NSEvent.removeMonitor(eventMonitor)
         }
@@ -205,9 +188,9 @@ final class MenuGate {
     private func close(id: UUID) {
         let targetWindow = clients.first(where: { $0.id == id })?.client.window()
         clients.removeAll { $0.id == id }
-        activeDragKind = nil
         if clients.isEmpty {
             removeMonitor()
+            PointerHoverSession.clearMenuDragIfNeeded(in: targetWindow)
             AppPointerShape.reevaluate(in: targetWindow)
         }
         DebugInteractionLatencyProbe.clearActiveMenuContext()
@@ -282,30 +265,21 @@ final class MenuGate {
     }
 
     private func installMonitorIfNeeded() {
-        installLifecycleObserversIfNeeded()
         guard eventMonitor == nil else {
             return
         }
         eventMonitor = NSEvent.addLocalMonitorForEvents(
-            matching: [
-                .keyDown,
-                .leftMouseDown, .rightMouseDown, .otherMouseDown,
-                .leftMouseUp, .rightMouseUp, .otherMouseUp,
-                .leftMouseDragged, .rightMouseDragged, .otherMouseDragged,
-                .mouseMoved, .mouseEntered, .mouseExited, .cursorUpdate,
-                .scrollWheel,
-            ]
+            matching: [.keyDown]
         ) { [weak self] event in
             var routed: NSEvent? = event
             MainActor.assumeIsolated {
-                routed = self?.route(event)
+                routed = self?.routeKeyDown(event)
             }
             return routed
         }
     }
 
     private func removeMonitor() {
-        removeLifecycleObservers()
         guard let eventMonitor else {
             return
         }
@@ -313,93 +287,120 @@ final class MenuGate {
         self.eventMonitor = nil
     }
 
-    private func installLifecycleObserversIfNeeded() {
-        guard lifecycleObserverTokens.isEmpty else { return }
-        let center = NotificationCenter.default
-        for name in [
-            NSApplication.didResignActiveNotification,
-            NSWindow.didResignKeyNotification,
-            NSWindow.willCloseNotification,
-        ] {
-            lifecycleObserverTokens.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] notification in
-                MainActor.assumeIsolated {
-                    guard let self, self.activeDragKind != nil else { return }
-                    let window = notification.object as? NSWindow
-                    if name == NSApplication.didResignActiveNotification || window == nil
-                        || self.clients.contains(where: { $0.client.window() == nil || $0.client.window() === window }) {
-                        self.activeDragKind = nil
-                    }
-                }
-            })
+    private func uncoveredClients(
+        in window: NSWindow,
+        for event: NSEvent
+    ) -> [(client: Client, menuWindow: NSWindow)] {
+        clients.compactMap { entry in
+            guard !interfaceLayers.isMenuCovered(ownedBy: entry.client.owner) else { return nil }
+            let menuWindow = entry.client.window() ?? window
+            guard !MenuOutsidePress.isFromAnotherWindow(event, menuWindow: menuWindow) else { return nil }
+            return (entry.client, menuWindow)
         }
     }
 
-    private func removeLifecycleObservers() {
-        lifecycleObserverTokens.forEach(NotificationCenter.default.removeObserver)
-        lifecycleObserverTokens.removeAll()
-    }
-
-    func route(_ event: NSEvent) -> NSEvent? {
-        noteDragTrackingBeforeRouting(event)
-        var routed: NSEvent? = event
-        for (_, client) in clients {
-            guard let current = routed else {
-                break
-            }
-            routed = route(current, to: client)
+    func shouldConsumeScrollWheel(_ event: NSEvent, in window: NSWindow) -> Bool {
+        for (client, _) in uncoveredClients(in: window, for: event) {
+            // 菜单模态 6: non-scrollable menus and areas outside the menu swallow the wheel.
+            return client.isPointerOnMenu(event) ? !client.kind.takesWheel : true
         }
-        noteDragTrackingAfterRouting(event)
-        return routed
+        return false
     }
 
-    private func noteDragTrackingBeforeRouting(_ event: NSEvent) {
-        switch event.type {
-        case .leftMouseDown:
-            guard (NSEvent.pressedMouseButtons & ~1) == 0 else {
-                activeDragKind = nil
-                return
-            }
-            for entry in clients {
-                let client = entry.client
-                let menuWindow = client.window() ?? event.window
-                guard !interfaceLayers.isMenuCovered(ownedBy: client.owner),
-                      event.window != nil,
-                      !MenuOutsidePress.isFromAnotherWindow(event, menuWindow: menuWindow)
-                else {
-                    continue
+    func handleMouseDown(_ event: NSEvent, in window: NSWindow) -> MouseDownOutcome {
+        let sameWindowClients = uncoveredClients(in: window, for: event)
+        if !sameWindowClients.isEmpty {
+            MenuHighlightModel.broadcastMouseDown()
+        }
+        let hasSecondaryButtons = (NSEvent.pressedMouseButtons & ~1) != 0
+        for (client, menuWindow) in sameWindowClients {
+            switch MenuOutsidePress.decide(
+                event,
+                menuWindow: menuWindow,
+                isPointerOnMenu: { client.isPointerOnMenu(event) }
+            ) {
+            case .leaveToOtherWindow:
+                continue
+            case .leaveToMenu:
+                guard !hasSecondaryButtons else { return .passthrough(menuDragKind: nil) }
+                let dragKind: PointerHoverPressState.MenuDragKind = if client.kind == .coverSummaryDescriptionPopover {
+                    .descriptionPopover
+                } else if client.kind == .colorPicker {
+                    .colorPicker
+                } else if Self.isPointerOnMenuScrollbar(in: menuWindow, at: event.locationInWindow) {
+                    .menuScrollbar
+                } else {
+                    .menuItem
                 }
-                if client.isPointerOnMenu(event) {
-                    if client.kind == .coverSummaryDescriptionPopover {
-                        activeDragKind = .descriptionPopover
-                    } else if client.kind == .colorPicker {
-                        activeDragKind = .colorPicker
-                    } else if Self.isPointerOnMenuScrollbar(in: menuWindow, at: event.locationInWindow) {
-                        activeDragKind = .menuScrollbar
-                    } else {
-                        activeDragKind = .menuItem
-                    }
-                    return
-                }
+                return .passthrough(menuDragKind: dragKind)
+            case .consumeOnMenu:
+                return .consumedOnMenu(clearsAccessibility: client.kind == .colorPicker)
+            case .dismissAndForward:
+                client.dismiss(true)
+            case .dismissAndConsume:
                 if client.isPointerOnAnchorControl?(event) == true {
-                    activeDragKind = .anchorControl
-                    return
+                    return .passthrough(menuDragKind: hasSecondaryButtons ? nil : .anchorControl)
                 }
+                client.dismiss(false)
+                return .consumedByDismiss
             }
-            activeDragKind = nil
-        case .rightMouseDown, .otherMouseDown:
-            activeDragKind = nil
-        default:
-            break
+        }
+        return .passthrough(menuDragKind: nil)
+    }
+
+    func shouldForwardNonDismissingButton(
+        _ event: NSEvent,
+        in window: NSWindow,
+        activeMenuDragKind: PointerHoverPressState.MenuDragKind?
+    ) -> Bool {
+        !uncoveredClients(in: window, for: event).contains { client, _ in
+            !MenuInputBarrier.passesNonDismissingButton(
+                isFromAnotherWindow: false,
+                isPointerOnMenu: client.isPointerOnMenu(event),
+                isPointerOnAnchorControl: client.isPointerOnAnchorControl?(event) == true,
+                isTrackingActiveDrag: activeMenuDragKind != nil
+            )
         }
     }
 
-    private func noteDragTrackingAfterRouting(_ event: NSEvent) {
-        switch event.type {
-        case .leftMouseUp, .rightMouseUp, .otherMouseUp:
-            activeDragKind = nil
-        default:
-            break
+    func shouldForwardPointerTracking(
+        _ event: NSEvent,
+        in window: NSWindow,
+        pointerDidWake: Bool,
+        activeMenuDragKind: PointerHoverPressState.MenuDragKind?
+    ) -> Bool {
+        var shouldForward = true
+        for (client, menuWindow) in uncoveredClients(in: window, for: event) {
+            let isPointerOnMenu = client.isPointerOnMenu(event)
+            let isSuppressedPointerMotion =
+                (event.type == .mouseMoved || event.type == .leftMouseDragged) && !pointerDidWake
+            let allowsNotePointer = switch event.type {
+            case .leftMouseDragged: activeMenuDragKind == .menuItem
+            case .rightMouseDragged, .otherMouseDragged, .mouseEntered, .mouseExited, .cursorUpdate: false
+            default: true
+            }
+            if !isSuppressedPointerMotion, allowsNotePointer {
+                client.notePointer?(event)
+                if client.kind != .coverSummaryDescriptionPopover {
+                    PointerHoverSession.evaluateWindow(menuWindow, atWindowPoint: event.locationInWindow, menuOnly: true)
+                }
+            }
+            let passes = MenuInputBarrier.passesPointerTracking(
+                isTrackingAreaCrossing: event.type == .mouseEntered || event.type == .mouseExited,
+                isFromAnotherWindow: false,
+                isPointerOnMenu: isPointerOnMenu,
+                isTrackingActiveDrag: activeMenuDragKind != nil
+            )
+            if ((client.kind == .coverSummaryDescriptionPopover && activeMenuDragKind != .descriptionPopover)
+                || (client.kind == .colorPicker && activeMenuDragKind != .colorPicker)),
+               event.type == .mouseMoved || event.type == .leftMouseDragged || event.type == .rightMouseDragged,
+               !passes
+            {
+                AppPointerShape.reset(in: menuWindow)
+            }
+            if !passes { shouldForward = false }
         }
+        return shouldForward
     }
 
     private static func isPointerOnMenuScrollbar(
@@ -420,174 +421,67 @@ final class MenuGate {
         return false
     }
 
-    private func route(_ event: NSEvent, to client: Client) -> NSEvent? {
-        // A covered menu stays on screen and takes no input; the layer above
-        // it owns the event.
-        guard !interfaceLayers.isMenuCovered(ownedBy: client.owner) else {
-            return event
-        }
-
-        let menuWindow = client.window() ?? event.window
-        let isFromAnotherWindow = MenuOutsidePress.isFromAnotherWindow(
-            event,
-            menuWindow: menuWindow
-        )
-
-        switch event.type {
-        case .keyDown:
+    private func routeKeyDown(_ event: NSEvent) -> NSEvent? {
+        var routed: NSEvent? = event
+        for (_, client) in clients {
+            guard let current = routed else {
+                break
+            }
+            guard !interfaceLayers.isMenuCovered(ownedBy: client.owner) else {
+                continue
+            }
+            let menuWindow = client.window() ?? current.window
+            let isFromAnotherWindow = MenuOutsidePress.isFromAnotherWindow(
+                current,
+                menuWindow: menuWindow
+            )
             if client.kind == .colorPicker {
                 if isFromAnotherWindow
-                    || event.modifierFlags.intersection(.deviceIndependentFlagsMask).contains(.command)
+                    || current.modifierFlags.intersection(.deviceIndependentFlagsMask).contains(.command)
                 {
-                    return event
+                    routed = current
+                    continue
                 }
                 let responder = menuWindow?.firstResponder
                 let hasFocusedInput = (responder as? NSTextView)?.isEditable == true
                     || responder is NSTextField
                 if hasFocusedInput
-                    || [Self.tabKeyCode, 53, 49, 36, 76].contains(event.keyCode)
+                    || [Self.tabKeyCode, 53, 49, 36, 76].contains(current.keyCode)
                 {
-                    return event
+                    routed = current
+                    continue
                 }
                 TooltipCenter.shared.dismissFromUserInteraction()
-                return nil
+                routed = nil
+                continue
             }
             let effectiveKeyCode: UInt16
-            if event.keyCode == Self.tabKeyCode,
-               event.modifierFlags
+            if current.keyCode == Self.tabKeyCode,
+               current.modifierFlags
                    .intersection(.deviceIndependentFlagsMask)
                    .contains(.shift) {
                 effectiveKeyCode = Self.shiftTabKeyCode
             } else {
-                effectiveKeyCode = event.keyCode
+                effectiveKeyCode = current.keyCode
             }
             if !isFromAnotherWindow,
-               client.handleKey(effectiveKeyCode, event.isARepeat) {
+               client.handleKey(effectiveKeyCode, current.isARepeat) {
                 TooltipCenter.shared.dismissFromUserInteraction()
-                return nil
+                routed = nil
+                continue
             }
             let passes = MenuInputBarrier.passesKey(
                 isFromAnotherWindow: isFromAnotherWindow,
-                isShortcut: event.modifierFlags
+                isShortcut: current.modifierFlags
                     .intersection(.deviceIndependentFlagsMask)
                     .contains(.command)
             )
             if !passes {
                 TooltipCenter.shared.dismissFromUserInteraction()
             }
-            return passes ? event : nil
-
-        case .scrollWheel:
-            guard !isFromAnotherWindow else {
-                return event
-            }
-            if client.isPointerOnMenu(event) {
-                // The menu is the one surface that may still scroll; a menu
-                // that cannot scroll spends the wheel so nothing moves
-                // underneath it.
-                return client.kind.takesWheel ? event : nil
-            }
-            // 菜单模态 6: the rest of the window does not scroll.
-            return nil
-
-        case .leftMouseDown, .rightMouseDown:
-            if !isFromAnotherWindow {
-                MenuHighlightModel.broadcastMouseDown()
-            }
-            switch MenuOutsidePress.decide(
-                event,
-                menuWindow: menuWindow,
-                isPointerOnMenu: { client.isPointerOnMenu(event) }
-            ) {
-            case .leaveToOtherWindow, .leaveToMenu:
-                return event
-            case .consumeOnMenu:
-                if !isFromAnotherWindow, client.kind == .colorPicker {
-                    (menuWindow as? CueSeekerWindow)?.onMouseDownClearAccessibility?()
-                }
-                return nil
-            case .dismissAndForward:
-                client.dismiss(true)
-                return event
-            case .dismissAndConsume:
-                if client.isPointerOnAnchorControl?(event) == true {
-                    return event
-                }
-                client.dismiss(false)
-                return nil
-            }
-
-        case .otherMouseDown, .leftMouseUp, .rightMouseUp, .otherMouseUp:
-            // The middle press never closes a menu, and a release belongs to
-            // the press it completes. Outside the menu both are spent.
-            return MenuInputBarrier.passesNonDismissingButton(
-                isFromAnotherWindow: isFromAnotherWindow,
-                isPointerOnMenu: client.isPointerOnMenu(event),
-                isPointerOnAnchorControl:
-                    client.isPointerOnAnchorControl?(event) == true,
-                isTrackingActiveDrag: isTrackingActiveDrag
-            ) ? event : nil
-
-        default:
-            // Pointer motion, tracking area crossings, cursor updates and
-            // drags.
-            var pointerDidWake = true
-            if !isFromAnotherWindow {
-                if event.type == .mouseMoved || event.type == .leftMouseDragged {
-                    pointerDidWake = PointerHoverScrollState.shared.notePointerMoved(
-                        atScreenLocation: NSEvent.mouseLocation
-                    )
-                } else if event.type == .rightMouseDragged {
-                    PointerHoverScrollState.shared.notePointerMoved()
-                }
-            }
-            let isPointerOnMenu = client.isPointerOnMenu(event)
-            let isSuppressedPointerMotion =
-                (event.type == .mouseMoved || event.type == .leftMouseDragged) && !pointerDidWake
-            let allowsNotePointer: Bool = switch event.type {
-            case .leftMouseDragged:
-                activeDragKind == .menuItem
-            case .rightMouseDragged, .otherMouseDragged, .mouseEntered, .mouseExited, .cursorUpdate:
-                false
-            default:
-                true
-            }
-            if !isFromAnotherWindow,
-               !isSuppressedPointerMotion,
-               allowsNotePointer
-            {
-                // Another window's event carries that window's coordinates,
-                // which say nothing about where this menu is.
-                client.notePointer?(event)
-                if client.kind != .coverSummaryDescriptionPopover,
-                   let menuWindow
-                {
-                    PointerHoverSession.evaluateWindow(
-                        menuWindow,
-                        atWindowPoint: event.locationInWindow,
-                        menuOnly: true
-                    )
-                }
-            }
-            let passes = MenuInputBarrier.passesPointerTracking(
-                isTrackingAreaCrossing: event.type == .mouseEntered
-                    || event.type == .mouseExited,
-                isFromAnotherWindow: isFromAnotherWindow,
-                isPointerOnMenu: isPointerOnMenu,
-                isTrackingActiveDrag: isTrackingActiveDrag
-            )
-            if !isFromAnotherWindow,
-               (client.kind == .coverSummaryDescriptionPopover && activeDragKind != .descriptionPopover)
-                || (client.kind == .colorPicker && activeDragKind != .colorPicker),
-               event.type == .mouseMoved
-                || event.type == .leftMouseDragged
-                || event.type == .rightMouseDragged,
-               !passes
-            {
-                AppPointerShape.reset(in: menuWindow)
-            }
-            return passes ? event : nil
+            routed = passes ? current : nil
         }
+        return routed
     }
 }
 

@@ -157,8 +157,8 @@ class CueSeekerWindow: NSWindow {
         dequeue deqFlag: Bool
     ) -> NSEvent? {
         let event = super.nextEvent(matching: mask, until: expiration, inMode: mode, dequeue: deqFlag)
-        if deqFlag, let event, event.isPressDragEvent, MainActor.assumeIsolated({ PointerHoverSession.hasActivePress(in: self) }) {
-            handleMouseDraggedSync(atWindowPoint: event.locationInWindow)
+        if deqFlag, let event {
+            handleNestedTrackedEventIfNeeded(event)
         }
         return event
     }
@@ -170,10 +170,21 @@ class CueSeekerWindow: NSWindow {
         handler trackingHandler: (NSEvent?, UnsafeMutablePointer<ObjCBool>) -> Void
     ) {
         super.trackEvents(matching: mask, timeout: timeout, mode: mode) { event, stop in
-            if let event, event.isPressDragEvent, MainActor.assumeIsolated({ PointerHoverSession.hasActivePress(in: self) }) {
-                handleMouseDraggedSync(atWindowPoint: event.locationInWindow)
+            if let event {
+                handleNestedTrackedEventIfNeeded(event)
             }
             trackingHandler(event, stop)
+        }
+    }
+
+    private func handleNestedTrackedEventIfNeeded(_ event: NSEvent) {
+        MainActor.assumeIsolated {
+            guard PointerHoverSession.hasActivePress(in: self) else { return }
+            if event.isPressDragEvent {
+                handleMouseDraggedSync(atWindowPoint: event.locationInWindow)
+            } else if event.isPressUpEvent {
+                finishMouseButtonReleaseIfNeeded(releasingMask: event.pressedButtonBit)
+            }
         }
     }
 
@@ -211,111 +222,204 @@ class CueSeekerWindow: NSWindow {
     }
 
     override func sendEvent(_ event: NSEvent) {
+        let shouldDispatch = MainActor.assumeIsolated { handleSendEventPreDispatch(event) }
+        if shouldDispatch {
+            if event.type == .mouseMoved {
+                isDispatchingSendEventMouseMove = true
+                super.sendEvent(event)
+                isDispatchingSendEventMouseMove = false
+                MainActor.assumeIsolated {
+                    handleUnifiedPointerMoved(atWindowPoint: event.locationInWindow)
+                }
+            } else {
+                super.sendEvent(event)
+            }
+            if event.isPressDragEvent {
+                MainActor.assumeIsolated { handleMouseDraggedSync(atWindowPoint: event.locationInWindow) }
+            }
+        }
+        MainActor.assumeIsolated { handleSendEventPostDispatch(event) }
+    }
+
+    @MainActor
+    private func handleSendEventPreDispatch(_ event: NSEvent) -> Bool {
+        if event.isPressDownEvent || event.type == .keyDown {
+            TooltipCenter.shared.dismissFromUserInteraction()
+        }
+        let pressState = PointerHoverSession.pressState(in: self)
         switch event.type {
         case .scrollWheel:
-            MainActor.assumeIsolated { PointerHoverScrollState.shared.noteScrolled() }
-        case .mouseMoved:
-            _ = MainActor.assumeIsolated {
-                PointerHoverScrollState.shared.notePointerMoved(
-                    atScreenLocation: NSEvent.mouseLocation,
-                    deferWindowEvaluation: true
-                )
+            if interfaceLayers?.menuGate.shouldConsumeScrollWheel(event, in: self) == true {
+                TooltipCenter.shared.dismissFromUserInteraction()
+                return false
             }
-        case .keyDown:
-            MainActor.assumeIsolated { TooltipCenter.shared.dismissFromUserInteraction() }
-        default: break
-        }
-        switch event.type {
+            PointerHoverScrollState.shared.noteScrolled()
+            return true
+
         case .leftMouseDown:
-            MainActor.assumeIsolated { TooltipCenter.shared.dismissFromUserInteraction() }
-            beginWindowPress(for: event)
-            let isOccluded = isOccludedEvent(event)
-            MainActor.assumeIsolated {
-                if isOccluded { WorkbenchStaticTextSelectionCoordinator.shared.clearSelection() }
-                else { WorkbenchStaticTextSelectionCoordinator.shared.handleWindowLeftMouseDown(window: self, event: event) }
+            let outcome = interfaceLayers?.menuGate.handleMouseDown(event, in: self)
+                ?? .passthrough(menuDragKind: nil)
+            switch outcome {
+            case .consumedByDismiss:
+                beginWindowPress(for: event, consumedByDismiss: true)
+                WorkbenchStaticTextSelectionCoordinator.shared.clearSelection()
+                WorkbenchStaticTextSelectionCoordinator.shared.clearRegisteredExternalTableTextSelection(in: self)
+                cancelFocusedTextInputIfOutside(at: event.locationInWindow)
+                onMouseDownClearAccessibility?()
+                return false
+            case .consumedOnMenu(let clearsAccessibility):
+                beginWindowPress(for: event, consumedByDismiss: true)
+                if clearsAccessibility { onMouseDownClearAccessibility?() }
+                return false
+            case .passthrough(let menuDragKind):
+                beginWindowPress(for: event, menuDragKind: menuDragKind)
+                if menuDragKind == nil || menuDragKind == .descriptionPopover {
+                    WorkbenchStaticTextSelectionCoordinator.shared.clearRegisteredExternalTableTextSelection(in: self)
+                }
+                if isOccludedWorkbenchPoint(event.locationInWindow)
+                    || (menuDragKind != nil && menuDragKind != .descriptionPopover && menuDragKind != .colorPicker)
+                {
+                    WorkbenchStaticTextSelectionCoordinator.shared.clearSelection()
+                } else {
+                    WorkbenchStaticTextSelectionCoordinator.shared.handleWindowLeftMouseDown(window: self, event: event)
+                }
+                cancelFocusedTextInputIfOutside(at: event.locationInWindow)
+                onMouseDownClearAccessibility?()
+                return true
             }
-            cancelFocusedTextInputIfOutside(at: event.locationInWindow)
-            onMouseDownClearAccessibility?()
-        case .leftMouseDragged:
-            let disposition = MainActor.assumeIsolated { WorkbenchStaticTextSelectionCoordinator.shared.handleWindowLeftMouseDragged(window: self, event: event) }
-            if case .consume = disposition { handleMouseDraggedSync(atWindowPoint: event.locationInWindow); return }
-        case .leftMouseUp:
-            let disposition = MainActor.assumeIsolated { WorkbenchStaticTextSelectionCoordinator.shared.handleWindowLeftMouseUp(window: self, event: event) }
-            if case .consume = disposition { finishMouseButtonReleaseIfNeeded(); return }
+
         case .rightMouseDown:
-            MainActor.assumeIsolated { TooltipCenter.shared.dismissFromUserInteraction() }
+            if case .consumedOnMenu(let clearsAccessibility) = interfaceLayers?.menuGate.handleMouseDown(event, in: self) {
+                beginWindowPress(for: event, consumedByDismiss: true)
+                if clearsAccessibility { onMouseDownClearAccessibility?() }
+                return false
+            }
             beginWindowPress(for: event)
-            MainActor.assumeIsolated { WorkbenchStaticTextSelectionCoordinator.shared.clearSelection() }
+            WorkbenchStaticTextSelectionCoordinator.shared.clearSelection()
             onMouseDownClearAccessibility?()
-            if isOccludedEvent(event) {
+            if isOccludedWorkbenchPoint(event.locationInWindow) {
                 if hasFocusedTextInput { _ = makeFirstResponder(nil) }
-                hasUserFocusedTextInput = hasFocusedTextInput
-                return
+                return false
             }
-            if isPointInsideFocusedTextInput(at: event.locationInWindow) { hasUserFocusedTextInput = true; return }
+            if isPointInsideFocusedTextInput(at: event.locationInWindow) { return false }
             cancelFocusedTextInputIfOutside(at: event.locationInWindow)
-            if handleRightMouseDownOnUnfocusedTextInput(with: event) {
-                hasUserFocusedTextInput = hasFocusedTextInput; refreshFocusedTextInputInsertionPoint(); return
-            }
+            if handleRightMouseDownOnUnfocusedTextInput(with: event) { return false }
+            return !WorkbenchCardRightClickMonitor.dispatchRightMouseDown(event, in: self)
+
         case .otherMouseDown:
-            MainActor.assumeIsolated { TooltipCenter.shared.dismissFromUserInteraction() }
-            beginWindowPress(for: event)
-            MainActor.assumeIsolated { WorkbenchStaticTextSelectionCoordinator.shared.clearSelection() }
-            onMouseDownClearAccessibility?()
-        default: break
-        }
-        let hadActivePressBeforeSend = MainActor.assumeIsolated { PointerHoverSession.hasActivePress(in: self) }
-        if event.type == .mouseMoved {
-            isDispatchingSendEventMouseMove = true
-            super.sendEvent(event)
-            isDispatchingSendEventMouseMove = false
-            MainActor.assumeIsolated {
-                handleUnifiedPointerMoved(atWindowPoint: event.locationInWindow)
+            let passes = interfaceLayers?.menuGate.shouldForwardNonDismissingButton(
+                event,
+                in: self,
+                activeMenuDragKind: pressState?.menuDragKind
+            ) != false
+            guard passes else {
+                beginWindowPress(for: event, consumedByDismiss: true)
+                return false
             }
-        } else {
-            super.sendEvent(event)
+            beginWindowPress(for: event)
+            WorkbenchStaticTextSelectionCoordinator.shared.clearSelection()
+            onMouseDownClearAccessibility?()
+            return true
+
+        case .leftMouseUp, .rightMouseUp, .otherMouseUp:
+            let passesMenu = interfaceLayers?.menuGate.shouldForwardNonDismissingButton(
+                event,
+                in: self,
+                activeMenuDragKind: pressState?.menuDragKind
+            ) != false
+            guard pressState?.consumedByDismiss != true, passesMenu else { return false }
+            if event.type == .leftMouseUp,
+               case .consume = WorkbenchStaticTextSelectionCoordinator.shared.handleWindowLeftMouseUp(window: self, event: event)
+            {
+                return false
+            }
+            return true
+
+        case .leftMouseDragged, .rightMouseDragged, .otherMouseDragged:
+            let pointerDidWake = switch event.type {
+            case .leftMouseDragged:
+                PointerHoverScrollState.shared.notePointerMoved(atScreenLocation: NSEvent.mouseLocation, deferWindowEvaluation: true)
+            case .rightMouseDragged:
+                PointerHoverScrollState.shared.notePointerMoved(deferWindowEvaluation: true)
+            default:
+                true
+            }
+            let passesMenu = interfaceLayers?.menuGate.shouldForwardPointerTracking(
+                event,
+                in: self,
+                pointerDidWake: pointerDidWake,
+                activeMenuDragKind: pressState?.menuDragKind
+            ) != false
+            if pressState?.consumedByDismiss == true || !passesMenu {
+                handleMouseDraggedSync(atWindowPoint: event.locationInWindow)
+                return false
+            }
+            if event.type == .leftMouseDragged,
+               case .consume = WorkbenchStaticTextSelectionCoordinator.shared.handleWindowLeftMouseDragged(window: self, event: event)
+            {
+                handleMouseDraggedSync(atWindowPoint: event.locationInWindow)
+                return false
+            }
+            return true
+
+        case .mouseMoved, .mouseEntered, .mouseExited, .cursorUpdate:
+            let pointerDidWake = event.type == .mouseMoved
+                ? PointerHoverScrollState.shared.notePointerMoved(atScreenLocation: NSEvent.mouseLocation, deferWindowEvaluation: true)
+                : true
+            return interfaceLayers?.menuGate.shouldForwardPointerTracking(
+                event,
+                in: self,
+                pointerDidWake: pointerDidWake,
+                activeMenuDragKind: pressState?.menuDragKind
+            ) != false
+
+        default:
+            return true
         }
-        if event.isPressDragEvent { handleMouseDraggedSync(atWindowPoint: event.locationInWindow) }
-        if event.type == .leftMouseUp || event.type == .rightMouseUp || event.type == .otherMouseUp
-            || (hadActivePressBeforeSend && NSEvent.pressedMouseButtons == 0) { finishMouseButtonReleaseIfNeeded() }
+    }
+
+    @MainActor
+    private func handleSendEventPostDispatch(_ event: NSEvent) {
+        if event.isPressUpEvent {
+            finishMouseButtonReleaseIfNeeded(releasingMask: event.pressedButtonBit)
+        } else if PointerHoverSession.hasActivePress(in: self) {
+            finishMouseButtonReleaseIfNeeded()
+        }
         if event.type == .leftMouseDown || event.type == .rightMouseDown {
             hasUserFocusedTextInput = hasFocusedTextInput
             if hasFocusedTextInput { refreshFocusedTextInputInsertionPoint() }
         }
     }
 
-    private func beginWindowPress(for event: NSEvent) {
-        let fallbackMask = event.type == .rightMouseDown ? 2 : (event.type == .otherMouseDown ? 4 : 1)
-        let mask = NSEvent.pressedMouseButtons != 0 ? Int(NSEvent.pressedMouseButtons) : fallbackMask
-        MainActor.assumeIsolated {
-            PointerHoverSession.beginPress(
-                in: self,
-                atWindowPoint: event.locationInWindow,
-                buttonMask: mask,
-                isMenuDrag: interfaceLayers?.menuGate.isTrackingMenuItemDrag == true
-            )
-        }
+    @MainActor
+    private func beginWindowPress(
+        for event: NSEvent,
+        menuDragKind: PointerHoverPressState.MenuDragKind? = nil,
+        consumedByDismiss: Bool = false
+    ) {
+        let mask = NSEvent.pressedMouseButtons != 0 ? Int(NSEvent.pressedMouseButtons) : event.pressedButtonBit
+        PointerHoverSession.beginPress(
+            in: self,
+            atWindowPoint: event.locationInWindow,
+            buttonMask: mask,
+            menuDragKind: menuDragKind,
+            consumedByDismiss: consumedByDismiss
+        )
     }
 
+    @MainActor
     private func handleMouseDraggedSync(atWindowPoint windowPoint: CGPoint) {
         let mask = Int(NSEvent.pressedMouseButtons)
-        MainActor.assumeIsolated {
-            _ = PointerHoverScrollState.shared.notePointerMoved(atScreenLocation: NSEvent.mouseLocation)
-            PointerHoverSession.handleWindowMouseDragged(in: self, at: windowPoint, buttonMask: mask)
-            AppPointerShape.pointerMoved(in: self, at: windowPoint)
-        }
+        _ = PointerHoverScrollState.shared.notePointerMoved(atScreenLocation: NSEvent.mouseLocation)
+        PointerHoverSession.handleWindowMouseDragged(in: self, at: windowPoint, buttonMask: mask)
+        AppPointerShape.pointerMoved(in: self, at: windowPoint)
     }
 
-    private func finishMouseButtonReleaseIfNeeded() {
-        guard NSEvent.pressedMouseButtons == 0 else { return }
-        MainActor.assumeIsolated {
-            PointerHoverSession.endPressIfNeeded(in: self, clearsHover: false)
-            PointerHoverScrollState.shared.syncAfterMouseButtonReleased(atScreenLocation: NSEvent.mouseLocation)
-        }
-    }
-
-    private func isOccludedEvent(_ event: NSEvent) -> Bool {
-        MainActor.assumeIsolated { isOccludedWorkbenchPoint(event.locationInWindow) }
+    @MainActor
+    private func finishMouseButtonReleaseIfNeeded(releasingMask: Int = 0) {
+        guard (Int(NSEvent.pressedMouseButtons) & ~releasingMask) == 0 else { return }
+        PointerHoverSession.endPressIfNeeded(in: self, clearsHover: false)
+        PointerHoverScrollState.shared.syncAfterMouseButtonReleased(atScreenLocation: NSEvent.mouseLocation)
     }
 
     @MainActor
@@ -654,7 +758,28 @@ final class CueSeekerMainWindow: CueSeekerWindow {
 }
 
 private extension NSEvent {
+    var isPressDownEvent: Bool {
+        type == .leftMouseDown || type == .rightMouseDown || type == .otherMouseDown
+    }
+
     var isPressDragEvent: Bool {
         type == .leftMouseDragged || type == .rightMouseDragged || type == .otherMouseDragged
+    }
+
+    var isPressUpEvent: Bool {
+        type == .leftMouseUp || type == .rightMouseUp || type == .otherMouseUp
+    }
+
+    var pressedButtonBit: Int {
+        switch type {
+        case .leftMouseDown, .leftMouseUp, .leftMouseDragged:
+            1
+        case .rightMouseDown, .rightMouseUp, .rightMouseDragged:
+            2
+        case .otherMouseDown, .otherMouseUp, .otherMouseDragged:
+            1 << min(max(buttonNumber, 2), 30)
+        default:
+            0
+        }
     }
 }

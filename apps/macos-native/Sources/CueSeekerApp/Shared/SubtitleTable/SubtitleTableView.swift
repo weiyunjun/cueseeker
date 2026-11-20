@@ -607,12 +607,6 @@ struct SubtitleTableView: NSViewRepresentable {
             }
             NotificationCenter.default.addObserver(
                 self,
-                selector: #selector(appLeftMouseDown),
-                name: .cueSeekerLeftMouseDown,
-                object: nil
-            )
-            NotificationCenter.default.addObserver(
-                self,
                 selector: #selector(appClearTextSelection),
                 name: .cueSeekerClearTextSelection,
                 object: nil

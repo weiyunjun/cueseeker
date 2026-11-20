@@ -494,66 +494,12 @@ struct WorkbenchCardMenuState: Identifiable {
     }
 }
 
-@MainActor
-private final class WorkbenchCardRightClickEventDispatcher {
-    static let shared = WorkbenchCardRightClickEventDispatcher()
-
-    private struct WeakEntry {
-        weak var view: WorkbenchCardRightClickMonitor.MonitoringView?
-    }
-
-    private var entries: [ObjectIdentifier: WeakEntry] = [:]
-    nonisolated(unsafe) private var monitor: Any?
-
-    func register(_ view: WorkbenchCardRightClickMonitor.MonitoringView) {
-        entries[ObjectIdentifier(view)] = WeakEntry(view: view)
-        ensureMonitorIfNeeded()
-    }
-
-    func unregister(_ view: WorkbenchCardRightClickMonitor.MonitoringView) {
-        entries.removeValue(forKey: ObjectIdentifier(view))
-        if entries.isEmpty, let monitor {
-            NSEvent.removeMonitor(monitor)
-            self.monitor = nil
-        }
-    }
-
-    private func ensureMonitorIfNeeded() {
-        guard monitor == nil else {
-            return
-        }
-        monitor = NSEvent.addLocalMonitorForEvents(matching: [.rightMouseDown]) { [weak self] event in
-            guard let self else {
-                return event
-            }
-            return self.handleRightMouseDown(event)
-        }
-    }
-
-    private func handleRightMouseDown(_ event: NSEvent) -> NSEvent? {
-        for (id, entry) in entries {
-            guard let view = entry.view else {
-                entries.removeValue(forKey: id)
-                continue
-            }
-            if view.handleRightMouseDown(event) {
-                return nil
-            }
-        }
-        if entries.isEmpty, let monitor {
-            NSEvent.removeMonitor(monitor)
-            self.monitor = nil
-        }
-        return event
-    }
-}
-
 struct WorkbenchCardRightClickMonitor: NSViewRepresentable {
     let isEnabled: Bool
     var interfaceLayers: InterfaceLayerRegistry? = nil
     var layer: InterfaceLayer? = nil
-    let menuGate: MenuGate?
-    let onRightClick: (CGPoint) -> Void
+    var sublayer: InterfaceSublayer? = nil
+    let onRightClick: (NSView, CGPoint) -> Void
 
     func makeNSView(context _: Context) -> MonitoringView {
         MonitoringView()
@@ -564,21 +510,27 @@ struct WorkbenchCardRightClickMonitor: NSViewRepresentable {
             isEnabled: isEnabled,
             interfaceLayers: interfaceLayers,
             layer: layer,
-            menuGate: menuGate,
+            sublayer: sublayer,
             onRightClick: onRightClick
         )
     }
 
     static func dismantleNSView(_ nsView: MonitoringView, coordinator _: Void) {
-        WorkbenchCardRightClickEventDispatcher.shared.unregister(nsView)
+        MonitoringView.unregister(nsView)
+    }
+
+    @MainActor
+    static func dispatchRightMouseDown(_ event: NSEvent, in window: CueSeekerWindow) -> Bool {
+        MonitoringView.dispatchRightMouseDown(event, in: window)
     }
 
     final class MonitoringView: NSView {
+        private static let registeredViews = NSHashTable<MonitoringView>.weakObjects()
         private var isEnabled = false
         private weak var interfaceLayers: InterfaceLayerRegistry?
         private var interfaceLayer: InterfaceLayer?
-        private weak var menuGate: MenuGate?
-        private var onRightClick: ((CGPoint) -> Void)?
+        private var interfaceSublayer: InterfaceSublayer?
+        private var onRightClick: ((NSView, CGPoint) -> Void)?
 
         override var isFlipped: Bool {
             true
@@ -588,17 +540,45 @@ struct WorkbenchCardRightClickMonitor: NSViewRepresentable {
             nil
         }
 
+        static func unregister(_ view: MonitoringView) {
+            registeredViews.remove(view)
+        }
+
+        static func dispatchRightMouseDown(_ event: NSEvent, in window: CueSeekerWindow) -> Bool {
+            let windowPoint = event.locationInWindow
+            var bestMatch: (view: MonitoringView, localPoint: CGPoint, rank: Int)?
+            for view in registeredViews.allObjects {
+                guard let localPoint = view.hitLocalPoint(
+                    for: event,
+                    in: window,
+                    windowPoint: windowPoint
+                ) else {
+                    continue
+                }
+                let rank = view.interfaceLayer?.rawValue ?? Int.min
+                if let current = bestMatch, rank <= current.rank {
+                    continue
+                }
+                bestMatch = (view, localPoint, rank)
+            }
+            guard let bestMatch else {
+                return false
+            }
+            bestMatch.view.onRightClick?(bestMatch.view, bestMatch.localPoint)
+            return true
+        }
+
         func update(
             isEnabled: Bool,
             interfaceLayers: InterfaceLayerRegistry?,
             layer: InterfaceLayer?,
-            menuGate: MenuGate?,
-            onRightClick: @escaping (CGPoint) -> Void
+            sublayer: InterfaceSublayer?,
+            onRightClick: @escaping (NSView, CGPoint) -> Void
         ) {
             self.isEnabled = isEnabled
             self.interfaceLayers = interfaceLayers
             self.interfaceLayer = layer
-            self.menuGate = menuGate
+            self.interfaceSublayer = sublayer
             self.onRightClick = onRightClick
             updateRegistration()
         }
@@ -610,41 +590,47 @@ struct WorkbenchCardRightClickMonitor: NSViewRepresentable {
 
         private func updateRegistration() {
             if isEnabled, window != nil {
-                WorkbenchCardRightClickEventDispatcher.shared.register(self)
+                Self.registeredViews.add(self)
             } else {
-                WorkbenchCardRightClickEventDispatcher.shared.unregister(self)
+                Self.registeredViews.remove(self)
             }
         }
 
-        func handleRightMouseDown(_ event: NSEvent) -> Bool {
+        private func hitLocalPoint(
+            for event: NSEvent,
+            in window: CueSeekerWindow,
+            windowPoint: CGPoint
+        ) -> CGPoint? {
             guard isEnabled,
-                  let window,
-                  event.window === window
+                  self.window === window,
+                  event.window === window,
+                  !isHiddenOrHasHiddenAncestor
             else {
-                return false
+                return nil
             }
-            if let interfaceLayers, let interfaceLayer,
-               interfaceLayers.isCovered(interfaceLayer)
-                || interfaceLayers.isPointOccluded(event.locationInWindow, on: interfaceLayer)
-            {
-                return false
-            }
-
-            let localPoint = convert(event.locationInWindow, from: nil)
-            guard bounds.intersection(visibleRect).contains(localPoint) else {
-                return false
-            }
-
-            WorkbenchStaticTextSelectionCoordinator.shared.clearSelection()
-            (window as? CueSeekerWindow)?.onMouseDownClearAccessibility?()
-            if let menuGate {
-                guard menuGate.route(event) != nil else {
-                    return true
+            if let interfaceLayers, let interfaceLayer {
+                let effectiveSublayer = interfaceSublayer ?? .content
+                if interfaceLayers.isCovered(interfaceLayer)
+                    || interfaceLayers.isPointOccluded(
+                        windowPoint,
+                        on: interfaceLayer,
+                        sublayer: effectiveSublayer
+                    )
+                {
+                    return nil
                 }
             }
+            if let mainWindow = window as? CueSeekerMainWindow,
+               mainWindow.isBehindDialog(self)
+            {
+                return nil
+            }
 
-            onRightClick?(localPoint)
-            return true
+            let localPoint = convert(windowPoint, from: nil)
+            guard bounds.intersection(visibleRect).contains(localPoint) else {
+                return nil
+            }
+            return localPoint
         }
     }
 }

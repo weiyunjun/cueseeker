@@ -6,20 +6,9 @@ import CueSeekerPlayback
 extension Notification.Name {
     static let cueSeekerShowSettings = Notification.Name("cueSeekerShowSettings")
     static let cueSeekerAppLanguageChanged = Notification.Name("cueSeekerAppLanguageChanged")
-    static let cueSeekerLeftMouseDown = Notification.Name("cueSeekerLeftMouseDown")
     /// Posted when a menu opens. Every surface holding selected text drops it,
     /// so no selection outlives the menu that covered it.
     static let cueSeekerClearTextSelection = Notification.Name("cueSeekerClearTextSelection")
-}
-
-enum CueSeekerPointerEventRouter {
-    static func routeLeftMouseDown(_ event: NSEvent) -> NSEvent {
-        NotificationCenter.default.post(
-            name: .cueSeekerLeftMouseDown,
-            object: event
-        )
-        return event
-    }
 }
 
 @MainActor
@@ -29,7 +18,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private weak var pendingForegroundWindow: NSWindow?
     private let appState = AppCoordinator()
     private var keyDownMonitor: Any?
-    private var leftMouseDownMonitor: Any?
     private var controllerInputMonitor: GameControllerInputMonitor?
     private var pendingURLSchemeCommand: URLSchemeCommand?
 #if DEBUG
@@ -87,7 +75,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         createMainWindow(showImmediately: !launchesFromPendingURLSchemeCommand)
         configurePlaybackKeyboardShortcuts()
         configureControllerInput()
-        configurePointerEventRouting()
         consumePendingURLSchemeCommand()
         if !launchesFromPendingURLSchemeCommand {
             presentMainWindow()
@@ -183,10 +170,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if let keyDownMonitor {
             NSEvent.removeMonitor(keyDownMonitor)
             self.keyDownMonitor = nil
-        }
-        if let leftMouseDownMonitor {
-            NSEvent.removeMonitor(leftMouseDownMonitor)
-            self.leftMouseDownMonitor = nil
         }
         controllerInputMonitor?.stop()
         controllerInputMonitor = nil
@@ -408,14 +391,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             }
 
             return handled ? nil : event
-        }
-    }
-
-    private func configurePointerEventRouting() {
-        leftMouseDownMonitor = NSEvent.addLocalMonitorForEvents(
-            matching: .leftMouseDown
-        ) { event in
-            CueSeekerPointerEventRouter.routeLeftMouseDown(event)
         }
     }
 

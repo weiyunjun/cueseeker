@@ -13,6 +13,7 @@ protocol SubtitleTableExternalTextSelectionTarget: AnyObject {
     func updateExternalTextSelection(windowPoint: CGPoint) -> Bool
     func endExternalTextSelection(windowPoint: CGPoint) -> Bool
     func cancelExternalTextSelection()
+    func clearExternalTextSelection()
 }
 
 @MainActor

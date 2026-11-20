@@ -838,6 +838,7 @@ private struct TaskCardContainer<Content: View>: View {
     @ViewBuilder let content: (Bool) -> Content
 
     @Environment(\.interfaceLayers) private var interfaceLayers
+    @Environment(\.interfaceLayerContext) private var layerContext
     @State private var isHovered = false
 
     var body: some View {
@@ -863,8 +864,10 @@ private struct TaskCardContainer<Content: View>: View {
                 GeometryReader { cardProxy in
                     WorkbenchCardRightClickMonitor(
                         isEnabled: isRightClickEnabled,
-                        menuGate: interfaceLayers?.menuGate
-                    ) { localPoint in
+                        interfaceLayers: interfaceLayers,
+                        layer: layerContext.layer,
+                        sublayer: layerContext.sublayer
+                    ) { _, localPoint in
                         let frame = cardProxy.frame(in: .named(TaskPanel.taskCardCoordinateSpaceName))
                         onOpenContextMenu(
                             CGPoint(

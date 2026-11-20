@@ -493,12 +493,11 @@ private struct LibraryCardContextMenuTriggerModifier: ViewModifier {
             .background(
                 // An open menu is not a reason to refuse: the press that
                 // closed it is the same press that opens this card's menu.
-                LibraryCardRightClickMonitor(
+                WorkbenchCardRightClickMonitor(
                     isEnabled: isEnabled && !layerContext.isCovered,
                     interfaceLayers: interfaceLayers,
                     layer: layerContext.layer,
-                    sublayer: layerContext.sublayer,
-                    menuGate: interfaceLayers?.menuGate
+                    sublayer: layerContext.sublayer
                 ) { view, localPoint in
                     localAnchorPoint = localPoint
                     let anchorPoint = hostGeometry?.convertPointFromView(
@@ -540,174 +539,6 @@ private struct LibraryCardContextMenuTriggerModifier: ViewModifier {
                     localAnchorPoint = nil
                 }
             }
-    }
-}
-
-@MainActor
-private final class LibraryCardRightClickEventDispatcher {
-    static let shared = LibraryCardRightClickEventDispatcher()
-
-    private struct WeakEntry {
-        weak var view: LibraryCardRightClickMonitor.MonitoringView?
-    }
-
-    private var entries: [ObjectIdentifier: WeakEntry] = [:]
-    nonisolated(unsafe) private var monitor: Any?
-
-    func register(_ view: LibraryCardRightClickMonitor.MonitoringView) {
-        entries[ObjectIdentifier(view)] = WeakEntry(view: view)
-        ensureMonitorIfNeeded()
-    }
-
-    func unregister(_ view: LibraryCardRightClickMonitor.MonitoringView) {
-        entries.removeValue(forKey: ObjectIdentifier(view))
-        if entries.isEmpty, let monitor {
-            NSEvent.removeMonitor(monitor)
-            self.monitor = nil
-        }
-    }
-
-    private func ensureMonitorIfNeeded() {
-        guard monitor == nil else {
-            return
-        }
-        monitor = NSEvent.addLocalMonitorForEvents(matching: [.rightMouseDown]) { [weak self] event in
-            guard let self else {
-                return event
-            }
-            return self.handleRightMouseDown(event)
-        }
-    }
-
-    private func handleRightMouseDown(_ event: NSEvent) -> NSEvent? {
-        for (id, entry) in entries {
-            guard let view = entry.view else {
-                entries.removeValue(forKey: id)
-                continue
-            }
-            if view.handleRightMouseDown(event) {
-                return nil
-            }
-        }
-        if entries.isEmpty, let monitor {
-            NSEvent.removeMonitor(monitor)
-            self.monitor = nil
-        }
-        return event
-    }
-}
-
-private struct LibraryCardRightClickMonitor: NSViewRepresentable {
-    let isEnabled: Bool
-    let interfaceLayers: InterfaceLayerRegistry?
-    let layer: InterfaceLayer
-    let sublayer: InterfaceSublayer
-    let menuGate: MenuGate?
-    let onRightClick: (MonitoringView, CGPoint) -> Void
-
-    func makeNSView(context _: Context) -> MonitoringView {
-        MonitoringView()
-    }
-
-    func updateNSView(_ nsView: MonitoringView, context _: Context) {
-        nsView.update(
-            isEnabled: isEnabled,
-            interfaceLayers: interfaceLayers,
-            layer: layer,
-            sublayer: sublayer,
-            menuGate: menuGate,
-            onRightClick: onRightClick
-        )
-    }
-
-    static func dismantleNSView(_ nsView: MonitoringView, coordinator _: Void) {
-        LibraryCardRightClickEventDispatcher.shared.unregister(nsView)
-    }
-
-    final class MonitoringView: NSView {
-        private var isEnabled = false
-        private weak var interfaceLayers: InterfaceLayerRegistry?
-        private var interfaceLayer: InterfaceLayer = .workbenchPage
-        private var interfaceSublayer: InterfaceSublayer = .content
-        private weak var menuGate: MenuGate?
-        private var onRightClick: ((MonitoringView, CGPoint) -> Void)?
-
-        override var isFlipped: Bool {
-            true
-        }
-
-        override func hitTest(_ point: NSPoint) -> NSView? {
-            nil
-        }
-
-        func update(
-            isEnabled: Bool,
-            interfaceLayers: InterfaceLayerRegistry?,
-            layer: InterfaceLayer,
-            sublayer: InterfaceSublayer,
-            menuGate: MenuGate?,
-            onRightClick: @escaping (MonitoringView, CGPoint) -> Void
-        ) {
-            self.isEnabled = isEnabled
-            self.interfaceLayers = interfaceLayers
-            self.interfaceLayer = layer
-            self.interfaceSublayer = sublayer
-            self.menuGate = menuGate
-            self.onRightClick = onRightClick
-            updateRegistration()
-        }
-
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            updateRegistration()
-        }
-
-        private func updateRegistration() {
-            if isEnabled, window != nil {
-                LibraryCardRightClickEventDispatcher.shared.register(self)
-            } else {
-                LibraryCardRightClickEventDispatcher.shared.unregister(self)
-            }
-        }
-
-        func handleRightMouseDown(_ event: NSEvent) -> Bool {
-            guard isEnabled,
-                  let window,
-                  event.window === window
-            else {
-                return false
-            }
-            if interfaceLayers?.isPointOccluded(
-                event.locationInWindow,
-                on: interfaceLayer,
-                sublayer: interfaceSublayer
-            ) == true {
-                return false
-            }
-
-            let localPoint = convert(event.locationInWindow, from: nil)
-            // Only the part of the card the reader can actually see answers:
-            // a card the page has scrolled out of view must not claim a
-            // press made over whatever covers it.
-            guard bounds.intersection(visibleRect).contains(localPoint) else {
-                return false
-            }
-
-            // Card monitors are installed when cards appear, before any
-            // menu opens, so they see a right-click before the gate's own
-            // monitor does. Routing through the gate first lets an open
-            // menu swallow a right-click inside its own surface or close
-            // before this card opens its menu.
-            (window as? CueSeekerWindow)?.onMouseDownClearAccessibility?()
-            if let menuGate {
-                guard menuGate.route(event) != nil else {
-                    return true
-                }
-            }
-
-            onRightClick?(self, localPoint)
-            return true
-        }
     }
 }
 

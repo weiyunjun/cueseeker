@@ -298,7 +298,7 @@ enum AppPointerShape {
         if hasActiveTextDrag { return .iBeam }
         if !allowsMenuModalIBeam, window.isOccludedWorkbenchPoint(windowPoint) { return .arrow }
         if let pressState = PointerHoverSession.pressState(in: window) {
-            if pressState.blocksAllHover || pressState.isMenuDrag { return .arrow }
+            if pressState.keepsMenuArrowPointer { return .arrow }
             if pressState.hasEditableTextPress { return .iBeam }
             if !pressState.suppressesCardHandShape,
                PointerHoverSession.hasActiveHandSession(in: window, duringPress: true)

@@ -1269,9 +1269,8 @@ private struct WorkbenchFileCard: View {
                     WorkbenchCardRightClickMonitor(
                         isEnabled: true,
                         interfaceLayers: interfaceLayers,
-                        layer: .workbenchPage,
-                        menuGate: interfaceLayers?.menuGate
-                    ) { localPoint in
+                        layer: .workbenchPage
+                    ) { _, localPoint in
                         let frame = cardProxy.frame(in: .named(WorkbenchFileView.fileCardCoordinateSpaceName))
                         onOpenContextMenu(
                             CGPoint(

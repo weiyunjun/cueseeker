@@ -186,6 +186,10 @@ extension SubtitleTableView.Coordinator {
         cancelPendingTextInteraction()
     }
 
+    func clearExternalTextSelection() {
+        clearTextSelection()
+    }
+
     func startTextDragAutoScrollIfNeeded() {
         guard textDragAutoScrollTimer == nil else { return }
         let timer = Timer(
@@ -314,10 +318,6 @@ extension SubtitleTableView.Coordinator {
         let previousSelection = textSelection
         textSelection.clear()
         invalidateTextSelectionChange(from: previousSelection)
-    }
-
-    @objc func appLeftMouseDown(_ notification: Notification) {
-        clearTextSelection()
     }
 
     /// A menu opening anywhere in the App takes every selection with it.

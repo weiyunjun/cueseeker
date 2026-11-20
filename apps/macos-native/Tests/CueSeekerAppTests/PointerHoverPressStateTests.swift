@@ -260,24 +260,85 @@ struct PointerHoverPressStateTests {
             pressedButtonsMask: 1,
             blocksAllHover: false,
             originSessionIDs: [originID],
-            isMenuDrag: true
+            menuDragKind: .menuItem
         )
         #expect(menuDrag.allowsHover(for: otherMenuID, isTooltip: false, isFrozen: false, ignoresLayerFreeze: true))
         #expect(!menuDrag.allowsHover(for: pageID, isTooltip: false, isFrozen: false, ignoresLayerFreeze: false))
         #expect(!menuDrag.allowsHover(for: otherMenuID, isTooltip: true, isFrozen: false, ignoresLayerFreeze: true))
+        #expect(menuDrag.keepsMenuArrowPointer)
 
         menuDrag.updatePressedButtonsMask(0b11)
         #expect(menuDrag.blocksAllHover)
         #expect(!menuDrag.isMenuDrag)
+        #expect(menuDrag.menuDragKind == nil)
         #expect(!menuDrag.allowsHover(for: otherMenuID, isTooltip: false, isFrozen: false, ignoresLayerFreeze: true))
 
         let nonMenuDrag = PointerHoverPressState(
             pressedButtonsMask: 1,
             blocksAllHover: false,
             originSessionIDs: [originID],
-            isMenuDrag: false
+            menuDragKind: nil
         )
         #expect(!nonMenuDrag.allowsHover(for: otherMenuID, isTooltip: false, isFrozen: false, ignoresLayerFreeze: true))
+        #expect(!nonMenuDrag.keepsMenuArrowPointer)
+    }
+
+    @Test
+    func menuPressCaptureVariantsAndConsumedDismissEnforceBoundaries() {
+        let originToken = SessionToken()
+        let otherMenuToken = SessionToken()
+        let originID = ObjectIdentifier(originToken)
+        let otherMenuID = ObjectIdentifier(otherMenuToken)
+
+        let scrollbarDrag = PointerHoverPressState(
+            pressedButtonsMask: 1,
+            blocksAllHover: false,
+            originSessionIDs: [originID],
+            menuDragKind: .menuScrollbar
+        )
+        #expect(!scrollbarDrag.allowsHover(for: originID, isTooltip: false, isFrozen: false))
+        #expect(!scrollbarDrag.allowsHover(for: otherMenuID, isTooltip: false, isFrozen: false, ignoresLayerFreeze: true))
+        #expect(scrollbarDrag.keepsMenuArrowPointer)
+
+        let anchorDrag = PointerHoverPressState(
+            pressedButtonsMask: 1,
+            blocksAllHover: false,
+            originSessionIDs: [originID],
+            menuDragKind: .anchorControl
+        )
+        #expect(anchorDrag.allowsHover(for: originID, isTooltip: false, isFrozen: false))
+        #expect(!anchorDrag.allowsHover(for: otherMenuID, isTooltip: false, isFrozen: false, ignoresLayerFreeze: true))
+        #expect(anchorDrag.keepsMenuArrowPointer)
+
+        let popoverDrag = PointerHoverPressState(
+            pressedButtonsMask: 1,
+            blocksAllHover: false,
+            originSessionIDs: [originID],
+            hasEditableTextPress: true,
+            menuDragKind: .descriptionPopover
+        )
+        #expect(popoverDrag.allowsHover(for: originID, isTooltip: false, isFrozen: false))
+        #expect(!popoverDrag.allowsHover(for: otherMenuID, isTooltip: false, isFrozen: false, ignoresLayerFreeze: true))
+        #expect(!popoverDrag.keepsMenuArrowPointer)
+
+        let colorPickerDrag = PointerHoverPressState(
+            pressedButtonsMask: 1,
+            blocksAllHover: false,
+            originSessionIDs: [originID],
+            hasEditableTextPress: true,
+            menuDragKind: .colorPicker
+        )
+        #expect(!colorPickerDrag.keepsMenuArrowPointer)
+
+        let dismissedPress = PointerHoverPressState(
+            pressedButtonsMask: 1,
+            blocksAllHover: true,
+            originSessionIDs: [],
+            consumedByDismiss: true
+        )
+        #expect(dismissedPress.keepsMenuArrowPointer)
+        #expect(!dismissedPress.allowsHover(for: originID, isTooltip: false, isFrozen: false))
+        #expect(!dismissedPress.allowsHover(for: otherMenuID, isTooltip: false, isFrozen: false, ignoresLayerFreeze: true))
     }
 
     @Test

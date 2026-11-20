@@ -269,6 +269,13 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         }
     }
 
+    func clearRegisteredExternalTableTextSelection(in window: CueSeekerWindow) {
+        guard externalTableTargetEntry.hostView?.window === window else {
+            return
+        }
+        externalTableTargetEntry.target?.clearExternalTextSelection()
+    }
+
     func clearSelection() {
         clearSelection(reapplyCursorInActiveWindow: true)
     }

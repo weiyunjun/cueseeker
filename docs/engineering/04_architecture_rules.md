@@ -837,6 +837,19 @@ Replacement and simplicity rules:
   hover sessions) through `TooltipDelayGroupState` (timestamp-based cross-target
   skip window and `pointerMoveGeneration` wake gating), with no private
   `NSEvent.addLocalMonitorForEvents` monitor.
+- Every `CueSeekerWindow` (Main Window and Settings Window) routes all mouse
+  and scroll-wheel input through a single isomorphic `sendEvent(_:)` entry and
+  holds at most one active press-capture state in
+  `PointerHoverSession`/`PointerHoverPressState` (`MenuDragKind` for uncovered
+  menu items, menu scrollbars, anchor controls, description popovers, and color
+  pickers; `consumedByDismiss` when an outside click closes a menu). `MenuGate`
+  holds no mouse or wheel `NSEvent.addLocalMonitorForEvents` monitor (only a
+  temporary `.keyDown` monitor pending keyboard-routing unification), `AppDelegate`
+  carries no `.cueSeekerLeftMouseDown` broadcast monitor, and card right-clicks
+  dispatch through the unified `WorkbenchCardRightClickMonitor` after window
+  menu-gate, occlusion, and text-input adjudication. AppKit nested tracking
+  loops (`nextEvent`/`trackEvents`) and post-`sendEvent` release checks settle
+  press capture cleanly alongside `didResignActive`/`didResignKey`/`willClose`.
 - An AppKit surface that takes `mouseMoved` from its own tracking area is
   outside `onPointerHover` and must carry the freeze answer itself, the way the
   Scrollbar does. Reaching for a new one is a reason to check this rule.
