@@ -623,7 +623,10 @@ struct WorkbenchCardRightClickMonitor: NSViewRepresentable {
             else {
                 return false
             }
-            if let interfaceLayers, let interfaceLayer, interfaceLayers.isCovered(interfaceLayer) {
+            if let interfaceLayers, let interfaceLayer,
+               interfaceLayers.isCovered(interfaceLayer)
+                || interfaceLayers.isPointOccluded(event.locationInWindow, on: interfaceLayer)
+            {
                 return false
             }
 

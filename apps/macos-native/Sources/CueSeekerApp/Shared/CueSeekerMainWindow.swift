@@ -203,7 +203,8 @@ class CueSeekerWindow: NSWindow {
             onMouseDownClearAccessibility?()
             if isOccludedEvent(event) {
                 if hasFocusedTextInput { _ = makeFirstResponder(nil) }
-                break
+                hasUserFocusedTextInput = hasFocusedTextInput
+                return
             }
             if isPointInsideFocusedTextInput(at: event.locationInWindow) { hasUserFocusedTextInput = true; return }
             cancelFocusedTextInputIfOutside(at: event.locationInWindow)

@@ -495,6 +495,9 @@ private struct LibraryCardContextMenuTriggerModifier: ViewModifier {
                 // closed it is the same press that opens this card's menu.
                 LibraryCardRightClickMonitor(
                     isEnabled: isEnabled && !layerContext.isCovered,
+                    interfaceLayers: interfaceLayers,
+                    layer: layerContext.layer,
+                    sublayer: layerContext.sublayer,
                     menuGate: interfaceLayers?.menuGate
                 ) { view, localPoint in
                     localAnchorPoint = localPoint
@@ -596,6 +599,9 @@ private final class LibraryCardRightClickEventDispatcher {
 
 private struct LibraryCardRightClickMonitor: NSViewRepresentable {
     let isEnabled: Bool
+    let interfaceLayers: InterfaceLayerRegistry?
+    let layer: InterfaceLayer
+    let sublayer: InterfaceSublayer
     let menuGate: MenuGate?
     let onRightClick: (MonitoringView, CGPoint) -> Void
 
@@ -606,6 +612,9 @@ private struct LibraryCardRightClickMonitor: NSViewRepresentable {
     func updateNSView(_ nsView: MonitoringView, context _: Context) {
         nsView.update(
             isEnabled: isEnabled,
+            interfaceLayers: interfaceLayers,
+            layer: layer,
+            sublayer: sublayer,
             menuGate: menuGate,
             onRightClick: onRightClick
         )
@@ -617,6 +626,9 @@ private struct LibraryCardRightClickMonitor: NSViewRepresentable {
 
     final class MonitoringView: NSView {
         private var isEnabled = false
+        private weak var interfaceLayers: InterfaceLayerRegistry?
+        private var interfaceLayer: InterfaceLayer = .workbenchPage
+        private var interfaceSublayer: InterfaceSublayer = .content
         private weak var menuGate: MenuGate?
         private var onRightClick: ((MonitoringView, CGPoint) -> Void)?
 
@@ -630,10 +642,16 @@ private struct LibraryCardRightClickMonitor: NSViewRepresentable {
 
         func update(
             isEnabled: Bool,
+            interfaceLayers: InterfaceLayerRegistry?,
+            layer: InterfaceLayer,
+            sublayer: InterfaceSublayer,
             menuGate: MenuGate?,
             onRightClick: @escaping (MonitoringView, CGPoint) -> Void
         ) {
             self.isEnabled = isEnabled
+            self.interfaceLayers = interfaceLayers
+            self.interfaceLayer = layer
+            self.interfaceSublayer = sublayer
             self.menuGate = menuGate
             self.onRightClick = onRightClick
             updateRegistration()
@@ -657,6 +675,13 @@ private struct LibraryCardRightClickMonitor: NSViewRepresentable {
                   let window,
                   event.window === window
             else {
+                return false
+            }
+            if interfaceLayers?.isPointOccluded(
+                event.locationInWindow,
+                on: interfaceLayer,
+                sublayer: interfaceSublayer
+            ) == true {
                 return false
             }
 
