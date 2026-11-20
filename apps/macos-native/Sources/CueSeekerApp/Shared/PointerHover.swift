@@ -445,14 +445,18 @@ struct PointerHoverPressState: Equatable {
         return originSessionIDs.contains(sessionID)
     }
 
+    mutating func blockAllHover() {
+        blocksAllHover = true
+        originSessionIDs.removeAll()
+        suppressesCardHandShape = false
+        hasEditableTextPress = false
+        menuDragKind = nil
+    }
+
     mutating func updatePressedButtonsMask(_ mask: Int) {
         pressedButtonsMask = mask
         if (mask & ~1) != 0 {
-            blocksAllHover = true
-            originSessionIDs.removeAll()
-            suppressesCardHandShape = false
-            hasEditableTextPress = false
-            menuDragKind = nil
+            blockAllHover()
         }
     }
 
@@ -544,12 +548,12 @@ final class PointerHoverSession: ObservableObject {
         let key = ObjectIdentifier(window)
         let resolvedMask = buttonMask != 0 ? buttonMask : 1
         if windowPressContexts[key] != nil {
-            updateExistingPressMask(key: key, window: window, windowPoint: windowPoint, resolvedMask: resolvedMask)
+            updateExistingPressMask(key: key, resolvedMask: resolvedMask)
             return
         }
         let blocksAllHover = (resolvedMask & ~1) != 0
         let effectiveMenuDragKind: PointerHoverPressState.MenuDragKind? =
-            (!blocksAllHover && !consumedByDismiss && (resolvedMask & 1) != 0) ? menuDragKind : nil
+            (!blocksAllHover && !consumedByDismiss) ? menuDragKind : nil
         var originIDs: Set<ObjectIdentifier> = []
         var nonLocationCount = 0
         if !blocksAllHover && effectiveMenuDragKind != .menuScrollbar {
@@ -565,31 +569,20 @@ final class PointerHoverSession: ObservableObject {
                 if !session.tracksLocation { nonLocationCount += 1 }
             }
         }
-        let targetView: NSView?
-        if blocksAllHover
-            || effectiveMenuDragKind == .menuItem
-            || effectiveMenuDragKind == .menuScrollbar
-            || effectiveMenuDragKind == .anchorControl
-        {
-            targetView = nil
-        } else if effectiveMenuDragKind == .colorPicker || effectiveMenuDragKind == .descriptionPopover {
-            targetView = AppPointerShape.pointerShapeTarget(
-                in: window,
-                atWindowPoint: windowPoint,
-                modalMenuOnly: true
-            )
-        } else {
-            targetView = AppPointerShape.pointerShapeTarget(in: window, atWindowPoint: windowPoint)
+        let targetView: NSView? = switch effectiveMenuDragKind {
+        case .menuItem, .menuScrollbar, .anchorControl:
+            nil
+        case .colorPicker, .descriptionPopover:
+            AppPointerShape.pointerShapeTarget(in: window, atWindowPoint: windowPoint, modalMenuOnly: true)
+        case nil:
+            blocksAllHover ? nil : AppPointerShape.pointerShapeTarget(in: window, atWindowPoint: windowPoint)
         }
         let state = PointerHoverPressState(
             pressedButtonsMask: resolvedMask,
             blocksAllHover: blocksAllHover,
             originSessionIDs: originIDs,
             suppressesCardHandShape: !blocksAllHover && effectiveMenuDragKind == nil && nonLocationCount > 1 && targetView == nil,
-            hasEditableTextPress: !blocksAllHover
-                && !consumedByDismiss
-                && (effectiveMenuDragKind == nil || effectiveMenuDragKind == .colorPicker || effectiveMenuDragKind == .descriptionPopover)
-                && AppPointerShape.isEditableTextTarget(targetView),
+            hasEditableTextPress: !consumedByDismiss && AppPointerShape.isEditableTextTarget(targetView),
             menuDragKind: effectiveMenuDragKind,
             consumedByDismiss: consumedByDismiss
         )
@@ -601,12 +594,7 @@ final class PointerHoverSession: ObservableObject {
         let key = ObjectIdentifier(window)
         let resolvedMask = buttonMask != 0 ? buttonMask : 1
         if windowPressContexts[key] != nil {
-            let cleared = updateExistingPressMask(
-                key: key,
-                window: window,
-                windowPoint: windowPoint,
-                resolvedMask: resolvedMask
-            )
+            let cleared = updateExistingPressMask(key: key, resolvedMask: resolvedMask)
             syncSessionsDuringPress(in: window, atWindowPoint: windowPoint, clearsAllNonFrozen: cleared)
             return
         }
@@ -620,12 +608,7 @@ final class PointerHoverSession: ObservableObject {
     }
 
     @discardableResult
-    private static func updateExistingPressMask(
-        key: ObjectIdentifier,
-        window: NSWindow,
-        windowPoint: CGPoint,
-        resolvedMask: Int
-    ) -> Bool {
+    private static func updateExistingPressMask(key: ObjectIdentifier, resolvedMask: Int) -> Bool {
         guard var context = windowPressContexts[key], context.state.pressedButtonsMask != resolvedMask else {
             return false
         }
@@ -640,10 +623,7 @@ final class PointerHoverSession: ObservableObject {
         guard let window else { return }
         let key = ObjectIdentifier(window)
         guard var context = windowPressContexts[key], context.state.menuDragKind != nil else { return }
-        context.state.menuDragKind = nil
-        context.state.blocksAllHover = true
-        context.state.originSessionIDs.removeAll()
-        context.state.hasEditableTextPress = false
+        context.state.blockAllHover()
         context.pointerShapeTargetView = nil
         windowPressContexts[key] = context
     }

@@ -186,10 +186,6 @@ extension SubtitleTableView.Coordinator {
         cancelPendingTextInteraction()
     }
 
-    func clearExternalTextSelection() {
-        clearTextSelection()
-    }
-
     func startTextDragAutoScrollIfNeeded() {
         guard textDragAutoScrollTimer == nil else { return }
         let timer = Timer(

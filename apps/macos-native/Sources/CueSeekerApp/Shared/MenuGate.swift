@@ -132,10 +132,15 @@ final class MenuGate {
         }
     }
 
-    enum MouseDownOutcome: Equatable {
-        case passthrough(menuDragKind: PointerHoverPressState.MenuDragKind?)
+    enum WindowEventOutcome: Equatable {
+        case passthrough(menuDragKind: PointerHoverPressState.MenuDragKind? = nil)
         case consumedByDismiss
-        case consumedOnMenu(clearsAccessibility: Bool)
+        case consumed(clearsAccessibility: Bool = false)
+
+        var shouldForward: Bool {
+            if case .passthrough = self { return true }
+            return false
+        }
     }
 
     private unowned let interfaceLayers: InterfaceLayerRegistry
@@ -287,120 +292,97 @@ final class MenuGate {
         self.eventMonitor = nil
     }
 
-    private func uncoveredClients(
-        in window: NSWindow,
-        for event: NSEvent
-    ) -> [(client: Client, menuWindow: NSWindow)] {
-        clients.compactMap { entry in
-            guard !interfaceLayers.isMenuCovered(ownedBy: entry.client.owner) else { return nil }
-            let menuWindow = entry.client.window() ?? window
-            guard !MenuOutsidePress.isFromAnotherWindow(event, menuWindow: menuWindow) else { return nil }
-            return (entry.client, menuWindow)
-        }
-    }
-
-    func shouldConsumeScrollWheel(_ event: NSEvent, in window: NSWindow) -> Bool {
-        for (client, _) in uncoveredClients(in: window, for: event) {
-            // 菜单模态 6: non-scrollable menus and areas outside the menu swallow the wheel.
-            return client.isPointerOnMenu(event) ? !client.kind.takesWheel : true
-        }
-        return false
-    }
-
-    func handleMouseDown(_ event: NSEvent, in window: NSWindow) -> MouseDownOutcome {
-        let sameWindowClients = uncoveredClients(in: window, for: event)
-        if !sameWindowClients.isEmpty {
-            MenuHighlightModel.broadcastMouseDown()
-        }
-        let hasSecondaryButtons = (NSEvent.pressedMouseButtons & ~1) != 0
-        for (client, menuWindow) in sameWindowClients {
-            switch MenuOutsidePress.decide(
-                event,
-                menuWindow: menuWindow,
-                isPointerOnMenu: { client.isPointerOnMenu(event) }
-            ) {
-            case .leaveToOtherWindow:
-                continue
-            case .leaveToMenu:
-                guard !hasSecondaryButtons else { return .passthrough(menuDragKind: nil) }
-                let dragKind: PointerHoverPressState.MenuDragKind = if client.kind == .coverSummaryDescriptionPopover {
-                    .descriptionPopover
-                } else if client.kind == .colorPicker {
-                    .colorPicker
-                } else if Self.isPointerOnMenuScrollbar(in: menuWindow, at: event.locationInWindow) {
-                    .menuScrollbar
-                } else {
-                    .menuItem
-                }
-                return .passthrough(menuDragKind: dragKind)
-            case .consumeOnMenu:
-                return .consumedOnMenu(clearsAccessibility: client.kind == .colorPicker)
-            case .dismissAndForward:
-                client.dismiss(true)
-            case .dismissAndConsume:
-                if client.isPointerOnAnchorControl?(event) == true {
-                    return .passthrough(menuDragKind: hasSecondaryButtons ? nil : .anchorControl)
-                }
-                client.dismiss(false)
-                return .consumedByDismiss
-            }
-        }
-        return .passthrough(menuDragKind: nil)
-    }
-
-    func shouldForwardNonDismissingButton(
+    func routeWindowEvent(
         _ event: NSEvent,
         in window: NSWindow,
-        activeMenuDragKind: PointerHoverPressState.MenuDragKind?
-    ) -> Bool {
-        !uncoveredClients(in: window, for: event).contains { client, _ in
-            !MenuInputBarrier.passesNonDismissingButton(
-                isFromAnotherWindow: false,
-                isPointerOnMenu: client.isPointerOnMenu(event),
-                isPointerOnAnchorControl: client.isPointerOnAnchorControl?(event) == true,
-                isTrackingActiveDrag: activeMenuDragKind != nil
-            )
-        }
-    }
-
-    func shouldForwardPointerTracking(
-        _ event: NSEvent,
-        in window: NSWindow,
-        pointerDidWake: Bool,
-        activeMenuDragKind: PointerHoverPressState.MenuDragKind?
-    ) -> Bool {
+        activeMenuDragKind: PointerHoverPressState.MenuDragKind? = nil,
+        pointerDidWake: Bool = true
+    ) -> WindowEventOutcome {
+        guard !clients.isEmpty else { return .passthrough() }
         var shouldForward = true
-        for (client, menuWindow) in uncoveredClients(in: window, for: event) {
-            let isPointerOnMenu = client.isPointerOnMenu(event)
-            let isSuppressedPointerMotion =
-                (event.type == .mouseMoved || event.type == .leftMouseDragged) && !pointerDidWake
-            let allowsNotePointer = switch event.type {
-            case .leftMouseDragged: activeMenuDragKind == .menuItem
-            case .rightMouseDragged, .otherMouseDragged, .mouseEntered, .mouseExited, .cursorUpdate: false
-            default: true
-            }
-            if !isSuppressedPointerMotion, allowsNotePointer {
-                client.notePointer?(event)
-                if client.kind != .coverSummaryDescriptionPopover {
-                    PointerHoverSession.evaluateWindow(menuWindow, atWindowPoint: event.locationInWindow, menuOnly: true)
+        var didBroadcastMouseDown = false
+        for entry in clients {
+            let client = entry.client
+            let menuWindow = client.window() ?? window
+            guard !interfaceLayers.isMenuCovered(ownedBy: client.owner),
+                  !MenuOutsidePress.isFromAnotherWindow(event, menuWindow: menuWindow)
+            else { continue }
+            switch event.type {
+            case .scrollWheel:
+                // 菜单模态 6: non-scrollable menus and areas outside the menu swallow the wheel.
+                return (!client.isPointerOnMenu(event) || !client.kind.takesWheel) ? .consumed() : .passthrough()
+
+            case .leftMouseDown, .rightMouseDown:
+                if !didBroadcastMouseDown {
+                    didBroadcastMouseDown = true
+                    MenuHighlightModel.broadcastMouseDown()
                 }
+                let hasSecondaryButtons = (NSEvent.pressedMouseButtons & ~1) != 0
+                switch MenuOutsidePress.decide(event, menuWindow: menuWindow, isPointerOnMenu: { client.isPointerOnMenu(event) }) {
+                case .leaveToOtherWindow:
+                    continue
+                case .leaveToMenu:
+                    guard !hasSecondaryButtons else { return .passthrough() }
+                    let dragKind: PointerHoverPressState.MenuDragKind = switch client.kind {
+                    case .coverSummaryDescriptionPopover: .descriptionPopover
+                    case .colorPicker: .colorPicker
+                    default: Self.isPointerOnMenuScrollbar(in: menuWindow, at: event.locationInWindow) ? .menuScrollbar : .menuItem
+                    }
+                    return .passthrough(menuDragKind: dragKind)
+                case .consumeOnMenu:
+                    return .consumed(clearsAccessibility: client.kind == .colorPicker)
+                case .dismissAndForward:
+                    client.dismiss(true)
+                case .dismissAndConsume:
+                    if client.isPointerOnAnchorControl?(event) == true {
+                        return .passthrough(menuDragKind: hasSecondaryButtons ? nil : .anchorControl)
+                    }
+                    client.dismiss(false)
+                    return .consumedByDismiss
+                }
+
+            case .otherMouseDown, .leftMouseUp, .rightMouseUp, .otherMouseUp:
+                if !MenuInputBarrier.passesNonDismissingButton(
+                    isFromAnotherWindow: false,
+                    isPointerOnMenu: client.isPointerOnMenu(event),
+                    isPointerOnAnchorControl: client.isPointerOnAnchorControl?(event) == true,
+                    isTrackingActiveDrag: activeMenuDragKind != nil
+                ) {
+                    return .consumed()
+                }
+
+            case .leftMouseDragged, .rightMouseDragged, .otherMouseDragged,
+                 .mouseMoved, .mouseEntered, .mouseExited, .cursorUpdate:
+                let isPointerOnMenu = client.isPointerOnMenu(event)
+                let isMotionOrDrag = event.type == .mouseMoved || event.type == .leftMouseDragged || event.type == .rightMouseDragged
+                let isSuppressedMotion = (event.type == .mouseMoved || event.type == .leftMouseDragged) && !pointerDidWake
+                let allowsNotePointer = event.type == .leftMouseDragged ? activeMenuDragKind == .menuItem : event.type == .mouseMoved
+                if !isSuppressedMotion, allowsNotePointer {
+                    client.notePointer?(event)
+                    if client.kind != .coverSummaryDescriptionPopover {
+                        PointerHoverSession.evaluateWindow(menuWindow, atWindowPoint: event.locationInWindow, menuOnly: true)
+                    }
+                }
+                let passes = MenuInputBarrier.passesPointerTracking(
+                    isTrackingAreaCrossing: event.type == .mouseEntered || event.type == .mouseExited,
+                    isFromAnotherWindow: false,
+                    isPointerOnMenu: isPointerOnMenu,
+                    isTrackingActiveDrag: activeMenuDragKind != nil
+                )
+                if !passes,
+                   isMotionOrDrag,
+                   (client.kind == .coverSummaryDescriptionPopover && activeMenuDragKind != .descriptionPopover)
+                    || (client.kind == .colorPicker && activeMenuDragKind != .colorPicker)
+                {
+                    AppPointerShape.reset(in: menuWindow)
+                }
+                if !passes { shouldForward = false }
+
+            default:
+                return .passthrough()
             }
-            let passes = MenuInputBarrier.passesPointerTracking(
-                isTrackingAreaCrossing: event.type == .mouseEntered || event.type == .mouseExited,
-                isFromAnotherWindow: false,
-                isPointerOnMenu: isPointerOnMenu,
-                isTrackingActiveDrag: activeMenuDragKind != nil
-            )
-            if ((client.kind == .coverSummaryDescriptionPopover && activeMenuDragKind != .descriptionPopover)
-                || (client.kind == .colorPicker && activeMenuDragKind != .colorPicker)),
-               event.type == .mouseMoved || event.type == .leftMouseDragged || event.type == .rightMouseDragged,
-               !passes
-            {
-                AppPointerShape.reset(in: menuWindow)
-            }
-            if !passes { shouldForward = false }
         }
-        return shouldForward
+        return shouldForward ? .passthrough() : .consumed()
     }
 
     private static func isPointerOnMenuScrollbar(

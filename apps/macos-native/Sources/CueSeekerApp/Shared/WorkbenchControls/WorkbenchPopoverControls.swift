@@ -564,6 +564,10 @@ struct WorkbenchCardRightClickMonitor: NSViewRepresentable {
             guard let bestMatch else {
                 return false
             }
+            PointerHoverScrollState.shared.clearSuppressionForOverlayClose(recalculate: false)
+            if PointerHoverScrollState.shared.isScrolling {
+                PointerHoverScrollState.shared.settleScroll()
+            }
             bestMatch.view.onRightClick?(bestMatch.view, bestMatch.localPoint)
             return true
         }
