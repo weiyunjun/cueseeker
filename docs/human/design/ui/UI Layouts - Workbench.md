@@ -331,7 +331,8 @@
 
 #### Layout
 
-- Number Field 与 Color Well 宽度：`--width-settings-number-field`
+- Number Field 宽度：`--width-settings-number-field`
+- Color Well 触发器宽度：`--width-settings-color-trigger`
 - Group `Border` 按当前 Type 动态显隐行：Outline 时显示 Type、Outline Color、Outline Width、Blur；Background Box 时显示 Type、Background Color、Background Opacity、Blur
 - Restore Defaults：位于最后一个 Card 下方，靠右；Leading Icon `arrow-counter-clockwise`；全部为默认值时 Disabled
 

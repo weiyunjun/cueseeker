@@ -113,6 +113,8 @@ Dark 下越上层越亮：Sidebar / 顶栏 < 页面 < 表格与设置卡片 < �
 - `--color-filter-chip-selected-bg-pressed`:
   - Light: macOS accent color with Alpha `0.16`
   - Dark: macOS accent color with Alpha `0.24`
+- `--color-settings-color-swatch-inner-stroke`: Light `rgba(0,0,0,0.12)`; Dark `rgba(255,255,255,0.18)`
+- `--color-settings-color-swatch-selected-ring`: Light `rgba(0,0,0,0.22)`; Dark `rgba(255,255,255,0.28)`
 - `--color-spinner-track`: Light `#E5E7EB`; Dark `#3F3F46`
 - `--color-spinner-indicator`: Light `#717171`; Dark `#878787`
 - `--color-danger-text`: Light `#B42318`; Dark `#FCA5A5`
@@ -421,8 +423,10 @@ Dark 下越上层越亮：Sidebar / 顶栏 < 页面 < 表格与设置卡片 < �
 - `--width-settings-window`: `880px`
 - `--width-settings-sidebar`: `184px`
 - `--width-settings-popup`: `180px`
-- `--size-settings-color-swatch`: `16px`
-- `--size-settings-color-preset-swatch`: `20px`
+- `--width-settings-color-trigger`: `52px`
+- `--size-settings-color-swatch`: `18px`
+- `--size-settings-color-preset-swatch`: `28px`
+- `--width-settings-color-swatch-selected-ring`: `1.5px`
 - `--size-about-app-icon`: `80px`
 - `--border-width-control`: `1px`
 - `--size-anki-export-add-button`: `24px`
@@ -442,6 +446,7 @@ Dark 下越上层越亮：Sidebar / 顶栏 < 页面 < 表格与设置卡片 < �
 - `--spacing-6`: `24px`
 - `--spacing-8`: `32px`
 - `--gap-segmented-control`: `2px`
+- `--gap-settings-color-prefix`: `2px`
 - `--gap-menu-scrollbar-outer`: `6px`
 - `--inset-menu-divider`: `--padding-menu` 与 `--padding-menu-item` 之和
 - `--gap-menu-divider`: `4px`

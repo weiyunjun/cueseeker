@@ -360,30 +360,41 @@
 
 ##### Anatomy
 
-- Container：同 Text Field
-- Swatch
-  - 纯色无边框圆角色块
-  - Size：`--size-settings-color-swatch`
-  - Radius：`--radius-settings-color-swatch`
-- Prefix：固定显示 `#`，`--color-text-muted`，不可编辑
-- Hex Input
-  - 仅允许 `0-9`、`A-F`（自动转大写，最多 6 位）；粘贴自动剥离 `#` 并在首个换行符或 `.` 处截断
-  - 支持 3 位与 6 位色值（3 位保持原样不展开；4~5 位失焦时截断取前 3 位；0~2 位失焦时恢复原值）
+- Trigger Button
+  - 无外框圆角容器（Radius `--radius-control`），内嵌纯色块（Radius `--radius-settings-color-swatch`，内侧 `1px` 描边 `--color-settings-color-swatch-inner-stroke`）
 - Preset Popover
-  - 聚焦或点击时在下方浮出 6×2 预设色块面板（Surface `--color-bg-popover`，Swatch Size `--size-settings-color-preset-swatch`，Radius `--radius-settings-color-swatch`）
+  - 菜单式轻量浮层（Background `--color-bg-popover`，Border Color `--color-border-muted`，Radius `--radius-menu`，Shadow `--shadow-popover`），遵循菜单模态（与下拉菜单互斥、锁定窗口滚动、外部点击仅收起并收口色值且不穿透；打开时不自动聚焦输入框）
+  - Preset Grid：`6×2` 无文字纯色块网格（无 Tooltip；单色块 Size `--size-settings-color-preset-swatch`，Radius `--radius-settings-color-swatch`，内侧 `1px` 描边 `--color-settings-color-swatch-inner-stroke`，外侧预留无障碍光圈槽位且整槽可点击；点击立即生效、取消输入框焦点并保持面板展开）
+  - Hex Input（容器同 Text Field，位于网格下方）
+    - Preview Swatch：Size `--size-settings-color-swatch`，Radius `--radius-settings-color-swatch`，内侧 `1px` 描边 `--color-settings-color-swatch-inner-stroke`
+    - Prefix：固定显示 `#`，`--color-text-muted`，不可编辑，与输入文本间距 `--gap-settings-color-prefix`
+    - Value：仅允许 `0-9`、`A-F`（自动转大写，最多 6 位；满 6 位且无选区时拦截继续输入与粘贴，有选区时仅按剩余可用位数替换）；粘贴自动剥离 `#` 并在首个换行符或 `.` 处截断；满 6 位即时生效，失焦或收起面板时 3 位保持原样生效、4~5 位取前 3 位生效、0~2 位恢复原值，回车无动作
 
 ##### Sizes
 
-- Width：`--width-settings-number-field`
-- Height：`--height-field`
-- Padding Inline：`--padding-field-x`
-- Content Gap：`--spacing-2`
+- Trigger Width：`--width-settings-color-trigger`
+- Trigger Height：`--height-field`
+- Trigger Padding：`--spacing-1`
+- Popover Padding：Top / Inline `--spacing-3`，Bottom `--spacing-4`
+- Preset Grid Gap：`--spacing-1`
+- Preset Grid to Hex Input Gap：`--spacing-2`
+- Hex Input Height：`--height-field`，左右各内缩 `--spacing-1`，Padding Inline `--padding-field-x`，Swatch 与 `#` 间距 `--spacing-2`
+
+##### Placement
+
+- 默认挂靠在 Trigger 正下方并右对齐（间距 `--spacing-1`）；可视区域下方空间不足时自动翻转至 Trigger 上方展开，距可视区边缘保留 `--spacing-2` 安全内距
 
 ##### States
 
-- Default
-- Focused / Open
-  - Border Color：`--color-border-focus`
+- Trigger
+  - Default：Background `transparent`，Border `None`
+  - Hover / Open：Background `--color-bg-hover`，Border `None`
+  - Pressed：Background `--color-bg-pressed`，Border `None`
+  - Focused：标准外圈无障碍光圈
+- Preset Swatch
+  - Default（无 Hover 与 Pressed 外观变化）
+  - Selected（匹配当前色值，含等价 3 位简写）：外围 `--width-settings-color-swatch-selected-ring` 中性灰光圈 `--color-settings-color-swatch-selected-ring`
+  - Focused：标准外圈无障碍光圈（落在已选色块上时直接替换隐藏中性灰光圈）
 
 ### C-02.4 Segmented Control
 
