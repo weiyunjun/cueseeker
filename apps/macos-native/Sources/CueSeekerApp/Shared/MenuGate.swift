@@ -296,7 +296,8 @@ final class MenuGate {
         _ event: NSEvent,
         in window: NSWindow,
         activeMenuDragKind: PointerHoverPressState.MenuDragKind? = nil,
-        pointerDidWake: Bool = true
+        pointerDidWake: Bool = true,
+        pressedButtonsMask: Int = 0
     ) -> WindowEventOutcome {
         guard !clients.isEmpty else { return .passthrough() }
         var shouldForward = true
@@ -317,7 +318,7 @@ final class MenuGate {
                     didBroadcastMouseDown = true
                     MenuHighlightModel.broadcastMouseDown()
                 }
-                let hasSecondaryButtons = (NSEvent.pressedMouseButtons & ~1) != 0
+                let hasSecondaryButtons = (pressedButtonsMask & ~1) != 0
                 switch MenuOutsidePress.decide(event, menuWindow: menuWindow, isPointerOnMenu: { client.isPointerOnMenu(event) }) {
                 case .leaveToOtherWindow:
                     continue

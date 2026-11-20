@@ -476,20 +476,7 @@ private struct PlaybackSpeedChromeButtonStyle: ButtonStyle {
             )
             .cueSeekerInteractiveControl()
             .onPointerHover { isHovered = $0 }
-            .onChange(of: configuration.isPressed) { newValue in
-                if newValue {
-                    if !PointerHoverScrollState.shared.isHoverSuppressed
-                        && !AppCursorVisibility.isCursorHidden
-                    {
-                        isHovered = true
-                    }
-                } else if PointerHoverScrollState.shared.isHoverSuppressed
-                    || AppCursorVisibility.isCursorHidden
-                    || (NSEvent.pressedMouseButtons & 1) != 0
-                {
-                    isHovered = false
-                }
-            }
+            .syncButtonPressHover(configuration.isPressed, isHovered: $isHovered)
     }
 
     private var foregroundColor: Color {

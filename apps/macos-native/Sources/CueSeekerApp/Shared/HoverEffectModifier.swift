@@ -28,15 +28,8 @@ struct PressableButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .cueSeekerInteractiveControl()
-            .onChange(of: configuration.isPressed) { newValue in
-                isPressed = newValue
-                if newValue {
-                    if !PointerHoverScrollState.shared.isHoverBlocked {
-                        isHovered?.wrappedValue = true
-                    }
-                } else {
-                    clearHoverIfBlockedOrPressed()
-                }
+            .syncButtonPressHover(configuration.isPressed, isHovered: isHovered) {
+                isPressed = $0
             }
             .background {
                 if isPressed {
@@ -55,12 +48,25 @@ struct PressableButtonStyle: ButtonStyle {
                 }
             }
     }
+}
 
-    private func clearHoverIfBlockedOrPressed() {
-        if PointerHoverScrollState.shared.isHoverBlocked
-            || (NSEvent.pressedMouseButtons & 1) != 0
-        {
-            isHovered?.wrappedValue = false
+extension View {
+    func syncButtonPressHover(
+        _ isPressed: Bool,
+        isHovered: Binding<Bool>?,
+        onPressChange: ((Bool) -> Void)? = nil
+    ) -> some View {
+        onChange(of: isPressed) { newValue in
+            onPressChange?(newValue)
+            if newValue {
+                if !PointerHoverScrollState.shared.isHoverBlocked {
+                    isHovered?.wrappedValue = true
+                }
+            } else if PointerHoverScrollState.shared.isHoverBlocked
+                || PointerHoverSession.hasActivePrimaryButtonPress()
+            {
+                isHovered?.wrappedValue = false
+            }
         }
     }
 }

@@ -255,7 +255,16 @@ class TableScrollbarOverlayView: NSView {
     /// pointer moving over it no longer lights the thumb, and moving off no
     /// longer puts it out. Presses and the wheel are already withheld by the
     /// menu gate before they reach here.
-    var isInteractionFrozen = false
+    var isInteractionFrozen = false {
+        didSet {
+            guard isInteractionFrozen != oldValue else { return }
+            if isInteractionFrozen {
+                cancelActiveDrag()
+            } else {
+                recomputeHoveredAxis(checkingWindowPressSession: true)
+            }
+        }
+    }
     /// What this Overlay's scrollbar keeps clear of its own edge. Tables use
     /// the shared default; a menu passes its own so the scrollbar lands in the
     /// strip the menu widened by rather than over its items.
@@ -387,9 +396,6 @@ class TableScrollbarOverlayView: NSView {
         for name in [
             NSApplication.didBecomeActiveNotification,
             NSWindow.didBecomeKeyNotification,
-            NSApplication.didResignActiveNotification,
-            NSWindow.didResignKeyNotification,
-            NSWindow.willCloseNotification,
             .cueSeekerScrollDebounceSettled,
             .cueSeekerHoverSuppressed,
             .cueSeekerMousePressEnded,
@@ -415,13 +421,10 @@ class TableScrollbarOverlayView: NSView {
     }
 
     private var hasExternalActivePress: Bool {
-        guard draggingAxis == nil else {
+        guard draggingAxis == nil, let window else {
             return false
         }
-        if (NSEvent.pressedMouseButtons & 0b111) != 0 {
-            return true
-        }
-        return window.map { PointerHoverSession.hasActivePress(in: $0) } ?? false
+        return PointerHoverSession.hasActiveExternalPress(in: window)
     }
 
     private func handleFocusNotification(_ notification: Notification) {
@@ -449,16 +452,6 @@ class TableScrollbarOverlayView: NSView {
             }
             return
         }
-        if notification.name == NSApplication.didResignActiveNotification
-            || notification.name == NSWindow.didResignKeyNotification
-            || notification.name == NSWindow.willCloseNotification
-        {
-            if draggingAxis != nil {
-                cancelActiveDrag()
-                hoveredAxis = nil
-            }
-            return
-        }
         recomputeHoveredAxis(checkingWindowPressSession: true)
     }
 
@@ -473,9 +466,9 @@ class TableScrollbarOverlayView: NSView {
             hoveredAxis = nil
             return
         }
-        let hasActivePress = (NSEvent.pressedMouseButtons & 0b111) != 0
-            || (checkingWindowPressSession && PointerHoverSession.hasActivePress(in: window))
-        guard !hasActivePress else {
+        guard !checkingWindowPressSession
+            || !PointerHoverSession.hasActiveExternalPress(in: window)
+        else {
             hoveredAxis = nil
             return
         }
@@ -573,7 +566,7 @@ class TableScrollbarOverlayView: NSView {
 
     override func mouseDown(with event: NSEvent) {
         guard !isPointOccluded(atWindowPoint: event.locationInWindow),
-              (NSEvent.pressedMouseButtons & ~1) == 0
+              window.flatMap({ PointerHoverSession.pressState(in: $0)?.blocksAllHover }) != true
         else {
             return
         }
@@ -587,6 +580,7 @@ class TableScrollbarOverlayView: NSView {
         else {
             return
         }
+        PointerHoverScrollState.shared.clearScrollingForScrollbarThumb()
         draggingAxis = axis
         hoveredAxis = axis
         dragStartPoint = point
@@ -664,6 +658,7 @@ class TableScrollbarOverlayView: NSView {
             positionFraction: lastDragPositionFraction
         ))
         self.draggingAxis = nil
+        PointerHoverScrollState.shared.clearScrollingForScrollbarThumb()
         recomputeHoveredAxis(
             atWindowPoint: event.locationInWindow,
             checkingWindowPressSession: false
@@ -705,6 +700,7 @@ class TableScrollbarOverlayView: NSView {
         ))
         self.draggingAxis = nil
         hoveredAxis = nil
+        PointerHoverScrollState.shared.clearScrollingForScrollbarThumb()
     }
 
     private func geometry() -> TableScrollbarGeometry? {

@@ -456,14 +456,16 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
             if coordinator?.isPointerFrozen != true,
                coordinator?.isCoveredByHigherLayer != true,
                !PointerHoverScrollState.shared.isHoverBlocked,
-               (NSEvent.pressedMouseButtons & ~1) == 0
+               window.flatMap({ PointerHoverSession.pressState(in: $0)?.blocksAllHover }) != true
             {
                 isHeaderHovered = true
                 isIndexHeaderHovered = true
             }
             return
         }
-        guard hasActiveIndexCheckboxPress, (NSEvent.pressedMouseButtons & 1) != 0 else {
+        guard hasActiveIndexCheckboxPress,
+              window.map({ PointerHoverSession.hasActivePrimaryButtonPress(in: $0) }) == true
+        else {
             return
         }
         if coordinator?.isPointerFrozen != true {
@@ -503,18 +505,14 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
         if coordinator?.isPointerFrozen == true {
             return
         }
-        let pressedButtonsMask = Int(NSEvent.pressedMouseButtons) & 0b111
-        let hasWindowPress = window.map { PointerHoverSession.hasActivePress(in: $0) } ?? false
-        let blocksAllHover = (pressedButtonsMask & ~1) != 0
-            || (window.flatMap { PointerHoverSession.pressState(in: $0)?.blocksAllHover } == true)
-        if blocksAllHover || SubtitleTableActiveTextDragState.isDraggingSelection {
+        let pressState = window.flatMap { PointerHoverSession.pressState(in: $0) }
+        if pressState?.blocksAllHover == true || SubtitleTableActiveTextDragState.isDraggingSelection {
             isHeaderHovered = false
             isIndexHeaderHovered = false
             return
         }
         if !hasActivePress {
-            if pressedButtonsMask != 0
-                || hasWindowPress
+            if pressState?.blocksExternalSurfaceHover == true
                 || coordinator?.pendingRowSelectionTarget != nil
             {
                 isHeaderHovered = false

@@ -226,7 +226,9 @@ extension SubtitleTableView.Coordinator {
             stopTextDragAutoScroll()
             return
         }
-        if documentView?.window != nil, NSEvent.pressedMouseButtons & 1 == 0 {
+        if let window = documentView?.window,
+           !PointerHoverSession.hasActivePrimaryButtonPress(in: window)
+        {
             cancelPendingTextInteraction()
             return
         }
@@ -393,8 +395,7 @@ extension SubtitleTableView.Coordinator {
 
     private var hasSecondaryOrMiddleMousePress: Bool {
         let window = documentView?.window ?? headerView?.window
-        return (NSEvent.pressedMouseButtons & ~1) != 0
-            || (window.flatMap { PointerHoverSession.pressState(in: $0)?.blocksAllHover } == true)
+        return window.flatMap { PointerHoverSession.pressState(in: $0)?.blocksAllHover } == true
     }
 
     private func allowsBodyHoverUpdate() -> Bool {
@@ -409,8 +410,7 @@ extension SubtitleTableView.Coordinator {
         let window = documentView?.window ?? headerView?.window
         if isScrollbarDragging
             || headerView?.hasActivePress == true
-            || (NSEvent.pressedMouseButtons & 0b111) != 0
-            || (window.map { PointerHoverSession.hasActivePress(in: $0) } ?? false)
+            || (window.map { PointerHoverSession.hasActiveExternalPress(in: $0) } ?? false)
         {
             clearHover()
             return false
@@ -749,7 +749,8 @@ extension SubtitleTableView.Coordinator {
     /// Every pointer-following path asks this and nothing else.
     var isPointerFrozen: Bool {
         isCoveredByHigherLayer || isMenuOpen
-            || interfaceLayerContext.isFrozen
+            || (effectiveInterfaceLayers?.isFrozen(interfaceLayerContext.layer)
+                ?? interfaceLayerContext.isFrozen)
     }
 
     func headerPointerShape(atWindowPoint windowPoint: CGPoint) -> PointerShape {
@@ -765,8 +766,8 @@ extension SubtitleTableView.Coordinator {
         }
         let window = headerView?.window ?? documentView?.window
         if pendingTextInteraction == nil,
-           ((NSEvent.pressedMouseButtons & 0b111) != 0
-            || (window.map { PointerHoverSession.hasActivePress(in: $0) } ?? false))
+           let window,
+           PointerHoverSession.hasActiveExternalPress(in: window)
         {
             return .arrow
         }
@@ -819,8 +820,8 @@ extension SubtitleTableView.Coordinator {
             return .arrow
         }
         if pendingTextInteraction == nil,
-           ((NSEvent.pressedMouseButtons & 0b111) != 0
-            || (documentView.window.map { PointerHoverSession.hasActivePress(in: $0) } ?? false))
+           let window = documentView.window,
+           PointerHoverSession.hasActiveExternalPress(in: window)
         {
             return .arrow
         }
@@ -2063,9 +2064,9 @@ extension SubtitleTableView.Coordinator {
 
     func showCueStateTip(for row: Int, isSameRow: Bool) {
         guard pendingRowSelectionTarget == nil,
-              NSEvent.pressedMouseButtons == 0,
               let documentView,
               let window = documentView.window,
+              !PointerHoverSession.hasActivePress(in: window),
               let contentView = window.contentView,
               let model = rowProvider(row),
               model.cueState != .normal,
@@ -2094,7 +2095,7 @@ extension SubtitleTableView.Coordinator {
             height: windowRect.height
         )
         let content = TooltipContent.cueState(model.cueState)
-        if isSameRow {
+        if isSameRow, TooltipCenter.shared.hoveredTarget?.targetID == cueStateTooltipTargetID {
             TooltipCenter.shared.updateAnchor(
                 targetID: cueStateTooltipTargetID,
                 anchorRect: anchor,

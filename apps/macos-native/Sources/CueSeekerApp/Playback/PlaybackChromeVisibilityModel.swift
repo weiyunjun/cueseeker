@@ -43,7 +43,6 @@ final class PlaybackChromeVisibilityModel: ObservableObject {
     private var idleTask: Task<Void, Never>?
     private var cursorHiddenByPlayer = false
     private var focusObservers: [NSObjectProtocol] = []
-    private var pointerDragEventMonitor: Any?
     private weak var playerAreaView: NSView?
     private weak var playerWindow: NSWindow?
     /// A Playback Overlay, Command Panel or in-window dialog is open above the
@@ -67,7 +66,6 @@ final class PlaybackChromeVisibilityModel: ObservableObject {
 
     func enterVideoPage() {
         startObservingFocus()
-        startObservingPointerDraggedEvents()
         setPlayerUIVisible(true)
         setPointerVisible(true)
         reevaluate()
@@ -76,7 +74,6 @@ final class PlaybackChromeVisibilityModel: ObservableObject {
     func leaveVideoPage() {
         cancelIdleCountdown()
         stopObservingFocus()
-        stopObservingPointerDraggedEvents()
         releaseCursor()
         playerAreaView = nil
         playerWindow = nil
@@ -188,6 +185,11 @@ final class PlaybackChromeVisibilityModel: ObservableObject {
     /// The window's or the App's focus changed.
     func focusChanged() {
         reevaluate()
+    }
+
+    /// Drag events forwarded from the window's unified dispatch / nested tracking loop.
+    func notePointerDragged() {
+        pointerMoved()
     }
 
     // MARK: - Decision
@@ -420,29 +422,5 @@ final class PlaybackChromeVisibilityModel: ObservableObject {
     private func stopObservingFocus() {
         focusObservers.forEach { NotificationCenter.default.removeObserver($0) }
         focusObservers.removeAll()
-    }
-
-    /// Drag events go to the original press target instead of the tracking
-    /// overlay. They are pointer movement all the same.
-    private func startObservingPointerDraggedEvents() {
-        guard pointerDragEventMonitor == nil else {
-            return
-        }
-        pointerDragEventMonitor = NSEvent.addLocalMonitorForEvents(
-            matching: [.leftMouseDragged, .rightMouseDragged, .otherMouseDragged]
-        ) { [weak self] event in
-            MainActor.assumeIsolated {
-                self?.pointerMoved()
-            }
-            return event
-        }
-    }
-
-    private func stopObservingPointerDraggedEvents() {
-        guard let pointerDragEventMonitor else {
-            return
-        }
-        NSEvent.removeMonitor(pointerDragEventMonitor)
-        self.pointerDragEventMonitor = nil
     }
 }

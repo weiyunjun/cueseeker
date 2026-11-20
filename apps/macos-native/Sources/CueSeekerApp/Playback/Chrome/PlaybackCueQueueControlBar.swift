@@ -148,20 +148,7 @@ private struct PlaybackCueQueueToggleButtonStyle: ButtonStyle {
             )
             .cueSeekerInteractiveControl()
             .onPointerHover { isHovered = $0 }
-            .onChange(of: configuration.isPressed) { newValue in
-                if newValue {
-                    if !PointerHoverScrollState.shared.isHoverSuppressed
-                        && !AppCursorVisibility.isCursorHidden
-                    {
-                        isHovered = true
-                    }
-                } else if PointerHoverScrollState.shared.isHoverSuppressed
-                    || AppCursorVisibility.isCursorHidden
-                    || (NSEvent.pressedMouseButtons & 1) != 0
-                {
-                    isHovered = false
-                }
-            }
+            .syncButtonPressHover(configuration.isPressed, isHovered: $isHovered)
     }
 
     private func foregroundColor(isPressed: Bool) -> Color {
@@ -337,20 +324,7 @@ private struct PlaybackCueQueueStepperIconButtonStyle: ButtonStyle {
             )
             .cueSeekerInteractiveControl()
             .onPointerHover { isHovered = $0 }
-            .onChange(of: configuration.isPressed) { newValue in
-                if newValue {
-                    if !PointerHoverScrollState.shared.isHoverSuppressed
-                        && !AppCursorVisibility.isCursorHidden
-                    {
-                        isHovered = true
-                    }
-                } else if PointerHoverScrollState.shared.isHoverSuppressed
-                    || AppCursorVisibility.isCursorHidden
-                    || (NSEvent.pressedMouseButtons & 1) != 0
-                {
-                    isHovered = false
-                }
-            }
+            .syncButtonPressHover(configuration.isPressed, isHovered: $isHovered)
     }
 
     private func backgroundColor(isPressed: Bool) -> Color {

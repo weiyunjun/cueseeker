@@ -157,6 +157,13 @@ struct PointerHoverPressStateTests {
         )
         #expect(woke)
         #expect(!PointerHoverScrollState.shared.isScrolling)
+
+        // Thumb release clears active scroll-debounce lock immediately without
+        // waiting for the 300ms timer.
+        PointerHoverScrollState.shared.noteScrolled()
+        #expect(PointerHoverScrollState.shared.isScrolling)
+        PointerHoverScrollState.shared.clearScrollingForScrollbarThumb()
+        #expect(!PointerHoverScrollState.shared.isScrolling)
     }
 
     @Test
@@ -337,13 +344,29 @@ struct PointerHoverPressStateTests {
             consumedByDismiss: true
         )
         #expect(!dismissedPress.keepsMenuArrowPointer)
+        #expect(!dismissedPress.blocksExternalSurfaceHover)
         #expect(dismissedPress.allowsHover(for: originID, isTooltip: false, isFrozen: false))
         #expect(!dismissedPress.allowsHover(for: otherMenuID, isTooltip: false, isFrozen: false))
         #expect(!dismissedPress.allowsHover(for: otherMenuID, isTooltip: false, isFrozen: false, ignoresLayerFreeze: true))
         #expect(!dismissedPress.allowsHover(for: originID, isTooltip: true, isFrozen: false))
 
+        var normalPress = PointerHoverPressState(
+            pressedButtonsMask: 1,
+            blocksAllHover: false,
+            originSessionIDs: [originID]
+        )
+        #expect(normalPress.blocksExternalSurfaceHover)
+        normalPress.pressedButtonsMask &= ~1
+        #expect(!normalPress.blocksExternalSurfaceHover)
+
+        var draggedDismissPress = dismissedPress
+        draggedDismissPress.hasDraggedAfterDismiss = true
+        draggedDismissPress.blockAllHover()
+        #expect(draggedDismissPress.blocksExternalSurfaceHover)
+
         dismissedPress.updatePressedButtonsMask(0b11)
         #expect(dismissedPress.blocksAllHover)
+        #expect(dismissedPress.blocksExternalSurfaceHover)
         #expect(dismissedPress.keepsMenuArrowPointer)
         #expect(!dismissedPress.allowsHover(for: originID, isTooltip: false, isFrozen: false))
     }

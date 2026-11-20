@@ -785,7 +785,7 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
     }
 
     @objc private func handleAutoScrollTimerTick() {
-        if NSEvent.pressedMouseButtons & 1 == 0 {
+        if activeDragSession?.window.map({ !PointerHoverSession.hasActivePrimaryButtonPress(in: $0) }) ?? true {
             stopAutoScroll()
             if let session = activeDragSession {
                 let window = session.window

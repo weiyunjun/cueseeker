@@ -286,6 +286,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 MenuHighlightModel.broadcastMouseDown()
             }
         }
+        window.onPointerDragged = { [appState] in
+            MainActor.assumeIsolated {
+                appState.playback.chromeVisibility.notePointerDragged()
+            }
+        }
         // While a menu owns input nothing under it may take the keyboard back.
         window.isFocusLocked = { [appState] in
             MainActor.assumeIsolated {

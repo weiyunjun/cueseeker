@@ -544,6 +544,7 @@ extension SubtitleTableView.Coordinator {
         menuClipView?.isHidden = true
         closeMenuGateSession()
         reevaluateHoverFromCurrentPointer()
+        headerView?.refreshHoverFromWindow()
         headerView?.refreshHeaderHosts()
         invalidateRows([previousRowMenuRow, previousHoveredRow])
     }
@@ -577,18 +578,8 @@ extension SubtitleTableView.Coordinator {
                 handleKey: { [weak self] keyCode, _ in
                     self?.handleMenuKey(keyCode) ?? false
                 },
-                dismiss: { [weak self] forwarding in
-                    guard let self else { return }
-                    if forwarding {
-                        // Closed before the press reaches the row under
-                        // it, so the row's own right-click opens its menu
-                        // on this same press.
-                        self.dismissMenu()
-                    } else {
-                        DispatchQueue.main.async {
-                            self.dismissMenu()
-                        }
-                    }
+                dismiss: { [weak self] _ in
+                    self?.dismissMenu()
                 }
             )
         )

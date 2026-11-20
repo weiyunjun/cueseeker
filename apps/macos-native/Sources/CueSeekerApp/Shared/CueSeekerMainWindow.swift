@@ -11,6 +11,8 @@ class CueSeekerWindow: NSWindow {
     weak var interfaceLayers: InterfaceLayerRegistry?
     /// Clears any active keyboard/controller accessibility focus when the user clicks with the mouse.
     var onMouseDownClearAccessibility: (() -> Void)?
+    /// Notifies listeners (e.g. Player UI idle-hide) of pointer drag movement across window dispatch and nested tracking loops.
+    var onPointerDragged: (() -> Void)?
 
     static var activeKeyWindow: NSWindow? {
         NSApp?.keyWindow ?? NSApp?.mainWindow
@@ -182,8 +184,9 @@ class CueSeekerWindow: NSWindow {
             guard PointerHoverSession.hasActivePress(in: self) else { return }
             if event.isPressDragEvent {
                 _ = PointerHoverScrollState.shared.notePointerMoved(atScreenLocation: NSEvent.mouseLocation)
-                handleMouseDraggedSync(atWindowPoint: event.locationInWindow)
+                handleMouseDraggedSync(for: event)
             } else if event.isPressUpEvent {
+                PointerHoverSession.noteButtonReleasedPreDispatch(releasingMask: event.pressedButtonBit, in: self)
                 finishMouseButtonReleaseIfNeeded(releasingMask: event.pressedButtonBit)
             }
         }
@@ -236,7 +239,7 @@ class CueSeekerWindow: NSWindow {
                 super.sendEvent(event)
             }
             if event.isPressDragEvent {
-                MainActor.assumeIsolated { handleMouseDraggedSync(atWindowPoint: event.locationInWindow) }
+                MainActor.assumeIsolated { handleMouseDraggedSync(for: event) }
             }
         }
         MainActor.assumeIsolated { handleSendEventPostDispatch(event) }
@@ -259,11 +262,15 @@ class CueSeekerWindow: NSWindow {
         default:
             true
         }
+        let pressedButtonsMask = event.isPressUpEvent
+            ? Int(NSEvent.pressedMouseButtons)
+            : (Int(NSEvent.pressedMouseButtons) | event.pressedButtonBit)
         let menuOutcome = interfaceLayers?.menuGate.routeWindowEvent(
             event,
             in: self,
             activeMenuDragKind: pressState?.menuDragKind,
-            pointerDidWake: pointerDidWake
+            pointerDidWake: pointerDidWake,
+            pressedButtonsMask: pressedButtonsMask
         ) ?? .passthrough()
 
         switch event.type {
@@ -278,6 +285,7 @@ class CueSeekerWindow: NSWindow {
         case .leftMouseDown:
             if case .consumedByDismiss = menuOutcome {
                 beginWindowPress(for: event, consumedByDismiss: true)
+                TooltipCenter.shared.dismissFromUserInteraction()
                 AppPointerShape.pointerMoved(in: self, at: event.locationInWindow)
                 WorkbenchStaticTextSelectionCoordinator.shared.clearSelection()
                 WorkbenchStaticTextSelectionCoordinator.shared.clearRegisteredExternalTableTextSelection(in: self)
@@ -336,6 +344,7 @@ class CueSeekerWindow: NSWindow {
             return true
 
         case .leftMouseUp, .rightMouseUp, .otherMouseUp:
+            PointerHoverSession.noteButtonReleasedPreDispatch(releasingMask: event.pressedButtonBit, in: self)
             guard pressState?.consumedByDismiss != true, menuOutcome.shouldForward else { return false }
             if event.type == .leftMouseUp,
                case .consume = WorkbenchStaticTextSelectionCoordinator.shared.handleWindowLeftMouseUp(window: self, event: event)
@@ -350,7 +359,7 @@ class CueSeekerWindow: NSWindow {
                 || (event.type == .leftMouseDragged
                     && WorkbenchStaticTextSelectionCoordinator.shared.handleWindowLeftMouseDragged(window: self, event: event) == .consume)
             {
-                handleMouseDraggedSync(atWindowPoint: event.locationInWindow)
+                handleMouseDraggedSync(for: event)
                 return false
             }
             return true
@@ -367,7 +376,7 @@ class CueSeekerWindow: NSWindow {
     private func handleSendEventPostDispatch(_ event: NSEvent) {
         if event.isPressUpEvent {
             finishMouseButtonReleaseIfNeeded(releasingMask: event.pressedButtonBit)
-        } else if PointerHoverSession.hasActivePress(in: self) {
+        } else if event.type == .mouseMoved, PointerHoverSession.hasActivePress(in: self) {
             finishMouseButtonReleaseIfNeeded()
         }
         if event.type == .leftMouseDown || event.type == .rightMouseDown {
@@ -382,7 +391,7 @@ class CueSeekerWindow: NSWindow {
         menuDragKind: PointerHoverPressState.MenuDragKind? = nil,
         consumedByDismiss: Bool = false
     ) {
-        let mask = NSEvent.pressedMouseButtons != 0 ? Int(NSEvent.pressedMouseButtons) : event.pressedButtonBit
+        let mask = Int(NSEvent.pressedMouseButtons) | event.pressedButtonBit
         PointerHoverSession.beginPress(
             in: self,
             atWindowPoint: event.locationInWindow,
@@ -393,9 +402,11 @@ class CueSeekerWindow: NSWindow {
     }
 
     @MainActor
-    private func handleMouseDraggedSync(atWindowPoint windowPoint: CGPoint) {
-        PointerHoverSession.handleWindowMouseDragged(in: self, at: windowPoint, buttonMask: Int(NSEvent.pressedMouseButtons))
-        AppPointerShape.pointerMoved(in: self, at: windowPoint)
+    private func handleMouseDraggedSync(for event: NSEvent) {
+        let mask = Int(NSEvent.pressedMouseButtons) | event.pressedButtonBit
+        PointerHoverSession.handleWindowMouseDragged(in: self, at: event.locationInWindow, buttonMask: mask)
+        AppPointerShape.pointerMoved(in: self, at: event.locationInWindow)
+        onPointerDragged?()
     }
 
     @MainActor
