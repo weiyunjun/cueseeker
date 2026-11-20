@@ -40,6 +40,8 @@ private struct ContentRootView: View {
                 let isOverlaySidebarVisible = !hidesWorkbenchChrome
                     && isCompactWindow
                     && layoutState.isSidebarVisible
+                let isSidebarContainerVisible = isWorkbenchDockedSidebarVisible
+                    || isOverlaySidebarVisible
 
                 ZStack(alignment: .topLeading) {
                     WorkbenchRedesignColors.bgCanvas
@@ -58,20 +60,15 @@ private struct ContentRootView: View {
                     )
                     .zIndex(hidesWorkbenchChrome ? 1 : 0)
 
-                    if isWorkbenchDockedSidebarVisible {
-                        AppSidebar()
-                            .frame(width: AppShellLayout.sidebarWidth)
-                            .padding(.top, AppShellLayout.topBarHeight)
-                            .opacity(hidesWorkbenchChrome ? 0 : 1)
-                            .allowsHitTesting(!hidesWorkbenchChrome)
-                            .accessibilityHidden(hidesWorkbenchChrome)
-                            .transition(.move(edge: .leading).combined(with: .opacity))
-                    }
+                    sidebarContainer(
+                        isVisible: isSidebarContainerVisible,
+                        isOverlay: isOverlaySidebarVisible,
+                        hidesWorkbenchChrome: hidesWorkbenchChrome
+                    )
 
                     if !hidesWorkbenchChrome {
                         AppTopBar(
-                            isDockedSidebarVisible: isDockedSidebarVisible,
-                            isOverlaySidebarVisible: isOverlaySidebarVisible
+                            isDockedSidebarVisible: isDockedSidebarVisible
                         )
                         .zIndex(AppShellLayout.topBarZIndex)
                     }
@@ -140,6 +137,52 @@ private struct ContentRootView: View {
         .ignoresSafeArea(.container, edges: .top)
         .frame(minWidth: AppShellLayout.minimumWindowWidth, minHeight: AppShellLayout.minimumWindowHeight)
         .opensWithoutFocus()
+    }
+
+    @ViewBuilder
+    private func sidebarContainer(
+        isVisible: Bool,
+        isOverlay: Bool,
+        hidesWorkbenchChrome: Bool
+    ) -> some View {
+        ZStack(alignment: .topLeading) {
+            WindowOcclusionRegionProbe(
+                isActive: isOverlay,
+                interfaceLayers: appState.interfaceLayers
+            )
+            .frame(width: AppShellLayout.sidebarWidth)
+            .frame(maxHeight: .infinity)
+
+            if isVisible {
+                AppSidebar()
+                    .overlay(alignment: .trailing) {
+                        if isOverlay {
+                            Rectangle()
+                                .fill(WorkbenchRedesignColors.borderMuted)
+                                .frame(width: AppShellLayout.sidebarBorderWidth)
+                                .allowsHitTesting(false)
+                        }
+                    }
+                    .compositingGroup()
+                    .background {
+                        if isOverlay {
+                            Color.clear
+                                .shadowToken(WorkbenchRedesignColors.shadowPopover, cornerRadius: 0)
+                        }
+                    }
+                    .interfaceSublayer(.overlaySidebar)
+                    .frame(width: AppShellLayout.sidebarWidth)
+                    .frame(maxHeight: .infinity, alignment: .topLeading)
+                    .transition(.move(edge: .leading))
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .clipped()
+        .padding(.top, AppShellLayout.topBarHeight)
+        .zIndex(hidesWorkbenchChrome ? 0 : AppShellLayout.sidebarZIndex)
+        .opacity(hidesWorkbenchChrome ? 0 : 1)
+        .allowsHitTesting(!hidesWorkbenchChrome && isVisible)
+        .accessibilityHidden(hidesWorkbenchChrome || !isVisible)
     }
 
     @ViewBuilder
@@ -501,7 +544,6 @@ private struct ContentDialogLayerHost: View {
 
 struct AppTopBar: View {
     let isDockedSidebarVisible: Bool
-    var isOverlaySidebarVisible: Bool = false
     @EnvironmentObject private var appState: AppCoordinator
     @EnvironmentObject private var layoutState: WorkbenchLayoutState
     @EnvironmentObject private var routeState: WorkbenchRouteState
@@ -514,7 +556,6 @@ struct AppTopBar: View {
     var body: some View {
         AppTopbarLayout(
             isDockedSidebarVisible: isDockedSidebarVisible,
-            isOverlaySidebarVisible: isOverlaySidebarVisible,
             isAppFullscreen: layoutState.isAppFullscreen,
             onDoubleClickZoom: { window in
                 NotificationCenter.default.post(name: .topbarTitlebarZoomRequested, object: window)
@@ -549,18 +590,6 @@ struct AppTopBar: View {
             }
         } sidebarToggle: {
             sidebarToggle
-                .interfaceSublayer(.overlaySidebar)
-        } overlaySidebar: {
-            AppSidebar()
-                .overlay(alignment: .trailing) {
-                    Rectangle()
-                        .fill(WorkbenchRedesignColors.borderMuted)
-                        .frame(width: AppShellLayout.sidebarBorderWidth)
-                        .allowsHitTesting(false)
-                }
-                .background(WindowOcclusionRegionProbe(isActive: isOverlaySidebarVisible, interfaceLayers: appState.interfaceLayers))
-                .compositingGroup()
-                .shadowToken(WorkbenchRedesignColors.shadowPopover, cornerRadius: 0)
                 .interfaceSublayer(.overlaySidebar)
         }
     }
@@ -922,6 +951,7 @@ enum AppShellLayout {
     static let sidePanelAnimationDuration = WorkbenchControlMetrics.redesignSidebarMotionDuration
     static let sidebarBorderWidth = WorkbenchControlMetrics.redesignBorderHairlineWidth
 
+    static let sidebarZIndex: Double = 2
     static let topBarZIndex: Double = 3
     static let dialogLayerZIndex: Double = 200
     static let toastLayerZIndex: Double = 300

@@ -253,11 +253,9 @@ struct AppTopbarLayout<
     Content: View,
     TrailingContent: View,
     SidebarToggle: View,
-    CenterContent: View,
-    OverlaySidebarContent: View
+    CenterContent: View
 >: View {
     let isDockedSidebarVisible: Bool
-    let isOverlaySidebarVisible: Bool
     let isAppFullscreen: Bool
     let onDoubleClickZoom: (NSWindow) -> Bool
     let content: Content
@@ -266,48 +264,32 @@ struct AppTopbarLayout<
     let trailingContent: TrailingContent
     let centerContent: CenterContent
     let sidebarToggle: SidebarToggle
-    let overlaySidebar: OverlaySidebarContent
 
     init(
         isDockedSidebarVisible: Bool,
-        isOverlaySidebarVisible: Bool = false,
         isAppFullscreen: Bool,
         onDoubleClickZoom: @escaping (NSWindow) -> Bool,
         @ViewBuilder content: () -> Content,
         @ViewBuilder trailingContent: () -> TrailingContent,
         @ViewBuilder centerContent: () -> CenterContent,
-        @ViewBuilder sidebarToggle: () -> SidebarToggle,
-        @ViewBuilder overlaySidebar: () -> OverlaySidebarContent = { EmptyView() }
+        @ViewBuilder sidebarToggle: () -> SidebarToggle
     ) {
         self.isDockedSidebarVisible = isDockedSidebarVisible
-        self.isOverlaySidebarVisible = isOverlaySidebarVisible
         self.isAppFullscreen = isAppFullscreen
         self.onDoubleClickZoom = onDoubleClickZoom
         self.content = content()
         self.trailingContent = trailingContent()
         self.centerContent = centerContent()
         self.sidebarToggle = sidebarToggle()
-        self.overlaySidebar = overlaySidebar()
     }
 
     var body: some View {
         ZStack(alignment: .topLeading) {
             topbarBand
-
-            ZStack(alignment: .topLeading) {
-                if isOverlaySidebarVisible {
-                    overlaySidebar
-                        .frame(width: AppShellLayout.sidebarWidth)
-                        .frame(maxHeight: .infinity, alignment: .topLeading)
-                        .padding(.top, AppShellLayout.topBarHeight)
-                        .transition(.opacity)
-                }
-            }
-            .allowsHitTesting(isOverlaySidebarVisible)
-
             leadingControls
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .frame(height: WorkbenchControlMetrics.redesignWorkbenchTopbarHeight)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 
     private var topbarBand: some View {
