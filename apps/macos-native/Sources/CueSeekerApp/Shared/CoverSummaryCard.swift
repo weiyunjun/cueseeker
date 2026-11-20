@@ -293,6 +293,10 @@ struct CoverSummaryCard<Cover: View>: View {
                     // for a few frames.
                     ZStack(alignment: .topLeading) {
                         cover()
+                            .environment(
+                                \.hidesCoverPlaceholderIcon,
+                                layout.form == .backdrop
+                            )
 
                         if layout.form == .backdrop {
                             coverScrim(endLocation: layout.scrimEndLocation)

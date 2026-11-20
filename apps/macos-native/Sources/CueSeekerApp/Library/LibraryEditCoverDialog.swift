@@ -88,9 +88,19 @@ struct LibraryEditCoverDialog: View {
             ) {
                 LibraryCachedCoverImage(
                     coverPath: session.currentCoverPath,
-                    coverRevision: session.currentCoverRevision
+                    coverRevision: session.currentCoverRevision,
+                    placeholderIcon: placeholderIcon
                 )
             }
+        }
+    }
+
+    private var placeholderIcon: AppCoverPlaceholderIcon {
+        switch session.target {
+        case .video:
+            .video
+        case .folder:
+            .folder
         }
     }
 }

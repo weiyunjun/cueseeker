@@ -359,7 +359,8 @@ struct WorkbenchLibraryView: View {
             LibraryCachedCoverImage(
                 coverPath: folder.coverPath,
                 coverRevision: folder.coverRevision,
-                imageVerticalAlignment: .center
+                imageVerticalAlignment: .center,
+                placeholderIcon: .folder
             )
         }
     }

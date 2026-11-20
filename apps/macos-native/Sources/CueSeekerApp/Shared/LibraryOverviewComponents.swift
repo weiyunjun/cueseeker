@@ -22,6 +22,10 @@ private struct IsLibraryCoverDecodeActiveKey: EnvironmentKey {
     static let defaultValue = true
 }
 
+private struct HidesCoverPlaceholderIconKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
 extension EnvironmentValues {
     var isWorkbenchSidebarVisible: Bool {
         get { self[IsWorkbenchSidebarVisibleKey.self] }
@@ -46,6 +50,11 @@ extension EnvironmentValues {
     var isLibraryCoverDecodeActive: Bool {
         get { self[IsLibraryCoverDecodeActiveKey.self] }
         set { self[IsLibraryCoverDecodeActiveKey.self] = newValue }
+    }
+
+    var hidesCoverPlaceholderIcon: Bool {
+        get { self[HidesCoverPlaceholderIconKey.self] }
+        set { self[HidesCoverPlaceholderIconKey.self] = newValue }
     }
 }
 
@@ -796,6 +805,22 @@ struct LibraryGridViewportObserver: NSViewRepresentable {
                     return
                 }
                 self.onVisibleRowRangeChange?(range)
+            }
+        }
+    }
+}
+
+struct LibraryDefaultCoverPlaceholderView: View {
+    @Environment(\.hidesCoverPlaceholderIcon) private var hidesCoverPlaceholderIcon
+    let icon: AppCoverPlaceholderIcon
+
+    var body: some View {
+        ZStack {
+            Rectangle()
+                .fill(WorkbenchRedesignColors.libraryCoverPlaceholderBg)
+
+            if !hidesCoverPlaceholderIcon {
+                AppCoverPlaceholderIconView(icon: icon)
             }
         }
     }

@@ -127,7 +127,6 @@ enum AppIconLineWidth {
         31: 1.50,
         42: 1.90,
         47: 2.10,
-        57: 2.50,
     ]
 
     /// Every stroke master draws its lines 16 units wide on a 256-unit grid.
@@ -874,6 +873,48 @@ private struct AccentDuotoneRenamePencilShape: Shape {
         path.closeSubpath()
 
         return path
+    }
+}
+
+/// Neutral duotone placeholder icons centered inside fallback covers (`C-11.1 Cover`).
+enum AppCoverPlaceholderIcon: Equatable, Sendable {
+    case video
+    case folder
+    case excerpt
+}
+
+/// Renders one of the three neutral duotone cover placeholder icons reusing
+/// the 256x256 duotone icon shapes with the Library Media placeholder tokens.
+struct AppCoverPlaceholderIconView: View {
+    let icon: AppCoverPlaceholderIcon
+    var size: CGFloat = WorkbenchControlMetrics.redesignLibraryCoverPlaceholderIconSize
+
+    var body: some View {
+        Group {
+            switch icon {
+            case .video:
+                ZStack {
+                    AccentDuotoneMediaRectShape()
+                        .fill(WorkbenchRedesignColors.libraryCoverPlaceholderIconBase)
+
+                    AccentDuotonePlayTriangleShape()
+                        .fill(WorkbenchRedesignColors.libraryCoverPlaceholderIconForeground)
+                }
+            case .folder:
+                ZStack {
+                    AccentDuotoneFolderTabShape()
+                        .fill(WorkbenchRedesignColors.libraryCoverPlaceholderIconMid)
+
+                    AccentDuotoneFolderBodyShape()
+                        .fill(WorkbenchRedesignColors.libraryCoverPlaceholderIconBase)
+                }
+            case .excerpt:
+                AccentDuotoneExcerptBookmarkShape()
+                    .fill(WorkbenchRedesignColors.libraryCoverPlaceholderIconMid)
+            }
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
     }
 }
 

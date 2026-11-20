@@ -91,14 +91,7 @@ struct ExcerptListCoverView<Overlay: View>: View {
     }
 
     private var defaultCover: some View {
-        ZStack {
-            Rectangle()
-                .fill(WorkbenchRedesignColors.libraryCoverPlaceholderBg)
-
-            AppIconImage(.bookmarkSimple, size: WorkbenchControlMetrics.redesignCoverPlaceholderIconSize)
-                .foregroundStyle(WorkbenchRedesignColors.textMuted)
-                .accessibilityHidden(true)
-        }
+        LibraryDefaultCoverPlaceholderView(icon: .excerpt)
     }
 
     @MainActor

@@ -258,6 +258,24 @@ enum WorkbenchRedesignColors {
             darkAlpha: WorkbenchControlMetrics.redesignLibraryCoverActionPressedBackgroundDarkOpacity
         )
         static let libraryCoverPlaceholderBg = NSColor.dynamic(lightHex: "#E5E7EB", darkHex: "#2E2E33")
+        static let libraryCoverPlaceholderIconBase = NSColor.dynamic(
+            lightHex: "#6B7280",
+            lightAlpha: 0.16,
+            darkHex: "#FFFFFF",
+            darkAlpha: 0.09
+        )
+        static let libraryCoverPlaceholderIconMid = NSColor.dynamic(
+            lightHex: "#6B7280",
+            lightAlpha: 0.24,
+            darkHex: "#FFFFFF",
+            darkAlpha: 0.14
+        )
+        static let libraryCoverPlaceholderIconForeground = NSColor.dynamic(
+            lightHex: "#6B7280",
+            lightAlpha: 0.36,
+            darkHex: "#FFFFFF",
+            darkAlpha: 0.24
+        )
         static let libraryCoverCropAccent = NSColor.controlAccentColor
         static let libraryCoverCropMask = NSColor.shadowColor.withAlphaComponent(0.55)
         static let libraryCoverEditOverlay = libraryCoverCropMask
@@ -488,6 +506,9 @@ enum WorkbenchRedesignColors {
     static let libraryCoverActionBgHover = Color(nsColor: NS.libraryCoverActionBgHover)
     static let libraryCoverActionBgPressed = Color(nsColor: NS.libraryCoverActionBgPressed)
     static let libraryCoverPlaceholderBg = Color(nsColor: NS.libraryCoverPlaceholderBg)
+    static let libraryCoverPlaceholderIconBase = Color(nsColor: NS.libraryCoverPlaceholderIconBase)
+    static let libraryCoverPlaceholderIconMid = Color(nsColor: NS.libraryCoverPlaceholderIconMid)
+    static let libraryCoverPlaceholderIconForeground = Color(nsColor: NS.libraryCoverPlaceholderIconForeground)
     static let libraryCoverCropAccent = Color(nsColor: NS.libraryCoverCropAccent)
     static let libraryCoverCropMask = Color(nsColor: NS.libraryCoverCropMask)
     static let libraryCoverEditOverlay = Color(nsColor: NS.libraryCoverEditOverlay)

@@ -544,8 +544,8 @@ enum WorkbenchControlMetrics {
     static let redesignLibraryCoverRadius: CGFloat = 8
     /// Provisional --size-library-cover-edit-overlay-icon: 42px icon box (document: 32px)
     static let redesignLibraryCoverEditOverlayIconSize: CGFloat = 42
-    /// Provisional: the glyph a cover without artwork shows, 57px icon box.
-    static let redesignCoverPlaceholderIconSize: CGFloat = 57
+    /// --size-library-cover-placeholder-icon: 56px duotone icon container centered in a fallback cover.
+    static let redesignLibraryCoverPlaceholderIconSize: CGFloat = 56
     /// --size-empty-state-icon: 68px duotone icon container above an empty state's copy.
     static let redesignEmptyStateIconSize: CGFloat = 68
     /// --gap-empty-state-icon-to-text: 14px vertical gap between the 68px duotone icon, copy, and optional action.

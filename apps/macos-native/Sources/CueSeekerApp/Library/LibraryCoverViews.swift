@@ -137,7 +137,8 @@ struct LibraryCoverWithProgress: View {
             ZStack(alignment: .bottomLeading) {
                 LibraryCachedCoverImage(
                     coverPath: coverPath,
-                    coverRevision: coverRevision
+                    coverRevision: coverRevision,
+                    placeholderIcon: .video
                 ) {
                     if let progressFraction {
                         progressTrack(progressFraction: progressFraction)
@@ -271,7 +272,8 @@ struct LibraryCoverWithBadge: View {
             ZStack(alignment: .bottomLeading) {
                 LibraryCachedCoverImage(
                     coverPath: coverPath,
-                    coverRevision: coverRevision
+                    coverRevision: coverRevision,
+                    placeholderIcon: .folder
                 ) {
                     LibraryCoverBadge(text: badgeText)
                 }
@@ -297,6 +299,7 @@ struct LibraryCachedCoverImage<Overlay: View>: View {
     let coverPath: String?
     let coverRevision: String?
     var imageVerticalAlignment: LibraryCoverImageFillLayout.VerticalAlignment = .top
+    var placeholderIcon: AppCoverPlaceholderIcon = .video
     private let overlay: Overlay
 
     @State private var loadedImage: LoadedImage?
@@ -316,11 +319,13 @@ struct LibraryCachedCoverImage<Overlay: View>: View {
     init(
         coverPath: String?,
         coverRevision: String?,
-        imageVerticalAlignment: LibraryCoverImageFillLayout.VerticalAlignment = .top
+        imageVerticalAlignment: LibraryCoverImageFillLayout.VerticalAlignment = .top,
+        placeholderIcon: AppCoverPlaceholderIcon = .video
     ) where Overlay == EmptyView {
         self.coverPath = coverPath
         self.coverRevision = coverRevision
         self.imageVerticalAlignment = imageVerticalAlignment
+        self.placeholderIcon = placeholderIcon
         self.overlay = EmptyView()
     }
 
@@ -328,11 +333,13 @@ struct LibraryCachedCoverImage<Overlay: View>: View {
         coverPath: String?,
         coverRevision: String?,
         imageVerticalAlignment: LibraryCoverImageFillLayout.VerticalAlignment = .top,
+        placeholderIcon: AppCoverPlaceholderIcon = .video,
         @ViewBuilder overlay: () -> Overlay
     ) {
         self.coverPath = coverPath
         self.coverRevision = coverRevision
         self.imageVerticalAlignment = imageVerticalAlignment
+        self.placeholderIcon = placeholderIcon
         self.overlay = overlay()
     }
 
@@ -386,14 +393,7 @@ struct LibraryCachedCoverImage<Overlay: View>: View {
     }
 
     private var defaultCover: some View {
-        ZStack {
-            Rectangle()
-                .fill(WorkbenchRedesignColors.libraryCoverPlaceholderBg)
-
-            AppIconImage(.video, size: WorkbenchControlMetrics.redesignCoverPlaceholderIconSize)
-                .foregroundStyle(WorkbenchRedesignColors.textMuted)
-                .accessibilityHidden(true)
-        }
+        LibraryDefaultCoverPlaceholderView(icon: placeholderIcon)
     }
 
     @MainActor
