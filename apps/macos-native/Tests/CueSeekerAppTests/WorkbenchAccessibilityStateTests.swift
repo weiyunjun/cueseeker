@@ -95,4 +95,118 @@ struct WorkbenchAccessibilityStateTests {
         #expect(coordinator.activateCardAction(scope: .mediaCard, id: "card-1") && activated == "media")
         #expect(coordinator.activateCardAction(scope: .commandPanelCard, id: "card-1") && activated == "panel")
     }
+
+    @Test
+    func imeEscapeGuardBlocksSameBeatCancellationAndSingleTrailingEscape() {
+        var guardState = IMECompositionEscapeGuard()
+
+        // Same-beat cancelOperation after markedText flips false during keyDown(53).
+        guardState.beginKeyDownDispatch(hadMarkedText: true)
+        guardState.noteMarkedTextTransition(hadMarkedText: true, hasMarkedTextNow: false, fromCommit: false, now: 10.0)
+        #expect(guardState.isSuppressingCancellation(now: 10.0))
+        guardState.endKeyDownDispatch(keyCode: 53, hasMarkedTextNow: false, now: 10.002)
+
+        // One trailing Esc within grace interval is swallowed; the subsequent real Esc passes.
+        let swallowedTrailing = guardState.consumeTrailingEscapeIfRecentlyCancelled(keyCode: 53, modifierFlags: [], isRepeat: false, now: 10.010)
+        let allowedNext = guardState.consumeTrailingEscapeIfRecentlyCancelled(keyCode: 53, modifierFlags: [], isRepeat: false, now: 10.015)
+        #expect(swallowedTrailing)
+        #expect(!allowedNext)
+
+        // Committing text via insertText never leaves trailing Esc suppression armed.
+        guardState.beginKeyDownDispatch(hadMarkedText: true)
+        guardState.noteMarkedTextTransition(hadMarkedText: true, hasMarkedTextNow: false, fromCommit: true, now: 20.0)
+        guardState.endKeyDownDispatch(keyCode: 36, hasMarkedTextNow: false, now: 20.001)
+        let suppressesAfterCommit = guardState.isSuppressingCancellation(now: 20.005)
+        let swallowedAfterCommit = guardState.consumeTrailingEscapeIfRecentlyCancelled(keyCode: 53, modifierFlags: [], isRepeat: false, now: 20.005)
+        #expect(!suppressesAfterCommit)
+        #expect(!swallowedAfterCommit)
+    }
+
+    @Test
+    func tooltipDecisionPreservesOnlyNonSelectTabAndSingleRingClearEscape() {
+        #expect(AccessibilityKeyDownTooltipDecision.preservesTooltip(
+            keyCode: MenuGate.tabKeyCode,
+            modifierFlags: [],
+            isRepeat: false,
+            wasAccessibilityActive: false,
+            isAccessibilityActiveNow: true,
+            isSelectAreaFocusedNow: false
+        ))
+        #expect(!AccessibilityKeyDownTooltipDecision.preservesTooltip(
+            keyCode: MenuGate.tabKeyCode,
+            modifierFlags: [.shift],
+            isRepeat: false,
+            wasAccessibilityActive: true,
+            isAccessibilityActiveNow: true,
+            isSelectAreaFocusedNow: true
+        ))
+        #expect(AccessibilityKeyDownTooltipDecision.preservesTooltip(
+            keyCode: 53,
+            modifierFlags: [],
+            isRepeat: false,
+            wasAccessibilityActive: true,
+            isAccessibilityActiveNow: false,
+            isSelectAreaFocusedNow: true
+        ))
+        #expect(!AccessibilityKeyDownTooltipDecision.preservesTooltip(
+            keyCode: 53,
+            modifierFlags: [],
+            isRepeat: true,
+            wasAccessibilityActive: true,
+            isAccessibilityActiveNow: false,
+            isSelectAreaFocusedNow: false
+        ))
+        #expect(!AccessibilityKeyDownTooltipDecision.preservesTooltip(
+            keyCode: 53,
+            modifierFlags: [],
+            isRepeat: false,
+            wasAccessibilityActive: false,
+            isAccessibilityActiveNow: false,
+            isSelectAreaFocusedNow: false
+        ))
+    }
+
+    @Test
+    func menuGateBlocksNonCommandKeysExceptColorPickerAndRespectsCoverage() {
+        let layers = InterfaceLayerRegistry()
+        var receivedKeys: [UInt16] = []
+
+        let colorSession = layers.menuGate.open(
+            MenuGate.Client(
+                owner: .workbenchPage,
+                kind: .colorPicker,
+                window: { nil },
+                isPointerOnMenu: { _ in false },
+                handleKey: { keyCode, _ in receivedKeys.append(keyCode); return true },
+                dismiss: { _ in }
+            )
+        )
+        #expect(layers.menuGate.isOnlyUncoveredMenuColorPicker)
+        #expect(!layers.menuGate.hasBlockingOpenMenu)
+        #expect(!layers.menuGate.handleKeyDown(keyCode: 53, modifierFlags: [], isRepeat: false))
+        colorSession.close()
+
+        let menuSession = layers.menuGate.open(
+            MenuGate.Client(
+                owner: .workbenchPage,
+                kind: .cardMenu,
+                window: { nil },
+                isPointerOnMenu: { _ in false },
+                handleKey: { keyCode, _ in receivedKeys.append(keyCode); return keyCode == 53 },
+                dismiss: { _ in }
+            )
+        )
+        #expect(layers.menuGate.hasBlockingOpenMenu)
+        #expect(layers.menuGate.handleKeyDown(keyCode: MenuGate.tabKeyCode, modifierFlags: [.shift], isRepeat: false))
+        #expect(receivedKeys.last == MenuGate.shiftTabKeyCode)
+        // Non-⌘ keys without explicit handler are still swallowed by the open menu barrier; ⌘ passes.
+        #expect(layers.menuGate.handleKeyDown(keyCode: 0, modifierFlags: [], isRepeat: false))
+        #expect(!layers.menuGate.handleKeyDown(keyCode: 40, modifierFlags: [.command], isRepeat: false))
+
+        layers.setOpen(.dialog, true)
+        #expect(!layers.menuGate.hasBlockingOpenMenu)
+        #expect(!layers.menuGate.handleKeyDown(keyCode: 53, modifierFlags: [], isRepeat: false))
+        layers.setOpen(.dialog, false)
+        menuSession.close()
+    }
 }

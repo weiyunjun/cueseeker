@@ -95,11 +95,6 @@ struct SettingsView: View {
         .environmentObject(settingsStore.playbackShortcuts)
         .environment(\.workbenchAccessibility, workbenchAccessibility)
         .modifier(InterfaceLayerCoverageBridge(layers: activeInterfaceLayers))
-        .background(
-            WindowKeyDownMonitor { event in
-                appState.handleSettingsKeyDown(event)
-            }
-        )
         .ignoresSafeArea(.container, edges: .top)
         .frame(
             minWidth: WorkbenchControlMetrics.redesignSettingsWindowWidth,

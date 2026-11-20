@@ -17,7 +17,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var settingsWindow: NSWindow?
     private weak var pendingForegroundWindow: NSWindow?
     private let appState = AppCoordinator()
-    private var keyDownMonitor: Any?
     private var controllerInputMonitor: GameControllerInputMonitor?
     private var pendingURLSchemeCommand: URLSchemeCommand?
 #if DEBUG
@@ -73,7 +72,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         configureMainMenu()
         let launchesFromPendingURLSchemeCommand = pendingURLSchemeCommand != nil
         createMainWindow(showImmediately: !launchesFromPendingURLSchemeCommand)
-        configurePlaybackKeyboardShortcuts()
         configureControllerInput()
         consumePendingURLSchemeCommand()
         if !launchesFromPendingURLSchemeCommand {
@@ -167,10 +165,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        if let keyDownMonitor {
-            NSEvent.removeMonitor(keyDownMonitor)
-            self.keyDownMonitor = nil
-        }
         controllerInputMonitor?.stop()
         controllerInputMonitor = nil
         NotificationCenter.default.removeObserver(self)
@@ -324,6 +318,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 return true
             }
         }
+        window.onKeyDown = { [appState, weak window] event in
+            MainActor.assumeIsolated {
+                guard let window else { return .unhandled }
+                return appState.handleMainWindowKeyDown(event, in: window)
+            }
+        }
+        window.onPerformKeyEquivalent = { [appState, weak window] event in
+            MainActor.assumeIsolated {
+                guard let window else { return false }
+                return appState.handleMainWindowCommandKeyEquivalent(event, in: window)
+            }
+        }
 
         window.title = L("app.name")
         window.titleVisibility = .hidden
@@ -355,47 +361,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         self.window = window
         if showImmediately {
             presentMainWindow()
-        }
-    }
-
-    private func configurePlaybackKeyboardShortcuts() {
-        keyDownMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self, event.window === self.window else {
-                return event
-            }
-
-            let keyCode = event.keyCode
-            let modifierFlags = event.modifierFlags
-                .intersection(.deviceIndependentFlagsMask)
-                .rawValue
-            let handled = MainActor.assumeIsolated {
-                // An open dialog owns the keyboard; the player under it hears
-                // nothing.
-                guard !self.appState.interfaceLayers.hasOpenDialog else {
-                    return false
-                }
-                let wasAccessibilityFocused = self.appState.workbenchAccessibility.isPlaybackActive
-                let wasHandled = self.appState.handlePlaybackKeyDown(
-                    keyCode: keyCode,
-                    modifierFlagsRawValue: modifierFlags,
-                    isRepeat: event.isARepeat,
-                    window: event.window
-                )
-                if wasHandled {
-                    let flags = NSEvent.ModifierFlags(rawValue: modifierFlags)
-                        .intersection(.deviceIndependentFlagsMask)
-                        .subtracting([.capsLock, .numericPad, .function])
-                    let isNonSelectAccessibilityPassThrough =
-                        (keyCode == MenuGate.tabKeyCode && flags.subtracting(.shift).isEmpty)
-                        || (keyCode == 53 && flags.isEmpty && wasAccessibilityFocused)
-                    if !isNonSelectAccessibilityPassThrough {
-                        TooltipCenter.shared.dismissFromUserInteraction()
-                    }
-                }
-                return wasHandled
-            }
-
-            return handled ? nil : event
         }
     }
 
@@ -534,6 +499,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             }
         }
         settingsWindow.interfaceLayers = settingsInterfaceLayers
+        settingsWindow.onPreDispatchMouseDown = { [appState] event in
+            MainActor.assumeIsolated {
+                appState.settings.onShortcutRecorderMouseDown?(event)
+            }
+        }
+        settingsWindow.isPriorityKeyboardCaptureActive = { [appState] in
+            MainActor.assumeIsolated {
+                appState.settings.isShortcutRecording
+            }
+        }
+        settingsWindow.onKeyDown = { [appState] event in
+            MainActor.assumeIsolated {
+                appState.handleSettingsWindowKeyDown(event)
+            }
+        }
+        settingsWindow.onPerformKeyEquivalent = { [appState] event in
+            MainActor.assumeIsolated {
+                appState.handleSettingsWindowKeyEquivalent(event)
+            }
+        }
         settingsWindow.title = L("settings.window.title")
         settingsWindow.titleVisibility = .hidden
         settingsWindow.titlebarAppearsTransparent = true
@@ -570,6 +555,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             pendingForegroundWindow = nil
         }
         appState.workbenchLayout.isSettingsWindowOpen = false
+        appState.settings.onStopShortcutRecording?()
+        appState.settings.isShortcutRecording = false
         _ = appState.workbenchAccessibility.clearSettingsFocus(
             keepTextInputFocus: false
         )

@@ -157,29 +157,6 @@ struct WorkbenchConfirmationDialog: View {
             .onReceive(NotificationCenter.default.publisher(for: .cueSeekerAppLanguageChanged)) { _ in
                 languageRevision &+= 1
             }
-            .background(WindowKeyDownMonitor(handle: handleKey))
-        }
-    }
-
-    private func handleKey(_ event: NSEvent) -> Bool {
-        guard workbenchAccessibility == nil else {
-            return false
-        }
-        guard event.modifierFlags
-            .intersection([.command, .control, .option, .shift])
-            .isEmpty
-        else {
-            return false
-        }
-        switch event.keyCode {
-        case 53:
-            if !event.isARepeat {
-                onClose()
-            }
-            TooltipCenter.shared.dismissFromUserInteraction()
-            return true
-        default:
-            return false
         }
     }
 

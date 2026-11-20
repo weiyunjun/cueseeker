@@ -186,17 +186,41 @@ extension AppCoordinator {
         modifierFlags: NSEvent.ModifierFlags,
         isRepeat: Bool
     ) -> Bool {
-        guard interfaceLayers.hasUncoveredOpenMenu,
-              !modifierFlags.contains(.command)
-        else {
-            return false
-        }
-        if !modifierFlags.contains(.shift) {
-            _ = interfaceLayers.menuGate.routeKey(keyCode, isRepeat: isRepeat)
-        } else if keyCode == MenuGate.tabKeyCode {
-            _ = interfaceLayers.menuGate.routeKey(MenuGate.shiftTabKeyCode, isRepeat: isRepeat)
-        }
-        return true
+        interfaceLayers.menuGate.handleKeyDown(
+            keyCode: keyCode,
+            modifierFlags: modifierFlags,
+            isRepeat: isRepeat
+        )
+    }
+
+    private func handlePlaybackAccessibilityKeyDown(
+        keyCode: UInt16,
+        modifierFlags: NSEvent.ModifierFlags,
+        isRepeat: Bool,
+        hasMarkedText: Bool,
+        expectedSurface: PlaybackAccessibilitySurface? = nil,
+        isFocusedTextInput: Bool = false,
+        activatesTextInputOnReturn: Bool = false,
+        onSecondaryExit: () -> Bool
+    ) -> Bool? {
+        let isActive = expectedSurface.map { workbenchAccessibility.activePlaybackSurface == $0 }
+            ?? workbenchAccessibility.isPlaybackActive
+        return WorkbenchAccessibilityCoordinator.handleAccessibilityKeyDown(
+            keyCode: keyCode,
+            modifierFlags: modifierFlags,
+            isRepeat: isRepeat,
+            hasMarkedText: hasMarkedText,
+            isActive: isActive,
+            isFocusedTextInput: isFocusedTextInput,
+            activatesTextInputOnReturn: activatesTextInputOnReturn,
+            moveFocus: movePlaybackAccessibilityFocus,
+            clearFocusRing: { clearPlaybackAccessibilityFocus(); return true },
+            onSecondaryExit: onSecondaryExit,
+            onActivateFocused: {
+                guard let focused = workbenchAccessibility.focusedPlaybackTarget else { return false }
+                return activatePlaybackAccessibilityTarget(focused)
+            }
+        )
     }
 
     func handlePlaybackCollageKeyDown(
@@ -208,25 +232,13 @@ extension AppCoordinator {
         shortcutKey: PlaybackShortcutKey,
         shortcuts: PlaybackShortcutKeymap
     ) -> Bool {
-        if let handled = WorkbenchAccessibilityCoordinator.handleAccessibilityKeyDown(
+        if let handled = handlePlaybackAccessibilityKeyDown(
             keyCode: keyCode,
             modifierFlags: modifierFlags,
             isRepeat: isRepeat,
             hasMarkedText: textInputState.hasMarkedText,
-            isActive: workbenchAccessibility.activePlaybackSurface == .playbackOverlay,
-            isFocusedTextInput: false,
-            moveFocus: movePlaybackAccessibilityFocus,
-            clearFocusRing: {
-                clearPlaybackAccessibilityFocus()
-                return true
-            },
-            onSecondaryExit: dismissPlaybackSubtitleFocusFromUser,
-            onActivateFocused: {
-                guard let focused = workbenchAccessibility.focusedPlaybackTarget else {
-                    return false
-                }
-                return activatePlaybackAccessibilityTarget(focused)
-            }
+            expectedSurface: .playbackOverlay,
+            onSecondaryExit: dismissPlaybackSubtitleFocusFromUser
         ) {
             return handled
         }
@@ -287,29 +299,17 @@ extension AppCoordinator {
             && (textInputState.isEditableFocused || workbenchAccessibility.focusedPlaybackTarget == .commandPanelSearchField)
             && textInputState.hasMarkedText
 
-        if let handled = WorkbenchAccessibilityCoordinator.handleAccessibilityKeyDown(
+        if let handled = handlePlaybackAccessibilityKeyDown(
             keyCode: keyCode,
             modifierFlags: modifierFlags,
             isRepeat: isRepeat,
             hasMarkedText: hasCommandPanelMarkedText,
-            isActive: workbenchAccessibility.isPlaybackActive,
             isFocusedTextInput: workbenchAccessibility.focusedPlaybackTarget == .commandPanelSearchField,
             activatesTextInputOnReturn: true,
-            moveFocus: movePlaybackAccessibilityFocus,
-            clearFocusRing: {
-                clearPlaybackAccessibilityFocus(keepTextInputFocus: true)
-                return true
-            },
             onSecondaryExit: {
                 commandPanel.page == .root
                     ? dismissPlaybackCommandPanelFromUser()
                     : returnPlaybackCommandPanelToRoot()
-            },
-            onActivateFocused: {
-                guard let focused = workbenchAccessibility.focusedPlaybackTarget else {
-                    return false
-                }
-                return activatePlaybackAccessibilityTarget(focused)
             }
         ) {
             return handled
@@ -443,25 +443,13 @@ extension AppCoordinator {
         shortcuts: PlaybackShortcutKeymap,
         cueShortcutAction: PlaybackSubtitleFocusAction?
     ) -> Bool {
-        if let handled = WorkbenchAccessibilityCoordinator.handleAccessibilityKeyDown(
+        if let handled = handlePlaybackAccessibilityKeyDown(
             keyCode: keyCode,
             modifierFlags: modifierFlags,
             isRepeat: isRepeat,
             hasMarkedText: textInputState.hasMarkedText,
-            isActive: workbenchAccessibility.activePlaybackSurface == .playbackOverlay,
-            isFocusedTextInput: false,
-            moveFocus: movePlaybackAccessibilityFocus,
-            clearFocusRing: {
-                clearPlaybackAccessibilityFocus()
-                return true
-            },
-            onSecondaryExit: dismissPlaybackSubtitleFocusFromUser,
-            onActivateFocused: {
-                guard let focused = workbenchAccessibility.focusedPlaybackTarget else {
-                    return false
-                }
-                return activatePlaybackAccessibilityTarget(focused)
-            }
+            expectedSurface: .playbackOverlay,
+            onSecondaryExit: dismissPlaybackSubtitleFocusFromUser
         ) {
             return handled
         }
@@ -582,18 +570,13 @@ extension AppCoordinator {
         shortcutKey: PlaybackShortcutKey,
         shortcuts: PlaybackShortcutKeymap
     ) -> Bool {
-        if let handled = WorkbenchAccessibilityCoordinator.handleAccessibilityKeyDown(
+        if let handled = handlePlaybackAccessibilityKeyDown(
             keyCode: keyCode,
             modifierFlags: modifierFlags,
             isRepeat: isRepeat,
             hasMarkedText: textInputState.hasMarkedText,
-            isActive: workbenchAccessibility.activePlaybackSurface == .playerStage,
+            expectedSurface: .playerStage,
             isFocusedTextInput: textInputState.isEditableFocused,
-            moveFocus: movePlaybackAccessibilityFocus,
-            clearFocusRing: {
-                clearPlaybackAccessibilityFocus()
-                return true
-            },
             onSecondaryExit: {
                 Self.handlePlaybackFullscreenEscape(
                     keyCode: 53,
@@ -601,12 +584,6 @@ extension AppCoordinator {
                     isFullscreen: playbackFullscreenManager.isFullscreen,
                     exitFullscreen: exitPlaybackFullscreenFromUser
                 )
-            },
-            onActivateFocused: {
-                guard let focused = workbenchAccessibility.focusedPlaybackTarget else {
-                    return false
-                }
-                return activatePlaybackAccessibilityTarget(focused)
             }
         ) {
             return handled
@@ -675,7 +652,7 @@ extension AppCoordinator {
         }
     }
 
-    private func dropCoveredFirstResponderIfNeeded() {
+    func dropCoveredFirstResponderIfNeeded() {
         // If a covered view somehow holds first responder, drop the orphaned focus
         // so covered fields cannot receive keystrokes.
         let activeWindow = NSApplication.shared.keyWindow
@@ -768,17 +745,10 @@ extension AppCoordinator {
         let activeWindow = window
             ?? CueSeekerWindow.activeKeyWindow
             ?? NSApplication.shared.windows.first { $0 is CueSeekerMainWindow }
-        guard let textView = activeWindow?.firstResponder
-            as? NSTextView
-        else {
-            return false
+        if let cueWindow = activeWindow as? CueSeekerWindow {
+            return cueWindow.hasUncoveredMarkedText()
         }
-        if let window = textView.window as? CueSeekerMainWindow,
-           window.isWorkbenchCovered(),
-           !window.isUncovered(textView) {
-            return false
-        }
-        return textView.hasMarkedText()
+        return (activeWindow?.firstResponder as? NSTextView)?.hasMarkedText() ?? false
     }
 }
 

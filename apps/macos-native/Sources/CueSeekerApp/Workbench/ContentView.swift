@@ -98,11 +98,6 @@ private struct ContentRootView: View {
 
                     TitlebarCommandBridge()
                         .frame(width: 0, height: 0)
-
-                    WindowKeyDownMonitor { event in
-                        appState.handleWorkbenchKeyDown(event)
-                    }
-                    .frame(width: 0, height: 0)
                 }
                 .frame(width: geometry.size.width, height: geometry.size.height)
                 .modifier(

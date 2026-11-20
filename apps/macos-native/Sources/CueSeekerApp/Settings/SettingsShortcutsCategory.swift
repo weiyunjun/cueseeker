@@ -25,11 +25,17 @@ struct SettingsShortcutsCategory: View {
             group(L("settings.shortcuts.section.playback"), .playback)
             group(L("settings.shortcuts.section.overlay"), .overlay)
         }
-        // A key reaches a recording shortcut one of two ways: the App menu's
-        // shortcuts go to the window as key equivalents before any key-down
-        // monitor sees them, and every other key comes through the monitor.
-        .background(WindowKeyDownMonitor { recorder.handleKey($0) })
-        .background(PlaybackShortcutKeyEquivalentCatcher { recorder.handleKey($0) })
+        .onAppear {
+            settingsStore.onShortcutRecorderKeyDown = { [weak recorder] event in
+                recorder?.handleKey(event) ?? false
+            }
+            settingsStore.onShortcutRecorderMouseDown = { [weak recorder] event in
+                recorder?.handlePress(event)
+            }
+            settingsStore.onStopShortcutRecording = { [weak recorder] in
+                recorder?.stop()
+            }
+        }
         .onChange(of: recorder.recordingAction) { recordingAction in
             let isRecording = recordingAction != nil
             settingsStore.isShortcutRecording = isRecording
@@ -41,6 +47,9 @@ struct SettingsShortcutsCategory: View {
         .onDisappear {
             recorder.stop()
             settingsStore.isShortcutRecording = false
+            settingsStore.onShortcutRecorderKeyDown = nil
+            settingsStore.onShortcutRecorderMouseDown = nil
+            settingsStore.onStopShortcutRecording = nil
         }
     }
 
@@ -304,7 +313,6 @@ final class PlaybackShortcutRecorder: ObservableObject {
 
     private var anchor: MenuAnchorHandle?
     private var record: ((PlaybackShortcutKey) -> Void)?
-    private var pressMonitor: Any?
     private var resignKeyObserver: NSObjectProtocol?
 
     func start(
@@ -318,14 +326,6 @@ final class PlaybackShortcutRecorder: ObservableObject {
         self.anchor = anchor
         self.record = record
 
-        pressMonitor = NSEvent.addLocalMonitorForEvents(
-            matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]
-        ) { [weak self] event in
-            MainActor.assumeIsolated {
-                self?.handlePress(event)
-            }
-            return event
-        }
         // Leaving the window — another App, another window, closing it — ends
         // the recording too.
         resignKeyObserver = NotificationCenter.default.addObserver(
@@ -340,10 +340,6 @@ final class PlaybackShortcutRecorder: ObservableObject {
     }
 
     func stop() {
-        if let pressMonitor {
-            NSEvent.removeMonitor(pressMonitor)
-        }
-        pressMonitor = nil
         if let resignKeyObserver {
             NotificationCenter.default.removeObserver(resignKeyObserver)
         }
@@ -365,7 +361,6 @@ final class PlaybackShortcutRecorder: ObservableObject {
         else {
             return false
         }
-        TooltipCenter.shared.dismissFromUserInteraction()
         if Int(event.keyCode) == kVK_Escape {
             stop()
             return true
@@ -380,7 +375,7 @@ final class PlaybackShortcutRecorder: ObservableObject {
         return true
     }
 
-    private func handlePress(_ event: NSEvent) {
+    func handlePress(_ event: NSEvent) {
         guard recordingAction != nil else {
             return
         }
@@ -391,31 +386,5 @@ final class PlaybackShortcutRecorder: ObservableObject {
             return
         }
         stop()
-    }
-}
-
-/// Offers the window's key equivalents to `handle` before the App menu gets
-/// them. A key it does not spend goes on as usual.
-struct PlaybackShortcutKeyEquivalentCatcher: NSViewRepresentable {
-    let handle: (NSEvent) -> Bool
-
-    func makeNSView(context _: Context) -> CatcherView {
-        CatcherView()
-    }
-
-    func updateNSView(_ nsView: CatcherView, context _: Context) {
-        nsView.handle = handle
-    }
-
-    final class CatcherView: NSView {
-        var handle: ((NSEvent) -> Bool)?
-
-        override func performKeyEquivalent(with event: NSEvent) -> Bool {
-            handle?(event) ?? false
-        }
-
-        override func hitTest(_ point: NSPoint) -> NSView? {
-            nil
-        }
     }
 }

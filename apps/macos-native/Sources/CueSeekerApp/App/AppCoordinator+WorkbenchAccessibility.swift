@@ -782,17 +782,89 @@ extension AppCoordinator {
 
     // MARK: - Keyboard & Controller Routing
 
-    func handleWorkbenchKeyDown(_ event: NSEvent) -> Bool {
-        if activeDialogAccessibilityID() != nil {
-            guard !interfaceLayers.hasUncoveredOpenMenu else {
-                return false
-            }
-            return handleDialogKeyDown(event)
+    private func resignWorkbenchInputOrSelectionOnSecondaryExit() -> Bool {
+        if workbenchAccessibility.isTableInSelectionMode,
+           let exitSelect = workbenchAccessibility.onExitTableSelectionMode
+        {
+            exitSelect()
+            return true
         }
+        return workbenchAccessibility.resignActiveSearchTextFieldIfFocused()
+    }
 
-        guard !isPlaybackPageVisible,
-              !playbackFullscreenManager.isFullscreen,
-              !interfaceLayers.isCovered(.workbenchPage),
+    func handleMainWindowCommandKeyEquivalent(
+        _ event: NSEvent,
+        in window: NSWindow
+    ) -> Bool {
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        guard flags.contains(.command),
+              !interfaceLayers.hasOpenDialog,
+              activeDialogAccessibilityID() == nil,
+              isPlaybackPageVisible || playbackFullscreenManager.isFullscreen,
+              !Self.isEditableTextInputFocused(in: window)
+        else {
+            return false
+        }
+        guard !PlaybackShortcutKey.isSystemOrWindowKey(
+            keyCode: event.keyCode,
+            command: flags.contains(.command),
+            control: flags.contains(.control),
+            option: flags.contains(.option)
+        ) else {
+            return false
+        }
+        return handlePlaybackKeyDown(
+            keyCode: event.keyCode,
+            modifierFlagsRawValue: flags.rawValue,
+            isRepeat: event.isARepeat,
+            window: window
+        )
+    }
+
+    func keyDownOutcome(
+        for event: NSEvent,
+        activeKeyPath: KeyPath<WorkbenchAccessibilityCoordinator, Bool>,
+        isSelectArea: KeyPath<WorkbenchAccessibilityCoordinator, Bool>? = nil,
+        handle: () -> Bool
+    ) -> WindowKeyDownOutcome {
+        let wasActive = workbenchAccessibility[keyPath: activeKeyPath]
+        let handled = handle()
+        let preservesTooltip = handled && AccessibilityKeyDownTooltipDecision.preservesTooltip(
+            keyCode: event.keyCode,
+            modifierFlags: event.modifierFlags,
+            isRepeat: event.isARepeat,
+            wasAccessibilityActive: wasActive,
+            isAccessibilityActiveNow: workbenchAccessibility[keyPath: activeKeyPath],
+            isSelectAreaFocusedNow: isSelectArea.map { workbenchAccessibility[keyPath: $0] } ?? false
+        )
+        return WindowKeyDownOutcome(handled: handled, preservesTooltip: preservesTooltip)
+    }
+
+    func handleMainWindowKeyDown(_ event: NSEvent, in window: NSWindow) -> WindowKeyDownOutcome {
+        dropCoveredFirstResponderIfNeeded()
+        if interfaceLayers.menuGate.handleKeyDown(keyCode: event.keyCode, modifierFlags: event.modifierFlags, isRepeat: event.isARepeat) {
+            return .consumed()
+        }
+        if activeDialogAccessibilityID() != nil {
+            reconcileDialogAccessibilityFocus()
+            return keyDownOutcome(for: event, activeKeyPath: \.isDialogActive) { handleDialogKeyDown(event) }
+        }
+        if interfaceLayers.hasOpenDialog { return .unhandled }
+        if isPlaybackPageVisible || playbackFullscreenManager.isFullscreen {
+            if currentPlaybackVideoPath != nil { reconcilePlaybackAccessibilityFocus() }
+            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            return keyDownOutcome(for: event, activeKeyPath: \.isPlaybackActive, isSelectArea: \.isPlaybackSelectAreaFocused) {
+                handlePlaybackKeyDown(keyCode: event.keyCode, modifierFlagsRawValue: flags.rawValue, isRepeat: event.isARepeat, window: window)
+            }
+        }
+        reconcileWorkbenchAccessibilityFocus()
+        return keyDownOutcome(for: event, activeKeyPath: \.isActive, isSelectArea: \.isWorkbenchSelectAreaFocused) {
+            handleWorkbenchPageKeyDown(event)
+        }
+    }
+
+    private func handleWorkbenchPageKeyDown(_ event: NSEvent) -> Bool {
+        guard !interfaceLayers.isCovered(.workbenchPage),
               !interfaceLayers.isFrozen(.workbenchPage)
         else {
             return false
@@ -802,12 +874,12 @@ extension AppCoordinator {
             keyCode: event.keyCode,
             modifierFlags: event.modifierFlags,
             isRepeat: event.isARepeat,
-            hasMarkedText: Self.hasMarkedTextInFocusedEditor(),
+            hasMarkedText: Self.hasMarkedTextInFocusedEditor(in: event.window),
             isActive: workbenchAccessibility.isActive,
             isFocusedTextInput: workbenchAccessibility.focusedTarget == .toolbarSearchField,
             moveFocus: moveWorkbenchAccessibilityFocus,
             clearFocusRing: { workbenchAccessibility.clearMainFocus(keepTextInputFocus: true) },
-            onSecondaryExit: { workbenchAccessibility.resignActiveSearchTextFieldIfFocused() },
+            onSecondaryExit: resignWorkbenchInputOrSelectionOnSecondaryExit,
             onActivateFocused: {
                 guard let focused = workbenchAccessibility.focusedTarget else {
                     return false
@@ -818,10 +890,19 @@ extension AppCoordinator {
             return handled
         }
 
-        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        let flags = event.modifierFlags
+            .intersection(.deviceIndependentFlagsMask)
+            .subtracting([.capsLock, .numericPad, .function])
         let disallowed: NSEvent.ModifierFlags = [.command, .control, .option, .shift]
         guard flags.intersection(disallowed).isEmpty else {
             return false
+        }
+
+        if workbenchAccessibility.isTableInSelectionMode,
+           !Self.isEditableTextInputFocused(in: event.window),
+           workbenchAccessibility.onPerformSelectionShortcutKeyCode?(event.keyCode, event.isARepeat) == true
+        {
+            return true
         }
 
         switch event.keyCode {
@@ -843,7 +924,7 @@ extension AppCoordinator {
         _ input: ControllerInput,
         menuGate: MenuGate
     ) -> Bool {
-        guard menuGate.hasOpenUncoveredMenu else {
+        guard menuGate.hasBlockingOpenMenu else {
             return false
         }
         switch input {
@@ -937,15 +1018,7 @@ extension AppCoordinator {
                 isActive: workbenchAccessibility.isActive,
                 moveFocus: moveWorkbenchAccessibilityFocus,
                 clearFocusRing: { workbenchAccessibility.clearMainFocus(keepTextInputFocus: true) },
-                onSecondaryExit: {
-                    if workbenchAccessibility.isTableInSelectionMode,
-                       let exitSelect = workbenchAccessibility.onExitTableSelectionMode
-                    {
-                        exitSelect()
-                        return true
-                    }
-                    return workbenchAccessibility.resignActiveSearchTextFieldIfFocused()
-                },
+                onSecondaryExit: resignWorkbenchInputOrSelectionOnSecondaryExit,
                 onActivateFocused: {
                     guard let focused = workbenchAccessibility.focusedTarget else {
                         return false

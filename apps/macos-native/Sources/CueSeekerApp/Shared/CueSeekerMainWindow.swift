@@ -1,9 +1,125 @@
 import AppKit
 import CueSeekerCore
 
+struct WindowKeyDownOutcome: Equatable, Sendable {
+    let handled: Bool
+    let preservesTooltip: Bool
+
+    static let unhandled = WindowKeyDownOutcome(handled: false, preservesTooltip: false)
+    static func consumed(preservesTooltip: Bool = false) -> WindowKeyDownOutcome {
+        WindowKeyDownOutcome(handled: true, preservesTooltip: preservesTooltip)
+    }
+}
+
+@MainActor
+enum AccessibilityKeyDownTooltipDecision {
+    static func preservesTooltip(
+        keyCode: UInt16,
+        modifierFlags: NSEvent.ModifierFlags,
+        isRepeat: Bool,
+        wasAccessibilityActive: Bool,
+        isAccessibilityActiveNow: Bool,
+        isSelectAreaFocusedNow: Bool
+    ) -> Bool {
+        let flags = modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.capsLock, .numericPad, .function])
+        guard flags.intersection([.command, .control, .option]).isEmpty else { return false }
+        if keyCode == MenuGate.tabKeyCode { return isAccessibilityActiveNow && !isSelectAreaFocusedNow }
+        return keyCode == 53 && !flags.contains(.shift) && !isRepeat && wasAccessibilityActive && !isAccessibilityActiveNow
+    }
+}
+
+/// Tracks IME marked-text composition and cancellation transitions so Esc to cancel
+/// candidate text cannot leak into accessibility rings, `onCancel`, or `.cancelAction`.
+struct IMECompositionEscapeGuard {
+    static let defaultPostCancelGraceInterval: TimeInterval = 0.025
+    let postCancelGraceInterval: TimeInterval
+    private(set) var isDispatchingMarkedText = false
+    private var didCommitTextInDispatch = false
+    private(set) var lastCancelledCompositionAt: TimeInterval?
+
+    init(postCancelGraceInterval: TimeInterval = defaultPostCancelGraceInterval) {
+        self.postCancelGraceInterval = postCancelGraceInterval
+    }
+
+    mutating func reset() {
+        isDispatchingMarkedText = false
+        didCommitTextInDispatch = false
+        lastCancelledCompositionAt = nil
+    }
+
+    mutating func noteMarkedTextTransition(hadMarkedText: Bool, hasMarkedTextNow: Bool, fromCommit: Bool, now: TimeInterval) {
+        if fromCommit {
+            didCommitTextInDispatch = true
+            lastCancelledCompositionAt = nil
+        } else if hadMarkedText, !hasMarkedTextNow {
+            lastCancelledCompositionAt = now
+        } else if hasMarkedTextNow {
+            lastCancelledCompositionAt = nil
+        }
+    }
+
+    mutating func beginKeyDownDispatch(hadMarkedText: Bool) {
+        isDispatchingMarkedText = hadMarkedText
+        didCommitTextInDispatch = false
+    }
+
+    mutating func endKeyDownDispatch(keyCode: UInt16, hasMarkedTextNow: Bool, now: TimeInterval) {
+        if isDispatchingMarkedText, !hasMarkedTextNow, !didCommitTextInDispatch, keyCode == 53 {
+            lastCancelledCompositionAt = now
+        }
+        isDispatchingMarkedText = false
+        didCommitTextInDispatch = false
+    }
+
+    func isSuppressingCancellation(now: TimeInterval) -> Bool {
+        if isDispatchingMarkedText { return true }
+        return lastCancelledCompositionAt.map { (now - $0) <= postCancelGraceInterval } ?? false
+    }
+
+    mutating func consumeTrailingEscapeIfRecentlyCancelled(
+        keyCode: UInt16,
+        modifierFlags: NSEvent.ModifierFlags,
+        isRepeat: Bool,
+        now: TimeInterval
+    ) -> Bool {
+        let flags = modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.capsLock, .numericPad, .function])
+        guard keyCode == 53, !isRepeat, flags.isEmpty,
+              let cancelledAt = lastCancelledCompositionAt, (now - cancelledAt) <= postCancelGraceInterval
+        else { return false }
+        lastCancelledCompositionAt = nil
+        return true
+    }
+}
+
+extension NSTextView {
+    @MainActor
+    func trackIMEComposition(fromCommit: Bool = false, _ body: () -> Void) {
+        let hadMarkedText = hasMarkedText()
+        body()
+        (window as? CueSeekerWindow)?.noteIMEGuardMarkedTextTransition(
+            hadMarkedText: hadMarkedText,
+            hasMarkedTextNow: hasMarkedText(),
+            fromCommit: fromCommit
+        )
+    }
+}
+
+@MainActor
+private final class CueSeekerFieldEditor: NSTextView {
+    override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
+        trackIMEComposition { super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange) }
+    }
+    override func unmarkText() {
+        trackIMEComposition { super.unmarkText() }
+    }
+    override func insertText(_ string: Any, replacementRange: NSRange) {
+        trackIMEComposition(fromCommit: true) { super.insertText(string, replacementRange: replacementRange) }
+    }
+}
+
 /// Base window for CueSeeker windows (Main Window and Settings Window),
-/// managing text input focus cancellation on outside clicks and accessibility
-/// focus clearing on mouse down.
+/// managing unified keyboard/key-equivalent/IME routing, text input focus
+/// cancellation on outside clicks, and accessibility focus clearing on mouse down.
 class CueSeekerWindow: NSWindow {
     private(set) var hasUserFocusedTextInput = false
     /// Set by the App once the interface layer registry exists.
@@ -11,11 +127,77 @@ class CueSeekerWindow: NSWindow {
     weak var interfaceLayers: InterfaceLayerRegistry?
     /// Clears any active keyboard/controller accessibility focus when the user clicks with the mouse.
     var onMouseDownClearAccessibility: (() -> Void)?
+    /// Hook run on pre-dispatch mouse down before view delivery (e.g. ending Settings shortcut recording).
+    var onPreDispatchMouseDown: ((NSEvent) -> Void)?
+    /// Returns whether exclusive keyboard capture (such as Settings shortcut recording) owns all keys.
+    var isPriorityKeyboardCaptureActive: () -> Bool = { false }
+    /// Unified window-level keyDown router evaluated before AppKit view dispatch.
+    var onKeyDown: ((NSEvent) -> WindowKeyDownOutcome)?
+    /// Unified window-level key equivalent router (shortcut recording & playback ⌘ shortcuts).
+    var onPerformKeyEquivalent: ((NSEvent) -> Bool)?
     /// Notifies listeners (e.g. Player UI idle-hide) of pointer drag movement across window dispatch and nested tracking loops.
     var onPointerDragged: (() -> Void)?
 
+    private var imeEscapeGuard = IMECompositionEscapeGuard()
+    private var customFieldEditor: CueSeekerFieldEditor?
+
+    @MainActor
+    var isSuppressingIMECancellation: Bool {
+        imeEscapeGuard.isSuppressingCancellation(now: ProcessInfo.processInfo.systemUptime)
+    }
+
+    @MainActor
+    func noteIMEGuardMarkedTextTransition(
+        hadMarkedText: Bool,
+        hasMarkedTextNow: Bool,
+        fromCommit: Bool
+    ) {
+        imeEscapeGuard.noteMarkedTextTransition(
+            hadMarkedText: hadMarkedText,
+            hasMarkedTextNow: hasMarkedTextNow,
+            fromCommit: fromCommit,
+            now: ProcessInfo.processInfo.systemUptime
+        )
+    }
+
     static var activeKeyWindow: NSWindow? {
         NSApp?.keyWindow ?? NSApp?.mainWindow
+    }
+
+    private var activeEditableTextView: NSTextView? {
+        if let textView = firstResponder as? NSTextView {
+            return textView
+        }
+        if let control = firstResponder as? NSControl,
+           let textView = control.currentEditor() as? NSTextView {
+            return textView
+        }
+        return nil
+    }
+
+    @MainActor
+    func hasUncoveredMarkedText() -> Bool {
+        guard let textView = activeEditableTextView, textView.isEditable else {
+            return false
+        }
+        if let mainWindow = self as? CueSeekerMainWindow,
+           mainWindow.isWorkbenchCovered(),
+           !mainWindow.isUncovered(textView) {
+            return false
+        }
+        return textView.hasMarkedText()
+    }
+
+    override func fieldEditor(_ createFlag: Bool, for object: Any?) -> NSText? {
+        if object is WorkbenchNativeSingleLineTextField {
+            if customFieldEditor == nil, createFlag {
+                let editor = CueSeekerFieldEditor(frame: .zero)
+                editor.isFieldEditor = true
+                customFieldEditor = editor
+            }
+            return customFieldEditor ?? super.fieldEditor(createFlag, for: object)
+        }
+        return super.fieldEditor(createFlag, for: object)
     }
 
     var shouldPreserveCurrentFocusOnBecomeKey: Bool {
@@ -34,17 +216,7 @@ class CueSeekerWindow: NSWindow {
     }
 
     func refreshFocusedTextInputInsertionPoint() {
-        let activeEditor: NSTextView? = {
-            if let textView = firstResponder as? NSTextView {
-                return textView
-            }
-            if let control = firstResponder as? NSControl,
-               let textView = control.currentEditor() as? NSTextView {
-                return textView
-            }
-            return nil
-        }()
-        guard let activeEditor else {
+        guard let activeEditor = activeEditableTextView else {
             return
         }
         activeEditor.updateInsertionPointStateAndRestartTimer(true)
@@ -58,7 +230,10 @@ class CueSeekerWindow: NSWindow {
     }
 
     override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
-        guard responder != nil else {
+        if responder == nil {
+            MainActor.assumeIsolated {
+                imeEscapeGuard.reset()
+            }
             hasUserFocusedTextInput = false
             return super.makeFirstResponder(responder)
         }
@@ -78,32 +253,54 @@ class CueSeekerWindow: NSWindow {
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if event.type == .keyDown {
+        guard event.type == .keyDown else {
+            return super.performKeyEquivalent(with: event)
+        }
+        let rawFlags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        let flags = rawFlags.subtracting([.capsLock, .numericPad, .function])
+        let isBareOrShiftedEscape = event.keyCode == 53
+            && flags.intersection([.command, .control, .option]).isEmpty
+
+        if let onPerformKeyEquivalent,
+           MainActor.assumeIsolated({ onPerformKeyEquivalent(event) })
+        {
             MainActor.assumeIsolated {
                 TooltipCenter.shared.dismissFromUserInteraction()
             }
-            let flags = event.modifierFlags
-                .intersection(.deviceIndependentFlagsMask)
-                .subtracting([.numericPad, .function])
-            if flags == .command,
-               event.charactersIgnoringModifiers?.lowercased() == "a" || event.keyCode == 0
-            {
-                let isEditableFocused = MainActor.assumeIsolated {
-                    AppCoordinator.isEditableTextInputFocused(in: self)
-                }
-                guard isEditableFocused else {
-                    return false
-                }
+            return true
+        }
+
+        // Bare/Shift Esc routes exclusively through sendEvent's modal barrier
+        // so SwiftUI `.keyboardShortcut(.cancelAction)` never bypasses IME
+        // composition, accessibility ring peeling, or open menus.
+        if isBareOrShiftedEscape {
+            return false
+        }
+
+        if flags.contains(.command) {
+            MainActor.assumeIsolated {
+                TooltipCenter.shared.dismissFromUserInteraction()
             }
-            if flags.subtracting([.capsLock]) == .command,
-               event.charactersIgnoringModifiers?.lowercased() == "c" || event.keyCode == 8
-            {
-                let copied = MainActor.assumeIsolated {
-                    Self.copyActiveSelection(in: self)
-                }
-                if copied {
-                    return true
-                }
+        }
+
+        if flags == .command,
+           event.charactersIgnoringModifiers?.lowercased() == "a" || event.keyCode == 0
+        {
+            let isEditableFocused = MainActor.assumeIsolated {
+                AppCoordinator.isEditableTextInputFocused(in: self)
+            }
+            guard isEditableFocused else {
+                return false
+            }
+        }
+        if flags == .command,
+           event.charactersIgnoringModifiers?.lowercased() == "c" || event.keyCode == 8
+        {
+            let copied = MainActor.assumeIsolated {
+                Self.copyActiveSelection(in: self)
+            }
+            if copied {
+                return true
             }
         }
         return super.performKeyEquivalent(with: event)
@@ -236,6 +433,18 @@ class CueSeekerWindow: NSWindow {
                 MainActor.assumeIsolated {
                     handleUnifiedPointerMoved(atWindowPoint: event.locationInWindow)
                 }
+            } else if event.type == .keyDown {
+                MainActor.assumeIsolated {
+                    imeEscapeGuard.beginKeyDownDispatch(hadMarkedText: hasUncoveredMarkedText())
+                }
+                super.sendEvent(event)
+                MainActor.assumeIsolated {
+                    imeEscapeGuard.endKeyDownDispatch(
+                        keyCode: event.keyCode,
+                        hasMarkedTextNow: hasUncoveredMarkedText(),
+                        now: ProcessInfo.processInfo.systemUptime
+                    )
+                }
             } else {
                 super.sendEvent(event)
             }
@@ -247,8 +456,41 @@ class CueSeekerWindow: NSWindow {
     }
 
     @MainActor
+    private func handleKeyDownPreDispatch(_ event: NSEvent) -> Bool {
+        var outcome = WindowKeyDownOutcome.unhandled
+        defer {
+            if !outcome.preservesTooltip {
+                TooltipCenter.shared.dismissFromUserInteraction()
+            }
+        }
+        if isPriorityKeyboardCaptureActive() {
+            _ = onKeyDown?(event)
+            outcome = .consumed()
+            return false
+        }
+        if hasUncoveredMarkedText() {
+            return true
+        }
+        if imeEscapeGuard.consumeTrailingEscapeIfRecentlyCancelled(
+            keyCode: event.keyCode,
+            modifierFlags: event.modifierFlags,
+            isRepeat: event.isARepeat,
+            now: ProcessInfo.processInfo.systemUptime
+        ) {
+            outcome = .consumed()
+            return false
+        }
+        outcome = onKeyDown?(event) ?? .unhandled
+        return !outcome.handled
+    }
+
+    @MainActor
     private func handleSendEventPreDispatch(_ event: NSEvent) -> Bool {
-        if [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown].contains(event.type) {
+        if event.type == .keyDown {
+            return handleKeyDownPreDispatch(event)
+        }
+        if [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type) {
+            onPreDispatchMouseDown?(event)
             TooltipCenter.shared.dismissFromUserInteraction()
         }
         let pressState = PointerHoverSession.pressState(in: self)

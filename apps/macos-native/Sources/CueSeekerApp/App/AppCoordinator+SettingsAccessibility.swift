@@ -8,8 +8,7 @@ extension AppCoordinator {
     // MARK: - Settings Window Accessibility (L-07)
 
     var hasBlockingSettingsOpenMenu: Bool {
-        settingsInterfaceLayers.hasUncoveredOpenMenu
-            && !settingsInterfaceLayers.menuGate.isOnlyUncoveredMenuColorPicker
+        settingsInterfaceLayers.menuGate.hasBlockingOpenMenu
     }
 
     func currentSettingsAccessibilityTargets() -> [SettingsAccessibilityTarget] {
@@ -385,11 +384,16 @@ extension AppCoordinator {
             return false
         }
 
+        let hasMarkedText = Self.hasMarkedTextInFocusedEditor(in: event.window)
+        if !hasMarkedText {
+            reconcileSettingsDialogAccessibilityFocus()
+        }
+
         return WorkbenchAccessibilityCoordinator.handleAccessibilityKeyDown(
             keyCode: event.keyCode,
             modifierFlags: event.modifierFlags,
             isRepeat: event.isARepeat,
-            hasMarkedText: Self.hasMarkedTextInFocusedEditor(),
+            hasMarkedText: hasMarkedText,
             isActive: workbenchAccessibility.isSettingsDialogActive,
             isFocusedTextInput: false,
             swallowsUnfocusedReturn: true,
@@ -444,17 +448,40 @@ extension AppCoordinator {
         return true
     }
 
-    @discardableResult
-    func handleSettingsKeyDown(_ event: NSEvent) -> Bool {
-        guard !hasBlockingSettingsOpenMenu else {
+    func handleSettingsWindowKeyEquivalent(_ event: NSEvent) -> Bool {
+        guard settings.isShortcutRecording else {
             return false
         }
+        return settings.onShortcutRecorderKeyDown?(event) ?? false
+    }
 
-        if settings.confirmation.session != nil {
-            return handleSettingsDialogKeyDown(event)
+    func handleSettingsWindowKeyDown(_ event: NSEvent) -> WindowKeyDownOutcome {
+        if settings.isShortcutRecording {
+            let handled = settings.onShortcutRecorderKeyDown?(event) ?? false
+            return handled ? .consumed() : .unhandled
         }
+        if settingsInterfaceLayers.menuGate.handleKeyDown(
+            keyCode: event.keyCode,
+            modifierFlags: event.modifierFlags,
+            isRepeat: event.isARepeat
+        ) {
+            return .consumed()
+        }
+        if settings.confirmation.session != nil {
+            reconcileSettingsDialogAccessibilityFocus()
+            return keyDownOutcome(for: event, activeKeyPath: \.isSettingsDialogActive) {
+                handleSettingsDialogKeyDown(event)
+            }
+        }
+        reconcileSettingsAccessibilityFocus()
+        return keyDownOutcome(for: event, activeKeyPath: \.isSettingsActive) {
+            handleSettingsPageKeyDown(event)
+        }
+    }
 
-        guard !settings.isShortcutRecording else {
+    @discardableResult
+    private func handleSettingsPageKeyDown(_ event: NSEvent) -> Bool {
+        guard !hasBlockingSettingsOpenMenu else {
             return false
         }
 
@@ -466,7 +493,7 @@ extension AppCoordinator {
             keyCode: event.keyCode,
             modifierFlags: event.modifierFlags,
             isRepeat: event.isARepeat,
-            hasMarkedText: Self.hasMarkedTextInFocusedEditor(),
+            hasMarkedText: Self.hasMarkedTextInFocusedEditor(in: event.window),
             isActive: workbenchAccessibility.isSettingsActive,
             isFocusedTextInput: isTextInputFocused,
             moveFocus: moveSettingsAccessibilityFocus,
@@ -488,7 +515,6 @@ extension AppCoordinator {
                .intersection(.deviceIndependentFlagsMask)
                .contains(.command)
         {
-            TooltipCenter.shared.dismissFromUserInteraction()
             return true
         }
         return false

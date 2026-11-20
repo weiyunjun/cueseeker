@@ -28,10 +28,13 @@ extension AppCoordinator {
         textInputState: PlaybackKeyboardTextInputState? = nil,
         textActionHandler: (PlaybackControllerTextAction) -> Bool
     ) -> Bool {
-        guard isPlaybackPageVisible || playbackFullscreenManager.isFullscreen else {
+        guard isPlaybackPageVisible || playbackFullscreenManager.isFullscreen,
+              activeDialogAccessibilityID() == nil,
+              !interfaceLayers.hasOpenDialog
+        else {
             return false
         }
-        if interfaceLayers.hasUncoveredOpenMenu {
+        if interfaceLayers.menuGate.hasBlockingOpenMenu {
             return routeControllerInputToMenuGate(input, menuGate: interfaceLayers.menuGate)
         }
         reconcilePlaybackAccessibilityFocus()

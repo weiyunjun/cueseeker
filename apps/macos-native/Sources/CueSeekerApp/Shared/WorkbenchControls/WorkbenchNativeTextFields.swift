@@ -380,6 +380,18 @@ enum WorkbenchSingleLineInputSupport {
         textView.didChangeText()
     }
 
+    static func discardMarkedText(in textView: NSTextView) {
+        let markedRange = textView.markedRange()
+        textView.inputContext?.discardMarkedText()
+        if markedRange.location != NSNotFound,
+           markedRange.location + markedRange.length <= (textView.string as NSString).length {
+            textView.replaceCharacters(in: markedRange, with: "")
+            textView.didChangeText()
+        } else {
+            textView.unmarkText()
+        }
+    }
+
     static func handleCommand(
         textView: NSTextView,
         doCommandBy commandSelector: Selector,
@@ -389,9 +401,10 @@ enum WorkbenchSingleLineInputSupport {
         onMoveDown: (() -> Bool)? = nil,
         onCancel: (() -> Bool)? = nil
     ) -> Bool {
+        let isSuppressingIME = (textView.window as? CueSeekerWindow)?.isSuppressingIMECancellation == true
         switch commandSelector {
         case #selector(NSResponder.insertNewline(_:)):
-            if !textView.hasMarkedText() {
+            if !textView.hasMarkedText(), !isSuppressingIME {
                 onSubmit?()
                 onNormalizeAfterSubmit?()
             }
@@ -412,15 +425,10 @@ enum WorkbenchSingleLineInputSupport {
             return false
         case #selector(NSResponder.cancelOperation(_:)):
             if textView.hasMarkedText() {
-                let markedRange = textView.markedRange()
-                textView.inputContext?.discardMarkedText()
-                if markedRange.location != NSNotFound,
-                   markedRange.location + markedRange.length <= (textView.string as NSString).length {
-                    textView.replaceCharacters(in: markedRange, with: "")
-                    textView.didChangeText()
-                } else {
-                    textView.unmarkText()
-                }
+                discardMarkedText(in: textView)
+                return true
+            }
+            if isSuppressingIME {
                 return true
             }
             if let onCancel {

@@ -511,6 +511,10 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
     /// selection action when `.toolbarSelectionAction(id)` is activated.
     var onPerformSelectionAction: ((SchemaWorkbenchSelectionActionID) -> Void)?
 
+    /// Closure registered by `SchemaWorkbenchSearchToolbar` to handle unmodified
+    /// single-key selection shortcuts while batch selection mode is active.
+    var onPerformSelectionShortcutKeyCode: ((UInt16, Bool) -> Bool)?
+
     /// Whether the active Workbench table (`Search` or `Excerpt` Detail) is
     /// currently in batch selection mode (`Select Mode`).
     var isTableInSelectionMode: Bool = false
@@ -625,6 +629,19 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
         return nil
     }
 
+    var isWorkbenchSelectAreaFocused: Bool {
+        focusedTarget?.mediaCardID != nil
+    }
+
+    var isPlaybackSelectAreaFocused: Bool {
+        guard let target = focusedPlaybackTarget else {
+            return false
+        }
+        return target.overlayVideoCardID != nil
+            || target.commandPanelRecentCardID != nil
+            || target.commandPanelRootOptionOrdinal != nil
+    }
+
     var focusedCardID: String? {
         focusedTarget?.mediaCardID
     }
@@ -716,20 +733,13 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
                 return nil
             }
             guard !isRepeat else {
-                if !isActive {
-                    TooltipCenter.shared.dismissFromUserInteraction()
-                }
                 return true
             }
             if isActive {
                 _ = clearFocusRing()
                 return true
             }
-            if onSecondaryExit() {
-                TooltipCenter.shared.dismissFromUserInteraction()
-                return true
-            }
-            return false
+            return onSecondaryExit()
 
         case 49, 36, 76: // Space, Return, Keypad Enter
             guard !flags.contains(.shift) else {
@@ -737,7 +747,6 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
             }
             guard isActive else {
                 if (keyCode == 36 || keyCode == 76) && swallowsUnfocusedReturn {
-                    TooltipCenter.shared.dismissFromUserInteraction()
                     return true
                 }
                 return nil
@@ -747,7 +756,6 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
                     if !isRepeat {
                         _ = onActivateFocused()
                     }
-                    TooltipCenter.shared.dismissFromUserInteraction()
                     return true
                 }
                 return false
@@ -755,7 +763,6 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
             if !isRepeat {
                 _ = onActivateFocused()
             }
-            TooltipCenter.shared.dismissFromUserInteraction()
             return true
 
         default:

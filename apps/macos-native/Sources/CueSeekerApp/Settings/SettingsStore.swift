@@ -210,6 +210,9 @@ final class SettingsStore: ObservableObject {
     @Published private(set) var settingsCategoryHistoryIndex: Int = 0
     @Published var activeSubtitleColorPopover: SettingsSubtitleCategory.ColorFieldID?
     @Published var isShortcutRecording: Bool = false
+    var onShortcutRecorderKeyDown: ((NSEvent) -> Bool)?
+    var onShortcutRecorderMouseDown: ((NSEvent) -> Void)?
+    var onStopShortcutRecording: (() -> Void)?
     var onCategorySwitchCleanup: () -> Void = {}
     private var isMutatingSettingsCategoryFromHistoryNavigation = false
     private var releaseUpdateTask: Task<Void, Never>?

@@ -48,18 +48,6 @@ final class MenuGate {
             }
         }
 
-        /// Whether the playback key owner offers this menu keys through
-        /// `routeKey`, and spends the keys no open menu takes. Keyboard keys
-        /// reach that owner only after the gate's monitor — a local monitor
-        /// installed later runs first, so the gate sees a key before the
-        /// App-wide playback monitor does — but a game controller's input
-        /// never passes a monitor at all; the router is what lets it drive a
-        /// menu, and the owner's block is what keeps it from the functions
-        /// underneath.
-        var receivesKeysFromRouter: Bool {
-            self != .tableRowMenu && self != .colorPicker
-        }
-
         /// 选中文字菜单 hangs off the very selection it would clear, so it is
         /// the one menu that keeps the selection and clears it on the way out
         /// instead.
@@ -145,16 +133,9 @@ final class MenuGate {
 
     private unowned let interfaceLayers: InterfaceLayerRegistry
     private var clients: [(id: UUID, client: Client)] = []
-    nonisolated(unsafe) private var eventMonitor: Any?
 
     init(interfaceLayers: InterfaceLayerRegistry) {
         self.interfaceLayers = interfaceLayers
-    }
-
-    deinit {
-        if let eventMonitor {
-            NSEvent.removeMonitor(eventMonitor)
-        }
     }
 
     func isOpen(_ kind: Kind) -> Bool {
@@ -165,7 +146,6 @@ final class MenuGate {
         let id = UUID()
         let isFirstMenu = clients.isEmpty
         clients.append((id: id, client: client))
-        installMonitorIfNeeded()
         let session = Session(
             gate: self,
             id: id,
@@ -194,7 +174,6 @@ final class MenuGate {
         let targetWindow = clients.first(where: { $0.id == id })?.client.window()
         clients.removeAll { $0.id == id }
         if clients.isEmpty {
-            removeMonitor()
             PointerHoverSession.clearMenuDragIfNeeded(in: targetWindow)
             AppPointerShape.reevaluate(in: targetWindow)
         }
@@ -238,12 +217,16 @@ final class MenuGate {
         return !uncovered.isEmpty && uncovered.allSatisfy { $0.client.kind == .colorPicker }
     }
 
-    /// Keys the playback key owner offers the open menus before seeking,
-    /// volume, cue navigation and Command Panel navigation see them. Returns
-    /// whether a menu spent the key.
-    func routeKey(_ keyCode: UInt16, isRepeat: Bool) -> Bool {
+    /// Whether any uncovered blocking menu (excluding Color Well popovers)
+    /// currently owns non-⌘ keyboard input for this window.
+    var hasBlockingOpenMenu: Bool {
+        hasOpenUncoveredMenu && !isOnlyUncoveredMenuColorPicker
+    }
+
+    @discardableResult
+    private func dispatchMenuKey(_ keyCode: UInt16, isRepeat: Bool) -> Bool {
         for (_, client) in clients {
-            guard client.kind.receivesKeysFromRouter,
+            guard client.kind != .colorPicker,
                   !interfaceLayers.isMenuCovered(ownedBy: client.owner)
             else {
                 continue
@@ -255,41 +238,31 @@ final class MenuGate {
         return false
     }
 
-    /// Routes game controller inputs to any uncovered open menu (including
-    /// Workbench table row menus).
+    /// Routes window keyboard input to any uncovered blocking menu.
+    /// Returns `true` when an open menu consumes the key.
+    func handleKeyDown(
+        keyCode: UInt16,
+        modifierFlags: NSEvent.ModifierFlags,
+        isRepeat: Bool
+    ) -> Bool {
+        let flags = modifierFlags.intersection(.deviceIndependentFlagsMask)
+        guard hasBlockingOpenMenu,
+              !MenuInputBarrier.passesKey(
+                  isFromAnotherWindow: false,
+                  isShortcut: flags.contains(.command)
+              )
+        else {
+            return false
+        }
+        let effectiveKeyCode: UInt16 =
+            (keyCode == Self.tabKeyCode && flags.contains(.shift)) ? Self.shiftTabKeyCode : keyCode
+        _ = dispatchMenuKey(effectiveKeyCode, isRepeat: isRepeat)
+        return true
+    }
+
+    /// Routes game controller inputs to any uncovered blocking menu.
     func routeControllerKey(_ keyCode: UInt16, isRepeat: Bool) -> Bool {
-        for (_, client) in clients {
-            guard !interfaceLayers.isMenuCovered(ownedBy: client.owner) else {
-                continue
-            }
-            if client.handleKey(keyCode, isRepeat) {
-                return true
-            }
-        }
-        return false
-    }
-
-    private func installMonitorIfNeeded() {
-        guard eventMonitor == nil else {
-            return
-        }
-        eventMonitor = NSEvent.addLocalMonitorForEvents(
-            matching: [.keyDown]
-        ) { [weak self] event in
-            var routed: NSEvent? = event
-            MainActor.assumeIsolated {
-                routed = self?.routeKeyDown(event)
-            }
-            return routed
-        }
-    }
-
-    private func removeMonitor() {
-        guard let eventMonitor else {
-            return
-        }
-        NSEvent.removeMonitor(eventMonitor)
-        self.eventMonitor = nil
+        dispatchMenuKey(keyCode, isRepeat: isRepeat)
     }
 
     func routeWindowEvent(
@@ -402,69 +375,6 @@ final class MenuGate {
             current = view.superview
         }
         return false
-    }
-
-    private func routeKeyDown(_ event: NSEvent) -> NSEvent? {
-        var routed: NSEvent? = event
-        for (_, client) in clients {
-            guard let current = routed else {
-                break
-            }
-            guard !interfaceLayers.isMenuCovered(ownedBy: client.owner) else {
-                continue
-            }
-            let menuWindow = client.window() ?? current.window
-            let isFromAnotherWindow = MenuOutsidePress.isFromAnotherWindow(
-                current,
-                menuWindow: menuWindow
-            )
-            if client.kind == .colorPicker {
-                if isFromAnotherWindow
-                    || current.modifierFlags.intersection(.deviceIndependentFlagsMask).contains(.command)
-                {
-                    routed = current
-                    continue
-                }
-                let responder = menuWindow?.firstResponder
-                let hasFocusedInput = (responder as? NSTextView)?.isEditable == true
-                    || responder is NSTextField
-                if hasFocusedInput
-                    || [Self.tabKeyCode, 53, 49, 36, 76].contains(current.keyCode)
-                {
-                    routed = current
-                    continue
-                }
-                TooltipCenter.shared.dismissFromUserInteraction()
-                routed = nil
-                continue
-            }
-            let effectiveKeyCode: UInt16
-            if current.keyCode == Self.tabKeyCode,
-               current.modifierFlags
-                   .intersection(.deviceIndependentFlagsMask)
-                   .contains(.shift) {
-                effectiveKeyCode = Self.shiftTabKeyCode
-            } else {
-                effectiveKeyCode = current.keyCode
-            }
-            if !isFromAnotherWindow,
-               client.handleKey(effectiveKeyCode, current.isARepeat) {
-                TooltipCenter.shared.dismissFromUserInteraction()
-                routed = nil
-                continue
-            }
-            let passes = MenuInputBarrier.passesKey(
-                isFromAnotherWindow: isFromAnotherWindow,
-                isShortcut: current.modifierFlags
-                    .intersection(.deviceIndependentFlagsMask)
-                    .contains(.command)
-            )
-            if !passes {
-                TooltipCenter.shared.dismissFromUserInteraction()
-            }
-            routed = passes ? current : nil
-        }
-        return routed
     }
 }
 

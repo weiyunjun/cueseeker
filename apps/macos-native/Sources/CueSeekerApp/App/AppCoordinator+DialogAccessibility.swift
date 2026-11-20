@@ -393,8 +393,6 @@ extension AppCoordinator {
             return true
         }
 
-        PointerHoverScrollState.shared.noteSelectionMovedByKeyboardOrController()
-
         let isEnabled = isDialogAccessibilityTargetEnabled(nextTarget)
         workbenchAccessibility.setMainFocus(
             .dialog(id: activeDialogID, target: nextTarget),
@@ -685,7 +683,7 @@ extension AppCoordinator {
         else {
             return false
         }
-        let hasMarkedText = Self.hasMarkedTextInFocusedEditor()
+        let hasMarkedText = Self.hasMarkedTextInFocusedEditor(in: event.window)
         if !hasMarkedText {
             reconcileDialogAccessibilityFocus()
         }

@@ -831,25 +831,41 @@ Replacement and simplicity rules:
   fallback `InterfaceLayerRegistry` instances. Only Toast does not participate
   in the layer list at all.
 - `TooltipCenter` is driven by window input (`CueSeekerWindow.sendEvent`,
-  `CueSeekerWindow.performKeyEquivalent(with:)`, consumed non-focus-ring
-  `WindowKeyDownMonitor` / `MenuGate` key-down handlers, playback key-down
-  handling, `PointerHoverScrollState.noteScrolled()`, and exposed single-point
-  hover sessions) through `TooltipDelayGroupState` (timestamp-based cross-target
-  skip window and `pointerMoveGeneration` wake gating), with no private
-  `NSEvent.addLocalMonitorForEvents` monitor.
-- Every `CueSeekerWindow` (Main Window and Settings Window) routes all mouse
-  and scroll-wheel input through a single isomorphic `sendEvent(_:)` entry and
-  holds at most one active press-capture state in
-  `PointerHoverSession`/`PointerHoverPressState` (`MenuDragKind` for uncovered
-  menu items, menu scrollbars, anchor controls, description popovers, and color
-  pickers; `consumedByDismiss` when an outside click closes a menu). `MenuGate`
-  holds no mouse or wheel `NSEvent.addLocalMonitorForEvents` monitor (only a
-  temporary `.keyDown` monitor pending keyboard-routing unification), `AppDelegate`
-  carries no `.cueSeekerLeftMouseDown` broadcast monitor, and card right-clicks
-  dispatch through the unified `WorkbenchCardRightClickMonitor` after window
-  menu-gate, occlusion, and text-input adjudication. AppKit nested tracking
-  loops (`nextEvent`/`trackEvents`) and post-`sendEvent` release checks settle
-  press capture cleanly alongside `didResignActive`/`didResignKey`/`willClose`.
+  `CueSeekerWindow.performKeyEquivalent(with:)`, `PointerHoverScrollState.noteScrolled()`,
+  and exposed single-point hover sessions) through `TooltipDelayGroupState`
+  (timestamp-based cross-target skip window and `pointerMoveGeneration` wake
+  gating), with no private `NSEvent.addLocalMonitorForEvents` monitor. Only `.keyDown`
+  events that move non-`Select` accessibility focus (`Tab`/`Shift+Tab`) or
+  non-repeat bare `Esc` that strictly clears an active accessibility focus ring
+  preserve visible tooltips; all other key-down and key-equivalent inputs dismiss
+  tooltips at the window dispatch exit.
+- Every `CueSeekerWindow` (Main Window and Settings Window) routes all mouse,
+  scroll-wheel, keyboard (`.keyDown`), and key-equivalent (`performKeyEquivalent`)
+  input through a unified window entry:
+  - Press capture holds at most one active state in
+    `PointerHoverSession`/`PointerHoverPressState` (`MenuDragKind` for uncovered
+    menu items, menu scrollbars, anchor controls, description popovers, and color
+    pickers; `consumedByDismiss` when an outside click closes a menu). AppKit
+    nested tracking loops (`nextEvent`/`trackEvents`) and post-`sendEvent` release
+    checks settle press capture cleanly alongside `didResignActive`/`didResignKey`/`willClose`.
+  - Keyboard and IME arbitration on each `CueSeekerWindow` evaluates priority
+    capture first (`Settings` shortcut recording during `Shortcut Field` active
+    recording—including blocking App menu `⌘` equivalents and stopping on
+    outside mouse-down or window resign/close), then `IMECompositionEscapeGuard`
+    backed by per-window `CueSeekerFieldEditor` and `WorkbenchTextAreaNativeTextView`
+    composition tracking (deferring `hasMarkedText()` keys to TSM, shielding bare/Shift
+    `Esc` from SwiftUI `.keyboardShortcut(.cancelAction)`, blocking same-beat
+    `cancelOperation(_:)`/`onCancel` fallthrough, and swallowing single trailing
+    cancellation `Esc` events within the grace window), and then routes down the
+    window's modal stack strictly top-to-bottom (`Uncovered Blocking MenuGate
+    menu` -> `stackedDialog` -> `dialog` -> `Command Panel` -> `Playback Overlay`
+    -> `Playback Stage / Workbench Page / Settings Category`), peeling
+    accessibility focus rings before closing layers, exiting table batch
+    selection, or exiting fullscreen. `MenuGate` holds zero `.keyDown` monitors,
+    `AppDelegate` holds no global key-down monitor, `WindowKeyDownMonitor` does
+    not exist, and card right-clicks dispatch through the unified
+    `WorkbenchCardRightClickMonitor` after window menu-gate, occlusion, and
+    text-input adjudication.
 - An AppKit surface that takes `mouseMoved` from its own tracking area is
   outside `onPointerHover` and must carry the freeze answer itself, the way the
   Scrollbar does. Reaching for a new one is a reason to check this rule.
@@ -880,7 +896,7 @@ Replacement and simplicity rules:
   `WindowOcclusionRegion` bounds and `interfaceSublayer(_:)` tags. Underlying
   controls must never hardcode overlay visibility flags such as
   `!isOverlaySidebarVisible`.
-- Playback keyboard shortcuts are handled through a local AppKit key-down monitor and must not intercept keys while native text input is focused.
+- Playback keyboard shortcuts (including custom `⌘` combinations outside system/window blacklists when no editable input or active text selection owns the key) route through `CueSeekerMainWindow`'s unified `performKeyEquivalent(with:)` and `sendEvent(_:)` barrier into shared `AppCoordinator` playback/command-panel state rather than duplicating command behavior in individual views or separate local `NSEvent` monitors.
 - Playback shortcut handling should route through shared playback state instead of duplicating command behavior in individual views.
 - Playback controller support is a macOS platform-integration boundary covered
   by `docs/human/requirements/20260731-Feature-Playback DS5 Controller Support.md`

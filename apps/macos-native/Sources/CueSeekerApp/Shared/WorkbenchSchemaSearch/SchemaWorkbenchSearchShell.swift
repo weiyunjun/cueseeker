@@ -486,7 +486,6 @@ enum SchemaWorkbenchStyle {
 }
 
 struct SchemaWorkbenchSearchToolbar: View {
-    @Environment(\.interfaceLayerContext) private var layerContext
     @Environment(\.workbenchAccessibility) private var workbenchAccessibility
 
     let placeholder: String
@@ -554,11 +553,7 @@ struct SchemaWorkbenchSearchToolbar: View {
                 accessibility?.onToggleToolbarSortMenu = nil
                 accessibility?.onExitTableSelectionMode = nil
                 accessibility?.onPerformSelectionAction = nil
-            }
-        }
-        .background {
-            if isSelectionMode {
-                WindowKeyDownMonitor(handle: handleSelectionShortcut)
+                accessibility?.onPerformSelectionShortcutKeyCode = nil
             }
         }
     }
@@ -572,6 +567,15 @@ struct SchemaWorkbenchSearchToolbar: View {
             if let matched = selectionActions.first(where: { $0.id == actionID.rawValue }) {
                 triggerSelectionAction(matched)
             }
+        }
+        accessibility?.onPerformSelectionShortcutKeyCode = { keyCode, isRepeat in
+            guard let action = selectionActions.first(where: { $0.keyCode == keyCode }) else {
+                return false
+            }
+            if !isRepeat {
+                triggerSelectionAction(action)
+            }
+            return true
         }
     }
 
@@ -670,36 +674,6 @@ struct SchemaWorkbenchSearchToolbar: View {
         .padding(.leading, SchemaWorkbenchStyle.selectionSummaryLeadingPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
         .frame(height: WorkbenchControlMetrics.redesignHeight)
-    }
-
-    private func handleSelectionShortcut(_ event: NSEvent) -> Bool {
-        guard isSelectionMode,
-              !layerContext.isFrozen,
-              event.modifierFlags
-                  .intersection([.command, .control, .option, .shift])
-                  .isEmpty,
-              !AppCoordinator.isEditableTextInputFocused()
-        else {
-            return false
-        }
-        if event.keyCode == 53 {
-            guard workbenchAccessibility?.isActive != true else {
-                return false
-            }
-            if !event.isARepeat {
-                onToggleSelectionMode()
-            }
-            TooltipCenter.shared.dismissFromUserInteraction()
-            return true
-        }
-        guard let action = selectionActions.first(where: { $0.keyCode == event.keyCode }) else {
-            return false
-        }
-        if !event.isARepeat {
-            triggerSelectionAction(action)
-        }
-        TooltipCenter.shared.dismissFromUserInteraction()
-        return true
     }
 }
 
