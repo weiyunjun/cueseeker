@@ -339,8 +339,8 @@ enum WorkbenchControlMetrics {
     static let redesignAppTopbarHeight: CGFloat = 45
     /// Window controls band height: 45px — keeps native traffic light buttons centered at their original position.
     static let redesignWindowControlsBandHeight: CGFloat = 45
-    /// --height-workbench-topbar: 54px — the Workbench topbar itself.
-    static let redesignWorkbenchTopbarHeight: CGFloat = 54
+    /// --height-workbench-topbar: 45px — the Workbench topbar itself (aligned with window controls band).
+    static let redesignWorkbenchTopbarHeight: CGFloat = 45
     /// --width-app-sidebar: 240px
     static let redesignAppSidebarWidth: CGFloat = 240
     /// --width-window-default: 1000px
@@ -705,7 +705,7 @@ enum WorkbenchControlMetrics {
     /// --gap-cover-summary-to-toolbar: 24px
     static let redesignCoverSummaryToolbarGap: CGFloat = 24
     /// Shared top padding for Workbench details led by Cover Summary.
-    static let redesignCoverSummaryDetailTopPadding = redesignSpacing1
+    static let redesignCoverSummaryDetailTopPadding = redesignSpacing3
     /// Shared inline padding for Workbench pages with an explicit page title.
     static let redesignWorkbenchPageHorizontalPadding = redesignSpacing8
     /// Channel reserved past the trailing page padding for the page's vertical
@@ -725,7 +725,7 @@ enum WorkbenchControlMetrics {
     static let redesignWorkbenchMediaCardGridTrailingPadding =
         redesignWorkbenchMediaCardGridHorizontalPadding + redesignWorkbenchPageScrollbarChannel
     /// Shared top padding for Workbench pages with an explicit page title.
-    static let redesignWorkbenchPageTopPadding = redesignSpacing1
+    static let redesignWorkbenchPageTopPadding = redesignSpacing3
     /// Shared bottom padding for Workbench pages with an explicit page title.
     static let redesignWorkbenchPageBottomPadding = redesignSpacing6
 

@@ -299,6 +299,7 @@ struct AppTopbarLayout<
                     overlaySidebar
                         .frame(width: AppShellLayout.sidebarWidth)
                         .frame(maxHeight: .infinity, alignment: .topLeading)
+                        .padding(.top, AppShellLayout.topBarHeight)
                         .transition(.opacity)
                 }
             }
@@ -314,13 +315,6 @@ struct AppTopbarLayout<
             backgroundColor: WorkbenchRedesignColors.NS.appTopbarBg,
             onDoubleClickZoom: onDoubleClickZoom
         )
-        .overlay(alignment: .leading) {
-            if isDockedSidebarVisible {
-                WorkbenchRedesignColors.appSidebarBg
-                    .frame(width: AppShellLayout.sidebarWidth)
-                    .allowsHitTesting(false)
-            }
-        }
         .overlay {
             functionRegion
         }
@@ -359,7 +353,7 @@ struct AppTopbarLayout<
                 width: AppShellLayout.sidebarToggleSize,
                 height: AppShellLayout.sidebarToggleSize
             )
-            // On the window controls' centre line, not the taller bar's.
+            // On the window controls' centre line.
             .padding(.leading, sidebarToggleHandleX)
             .padding(
                 .top,
@@ -387,20 +381,9 @@ struct AppTopbarLayout<
     }
 
     private var sidebarToggleHandleX: CGFloat {
-        let collapsedX = isAppFullscreen
+        isAppFullscreen
             ? AppShellLayout.modeControlsOuterPadding
             : AppShellLayout.collapsedLeadingToggleX
-
-        guard isDockedSidebarVisible else {
-            return collapsedX
-        }
-
-        return max(
-            collapsedX,
-            AppShellLayout.sidebarWidth
-                - AppShellLayout.modeControlsOuterPadding
-                - AppShellLayout.sidebarToggleSize
-        )
     }
 }
 

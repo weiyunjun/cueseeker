@@ -107,7 +107,7 @@ enum WorkbenchRedesignColors {
         static let appSidebarBg = NSColor.dynamic(lightHex: "#F6F7F9", darkHex: "#111113")
         static let appSidebarItemSelectedBg = NSColor.controlAccentColor
         static let appSidebarItemSelectedContent = iconOnDark
-        static let appTopbarBg = NSColor.dynamic(lightHex: "#FFFFFF", darkHex: "#1C1C1F")
+        static let appTopbarBg = NSColor.dynamic(lightHex: "#F6F7F9", darkHex: "#111113")
         // Shortcut action buttons and their keycaps. Named after the surface
         // they sit on rather than the interface that uses them: the Command
         // Panel and the workbench Selection Action Overlay are both popover

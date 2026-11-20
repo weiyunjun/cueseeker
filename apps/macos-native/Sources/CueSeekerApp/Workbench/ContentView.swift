@@ -61,6 +61,7 @@ private struct ContentRootView: View {
                     if isWorkbenchDockedSidebarVisible {
                         AppSidebar()
                             .frame(width: AppShellLayout.sidebarWidth)
+                            .padding(.top, AppShellLayout.topBarHeight)
                             .opacity(hidesWorkbenchChrome ? 0 : 1)
                             .allowsHitTesting(!hidesWorkbenchChrome)
                             .accessibilityHidden(hidesWorkbenchChrome)
@@ -534,6 +535,11 @@ struct AppTopBar: View {
             }
         } trailingContent: {
             TopbarAppEntries(
+                hoverBackground: WorkbenchRedesignColors.overlaySurfaceShortcutButtonHoverBg,
+                pressedBackground: WorkbenchRedesignColors.overlaySurfaceShortcutButtonPressedBg,
+                countBackground: WorkbenchRedesignColors.overlaySurfaceKeycapBg,
+                countHoverBackground: WorkbenchRedesignColors.overlaySurfaceKeycapHoverBg,
+                countPressedBackground: WorkbenchRedesignColors.overlaySurfaceKeycapPressedBg,
                 isTaskFocused: workbenchAccessibility.isFocused(.topbarTaskButton),
                 isSettingsFocused: workbenchAccessibility.isFocused(.topbarSettingsButton)
             )
@@ -555,19 +561,6 @@ struct AppTopBar: View {
                 .background(WindowOcclusionRegionProbe(isActive: isOverlaySidebarVisible, interfaceLayers: appState.interfaceLayers))
                 .compositingGroup()
                 .shadowToken(WorkbenchRedesignColors.shadowPopover, cornerRadius: 0)
-                .overlay(alignment: .top) {
-                    TitlebarBackgroundView(
-                        backgroundColor: Color.clear,
-                        onDoubleClickZoom: { window in
-                            NotificationCenter.default.post(
-                                name: .topbarTitlebarZoomRequested,
-                                object: window
-                            )
-                            return true
-                        }
-                    )
-                    .frame(height: AppShellLayout.topBarHeight)
-                }
                 .interfaceSublayer(.overlaySidebar)
         }
     }
@@ -602,6 +595,8 @@ struct AppTopBar: View {
         WorkbenchIconButton(
             icon: .caretLeft,
             isFocused: workbenchAccessibility.isFocused(.topbarBackButton),
+            hoverBackground: WorkbenchRedesignColors.overlaySurfaceShortcutButtonHoverBg,
+            pressedBackground: WorkbenchRedesignColors.overlaySurfaceShortcutButtonPressedBg,
             isFrozen: layoutState.isVideoSizeTransitionInProgress
         ) {
             appState.performUserInitiatedAppCommand {
@@ -642,6 +637,8 @@ struct AppTopBar: View {
         WorkbenchIconButton(
             icon: .caretRight,
             isFocused: workbenchAccessibility.isFocused(.topbarForwardButton),
+            hoverBackground: WorkbenchRedesignColors.overlaySurfaceShortcutButtonHoverBg,
+            pressedBackground: WorkbenchRedesignColors.overlaySurfaceShortcutButtonPressedBg,
             isFrozen: layoutState.isVideoSizeTransitionInProgress
         ) {
             appState.performUserInitiatedAppCommand {
@@ -674,8 +671,8 @@ struct AppTopBar: View {
                     RoundedRectangle(cornerRadius: WorkbenchControlMetrics.redesignCornerRadius, style: .continuous)
                         .fill(
                             isSidebarTogglePressed
-                                ? WorkbenchRedesignColors.bgPressed
-                                : (isSidebarToggleHovered ? WorkbenchRedesignColors.bgHover : Color.clear)
+                                ? WorkbenchRedesignColors.overlaySurfaceShortcutButtonPressedBg
+                                : (isSidebarToggleHovered ? WorkbenchRedesignColors.overlaySurfaceShortcutButtonHoverBg : Color.clear)
                         )
                 )
                 .workbenchAccessibilityFocusRing(
@@ -816,9 +813,7 @@ private struct AppSidebar: View {
                 }
             }
         }
-        // The Sidebar keeps clear of the window controls, not of the topbar,
-        // so its items stay put when the topbar is taller than that band.
-        .padding(.top, WorkbenchControlMetrics.redesignWindowControlsBandHeight + WorkbenchControlMetrics.redesignAppSidebarVerticalPadding)
+        .padding(.top, WorkbenchControlMetrics.redesignAppSidebarVerticalPadding)
         .padding(.horizontal, WorkbenchControlMetrics.redesignAppSidebarHorizontalPadding)
         .padding(.bottom, WorkbenchControlMetrics.redesignAppSidebarVerticalPadding)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
