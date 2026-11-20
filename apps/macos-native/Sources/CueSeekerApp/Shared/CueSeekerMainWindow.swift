@@ -142,7 +142,9 @@ class CueSeekerWindow: NSWindow {
         )
     }
 
-    private var isCursorRectsLockedForPress = false
+    var preservesNativeIBeamDuringHoverSuppression: Bool { true }
+    var tooltipSurface: TooltipSurface { .settings }
+    private var isDispatchingSendEventMouseMove = false
 
     override func nextEvent(
         matching mask: NSEvent.EventTypeMask,
@@ -171,18 +173,66 @@ class CueSeekerWindow: NSWindow {
         }
     }
 
+    @MainActor
+    func handleRootTrackingMouseEntered(_ event: NSEvent) {
+        _ = PointerHoverScrollState.shared.notePointerMoved(
+            atScreenLocation: NSEvent.mouseLocation,
+            deferWindowEvaluation: true
+        )
+        handleUnifiedPointerMoved(atWindowPoint: event.locationInWindow)
+    }
+
+    @MainActor
+    func handleRootTrackingMouseMoved(_ event: NSEvent) {
+        guard !isDispatchingSendEventMouseMove else { return }
+        _ = PointerHoverScrollState.shared.notePointerMoved(
+            atScreenLocation: NSEvent.mouseLocation,
+            deferWindowEvaluation: true
+        )
+        handleUnifiedPointerMoved(atWindowPoint: event.locationInWindow)
+    }
+
+    @MainActor
+    func handleRootTrackingMouseExited(_ event: NSEvent) {
+        guard !PointerHoverSession.hasActivePress(in: self) else { return }
+        let serverTop = NSWindow.windowNumber(at: NSEvent.mouseLocation, belowWindowWithWindowNumber: 0)
+        if serverTop == windowNumber {
+            PointerHoverSession.evaluateWindow(self, atWindowPoint: event.locationInWindow)
+            AppPointerShape.pointerMoved(in: self, at: event.locationInWindow)
+        } else {
+            PointerHoverSession.evaluateWindowIfNeededForExit(self)
+            AppPointerShape.reset(in: self)
+        }
+        TooltipCenter.shared.dismissIfSurfaceMatches(tooltipSurface)
+    }
+
+    @MainActor
+    private func handleUnifiedPointerMoved(atWindowPoint windowPoint: CGPoint) {
+        PointerHoverSession.evaluateWindow(self, atWindowPoint: windowPoint)
+        AppPointerShape.pointerMoved(in: self, at: windowPoint)
+        if !PointerHoverScrollState.shared.isHoverSuppressed {
+            TooltipCenter.shared.notePointerMoved()
+        }
+    }
+
     override func sendEvent(_ event: NSEvent) {
         switch event.type {
-        case .scrollWheel: PointerHoverScrollState.shared.noteScrolled()
-        case .mouseMoved: PointerHoverScrollState.shared.notePointerMoved(atScreenLocation: NSEvent.mouseLocation)
+        case .scrollWheel:
+            MainActor.assumeIsolated { PointerHoverScrollState.shared.noteScrolled() }
+        case .mouseMoved:
+            _ = MainActor.assumeIsolated {
+                PointerHoverScrollState.shared.notePointerMoved(
+                    atScreenLocation: NSEvent.mouseLocation,
+                    deferWindowEvaluation: true
+                )
+            }
+        case .keyDown:
+            MainActor.assumeIsolated { TooltipCenter.shared.dismissFromUserInteraction() }
         default: break
         }
         switch event.type {
-        case .cursorUpdate:
-            if MainActor.assumeIsolated({ WorkbenchStaticTextSelectionCoordinator.shared.isDragCursorLocked(for: self) }) {
-                NSCursor.iBeam.set(); return
-            }
         case .leftMouseDown:
+            MainActor.assumeIsolated { TooltipCenter.shared.dismissFromUserInteraction() }
             beginWindowPress(for: event)
             let isOccluded = isOccludedEvent(event)
             MainActor.assumeIsolated {
@@ -198,6 +248,7 @@ class CueSeekerWindow: NSWindow {
             let disposition = MainActor.assumeIsolated { WorkbenchStaticTextSelectionCoordinator.shared.handleWindowLeftMouseUp(window: self, event: event) }
             if case .consume = disposition { finishMouseButtonReleaseIfNeeded(); return }
         case .rightMouseDown:
+            MainActor.assumeIsolated { TooltipCenter.shared.dismissFromUserInteraction() }
             beginWindowPress(for: event)
             MainActor.assumeIsolated { WorkbenchStaticTextSelectionCoordinator.shared.clearSelection() }
             onMouseDownClearAccessibility?()
@@ -212,49 +263,29 @@ class CueSeekerWindow: NSWindow {
                 hasUserFocusedTextInput = hasFocusedTextInput; refreshFocusedTextInputInsertionPoint(); return
             }
         case .otherMouseDown:
+            MainActor.assumeIsolated { TooltipCenter.shared.dismissFromUserInteraction() }
             beginWindowPress(for: event)
             MainActor.assumeIsolated { WorkbenchStaticTextSelectionCoordinator.shared.clearSelection() }
             onMouseDownClearAccessibility?()
         default: break
         }
         let hadActivePressBeforeSend = MainActor.assumeIsolated { PointerHoverSession.hasActivePress(in: self) }
-        super.sendEvent(event)
-        if event.type == .mouseMoved, !PointerHoverScrollState.shared.isHoverSuppressed { TooltipCenter.shared.notePointerMoved() }
+        if event.type == .mouseMoved {
+            isDispatchingSendEventMouseMove = true
+            super.sendEvent(event)
+            isDispatchingSendEventMouseMove = false
+            MainActor.assumeIsolated {
+                handleUnifiedPointerMoved(atWindowPoint: event.locationInWindow)
+            }
+        } else {
+            super.sendEvent(event)
+        }
         if event.isPressDragEvent { handleMouseDraggedSync(atWindowPoint: event.locationInWindow) }
         if event.type == .leftMouseUp || event.type == .rightMouseUp || event.type == .otherMouseUp
             || (hadActivePressBeforeSend && NSEvent.pressedMouseButtons == 0) { finishMouseButtonReleaseIfNeeded() }
-        if event.type == .leftMouseDragged, MainActor.assumeIsolated({ WorkbenchStaticTextSelectionCoordinator.shared.isDragCursorLocked(for: self) }) {
-            NSCursor.iBeam.set()
-        }
         if event.type == .leftMouseDown || event.type == .rightMouseDown {
             hasUserFocusedTextInput = hasFocusedTextInput
             if hasFocusedTextInput { refreshFocusedTextInputInsertionPoint() }
-        }
-    }
-
-    @MainActor func lockCursorRectsForPressIfNeeded() {
-        guard !AppPointerShape.manages(self), !isCursorRectsLockedForPress else { return }
-        isCursorRectsLockedForPress = true; disableCursorRects()
-    }
-
-    @MainActor func endPressCursorRectsLockIfNeeded() {
-        guard isCursorRectsLockedForPress else { return }
-        isCursorRectsLockedForPress = false; enableCursorRects(); resetCursorRects()
-        let point = mouseLocationOutsideOfEventStream
-        if interfaceLayers?.hasUncoveredOpenMenu == true {
-            let hit = contentView.flatMap { root in
-                root.superview?.hitTest(point) ?? root.hitTest(root.convert(point, from: nil))
-            }
-            let onColorPicker = interfaceLayers?.menuGate.isOnlyUncoveredMenuColorPicker == true
-                && !PointerHoverScrollState.shared.isHoverBlocked
-                && sequence(first: hit, next: { $0?.superview }).contains { $0 is MenuHostingView }
-            if onColorPicker {
-                AppPointerShape.resolvedViewPointerShape(in: self, atWindowPoint: point).cursor.set()
-            } else {
-                NSCursor.arrow.set()
-            }
-        } else if !PointerHoverScrollState.shared.isHoverBlocked {
-            AppPointerShape.resolvedViewPointerShape(in: self, atWindowPoint: point).cursor.set()
         }
     }
 
@@ -268,7 +299,6 @@ class CueSeekerWindow: NSWindow {
                 buttonMask: mask,
                 isMenuDrag: interfaceLayers?.menuGate.isTrackingMenuItemDrag == true
             )
-            lockCursorRectsForPressIfNeeded()
         }
     }
 
@@ -277,19 +307,7 @@ class CueSeekerWindow: NSWindow {
         MainActor.assumeIsolated {
             _ = PointerHoverScrollState.shared.notePointerMoved(atScreenLocation: NSEvent.mouseLocation)
             PointerHoverSession.handleWindowMouseDragged(in: self, at: windowPoint, buttonMask: mask)
-            if AppPointerShape.manages(self) {
-                AppPointerShape.pointerMoved(in: self, at: windowPoint)
-            } else if !PointerHoverScrollState.shared.isHoverBlocked {
-                let state = PointerHoverSession.pressState(in: self)
-                let shape: PointerShape = if state?.blocksAllHover == true || state?.isMenuDrag == true { .arrow }
-                else if WorkbenchStaticTextSelectionCoordinator.shared.activeDraggingPointerShape != nil
-                    || state?.hasEditableTextPress == true { .iBeam }
-                else if PointerHoverSession.hasActivePressedHandHover(in: self) { .grab }
-                else if let target = PointerHoverSession.pressedPointerShapeTarget(in: self) {
-                    AppPointerShape.pointerShape(for: target, atWindowPoint: windowPoint)
-                } else { .arrow }
-                shape.cursor.set()
-            }
+            AppPointerShape.pointerMoved(in: self, at: windowPoint)
         }
     }
 
@@ -489,25 +507,13 @@ final class CueSeekerMainWindow: CueSeekerWindow {
         super.toggleFullScreen(sender)
     }
 
+    override var preservesNativeIBeamDuringHoverSuppression: Bool { false }
+    override var tooltipSurface: TooltipSurface { .main }
+
     @MainActor
     override func isOccludedWorkbenchPoint(_ windowPoint: CGPoint) -> Bool {
         guard let interfaceLayers, !interfaceLayers.isCovered(.workbenchPage) else { return false }
         return interfaceLayers.isPointOccluded(windowPoint, on: .workbenchPage)
-    }
-
-    /// A real pointer movement is the one event that asks the shape to be
-    /// decided again; it is asked after dispatch, so every surface has
-    /// answered the movement first.
-    override func sendEvent(_ event: NSEvent) {
-        super.sendEvent(event)
-        if event.type == .mouseMoved {
-            MainActor.assumeIsolated {
-                if !PointerHoverScrollState.shared.isHoverSuppressed, interfaceLayers?.hasWindowOcclusionRegions == true {
-                    PointerHoverSession.syncWindowOcclusionPointerMoved(in: self, at: event.locationInWindow)
-                }
-            }
-            AppPointerShape.pointerMoved(in: self, at: event.locationInWindow)
-        }
     }
 
     /// Whether a higher layer (such as the playback page or a dialog) covers

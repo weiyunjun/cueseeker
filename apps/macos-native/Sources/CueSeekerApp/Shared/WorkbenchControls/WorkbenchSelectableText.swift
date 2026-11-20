@@ -753,7 +753,7 @@ final class WorkbenchSelectableTextNSView:
 
     override func resetCursorRects() {
         if AppPointerShape.manages(window) {
-            addCursorRect(visibleRect, cursor: AppPointerShape.rectCursor)
+            addCursorRect(visibleRect, cursor: AppPointerShape.rectCursor(for: window))
         } else if canInteract {
             updateTextLayout()
             let origin = textOrigin()
@@ -766,6 +766,14 @@ final class WorkbenchSelectableTextNSView:
             }
         } else {
             super.resetCursorRects()
+        }
+    }
+
+    override func cursorUpdate(with event: NSEvent) {
+        if AppPointerShape.manages(window) {
+            AppPointerShape.restate(in: window)
+        } else {
+            super.cursorUpdate(with: event)
         }
     }
 

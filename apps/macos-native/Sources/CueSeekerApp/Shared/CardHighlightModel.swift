@@ -75,6 +75,20 @@ final class CardHighlightModel: ObservableObject {
         }
     }
 
+    static func hasActiveHandCard(in window: NSWindow) -> Bool {
+        instances.removeAll { $0.value == nil }
+        let windowRegistry = (window as? CueSeekerWindow)?.interfaceLayers
+        return instances.contains { box in
+            guard let model = box.value else {
+                return false
+            }
+            if let windowRegistry, let modelRegistry = model.registry, modelRegistry !== windowRegistry {
+                return false
+            }
+            return model.activeHandCardHovered
+        }
+    }
+
     private(set) var selectedID: String?
     @Published private(set) var hoveredID: String?
 
@@ -101,35 +115,20 @@ final class CardHighlightModel: ObservableObject {
     private var rawHoveredShowsHand = true
     private var hoveredActionButtonCardID: String?
 
+    var activeHandCardHovered: Bool {
+        !isFrozen
+            && !isSuppressedByKeyboard
+            && !isScrolling
+            && !AppCursorVisibility.isCursorHidden
+            && hoveredID != nil
+            && rawHoveredShowsHand
+            && hoveredActionButtonCardID != hoveredID
+    }
+
     init(keepsCurrentWhenPointerLeaves: Bool = false) {
         self.keepsCurrentWhenPointerLeaves = keepsCurrentWhenPointerLeaves
         Self.instances.removeAll { $0.value == nil }
         Self.instances.append(WeakBox(self))
-    }
-
-    deinit {
-        guard let rawHoveredID else {
-            return
-        }
-        if Thread.isMainThread {
-            MainActor.assumeIsolated {
-                AppPointerShape.noteCardHover(
-                    false,
-                    id: rawHoveredID,
-                    showsHand: true,
-                    followsPointer: false
-                )
-            }
-        } else {
-            Task { @MainActor in
-                AppPointerShape.noteCardHover(
-                    false,
-                    id: rawHoveredID,
-                    showsHand: true,
-                    followsPointer: false
-                )
-            }
-        }
     }
 
     /// Whether `id` is in the `Select` state.
@@ -156,36 +155,6 @@ final class CardHighlightModel: ObservableObject {
         selectedID == id || hoveredID == id
     }
 
-    private func effectiveShowsHand(for id: String, baseShowsHand: Bool) -> Bool {
-        baseShowsHand && hoveredActionButtonCardID != id
-    }
-
-    private func syncCardPointerShape(
-        _ isHovered: Bool,
-        id: String,
-        baseShowsHand: Bool,
-        followsPointer: Bool
-    ) {
-        AppPointerShape.noteCardHover(
-            isHovered,
-            id: id,
-            showsHand: effectiveShowsHand(for: id, baseShowsHand: baseShowsHand),
-            followsPointer: followsPointer
-        )
-    }
-
-    private func unregisterRawHoverFromPointerShapeIfNeeded(excluding nextID: String? = nil) {
-        guard let previousID = rawHoveredID, previousID != nextID else {
-            return
-        }
-        AppPointerShape.noteCardHover(
-            false,
-            id: previousID,
-            showsHand: true,
-            followsPointer: false
-        )
-    }
-
     /// Updates the `Select` state (`selectedID`) from the interface's default
     /// selection or keyboard / controller navigation.
     func setSelected(_ id: String?) {
@@ -209,14 +178,6 @@ final class CardHighlightModel: ObservableObject {
     /// Resets both `Select` and `Hover` when switching between sub-interfaces
     /// hosted by the same view.
     func reset() {
-        if let rawHoveredID {
-            AppPointerShape.noteCardHover(
-                false,
-                id: rawHoveredID,
-                showsHand: rawHoveredShowsHand,
-                followsPointer: false
-            )
-        }
         if selectedID != nil && hoveredID == nil {
             objectWillChange.send()
         }
@@ -227,66 +188,30 @@ final class CardHighlightModel: ObservableObject {
     }
 
     /// Freezes or unfreezes `Hover` updates when a menu or covering layer opens
-    /// or closes. While frozen, raw hover changes from tracking areas continue
-    /// to be recorded so unfreezing immediately reflects the current pointer
-    /// position without waiting for another mouse move.
+    /// or closes.
     func setFrozen(_ isFrozen: Bool) {
         guard self.isFrozen != isFrozen else {
             return
         }
         self.isFrozen = isFrozen
-        if isFrozen {
-            if let rawHoveredID {
-                syncCardPointerShape(
-                    false,
-                    id: rawHoveredID,
-                    baseShowsHand: rawHoveredShowsHand,
-                    followsPointer: false
-                )
-            }
-        } else {
-            let canFollowPointer = !PointerHoverScrollState.shared.isHoverBlocked
-            if let rawHoveredID, !isSuppressedByKeyboard {
-                syncCardPointerShape(
-                    true,
-                    id: rawHoveredID,
-                    baseShowsHand: rawHoveredShowsHand,
-                    followsPointer: canFollowPointer
-                )
-            }
-            if !isScrolling, !isSuppressedByKeyboard {
-                syncHoveredID()
-            }
+        if !isFrozen, !isScrolling, !isSuppressedByKeyboard {
+            syncHoveredID()
         }
     }
 
     /// From a card's hover callback.
     func noteHover(_ isHovered: Bool, id: String, showsHand: Bool = true) {
         if isHovered {
-            unregisterRawHoverFromPointerShapeIfNeeded(excluding: id)
             rawHoveredID = id
             rawHoveredShowsHand = showsHand
+            if hoveredActionButtonCardID != id {
+                hoveredActionButtonCardID = nil
+            }
         } else if rawHoveredID == id {
             rawHoveredID = nil
             if hoveredActionButtonCardID == id {
                 hoveredActionButtonCardID = nil
             }
-        }
-        let followsPointer = !isFrozen && !PointerHoverScrollState.shared.isHoverBlocked
-        if !isFrozen, !isSuppressedByKeyboard {
-            syncCardPointerShape(
-                isHovered,
-                id: id,
-                baseShowsHand: showsHand,
-                followsPointer: followsPointer
-            )
-        } else if !isHovered {
-            AppPointerShape.noteCardHover(
-                false,
-                id: id,
-                showsHand: true,
-                followsPointer: false
-            )
         }
         guard !isFrozen, !isScrolling, !isSuppressedByKeyboard else {
             return
@@ -297,33 +222,33 @@ final class CardHighlightModel: ObservableObject {
     /// From a card's internal action button (`...`) hover callback. Keeps the
     /// card hovered while switching the pointer from `Grab` to `Arrow`.
     func noteActionButtonHover(_ isHovered: Bool, id: String) {
+        let previous = hoveredActionButtonCardID
         if isHovered {
             hoveredActionButtonCardID = id
         } else if hoveredActionButtonCardID == id {
             hoveredActionButtonCardID = nil
         }
-        guard rawHoveredID == id, !isFrozen, !isSuppressedByKeyboard else {
+        guard previous != hoveredActionButtonCardID,
+              rawHoveredID == id,
+              !isFrozen,
+              !isSuppressedByKeyboard,
+              !isScrolling
+        else {
             return
         }
-        let followsPointer = !isScrolling && !AppCursorVisibility.isCursorHidden
-        syncCardPointerShape(
-            true,
-            id: id,
-            baseShowsHand: rawHoveredShowsHand,
-            followsPointer: followsPointer
-        )
+        AppPointerShape.reevaluate()
     }
 
     /// From a right-click or left-click on a card. Updates `Hover` immediately
     /// to the pressed card without altering `Select` (`selectedID`).
     func notePress(id: String) {
-        unregisterRawHoverFromPointerShapeIfNeeded(excluding: id)
         rawHoveredID = id
+        rawHoveredShowsHand = true
+        hoveredActionButtonCardID = nil
         hoveredID = AppCursorVisibility.isCursorHidden ? nil : id
     }
 
     func clearHoverOnDisappear() {
-        unregisterRawHoverFromPointerShapeIfNeeded()
         rawHoveredID = nil
         hoveredActionButtonCardID = nil
         if hoveredID != nil {
@@ -332,33 +257,11 @@ final class CardHighlightModel: ObservableObject {
     }
 
     private func noteSelectionMovedByKeyboardOrController(clearsFrozenHover: Bool = false) {
-        if clearsFrozenHover {
-            if let rawHoveredID {
-                syncCardPointerShape(
-                    false,
-                    id: rawHoveredID,
-                    baseShowsHand: rawHoveredShowsHand,
-                    followsPointer: false
-                )
-            }
-            rawHoveredID = nil
-            hoveredActionButtonCardID = nil
-            if hoveredID != nil {
-                hoveredID = nil
-            }
+        guard clearsFrozenHover || !isFrozen else {
             return
         }
-        guard !isFrozen else {
-            return
-        }
-        if let rawHoveredID {
-            syncCardPointerShape(
-                false,
-                id: rawHoveredID,
-                baseShowsHand: rawHoveredShowsHand,
-                followsPointer: !AppCursorVisibility.isCursorHidden
-            )
-        }
+        rawHoveredID = nil
+        hoveredActionButtonCardID = nil
         if hoveredID != nil {
             hoveredID = nil
         }
@@ -373,14 +276,6 @@ final class CardHighlightModel: ObservableObject {
         }
         guard !isFrozen, !isScrolling, !isSuppressedByKeyboard else {
             return
-        }
-        if let rawHoveredID {
-            syncCardPointerShape(
-                true,
-                id: rawHoveredID,
-                baseShowsHand: rawHoveredShowsHand,
-                followsPointer: true
-            )
         }
         syncHoveredID()
     }

@@ -875,7 +875,15 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
     }
 
     override func resetCursorRects() {
-        addCursorRect(visibleRect, cursor: AppPointerShape.rectCursor)
+        addCursorRect(visibleRect, cursor: AppPointerShape.rectCursor(for: window))
+    }
+
+    override func cursorUpdate(with event: NSEvent) {
+        if AppPointerShape.manages(window) {
+            AppPointerShape.restate(in: window)
+        } else {
+            super.cursorUpdate(with: event)
+        }
     }
 
     /// The reel's answer to the pointer, asked by `AppPointerShape` when the

@@ -53,14 +53,13 @@ struct SettingsView: View {
     @EnvironmentObject private var localization: AppLocalizationStore
     @EnvironmentObject private var workbenchAccessibility: WorkbenchAccessibilityCoordinator
     @Environment(\.interfaceLayers) private var environmentInterfaceLayers
-    @StateObject private var ownedInterfaceLayers = InterfaceLayerRegistry()
 
     private var selectedCategory: SettingsCategory {
         settingsStore.selectedSettingsCategory
     }
 
     private var activeInterfaceLayers: InterfaceLayerRegistry {
-        environmentInterfaceLayers ?? ownedInterfaceLayers
+        environmentInterfaceLayers ?? appState.settingsInterfaceLayers
     }
 
     var body: some View {

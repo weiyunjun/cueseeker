@@ -37,10 +37,9 @@ struct SettingsSubtitleCategory: View {
     // Observed so the copy below is re-read when the language changes.
     @EnvironmentObject private var localization: AppLocalizationStore
     @EnvironmentObject private var settingsStore: SettingsStore
-    @Environment(\.interfaceLayers) private var environmentInterfaceLayers
+    @Environment(\.interfaceLayers) private var interfaceLayers
     @Environment(\.interfaceLayerContext) private var layerContext
     @Environment(\.workbenchAccessibility) private var workbenchAccessibility
-    @StateObject private var fallbackInterfaceLayers = InterfaceLayerRegistry()
 
     @State private var activeFontMenu: SettingsSubtitleFontMenuState?
     @StateObject private var fontHighlight = MenuHighlightModel()
@@ -53,10 +52,6 @@ struct SettingsSubtitleCategory: View {
     @State private var activeColorMenu: SettingsSubtitleColorPopoverState?
     @State private var anchorFrames: [String: CGRect] = [:]
     @State private var availableFonts: [SettingsSubtitleFontOption] = []
-
-    private var activeInterfaceLayers: InterfaceLayerRegistry {
-        environmentInterfaceLayers ?? fallbackInterfaceLayers
-    }
 
     private var isFontMenuOpen: Bool {
         activeFontMenu != nil
@@ -280,7 +275,7 @@ struct SettingsSubtitleCategory: View {
                     let menuFrame = activeFontMenu.menuFrame
 
                     MenuGateClientView(
-                        gate: activeInterfaceLayers.menuGate,
+                        gate: interfaceLayers?.menuGate,
                         owner: layerContext.layer,
                         kind: .excerptDestinationMenu,
                         menuFrame: menuFrame,
@@ -330,7 +325,7 @@ struct SettingsSubtitleCategory: View {
                     let fieldID = activeColorMenu.fieldID
 
                     MenuGateClientView(
-                        gate: activeInterfaceLayers.menuGate,
+                        gate: interfaceLayers?.menuGate,
                         owner: layerContext.layer,
                         kind: .colorPicker,
                         menuFrame: menuFrame,

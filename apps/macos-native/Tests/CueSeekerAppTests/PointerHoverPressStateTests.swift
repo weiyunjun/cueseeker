@@ -1,9 +1,10 @@
+import AppKit
 import CoreGraphics
 import Foundation
 import Testing
 @testable import CueSeekerApp
 
-@Suite
+@Suite(.serialized)
 struct PointerHoverPressStateTests {
     private final class SessionToken {}
     private enum TestSubmenu: Hashable { case first }
@@ -72,14 +73,139 @@ struct PointerHoverPressStateTests {
     }
 
     @Test
-    func pointerShapeModelOverridesHandCardsDuringTextDragOrMoreButtonPress() {
-        var model = PointerShapeModel()
-        _ = model.cardHover(true, id: "card-1", showsHand: true, followsPointer: true)
+    func pointerShapeModelDerivesFromSinglePointSuppressionMenuAndTextDrag() {
+        var mainModel = PointerShapeModel()
+        #expect(mainModel.evaluate(surfaceShape: .grab, isMenuOpen: false) == .grab)
+        #expect(mainModel.evaluate(surfaceShape: .iBeam, isMenuOpen: false) == .iBeam)
 
-        #expect(model.pointerMoved(over: .arrow, isMenuOpen: false) == .grab)
-        #expect(model.pointerMoved(over: .iBeam, isMenuOpen: false, overridesHandCards: true) == .iBeam)
-        #expect(model.pointerMoved(over: .arrow, isMenuOpen: false, overridesHandCards: true) == .arrow)
-        #expect(model.pointerMoved(over: .arrow, isMenuOpen: false, overridesHandCards: false) == .grab)
+        // Hover suppression in the main window collapses both grab and I-beam to arrow.
+        #expect(mainModel.evaluate(
+            surfaceShape: .grab,
+            isMenuOpen: false,
+            isHoverSuppressed: true,
+            preservesNativeIBeamDuringSuppression: false
+        ) == .arrow)
+        #expect(mainModel.evaluate(
+            surfaceShape: .iBeam,
+            isMenuOpen: false,
+            isHoverSuppressed: true,
+            preservesNativeIBeamDuringSuppression: false
+        ) == .arrow)
+
+        // Open menus force arrow unless a modal-menu text target opts in.
+        #expect(mainModel.evaluate(surfaceShape: .iBeam, isMenuOpen: true, allowsMenuModalIBeam: false) == .arrow)
+        #expect(mainModel.evaluate(surfaceShape: .grab, isMenuOpen: true, allowsMenuModalIBeam: true) == .arrow)
+        #expect(mainModel.evaluate(surfaceShape: .iBeam, isMenuOpen: true, allowsMenuModalIBeam: true) == .iBeam)
+
+        // Active text drag always preserves I-beam regardless of menu/suppression state.
+        #expect(mainModel.evaluate(
+            surfaceShape: .arrow,
+            isMenuOpen: true,
+            isHoverSuppressed: true,
+            hasActiveTextDrag: true
+        ) == .iBeam)
+
+        // Independent Settings window preserves native I-beam during hover suppression,
+        // while still suppressing pointing-hand grab shapes.
+        var settingsModel = PointerShapeModel()
+        #expect(settingsModel.evaluate(
+            surfaceShape: .iBeam,
+            isMenuOpen: false,
+            isHoverSuppressed: true,
+            preservesNativeIBeamDuringSuppression: true
+        ) == .iBeam)
+        #expect(settingsModel.evaluate(
+            surfaceShape: .grab,
+            isMenuOpen: false,
+            isHoverSuppressed: true,
+            preservesNativeIBeamDuringSuppression: true
+        ) == .arrow)
+    }
+
+    @Test
+    func pointerDisplacementGateRejectsStationaryReflowMovesAndWakesOnPhysicalThreshold() {
+        let origin = CGPoint(x: 240, y: 320)
+        #expect(!PointerDisplacementGate.hasMovedAtLeastWakeThreshold(from: origin, to: origin))
+        #expect(!PointerDisplacementGate.hasMovedAtLeastWakeThreshold(from: origin, to: CGPoint(x: 240.3, y: 320.3)))
+        #expect(PointerDisplacementGate.hasMovedAtLeastWakeThreshold(from: origin, to: CGPoint(x: 240.5, y: 320)))
+        #expect(PointerDisplacementGate.hasMovedAtLeastWakeThreshold(from: origin, to: CGPoint(x: 240.4, y: 320.4)))
+    }
+
+    @Test
+    @MainActor
+    func scrollStateKeepsScrollLockOnZeroDeltaAndBreaksOnPhysicalDisplacement() {
+        PointerHoverScrollState.shared.clearSuppressionForOverlayClose(recalculate: false)
+        defer {
+            PointerHoverScrollState.shared.clearSuppressionForOverlayClose(recalculate: false)
+        }
+        let scrollOrigin = NSEvent.mouseLocation
+        PointerHoverScrollState.shared.noteScrolled()
+        #expect(PointerHoverScrollState.shared.isScrolling)
+
+        // Zero-delta / sub-threshold scroll reflow keeps scroll debounce active.
+        _ = PointerHoverScrollState.shared.notePointerMoved(
+            atScreenLocation: CGPoint(x: scrollOrigin.x + 0.1, y: scrollOrigin.y),
+            deferWindowEvaluation: true
+        )
+        #expect(PointerHoverScrollState.shared.isScrolling)
+
+        // Physical displacement >= 0.5pt breaks the scroll lock immediately.
+        let woke = PointerHoverScrollState.shared.notePointerMoved(
+            atScreenLocation: CGPoint(x: scrollOrigin.x + 1.0, y: scrollOrigin.y),
+            deferWindowEvaluation: true
+        )
+        #expect(woke)
+        #expect(!PointerHoverScrollState.shared.isScrolling)
+    }
+
+    @Test
+    func tooltipDelayGroupStateManagesSkipWindowAndInteractionSuppression() {
+        var group = TooltipDelayGroupState()
+        let idA = UUID()
+        let idB = UUID()
+        let rectA = CGRect(x: 10, y: 10, width: 30, height: 20)
+        let rectB = CGRect(x: 50, y: 10, width: 30, height: 20)
+        let targetA = TooltipHoveredTarget(
+            item: TooltipActiveItem(
+                targetID: idA,
+                surface: .main,
+                scenarioID: "a",
+                anchorRect: rectA,
+                content: .standard(label: "A", shortcut: .none, wrapsText: false)
+            ),
+            hoverDelay: 0.5
+        )
+        let targetB = TooltipHoveredTarget(
+            item: TooltipActiveItem(
+                targetID: idB,
+                surface: .main,
+                scenarioID: "b",
+                anchorRect: rectB,
+                content: .standard(label: "B", shortcut: .none, wrapsText: false)
+            ),
+            hoverDelay: 0.5
+        )
+
+        #expect(group.hoverBegan(targetA, isBlocked: false, isSuppressed: false) == .scheduleShow(targetA))
+        group.completeScheduledShow(for: idA, isBlocked: false, isSuppressed: false)
+        #expect(group.activeItem?.targetID == idA)
+        #expect(group.isInstantPhase)
+
+        // Leaving target A with skip window enabled enters skip-window cooldown without clearing instant phase.
+        #expect(group.hoverEnded(targetID: idA, allowSkipWindow: true) == .startSkipWindowTimeout)
+        #expect(group.activeItem == nil)
+        #expect(group.isInstantPhase)
+
+        // Entering target B while instant phase is active displays immediately.
+        #expect(group.hoverBegan(targetB, isBlocked: false, isSuppressed: false) == .cancelAllTasks)
+        #expect(group.activeItem?.targetID == idB)
+
+        // Immediate dismissal suppresses target B until pointerMoveGeneration advances.
+        #expect(group.hideImmediately(moveGenerationCheckpoint: 4) == .cancelAllTasks)
+        #expect(group.activeItem == nil)
+        #expect(!group.isInstantPhase)
+        #expect(group.pointerMoved(currentMoveGeneration: 4, isBlocked: false, isSuppressed: false, hasPendingHoverTask: false) == .none)
+        #expect(group.pointerMoved(currentMoveGeneration: 5, isBlocked: false, isSuppressed: false, hasPendingHoverTask: false) == .scheduleShow(targetB))
     }
 
     @Test

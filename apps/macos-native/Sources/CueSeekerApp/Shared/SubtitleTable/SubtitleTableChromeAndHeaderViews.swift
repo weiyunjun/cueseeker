@@ -290,12 +290,12 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
     }
 
     override func resetCursorRects() {
-        addCursorRect(visibleRect, cursor: AppPointerShape.rectCursor)
+        addCursorRect(visibleRect, cursor: AppPointerShape.rectCursor(for: window))
     }
 
     override func cursorUpdate(with event: NSEvent) {
         if AppPointerShape.manages(window) {
-            AppPointerShape.restate()
+            AppPointerShape.restate(in: window)
         } else {
             super.cursorUpdate(with: event)
         }
@@ -868,7 +868,15 @@ final class SubtitleVirtualTableDocumentView: NSView, PointerShapeProviding {
     }
 
     override func resetCursorRects() {
-        addCursorRect(visibleRect, cursor: AppPointerShape.rectCursor)
+        addCursorRect(visibleRect, cursor: AppPointerShape.rectCursor(for: window))
+    }
+
+    override func cursorUpdate(with event: NSEvent) {
+        if AppPointerShape.manages(window) {
+            AppPointerShape.restate(in: window)
+        } else {
+            super.cursorUpdate(with: event)
+        }
     }
 
     func pointerShape(atWindowPoint point: CGPoint) -> PointerShape {

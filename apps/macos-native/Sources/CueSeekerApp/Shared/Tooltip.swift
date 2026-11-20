@@ -114,37 +114,216 @@ enum TooltipGeometry {
     }
 }
 
+struct TooltipHoveredTarget: Equatable {
+    var item: TooltipActiveItem
+    var hoverDelay: TimeInterval
+    var targetID: UUID { item.targetID }
+}
+
+/// Pure delay-group state machine aligned with `FloatingDelayGroup`: manages
+/// initial hover delay, cross-target instant-phase skip window (`isInstantPhase`),
+/// and interaction-driven suppression/reset without event monitors.
+struct TooltipDelayGroupState: Equatable {
+    enum Effect: Equatable {
+        case none
+        case cancelHoverTask
+        case cancelAllTasks
+        case scheduleShow(TooltipHoveredTarget)
+        case startSkipWindowTimeout
+    }
+
+    private(set) var activeItem: TooltipActiveItem?
+    private(set) var hoveredTarget: TooltipHoveredTarget?
+    private(set) var suppressedTargetID: UUID?
+    private(set) var suppressedAtMoveGeneration: UInt64?
+    private(set) var isInstantPhase = false
+
+    mutating func hoverBegan(
+        _ target: TooltipHoveredTarget,
+        isBlocked: Bool,
+        isSuppressed: Bool
+    ) -> Effect {
+        guard !target.item.content.isEmpty,
+              target.item.anchorRect.width > 0,
+              target.item.anchorRect.height > 0
+        else {
+            return hoverEnded(targetID: target.targetID, allowSkipWindow: false)
+        }
+        if isBlocked || isSuppressed {
+            if hoveredTarget?.targetID != target.targetID {
+                return dismiss()
+            }
+            isInstantPhase = false
+            return .cancelAllTasks
+        }
+        if hoveredTarget?.targetID == target.targetID {
+            hoveredTarget = target
+            if activeItem?.targetID == target.targetID {
+                activeItem = target.item
+            }
+            return .none
+        }
+
+        if suppressedTargetID != target.targetID {
+            suppressedTargetID = nil
+            suppressedAtMoveGeneration = nil
+        }
+        hoveredTarget = target
+
+        guard suppressedTargetID != target.targetID else {
+            activeItem = nil
+            isInstantPhase = false
+            return .cancelAllTasks
+        }
+        if activeItem != nil || isInstantPhase {
+            activeItem = target.item
+            isInstantPhase = true
+            return .cancelAllTasks
+        }
+        activeItem = nil
+        return .scheduleShow(target)
+    }
+
+    mutating func updateAnchor(
+        targetID: UUID,
+        anchorRect: CGRect,
+        content: TooltipContent? = nil
+    ) -> Effect {
+        guard var current = hoveredTarget, current.targetID == targetID else {
+            return .none
+        }
+        let nextContent = content ?? current.item.content
+        guard !nextContent.isEmpty, anchorRect.width > 0, anchorRect.height > 0 else {
+            return hoverEnded(targetID: targetID, allowSkipWindow: false)
+        }
+        current.item.anchorRect = anchorRect
+        current.item.content = nextContent
+        hoveredTarget = current
+        if activeItem?.targetID == targetID {
+            activeItem = current.item
+        }
+        return .none
+    }
+
+    mutating func hoverEnded(targetID: UUID, allowSkipWindow: Bool) -> Effect {
+        if suppressedTargetID == targetID {
+            suppressedTargetID = nil
+            suppressedAtMoveGeneration = nil
+        }
+        var didClearHovered = false
+        if hoveredTarget?.targetID == targetID {
+            hoveredTarget = nil
+            didClearHovered = true
+        }
+        if activeItem?.targetID == targetID {
+            activeItem = nil
+            if allowSkipWindow {
+                isInstantPhase = true
+                return .startSkipWindowTimeout
+            }
+            isInstantPhase = false
+            return .cancelAllTasks
+        }
+        if !allowSkipWindow && hoveredTarget == nil && activeItem == nil {
+            isInstantPhase = false
+            return .cancelAllTasks
+        }
+        return didClearHovered ? .cancelHoverTask : .none
+    }
+
+    mutating func hideImmediately(moveGenerationCheckpoint: UInt64) -> Effect {
+        isInstantPhase = false
+        activeItem = nil
+        if let currentTargetID = hoveredTarget?.targetID {
+            suppressedTargetID = currentTargetID
+            suppressedAtMoveGeneration = moveGenerationCheckpoint
+        } else {
+            suppressedAtMoveGeneration = nil
+        }
+        return .cancelAllTasks
+    }
+
+    mutating func pointerMoved(
+        currentMoveGeneration: UInt64,
+        isBlocked: Bool,
+        isSuppressed: Bool,
+        hasPendingHoverTask: Bool
+    ) -> Effect {
+        guard !isBlocked, !isSuppressed,
+              let target = hoveredTarget,
+              suppressedTargetID == target.targetID
+        else {
+            return .none
+        }
+        if let suppressedAtMoveGeneration,
+           currentMoveGeneration == suppressedAtMoveGeneration
+        {
+            return .none
+        }
+        suppressedTargetID = nil
+        suppressedAtMoveGeneration = nil
+        if activeItem == nil && !hasPendingHoverTask {
+            return .scheduleShow(target)
+        }
+        return .none
+    }
+
+    mutating func completeScheduledShow(
+        for targetID: UUID,
+        isBlocked: Bool,
+        isSuppressed: Bool
+    ) {
+        guard !isBlocked,
+              !isSuppressed,
+              let current = hoveredTarget,
+              current.targetID == targetID,
+              suppressedTargetID != targetID
+        else {
+            return
+        }
+        activeItem = current.item
+        isInstantPhase = true
+    }
+
+    mutating func completeSkipWindowTimeout() {
+        guard activeItem == nil else {
+            return
+        }
+        isInstantPhase = false
+    }
+
+    mutating func dismiss() -> Effect {
+        isInstantPhase = false
+        hoveredTarget = nil
+        suppressedTargetID = nil
+        suppressedAtMoveGeneration = nil
+        activeItem = nil
+        return .cancelAllTasks
+    }
+}
+
 @MainActor
 final class TooltipCenter: ObservableObject {
-    static let shared = TooltipCenter(installEventMonitors: true)
+    static let shared = TooltipCenter()
     nonisolated static let defaultHoverDelay: TimeInterval =
         WorkbenchControlMetrics.redesignTooltipHoverDelay
     nonisolated static let defaultSkipWindowDelay: TimeInterval =
         WorkbenchControlMetrics.redesignTooltipSkipWindowDelay
 
-    struct HoveredTarget: Equatable {
-        var item: TooltipActiveItem
-        var hoverDelay: TimeInterval
-        var targetID: UUID { item.targetID }
-    }
+    typealias HoveredTarget = TooltipHoveredTarget
 
     @Published private(set) var activeItem: TooltipActiveItem?
-    private(set) var hoveredTarget: HoveredTarget?
-    private(set) var suppressedTargetID: UUID?
-    private var suppressedAtMoveGeneration: UInt64?
-    private(set) var lastHoverDismissedAt: Date?
+    private var state = TooltipDelayGroupState()
+    var hoveredTarget: HoveredTarget? { state.hoveredTarget }
+    var suppressedTargetID: UUID? { state.suppressedTargetID }
+    var isInstantPhase: Bool { state.isInstantPhase }
     private var hoverTask: Task<Void, Never>?
-    private var localEventMonitor: Any?
-    private var notificationObservers: [NSObjectProtocol] = []
+    private var skipWindowTask: Task<Void, Never>?
 
-    init(installEventMonitors: Bool = false) {
-        if installEventMonitors {
-            setUpEventMonitors()
-        }
-    }
+    init() {}
 
     private var isBlocked: Bool {
-        NSEvent.pressedMouseButtons != 0
+        PointerHoverSession.hasActivePress()
             || WorkbenchStaticTextSelectionCoordinator.shared.isDraggingSelection
             || SubtitleTableActiveTextDragState.isDraggingSelection
     }
@@ -183,12 +362,6 @@ final class TooltipCenter: ObservableObject {
         )
     }
 
-    private func isWithinSkipWindow(at date: Date) -> Bool {
-        guard let lastHoverDismissedAt else { return false }
-        let elapsed = date.timeIntervalSince(lastHoverDismissedAt)
-        return elapsed >= 0 && elapsed <= Self.defaultSkipWindowDelay
-    }
-
     func hoverBegan(
         targetID: UUID,
         surface: TooltipSurface = .main,
@@ -198,107 +371,39 @@ final class TooltipCenter: ObservableObject {
         hoverDelay: TimeInterval = TooltipCenter.defaultHoverDelay,
         isPlayerChrome: Bool = false
     ) {
-        guard !content.isEmpty, anchorRect.width > 0, anchorRect.height > 0 else {
-            hoverEnded(targetID: targetID)
-            return
-        }
-        if isBlocked || isSuppressed {
-            if hoveredTarget?.targetID != targetID {
-                dismiss()
-            } else {
-                lastHoverDismissedAt = nil
-            }
-            return
-        }
-
         let item = TooltipActiveItem(
             targetID: targetID, surface: surface, scenarioID: scenarioID,
             anchorRect: anchorRect, content: content, isPlayerChrome: isPlayerChrome
         )
         let target = HoveredTarget(item: item, hoverDelay: hoverDelay)
-        if hoveredTarget?.targetID == targetID {
-            hoveredTarget = target
-            if activeItem?.targetID == targetID { activeItem = item }
-            return
-        }
-
-        hoverTask?.cancel()
-        hoverTask = nil
-        if suppressedTargetID != targetID {
-            suppressedTargetID = nil
-            suppressedAtMoveGeneration = nil
-        }
-        hoveredTarget = target
-
-        let shouldSkipDelay = activeItem != nil || isWithinSkipWindow(at: Date())
-        lastHoverDismissedAt = nil
-        guard suppressedTargetID != targetID else {
-            if activeItem != nil { activeItem = nil }
-            return
-        }
-        if shouldSkipDelay {
-            activeItem = item
-        } else {
-            if activeItem != nil { activeItem = nil }
-            scheduleShow(for: target)
-        }
+        let effect = state.hoverBegan(target, isBlocked: isBlocked, isSuppressed: isSuppressed)
+        apply(effect)
     }
 
     func updateAnchor(targetID: UUID, anchorRect: CGRect, content: TooltipContent? = nil) {
-        guard var current = hoveredTarget, current.targetID == targetID else { return }
-        let nextContent = content ?? current.item.content
-        guard !nextContent.isEmpty, anchorRect.width > 0, anchorRect.height > 0 else {
-            hoverEnded(targetID: targetID)
-            return
-        }
-        current.item.anchorRect = anchorRect
-        current.item.content = nextContent
-        hoveredTarget = current
-        if activeItem?.targetID == targetID { activeItem = current.item }
+        let effect = state.updateAnchor(targetID: targetID, anchorRect: anchorRect, content: content)
+        apply(effect)
     }
 
     func hoverEnded(targetID: UUID, allowSkipWindow: Bool = true) {
-        if suppressedTargetID == targetID {
-            suppressedTargetID = nil
-            suppressedAtMoveGeneration = nil
-        }
-        if hoveredTarget?.targetID == targetID {
-            hoverTask?.cancel()
-            hoverTask = nil
-            hoveredTarget = nil
-        }
-        if activeItem?.targetID == targetID {
-            activeItem = nil
-            lastHoverDismissedAt = allowSkipWindow ? Date() : nil
-        }
+        let effect = state.hoverEnded(targetID: targetID, allowSkipWindow: allowSkipWindow)
+        apply(effect)
     }
 
     func hideImmediately() {
-        hoverTask?.cancel()
-        hoverTask = nil
-        lastHoverDismissedAt = nil
-        if let currentTargetID = hoveredTarget?.targetID {
-            suppressedTargetID = currentTargetID
-            suppressedAtMoveGeneration = PointerHoverScrollState.shared.capturePointerMoveCheckpoint()
-        } else {
-            suppressedAtMoveGeneration = nil
-        }
-        if activeItem != nil { activeItem = nil }
+        let checkpoint = PointerHoverScrollState.shared.capturePointerMoveCheckpoint()
+        let effect = state.hideImmediately(moveGenerationCheckpoint: checkpoint)
+        apply(effect)
     }
 
     func notePointerMoved() {
-        guard !isBlocked, !isSuppressed,
-              let target = hoveredTarget, suppressedTargetID == target.targetID
-        else { return }
-        if let suppressedAtMoveGeneration,
-           PointerHoverScrollState.shared.pointerMoveGeneration == suppressedAtMoveGeneration
-        { return }
-        suppressedTargetID = nil
-        suppressedAtMoveGeneration = nil
-        lastHoverDismissedAt = nil
-        if activeItem == nil, hoverTask == nil {
-            scheduleShow(for: target)
-        }
+        let effect = state.pointerMoved(
+            currentMoveGeneration: PointerHoverScrollState.shared.pointerMoveGeneration,
+            isBlocked: isBlocked,
+            isSuppressed: isSuppressed,
+            hasPendingHoverTask: hoverTask != nil
+        )
+        apply(effect)
     }
 
     func dismissFromUserInteraction() {
@@ -306,13 +411,45 @@ final class TooltipCenter: ObservableObject {
     }
 
     func dismiss() {
-        hoverTask?.cancel()
-        hoverTask = nil
-        hoveredTarget = nil
-        suppressedTargetID = nil
-        suppressedAtMoveGeneration = nil
-        lastHoverDismissedAt = nil
-        if activeItem != nil { activeItem = nil }
+        let effect = state.dismiss()
+        apply(effect)
+    }
+
+    func dismissIfSurfaceMatches(_ surface: TooltipSurface) {
+        guard state.hoveredTarget?.item.surface == surface
+            || state.activeItem?.surface == surface
+        else {
+            return
+        }
+        dismiss()
+    }
+
+    private func apply(_ effect: TooltipDelayGroupState.Effect) {
+        switch effect {
+        case .none:
+            break
+        case .cancelHoverTask:
+            hoverTask?.cancel()
+            hoverTask = nil
+        case .cancelAllTasks:
+            hoverTask?.cancel()
+            hoverTask = nil
+            skipWindowTask?.cancel()
+            skipWindowTask = nil
+        case .scheduleShow(let target):
+            hoverTask?.cancel()
+            hoverTask = nil
+            skipWindowTask?.cancel()
+            skipWindowTask = nil
+            scheduleShow(for: target)
+        case .startSkipWindowTimeout:
+            hoverTask?.cancel()
+            hoverTask = nil
+            scheduleSkipWindowTimeout()
+        }
+        if activeItem != state.activeItem {
+            activeItem = state.activeItem
+        }
     }
 
     private func scheduleShow(for target: HoveredTarget) {
@@ -322,44 +459,30 @@ final class TooltipCenter: ObservableObject {
             if delayNanoseconds > 0 {
                 try? await Task.sleep(nanoseconds: delayNanoseconds)
             }
-            guard !Task.isCancelled else { return }
-            guard let self,
-                  !self.isBlocked,
-                  !self.isSuppressed,
-                  let current = self.hoveredTarget,
-                  current.targetID == targetID,
-                  self.suppressedTargetID != targetID
-            else { return }
-            self.activeItem = current.item
+            guard !Task.isCancelled, let self else { return }
+            self.hoverTask = nil
+            self.state.completeScheduledShow(
+                for: targetID,
+                isBlocked: self.isBlocked,
+                isSuppressed: self.isSuppressed
+            )
+            if self.activeItem != self.state.activeItem {
+                self.activeItem = self.state.activeItem
+            }
         }
     }
 
-    private func setUpEventMonitors() {
-        localEventMonitor = NSEvent.addLocalMonitorForEvents(
-            matching: [
-                .leftMouseDown,
-                .rightMouseDown,
-                .otherMouseDown,
-                .scrollWheel,
-                .keyDown,
-            ]
-        ) { [weak self] event in
-            MainActor.assumeIsolated {
-                self?.dismissFromUserInteraction()
+    private func scheduleSkipWindowTimeout() {
+        skipWindowTask?.cancel()
+        let delayNanoseconds = UInt64(max(0, Self.defaultSkipWindowDelay) * 1_000_000_000)
+        skipWindowTask = Task { [weak self] in
+            if delayNanoseconds > 0 {
+                try? await Task.sleep(nanoseconds: delayNanoseconds)
             }
-            return event
+            guard !Task.isCancelled, let self else { return }
+            self.skipWindowTask = nil
+            self.state.completeSkipWindowTimeout()
         }
-
-        let token = NotificationCenter.default.addObserver(
-            forName: NSWindow.willCloseNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.dismiss()
-            }
-        }
-        notificationObservers.append(token)
     }
 }
 

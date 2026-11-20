@@ -92,7 +92,7 @@ final class InterfaceLayerRegistry: ObservableObject {
         if let normalized { windowOcclusionRegions[key] = normalized } else { windowOcclusionRegions.removeValue(forKey: key) }
         Task { @MainActor [weak self] in
             guard self != nil else { return }
-            PointerHoverSession.syncScrollSettled()
+            PointerHoverSession.evaluateExposedWindows()
             AppPointerShape.reevaluate()
         }
     }

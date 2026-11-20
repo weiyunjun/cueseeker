@@ -7,20 +7,15 @@ struct SettingsLanguageCategory: View {
     private static let languageTriggerAnchorID = "languageTrigger"
 
     @EnvironmentObject private var localization: AppLocalizationStore
-    @Environment(\.interfaceLayers) private var environmentInterfaceLayers
+    @Environment(\.interfaceLayers) private var interfaceLayers
     @Environment(\.interfaceLayerContext) private var layerContext
     @Environment(\.workbenchAccessibility) private var workbenchAccessibility
-    @StateObject private var fallbackInterfaceLayers = InterfaceLayerRegistry()
 
     @State private var activeLanguageMenu: SettingsLanguageMenuState?
     @StateObject private var languageHighlight = MenuHighlightModel()
     @State private var languageTriggerAnchor = MenuAnchorHandle()
     @State private var viewportGeometry = SettingsSubtitleViewportGeometry()
     @State private var anchorFrames: [String: CGRect] = [:]
-
-    private var activeInterfaceLayers: InterfaceLayerRegistry {
-        environmentInterfaceLayers ?? fallbackInterfaceLayers
-    }
 
     private var isLanguageMenuOpen: Bool {
         activeLanguageMenu != nil
@@ -63,7 +58,7 @@ struct SettingsLanguageCategory: View {
 
                 ZStack(alignment: .topLeading) {
                     MenuGateClientView(
-                        gate: activeInterfaceLayers.menuGate,
+                        gate: interfaceLayers?.menuGate,
                         owner: layerContext.layer,
                         kind: .cardMenu,
                         menuFrame: menuFrame,

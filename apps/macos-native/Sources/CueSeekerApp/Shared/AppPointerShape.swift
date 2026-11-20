@@ -23,70 +23,43 @@ protocol PointerShapeProviding: AnyObject {
     func pointerShape(atWindowPoint point: CGPoint) -> PointerShape
 }
 
-/// The decision, kept free of AppKit so tests can drive it with the event
-/// sequences of `docs/human/requirements/20260902-UI-Pointer Shape Follows
-/// Pointer Movement.md`.
-///
-/// The shape changes on three occasions only. The pointer really moved, and
-/// what is under it is asked. A reset — an interface switch, a menu or a
-/// dialog opening — puts the arrow back until the next movement. Or the
-/// hand's target lost its highlight to something other than the pointer.
-/// Nothing else moves it: not the wheel, not a key, not a layout change under
-/// a pointer that stayed put.
+/// The single-point pointer shape state machine, kept free of AppKit so unit
+/// tests can verify real movement, menu modality, hover suppression, Settings
+/// native I-beam preservation, and active text drag behavior directly.
 struct PointerShapeModel: Equatable {
     private(set) var shape: PointerShape = .arrow
-    /// The cards under the pointer that would show the hand. SwiftUI reports
-    /// them whether or not the pointer moved, so they are bookkeeping until a
-    /// movement, or a hover the pointer itself caused, asks for a decision.
-    private var handCardsUnderPointer: Set<String> = []
 
-    /// A real pointer movement. `surfaceShape` is what the surface under the
-    /// pointer answers; a hand card under the pointer wins over it. While a
-    /// menu owns input, movement decides nothing and the arrow stays, except
-    /// when a selectable text popover explicitly permits `.iBeam` over its text.
-    mutating func pointerMoved(
-        over surfaceShape: PointerShape,
+    mutating func evaluate(
+        surfaceShape: PointerShape,
         isMenuOpen: Bool,
         allowsMenuModalIBeam: Bool = false,
-        overridesHandCards: Bool = false
-    ) -> PointerShape? {
+        isHoverSuppressed: Bool = false,
+        preservesNativeIBeamDuringSuppression: Bool = false,
+        hasActiveTextDrag: Bool = false
+    ) -> PointerShape {
+        if hasActiveTextDrag {
+            return apply(.iBeam)
+        }
         if isMenuOpen {
             guard allowsMenuModalIBeam else {
-                return nil
+                return apply(.arrow)
+            }
+            if isHoverSuppressed && !preservesNativeIBeamDuringSuppression {
+                return apply(.arrow)
             }
             return apply(surfaceShape == .iBeam ? .iBeam : .arrow)
         }
-        if overridesHandCards {
-            return apply(surfaceShape)
+        if isHoverSuppressed {
+            if preservesNativeIBeamDuringSuppression {
+                return apply(surfaceShape == .iBeam ? .iBeam : .arrow)
+            }
+            return apply(.arrow)
         }
-        return apply(handCardsUnderPointer.isEmpty ? surfaceShape : .grab)
+        return apply(surfaceShape)
     }
 
-    /// A card's hover report. Returns whether the report calls for a decision
-    /// now, which is only when the pointer caused it — the card's highlight
-    /// model knows — so a card that slid under a still pointer changes nothing.
-    mutating func cardHover(
-        _ isHovered: Bool,
-        id: String,
-        showsHand: Bool,
-        followsPointer: Bool
-    ) -> Bool {
-        if isHovered, showsHand {
-            handCardsUnderPointer.insert(id)
-        } else {
-            handCardsUnderPointer.remove(id)
-        }
-        return followsPointer
-    }
-
-    /// Rules 3 and 4: the arrow, while a menu owns input or when leaving the
-    /// window.
     mutating func reset() -> PointerShape {
         apply(.arrow)
-    }
-
-    mutating func clearHandCards() {
-        handCardsUnderPointer.removeAll()
     }
 
     private mutating func apply(_ next: PointerShape) -> PointerShape {
@@ -95,34 +68,211 @@ struct PointerShapeModel: Equatable {
     }
 }
 
-/// The one place the App decides a pointer shape.
+/// The one owner of pointer shapes across all CueSeeker windows (Main Window
+/// and independent Settings Window).
 ///
-/// AppKit re-evaluates the cursor for the pointer's current location at every
-/// display cycle — after a scroll, a layout change, a key that moved a
-/// selection — and applies whatever cursor rect it finds there, or the arrow
-/// when it finds none; SwiftUI used to answer from geometry through its
-/// hosting view's cursor update. That is measured, not assumed; see the
-/// implementation record. A shape left to them follows geometry instead of
-/// the pointer, which the requirement forbids. So the shape is decided here,
-/// on real movement and on the resets and at no other time, and every surface
-/// carries that one decided shape in a cursor rect over its whole area, so
-/// what AppKit applies at the display cycle is the decision already made.
+/// Every `CueSeekerWindow` holds an isomorphic per-window controller managed
+/// here: cursor shape is derived purely from single-point window hit testing
+/// and live hover state (never from a separate card-ID set or non-managed
+/// cursor-rect lock bypass), carried in cursor rects over managed surfaces,
+/// and restored on each run-loop pass whenever AppKit resets cursor state
+/// while CueSeeker is active and the pointer lies over an exposed window area.
 @MainActor
 enum AppPointerShape {
-    private(set) static var model = PointerShapeModel()
-    private static weak var window: NSWindow?
-    private static var isMenuOpen: () -> Bool = { false }
-    private static var allowsMenuModalIBeam: () -> Bool = { false }
+    @MainActor
+    final class WindowController {
+        weak var window: NSWindow?
+        var model = PointerShapeModel()
+        var preservesNativeIBeamDuringHoverSuppression: Bool
+        var isMenuOpen: () -> Bool
+        var allowsMenuModalIBeam: () -> Bool
+        private(set) var rectShape: PointerShape = .arrow
+        private(set) var isPointerOutsideOwnWindow = false
+
+        init(
+            window: NSWindow,
+            preservesNativeIBeamDuringHoverSuppression: Bool,
+            isMenuOpen: @escaping @MainActor () -> Bool,
+            allowsMenuModalIBeam: @escaping @MainActor () -> Bool
+        ) {
+            self.window = window
+            self.preservesNativeIBeamDuringHoverSuppression = preservesNativeIBeamDuringHoverSuppression
+            self.isMenuOpen = isMenuOpen
+            self.allowsMenuModalIBeam = allowsMenuModalIBeam
+        }
+
+        var rectCursor: NSCursor {
+            model.shape.cursor
+        }
+
+        func isExposedOwner(serverTopWindowNumber: Int) -> Bool {
+            guard let window, window.isVisible else {
+                return false
+            }
+            return serverTopWindowNumber == window.windowNumber
+        }
+
+        func pointerMoved(at windowPoint: CGPoint) {
+            guard let window else {
+                return
+            }
+            let serverTopWindowNumber = NSWindow.windowNumber(
+                at: NSEvent.mouseLocation,
+                belowWindowWithWindowNumber: 0
+            )
+            guard isExposedOwner(serverTopWindowNumber: serverTopWindowNumber) else {
+                return
+            }
+            decide(in: window, at: windowPoint)
+        }
+
+        func reevaluate(isExposedOwner: Bool? = nil) {
+            guard let window else {
+                return
+            }
+            let isSuppressed = PointerHoverScrollState.shared.isHoverSuppressed
+            let isCursorHidden = AppCursorVisibility.isCursorHidden
+            let hasDrag = AppPointerShape.hasActiveTextDrag(in: window)
+            if !hasDrag {
+                if isCursorHidden || PointerHoverScrollState.shared.isScrolling {
+                    return
+                }
+                if isSuppressed && !preservesNativeIBeamDuringHoverSuppression {
+                    set(model.reset())
+                    return
+                }
+            }
+            let exposed = isExposedOwner ?? self.isExposedOwner(
+                serverTopWindowNumber: NSWindow.windowNumber(
+                    at: NSEvent.mouseLocation,
+                    belowWindowWithWindowNumber: 0
+                )
+            )
+            guard exposed else {
+                return
+            }
+            decide(in: window, at: window.mouseLocationOutsideOfEventStream)
+        }
+
+        func noteKeyboardOrControllerSuppressedHover() {
+            guard let window else {
+                return
+            }
+            guard !AppPointerShape.hasActiveTextDrag(in: window) else {
+                return
+            }
+            if preservesNativeIBeamDuringHoverSuppression {
+                reevaluate()
+            } else if model.shape == .grab || model.shape == .iBeam {
+                set(model.reset())
+            }
+        }
+
+        func reset() {
+            set(model.reset())
+        }
+
+        func releaseToOtherWindow() {
+            isPointerOutsideOwnWindow = true
+            let hadCustomShape = model.shape != .arrow
+            setRectShape(model.reset())
+            if hadCustomShape && NSApp?.isActive == true {
+                NSCursor.arrow.set()
+            }
+        }
+
+        func reclaimAfterExternalOwnershipIfNeeded() {
+            guard isPointerOutsideOwnWindow else {
+                return
+            }
+            isPointerOutsideOwnWindow = false
+            if let window, !PointerHoverScrollState.shared.isHoverBlocked {
+                PointerHoverSession.evaluateWindow(window)
+            }
+            reevaluate(isExposedOwner: true)
+        }
+
+        func restoreIfAppKitTookOver() {
+            let cursor = model.shape.cursor
+            let current = NSCursor.current
+            guard current !== cursor,
+                  [NSCursor.arrow, NSCursor.iBeam, NSCursor.pointingHand].contains(where: { $0 === current })
+            else {
+                return
+            }
+            cursor.set()
+        }
+
+        private func decide(in window: NSWindow, at windowPoint: CGPoint) {
+            let hasDrag = AppPointerShape.hasActiveTextDrag(in: window)
+            let surface = AppPointerShape.surfaceShape(
+                in: window,
+                at: windowPoint,
+                isMenuOpen: isMenuOpen(),
+                allowsMenuModalIBeam: allowsMenuModalIBeam(),
+                hasActiveTextDrag: hasDrag
+            )
+            let next = model.evaluate(
+                surfaceShape: surface,
+                isMenuOpen: isMenuOpen(),
+                allowsMenuModalIBeam: allowsMenuModalIBeam(),
+                isHoverSuppressed: PointerHoverScrollState.shared.isHoverSuppressed,
+                preservesNativeIBeamDuringSuppression: preservesNativeIBeamDuringHoverSuppression,
+                hasActiveTextDrag: hasDrag
+            )
+            set(next)
+        }
+
+        private func set(_ shape: PointerShape) {
+            if !isPointerOutsideOwnWindow && NSApp?.isActive == true {
+                shape.cursor.set()
+            }
+            setRectShape(shape)
+        }
+
+        private func setRectShape(_ shape: PointerShape) {
+            guard shape != rectShape else {
+                return
+            }
+            rectShape = shape
+            window?.resetCursorRects()
+        }
+    }
+
+    private static var controllers: [ObjectIdentifier: WindowController] = [:]
     private static var runLoopObserver: CFRunLoopObserver?
 
     static func attach(
         to window: NSWindow,
-        isMenuOpen: @escaping @MainActor () -> Bool,
-        allowsMenuModalIBeam: @escaping @MainActor () -> Bool = { false }
+        preservesNativeIBeamDuringHoverSuppression: Bool? = nil,
+        isMenuOpen: (@MainActor () -> Bool)? = nil,
+        allowsMenuModalIBeam: (@MainActor () -> Bool)? = nil
     ) {
-        self.window = window
-        self.isMenuOpen = isMenuOpen
-        self.allowsMenuModalIBeam = allowsMenuModalIBeam
+        let key = ObjectIdentifier(window)
+        let defaultPreserves = !(window is CueSeekerMainWindow)
+        let resolvedPreserves = preservesNativeIBeamDuringHoverSuppression
+            ?? controllers[key]?.preservesNativeIBeamDuringHoverSuppression
+            ?? defaultPreserves
+        let resolvedIsMenuOpen = isMenuOpen ?? { [weak window] in
+            (window as? CueSeekerWindow)?.interfaceLayers?.hasUncoveredOpenMenu == true
+        }
+        let resolvedAllowsModalIBeam = allowsMenuModalIBeam ?? { [weak window] in
+            let gate = (window as? CueSeekerWindow)?.interfaceLayers?.menuGate
+            return gate?.isOpen(.coverSummaryDescriptionPopover) == true
+                || gate?.isOnlyUncoveredMenuColorPicker == true
+        }
+        if let existing = controllers[key] {
+            existing.preservesNativeIBeamDuringHoverSuppression = resolvedPreserves
+            existing.isMenuOpen = resolvedIsMenuOpen
+            existing.allowsMenuModalIBeam = resolvedAllowsModalIBeam
+        } else {
+            controllers[key] = WindowController(
+                window: window,
+                preservesNativeIBeamDuringHoverSuppression: resolvedPreserves,
+                isMenuOpen: resolvedIsMenuOpen,
+                allowsMenuModalIBeam: resolvedAllowsModalIBeam
+            )
+        }
         installRestore()
     }
 
@@ -130,27 +280,39 @@ enum AppPointerShape {
         guard let candidate else {
             return false
         }
-        return candidate === window
+        if controllers[ObjectIdentifier(candidate)] != nil {
+            return true
+        }
+        if candidate is CueSeekerWindow {
+            attach(to: candidate)
+            return true
+        }
+        return false
     }
 
-    /// The cursor a surface registers over its whole visible area, from
-    /// `resetCursorRects`. AppKit applies a cursor rect synchronously in the
-    /// same pass that would otherwise fall back to the arrow, so the rect is
-    /// how the decided shape survives a scroll or a layout change under a
-    /// pointer that did not move. The rect is rebuilt only when the shape
-    /// changes.
-    static var rectCursor: NSCursor {
-        model.shape.cursor
+    private static func controller(for window: NSWindow?) -> WindowController? {
+        guard let window else {
+            return nil
+        }
+        let key = ObjectIdentifier(window)
+        if let existing = controllers[key], existing.window != nil {
+            return existing
+        }
+        if window is CueSeekerWindow {
+            attach(to: window)
+            return controllers[key]
+        }
+        return nil
     }
 
-    /// AppKit still states a shape of its own now and then: the arrow when
-    /// the pointer leaves a tracking area or the window becomes key, the
-    /// I-beam from a text view's own tracking. None of those is a movement,
-    /// so none may change the shape. The owner's shape is put back at the end
-    /// of every run loop pass. Only the App's own three shapes are corrected,
-    /// so a cursor AppKit chose for a reason of its own is left alone, and
-    /// nothing is stated while the pointer is outside the window or the App
-    /// is not active, where the cursor belongs to somebody else.
+    private static func pruneControllers() {
+        controllers = controllers.filter { $0.value.window != nil }
+    }
+
+    static func rectCursor(for window: NSWindow?) -> NSCursor {
+        controller(for: window)?.rectCursor ?? .arrow
+    }
+
     private static func installRestore() {
         guard runLoopObserver == nil else {
             return
@@ -169,209 +331,198 @@ enum AppPointerShape {
         CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
     }
 
-    /// The shape is the App's only while the pointer is over the App's own
-    /// window. Over anybody else's — the Settings window, a menu, another App
-    /// — the cursor belongs to that window, so the held shape goes back to the
-    /// arrow and nothing is stated until the pointer comes back.
     private static func followPointerOwnership() {
         PointerHoverSession.syncActiveHoverWindowRectsIfNeeded()
-        guard isPointerOverOwnWindow() else {
-            releaseToOtherWindow()
-            return
-        }
-        reclaimAfterRealMovement()
-        restoreIfAppKitTookOver()
-    }
-
-    /// Which window the pointer is really on, asked of the window server while
-    /// CueSeeker is active. Even when another CueSeeker window (such as Settings)
-    /// is key, exposed regions of the main window own their pointer shape, while
-    /// any region covered by Settings or another window yields ownership to it.
-    private static func isPointerOverOwnWindow() -> Bool {
-        guard let window, NSApp.isActive else {
-            return false
-        }
-        return NSWindow.windowNumber(
-            at: NSEvent.mouseLocation,
+        pruneControllers()
+        let screenLocation = NSEvent.mouseLocation
+        let serverTopWindowNumber = NSWindow.windowNumber(
+            at: screenLocation,
             belowWindowWithWindowNumber: 0
-        ) == window.windowNumber
-    }
-
-    private static func currentPointerLocation(in window: NSWindow) -> CGPoint {
-        window.mouseLocationOutsideOfEventStream
-    }
-
-    private static func releaseToOtherWindow() {
-        isPointerOutsideOwnWindow = true
-        let hadCustomShape = model.shape != .arrow
-        setRectShape(model.reset())
-        if hadCustomShape {
-            NSCursor.arrow.set()
+        )
+        let isAppActive = NSApp?.isActive == true
+        for controller in controllers.values {
+            guard let window = controller.window else {
+                continue
+            }
+            let isExposedOwner = controller.isExposedOwner(serverTopWindowNumber: serverTopWindowNumber)
+            let ownsCursor = isAppActive && isExposedOwner
+            if !isExposedOwner {
+                if !PointerHoverSession.hasActivePress(in: window)
+                    && !PointerHoverScrollState.shared.isScrolling
+                {
+                    PointerHoverSession.evaluateWindowIfNeededForExit(window)
+                }
+                controller.releaseToOtherWindow()
+                if let cueWindow = window as? CueSeekerWindow {
+                    TooltipCenter.shared.dismissIfSurfaceMatches(cueWindow.tooltipSurface)
+                }
+            } else if !ownsCursor {
+                controller.releaseToOtherWindow()
+            } else {
+                controller.reclaimAfterExternalOwnershipIfNeeded()
+                controller.restoreIfAppKitTookOver()
+            }
         }
     }
 
-    static func manages(_ candidateWindow: NSWindow) -> Bool {
-        window === candidateWindow
-    }
-
-    static var hasActiveTextDrag: Bool {
-        SubtitleTableActiveTextDragState.isDraggingSelection
-            || WorkbenchStaticTextSelectionCoordinator.shared.activeDraggingPointerShape != nil
-            || PlaybackSubtitleFocusReelDocumentView.isActivelyDraggingSelection
-    }
-
-    private static func reclaimAfterRealMovement() {
-        guard isPointerOutsideOwnWindow else {
-            return
+    static func hasActiveTextDrag(in window: NSWindow) -> Bool {
+        if window is CueSeekerMainWindow {
+            if SubtitleTableActiveTextDragState.isDraggingSelection
+                || PlaybackSubtitleFocusReelDocumentView.isActivelyDraggingSelection
+            {
+                return true
+            }
         }
-        isPointerOutsideOwnWindow = false
-        reevaluate()
-    }
-
-    private static func restoreIfAppKitTookOver() {
-        let cursor = model.shape.cursor
-        let current = NSCursor.current
-        guard current !== cursor,
-              [NSCursor.arrow, NSCursor.iBeam, NSCursor.pointingHand].contains(where: { $0 === current })
-        else {
-            return
-        }
-        cursor.set()
+        return WorkbenchStaticTextSelectionCoordinator.shared.activeDragWindow === window
     }
 
     /// From the window, once it has dispatched a real pointer movement.
     static func pointerMoved(in window: NSWindow, at windowPoint: CGPoint) {
-        guard window === self.window else {
-            return
-        }
-        guard !PointerHoverScrollState.shared.isHoverSuppressed || hasActiveTextDrag else {
-            return
-        }
-        decide(at: windowPoint)
-    }
-
-    /// From a card's highlight model, for every hover report it receives.
-    static func noteCardHover(
-        _ isHovered: Bool,
-        id: String,
-        showsHand: Bool,
-        followsPointer: Bool
-    ) {
-        guard model.cardHover(
-            isHovered,
-            id: id,
-            showsHand: showsHand,
-            followsPointer: followsPointer
-        ) else {
-            return
-        }
-        guard !PointerHoverScrollState.shared.isSuppressedByKeyboardOrController else {
-            return
-        }
-        guard let window else {
-            _ = model.pointerMoved(over: .arrow, isMenuOpen: isMenuOpen())
-            return
-        }
-        decide(at: currentPointerLocation(in: window))
+        controller(for: window)?.pointerMoved(at: windowPoint)
     }
 
     static func noteKeyboardOrControllerSuppressedHover() {
-        model.clearHandCards()
-        guard !hasActiveTextDrag else {
-            return
-        }
-        if model.shape == .grab || model.shape == .iBeam {
-            set(model.reset())
+        pruneControllers()
+        for controller in controllers.values {
+            controller.noteKeyboardOrControllerSuppressedHover()
         }
     }
 
     /// Resets the pointer shape to `.arrow` (e.g. while a menu owns input).
-    static func reset() {
-        set(model.reset())
+    static func reset(in window: NSWindow? = nil) {
+        if let window {
+            controller(for: window)?.reset()
+            return
+        }
+        pruneControllers()
+        for controller in controllers.values {
+            controller.reset()
+        }
     }
 
     /// Re-evaluates the pointer shape at the current pointer location when
-    /// the cursor is visible and pointer hover is not suppressed.
-    static func reevaluate() {
-        guard !PointerHoverScrollState.shared.isHoverBlocked,
-              let window
-        else {
+    /// the cursor is visible and pointer hover is not suppressed (or in Settings
+    /// where native I-beam persists over text during suppression).
+    static func reevaluate(in window: NSWindow? = nil) {
+        if let window {
+            controller(for: window)?.reevaluate()
             return
         }
-        decide(at: currentPointerLocation(in: window))
+        pruneControllers()
+        for controller in controllers.values {
+            controller.reevaluate()
+        }
     }
 
-    /// Clears stale card hover state from an outgoing interface and
-    /// re-evaluates the pointer shape once the new interface lays out.
-    static func reevaluateAfterInterfaceChange() {
+    /// Clears stale text selection from an outgoing interface and re-evaluates
+    /// pointer shapes immediately and after layout settles.
+    static func reevaluateAfterInterfaceChange(in window: NSWindow? = nil) {
         WorkbenchStaticTextSelectionCoordinator.shared.clearSelection()
-        model.clearHandCards()
-        reevaluate()
+        reevaluate(in: window)
         Task { @MainActor in
-            reevaluate()
+            reevaluate(in: window)
         }
     }
 
     /// AppKit asked what the cursor should be, for the rect a surface carries.
     /// The answer is the shape already decided; nothing is decided again.
-    static func restate() {
-        model.shape.cursor.set()
+    static func restate(in window: NSWindow? = nil) {
+        rectCursor(for: window).set()
     }
 
-    private static func decide(at windowPoint: CGPoint) {
-        // A movement over somebody else's window is not this window's to read:
-        // while the main window is key it keeps receiving movements wherever
-        // the pointer is, and hit testing them would answer for the surface
-        // that happens to lie under the other window.
-        guard isPointerOverOwnWindow() else {
-            return
-        }
-        let isActiveTextDrag = hasActiveTextDrag
-        let overridesHandCards = isActiveTextDrag
-            || (window.map { PointerHoverSession.shouldOverrideHandCardsDuringPress(in: $0) } ?? false)
-        set(model.pointerMoved(
-            over: surfaceShape(at: windowPoint),
-            isMenuOpen: isMenuOpen(),
-            allowsMenuModalIBeam: allowsMenuModalIBeam(),
-            overridesHandCards: overridesHandCards
-        ))
-    }
-
-    /// What the AppKit view under the pointer answers: a surface that decides
-    /// for itself, text that can be selected or typed into, or nothing.
-    private static func surfaceShape(at windowPoint: CGPoint) -> PointerShape {
-        if SubtitleTableActiveTextDragState.isDraggingSelection {
+    /// Single-point surface shape derivation for `window` at `windowPoint`.
+    private static func surfaceShape(
+        in window: NSWindow,
+        at windowPoint: CGPoint,
+        isMenuOpen: Bool,
+        allowsMenuModalIBeam: Bool,
+        hasActiveTextDrag: Bool
+    ) -> PointerShape {
+        if hasActiveTextDrag {
             return .iBeam
         }
-        if let activeDragShape = WorkbenchStaticTextSelectionCoordinator.shared.activeDraggingPointerShape {
-            return activeDragShape
-        }
-        if PlaybackSubtitleFocusReelDocumentView.isActivelyDraggingSelection {
-            return .iBeam
-        }
-        guard let window else {
-            return .arrow
-        }
-        if let mainWindow = window as? CueSeekerMainWindow,
-           !allowsMenuModalIBeam(),
-           mainWindow.isOccludedWorkbenchPoint(windowPoint) {
+        if let cueWindow = window as? CueSeekerWindow,
+           !allowsMenuModalIBeam,
+           cueWindow.isOccludedWorkbenchPoint(windowPoint)
+        {
             return .arrow
         }
         if let pressState = PointerHoverSession.pressState(in: window) {
-            if pressState.blocksAllHover {
+            if pressState.blocksAllHover || pressState.isMenuDrag {
                 return .arrow
+            }
+            if pressState.hasEditableTextPress {
+                return .iBeam
+            }
+            if !pressState.suppressesCardHandShape,
+               PointerHoverSession.hasActivePressedHandHover(in: window)
+                || CardHighlightModel.hasActiveHandCard(in: window)
+            {
+                return .grab
             }
             guard let target = PointerHoverSession.pressedPointerShapeTarget(in: window) else {
                 return .arrow
             }
             return pointerShape(for: target, atWindowPoint: windowPoint)
         }
+        if isMenuOpen {
+            guard allowsMenuModalIBeam,
+                  let target = pointerShapeTarget(
+                      in: window,
+                      atWindowPoint: windowPoint,
+                      modalMenuOnly: true
+                  )
+            else {
+                return .arrow
+            }
+            return pointerShape(for: target, atWindowPoint: windowPoint)
+        }
+        if PointerHoverSession.hasActiveHandSession(in: window)
+            || CardHighlightModel.hasActiveHandCard(in: window)
+        {
+            return .grab
+        }
         return resolvedViewPointerShape(in: window, atWindowPoint: windowPoint)
+    }
+
+    private static func resolvedSingleLineField(for view: NSView) -> WorkbenchNativeSingleLineTextField? {
+        if let field = view as? WorkbenchNativeSingleLineTextField {
+            return field
+        }
+        if let overlay = view as? WorkbenchSingleLineContainerOverlayView {
+            return overlay.textField as? WorkbenchNativeSingleLineTextField
+        }
+        if let textView = view as? NSTextView, textView.isFieldEditor {
+            return sequence(first: textView as NSView, next: \.superview)
+                .compactMap { $0 as? WorkbenchNativeSingleLineTextField }
+                .first
+        }
+        return nil
+    }
+
+    private static func isModalMenuTarget(_ view: NSView) -> Bool {
+        if let selectable = view as? WorkbenchSelectableTextNSView {
+            return selectable.allowsMenuModalInteraction
+        }
+        if let field = resolvedSingleLineField(for: view) {
+            return field.allowsMenuModalInteraction
+        }
+        return sequence(first: view, next: \.superview).contains { $0 is MenuHostingView }
+    }
+
+    private static func isTargetLayerFrozen(_ view: NSView, in window: NSWindow) -> Bool {
+        guard let layers = (window as? CueSeekerWindow)?.interfaceLayers,
+              let field = resolvedSingleLineField(for: view)
+        else {
+            return false
+        }
+        return !field.allowsMenuModalInteraction && layers.isFrozen(field.interfaceLayer)
     }
 
     static func pointerShapeTarget(
         in window: NSWindow,
-        atWindowPoint windowPoint: CGPoint
+        atWindowPoint windowPoint: CGPoint,
+        modalMenuOnly: Bool = false
     ) -> NSView? {
         guard let contentView = window.contentView else {
             return nil
@@ -383,9 +534,17 @@ enum AppPointerShape {
         let hitPoint = contentView.superview?.convert(windowPoint, from: nil) ?? windowPoint
         var current = contentView.hitTest(hitPoint)
         while let view = current {
+            if modalMenuOnly && !isModalMenuTarget(view) {
+                current = view.superview
+                continue
+            }
+            if !modalMenuOnly && isTargetLayerFrozen(view, in: window) {
+                current = view.superview
+                continue
+            }
             if view is PointerShapeProviding
                 || (view as? NSTextView)?.isSelectable == true
-                || (view as? NSTextField).map({ $0.isEditable || $0.isSelectable }) == true
+                || (view as? NSTextField).map({ $0.isEnabled && ($0.isEditable || $0.isSelectable) }) == true
             {
                 return view
             }
@@ -395,7 +554,7 @@ enum AppPointerShape {
     }
 
     static func isEditableTextTarget(_ view: NSView?) -> Bool {
-        view is NSTextView || view is NSTextField
+        view is NSTextView || view is NSTextField || view is WorkbenchSingleLineContainerOverlayView
     }
 
     static func pointerShape(
@@ -409,7 +568,9 @@ enum AppPointerShape {
             return textView.isSelectable ? .iBeam : .arrow
         }
         if let textField = view as? NSTextField {
-            return (textField.isEditable || textField.isSelectable) ? .iBeam : .arrow
+            return (textField.isEnabled && (textField.isEditable || textField.isSelectable))
+                ? .iBeam
+                : .arrow
         }
         return .arrow
     }
@@ -423,46 +584,69 @@ enum AppPointerShape {
         }
         return pointerShape(for: target, atWindowPoint: windowPoint)
     }
-
-    private static var rectShape: PointerShape = .arrow
-    /// Whether the pointer was last seen over another window.
-    private static var isPointerOutsideOwnWindow = false
-
-    private static func set(_ shape: PointerShape?) {
-        guard let shape else {
-            return
-        }
-        if !isPointerOutsideOwnWindow {
-            shape.cursor.set()
-        }
-        setRectShape(shape)
-    }
-
-    private static func setRectShape(_ shape: PointerShape) {
-        guard shape != rectShape else {
-            return
-        }
-        rectShape = shape
-        window?.resetCursorRects()
-    }
 }
 
-/// A hosting view that leaves the pointer shape to `AppPointerShape`.
-///
-/// SwiftUI answers AppKit's cursor query from here with a shape decided from
-/// geometry. This view answers with the shape the App already decided: as a
-/// cursor rect over its whole area, which is what AppKit applies at the
-/// display cycle — measured to run in the same pass that would otherwise fall
-/// back to the arrow and flicker on every wheel notch — and again from the
-/// cursor update AppKit sends for that rect.
+/// A hosting view that leaves the pointer shape to `AppPointerShape` and, when
+/// installed as a `CueSeekerWindow` content view, owns the window's single
+/// `.activeAlways` tracking area for exposed non-key hover and tooltip routing.
 class CueSeekerHostingView<Content: View>: NSHostingView<Content> {
+    private var windowTrackingArea: NSTrackingArea?
+
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
         true
     }
 
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        updateTrackingAreas()
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let windowTrackingArea {
+            removeTrackingArea(windowTrackingArea)
+            self.windowTrackingArea = nil
+        }
+        guard let window, window.contentView === self else {
+            return
+        }
+        let area = NSTrackingArea(
+            rect: .zero,
+            options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        windowTrackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        if window?.contentView === self, let cueWindow = window as? CueSeekerWindow {
+            cueWindow.handleRootTrackingMouseEntered(event)
+        } else {
+            super.mouseEntered(with: event)
+        }
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        if window?.contentView === self, let cueWindow = window as? CueSeekerWindow {
+            cueWindow.handleRootTrackingMouseMoved(event)
+        } else {
+            super.mouseMoved(with: event)
+        }
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        if window?.contentView === self, let cueWindow = window as? CueSeekerWindow {
+            cueWindow.handleRootTrackingMouseExited(event)
+        } else {
+            super.mouseExited(with: event)
+        }
+    }
+
     override func resetCursorRects() {
         if AppPointerShape.manages(window) {
-            addCursorRect(visibleRect, cursor: AppPointerShape.rectCursor)
+            addCursorRect(visibleRect, cursor: AppPointerShape.rectCursor(for: window))
         } else {
             super.resetCursorRects()
         }
@@ -470,7 +654,7 @@ class CueSeekerHostingView<Content: View>: NSHostingView<Content> {
 
     override func cursorUpdate(with event: NSEvent) {
         if AppPointerShape.manages(window) {
-            AppPointerShape.restate()
+            AppPointerShape.restate(in: window)
         } else {
             super.cursorUpdate(with: event)
         }

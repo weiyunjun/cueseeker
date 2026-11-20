@@ -963,8 +963,20 @@ final class WorkbenchSingleLineContainerOverlayView: NSView, PointerShapeProvidi
     }
 
     override func resetCursorRects() {
+        if AppPointerShape.manages(window) {
+            addCursorRect(visibleRect, cursor: AppPointerShape.rectCursor(for: window))
+            return
+        }
         guard isEnabled else { return }
         addCursorRect(bounds, cursor: .iBeam)
+    }
+
+    override func cursorUpdate(with event: NSEvent) {
+        if AppPointerShape.manages(window) {
+            AppPointerShape.restate(in: window)
+        } else {
+            super.cursorUpdate(with: event)
+        }
     }
 
     func containsWindowPoint(_ windowPoint: NSPoint) -> Bool {

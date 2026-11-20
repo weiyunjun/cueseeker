@@ -268,13 +268,9 @@ private struct SettingsPointerCursorArea: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: SettingsPointerCursorAreaNSView, context: Context) {
-        let shapeChanged = nsView.pointerShape != pointerShape
         nsView.pointerShape = pointerShape
         nsView.hotspotContainsWindowPoint = hotspotContainsWindowPoint
         nsView.onTap = onTap
-        if shapeChanged {
-            nsView.window?.invalidateCursorRects(for: nsView)
-        }
     }
 }
 
@@ -298,7 +294,11 @@ private final class SettingsPointerCursorAreaNSView: NSView, PointerShapeProvidi
     }
 
     override func resetCursorRects() {
-        addCursorRect(bounds, cursor: pointerShape.cursor)
+        addCursorRect(visibleRect, cursor: AppPointerShape.rectCursor(for: window))
+    }
+
+    override func cursorUpdate(with event: NSEvent) {
+        AppPointerShape.restate(in: window)
     }
 
     override func mouseDown(with event: NSEvent) {

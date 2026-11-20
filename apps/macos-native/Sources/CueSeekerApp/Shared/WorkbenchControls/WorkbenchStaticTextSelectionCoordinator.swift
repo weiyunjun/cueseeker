@@ -144,7 +144,6 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
     private var activeDragSession: ActiveFlowDragSession?
     private var externalTableTargetEntry = ExternalTableTargetEntry()
     private var activeExternalTableDragSession: ActiveExternalTableDragSession?
-    private weak var cursorLockedWindow: NSWindow?
     private var autoScrollTimer: Timer?
 
     var activeView: WorkbenchSelectableTextNSView? {
@@ -185,15 +184,14 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         return true
     }
 
-    var activeDraggingPointerShape: PointerShape? {
-        isDraggingSelection ? .iBeam : nil
-    }
-
-    func isDragCursorLocked(for window: NSWindow?) -> Bool {
-        guard let window else {
-            return false
+    var activeDragWindow: NSWindow? {
+        if let dragWindow = activeDragSession?.window, dragWindow.contentView != nil {
+            return dragWindow
         }
-        return cursorLockedWindow === window
+        if let externalWindow = activeExternalTableDragSession?.window, externalWindow.contentView != nil {
+            return externalWindow
+        }
+        return nil
     }
 
     private override init() {
@@ -266,8 +264,8 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         let dragWindow = activeExternalTableDragSession?.window
         activeExternalTableDragSession = nil
         target.cancelExternalTextSelection()
-        if let dragWindow, AppPointerShape.manages(dragWindow) {
-            AppPointerShape.reevaluate()
+        if let dragWindow {
+            AppPointerShape.reevaluate(in: dragWindow)
         }
     }
 
@@ -277,20 +275,13 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
 
     private func clearSelection(reapplyCursorInActiveWindow: Bool) {
         stopAutoScroll()
+        let previousDragWindow = activeDragWindow
         externalArmedSession = nil
         activeDragSession = nil
         cancelActiveExternalTableDrag()
-        let reapplyPoint: CGPoint? = {
-            guard reapplyCursorInActiveWindow,
-                  let locked = cursorLockedWindow,
-                  NSApp.isActive,
-                  locked.isKeyWindow
-            else {
-                return nil
-            }
-            return locked.mouseLocationOutsideOfEventStream
-        }()
-        unlockDragCursorIfNeeded(reapplyingAt: reapplyPoint)
+        if reapplyCursorInActiveWindow, let previousDragWindow {
+            AppPointerShape.reevaluate(in: previousDragWindow)
+        }
         activeScope = nil
         let previousResponder = activeResponderView
         activeResponderView = nil
@@ -308,8 +299,11 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
             || activeDragSession?.anchor.end.view === view
         {
             stopAutoScroll()
+            let dragWindow = activeDragSession?.window
             activeDragSession = nil
-            unlockDragCursorIfNeeded()
+            if let dragWindow {
+                AppPointerShape.reevaluate(in: dragWindow)
+            }
         }
         if activeResponderView === view {
             activeResponderView = liveSelectedViews.first
@@ -328,10 +322,13 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         initialAnchorRange: NSRange?
     ) {
         stopAutoScroll()
+        let previousDragWindow = activeDragWindow
         externalArmedSession = nil
         activeDragSession = nil
         cancelActiveExternalTableDrag()
-        unlockDragCursorIfNeeded()
+        if let previousDragWindow {
+            AppPointerShape.reevaluate(in: previousDragWindow)
+        }
         clearSelectedViews(except: view)
         activeResponderView = view
         activeScope = view.flowScope
@@ -361,9 +358,7 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
                     anchor: anchor
                 )
                 PointerHoverSession.markTextSelectionActivated(in: window)
-                if !AppPointerShape.manages(window) {
-                    syncDragCursorLock(for: window)
-                }
+                AppPointerShape.pointerMoved(in: window, at: startWindowPoint)
             }
         } else {
             selectedViewRefs.removeAll()
@@ -382,8 +377,11 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
               originView.canInteract,
               let snapshot = buildFlowSnapshot(in: window, preferredScope: scope)
         else {
-            unlockDragCursorIfNeeded(reapplyingAt: currentWindowPoint, in: originView.window)
+            let originWindow = originView.window
             clearSelection(reapplyCursorInActiveWindow: false)
+            if let originWindow {
+                AppPointerShape.pointerMoved(in: originWindow, at: currentWindowPoint)
+            }
             return
         }
 
@@ -453,9 +451,7 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         let sessionWindow = activeDragSession?.window ?? originView.window
         activeDragSession = nil
         if let window = sessionWindow {
-            finishDragPointer(in: window, at: currentWindowPoint)
-        } else {
-            unlockDragCursorIfNeeded()
+            AppPointerShape.pointerMoved(in: window, at: currentWindowPoint)
         }
         if !hasSelection {
             clearSelection(reapplyCursorInActiveWindow: false)
@@ -467,10 +463,13 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
     func handleWindowLeftMouseDown(window: CueSeekerWindow, event: NSEvent) {
         let windowPoint = event.locationInWindow
         stopAutoScroll()
+        let previousDragWindow = activeDragWindow
         externalArmedSession = nil
         activeDragSession = nil
         cancelActiveExternalTableDrag()
-        unlockDragCursorIfNeeded()
+        if let previousDragWindow {
+            AppPointerShape.reevaluate(in: previousDragWindow)
+        }
 
         guard let contentView = window.contentView else {
             clearSelection()
@@ -540,9 +539,7 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
                 return .passthrough
             }
             PointerHoverScrollState.shared.notePointerMoved(atScreenLocation: NSEvent.mouseLocation)
-            if AppPointerShape.manages(window) {
-                AppPointerShape.pointerMoved(in: window, at: currentWindowPoint)
-            }
+            AppPointerShape.pointerMoved(in: window, at: currentWindowPoint)
             return .consume
         }
 
@@ -550,8 +547,8 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
             guard dragSession.window === window,
                   let snapshot = buildFlowSnapshot(in: window, preferredScope: dragSession.scope)
             else {
-                unlockDragCursorIfNeeded(reapplyingAt: currentWindowPoint, in: window)
                 clearSelection(reapplyCursorInActiveWindow: false)
+                AppPointerShape.pointerMoved(in: window, at: currentWindowPoint)
                 return .passthrough
             }
             dragSession.latestWindowPoint = currentWindowPoint
@@ -670,9 +667,7 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
             } else {
                 tableDrag.target?.cancelExternalTextSelection()
             }
-            if AppPointerShape.manages(window) {
-                AppPointerShape.pointerMoved(in: window, at: currentWindowPoint)
-            }
+            AppPointerShape.pointerMoved(in: window, at: currentWindowPoint)
             return .consume
         }
 
@@ -694,7 +689,7 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         }
         stopAutoScroll()
         activeDragSession = nil
-        finishDragPointer(in: window, at: currentWindowPoint)
+        AppPointerShape.pointerMoved(in: window, at: currentWindowPoint)
         if !hasSelection {
             clearSelection(reapplyCursorInActiveWindow: false)
         }
@@ -744,9 +739,7 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         )
         PointerHoverSession.markTextSelectionActivated(in: window)
         PointerHoverScrollState.shared.notePointerMoved(atScreenLocation: NSEvent.mouseLocation)
-        if AppPointerShape.manages(window) {
-            AppPointerShape.pointerMoved(in: window, at: currentWindowPoint)
-        }
+        AppPointerShape.pointerMoved(in: window, at: currentWindowPoint)
         return true
     }
 
@@ -792,9 +785,7 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
                 let lastPoint = session.latestWindowPoint
                 activeDragSession = nil
                 if let window {
-                    finishDragPointer(in: window, at: lastPoint)
-                } else {
-                    unlockDragCursorIfNeeded()
+                    AppPointerShape.pointerMoved(in: window, at: lastPoint)
                 }
                 if !hasSelection {
                     clearSelection(reapplyCursorInActiveWindow: false)
@@ -811,9 +802,6 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
               let step = resolveAutoScrollStep()
         else {
             stopAutoScroll()
-            if activeDragSession == nil {
-                unlockDragCursorIfNeeded()
-            }
             return false
         }
 
@@ -831,9 +819,6 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
                 clickCount: session.clickCount,
                 in: snapshot
             )
-        }
-        if !AppPointerShape.manages(window) {
-            syncDragCursorLock(for: window)
         }
         if resolveAutoScrollStep() == nil {
             stopAutoScroll()
@@ -1550,58 +1535,8 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         return fallbackPieces.joined(separator: "\n")
     }
 
-    // MARK: - Drag Cursor Lock (Non-AppPointerShape Windows)
-
     private func updateDragPointer(in window: NSWindow, at windowPoint: CGPoint) {
-        if AppPointerShape.manages(window) {
-            AppPointerShape.pointerMoved(in: window, at: windowPoint)
-        } else {
-            syncDragCursorLock(for: window)
-        }
-    }
-
-    private func finishDragPointer(in window: NSWindow, at windowPoint: CGPoint) {
-        if AppPointerShape.manages(window) {
-            AppPointerShape.pointerMoved(in: window, at: windowPoint)
-        } else {
-            unlockDragCursorIfNeeded(reapplyingAt: windowPoint, in: window)
-        }
-    }
-
-    private func syncDragCursorLock(for window: NSWindow) {
-        guard !AppPointerShape.manages(window), window.contentView != nil else {
-            unlockDragCursorIfNeeded()
-            return
-        }
-        if cursorLockedWindow !== window {
-            unlockDragCursorIfNeeded()
-            window.disableCursorRects()
-            cursorLockedWindow = window
-        }
-        NSCursor.iBeam.set()
-    }
-
-    private func unlockDragCursorIfNeeded(
-        reapplyingAt windowPoint: CGPoint? = nil,
-        in expectedWindow: NSWindow? = nil
-    ) {
-        guard let locked = cursorLockedWindow else {
-            return
-        }
-        if let expectedWindow, expectedWindow !== locked {
-            return
-        }
-        cursorLockedWindow = nil
-        locked.enableCursorRects()
-        locked.resetCursorRects()
-
-        guard let windowPoint,
-              locked.contentView != nil,
-              !AppPointerShape.manages(locked)
-        else {
-            return
-        }
-        AppPointerShape.resolvedViewPointerShape(in: locked, atWindowPoint: windowPoint).cursor.set()
+        AppPointerShape.pointerMoved(in: window, at: windowPoint)
     }
 
     @objc private func handleClearTextSelectionNotification(_ notification: Notification) {
@@ -1626,7 +1561,6 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
             || activeDragSession?.window === resignedWindow
             || externalArmedSession?.window === resignedWindow
             || activeExternalTableDragSession?.window === resignedWindow
-            || cursorLockedWindow === resignedWindow
         {
             clearSelection(reapplyCursorInActiveWindow: false)
         }
@@ -1641,7 +1575,6 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
             || activeDragSession?.window === closingWindow
             || externalArmedSession?.window === closingWindow
             || activeExternalTableDragSession?.window === closingWindow
-            || cursorLockedWindow === closingWindow
         {
             clearSelection(reapplyCursorInActiveWindow: false)
         }

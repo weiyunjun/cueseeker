@@ -799,55 +799,62 @@ Replacement and simplicity rules:
 - To achieve custom offsets for native traffic light buttons, the app uses a Proxy View reparenting pattern to extract buttons from the system's `_NSTitlebarContainerView` rather than fighting the private AppKit layout engine with frame or bounds overrides.
 - Window dragging must be handled explicitly by the custom titlebar (`performDrag(with:)`) with `window.isMovableByWindowBackground` set to `false`. Relying on window background dragging causes conflicts with SwiftUI drag gestures on transparent views.
 - Resizable dividers must use a custom `NSView` overlay to natively handle `resetCursorRects`, `NSTrackingArea`, and drag events (`mouseDown`/`mouseDragged`). SwiftUI's `.onHover` with `NSCursor.push()` is unreliable due to AppKit's continuous cursor rect evaluation, and SwiftUI's `DragGesture` can conflict with window event routing.
-- The pointer shape has one owner, `AppPointerShape`, and it is stated only on
-  a real pointer movement and on the resets the pointer requirement names: an
-  interface switch, a menu or dialog opening, and the hand's target losing its
-  highlight to something other than the pointer. No surface declares a shape
-  of its own: SwiftUI pointer styles, cursor rects and direct cursor sets are
-  not used. AppKit re-evaluates the cursor for the pointer's current location
-  at every display cycle — after a scroll, a layout change or a keyboard move —
-  and applies the cursor rect it finds there or the arrow when it finds none,
-  and SwiftUI restates from geometry through its hosting view; a shape left to
-  them follows geometry rather than the pointer. So every surface carries the
-  one decided shape in a cursor rect over its whole area, rebuilt when the
-  decision changes, and the hosting views answer cursor updates with that
-  shape: what AppKit applies at the display cycle is the decision already
-  made.
-- An AppKit surface with a shape of its own answers `PointerShapeProviding` for
-  a point; a SwiftUI card reports its hover through `CardHighlightModel`, which
-  is how the owner learns of it. Editable and selectable text controls are
-  recognised by the owner itself.
+- The pointer shape has one owner, `AppPointerShape`, attaching an isomorphic
+  per-window `WindowController` to every `CueSeekerWindow` (both Main Window and
+  the independent Settings Window). Pointer shape is derived directly from
+  single-point window hit testing (`surfaceShape(in:at:)`), live hover/card
+  state, active text drags, and hover-suppression policy (Main Window collapses
+  `.grab` and `.iBeam` to `.arrow`; Settings Window preserves native `.iBeam`
+  over editable/selectable text while suppressing `.grab`), with no separate
+  hand-card ID registry or non-managed cursor-rect lock bypasses. Every
+  surface carries the window's decided shape in a cursor rect rebuilt when the
+  decision changes, and hosting views/controls restate `AppPointerShape.restate(in: window)`.
+- An AppKit surface with a shape of its own conforms to `PointerShapeProviding`;
+  a SwiftUI cover card grid exposes active card hover via
+  `CardHighlightModel.hasActiveHandCard(in:)`. Editable and selectable text
+  controls (including modal-menu text fields when permitted) are recognized by
+  `AppPointerShape` directly.
 - Hover that produces a visual effect must go through `onPointerHover`, not
-  through a bare `onHover`. A menu open over a layer, or a higher layer covering
-  it, stops every surface on that layer from answering the pointer; asking each
-  surface to remember that is what left buttons, cards and the Scrollbar out of
-  step with an open menu. `onPointerHover` answers layer freeze/unfreeze and
-  scroll debounce once, from the layer registry, including for cover cards
-  reporting to `CardHighlightModel` and menu content reporting to
-  `MenuHighlightModel` (with `ignoresLayerFreeze: true`, so menu items ignore
-  the freeze their own menu placed on its owning layer while still freezing when
-  a higher layer covers that owner). Only Toast does not participate in the
-  layer list at all.
+  through a bare `onHover` or per-view `NSTrackingArea` allocations.
+  `PointerHoverProbeView` is a pure geometric probe with zero `NSTrackingArea`
+  instances and no `assumesMouseInside` rebuilds; instead, each
+  `CueSeekerWindow` installs one root `.activeAlways` tracking area on
+  `CueSeekerHostingView` (when `window?.contentView === self`) and coordinates
+  window-level input (`sendEvent`, physical `0.5pt` displacement filtering via
+  `PointerDisplacementGate`, 300ms scroll settle, overlay close, and window
+  focus changes) with two-phase Leave-then-Enter single-point evaluation
+  (`PointerHoverSession.evaluateWindow(...)`). `onPointerHover` answers layer
+  freeze/unfreeze and scroll debounce once from the shared `InterfaceLayerRegistry`
+  (with `ignoresLayerFreeze: true` for menu content), without per-view tracking
+  churn. Settings subviews share `settingsInterfaceLayers` instead of creating
+  fallback `InterfaceLayerRegistry` instances. Only Toast does not participate
+  in the layer list at all.
+- `TooltipCenter` is driven by window input (`CueSeekerWindow.sendEvent`,
+  playback key-down handling, `PointerHoverScrollState.noteScrolled()`, and
+  exposed single-point hover sessions) through `TooltipDelayGroupState`
+  (`FloatingDelayGroup`-aligned shared `isInstantPhase` skip window), with no
+  private `NSEvent.addLocalMonitorForEvents` monitor.
 - An AppKit surface that takes `mouseMoved` from its own tracking area is
   outside `onPointerHover` and must carry the freeze answer itself, the way the
   Scrollbar does. Reaching for a new one is a reason to check this rule.
 - Exposed areas of all CueSeeker windows (Main Window and Settings Window)
   respond to pointer hover, `Tooltip`, and single-click execution
   (`acceptsFirstMouse(for:) == true`) regardless of whether the window or
-  application currently holds focus. Custom AppKit tracking areas use
-  `.activeAlways` so WindowServer natively clips tracking to unoccluded window
-  regions, and stationary coordinate queries (`mouseLocationOutsideOfEventStream`)
-  additionally verify topmost window ownership
-  (`NSWindow.windowNumber(at:belowWindowWithWindowNumber:) == window.windowNumber`)
-  so covering windows never penetrate to wake or hover views underneath. On the
-  playback page, unfocused pointer movement in an exposed area wakes `Player UI`
-  and 3-second idle hides `Player UI`, while hiding the OS cursor remains
-  restricted to a focused playback window. `AppPointerShape` applies its decided
-  cursor over any exposed CueSeeker window while `NSApp.isActive` and yields
-  global cursor ownership to macOS when an external application is active. Never
-  spoof window focus or pointer coordinates, inject synthetic `NSEvent`s, or
-  manually activate windows inside `sendEvent` or event monitors during
-  mouse-down.
+  application currently holds focus. Each window's root `.activeAlways` tracking
+  area lets WindowServer clip tracking to unoccluded window regions, and
+  stationary or moved single-point evaluations additionally verify topmost
+  WindowServer ownership
+  (`NSWindow.windowNumber(at:belowWindowWithWindowNumber: 0) == window.windowNumber`)
+  so covering windows clear stale underlying hover/tooltips instead of leaking
+  through. On the playback page, unfocused pointer movement in an exposed area
+  wakes `Player UI` and 3-second idle hides `Player UI`, while hiding the OS
+  cursor remains restricted to a focused playback window. `AppPointerShape`
+  applies its decided cursor over any exposed CueSeeker window while
+  `NSApp.isActive` and yields global cursor ownership to macOS when an external
+  application is active (without clearing exposed visual hover or tooltips on
+  exposed CueSeeker windows). Never spoof window focus or pointer coordinates,
+  inject synthetic `NSEvent`s, or manually activate windows inside `sendEvent` or
+  event monitors during mouse-down.
 - A layer that hosts its own interactive content must claim it with
   `interfaceLayer(_:)`. A subtree that does not claim one answers for the
   workbench page, so a dialog or the playback chrome would read the freeze it

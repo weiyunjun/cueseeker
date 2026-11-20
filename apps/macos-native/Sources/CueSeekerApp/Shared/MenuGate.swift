@@ -203,11 +203,12 @@ final class MenuGate {
     }
 
     private func close(id: UUID) {
+        let targetWindow = clients.first(where: { $0.id == id })?.client.window()
         clients.removeAll { $0.id == id }
         activeDragKind = nil
         if clients.isEmpty {
             removeMonitor()
-            AppPointerShape.reevaluate()
+            AppPointerShape.reevaluate(in: targetWindow)
         }
         DebugInteractionLatencyProbe.clearActiveMenuContext()
     }
@@ -219,7 +220,7 @@ final class MenuGate {
     /// the focus is cancelled, and `CueSeekerMainWindow` refuses to hand it
     /// back while a menu is open, so a field cannot take it again on its own.
     private func applyBarrier(to window: NSWindow?) {
-        AppPointerShape.reset()
+        AppPointerShape.reset(in: window)
         window?.makeFirstResponder(nil)
     }
 
@@ -576,7 +577,7 @@ final class MenuGate {
                 || event.type == .rightMouseDragged,
                !passes
             {
-                AppPointerShape.reset()
+                AppPointerShape.reset(in: menuWindow)
             }
             return passes ? event : nil
         }

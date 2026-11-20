@@ -361,11 +361,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         window.contentView = hostingView
         AppPointerShape.attach(
             to: window,
+            preservesNativeIBeamDuringHoverSuppression: false,
             isMenuOpen: { [appState] in
                 appState.interfaceLayers.hasUncoveredOpenMenu
             },
             allowsMenuModalIBeam: { [appState] in
                 appState.interfaceLayers.menuGate.isOpen(.coverSummaryDescriptionPopover)
+                    || appState.interfaceLayers.menuGate.isOnlyUncoveredMenuColorPicker
             }
         )
 
@@ -395,12 +397,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 guard !self.appState.interfaceLayers.hasOpenDialog else {
                     return false
                 }
-                return self.appState.handlePlaybackKeyDown(
+                let wasHandled = self.appState.handlePlaybackKeyDown(
                     keyCode: keyCode,
                     modifierFlagsRawValue: modifierFlags,
                     isRepeat: event.isARepeat,
                     window: event.window
                 )
+                if wasHandled {
+                    TooltipCenter.shared.dismissFromUserInteraction()
+                }
+                return wasHandled
             }
 
             return handled ? nil : event
@@ -560,6 +566,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         settingsWindow.isReleasedWhenClosed = false
         settingsWindow.acceptsMouseMovedEvents = true
         settingsWindow.contentView = CueSeekerHostingView(rootView: contentView)
+        AppPointerShape.attach(
+            to: settingsWindow,
+            preservesNativeIBeamDuringHoverSuppression: true
+        )
         settingsWindow.center()
         self.settingsWindow = settingsWindow
         // The topbar's Settings button stays lit while this window is open, so
