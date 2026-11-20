@@ -335,8 +335,8 @@ enum WorkbenchControlMetrics {
     static let redesignChipVerticalPadding: CGFloat = 4
     /// --height-app-sidebar-item: 32px
     static let redesignAppSidebarItemHeight: CGFloat = 32
-    /// --height-app-topbar: 54px — unified topbar height across Workbench, Playback, and Playback Overlay.
-    static let redesignAppTopbarHeight: CGFloat = 54
+    /// --height-app-topbar: 45px — unified topbar height across Playback and Playback Overlay (aligned with window controls band).
+    static let redesignAppTopbarHeight: CGFloat = 45
     /// Window controls band height: 45px — keeps native traffic light buttons centered at their original position.
     static let redesignWindowControlsBandHeight: CGFloat = 45
     /// --height-workbench-topbar: 54px — the Workbench topbar itself.

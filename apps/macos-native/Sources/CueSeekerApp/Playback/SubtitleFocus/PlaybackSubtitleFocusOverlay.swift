@@ -579,6 +579,12 @@ struct PlaybackOverlayTopBar: View {
                             .overlaySurfaceShortcutButtonHoverBg,
                         pressedBackground: WorkbenchRedesignColors
                             .overlaySurfaceShortcutButtonPressedBg,
+                        countBackground: WorkbenchRedesignColors
+                            .overlaySurfaceKeycapBg,
+                        countHoverBackground: WorkbenchRedesignColors
+                            .overlaySurfaceKeycapHoverBg,
+                        countPressedBackground: WorkbenchRedesignColors
+                            .overlaySurfaceKeycapPressedBg,
                         isCommandPanelFocused: isCommandPanelFocused,
                         isTaskFocused: isTaskFocused,
                         isSettingsFocused: isSettingsFocused
@@ -587,7 +593,7 @@ struct PlaybackOverlayTopBar: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(PlaybackTheme.subtitleFocusOverlayBackground)
+        .background(PlaybackTheme.overlayTopbarBackground)
         // On the Overlay's layer, like the footer: read from the page
         // underneath, the bar's buttons would count as frozen for as long as
         // playback is open and never take a hover.

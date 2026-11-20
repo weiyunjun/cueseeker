@@ -16,6 +16,8 @@ struct TopbarAppEntries: View {
     var pressedBackground: Color = WorkbenchRedesignColors.bgPressed
     var openBackground: Color? = nil
     var countBackground: Color = WorkbenchRedesignColors.badgeNeutralBg
+    var countHoverBackground: Color? = nil
+    var countPressedBackground: Color? = nil
     var countTextColor: Color = WorkbenchRedesignColors.textSecondary
     var isCommandPanelFocused: Bool = false
     var isTaskFocused: Bool = false
@@ -50,6 +52,8 @@ struct TopbarAppEntries: View {
                 pressedBackground: pressedBackground,
                 openBackground: openBackground,
                 countBackground: countBackground,
+                countHoverBackground: countHoverBackground,
+                countPressedBackground: countPressedBackground,
                 countTextColor: countTextColor,
                 isFocused: isTaskFocused,
                 isPlayerChrome: isPlayerChrome

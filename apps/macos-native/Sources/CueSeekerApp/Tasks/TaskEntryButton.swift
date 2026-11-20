@@ -16,6 +16,8 @@ struct TaskEntryButton: View {
     var pressedBackground: Color = WorkbenchRedesignColors.bgPressed
     var openBackground: Color? = nil
     var countBackground: Color = WorkbenchRedesignColors.badgeNeutralBg
+    var countHoverBackground: Color? = nil
+    var countPressedBackground: Color? = nil
     var countTextColor: Color = WorkbenchRedesignColors.textSecondary
     var isFocused: Bool = false
     var isPlayerChrome: Bool = false
@@ -37,6 +39,8 @@ struct TaskEntryButton: View {
             openIconColor: openIconColor,
             count: tasks.remainingTaskCount,
             countBackground: countBackground,
+            countHoverBackground: countHoverBackground,
+            countPressedBackground: countPressedBackground,
             countTextColor: countTextColor,
             action: onOpen
         )

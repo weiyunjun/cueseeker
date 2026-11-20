@@ -600,6 +600,8 @@ struct WorkbenchIconButton: View {
     /// The count badge is filled with the accent color with white text for clear
     /// contrast across surfaces. A disabled button greys the count with its glyph.
     var countBackground: Color = WorkbenchRedesignColors.badgeNeutralBg
+    var countHoverBackground: Color? = nil
+    var countPressedBackground: Color? = nil
     var countTextColor: Color = WorkbenchRedesignColors.textSecondary
     var onHoverChange: ((Bool) -> Void)? = nil
     var onPressChange: ((Bool) -> Void)? = nil
@@ -645,7 +647,7 @@ struct WorkbenchIconButton: View {
                     glyph
                     TaskCountBadge(
                         count: count,
-                        background: isEnabled ? countBackground : countBackground.opacity(0.35),
+                        background: resolvedCountBackgroundColor,
                         textColor: isEnabled
                             ? countTextColor
                             : (isPlayerChrome ? PlaybackTheme.textTertiary : WorkbenchRedesignColors.textDisabled)
@@ -709,6 +711,19 @@ struct WorkbenchIconButton: View {
             return hoverBackground
         }
         return defaultBackground
+    }
+
+    private var resolvedCountBackgroundColor: Color {
+        guard isEnabled else {
+            return countBackground.opacity(0.35)
+        }
+        if isPressed {
+            return countPressedBackground ?? countBackground
+        }
+        if isOpen || isHovered {
+            return countHoverBackground ?? countBackground
+        }
+        return countBackground
     }
 }
 

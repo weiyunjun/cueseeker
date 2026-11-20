@@ -34,6 +34,16 @@ public enum PlaybackTheme {
         dark: NSColor.hex("#161616")
     )
 
+    /// --color-playback-overlay-topbar-bg
+    public static var overlayTopbarBackground: Color {
+        Color(nsColor: overlayTopbarBackgroundNative)
+    }
+
+    static let overlayTopbarBackgroundNative = subtitleFocusDynamicColor(
+        light: NSColor.hex("#E8E9EC"),
+        dark: NSColor.hex("#0C0C0D")
+    )
+
     /// --color-subtitle-focus-cue-selected
     public static var subtitleFocusCueSelected: Color {
         Color(nsColor: subtitleFocusCueSelectedNative)
@@ -670,7 +680,7 @@ enum PlaybackChromeMetrics {
     }
 
     /// The playback stage region where a single click toggles play/pause.
-    /// When Player UI is visible, spans from the bottom of the 54px top bar
+    /// When Player UI is visible, spans from the bottom of the 45px top bar
     /// to the top of the 18px progress scrubber hit area (`height - 74px`).
     /// When Player UI is hidden, spans the full window (`100% × 100%`).
     static func stageTapInteractiveRect(
