@@ -1298,10 +1298,10 @@
 
 - Hidden
 - Hover Visible
-  - Thumb Color：`--color-scrollbar-thumb-interactive`；在 Player Chrome 上为 `--color-player-scrollbar-thumb-interactive`
+  - Thumb Color：`--color-scrollbar-thumb-interactive`；在 Player Chrome 上为 `--color-player-scrollbar-thumb-interactive`（外部鼠标按住划过或未触发滑块拖拽的按下/拖出不点亮）
 - Scrolling Visible
 - Dragging Visible
-  - Thumb Color：`--color-scrollbar-thumb-interactive`；在 Player Chrome 上为 `--color-player-scrollbar-thumb-interactive`
+  - Thumb Color：`--color-scrollbar-thumb-interactive`；在 Player Chrome 上为 `--color-player-scrollbar-thumb-interactive`（滑块拖拽期间持续维持高亮，松手按落点重算；仅活跃拖拽中途窗口失焦、关闭或切走应用时取消拖拽与高亮，平时未按鼠标切走应用保留暴露区 Hover）
 
 ##### Visibility
 
