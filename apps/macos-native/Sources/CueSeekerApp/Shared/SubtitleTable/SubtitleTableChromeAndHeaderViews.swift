@@ -490,38 +490,29 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
     }
 
     private func updateHoverState(windowLocation: CGPoint? = nil) {
-        guard window != nil || windowLocation != nil else {
-            isHeaderHovered = false
-            isIndexHeaderHovered = false
-            return
-        }
-        if coordinator?.isCoveredByHigherLayer == true {
-            isHeaderHovered = false
-            isIndexHeaderHovered = false
+        guard (window != nil || windowLocation != nil),
+              coordinator?.isCoveredByHigherLayer != true
+        else {
+            clearHoverState(ignoringFreeze: true)
             return
         }
         // A frozen header keeps the state it had: it neither follows the
         // pointer nor drops what was lit when the freeze began.
-        if coordinator?.isPointerFrozen == true {
+        guard coordinator?.isPointerFrozen != true else {
             return
         }
         let pressState = window.flatMap { PointerHoverSession.pressState(in: $0) }
-        if pressState?.blocksAllHover == true || SubtitleTableActiveTextDragState.isDraggingSelection {
-            isHeaderHovered = false
-            isIndexHeaderHovered = false
+        if pressState?.blocksAllHover == true
+            || SubtitleTableActiveTextDragState.isDraggingSelection
+            || (!hasActivePress
+                && (pressState?.blocksExternalSurfaceHover == true
+                    || coordinator?.pendingRowSelectionTarget != nil))
+        {
+            clearHoverState()
             return
         }
-        if !hasActivePress {
-            if pressState?.blocksExternalSurfaceHover == true
-                || coordinator?.pendingRowSelectionTarget != nil
-            {
-                isHeaderHovered = false
-                isIndexHeaderHovered = false
-                return
-            }
-            if coordinator?.pendingTextInteraction != nil {
-                return
-            }
+        if !hasActivePress, coordinator?.pendingTextInteraction != nil {
+            return
         }
         if windowLocation == nil {
             guard !PointerHoverScrollState.shared.isHoverSuppressed else {
@@ -533,16 +524,14 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
                       belowWindowWithWindowNumber: 0
                   ) == window.windowNumber
             else {
-                isHeaderHovered = false
-                isIndexHeaderHovered = false
+                clearHoverState()
                 return
             }
         }
         guard let mouseLoc = windowLocation ?? window?.mouseLocationOutsideOfEventStream,
               coordinator?.isPointOccluded(mouseLoc) != true
         else {
-            isHeaderHovered = false
-            isIndexHeaderHovered = false
+            clearHoverState()
             return
         }
         let localLoc = convert(mouseLoc, from: nil)

@@ -162,7 +162,7 @@ struct PointerHoverPressStateTests {
         // waiting for the 300ms timer.
         PointerHoverScrollState.shared.noteScrolled()
         #expect(PointerHoverScrollState.shared.isScrolling)
-        PointerHoverScrollState.shared.clearScrollingForScrollbarThumb()
+        PointerHoverScrollState.shared.settleScroll(recalculate: false)
         #expect(!PointerHoverScrollState.shared.isScrolling)
     }
 
@@ -360,7 +360,6 @@ struct PointerHoverPressStateTests {
         #expect(!normalPress.blocksExternalSurfaceHover)
 
         var draggedDismissPress = dismissedPress
-        draggedDismissPress.hasDraggedAfterDismiss = true
         draggedDismissPress.blockAllHover()
         #expect(draggedDismissPress.blocksExternalSurfaceHover)
 

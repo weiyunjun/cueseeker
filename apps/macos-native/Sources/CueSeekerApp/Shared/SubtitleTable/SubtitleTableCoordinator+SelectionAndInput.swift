@@ -327,23 +327,6 @@ extension SubtitleTableView.Coordinator {
         invalidateVisibleDocument()
     }
 
-    @objc func appDidBecomeActive(_ notification: Notification) {
-        reevaluateHoverFromCurrentPointer()
-        headerView?.refreshHoverFromWindow()
-        headerView?.refreshHeaderHosts()
-    }
-
-    @objc func windowDidBecomeKey(_ notification: Notification) {
-        guard let window = documentView?.window,
-              notification.object as? NSWindow === window
-        else {
-            return
-        }
-        reevaluateHoverFromCurrentPointer()
-        headerView?.refreshHoverFromWindow()
-        headerView?.refreshHeaderHosts()
-    }
-
     @objc func hoverDidSuppress(_ notification: Notification) {
         let clearsFrozenHover =
             (notification.userInfo?["clearsFrozenHover"] as? Bool) == true
@@ -355,6 +338,11 @@ extension SubtitleTableView.Coordinator {
     }
 
     @objc func scrollDebounceDidSettle(_ notification: Notification) {
+        if let notificationWindow = notification.object as? NSWindow,
+           notificationWindow !== (documentView?.window ?? headerView?.window)
+        {
+            return
+        }
         guard !isCoveredByHigherLayer else {
             return
         }

@@ -52,6 +52,7 @@ class CueSeekerWindow: NSWindow {
     }
 
     override func becomeKey() {
+        _ = MainActor.assumeIsolated { PointerHoverScrollState.shared }
         super.becomeKey()
         refreshFocusedTextInputInsertionPoint()
     }

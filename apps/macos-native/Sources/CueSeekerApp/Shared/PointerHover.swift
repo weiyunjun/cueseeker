@@ -70,6 +70,7 @@ final class PointerHoverScrollState {
                     }
                     PointerHoverSession.evaluateExposedWindows()
                     if NSApp?.isActive == true { AppPointerShape.reevaluate(in: window) }
+                    NotificationCenter.default.post(name: .cueSeekerScrollDebounceSettled, object: window)
                 }
             }
             focusObserverTokens.append(token)
@@ -240,20 +241,13 @@ final class PointerHoverScrollState {
         if NSApp?.isActive == true { AppPointerShape.reevaluate() }
     }
 
-    func settleScroll() {
+    func settleScroll(recalculate: Bool = true) {
         debounceTask?.cancel()
         debounceTask = nil
         scrollWakeOriginScreenLocation = nil
         if isScrolling { isScrolling = false }
-        guard !isSuppressedByKeyboardOrController else { return }
+        guard recalculate, !isSuppressedByKeyboardOrController else { return }
         recalculateHoverState(postNotification: true, recheckCards: true, recheckMenus: true)
-    }
-
-    func clearScrollingForScrollbarThumb() {
-        debounceTask?.cancel()
-        debounceTask = nil
-        scrollWakeOriginScreenLocation = nil
-        if isScrolling { isScrolling = false }
     }
 
     func noteCursorHiddenChanged(_ isHidden: Bool) {
@@ -426,15 +420,13 @@ struct PointerHoverPressState: Equatable {
     var hasEditableTextPress = false
     var menuDragKind: MenuDragKind? = nil
     var consumedByDismiss = false
-    var hasDraggedAfterDismiss = false
 
     var isMenuDrag: Bool {
         menuDragKind == .menuItem
     }
 
     var blocksExternalSurfaceHover: Bool {
-        guard pressedButtonsMask != 0 else { return false }
-        return !consumedByDismiss || blocksAllHover || hasDraggedAfterDismiss
+        pressedButtonsMask != 0 && (!consumedByDismiss || blocksAllHover)
     }
 
     var keepsMenuArrowPointer: Bool {
@@ -503,15 +495,12 @@ final class PointerHoverSession: ObservableObject {
     }
 
     static func hasActivePress(in window: NSWindow? = nil) -> Bool {
-        if let window { return windowPressContexts[ObjectIdentifier(window)] != nil }
-        return !windowPressContexts.isEmpty
+        window.map { windowPressContexts[ObjectIdentifier($0)] != nil } ?? !windowPressContexts.isEmpty
     }
 
     static func hasActivePrimaryButtonPress(in window: NSWindow? = nil) -> Bool {
-        if let window {
-            return ((pressState(in: window)?.pressedButtonsMask ?? 0) & 1) != 0
-        }
-        return windowPressContexts.values.contains { ($0.state.pressedButtonsMask & 1) != 0 }
+        window.map { ((pressState(in: $0)?.pressedButtonsMask ?? 0) & 1) != 0 }
+            ?? windowPressContexts.values.contains { ($0.state.pressedButtonsMask & 1) != 0 }
     }
 
     static func hasActiveExternalPress(in window: NSWindow) -> Bool {
@@ -519,10 +508,8 @@ final class PointerHoverSession: ObservableObject {
     }
 
     static func noteButtonReleasedPreDispatch(releasingMask: Int, in window: NSWindow) {
-        let key = ObjectIdentifier(window)
-        guard releasingMask != 0, var context = windowPressContexts[key] else { return }
-        context.state.pressedButtonsMask &= ~releasingMask
-        windowPressContexts[key] = context
+        guard releasingMask != 0 else { return }
+        windowPressContexts[ObjectIdentifier(window)]?.state.pressedButtonsMask &= ~releasingMask
     }
 
     static func pressState(in window: NSWindow) -> PointerHoverPressState? {
@@ -632,26 +619,25 @@ final class PointerHoverSession: ObservableObject {
         let resolvedMask = buttonMask != 0 ? buttonMask : 1
         if var context = windowPressContexts[key] {
             var didEscalate = updateExistingPressMask(key: key, resolvedMask: resolvedMask)
-            context = windowPressContexts[key] ?? context
-            var didBeginDragAfterDismiss = false
-            if context.state.consumedByDismiss,
-               !context.state.hasDraggedAfterDismiss,
-               hypot(
-                   windowPoint.x - context.pressOriginWindowPoint.x,
-                   windowPoint.y - context.pressOriginWindowPoint.y
-               ) >= 3
-            {
-                context.state.hasDraggedAfterDismiss = true
-                context.state.blockAllHover()
-                context.pointerShapeTargetView = nil
-                windowPressContexts[key] = context
-                didEscalate = true
-                didBeginDragAfterDismiss = true
+            if !didEscalate {
+                context = windowPressContexts[key] ?? context
+                if context.state.consumedByDismiss,
+                   !context.state.blocksAllHover,
+                   PointerDisplacementGate.hasMovedAtLeastWakeThreshold(
+                       from: context.pressOriginWindowPoint,
+                       to: windowPoint
+                   )
+                {
+                    context.state.blockAllHover()
+                    context.pointerShapeTargetView = nil
+                    windowPressContexts[key] = context
+                    didEscalate = true
+                }
             }
             syncSessionsDuringPress(in: window, atWindowPoint: windowPoint, clearsAllNonFrozen: didEscalate)
-            if didBeginDragAfterDismiss {
+            if didEscalate {
                 CardHighlightModel.syncAllForPointerStateChange()
-                NotificationCenter.default.post(name: .cueSeekerScrollDebounceSettled, object: nil)
+                NotificationCenter.default.post(name: .cueSeekerScrollDebounceSettled, object: window)
             }
             return
         }

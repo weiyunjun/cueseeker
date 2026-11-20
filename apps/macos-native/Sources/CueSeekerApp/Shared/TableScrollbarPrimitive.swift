@@ -393,9 +393,7 @@ class TableScrollbarOverlayView: NSView {
 
     private func installFocusObservers() {
         let center = NotificationCenter.default
-        for name in [
-            NSApplication.didBecomeActiveNotification,
-            NSWindow.didBecomeKeyNotification,
+        for name: Notification.Name in [
             .cueSeekerScrollDebounceSettled,
             .cueSeekerHoverSuppressed,
             .cueSeekerMousePressEnded,
@@ -443,12 +441,9 @@ class TableScrollbarOverlayView: NSView {
             return
         }
         if notification.name == .cueSeekerMousePressEnded {
-            let clearsHover = (notification.userInfo?["clearsHover"] as? Bool) == true
-            if clearsHover {
-                cancelActiveDrag()
+            cancelActiveDrag()
+            if (notification.userInfo?["clearsHover"] as? Bool) == true {
                 hoveredAxis = nil
-            } else if draggingAxis != nil {
-                cancelActiveDrag()
             }
             return
         }
@@ -580,7 +575,7 @@ class TableScrollbarOverlayView: NSView {
         else {
             return
         }
-        PointerHoverScrollState.shared.clearScrollingForScrollbarThumb()
+        PointerHoverScrollState.shared.settleScroll(recalculate: false)
         draggingAxis = axis
         hoveredAxis = axis
         dragStartPoint = point
@@ -658,7 +653,7 @@ class TableScrollbarOverlayView: NSView {
             positionFraction: lastDragPositionFraction
         ))
         self.draggingAxis = nil
-        PointerHoverScrollState.shared.clearScrollingForScrollbarThumb()
+        PointerHoverScrollState.shared.settleScroll(recalculate: false)
         recomputeHoveredAxis(
             atWindowPoint: event.locationInWindow,
             checkingWindowPressSession: false
@@ -700,7 +695,7 @@ class TableScrollbarOverlayView: NSView {
         ))
         self.draggingAxis = nil
         hoveredAxis = nil
-        PointerHoverScrollState.shared.clearScrollingForScrollbarThumb()
+        PointerHoverScrollState.shared.settleScroll(recalculate: false)
     }
 
     private func geometry() -> TableScrollbarGeometry? {

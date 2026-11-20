@@ -605,48 +605,20 @@ struct SubtitleTableView: NSViewRepresentable {
                 self?.outlineOverlayView?.needsDisplay = true
                 self?.repositionOpenMenu()
             }
-            NotificationCenter.default.addObserver(
-                self,
-                selector: #selector(appClearTextSelection),
-                name: .cueSeekerClearTextSelection,
-                object: nil
-            )
-            NotificationCenter.default.addObserver(
-                self,
-                selector: #selector(systemColorsDidChange),
-                name: NSColor.systemColorsDidChangeNotification,
-                object: nil
-            )
-            NotificationCenter.default.addObserver(
-                self,
-                selector: #selector(appDidBecomeActive),
-                name: NSApplication.didBecomeActiveNotification,
-                object: nil
-            )
-            NotificationCenter.default.addObserver(
-                self,
-                selector: #selector(windowDidBecomeKey),
-                name: NSWindow.didBecomeKeyNotification,
-                object: nil
-            )
-            NotificationCenter.default.addObserver(
-                self,
-                selector: #selector(scrollDebounceDidSettle),
-                name: .cueSeekerScrollDebounceSettled,
-                object: nil
-            )
-            NotificationCenter.default.addObserver(
-                self,
-                selector: #selector(hoverDidSuppress),
-                name: .cueSeekerHoverSuppressed,
-                object: nil
-            )
-            NotificationCenter.default.addObserver(
-                self,
-                selector: #selector(mousePressDidEnd),
-                name: .cueSeekerMousePressEnded,
-                object: nil
-            )
+            for (name, selector) in [
+                (Notification.Name.cueSeekerClearTextSelection, #selector(appClearTextSelection)),
+                (NSColor.systemColorsDidChangeNotification, #selector(systemColorsDidChange)),
+                (Notification.Name.cueSeekerScrollDebounceSettled, #selector(scrollDebounceDidSettle)),
+                (Notification.Name.cueSeekerHoverSuppressed, #selector(hoverDidSuppress)),
+                (Notification.Name.cueSeekerMousePressEnded, #selector(mousePressDidEnd)),
+            ] {
+                NotificationCenter.default.addObserver(
+                    self,
+                    selector: selector,
+                    name: name,
+                    object: nil
+                )
+            }
         }
 
         func updatePageChrome(_ pageChrome: SubtitleTablePageChrome?) {
