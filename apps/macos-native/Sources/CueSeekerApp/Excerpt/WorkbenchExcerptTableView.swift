@@ -357,6 +357,11 @@ private struct WorkbenchExcerptTableContent: View {
     ) -> SubtitleTablePageChrome? {
         guard let coverSummary else { return nil }
         let actions = selectedSummaryActions ?? []
+        let pinnedTopPadding = WorkbenchControlMetrics.redesignWorkbenchPageTopPadding
+        let scrollableBottomPadding = max(
+            0,
+            WorkbenchControlMetrics.redesignCoverSummaryToolbarGap - pinnedTopPadding
+        )
         let pinnedContent = AnyView(
             VStack(spacing: 0) {
                 SchemaWorkbenchSearchToolbar(
@@ -388,6 +393,7 @@ private struct WorkbenchExcerptTableContent: View {
                     },
                     onToggleSelectionMode: toggleSelectionMode
                 )
+                .padding(.top, pinnedTopPadding)
                 .padding(.bottom, SchemaWorkbenchStyle.toolbarBottomGap)
             }
             .background(WorkbenchRedesignColors.bgSurface)
@@ -405,22 +411,23 @@ private struct WorkbenchExcerptTableContent: View {
                     )
                     .padding(
                         .bottom,
-                        WorkbenchControlMetrics.redesignCoverSummaryToolbarGap
+                        scrollableBottomPadding
                     )
             ),
             pinnedHeader: pinnedContent,
             scrollableHeaderHeight: { contentWidth in
                 WorkbenchControlMetrics.redesignCoverSummaryDetailTopPadding
                     + CoverSummaryCardLayout.height(forCardWidth: contentWidth)
-                    + WorkbenchControlMetrics.redesignCoverSummaryToolbarGap
+                    + scrollableBottomPadding
             },
             pinnedHeaderHeight: pinnedHeaderHeight,
             pinnedHeaderHeightForWidth: { contentWidth in
-                SchemaWorkbenchStyle.pinnedToolbarHeight(
-                    forWidth: contentWidth,
-                    isSelectionMode: inSelectionMode,
-                    selectionActions: actions
-                )
+                pinnedTopPadding
+                    + SchemaWorkbenchStyle.pinnedToolbarHeight(
+                        forWidth: contentWidth,
+                        isSelectionMode: inSelectionMode,
+                        selectionActions: actions
+                    )
             },
             leadingInset:
                 WorkbenchControlMetrics.redesignWorkbenchPageHorizontalPadding,
@@ -431,7 +438,8 @@ private struct WorkbenchExcerptTableContent: View {
     }
 
     private var pinnedHeaderHeight: CGFloat {
-        SchemaWorkbenchStyle.pinnedToolbarHeight
+        WorkbenchControlMetrics.redesignWorkbenchPageTopPadding
+            + SchemaWorkbenchStyle.pinnedToolbarHeight
     }
 
     private var showsEmptyListHint: Bool {
