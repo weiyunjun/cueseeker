@@ -377,64 +377,6 @@ extension AppCoordinator {
         activateConfirmationAccessibilityTarget(target, in: settings.confirmation, isSettings: true)
     }
 
-    func handleSettingsDialogKeyDown(_ event: NSEvent) -> Bool {
-        guard settings.confirmation.session != nil,
-              !settingsInterfaceLayers.hasUncoveredOpenMenu
-        else {
-            return false
-        }
-
-        let hasMarkedText = Self.hasMarkedTextInFocusedEditor(in: event.window)
-        if !hasMarkedText {
-            reconcileSettingsDialogAccessibilityFocus()
-        }
-
-        return WorkbenchAccessibilityCoordinator.handleAccessibilityKeyDown(
-            keyCode: event.keyCode,
-            modifierFlags: event.modifierFlags,
-            isRepeat: event.isARepeat,
-            hasMarkedText: hasMarkedText,
-            isActive: workbenchAccessibility.isSettingsDialogActive,
-            isFocusedTextInput: false,
-            swallowsUnfocusedReturn: true,
-            moveFocus: moveSettingsDialogAccessibilityFocus,
-            clearFocusRing: { workbenchAccessibility.clearSettingsFocus(keepTextInputFocus: true) },
-            onSecondaryExit: closeSettingsDialogFromAccessibility,
-            onActivateFocused: {
-                guard let focused = workbenchAccessibility.focusedSettingsDialogTarget else {
-                    return false
-                }
-                return activateSettingsDialogAccessibilityTarget(focused)
-            }
-        ) ?? false
-    }
-
-    @discardableResult
-    func handleSettingsDialogControllerInput(_ input: ControllerInput) -> Bool {
-        guard settings.confirmation.session != nil,
-              !settingsInterfaceLayers.hasUncoveredOpenMenu,
-              case .button(let button, let isRepeat) = input
-        else {
-            return false
-        }
-
-        return WorkbenchAccessibilityCoordinator.handleAccessibilityControllerButton(
-            button,
-            isRepeat: isRepeat,
-            hasMarkedText: Self.hasMarkedTextInFocusedEditor(),
-            isActive: workbenchAccessibility.isSettingsDialogActive,
-            moveFocus: moveSettingsDialogAccessibilityFocus,
-            clearFocusRing: { workbenchAccessibility.clearSettingsFocus(keepTextInputFocus: true) },
-            onSecondaryExit: closeSettingsDialogFromAccessibility,
-            onActivateFocused: {
-                guard let focused = workbenchAccessibility.focusedSettingsDialogTarget else {
-                    return false
-                }
-                return activateSettingsDialogAccessibilityTarget(focused)
-            }
-        ) ?? false
-    }
-
     // MARK: - Settings Window Keyboard & Controller Routing
 
     private func dismissSettingsInputStateOnSecondaryExit() -> Bool {
@@ -448,17 +390,9 @@ extension AppCoordinator {
         return true
     }
 
-    func handleSettingsWindowKeyEquivalent(_ event: NSEvent) -> Bool {
-        guard settings.isShortcutRecording else {
-            return false
-        }
-        return settings.onShortcutRecorderKeyDown?(event) ?? false
-    }
-
     func handleSettingsWindowKeyDown(_ event: NSEvent) -> WindowKeyDownOutcome {
-        if settings.isShortcutRecording {
-            let handled = settings.onShortcutRecorderKeyDown?(event) ?? false
-            return handled ? .consumed() : .unhandled
+        if settings.shortcutRecorder.handleKey(event) {
+            return .consumed()
         }
         if settingsInterfaceLayers.menuGate.handleKeyDown(
             keyCode: event.keyCode,
@@ -467,72 +401,102 @@ extension AppCoordinator {
         ) {
             return .consumed()
         }
-        if settings.confirmation.session != nil {
-            reconcileSettingsDialogAccessibilityFocus()
-            return keyDownOutcome(for: event, activeKeyPath: \.isSettingsDialogActive) {
-                handleSettingsDialogKeyDown(event)
-            }
-        }
-        reconcileSettingsAccessibilityFocus()
-        return keyDownOutcome(for: event, activeKeyPath: \.isSettingsActive) {
-            handleSettingsPageKeyDown(event)
-        }
-    }
-
-    @discardableResult
-    private func handleSettingsPageKeyDown(_ event: NSEvent) -> Bool {
         guard !hasBlockingSettingsOpenMenu else {
-            return false
+            return .unhandled
+        }
+        let isBareEsc = AccessibilityKeyDownTooltipDecision.isBareNonRepeatEscape(event)
+
+        if settings.confirmation.session != nil {
+            guard !settingsInterfaceLayers.hasUncoveredOpenMenu else {
+                return .unhandled
+            }
+            if isBareEsc { reconcileSettingsDialogAccessibilityFocus() }
+            let wasActive = workbenchAccessibility.isSettingsDialogActive
+            let handled = WorkbenchAccessibilityCoordinator.handleAccessibilityKeyDown(
+                keyCode: event.keyCode,
+                modifierFlags: event.modifierFlags,
+                isRepeat: event.isARepeat,
+                hasMarkedText: false,
+                isActive: wasActive,
+                isFocusedTextInput: false,
+                swallowsUnfocusedReturn: true,
+                moveFocus: moveSettingsDialogAccessibilityFocus,
+                clearFocusRing: { workbenchAccessibility.clearSettingsFocus(keepTextInputFocus: true) },
+                onSecondaryExit: closeSettingsDialogFromAccessibility,
+                onActivateFocused: {
+                    workbenchAccessibility.focusedSettingsDialogTarget.map(activateSettingsDialogAccessibilityTarget) ?? false
+                }
+            ) ?? false
+            return AccessibilityKeyDownTooltipDecision.outcome(
+                for: event,
+                handled: handled,
+                wasAccessibilityActive: wasActive,
+                isAccessibilityActiveNow: workbenchAccessibility.isSettingsDialogActive
+            )
         }
 
+        if isBareEsc { reconcileSettingsAccessibilityFocus() }
+        let wasActive = workbenchAccessibility.isSettingsActive
         let isTextInputFocused = workbenchAccessibility.focusedSettingsTarget?.textInputKind != nil
             || workbenchAccessibility.isAnyTextInputFocused(in: .settings)
             || Self.isEditableTextInputFocused(in: event.window)
-
         if let handled = WorkbenchAccessibilityCoordinator.handleAccessibilityKeyDown(
             keyCode: event.keyCode,
             modifierFlags: event.modifierFlags,
             isRepeat: event.isARepeat,
-            hasMarkedText: Self.hasMarkedTextInFocusedEditor(in: event.window),
-            isActive: workbenchAccessibility.isSettingsActive,
+            hasMarkedText: false,
+            isActive: wasActive,
             isFocusedTextInput: isTextInputFocused,
             moveFocus: moveSettingsAccessibilityFocus,
             clearFocusRing: { workbenchAccessibility.clearSettingsFocus(keepTextInputFocus: true) },
             onSecondaryExit: dismissSettingsInputStateOnSecondaryExit,
             onActivateFocused: {
-                guard let focused = workbenchAccessibility.focusedSettingsTarget else {
-                    return false
-                }
-                return activateSettingsAccessibilityTarget(focused)
+                workbenchAccessibility.focusedSettingsTarget.map(activateSettingsAccessibilityTarget) ?? false
             }
         ) {
-            return handled
+            return AccessibilityKeyDownTooltipDecision.outcome(
+                for: event,
+                handled: handled,
+                wasAccessibilityActive: wasActive,
+                isAccessibilityActiveNow: workbenchAccessibility.isSettingsActive
+            )
         }
-
         if settings.activeSubtitleColorPopover != nil,
            !isTextInputFocused,
-           !event.modifierFlags
-               .intersection(.deviceIndependentFlagsMask)
-               .contains(.command)
+           !event.modifierFlags.intersection(.deviceIndependentFlagsMask).contains(.command)
         {
-            return true
+            return .consumed()
         }
-        return false
+        return .unhandled
     }
 
     @discardableResult
     func handleSettingsControllerInput(_ input: ControllerInput) -> Bool {
-        guard !hasBlockingSettingsOpenMenu else {
+        guard !hasBlockingSettingsOpenMenu,
+              case .button(let button, let isRepeat) = input
+        else {
             return false
         }
 
         if settings.confirmation.session != nil {
-            return handleSettingsDialogControllerInput(input)
+            guard !settingsInterfaceLayers.hasUncoveredOpenMenu else {
+                return false
+            }
+            return WorkbenchAccessibilityCoordinator.handleAccessibilityControllerButton(
+                button,
+                isRepeat: isRepeat,
+                hasMarkedText: Self.hasMarkedTextInFocusedEditor(),
+                isActive: workbenchAccessibility.isSettingsDialogActive,
+                moveFocus: moveSettingsDialogAccessibilityFocus,
+                clearFocusRing: { workbenchAccessibility.clearSettingsFocus(keepTextInputFocus: true) },
+                onSecondaryExit: closeSettingsDialogFromAccessibility,
+                onActivateFocused: {
+                    workbenchAccessibility.focusedSettingsDialogTarget.map(activateSettingsDialogAccessibilityTarget) ?? false
+                }
+            ) ?? false
         }
 
-        guard !settings.isShortcutRecording,
-              case .button(let button, let isRepeat) = input
-        else {
+        guard !settings.isShortcutRecording else {
             return false
         }
 
@@ -545,10 +509,7 @@ extension AppCoordinator {
             clearFocusRing: { workbenchAccessibility.clearSettingsFocus(keepTextInputFocus: true) },
             onSecondaryExit: dismissSettingsInputStateOnSecondaryExit,
             onActivateFocused: {
-                guard let focused = workbenchAccessibility.focusedSettingsTarget else {
-                    return false
-                }
-                return activateSettingsAccessibilityTarget(focused)
+                workbenchAccessibility.focusedSettingsTarget.map(activateSettingsAccessibilityTarget) ?? false
             }
         ) ?? false
     }

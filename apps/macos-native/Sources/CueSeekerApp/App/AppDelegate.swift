@@ -319,16 +319,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             }
         }
         window.onKeyDown = { [appState, weak window] event in
-            MainActor.assumeIsolated {
-                guard let window else { return .unhandled }
-                return appState.handleMainWindowKeyDown(event, in: window)
-            }
+            MainActor.assumeIsolated { window.map { appState.handleMainWindowKeyDown(event, in: $0) } ?? .unhandled }
         }
         window.onPerformKeyEquivalent = { [appState, weak window] event in
-            MainActor.assumeIsolated {
-                guard let window else { return false }
-                return appState.handleMainWindowCommandKeyEquivalent(event, in: window)
-            }
+            MainActor.assumeIsolated { window.map { appState.handleMainWindowCommandKeyEquivalent(event, in: $0) } ?? false }
         }
 
         window.title = L("app.name")
@@ -500,24 +494,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         settingsWindow.interfaceLayers = settingsInterfaceLayers
         settingsWindow.onPreDispatchMouseDown = { [appState] event in
-            MainActor.assumeIsolated {
-                appState.settings.onShortcutRecorderMouseDown?(event)
-            }
-        }
-        settingsWindow.isPriorityKeyboardCaptureActive = { [appState] in
-            MainActor.assumeIsolated {
-                appState.settings.isShortcutRecording
-            }
+            MainActor.assumeIsolated { appState.settings.shortcutRecorder.handlePress(event) }
         }
         settingsWindow.onKeyDown = { [appState] event in
-            MainActor.assumeIsolated {
-                appState.handleSettingsWindowKeyDown(event)
-            }
+            MainActor.assumeIsolated { appState.handleSettingsWindowKeyDown(event) }
         }
         settingsWindow.onPerformKeyEquivalent = { [appState] event in
-            MainActor.assumeIsolated {
-                appState.handleSettingsWindowKeyEquivalent(event)
-            }
+            MainActor.assumeIsolated { appState.settings.shortcutRecorder.handleKey(event) }
         }
         settingsWindow.title = L("settings.window.title")
         settingsWindow.titleVisibility = .hidden
@@ -555,8 +538,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             pendingForegroundWindow = nil
         }
         appState.workbenchLayout.isSettingsWindowOpen = false
-        appState.settings.onStopShortcutRecording?()
-        appState.settings.isShortcutRecording = false
+        appState.settings.shortcutRecorder.stop()
         _ = appState.workbenchAccessibility.clearSettingsFocus(
             keepTextInputFocus: false
         )

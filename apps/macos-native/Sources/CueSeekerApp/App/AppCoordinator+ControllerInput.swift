@@ -37,7 +37,6 @@ extension AppCoordinator {
         if interfaceLayers.menuGate.hasBlockingOpenMenu {
             return routeControllerInputToMenuGate(input, menuGate: interfaceLayers.menuGate)
         }
-        reconcilePlaybackAccessibilityFocus()
         let resolvedTextInputState = textInputState
             ?? PlaybackKeyboardTextInputState(
                 isEditableFocused: Self.isEditableTextInputFocused(),

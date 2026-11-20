@@ -849,23 +849,29 @@ Replacement and simplicity rules:
     nested tracking loops (`nextEvent`/`trackEvents`) and post-`sendEvent` release
     checks settle press capture cleanly alongside `didResignActive`/`didResignKey`/`willClose`.
   - Keyboard and IME arbitration on each `CueSeekerWindow` evaluates priority
-    capture first (`Settings` shortcut recording during `Shortcut Field` active
-    recording—including blocking App menu `⌘` equivalents and stopping on
-    outside mouse-down or window resign/close), then `IMECompositionEscapeGuard`
-    backed by per-window `CueSeekerFieldEditor` and `WorkbenchTextAreaNativeTextView`
-    composition tracking (deferring `hasMarkedText()` keys to TSM, shielding bare/Shift
-    `Esc` from SwiftUI `.keyboardShortcut(.cancelAction)`, blocking same-beat
-    `cancelOperation(_:)`/`onCancel` fallthrough, and swallowing single trailing
-    cancellation `Esc` events within the grace window), and then routes down the
-    window's modal stack strictly top-to-bottom (`Uncovered Blocking MenuGate
-    menu` -> `stackedDialog` -> `dialog` -> `Command Panel` -> `Playback Overlay`
-    -> `Playback Stage / Workbench Page / Settings Category`), peeling
-    accessibility focus rings before closing layers, exiting table batch
-    selection, or exiting fullscreen. `MenuGate` holds zero `.keyDown` monitors,
-    `AppDelegate` holds no global key-down monitor, `WindowKeyDownMonitor` does
-    not exist, and card right-clicks dispatch through the unified
-    `WorkbenchCardRightClickMonitor` after window menu-gate, occlusion, and
-    text-input adjudication.
+    capture first (`SettingsStore.shortcutRecorder` during `Shortcut Field`
+    active recording—handling `performKeyEquivalent`, `keyDown`, and outside
+    mouse-down directly to block App menu `⌘` equivalents and stopping on `Esc`,
+    outside press, category switch, resign-key, or window close while clearing
+    residual `firstResponder`, settings focus, and `activeSubtitleColorPopover`
+    on start), then synchronous IME marked-text protection (deferring
+    `hasUncoveredMarkedText()` keys to TSM, shielding bare/Shift `Esc` from
+    SwiftUI `.keyboardShortcut(.cancelAction)` in `performKeyEquivalent(with:)`,
+    and scoping `isDispatchingMarkedTextKeyDown` synchronously across
+    `super.sendEvent(_:)` so `WorkbenchSingleLineInputSupport.handleCommand` and
+    `WorkbenchTextAreaNativeTextView.doCommand(by:)` block same-beat
+    `cancelOperation(_:)`/`onCancel`/`insertNewline(_:)`/`moveUp(_:)`/`moveDown(_:)`
+    fallthrough after `unmarkText()`), and then routes down the window's
+    single-layer modal stack strictly top-to-bottom (`Uncovered Blocking
+    MenuGate menu` -> `stackedDialog` -> `dialog` -> `Command Panel` ->
+    `Playback Overlay` -> `Playback Stage / Workbench Page / Settings Category`),
+    reconciling focus once on bare non-repeat `Esc` without per-keystroke table
+    traversal while typing and peeling accessibility focus rings before closing
+    layers, exiting table batch selection, or exiting fullscreen. `MenuGate`
+    holds zero `.keyDown` monitors, `AppDelegate` holds no global key-down
+    monitor, `WindowKeyDownMonitor` does not exist, and card right-clicks
+    dispatch through the unified `WorkbenchCardRightClickMonitor` after window
+    menu-gate, occlusion, and text-input adjudication.
 - An AppKit surface that takes `mouseMoved` from its own tracking area is
   outside `onPointerHover` and must carry the freeze answer itself, the way the
   Scrollbar does. Reaching for a new one is a reason to check this rule.

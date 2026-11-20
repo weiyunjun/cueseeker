@@ -4,13 +4,13 @@ import SwiftUI
 /// The one implementation of menu event handling.
 ///
 /// Every open menu registers here as a client, and the gate owns the whole of
-/// what an open menu does to the App: the event monitor, arrow keys, Enter and
-/// Esc, the outside press (through `MenuOutsidePress`), the wheel, and the
-/// barrier that keeps everything else from reaching the interface underneath
-/// (through `MenuInputBarrier`). A menu covered by a higher layer — the
-/// registry answers — stays on screen and takes no input. Clients only describe
-/// their menu: which layer owns it, which menu it is, where it is, what its
-/// keys do, and how it dismisses.
+/// what an open menu does to its window: arrow keys, Enter and Esc, the outside
+/// press (through `MenuOutsidePress`), the wheel, and the barrier that keeps
+/// everything else from reaching the interface underneath (through
+/// `MenuInputBarrier`). A menu covered by a higher layer — the registry
+/// answers — stays on screen and takes no input. Clients only describe their
+/// menu: which layer owns it, which menu it is, where it is, what its keys do,
+/// and how it dismisses.
 ///
 /// Clients are processed in the order their menus opened, each seeing the
 /// event only if the ones before it passed it on — the same contract the
@@ -201,26 +201,18 @@ final class MenuGate {
     /// about menus, not about who opened them: a reel that only recognised its
     /// own menu kept scrolling under the footer's.
     var bansScrolling: Bool {
-        clients.contains { entry in
-            !interfaceLayers.isMenuCovered(ownedBy: entry.client.owner)
-        }
-    }
-
-    var hasOpenUncoveredMenu: Bool {
-        bansScrolling
+        clients.contains { !interfaceLayers.isMenuCovered(ownedBy: $0.client.owner) }
     }
 
     var isOnlyUncoveredMenuColorPicker: Bool {
-        let uncovered = clients.filter {
-            !interfaceLayers.isMenuCovered(ownedBy: $0.client.owner)
-        }
+        let uncovered = clients.filter { !interfaceLayers.isMenuCovered(ownedBy: $0.client.owner) }
         return !uncovered.isEmpty && uncovered.allSatisfy { $0.client.kind == .colorPicker }
     }
 
     /// Whether any uncovered blocking menu (excluding Color Well popovers)
     /// currently owns non-⌘ keyboard input for this window.
     var hasBlockingOpenMenu: Bool {
-        hasOpenUncoveredMenu && !isOnlyUncoveredMenuColorPicker
+        clients.contains { $0.client.kind != .colorPicker && !interfaceLayers.isMenuCovered(ownedBy: $0.client.owner) }
     }
 
     @discardableResult
@@ -240,22 +232,12 @@ final class MenuGate {
 
     /// Routes window keyboard input to any uncovered blocking menu.
     /// Returns `true` when an open menu consumes the key.
-    func handleKeyDown(
-        keyCode: UInt16,
-        modifierFlags: NSEvent.ModifierFlags,
-        isRepeat: Bool
-    ) -> Bool {
+    func handleKeyDown(keyCode: UInt16, modifierFlags: NSEvent.ModifierFlags, isRepeat: Bool) -> Bool {
         let flags = modifierFlags.intersection(.deviceIndependentFlagsMask)
-        guard hasBlockingOpenMenu,
-              !MenuInputBarrier.passesKey(
-                  isFromAnotherWindow: false,
-                  isShortcut: flags.contains(.command)
-              )
-        else {
+        guard hasBlockingOpenMenu, !MenuInputBarrier.passesKey(isShortcut: flags.contains(.command)) else {
             return false
         }
-        let effectiveKeyCode: UInt16 =
-            (keyCode == Self.tabKeyCode && flags.contains(.shift)) ? Self.shiftTabKeyCode : keyCode
+        let effectiveKeyCode = (keyCode == Self.tabKeyCode && flags.contains(.shift)) ? Self.shiftTabKeyCode : keyCode
         _ = dispatchMenuKey(effectiveKeyCode, isRepeat: isRepeat)
         return true
     }
@@ -630,10 +612,7 @@ enum MenuInputBarrier {
     /// menu, so they travel on; a plain key stops here rather than reaching
     /// whatever holds focus — and rather than drawing the beep an unhandled key
     /// would earn now that the menu cancelled the focus.
-    static func passesKey(
-        isFromAnotherWindow: Bool,
-        isShortcut: Bool
-    ) -> Bool {
-        isFromAnotherWindow || isShortcut
+    static func passesKey(isShortcut: Bool) -> Bool {
+        isShortcut
     }
 }

@@ -17,7 +17,7 @@ struct SettingsShortcutsCategory: View {
     @EnvironmentObject private var settingsStore: SettingsStore
     @EnvironmentObject private var shortcuts: PlaybackShortcutStore
     @Environment(\.workbenchAccessibility) private var workbenchAccessibility
-    @StateObject private var recorder = PlaybackShortcutRecorder()
+    @ObservedObject var recorder: PlaybackShortcutRecorder
 
     var body: some View {
         VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing6) {
@@ -25,31 +25,8 @@ struct SettingsShortcutsCategory: View {
             group(L("settings.shortcuts.section.playback"), .playback)
             group(L("settings.shortcuts.section.overlay"), .overlay)
         }
-        .onAppear {
-            settingsStore.onShortcutRecorderKeyDown = { [weak recorder] event in
-                recorder?.handleKey(event) ?? false
-            }
-            settingsStore.onShortcutRecorderMouseDown = { [weak recorder] event in
-                recorder?.handlePress(event)
-            }
-            settingsStore.onStopShortcutRecording = { [weak recorder] in
-                recorder?.stop()
-            }
-        }
-        .onChange(of: recorder.recordingAction) { recordingAction in
-            let isRecording = recordingAction != nil
-            settingsStore.isShortcutRecording = isRecording
-            if isRecording {
-                _ = workbenchAccessibility?.clearSettingsFocus(keepTextInputFocus: false)
-                settingsStore.activeSubtitleColorPopover = nil
-            }
-        }
         .onDisappear {
-            recorder.stop()
-            settingsStore.isShortcutRecording = false
-            settingsStore.onShortcutRecorderKeyDown = nil
-            settingsStore.onShortcutRecorderMouseDown = nil
-            settingsStore.onStopShortcutRecording = nil
+            settingsStore.shortcutRecorder.stop()
         }
     }
 
@@ -104,7 +81,12 @@ struct SettingsShortcutsCategory: View {
                         isRecording: isRecording,
                         hasError: message != nil,
                         onStart: { anchor in
-                            recorder.start(action, anchor: anchor) { key in
+                            recorder.start(
+                                action,
+                                anchor: anchor,
+                                accessibility: workbenchAccessibility,
+                                settingsStore: settingsStore
+                            ) { key in
                                 shortcuts.set(key, for: action)
                             }
                         },
@@ -310,6 +292,7 @@ struct PlaybackShortcutField: View {
 @MainActor
 final class PlaybackShortcutRecorder: ObservableObject {
     @Published private(set) var recordingAction: PlaybackShortcutAction?
+    var isRecording: Bool { recordingAction != nil }
 
     private var anchor: MenuAnchorHandle?
     private var record: ((PlaybackShortcutKey) -> Void)?
@@ -318,9 +301,14 @@ final class PlaybackShortcutRecorder: ObservableObject {
     func start(
         _ action: PlaybackShortcutAction,
         anchor: MenuAnchorHandle,
+        accessibility: WorkbenchAccessibilityCoordinator? = nil,
+        settingsStore: SettingsStore? = nil,
         record: @escaping (PlaybackShortcutKey) -> Void
     ) {
         stop()
+        anchor.view?.window?.makeFirstResponder(nil)
+        _ = accessibility?.clearSettingsFocus(keepTextInputFocus: false)
+        settingsStore?.activeSubtitleColorPopover = nil
         WorkbenchStaticTextSelectionCoordinator.shared.clearSelection()
         recordingAction = action
         self.anchor = anchor

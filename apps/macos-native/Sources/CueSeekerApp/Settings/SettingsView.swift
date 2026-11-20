@@ -309,7 +309,7 @@ struct SettingsView: View {
             SettingsPlayCategory()
             SettingsDecodeCategory()
         case .shortcuts:
-            SettingsShortcutsCategory()
+            SettingsShortcutsCategory(recorder: settingsStore.shortcutRecorder)
         case .subtitle:
             SettingsSubtitleCategory()
         case .about:

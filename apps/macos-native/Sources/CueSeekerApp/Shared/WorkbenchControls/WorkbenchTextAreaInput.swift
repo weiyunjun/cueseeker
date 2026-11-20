@@ -342,25 +342,13 @@ final class WorkbenchTextAreaNativeTextView: NSTextView {
         needsDisplay = true
     }
 
-    override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
-        trackIMEComposition { super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange) }
-    }
-
-    override func unmarkText() {
-        trackIMEComposition { super.unmarkText() }
-    }
-
-    override func insertText(_ string: Any, replacementRange: NSRange) {
-        trackIMEComposition(fromCommit: true) { super.insertText(string, replacementRange: replacementRange) }
-    }
-
     override func doCommand(by selector: Selector) {
         if selector == #selector(NSResponder.cancelOperation(_:)) {
             if hasMarkedText() {
                 WorkbenchSingleLineInputSupport.discardMarkedText(in: self)
                 return
             }
-            if (window as? CueSeekerWindow)?.isSuppressingIMECancellation == true { return }
+            if (window as? CueSeekerWindow)?.isDispatchingMarkedTextKeyDown == true { return }
         }
         super.doCommand(by: selector)
     }

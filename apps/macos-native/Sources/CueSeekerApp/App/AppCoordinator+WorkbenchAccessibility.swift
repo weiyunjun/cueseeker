@@ -821,101 +821,106 @@ extension AppCoordinator {
         )
     }
 
-    func keyDownOutcome(
-        for event: NSEvent,
-        activeKeyPath: KeyPath<WorkbenchAccessibilityCoordinator, Bool>,
-        isSelectArea: KeyPath<WorkbenchAccessibilityCoordinator, Bool>? = nil,
-        handle: () -> Bool
-    ) -> WindowKeyDownOutcome {
-        let wasActive = workbenchAccessibility[keyPath: activeKeyPath]
-        let handled = handle()
-        let preservesTooltip = handled && AccessibilityKeyDownTooltipDecision.preservesTooltip(
-            keyCode: event.keyCode,
-            modifierFlags: event.modifierFlags,
-            isRepeat: event.isARepeat,
-            wasAccessibilityActive: wasActive,
-            isAccessibilityActiveNow: workbenchAccessibility[keyPath: activeKeyPath],
-            isSelectAreaFocusedNow: isSelectArea.map { workbenchAccessibility[keyPath: $0] } ?? false
-        )
-        return WindowKeyDownOutcome(handled: handled, preservesTooltip: preservesTooltip)
-    }
-
     func handleMainWindowKeyDown(_ event: NSEvent, in window: NSWindow) -> WindowKeyDownOutcome {
         dropCoveredFirstResponderIfNeeded()
         if interfaceLayers.menuGate.handleKeyDown(keyCode: event.keyCode, modifierFlags: event.modifierFlags, isRepeat: event.isARepeat) {
             return .consumed()
         }
+        let isBareEsc = AccessibilityKeyDownTooltipDecision.isBareNonRepeatEscape(event)
+
         if activeDialogAccessibilityID() != nil {
-            reconcileDialogAccessibilityFocus()
-            return keyDownOutcome(for: event, activeKeyPath: \.isDialogActive) { handleDialogKeyDown(event) }
+            guard !interfaceLayers.hasUncoveredOpenMenu else { return .unhandled }
+            if isBareEsc { reconcileDialogAccessibilityFocus() }
+            let wasActive = workbenchAccessibility.isDialogActive
+            let handled = WorkbenchAccessibilityCoordinator.handleAccessibilityKeyDown(
+                keyCode: event.keyCode,
+                modifierFlags: event.modifierFlags,
+                isRepeat: event.isARepeat,
+                hasMarkedText: false,
+                isActive: wasActive,
+                isFocusedTextInput: workbenchAccessibility.focusedDialogTarget?.dialogTextInputKind != nil,
+                moveFocus: moveDialogAccessibilityFocus,
+                clearFocusRing: { workbenchAccessibility.clearMainFocus(keepTextInputFocus: true) },
+                onSecondaryExit: closeTopmostDialogFromAccessibility,
+                onActivateFocused: {
+                    workbenchAccessibility.focusedDialogTarget.map(activateDialogAccessibilityTarget) ?? false
+                }
+            ) ?? false
+            return AccessibilityKeyDownTooltipDecision.outcome(
+                for: event,
+                handled: handled,
+                wasAccessibilityActive: wasActive,
+                isAccessibilityActiveNow: workbenchAccessibility.isDialogActive
+            )
         }
         if interfaceLayers.hasOpenDialog { return .unhandled }
+
         if isPlaybackPageVisible || playbackFullscreenManager.isFullscreen {
-            if currentPlaybackVideoPath != nil { reconcilePlaybackAccessibilityFocus() }
+            if isBareEsc, currentPlaybackVideoPath != nil { reconcilePlaybackAccessibilityFocus() }
+            let wasActive = workbenchAccessibility.isPlaybackActive
             let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-            return keyDownOutcome(for: event, activeKeyPath: \.isPlaybackActive, isSelectArea: \.isPlaybackSelectAreaFocused) {
-                handlePlaybackKeyDown(keyCode: event.keyCode, modifierFlagsRawValue: flags.rawValue, isRepeat: event.isARepeat, window: window)
-            }
+            let handled = handlePlaybackKeyDown(
+                keyCode: event.keyCode,
+                modifierFlagsRawValue: flags.rawValue,
+                isRepeat: event.isARepeat,
+                reconcilesAccessibilityFocus: !isBareEsc,
+                window: window
+            )
+            return AccessibilityKeyDownTooltipDecision.outcome(
+                for: event,
+                handled: handled,
+                wasAccessibilityActive: wasActive,
+                isAccessibilityActiveNow: workbenchAccessibility.isPlaybackActive,
+                isSelectAreaFocusedNow: workbenchAccessibility.isPlaybackSelectAreaFocused
+            )
         }
-        reconcileWorkbenchAccessibilityFocus()
-        return keyDownOutcome(for: event, activeKeyPath: \.isActive, isSelectArea: \.isWorkbenchSelectAreaFocused) {
-            handleWorkbenchPageKeyDown(event)
-        }
-    }
 
-    private func handleWorkbenchPageKeyDown(_ event: NSEvent) -> Bool {
-        guard !interfaceLayers.isCovered(.workbenchPage),
-              !interfaceLayers.isFrozen(.workbenchPage)
-        else {
-            return false
+        guard !interfaceLayers.isCovered(.workbenchPage), !interfaceLayers.isFrozen(.workbenchPage) else {
+            return .unhandled
         }
-
+        if isBareEsc { reconcileWorkbenchAccessibilityFocus() }
+        let wasActive = workbenchAccessibility.isActive
         if let handled = WorkbenchAccessibilityCoordinator.handleAccessibilityKeyDown(
             keyCode: event.keyCode,
             modifierFlags: event.modifierFlags,
             isRepeat: event.isARepeat,
-            hasMarkedText: Self.hasMarkedTextInFocusedEditor(in: event.window),
-            isActive: workbenchAccessibility.isActive,
+            hasMarkedText: false,
+            isActive: wasActive,
             isFocusedTextInput: workbenchAccessibility.focusedTarget == .toolbarSearchField,
             moveFocus: moveWorkbenchAccessibilityFocus,
             clearFocusRing: { workbenchAccessibility.clearMainFocus(keepTextInputFocus: true) },
             onSecondaryExit: resignWorkbenchInputOrSelectionOnSecondaryExit,
             onActivateFocused: {
-                guard let focused = workbenchAccessibility.focusedTarget else {
-                    return false
-                }
-                return activateWorkbenchAccessibilityTarget(focused)
+                workbenchAccessibility.focusedTarget.map(activateWorkbenchAccessibilityTarget) ?? false
             }
         ) {
-            return handled
+            return AccessibilityKeyDownTooltipDecision.outcome(
+                for: event,
+                handled: handled,
+                wasAccessibilityActive: wasActive,
+                isAccessibilityActiveNow: workbenchAccessibility.isActive,
+                isSelectAreaFocusedNow: workbenchAccessibility.isWorkbenchSelectAreaFocused
+            )
         }
 
         let flags = event.modifierFlags
             .intersection(.deviceIndependentFlagsMask)
             .subtracting([.capsLock, .numericPad, .function])
-        let disallowed: NSEvent.ModifierFlags = [.command, .control, .option, .shift]
-        guard flags.intersection(disallowed).isEmpty else {
-            return false
+        guard flags.intersection([.command, .control, .option, .shift]).isEmpty else {
+            return .unhandled
         }
-
         if workbenchAccessibility.isTableInSelectionMode,
-           !Self.isEditableTextInputFocused(in: event.window),
+           !Self.isEditableTextInputFocused(in: window),
            workbenchAccessibility.onPerformSelectionShortcutKeyCode?(event.keyCode, event.isARepeat) == true
         {
-            return true
+            return .consumed()
         }
-
         switch event.keyCode {
-        case 123:
-            return moveWorkbenchCardSelection(.left)
-        case 124:
-            return moveWorkbenchCardSelection(.right)
-        case 125:
-            return moveWorkbenchCardSelection(.down)
-        case 126:
-            return moveWorkbenchCardSelection(.up)
-        default:
-            return false
+        case 123: return moveWorkbenchCardSelection(.left) ? .consumed() : .unhandled
+        case 124: return moveWorkbenchCardSelection(.right) ? .consumed() : .unhandled
+        case 125: return moveWorkbenchCardSelection(.down) ? .consumed() : .unhandled
+        case 126: return moveWorkbenchCardSelection(.up) ? .consumed() : .unhandled
+        default: return .unhandled
         }
     }
 

@@ -209,10 +209,8 @@ final class SettingsStore: ObservableObject {
     @Published private(set) var settingsCategoryHistory: [SettingsCategory] = [.general]
     @Published private(set) var settingsCategoryHistoryIndex: Int = 0
     @Published var activeSubtitleColorPopover: SettingsSubtitleCategory.ColorFieldID?
-    @Published var isShortcutRecording: Bool = false
-    var onShortcutRecorderKeyDown: ((NSEvent) -> Bool)?
-    var onShortcutRecorderMouseDown: ((NSEvent) -> Void)?
-    var onStopShortcutRecording: (() -> Void)?
+    let shortcutRecorder = PlaybackShortcutRecorder()
+    var isShortcutRecording: Bool { shortcutRecorder.isRecording }
     var onCategorySwitchCleanup: () -> Void = {}
     private var isMutatingSettingsCategoryFromHistoryNavigation = false
     private var releaseUpdateTask: Task<Void, Never>?
@@ -741,6 +739,7 @@ final class SettingsStore: ObservableObject {
     private func performSettingsCategorySwitchCleanup() {
         PointerHoverScrollState.shared.suppressHoverUntilMouseMoves()
         TooltipCenter.shared.dismissFromUserInteraction()
+        shortcutRecorder.stop()
         activeSubtitleColorPopover = nil
         onCategorySwitchCleanup()
     }

@@ -15,6 +15,7 @@ extension AppCoordinator {
         keyCode: UInt16,
         modifierFlagsRawValue: UInt,
         isRepeat: Bool = false,
+        reconcilesAccessibilityFocus: Bool = true,
         window: NSWindow? = nil
     ) -> Bool {
         handlePlaybackKeyDown(
@@ -25,6 +26,7 @@ extension AppCoordinator {
                 isEditableFocused: Self.isEditableTextInputFocused(in: window),
                 hasMarkedText: Self.hasMarkedTextInFocusedEditor(in: window)
             ),
+            reconcilesAccessibilityFocus: reconcilesAccessibilityFocus,
             window: window
         )
     }
@@ -41,6 +43,7 @@ extension AppCoordinator {
         isRepeat: Bool = false,
         textInputState: PlaybackKeyboardTextInputState,
         shortcuts: PlaybackShortcutKeymap? = nil,
+        reconcilesAccessibilityFocus: Bool = true,
         window: NSWindow? = nil
     ) -> Bool {
         let isPlaybackInterfaceVisible = currentPlaybackVideoPath != nil || playbackFullscreenManager.isFullscreen
@@ -75,7 +78,7 @@ extension AppCoordinator {
             shift: flags.contains(.shift)
         )
 
-        if handlePlaybackMenuKeyDown(
+        if interfaceLayers.menuGate.handleKeyDown(
             keyCode: keyCode,
             modifierFlags: modifierFlags,
             isRepeat: isRepeat
@@ -98,7 +101,9 @@ extension AppCoordinator {
             return false
         }
 
-        reconcilePlaybackAccessibilityFocus()
+        if reconcilesAccessibilityFocus {
+            reconcilePlaybackAccessibilityFocus()
+        }
 
         // The cue action the press runs where the Playback Overlay and the
         // Command Panel's search results offer Save to Excerpt, Copy Cue Text
@@ -170,26 +175,6 @@ extension AppCoordinator {
             textInputState: textInputState,
             shortcutKey: shortcutKey,
             shortcuts: shortcuts
-        )
-    }
-
-    /// An open menu owns the keyboard: the arrows, Enter, Esc and the key
-    /// that opened it go to the menu, and every other in-app function is
-    /// spent here, so nothing underneath answers a key the menu did not
-    /// want. Only a press held with ⌘ travels on. The gate skips
-    /// covered menus, so a menu below the Command Panel stays on screen and
-    /// takes nothing while the panel is open. See
-    /// `docs/human/requirements/20260912-UI-Open Menu Blocks In-App
-    /// Shortcuts.md`.
-    func handlePlaybackMenuKeyDown(
-        keyCode: UInt16,
-        modifierFlags: NSEvent.ModifierFlags,
-        isRepeat: Bool
-    ) -> Bool {
-        interfaceLayers.menuGate.handleKeyDown(
-            keyCode: keyCode,
-            modifierFlags: modifierFlags,
-            isRepeat: isRepeat
         )
     }
 

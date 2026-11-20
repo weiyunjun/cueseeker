@@ -401,10 +401,10 @@ enum WorkbenchSingleLineInputSupport {
         onMoveDown: (() -> Bool)? = nil,
         onCancel: (() -> Bool)? = nil
     ) -> Bool {
-        let isSuppressingIME = (textView.window as? CueSeekerWindow)?.isSuppressingIMECancellation == true
+        let isDispatchingMarkedText = (textView.window as? CueSeekerWindow)?.isDispatchingMarkedTextKeyDown == true
         switch commandSelector {
         case #selector(NSResponder.insertNewline(_:)):
-            if !textView.hasMarkedText(), !isSuppressingIME {
+            if !textView.hasMarkedText(), !isDispatchingMarkedText {
                 onSubmit?()
                 onNormalizeAfterSubmit?()
             }
@@ -414,12 +414,12 @@ enum WorkbenchSingleLineInputSupport {
              #selector(NSResponder.insertParagraphSeparator(_:)):
             return true
         case #selector(NSResponder.moveUp(_:)):
-            if !textView.hasMarkedText(), let onMoveUp {
+            if !textView.hasMarkedText(), !isDispatchingMarkedText, let onMoveUp {
                 return onMoveUp()
             }
             return false
         case #selector(NSResponder.moveDown(_:)):
-            if !textView.hasMarkedText(), let onMoveDown {
+            if !textView.hasMarkedText(), !isDispatchingMarkedText, let onMoveDown {
                 return onMoveDown()
             }
             return false
@@ -428,7 +428,7 @@ enum WorkbenchSingleLineInputSupport {
                 discardMarkedText(in: textView)
                 return true
             }
-            if isSuppressingIME {
+            if isDispatchingMarkedText {
                 return true
             }
             if let onCancel {

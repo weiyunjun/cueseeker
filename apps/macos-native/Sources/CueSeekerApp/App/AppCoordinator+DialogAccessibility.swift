@@ -677,35 +677,6 @@ extension AppCoordinator {
         }
     }
 
-    func handleDialogKeyDown(_ event: NSEvent) -> Bool {
-        guard !interfaceLayers.hasUncoveredOpenMenu,
-              activeDialogAccessibilityID() != nil
-        else {
-            return false
-        }
-        let hasMarkedText = Self.hasMarkedTextInFocusedEditor(in: event.window)
-        if !hasMarkedText {
-            reconcileDialogAccessibilityFocus()
-        }
-        return WorkbenchAccessibilityCoordinator.handleAccessibilityKeyDown(
-            keyCode: event.keyCode,
-            modifierFlags: event.modifierFlags,
-            isRepeat: event.isARepeat,
-            hasMarkedText: hasMarkedText,
-            isActive: workbenchAccessibility.isDialogActive,
-            isFocusedTextInput: workbenchAccessibility.focusedDialogTarget?.dialogTextInputKind != nil,
-            moveFocus: moveDialogAccessibilityFocus,
-            clearFocusRing: { workbenchAccessibility.clearMainFocus(keepTextInputFocus: true) },
-            onSecondaryExit: closeTopmostDialogFromAccessibility,
-            onActivateFocused: {
-                guard let focused = workbenchAccessibility.focusedDialogTarget else {
-                    return false
-                }
-                return activateDialogAccessibilityTarget(focused)
-            }
-        ) ?? false
-    }
-
     @discardableResult
     func handleDialogControllerInput(_ input: ControllerInput) -> Bool {
         guard !interfaceLayers.hasUncoveredOpenMenu,
