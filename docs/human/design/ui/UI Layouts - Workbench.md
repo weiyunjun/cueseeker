@@ -764,6 +764,7 @@
 - Page Padding Inline：`--spacing-8`
 - Cover Padding Top：`--spacing-3`
 - Cover to Toolbar Gap：`--gap-cover-summary-to-toolbar`
+- Pinned Toolbar Padding Top：`--spacing-3`（吸顶时与顶栏底边保持页面标准顶部留白，并保留不透明页面底色遮挡后方滚动内容；未滚动时与封面简介之间总间距保持 `--gap-cover-summary-to-toolbar`）
 - Pinned Region Item Gap：`--spacing-3`
 - Page Padding Bottom：`--spacing-6`，与 Workbench Titled Page Layout 一致
 
