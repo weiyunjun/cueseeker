@@ -3,7 +3,7 @@
 - **Covering Requirement**: `docs/human/requirements/20261120-Engineering-Window Pointer Scroll Single Entry Pipeline And Exclusive Press Capture.md`
 - **Referenced Engineering Documents**: `docs/engineering/02_git_workflow.md`, `docs/engineering/04_architecture_rules.md`, `docs/engineering/06_testing_rules.md`
 - **Referenced Design Documents**: `docs/human/design/ui/UI Design Rules.md`, `docs/human/design/ui/UI Interaction Rules.md`, `docs/human/design/ui/UI Text Selection Rules.md`
-- **Branch / Baseline**: `main` (Step 1.1 baseline `0338f43`, standalone requirement commit `3fcbbbf`)
+- **Branch / Baseline**: `main` (Step 1.1 baseline `0338f43`, standalone requirement commit `3fcbbbf`, initial implementation `b970435`)
 
 ## Outcome Summary
 
@@ -25,9 +25,13 @@ Consolidated all window-level mouse and scroll-wheel routing into each `CueSeeke
    - Updated `CueSeekerWindow.nextEvent(matching:until:inMode:dequeue:)` and `trackEvents(matching:timeout:mode:handler:)` to handle `isPressUpEvent` in addition to `isPressDragEvent` so AppKit modal tracking loops (including `#` hex `NSTextField` drag-out inside Settings color presets) neither mis-dismiss popovers on outside release nor leave press/drag state stuck.
    - Added pure-logic unit tests in `PointerHoverPressStateTests.swift` covering all `MenuDragKind` modes and `consumedByDismiss` hover/cursor boundaries.
 
+4. **Acceptance regression fixes vs `b970435` (`CueSeekerMainWindow.swift`, `PointerHover.swift`, `PointerHoverPressStateTests.swift`, +29 / -12 in `CueSeekerApp`)**:
+   - Deferred `beginWindowPress(for:)` in `CueSeekerWindow.handleSendEventPreDispatch(.rightMouseDown)` until after `WorkbenchCardRightClickMonitor.dispatchRightMouseDown(_:in:)` misses: when a card right-click opens its context menu, cleared keyboard/scroll hover suppression (`clearSuppressionForOverlayClose(recalculate: false)` and `settleScroll()` if scrolling) and re-evaluated `PointerHoverSession.evaluateWindow(self, atWindowPoint:)` synchronously so `PointerHoverSession` stays `.hovered` in sync with `CardHighlightModel.notePress` (including right-clicking from hover suppression or relaying straight from card 1 to card 2), avoiding stale highlight/hand cursor after outside dismiss.
+   - Removed the redundant `consumedByDismiss` hover/cursor/hand-card lockouts in `PointerHoverPressState` and `PointerHoverSession` (`allowsHover`, `keepsMenuArrowPointer`, `shouldOverrideHandCardsDuringPress`, `hasActiveNonMenuDragPress`, and `blocksAllHover` in `beginPress`), kept `consumedByDismiss` strictly for blocking `super.sendEvent` / text selection / editable-text lock (`!consumedByDismiss`), and refreshed `AppPointerShape.pointerMoved(in: self, at: event.locationInWindow)` right after `.consumedByDismiss` dismisses a menu so pressing and holding left-click on card 2 keeps card 2 hovered with its hand cursor until dragged away or combined with secondary buttons.
+
 ## Verification
 
 - `bash scripts/verify_engineering_doc_lang.sh docs/engineering/04_architecture_rules.md docs/engineering/records/20261120-window-pointer-scroll-single-entry-and-exclusive-press-capture.md`: passed.
 - `swift build --package-path apps/macos-native`: passed.
-- `swift test --package-path apps/macos-native --no-parallel --filter "PointerHoverPressStateTests|MenuPlacementTests|DebugInteractionLatencyProbeTests"`: 23 tests passed across 3 suites (`DebugInteractionLatencyProbeTests` 7 XCTest cases, `MenuPlacementTests` 6 Swift Testing tests, `PointerHoverPressStateTests` 10 Swift Testing tests), 0 failures.
-- `git diff --stat 0338f43..HEAD -- apps/macos-native/Sources/CueSeekerApp`: 13 files changed, 516 insertions(+), 641 deletions(-) (net -125 lines).
+- `swift test --package-path apps/macos-native --no-parallel --filter "PointerHoverPressStateTests|MenuPlacementTests"`: 16 tests passed across 2 suites (`MenuPlacementTests` 6 Swift Testing tests, `PointerHoverPressStateTests` 10 Swift Testing tests), 0 failures.
+- `git diff --stat 0338f43..HEAD -- apps/macos-native/Sources/CueSeekerApp`: 13 files changed, 530 insertions(+), 638 deletions(-) (cumulative net -108 lines across `CueSeekerApp`).

@@ -330,15 +330,22 @@ struct PointerHoverPressStateTests {
         )
         #expect(!colorPickerDrag.keepsMenuArrowPointer)
 
-        let dismissedPress = PointerHoverPressState(
+        var dismissedPress = PointerHoverPressState(
             pressedButtonsMask: 1,
-            blocksAllHover: true,
-            originSessionIDs: [],
+            blocksAllHover: false,
+            originSessionIDs: [originID],
             consumedByDismiss: true
         )
+        #expect(!dismissedPress.keepsMenuArrowPointer)
+        #expect(dismissedPress.allowsHover(for: originID, isTooltip: false, isFrozen: false))
+        #expect(!dismissedPress.allowsHover(for: otherMenuID, isTooltip: false, isFrozen: false))
+        #expect(!dismissedPress.allowsHover(for: otherMenuID, isTooltip: false, isFrozen: false, ignoresLayerFreeze: true))
+        #expect(!dismissedPress.allowsHover(for: originID, isTooltip: true, isFrozen: false))
+
+        dismissedPress.updatePressedButtonsMask(0b11)
+        #expect(dismissedPress.blocksAllHover)
         #expect(dismissedPress.keepsMenuArrowPointer)
         #expect(!dismissedPress.allowsHover(for: originID, isTooltip: false, isFrozen: false))
-        #expect(!dismissedPress.allowsHover(for: otherMenuID, isTooltip: false, isFrozen: false, ignoresLayerFreeze: true))
     }
 
     @Test

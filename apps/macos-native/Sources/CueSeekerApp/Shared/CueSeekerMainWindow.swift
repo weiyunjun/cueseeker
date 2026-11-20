@@ -262,6 +262,7 @@ class CueSeekerWindow: NSWindow {
             switch outcome {
             case .consumedByDismiss:
                 beginWindowPress(for: event, consumedByDismiss: true)
+                AppPointerShape.pointerMoved(in: self, at: event.locationInWindow)
                 WorkbenchStaticTextSelectionCoordinator.shared.clearSelection()
                 WorkbenchStaticTextSelectionCoordinator.shared.clearRegisteredExternalTableTextSelection(in: self)
                 cancelFocusedTextInputIfOutside(at: event.locationInWindow)
@@ -294,17 +295,34 @@ class CueSeekerWindow: NSWindow {
                 if clearsAccessibility { onMouseDownClearAccessibility?() }
                 return false
             }
-            beginWindowPress(for: event)
             WorkbenchStaticTextSelectionCoordinator.shared.clearSelection()
             onMouseDownClearAccessibility?()
             if isOccludedWorkbenchPoint(event.locationInWindow) {
                 if hasFocusedTextInput { _ = makeFirstResponder(nil) }
+                beginWindowPress(for: event)
                 return false
             }
-            if isPointInsideFocusedTextInput(at: event.locationInWindow) { return false }
+            if isPointInsideFocusedTextInput(at: event.locationInWindow) {
+                beginWindowPress(for: event)
+                return false
+            }
             cancelFocusedTextInputIfOutside(at: event.locationInWindow)
-            if handleRightMouseDownOnUnfocusedTextInput(with: event) { return false }
-            return !WorkbenchCardRightClickMonitor.dispatchRightMouseDown(event, in: self)
+            if handleRightMouseDownOnUnfocusedTextInput(with: event) {
+                beginWindowPress(for: event)
+                return false
+            }
+            if !PointerHoverSession.hasActivePress(in: self),
+               WorkbenchCardRightClickMonitor.dispatchRightMouseDown(event, in: self)
+            {
+                PointerHoverScrollState.shared.clearSuppressionForOverlayClose(recalculate: false)
+                if PointerHoverScrollState.shared.isScrolling {
+                    PointerHoverScrollState.shared.settleScroll()
+                }
+                PointerHoverSession.evaluateWindow(self, atWindowPoint: event.locationInWindow)
+                return false
+            }
+            beginWindowPress(for: event)
+            return true
 
         case .otherMouseDown:
             let passes = interfaceLayers?.menuGate.shouldForwardNonDismissingButton(

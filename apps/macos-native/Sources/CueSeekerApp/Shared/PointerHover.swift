@@ -425,8 +425,7 @@ struct PointerHoverPressState: Equatable {
     }
 
     var keepsMenuArrowPointer: Bool {
-        consumedByDismiss
-            || blocksAllHover
+        blocksAllHover
             || menuDragKind == .menuItem
             || menuDragKind == .menuScrollbar
             || menuDragKind == .anchorControl
@@ -439,7 +438,7 @@ struct PointerHoverPressState: Equatable {
         ignoresLayerFreeze: Bool = false
     ) -> Bool {
         if isFrozen { return true }
-        if isTooltip || blocksAllHover || consumedByDismiss || menuDragKind == .menuScrollbar {
+        if isTooltip || blocksAllHover || menuDragKind == .menuScrollbar {
             return false
         }
         if menuDragKind == .menuItem && ignoresLayerFreeze { return true }
@@ -503,7 +502,6 @@ final class PointerHoverSession: ObservableObject {
         return state.suppressesCardHandShape
             || state.blocksAllHover
             || state.hasEditableTextPress
-            || state.consumedByDismiss
             || state.menuDragKind != nil
     }
 
@@ -529,10 +527,10 @@ final class PointerHoverSession: ObservableObject {
     static func hasActiveNonMenuDragPress(in window: NSWindow? = nil) -> Bool {
         if let window {
             guard let state = pressState(in: window) else { return false }
-            return !state.isMenuDrag || state.blocksAllHover || state.consumedByDismiss
+            return !state.isMenuDrag || state.blocksAllHover
         }
         return windowPressContexts.values.contains {
-            !$0.state.isMenuDrag || $0.state.blocksAllHover || $0.state.consumedByDismiss
+            !$0.state.isMenuDrag || $0.state.blocksAllHover
         }
     }
 
@@ -549,9 +547,9 @@ final class PointerHoverSession: ObservableObject {
             updateExistingPressMask(key: key, window: window, windowPoint: windowPoint, resolvedMask: resolvedMask)
             return
         }
-        let blocksAllHover = consumedByDismiss || (resolvedMask & ~1) != 0
+        let blocksAllHover = (resolvedMask & ~1) != 0
         let effectiveMenuDragKind: PointerHoverPressState.MenuDragKind? =
-            (!blocksAllHover && (resolvedMask & 1) != 0) ? menuDragKind : nil
+            (!blocksAllHover && !consumedByDismiss && (resolvedMask & 1) != 0) ? menuDragKind : nil
         var originIDs: Set<ObjectIdentifier> = []
         var nonLocationCount = 0
         if !blocksAllHover && effectiveMenuDragKind != .menuScrollbar {
@@ -589,6 +587,7 @@ final class PointerHoverSession: ObservableObject {
             originSessionIDs: originIDs,
             suppressesCardHandShape: !blocksAllHover && effectiveMenuDragKind == nil && nonLocationCount > 1 && targetView == nil,
             hasEditableTextPress: !blocksAllHover
+                && !consumedByDismiss
                 && (effectiveMenuDragKind == nil || effectiveMenuDragKind == .colorPicker || effectiveMenuDragKind == .descriptionPopover)
                 && AppPointerShape.isEditableTextTarget(targetView),
             menuDragKind: effectiveMenuDragKind,
