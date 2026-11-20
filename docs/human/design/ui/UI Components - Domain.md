@@ -104,7 +104,7 @@
 - Shape：1 位数为圆形，宽与高相等；2 位及以上为胶囊形，两端为正半圆
 - Size：`--size-control-icon`；在 Section Header 内为 `--size-task-count-badge-compact`
 - Padding Inline：1 位数为 0；2 位及以上为 `--spacing-2`，在 Section Header 内为 `--padding-task-count-badge-compact-x`
-- Background：`--color-badge-neutral-bg`；在 Player Chrome 上为 `--color-player-control-bg-hover`；按钮 Hover 或 Open 时不变
+- Background：在 `--color-app-topbar-bg` 与 `--color-playback-overlay-topbar-bg` 上随所属按钮状态三态联动（Default 为 `--color-overlay-surface-keycap-bg`，Hover / Open 为 `--color-overlay-surface-keycap-bg-hover`，Pressed 为 `--color-overlay-surface-keycap-bg-pressed`）；在 Player Chrome 上为 `--color-player-control-bg-hover`（按钮状态变化时不变）；其余页面与弹窗内（如 Filter 计数）为 `--color-badge-neutral-bg`（按钮状态变化时不变）
 - Font Family：`--font-family-base`
 - Font Size：`--font-size-task-count-badge`；在 Section Header 内为 `--font-size-caption`
 - Font Weight：`--font-weight-task-count-badge`

@@ -6,7 +6,7 @@
 
 ## 1.1 颜色
 
-Dark 下越上层越亮：Sidebar < 页面 < 表格与设置卡片 < 对话框 < 菜单；播放页为视频 < Playback Overlay < Command Panel < 菜单。菜单始终最亮，包括在对话框与 Command Panel 内打开的菜单。
+Dark 下越上层越亮：Sidebar / 顶栏 < 页面 < 表格与设置卡片 < 对话框 < 菜单；播放页为视频 < Playback Overlay 顶栏 < Playback Overlay < Command Panel < 菜单。菜单始终最亮，包括在对话框与 Command Panel 内打开的菜单。
 
 控件底色、Hover、Disabled、分隔线、Disabled 边框与 Keycap 在 Dark 下为半透明白色，在任何表面上都比该表面亮。
 
@@ -40,7 +40,7 @@ Dark 下越上层越亮：Sidebar < 页面 < 表格与设置卡片 < 对话框 <
 - `--color-app-sidebar-bg`: Light `#F6F7F9`; Dark `#111113`
 - `--color-app-sidebar-item-selected-bg`: macOS accent color
 - `--color-app-sidebar-item-selected-content`: Light `#FFFFFF`; Dark `#FFFFFF`
-- `--color-app-topbar-bg`: Light `#FFFFFF`; Dark `#1C1C1F`
+- `--color-app-topbar-bg`: Light `#F6F7F9`; Dark `#111113`
 - `--color-file-group-header-bg`: Light `#F8F9FB`; Dark `rgba(255,255,255,0.04)`
 - `--color-overlay-surface-shortcut-button-bg-hover`: Light `rgba(0,0,0,0.06)`; Dark `rgba(255,255,255,0.10)`
 - `--color-overlay-surface-shortcut-button-bg-pressed`: Light `rgba(0,0,0,0.12)`; Dark `rgba(255,255,255,0.16)`
@@ -214,6 +214,7 @@ Dark 下越上层越亮：Sidebar < 页面 < 表格与设置卡片 < 对话框 <
 ### Subtitle Focus
 
 - `--color-subtitle-focus-overlay-bg`: Light `#F4F4F4`; Dark `#161616`
+- `--color-playback-overlay-topbar-bg`: Light `#E8E9EC`; Dark `#0C0C0D`
 - `--color-subtitle-focus-cue-selected`: Light `#1A1A1A`; Dark `#EDEDED`
 - `--color-subtitle-focus-cue-group-selected`: Light `rgba(26,26,26,0.75)`; Dark `rgba(237,237,237,0.75)`
 - `--color-subtitle-focus-cue-unselected`: Light `rgba(26,26,26,0.30)`; Dark `rgba(237,237,237,0.30)`
@@ -305,8 +306,8 @@ Dark 下越上层越亮：Sidebar < 页面 < 表格与设置卡片 < 对话框 <
 - `--height-select-menu-item`: `32px`
 - `--max-height-menu`: `480px`
 - `--height-app-sidebar-item`: `32px`
-- `--height-app-topbar`: `54px`
-- `--height-workbench-topbar`: `54px`
+- `--height-app-topbar`: `45px`
+- `--height-workbench-topbar`: `45px`
 - `--height-window-controls-band`: `45px`
 - `--height-tab-indicator`: `2px`
 - `--height-player-bottom-control-bar`: `90px`

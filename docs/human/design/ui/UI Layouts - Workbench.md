@@ -10,8 +10,7 @@
 
 #### Structure
 
-1. Top Safe Area
-2. Navigation Region
+1. Navigation Region（位于 `L-01.2 App Topbar Layout` 正下方）
    1. Search / Magnifying Glass
    2. Recent / Clock
    3. Library / Grid
@@ -34,8 +33,8 @@
 #### States
 
 - Expanded
-  - Docked：窗口宽度 ≥ `--min-width-workbench-page-content` + `--width-app-sidebar` 时与页面并排布局。
-  - Overlay：窗口宽度 < `--min-width-workbench-page-content` + `--width-app-sidebar` 时全高浮于顶栏与页面之上（右侧 1px `--color-border-muted` 分隔线，阴影 `--shadow-popover`，覆盖区内屏蔽下层顶栏与页面交互，仅红绿灯、Sidebar Toggle 与 Sidebar 自身保持可交互），以 `--duration-sidebar-motion` 透明度淡入淡出；点击 Sidebar Toggle 时收起。
+  - Docked：窗口宽度 ≥ `--min-width-workbench-page-content` + `--width-app-sidebar` 时位于顶栏正下方并与页面并排布局，展开与收起均以 `--duration-sidebar-motion` 从窗口左侧边缘纯水平滑入 / 滑出（不透明）。
+  - Overlay：窗口宽度 < `--min-width-workbench-page-content` + `--width-app-sidebar` 时位于顶栏正下方并浮于页面之上（右侧 1px `--color-border-muted` 分隔线，阴影 `--shadow-popover`，覆盖区内屏蔽下层页面的指针视觉、选词、滚动条与右键触发交互），展开与收起采用与 `Docked` 一致的 `--duration-sidebar-motion` 纯水平滑入 / 滑出动效（不透明）；点击 Sidebar Toggle 时收起。
 - Collapsed
   - Auto Collapse：窗口宽度 < `--min-width-workbench-page-content` + `--width-app-sidebar` 时自动收起，收起后不自动展开。只在 Workbench 可见时判定，从播放页返回时判定一次。
 
@@ -44,16 +43,15 @@
 #### Structure
 
 1. Window Controls
-2. Sidebar Segment
-3. Sidebar Toggle Slot
-4. Function Region
+2. Sidebar Toggle Slot
+3. Function Region
    1. Back Action
    2. Forward Action
    3. Page Title
-5. Trailing Function Region
+4. Trailing Function Region
    1. Task Entry
    2. Settings Entry
-6. Draggable Region
+5. Draggable Region
 
 #### Components
 
@@ -65,18 +63,21 @@
 - Icon Button / Default
 - Information Badge / Task Count Badge
 
+#### Surface
+
+- Background：`--color-app-topbar-bg`（横跨整个窗口顶部的一体通栏，与 `--color-app-sidebar-bg` 同色，与下方页面内容区 `--color-bg-surface` 仅靠底色区分）
+
 #### Sizes
 
-- Height：`--height-workbench-topbar`
-- Sidebar Toggle：在 `--height-window-controls-band` 内垂直居中，与 Window Controls 同一中线
-- Function Region Leading Padding（Sidebar Docked）：`--spacing-6`
+- Height：`--height-workbench-topbar`（与 `--height-window-controls-band` 等高，顶栏全部按钮、标题及居中标签与 Window Controls 共享同一水平中线）
+- Sidebar Toggle：始终固定于 Window Controls 右侧（间距 `--gap-app-topbar-toggle-after-window-controls`；全屏无 Window Controls 时固定于窗口左侧 `--spacing-3` 处），不随窗口宽窄或 Sidebar 展开/收起移动
+- Function Region Leading Padding（Sidebar Docked）：起点位于 `--width-app-sidebar` 右侧且 Leading Padding 为 `--spacing-6`（`Recent` 居中标签在右侧内容区居中），随宽窗口 Sidebar 展开/收起同步左右移动；Sidebar 收起或 `Overlay` 态时起点为窗口左边缘、控件紧随 Sidebar Toggle 右侧 `--gap-app-topbar-content` 处（`Recent` 居中标签按整窗居中），`Overlay` 展开/收起期间位置保持静止
 - Function Region Gap：`--gap-app-topbar-content`
 - Back to Forward Gap：`--spacing-1`
 - Task to Settings Gap：`--spacing-1`
-- Sidebar Segment Width：`--width-app-sidebar`
 - Function Region Minimum Width：`--min-width-workbench-page-content`，由 Function Region 与 Trailing Function Region 共用
 - Window Controls Inset：`--spacing-6`
-- Collapsed Toggle Gap After Window Controls：`--gap-app-topbar-toggle-after-window-controls`
+- Toggle Gap After Window Controls：`--gap-app-topbar-toggle-after-window-controls`
 - Trailing Padding：`--padding-app-topbar-trailing`
 
 #### Page Title
@@ -121,7 +122,7 @@
 
 - Page Padding Inline：`--spacing-8`
 - Page Scrollbar Channel：`--width-page-scrollbar-channel`，位于 Trailing Padding 之外并恒定预留
-- Page Padding Top：`--spacing-1`
+- Page Padding Top：`--spacing-3`
 - Page Padding Bottom：`--spacing-6`
 
 #### Scrolling
@@ -535,7 +536,7 @@
 #### Spacing
 
 - Content Page Padding Inline：`--spacing-8`
-- Content Page Padding Top：`--spacing-1`
+- Content Page Padding Top：`--spacing-3`
 - Content Page Padding Bottom：`--spacing-6`
 - Cover Summary to Episode Grid Gap：`--spacing-6`
 
@@ -761,7 +762,7 @@
 #### Spacing
 
 - Page Padding Inline：`--spacing-8`
-- Cover Padding Top：`--spacing-1`
+- Cover Padding Top：`--spacing-3`
 - Cover to Toolbar Gap：`--gap-cover-summary-to-toolbar`
 - Pinned Region Item Gap：`--spacing-3`
 - Page Padding Bottom：`--spacing-6`，与 Workbench Titled Page Layout 一致

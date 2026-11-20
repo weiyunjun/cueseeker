@@ -55,8 +55,8 @@
 
 ## 3.1 Dark Mode 表面海拔亮度阶梯
 - **越上层越亮原则**：在 Dark Mode 下，界面层级的纵深关系通过表面背景亮度递增表达，而非加重阴影：
-  - **工作台层级**：`Sidebar`（`#111113`） < `页面 Surface / Topbar / Dialog`（`#1C1C1F`） < `列表卡片与设置分组卡片`（`#2E2E34`） < `菜单 Popover`（`#36363B`）。
-  - **播放页层级**：`视频舞台`（`#000000`） < `Playback Overlay`（`#161616`） < `Command Panel`（`#1C1C1F`） < `菜单 Popover`（`#36363B`）。
+  - **工作台层级**：`Sidebar / Topbar`（`#111113`） < `页面 Surface / Dialog`（`#1C1C1F`） < `列表卡片与设置分组卡片`（`#2E2E34`） < `菜单 Popover`（`#36363B`）。
+  - **播放页层级**：`视频舞台`（`#000000`） < `Playback Overlay 顶栏`（`#0C0C0D`） < `Playback Overlay`（`#161616`） < `Command Panel`（`#1C1C1F`） < `菜单 Popover`（`#36363B`）。
   - **菜单最亮铁律**：菜单（`--color-bg-popover`）在任何层级下始终最亮，包括在对话框与 Command Panel 内部打开的菜单。
 - **半透明白色叠加法则**：控件底色（`--color-bg-control`）、Hover（`--color-bg-hover`）、Pressed（`--color-bg-pressed`）、Disabled 底色（`--color-bg-disabled`）、分隔线（`--color-border-divider`）、Disabled 边框（`--color-border-disabled`）与 Keycap 在 Dark Mode 下均为不同透明度的半透明白色（`rgba(255,255,255, α)`），确保落在任何表面上都比该表面自身更亮。
 
@@ -75,7 +75,7 @@
 
 ## 4.1 页面滚动条恒定预留通道
 - 自定义滚动条（`C-07.1 Scrollbar`）本身为 Overlay 渲染（不占布局流），但为防止页面级垂直滚动条遮挡右侧内容，Workbench 页面在右侧 Trailing Padding 之外**恒定预留 `--width-page-scrollbar-channel`（`16px`）的专属通道**：
-  - **Workbench 标准页面（`L-01.3`、`L-04.3`、`L-05.3`）**：内容区 Leading 边距为 `--spacing-8`（`32px`），Trailing 边距为 `--spacing-8`（`32px`）+ `--width-page-scrollbar-channel`（`16px`）= `48px`；顶部内边距 `--spacing-1`（`4px`），底部内边距 `--spacing-6`（`24px`）。
+  - **Workbench 标准页面（`L-01.3`、`L-04.3`、`L-05.3`）**：内容区 Leading 边距为 `--spacing-8`（`32px`），Trailing 边距为 `--spacing-8`（`32px`）+ `--width-page-scrollbar-channel`（`16px`）= `48px`；顶部内边距 `--spacing-3`（`12px`），底部内边距 `--spacing-6`（`24px`）。
   - **Settings 分类内容页（`L-02.3`）**：Leading `--spacing-6`（`24px`），Trailing `--spacing-6` + `--width-page-scrollbar-channel` = `40px`，Bottom `--spacing-6`（`24px`）。
   - **顶栏右侧边距（`L-01.2`、`L-07.1`、`L-08.2`）**：统一使用 `--padding-app-topbar-trailing`（`--spacing-6` + `--width-page-scrollbar-channel` = `40px`）。
 

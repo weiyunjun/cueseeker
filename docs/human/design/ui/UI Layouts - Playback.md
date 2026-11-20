@@ -249,6 +249,10 @@
 - Tabs
 - Tab
 
+#### Surface
+
+- Background：`--color-playback-overlay-topbar-bg`
+
 #### Sizes
 
 - Height：`--height-app-topbar`
