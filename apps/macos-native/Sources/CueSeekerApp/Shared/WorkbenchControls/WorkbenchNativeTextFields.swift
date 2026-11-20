@@ -433,6 +433,12 @@ enum WorkbenchSingleLineInputSupport {
     }
 }
 
+enum WorkbenchSingleLineEditResult: Equatable {
+    case allow
+    case reject
+    case replace(text: String, cursorLocation: Int)
+}
+
 @MainActor
 final class WorkbenchNativeSingleLineTextField: NSTextField, WorkbenchManagedSingleLineTextField {
     private enum AutofocusState {
@@ -451,7 +457,9 @@ final class WorkbenchNativeSingleLineTextField: NSTextField, WorkbenchManagedSin
     var onFocusChange: ((Bool) -> Void)?
     var onClearBinding: (() -> Void)?
     var normalizeDraft: ((String) -> String)?
+    var resolveTextEdit: ((_ current: String, _ affectedRange: NSRange, _ replacement: String) -> WorkbenchSingleLineEditResult)?
     var selectsAllOnAutofocus = true
+    var allowsMenuModalInteraction = false
     var interfaceLayer: InterfaceLayer = .workbenchPage
     var wantsFocusFromSwiftUI = false
     var isApplyingProgrammaticText = false
@@ -569,7 +577,9 @@ final class WorkbenchNativeSingleLineTextField: NSTextField, WorkbenchManagedSin
     func configure(with input: WorkbenchSingleLineTextInput, isEnabled: Bool) {
         self.configuredAlignment = input.alignment
         self.normalizeDraft = input.normalizeDraft
+        self.resolveTextEdit = input.resolveTextEdit
         self.selectsAllOnAutofocus = input.selectsAllOnAutofocus
+        self.allowsMenuModalInteraction = input.allowsMenuModalInteraction
         self.interfaceLayer = input.resolvedInterfaceLayer
         if input.autofocus {
             if autofocusState == .inactive {
@@ -632,6 +642,26 @@ final class WorkbenchNativeSingleLineTextField: NSTextField, WorkbenchManagedSin
 
     func unfocusFromAccessibility() {
         performAccessibilityUnfocus()
+    }
+
+    func replaceTextAndClearMarkedText(_ raw: String) {
+        let normalized = normalizeFullString(raw)
+        isApplyingProgrammaticText = true
+        defer { isApplyingProgrammaticText = false }
+        if let editor = currentEditor() as? NSTextView {
+            if editor.hasMarkedText() {
+                editor.inputContext?.discardMarkedText()
+                editor.unmarkText()
+            }
+            editor.string = normalized
+            applyTextStyle(to: editor)
+            let length = (normalized as NSString).length
+            editor.setSelectedRange(NSRange(location: length, length: 0))
+            (editor.superview as? NSClipView)?.scroll(to: .zero)
+        }
+        super.stringValue = normalized
+        updateEffectiveAlignment(for: normalized)
+        needsDisplay = true
     }
 
     func clearTextAndFocus() {
@@ -793,6 +823,23 @@ final class WorkbenchNativeSingleLineTextField: NSTextField, WorkbenchManagedSin
         willInteractFromUserInput()
         guard let replacementString else {
             return true
+        }
+        if let resolveTextEdit {
+            switch resolveTextEdit(textView.string, affectedCharRange, replacementString) {
+            case .allow:
+                return true
+            case .reject:
+                return false
+            case .replace(let updated, let cursorLocation):
+                WorkbenchSingleLineInputSupport.replaceEditorText(
+                    textView,
+                    affectedRange: NSRange(location: 0, length: (textView.string as NSString).length),
+                    replacement: updated,
+                    cursorLocation: cursorLocation,
+                    applyStyle: { applyTextStyle(to: $0) }
+                )
+                return false
+            }
         }
         let inserted = normalizeDraft != nil
             ? replacementString

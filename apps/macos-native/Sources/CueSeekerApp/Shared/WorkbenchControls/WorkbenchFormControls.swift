@@ -12,9 +12,11 @@ struct WorkbenchSingleLineTextInput: NSViewRepresentable {
     var autofocus: Bool = false
     var selectsAllOnAutofocus: Bool = true
     var isDialogField: Bool = false
+    var allowsMenuModalInteraction: Bool = false
     var focus: FocusState<Bool>.Binding? = nil
     let accessibilityLabel: String
     var normalizeDraft: ((String) -> String)? = nil
+    var resolveTextEdit: ((_ current: String, _ affectedRange: NSRange, _ replacement: String) -> WorkbenchSingleLineEditResult)? = nil
     var onFocusChange: ((Bool) -> Void)? = nil
     var onBindTextField: ((WorkbenchNativeSingleLineTextField) -> Void)? = nil
     var onEditingEnded: (() -> Void)? = nil

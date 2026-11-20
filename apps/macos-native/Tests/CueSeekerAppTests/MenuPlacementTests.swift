@@ -227,4 +227,40 @@ struct MenuPlacementTests {
         #expect(defaultInsetFrame.minY == 0)
         #expect(defaultInsetFrame.height == visibleRect.height)
     }
+
+    @Test
+    func trailingAlignedPopoverOpensBelowByDefaultAndFlipsAboveNearBottomEdge() {
+        let container = CGRect(x: 0, y: 0, width: 696, height: 592)
+        let popoverSize = SettingsSubtitleColorPresetsPopover.panelSize
+
+        let upperTrigger = CGRect(x: 560, y: 180, width: 52, height: 30)
+        let belowFrame = MenuPlacement.openingFrame(
+            anchor: upperTrigger,
+            menuSize: popoverSize,
+            in: container,
+            gap: gap,
+            edgeInset: inset,
+            shrinksToFit: false,
+            prefersTrailingAlignment: true
+        )
+        #expect(belowFrame.size == popoverSize)
+        #expect(belowFrame.maxX == upperTrigger.maxX)
+        #expect(belowFrame.minY == upperTrigger.maxY + gap)
+
+        let bottomTrigger = CGRect(x: 560, y: 500, width: 52, height: 30)
+        let flippedAboveFrame = MenuPlacement.openingFrame(
+            anchor: bottomTrigger,
+            menuSize: popoverSize,
+            in: container,
+            gap: gap,
+            edgeInset: inset,
+            shrinksToFit: false,
+            prefersTrailingAlignment: true
+        )
+        #expect(flippedAboveFrame.size == popoverSize)
+        #expect(flippedAboveFrame.maxX == bottomTrigger.maxX)
+        #expect(flippedAboveFrame.maxY == bottomTrigger.minY - gap)
+        #expect(flippedAboveFrame.minY >= container.minY + inset)
+        #expect(flippedAboveFrame.maxY <= container.maxY - inset)
+    }
 }

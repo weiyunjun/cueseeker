@@ -133,6 +133,18 @@ enum WorkbenchRedesignColors {
         static let borderDivider = NSColor.dynamic(lightHex: "#E5E7EB", darkHex: "#FFFFFF", darkAlpha: 0.10)
         static let borderDisabled = NSColor.dynamic(lightHex: "#E5E7EB", darkHex: "#FFFFFF", darkAlpha: 0.10)
         static let borderCheckbox = NSColor.dynamic(lightHex: "#D0D5DD", darkHex: "#5A5A62")
+        static let settingsColorSwatchInnerStroke = NSColor.dynamic(
+            lightHex: "#000000",
+            lightAlpha: 0.12,
+            darkHex: "#FFFFFF",
+            darkAlpha: 0.18
+        )
+        static let settingsColorSwatchSelectedRing = NSColor.dynamic(
+            lightHex: "#000000",
+            lightAlpha: 0.22,
+            darkHex: "#FFFFFF",
+            darkAlpha: 0.28
+        )
 
         // Active Accent
         static let accent = NSColor.controlAccentColor
@@ -419,6 +431,8 @@ enum WorkbenchRedesignColors {
     static let borderDivider = Color(nsColor: NS.borderDivider)
     static let borderDisabled = Color(nsColor: NS.borderDisabled)
     static let borderCheckbox = Color(nsColor: NS.borderCheckbox)
+    static let settingsColorSwatchInnerStroke = Color(nsColor: NS.settingsColorSwatchInnerStroke)
+    static let settingsColorSwatchSelectedRing = Color(nsColor: NS.settingsColorSwatchSelectedRing)
 
     // Active Blue
     static let accent = Color(nsColor: NS.accent)

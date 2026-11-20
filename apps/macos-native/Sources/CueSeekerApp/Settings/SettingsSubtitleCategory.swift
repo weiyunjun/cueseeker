@@ -14,7 +14,7 @@ struct SettingsSubtitleCategory: View {
     private static let coordinateSpaceName = "SettingsSubtitleCategorySpace"
     private static let fontTriggerAnchorID = "fontTrigger"
 
-    enum ColorFieldID: String, Hashable {
+    enum ColorFieldID: String, Hashable, CaseIterable {
         case textColor
         case outlineColor
         case backgroundColor
@@ -46,10 +46,12 @@ struct SettingsSubtitleCategory: View {
     @StateObject private var fontHighlight = MenuHighlightModel()
     @State private var fontScrollController = WorkbenchScrollViewController()
     @State private var fontTriggerAnchor = MenuAnchorHandle()
+    @State private var colorTriggerAnchors: [ColorFieldID: MenuAnchorHandle] = Dictionary(
+        uniqueKeysWithValues: ColorFieldID.allCases.map { ($0, MenuAnchorHandle()) }
+    )
     @State private var viewportGeometry = SettingsSubtitleViewportGeometry()
-    @State private var activeColorPopover: ColorFieldID?
+    @State private var activeColorMenu: SettingsSubtitleColorPopoverState?
     @State private var anchorFrames: [String: CGRect] = [:]
-    @State private var colorPopoverFrame: CGRect = .zero
     @State private var availableFonts: [SettingsSubtitleFontOption] = []
 
     private var activeInterfaceLayers: InterfaceLayerRegistry {
@@ -104,10 +106,11 @@ struct SettingsSubtitleCategory: View {
                         }
                     }
                     row(L("settings.subtitle.color")) {
-                        colorField(
+                        colorTrigger(
                             id: .textColor,
                             label: L("settings.subtitle.color"),
-                            keyPath: \.textColor
+                            keyPath: \.textColor,
+                            isFocused: accessibility?.isSettingsFocused(.subtitleColorTrigger(.textColor)) == true
                         )
                     }
                     row(L("settings.subtitle.letter_spacing")) {
@@ -174,10 +177,11 @@ struct SettingsSubtitleCategory: View {
                     }
                     if style.borderType == .outline {
                         row(L("settings.subtitle.outline_color")) {
-                            colorField(
+                            colorTrigger(
                                 id: .outlineColor,
                                 label: L("settings.subtitle.outline_color"),
-                                keyPath: \.outlineColor
+                                keyPath: \.outlineColor,
+                                isFocused: accessibility?.isSettingsFocused(.subtitleColorTrigger(.outlineColor)) == true
                             )
                         }
                         row(L("settings.subtitle.outline_width")) {
@@ -190,10 +194,11 @@ struct SettingsSubtitleCategory: View {
                         }
                     } else {
                         row(L("settings.subtitle.background_color")) {
-                            colorField(
+                            colorTrigger(
                                 id: .backgroundColor,
                                 label: L("settings.subtitle.background_color"),
-                                keyPath: \.backgroundColor
+                                keyPath: \.backgroundColor,
+                                isFocused: accessibility?.isSettingsFocused(.subtitleColorTrigger(.backgroundColor)) == true
                             )
                         }
                         row(L("settings.subtitle.background_opacity")) {
@@ -212,10 +217,11 @@ struct SettingsSubtitleCategory: View {
 
                 SettingsGroup(title: L("settings.subtitle.section.shadow")) {
                     row(L("settings.subtitle.shadow_color"), isFirst: true) {
-                        colorField(
+                        colorTrigger(
                             id: .shadowColor,
                             label: L("settings.subtitle.shadow_color"),
-                            keyPath: \.shadowColor
+                            keyPath: \.shadowColor,
+                            isFocused: accessibility?.isSettingsFocused(.subtitleColorTrigger(.shadowColor)) == true
                         )
                     }
                     row(L("settings.subtitle.shadow_opacity")) {
@@ -252,11 +258,12 @@ struct SettingsSubtitleCategory: View {
                 }
             }
             .onChange(of: settingsStore.activeSubtitleColorPopover) { newPopover in
-                if newPopover != nil {
-                    closeFontMenu()
-                }
-                if activeColorPopover != newPopover {
-                    activeColorPopover = newPopover
+                if let newPopover {
+                    if activeColorMenu?.fieldID != newPopover {
+                        openColorPopover(for: newPopover)
+                    }
+                } else {
+                    closeColorPopover()
                 }
             }
         }
@@ -269,16 +276,6 @@ struct SettingsSubtitleCategory: View {
         }
         .overlay(alignment: .topLeading) {
             ZStack(alignment: .topLeading) {
-                if activeColorPopover != nil {
-                    SettingsSubtitleOutsideClickMonitor(
-                        activeRects: activePopoverInteractiveRects,
-                        onOutsideClick: {
-                            closeAllPopovers()
-                        }
-                    )
-                    .frame(width: 0, height: 0)
-                }
-
                 if let activeFontMenu {
                     let menuFrame = activeFontMenu.menuFrame
 
@@ -328,46 +325,41 @@ struct SettingsSubtitleCategory: View {
                     .zIndex(1000)
                 }
 
-                if let activeID = activeColorPopover,
-                   let fieldFrame = anchorFrames[activeID.rawValue] {
-                    SettingsSubtitleColorPresetsPopover(
-                        selectedColor: colorBinding(for: activeID).wrappedValue,
-                        fieldID: activeID,
-                        onSelectPreset: { presetHex in
-                            applyPresetColor(presetHex, for: activeID)
+                if let activeColorMenu {
+                    let menuFrame = activeColorMenu.menuFrame
+                    let fieldID = activeColorMenu.fieldID
+
+                    MenuGateClientView(
+                        gate: activeInterfaceLayers.menuGate,
+                        owner: layerContext.layer,
+                        kind: .colorPicker,
+                        menuFrame: menuFrame,
+                        anchorFrame: activeColorMenu.anchorFrame,
+                        dismiss: { _ in
+                            closeColorPopover()
                         }
                     )
-                    .background(
-                        GeometryReader { geo in
-                            let originX = max(0, fieldFrame.maxX - geo.size.width)
-                            let originY = fieldFrame.maxY + WorkbenchControlMetrics.redesignSpacing1
-                            Color.clear
-                                .onAppear {
-                                    colorPopoverFrame = CGRect(
-                                        origin: CGPoint(x: originX, y: originY),
-                                        size: geo.size
-                                    )
-                                }
-                                .onChange(of: geo.size) { newSize in
-                                    let updatedX = max(0, fieldFrame.maxX - newSize.width)
-                                    colorPopoverFrame = CGRect(
-                                        origin: CGPoint(x: updatedX, y: originY),
-                                        size: newSize
-                                    )
-                                }
-                        }
-                    )
-                    .offset(
-                        x: max(
-                            0,
-                            fieldFrame.maxX - (
-                                colorPopoverFrame.width > 0
-                                    ? colorPopoverFrame.width
-                                    : SettingsSubtitleColorPresetsPopover.intrinsicWidth
-                            )
+                    .id(activeColorMenu.id)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .allowsHitTesting(false)
+
+                    SettingsSubtitleColorPopoverSurfaceHost(
+                        popover: SettingsSubtitleColorPresetsPopover(
+                            color: colorBinding(for: fieldID),
+                            accessibilityLabel: colorAccessibilityLabel(for: fieldID),
+                            fieldID: fieldID,
+                            onSelectPreset: { presetHex in
+                                applyPresetColor(presetHex, for: fieldID)
+                            },
+                            onClosePopover: {
+                                closeColorPopover()
+                            }
                         ),
-                        y: fieldFrame.maxY + WorkbenchControlMetrics.redesignSpacing1
+                        workbenchAccessibility: workbenchAccessibility
                     )
+                    .id(activeColorMenu.id)
+                    .frame(width: menuFrame.width, height: menuFrame.height)
+                    .offset(x: menuFrame.minX, y: menuFrame.minY)
                     .zIndex(1000)
                 }
             }
@@ -379,43 +371,116 @@ struct SettingsSubtitleCategory: View {
             workbenchAccessibility?.onToggleSettingsSubtitleFontMenu = {
                 toggleFontMenu()
             }
-            if let coordPopover = settingsStore.activeSubtitleColorPopover {
-                activeColorPopover = coordPopover
+            workbenchAccessibility?.onToggleSettingsSubtitleColorPopover = { id in
+                toggleColorPopover(for: id)
             }
-        }
-        .onChange(of: activeColorPopover) { newValue in
-            if newValue != nil {
-                PointerHoverScrollState.shared.suppressHoverUntilMouseMoves()
-            } else {
-                PointerHoverScrollState.shared.clearSuppressionForOverlayClose(recalculate: true)
-            }
-            if settingsStore.activeSubtitleColorPopover != newValue {
-                settingsStore.activeSubtitleColorPopover = newValue
+            if let coordPopover = settingsStore.activeSubtitleColorPopover,
+               activeColorMenu?.fieldID != coordPopover
+            {
+                openColorPopover(for: coordPopover)
             }
         }
         .onChange(of: style.borderType) { _ in
-            if activeColorPopover == .outlineColor || activeColorPopover == .backgroundColor {
-                activeColorPopover = nil
-                settingsStore.activeSubtitleColorPopover = nil
+            if activeColorMenu?.fieldID == .outlineColor
+                || activeColorMenu?.fieldID == .backgroundColor
+            {
+                closeColorPopover()
             }
         }
         .onDisappear {
             workbenchAccessibility?.onToggleSettingsSubtitleFontMenu = nil
+            workbenchAccessibility?.onToggleSettingsSubtitleColorPopover = nil
+            workbenchAccessibility?.onSelectSettingsSubtitleColorPreset = nil
             closeAllPopovers()
         }
     }
 
-    private var activePopoverInteractiveRects: [CGRect] {
-        var rects: [CGRect] = []
-        if let activeID = activeColorPopover {
-            if let field = anchorFrames[activeID.rawValue] {
-                rects.append(field)
-            }
-            if colorPopoverFrame != .zero {
-                rects.append(colorPopoverFrame)
-            }
+    private func colorTriggerAnchor(for id: ColorFieldID) -> MenuAnchorHandle {
+        colorTriggerAnchors[id] ?? MenuAnchorHandle()
+    }
+
+    private func colorAccessibilityLabel(for id: ColorFieldID) -> String {
+        switch id {
+        case .textColor:
+            L("settings.subtitle.color")
+        case .outlineColor:
+            L("settings.subtitle.outline_color")
+        case .backgroundColor:
+            L("settings.subtitle.background_color")
+        case .shadowColor:
+            L("settings.subtitle.shadow_color")
         }
-        return rects
+    }
+
+    private func toggleColorPopover(for id: ColorFieldID) {
+        if activeColorMenu?.fieldID == id {
+            closeColorPopover()
+        } else {
+            openColorPopover(for: id)
+        }
+    }
+
+    private var currentVisibleContainerRect: CGRect {
+        viewportGeometry.visibleContainerRect(
+            fallbackSize: CGSize(
+                width: WorkbenchControlMetrics.redesignSettingsWindowWidth
+                    - WorkbenchControlMetrics.redesignSettingsSidebarWidth,
+                height: WorkbenchControlMetrics.redesignSettingsWindowHeight
+                    - WorkbenchControlMetrics.redesignSettingsTitlebarHeight
+            )
+        )
+    }
+
+    private func openColorPopover(for id: ColorFieldID) {
+        let startedAt = ProcessInfo.processInfo.systemUptime
+        _ = workbenchAccessibility?.clearSettingsFocus(keepTextInputFocus: false)
+        closeFontMenu()
+        let anchorFrame = viewportGeometry.anchorFrame(for: colorTriggerAnchor(for: id))
+            ?? anchorFrames[id.rawValue]
+            ?? CGRect(
+                x: 0,
+                y: 0,
+                width: WorkbenchControlMetrics.redesignSettingsColorTriggerWidth,
+                height: WorkbenchControlMetrics.redesignFieldHeight
+            )
+        let openingFrame = MenuPlacement.openingFrame(
+            anchor: anchorFrame,
+            menuSize: SettingsSubtitleColorPresetsPopover.panelSize,
+            in: currentVisibleContainerRect,
+            gap: WorkbenchControlMetrics.redesignSpacing1,
+            edgeInset: WorkbenchControlMetrics.redesignSpacing2,
+            shrinksToFit: false,
+            prefersTrailingAlignment: true
+        )
+        activeColorMenu = SettingsSubtitleColorPopoverState(
+            fieldID: id,
+            anchorFrame: anchorFrame,
+            menuFrame: openingFrame
+        )
+        if settingsStore.activeSubtitleColorPopover != id {
+            settingsStore.activeSubtitleColorPopover = id
+        }
+        DebugInteractionLatencyProbe.recordPopoverOpen(
+            menuID: "settings_subtitle_color_popover_\(id.rawValue)",
+            owner: "settingsWindow",
+            trigger: "color_swatch",
+            startedAt: startedAt
+        )
+    }
+
+    private func closeColorPopover() {
+        guard activeColorMenu != nil || settingsStore.activeSubtitleColorPopover != nil else {
+            return
+        }
+        workbenchAccessibility?.unfocusAllTextInputs(in: .settings)
+        workbenchAccessibility?.onSelectSettingsSubtitleColorPreset = nil
+        if workbenchAccessibility?.focusedSettingsTarget?.colorWellID != nil {
+            _ = workbenchAccessibility?.clearSettingsFocus(keepTextInputFocus: false)
+        }
+        activeColorMenu = nil
+        if settingsStore.activeSubtitleColorPopover != nil {
+            settingsStore.activeSubtitleColorPopover = nil
+        }
     }
 
     private func toggleFontMenu() {
@@ -429,8 +494,7 @@ struct SettingsSubtitleCategory: View {
     private func openFontMenu() {
         let startedAt = ProcessInfo.processInfo.systemUptime
         _ = workbenchAccessibility?.clearSettingsFocus(keepTextInputFocus: false)
-        activeColorPopover = nil
-        settingsStore.activeSubtitleColorPopover = nil
+        closeColorPopover()
         let measureStartedAt = ProcessInfo.processInfo.systemUptime
         if availableFonts.isEmpty {
             availableFonts = Self.loadSystemFonts()
@@ -455,14 +519,7 @@ struct SettingsSubtitleCategory: View {
                 width: WorkbenchControlMetrics.redesignSettingsPopupWidth,
                 height: WorkbenchControlMetrics.redesignFieldHeight
             )
-        let container = viewportGeometry.visibleContainerRect(
-            fallbackSize: CGSize(
-                width: WorkbenchControlMetrics.redesignSettingsWindowWidth
-                    - WorkbenchControlMetrics.redesignSettingsSidebarWidth,
-                height: WorkbenchControlMetrics.redesignSettingsWindowHeight
-                    - WorkbenchControlMetrics.redesignSettingsTitlebarHeight
-            )
-        )
+        let container = currentVisibleContainerRect
         let naturalSize = SettingsSubtitleFontMenu.panelSize(
             availableFontCount: availableFonts.count,
             itemStackWidth: metrics.itemStackWidth,
@@ -579,11 +636,7 @@ struct SettingsSubtitleCategory: View {
 
     private func closeAllPopovers() {
         closeFontMenu()
-        if activeColorPopover != nil {
-            activeColorPopover = nil
-            settingsStore.activeSubtitleColorPopover = nil
-            CueSeekerWindow.activeKeyWindow?.makeFirstResponder(nil)
-        }
+        closeColorPopover()
     }
 
     /// A row, with the line above it unless it opens its card.
@@ -645,43 +698,21 @@ struct SettingsSubtitleCategory: View {
         )
     }
 
-    private func colorField(
+    private func colorTrigger(
         id: ColorFieldID,
         label: String,
-        keyPath: WritableKeyPath<SRTSubtitleStyle, SRTSubtitleStyle.Color>
+        keyPath: WritableKeyPath<SRTSubtitleStyle, SRTSubtitleStyle.Color>,
+        isFocused: Bool
     ) -> some View {
-        SettingsSubtitleColorField(
-            color: Binding(
-                get: { settingsStore.srtSubtitleStyle[keyPath: keyPath] },
-                set: { settingsStore.srtSubtitleStyle[keyPath: keyPath] = $0 }
-            ),
+        SettingsSubtitleColorTrigger(
+            color: settingsStore.srtSubtitleStyle[keyPath: keyPath],
             accessibilityLabel: label,
-            isPopoverOpen: Binding(
-                get: { activeColorPopover == id },
-                set: { isOpen in
-                    if isOpen {
-                        let startedAt = ProcessInfo.processInfo.systemUptime
-                        closeFontMenu()
-                        activeColorPopover = id
-                        if settingsStore.activeSubtitleColorPopover != id {
-                            settingsStore.activeSubtitleColorPopover = id
-                        }
-                        DebugInteractionLatencyProbe.recordPopoverOpen(
-                            menuID: "settings_subtitle_color_popover_\(id.rawValue)",
-                            owner: "settingsWindow",
-                            trigger: "color_swatch",
-                            startedAt: startedAt
-                        )
-                    } else if activeColorPopover == id {
-                        activeColorPopover = nil
-                        if settingsStore.activeSubtitleColorPopover == id {
-                            settingsStore.activeSubtitleColorPopover = nil
-                        }
-                    }
-                }
-            ),
-            fieldID: id
-        )
+            isOpen: activeColorMenu?.fieldID == id,
+            isFocused: isFocused
+        ) {
+            toggleColorPopover(for: id)
+        }
+        .background(MenuAnchorProbe(handle: colorTriggerAnchor(for: id)))
         .workbenchDropdownAnchor(id: id.rawValue, in: Self.coordinateSpaceName)
     }
 
@@ -838,6 +869,13 @@ private struct SettingsSubtitleFontMenuState: Identifiable {
     let dividerHeight: CGFloat
 }
 
+private struct SettingsSubtitleColorPopoverState: Identifiable {
+    let id = UUID()
+    let fieldID: SettingsSubtitleCategory.ColorFieldID
+    let anchorFrame: CGRect
+    let menuFrame: CGRect
+}
+
 @MainActor
 final class SettingsSubtitleViewportGeometry {
     weak var probe: SettingsSubtitleViewportProbe.ProbeView?
@@ -910,6 +948,86 @@ private struct SettingsSubtitleFontMenuSurfaceHost: NSViewRepresentable {
 
     func updateNSView(_ nsView: MenuHostingView, context _: Context) {
         nsView.rootView = AnyView(menu)
+    }
+}
+
+private struct SettingsSubtitleColorPopoverSurfaceHost: NSViewRepresentable {
+    let popover: SettingsSubtitleColorPresetsPopover
+    let workbenchAccessibility: WorkbenchAccessibilityCoordinator?
+
+    func makeNSView(context _: Context) -> MenuHostingView {
+        MenuHostingView(rootView: AnyView(
+            popover.environment(\.workbenchAccessibility, workbenchAccessibility)
+        ))
+    }
+
+    func updateNSView(_ nsView: MenuHostingView, context _: Context) {
+        nsView.rootView = AnyView(
+            popover.environment(\.workbenchAccessibility, workbenchAccessibility)
+        )
+    }
+}
+
+private struct SettingsSubtitleColorSwatch: View {
+    let color: Color
+
+    var body: some View {
+        let shape = RoundedRectangle(
+            cornerRadius: WorkbenchControlMetrics.redesignSettingsColorSwatchRadius,
+            style: .continuous
+        )
+        shape
+            .fill(color)
+            .overlay(
+                shape.strokeBorder(
+                    WorkbenchRedesignColors.settingsColorSwatchInnerStroke,
+                    lineWidth: WorkbenchControlMetrics.redesignControlBorderWidth
+                )
+            )
+    }
+}
+
+struct SettingsSubtitleColorTrigger: View {
+    let color: SRTSubtitleStyle.Color
+    let accessibilityLabel: String
+    let isOpen: Bool
+    var isFocused: Bool = false
+    let action: () -> Void
+
+    @State private var isHovered = false
+    @State private var isPressed = false
+
+    var body: some View {
+        Button(action: action) {
+            SettingsSubtitleColorSwatch(color: color.opaqueSwiftUIColor)
+                .padding(WorkbenchControlMetrics.redesignSpacing1)
+                .frame(
+                    width: WorkbenchControlMetrics.redesignSettingsColorTriggerWidth,
+                    height: WorkbenchControlMetrics.redesignFieldHeight
+                )
+                .background(
+                    RoundedRectangle(
+                        cornerRadius: WorkbenchControlMetrics.redesignCornerRadius,
+                        style: .continuous
+                    )
+                    .fill(
+                        isPressed
+                            ? WorkbenchRedesignColors.bgPressed
+                            : ((isOpen || isHovered)
+                                ? WorkbenchRedesignColors.bgHover
+                                : Color.clear)
+                    )
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressableButtonStyle(isPressed: $isPressed, isHovered: $isHovered))
+        .focusable(false)
+        .accessibilityLabel(accessibilityLabel)
+        .workbenchAccessibilityFocusRing(
+            isFocused: isFocused,
+            cornerRadius: WorkbenchControlMetrics.redesignCornerRadius
+        )
+        .onPointerHover { isHovered = $0 }
     }
 }
 
@@ -1429,8 +1547,8 @@ struct SettingsSubtitleFontMenu: View {
     }
 }
 
-/// An inline hex color field: a borderless solid color swatch on the left and a
-/// fixed `#` prefix with a 3- or 6-digit hex input on the right.
+/// A hex color input inside the color popover: a solid preview swatch on the
+/// left and a fixed `#` prefix with a 3- or 6-digit hex input on the right.
 struct SettingsSubtitleColorField: View {
     static let presetHexColors: [String] = [
         "FFFFFF", "FFFF00", "00FFFF", "00FF00", "FF9900", "FF3B30",
@@ -1439,15 +1557,16 @@ struct SettingsSubtitleColorField: View {
 
     @Binding var color: SRTSubtitleStyle.Color
     let accessibilityLabel: String
-    @Binding var isPopoverOpen: Bool
     var fieldID: SettingsSubtitleCategory.ColorFieldID = .textColor
+    var onApplyPreset: ((String) -> Void)? = nil
+    var onClosePopover: (() -> Void)? = nil
+    var onBindApplyPreset: ((@escaping (String) -> Void) -> Void)? = nil
 
     @State private var draft = ""
     @State private var lastCommittedHex = "FFFFFF"
     @FocusState private var isFocused: Bool
     @State private var isNativeFocused = false
     @State private var fieldRef = WorkbenchSingleLineFieldReference()
-    @EnvironmentObject private var settingsStore: SettingsStore
     @Environment(\.workbenchAccessibility) private var workbenchAccessibility
 
     var body: some View {
@@ -1455,17 +1574,13 @@ struct SettingsSubtitleColorField: View {
         WorkbenchAccessibilityReader { accessibility in
             let isAccessibilityFocused = accessibility?.isTextInputAccessibilityFocused(accessibilityKey) == true
             HStack(spacing: WorkbenchControlMetrics.redesignSpacing2) {
-                RoundedRectangle(
-                    cornerRadius: WorkbenchControlMetrics.redesignSettingsColorSwatchRadius,
-                    style: .continuous
-                )
-                .fill(color.opaqueSwiftUIColor)
-                .frame(
-                    width: WorkbenchControlMetrics.redesignSettingsColorSwatchSize,
-                    height: WorkbenchControlMetrics.redesignSettingsColorSwatchSize
-                )
+                SettingsSubtitleColorSwatch(color: color.opaqueSwiftUIColor)
+                    .frame(
+                        width: WorkbenchControlMetrics.redesignSettingsColorSwatchSize,
+                        height: WorkbenchControlMetrics.redesignSettingsColorSwatchSize
+                    )
 
-                HStack(spacing: 2) {
+                HStack(spacing: WorkbenchControlMetrics.redesignSettingsColorPrefixGap) {
                     Text("#")
                         .font(.system(
                             size: WorkbenchControlMetrics.redesignFontSizeControl,
@@ -1488,17 +1603,14 @@ struct SettingsSubtitleColorField: View {
                         fontSize: WorkbenchControlMetrics.redesignFontSizeControl,
                         alignment: .left,
                         usesMonospacedDigits: true,
+                        allowsMenuModalInteraction: true,
                         focus: $isFocused,
                         accessibilityLabel: accessibilityLabel,
                         normalizeDraft: Self.normalizeDraft,
+                        resolveTextEdit: Self.resolveHexEdit,
                         onFocusChange: { focused in
                             isNativeFocused = focused
                             workbenchAccessibility?.syncTextInputActive(accessibilityKey, isActive: focused)
-                            if focused {
-                                isPopoverOpen = true
-                            } else if workbenchAccessibility?.focusedSettingsTarget?.colorWellID != fieldID {
-                                isPopoverOpen = false
-                            }
                         },
                         onBindTextField: { field in
                             fieldRef.field = field
@@ -1509,11 +1621,6 @@ struct SettingsSubtitleColorField: View {
                                 focus: $isFocused
                             ) { focused in
                                 isNativeFocused = focused
-                                if focused {
-                                    isPopoverOpen = true
-                                } else if workbenchAccessibility?.focusedSettingsTarget?.colorWellID != fieldID {
-                                    isPopoverOpen = false
-                                }
                             }
                         },
                         onEditingEnded: commitDraft,
@@ -1525,21 +1632,16 @@ struct SettingsSubtitleColorField: View {
                                 )
                                 return true
                             }
-                            isPopoverOpen = false
-                            settingsStore.activeSubtitleColorPopover = nil
                             isFocused = false
-                            CueSeekerWindow.activeKeyWindow?.makeFirstResponder(nil)
+                            onClosePopover?()
                             return true
                         }
                     )
                 }
             }
             .padding(.horizontal, WorkbenchControlMetrics.redesignFieldPaddingX)
-            .frame(
-                width: WorkbenchControlMetrics.redesignSettingsNumberFieldWidth,
-                height: WorkbenchControlMetrics.redesignFieldHeight
-            )
-            .workbenchFormFieldChrome(isFocused: isNativeFocused || isPopoverOpen)
+            .frame(height: WorkbenchControlMetrics.redesignFieldHeight)
+            .workbenchFormFieldChrome(isFocused: isNativeFocused)
             .workbenchAccessibilityFocusRing(
                 isFocused: isAccessibilityFocused,
                 cornerRadius: WorkbenchControlMetrics.redesignFieldRadius
@@ -1547,10 +1649,7 @@ struct SettingsSubtitleColorField: View {
             .overlay(
                 WorkbenchSingleLineContainerOverlay(
                     fieldReference: fieldRef,
-                    isEnabled: true,
-                    onPressRelease: {
-                        isPopoverOpen = true
-                    }
+                    isEnabled: true
                 )
             )
         }
@@ -1558,9 +1657,18 @@ struct SettingsSubtitleColorField: View {
             let initial = Self.hexString(for: color)
             draft = initial
             lastCommittedHex = initial
+            onBindApplyPreset? { presetHex in
+                applyPresetSynchronously(presetHex)
+            }
         }
         .onDisappear {
-            commitDraft()
+            if draft != lastCommittedHex {
+                commitDraft()
+            }
+            workbenchAccessibility?.unregisterTextInput(
+                AccessibilityTextInputKey.settings(.subtitleColorField(fieldID)),
+                ownerToken: fieldRef.field.map(ObjectIdentifier.init)
+            )
         }
         .onChange(of: draft) { newDraft in
             applyDraft(newDraft)
@@ -1583,15 +1691,85 @@ struct SettingsSubtitleColorField: View {
         }
     }
 
-    static func normalizeDraft(_ draft: String) -> String {
-        let prefix = draft.prefix { $0 != "." && !$0.isNewline }
+    private func applyPresetSynchronously(_ presetHex: String) {
+        let normalized = Self.normalizeDraft(presetHex)
+        guard normalized.count == 6 else {
+            return
+        }
+        // Sync draft and clear IME markedText BEFORE resigning first responder so
+        // controlTextDidEndEditing -> commitDraft() never overwrites with stale text.
+        lastCommittedHex = normalized
+        draft = normalized
+        if let field = fieldRef.field as? WorkbenchNativeSingleLineTextField {
+            field.replaceTextAndClearMarkedText(normalized)
+        }
+        if let onApplyPreset {
+            onApplyPreset(normalized)
+        } else if let rgb = Self.parseRGB(fromHex: normalized) {
+            updateColorRGB(rgb)
+        }
+        isFocused = false
+        isNativeFocused = false
+        workbenchAccessibility?.syncTextInputActive(
+            AccessibilityTextInputKey.settings(.subtitleColorField(fieldID)),
+            isActive: false
+        )
+        if let field = fieldRef.field, field.isCurrentlyFocused {
+            _ = field.window?.makeFirstResponder(nil)
+        }
+    }
+
+    private static func filterHexSegment(_ raw: String) -> String {
+        let prefix = raw.prefix { $0 != "." && !$0.isNewline }
         let hexChars = prefix.compactMap { character -> Character? in
             guard character.isASCII, character.isHexDigit else {
                 return nil
             }
             return Character(character.uppercased())
         }
-        return String(hexChars.prefix(6))
+        return String(hexChars)
+    }
+
+    static func normalizeDraft(_ draft: String) -> String {
+        String(filterHexSegment(draft).prefix(6))
+    }
+
+    static func resolveHexEdit(
+        current: String,
+        affectedRange: NSRange,
+        replacement: String
+    ) -> WorkbenchSingleLineEditResult {
+        if replacement.isEmpty {
+            return .allow
+        }
+
+        let currentNSString = current as NSString
+        let safeLocation = min(max(0, affectedRange.location), currentNSString.length)
+        let safeLength = min(max(0, affectedRange.length), currentNSString.length - safeLocation)
+        let safeRange = NSRange(location: safeLocation, length: safeLength)
+
+        let filteredHex = filterHexSegment(replacement)
+        guard !filteredHex.isEmpty else {
+            return .reject
+        }
+
+        let remainingLength = currentNSString.length - safeRange.length
+        let availableSlots = max(0, 6 - remainingLength)
+        guard availableSlots > 0 else {
+            return .reject
+        }
+
+        let inserted = String(filteredHex.prefix(availableSlots))
+        let prefix = currentNSString.substring(to: safeRange.location)
+        let suffix = currentNSString.substring(from: safeRange.location + safeRange.length)
+        let updated = prefix + inserted + suffix
+        if inserted == replacement
+            && updated == currentNSString.replacingCharacters(in: safeRange, with: replacement)
+        {
+            return .allow
+        }
+        let cursorLocation = (prefix as NSString).length + (inserted as NSString).length
+        return .replace(text: updated, cursorLocation: cursorLocation)
     }
 
     static func parseRGB(fromHex hex: String) -> (red: Double, green: Double, blue: Double)? {
@@ -1695,16 +1873,38 @@ struct SettingsSubtitleColorField: View {
 }
 
 struct SettingsSubtitleColorPresetsPopover: View {
-    let selectedColor: SRTSubtitleStyle.Color
+    @Binding var color: SRTSubtitleStyle.Color
+    let accessibilityLabel: String
     var fieldID: SettingsSubtitleCategory.ColorFieldID = .textColor
     let onSelectPreset: (String) -> Void
+    let onClosePopover: () -> Void
 
-    static var intrinsicWidth: CGFloat {
+    @State private var applyPresetToInput: ((String) -> Void)?
+    @Environment(\.workbenchAccessibility) private var workbenchAccessibility
+
+    static var gridWidth: CGFloat {
         let columns = CGFloat(WorkbenchControlMetrics.redesignSettingsColorPresetColumns)
-        let swatch = WorkbenchControlMetrics.redesignSettingsColorPresetSwatchSize
-        let gap = WorkbenchControlMetrics.redesignSpacing2
-        let padding = WorkbenchControlMetrics.redesignSpacing3
-        return columns * swatch + (columns - 1) * gap + padding * 2
+        let slot = WorkbenchControlMetrics.redesignSettingsColorPresetSlotSize
+        let gap = WorkbenchControlMetrics.redesignSpacing1
+        return columns * slot + (columns - 1) * gap
+    }
+
+    static var gridHeight: CGFloat {
+        let columns = WorkbenchControlMetrics.redesignSettingsColorPresetColumns
+        let rowCount = CGFloat((SettingsSubtitleColorField.presetHexColors.count + columns - 1) / columns)
+        let slot = WorkbenchControlMetrics.redesignSettingsColorPresetSlotSize
+        let gap = WorkbenchControlMetrics.redesignSpacing1
+        return rowCount * slot + max(0, rowCount - 1) * gap
+    }
+
+    static var panelSize: CGSize {
+        let width = gridWidth + WorkbenchControlMetrics.redesignSpacing3 * 2
+        let height = WorkbenchControlMetrics.redesignSpacing3
+            + gridHeight
+            + WorkbenchControlMetrics.redesignSpacing2
+            + WorkbenchControlMetrics.redesignFieldHeight
+            + WorkbenchControlMetrics.redesignSpacing4
+        return CGSize(width: width, height: height)
     }
 
     var body: some View {
@@ -1714,37 +1914,72 @@ struct SettingsSubtitleColorPresetsPopover: View {
 
         WorkbenchAccessibilityReader { accessibility in
             VStack(spacing: WorkbenchControlMetrics.redesignSpacing2) {
-                ForEach(0..<rowCount, id: \.self) { rowIndex in
-                    HStack(spacing: WorkbenchControlMetrics.redesignSpacing2) {
-                        ForEach(0..<columns, id: \.self) { columnIndex in
-                            let index = rowIndex * columns + columnIndex
-                            if index < presets.count {
-                                let hex = presets[index]
-                                Button {
-                                    onSelectPreset(hex)
-                                } label: {
-                                    RoundedRectangle(
-                                        cornerRadius: WorkbenchControlMetrics.redesignSettingsColorSwatchRadius,
-                                        style: .continuous
-                                    )
-                                    .fill(Color(nsColor: .hex(hex)))
-                                    .frame(
-                                        width: WorkbenchControlMetrics.redesignSettingsColorPresetSwatchSize,
-                                        height: WorkbenchControlMetrics.redesignSettingsColorPresetSwatchSize
-                                    )
+                VStack(spacing: WorkbenchControlMetrics.redesignSpacing1) {
+                    ForEach(0..<rowCount, id: \.self) { rowIndex in
+                        HStack(spacing: WorkbenchControlMetrics.redesignSpacing1) {
+                            ForEach(0..<columns, id: \.self) { columnIndex in
+                                let index = rowIndex * columns + columnIndex
+                                if index < presets.count {
+                                    let hex = presets[index]
+                                    let isSelected = SettingsSubtitleColorField.hexMatchesColor(hex, color: color)
+                                    let isAccessibilityFocused = accessibility?.isSettingsFocused(
+                                        .subtitleColorPreset(fieldID, index)
+                                    ) == true
+                                    Button {
+                                        selectPreset(hex)
+                                    } label: {
+                                        ZStack {
+                                            if isSelected && !isAccessibilityFocused {
+                                                RoundedRectangle(
+                                                    cornerRadius: WorkbenchControlMetrics.redesignSettingsColorPresetSlotRadius,
+                                                    style: .continuous
+                                                )
+                                                .strokeBorder(
+                                                    WorkbenchRedesignColors.settingsColorSwatchSelectedRing,
+                                                    lineWidth: WorkbenchControlMetrics.redesignSettingsColorSwatchSelectedRingWidth
+                                                )
+                                            }
+
+                                            SettingsSubtitleColorSwatch(color: Color(nsColor: .hex(hex)))
+                                                .frame(
+                                                    width: WorkbenchControlMetrics.redesignSettingsColorPresetSwatchSize,
+                                                    height: WorkbenchControlMetrics.redesignSettingsColorPresetSwatchSize
+                                                )
+                                                .workbenchAccessibilityFocusRing(
+                                                    isFocused: isAccessibilityFocused,
+                                                    cornerRadius: WorkbenchControlMetrics.redesignSettingsColorSwatchRadius
+                                                )
+                                        }
+                                        .frame(
+                                            width: WorkbenchControlMetrics.redesignSettingsColorPresetSlotSize,
+                                            height: WorkbenchControlMetrics.redesignSettingsColorPresetSlotSize
+                                        )
+                                        .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(StaticButtonStyle())
+                                    .focusable(false)
                                 }
-                                .buttonStyle(StaticButtonStyle())
-                                .focusable(false)
-                                .workbenchAccessibilityFocusRing(
-                                    isFocused: accessibility?.isSettingsFocused(.subtitleColorPreset(fieldID, index)) == true,
-                                    cornerRadius: WorkbenchControlMetrics.redesignSettingsColorSwatchRadius
-                                )
                             }
                         }
                     }
                 }
+
+                SettingsSubtitleColorField(
+                    color: $color,
+                    accessibilityLabel: accessibilityLabel,
+                    fieldID: fieldID,
+                    onApplyPreset: onSelectPreset,
+                    onClosePopover: onClosePopover,
+                    onBindApplyPreset: { applier in
+                        applyPresetToInput = applier
+                    }
+                )
+                .padding(.horizontal, WorkbenchControlMetrics.redesignSpacing1)
             }
-            .padding(WorkbenchControlMetrics.redesignSpacing3)
+            .padding(.top, WorkbenchControlMetrics.redesignSpacing3)
+            .padding(.horizontal, WorkbenchControlMetrics.redesignSpacing3)
+            .padding(.bottom, WorkbenchControlMetrics.redesignSpacing4)
+            .frame(width: Self.panelSize.width, height: Self.panelSize.height)
             .background(
                 RoundedRectangle(
                     cornerRadius: WorkbenchControlMetrics.redesignMenuRadius,
@@ -1762,11 +1997,25 @@ struct SettingsSubtitleColorPresetsPopover: View {
                     style: .continuous
                 )
                 .strokeBorder(
-                    WorkbenchRedesignColors.borderControl,
+                    WorkbenchRedesignColors.borderMuted,
                     lineWidth: WorkbenchControlMetrics.redesignControlBorderWidth
                 )
             )
             .background(FocusedTextInputCompanionSurface())
+        }
+        .onAppear {
+            workbenchAccessibility?.onSelectSettingsSubtitleColorPreset = { targetFieldID, hex in
+                guard targetFieldID == fieldID else { return }
+                selectPreset(hex)
+            }
+        }
+    }
+
+    private func selectPreset(_ hex: String) {
+        if let applyPresetToInput {
+            applyPresetToInput(hex)
+        } else {
+            onSelectPreset(hex)
         }
     }
 }
@@ -1886,84 +2135,6 @@ struct SettingsSubtitleNumberField: View {
             return NSDecimalNumber(decimal: decimal).stringValue
         }
         return String(value)
-    }
-}
-
-private struct SettingsSubtitleOutsideClickMonitor: NSViewRepresentable {
-    let activeRects: [CGRect]
-    let onOutsideClick: () -> Void
-
-    func makeNSView(context: Context) -> MonitorView {
-        let view = MonitorView()
-        view.activeRects = activeRects
-        view.onOutsideClick = onOutsideClick
-        return view
-    }
-
-    func updateNSView(_ nsView: MonitorView, context: Context) {
-        nsView.activeRects = activeRects
-        nsView.onOutsideClick = onOutsideClick
-    }
-
-    static func dismantleNSView(_ nsView: MonitorView, coordinator: ()) {
-        nsView.stopMonitoring()
-    }
-
-    @MainActor
-    final class MonitorView: NSView {
-        var activeRects: [CGRect] = []
-        var onOutsideClick: (() -> Void)?
-        nonisolated(unsafe) private var monitor: Any?
-
-        override var isFlipped: Bool {
-            true
-        }
-
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            if window != nil {
-                startMonitoring()
-            } else {
-                stopMonitoring()
-            }
-        }
-
-        private func startMonitoring() {
-            guard monitor == nil else { return }
-            monitor = NSEvent.addLocalMonitorForEvents(
-                matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]
-            ) { [weak self] event in
-                MainActor.assumeIsolated {
-                    self?.handleMouseDown(event)
-                }
-                return event
-            }
-        }
-
-        func stopMonitoring() {
-            if let monitor {
-                NSEvent.removeMonitor(monitor)
-                self.monitor = nil
-            }
-        }
-
-        private func handleMouseDown(_ event: NSEvent) {
-            guard let window, event.window === window else {
-                onOutsideClick?()
-                return
-            }
-            let localPoint = convert(event.locationInWindow, from: nil)
-            let isInside = activeRects.contains { $0.contains(localPoint) }
-            if !isInside {
-                onOutsideClick?()
-            }
-        }
-
-        deinit {
-            if let monitor {
-                NSEvent.removeMonitor(monitor)
-            }
-        }
     }
 }
 

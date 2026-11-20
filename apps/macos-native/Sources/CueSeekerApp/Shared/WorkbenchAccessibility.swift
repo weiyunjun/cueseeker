@@ -87,6 +87,7 @@ enum SettingsAccessibilityTarget: Equatable, Hashable {
     case subtitleFontDropdown
     case subtitleBold
     case subtitleItalic
+    case subtitleColorTrigger(SettingsSubtitleCategory.ColorFieldID)
     case subtitleColorField(SettingsSubtitleCategory.ColorFieldID)
     case subtitleColorPreset(SettingsSubtitleCategory.ColorFieldID, Int)
     case subtitleHorizontalAlignment(SRTSubtitleStyle.HorizontalAlignment)
@@ -540,9 +541,11 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
     var onToggleFileDetailPairedMenu: (() -> Void)?
 
     /// Closures registered by Settings dropdown triggers (`General` -> `Language`,
-    /// `Subtitle` -> `Font`).
+    /// `Subtitle` -> `Font`) and `Subtitle` color picker triggers/presets.
     var onToggleSettingsLanguageMenu: (() -> Void)?
     var onToggleSettingsSubtitleFontMenu: (() -> Void)?
+    var onToggleSettingsSubtitleColorPopover: ((SettingsSubtitleCategory.ColorFieldID) -> Void)?
+    var onSelectSettingsSubtitleColorPreset: ((SettingsSubtitleCategory.ColorFieldID, String) -> Void)?
 
     /// Weak reference to the Command Panel Root search field's native text field.
     weak var activeCommandPanelSearchTextField: WorkbenchNativeSingleLineTextField?

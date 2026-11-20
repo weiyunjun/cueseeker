@@ -240,10 +240,21 @@ class CueSeekerWindow: NSWindow {
     @MainActor func endPressCursorRectsLockIfNeeded() {
         guard isCursorRectsLockedForPress else { return }
         isCursorRectsLockedForPress = false; enableCursorRects(); resetCursorRects()
+        let point = mouseLocationOutsideOfEventStream
         if interfaceLayers?.hasUncoveredOpenMenu == true {
-            NSCursor.arrow.set()
+            let hit = contentView.flatMap { root in
+                root.superview?.hitTest(point) ?? root.hitTest(root.convert(point, from: nil))
+            }
+            let onColorPicker = interfaceLayers?.menuGate.isOnlyUncoveredMenuColorPicker == true
+                && !PointerHoverScrollState.shared.isHoverBlocked
+                && sequence(first: hit, next: { $0?.superview }).contains { $0 is MenuHostingView }
+            if onColorPicker {
+                AppPointerShape.resolvedViewPointerShape(in: self, atWindowPoint: point).cursor.set()
+            } else {
+                NSCursor.arrow.set()
+            }
         } else if !PointerHoverScrollState.shared.isHoverBlocked {
-            AppPointerShape.resolvedViewPointerShape(in: self, atWindowPoint: mouseLocationOutsideOfEventStream).cursor.set()
+            AppPointerShape.resolvedViewPointerShape(in: self, atWindowPoint: point).cursor.set()
         }
     }
 
@@ -405,11 +416,22 @@ class CueSeekerWindow: NSWindow {
         return false
     }
     fileprivate static func allowsFirstResponderDuringMenuModality(_ responder: NSResponder?) -> Bool {
-        guard let selectableText = responder as? WorkbenchSelectableTextNSView else {
-            return false
+        if let selectableText = responder as? WorkbenchSelectableTextNSView {
+            return MainActor.assumeIsolated {
+                selectableText.allowsMenuModalInteraction && selectableText.canInteract
+            }
         }
+        let field = (responder as? WorkbenchNativeSingleLineTextField)
+            ?? (responder as? NSTextView).flatMap { textView -> WorkbenchNativeSingleLineTextField? in
+                guard textView.isFieldEditor else { return nil }
+                return ((textView.delegate as AnyObject?) as? WorkbenchNativeSingleLineTextField)
+                    ?? sequence(first: textView as NSView, next: \.superview)
+                        .compactMap { $0 as? WorkbenchNativeSingleLineTextField }.first
+            }
+        guard let field else { return false }
         return MainActor.assumeIsolated {
-            selectableText.allowsMenuModalInteraction && selectableText.canInteract
+            field.allowsMenuModalInteraction && field.isEnabled && field.isEditable
+                && (field.window as? CueSeekerWindow)?.interfaceLayers?.hasOpenDialog != true
         }
     }
 

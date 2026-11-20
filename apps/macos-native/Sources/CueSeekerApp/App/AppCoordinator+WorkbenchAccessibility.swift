@@ -409,7 +409,7 @@ extension AppCoordinator {
             reconcileSettingsDialogAccessibilityFocus()
         case nil:
             if settings.confirmation.session != nil
-                || settingsInterfaceLayers.hasUncoveredOpenMenu
+                || hasBlockingSettingsOpenMenu
                 || settings.isShortcutRecording,
                workbenchAccessibility.isAnyTextInputFocused(in: .settings)
                 || settings.activeSubtitleColorPopover != nil
@@ -882,7 +882,7 @@ extension AppCoordinator {
         isSettingsWindowKey: Bool
     ) -> Bool {
         if isSettingsWindowKey {
-            if settingsInterfaceLayers.hasUncoveredOpenMenu {
+            if hasBlockingSettingsOpenMenu {
                 return routeControllerInputToMenuGate(input, menuGate: settingsInterfaceLayers.menuGate)
             }
             return handleSettingsControllerInput(input)

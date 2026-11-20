@@ -7,7 +7,20 @@ import Foundation
 extension AppCoordinator {
     // MARK: - Settings Window Accessibility (L-07)
 
+    var hasBlockingSettingsOpenMenu: Bool {
+        settingsInterfaceLayers.hasUncoveredOpenMenu
+            && !settingsInterfaceLayers.menuGate.isOnlyUncoveredMenuColorPicker
+    }
+
     func currentSettingsAccessibilityTargets() -> [SettingsAccessibilityTarget] {
+        if settings.selectedSettingsCategory == .subtitle,
+           let activeColorID = settings.activeSubtitleColorPopover
+        {
+            return SettingsSubtitleColorField.presetHexColors.indices.map {
+                .subtitleColorPreset(activeColorID, $0)
+            } + [.subtitleColorField(activeColorID)]
+        }
+
         var targets: [SettingsAccessibilityTarget] = [
             .topbarBackButton,
             .topbarForwardButton,
@@ -46,7 +59,7 @@ extension AppCoordinator {
             targets.append(.numberField(.subtitleSize))
             targets.append(.subtitleBold)
             targets.append(.subtitleItalic)
-            appendSubtitleColorWellTargets(.textColor, to: &targets)
+            targets.append(.subtitleColorTrigger(.textColor))
             targets.append(.numberField(.subtitleLetterSpacing))
             targets.append(.numberField(.subtitleLineSpacing))
 
@@ -63,15 +76,15 @@ extension AppCoordinator {
                 targets.append(.subtitleBorderType(borderType))
             }
             if style.borderType == .outline {
-                appendSubtitleColorWellTargets(.outlineColor, to: &targets)
+                targets.append(.subtitleColorTrigger(.outlineColor))
                 targets.append(.numberField(.subtitleOutlineWidth))
             } else {
-                appendSubtitleColorWellTargets(.backgroundColor, to: &targets)
+                targets.append(.subtitleColorTrigger(.backgroundColor))
                 targets.append(.numberField(.subtitleBackgroundOpacity))
             }
             targets.append(.numberField(.subtitleBlur))
 
-            appendSubtitleColorWellTargets(.shadowColor, to: &targets)
+            targets.append(.subtitleColorTrigger(.shadowColor))
             targets.append(.numberField(.subtitleShadowOpacity))
             targets.append(.numberField(.subtitleShadowOffset))
 
@@ -82,19 +95,6 @@ extension AppCoordinator {
         }
 
         return targets
-    }
-
-    private func appendSubtitleColorWellTargets(
-        _ id: SettingsSubtitleCategory.ColorFieldID,
-        to targets: inout [SettingsAccessibilityTarget]
-    ) {
-        targets.append(.subtitleColorField(id))
-        if settings.activeSubtitleColorPopover == id,
-           workbenchAccessibility.focusedSettingsTarget?.colorWellID == id {
-            for index in SettingsSubtitleColorField.presetHexColors.indices {
-                targets.append(.subtitleColorPreset(id, index))
-            }
-        }
     }
 
     func isSettingsAccessibilityTargetEnabled(_ target: SettingsAccessibilityTarget) -> Bool {
@@ -118,7 +118,7 @@ extension AppCoordinator {
 
     func reconcileSettingsAccessibilityFocus() {
         if settings.confirmation.session != nil
-            || settingsInterfaceLayers.hasUncoveredOpenMenu
+            || hasBlockingSettingsOpenMenu
             || settings.isShortcutRecording
         {
             if workbenchAccessibility.isSettingsActive {
@@ -171,13 +171,6 @@ extension AppCoordinator {
 
         let isEnabled = isSettingsAccessibilityTargetEnabled(nextTarget)
         workbenchAccessibility.setSettingsFocus(.page(nextTarget), isTargetEnabled: isEnabled)
-        if let colorWellID = nextTarget.colorWellID {
-            if settings.activeSubtitleColorPopover != colorWellID {
-                settings.activeSubtitleColorPopover = colorWellID
-            }
-        } else if settings.activeSubtitleColorPopover != nil {
-            settings.activeSubtitleColorPopover = nil
-        }
         return true
     }
 
@@ -254,8 +247,16 @@ extension AppCoordinator {
             settings.srtSubtitleStyle.isItalic.toggle()
             return true
 
+        case .subtitleColorTrigger(let id):
+            if let toggle = workbenchAccessibility.onToggleSettingsSubtitleColorPopover {
+                toggle(id)
+            } else {
+                _ = workbenchAccessibility.clearSettingsFocus(keepTextInputFocus: false)
+                settings.activeSubtitleColorPopover = settings.activeSubtitleColorPopover == id ? nil : id
+            }
+            return true
+
         case .subtitleColorField(let id):
-            settings.activeSubtitleColorPopover = id
             workbenchAccessibility.focusTextInput(.settings(.subtitleColorField(id)), isEnabled: true)
             return true
 
@@ -263,7 +264,12 @@ extension AppCoordinator {
             guard SettingsSubtitleColorField.presetHexColors.indices.contains(index) else {
                 return false
             }
-            settings.applySubtitlePresetColor(SettingsSubtitleColorField.presetHexColors[index], for: id)
+            let hex = SettingsSubtitleColorField.presetHexColors[index]
+            if let select = workbenchAccessibility.onSelectSettingsSubtitleColorPreset {
+                select(id, hex)
+            } else {
+                settings.applySubtitlePresetColor(hex, for: id)
+            }
             return true
 
         case .subtitleHorizontalAlignment(let alignment):
@@ -433,14 +439,14 @@ extension AppCoordinator {
         else {
             return false
         }
-        settings.activeSubtitleColorPopover = nil
         workbenchAccessibility.unfocusAllTextInputs(in: .settings)
+        settings.activeSubtitleColorPopover = nil
         return true
     }
 
     @discardableResult
     func handleSettingsKeyDown(_ event: NSEvent) -> Bool {
-        guard !settingsInterfaceLayers.hasUncoveredOpenMenu else {
+        guard !hasBlockingSettingsOpenMenu else {
             return false
         }
 
@@ -452,14 +458,17 @@ extension AppCoordinator {
             return false
         }
 
-        return WorkbenchAccessibilityCoordinator.handleAccessibilityKeyDown(
+        let isTextInputFocused = workbenchAccessibility.focusedSettingsTarget?.textInputKind != nil
+            || workbenchAccessibility.isAnyTextInputFocused(in: .settings)
+            || Self.isEditableTextInputFocused(in: event.window)
+
+        if let handled = WorkbenchAccessibilityCoordinator.handleAccessibilityKeyDown(
             keyCode: event.keyCode,
             modifierFlags: event.modifierFlags,
             isRepeat: event.isARepeat,
             hasMarkedText: Self.hasMarkedTextInFocusedEditor(),
             isActive: workbenchAccessibility.isSettingsActive,
-            isFocusedTextInput: workbenchAccessibility.focusedSettingsTarget?.textInputKind != nil
-                || workbenchAccessibility.isAnyTextInputFocused(in: .settings),
+            isFocusedTextInput: isTextInputFocused,
             moveFocus: moveSettingsAccessibilityFocus,
             clearFocusRing: { workbenchAccessibility.clearSettingsFocus(keepTextInputFocus: true) },
             onSecondaryExit: dismissSettingsInputStateOnSecondaryExit,
@@ -469,12 +478,24 @@ extension AppCoordinator {
                 }
                 return activateSettingsAccessibilityTarget(focused)
             }
-        ) ?? false
+        ) {
+            return handled
+        }
+
+        if settings.activeSubtitleColorPopover != nil,
+           !isTextInputFocused,
+           !event.modifierFlags
+               .intersection(.deviceIndependentFlagsMask)
+               .contains(.command)
+        {
+            return true
+        }
+        return false
     }
 
     @discardableResult
     func handleSettingsControllerInput(_ input: ControllerInput) -> Bool {
-        guard !settingsInterfaceLayers.hasUncoveredOpenMenu else {
+        guard !hasBlockingSettingsOpenMenu else {
             return false
         }
 

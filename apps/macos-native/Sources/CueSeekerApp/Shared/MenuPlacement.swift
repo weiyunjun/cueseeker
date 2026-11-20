@@ -39,7 +39,8 @@ enum MenuPlacement {
         in container: CGRect,
         gap: CGFloat,
         edgeInset: CGFloat = 0,
-        shrinksToFit: Bool = false
+        shrinksToFit: Bool = false,
+        prefersTrailingAlignment: Bool = false
     ) -> CGRect {
         let minX = container.minX + edgeInset
         let maxX = container.maxX - edgeInset
@@ -63,13 +64,23 @@ enum MenuPlacement {
         }
         y = clamp(y, min: minY, max: maxY - height)
 
-        var x = anchor.minX
+        var x = prefersTrailingAlignment
+            ? anchor.maxX - menuSize.width
+            : anchor.minX
         let overlapsButtonVertically = anchor.width > 0
             && anchor.width < menuSize.width
             && y < anchor.maxY
             && y + height > anchor.minY
         if overlapsButtonVertically {
-            if anchor.maxX + gap + menuSize.width <= maxX {
+            if prefersTrailingAlignment {
+                if anchor.minX - gap - menuSize.width >= minX {
+                    x = anchor.minX - gap - menuSize.width
+                } else if anchor.maxX + gap + menuSize.width <= maxX {
+                    x = anchor.maxX + gap
+                } else if x < minX, anchor.minX + menuSize.width <= maxX {
+                    x = anchor.minX
+                }
+            } else if anchor.maxX + gap + menuSize.width <= maxX {
                 x = anchor.maxX + gap
             } else if anchor.minX - gap - menuSize.width >= minX {
                 x = anchor.minX - gap - menuSize.width
@@ -77,6 +88,10 @@ enum MenuPlacement {
                       anchor.maxX - menuSize.width >= minX
             {
                 x = anchor.maxX - menuSize.width
+            }
+        } else if prefersTrailingAlignment {
+            if x < minX, anchor.minX + menuSize.width <= maxX {
+                x = anchor.minX
             }
         } else if x + menuSize.width > maxX,
                   anchor.maxX - menuSize.width >= minX

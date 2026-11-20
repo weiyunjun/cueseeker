@@ -34,6 +34,7 @@ final class MenuGate {
         case playerMoreMenu
         case excerptDestinationMenu
         case coverSummaryDescriptionPopover
+        case colorPicker
 
         /// Whether the menu surface spends the wheel itself. When it does not,
         /// the gate spends a wheel over the menu so nothing moves underneath
@@ -42,7 +43,7 @@ final class MenuGate {
             switch self {
             case .tableRowMenu, .selectedTextMenu, .excerptDestinationMenu, .playerSubtitleMenu, .playerMoreMenu, .coverSummaryDescriptionPopover:
                 true
-            case .cardMenu, .playerSpeedMenu:
+            case .cardMenu, .playerSpeedMenu, .colorPicker:
                 false
             }
         }
@@ -56,7 +57,7 @@ final class MenuGate {
         /// menu, and the owner's block is what keeps it from the functions
         /// underneath.
         var receivesKeysFromRouter: Bool {
-            self != .tableRowMenu
+            self != .tableRowMenu && self != .colorPicker
         }
 
         /// 选中文字菜单 hangs off the very selection it would clear, so it is
@@ -136,6 +137,7 @@ final class MenuGate {
         case menuScrollbar
         case anchorControl
         case descriptionPopover
+        case colorPicker
     }
 
     private unowned let interfaceLayers: InterfaceLayerRegistry
@@ -238,6 +240,13 @@ final class MenuGate {
 
     var hasOpenUncoveredMenu: Bool {
         bansScrolling
+    }
+
+    var isOnlyUncoveredMenuColorPicker: Bool {
+        let uncovered = clients.filter {
+            !interfaceLayers.isMenuCovered(ownedBy: $0.client.owner)
+        }
+        return !uncovered.isEmpty && uncovered.allSatisfy { $0.client.kind == .colorPicker }
     }
 
     /// Keys the playback key owner offers the open menus before seeking,
@@ -361,6 +370,8 @@ final class MenuGate {
                 if client.isPointerOnMenu(event) {
                     if client.kind == .coverSummaryDescriptionPopover {
                         activeDragKind = .descriptionPopover
+                    } else if client.kind == .colorPicker {
+                        activeDragKind = .colorPicker
                     } else if Self.isPointerOnMenuScrollbar(in: menuWindow, at: event.locationInWindow) {
                         activeDragKind = .menuScrollbar
                     } else {
@@ -423,6 +434,22 @@ final class MenuGate {
 
         switch event.type {
         case .keyDown:
+            if client.kind == .colorPicker {
+                if isFromAnotherWindow
+                    || event.modifierFlags.intersection(.deviceIndependentFlagsMask).contains(.command)
+                {
+                    return event
+                }
+                let responder = menuWindow?.firstResponder
+                let hasFocusedInput = (responder as? NSTextView)?.isEditable == true
+                    || responder is NSTextField
+                if hasFocusedInput
+                    || [Self.tabKeyCode, 53, 49, 36, 76].contains(event.keyCode)
+                {
+                    return event
+                }
+                return nil
+            }
             let effectiveKeyCode: UInt16
             if event.keyCode == Self.tabKeyCode,
                event.modifierFlags
@@ -468,6 +495,9 @@ final class MenuGate {
             case .leaveToOtherWindow, .leaveToMenu:
                 return event
             case .consumeOnMenu:
+                if !isFromAnotherWindow, client.kind == .colorPicker {
+                    (menuWindow as? CueSeekerWindow)?.onMouseDownClearAccessibility?()
+                }
                 return nil
             case .dismissAndForward:
                 client.dismiss(true)
@@ -539,8 +569,8 @@ final class MenuGate {
                 isTrackingActiveDrag: isTrackingActiveDrag
             )
             if !isFromAnotherWindow,
-               client.kind == .coverSummaryDescriptionPopover,
-               activeDragKind != .descriptionPopover,
+               (client.kind == .coverSummaryDescriptionPopover && activeDragKind != .descriptionPopover)
+                || (client.kind == .colorPicker && activeDragKind != .colorPicker),
                event.type == .mouseMoved
                 || event.type == .leftMouseDragged
                 || event.type == .rightMouseDragged,

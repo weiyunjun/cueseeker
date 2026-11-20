@@ -377,14 +377,26 @@ enum WorkbenchControlMetrics {
     static let redesignSettingsNumberFieldWidth: CGFloat = 114
     /// --width-settings-popup: 180px
     static let redesignSettingsPopupWidth: CGFloat = 180
+    /// --width-settings-color-trigger: 52px
+    static let redesignSettingsColorTriggerWidth: CGFloat = 52
     /// --size-settings-color-swatch: 18px
     static let redesignSettingsColorSwatchSize: CGFloat = 18
     /// --radius-settings-color-swatch: 4px
     static let redesignSettingsColorSwatchRadius: CGFloat = 4
-    /// --size-settings-color-preset-swatch: 22px
-    static let redesignSettingsColorPresetSwatchSize: CGFloat = 22
+    /// --size-settings-color-preset-swatch: 28px
+    static let redesignSettingsColorPresetSwatchSize: CGFloat = 28
+    /// --width-settings-color-swatch-selected-ring: 1.5px
+    static let redesignSettingsColorSwatchSelectedRingWidth: CGFloat = 1.5
+    /// --gap-settings-color-prefix: 2px
+    static let redesignSettingsColorPrefixGap: CGFloat = 2
     /// --columns-settings-color-preset: 6
     static let redesignSettingsColorPresetColumns: Int = 6
+    /// Derived preset color swatch slot side length: 28 + 2 * (2 + 2) = 36px.
+    static let redesignSettingsColorPresetSlotSize: CGFloat =
+        redesignSettingsColorPresetSwatchSize
+            + 2 * (redesignFocusRingOffset + redesignFocusRingWidth)
+    /// Derived preset color swatch slot outer corner radius: --radius-control (8px).
+    static let redesignSettingsColorPresetSlotRadius: CGFloat = redesignCornerRadius
     /// --radius-settings-group: 10px
     static let redesignSettingsGroupRadius: CGFloat = 10
     /// --min-height-settings-row: 52px
