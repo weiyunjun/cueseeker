@@ -527,4 +527,94 @@ struct MenuPlacementTests {
         #expect(start > 150)
         #expect(start <= targetFontIndex)
     }
+
+    @Test
+    @MainActor
+    func revealedVerticalOffsetAndTopDownRowAnchorRangeSupportFlippedAndUnflippedDocuments() {
+        #expect(WorkbenchScrollViewController.revealedVerticalOffset(
+            rowMinY: 100,
+            rowMaxY: 132,
+            currentOffset: 0,
+            contentHeight: 300,
+            viewportHeight: 300
+        ) == nil)
+        #expect(WorkbenchScrollViewController.revealedVerticalOffset(
+            rowMinY: 100,
+            rowMaxY: 132,
+            currentOffset: 50,
+            contentHeight: 800,
+            viewportHeight: 300
+        ) == nil)
+        #expect(WorkbenchScrollViewController.revealedVerticalOffset(
+            rowMinY: 40,
+            rowMaxY: 72,
+            currentOffset: 100,
+            contentHeight: 800,
+            viewportHeight: 300
+        ) == 40)
+        #expect(WorkbenchScrollViewController.revealedVerticalOffset(
+            rowMinY: 450,
+            rowMaxY: 482,
+            currentOffset: 100,
+            contentHeight: 800,
+            viewportHeight: 300
+        ) == 182)
+
+        let docBounds = CGRect(x: 0, y: 0, width: 180, height: 140)
+        let padding = MenuMetrics.padding
+
+        // Flipped document: first row (minY=6) and last row (maxY=134) expand to edges when edgePadding=6.
+        let flippedFirst = WorkbenchScrollViewController.topDownVerticalRange(
+            rectInDocument: CGRect(x: 6, y: 6, width: 168, height: 32),
+            documentBounds: docBounds,
+            isDocumentFlipped: true,
+            edgePadding: padding
+        )
+        #expect(flippedFirst?.minY == 0)
+        #expect(flippedFirst?.maxY == 38)
+
+        let flippedMiddle = WorkbenchScrollViewController.topDownVerticalRange(
+            rectInDocument: CGRect(x: 6, y: 38, width: 168, height: 32),
+            documentBounds: docBounds,
+            isDocumentFlipped: true,
+            edgePadding: padding
+        )
+        #expect(flippedMiddle?.minY == 38)
+        #expect(flippedMiddle?.maxY == 70)
+
+        let flippedLast = WorkbenchScrollViewController.topDownVerticalRange(
+            rectInDocument: CGRect(x: 6, y: 102, width: 168, height: 32),
+            documentBounds: docBounds,
+            isDocumentFlipped: true,
+            edgePadding: padding
+        )
+        #expect(flippedLast?.minY == 102)
+        #expect(flippedLast?.maxY == 140)
+
+        // Unflipped document: top row lives at y=102..134, bottom row lives at y=6..38.
+        let unflippedFirst = WorkbenchScrollViewController.topDownVerticalRange(
+            rectInDocument: CGRect(x: 6, y: 102, width: 168, height: 32),
+            documentBounds: docBounds,
+            isDocumentFlipped: false,
+            edgePadding: 0
+        )
+        #expect(unflippedFirst?.minY == 6)
+        #expect(unflippedFirst?.maxY == 38)
+
+        let unflippedLastWithPadding = WorkbenchScrollViewController.topDownVerticalRange(
+            rectInDocument: CGRect(x: 6, y: 6, width: 168, height: 32),
+            documentBounds: docBounds,
+            isDocumentFlipped: false,
+            edgePadding: padding
+        )
+        #expect(unflippedLastWithPadding?.minY == 102)
+        #expect(unflippedLastWithPadding?.maxY == 140)
+
+        #expect(WorkbenchScrollViewController.topDownVerticalRange(
+            rectInDocument: CGRect(x: 6, y: 6, width: 168, height: 0),
+            documentBounds: docBounds,
+            isDocumentFlipped: true,
+            edgePadding: padding
+        ) == nil)
+    }
 }

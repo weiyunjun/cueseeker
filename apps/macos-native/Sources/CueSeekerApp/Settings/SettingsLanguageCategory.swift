@@ -124,7 +124,7 @@ struct SettingsLanguageMenu: View {
                             highlight.noteHover(isHovered, at: position)
                         }
                     )
-                    .id(position)
+                    .workbenchMenuRow(position)
                 }
             }
             .frame(width: Self.itemStackWidth, alignment: .leading)

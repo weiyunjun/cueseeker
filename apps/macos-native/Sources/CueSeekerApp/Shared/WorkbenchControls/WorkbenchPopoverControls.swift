@@ -371,11 +371,16 @@ struct WorkbenchPopoverPanel<Content: View>: View {
     /// The open menu's highlight. Keeping the highlighted item visible belongs
     /// to the surface every menu shares, not to each menu: a menu that grows
     /// past the cap then reveals its highlight without doing anything itself,
-    /// and a menu that never scrolls is unaffected. Items must carry `.id` of
-    /// their own position for the reveal to find them.
+    /// and a menu that never scrolls is unaffected. Non-virtualized menus mark
+    /// selectable rows with `.workbenchMenuRow(_:)`; virtualized menus supply
+    /// `rowVerticalRange` + `scrollController`.
     @ObservedObject var highlight: MenuHighlightModel
     @ViewBuilder var content: () -> Content
-    @State private var contentHeight: CGFloat = .infinity
+    @State private var defaultScrollController = WorkbenchScrollViewController()
+
+    private var resolvedScrollController: WorkbenchScrollViewController {
+        scrollController ?? defaultScrollController
+    }
 
     var body: some View {
         let isPlayerChrome = surface == .playerChrome
@@ -386,115 +391,108 @@ struct WorkbenchPopoverPanel<Content: View>: View {
         // not scroll spends nothing on a scrollbar that never appears. The cap
         // makes the menu its items' own height until they pass it; width stays
         // whatever the items need, plus that strip when it is reserved.
-        ScrollViewReader { proxy in
-            MenuHeightCap(height: maximumHeight) {
-                WorkbenchScrollView(
-                    scrollbarInset: MenuMetrics.scrollbarOuterGap,
-                    scrollbarAppearanceMode: isPlayerChrome ? .playerChrome : .inherited,
-                    ignoresLayerFreeze: true,
-                    controller: scrollController
+        MenuHeightCap(height: maximumHeight) {
+            WorkbenchScrollView(
+                scrollbarInset: MenuMetrics.scrollbarOuterGap,
+                scrollbarAppearanceMode: isPlayerChrome ? .playerChrome : .inherited,
+                ignoresLayerFreeze: true,
+                controller: resolvedScrollController
+            ) {
+                MenuItemStack(
+                    padding: MenuMetrics.padding,
+                    strip: MenuMetrics.scrollbarStrip,
+                    cap: maximumHeight
                 ) {
-                    MenuItemStack(
-                        padding: MenuMetrics.padding,
-                        strip: MenuMetrics.scrollbarStrip,
-                        cap: maximumHeight
-                    ) {
-                        content()
-                    }
-                    .background(
-                        GeometryReader { contentGeo in
-                            Color.clear
-                                .onAppear {
-                                    contentHeight = contentGeo.size.height
-                                }
-                                .onChange(of: contentGeo.size.height) { newHeight in
-                                    contentHeight = newHeight
-                                }
-                        }
-                    )
+                    content()
                 }
             }
-            .fixedSize(horizontal: true, vertical: false)
-            .background(
-                Group {
-                    if isPlayerChrome {
-                        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                            .fill(PlaybackTheme.menuBackground)
-                            .shadow(
-                                color: PlaybackTheme.overlayShadowColor,
-                                radius: PlaybackTheme.overlayShadowRadius,
-                                y: PlaybackTheme.overlayShadowYOffset
-                            )
-                    } else {
-                        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                            .fill(WorkbenchRedesignColors.bgPopover)
-                            .shadowToken(
-                                WorkbenchRedesignColors.shadowPopover,
-                                cornerRadius: cornerRadius
-                            )
-                    }
+        }
+        .fixedSize(horizontal: true, vertical: false)
+        .background(
+            Group {
+                if isPlayerChrome {
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .fill(PlaybackTheme.menuBackground)
+                        .shadow(
+                            color: PlaybackTheme.overlayShadowColor,
+                            radius: PlaybackTheme.overlayShadowRadius,
+                            y: PlaybackTheme.overlayShadowYOffset
+                        )
+                } else {
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .fill(WorkbenchRedesignColors.bgPopover)
+                        .shadowToken(
+                            WorkbenchRedesignColors.shadowPopover,
+                            cornerRadius: cornerRadius
+                        )
                 }
-            )
-            .overlay(
-                Group {
-                    if !isPlayerChrome {
-                        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                            .strokeBorder(
-                                WorkbenchRedesignColors.borderControl,
-                                lineWidth: 1.0
-                            )
-                    }
+            }
+        )
+        .overlay(
+            Group {
+                if !isPlayerChrome {
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .strokeBorder(
+                            WorkbenchRedesignColors.borderControl,
+                            lineWidth: 1.0
+                        )
                 }
-            )
-            // The item highlighted when the menu opens can already be out of
-            // reach — `Save to Excerpt` opens on the list saved to most
-            // recently — so opening reveals it the same way a keyboard move
-            // does. The wheel and the scrollbar bump neither signal, so they
-            // never pull the menu back to the highlight.
-            .onAppear {
-                revealInitialPosition(proxy)
             }
-            .onChange(of: highlight.keyboardMoveCount) { _ in
-                revealHighlight(proxy)
-            }
+        )
+        // The item highlighted when the menu opens can already be out of
+        // reach — `Save to Excerpt` opens on the list saved to most
+        // recently — so opening reveals it the same way a keyboard move
+        // does. The wheel and the scrollbar bump neither signal, so they
+        // never pull the menu back to the highlight.
+        .onAppear {
+            requestInitialScroll()
+        }
+        .onChange(of: highlight.keyboardMoveCount) { _ in
+            revealHighlight()
         }
     }
 
-    private func revealInitialPosition(_ proxy: ScrollViewProxy) {
-        if highlight.revealPosition != nil {
-            revealHighlight(proxy)
-            return
-        }
-        guard contentHeight > floor(maximumHeight),
-              let checkedPosition
-        else {
-            return
-        }
-        if let rowVerticalRange, let scrollController {
-            let range = rowVerticalRange(checkedPosition, false)
-            scrollController.requestInitialCenteredVerticalRange(minY: range.minY, maxY: range.maxY)
-        } else {
-            var transaction = Transaction()
-            transaction.disablesAnimations = true
-            withTransaction(transaction) {
-                proxy.scrollTo(checkedPosition, anchor: .center)
+    private func requestInitialScroll() {
+        if let position = highlight.revealPosition {
+            if let rowVerticalRange {
+                let range = rowVerticalRange(position, true)
+                resolvedScrollController.requestInitialRevealVerticalRange(
+                    minY: range.minY,
+                    maxY: range.maxY
+                )
+            } else {
+                resolvedScrollController.requestInitialRevealRow(
+                    position,
+                    edgePadding: MenuMetrics.padding
+                )
             }
+            return
+        }
+        guard let checkedPosition else {
+            return
+        }
+        if let rowVerticalRange {
+            let range = rowVerticalRange(checkedPosition, false)
+            resolvedScrollController.requestInitialCenteredVerticalRange(
+                minY: range.minY,
+                maxY: range.maxY
+            )
+        } else {
+            resolvedScrollController.requestInitialCenteredRow(checkedPosition)
         }
     }
 
     /// Scrolls the least amount that makes the highlighted item whole, without
     /// animating: the menu is already open and the item has to be there now.
-    private func revealHighlight(_ proxy: ScrollViewProxy) {
-        guard contentHeight > floor(maximumHeight),
-              let position = highlight.revealPosition
-        else {
+    private func revealHighlight() {
+        guard let position = highlight.revealPosition else {
             return
         }
-        if let rowVerticalRange, let scrollController {
+        if let rowVerticalRange {
             let range = rowVerticalRange(position, true)
-            scrollController.revealVerticalRange(minY: range.minY, maxY: range.maxY)
+            resolvedScrollController.revealVerticalRange(minY: range.minY, maxY: range.maxY)
         } else {
-            proxy.scrollTo(position)
+            resolvedScrollController.revealRow(position, edgePadding: MenuMetrics.padding)
         }
     }
 }
@@ -721,7 +719,7 @@ struct WorkbenchCardMenuPopover: View {
                             highlight.noteHover(isHovered, at: position)
                         }
                     )
-                    .id(position)
+                    .workbenchMenuRow(position)
                 }
             }
             .frame(minWidth: 160, alignment: .leading)

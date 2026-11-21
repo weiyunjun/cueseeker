@@ -56,7 +56,7 @@ struct ExcerptDestinationMenu: View {
                             highlight.noteHover(isHovered, at: position)
                         }
                     )
-                    .id(position)
+                    .workbenchMenuRow(position)
                 }
                 if !destinations.isEmpty {
                     WorkbenchMenuDivider()
@@ -72,7 +72,7 @@ struct ExcerptDestinationMenu: View {
                         highlight.noteHover(isHovered, at: destinations.count)
                     }
                 )
-                .id(destinations.count)
+                .workbenchMenuRow(destinations.count)
             }
         }
     }

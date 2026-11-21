@@ -730,7 +730,7 @@ private struct AnkiCardItemMenuPopover: View {
                             highlight.noteHover(isHovered, at: position)
                         }
                     )
-                    .id(position)
+                    .workbenchMenuRow(position)
                 }
             }
             .frame(minWidth: 160, alignment: .leading)
