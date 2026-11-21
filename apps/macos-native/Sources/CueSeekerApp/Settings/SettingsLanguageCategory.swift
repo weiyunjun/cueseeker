@@ -28,7 +28,7 @@ struct SettingsLanguageCategory: View {
             isPresented: $isLanguageMenuOpen,
             configuration: {
                 WorkbenchPopoverConfiguration(
-                    anchor: languageTriggerAnchor,
+                    anchor: .handle(languageTriggerAnchor),
                     kind: .excerptDestinationMenu,
                     gap: WorkbenchControlMetrics.redesignSpacing1,
                     boundary: .dropdown(),

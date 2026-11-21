@@ -201,7 +201,7 @@ struct WorkbenchFileDetailDialog: View {
             menuGate: menuGate,
             configuration: {
                 WorkbenchPopoverConfiguration(
-                    anchor: switcherAnchor,
+                    anchor: .handle(switcherAnchor),
                     kind: .excerptDestinationMenu,
                     gap: WorkbenchControlMetrics.redesignSpacing1,
                     boundary: .belowAnchor(bottomInset: WorkbenchControlMetrics.redesignSpacing4),

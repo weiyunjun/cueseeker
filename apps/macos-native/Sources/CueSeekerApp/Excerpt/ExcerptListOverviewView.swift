@@ -22,38 +22,36 @@ struct ExcerptListOverviewView: View {
         Group {
             if excerptStore.hasLoadedListOverview {
                 if hasAnyLists {
-                    LibraryCardContextMenuHost { _ in
-                        LibraryOverviewLayout(
-                            searchPlaceholder: L("excerpt.overview.search_placeholder"),
-                            searchText: $excerptStore.overviewSearchDraft,
-                            sortOptions: ExcerptOverviewSortOrder.workbenchSortOptions,
-                            selectedSortOptionID: excerptStore.overviewSortOrder.rawValue,
-                            onSelectSortOption: { optionID in
-                                if let order = ExcerptOverviewSortOrder(rawValue: optionID) {
-                                    excerptStore.overviewSortOrder = order
-                                }
-                            },
-                            summaryText: L(
-                                "excerpt.overview.summary",
-                                displayedListCount == 1
-                                    ? L("excerpt.list_count.one")
-                                    : L("excerpt.list_count.other", displayedListCount),
-                                displayedCueCount == 1
-                                    ? L("excerpt.cue_count.one")
-                                    : L("excerpt.cue_count.other", displayedCueCount)
-                            ),
-                            actionTitle: L("excerpt.new_list"),
-                            action: { appState.beginCreatingExcerptList() },
-                            emptySearchMessage: displayedLists.isEmpty
-                                ? L("excerpt.overview.search_no_results")
-                                : nil
-                        ) {
-                            ExcerptListCardGrid(
-                                summaries: displayedLists,
-                                highlight: highlight
-                            ) { summary in
-                                appState.openExcerptList(id: summary.id)
+                    LibraryOverviewLayout(
+                        searchPlaceholder: L("excerpt.overview.search_placeholder"),
+                        searchText: $excerptStore.overviewSearchDraft,
+                        sortOptions: ExcerptOverviewSortOrder.workbenchSortOptions,
+                        selectedSortOptionID: excerptStore.overviewSortOrder.rawValue,
+                        onSelectSortOption: { optionID in
+                            if let order = ExcerptOverviewSortOrder(rawValue: optionID) {
+                                excerptStore.overviewSortOrder = order
                             }
+                        },
+                        summaryText: L(
+                            "excerpt.overview.summary",
+                            displayedListCount == 1
+                                ? L("excerpt.list_count.one")
+                                : L("excerpt.list_count.other", displayedListCount),
+                            displayedCueCount == 1
+                                ? L("excerpt.cue_count.one")
+                                : L("excerpt.cue_count.other", displayedCueCount)
+                        ),
+                        actionTitle: L("excerpt.new_list"),
+                        action: { appState.beginCreatingExcerptList() },
+                        emptySearchMessage: displayedLists.isEmpty
+                            ? L("excerpt.overview.search_no_results")
+                            : nil
+                    ) {
+                        ExcerptListCardGrid(
+                            summaries: displayedLists,
+                            highlight: highlight
+                        ) { summary in
+                            appState.openExcerptList(id: summary.id)
                         }
                     }
                 } else if appState.showsNoFolderExcerptOnboarding {

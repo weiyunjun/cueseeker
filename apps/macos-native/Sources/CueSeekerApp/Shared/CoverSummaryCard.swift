@@ -247,14 +247,10 @@ struct CoverSummaryCard<Cover: View>: View {
 
     @Environment(\.workbenchAccessibility) private var workbenchAccessibility
     @Environment(\.interfaceLayerContext) private var interfaceLayerContext
-    @State private var descriptionPopoverID: UUID?
+    @State private var isDescriptionPopoverOpen = false
     @State private var isSecondaryMetadataHovered = false
     @State private var secondaryLineOffsetY: CGFloat = 68
     @State private var languageRevision = 0
-
-    private var isDescriptionPopoverOpen: Bool {
-        descriptionPopoverID != nil
-    }
 
     init(
         title: String,
@@ -291,13 +287,12 @@ struct CoverSummaryCard<Cover: View>: View {
                 )
                 let descriptionPopoverBinding = Binding<CoverSummaryDescriptionPopoverItem?>(
                     get: {
-                        guard let id = descriptionPopoverID,
+                        guard isDescriptionPopoverOpen,
                               let fullText = expandableDescriptionFullText
                         else {
                             return nil
                         }
                         return CoverSummaryDescriptionPopoverItem(
-                            id: id,
                             fullText: fullText,
                             form: layout.form,
                             layout: CoverSummaryDescriptionPopoverLayout.resolve(
@@ -309,7 +304,7 @@ struct CoverSummaryCard<Cover: View>: View {
                     },
                     set: { next in
                         if next == nil {
-                            descriptionPopoverID = nil
+                            isDescriptionPopoverOpen = false
                         }
                     }
                 )
@@ -392,10 +387,10 @@ struct CoverSummaryCard<Cover: View>: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .onChange(of: supportingContent) { _ in
-            descriptionPopoverID = nil
+            isDescriptionPopoverOpen = false
         }
         .onDisappear {
-            descriptionPopoverID = nil
+            isDescriptionPopoverOpen = false
         }
         .onReceive(NotificationCenter.default.publisher(for: .cueSeekerAppLanguageChanged)) { _ in
             languageRevision &+= 1
@@ -786,7 +781,7 @@ struct CoverSummaryCard<Cover: View>: View {
                             measureMilliseconds: 0
                         )
                         isSecondaryMetadataHovered = false
-                        descriptionPopoverID = UUID()
+                        isDescriptionPopoverOpen = true
                     }
                 )
                 .opacity(isDescriptionPopoverOpen ? 0 : 1)
@@ -818,8 +813,8 @@ struct CoverSummaryCard<Cover: View>: View {
                 supportingText(text, color: color, lineLimit: 1)
                     .onAppear {
                         isSecondaryMetadataHovered = false
-                        if descriptionPopoverID != nil {
-                            descriptionPopoverID = nil
+                        if isDescriptionPopoverOpen {
+                            isDescriptionPopoverOpen = false
                         }
                     }
             }
@@ -844,10 +839,11 @@ struct CoverSummaryCard<Cover: View>: View {
 }
 
 private struct CoverSummaryDescriptionPopoverItem: Identifiable, Equatable {
-    let id: UUID
     let fullText: String
     let form: CoverSummaryCardForm
     let layout: CoverSummaryDescriptionPopoverLayout
+
+    var id: Bool { true }
 }
 
 private struct CoverSummaryDescriptionDetailPopover: View {

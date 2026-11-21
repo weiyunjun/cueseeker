@@ -773,34 +773,23 @@ struct SchemaWorkbenchSortMenuTriggerContext {
 
 private enum SchemaWorkbenchPopoverItem: Identifiable, Equatable {
     case sort(
-        id: UUID,
         options: [SchemaWorkbenchSortOption],
         selectedOptionID: String,
-        languageRevision: Int
+        language: AppLanguage
     )
     case selectionDestination(
-        id: UUID,
         actionID: String,
-        languageRevision: Int
+        destinations: [SubtitleTableRowActionDestination],
+        language: AppLanguage
     )
 
-    var id: UUID {
+    var id: String {
         switch self {
-        case .sort(let id, _, _, _), .selectionDestination(let id, _, _):
-            id
+        case .sort:
+            "sort"
+        case .selectionDestination(let actionID, _, _):
+            "destination:\(actionID)"
         }
-    }
-
-    var isSort: Bool {
-        if case .sort = self { return true }
-        return false
-    }
-
-    var selectionActionID: String? {
-        if case .selectionDestination(_, let actionID, _) = self {
-            return actionID
-        }
-        return nil
     }
 }
 
@@ -821,8 +810,7 @@ struct SchemaWorkbenchSortMenuHost<Content: View>: View {
     @ViewBuilder let content: (SchemaWorkbenchSortMenuTriggerContext) -> Content
 
     @State private var internalSortButtonAnchor = MenuAnchorHandle()
-    @State private var activePopover: SchemaWorkbenchPopoverItem?
-    @State private var languageRevision = 0
+    @State private var internalIsSortMenuOpen = false
 
     @MainActor
     init(
@@ -850,18 +838,27 @@ struct SchemaWorkbenchSortMenuHost<Content: View>: View {
     }
 
     var body: some View {
-        let _ = localization.language
+        let activePopoverItem = currentPopoverItem
+        let popoverBinding = Binding<SchemaWorkbenchPopoverItem?>(
+            get: { activePopoverItem },
+            set: { next in
+                if next == nil {
+                    dismissAllMenus()
+                }
+            }
+        )
+
         content(
             SchemaWorkbenchSortMenuTriggerContext(
                 sortTitle: currentSortTitle,
-                isSortMenuOpen: activePopover?.isSort == true,
+                isSortMenuOpen: activePopoverItem?.id == "sort",
                 sortButtonAnchor: resolvedSortButtonAnchor,
                 toggleSortMenu: toggleSortMenu,
                 dismissSortMenu: dismissSortMenu
             )
         )
         .workbenchPopover(
-            item: $activePopover,
+            item: popoverBinding,
             owner: layerContext.layer,
             configuration: { popover in
                 popoverConfiguration(for: popover)
@@ -870,28 +867,12 @@ struct SchemaWorkbenchSortMenuHost<Content: View>: View {
                 popoverContent(for: popover, layout: layout, highlight: highlight, dismiss: dismiss)
             }
         )
-        .onChange(of: externalIsSortMenuOpen?.wrappedValue ?? false) { isOpen in
-            if isOpen {
-                if activePopover?.isSort != true {
-                    openSortMenu()
-                }
-            } else if activePopover?.isSort == true {
-                dismissSortMenu()
-            }
-        }
-        .onChange(of: selectionMenuController.activeActionID) { actionID in
-            if let actionID {
-                openSelectionDestinationMenu(for: actionID)
-            } else if activePopover?.selectionActionID != nil {
-                dismissSelectionDestinationMenu()
-            }
-        }
         .onChange(of: isSelectionMode) { inSelectionMode in
             if inSelectionMode {
                 WorkbenchStaticTextSelectionCoordinator.shared.clearSelection()
                 dismissSortMenu()
             } else {
-                dismissSelectionDestinationMenu()
+                selectionMenuController.dismiss()
             }
         }
         .onChange(of: isFilterDialogOpen) { isOpen in
@@ -899,33 +880,47 @@ struct SchemaWorkbenchSortMenuHost<Content: View>: View {
                 dismissAllMenus()
             }
         }
-        .onChange(of: sortOptions) { newOptions in
-            if case .sort(let id, _, let selectedID, let revision) = activePopover {
-                activePopover = .sort(
-                    id: id,
-                    options: newOptions,
-                    selectedOptionID: selectedID,
-                    languageRevision: revision
-                )
-            }
-        }
-        .onChange(of: selectedSortOptionID) { newSelectedID in
-            if case .sort(let id, let options, _, let revision) = activePopover {
-                activePopover = .sort(
-                    id: id,
-                    options: options,
-                    selectedOptionID: newSelectedID,
-                    languageRevision: revision
-                )
-            }
-        }
         .onDisappear {
             dismissAllMenus()
         }
-        .onReceive(NotificationCenter.default.publisher(for: .cueSeekerAppLanguageChanged)) { _ in
-            Task { @MainActor in
-                refreshOpenPopoverForLanguageChange()
+    }
+
+    private var currentPopoverItem: SchemaWorkbenchPopoverItem? {
+        guard !isFilterDialogOpen else {
+            return nil
+        }
+        if isSelectionMode,
+           let actionID = selectionMenuController.activeActionID,
+           let action = selectionActions.first(where: { $0.id == actionID }),
+           let destinationMenu = action.destinationMenu
+        {
+            return .selectionDestination(
+                actionID: actionID,
+                destinations: destinationMenu.destinations,
+                language: localization.language
+            )
+        }
+        if isSortMenuOpen, !isSelectionMode, !sortOptions.isEmpty {
+            return .sort(
+                options: sortOptions,
+                selectedOptionID: selectedSortOptionID,
+                language: localization.language
+            )
+        }
+        return nil
+    }
+
+    private var isSortMenuOpen: Bool {
+        externalIsSortMenuOpen?.wrappedValue ?? internalIsSortMenuOpen
+    }
+
+    private func setSortMenuOpen(_ isOpen: Bool) {
+        if let externalIsSortMenuOpen {
+            if externalIsSortMenuOpen.wrappedValue != isOpen {
+                externalIsSortMenuOpen.wrappedValue = isOpen
             }
+        } else if internalIsSortMenuOpen != isOpen {
+            internalIsSortMenuOpen = isOpen
         }
     }
 
@@ -941,7 +936,7 @@ struct SchemaWorkbenchSortMenuHost<Content: View>: View {
         for popover: SchemaWorkbenchPopoverItem
     ) -> WorkbenchPopoverConfiguration {
         switch popover {
-        case .sort(_, let options, _, _):
+        case .sort(let options, _, _):
             return WorkbenchPopoverConfiguration(
                 anchor: .handle(resolvedSortButtonAnchor),
                 kind: .cardMenu,
@@ -953,16 +948,10 @@ struct SchemaWorkbenchSortMenuHost<Content: View>: View {
                 onActivate: { position in
                     guard options.indices.contains(position) else { return }
                     selectSortOption(options[position].id)
-                },
-                onDismiss: {
-                    if externalIsSortMenuOpen?.wrappedValue == true {
-                        externalIsSortMenuOpen?.wrappedValue = false
-                    }
                 }
             )
-        case .selectionDestination(_, let actionID, _):
+        case .selectionDestination(let actionID, let destinations, _):
             let action = selectionActions.first(where: { $0.id == actionID })
-            let destinations = action?.destinationMenu?.destinations ?? []
             return WorkbenchPopoverConfiguration(
                 anchor: .handle(selectionMenuController.anchor(for: actionID)),
                 kind: .excerptDestinationMenu,
@@ -987,11 +976,6 @@ struct SchemaWorkbenchSortMenuHost<Content: View>: View {
                         highlight: highlight,
                         dismiss: dismiss
                     )
-                },
-                onDismiss: {
-                    if selectionMenuController.activeActionID == actionID {
-                        selectionMenuController.dismiss()
-                    }
                 }
             )
         }
@@ -1005,7 +989,7 @@ struct SchemaWorkbenchSortMenuHost<Content: View>: View {
         dismiss: @escaping () -> Void
     ) -> some View {
         switch popover {
-        case .sort(_, let options, let selectedOptionID, _):
+        case .sort(let options, let selectedOptionID, _):
             SchemaWorkbenchSortMenuPopover(
                 options: options,
                 selectedOptionID: selectedOptionID,
@@ -1016,11 +1000,11 @@ struct SchemaWorkbenchSortMenuHost<Content: View>: View {
                 },
                 onDismiss: dismiss
             )
-        case .selectionDestination(_, let actionID, _):
+        case .selectionDestination(let actionID, let destinations, _):
             if let action = selectionActions.first(where: { $0.id == actionID }),
                let destinationMenu = action.destinationMenu {
                 ExcerptDestinationMenu(
-                    destinations: destinationMenu.destinations,
+                    destinations: destinations,
                     highlight: highlight,
                     maximumHeight: layout.maximumHeight,
                     onSelect: { destination in
@@ -1037,86 +1021,24 @@ struct SchemaWorkbenchSortMenuHost<Content: View>: View {
     }
 
     private func toggleSortMenu() {
-        if activePopover?.isSort == true {
+        if isSortMenuOpen {
             dismissSortMenu()
         } else {
-            openSortMenu()
+            guard !isSelectionMode, !sortOptions.isEmpty else {
+                return
+            }
+            selectionMenuController.dismiss()
+            setSortMenuOpen(true)
         }
-    }
-
-    private func openSortMenu() {
-        guard !isSelectionMode, !sortOptions.isEmpty else {
-            externalIsSortMenuOpen?.wrappedValue = false
-            return
-        }
-        selectionMenuController.dismiss()
-        activePopover = .sort(
-            id: UUID(),
-            options: sortOptions,
-            selectedOptionID: selectedSortOptionID,
-            languageRevision: languageRevision
-        )
-        externalIsSortMenuOpen?.wrappedValue = true
     }
 
     private func dismissSortMenu() {
-        if activePopover?.isSort == true {
-            activePopover = nil
-        }
-        if externalIsSortMenuOpen?.wrappedValue == true {
-            externalIsSortMenuOpen?.wrappedValue = false
-        }
-    }
-
-    private func openSelectionDestinationMenu(for actionID: String) {
-        guard isSelectionMode,
-              let action = selectionActions.first(where: { $0.id == actionID }),
-              action.destinationMenu != nil
-        else {
-            dismissSelectionDestinationMenu()
-            return
-        }
-        if externalIsSortMenuOpen?.wrappedValue == true {
-            externalIsSortMenuOpen?.wrappedValue = false
-        }
-        activePopover = .selectionDestination(
-            id: UUID(),
-            actionID: actionID,
-            languageRevision: languageRevision
-        )
-    }
-
-    private func dismissSelectionDestinationMenu() {
-        if activePopover?.selectionActionID != nil {
-            activePopover = nil
-        }
-        selectionMenuController.dismiss()
+        setSortMenuOpen(false)
     }
 
     private func dismissAllMenus() {
         dismissSortMenu()
-        dismissSelectionDestinationMenu()
-    }
-
-    private func refreshOpenPopoverForLanguageChange() {
-        languageRevision &+= 1
-        switch activePopover {
-        case .sort(let id, _, _, _):
-            activePopover = .sort(
-                id: id,
-                options: sortOptions,
-                selectedOptionID: selectedSortOptionID,
-                languageRevision: languageRevision
-            )
-        case .selectionDestination(let id, let actionID, _):
-            activePopover = .selectionDestination(
-                id: id,
-                actionID: actionID,
-                languageRevision: languageRevision
-            )
-        case nil:
-            break
-        }
+        selectionMenuController.dismiss()
     }
 
     private func handleSelectionDestinationMenuKey(

@@ -343,7 +343,7 @@ struct SettingsSubtitleCategory: View {
                 availableFonts: fonts
             )
             return WorkbenchPopoverConfiguration(
-                anchor: fontTriggerAnchor,
+                anchor: .handle(fontTriggerAnchor),
                 kind: .excerptDestinationMenu,
                 gap: WorkbenchControlMetrics.redesignSpacing1,
                 boundary: .dropdown(),
@@ -374,7 +374,7 @@ struct SettingsSubtitleCategory: View {
 
         case .color(let fieldID):
             return WorkbenchPopoverConfiguration(
-                anchor: colorTriggerAnchor(for: fieldID),
+                anchor: .handle(colorTriggerAnchor(for: fieldID)),
                 kind: .colorPicker,
                 gap: WorkbenchControlMetrics.redesignSpacing1,
                 edgeInset: WorkbenchControlMetrics.redesignSpacing2,

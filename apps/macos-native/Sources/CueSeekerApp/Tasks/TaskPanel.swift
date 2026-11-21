@@ -21,7 +21,7 @@ struct TaskPanel: View {
     @Environment(\.workbenchDialogID) private var dialogID
     @Environment(\.workbenchAccessibility) private var workbenchAccessibility
 
-    @State private var activeMenu: TaskCardMenuItemState?
+    @State private var activeMenu: WorkbenchCardMenuPresentation?
 
     var body: some View {
         let _ = localization.language
@@ -168,8 +168,8 @@ struct TaskPanel: View {
                     TaskCurrentCard(
                         cardID: cardID,
                         entry: entry,
-                        isCardMenuOpen: activeMenu?.cardID == cardID,
-                        isButtonMenuOpen: activeMenu?.cardID == cardID && activeMenu?.isButtonAnchored == true,
+                        isCardMenuOpen: activeMenu?.ownerID == cardID,
+                        isButtonMenuOpen: activeMenu?.ownerID == cardID && activeMenu?.isButtonAnchored == true,
                         isActionFocused: focusedDialogTarget == .taskCardActionButton(cardID),
                         isRightClickEnabled: isRightClickEnabled,
                         onOpenButtonMenu: { anchor in
@@ -189,8 +189,8 @@ struct TaskPanel: View {
                     TaskHistoryCard(
                         cardID: cardID,
                         record: record,
-                        isCardMenuOpen: activeMenu?.cardID == cardID,
-                        isButtonMenuOpen: activeMenu?.cardID == cardID && activeMenu?.isButtonAnchored == true,
+                        isCardMenuOpen: activeMenu?.ownerID == cardID,
+                        isButtonMenuOpen: activeMenu?.ownerID == cardID && activeMenu?.isButtonAnchored == true,
                         isActionFocused: focusedDialogTarget == .taskCardActionButton(cardID),
                         isRightClickEnabled: isRightClickEnabled,
                         onOpenButtonMenu: { anchor in
@@ -210,8 +210,8 @@ struct TaskPanel: View {
                     TaskHistoryCard(
                         cardID: cardID,
                         record: record,
-                        isCardMenuOpen: activeMenu?.cardID == cardID,
-                        isButtonMenuOpen: activeMenu?.cardID == cardID && activeMenu?.isButtonAnchored == true,
+                        isCardMenuOpen: activeMenu?.ownerID == cardID,
+                        isButtonMenuOpen: activeMenu?.ownerID == cardID && activeMenu?.isButtonAnchored == true,
                         isActionFocused: focusedDialogTarget == .taskCardActionButton(cardID),
                         isRightClickEnabled: isRightClickEnabled,
                         onOpenButtonMenu: { anchor in
@@ -346,34 +346,24 @@ struct TaskPanel: View {
     }
 
     private func toggleMenu(for cardID: String, anchor: MenuAnchorHandle, items: [WorkbenchCardMenuItem]) {
-        if activeMenu?.cardID == cardID, activeMenu?.isButtonAnchored == true {
+        if activeMenu?.ownerID == cardID, activeMenu?.isButtonAnchored == true {
             activeMenu = nil
             return
         }
-        PointerHoverSession.resyncHoverForMenuRelay(
-            on: .dialog,
-            in: appState.interfaceLayers
-        )
         workbenchAccessibility?.clearMainFocus(keepTextInputFocus: false)
-        activeMenu = TaskCardMenuItemState(
-            cardID: cardID,
+        activeMenu = WorkbenchCardMenuPresentation(
+            ownerID: cardID,
             anchor: .handle(anchor),
-            items: items,
-            isButtonAnchored: true
+            items: items
         )
     }
 
     private func openContextMenu(for cardID: String, at windowPoint: CGPoint, items: [WorkbenchCardMenuItem]) {
-        PointerHoverSession.resyncHoverForMenuRelay(
-            on: .dialog,
-            in: appState.interfaceLayers
-        )
         workbenchAccessibility?.clearMainFocus(keepTextInputFocus: false)
-        activeMenu = TaskCardMenuItemState(
-            cardID: cardID,
+        activeMenu = WorkbenchCardMenuPresentation(
+            ownerID: cardID,
             anchor: .windowPoint(windowPoint),
-            items: items,
-            isButtonAnchored: false
+            items: items
         )
     }
 
@@ -397,20 +387,6 @@ struct TaskPanel: View {
                 content()
             }
         }
-    }
-}
-
-/// Equates strictly by single-open `id` so L-06.10 keeps an already open menu
-/// pinned in place without re-anchoring when a task leaves its active tab.
-private struct TaskCardMenuItemState: Identifiable, Equatable {
-    let id = UUID()
-    let cardID: String
-    let anchor: WorkbenchPopoverAnchor
-    let items: [WorkbenchCardMenuItem]
-    let isButtonAnchored: Bool
-
-    static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.id == rhs.id
     }
 }
 

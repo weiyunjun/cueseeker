@@ -478,15 +478,32 @@ struct WorkbenchPopoverPanel<Content: View>: View {
     }
 }
 
-struct WorkbenchCardMenuItem: Identifiable, Sendable {
+struct WorkbenchCardMenuItem: Identifiable {
     let title: String
     let icon: AppIcon
     var isEnabled: Bool = true
     var isDestructive: Bool = false
-    let action: @MainActor @Sendable () -> Void
+    let action: () -> Void
 
     var id: String {
         title
+    }
+}
+
+/// Shared menu presentation state whose equality depends solely on single-open `id`,
+/// keeping an already open menu pinned even when its source card unmounts (for example L-06.10).
+struct WorkbenchCardMenuPresentation: Identifiable, Equatable {
+    let id = UUID()
+    let ownerID: String
+    let anchor: WorkbenchPopoverAnchor
+    let items: [WorkbenchCardMenuItem]
+
+    var isButtonAnchored: Bool {
+        anchor.isButtonAnchored
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.id == rhs.id
     }
 }
 
@@ -643,6 +660,7 @@ struct WorkbenchCardMenuPopover: View {
     let items: [WorkbenchCardMenuItem]
     @ObservedObject var highlight: MenuHighlightModel
     var maximumHeight: CGFloat = MenuMetrics.maximumHeight
+    var minWidth: CGFloat = 160
     let onDismiss: () -> Void
 
     var body: some View {
@@ -672,7 +690,7 @@ struct WorkbenchCardMenuPopover: View {
                     .workbenchMenuRow(position)
                 }
             }
-            .frame(minWidth: 160, alignment: .leading)
+            .frame(minWidth: minWidth, alignment: .leading)
         }
         .fixedSize(horizontal: true, vertical: false)
     }
@@ -705,6 +723,11 @@ enum WorkbenchPopoverAnchor {
     case windowPoint(CGPoint)
     /// Pre-resolved host-coordinate rectangle used directly as `menuFrame` without offscreen measurement; `anchorFrame` stays `nil`.
     case hostFrame(CGRect)
+
+    var isButtonAnchored: Bool {
+        if case .handle = self { return true }
+        return false
+    }
 }
 
 /// Declarative per-open configuration evaluated from an unwrapped active item.
@@ -725,80 +748,6 @@ struct WorkbenchPopoverConfiguration {
     var onActivate: ((Int) -> Void)? = nil
     var handleKey: ((_ keyCode: UInt16, _ isRepeat: Bool, _ highlight: MenuHighlightModel, _ dismiss: @escaping () -> Void) -> Bool)? = nil
     var onDismiss: (() -> Void)? = nil
-
-    init(
-        anchor: WorkbenchPopoverAnchor,
-        kind: MenuGate.Kind = .cardMenu,
-        gap: CGFloat = WorkbenchControlMetrics.redesignSpacing1,
-        edgeInset: CGFloat = 0,
-        boundary: WorkbenchPopoverBoundary = .viewport,
-        shrinksToFit: Bool = true,
-        prefersTrailingAlignment: Bool = false,
-        maximumHeight: CGFloat = MenuMetrics.maximumHeight,
-        selectablePositions: [Int] = [],
-        allPositions: [Int]? = nil,
-        initiallySuppressed: Bool = false,
-        telemetry: (menuID: String, trigger: String)? = nil,
-        measureSize: ((_ maximumHeight: CGFloat, _ anchorWidth: CGFloat) -> CGSize)? = nil,
-        onActivate: ((Int) -> Void)? = nil,
-        handleKey: ((_ keyCode: UInt16, _ isRepeat: Bool, _ highlight: MenuHighlightModel, _ dismiss: @escaping () -> Void) -> Bool)? = nil,
-        onDismiss: (() -> Void)? = nil
-    ) {
-        self.anchor = anchor
-        self.kind = kind
-        self.gap = gap
-        self.edgeInset = edgeInset
-        self.boundary = boundary
-        self.shrinksToFit = shrinksToFit
-        self.prefersTrailingAlignment = prefersTrailingAlignment
-        self.maximumHeight = maximumHeight
-        self.selectablePositions = selectablePositions
-        self.allPositions = allPositions
-        self.initiallySuppressed = initiallySuppressed
-        self.telemetry = telemetry
-        self.measureSize = measureSize
-        self.onActivate = onActivate
-        self.handleKey = handleKey
-        self.onDismiss = onDismiss
-    }
-
-    init(
-        anchor: MenuAnchorHandle,
-        kind: MenuGate.Kind = .cardMenu,
-        gap: CGFloat = WorkbenchControlMetrics.redesignSpacing1,
-        edgeInset: CGFloat = 0,
-        boundary: WorkbenchPopoverBoundary = .viewport,
-        shrinksToFit: Bool = true,
-        prefersTrailingAlignment: Bool = false,
-        maximumHeight: CGFloat = MenuMetrics.maximumHeight,
-        selectablePositions: [Int] = [],
-        allPositions: [Int]? = nil,
-        initiallySuppressed: Bool = false,
-        telemetry: (menuID: String, trigger: String)? = nil,
-        measureSize: ((_ maximumHeight: CGFloat, _ anchorWidth: CGFloat) -> CGSize)? = nil,
-        onActivate: ((Int) -> Void)? = nil,
-        handleKey: ((_ keyCode: UInt16, _ isRepeat: Bool, _ highlight: MenuHighlightModel, _ dismiss: @escaping () -> Void) -> Bool)? = nil,
-        onDismiss: (() -> Void)? = nil
-    ) {
-        self.init(
-            anchor: .handle(anchor),
-            kind: kind,
-            gap: gap,
-            edgeInset: edgeInset,
-            boundary: boundary,
-            shrinksToFit: shrinksToFit,
-            prefersTrailingAlignment: prefersTrailingAlignment,
-            maximumHeight: maximumHeight,
-            selectablePositions: selectablePositions,
-            allPositions: allPositions,
-            initiallySuppressed: initiallySuppressed,
-            telemetry: telemetry,
-            measureSize: measureSize,
-            onActivate: onActivate,
-            handleKey: handleKey,
-            onDismiss: onDismiss
-        )
-    }
 }
 
 private struct PresentedPopoverToken: Identifiable, Equatable {
@@ -864,6 +813,7 @@ private struct WorkbenchPopoverModifier<Item: Identifiable & Equatable, MenuCont
 
     @Environment(\.interfaceLayers) private var interfaceLayers
     @Environment(\.interfaceLayerContext) private var layerContext
+    @Environment(\.isWorkbenchPageCovered) private var isWorkbenchPageCovered
     @Environment(\.workbenchAccessibility) private var workbenchAccessibility
     @StateObject private var coordinator = WorkbenchPopoverCoordinator<Item>()
     @State private var windowAttachTick = 0
@@ -873,6 +823,7 @@ private struct WorkbenchPopoverModifier<Item: Identifiable & Equatable, MenuCont
         let resolvedOwner = owner ?? layerContext.layer
         let resolvedGate = menuGate ?? interfaceLayers?.menuGate
         let playbackCoversWorkbenchPage = resolvedOwner == .workbenchPage
+            && isWorkbenchPageCovered
             && (interfaceLayers?.isOpen(.playbackPage) == true)
         let active = coordinator.prepare(item: item, owner: resolvedOwner, configuration: configuration) { item, layout, highlight in
             let host = MenuHostingView(
@@ -927,12 +878,14 @@ private struct WorkbenchPopoverModifier<Item: Identifiable & Equatable, MenuCont
             }
             .onChange(of: playbackCoversWorkbenchPage) { isCovered in
                 if isCovered {
-                    coordinator.handleHostDisappear(isItemOpen: item != nil) { item = nil }
+                    closeHost()
                 }
             }
-            .onDisappear {
-                coordinator.handleHostDisappear(isItemOpen: item != nil) { item = nil }
-            }
+            .onDisappear(perform: closeHost)
+    }
+
+    private func closeHost() {
+        coordinator.handleHostDisappear(isItemOpen: item != nil) { item = nil }
     }
 }
 

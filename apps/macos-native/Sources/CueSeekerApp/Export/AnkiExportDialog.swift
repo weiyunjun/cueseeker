@@ -316,7 +316,7 @@ struct AnkiExportDialog: View {
             menuGate: menuGate,
             configuration: { menuItem in
                 WorkbenchPopoverConfiguration(
-                    anchor: addAnchor(for: menuItem.side),
+                    anchor: .handle(addAnchor(for: menuItem.side)),
                     kind: .excerptDestinationMenu,
                     gap: WorkbenchControlMetrics.redesignSpacing1,
                     edgeInset: WorkbenchControlMetrics.redesignSpacing2,

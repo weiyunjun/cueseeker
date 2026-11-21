@@ -50,34 +50,11 @@ extension EnvironmentValues {
     }
 }
 
-struct LibraryCardContextMenuItem: Identifiable {
-    let title: String
-    let icon: AppIcon
-    var isEnabled = true
-    let action: () -> Void
-
-    var id: String {
-        title
-    }
-}
+typealias LibraryCardContextMenuItem = WorkbenchCardMenuItem
 
 enum LibraryCoverContextMenuItem {
     static var title: String { L("library.edit_cover") }
     static let icon = AppIcon.pencilSimple
-}
-
-private struct LibraryCardContextMenuState: Identifiable, Equatable {
-    let id = UUID()
-    /// Which card or control the menu hangs off. The card compares it with its
-    /// own id to decide whether it is the one that stays lit.
-    let ownerID: String
-    let anchor: WorkbenchPopoverAnchor
-    let items: [LibraryCardContextMenuItem]
-    let isButtonAnchored: Bool
-
-    static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.id == rhs.id
-    }
 }
 
 struct LibraryCardContextMenuHost<Content: View>: View {
@@ -92,7 +69,7 @@ struct LibraryCardContextMenuHost<Content: View>: View {
     /// both of its sections — closes the menu when the interface changes under
     /// it, because the card it hangs off is no longer on screen.
     var interfaceID: String = ""
-    @State private var activeMenu: LibraryCardContextMenuState?
+    @State private var activeMenu: WorkbenchCardMenuPresentation?
     private let buildContent: (
         _ openContextMenu: @escaping ([LibraryCardContextMenuItem], CGPoint, String) -> Void,
         _ toggleAnchorMenu: @escaping ([LibraryCardContextMenuItem], MenuAnchorHandle, String) -> Void,
@@ -159,10 +136,11 @@ struct LibraryCardContextMenuHost<Content: View>: View {
                     )
                 },
                 content: { menu, layout, highlight, dismiss in
-                    LibraryCardContextMenu(
+                    WorkbenchCardMenuPopover(
                         items: menu.items,
                         highlight: highlight,
                         maximumHeight: layout.maximumHeight,
+                        minWidth: 220,
                         onDismiss: dismiss
                     )
                 }
@@ -174,15 +152,10 @@ struct LibraryCardContextMenuHost<Content: View>: View {
         anchorPoint windowPoint: CGPoint,
         ownerID: String
     ) {
-        PointerHoverSession.resyncHoverForMenuRelay(
-            on: layerContext.layer,
-            in: interfaceLayers
-        )
-        activeMenu = LibraryCardContextMenuState(
+        activeMenu = WorkbenchCardMenuPresentation(
             ownerID: ownerID,
             anchor: .windowPoint(windowPoint),
-            items: items,
-            isButtonAnchored: false
+            items: items
         )
     }
 
@@ -195,54 +168,11 @@ struct LibraryCardContextMenuHost<Content: View>: View {
             activeMenu = nil
             return
         }
-        PointerHoverSession.resyncHoverForMenuRelay(
-            on: layerContext.layer,
-            in: interfaceLayers
-        )
-        activeMenu = LibraryCardContextMenuState(
+        activeMenu = WorkbenchCardMenuPresentation(
             ownerID: ownerID,
             anchor: .handle(anchor),
-            items: items,
-            isButtonAnchored: true
+            items: items
         )
-    }
-}
-
-private struct LibraryCardContextMenu: View {
-    let items: [LibraryCardContextMenuItem]
-    @ObservedObject var highlight: MenuHighlightModel
-    var maximumHeight: CGFloat = MenuMetrics.maximumHeight
-    let onDismiss: () -> Void
-
-    var body: some View {
-        WorkbenchPopoverPanel(
-            maximumHeight: maximumHeight,
-            highlight: highlight
-        ) {
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(items.enumerated()), id: \.element.id) { position, item in
-                    WorkbenchPopoverRow(
-                        title: item.title,
-                        isHighlighted: highlight.isSelected(position),
-                        isRowHovered: highlight.isHovered(position),
-                        isAccessibilityFocused: highlight.isAccessibilityFocused(position),
-                        icon: item.icon,
-                        showsCheckmarkSlot: false,
-                        isEnabled: item.isEnabled,
-                        action: {
-                            onDismiss()
-                            item.action()
-                        },
-                        onHoverChange: { isHovered in
-                            highlight.noteHover(isHovered, at: position)
-                        }
-                    )
-                    .workbenchMenuRow(position)
-                }
-            }
-            .frame(minWidth: 220, alignment: .leading)
-        }
-        .fixedSize(horizontal: true, vertical: false)
     }
 }
 
