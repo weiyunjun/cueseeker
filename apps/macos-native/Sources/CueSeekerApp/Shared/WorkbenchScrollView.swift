@@ -3,12 +3,6 @@ import SwiftUI
 
 @MainActor
 final class WorkbenchScrollViewController {
-    enum PointerDocumentQueryResult: Equatable {
-        case windowNotFocused
-        case outsideViewport
-        case inside(CGPoint)
-    }
-
     var onVerticalScrollChange: ((_ offsetY: CGFloat, _ viewportHeight: CGFloat) -> Void)?
     fileprivate weak var bridge: WorkbenchScrollViewBridge?
     fileprivate var pendingInitialCenterRange: (minY: CGFloat, maxY: CGFloat)?
@@ -49,10 +43,6 @@ final class WorkbenchScrollViewController {
     func scrollToTop() {
         pendingInitialCenterRange = nil
         bridge?.scrollToTop()
-    }
-
-    func queryPointerInDocument() -> PointerDocumentQueryResult {
-        bridge?.queryPointerInDocument() ?? .windowNotFocused
     }
 }
 
@@ -392,6 +382,10 @@ private final class WorkbenchScrollViewBridge: NSObject, ObservableObject {
         let visibleRect = scrollView.documentVisibleRect
         let viewportHeight = visibleRect.height
         let contentHeight = documentView.frame.height
+        guard viewportHeight > 0, contentHeight > 0 else {
+            return
+        }
+        controller.pendingInitialCenterRange = nil
         guard let targetOffset = WorkbenchScrollViewController.centeredVerticalOffset(
             rowMinY: range.minY,
             rowMaxY: range.maxY,
@@ -400,7 +394,6 @@ private final class WorkbenchScrollViewBridge: NSObject, ObservableObject {
         ) else {
             return
         }
-        controller.pendingInitialCenterRange = nil
         let currentOffset = scrollView.scrollbarVerticalOffset(
             visibleRect: visibleRect,
             documentView: documentView
@@ -449,29 +442,5 @@ private final class WorkbenchScrollViewBridge: NSObject, ObservableObject {
         }
         scrollView.setScrollbarVerticalOffset(0)
         updatePresentation()
-    }
-
-    func queryPointerInDocument() -> WorkbenchScrollViewController.PointerDocumentQueryResult {
-        guard let scrollView,
-              let documentView = scrollView.documentView,
-              let window = scrollView.window,
-              NSWindow.windowNumber(
-                  at: NSEvent.mouseLocation,
-                  belowWindowWithWindowNumber: 0
-              ) == window.windowNumber
-        else {
-            return .windowNotFocused
-        }
-        let locationInWindow = window.mouseLocationOutsideOfEventStream
-        let clipView = scrollView.contentView
-        let pointInClip = clipView.convert(locationInWindow, from: nil)
-        guard clipView.bounds.contains(pointInClip) else {
-            return .outsideViewport
-        }
-        let rawPoint = documentView.convert(locationInWindow, from: nil)
-        let topDownY = documentView.isFlipped
-            ? (rawPoint.y - documentView.bounds.minY)
-            : (documentView.bounds.maxY - rawPoint.y)
-        return .inside(CGPoint(x: rawPoint.x - documentView.bounds.minX, y: topDownY))
     }
 }

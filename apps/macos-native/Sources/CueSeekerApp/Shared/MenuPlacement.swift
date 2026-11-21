@@ -96,84 +96,38 @@ enum MenuPlacement {
         )
     }
 
-    struct DropdownVerticalPlacement: Equatable {
-        let opensBelow: Bool
-        let maximumHeight: CGFloat
-    }
-
-    /// Resolves vertical direction and available-height cap for button-triggered
-    /// dropdown menus (`DROPDOWN_COLLISION_AVOIDANCE` + `--available-height`):
-    /// prefers below, flips above only when below cannot fit while above can,
-    /// and otherwise picks the taller vertical side and shrinks `maximumHeight`
-    /// to that side's available room without covering the trigger or shifting
-    /// horizontally to its sides.
-    static func dropdownVerticalPlacement(
+    /// Constrains placement strictly below or above `anchor` within `container`
+    /// inset by `edgeInset` (`DROPDOWN_COLLISION_AVOIDANCE` + `--available-height`):
+    /// prefers below, flips above only when below cannot hold `wantedHeight`
+    /// while above can, and otherwise selects the taller vertical side
+    /// (`roomBelow >= roomAbove` prefers below) so `openingFrame` shrinks
+    /// vertically on that side without covering `anchor` or shifting sideways.
+    static func dropdownContainer(
+        in container: CGRect,
         anchor: CGRect,
         wantedHeight: CGFloat,
-        in container: CGRect,
         gap: CGFloat,
-        edgeInset: CGFloat = WorkbenchControlMetrics.redesignSpacing2,
-        maximumHeight: CGFloat
-    ) -> DropdownVerticalPlacement {
-        let minY = container.minY + edgeInset
-        let maxY = container.maxY - edgeInset
-        let roomBelow = max(0, maxY - (anchor.maxY + gap))
-        let roomAbove = max(0, (anchor.minY - gap) - minY)
-
-        if wantedHeight <= roomBelow {
-            return DropdownVerticalPlacement(opensBelow: true, maximumHeight: maximumHeight)
-        }
-        if wantedHeight <= roomAbove {
-            return DropdownVerticalPlacement(opensBelow: false, maximumHeight: maximumHeight)
-        }
-        let opensBelow = roomBelow >= roomAbove
-        let chosenRoom = opensBelow ? roomBelow : roomAbove
-        return DropdownVerticalPlacement(
-            opensBelow: opensBelow,
-            maximumHeight: min(maximumHeight, chosenRoom)
-        )
-    }
-
-    /// Computes the opening frame of a button-triggered dropdown strictly below
-    /// or above `anchor` within `container` inset by `edgeInset`.
-    static func dropdownFrame(
-        anchor: CGRect,
-        menuSize: CGSize,
-        in container: CGRect,
-        gap: CGFloat,
-        edgeInset: CGFloat = WorkbenchControlMetrics.redesignSpacing2,
-        prefersTrailingAlignment: Bool = false,
-        placement: DropdownVerticalPlacement? = nil
+        edgeInset: CGFloat = WorkbenchControlMetrics.redesignSpacing2
     ) -> CGRect {
-        let resolvedPlacement = placement ?? dropdownVerticalPlacement(
-            anchor: anchor,
-            wantedHeight: menuSize.height,
-            in: container,
-            gap: gap,
-            edgeInset: edgeInset,
-            maximumHeight: menuSize.height
-        )
         let minX = container.minX + edgeInset
-        let maxX = container.maxX - edgeInset
-        let minY = container.minY + edgeInset
-        let maxY = container.maxY - edgeInset
-        let sideRoom = resolvedPlacement.opensBelow
-            ? max(0, maxY - (anchor.maxY + gap))
-            : max(0, (anchor.minY - gap) - minY)
-        let height = min(menuSize.height, sideRoom)
-        let y = resolvedPlacement.opensBelow
-            ? (anchor.maxY + gap)
-            : (anchor.minY - gap - height)
-        let x = alignedHorizontalOrigin(
-            anchor: anchor,
-            menuWidth: menuSize.width,
-            minX: minX,
-            maxX: maxX,
-            prefersTrailingAlignment: prefersTrailingAlignment
-        )
+        let maxX = max(minX, container.maxX - edgeInset)
+        let insetMinY = container.minY + edgeInset
+        let insetMaxY = max(insetMinY, container.maxY - edgeInset)
+
+        let belowMinY = anchor.maxY + gap
+        let aboveMaxY = anchor.minY - gap
+        let roomBelow = max(0, insetMaxY - belowMinY)
+        let roomAbove = max(0, aboveMaxY - insetMinY)
+
+        let opensBelow = wantedHeight <= roomBelow
+            || (wantedHeight > roomAbove && roomBelow >= roomAbove)
+        let minY = opensBelow ? belowMinY : min(aboveMaxY, insetMinY)
+        let maxY = opensBelow ? max(belowMinY, insetMaxY) : aboveMaxY
         return CGRect(
-            origin: CGPoint(x: x, y: y),
-            size: CGSize(width: menuSize.width, height: height)
+            x: minX,
+            y: minY,
+            width: maxX - minX,
+            height: maxY - minY
         )
     }
 

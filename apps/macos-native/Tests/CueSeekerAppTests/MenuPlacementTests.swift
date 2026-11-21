@@ -327,52 +327,49 @@ struct MenuPlacementTests {
     }
 
     @Test
-    func dropdownPrefersBelowFlipsAboveAndShrinksToLargerSideWithoutSideShift() {
+    func dropdownContainerAndOpeningFramePreferBelowFlipAboveAndShrinkWithoutSideShift() {
         let container = CGRect(x: 0, y: 0, width: 696, height: 372)
         let menuWidth: CGFloat = 260
+        let itemStackWidth = menuWidth - MenuMetrics.padding * 2
 
         // 1. Below room sufficient: stays below and keeps full wanted height.
         let topTrigger = CGRect(x: 476, y: 40, width: 180, height: 30)
-        let shortPlacement = MenuPlacement.dropdownVerticalPlacement(
+        let shortContainer = MenuPlacement.dropdownContainer(
+            in: container,
             anchor: topTrigger,
             wantedHeight: 200,
-            in: container,
             gap: gap,
-            edgeInset: inset,
-            maximumHeight: MenuMetrics.maximumHeight
+            edgeInset: inset
         )
-        #expect(shortPlacement == .init(opensBelow: true, maximumHeight: MenuMetrics.maximumHeight))
-        let shortFrame = MenuPlacement.dropdownFrame(
+        let shortFrame = MenuPlacement.openingFrame(
             anchor: topTrigger,
             menuSize: CGSize(width: menuWidth, height: 200),
-            in: container,
+            in: shortContainer,
             gap: gap,
-            edgeInset: inset,
-            prefersTrailingAlignment: true,
-            placement: shortPlacement
+            edgeInset: 0,
+            shrinksToFit: true,
+            prefersTrailingAlignment: true
         )
         #expect(shortFrame == CGRect(x: 396, y: 74, width: 260, height: 200))
         #expect(!shortFrame.intersects(topTrigger))
 
         // 2. Below insufficient, above sufficient: flips above without covering trigger.
         let lowTrigger = CGRect(x: 476, y: 290, width: 180, height: 30)
-        let flippedPlacement = MenuPlacement.dropdownVerticalPlacement(
+        let flippedContainer = MenuPlacement.dropdownContainer(
+            in: container,
             anchor: lowTrigger,
             wantedHeight: 200,
-            in: container,
             gap: gap,
-            edgeInset: inset,
-            maximumHeight: MenuMetrics.maximumHeight
+            edgeInset: inset
         )
-        #expect(flippedPlacement == .init(opensBelow: false, maximumHeight: MenuMetrics.maximumHeight))
-        let flippedFrame = MenuPlacement.dropdownFrame(
+        let flippedFrame = MenuPlacement.openingFrame(
             anchor: lowTrigger,
             menuSize: CGSize(width: menuWidth, height: 200),
-            in: container,
+            in: flippedContainer,
             gap: gap,
-            edgeInset: inset,
-            prefersTrailingAlignment: true,
-            placement: flippedPlacement
+            edgeInset: 0,
+            shrinksToFit: true,
+            prefersTrailingAlignment: true
         )
         #expect(flippedFrame == CGRect(x: 396, y: 86, width: 260, height: 200))
         #expect(flippedFrame.maxY == lowTrigger.minY - gap)
@@ -380,23 +377,29 @@ struct MenuPlacementTests {
 
         // 3. Neither single side fits whole and below has more room: shrinks to below room
         //    with 8pt inset and widens for scrollbar without jumping left of the trigger.
-        let shrunkBelowPlacement = MenuPlacement.dropdownVerticalPlacement(
+        let shrunkBelowContainer = MenuPlacement.dropdownContainer(
+            in: container,
             anchor: topTrigger,
             wantedHeight: MenuMetrics.maximumHeight,
-            in: container,
             gap: gap,
-            edgeInset: inset,
-            maximumHeight: MenuMetrics.maximumHeight
+            edgeInset: inset
         )
-        #expect(shrunkBelowPlacement == .init(opensBelow: true, maximumHeight: 290))
-        let shrunkBelowFrame = MenuPlacement.dropdownFrame(
+        #expect(shrunkBelowContainer.minY == topTrigger.maxY + gap)
+        #expect(shrunkBelowContainer.height == 290)
+        let shrunkBelowSize = MenuMetrics.panelSize(
+            itemStackWidth: itemStackWidth,
+            contentHeight: MenuMetrics.maximumHeight - MenuMetrics.padding * 2,
+            maximumHeight: shrunkBelowContainer.height
+        )
+        #expect(shrunkBelowSize == CGSize(width: menuWidth + MenuMetrics.scrollbarStrip, height: 290))
+        let shrunkBelowFrame = MenuPlacement.openingFrame(
             anchor: topTrigger,
-            menuSize: CGSize(width: menuWidth + MenuMetrics.scrollbarStrip, height: 290),
-            in: container,
+            menuSize: shrunkBelowSize,
+            in: shrunkBelowContainer,
             gap: gap,
-            edgeInset: inset,
-            prefersTrailingAlignment: true,
-            placement: shrunkBelowPlacement
+            edgeInset: 0,
+            shrinksToFit: true,
+            prefersTrailingAlignment: true
         )
         #expect(shrunkBelowFrame.minY == topTrigger.maxY + gap)
         #expect(shrunkBelowFrame.maxY == container.maxY - inset)
@@ -405,23 +408,28 @@ struct MenuPlacementTests {
 
         // 4. Neither single side fits whole and above has more room: shrinks to above room.
         let lowerMidTrigger = CGRect(x: 476, y: 270, width: 180, height: 30)
-        let shrunkAbovePlacement = MenuPlacement.dropdownVerticalPlacement(
+        let shrunkAboveContainer = MenuPlacement.dropdownContainer(
+            in: container,
             anchor: lowerMidTrigger,
             wantedHeight: MenuMetrics.maximumHeight,
-            in: container,
             gap: gap,
-            edgeInset: inset,
-            maximumHeight: MenuMetrics.maximumHeight
+            edgeInset: inset
         )
-        #expect(shrunkAbovePlacement == .init(opensBelow: false, maximumHeight: 258))
-        let shrunkAboveFrame = MenuPlacement.dropdownFrame(
+        #expect(shrunkAboveContainer.minY == container.minY + inset)
+        #expect(shrunkAboveContainer.height == 258)
+        let shrunkAboveSize = MenuMetrics.panelSize(
+            itemStackWidth: itemStackWidth,
+            contentHeight: MenuMetrics.maximumHeight - MenuMetrics.padding * 2,
+            maximumHeight: shrunkAboveContainer.height
+        )
+        let shrunkAboveFrame = MenuPlacement.openingFrame(
             anchor: lowerMidTrigger,
-            menuSize: CGSize(width: menuWidth + MenuMetrics.scrollbarStrip, height: 258),
-            in: container,
+            menuSize: shrunkAboveSize,
+            in: shrunkAboveContainer,
             gap: gap,
-            edgeInset: inset,
-            prefersTrailingAlignment: true,
-            placement: shrunkAbovePlacement
+            edgeInset: 0,
+            shrinksToFit: true,
+            prefersTrailingAlignment: true
         )
         #expect(shrunkAboveFrame.minY == container.minY + inset)
         #expect(shrunkAboveFrame.maxY == lowerMidTrigger.minY - gap)
@@ -432,23 +440,23 @@ struct MenuPlacementTests {
         //    instead of shifting beside the button.
         let equalContainer = CGRect(x: 0, y: 0, width: 600, height: 300)
         let centeredNarrowTrigger = CGRect(x: 560, y: 138, width: 24, height: 24)
-        let tiePlacement = MenuPlacement.dropdownVerticalPlacement(
+        let tieContainer = MenuPlacement.dropdownContainer(
+            in: equalContainer,
             anchor: centeredNarrowTrigger,
             wantedHeight: 300,
-            in: equalContainer,
             gap: gap,
-            edgeInset: inset,
-            maximumHeight: MenuMetrics.maximumHeight
+            edgeInset: inset
         )
-        #expect(tiePlacement == .init(opensBelow: true, maximumHeight: 126))
-        let narrowFrame = MenuPlacement.dropdownFrame(
+        #expect(tieContainer.minY == centeredNarrowTrigger.maxY + gap)
+        #expect(tieContainer.height == 126)
+        let narrowFrame = MenuPlacement.openingFrame(
             anchor: centeredNarrowTrigger,
             menuSize: CGSize(width: 180, height: 126),
-            in: equalContainer,
+            in: tieContainer,
             gap: gap,
-            edgeInset: inset,
-            prefersTrailingAlignment: false,
-            placement: tiePlacement
+            edgeInset: 0,
+            shrinksToFit: true,
+            prefersTrailingAlignment: false
         )
         #expect(narrowFrame.maxX == centeredNarrowTrigger.maxX)
         #expect(narrowFrame.minY == centeredNarrowTrigger.maxY + gap)

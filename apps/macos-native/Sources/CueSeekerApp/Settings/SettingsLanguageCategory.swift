@@ -86,14 +86,12 @@ struct SettingsLanguageMenu: View {
     static let panelSize = panelSize(maximumHeight: MenuMetrics.maximumHeight)
 
     static func panelSize(maximumHeight: CGFloat) -> CGSize {
-        let unclippedHeight = CGFloat(AppLanguage.allCases.count)
-            * WorkbenchControlMetrics.redesignMenuItemHeight
-            + MenuMetrics.padding * 2
-        let reservesStrip = unclippedHeight > floor(maximumHeight)
-        let width = WorkbenchControlMetrics.redesignSettingsPopupWidth
-            + (reservesStrip ? MenuMetrics.scrollbarStrip : 0)
-        let height = max(0, min(unclippedHeight, floor(maximumHeight)))
-        return CGSize(width: width, height: height)
+        MenuMetrics.panelSize(
+            itemStackWidth: itemStackWidth,
+            contentHeight: CGFloat(AppLanguage.allCases.count)
+                * WorkbenchControlMetrics.redesignMenuItemHeight,
+            maximumHeight: maximumHeight
+        )
     }
 
     let selectedLanguage: AppLanguage

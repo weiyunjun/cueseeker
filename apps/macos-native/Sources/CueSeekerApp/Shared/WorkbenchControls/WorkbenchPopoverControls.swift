@@ -24,6 +24,22 @@ enum MenuMetrics {
 
     /// How tall a menu may grow before its content starts scrolling instead.
     static let maximumHeight: CGFloat = 480
+
+    /// Shared panel size calculation reserving `scrollbarStrip` width when
+    /// padded content overflows `floor(maximumHeight)`.
+    static func panelSize(
+        itemStackWidth: CGFloat,
+        contentHeight: CGFloat,
+        maximumHeight: CGFloat = maximumHeight
+    ) -> CGSize {
+        let unclippedHeight = ceil(contentHeight) + padding * 2
+        let reservesStrip = unclippedHeight > floor(maximumHeight)
+        let width = ceil(itemStackWidth)
+            + padding * 2
+            + (reservesStrip ? scrollbarStrip : 0)
+        let height = max(0, min(unclippedHeight, floor(maximumHeight)))
+        return CGSize(width: width, height: height)
+    }
 }
 
 /// Lays a menu's items inside the menu's padding, and reserves the strip its
@@ -347,6 +363,11 @@ struct WorkbenchPopoverPanel<Content: View>: View {
     /// Optional checked radio item position to center without animation on open
     /// when the menu overflows its available height and no keyboard highlight is active.
     var checkedPosition: Int? = nil
+    /// Optional scroll controller for menus with fixed-height virtualized rows.
+    var scrollController: WorkbenchScrollViewController? = nil
+    /// Maps a menu item position to its vertical range inside the scroll document
+    /// so virtualized menus can center and reveal off-slice rows without `.id(position)`.
+    var rowVerticalRange: ((_ position: Int, _ includeEdgePadding: Bool) -> (minY: CGFloat, maxY: CGFloat))? = nil
     /// The open menu's highlight. Keeping the highlighted item visible belongs
     /// to the surface every menu shares, not to each menu: a menu that grows
     /// past the cap then reveals its highlight without doing anything itself,
@@ -355,7 +376,6 @@ struct WorkbenchPopoverPanel<Content: View>: View {
     @ObservedObject var highlight: MenuHighlightModel
     @ViewBuilder var content: () -> Content
     @State private var contentHeight: CGFloat = .infinity
-    @State private var didApplyInitialCheckedScroll = false
 
     var body: some View {
         let isPlayerChrome = surface == .playerChrome
@@ -371,7 +391,8 @@ struct WorkbenchPopoverPanel<Content: View>: View {
                 WorkbenchScrollView(
                     scrollbarInset: MenuMetrics.scrollbarOuterGap,
                     scrollbarAppearanceMode: isPlayerChrome ? .playerChrome : .inherited,
-                    ignoresLayerFreeze: true
+                    ignoresLayerFreeze: true,
+                    controller: scrollController
                 ) {
                     MenuItemStack(
                         padding: MenuMetrics.padding,
@@ -433,11 +454,7 @@ struct WorkbenchPopoverPanel<Content: View>: View {
             .onAppear {
                 revealInitialPosition(proxy)
             }
-            .onChange(of: contentHeight) { _ in
-                revealInitialPosition(proxy)
-            }
             .onChange(of: highlight.keyboardMoveCount) { _ in
-                didApplyInitialCheckedScroll = true
                 revealHighlight(proxy)
             }
         }
@@ -445,22 +462,23 @@ struct WorkbenchPopoverPanel<Content: View>: View {
 
     private func revealInitialPosition(_ proxy: ScrollViewProxy) {
         if highlight.revealPosition != nil {
-            didApplyInitialCheckedScroll = true
             revealHighlight(proxy)
             return
         }
-        guard !didApplyInitialCheckedScroll,
-              let checkedPosition,
-              contentHeight.isFinite,
-              contentHeight > floor(maximumHeight)
+        guard contentHeight > floor(maximumHeight),
+              let checkedPosition
         else {
             return
         }
-        didApplyInitialCheckedScroll = true
-        var transaction = Transaction()
-        transaction.disablesAnimations = true
-        withTransaction(transaction) {
-            proxy.scrollTo(checkedPosition, anchor: .center)
+        if let rowVerticalRange, let scrollController {
+            let range = rowVerticalRange(checkedPosition, false)
+            scrollController.requestInitialCenteredVerticalRange(minY: range.minY, maxY: range.maxY)
+        } else {
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                proxy.scrollTo(checkedPosition, anchor: .center)
+            }
         }
     }
 
@@ -472,7 +490,12 @@ struct WorkbenchPopoverPanel<Content: View>: View {
         else {
             return
         }
-        proxy.scrollTo(position)
+        if let rowVerticalRange, let scrollController {
+            let range = rowVerticalRange(position, true)
+            scrollController.revealVerticalRange(minY: range.minY, maxY: range.maxY)
+        } else {
+            proxy.scrollTo(position)
+        }
     }
 }
 
@@ -1005,66 +1028,64 @@ private final class WorkbenchPopoverCoordinator<Item: Identifiable & Equatable>:
         func measure(_ layout: WorkbenchPopoverLayout) -> CGSize {
             config.measureSize?(layout.maximumHeight, layout.anchorWidth) ?? measureDynamic(item, layout, highlight)
         }
-        func place(_ size: CGSize, in container: CGRect, edgeInset: CGFloat, shrinksToFit: Bool) -> CGRect {
+
+        var layout = WorkbenchPopoverLayout(
+            anchorWidth: anchorFrame.width,
+            maximumHeight: config.maximumHeight
+        )
+        let naturalSize = measure(layout)
+
+        let container: CGRect
+        let resolvedEdgeInset: CGFloat
+        let shrinksToFit: Bool
+        switch config.boundary {
+        case .viewport:
+            container = containerRect
+            resolvedEdgeInset = config.edgeInset
+            shrinksToFit = config.shrinksToFit
+        case .dropdown(let defaultEdgeInset):
+            let edgeInset = config.edgeInset > 0 ? config.edgeInset : defaultEdgeInset
+            container = MenuPlacement.dropdownContainer(
+                in: containerRect,
+                anchor: anchorFrame,
+                wantedHeight: naturalSize.height,
+                gap: config.gap,
+                edgeInset: edgeInset
+            )
+            resolvedEdgeInset = 0
+            shrinksToFit = true
+        case .belowAnchor(let bottomInset):
+            let below = MenuPlacement.belowAnchorContainer(
+                in: containerRect,
+                anchor: anchorFrame,
+                gap: config.gap,
+                bottomInset: bottomInset
+            )
+            container = config.edgeInset > 0 ? below.insetBy(dx: config.edgeInset, dy: 0) : below
+            resolvedEdgeInset = 0
+            shrinksToFit = true
+        }
+
+        func place(_ size: CGSize, shrinks: Bool) -> CGRect {
             MenuPlacement.openingFrame(
                 anchor: anchorFrame,
                 menuSize: size,
                 in: container,
                 gap: config.gap,
-                edgeInset: edgeInset,
-                shrinksToFit: shrinksToFit,
+                edgeInset: resolvedEdgeInset,
+                shrinksToFit: shrinks,
                 prefersTrailingAlignment: config.prefersTrailingAlignment
             )
         }
 
-        switch config.boundary {
-        case .belowAnchor(let bottomInset):
-            let below = MenuPlacement.belowAnchorContainer(in: containerRect, anchor: anchorFrame, gap: config.gap, bottomInset: bottomInset)
-            let container = config.edgeInset > 0 ? below.insetBy(dx: config.edgeInset, dy: 0) : below
-            let layout = WorkbenchPopoverLayout(anchorWidth: anchorFrame.width, maximumHeight: min(config.maximumHeight, container.height))
-            return (anchorFrame, place(measure(layout), in: container, edgeInset: 0, shrinksToFit: true), layout)
-
-        case .dropdown(let defaultEdgeInset):
-            let edgeInset = config.edgeInset > 0 ? config.edgeInset : defaultEdgeInset
-            let initialLayout = WorkbenchPopoverLayout(anchorWidth: anchorFrame.width, maximumHeight: config.maximumHeight)
-            let naturalSize = measure(initialLayout)
-            let decision = MenuPlacement.dropdownVerticalPlacement(
-                anchor: anchorFrame,
-                wantedHeight: naturalSize.height,
-                in: containerRect,
-                gap: config.gap,
-                edgeInset: edgeInset,
-                maximumHeight: config.maximumHeight
+        var frame = place(naturalSize, shrinks: shrinksToFit)
+        if shrinksToFit, frame.height < naturalSize.height {
+            layout = WorkbenchPopoverLayout(
+                anchorWidth: anchorFrame.width,
+                maximumHeight: frame.height
             )
-            let resolvedLayout: WorkbenchPopoverLayout
-            let resolvedSize: CGSize
-            if config.shrinksToFit, decision.maximumHeight < initialLayout.maximumHeight {
-                resolvedLayout = WorkbenchPopoverLayout(anchorWidth: anchorFrame.width, maximumHeight: decision.maximumHeight)
-                resolvedSize = measure(resolvedLayout)
-            } else {
-                resolvedLayout = initialLayout
-                resolvedSize = naturalSize
-            }
-            let frame = MenuPlacement.dropdownFrame(
-                anchor: anchorFrame,
-                menuSize: resolvedSize,
-                in: containerRect,
-                gap: config.gap,
-                edgeInset: edgeInset,
-                prefersTrailingAlignment: config.prefersTrailingAlignment,
-                placement: decision
-            )
-            return (anchorFrame, frame, resolvedLayout)
-
-        case .viewport:
-            var layout = WorkbenchPopoverLayout(anchorWidth: anchorFrame.width, maximumHeight: config.maximumHeight)
-            let naturalSize = measure(layout)
-            var frame = place(naturalSize, in: containerRect, edgeInset: config.edgeInset, shrinksToFit: config.shrinksToFit)
-            if config.shrinksToFit, frame.height < naturalSize.height {
-                layout = WorkbenchPopoverLayout(anchorWidth: anchorFrame.width, maximumHeight: frame.height)
-                frame = place(measure(layout), in: containerRect, edgeInset: config.edgeInset, shrinksToFit: true)
-            }
-            return (anchorFrame, frame, layout)
+            frame = place(measure(layout), shrinks: true)
         }
+        return (anchorFrame, frame, layout)
     }
 }

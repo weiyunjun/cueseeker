@@ -897,53 +897,21 @@ struct SettingsSubtitleFontMenu: View {
     @ObservedObject var highlight: MenuHighlightModel
     let onSelect: (SettingsSubtitleFontOption) -> Void
 
-    @Environment(\.interfaceLayerContext) private var layerContext
     @State private var scrollController = WorkbenchScrollViewController()
-    @State private var quantizedWindowStart: Int
-    @State private var viewportHeight: CGFloat
-
-    init(
-        systemFontTitle: String,
-        availableFonts: [SettingsSubtitleFontOption],
-        selectedFontName: String?,
-        maximumHeight: CGFloat = MenuMetrics.maximumHeight,
-        itemStackWidth: CGFloat? = nil,
-        dividerHeight: CGFloat = Self.defaultDividerHeight,
-        highlight: MenuHighlightModel,
-        onSelect: @escaping (SettingsSubtitleFontOption) -> Void
-    ) {
-        self.systemFontTitle = systemFontTitle
-        self.availableFonts = availableFonts
-        self.selectedFontName = selectedFontName
-        self.maximumHeight = maximumHeight
-        self.itemStackWidth = itemStackWidth
-        self.dividerHeight = dividerHeight
-        self.highlight = highlight
-        self.onSelect = onSelect
-        let initialStart = Self.initialQuantizedWindowStart(
-            selectedFontName: selectedFontName,
-            availableFonts: availableFonts,
-            systemFontTitle: systemFontTitle,
-            dividerHeight: dividerHeight,
-            maximumHeight: maximumHeight
-        )
-        _quantizedWindowStart = State(initialValue: initialStart)
-        _viewportHeight = State(initialValue: floor(maximumHeight))
-    }
+    @State private var quantizedWindowStart: Int? = nil
 
     private var resolvedDividerHeight: CGFloat {
         availableFonts.isEmpty ? 0 : dividerHeight
     }
 
-    private var fontsStartY: CGFloat {
-        MenuMetrics.padding + Self.rowHeight + resolvedDividerHeight
-    }
-
-    private var totalContentHeight: CGFloat {
-        Self.rowHeight
-            + resolvedDividerHeight
-            + CGFloat(availableFonts.count) * Self.rowHeight
-            + MenuMetrics.padding * 2
+    private var resolvedQuantizedWindowStart: Int {
+        quantizedWindowStart ?? Self.initialQuantizedWindowStart(
+            selectedFontName: selectedFontName,
+            availableFonts: availableFonts,
+            systemFontTitle: systemFontTitle,
+            dividerHeight: resolvedDividerHeight,
+            maximumHeight: maximumHeight
+        )
     }
 
     var body: some View {
@@ -963,119 +931,88 @@ struct SettingsSubtitleFontMenu: View {
         let bottomSpacerHeight = CGFloat(
             max(0, availableFonts.count - sliceRange.upperBound)
         ) * Self.rowHeight
-        let cornerRadius = WorkbenchControlMetrics.redesignMenuRadius
 
-        MenuHeightCap(height: maximumHeight) {
-            WorkbenchScrollView(
-                scrollbarInset: MenuMetrics.scrollbarOuterGap,
-                ignoresLayerFreeze: true,
-                controller: scrollController
-            ) {
-                MenuItemStack(
-                    padding: MenuMetrics.padding,
-                    strip: MenuMetrics.scrollbarStrip,
-                    cap: maximumHeight
-                ) {
-                    VStack(alignment: .leading, spacing: 0) {
+        WorkbenchPopoverPanel(
+            maximumHeight: maximumHeight,
+            checkedPosition: Self.checkedPosition(
+                selectedFontName: selectedFontName,
+                availableFonts: availableFonts,
+                systemFontTitle: systemFontTitle
+            ),
+            scrollController: scrollController,
+            rowVerticalRange: { position, includeEdgePadding in
+                Self.rowVerticalRange(
+                    for: position,
+                    availableFontCount: availableFonts.count,
+                    dividerHeight: resolvedDividerHeight,
+                    includeEdgePadding: includeEdgePadding
+                )
+            },
+            highlight: highlight
+        ) {
+            VStack(alignment: .leading, spacing: 0) {
+                WorkbenchPopoverRow(
+                    title: systemOption.title,
+                    isSelected: systemOption.matches(
+                        selectedFontName: selectedFontName,
+                        resolvedFamilyName: resolvedFamilyName
+                    ),
+                    isHighlighted: highlight.isSelected(0),
+                    isRowHovered: highlight.isHovered(0),
+                    isAccessibilityFocused: highlight.isAccessibilityFocused(0),
+                    showsCheckmarkSlot: true,
+                    action: {
+                        onSelect(systemOption)
+                    },
+                    onHoverChange: { isHovered in
+                        highlight.noteHover(isHovered, at: 0)
+                    }
+                )
+                .id(0)
+
+                if !availableFonts.isEmpty {
+                    WorkbenchMenuDivider()
+
+                    if topSpacerHeight > 0 {
+                        Color.clear
+                            .frame(height: topSpacerHeight)
+                            .allowsHitTesting(false)
+                    }
+
+                    ForEach(sliceRange, id: \.self) { fontIndex in
+                        let option = availableFonts[fontIndex]
+                        let position = fontIndex + 1
                         WorkbenchPopoverRow(
-                            title: systemOption.title,
-                            isSelected: systemOption.matches(
+                            title: option.title,
+                            isSelected: option.matches(
                                 selectedFontName: selectedFontName,
                                 resolvedFamilyName: resolvedFamilyName
                             ),
-                            isHighlighted: highlight.isSelected(0),
-                            isRowHovered: highlight.isHovered(0),
-                            isAccessibilityFocused: highlight.isAccessibilityFocused(0),
+                            isHighlighted: highlight.isSelected(position),
+                            isRowHovered: highlight.isHovered(position),
+                            isAccessibilityFocused: highlight.isAccessibilityFocused(position),
                             showsCheckmarkSlot: true,
                             action: {
-                                onSelect(systemOption)
+                                onSelect(option)
                             },
                             onHoverChange: { isHovered in
-                                highlight.noteHover(isHovered, at: 0)
+                                highlight.noteHover(isHovered, at: position)
                             }
                         )
-                        .id(0)
-
-                        if !availableFonts.isEmpty {
-                            WorkbenchMenuDivider()
-
-                            if topSpacerHeight > 0 {
-                                Color.clear
-                                    .frame(height: topSpacerHeight)
-                                    .allowsHitTesting(false)
-                            }
-
-                            ForEach(sliceRange, id: \.self) { fontIndex in
-                                let option = availableFonts[fontIndex]
-                                let position = fontIndex + 1
-                                WorkbenchPopoverRow(
-                                    title: option.title,
-                                    isSelected: option.matches(
-                                        selectedFontName: selectedFontName,
-                                        resolvedFamilyName: resolvedFamilyName
-                                    ),
-                                    isHighlighted: highlight.isSelected(position),
-                                    isRowHovered: highlight.isHovered(position),
-                                    isAccessibilityFocused: highlight.isAccessibilityFocused(position),
-                                    showsCheckmarkSlot: true,
-                                    action: {
-                                        onSelect(option)
-                                    },
-                                    onHoverChange: { isHovered in
-                                        highlight.noteHover(isHovered, at: position)
-                                    }
-                                )
-                                .id(position)
-                            }
-
-                            if bottomSpacerHeight > 0 {
-                                Color.clear
-                                    .frame(height: bottomSpacerHeight)
-                                    .allowsHitTesting(false)
-                            }
-                        }
+                        .id(position)
                     }
-                    .frame(width: resolvedWidth, alignment: .leading)
+
+                    if bottomSpacerHeight > 0 {
+                        Color.clear
+                            .frame(height: bottomSpacerHeight)
+                            .allowsHitTesting(false)
+                    }
                 }
             }
-        }
-        .fixedSize(horizontal: true, vertical: false)
-        .background(
-            RoundedRectangle(
-                cornerRadius: cornerRadius,
-                style: .continuous
-            )
-            .fill(WorkbenchRedesignColors.bgPopover)
-            .shadowToken(
-                WorkbenchRedesignColors.shadowPopover,
-                cornerRadius: cornerRadius
-            )
-        )
-        .overlay(
-            RoundedRectangle(
-                cornerRadius: cornerRadius,
-                style: .continuous
-            )
-            .strokeBorder(
-                WorkbenchRedesignColors.borderControl,
-                lineWidth: WorkbenchControlMetrics.redesignControlBorderWidth
-            )
-        )
-        .onAppear {
-            bindScrollController()
-            if highlight.revealPosition != nil {
-                revealHighlightedPosition()
-            } else {
-                centerCheckedPositionIfNeeded()
+            .frame(width: resolvedWidth, alignment: .leading)
+            .onAppear {
+                bindScrollController()
             }
-        }
-        .onChange(of: highlight.keyboardMoveCount) { _ in
-            revealHighlightedPosition()
-        }
-        .onReceive(
-            NotificationCenter.default.publisher(for: .cueSeekerScrollDebounceSettled)
-        ) { _ in
-            syncHoverAfterScrollSettled(itemStackWidth: resolvedWidth)
         }
     }
 
@@ -1083,40 +1020,21 @@ struct SettingsSubtitleFontMenu: View {
         guard !availableFonts.isEmpty else {
             return 0..<0
         }
-        let effectiveViewport = max(viewportHeight, maximumHeight)
-        let visibleCount = max(1, Int(ceil(effectiveViewport / Self.rowHeight)))
-        let start = min(max(0, quantizedWindowStart), availableFonts.count)
+        let visibleCount = max(1, Int(ceil(maximumHeight / Self.rowHeight)))
+        let start = min(max(0, resolvedQuantizedWindowStart), availableFonts.count)
         let span = visibleCount + Self.overscanRows * 2 + Self.quantizeStep
         let end = min(availableFonts.count, start + span)
         return start..<end
     }
 
     private func bindScrollController() {
-        let controller = scrollController
-        let startY = fontsStartY
-        let maxCap = maximumHeight
-        controller.onVerticalScrollChange = { offsetY, currentViewportHeight in
-            let effectiveViewport = currentViewportHeight > 0 ? currentViewportHeight : maxCap
+        let startY = MenuMetrics.padding + Self.rowHeight + resolvedDividerHeight
+        scrollController.onVerticalScrollChange = { offsetY, _ in
             let nextQuantized = Self.quantizedWindowStart(forOffsetY: offsetY, fontsStartY: startY)
-            if nextQuantized != quantizedWindowStart {
+            if nextQuantized != resolvedQuantizedWindowStart {
                 quantizedWindowStart = nextQuantized
             }
-            if abs(effectiveViewport - viewportHeight) > 0.5 {
-                viewportHeight = effectiveViewport
-            }
         }
-    }
-
-    private func rowVerticalRange(
-        for position: Int,
-        includeEdgePadding: Bool
-    ) -> (minY: CGFloat, maxY: CGFloat) {
-        Self.rowVerticalRange(
-            for: position,
-            availableFontCount: availableFonts.count,
-            dividerHeight: resolvedDividerHeight,
-            includeEdgePadding: includeEdgePadding
-        )
     }
 
     private static func rowVerticalRange(
@@ -1141,44 +1059,6 @@ struct SettingsSubtitleFontMenu: View {
             minY: rowMinY,
             maxY: (includeEdgePadding && position == availableFontCount) ? contentHeight : rowMaxY
         )
-    }
-
-    private func centerCheckedPositionIfNeeded() {
-        guard totalContentHeight > floor(maximumHeight),
-              let position = Self.checkedPosition(
-                  selectedFontName: selectedFontName,
-                  availableFonts: availableFonts,
-                  systemFontTitle: systemFontTitle
-              )
-        else {
-            return
-        }
-        let range = rowVerticalRange(for: position, includeEdgePadding: false)
-        scrollController.requestInitialCenteredVerticalRange(minY: range.minY, maxY: range.maxY)
-    }
-
-    private func revealHighlightedPosition() {
-        guard totalContentHeight > floor(maximumHeight),
-              let position = highlight.revealPosition
-        else {
-            return
-        }
-        let range = rowVerticalRange(for: position, includeEdgePadding: true)
-        if position <= 0 {
-            if quantizedWindowStart != 0 {
-                quantizedWindowStart = 0
-            }
-        } else {
-            let fontIndex = min(max(0, position - 1), max(0, availableFonts.count - 1))
-            let currentRange = visibleFontSliceRange()
-            if !currentRange.contains(fontIndex) {
-                quantizedWindowStart = max(
-                    0,
-                    (fontIndex / Self.quantizeStep) * Self.quantizeStep - Self.overscanRows
-                )
-            }
-        }
-        scrollController.revealVerticalRange(minY: range.minY, maxY: range.maxY)
     }
 
     static func checkedPosition(
@@ -1241,58 +1121,6 @@ struct SettingsSubtitleFontMenu: View {
             return 0
         }
         return quantizedWindowStart(forOffsetY: targetOffset, fontsStartY: startY)
-    }
-
-    private func syncHoverAfterScrollSettled(itemStackWidth: CGFloat) {
-        guard !layerContext.isCovered,
-              !PointerHoverSession.hasActiveNonMenuDragPress()
-        else {
-            return
-        }
-        switch scrollController.queryPointerInDocument() {
-        case .windowNotFocused:
-            break
-        case .outsideViewport:
-            highlight.syncHoverAfterScrollSettled(positionUnderPointer: nil)
-        case .inside(let docPoint):
-            let pos = Self.positionInDocument(
-                at: docPoint,
-                availableFontCount: availableFonts.count,
-                itemStackWidth: itemStackWidth,
-                dividerHeight: dividerHeight
-            )
-            highlight.syncHoverAfterScrollSettled(positionUnderPointer: pos)
-        }
-    }
-
-    static func positionInDocument(
-        at docPoint: CGPoint,
-        availableFontCount: Int,
-        itemStackWidth: CGFloat,
-        dividerHeight: CGFloat = defaultDividerHeight
-    ) -> Int? {
-        let minX = MenuMetrics.padding
-        let maxX = MenuMetrics.padding + itemStackWidth
-        guard docPoint.x >= minX, docPoint.x <= maxX else {
-            return nil
-        }
-        let systemMinY = MenuMetrics.padding
-        let systemMaxY = systemMinY + rowHeight
-        if docPoint.y >= systemMinY && docPoint.y < systemMaxY {
-            return 0
-        }
-        guard availableFontCount > 0 else {
-            return nil
-        }
-        let fontsStartY = systemMaxY + dividerHeight
-        guard docPoint.y >= fontsStartY else {
-            return nil
-        }
-        let fontIndex = Int(floor((docPoint.y - fontsStartY) / rowHeight))
-        guard fontIndex >= 0 && fontIndex < availableFontCount else {
-            return nil
-        }
-        return fontIndex + 1
     }
 
     @MainActor
@@ -1365,18 +1193,14 @@ struct SettingsSubtitleFontMenu: View {
         maximumHeight: CGFloat = MenuMetrics.maximumHeight
     ) -> CGSize {
         let resolvedDivider = availableFontCount > 0 ? dividerHeight : 0
-        let contentHeight = ceil(
-            rowHeight
-                + resolvedDivider
-                + CGFloat(availableFontCount) * rowHeight
+        let contentHeight = rowHeight
+            + resolvedDivider
+            + CGFloat(availableFontCount) * rowHeight
+        return MenuMetrics.panelSize(
+            itemStackWidth: itemStackWidth,
+            contentHeight: contentHeight,
+            maximumHeight: maximumHeight
         )
-        let unclippedHeight = contentHeight + MenuMetrics.padding * 2
-        let reservesStrip = unclippedHeight > floor(maximumHeight)
-        let width = ceil(itemStackWidth)
-            + MenuMetrics.padding * 2
-            + (reservesStrip ? MenuMetrics.scrollbarStrip : 0)
-        let height = max(0, min(unclippedHeight, floor(maximumHeight)))
-        return CGSize(width: width, height: height)
     }
 }
 

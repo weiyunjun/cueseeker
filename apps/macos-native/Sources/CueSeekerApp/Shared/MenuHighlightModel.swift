@@ -337,10 +337,6 @@ final class MenuHighlightModel: ObservableObject {
         syncHoveredPosition()
     }
 
-    func syncHoverAfterScrollSettled(positionUnderPointer: Int?) {
-        updatePointerHover(position: positionUnderPointer)
-    }
-
     private func clearInitialHoverCheckpoint() -> Bool {
         guard initialHoverCheckpoint != nil else {
             return false
