@@ -153,8 +153,7 @@ final class MenuGate {
                 ownedBy: client.owner
             )
         )
-        if isFirstMenu {
-            let targetWindow = client.window() ?? CueSeekerWindow.activeKeyWindow
+        if isFirstMenu, let targetWindow = client.window() {
             applyBarrier(to: targetWindow)
         }
         if client.kind.clearsTextSelection {
@@ -186,7 +185,7 @@ final class MenuGate {
     /// and ignores movement while a menu owns input. The keyboard is nobody's:
     /// the focus is cancelled, and `CueSeekerMainWindow` refuses to hand it
     /// back while a menu is open, so a field cannot take it again on its own.
-    private func applyBarrier(to window: NSWindow?) {
+    func applyBarrier(to window: NSWindow?) {
         AppPointerShape.reset(in: window)
         window?.makeFirstResponder(nil)
     }
@@ -396,7 +395,9 @@ struct MenuGateClientView: NSViewRepresentable {
     }
 
     final class ClientView: NSView {
+        private weak var gate: MenuGate?
         private var session: MenuGate.Session?
+        private var didApplyBarrier = false
         private var isDismissed = false
         private(set) var menuFrame = CGRect.zero
         private var submenuFrame: CGRect?
@@ -415,8 +416,9 @@ struct MenuGateClientView: NSViewRepresentable {
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            if let window, session != nil {
-                window.makeFirstResponder(nil)
+            if let window, session != nil, !didApplyBarrier {
+                gate?.applyBarrier(to: window)
+                didApplyBarrier = true
             }
         }
 
@@ -424,6 +426,7 @@ struct MenuGateClientView: NSViewRepresentable {
             gate: MenuGate?,
             representable: MenuGateClientView
         ) {
+            self.gate = gate
             if isDismissed, menuFrame != representable.menuFrame {
                 isDismissed = false
             }
@@ -476,11 +479,13 @@ struct MenuGateClientView: NSViewRepresentable {
                     }
                 )
             )
+            didApplyBarrier = session != nil && window != nil
         }
 
         func closeSession() {
             session?.close()
             session = nil
+            didApplyBarrier = false
         }
     }
 }

@@ -191,7 +191,7 @@ func settingsStoreKeepsTheSRTSubtitleStyleAcrossLaunches() {
 
 @MainActor
 @Test
-func settingsLanguageMenuMatchesPopupWidthAndMapsLocalRowPositions() {
+func settingsLanguageMenuMatchesPopupWidthAndHeight() {
     #expect(
         SettingsLanguageMenu.panelSize.width
             == WorkbenchControlMetrics.redesignSettingsPopupWidth
@@ -200,19 +200,6 @@ func settingsLanguageMenuMatchesPopupWidthAndMapsLocalRowPositions() {
         SettingsLanguageMenu.panelSize.height
             == CGFloat(AppLanguage.allCases.count) * WorkbenchControlMetrics.redesignMenuItemHeight
                 + MenuMetrics.padding * 2
-    )
-    #expect(SettingsLanguageMenu.position(atLocalPoint: CGPoint(x: 20, y: 2)) == nil)
-    for index in AppLanguage.allCases.indices {
-        let midY = MenuMetrics.padding
-            + (CGFloat(index) + 0.5) * WorkbenchControlMetrics.redesignMenuItemHeight
-        #expect(
-            SettingsLanguageMenu.position(atLocalPoint: CGPoint(x: 20, y: midY)) == index
-        )
-    }
-    #expect(
-        SettingsLanguageMenu.position(
-            atLocalPoint: CGPoint(x: 20, y: SettingsLanguageMenu.panelSize.height - 1)
-        ) == nil
     )
 }
 

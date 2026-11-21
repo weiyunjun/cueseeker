@@ -105,13 +105,11 @@ final class FileDetailDialogSession: ObservableObject, Identifiable {
     }
 }
 
-private final class FileDetailDialogLayoutMetrics {
-    var triggerFrame: CGRect = .zero
-    var dialogSize: CGSize = .zero
-}
-
 struct WorkbenchFileDetailDialog: View {
-    private static let menuCoordinateSpaceName = "fileDetailPairedMenuSpace"
+    private struct FileDetailMenuItem: Identifiable, Equatable {
+        let id = UUID()
+    }
+
     private static let scrollContentTopAntiClipPadding: CGFloat = 2
 
     @ObservedObject var session: FileDetailDialogSession
@@ -119,20 +117,15 @@ struct WorkbenchFileDetailDialog: View {
     let onClose: () -> Void
 
     @Environment(\.workbenchDialogAvailableSize) private var availableSize
-    @Environment(\.interfaceLayers) private var interfaceLayers
     @Environment(\.workbenchDialogID) private var dialogID
     @Environment(\.workbenchAccessibility) private var workbenchAccessibility
     @State private var languageRevision = 0
-    @State private var isMenuOpen = false
-    @State private var triggerFrame: CGRect = .zero
-    @State private var dialogSize: CGSize = .zero
-    @State private var layoutMetrics = FileDetailDialogLayoutMetrics()
-    @State private var menuPanelHeight: CGFloat = 0
-    @StateObject private var menuHighlight = MenuHighlightModel()
+    @State private var activePairedMenu: FileDetailMenuItem?
+    @State private var switcherAnchor = MenuAnchorHandle()
     @State private var scrollController = WorkbenchScrollViewController()
 
-    private var resolvedMenuGate: MenuGate? {
-        menuGate ?? interfaceLayers?.menuGate
+    private var isMenuOpen: Bool {
+        activePairedMenu != nil
     }
 
     var body: some View {
@@ -169,24 +162,7 @@ struct WorkbenchFileDetailDialog: View {
                             toggleMenu()
                         }
                     )
-                    .background(
-                        GeometryReader { triggerProxy in
-                            Color.clear
-                                .onAppear {
-                                    let frame = triggerProxy.frame(in: .named(Self.menuCoordinateSpaceName))
-                                    layoutMetrics.triggerFrame = frame
-                                    if isMenuOpen, triggerFrame != frame {
-                                        triggerFrame = frame
-                                    }
-                                }
-                                .onChange(of: triggerProxy.frame(in: .named(Self.menuCoordinateSpaceName))) { newFrame in
-                                    layoutMetrics.triggerFrame = newFrame
-                                    if isMenuOpen, triggerFrame != newFrame {
-                                        triggerFrame = newFrame
-                                    }
-                                }
-                        }
-                    )
+                    .background(MenuAnchorProbe(handle: switcherAnchor))
                     .accessibilityIdentifier("file-detail-paired-switcher-trigger")
                 }
                 .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
@@ -217,92 +193,81 @@ struct WorkbenchFileDetailDialog: View {
         }
         .onDisappear {
             workbenchAccessibility?.onToggleFileDetailPairedMenu = nil
-        }
-        .background(
-            GeometryReader { dialogProxy in
-                Color.clear
-                    .onAppear {
-                        let size = dialogProxy.size
-                        layoutMetrics.dialogSize = size
-                        if isMenuOpen, dialogSize != size {
-                            dialogSize = size
-                        }
-                    }
-                    .onChange(of: dialogProxy.size) { newSize in
-                        layoutMetrics.dialogSize = newSize
-                        if isMenuOpen, dialogSize != newSize {
-                            dialogSize = newSize
-                        }
-                    }
-            }
-        )
-        .coordinateSpace(name: Self.menuCoordinateSpaceName)
-        .overlay(alignment: .topLeading) {
-            if isMenuOpen {
-                let menuOriginX = triggerFrame.width > 0
-                    ? triggerFrame.minX
-                    : WorkbenchControlMetrics.redesignDialogInset
-                let menuOriginY = triggerFrame.height > 0
-                    ? (triggerFrame.maxY + WorkbenchControlMetrics.redesignSpacing1)
-                    : 116
-                let menuWidth = triggerFrame.width > 0
-                    ? triggerFrame.width
-                    : (WorkbenchControlMetrics.redesignDialogWidthXLarge - 2 * WorkbenchControlMetrics.redesignDialogInset)
-                let availableBelow = dialogSize.height > menuOriginY
-                    ? max(120, dialogSize.height - menuOriginY - WorkbenchControlMetrics.redesignSpacing4)
-                    : MenuMetrics.maximumHeight
-                let maxMenuHeight = min(MenuMetrics.maximumHeight, availableBelow)
-                let menuFrame = CGRect(
-                    x: menuOriginX,
-                    y: menuOriginY,
-                    width: menuWidth,
-                    height: max(
-                        menuPanelHeight,
-                        WorkbenchControlMetrics.redesignMenuItemHeight + 2 * MenuMetrics.padding
-                    )
-                )
-
-                ZStack(alignment: .topLeading) {
-                    MenuGateClientView(
-                        gate: resolvedMenuGate,
-                        owner: .dialog,
-                        kind: .excerptDestinationMenu,
-                        menuFrame: menuFrame,
-                        anchorFrame: triggerFrame,
-                        handleKey: { keyCode, _ in
-                            handleMenuKey(keyCode: keyCode)
-                        },
-                        dismiss: { _ in
-                            dismissMenu()
-                        }
-                    )
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .allowsHitTesting(false)
-
-                    FileDetailPairedSwitcherMenuPopover(
-                        items: session.pairedItems,
-                        width: menuWidth,
-                        maximumHeight: maxMenuHeight,
-                        highlight: menuHighlight,
-                        onHeightChange: { height in
-                            menuPanelHeight = height
-                        },
-                        onSelect: { index in
-                            selectPairedItem(at: index)
-                        }
-                    )
-                    .offset(x: menuOriginX, y: menuOriginY)
-                }
-                .zIndex(1000)
-            }
+            activePairedMenu = nil
         }
         .workbenchDialogWidth(WorkbenchControlMetrics.redesignDialogWidthXLarge)
         .background(WorkbenchRedesignColors.bgDialog)
         .workbenchDialogCloseButton(
             closesOnEscape: !isMenuOpen,
             onClose: {
-                dismissMenu()
+                activePairedMenu = nil
                 onClose()
+            }
+        )
+        .workbenchPopover(
+            item: $activePairedMenu,
+            menuGate: menuGate,
+            configuration: { _ in
+                WorkbenchPopoverConfiguration(
+                    anchor: switcherAnchor,
+                    kind: .excerptDestinationMenu,
+                    gap: WorkbenchControlMetrics.redesignSpacing1,
+                    boundary: .belowAnchor(bottomInset: WorkbenchControlMetrics.redesignSpacing4),
+                    shrinksToFit: true,
+                    fallbackContainerSize: CGSize(
+                        width: min(WorkbenchControlMetrics.redesignDialogWidthXLarge, availableSize.width),
+                        height: max(0, availableSize.height - WorkbenchControlMetrics.redesignDialogTopPadding)
+                    ),
+                    fallbackAnchorFrame: CGRect(
+                        x: WorkbenchControlMetrics.redesignDialogInset,
+                        y: 64,
+                        width: max(
+                            1,
+                            min(WorkbenchControlMetrics.redesignDialogWidthXLarge, availableSize.width)
+                                - 2 * WorkbenchControlMetrics.redesignDialogInset
+                        ),
+                        height: 64
+                    ),
+                    selectablePositions: Array(session.pairedItems.indices),
+                    telemetry: (menuID: "file_detail_paired_switcher_menu", trigger: "dropdown_button"),
+                    handleKey: { keyCode, isRepeat, highlight, dismiss in
+                        highlight.handleStandardMenuKey(
+                            keyCode: keyCode,
+                            onActivate: {
+                                guard !isRepeat,
+                                      let highlighted = highlight.activeTriggerPosition
+                                else {
+                                    return
+                                }
+                                dismiss()
+                                selectPairedItem(at: highlighted)
+                            },
+                            onDismiss: {
+                                if !isRepeat {
+                                    dismiss()
+                                }
+                            }
+                        )
+                    }
+                )
+            },
+            content: { _, layout, highlight, dismiss in
+                FileDetailPairedSwitcherMenuPopover(
+                    items: session.pairedItems,
+                    width: layout.anchorWidth > 0
+                        ? layout.anchorWidth
+                        : max(
+                            1,
+                            min(WorkbenchControlMetrics.redesignDialogWidthXLarge, availableSize.width)
+                                - 2 * WorkbenchControlMetrics.redesignDialogInset
+                        ),
+                    maximumHeight: layout.maximumHeight,
+                    highlight: highlight,
+                    onSelect: { index in
+                        dismiss()
+                        selectPairedItem(at: index)
+                    }
+                )
             }
         )
         .onReceive(NotificationCenter.default.publisher(for: .cueSeekerAppLanguageChanged)) { _ in
@@ -311,43 +276,19 @@ struct WorkbenchFileDetailDialog: View {
         .onChange(of: session.selectedIndex) { _ in
             scrollController.scrollToTop()
         }
-        .onDisappear {
-            dismissMenu()
-        }
     }
 
-    func toggleMenu() {
+    private func toggleMenu() {
         if isMenuOpen {
-            dismissMenu()
+            activePairedMenu = nil
         } else {
-            let startedAt = ProcessInfo.processInfo.systemUptime
-            if triggerFrame != layoutMetrics.triggerFrame {
-                triggerFrame = layoutMetrics.triggerFrame
-            }
-            if dialogSize != layoutMetrics.dialogSize {
-                dialogSize = layoutMetrics.dialogSize
-            }
             workbenchAccessibility?.clearMainFocus(keepTextInputFocus: false)
-            menuHighlight.open(selectablePositions: Array(session.pairedItems.indices))
-            DebugInteractionLatencyProbe.markMenuTriggerContext(
-                menuID: "file_detail_paired_switcher_menu",
-                trigger: "dropdown_button",
-                startedAt: startedAt,
-                measureMs: 0
-            )
-            isMenuOpen = true
+            activePairedMenu = FileDetailMenuItem()
         }
     }
 
-    func dismissMenu() {
-        guard isMenuOpen else { return }
-        isMenuOpen = false
-        menuHighlight.close()
-    }
-
-    func selectPairedItem(at index: Int) {
+    private func selectPairedItem(at index: Int) {
         let startedAt = ProcessInfo.processInfo.systemUptime
-        dismissMenu()
         session.selectItem(at: index)
         scrollController.scrollToTop()
         DebugInteractionLatencyProbe.recordDialogInternalTransition(
@@ -355,20 +296,6 @@ struct WorkbenchFileDetailDialog: View {
             action: "switch_paired_item",
             startedAt: startedAt,
             itemCount: session.pairedItems.count
-        )
-    }
-
-    @discardableResult
-    func handleMenuKey(keyCode: UInt16) -> Bool {
-        guard isMenuOpen else { return false }
-        return menuHighlight.handleStandardMenuKey(
-            keyCode: keyCode,
-            onActivate: {
-                if let highlighted = menuHighlight.activeTriggerPosition {
-                    selectPairedItem(at: highlighted)
-                }
-            },
-            onDismiss: { dismissMenu() }
         )
     }
 
@@ -725,7 +652,6 @@ struct FileDetailPairedSwitcherMenuPopover: View {
     let width: CGFloat
     let maximumHeight: CGFloat
     @ObservedObject var highlight: MenuHighlightModel
-    var onHeightChange: ((CGFloat) -> Void)? = nil
     let onSelect: (Int) -> Void
 
     @State private var contentHeight: CGFloat = 0
@@ -777,17 +703,6 @@ struct FileDetailPairedSwitcherMenuPopover: View {
                 }
             }
             .frame(width: width)
-            .background(
-                GeometryReader { panelGeo in
-                    Color.clear
-                        .onAppear {
-                            onHeightChange?(panelGeo.size.height)
-                        }
-                        .onChange(of: panelGeo.size.height) { newHeight in
-                            onHeightChange?(newHeight)
-                        }
-                }
-            )
             .background(
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .fill(WorkbenchRedesignColors.bgPopover)

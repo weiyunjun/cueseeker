@@ -11,8 +11,19 @@ import SwiftUI
 /// `docs/human/requirements/20261024-UI-Subtitle Font Menu Redesign And
 /// Performance Optimization.md`.
 struct SettingsSubtitleCategory: View {
-    private static let coordinateSpaceName = "SettingsSubtitleCategorySpace"
-    private static let fontTriggerAnchorID = "fontTrigger"
+    private enum SubtitlePopoverItem: Identifiable, Equatable {
+        case font
+        case color(ColorFieldID)
+
+        var id: String {
+            switch self {
+            case .font:
+                "font"
+            case .color(let fieldID):
+                "color:\(fieldID.rawValue)"
+            }
+        }
+    }
 
     enum ColorFieldID: String, Hashable, CaseIterable {
         case textColor
@@ -37,24 +48,17 @@ struct SettingsSubtitleCategory: View {
     // Observed so the copy below is re-read when the language changes.
     @EnvironmentObject private var localization: AppLocalizationStore
     @EnvironmentObject private var settingsStore: SettingsStore
-    @Environment(\.interfaceLayers) private var interfaceLayers
-    @Environment(\.interfaceLayerContext) private var layerContext
     @Environment(\.workbenchAccessibility) private var workbenchAccessibility
 
-    @State private var activeFontMenu: SettingsSubtitleFontMenuState?
-    @StateObject private var fontHighlight = MenuHighlightModel()
-    @State private var fontScrollController = WorkbenchScrollViewController()
+    @State private var activePopover: SubtitlePopoverItem?
     @State private var fontTriggerAnchor = MenuAnchorHandle()
     @State private var colorTriggerAnchors: [ColorFieldID: MenuAnchorHandle] = Dictionary(
         uniqueKeysWithValues: ColorFieldID.allCases.map { ($0, MenuAnchorHandle()) }
     )
-    @State private var viewportGeometry = SettingsSubtitleViewportGeometry()
-    @State private var activeColorMenu: SettingsSubtitleColorPopoverState?
-    @State private var anchorFrames: [String: CGRect] = [:]
     @State private var availableFonts: [SettingsSubtitleFontOption] = []
 
     private var isFontMenuOpen: Bool {
-        activeFontMenu != nil
+        activePopover == .font
     }
 
     var body: some View {
@@ -73,10 +77,6 @@ struct SettingsSubtitleCategory: View {
                             toggleFontMenu()
                         }
                         .background(MenuAnchorProbe(handle: fontTriggerAnchor))
-                        .workbenchDropdownAnchor(
-                            id: Self.fontTriggerAnchorID,
-                            in: Self.coordinateSpaceName
-                        )
                     }
                     row(L("settings.subtitle.size")) {
                         numberField(
@@ -254,111 +254,52 @@ struct SettingsSubtitleCategory: View {
             }
             .onChange(of: settingsStore.activeSubtitleColorPopover) { newPopover in
                 if let newPopover {
-                    if activeColorMenu?.fieldID != newPopover {
+                    if activePopover != .color(newPopover) {
                         openColorPopover(for: newPopover)
                     }
-                } else {
+                } else if case .color = activePopover {
                     closeColorPopover()
                 }
             }
         }
-        .coordinateSpace(name: Self.coordinateSpaceName)
-        .background(SettingsSubtitleViewportProbe(geometry: viewportGeometry))
-        .onPreferenceChange(WorkbenchDropdownAnchorPreferenceKey.self) { anchors in
-            for (key, rect) in anchors where rect != .zero {
-                anchorFrames[key] = rect
-            }
-        }
-        .overlay(alignment: .topLeading) {
-            ZStack(alignment: .topLeading) {
-                if let activeFontMenu {
-                    let menuFrame = activeFontMenu.menuFrame
-
-                    MenuGateClientView(
-                        gate: interfaceLayers?.menuGate,
-                        owner: layerContext.layer,
-                        kind: .excerptDestinationMenu,
-                        menuFrame: menuFrame,
-                        anchorFrame: activeFontMenu.anchorFrame,
-                        notePointer: { point in
-                            handleFontMenuPointerMove(
-                                at: point,
-                                menuState: activeFontMenu
-                            )
-                        },
-                        handleKey: { keyCode, isRepeat in
-                            handleFontMenuKey(
-                                keyCode,
-                                isRepeat: isRepeat,
-                                systemFontTitle: systemFontTitle
-                            )
-                        },
-                        dismiss: { _ in
-                            closeFontMenu()
+        .workbenchPopover(
+            item: $activePopover,
+            configuration: { item in
+                popoverConfiguration(for: item, systemFontTitle: systemFontTitle)
+            },
+            content: { item, layout, highlight, dismiss in
+                switch item {
+                case .font:
+                    let metrics = SettingsSubtitleFontMenu.measureMetrics(
+                        systemFontTitle: systemFontTitle,
+                        availableFonts: availableFonts
+                    )
+                    SettingsSubtitleFontMenu(
+                        systemFontTitle: systemFontTitle,
+                        availableFonts: availableFonts,
+                        selectedFontName: style.fontName,
+                        maximumHeight: layout.maximumHeight,
+                        itemStackWidth: metrics.itemStackWidth,
+                        dividerHeight: metrics.dividerHeight,
+                        highlight: highlight,
+                        onSelect: { option in
+                            dismiss()
+                            selectFontOption(option)
                         }
                     )
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .allowsHitTesting(false)
-
-                    SettingsSubtitleFontMenuSurfaceHost(
-                        menu: SettingsSubtitleFontMenu(
-                            systemFontTitle: systemFontTitle,
-                            availableFonts: availableFonts,
-                            selectedFontName: style.fontName,
-                            maximumHeight: activeFontMenu.maximumHeight,
-                            itemStackWidth: activeFontMenu.itemStackWidth,
-                            dividerHeight: activeFontMenu.dividerHeight,
-                            highlight: fontHighlight,
-                            scrollController: fontScrollController,
-                            onSelect: { option in
-                                selectFontOption(option)
-                            }
-                        )
+                case .color(let fieldID):
+                    SettingsSubtitleColorPresetsPopover(
+                        color: colorBinding(for: fieldID),
+                        accessibilityLabel: colorAccessibilityLabel(for: fieldID),
+                        fieldID: fieldID,
+                        onSelectPreset: { presetHex in
+                            applyPresetColor(presetHex, for: fieldID)
+                        },
+                        onClosePopover: dismiss
                     )
-                    .frame(width: menuFrame.width, height: menuFrame.height)
-                    .offset(x: menuFrame.minX, y: menuFrame.minY)
-                    .zIndex(1000)
-                }
-
-                if let activeColorMenu {
-                    let menuFrame = activeColorMenu.menuFrame
-                    let fieldID = activeColorMenu.fieldID
-
-                    MenuGateClientView(
-                        gate: interfaceLayers?.menuGate,
-                        owner: layerContext.layer,
-                        kind: .colorPicker,
-                        menuFrame: menuFrame,
-                        anchorFrame: activeColorMenu.anchorFrame,
-                        dismiss: { _ in
-                            closeColorPopover()
-                        }
-                    )
-                    .id(activeColorMenu.id)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .allowsHitTesting(false)
-
-                    SettingsSubtitleColorPopoverSurfaceHost(
-                        popover: SettingsSubtitleColorPresetsPopover(
-                            color: colorBinding(for: fieldID),
-                            accessibilityLabel: colorAccessibilityLabel(for: fieldID),
-                            fieldID: fieldID,
-                            onSelectPreset: { presetHex in
-                                applyPresetColor(presetHex, for: fieldID)
-                            },
-                            onClosePopover: {
-                                closeColorPopover()
-                            }
-                        ),
-                        workbenchAccessibility: workbenchAccessibility
-                    )
-                    .id(activeColorMenu.id)
-                    .frame(width: menuFrame.width, height: menuFrame.height)
-                    .offset(x: menuFrame.minX, y: menuFrame.minY)
-                    .zIndex(1000)
                 }
             }
-        }
+        )
         .onAppear {
             if availableFonts.isEmpty {
                 availableFonts = Self.loadSystemFonts()
@@ -370,14 +311,14 @@ struct SettingsSubtitleCategory: View {
                 toggleColorPopover(for: id)
             }
             if let coordPopover = settingsStore.activeSubtitleColorPopover,
-               activeColorMenu?.fieldID != coordPopover
+               activePopover != .color(coordPopover)
             {
                 openColorPopover(for: coordPopover)
             }
         }
         .onChange(of: style.borderType) { _ in
-            if activeColorMenu?.fieldID == .outlineColor
-                || activeColorMenu?.fieldID == .backgroundColor
+            if activePopover == .color(.outlineColor)
+                || activePopover == .color(.backgroundColor)
             {
                 closeColorPopover()
             }
@@ -387,6 +328,102 @@ struct SettingsSubtitleCategory: View {
             workbenchAccessibility?.onToggleSettingsSubtitleColorPopover = nil
             workbenchAccessibility?.onSelectSettingsSubtitleColorPreset = nil
             closeAllPopovers()
+        }
+    }
+
+    private func popoverConfiguration(
+        for item: SubtitlePopoverItem,
+        systemFontTitle: String
+    ) -> WorkbenchPopoverConfiguration {
+        let fallbackContainer = CGSize(
+            width: WorkbenchControlMetrics.redesignSettingsWindowWidth
+                - WorkbenchControlMetrics.redesignSettingsSidebarWidth,
+            height: WorkbenchControlMetrics.redesignSettingsWindowHeight
+                - WorkbenchControlMetrics.redesignSettingsTitlebarHeight
+        )
+        switch item {
+        case .font:
+            let fonts = availableFonts
+            let metrics = SettingsSubtitleFontMenu.measureMetrics(
+                systemFontTitle: systemFontTitle,
+                availableFonts: fonts
+            )
+            return WorkbenchPopoverConfiguration(
+                anchor: fontTriggerAnchor,
+                kind: .excerptDestinationMenu,
+                gap: WorkbenchControlMetrics.redesignSpacing1,
+                shrinksToFit: true,
+                prefersTrailingAlignment: true,
+                fallbackContainerSize: fallbackContainer,
+                fallbackAnchorFrame: CGRect(
+                    x: 0,
+                    y: 0,
+                    width: WorkbenchControlMetrics.redesignSettingsPopupWidth,
+                    height: WorkbenchControlMetrics.redesignFieldHeight
+                ),
+                selectablePositions: Array(0...fonts.count),
+                initiallySuppressed: true,
+                telemetry: (menuID: "settings_subtitle_font_menu", trigger: "dropdown_button"),
+                measureSize: { maxHeight, _ in
+                    SettingsSubtitleFontMenu.panelSize(
+                        availableFontCount: fonts.count,
+                        itemStackWidth: metrics.itemStackWidth,
+                        dividerHeight: metrics.dividerHeight,
+                        maximumHeight: maxHeight
+                    )
+                },
+                handleKey: { keyCode, isRepeat, highlight, dismiss in
+                    highlight.handleStandardMenuKey(
+                        keyCode: keyCode,
+                        onActivate: {
+                            guard !isRepeat,
+                                  let position = highlight.activeTriggerPosition,
+                                  let option = Self.option(
+                                      at: position,
+                                      availableFonts: fonts,
+                                      systemFontTitle: systemFontTitle
+                                  )
+                            else {
+                                return
+                            }
+                            dismiss()
+                            selectFontOption(option)
+                        },
+                        onDismiss: {
+                            if !isRepeat {
+                                dismiss()
+                            }
+                        }
+                    )
+                }
+            )
+
+        case .color(let fieldID):
+            return WorkbenchPopoverConfiguration(
+                anchor: colorTriggerAnchor(for: fieldID),
+                kind: .colorPicker,
+                gap: WorkbenchControlMetrics.redesignSpacing1,
+                edgeInset: WorkbenchControlMetrics.redesignSpacing2,
+                shrinksToFit: false,
+                prefersTrailingAlignment: true,
+                fallbackContainerSize: fallbackContainer,
+                fallbackAnchorFrame: CGRect(
+                    x: 0,
+                    y: 0,
+                    width: WorkbenchControlMetrics.redesignSettingsColorTriggerWidth,
+                    height: WorkbenchControlMetrics.redesignFieldHeight
+                ),
+                telemetry: (
+                    menuID: "settings_subtitle_color_popover_\(fieldID.rawValue)",
+                    trigger: "color_swatch"
+                ),
+                measureSize: { _, _ in
+                    SettingsSubtitleColorPresetsPopover.panelSize
+                },
+                onDismiss: {
+                    cleanupColorPopoverState()
+                }
+            )
         }
     }
 
@@ -408,164 +445,54 @@ struct SettingsSubtitleCategory: View {
     }
 
     private func toggleColorPopover(for id: ColorFieldID) {
-        if activeColorMenu?.fieldID == id {
+        if activePopover == .color(id) {
             closeColorPopover()
         } else {
             openColorPopover(for: id)
         }
     }
 
-    private var currentVisibleContainerRect: CGRect {
-        viewportGeometry.visibleContainerRect(
-            fallbackSize: CGSize(
-                width: WorkbenchControlMetrics.redesignSettingsWindowWidth
-                    - WorkbenchControlMetrics.redesignSettingsSidebarWidth,
-                height: WorkbenchControlMetrics.redesignSettingsWindowHeight
-                    - WorkbenchControlMetrics.redesignSettingsTitlebarHeight
-            )
-        )
-    }
-
     private func openColorPopover(for id: ColorFieldID) {
-        let startedAt = ProcessInfo.processInfo.systemUptime
         _ = workbenchAccessibility?.clearSettingsFocus(keepTextInputFocus: false)
-        closeFontMenu()
-        let anchorFrame = viewportGeometry.anchorFrame(for: colorTriggerAnchor(for: id))
-            ?? anchorFrames[id.rawValue]
-            ?? CGRect(
-                x: 0,
-                y: 0,
-                width: WorkbenchControlMetrics.redesignSettingsColorTriggerWidth,
-                height: WorkbenchControlMetrics.redesignFieldHeight
-            )
-        let openingFrame = MenuPlacement.openingFrame(
-            anchor: anchorFrame,
-            menuSize: SettingsSubtitleColorPresetsPopover.panelSize,
-            in: currentVisibleContainerRect,
-            gap: WorkbenchControlMetrics.redesignSpacing1,
-            edgeInset: WorkbenchControlMetrics.redesignSpacing2,
-            shrinksToFit: false,
-            prefersTrailingAlignment: true
-        )
-        activeColorMenu = SettingsSubtitleColorPopoverState(
-            fieldID: id,
-            anchorFrame: anchorFrame,
-            menuFrame: openingFrame
-        )
+        if case .color(let oldID) = activePopover, oldID != id {
+            workbenchAccessibility?.unfocusAllTextInputs(in: .settings)
+            workbenchAccessibility?.onSelectSettingsSubtitleColorPreset = nil
+        }
+        activePopover = .color(id)
         if settingsStore.activeSubtitleColorPopover != id {
             settingsStore.activeSubtitleColorPopover = id
         }
-        DebugInteractionLatencyProbe.recordPopoverOpen(
-            menuID: "settings_subtitle_color_popover_\(id.rawValue)",
-            owner: "settingsWindow",
-            trigger: "color_swatch",
-            startedAt: startedAt
-        )
     }
 
-    private func closeColorPopover() {
-        guard activeColorMenu != nil || settingsStore.activeSubtitleColorPopover != nil else {
-            return
-        }
+    private func cleanupColorPopoverState() {
         workbenchAccessibility?.unfocusAllTextInputs(in: .settings)
         workbenchAccessibility?.onSelectSettingsSubtitleColorPreset = nil
         if workbenchAccessibility?.focusedSettingsTarget?.colorWellID != nil {
             _ = workbenchAccessibility?.clearSettingsFocus(keepTextInputFocus: false)
         }
-        activeColorMenu = nil
         if settingsStore.activeSubtitleColorPopover != nil {
             settingsStore.activeSubtitleColorPopover = nil
         }
     }
 
+    private func closeColorPopover() {
+        cleanupColorPopoverState()
+        if case .color = activePopover {
+            activePopover = nil
+        }
+    }
+
     private func toggleFontMenu() {
         if isFontMenuOpen {
-            closeFontMenu()
+            activePopover = nil
         } else {
-            openFontMenu()
+            _ = workbenchAccessibility?.clearSettingsFocus(keepTextInputFocus: false)
+            cleanupColorPopoverState()
+            if availableFonts.isEmpty {
+                availableFonts = Self.loadSystemFonts()
+            }
+            activePopover = .font
         }
-    }
-
-    private func openFontMenu() {
-        let startedAt = ProcessInfo.processInfo.systemUptime
-        _ = workbenchAccessibility?.clearSettingsFocus(keepTextInputFocus: false)
-        closeColorPopover()
-        let measureStartedAt = ProcessInfo.processInfo.systemUptime
-        if availableFonts.isEmpty {
-            availableFonts = Self.loadSystemFonts()
-        }
-        let systemFontTitle = L("settings.subtitle.system_font")
-        let metrics = SettingsSubtitleFontMenu.measureMetrics(
-            systemFontTitle: systemFontTitle,
-            availableFonts: availableFonts
-        )
-        let measureMs = max(0, (ProcessInfo.processInfo.systemUptime - measureStartedAt) * 1_000)
-        DebugInteractionLatencyProbe.markMenuTriggerContext(
-            menuID: "settings_subtitle_font_menu",
-            trigger: "dropdown_button",
-            startedAt: startedAt,
-            measureMs: measureMs
-        )
-        let anchorFrame = viewportGeometry.anchorFrame(for: fontTriggerAnchor)
-            ?? anchorFrames[Self.fontTriggerAnchorID]
-            ?? CGRect(
-                x: 0,
-                y: 0,
-                width: WorkbenchControlMetrics.redesignSettingsPopupWidth,
-                height: WorkbenchControlMetrics.redesignFieldHeight
-            )
-        let container = currentVisibleContainerRect
-        let naturalSize = SettingsSubtitleFontMenu.panelSize(
-            availableFontCount: availableFonts.count,
-            itemStackWidth: metrics.itemStackWidth,
-            dividerHeight: metrics.dividerHeight,
-            maximumHeight: MenuMetrics.maximumHeight
-        )
-        let place = { (menuSize: CGSize) -> CGRect in
-            let anchorForPlacement = CGRect(
-                x: anchorFrame.maxX - menuSize.width,
-                y: anchorFrame.minY,
-                width: menuSize.width,
-                height: anchorFrame.height
-            )
-            return MenuPlacement.openingFrame(
-                anchor: anchorForPlacement,
-                menuSize: menuSize,
-                in: container,
-                gap: WorkbenchControlMetrics.redesignSpacing1,
-                shrinksToFit: true
-            )
-        }
-        var maximumHeight = MenuMetrics.maximumHeight
-        var menuSize = naturalSize
-        var openingFrame = place(naturalSize)
-        if openingFrame.height < naturalSize.height {
-            maximumHeight = openingFrame.height
-            menuSize = SettingsSubtitleFontMenu.panelSize(
-                availableFontCount: availableFonts.count,
-                itemStackWidth: metrics.itemStackWidth,
-                dividerHeight: metrics.dividerHeight,
-                maximumHeight: maximumHeight
-            )
-            openingFrame = place(menuSize)
-        }
-        fontHighlight.open(
-            selectablePositions: Array(0...availableFonts.count),
-            initiallySuppressed: true
-        )
-        activeFontMenu = SettingsSubtitleFontMenuState(
-            anchorFrame: anchorFrame,
-            menuFrame: openingFrame,
-            maximumHeight: maximumHeight,
-            itemStackWidth: metrics.itemStackWidth,
-            dividerHeight: metrics.dividerHeight
-        )
-    }
-
-    private func closeFontMenu() {
-        guard activeFontMenu != nil else { return }
-        activeFontMenu = nil
-        fontHighlight.close()
     }
 
     private func selectFontOption(_ option: SettingsSubtitleFontOption) {
@@ -574,64 +501,12 @@ struct SettingsSubtitleCategory: View {
             item: option.title
         ) {
             settingsStore.srtSubtitleStyle.fontName = Self.resolvedFontName(for: option)
-            closeFontMenu()
         }
-    }
-
-    private func handleFontMenuPointerMove(
-        at point: CGPoint,
-        menuState: SettingsSubtitleFontMenuState
-    ) {
-        guard menuState.menuFrame.contains(point) else {
-            fontHighlight.updatePointerHover(position: nil)
-            return
-        }
-        let localPoint = CGPoint(
-            x: point.x - menuState.menuFrame.minX,
-            y: point.y - menuState.menuFrame.minY
-        )
-        let position = SettingsSubtitleFontMenu.position(
-            atLocalPoint: localPoint,
-            menuSize: menuState.menuFrame.size,
-            scrollOffsetY: fontScrollController.currentOffsetY,
-            availableFontCount: availableFonts.count,
-            itemStackWidth: menuState.itemStackWidth,
-            dividerHeight: menuState.dividerHeight
-        )
-        fontHighlight.updatePointerHover(position: position)
-    }
-
-    private func handleFontMenuKey(
-        _ keyCode: UInt16,
-        isRepeat: Bool,
-        systemFontTitle: String
-    ) -> Bool {
-        fontHighlight.handleStandardMenuKey(
-            keyCode: keyCode,
-            onActivate: {
-                guard !isRepeat,
-                      let position = fontHighlight.activeTriggerPosition,
-                      let option = Self.option(
-                          at: position,
-                          availableFonts: availableFonts,
-                          systemFontTitle: systemFontTitle
-                      )
-                else {
-                    return
-                }
-                selectFontOption(option)
-            },
-            onDismiss: {
-                if !isRepeat {
-                    closeFontMenu()
-                }
-            }
-        )
     }
 
     private func closeAllPopovers() {
-        closeFontMenu()
-        closeColorPopover()
+        cleanupColorPopoverState()
+        activePopover = nil
     }
 
     /// A row, with the line above it unless it opens its card.
@@ -702,13 +577,12 @@ struct SettingsSubtitleCategory: View {
         SettingsSubtitleColorTrigger(
             color: settingsStore.srtSubtitleStyle[keyPath: keyPath],
             accessibilityLabel: label,
-            isOpen: activeColorMenu?.fieldID == id,
+            isOpen: activePopover == .color(id),
             isFocused: isFocused
         ) {
             toggleColorPopover(for: id)
         }
         .background(MenuAnchorProbe(handle: colorTriggerAnchor(for: id)))
-        .workbenchDropdownAnchor(id: id.rawValue, in: Self.coordinateSpaceName)
     }
 
     private func colorBinding(for id: ColorFieldID) -> Binding<SRTSubtitleStyle.Color> {
@@ -852,114 +726,6 @@ struct SettingsSubtitleCategory: View {
             return nil
         }
         return availableFonts[fontIndex]
-    }
-}
-
-private struct SettingsSubtitleFontMenuState: Identifiable {
-    let id = UUID()
-    let anchorFrame: CGRect
-    let menuFrame: CGRect
-    let maximumHeight: CGFloat
-    let itemStackWidth: CGFloat
-    let dividerHeight: CGFloat
-}
-
-private struct SettingsSubtitleColorPopoverState: Identifiable {
-    let id = UUID()
-    let fieldID: SettingsSubtitleCategory.ColorFieldID
-    let anchorFrame: CGRect
-    let menuFrame: CGRect
-}
-
-@MainActor
-final class SettingsSubtitleViewportGeometry {
-    weak var probe: SettingsSubtitleViewportProbe.ProbeView?
-
-    func anchorFrame(for handle: MenuAnchorHandle) -> CGRect? {
-        guard let probe, let windowFrame = handle.windowFrame, probe.window != nil else {
-            return nil
-        }
-        return probe.convert(windowFrame, from: nil)
-    }
-
-    func visibleContainerRect(fallbackSize: CGSize) -> CGRect {
-        guard let probe else {
-            return CGRect(origin: .zero, size: fallbackSize)
-        }
-        if let scrollView = probe.enclosingScrollView {
-            let clipView = scrollView.contentView
-            let converted = probe.convert(clipView.bounds, from: clipView)
-            if !converted.isEmpty {
-                return converted
-            }
-        }
-        if let contentView = probe.window?.contentView {
-            let converted = probe.convert(contentView.bounds, from: contentView)
-            if !converted.isEmpty {
-                return converted
-            }
-        }
-        let visible = probe.visibleRect
-        if !visible.isEmpty {
-            return visible
-        }
-        if !probe.bounds.isEmpty {
-            return probe.bounds
-        }
-        return CGRect(origin: .zero, size: fallbackSize)
-    }
-}
-
-struct SettingsSubtitleViewportProbe: NSViewRepresentable {
-    let geometry: SettingsSubtitleViewportGeometry
-
-    func makeNSView(context _: Context) -> ProbeView {
-        let view = ProbeView()
-        geometry.probe = view
-        return view
-    }
-
-    func updateNSView(_ nsView: ProbeView, context _: Context) {
-        geometry.probe = nsView
-    }
-
-    final class ProbeView: NSView {
-        override var isFlipped: Bool {
-            true
-        }
-
-        override func hitTest(_ point: NSPoint) -> NSView? {
-            nil
-        }
-    }
-}
-
-private struct SettingsSubtitleFontMenuSurfaceHost: NSViewRepresentable {
-    let menu: SettingsSubtitleFontMenu
-
-    func makeNSView(context _: Context) -> MenuHostingView {
-        MenuHostingView(rootView: AnyView(menu))
-    }
-
-    func updateNSView(_ nsView: MenuHostingView, context _: Context) {
-        nsView.rootView = AnyView(menu)
-    }
-}
-
-private struct SettingsSubtitleColorPopoverSurfaceHost: NSViewRepresentable {
-    let popover: SettingsSubtitleColorPresetsPopover
-    let workbenchAccessibility: WorkbenchAccessibilityCoordinator?
-
-    func makeNSView(context _: Context) -> MenuHostingView {
-        MenuHostingView(rootView: AnyView(
-            popover.environment(\.workbenchAccessibility, workbenchAccessibility)
-        ))
-    }
-
-    func updateNSView(_ nsView: MenuHostingView, context _: Context) {
-        nsView.rootView = AnyView(
-            popover.environment(\.workbenchAccessibility, workbenchAccessibility)
-        )
     }
 }
 
@@ -1162,16 +928,12 @@ struct SettingsSubtitleFontMenu: View {
     var itemStackWidth: CGFloat? = nil
     var dividerHeight: CGFloat = Self.defaultDividerHeight
     @ObservedObject var highlight: MenuHighlightModel
-    var scrollController: WorkbenchScrollViewController? = nil
     let onSelect: (SettingsSubtitleFontOption) -> Void
 
-    @State private var fallbackScrollController = WorkbenchScrollViewController()
+    @Environment(\.interfaceLayerContext) private var layerContext
+    @State private var scrollController = WorkbenchScrollViewController()
     @State private var quantizedWindowStart: Int = 0
     @State private var viewportHeight: CGFloat = MenuMetrics.maximumHeight
-
-    private var activeScrollController: WorkbenchScrollViewController {
-        scrollController ?? fallbackScrollController
-    }
 
     private var resolvedDividerHeight: CGFloat {
         availableFonts.isEmpty ? 0 : dividerHeight
@@ -1211,7 +973,7 @@ struct SettingsSubtitleFontMenu: View {
             WorkbenchScrollView(
                 scrollbarInset: MenuMetrics.scrollbarOuterGap,
                 ignoresLayerFreeze: true,
-                controller: activeScrollController
+                controller: scrollController
             ) {
                 MenuItemStack(
                     padding: MenuMetrics.padding,
@@ -1330,7 +1092,7 @@ struct SettingsSubtitleFontMenu: View {
     }
 
     private func bindScrollController() {
-        let controller = activeScrollController
+        let controller = scrollController
         let startY = fontsStartY
         let maxCap = maximumHeight
         controller.onVerticalScrollChange = { offsetY, currentViewportHeight in
@@ -1377,14 +1139,16 @@ struct SettingsSubtitleFontMenu: View {
                 )
             }
         }
-        activeScrollController.revealVerticalRange(minY: minY, maxY: maxY)
+        scrollController.revealVerticalRange(minY: minY, maxY: maxY)
     }
 
     private func syncHoverAfterScrollSettled(itemStackWidth: CGFloat) {
-        guard !PointerHoverSession.hasActiveNonMenuDragPress() else {
+        guard !layerContext.isCovered,
+              !PointerHoverSession.hasActiveNonMenuDragPress()
+        else {
             return
         }
-        switch activeScrollController.queryPointerInDocument() {
+        switch scrollController.queryPointerInDocument() {
         case .windowNotFocused:
             break
         case .outsideViewport:
@@ -1398,33 +1162,6 @@ struct SettingsSubtitleFontMenu: View {
             )
             highlight.syncHoverAfterScrollSettled(positionUnderPointer: pos)
         }
-    }
-
-    static func position(
-        atLocalPoint localPoint: CGPoint,
-        menuSize: CGSize,
-        scrollOffsetY: CGFloat,
-        availableFontCount: Int,
-        itemStackWidth: CGFloat,
-        dividerHeight: CGFloat = defaultDividerHeight
-    ) -> Int? {
-        guard localPoint.x >= 0,
-              localPoint.x <= menuSize.width,
-              localPoint.y >= 0,
-              localPoint.y <= menuSize.height
-        else {
-            return nil
-        }
-        let docPoint = CGPoint(
-            x: localPoint.x,
-            y: localPoint.y + scrollOffsetY
-        )
-        return positionInDocument(
-            at: docPoint,
-            availableFontCount: availableFontCount,
-            itemStackWidth: itemStackWidth,
-            dividerHeight: dividerHeight
-        )
     }
 
     static func positionInDocument(

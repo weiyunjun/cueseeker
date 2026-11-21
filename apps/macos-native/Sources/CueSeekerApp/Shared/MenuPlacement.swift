@@ -106,6 +106,26 @@ enum MenuPlacement {
         )
     }
 
+    /// Constrains placement strictly below `anchor` with `gap` above and
+    /// `bottomInset` above the container's bottom edge, so wide header
+    /// switchers shrink and scroll below the trigger instead of flipping or
+    /// sliding up over the trigger or dialog header.
+    static func belowAnchorContainer(
+        in container: CGRect,
+        anchor: CGRect,
+        gap: CGFloat,
+        bottomInset: CGFloat = 0
+    ) -> CGRect {
+        let minY = anchor.maxY + gap
+        let maxY = max(minY, container.maxY - bottomInset)
+        return CGRect(
+            x: container.minX,
+            y: minY,
+            width: container.width,
+            height: maxY - minY
+        )
+    }
+
     /// The offset to carry: add it to the anchor's origin to keep the menu in
     /// the place `openingFrame` chose, whatever the anchor does afterwards.
     static func offset(from anchor: CGRect, to menuFrame: CGRect) -> CGSize {

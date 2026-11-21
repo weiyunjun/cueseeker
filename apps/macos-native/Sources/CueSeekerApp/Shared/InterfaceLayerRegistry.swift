@@ -444,13 +444,12 @@ extension View {
 ///
 /// The SwiftUI environment stops at a hosting boundary, so content given to
 /// its own hosting view reads a nil registry and a default layer context that
-/// is never frozen — its hover gates go silently blind. Every non-menu host
-/// wraps its root view here, and content added to a hosted surface later
-/// inherits the freeze without anyone remembering to wire it.
-///
-/// Menu surfaces are the deliberate exception and must not be bridged: a menu
-/// belongs to the layer it freezes, so bridging would freeze the menu's own
-/// rows and scrollbar together with the page below it.
+/// is never frozen — its hover gates go silently blind. Non-menu surfaces wrap
+/// their root view with `bridgedRootView`, while separately hosted menu
+/// surfaces (offscreen measurement or AppKit-hosted menus) use
+/// `bridgedMenuRootView` so `ignoresLayerFreeze` rows and scrollbars track
+/// `isCovered(owner)` accurately without inheriting the frozen state of `owner`
+/// itself.
 @MainActor
 enum InterfaceLayerHosting {
     static func bridgedRootView(
@@ -464,6 +463,25 @@ enum InterfaceLayerHosting {
                 .environment(\.interfaceLayers, layers)
                 .environment(\.interfaceLayerContext, context)
                 .environment(\.workbenchAccessibility, workbenchAccessibility)
+        )
+    }
+
+    static func bridgedMenuRootView<Content: View>(
+        _ view: Content,
+        layers: InterfaceLayerRegistry?,
+        owner: InterfaceLayer,
+        workbenchAccessibility: WorkbenchAccessibilityCoordinator? = nil
+    ) -> AnyView {
+        let context = InterfaceLayerContext(
+            layer: owner,
+            coveredLayers: layers?.coveredLayers ?? [],
+            frozenLayers: layers?.frozenLayers ?? []
+        )
+        return bridgedRootView(
+            AnyView(view),
+            layers: layers,
+            context: context,
+            workbenchAccessibility: workbenchAccessibility
         )
     }
 }

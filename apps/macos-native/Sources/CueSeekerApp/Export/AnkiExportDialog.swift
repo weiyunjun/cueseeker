@@ -187,12 +187,11 @@ final class AnkiExportSession: ObservableObject, Identifiable {
     }
 }
 
-private struct AnkiAddMenuState: Identifiable {
-    let id = UUID()
+private struct AnkiAddMenuItem: Identifiable, Equatable {
     let side: AnkiExportSide
-    let anchorFrame: CGRect
-    let menuFrame: CGRect
     let items: [AnkiCardItem]
+
+    var id: AnkiExportSide { side }
 }
 
 private struct AnkiRowDragState: Equatable {
@@ -206,7 +205,6 @@ private struct AnkiRowDragState: Equatable {
 /// goes. Between the title and the buttons it scrolls when the window is too
 /// short for it.
 struct AnkiExportDialog: View {
-    private static let menuCoordinateSpaceName = "AnkiExportDialog.menuCoordinateSpace"
     private static let rowStepHeight: CGFloat =
         WorkbenchControlMetrics.redesignFilterChipHeight + WorkbenchControlMetrics.redesignSpacing2
 
@@ -224,10 +222,9 @@ struct AnkiExportDialog: View {
     @Environment(\.workbenchDialogID) private var dialogID
     @Environment(\.workbenchAccessibility) private var workbenchAccessibility
 
-    @State private var activeMenu: AnkiAddMenuState?
-    @State private var frontAddButtonFrame: CGRect = .zero
-    @State private var backAddButtonFrame: CGRect = .zero
-    @StateObject private var menuHighlight = MenuHighlightModel()
+    @State private var activeMenu: AnkiAddMenuItem?
+    @State private var frontAddAnchor = MenuAnchorHandle()
+    @State private var backAddAnchor = MenuAnchorHandle()
     @State private var dragState: AnkiRowDragState?
     @State private var dragTranslationY: CGFloat = 0
     @State private var languageRevision = 0
@@ -294,62 +291,75 @@ struct AnkiExportDialog: View {
         }
         .padding(.top, WorkbenchControlMetrics.redesignDialogTopPadding)
         .padding(.bottom, WorkbenchControlMetrics.redesignDialogInset)
-        .coordinateSpace(name: Self.menuCoordinateSpaceName)
         .onAppear {
             workbenchAccessibility?.onTriggerAnkiAddFront = {
-                handleAddButtonTap(for: .front, anchorFrame: frontAddButtonFrame)
+                handleAddButtonTap(for: .front)
             }
             workbenchAccessibility?.onTriggerAnkiAddBack = {
-                handleAddButtonTap(for: .back, anchorFrame: backAddButtonFrame)
+                handleAddButtonTap(for: .back)
             }
         }
         .onDisappear {
             workbenchAccessibility?.onTriggerAnkiAddFront = nil
             workbenchAccessibility?.onTriggerAnkiAddBack = nil
             workbenchAccessibility?.unregisterTextInput(.dialog(.ankiLocation))
-        }
-        .overlay(alignment: .topLeading) {
-            if let activeMenu {
-                let menuFrame = activeMenu.menuFrame
-                ZStack(alignment: .topLeading) {
-                    MenuGateClientView(
-                        gate: menuGate,
-                        owner: .dialog,
-                        kind: .cardMenu,
-                        menuFrame: menuFrame,
-                        anchorFrame: activeMenu.anchorFrame,
-                        handleKey: { keyCode, _ in
-                            menuHighlight.handleStandardMenuKey(
-                                keyCode: keyCode,
-                                onActivate: { _ = activateHighlightedItem(in: activeMenu) },
-                                onDismiss: { dismissMenu() }
-                            )
-                        },
-                        dismiss: { _ in
-                            dismissMenu()
-                        }
-                    )
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .allowsHitTesting(false)
-
-                    AnkiCardItemMenuPopover(
-                        items: activeMenu.items,
-                        highlight: menuHighlight,
-                        onSelect: { item in
-                            selectMenuItem(item, for: activeMenu.side)
-                        }
-                    )
-                    .offset(x: menuFrame.minX, y: menuFrame.minY)
-                }
-                .zIndex(1000)
-            }
+            activeMenu = nil
         }
         .workbenchDialogWidth(WorkbenchControlMetrics.redesignDialogWidthLarge)
         .background(WorkbenchRedesignColors.bgDialog)
         .workbenchDialogCloseButton(onClose: {
-            dismissMenu()
+            activeMenu = nil
             onClose()
         })
+        .workbenchPopover(
+            item: $activeMenu,
+            menuGate: menuGate,
+            configuration: { menuItem in
+                WorkbenchPopoverConfiguration(
+                    anchor: addAnchor(for: menuItem.side),
+                    kind: .excerptDestinationMenu,
+                    gap: WorkbenchControlMetrics.redesignSpacing1,
+                    edgeInset: WorkbenchControlMetrics.redesignSpacing2,
+                    shrinksToFit: true,
+                    selectablePositions: Array(menuItem.items.indices),
+                    telemetry: (
+                        menuID: "anki_add_field_menu_\(menuItem.side.rawValue)",
+                        trigger: "add_button"
+                    ),
+                    handleKey: { keyCode, isRepeat, highlight, dismiss in
+                        highlight.handleStandardMenuKey(
+                            keyCode: keyCode,
+                            onActivate: {
+                                guard !isRepeat,
+                                      let position = highlight.activeTriggerPosition,
+                                      menuItem.items.indices.contains(position)
+                                else {
+                                    return
+                                }
+                                let item = menuItem.items[position]
+                                dismiss()
+                                session.addItem(item, to: menuItem.side)
+                            },
+                            onDismiss: {
+                                if !isRepeat {
+                                    dismiss()
+                                }
+                            }
+                        )
+                    }
+                )
+            },
+            content: { menuItem, _, highlight, dismiss in
+                AnkiCardItemMenuPopover(
+                    items: menuItem.items,
+                    highlight: highlight,
+                    onSelect: { item in
+                        dismiss()
+                        session.addItem(item, to: menuItem.side)
+                    }
+                )
+            }
+        )
         .onChange(of: session.fileName) { _ in
             if session.hasAttemptedValidation {
                 session.validate()
@@ -370,9 +380,6 @@ struct AnkiExportDialog: View {
             if focused {
                 isFileNameFocused = false
             }
-        }
-        .onDisappear {
-            dismissMenu()
         }
         .onReceive(NotificationCenter.default.publisher(for: .cueSeekerAppLanguageChanged)) { _ in
             languageRevision &+= 1
@@ -405,48 +412,27 @@ struct AnkiExportDialog: View {
                 )
                 .padding(.leading, WorkbenchControlMetrics.redesignSpacing2)
 
-                GeometryReader { buttonProxy in
-                    WorkbenchIconButton(
-                        icon: .plus,
-                        isOpen: activeMenu?.side == side,
-                        isFocused: isAddFocused,
-                        iconSize: WorkbenchControlMetrics.redesignAnkiExportAddIconSize,
-                        boxSize: WorkbenchControlMetrics.redesignAnkiExportAddButtonSize,
-                        action: {
-                            let frame = buttonProxy.frame(in: .named(Self.menuCoordinateSpaceName))
-                            handleAddButtonTap(for: side, anchorFrame: frame)
-                        }
-                    )
-                    .background(WorkbenchAccessibilityScrollRevealProbe(isActive: isAddFocused))
-                    .onAppear {
-                        let frame = buttonProxy.frame(in: .named(Self.menuCoordinateSpaceName))
-                        if side == .front {
-                            frontAddButtonFrame = frame
-                        } else {
-                            backAddButtonFrame = frame
-                        }
+                WorkbenchIconButton(
+                    icon: .plus,
+                    isOpen: activeMenu?.side == side,
+                    isFocused: isAddFocused,
+                    iconSize: WorkbenchControlMetrics.redesignAnkiExportAddIconSize,
+                    boxSize: WorkbenchControlMetrics.redesignAnkiExportAddButtonSize,
+                    action: {
+                        handleAddButtonTap(for: side)
                     }
-                    .onChange(of: buttonProxy.frame(in: .named(Self.menuCoordinateSpaceName))) { frame in
-                        if side == .front {
-                            frontAddButtonFrame = frame
-                        } else {
-                            backAddButtonFrame = frame
-                        }
-                    }
-                    .disabled(remaining.isEmpty)
-                    .workbenchTooltip(
-                        scenarioID: "anki_export.card.add_item",
-                        isActive: activeMenu?.side != side,
-                        label: remaining.isEmpty
-                            ? L("tooltip.disabled.anki_export.all_items_added")
-                            : L("tooltip.anki_export.add_item")
-                    )
-                    .accessibilityIdentifier("anki-export-add-\(side.rawValue)")
-                }
-                .frame(
-                    width: WorkbenchControlMetrics.redesignAnkiExportAddButtonSize,
-                    height: WorkbenchControlMetrics.redesignAnkiExportAddButtonSize
                 )
+                .background(MenuAnchorProbe(handle: addAnchor(for: side)))
+                .background(WorkbenchAccessibilityScrollRevealProbe(isActive: isAddFocused))
+                .disabled(remaining.isEmpty)
+                .workbenchTooltip(
+                    scenarioID: "anki_export.card.add_item",
+                    isActive: activeMenu?.side != side,
+                    label: remaining.isEmpty
+                        ? L("tooltip.disabled.anki_export.all_items_added")
+                        : L("tooltip.anki_export.add_item")
+                )
+                .accessibilityIdentifier("anki-export-add-\(side.rawValue)")
 
                 Spacer(minLength: 0)
             }
@@ -476,7 +462,7 @@ struct AnkiExportDialog: View {
                                 item: item,
                                 isRemoveFocused: isRemoveFocused,
                                 onRemove: {
-                                    dismissMenu()
+                                    activeMenu = nil
                                     session.removeItem(item, from: side)
                                 }
                             )
@@ -555,7 +541,7 @@ struct AnkiExportDialog: View {
         )
         .onChanged { value in
             if activeMenu != nil {
-                dismissMenu()
+                activeMenu = nil
             }
             guard itemCount > 1 else { return }
 
@@ -598,21 +584,31 @@ struct AnkiExportDialog: View {
         }
     }
 
-    private func handleAddButtonTap(for side: AnkiExportSide, anchorFrame: CGRect) {
+    private func addAnchor(for side: AnkiExportSide) -> MenuAnchorHandle {
+        switch side {
+        case .front:
+            frontAddAnchor
+        case .back:
+            backAddAnchor
+        }
+    }
+
+    private func handleAddButtonTap(for side: AnkiExportSide) {
         clearInputFocus()
         let remaining = session.remainingItems(for: side)
         guard !remaining.isEmpty else { return }
 
         if remaining.count == 1 {
-            dismissMenu()
+            activeMenu = nil
             session.addItem(remaining[0], to: side)
             return
         }
 
         if activeMenu?.side == side {
-            dismissMenu()
+            activeMenu = nil
         } else {
-            openMenu(for: side, anchorFrame: anchorFrame, items: remaining)
+            workbenchAccessibility?.clearMainFocus(keepTextInputFocus: false)
+            activeMenu = AnkiAddMenuItem(side: side, items: remaining)
         }
     }
 
@@ -620,71 +616,8 @@ struct AnkiExportDialog: View {
         isFileNameFocused = false
         isLocationFocused = false
         isLocationFieldFocused = false
-        CueSeekerWindow.activeKeyWindow?.makeFirstResponder(nil)
-    }
-
-    private func openMenu(
-        for side: AnkiExportSide,
-        anchorFrame: CGRect,
-        items: [AnkiCardItem]
-    ) {
-        let startedAt = ProcessInfo.processInfo.systemUptime
-        workbenchAccessibility?.clearMainFocus(keepTextInputFocus: false)
-        let measureStartedAt = ProcessInfo.processInfo.systemUptime
-        let naturalSize = measuredMenuSize(for: items)
-        let measureMs = max(0, (ProcessInfo.processInfo.systemUptime - measureStartedAt) * 1_000)
-        DebugInteractionLatencyProbe.markMenuTriggerContext(
-            menuID: "anki_add_field_menu_\(side.rawValue)",
-            trigger: "add_button",
-            startedAt: startedAt,
-            measureMs: measureMs
-        )
-        let menuFrame = CGRect(
-            x: anchorFrame.minX,
-            y: anchorFrame.maxY + WorkbenchControlMetrics.redesignSpacing1,
-            width: naturalSize.width,
-            height: naturalSize.height
-        )
-        activeMenu = AnkiAddMenuState(
-            side: side,
-            anchorFrame: anchorFrame,
-            menuFrame: menuFrame,
-            items: items
-        )
-        menuHighlight.open(selectablePositions: Array(items.indices))
-    }
-
-    private func dismissMenu() {
-        activeMenu = nil
-        menuHighlight.close()
-    }
-
-    private func selectMenuItem(_ item: AnkiCardItem, for side: AnkiExportSide) {
-        dismissMenu()
-        session.addItem(item, to: side)
-    }
-
-    private func activateHighlightedItem(in menu: AnkiAddMenuState) -> Bool {
-        guard let position = menuHighlight.activeTriggerPosition,
-              menu.items.indices.contains(position)
-        else {
-            return false
-        }
-        let item = menu.items[position]
-        selectMenuItem(item, for: menu.side)
-        return true
-    }
-
-    private func measuredMenuSize(for items: [AnkiCardItem]) -> CGSize {
-        let host = NSHostingView(
-            rootView: AnkiCardItemMenuPopover(
-                items: items,
-                highlight: menuHighlight,
-                onSelect: { _ in }
-            )
-        )
-        host.layoutSubtreeIfNeeded()
-        return host.fittingSize
+        let targetWindow = frontAddAnchor.window ?? backAddAnchor.window ?? CueSeekerWindow.activeKeyWindow
+        targetWindow?.makeFirstResponder(nil)
     }
 
     private func locationRow(accessibility: WorkbenchAccessibilityCoordinator?) -> some View {
@@ -738,7 +671,7 @@ struct AnkiExportDialog: View {
                         icon: .folder,
                         isFocused: isChooseFolderFocused,
                         action: {
-                            dismissMenu()
+                            activeMenu = nil
                             onChooseFolder()
                         }
                     )
@@ -764,7 +697,7 @@ struct AnkiExportDialog: View {
                 title: L("common.cancel"),
                 isFocused: accessibility?.isDialogFocused(.ankiCancel, dialogID: dialogID) == true,
                 action: {
-                    dismissMenu()
+                    activeMenu = nil
                     onClose()
                 }
             )
@@ -774,7 +707,7 @@ struct AnkiExportDialog: View {
                 title: L("anki_export.export"),
                 isFocused: accessibility?.isDialogFocused(.ankiExport, dialogID: dialogID) == true,
                 action: {
-                    dismissMenu()
+                    activeMenu = nil
                     onExport()
                 }
             )

@@ -35,6 +35,52 @@ final class MenuAnchorHandle {
         view?.bounds
     }
 
+    var window: NSWindow? {
+        view?.window
+    }
+
+    var enclosingClipView: NSClipView? {
+        view?.enclosingScrollView?.contentView
+    }
+
+    func attach(_ probeView: NSView) {
+        if probeView.window != nil || view?.window == nil {
+            view = probeView
+        }
+    }
+
+    func detach(_ probeView: NSView) {
+        if view === probeView {
+            view = nil
+        }
+    }
+
+    /// The visible bounds of the enclosing scroll viewport (when mounted inside
+    /// an `NSScrollView`), falling back to this handle's own bounds or the
+    /// window content area, expressed in this handle's top-left-down space.
+    func visibleContainerRect(fallbackSize: CGSize? = nil) -> CGRect? {
+        guard let view else {
+            return fallbackSize.map { CGRect(origin: .zero, size: $0) }
+        }
+        if let scrollView = view.enclosingScrollView {
+            let clipView = scrollView.contentView
+            let converted = view.convert(clipView.bounds, from: clipView)
+            if !converted.isEmpty {
+                return converted
+            }
+        }
+        if !view.bounds.isEmpty {
+            return view.bounds
+        }
+        if let contentView = view.window?.contentView {
+            let converted = view.convert(contentView.bounds, from: contentView)
+            if !converted.isEmpty {
+                return converted
+            }
+        }
+        return fallbackSize.map { CGRect(origin: .zero, size: $0) }
+    }
+
     /// The window's content area in this handle's own top-left-down space, or
     /// nil while it is off screen. A menu hung off a control whose own surface
     /// is not mounted as a handle places itself against this instead.

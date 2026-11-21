@@ -263,4 +263,66 @@ struct MenuPlacementTests {
         #expect(flippedAboveFrame.minY >= container.minY + inset)
         #expect(flippedAboveFrame.maxY <= container.maxY - inset)
     }
+
+    @Test
+    func belowAnchorContainerLocksBelowTriggerAndShrinksAboveBottomInset() {
+        let dialogContainer = CGRect(x: 0, y: 0, width: 640, height: 520)
+        let anchor = CGRect(x: 32, y: 76, width: 320, height: 32)
+        let menuGap: CGFloat = 4
+        let bottomInset: CGFloat = 16
+
+        let clippedContainer = MenuPlacement.belowAnchorContainer(
+            in: dialogContainer,
+            anchor: anchor,
+            gap: menuGap,
+            bottomInset: bottomInset
+        )
+        #expect(clippedContainer.minY == anchor.maxY + menuGap)
+        #expect(clippedContainer.maxY == dialogContainer.maxY - bottomInset)
+
+        let tallFrame = MenuPlacement.openingFrame(
+            anchor: anchor,
+            menuSize: CGSize(width: 320, height: 220),
+            in: clippedContainer,
+            gap: menuGap,
+            edgeInset: 0,
+            shrinksToFit: true
+        )
+        #expect(tallFrame.minY == anchor.maxY + menuGap)
+        #expect(tallFrame.height == 220)
+
+        let shrunkFrame = MenuPlacement.openingFrame(
+            anchor: anchor,
+            menuSize: CGSize(width: 320, height: 480),
+            in: clippedContainer,
+            gap: menuGap,
+            edgeInset: 0,
+            shrinksToFit: true
+        )
+        let expectedMaxHeight = dialogContainer.maxY - bottomInset - (anchor.maxY + menuGap)
+        #expect(shrunkFrame.minY == anchor.maxY + menuGap)
+        #expect(shrunkFrame.height == expectedMaxHeight)
+        #expect(shrunkFrame.maxY == dialogContainer.maxY - bottomInset)
+
+        let ultraShortContainer = CGRect(x: 0, y: 0, width: 640, height: 118)
+        let clampedContainer = MenuPlacement.belowAnchorContainer(
+            in: ultraShortContainer,
+            anchor: anchor,
+            gap: menuGap,
+            bottomInset: bottomInset
+        )
+        #expect(clampedContainer.minY == anchor.maxY + menuGap)
+        #expect(clampedContainer.height == 0)
+
+        let clampedFrame = MenuPlacement.openingFrame(
+            anchor: anchor,
+            menuSize: CGSize(width: 320, height: 220),
+            in: clampedContainer,
+            gap: menuGap,
+            edgeInset: 0,
+            shrinksToFit: true
+        )
+        #expect(clampedFrame.minY == anchor.maxY + menuGap)
+        #expect(clampedFrame.height == 0)
+    }
 }
