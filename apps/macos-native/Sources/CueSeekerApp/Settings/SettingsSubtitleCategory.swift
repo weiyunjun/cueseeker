@@ -335,12 +335,6 @@ struct SettingsSubtitleCategory: View {
         for item: SubtitlePopoverItem,
         systemFontTitle: String
     ) -> WorkbenchPopoverConfiguration {
-        let fallbackContainer = CGSize(
-            width: WorkbenchControlMetrics.redesignSettingsWindowWidth
-                - WorkbenchControlMetrics.redesignSettingsSidebarWidth,
-            height: WorkbenchControlMetrics.redesignSettingsWindowHeight
-                - WorkbenchControlMetrics.redesignSettingsTitlebarHeight
-        )
         switch item {
         case .font:
             let fonts = availableFonts
@@ -354,13 +348,6 @@ struct SettingsSubtitleCategory: View {
                 gap: WorkbenchControlMetrics.redesignSpacing1,
                 shrinksToFit: true,
                 prefersTrailingAlignment: true,
-                fallbackContainerSize: fallbackContainer,
-                fallbackAnchorFrame: CGRect(
-                    x: 0,
-                    y: 0,
-                    width: WorkbenchControlMetrics.redesignSettingsPopupWidth,
-                    height: WorkbenchControlMetrics.redesignFieldHeight
-                ),
                 selectablePositions: Array(0...fonts.count),
                 initiallySuppressed: true,
                 telemetry: (menuID: "settings_subtitle_font_menu", trigger: "dropdown_button"),
@@ -372,29 +359,15 @@ struct SettingsSubtitleCategory: View {
                         maximumHeight: maxHeight
                     )
                 },
-                handleKey: { keyCode, isRepeat, highlight, dismiss in
-                    highlight.handleStandardMenuKey(
-                        keyCode: keyCode,
-                        onActivate: {
-                            guard !isRepeat,
-                                  let position = highlight.activeTriggerPosition,
-                                  let option = Self.option(
-                                      at: position,
-                                      availableFonts: fonts,
-                                      systemFontTitle: systemFontTitle
-                                  )
-                            else {
-                                return
-                            }
-                            dismiss()
-                            selectFontOption(option)
-                        },
-                        onDismiss: {
-                            if !isRepeat {
-                                dismiss()
-                            }
-                        }
-                    )
+                onActivate: { position in
+                    guard let option = Self.option(
+                        at: position,
+                        availableFonts: fonts,
+                        systemFontTitle: systemFontTitle
+                    ) else {
+                        return
+                    }
+                    selectFontOption(option)
                 }
             )
 
@@ -406,13 +379,6 @@ struct SettingsSubtitleCategory: View {
                 edgeInset: WorkbenchControlMetrics.redesignSpacing2,
                 shrinksToFit: false,
                 prefersTrailingAlignment: true,
-                fallbackContainerSize: fallbackContainer,
-                fallbackAnchorFrame: CGRect(
-                    x: 0,
-                    y: 0,
-                    width: WorkbenchControlMetrics.redesignSettingsColorTriggerWidth,
-                    height: WorkbenchControlMetrics.redesignFieldHeight
-                ),
                 telemetry: (
                     menuID: "settings_subtitle_color_popover_\(fieldID.rawValue)",
                     trigger: "color_swatch"

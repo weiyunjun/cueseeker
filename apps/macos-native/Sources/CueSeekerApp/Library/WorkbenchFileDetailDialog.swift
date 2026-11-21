@@ -106,10 +106,6 @@ final class FileDetailDialogSession: ObservableObject, Identifiable {
 }
 
 struct WorkbenchFileDetailDialog: View {
-    private struct FileDetailMenuItem: Identifiable, Equatable {
-        let id = UUID()
-    }
-
     private static let scrollContentTopAntiClipPadding: CGFloat = 2
 
     @ObservedObject var session: FileDetailDialogSession
@@ -120,13 +116,9 @@ struct WorkbenchFileDetailDialog: View {
     @Environment(\.workbenchDialogID) private var dialogID
     @Environment(\.workbenchAccessibility) private var workbenchAccessibility
     @State private var languageRevision = 0
-    @State private var activePairedMenu: FileDetailMenuItem?
+    @State private var isMenuOpen = false
     @State private var switcherAnchor = MenuAnchorHandle()
     @State private var scrollController = WorkbenchScrollViewController()
-
-    private var isMenuOpen: Bool {
-        activePairedMenu != nil
-    }
 
     var body: some View {
         let _ = languageRevision
@@ -193,65 +185,35 @@ struct WorkbenchFileDetailDialog: View {
         }
         .onDisappear {
             workbenchAccessibility?.onToggleFileDetailPairedMenu = nil
-            activePairedMenu = nil
+            isMenuOpen = false
         }
         .workbenchDialogWidth(WorkbenchControlMetrics.redesignDialogWidthXLarge)
         .background(WorkbenchRedesignColors.bgDialog)
         .workbenchDialogCloseButton(
             closesOnEscape: !isMenuOpen,
             onClose: {
-                activePairedMenu = nil
+                isMenuOpen = false
                 onClose()
             }
         )
         .workbenchPopover(
-            item: $activePairedMenu,
+            isPresented: $isMenuOpen,
             menuGate: menuGate,
-            configuration: { _ in
+            configuration: {
                 WorkbenchPopoverConfiguration(
                     anchor: switcherAnchor,
                     kind: .excerptDestinationMenu,
                     gap: WorkbenchControlMetrics.redesignSpacing1,
                     boundary: .belowAnchor(bottomInset: WorkbenchControlMetrics.redesignSpacing4),
                     shrinksToFit: true,
-                    fallbackContainerSize: CGSize(
-                        width: min(WorkbenchControlMetrics.redesignDialogWidthXLarge, availableSize.width),
-                        height: max(0, availableSize.height - WorkbenchControlMetrics.redesignDialogTopPadding)
-                    ),
-                    fallbackAnchorFrame: CGRect(
-                        x: WorkbenchControlMetrics.redesignDialogInset,
-                        y: 64,
-                        width: max(
-                            1,
-                            min(WorkbenchControlMetrics.redesignDialogWidthXLarge, availableSize.width)
-                                - 2 * WorkbenchControlMetrics.redesignDialogInset
-                        ),
-                        height: 64
-                    ),
                     selectablePositions: Array(session.pairedItems.indices),
                     telemetry: (menuID: "file_detail_paired_switcher_menu", trigger: "dropdown_button"),
-                    handleKey: { keyCode, isRepeat, highlight, dismiss in
-                        highlight.handleStandardMenuKey(
-                            keyCode: keyCode,
-                            onActivate: {
-                                guard !isRepeat,
-                                      let highlighted = highlight.activeTriggerPosition
-                                else {
-                                    return
-                                }
-                                dismiss()
-                                selectPairedItem(at: highlighted)
-                            },
-                            onDismiss: {
-                                if !isRepeat {
-                                    dismiss()
-                                }
-                            }
-                        )
+                    onActivate: { position in
+                        selectPairedItem(at: position)
                     }
                 )
             },
-            content: { _, layout, highlight, dismiss in
+            content: { layout, highlight, dismiss in
                 FileDetailPairedSwitcherMenuPopover(
                     items: session.pairedItems,
                     width: layout.anchorWidth > 0
@@ -280,10 +242,10 @@ struct WorkbenchFileDetailDialog: View {
 
     private func toggleMenu() {
         if isMenuOpen {
-            activePairedMenu = nil
+            isMenuOpen = false
         } else {
             workbenchAccessibility?.clearMainFocus(keepTextInputFocus: false)
-            activePairedMenu = FileDetailMenuItem()
+            isMenuOpen = true
         }
     }
 

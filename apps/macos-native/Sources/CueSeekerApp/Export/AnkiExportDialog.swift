@@ -326,26 +326,11 @@ struct AnkiExportDialog: View {
                         menuID: "anki_add_field_menu_\(menuItem.side.rawValue)",
                         trigger: "add_button"
                     ),
-                    handleKey: { keyCode, isRepeat, highlight, dismiss in
-                        highlight.handleStandardMenuKey(
-                            keyCode: keyCode,
-                            onActivate: {
-                                guard !isRepeat,
-                                      let position = highlight.activeTriggerPosition,
-                                      menuItem.items.indices.contains(position)
-                                else {
-                                    return
-                                }
-                                let item = menuItem.items[position]
-                                dismiss()
-                                session.addItem(item, to: menuItem.side)
-                            },
-                            onDismiss: {
-                                if !isRepeat {
-                                    dismiss()
-                                }
-                            }
-                        )
+                    onActivate: { position in
+                        guard menuItem.items.indices.contains(position) else {
+                            return
+                        }
+                        session.addItem(menuItem.items[position], to: menuItem.side)
                     }
                 )
             },

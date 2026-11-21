@@ -704,22 +704,18 @@ struct WorkbenchPopoverConfiguration {
     var shrinksToFit: Bool = true
     var prefersTrailingAlignment: Bool = false
     var maximumHeight: CGFloat = MenuMetrics.maximumHeight
-    var fallbackContainerSize: CGSize? = nil
-    var fallbackAnchorFrame: CGRect? = nil
     var selectablePositions: [Int] = []
     var allPositions: [Int]? = nil
     var initiallySuppressed: Bool = false
     var telemetry: (menuID: String, trigger: String)? = nil
     var measureSize: ((_ maximumHeight: CGFloat, _ anchorWidth: CGFloat) -> CGSize)? = nil
-    var handleKey: (
-        (
-            _ keyCode: UInt16,
-            _ isRepeat: Bool,
-            _ highlight: MenuHighlightModel,
-            _ dismiss: @escaping () -> Void
-        ) -> Bool
-    )? = nil
+    var onActivate: ((Int) -> Void)? = nil
+    var handleKey: ((_ keyCode: UInt16, _ isRepeat: Bool, _ highlight: MenuHighlightModel, _ dismiss: @escaping () -> Void) -> Bool)? = nil
     var onDismiss: (() -> Void)? = nil
+}
+
+private struct PresentedPopoverToken: Identifiable, Equatable {
+    var id: Bool { true }
 }
 
 extension View {
@@ -731,21 +727,28 @@ extension View {
         owner: InterfaceLayer? = nil,
         menuGate: MenuGate? = nil,
         configuration: @escaping (Item) -> WorkbenchPopoverConfiguration,
-        @ViewBuilder content: @escaping (
-            _ item: Item,
-            _ layout: WorkbenchPopoverLayout,
-            _ highlight: MenuHighlightModel,
-            _ dismiss: @escaping () -> Void
-        ) -> MenuContent
+        @ViewBuilder content: @escaping (_ item: Item, _ layout: WorkbenchPopoverLayout, _ highlight: MenuHighlightModel, _ dismiss: @escaping () -> Void) -> MenuContent
     ) -> some View {
-        modifier(
-            WorkbenchPopoverModifier(
-                item: item,
-                owner: owner,
-                menuGate: menuGate,
-                configuration: configuration,
-                menuContent: content
-            )
+        modifier(WorkbenchPopoverModifier(item: item, owner: owner, menuGate: menuGate, configuration: configuration, menuContent: content))
+    }
+
+    /// Convenience overload for single-trigger menus and popovers driven by a boolean binding.
+    func workbenchPopover<MenuContent: View>(
+        isPresented: Binding<Bool>,
+        owner: InterfaceLayer? = nil,
+        menuGate: MenuGate? = nil,
+        configuration: @escaping () -> WorkbenchPopoverConfiguration,
+        @ViewBuilder content: @escaping (_ layout: WorkbenchPopoverLayout, _ highlight: MenuHighlightModel, _ dismiss: @escaping () -> Void) -> MenuContent
+    ) -> some View {
+        workbenchPopover(
+            item: Binding(
+                get: { isPresented.wrappedValue ? PresentedPopoverToken() : nil },
+                set: { isPresented.wrappedValue = ($0 != nil) }
+            ),
+            owner: owner,
+            menuGate: menuGate,
+            configuration: { _ in configuration() },
+            content: { _, layout, highlight, dismiss in content(layout, highlight, dismiss) }
         )
     }
 }
@@ -753,10 +756,7 @@ extension View {
 /// Absorbs stray scroll-wheel events over a directly rendered SwiftUI popover
 /// panel without intercepting pointer clicks, drags, or hover hit testing.
 private struct MenuWheelSinkView: NSViewRepresentable {
-    func makeNSView(context _: Context) -> SinkNSView {
-        SinkNSView()
-    }
-
+    func makeNSView(context _: Context) -> SinkNSView { SinkNSView() }
     func updateNSView(_: SinkNSView, context _: Context) {}
 
     final class SinkNSView: NSView {
@@ -773,846 +773,234 @@ private struct WorkbenchPopoverModifier<Item: Identifiable & Equatable, MenuCont
     let owner: InterfaceLayer?
     let menuGate: MenuGate?
     let configuration: (Item) -> WorkbenchPopoverConfiguration
-    let menuContent: (
-        _ item: Item,
-        _ layout: WorkbenchPopoverLayout,
-        _ highlight: MenuHighlightModel,
-        _ dismiss: @escaping () -> Void
-    ) -> MenuContent
+    let menuContent: (_ item: Item, _ layout: WorkbenchPopoverLayout, _ highlight: MenuHighlightModel, _ dismiss: @escaping () -> Void) -> MenuContent
 
     @Environment(\.interfaceLayers) private var interfaceLayers
     @Environment(\.interfaceLayerContext) private var layerContext
     @Environment(\.workbenchAccessibility) private var workbenchAccessibility
     @StateObject private var coordinator = WorkbenchPopoverCoordinator<Item>()
+    @State private var windowAttachTick = 0
 
     func body(content base: Content) -> some View {
-        let _ = coordinator.layoutRevision
+        let _ = windowAttachTick
         let resolvedOwner = owner ?? layerContext.layer
         let resolvedGate = menuGate ?? interfaceLayers?.menuGate
-        let snapshot = coordinator.prepareRender(
-            item: item,
-            owner: resolvedOwner,
-            gate: resolvedGate,
-            layers: interfaceLayers,
-            accessibility: workbenchAccessibility,
-            configuration: configuration,
-            offscreenMeasure: { [menuContent] item, layout, highlight, owner, layers, accessibility in
-                let view = menuContent(item, layout, highlight, {})
-                let host = MenuHostingView(
-                    rootView: InterfaceLayerHosting.bridgedMenuRootView(
-                        view,
-                        layers: layers,
-                        owner: owner,
-                        workbenchAccessibility: accessibility
-                    )
+        let active = coordinator.prepare(item: item, owner: resolvedOwner, configuration: configuration) { item, layout, highlight in
+            let host = MenuHostingView(
+                rootView: InterfaceLayerHosting.bridgedMenuRootView(
+                    menuContent(item, layout, highlight, {}),
+                    layers: interfaceLayers,
+                    owner: resolvedOwner,
+                    workbenchAccessibility: workbenchAccessibility
                 )
-                host.layoutSubtreeIfNeeded()
-                return host.fittingSize
-            },
-            dismissBinding: {
-                if item != nil {
-                    item = nil
-                }
-            }
-        )
+            )
+            host.layoutSubtreeIfNeeded()
+            return host.fittingSize
+        }
 
         base
-            .background(WorkbenchPopoverBridgeRepresentable(coordinator: coordinator))
+            .background(MenuAnchorProbe(handle: coordinator.hostAnchor) {
+                if coordinator.needsAnchorResolution {
+                    Task { @MainActor in windowAttachTick &+= 1 }
+                }
+            })
             .overlay(alignment: .topLeading) {
-                if let snapshot {
-                    menuContent(
-                        snapshot.item,
-                        snapshot.layout,
-                        snapshot.highlight,
-                        snapshot.dismiss
-                    )
-                    .background(MenuWheelSinkView())
-                    .interfaceLayer(snapshot.owner)
-                    .id(snapshot.itemID)
-                    .frame(
-                        width: snapshot.menuFrame.width,
-                        height: snapshot.menuFrame.height,
-                        alignment: .topLeading
-                    )
-                    .offset(
-                        x: snapshot.menuFrame.minX,
-                        y: snapshot.menuFrame.minY
-                    )
+                if let active, active.hasResolvedAnchor {
+                    let closingHighlight = active.highlight
+                    let dismiss: () -> Void = {
+                        coordinator.dismiss(openID: active.openID) { if item != nil { item = nil } }
+                    }
+                    ZStack(alignment: .topLeading) {
+                        MenuGateClientView(
+                            gate: resolvedGate,
+                            owner: active.owner,
+                            kind: active.config.kind,
+                            menuFrame: active.menuFrame,
+                            anchorFrame: active.anchorFrame,
+                            handleKey: { keyCode, isRepeat in
+                                coordinator.handleKeyDown(openID: active.openID, keyCode: keyCode, isRepeat: isRepeat, dismiss: dismiss)
+                            },
+                            dismiss: { _ in dismiss() }
+                        )
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .allowsHitTesting(false)
+
+                        menuContent(active.item, active.layout, active.highlight, dismiss)
+                            .background(MenuWheelSinkView())
+                            .interfaceLayer(active.owner)
+                            .frame(width: active.menuFrame.width, height: active.menuFrame.height, alignment: .topLeading)
+                            .offset(x: active.menuFrame.minX, y: active.menuFrame.minY)
+                    }
+                    .id(active.openID)
                     .zIndex(1000)
+                    .onDisappear { closingHighlight.close() }
                 }
             }
             .onDisappear {
-                coordinator.dismissFromDisappear()
+                coordinator.handleHostDisappear(isItemOpen: item != nil) { item = nil }
             }
-    }
-}
-
-private struct WorkbenchPopoverBridgeRepresentable<Item: Identifiable & Equatable>: NSViewRepresentable {
-    let coordinator: WorkbenchPopoverCoordinator<Item>
-
-    func makeNSView(context _: Context) -> BridgeView {
-        BridgeView()
-    }
-
-    func updateNSView(_ nsView: BridgeView, context _: Context) {
-        nsView.coordinator = coordinator
-        coordinator.syncBridge(in: nsView)
-    }
-
-    static func dismantleNSView(_ nsView: BridgeView, coordinator _: ()) {
-        nsView.coordinator?.teardown(for: nsView)
-        nsView.coordinator = nil
-    }
-
-    @MainActor
-    final class BridgeView: NSView {
-        weak var coordinator: WorkbenchPopoverCoordinator<Item>?
-
-        override var isFlipped: Bool { true }
-
-        override func hitTest(_ point: NSPoint) -> NSView? { nil }
-
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            coordinator?.handleBridgeWindowChanged(in: self)
-        }
-
-        override func setFrameSize(_ newSize: NSSize) {
-            let oldSize = frame.size
-            super.setFrameSize(newSize)
-            if oldSize != newSize {
-                coordinator?.scheduleGeometryRefreshIfNeeded()
-            }
-        }
-
-        override func layout() {
-            super.layout()
-            coordinator?.scheduleGeometryRefreshIfNeeded()
-        }
     }
 }
 
 @MainActor
 private final class WorkbenchPopoverCoordinator<Item: Identifiable & Equatable>: ObservableObject {
-    struct RenderSnapshot {
-        let itemID: AnyHashable
-        let item: Item
-        let layout: WorkbenchPopoverLayout
-        let highlight: MenuHighlightModel
-        let menuFrame: CGRect
-        let owner: InterfaceLayer
-        let dismiss: () -> Void
-    }
-
-    private struct ActiveState {
+    struct Active {
+        let openID = UUID()
         let itemID: AnyHashable
         var item: Item
         let highlight: MenuHighlightModel
-        var owner: InterfaceLayer
-        var gate: MenuGate?
-        var layers: InterfaceLayerRegistry?
-        var accessibility: WorkbenchAccessibilityCoordinator?
+        let owner: InterfaceLayer
         var config: WorkbenchPopoverConfiguration
-        var dismissBinding: () -> Void
-        var anchorFrame: CGRect
-        var containerRect: CGRect
-        var menuFrame: CGRect
+        var anchorFrame: CGRect = .zero
+        var menuFrame: CGRect = .zero
         var layout: WorkbenchPopoverLayout
-        var placementOffset: CGSize
-        var lockedMenuSize: CGSize
-        var hasResolvedAnchor: Bool
+        var hasResolvedAnchor = false
     }
-
-    private struct MeasurementCacheKey: Hashable {
-        let itemID: AnyHashable
-        let anchorWidthHalfPoints: Int
-        let maximumHeightHalfPoints: Int
-    }
-
-    typealias OffscreenMeasurer = (
-        _ item: Item,
-        _ layout: WorkbenchPopoverLayout,
-        _ highlight: MenuHighlightModel,
-        _ owner: InterfaceLayer,
-        _ layers: InterfaceLayerRegistry?,
-        _ accessibility: WorkbenchAccessibilityCoordinator?
-    ) -> CGSize
-
-    @Published private(set) var layoutRevision: UInt64 = 0
 
     let hostAnchor = MenuAnchorHandle()
-    private let measurementHighlight = MenuHighlightModel()
-    private var activeState: ActiveState?
-    private var dismissedItemID: AnyHashable?
-    private var pendingCloseHighlights: [MenuHighlightModel] = []
-    private var offscreenMeasure: OffscreenMeasurer?
-    private var measuredSizeCache: [MeasurementCacheKey: CGSize] = [:]
-    private var cachedItemByID: [AnyHashable: Item] = [:]
+    private var active: Active?
+    var needsAnchorResolution: Bool { active?.hasResolvedAnchor == false }
 
-    private var gateSession: MenuGate.Session?
-    private var gateSessionItemID: AnyHashable?
-    private var gateSessionOwner: InterfaceLayer?
-    private var gateSessionKind: MenuGate.Kind?
-    private var didApplyBarrierForSession = false
-    private var isGeometryRefreshScheduled = false
-
-    private weak var observedWindow: NSWindow?
-    private weak var observedClipView: NSClipView?
-    nonisolated(unsafe) private var resizeObserverToken: NSObjectProtocol?
-    nonisolated(unsafe) private var boundsObserverToken: NSObjectProtocol?
-
-    deinit {
-        if let resizeObserverToken {
-            NotificationCenter.default.removeObserver(resizeObserverToken)
-        }
-        if let boundsObserverToken {
-            NotificationCenter.default.removeObserver(boundsObserverToken)
-        }
-    }
-
-    func prepareRender(
+    func prepare(
         item: Item?,
         owner: InterfaceLayer,
-        gate: MenuGate?,
-        layers: InterfaceLayerRegistry?,
-        accessibility: WorkbenchAccessibilityCoordinator?,
         configuration: (Item) -> WorkbenchPopoverConfiguration,
-        offscreenMeasure: @escaping OffscreenMeasurer,
-        dismissBinding: @escaping () -> Void
-    ) -> RenderSnapshot? {
-        self.offscreenMeasure = offscreenMeasure
-
+        measureDynamic: (Item, WorkbenchPopoverLayout, MenuHighlightModel) -> CGSize
+    ) -> Active? {
         guard let item else {
-            dismissedItemID = nil
-            if let old = activeState {
-                pendingCloseHighlights.append(old.highlight)
-                activeState = nil
-            }
+            active = nil
             return nil
         }
 
         let itemID = AnyHashable(item.id)
-        if dismissedItemID == itemID {
-            return nil
-        }
-        dismissedItemID = nil
-
         let config = configuration(item)
-        if var existing = activeState, existing.itemID == itemID {
-            let itemChanged = existing.item != item
-            existing.item = item
-            existing.owner = owner
-            existing.gate = gate
-            existing.layers = layers
-            existing.accessibility = accessibility
-            existing.config = config
-            existing.dismissBinding = dismissBinding
-            if !existing.hasResolvedAnchor || itemChanged {
-                let placement = computeOpeningPlacement(
-                    item: item,
-                    itemID: itemID,
-                    config: config,
-                    owner: owner,
-                    layers: layers,
-                    accessibility: accessibility
-                )
-                existing.anchorFrame = placement.anchorFrame
-                existing.containerRect = placement.containerRect
-                existing.menuFrame = placement.menuFrame
-                existing.layout = placement.layout
-                existing.placementOffset = placement.placementOffset
-                existing.lockedMenuSize = placement.lockedMenuSize
-                existing.hasResolvedAnchor = placement.hasResolvedAnchor
-            }
-            activeState = existing
-            return makeSnapshot(from: existing)
-        }
-
-        if let old = activeState {
-            pendingCloseHighlights.append(old.highlight)
-        }
-
         let openStartedAt = ProcessInfo.processInfo.systemUptime
-        let highlight = MenuHighlightModel()
-        highlight.open(
-            selectablePositions: config.selectablePositions,
-            allPositions: config.allPositions,
-            initiallySuppressed: config.initiallySuppressed
-        )
-
-        let placement = computeOpeningPlacement(
-            item: item,
-            itemID: itemID,
-            config: config,
-            owner: owner,
-            layers: layers,
-            accessibility: accessibility
-        )
-
-        if let telemetry = config.telemetry {
-            let measureMs = max(
-                0,
-                (ProcessInfo.processInfo.systemUptime - openStartedAt) * 1_000
-            )
-            DebugInteractionLatencyProbe.markMenuTriggerContext(
-                menuID: telemetry.menuID,
-                trigger: telemetry.trigger,
-                startedAt: openStartedAt,
-                measureMs: measureMs
-            )
-        }
-
-        let nextState = ActiveState(
-            itemID: itemID,
-            item: item,
-            highlight: highlight,
-            owner: owner,
-            gate: gate,
-            layers: layers,
-            accessibility: accessibility,
-            config: config,
-            dismissBinding: dismissBinding,
-            anchorFrame: placement.anchorFrame,
-            containerRect: placement.containerRect,
-            menuFrame: placement.menuFrame,
-            layout: placement.layout,
-            placementOffset: placement.placementOffset,
-            lockedMenuSize: placement.lockedMenuSize,
-            hasResolvedAnchor: placement.hasResolvedAnchor
-        )
-        activeState = nextState
-        return makeSnapshot(from: nextState)
-    }
-
-    func syncBridge(in view: WorkbenchPopoverBridgeRepresentable<Item>.BridgeView) {
-        hostAnchor.attach(view)
-        flushPendingHighlightCloses()
-
-        guard let state = activeState else {
-            closeGateSession()
-            removeObservers()
-            return
-        }
-
-        updateObservers(for: view)
-        if !state.hasResolvedAnchor {
-            scheduleGeometryRefreshIfNeeded()
-        }
-
-        let needsNewSession = gateSession == nil
-            || gateSessionItemID != state.itemID
-            || gateSessionOwner != state.owner
-            || gateSessionKind != state.config.kind
-
-        guard needsNewSession else {
-            return
-        }
-
-        let previousSession = gateSession
-        let itemID = state.itemID
-        let currentWindow = view.window
-        let newSession = state.gate?.open(
-            MenuGate.Client(
-                owner: state.owner,
-                kind: state.config.kind,
-                window: { [weak view] in view?.window },
-                isPointerOnMenu: { [weak self, weak view] event in
-                    guard let self, let view, let menuFrame = self.activeState?.menuFrame else {
-                        return false
-                    }
-                    let point = view.convert(event.locationInWindow, from: nil)
-                    return menuFrame.contains(point)
-                },
-                isPointerOnAnchorControl: { [weak self, weak view] event in
-                    guard let self,
-                          let view,
-                          let anchorFrame = self.activeState?.anchorFrame,
-                          !anchorFrame.isEmpty
-                    else {
-                        return false
-                    }
-                    let point = view.convert(event.locationInWindow, from: nil)
-                    return anchorFrame.contains(point)
-                },
-                notePointer: nil,
-                handleKey: { [weak self] keyCode, isRepeat in
-                    self?.handleKeyDown(keyCode: keyCode, isRepeat: isRepeat) ?? false
-                },
-                dismiss: { [weak self] _ in
-                    self?.dismissFromGate(itemID: itemID)
-                }
-            )
-        )
-        gateSession = newSession
-        gateSessionItemID = itemID
-        gateSessionOwner = state.owner
-        gateSessionKind = state.config.kind
-        didApplyBarrierForSession = (newSession != nil && currentWindow != nil)
-        if previousSession != nil,
-           let currentWindow,
-           state.config.kind != .colorPicker
+        var next: Active
+        let needsPlacement: Bool
+        if var existing = active,
+           existing.itemID == itemID,
+           existing.owner == owner,
+           existing.config.kind == config.kind
         {
-            state.gate?.applyBarrier(to: currentWindow)
+            needsPlacement = !existing.hasResolvedAnchor || existing.item != item
+            existing.item = item
+            existing.config = config
+            next = existing
+        } else {
+            let highlight = MenuHighlightModel()
+            highlight.open(
+                selectablePositions: config.selectablePositions,
+                allPositions: config.allPositions,
+                initiallySuppressed: config.initiallySuppressed
+            )
+            needsPlacement = true
+            next = Active(
+                itemID: itemID,
+                item: item,
+                highlight: highlight,
+                owner: owner,
+                config: config,
+                layout: WorkbenchPopoverLayout(anchorWidth: 0, maximumHeight: config.maximumHeight)
+            )
         }
-        previousSession?.close()
+
+        if needsPlacement,
+           let resolved = computePlacement(item: item, config: config, highlight: next.highlight, measureDynamic: measureDynamic)
+        {
+            if !next.hasResolvedAnchor, let telemetry = config.telemetry {
+                let measureMs = max(0, (ProcessInfo.processInfo.systemUptime - openStartedAt) * 1_000)
+                DebugInteractionLatencyProbe.markMenuTriggerContext(
+                    menuID: telemetry.menuID,
+                    trigger: telemetry.trigger,
+                    startedAt: openStartedAt,
+                    measureMs: measureMs
+                )
+            }
+            next.anchorFrame = resolved.anchorFrame
+            next.menuFrame = resolved.menuFrame
+            next.layout = resolved.layout
+            next.hasResolvedAnchor = true
+        }
+        active = next
+        return next
     }
 
-    func handleBridgeWindowChanged(in view: WorkbenchPopoverBridgeRepresentable<Item>.BridgeView) {
-        hostAnchor.attach(view)
-        guard let state = activeState else {
-            removeObservers()
-            return
+    func handleKeyDown(openID: UUID, keyCode: UInt16, isRepeat: Bool, dismiss: @escaping () -> Void) -> Bool {
+        guard let current = active, current.openID == openID else { return false }
+        if let handleKey = current.config.handleKey {
+            return handleKey(keyCode, isRepeat, current.highlight, dismiss)
         }
-        updateObservers(for: view)
-        if let window = view.window, gateSession != nil, !didApplyBarrierForSession {
-            state.gate?.applyBarrier(to: window)
-            didApplyBarrierForSession = true
-        }
-        scheduleGeometryRefreshIfNeeded()
-    }
-
-    func scheduleGeometryRefreshIfNeeded() {
-        guard let state = activeState else { return }
-        if state.hasResolvedAnchor && !hasPendingGeometryDelta(for: state) {
-            return
-        }
-        guard !isGeometryRefreshScheduled else { return }
-        isGeometryRefreshScheduled = true
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            self.isGeometryRefreshScheduled = false
-            self.refreshGeometry()
-        }
-    }
-
-    func dismissFromDisappear() {
-        flushPendingHighlightCloses()
-        guard let state = activeState else {
-            closeGateSession()
-            removeObservers()
-            return
-        }
-        closeGateSession()
-        state.highlight.close()
-        removeObservers()
-        activeState = nil
-        state.config.onDismiss?()
-        state.dismissBinding()
-    }
-
-    func teardown(for view: NSView) {
-        hostAnchor.detach(view)
-        closeGateSession()
-        flushPendingHighlightCloses()
-        activeState?.highlight.close()
-        removeObservers()
-        activeState = nil
-    }
-
-    // MARK: - Private
-
-    private func makeSnapshot(from state: ActiveState) -> RenderSnapshot {
-        RenderSnapshot(
-            itemID: state.itemID,
-            item: state.item,
-            layout: state.layout,
-            highlight: state.highlight,
-            menuFrame: state.menuFrame,
-            owner: state.owner,
-            dismiss: { [weak self] in
-                self?.dismissFromAction(itemID: state.itemID)
+        guard let onActivate = current.config.onActivate else { return false }
+        return current.highlight.handleStandardMenuKey(
+            keyCode: keyCode,
+            onActivate: {
+                guard !isRepeat, let position = current.highlight.activeTriggerPosition else { return }
+                dismiss()
+                onActivate(position)
+            },
+            onDismiss: {
+                if !isRepeat { dismiss() }
             }
         )
     }
 
-    private func dismissFromAction(itemID: AnyHashable) {
-        guard let state = activeState, state.itemID == itemID else { return }
-        closeGateSession()
-        state.highlight.close()
-        removeObservers()
-        activeState = nil
-        state.config.onDismiss?()
-        state.dismissBinding()
+    func dismiss(openID: UUID, clearBinding: () -> Void) {
+        guard let current = active, current.openID == openID else { return }
+        active = nil
+        current.config.onDismiss?()
+        clearBinding()
     }
 
-    private func dismissFromGate(itemID: AnyHashable) {
-        guard let state = activeState, state.itemID == itemID else { return }
-        dismissedItemID = itemID
-        closeGateSession()
-        state.highlight.close()
-        removeObservers()
-        activeState = nil
-        state.config.onDismiss?()
-        state.dismissBinding()
-        Task { @MainActor [weak self] in
-            if self?.dismissedItemID == itemID {
-                self?.dismissedItemID = nil
-            }
+    func handleHostDisappear(isItemOpen: Bool, clearBinding: () -> Void) {
+        guard let current = active else { return }
+        active = nil
+        if isItemOpen {
+            current.config.onDismiss?()
+            clearBinding()
         }
     }
 
-    private func handleKeyDown(keyCode: UInt16, isRepeat: Bool) -> Bool {
-        guard let state = activeState, let handleKey = state.config.handleKey else {
-            return false
-        }
-        let itemID = state.itemID
-        return handleKey(keyCode, isRepeat, state.highlight) { [weak self] in
-            self?.dismissFromAction(itemID: itemID)
-        }
-    }
-
-    private func flushPendingHighlightCloses() {
-        guard !pendingCloseHighlights.isEmpty else { return }
-        for highlight in pendingCloseHighlights {
-            highlight.close()
-        }
-        pendingCloseHighlights.removeAll()
-    }
-
-    private func closeGateSession() {
-        gateSession?.close()
-        gateSession = nil
-        gateSessionItemID = nil
-        gateSessionOwner = nil
-        gateSessionKind = nil
-        didApplyBarrierForSession = false
-    }
-
-    private func updateObservers(for view: NSView) {
-        let window = view.window
-        let clipView = view.enclosingScrollView?.contentView
-
-        if observedWindow !== window {
-            if let resizeObserverToken {
-                NotificationCenter.default.removeObserver(resizeObserverToken)
-                self.resizeObserverToken = nil
-            }
-            observedWindow = window
-            if let window {
-                resizeObserverToken = NotificationCenter.default.addObserver(
-                    forName: NSWindow.didResizeNotification,
-                    object: window,
-                    queue: .main
-                ) { [weak self] _ in
-                    MainActor.assumeIsolated {
-                        self?.refreshGeometry()
-                    }
-                }
-            }
-        }
-
-        if observedClipView !== clipView {
-            if let boundsObserverToken {
-                NotificationCenter.default.removeObserver(boundsObserverToken)
-                self.boundsObserverToken = nil
-            }
-            observedClipView = clipView
-            if let clipView {
-                clipView.postsBoundsChangedNotifications = true
-                boundsObserverToken = NotificationCenter.default.addObserver(
-                    forName: NSView.boundsDidChangeNotification,
-                    object: clipView,
-                    queue: .main
-                ) { [weak self] _ in
-                    MainActor.assumeIsolated {
-                        self?.refreshGeometry()
-                    }
-                }
-            }
-        }
-    }
-
-    private func removeObservers() {
-        if let resizeObserverToken {
-            NotificationCenter.default.removeObserver(resizeObserverToken)
-            self.resizeObserverToken = nil
-        }
-        if let boundsObserverToken {
-            NotificationCenter.default.removeObserver(boundsObserverToken)
-            self.boundsObserverToken = nil
-        }
-        observedWindow = nil
-        observedClipView = nil
-    }
-
-    private func hasPendingGeometryDelta(for state: ActiveState) -> Bool {
-        guard let anchor = state.config.anchor.frame(in: hostAnchor),
-              let container = hostAnchor.visibleContainerRect(
-                  fallbackSize: state.config.fallbackContainerSize
-              )
-        else {
-            return false
-        }
-        if !state.hasResolvedAnchor {
-            return true
-        }
-        if !rectsRoughlyEqual(anchor, state.anchorFrame) {
-            return true
-        }
-        if case .belowAnchor = state.config.boundary,
-           !rectsRoughlyEqual(container, state.containerRect)
-        {
-            return true
-        }
-        return false
-    }
-
-    private func refreshGeometry() {
-        guard var state = activeState else { return }
-        guard let anchor = state.config.anchor.frame(in: hostAnchor),
-              let container = hostAnchor.visibleContainerRect(
-                  fallbackSize: state.config.fallbackContainerSize
-              )
-        else {
-            return
-        }
-
-        if !state.hasResolvedAnchor {
-            let placement = computeOpeningPlacement(
-                item: state.item,
-                itemID: state.itemID,
-                config: state.config,
-                owner: state.owner,
-                layers: state.layers,
-                accessibility: state.accessibility
-            )
-            state.anchorFrame = placement.anchorFrame
-            state.containerRect = placement.containerRect
-            state.menuFrame = placement.menuFrame
-            state.layout = placement.layout
-            state.placementOffset = placement.placementOffset
-            state.lockedMenuSize = placement.lockedMenuSize
-            state.hasResolvedAnchor = placement.hasResolvedAnchor
-            activeState = state
-            layoutRevision &+= 1
-            return
-        }
-
-        switch state.config.boundary {
-        case .belowAnchor:
-            guard !rectsRoughlyEqual(anchor, state.anchorFrame)
-                || !rectsRoughlyEqual(container, state.containerRect)
-            else {
-                return
-            }
-            let placement = computeOpeningPlacement(
-                item: state.item,
-                itemID: state.itemID,
-                config: state.config,
-                owner: state.owner,
-                layers: state.layers,
-                accessibility: state.accessibility
-            )
-            let didChange = !rectsRoughlyEqual(placement.menuFrame, state.menuFrame)
-                || state.layout != placement.layout
-                || !rectsRoughlyEqual(placement.anchorFrame, state.anchorFrame)
-            state.anchorFrame = placement.anchorFrame
-            state.containerRect = placement.containerRect
-            state.menuFrame = placement.menuFrame
-            state.layout = placement.layout
-            state.placementOffset = placement.placementOffset
-            state.lockedMenuSize = placement.lockedMenuSize
-            activeState = state
-            if didChange {
-                layoutRevision &+= 1
-            }
-
-        case .viewport:
-            guard !rectsRoughlyEqual(anchor, state.anchorFrame) else {
-                return
-            }
-            let nextFrame = MenuPlacement.followingFrame(
-                anchor: anchor,
-                offset: state.placementOffset,
-                menuSize: state.lockedMenuSize
-            )
-            state.anchorFrame = anchor
-            state.containerRect = container
-            let didChange = !rectsRoughlyEqual(nextFrame, state.menuFrame)
-            state.menuFrame = nextFrame
-            activeState = state
-            if didChange {
-                layoutRevision &+= 1
-            }
-        }
-    }
-
-    private func computeOpeningPlacement(
+    private func computePlacement(
         item: Item,
-        itemID: AnyHashable,
         config: WorkbenchPopoverConfiguration,
-        owner: InterfaceLayer,
-        layers: InterfaceLayerRegistry?,
-        accessibility: WorkbenchAccessibilityCoordinator?
-    ) -> (
-        anchorFrame: CGRect,
-        containerRect: CGRect,
-        menuFrame: CGRect,
-        layout: WorkbenchPopoverLayout,
-        placementOffset: CGSize,
-        lockedMenuSize: CGSize,
-        hasResolvedAnchor: Bool
-    ) {
-        let resolvedAnchor = config.anchor.frame(in: hostAnchor)
-        let resolvedContainer = hostAnchor.visibleContainerRect(
-            fallbackSize: config.fallbackContainerSize
-        )
-        let hasResolvedAnchor = resolvedAnchor != nil && resolvedContainer != nil
-        let anchorFrame = resolvedAnchor ?? config.fallbackAnchorFrame ?? .zero
-        let containerRect = resolvedContainer
-            ?? config.fallbackContainerSize.map { CGRect(origin: .zero, size: $0) }
-            ?? .zero
-        let anchorWidth = anchorFrame.width
+        highlight: MenuHighlightModel,
+        measureDynamic: (Item, WorkbenchPopoverLayout, MenuHighlightModel) -> CGSize
+    ) -> (anchorFrame: CGRect, menuFrame: CGRect, layout: WorkbenchPopoverLayout)? {
+        guard let anchorFrame = config.anchor.frame(in: hostAnchor),
+              let containerRect = hostAnchor.visibleContainerRect()
+        else { return nil }
+
+        func measure(_ layout: WorkbenchPopoverLayout) -> CGSize {
+            config.measureSize?(layout.maximumHeight, layout.anchorWidth) ?? measureDynamic(item, layout, highlight)
+        }
+        func place(_ size: CGSize, in container: CGRect, edgeInset: CGFloat, shrinksToFit: Bool) -> CGRect {
+            MenuPlacement.openingFrame(
+                anchor: anchorFrame,
+                menuSize: size,
+                in: container,
+                gap: config.gap,
+                edgeInset: edgeInset,
+                shrinksToFit: shrinksToFit,
+                prefersTrailingAlignment: config.prefersTrailingAlignment
+            )
+        }
 
         switch config.boundary {
         case .belowAnchor(let bottomInset):
-            let belowContainer = MenuPlacement.belowAnchorContainer(
-                in: containerRect,
-                anchor: anchorFrame,
-                gap: config.gap,
-                bottomInset: bottomInset
-            )
-            let effectiveContainer = config.edgeInset > 0
-                ? belowContainer.insetBy(dx: config.edgeInset, dy: 0)
-                : belowContainer
-            let resolvedMaxHeight = min(config.maximumHeight, effectiveContainer.height)
-            let layout = WorkbenchPopoverLayout(
-                anchorWidth: anchorWidth,
-                maximumHeight: resolvedMaxHeight
-            )
-            let measuredSize = resolveMenuSize(
-                item: item,
-                itemID: itemID,
-                layout: layout,
-                config: config,
-                owner: owner,
-                layers: layers,
-                accessibility: accessibility
-            )
-            let openingFrame = MenuPlacement.openingFrame(
-                anchor: anchorFrame,
-                menuSize: measuredSize,
-                in: effectiveContainer,
-                gap: config.gap,
-                edgeInset: 0,
-                shrinksToFit: true,
-                prefersTrailingAlignment: config.prefersTrailingAlignment
-            )
-            return (
-                anchorFrame: anchorFrame,
-                containerRect: containerRect,
-                menuFrame: openingFrame,
-                layout: layout,
-                placementOffset: MenuPlacement.offset(from: anchorFrame, to: openingFrame),
-                lockedMenuSize: openingFrame.size,
-                hasResolvedAnchor: hasResolvedAnchor
-            )
+            let below = MenuPlacement.belowAnchorContainer(in: containerRect, anchor: anchorFrame, gap: config.gap, bottomInset: bottomInset)
+            let container = config.edgeInset > 0 ? below.insetBy(dx: config.edgeInset, dy: 0) : below
+            let layout = WorkbenchPopoverLayout(anchorWidth: anchorFrame.width, maximumHeight: min(config.maximumHeight, container.height))
+            return (anchorFrame, place(measure(layout), in: container, edgeInset: 0, shrinksToFit: true), layout)
 
         case .viewport:
-            let initialLayout = WorkbenchPopoverLayout(
-                anchorWidth: anchorWidth,
-                maximumHeight: config.maximumHeight
-            )
-            let naturalSize = resolveMenuSize(
-                item: item,
-                itemID: itemID,
-                layout: initialLayout,
-                config: config,
-                owner: owner,
-                layers: layers,
-                accessibility: accessibility
-            )
-            var finalSize = naturalSize
-            var resolvedMaxHeight = config.maximumHeight
-            var openingFrame = MenuPlacement.openingFrame(
-                anchor: anchorFrame,
-                menuSize: naturalSize,
-                in: containerRect,
-                gap: config.gap,
-                edgeInset: config.edgeInset,
-                shrinksToFit: config.shrinksToFit,
-                prefersTrailingAlignment: config.prefersTrailingAlignment
-            )
-            if config.shrinksToFit, openingFrame.height < naturalSize.height {
-                resolvedMaxHeight = openingFrame.height
-                let shrunkLayout = WorkbenchPopoverLayout(
-                    anchorWidth: anchorWidth,
-                    maximumHeight: resolvedMaxHeight
-                )
-                finalSize = resolveMenuSize(
-                    item: item,
-                    itemID: itemID,
-                    layout: shrunkLayout,
-                    config: config,
-                    owner: owner,
-                    layers: layers,
-                    accessibility: accessibility
-                )
-                openingFrame = MenuPlacement.openingFrame(
-                    anchor: anchorFrame,
-                    menuSize: finalSize,
-                    in: containerRect,
-                    gap: config.gap,
-                    edgeInset: config.edgeInset,
-                    shrinksToFit: true,
-                    prefersTrailingAlignment: config.prefersTrailingAlignment
-                )
+            var layout = WorkbenchPopoverLayout(anchorWidth: anchorFrame.width, maximumHeight: config.maximumHeight)
+            let naturalSize = measure(layout)
+            var frame = place(naturalSize, in: containerRect, edgeInset: config.edgeInset, shrinksToFit: config.shrinksToFit)
+            if config.shrinksToFit, frame.height < naturalSize.height {
+                layout = WorkbenchPopoverLayout(anchorWidth: anchorFrame.width, maximumHeight: frame.height)
+                frame = place(measure(layout), in: containerRect, edgeInset: config.edgeInset, shrinksToFit: true)
             }
-            return (
-                anchorFrame: anchorFrame,
-                containerRect: containerRect,
-                menuFrame: openingFrame,
-                layout: WorkbenchPopoverLayout(
-                    anchorWidth: anchorWidth,
-                    maximumHeight: resolvedMaxHeight
-                ),
-                placementOffset: MenuPlacement.offset(from: anchorFrame, to: openingFrame),
-                lockedMenuSize: finalSize,
-                hasResolvedAnchor: hasResolvedAnchor
-            )
+            return (anchorFrame, frame, layout)
         }
-    }
-
-    private func resolveMenuSize(
-        item: Item,
-        itemID: AnyHashable,
-        layout: WorkbenchPopoverLayout,
-        config: WorkbenchPopoverConfiguration,
-        owner: InterfaceLayer,
-        layers: InterfaceLayerRegistry?,
-        accessibility: WorkbenchAccessibilityCoordinator?
-    ) -> CGSize {
-        if let measureSize = config.measureSize {
-            return measureSize(layout.maximumHeight, layout.anchorWidth)
-        }
-        if cachedItemByID[itemID] != item {
-            cachedItemByID[itemID] = item
-            measuredSizeCache = measuredSizeCache.filter { $0.key.itemID != itemID }
-        }
-        let cacheKey = MeasurementCacheKey(
-            itemID: itemID,
-            anchorWidthHalfPoints: Int((layout.anchorWidth * 2).rounded()),
-            maximumHeightHalfPoints: Int((layout.maximumHeight * 2).rounded())
-        )
-        if let cached = measuredSizeCache[cacheKey] {
-            return cached
-        }
-        let measured = offscreenMeasure?(
-            item,
-            layout,
-            measurementHighlight,
-            owner,
-            layers,
-            accessibility
-        ) ?? .zero
-        measuredSizeCache[cacheKey] = measured
-        return measured
-    }
-
-    private func rectsRoughlyEqual(_ lhs: CGRect, _ rhs: CGRect) -> Bool {
-        abs(lhs.origin.x - rhs.origin.x) < 0.05
-            && abs(lhs.origin.y - rhs.origin.y) < 0.05
-            && abs(lhs.size.width - rhs.size.width) < 0.05
-            && abs(lhs.size.height - rhs.size.height) < 0.05
     }
 }

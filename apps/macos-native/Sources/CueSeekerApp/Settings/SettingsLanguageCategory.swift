@@ -3,20 +3,11 @@ import SwiftUI
 
 /// Settings / General's Language group.
 struct SettingsLanguageCategory: View {
-    private enum LanguageMenuItem: Identifiable, Equatable {
-        case language
-        var id: Self { self }
-    }
-
     @EnvironmentObject private var localization: AppLocalizationStore
     @Environment(\.workbenchAccessibility) private var workbenchAccessibility
 
-    @State private var activeLanguageMenu: LanguageMenuItem?
+    @State private var isLanguageMenuOpen = false
     @State private var languageTriggerAnchor = MenuAnchorHandle()
-
-    private var isLanguageMenuOpen: Bool {
-        activeLanguageMenu != nil
-    }
 
     var body: some View {
         SettingsGroup(title: L("settings.category.language")) {
@@ -34,54 +25,27 @@ struct SettingsLanguageCategory: View {
             }
         }
         .workbenchPopover(
-            item: $activeLanguageMenu,
-            configuration: { _ in
+            isPresented: $isLanguageMenuOpen,
+            configuration: {
                 WorkbenchPopoverConfiguration(
                     anchor: languageTriggerAnchor,
                     kind: .cardMenu,
                     gap: WorkbenchControlMetrics.redesignSpacing1,
                     shrinksToFit: false,
-                    fallbackContainerSize: CGSize(
-                        width: WorkbenchControlMetrics.redesignSettingsWindowWidth
-                            - WorkbenchControlMetrics.redesignSettingsSidebarWidth,
-                        height: WorkbenchControlMetrics.redesignSettingsWindowHeight
-                            - WorkbenchControlMetrics.redesignSettingsTitlebarHeight
-                    ),
-                    fallbackAnchorFrame: CGRect(
-                        x: 0,
-                        y: 0,
-                        width: WorkbenchControlMetrics.redesignSettingsPopupWidth,
-                        height: WorkbenchControlMetrics.redesignFieldHeight
-                    ),
                     selectablePositions: Array(AppLanguage.allCases.indices),
                     telemetry: (menuID: "settings_language_menu", trigger: "dropdown_button"),
                     measureSize: { _, _ in
                         SettingsLanguageMenu.panelSize
                     },
-                    handleKey: { keyCode, isRepeat, highlight, dismiss in
-                        highlight.handleStandardMenuKey(
-                            keyCode: keyCode,
-                            onActivate: {
-                                guard !isRepeat,
-                                      let position = highlight.activeTriggerPosition,
-                                      AppLanguage.allCases.indices.contains(position)
-                                else {
-                                    return
-                                }
-                                let chosen = AppLanguage.allCases[position]
-                                dismiss()
-                                localization.set(chosen)
-                            },
-                            onDismiss: {
-                                if !isRepeat {
-                                    dismiss()
-                                }
-                            }
-                        )
+                    onActivate: { position in
+                        guard AppLanguage.allCases.indices.contains(position) else {
+                            return
+                        }
+                        localization.set(AppLanguage.allCases[position])
                     }
                 )
             },
-            content: { _, _, highlight, dismiss in
+            content: { _, highlight, dismiss in
                 SettingsLanguageMenu(
                     selectedLanguage: localization.language,
                     highlight: highlight,
@@ -99,16 +63,16 @@ struct SettingsLanguageCategory: View {
         }
         .onDisappear {
             workbenchAccessibility?.onToggleSettingsLanguageMenu = nil
-            activeLanguageMenu = nil
+            isLanguageMenuOpen = false
         }
     }
 
     private func toggleLanguageMenu() {
         if isLanguageMenuOpen {
-            activeLanguageMenu = nil
+            isLanguageMenuOpen = false
         } else {
             _ = workbenchAccessibility?.clearSettingsFocus(keepTextInputFocus: false)
-            activeLanguageMenu = .language
+            isLanguageMenuOpen = true
         }
     }
 }

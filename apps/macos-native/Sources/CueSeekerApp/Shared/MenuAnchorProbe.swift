@@ -39,28 +39,12 @@ final class MenuAnchorHandle {
         view?.window
     }
 
-    var enclosingClipView: NSClipView? {
-        view?.enclosingScrollView?.contentView
-    }
-
-    func attach(_ probeView: NSView) {
-        if probeView.window != nil || view?.window == nil {
-            view = probeView
-        }
-    }
-
-    func detach(_ probeView: NSView) {
-        if view === probeView {
-            view = nil
-        }
-    }
-
     /// The visible bounds of the enclosing scroll viewport (when mounted inside
     /// an `NSScrollView`), falling back to this handle's own bounds or the
     /// window content area, expressed in this handle's top-left-down space.
-    func visibleContainerRect(fallbackSize: CGSize? = nil) -> CGRect? {
-        guard let view else {
-            return fallbackSize.map { CGRect(origin: .zero, size: $0) }
+    func visibleContainerRect() -> CGRect? {
+        guard let view, view.window != nil else {
+            return nil
         }
         if let scrollView = view.enclosingScrollView {
             let clipView = scrollView.contentView
@@ -78,7 +62,7 @@ final class MenuAnchorHandle {
                 return converted
             }
         }
-        return fallbackSize.map { CGRect(origin: .zero, size: $0) }
+        return nil
     }
 
     /// The window's content area in this handle's own top-left-down space, or
@@ -96,10 +80,12 @@ final class MenuAnchorHandle {
 /// placed in, at exactly the area the handle should describe.
 struct MenuAnchorProbe: NSViewRepresentable {
     let handle: MenuAnchorHandle
+    var onMoveToWindow: (() -> Void)? = nil
 
     func makeNSView(context _: Context) -> ProbeView {
         let view = ProbeView()
         view.handle = handle
+        view.onMoveToWindow = onMoveToWindow
         if view.window != nil || handle.view?.window == nil {
             handle.view = view
         }
@@ -108,6 +94,7 @@ struct MenuAnchorProbe: NSViewRepresentable {
 
     func updateNSView(_ nsView: ProbeView, context _: Context) {
         nsView.handle = handle
+        nsView.onMoveToWindow = onMoveToWindow
         if nsView.window != nil || handle.view?.window == nil {
             handle.view = nsView
         }
@@ -115,6 +102,7 @@ struct MenuAnchorProbe: NSViewRepresentable {
 
     final class ProbeView: NSView {
         weak var handle: MenuAnchorHandle?
+        var onMoveToWindow: (() -> Void)?
 
         /// SwiftUI measures top-left down; answering in the same direction
         /// keeps every "below the anchor" below it.
@@ -130,6 +118,7 @@ struct MenuAnchorProbe: NSViewRepresentable {
             super.viewDidMoveToWindow()
             if window != nil {
                 handle?.view = self
+                onMoveToWindow?()
             } else if handle?.view === self {
                 handle?.view = nil
             }
