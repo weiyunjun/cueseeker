@@ -205,6 +205,7 @@ struct PlaybackCommandPanel: View {
                         WorkbenchRedesignColors.shadowDialog,
                         cornerRadius: PlaybackCommandPanelMetrics.cornerRadius
                     )
+                    .playbackExcerptDestinationPopover(surface: .commandPanel)
                 }
             }
             .frame(width: geometry.size.width, height: geometry.size.height)

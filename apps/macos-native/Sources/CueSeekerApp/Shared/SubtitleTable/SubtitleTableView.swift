@@ -138,7 +138,7 @@ struct SubtitleTableView: NSViewRepresentable {
     var showsHeader: Bool = true
     var pageChrome: SubtitleTablePageChrome?
     @Environment(\.workbenchPageScrollbar) private var pageScrollbar
-    @Environment(\.subtitleTablePageMenuOverlay) private var pageMenuOverlay
+    @Environment(\.subtitleTableRowMenuController) private var rowMenuController
 
     private var coordinatorConfiguration: Configuration {
         let safeRowCount = max(0, rowCount)
@@ -217,7 +217,7 @@ struct SubtitleTableView: NSViewRepresentable {
             pageChromeViewport: pageChromeViewport,
             outlineOverlay: outlineOverlay
         )
-        context.coordinator.bindPageMenuOverlay(pageMenuOverlay)
+        context.coordinator.bindRowMenuController(rowMenuController)
         WorkbenchStaticTextSelectionCoordinator.shared.registerExternalSelectionTarget(
             context.coordinator,
             hostView: container
@@ -294,7 +294,7 @@ struct SubtitleTableView: NSViewRepresentable {
 
     func updateNSView(_ nsView: SubtitleTableContainerView, context: Context) {
         context.coordinator.bindPageScrollbar(pageScrollbar)
-        context.coordinator.bindPageMenuOverlay(pageMenuOverlay)
+        context.coordinator.bindRowMenuController(rowMenuController)
         context.coordinator.showsHeader = showsHeader
         context.coordinator.isEnabled = isEnabled
         context.coordinator.isCoveredByHigherLayer = isWorkbenchPageCovered
@@ -322,13 +322,11 @@ struct SubtitleTableView: NSViewRepresentable {
         if coordinator.isMenuOpen {
             coordinator.dismissMenu()
         }
-        coordinator.menuHost?.removeFromSuperview()
-        coordinator.submenuHost?.removeFromSuperview()
         if coordinator.workbenchAccessibility?.activeSubtitleTableCoordinator === coordinator {
             coordinator.workbenchAccessibility?.activeSubtitleTableCoordinator = nil
         }
         WorkbenchStaticTextSelectionCoordinator.shared.unregisterExternalSelectionTarget(coordinator)
-        coordinator.bindPageMenuOverlay(nil)
+        coordinator.bindRowMenuController(nil)
         coordinator.bindPageScrollbar(nil)
         coordinator.cancelPendingTextInteraction()
         coordinator.hideCueStateTip()
@@ -396,7 +394,7 @@ struct SubtitleTableView: NSViewRepresentable {
         weak var headerView: SubtitleVirtualTableHeaderView?
         weak var scrollView: NSScrollView?
         var pageScrollbar: WorkbenchPageScrollbar?
-        var pageMenuOverlay: SubtitleTablePageMenuOverlay?
+        weak var rowMenuController: SubtitleTableRowMenuHostController?
         weak var documentView: SubtitleVirtualTableDocumentView?
         weak var pageChromeViewport: SubtitleTablePageChromeViewportView?
         weak var outlineOverlayView: SubtitleTableOutlineOverlayView?
@@ -404,18 +402,11 @@ struct SubtitleTableView: NSViewRepresentable {
         var scrollablePageChromeHost: SubtitleTablePageChromeHostingView?
         var pinnedPageChromeHost: SubtitleTablePageChromeHostingView?
         var isMenuOpen = false
-        var menuHost: MenuHostingView?
-        var submenuHost: MenuHostingView?
-        var menuClipView: SubtitleTableMenuClipView?
         var activeMenuAnchor: ActiveMenuAnchor?
-        /// Where the menu sits relative to its anchor, fixed when it opened.
-        var menuPlacementOffset: CGSize?
+        var activeRowMenuPresentationID: UUID?
         var activeRowMenuRow: Int?
         var activeRowMenuColumnID: String?
         var activeRowMenuTarget: SubtitleTableRow?
-        var rowActionSubmenuState: MenuSubmenuState<SubtitleTableRowAction>?
-        let rowActionHighlight = MenuHighlightModel()
-        let rowActionDestinationHighlight = MenuHighlightModel()
         var pendingMenuReposition = false
         nonisolated(unsafe) var textCopyTask: Task<Void, Never>?
         nonisolated(unsafe) var textDragAutoScrollTimer: Timer?
@@ -436,7 +427,6 @@ struct SubtitleTableView: NSViewRepresentable {
         /// The registry the open row menu is reported to. nil in hierarchies
         /// outside the main window.
         var interfaceLayers: InterfaceLayerRegistry?
-        var menuGateSession: MenuGate.Session?
         var isCoveredByHigherLayer = false {
             didSet {
                 guard isCoveredByHigherLayer != oldValue else { return }
@@ -925,7 +915,7 @@ struct SubtitleTableView: NSViewRepresentable {
                 headerView?.clearHoverState()
                 PointerHoverScrollState.shared.suppressHoverUntilMouseMoves()
                 if isMenuOpen {
-                    dismissMenu()
+                    dismissMenuDeferred()
                 }
             }
 
@@ -937,7 +927,7 @@ struct SubtitleTableView: NSViewRepresentable {
             }
             if rowsChanged || columnVisibilityChanged {
                 if isMenuOpen {
-                    repositionOpenMenu()
+                    requestOpenMenuReposition()
                 }
             }
             if shouldResetScroll {
@@ -952,7 +942,7 @@ struct SubtitleTableView: NSViewRepresentable {
             if showCueGroupChanged {
                 invalidateVisibleDocument()
                 if isMenuOpen {
-                    dismissMenu()
+                    dismissMenuDeferred()
                 }
             }
             if tableChanged || rowsChanged || columnVisibilityChanged || headerTitleChanged || selectionHeaderChanged || selectionModeChanged || selectionAvailabilityChanged {
@@ -1036,13 +1026,12 @@ struct SubtitleTableView: NSViewRepresentable {
             configureScrollbars()
         }
 
-        func bindPageMenuOverlay(_ overlay: SubtitleTablePageMenuOverlay?) {
-            guard pageMenuOverlay !== overlay else { return }
-            pageMenuOverlay?.onLayout = nil
-            pageMenuOverlay = overlay
-            overlay?.onLayout = { [weak self] in
-                self?.repositionOpenMenu()
+        func bindRowMenuController(_ controller: SubtitleTableRowMenuHostController?) {
+            guard rowMenuController !== controller else { return }
+            if isMenuOpen {
+                dismissMenuDeferred()
             }
+            rowMenuController = controller
         }
 
         func configureScrollbars() {
@@ -1548,30 +1537,69 @@ extension SubtitleTableView.Columns {
     }
 }
 
-/// Bridges the enclosing Workbench page's full-viewport menu overlay (`SchemaWorkbenchSearchShell`)
-/// to `SubtitleTableView.Coordinator` so row menus and submenus span the entire page viewport.
-@MainActor
-final class SubtitleTablePageMenuOverlay {
-    weak var view: SubtitleTableMenuClipView?
-    var onLayout: (() -> Void)?
+/// Presentation snapshot published by `SubtitleTableView.Coordinator` so the
+/// enclosing `SchemaWorkbenchSearchShell` hosts the row menu and its destination
+/// submenu in the unified `.workbenchPopover` layer.
+struct SubtitleTableRowMenuPresentation: Identifiable, Equatable {
+    let id: UUID
+    let style: SubtitleTableRowActionMenuStyle
+    let showsCueGroup: Bool
+    let canOpenFolder: Bool
+    let disabledActions: Set<SubtitleTableRowAction>
+    let destinations: [SubtitleTableRowActionDestination]
+    let target: SubtitleTableRow
+    var anchorRevision: UInt64 = 0
 
-    func attach(_ view: SubtitleTableMenuClipView) {
-        if self.view !== view {
-            self.view = view
-        }
-        view.onLayoutSizeChange = { [weak self] in
-            self?.onLayout?()
-        }
+    var model: SubtitleTableRowActionMenuModel {
+        SubtitleTableRowActionMenuModel(style: style, showsCueGroup: showsCueGroup)
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.id == rhs.id
+            && lhs.style == rhs.style
+            && lhs.showsCueGroup == rhs.showsCueGroup
+            && lhs.canOpenFolder == rhs.canOpenFolder
+            && lhs.disabledActions == rhs.disabledActions
+            && lhs.destinations == rhs.destinations
+            && lhs.anchorRevision == rhs.anchorRevision
     }
 }
 
-private struct SubtitleTablePageMenuOverlayKey: EnvironmentKey {
-    static let defaultValue: SubtitleTablePageMenuOverlay? = nil
+/// Coordinates virtual row-menu open state and live anchor translation between
+/// `SubtitleTableView.Coordinator` and `SchemaWorkbenchSearchShell`.
+@MainActor
+final class SubtitleTableRowMenuHostController: ObservableObject {
+    @Published var presentation: SubtitleTableRowMenuPresentation?
+    let submenuState = MenuSubmenuState<SubtitleTableRowAction>()
+    weak var coordinator: SubtitleTableView.Coordinator?
+
+    func syncOpenState(
+        coordinator: SubtitleTableView.Coordinator?,
+        next: SubtitleTableRowMenuPresentation?
+    ) {
+        self.coordinator = coordinator
+        presentation = next
+    }
+
+    func bumpAnchorRevision() {
+        guard var current = presentation else { return }
+        current.anchorRevision &+= 1
+        presentation = current
+    }
+
+    func clear(id: UUID) {
+        guard presentation?.id == id else { return }
+        presentation = nil
+    }
+}
+
+private struct SubtitleTableRowMenuControllerKey: EnvironmentKey {
+    static let defaultValue: SubtitleTableRowMenuHostController? = nil
 }
 
 extension EnvironmentValues {
-    var subtitleTablePageMenuOverlay: SubtitleTablePageMenuOverlay? {
-        get { self[SubtitleTablePageMenuOverlayKey.self] }
-        set { self[SubtitleTablePageMenuOverlayKey.self] = newValue }
+    var subtitleTableRowMenuController: SubtitleTableRowMenuHostController? {
+        get { self[SubtitleTableRowMenuControllerKey.self] }
+        set { self[SubtitleTableRowMenuControllerKey.self] = newValue }
     }
 }

@@ -48,36 +48,6 @@ extension PlaybackChromeControls {
     }
 }
 
-/// The Subtitle button's bounds, read by the stage, which lays the Subtitle
-/// menu over the whole video rather than inside the bottom chrome.
-struct PlaybackSubtitleButtonAnchorKey: PreferenceKey {
-    static let defaultValue: Anchor<CGRect>? = nil
-
-    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
-        value = nextValue() ?? value
-    }
-}
-
-/// The More button's bounds, read by the stage, which lays the More menu over
-/// the whole video rather than inside the bottom chrome.
-struct PlaybackMoreButtonAnchorKey: PreferenceKey {
-    static let defaultValue: Anchor<CGRect>? = nil
-
-    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
-        value = nextValue() ?? value
-    }
-}
-
-/// The Speed button's bounds, read by the stage, which lays the Speed menu
-/// over the whole video rather than inside the bottom chrome.
-struct PlaybackSpeedButtonAnchorKey: PreferenceKey {
-    static let defaultValue: Anchor<CGRect>? = nil
-
-    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
-        value = nextValue() ?? value
-    }
-}
-
 struct PlaybackChromeBottomGradient: View {
     var body: some View {
         LinearGradient(
@@ -101,6 +71,9 @@ struct PlaybackChromeView: View {
     @ObservedObject var timeline: PlaybackTimelineInteractionStore
     let controls: PlaybackChromeControls
     var showsBackgroundGradient: Bool = true
+    var subtitleButtonAnchor = MenuAnchorHandle()
+    var speedButtonAnchor = MenuAnchorHandle()
+    var moreButtonAnchor = MenuAnchorHandle()
 
     var body: some View {
         chromeSurface
@@ -287,7 +260,7 @@ struct PlaybackChromeView: View {
                 accessibilityLabel: L("playback.subtitles"),
                 action: controls.toggleSubtitleMenu
             )
-            .anchorPreference(key: PlaybackSubtitleButtonAnchorKey.self, value: .bounds) { $0 }
+            .background(MenuAnchorProbe(handle: subtitleButtonAnchor))
 
             speedControl(isFocused: accessibility?.isPlaybackFocused(.playerSpeedMenu) == true)
 
@@ -298,7 +271,7 @@ struct PlaybackChromeView: View {
                 accessibilityLabel: L("playback.more"),
                 action: controls.toggleMoreMenu
             )
-            .anchorPreference(key: PlaybackMoreButtonAnchorKey.self, value: .bounds) { $0 }
+            .background(MenuAnchorProbe(handle: moreButtonAnchor))
 
             PlaybackChromeIconButton(
                 icon: controls.isFullscreen ? .cornersIn : .cornersOut,
@@ -330,7 +303,7 @@ struct PlaybackChromeView: View {
             isActive: !playback.isSpeedMenuOpen,
             label: L("tooltip.player.speed")
         )
-        .anchorPreference(key: PlaybackSpeedButtonAnchorKey.self, value: .bounds) { $0 }
+        .background(MenuAnchorProbe(handle: speedButtonAnchor))
     }
 }
 

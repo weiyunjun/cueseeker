@@ -487,4 +487,102 @@ struct PointerHoverPressStateTests {
         #expect(comboState.originSessionIDs.isEmpty)
         #expect(!comboState.allowsHover(for: originID, isTooltip: false, isFrozen: false))
     }
+
+    @MainActor
+    @Test
+    func submenuKeyRoutingClearsFocusClosesSubmenuFirstAndGuardsRepeat() {
+        defer {
+            PointerHoverScrollState.shared.clearSuppressionForOverlayClose(recalculate: false)
+        }
+        let parentHighlight = MenuHighlightModel()
+        let submenuHighlight = MenuHighlightModel()
+        let submenu = MenuSubmenuState<TestSubmenu>()
+        submenu.parentHighlight = parentHighlight
+        submenu.onOpenParentChange = { parent in
+            if parent != nil {
+                submenuHighlight.open(selectablePositions: [0, 1], initiallySuppressed: true)
+            } else {
+                submenuHighlight.close()
+            }
+        }
+
+        parentHighlight.open(selectablePositions: [0, 1], allPositions: [0, 1])
+
+        var activatedParent: [Int] = []
+        var activatedSubmenu: [(TestSubmenu, Int)] = []
+        var dismissCount = 0
+
+        @discardableResult
+        func send(_ keyCode: UInt16, isRepeat: Bool = false) -> Bool {
+            submenu.handleMenuKey(
+                keyCode: keyCode,
+                isRepeat: isRepeat,
+                parentHighlight: parentHighlight,
+                submenuHighlight: submenuHighlight,
+                submenuTriggerForPosition: { $0 == 1 ? .first : nil },
+                onActivateParent: { activatedParent.append($0) },
+                onActivateSubmenu: { activatedSubmenu.append(($0, $1)) },
+                onDismiss: { dismissCount += 1 }
+            )
+        }
+
+        // Navigate parent with Down arrow onto trigger (1), apply accessibility ring, then open with Right arrow.
+        #expect(send(125))
+        #expect(send(125))
+        #expect(parentHighlight.highlightedPosition == 1)
+        #expect(send(MenuGate.tabKeyCode))
+        #expect(parentHighlight.accessibilityPosition == 0)
+        #expect(send(MenuGate.tabKeyCode))
+        #expect(parentHighlight.accessibilityPosition == 1)
+        #expect(send(124))
+        #expect(submenu.openParent == .first)
+        #expect(parentHighlight.accessibilityPosition == nil)
+        #expect(parentHighlight.highlightedPosition == 1)
+        #expect(parentHighlight.pinnedPosition == 1)
+        #expect(submenuHighlight.isOpen)
+        #expect(submenuHighlight.highlightedPosition == nil)
+
+        // Tab & Down act on open submenu without disturbing parent trigger highlight.
+        #expect(send(MenuGate.tabKeyCode))
+        #expect(submenuHighlight.accessibilityPosition == 0)
+        #expect(submenuHighlight.highlightedPosition == 0)
+
+        // Repeated Esc is consumed without firing; first real Esc clears submenu focus ring only.
+        #expect(send(53, isRepeat: true))
+        #expect(submenuHighlight.accessibilityPosition == 0)
+        #expect(submenu.openParent == .first)
+
+        #expect(send(53))
+        #expect(submenuHighlight.accessibilityPosition == nil)
+        #expect(submenu.openParent == .first)
+        #expect(dismissCount == 0)
+
+        // Second Esc closes only the submenu, keeping parent menu open & trigger highlighted.
+        #expect(send(53))
+        #expect(submenu.openParent == nil)
+        #expect(!submenuHighlight.isOpen)
+        #expect(parentHighlight.highlightedPosition == 1)
+        #expect(dismissCount == 0)
+
+        // Space (!isRepeat) on trigger re-opens submenu; Left arrow closes submenu keeping parent highlight.
+        #expect(send(49, isRepeat: true))
+        #expect(submenu.openParent == nil)
+        #expect(send(49))
+        #expect(submenu.openParent == .first)
+        #expect(send(125))
+        #expect(submenuHighlight.highlightedPosition == 0)
+        #expect(send(36))
+        #expect(activatedSubmenu.count == 1 && activatedSubmenu[0] == (.first, 0))
+        #expect(send(123))
+        #expect(submenu.openParent == nil)
+        #expect(parentHighlight.highlightedPosition == 1)
+
+        // With submenu closed and no accessibility ring, Esc dismisses parent; Return on item 0 activates parent.
+        #expect(send(126))
+        #expect(parentHighlight.highlightedPosition == 0)
+        #expect(send(36))
+        #expect(activatedParent == [0])
+        #expect(send(53))
+        #expect(dismissCount == 1)
+    }
 }

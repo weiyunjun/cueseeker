@@ -12,6 +12,11 @@ struct PlaybackVideoStage: View {
     @EnvironmentObject private var playback: PlaybackStore
     @EnvironmentObject private var layoutState: WorkbenchLayoutState
     @Environment(\.isDialogOpen) private var isDialogOpen
+    @ObservedObject private var localizationObserver = AppLocalizationRevisionStore.shared
+    @StateObject private var moreSubmenuState = MenuSubmenuState<PlaybackMoreSubmenu>()
+    @State private var subtitleButtonAnchor = MenuAnchorHandle()
+    @State private var speedButtonAnchor = MenuAnchorHandle()
+    @State private var moreButtonAnchor = MenuAnchorHandle()
 
     var body: some View {
         GeometryReader { geometry in
@@ -124,7 +129,10 @@ struct PlaybackVideoStage: View {
                             isFullscreen: fullscreenManager.isFullscreen,
                             isFullscreenToggleDisabled: isFullscreenToggleDisabled
                         ),
-                        showsBackgroundGradient: false
+                        showsBackgroundGradient: false,
+                        subtitleButtonAnchor: subtitleButtonAnchor,
+                        speedButtonAnchor: speedButtonAnchor,
+                        moreButtonAnchor: moreButtonAnchor
                     )
                     .frame(
                         width: chromeWidth,
@@ -154,15 +162,35 @@ struct PlaybackVideoStage: View {
             .clipped()
             // Laid over the whole stage, ahead of the clickable controls'
             // report below, so its items report among them.
-            .overlayPreferenceValue(PlaybackSubtitleButtonAnchorKey.self) { anchor in
-                subtitleMenuOverlay(anchor: anchor)
-            }
-            .overlayPreferenceValue(PlaybackSpeedButtonAnchorKey.self) { anchor in
-                speedMenuOverlay(anchor: anchor)
-            }
-            .overlayPreferenceValue(PlaybackMoreButtonAnchorKey.self) { anchor in
-                moreMenuOverlay(anchor: anchor)
-            }
+            .workbenchPopover(
+                item: stageMenuBinding,
+                submenuState: moreSubmenuState,
+                owner: .playbackPage,
+                menuGate: playback.interfaceLayers.menuGate,
+                configuration: { stageMenu in
+                    stageMenuConfiguration(for: stageMenu)
+                },
+                submenuConfiguration: { stageMenu in
+                    stageSubmenuConfiguration(for: stageMenu)
+                },
+                content: { stageMenu, layout, highlight, dismiss in
+                    stageMenuContent(
+                        for: stageMenu,
+                        layout: layout,
+                        highlight: highlight,
+                        dismiss: dismiss
+                    )
+                },
+                submenuContent: { stageMenu, openParent, layout, _, submenuHighlight, dismiss in
+                    stageSubmenuContent(
+                        for: stageMenu,
+                        openParent: openParent,
+                        layout: layout,
+                        highlight: submenuHighlight,
+                        dismiss: dismiss
+                    )
+                }
+            )
             // The clickable controls report their frames: the pointer resting
             // on one keeps the Player UI.
             .overlayPreferenceValue(PlayerInteractiveRegionKey.self) { anchors in
@@ -228,55 +256,248 @@ struct PlaybackVideoStage: View {
         }
     }
 
-    @ViewBuilder
-    private func speedMenuOverlay(anchor: Anchor<CGRect>?) -> some View {
-        if playback.isSpeedMenuOpen,
-           let viewModel = playback.playbackViewModel,
-           let anchor
-        {
-            GeometryReader { proxy in
-                PlaybackChromeSpeedMenuOverlay(
-                    playback: playback,
-                    viewModel: viewModel,
-                    buttonFrame: proxy[anchor],
-                    suppressesInteraction: playback.interfaceLayers.isOpen(.commandPanel)
-                )
+    private enum StageMenuItem: Identifiable, Equatable {
+        case speed(selectedSpeed: Double, localeRevision: Int)
+        case subtitle(menu: PlaybackSubtitleMenu, localeRevision: Int)
+        case more(menu: PlaybackMoreMenu, localeRevision: Int)
+
+        var id: String {
+            switch self {
+            case .speed: return "speed"
+            case .subtitle: return "subtitle"
+            case .more: return "more"
             }
         }
     }
 
-    @ViewBuilder
-    private func subtitleMenuOverlay(anchor: Anchor<CGRect>?) -> some View {
-        if let menu = playback.subtitleMenu, let anchor {
-            GeometryReader { proxy in
-                PlaybackChromeSubtitleMenuOverlay(
-                    playback: playback,
-                    menu: menu,
-                    buttonFrame: proxy[anchor],
-                    suppressesInteraction: playback.interfaceLayers.isOpen(.commandPanel),
-                    onSelect: { position in
-                        appState.selectPlaybackSubtitleMenuItem(position)
-                    }
-                )
+    private var stageMenuBinding: Binding<StageMenuItem?> {
+        let localeRevision = localizationObserver.revision
+        return Binding(
+            get: {
+                if playback.isSpeedMenuOpen,
+                   let viewModel = playback.playbackViewModel
+                {
+                    return .speed(selectedSpeed: viewModel.playbackSpeed, localeRevision: localeRevision)
+                }
+                if let menu = playback.subtitleMenu {
+                    return .subtitle(menu: menu, localeRevision: localeRevision)
+                }
+                if let menu = playback.moreMenu {
+                    return .more(menu: menu, localeRevision: localeRevision)
+                }
+                return nil
+            },
+            set: { next in
+                if next == nil {
+                    closeActiveStageMenu()
+                }
             }
+        )
+    }
+
+    private var suppressesStageMenuInteraction: Bool {
+        playback.interfaceLayers.isOpen(.commandPanel)
+    }
+
+    private func closeActiveStageMenu() {
+        playback.closeSpeedMenu()
+        playback.closeSubtitleMenu()
+        playback.closeMoreMenu()
+    }
+
+    private func stageMenuConfiguration(for stageMenu: StageMenuItem) -> WorkbenchPopoverConfiguration {
+        switch stageMenu {
+        case .speed:
+            return WorkbenchPopoverConfiguration(
+                anchor: .handle(speedButtonAnchor),
+                kind: .playerSpeedMenu,
+                gap: PlaybackChromeMetrics.speedMenuGap,
+                boundary: .stageAboveAnchor(),
+                selectablePositions: Array(PlaybackViewModel.speedPresets.indices),
+                initiallySuppressed: true,
+                marksPlayerInteractiveRegion: true,
+                telemetry: ("player_speed_menu", "chrome_speed_button"),
+                onActivate: { position in
+                    let presets = PlaybackViewModel.speedPresets
+                    guard presets.indices.contains(position) else { return }
+                    playback.playbackViewModel?.setSpeed(presets[position])
+                    playback.closeSpeedMenu()
+                },
+                onDismiss: {
+                    playback.closeSpeedMenu()
+                }
+            )
+
+        case .subtitle(let menu, _):
+            let suppresses = suppressesStageMenuInteraction
+            return WorkbenchPopoverConfiguration(
+                anchor: .handle(subtitleButtonAnchor),
+                kind: .playerSubtitleMenu,
+                gap: PlaybackChromeMetrics.speedMenuGap,
+                boundary: .stageAboveAnchor(),
+                selectablePositions: menu.selectablePositions,
+                initiallySuppressed: true,
+                marksPlayerInteractiveRegion: true,
+                telemetry: ("player_subtitle_menu", "chrome_subtitle_button"),
+                resolveWrappedSizeAndLayout: { roomWidth, boundsHeight, anchorWidth in
+                    let dummyHighlight = MenuHighlightModel()
+                    return PlaybackChromeSubtitleMenuPanel.measureLayout(
+                        menu: menu,
+                        roomWidth: roomWidth,
+                        boundsHeight: boundsHeight,
+                        anchorWidth: anchorWidth,
+                        suppressesInteraction: suppresses,
+                        highlight: dummyHighlight
+                    )
+                },
+                onActivate: { position in
+                    guard menu.selectablePositions.contains(position) else { return }
+                    appState.selectPlaybackSubtitleMenuItem(position)
+                    playback.closeSubtitleMenu()
+                },
+                onDismiss: {
+                    playback.closeSubtitleMenu()
+                }
+            )
+
+        case .more:
+            return WorkbenchPopoverConfiguration(
+                anchor: .handle(moreButtonAnchor),
+                kind: .playerMoreMenu,
+                gap: PlaybackChromeMetrics.speedMenuGap,
+                boundary: .stageAboveAnchor(),
+                selectablePositions: [PlaybackMoreSubmenu.audioTrack.rawValue],
+                initiallySuppressed: true,
+                marksPlayerInteractiveRegion: true,
+                telemetry: ("player_more_menu", "chrome_more_button"),
+                onDismiss: {
+                    playback.closeMoreMenu()
+                }
+            )
+        }
+    }
+
+    private func stageSubmenuConfiguration(
+        for stageMenu: StageMenuItem
+    ) -> WorkbenchPopoverSubmenuConfiguration<PlaybackMoreSubmenu> {
+        switch stageMenu {
+        case .speed:
+            return WorkbenchPopoverSubmenuConfiguration(
+                selectablePositions: { _ in [] },
+                submenuTriggerForPosition: { _ in nil },
+                onActivateParent: { position in
+                    let presets = PlaybackViewModel.speedPresets
+                    guard presets.indices.contains(position) else { return }
+                    playback.playbackViewModel?.setSpeed(presets[position])
+                    playback.closeSpeedMenu()
+                },
+                onActivateSubmenu: { _, _ in }
+            )
+
+        case .subtitle(let menu, _):
+            return WorkbenchPopoverSubmenuConfiguration(
+                selectablePositions: { _ in [] },
+                submenuTriggerForPosition: { _ in nil },
+                onActivateParent: { position in
+                    guard menu.selectablePositions.contains(position) else { return }
+                    appState.selectPlaybackSubtitleMenuItem(position)
+                    playback.closeSubtitleMenu()
+                },
+                onActivateSubmenu: { _, _ in }
+            )
+
+        case .more(let menu, _):
+            let suppresses = suppressesStageMenuInteraction
+            return WorkbenchPopoverSubmenuConfiguration(
+                selectablePositions: { _ in Array(menu.audioTracks.names.indices) },
+                allPositions: { _ in
+                    let count = menu.audioTracks.names.count
+                    return count == 0 ? [0] : Array(0..<count)
+                },
+                initiallySuppressed: true,
+                submenuTriggerForPosition: { position in
+                    PlaybackMoreSubmenu(rawValue: position)
+                },
+                onActivateSubmenu: { _, index in
+                    appState.selectPlaybackAudioTrack(index)
+                    playback.closeMoreMenu()
+                },
+                resolveSubmenuLayout: { parentMenuFrame, triggerFrame, visibleRect, _, submenuHighlight in
+                    PlaybackChromeAudioTrackSubmenu.resolveLayout(
+                        menu: menu,
+                        parentMenuFrame: parentMenuFrame,
+                        triggerFrame: triggerFrame,
+                        visibleRect: visibleRect,
+                        suppressesInteraction: suppresses,
+                        highlight: submenuHighlight
+                    )
+                }
+            )
         }
     }
 
     @ViewBuilder
-    private func moreMenuOverlay(anchor: Anchor<CGRect>?) -> some View {
-        if let menu = playback.moreMenu, let anchor {
-            GeometryReader { proxy in
-                PlaybackChromeMoreMenuOverlay(
-                    playback: playback,
-                    submenuState: playback.moreSubmenuState,
-                    menu: menu,
-                    buttonFrame: proxy[anchor],
-                    suppressesInteraction: playback.interfaceLayers.isOpen(.commandPanel),
-                    onSelect: { index in
-                        appState.selectPlaybackAudioTrack(index)
-                    }
-                )
-            }
+    private func stageMenuContent(
+        for stageMenu: StageMenuItem,
+        layout: WorkbenchPopoverLayout,
+        highlight: MenuHighlightModel,
+        dismiss: @escaping () -> Void
+    ) -> some View {
+        switch stageMenu {
+        case .speed(let selectedSpeed, _):
+            PlaybackChromeSpeedMenu(
+                selectedSpeed: selectedSpeed,
+                maximumHeight: layout.maximumHeight,
+                suppressesInteraction: suppressesStageMenuInteraction,
+                highlight: highlight,
+                onSelect: { speed in
+                    dismiss()
+                    playback.playbackViewModel?.setSpeed(speed)
+                }
+            )
+
+        case .subtitle(let menu, _):
+            PlaybackChromeSubtitleMenuPanel(
+                menu: menu,
+                maximumHeight: layout.maximumHeight,
+                itemWidth: layout.wrappedItemWidth,
+                suppressesInteraction: suppressesStageMenuInteraction,
+                highlight: highlight,
+                onSelect: { position in
+                    dismiss()
+                    appState.selectPlaybackSubtitleMenuItem(position)
+                }
+            )
+
+        case .more:
+            PlaybackChromeMorePanel(
+                submenuState: moreSubmenuState,
+                suppressesInteraction: suppressesStageMenuInteraction,
+                highlight: highlight
+            )
+        }
+    }
+
+    @ViewBuilder
+    private func stageSubmenuContent(
+        for stageMenu: StageMenuItem,
+        openParent _: PlaybackMoreSubmenu,
+        layout: WorkbenchPopoverLayout,
+        highlight: MenuHighlightModel,
+        dismiss: @escaping () -> Void
+    ) -> some View {
+        if case .more(let menu, _) = stageMenu {
+            PlaybackChromeAudioTrackSubmenu(
+                menu: menu,
+                maximumHeight: layout.maximumHeight,
+                itemWidth: layout.wrappedItemWidth,
+                suppressesInteraction: suppressesStageMenuInteraction,
+                highlight: highlight,
+                onSelect: { index in
+                    dismiss()
+                    appState.selectPlaybackAudioTrack(index)
+                }
+            )
         }
     }
 

@@ -283,14 +283,11 @@ struct PlaybackExcerptDestinationMenu: Equatable {
     let destinations: [SubtitleTableRowActionDestination]
 }
 
-private struct PlaybackExcerptMenuAnchorKey: PreferenceKey {
-    static let defaultValue: Anchor<CGRect>? = nil
+private struct PlaybackExcerptDestinationPopoverItem: Identifiable, Equatable {
+    let menu: PlaybackExcerptDestinationMenu
 
-    static func reduce(
-        value: inout Anchor<CGRect>?,
-        nextValue: () -> Anchor<CGRect>?
-    ) {
-        value = nextValue() ?? value
+    var id: PlaybackCueFooterSurface {
+        menu.surface
     }
 }
 
@@ -302,13 +299,6 @@ struct PlaybackCueFooter: View {
     let surface: PlaybackCueFooterSurface
     let status: String?
     let actions: [PlaybackCueFooterAction]
-    /// Describes the footer's own area, and through it the window the menu is
-    /// placed in.
-    @State private var hostAnchor = MenuAnchorHandle()
-    @State private var menuSize: CGSize?
-    /// The width the menu ends up with once its scrollbar is up, so a menu held
-    /// to the room above the footer is placed against the width it really has.
-    @State private var menuScrollingWidth: CGFloat?
 
     var body: some View {
         HStack(spacing: WorkbenchControlMetrics.redesignSpacing3) {
@@ -352,7 +342,10 @@ struct PlaybackCueFooter: View {
                             shortcuts: appState.settings.playbackShortcuts,
                             isOpen: action.opensExcerptDestinationMenu
                                 && openMenu != nil,
-                            isFocused: focusedActionID == action.id
+                            isFocused: focusedActionID == action.id,
+                            excerptAnchorHandle: action.opensExcerptDestinationMenu
+                                ? playback.excerptDestinationAnchor(for: surface)
+                                : nil
                         )
                     }
                 }
@@ -372,13 +365,6 @@ struct PlaybackCueFooter: View {
         }
         .onPreferenceChange(PlaybackCueFooterHeightKey.self) { height in
             appState.toast.setCueFooterHeight(height, for: surface)
-        }
-        .background(MenuAnchorProbe(handle: hostAnchor))
-        .overlayPreferenceValue(PlaybackExcerptMenuAnchorKey.self) { anchor in
-            destinationMenuOverlay(anchor: anchor)
-        }
-        .onChange(of: openMenu) { menu in
-            measureDestinationMenu(menu)
         }
         .onDisappear {
             // A menu belongs to the surface that opened it: switching modules
@@ -403,217 +389,129 @@ struct PlaybackCueFooter: View {
         }
         return menu
     }
+}
 
-    @ViewBuilder
-    private func destinationMenuOverlay(anchor: Anchor<CGRect>?) -> some View {
-        if let menu = openMenu,
-           let anchor,
-           let naturalSize = menuSize,
-           let windowBounds = hostAnchor.windowBounds {
-            GeometryReader { proxy in
-                let buttonFrame = proxy[anchor]
-                let placement = destinationMenuPlacement(
-                    naturalSize: naturalSize,
-                    anchorFrame: buttonFrame,
-                    bounds: menuBounds(
-                        windowBounds: windowBounds,
-                        footerHeight: proxy.size.height
-                    )
-                )
-                let menuFrame = placement.frame
+extension View {
+    /// Hosts `PlaybackCueFooter`'s `Save to Excerpt List` destination menu on
+    /// the outer layer container (`PlaybackOverlay` or `PlaybackCommandPanel`).
+    func playbackExcerptDestinationPopover(
+        surface: PlaybackCueFooterSurface
+    ) -> some View {
+        modifier(PlaybackExcerptDestinationPopoverModifier(surface: surface))
+    }
+}
 
-                ZStack(alignment: .topLeading) {
-                    MenuGateClientView(
-                        gate: playback.interfaceLayers.menuGate,
-                        owner: surface.interfaceLayer,
-                        kind: .excerptDestinationMenu,
-                        menuFrame: menuFrame,
-                        // A press on the button is left to the button, which
-                        // closes the menu it opened.
-                        anchorFrame: buttonFrame,
-                        handleKey: { keyCode, isRepeat in
-                            handleDestinationMenuKey(
-                                keyCode,
-                                isRepeat: isRepeat,
-                                menu: menu
-                            )
-                        },
-                        dismiss: { _ in
-                            DispatchQueue.main.async {
-                                playback.closeExcerptDestinationMenu()
-                            }
-                        }
-                    )
-                    .frame(width: proxy.size.width, height: proxy.size.height)
-                    .allowsHitTesting(false)
+private struct PlaybackExcerptDestinationPopoverModifier: ViewModifier {
+    let surface: PlaybackCueFooterSurface
+    @EnvironmentObject private var appState: AppCoordinator
+    @EnvironmentObject private var playback: PlaybackStore
 
-                    ExcerptDestinationMenuSurfaceHost(
-                        menu: ExcerptDestinationMenu(
-                            destinations: menu.destinations,
-                            highlight: playback.excerptDestinationMenuHighlight,
-                            maximumHeight: placement.maximumHeight,
-                            onSelect: { destination in
-                                saveToDestination(destination, menu: menu)
-                            },
-                            onCreateList: {
-                                createDestinationList(menu: menu)
-                            }
-                        )
-                    )
-                    .frame(width: menuFrame.width, height: menuFrame.height)
-                    .offset(x: menuFrame.minX, y: menuFrame.minY)
+    func body(content: Content) -> some View {
+        let menuBinding = Binding<PlaybackExcerptDestinationPopoverItem?>(
+            get: {
+                guard let menu = playback.excerptDestinationMenu,
+                      menu.surface == surface
+                else {
+                    return nil
                 }
-                .zIndex(1)
+                return PlaybackExcerptDestinationPopoverItem(menu: menu)
+            },
+            set: { next in
+                if next == nil, playback.excerptDestinationMenu?.surface == surface {
+                    playback.closeExcerptDestinationMenu()
+                }
             }
-        }
-    }
-
-    /// The room the menu is placed in: the window above the footer. The footer
-    /// is the last row of its surface, so there is nothing below it to open
-    /// into, and the shared rule turns the menu upward on its own.
-    private func menuBounds(
-        windowBounds: CGRect,
-        footerHeight: CGFloat
-    ) -> CGRect {
-        CGRect(
-            x: windowBounds.minX,
-            y: windowBounds.minY,
-            width: windowBounds.width,
-            height: max(0, footerHeight - windowBounds.minY)
+        )
+        content.workbenchPopover(
+            item: menuBinding,
+            owner: surface.interfaceLayer,
+            menuGate: playback.interfaceLayers.menuGate,
+            configuration: { item in
+                let menu = item.menu
+                return WorkbenchPopoverConfiguration(
+                    anchor: .handle(playback.excerptDestinationAnchor(for: surface)),
+                    kind: .excerptDestinationMenu,
+                    gap: WorkbenchControlMetrics.redesignSpacing1,
+                    boundary: .dropdown(),
+                    selectablePositions: ExcerptDestinationMenu.selectablePositions(
+                        destinationCount: menu.destinations.count
+                    ),
+                    initiallySuppressed: true,
+                    telemetry: ("footer_excerpt_destination_menu", "footer_save_to_excerpt"),
+                    handleKey: { keyCode, isRepeat, highlight, dismiss in
+                        handleKey(keyCode, isRepeat: isRepeat, menu: menu, highlight: highlight, dismiss: dismiss)
+                    },
+                    onDismiss: {
+                        if playback.excerptDestinationMenu?.surface == surface {
+                            playback.closeExcerptDestinationMenu()
+                        }
+                    }
+                )
+            },
+            content: { item, layout, highlight, dismiss in
+                let menu = item.menu
+                ExcerptDestinationMenu(
+                    destinations: menu.destinations,
+                    highlight: highlight,
+                    maximumHeight: layout.maximumHeight,
+                    onSelect: { destination in
+                        dismiss()
+                        saveToDestination(destination, menu: menu)
+                    },
+                    onCreateList: {
+                        dismiss()
+                        createDestinationList(menu: menu)
+                    }
+                )
+            }
         )
     }
 
-    /// Where the menu sits and how tall it may be there. When the room above
-    /// the footer is shorter than the menu wants, the menu is held to that room,
-    /// which brings its scrollbar up and widens it, so the placement is taken
-    /// again against the wider surface.
-    private func destinationMenuPlacement(
-        naturalSize: CGSize,
-        anchorFrame: CGRect,
-        bounds: CGRect
-    ) -> (frame: CGRect, maximumHeight: CGFloat) {
-        let frame = MenuPlacement.openingFrame(
-            anchor: anchorFrame,
-            menuSize: naturalSize,
-            in: bounds,
-            gap: WorkbenchControlMetrics.redesignSpacing1,
-            shrinksToFit: true
-        )
-        guard frame.height < naturalSize.height else {
-            return (frame, MenuMetrics.maximumHeight)
-        }
-        return (
-            MenuPlacement.openingFrame(
-                anchor: anchorFrame,
-                menuSize: CGSize(
-                    width: menuScrollingWidth ?? naturalSize.width,
-                    height: frame.height
-                ),
-                in: bounds,
-                gap: WorkbenchControlMetrics.redesignSpacing1,
-                shrinksToFit: true
-            ),
-            frame.height
-        )
-    }
-
-    private func measureDestinationMenu(
-        _ menu: PlaybackExcerptDestinationMenu?
-    ) {
-        guard let menu else {
-            menuSize = nil
-            menuScrollingWidth = nil
-            return
-        }
-        let startedAt = ProcessInfo.processInfo.systemUptime
-        menuSize = measuredDestinationMenuSize(
-            menu,
-            maximumHeight: MenuMetrics.maximumHeight
-        )
-        // Measured against no room at all, so the scrollbar is certainly up and
-        // the width is the one a shortened menu ends up with.
-        menuScrollingWidth = measuredDestinationMenuSize(
-            menu,
-            maximumHeight: 0
-        ).width
-        let measureMs = max(0, (ProcessInfo.processInfo.systemUptime - startedAt) * 1_000)
-        DebugInteractionLatencyProbe.markMenuTriggerContext(
-            menuID: "footer_excerpt_destination_menu",
-            trigger: "footer_save_to_excerpt",
-            startedAt: startedAt,
-            measureMs: measureMs
-        )
-    }
-
-    private func measuredDestinationMenuSize(
-        _ menu: PlaybackExcerptDestinationMenu,
-        maximumHeight: CGFloat
-    ) -> CGSize {
-        let host = NSHostingView(
-            rootView: ExcerptDestinationMenu(
-                destinations: menu.destinations,
-                highlight: playback.excerptDestinationMenuHighlight,
-                maximumHeight: maximumHeight,
-                onSelect: { _ in },
-                onCreateList: {}
-            )
-        )
-        host.layoutSubtreeIfNeeded()
-        return host.fittingSize
-    }
-
-    /// Arrows, Enter and Esc belong to the open menu; the surface under it must
-    /// not respond to any of them. The Save to Excerpt key belongs to it too: a
-    /// plain key stops at an open menu, so the key that opened this one has to
-    /// close it from here rather than by reaching the footer again.
-    private func handleDestinationMenuKey(
+    private func handleKey(
         _ keyCode: UInt16,
         isRepeat: Bool,
-        menu: PlaybackExcerptDestinationMenu
+        menu: PlaybackExcerptDestinationMenu,
+        highlight: MenuHighlightModel,
+        dismiss: @escaping () -> Void
     ) -> Bool {
         let saveToExcerptKeyCode = appState.settings.playbackShortcuts.keymap
             .effectiveKey(for: .saveToExcerpt)?
             .keyCode
         if keyCode == saveToExcerptKeyCode {
             if !isRepeat {
-                playback.closeExcerptDestinationMenu()
+                dismiss()
             }
             return true
         }
-        return playback.excerptDestinationMenuHighlight.handleStandardMenuKey(
+        return highlight.handleStandardMenuKey(
             keyCode: keyCode,
             onActivate: {
                 guard !isRepeat,
-                      let position = playback.excerptDestinationMenuHighlight.activeTriggerPosition
+                      let position = highlight.activeTriggerPosition
                 else {
                     return
                 }
-                activateDestination(at: position, menu: menu)
+                if menu.destinations.indices.contains(position) {
+                    let destination = menu.destinations[position]
+                    dismiss()
+                    saveToDestination(destination, menu: menu)
+                } else if position == menu.destinations.count {
+                    dismiss()
+                    createDestinationList(menu: menu)
+                }
             },
             onDismiss: {
                 if !isRepeat {
-                    playback.closeExcerptDestinationMenu()
+                    dismiss()
                 }
             }
         )
-    }
-
-    private func activateDestination(
-        at position: Int,
-        menu: PlaybackExcerptDestinationMenu
-    ) {
-        if menu.destinations.indices.contains(position) {
-            saveToDestination(menu.destinations[position], menu: menu)
-        } else if position == menu.destinations.count {
-            createDestinationList(menu: menu)
-        }
     }
 
     private func saveToDestination(
         _ destination: SubtitleTableRowActionDestination,
         menu: PlaybackExcerptDestinationMenu
     ) {
-        playback.closeExcerptDestinationMenu()
         appState.saveExcerpt(
             cueID: menu.cueID,
             toListID: destination.id,
@@ -623,7 +521,6 @@ struct PlaybackCueFooter: View {
     }
 
     private func createDestinationList(menu: PlaybackExcerptDestinationMenu) {
-        playback.closeExcerptDestinationMenu()
         appState.beginCreatingExcerptList(
             pendingTransfer: ExcerptListEditorPendingTransfer(
                 action: .saveToExcerpt,
@@ -643,6 +540,7 @@ private struct PlaybackCueFooterActionButton: View {
     /// on hover for as long as that menu stays open.
     var isOpen = false
     var isFocused = false
+    var excerptAnchorHandle: MenuAnchorHandle? = nil
 
     @State private var isHovered = false
     @State private var isPressed = false
@@ -713,11 +611,10 @@ private struct PlaybackCueFooterActionButton: View {
         .buttonStyle(PressableButtonStyle(isPressed: $isPressed, isHovered: $isHovered))
         .focusable(false)
         .onPointerHover { isHovered = $0 }
-        .anchorPreference(
-            key: PlaybackExcerptMenuAnchorKey.self,
-            value: .bounds
-        ) { anchor in
-            action.opensExcerptDestinationMenu ? anchor : nil
+        .background {
+            if let excerptAnchorHandle {
+                MenuAnchorProbe(handle: excerptAnchorHandle)
+            }
         }
         .accessibilityIdentifier("playback-cue-footer-action-\(action.id.rawValue)")
     }
@@ -757,23 +654,5 @@ struct PlaybackCueFooterKeycapView: View {
         case .icon(let icon):
             AppIconImage(icon, size: WorkbenchControlMetrics.redesignKeycapIconSize)
         }
-    }
-}
-
-/// Hosts the destination menu's SwiftUI surface in the menu hosting view, the
-/// way every menu in the App is hosted. The menu's own scrolling sees the wheel
-/// first, and whatever it does not spend stops there instead of reaching the
-/// cue list underneath — a surface drawn straight into the footer's overlay has
-/// no view of its own at the place it is drawn, so the list below owned that
-/// wheel.
-private struct ExcerptDestinationMenuSurfaceHost: NSViewRepresentable {
-    let menu: ExcerptDestinationMenu
-
-    func makeNSView(context _: Context) -> MenuHostingView {
-        MenuHostingView(rootView: AnyView(menu))
-    }
-
-    func updateNSView(_ nsView: MenuHostingView, context _: Context) {
-        nsView.rootView = AnyView(menu)
     }
 }

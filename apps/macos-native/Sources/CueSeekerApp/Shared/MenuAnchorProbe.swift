@@ -83,6 +83,15 @@ final class MenuAnchorHandle {
         }
         return view.convert(windowPoint, from: nil)
     }
+
+    /// Converts a window-coordinate rectangle into this handle's top-left-down
+    /// coordinate space, or nil while detached from a window.
+    func rect(fromWindow windowRect: CGRect) -> CGRect? {
+        guard let view, view.window != nil else {
+            return nil
+        }
+        return view.convert(windowRect, from: nil)
+    }
 }
 
 /// Mount as the background of the anchor control, or of the surface a menu is

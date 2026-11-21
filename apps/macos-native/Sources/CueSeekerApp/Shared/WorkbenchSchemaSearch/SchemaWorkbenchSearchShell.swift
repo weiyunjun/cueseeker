@@ -233,7 +233,7 @@ struct SchemaWorkbenchSearchShell<TableContent: View>: View {
 
     @StateObject private var pageScrollbar = WorkbenchPageScrollbar()
     @StateObject private var internalSelectionMenuController = SchemaWorkbenchSelectionMenuController()
-    @State private var pageMenuOverlay = SubtitleTablePageMenuOverlay()
+    @StateObject private var tableMenuController = SubtitleTableRowMenuHostController()
 
     init(
         searchDraft: Binding<String>,
@@ -326,15 +326,120 @@ struct SchemaWorkbenchSearchShell<TableContent: View>: View {
                         scrollbar: pageScrollbar,
                         axis: .vertical
                     )
-
-                    SchemaWorkbenchTableMenuOverlay(overlay: pageMenuOverlay)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 .frame(width: geometry.size.width, height: geometry.size.height)
+                .workbenchPopover(
+                    item: $tableMenuController.presentation,
+                    submenuState: tableMenuController.submenuState,
+                    configuration: { presentation in
+                        let coordinator = tableMenuController.coordinator
+                        let model = presentation.model
+                        let trigger: String = {
+                            if case .rowActionButton = coordinator?.activeMenuAnchor {
+                                return "button_anchor"
+                            }
+                            return "right_click"
+                        }()
+                        return WorkbenchPopoverConfiguration(
+                            anchor: .dynamicWindowRect(
+                                placement: { [weak coordinator] in coordinator?.menuAnchorWindowRect() },
+                                anchorControl: { [weak coordinator] in coordinator?.menuAnchorControlWindowRect() }
+                            ),
+                            kind: .tableRowMenu,
+                            gap: WorkbenchControlMetrics.redesignSpacing1,
+                            edgeInset: WorkbenchControlMetrics.redesignSpacing2,
+                            boundary: .viewport,
+                            selectablePositions: model.selectablePositions(
+                                disabledActions: presentation.disabledActions,
+                                canOpenFolder: presentation.canOpenFolder
+                            ),
+                            allPositions: model.allActionPositions,
+                            telemetry: ("table_row_menu", trigger),
+                            onDismiss: { [weak coordinator] in
+                                coordinator?.handleMenuDismissedFromHost()
+                            }
+                        )
+                    },
+                    submenuConfiguration: { presentation in
+                        let model = presentation.model
+                        let coordinator = tableMenuController.coordinator
+                        return WorkbenchPopoverSubmenuConfiguration<SubtitleTableRowAction>(
+                            selectablePositions: { _ in
+                                ExcerptDestinationMenu.selectablePositions(
+                                    destinationCount: presentation.destinations.count
+                                )
+                            },
+                            allPositions: { _ in nil },
+                            initiallySuppressed: true,
+                            submenuTriggerForPosition: { position in
+                                guard let action = model.action(at: position),
+                                      action.opensDestinationSubmenu
+                                else {
+                                    return nil
+                                }
+                                return action
+                            },
+                            onActivateParent: { position in
+                                guard let action = model.action(at: position) else { return }
+                                coordinator?.performRowMenuAction(action, target: presentation.target)
+                            },
+                            onActivateSubmenu: { openParent, position in
+                                let destinations = presentation.destinations
+                                if position == destinations.count {
+                                    coordinator?.performRowMenuCreateListAction(openParent, target: presentation.target)
+                                } else if destinations.indices.contains(position) {
+                                    coordinator?.performRowMenuDestinationAction(
+                                        openParent,
+                                        target: presentation.target,
+                                        destinationID: destinations[position].id
+                                    )
+                                }
+                            }
+                        )
+                    },
+                    content: { presentation, layout, highlight, dismiss in
+                        RowActionMenu(
+                            style: presentation.style,
+                            showsCueGroup: presentation.showsCueGroup,
+                            canOpenFolder: presentation.canOpenFolder,
+                            disabledActions: presentation.disabledActions,
+                            maximumHeight: layout.maximumHeight,
+                            submenuState: tableMenuController.submenuState,
+                            highlight: highlight,
+                            onAction: { action in
+                                dismiss()
+                                tableMenuController.coordinator?.performRowMenuAction(action, target: presentation.target)
+                            }
+                        )
+                    },
+                    submenuContent: { presentation, openParent, layout, _, submenuHighlight, dismiss in
+                        RowActionDestinationSubmenu(
+                            destinations: presentation.destinations,
+                            submenuState: tableMenuController.submenuState,
+                            highlight: submenuHighlight,
+                            maximumHeight: layout.maximumHeight,
+                            onDestinationAction: { destination in
+                                dismiss()
+                                tableMenuController.coordinator?.performRowMenuDestinationAction(
+                                    openParent,
+                                    target: presentation.target,
+                                    destinationID: destination.id
+                                )
+                            },
+                            onCreateList: {
+                                dismiss()
+                                tableMenuController.coordinator?.performRowMenuCreateListAction(
+                                    openParent,
+                                    target: presentation.target
+                                )
+                            }
+                        )
+                    }
+                )
             }
         }
         .environment(\.workbenchPageScrollbar, pageScrollbar)
-        .environment(\.subtitleTablePageMenuOverlay, pageMenuOverlay)
+        .environment(\.subtitleTableRowMenuController, tableMenuController)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
@@ -1127,27 +1232,5 @@ struct SchemaWorkbenchSortMenuPopover: View {
             }
             .fixedSize(horizontal: true, vertical: false)
         }
-    }
-}
-
-private struct SchemaWorkbenchTableMenuOverlay: NSViewRepresentable {
-    let overlay: SubtitleTablePageMenuOverlay
-
-    func makeNSView(context _: Context) -> SubtitleTableMenuClipView {
-        let view = SubtitleTableMenuClipView(frame: .zero)
-        view.isHidden = true
-        overlay.attach(view)
-        return view
-    }
-
-    func updateNSView(_ nsView: SubtitleTableMenuClipView, context _: Context) {
-        overlay.attach(nsView)
-    }
-
-    static func dismantleNSView(
-        _ nsView: SubtitleTableMenuClipView,
-        coordinator _: Void
-    ) {
-        nsView.onLayoutSizeChange = nil
     }
 }

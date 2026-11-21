@@ -1,87 +1,6 @@
 import AppKit
 import SwiftUI
 
-struct PlaybackChromeSpeedMenuOverlay: View {
-    @ObservedObject var playback: PlaybackStore
-    @ObservedObject var viewModel: PlaybackViewModel
-    let buttonFrame: CGRect
-    let suppressesInteraction: Bool
-
-    var body: some View {
-        GeometryReader { proxy in
-            let bounds = PlaybackChromeMoreMenuOverlay.bounds(
-                stageSize: proxy.size,
-                buttonFrame: buttonFrame
-            )
-            let maximumHeight = min(MenuMetrics.maximumHeight, bounds.height)
-            let menuView = PlaybackChromeSpeedMenu(
-                selectedSpeed: viewModel.playbackSpeed,
-                maximumHeight: maximumHeight,
-                suppressesInteraction: suppressesInteraction,
-                highlight: playback.speedMenuHighlight,
-                onSelect: { speed in
-                    viewModel.setSpeed(speed)
-                    playback.closeSpeedMenu()
-                }
-            )
-            let measureStartedAt = ProcessInfo.processInfo.systemUptime
-            let menuSize = NSHostingView(rootView: menuView).fittingSize
-            let measureMs = max(0, (ProcessInfo.processInfo.systemUptime - measureStartedAt) * 1_000)
-            let _ = {
-                if !playback.interfaceLayers.menuGate.isOpen(.playerSpeedMenu) {
-                    DebugInteractionLatencyProbe.markMenuTriggerContext(
-                        menuID: "player_speed_menu",
-                        trigger: "chrome_speed_button",
-                        startedAt: measureStartedAt,
-                        measureMs: measureMs
-                    )
-                }
-            }()
-            let menuFrame = MenuPlacement.openingFrame(
-                anchor: buttonFrame,
-                menuSize: menuSize,
-                in: bounds,
-                gap: PlaybackChromeMetrics.speedMenuGap
-            )
-
-            ZStack(alignment: .topLeading) {
-                MenuGateClientView(
-                    gate: playback.interfaceLayers.menuGate,
-                    owner: .playbackPage,
-                    kind: .playerSpeedMenu,
-                    menuFrame: menuFrame,
-                    // A press on the speed button is left to the button,
-                    // which toggles the menu itself.
-                    anchorFrame: buttonFrame,
-                    handleKey: { keyCode, isRepeat in
-                        playback.handleSpeedMenuKey(
-                            keyCode,
-                            isRepeat: isRepeat
-                        )
-                    },
-                    dismiss: { _ in
-                        DispatchQueue.main.async {
-                            playback.closeSpeedMenu()
-                        }
-                    }
-                )
-                .frame(width: proxy.size.width, height: proxy.size.height)
-                .allowsHitTesting(false)
-
-                PlaybackMoreMenuHost(content: AnyView(menuView))
-                    .frame(width: menuFrame.width, height: menuFrame.height)
-                    .offset(x: menuFrame.minX, y: menuFrame.minY)
-
-                Color.clear
-                    .frame(width: menuFrame.width, height: menuFrame.height)
-                    .playerInteractiveRegion()
-                    .offset(x: menuFrame.minX, y: menuFrame.minY)
-                    .allowsHitTesting(false)
-            }
-        }
-    }
-}
-
 struct PlaybackChromeSpeedMenu: View {
     let selectedSpeed: Double
     var maximumHeight: CGFloat = MenuMetrics.maximumHeight
@@ -89,10 +8,15 @@ struct PlaybackChromeSpeedMenu: View {
     @ObservedObject var highlight: MenuHighlightModel
     let onSelect: (Double) -> Void
 
+    private var checkedPosition: Int? {
+        PlaybackViewModel.speedPresets.firstIndex { abs(selectedSpeed - $0) < 0.01 }
+    }
+
     var body: some View {
         WorkbenchPopoverPanel(
             surface: .playerChrome,
             maximumHeight: maximumHeight,
+            checkedPosition: checkedPosition,
             highlight: highlight
         ) {
             VStack(alignment: .leading, spacing: 0) {
@@ -154,7 +78,7 @@ struct PlaybackChromeSpeedMenu: View {
                         )
                     )
                     .focusable(false)
-                    .id(position)
+                    .workbenchMenuRow(position)
                 }
             }
         }

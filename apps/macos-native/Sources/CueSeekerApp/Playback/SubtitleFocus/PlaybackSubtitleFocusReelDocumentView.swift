@@ -1455,7 +1455,7 @@ struct PlaybackSelectedTextMenu: View {
                             highlight.noteHover(isHovered, at: position)
                         }
                     )
-                    .id(position)
+                    .workbenchMenuRow(position)
                 }
             }
         }

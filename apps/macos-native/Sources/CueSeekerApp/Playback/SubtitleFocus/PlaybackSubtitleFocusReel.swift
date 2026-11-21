@@ -2,7 +2,40 @@ import AppKit
 import CueSeekerCore
 import SwiftUI
 
-struct PlaybackSubtitleFocusReelRepresentable: NSViewRepresentable {
+struct PlaybackSelectedTextMenuPresentation: Identifiable, Equatable {
+    let id: UUID
+    let text: String
+    let ordinal: Int
+    let pointInCue: CGPoint
+    var anchorRevision: UInt64 = 0
+}
+
+@MainActor
+final class PlaybackSelectedTextMenuHostController: ObservableObject {
+    @Published var presentation: PlaybackSelectedTextMenuPresentation?
+    weak var container: PlaybackSubtitleFocusReelContainerView?
+
+    func syncOpen(
+        container: PlaybackSubtitleFocusReelContainerView,
+        presentation: PlaybackSelectedTextMenuPresentation
+    ) {
+        self.container = container
+        self.presentation = presentation
+    }
+
+    func bumpAnchorRevision() {
+        guard var current = presentation else { return }
+        current.anchorRevision &+= 1
+        presentation = current
+    }
+
+    func clear(id: UUID) {
+        guard presentation?.id == id else { return }
+        presentation = nil
+    }
+}
+
+struct PlaybackSubtitleFocusReelRepresentable: View {
     enum Source {
         case cueSlice(
             cues: [SubtitleFocusCue],
@@ -17,6 +50,110 @@ struct PlaybackSubtitleFocusReelRepresentable: NSViewRepresentable {
         )
     }
 
+    let source: Source
+    let selectedOrdinal: Int?
+    let keyboardNavigationRequest: PlaybackSubtitleFocusKeyboardNavigationRequest?
+    let reducesMotion: Bool
+    let isInteractionEnabled: Bool
+    let cancelsWheelMotion: Bool
+    var collageSelectedCueIDs: Set<Int64>? = nil
+    var collageCanSelectAnotherCue = true
+    let onCommitSelection: (PlaybackVirtualReelSelectionCommit) -> Bool
+    var onToggleCollageCueSelection: (Int) -> Void = { _ in }
+    let onCopySelectedText: (String) -> Void
+    let onSearchSelectedText: (String) -> Void
+    let allowsNativeWheelInput: () -> Bool
+    let allowsNativeScrollbarInput: () -> Bool
+    var onScrollbarDraggingChanged: (Bool) -> Void = { _ in }
+    var onMotionChanged: (Bool) -> Void = { _ in }
+    var interfaceLayers: InterfaceLayerRegistry?
+    var menuOwner: InterfaceLayer = .playbackOverlay
+    var isCoveredByHigherLayer = false
+
+    @ObservedObject private var localizationObserver = AppLocalizationRevisionStore.shared
+    @StateObject private var selectedTextMenuController = PlaybackSelectedTextMenuHostController()
+
+    var body: some View {
+        let _ = localizationObserver.revision
+        PlaybackSubtitleFocusReelNSView(
+            source: source,
+            selectedOrdinal: selectedOrdinal,
+            keyboardNavigationRequest: keyboardNavigationRequest,
+            reducesMotion: reducesMotion,
+            isInteractionEnabled: isInteractionEnabled,
+            cancelsWheelMotion: cancelsWheelMotion,
+            collageSelectedCueIDs: collageSelectedCueIDs,
+            collageCanSelectAnotherCue: collageCanSelectAnotherCue,
+            onCommitSelection: onCommitSelection,
+            onToggleCollageCueSelection: onToggleCollageCueSelection,
+            onCopySelectedText: onCopySelectedText,
+            onSearchSelectedText: onSearchSelectedText,
+            allowsNativeWheelInput: allowsNativeWheelInput,
+            allowsNativeScrollbarInput: allowsNativeScrollbarInput,
+            onScrollbarDraggingChanged: onScrollbarDraggingChanged,
+            onMotionChanged: onMotionChanged,
+            interfaceLayers: interfaceLayers,
+            menuOwner: menuOwner,
+            isCoveredByHigherLayer: isCoveredByHigherLayer,
+            selectedTextMenuController: selectedTextMenuController
+        )
+        .workbenchPopover(
+            item: $selectedTextMenuController.presentation,
+            owner: menuOwner,
+            menuGate: interfaceLayers?.menuGate,
+            configuration: { presentation in
+                let container = selectedTextMenuController.container
+                return WorkbenchPopoverConfiguration(
+                    anchor: .dynamicWindowRect(
+                        placement: { [weak container] in
+                            container?.selectedTextAnchorWindowRect(
+                                ordinal: presentation.ordinal,
+                                pointInCue: presentation.pointInCue
+                            )
+                        }
+                    ),
+                    kind: .selectedTextMenu,
+                    gap: WorkbenchControlMetrics.redesignSpacing1,
+                    edgeInset: 0,
+                    boundary: .viewport,
+                    selectablePositions: [0, 1],
+                    initiallySuppressed: false,
+                    telemetry: ("selected_text_menu", "text_selection"),
+                    onActivate: { position in
+                        container?.activateSelectedTextAction(at: position, presentation: presentation)
+                    },
+                    onDismiss: { [weak container] in
+                        container?.handleSelectedTextMenuDismissedFromHost()
+                    }
+                )
+            },
+            content: { presentation, _, highlight, dismiss in
+                PlaybackSelectedTextMenu(
+                    highlight: highlight,
+                    items: [
+                        PlaybackSelectedTextMenu.Item(
+                            title: L("playback.copy_selected_text"),
+                            icon: .copy
+                        ),
+                        PlaybackSelectedTextMenu.Item(
+                            title: L("playback.search_selected_text"),
+                            icon: .magnifyingGlass
+                        ),
+                    ],
+                    onActivate: { position in
+                        dismiss()
+                        selectedTextMenuController.container?.activateSelectedTextAction(
+                            at: position,
+                            presentation: presentation
+                        )
+                    }
+                )
+            }
+        )
+    }
+}
+
+private struct PlaybackSubtitleFocusReelNSView: NSViewRepresentable {
     @MainActor
     final class Coordinator {
         private enum Backing {
@@ -30,7 +167,7 @@ struct PlaybackSubtitleFocusReelRepresentable: NSViewRepresentable {
         private var backing: Backing?
 
         func resolvedAdapter(
-            for source: Source
+            for source: PlaybackSubtitleFocusReelRepresentable.Source
         ) -> PlaybackCueResultReelAdapter {
             switch source {
             case .cueSlice(
@@ -73,7 +210,7 @@ struct PlaybackSubtitleFocusReelRepresentable: NSViewRepresentable {
         }
     }
 
-    let source: Source
+    let source: PlaybackSubtitleFocusReelRepresentable.Source
     let selectedOrdinal: Int?
     let keyboardNavigationRequest: PlaybackSubtitleFocusKeyboardNavigationRequest?
     let reducesMotion: Bool
@@ -92,6 +229,7 @@ struct PlaybackSubtitleFocusReelRepresentable: NSViewRepresentable {
     var interfaceLayers: InterfaceLayerRegistry?
     var menuOwner: InterfaceLayer = .playbackOverlay
     var isCoveredByHigherLayer = false
+    let selectedTextMenuController: PlaybackSelectedTextMenuHostController
 
     func makeCoordinator() -> Coordinator {
         Coordinator()
@@ -122,6 +260,7 @@ struct PlaybackSubtitleFocusReelRepresentable: NSViewRepresentable {
         coordinator: Coordinator
     ) {
         let adapter = coordinator.resolvedAdapter(for: source)
+        view.selectedTextMenuController = selectedTextMenuController
         view.onCommitSelection = onCommitSelection
         view.onToggleCollageCueSelection = onToggleCollageCueSelection
         view.onCopySelectedText = onCopySelectedText
@@ -217,21 +356,10 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
     private let scrollView = PlaybackSubtitleFocusNativeScrollView()
     private let documentView = PlaybackSubtitleFocusReelDocumentView()
     private let scrollbarView = PlaybackSubtitleFocusNativeScrollbarView()
-    private var selectedTextMenuHost: MenuHostingView?
-    /// What the selected-text menu settled on when it opened: the cue it hangs
-    /// off, where inside that cue, how big it is, and the offset that carries it
-    /// along. Nothing here is recomputed while the menu is open.
-    private struct SelectedTextMenuPlacement {
-        let ordinal: Int
-        let pointInCue: CGPoint
-        let menuSize: CGSize
-        let offset: CGSize
-    }
-
-    private var selectedTextMenuPlacement: SelectedTextMenuPlacement?
-    private var menuGateSession: MenuGate.Session?
-    private let selectedTextMenuHighlight = MenuHighlightModel()
-    private var selectedTextMenuActions: [() -> Void] = []
+    weak var selectedTextMenuController: PlaybackSelectedTextMenuHostController?
+    private var activeSelectedTextMenuID: UUID?
+    private var isUpdatingFromRepresentable = false
+    private var isSelectedTextMenuOpen: Bool { activeSelectedTextMenuID != nil }
     private var mountedContentAdapter:
         (any PlaybackVirtualReelContentAdapter)?
     private var contentSnapshot: PlaybackVirtualReelSnapshot?
@@ -476,7 +604,7 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
               mountedContentAdapter != nil,
               isVisibleInWindowHierarchy,
               !isCoveredByHigherLayer,
-              isInteractionEnabled || menuGateSession != nil
+              isInteractionEnabled || isSelectedTextMenuOpen
         else {
             return false
         }
@@ -486,7 +614,7 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
             }
             // Allow this reel's own `selectedTextMenu` while blocking if an
             // unrelated menu freezes the layer.
-            if interfaceLayers.isFrozen(menuOwner), menuGateSession == nil {
+            if interfaceLayers.isFrozen(menuOwner), !isSelectedTextMenuOpen {
                 return false
             }
         }
@@ -511,6 +639,8 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
         collageSelectedCueIDs: Set<Int64>? = nil,
         collageCanSelectAnotherCue: Bool = true
     ) {
+        isUpdatingFromRepresentable = true
+        defer { isUpdatingFromRepresentable = false }
         let snapshot = contentAdapter.snapshot
         if let contentSnapshot,
            contentSnapshot.datasetID == snapshot.datasetID,
@@ -685,7 +815,7 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
         scrollAnimator.cancel()
         syncExternalScrollAnimatorState()
         cancelPreciseSettle()
-        dismissSelectedTextActions()
+        dismissSelectedTextActions(deferred: true)
         removeEventMonitor()
         wheelState.reset()
         activeAnimatedTarget = nil
@@ -719,83 +849,24 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
         ordinal: Int,
         pointInCue: CGPoint
     ) {
-        let startedAt = ProcessInfo.processInfo.systemUptime
-        tearDownSelectedTextMenu()
+        guard let selectedTextMenuController else {
+            return
+        }
         // The Scrollbar is outside the menu, so it stops answering the pointer
         // for as long as the menu is up.
         scrollbarView.isInteractionFrozen = true
 
-        selectedTextMenuActions = [
-            { [weak self] in
-                DebugInteractionLatencyProbe.measureMenuItemAction(
-                    menuID: "selected_text_menu",
-                    item: "copy_selected_text"
-                ) {
-                    self?.dismissSelectedTextActions()
-                    self?.onCopySelectedText(text)
-                }
-            },
-            { [weak self] in
-                DebugInteractionLatencyProbe.measureMenuItemAction(
-                    menuID: "selected_text_menu",
-                    item: "search_selected_text"
-                ) {
-                    self?.dismissSelectedTextActions()
-                    self?.onSearchSelectedText(text)
-                }
-            },
-        ]
-        selectedTextMenuHighlight.open(
-            selectablePositions: Array(selectedTextMenuActions.indices)
-        )
-
-        let menu = PlaybackSelectedTextMenu(
-            highlight: selectedTextMenuHighlight,
-            items: [
-                PlaybackSelectedTextMenu.Item(
-                    title: L("playback.copy_selected_text"),
-                    icon: .copy
-                ),
-                PlaybackSelectedTextMenu.Item(
-                    title: L("playback.search_selected_text"),
-                    icon: .magnifyingGlass
-                ),
-            ],
-            onActivate: { [weak self] position in
-                self?.activateSelectedTextAction(at: position)
-            }
-        )
-        let measureStartedAt = ProcessInfo.processInfo.systemUptime
-        let host = MenuHostingView(rootView: AnyView(menu))
-        host.translatesAutoresizingMaskIntoConstraints = true
-        selectedTextMenuHost = host
-        addSubview(host)
-        host.layoutSubtreeIfNeeded()
-
-        // Measured, placed once, and the offset kept — the same order every
-        // other menu in the App follows. Afterwards the menu only translates.
-        let menuSize = host.fittingSize
-        let measureMs = max(0, (ProcessInfo.processInfo.systemUptime - measureStartedAt) * 1_000)
-        DebugInteractionLatencyProbe.markMenuTriggerContext(
-            menuID: "selected_text_menu",
-            trigger: "text_selection",
-            startedAt: startedAt,
-            measureMs: measureMs
-        )
-        let anchor = selectedTextAnchor(ordinal: ordinal, pointInCue: pointInCue)
-            ?? .zero
-        let openingFrame = selectedTextMenuFrame(anchor: anchor, size: menuSize)
-        selectedTextMenuPlacement = SelectedTextMenuPlacement(
-            ordinal: ordinal,
-            pointInCue: pointInCue,
-            menuSize: menuSize,
-            offset: MenuPlacement.offset(
-                from: CGRect(origin: anchor, size: .zero),
-                to: openingFrame
+        let id = UUID()
+        activeSelectedTextMenuID = id
+        selectedTextMenuController.syncOpen(
+            container: self,
+            presentation: PlaybackSelectedTextMenuPresentation(
+                id: id,
+                text: text,
+                ordinal: ordinal,
+                pointInCue: pointInCue
             )
         )
-        host.frame = openingFrame
-        openMenuGateSession()
     }
 
     /// Where the menu hangs off, in this view's coordinates, as the reel lays
@@ -816,126 +887,85 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
         )
     }
 
+    /// Live window-coordinate anchor point for rigid scroll/relayout translation.
+    func selectedTextAnchorWindowRect(
+        ordinal: Int,
+        pointInCue: CGPoint
+    ) -> CGRect? {
+        guard window != nil,
+              let localPoint = selectedTextAnchor(ordinal: ordinal, pointInCue: pointInCue)
+        else {
+            return nil
+        }
+        return CGRect(origin: convert(localPoint, to: nil), size: .zero)
+    }
+
     /// Pure translation, run whenever the reel moves. The side was chosen when
     /// the menu opened and is never revisited. A cue carried outside the
     /// laid-out window leaves the menu where it last was, on its way out.
     private func repositionSelectedTextMenu() {
-        guard let host = selectedTextMenuHost,
-              let placement = selectedTextMenuPlacement,
-              let anchor = selectedTextAnchor(
-                  ordinal: placement.ordinal,
-                  pointInCue: placement.pointInCue
-              )
-        else {
+        guard isSelectedTextMenuOpen else {
             return
         }
-        host.frame = MenuPlacement.followingFrame(
-            anchor: CGRect(origin: anchor, size: .zero),
-            offset: placement.offset,
-            menuSize: placement.menuSize
-        )
-    }
-
-    func selectedTextMenuFrame(
-        anchor: CGPoint,
-        size: CGSize
-    ) -> CGRect {
-        MenuPlacement.openingFrame(
-            anchor: CGRect(origin: anchor, size: .zero),
-            menuSize: size,
-            in: bounds,
-            gap: WorkbenchControlMetrics.redesignSpacing1
-        )
-    }
-
-    /// Closes the menu and takes the selection it hangs off with it. Clearing
-    /// here does not report back, because a report is what asks for this in the
-    /// first place.
-    private func dismissSelectedTextActions() {
-        tearDownSelectedTextMenu()
-        documentView.discardTextSelection()
-    }
-
-    /// Removes the menu and leaves the selection alone, for the open path,
-    /// which tears down any previous menu before putting up the one belonging
-    /// to the selection just made.
-    private func tearDownSelectedTextMenu() {
-        selectedTextMenuHost?.removeFromSuperview()
-        selectedTextMenuHost = nil
-        selectedTextMenuPlacement = nil
-        selectedTextMenuHighlight.close()
-        selectedTextMenuActions = []
-        menuGateSession?.close()
-        menuGateSession = nil
-        scrollbarView.isInteractionFrozen = false
-    }
-
-    /// Arrow keys, Enter and Escape for the open menu. Reported as handled so
-    /// the playback page does not also navigate cues or seek.
-    private func handleSelectedTextMenuKey(_ keyCode: UInt16) -> Bool {
-        guard selectedTextMenuHost != nil else {
-            return false
-        }
-        return selectedTextMenuHighlight.handleStandardMenuKey(
-            keyCode: keyCode,
-            onActivate: {
-                _ = activateHighlightedSelectedTextAction()
-            },
-            onDismiss: {
-                dismissSelectedTextActions()
+        if isUpdatingFromRepresentable {
+            Task { @MainActor [weak self] in
+                guard let self, self.isSelectedTextMenuOpen else { return }
+                self.selectedTextMenuController?.bumpAnchorRevision()
             }
-        )
+        } else {
+            selectedTextMenuController?.bumpAnchorRevision()
+        }
     }
 
-    private func activateSelectedTextAction(at position: Int) {
-        guard selectedTextMenuActions.indices.contains(position) else {
-            return
+    /// Closes the menu and takes the selection it hangs off with it.
+    private func dismissSelectedTextActions(deferred: Bool = false) {
+        let previousID = clearSelectedTextMenuState()
+        guard let previousID else { return }
+        if deferred {
+            Task { @MainActor [weak self] in
+                self?.selectedTextMenuController?.clear(id: previousID)
+            }
+        } else {
+            selectedTextMenuController?.clear(id: previousID)
         }
-        selectedTextMenuActions[position]()
     }
 
-    /// Enter runs whatever the highlight currently sits on, so the keyboard and
-    /// the pointer commit through one path.
-    private func activateHighlightedSelectedTextAction() -> Bool {
-        guard let position = selectedTextMenuHighlight.activeTriggerPosition
-        else {
-            return false
-        }
-        activateSelectedTextAction(at: position)
-        return true
+    func handleSelectedTextMenuDismissedFromHost() {
+        _ = clearSelectedTextMenuState()
     }
 
-    /// Hands the open selected-text menu to the menu gate, which owns the
-    /// outside press, the whole-window scroll ban, and the menu's keys. The
-    /// overlay's menu also receives its keys through the gate's route: the
-    /// playback key owner sees keys first and offers them to the gate.
-    private func openMenuGateSession() {
-        guard menuGateSession == nil else {
-            return
+    private func clearSelectedTextMenuState() -> UUID? {
+        let previousID = activeSelectedTextMenuID
+        activeSelectedTextMenuID = nil
+        scrollbarView.isInteractionFrozen = false
+        documentView.discardTextSelection()
+        return previousID
+    }
+
+    func activateSelectedTextAction(
+        at position: Int,
+        presentation: PlaybackSelectedTextMenuPresentation
+    ) {
+        switch position {
+        case 0:
+            DebugInteractionLatencyProbe.measureMenuItemAction(
+                menuID: "selected_text_menu",
+                item: "copy_selected_text"
+            ) {
+                dismissSelectedTextActions()
+                onCopySelectedText(presentation.text)
+            }
+        case 1:
+            DebugInteractionLatencyProbe.measureMenuItemAction(
+                menuID: "selected_text_menu",
+                item: "search_selected_text"
+            ) {
+                dismissSelectedTextActions()
+                onSearchSelectedText(presentation.text)
+            }
+        default:
+            break
         }
-        menuGateSession = interfaceLayers?.menuGate.open(
-            MenuGate.Client(
-                owner: menuOwner,
-                kind: .selectedTextMenu,
-                window: { [weak self] in self?.window },
-                isPointerOnMenu: { [weak self] event in
-                    guard let host = self?.selectedTextMenuHost else {
-                        return false
-                    }
-                    return host.bounds.contains(
-                        host.convert(event.locationInWindow, from: nil)
-                    )
-                },
-                handleKey: { [weak self] keyCode, _ in
-                    self?.handleSelectedTextMenuKey(keyCode) ?? false
-                },
-                dismiss: { [weak self] _ in
-                    // The press that closes the menu is spent on closing it.
-                    // It does not also land on the subtitle text underneath.
-                    self?.dismissSelectedTextActions()
-                }
-            )
-        )
     }
 
     private func updateDocumentGeometry() {

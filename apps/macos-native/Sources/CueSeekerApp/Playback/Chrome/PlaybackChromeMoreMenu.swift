@@ -192,136 +192,125 @@ struct PlaybackWrappedMenuPanelLayout {
     }
 }
 
-typealias PlaybackMoreSubmenuLayout = PlaybackWrappedMenuPanelLayout
-typealias PlaybackSubtitleMenuLayout = PlaybackWrappedMenuPanelLayout
-
-/// Where the More menu and its Audio Track submenu sit on the stage.
-struct PlaybackMoreMenuLayout {
-    let menuFrame: CGRect
-    let submenu: PlaybackWrappedMenuPanelLayout
-}
-
-/// The More menu and its Audio Track submenu, laid over the playback stage so a
-/// long list has the stage's height to open into.
-struct PlaybackChromeMoreMenuOverlay: View {
-    @ObservedObject var playback: PlaybackStore
+/// First-level `More` Player Chrome menu containing the `Audio Track` submenu trigger.
+struct PlaybackChromeMorePanel: View {
     @ObservedObject var submenuState: MenuSubmenuState<PlaybackMoreSubmenu>
-    let menu: PlaybackMoreMenu
-    let buttonFrame: CGRect
     let suppressesInteraction: Bool
-    let onSelect: (Int) -> Void
-    @State private var layout: PlaybackMoreMenuLayout?
-    private let localizationRevision = AppLocalizationRevisionStore.shared.revision
+    @ObservedObject var highlight: MenuHighlightModel
     @ObservedObject private var localizationObserver = AppLocalizationRevisionStore.shared
 
-    private static let padding = MenuMetrics.padding
-    private static let itemHeight = WorkbenchControlMetrics.redesignMenuItemHeight
-    private static let itemGap: CGFloat = 0
-
-    private struct LayoutInput: Equatable {
-        let stageSize: CGSize
-        let buttonFrame: CGRect
-        let menu: PlaybackMoreMenu
-    }
-
     var body: some View {
-        let _ = (localizationRevision, localizationObserver.revision)
-        GeometryReader { proxy in
-            let menuFrame = layout?.menuFrame ?? .zero
-            let submenu = submenuState.openParent != nil ? layout?.submenu : nil
-
-            ZStack(alignment: .topLeading) {
-                if layout != nil {
-                    MenuGateClientView(
-                        gate: playback.interfaceLayers.menuGate,
-                        owner: .playbackPage,
-                        kind: .playerMoreMenu,
-                        menuFrame: menuFrame,
-                        submenuFrame: submenu?.frame,
-                        anchorFrame: buttonFrame,
-                        notePointer: { point in
-                            guard let submenu else {
-                                return
-                            }
-                            submenuState.notePointer(
-                                point,
-                                parentMenuFrame: menuFrame,
-                                triggerFrame: Self.triggerFrame(menuWidth: menuFrame.width)
-                                    .offsetBy(dx: menuFrame.minX, dy: menuFrame.minY),
-                                submenuFrame: submenu.frame
-                            )
-                        },
-                        handleKey: { keyCode, isRepeat in
-                            playback.handleMoreMenuKey(keyCode, isRepeat: isRepeat, onSelect: onSelect)
-                        },
-                        dismiss: { _ in
-                            DispatchQueue.main.async {
-                                playback.closeMoreMenu()
-                            }
-                        }
-                    )
-                    .frame(width: proxy.size.width, height: proxy.size.height)
-                    .allowsHitTesting(false)
-
-                    PlaybackHostedMenuSurface(frame: menuFrame) {
-                        firstLevelMenu
-                    }
-                }
-
-                if let submenu {
-                    PlaybackHostedMenuSurface(frame: submenu.frame) {
-                        WorkbenchPopoverPanel(
-                            surface: .playerChrome,
-                            maximumHeight: submenu.maximumHeight,
-                            highlight: playback.moreSubmenuHighlight
-                        ) {
-                            items(itemWidth: submenu.itemWidth)
-                        }
-                    }
-                }
-            }
-            .onAppear {
-                layout = measuredLayout(
-                    stageSize: proxy.size,
-                    recordsTelemetry: layout == nil
-                )
-            }
-            .onChange(of: LayoutInput(stageSize: proxy.size, buttonFrame: buttonFrame, menu: menu)) { input in
-                layout = measuredLayout(
-                    stageSize: input.stageSize,
-                    recordsTelemetry: false
-                )
-            }
-            .onReceive(NotificationCenter.default.publisher(for: .cueSeekerAppLanguageChanged)) { _ in
-                layout = measuredLayout(
-                    stageSize: proxy.size,
-                    recordsTelemetry: false
-                )
-            }
-        }
-    }
-
-    private var firstLevelMenu: some View {
+        let _ = localizationObserver.revision
         WorkbenchPopoverPanel(
             surface: .playerChrome,
-            highlight: playback.moreMenuHighlight
+            highlight: highlight
         ) {
             PlaybackMoreMenuTrigger(
                 submenu: .audioTrack,
                 suppressesInteraction: suppressesInteraction,
-                highlight: playback.moreMenuHighlight,
+                highlight: highlight,
                 submenuState: submenuState
             )
-            .id(PlaybackMoreSubmenu.audioTrack.rawValue)
+            .workbenchSubmenuTriggerFrame(PlaybackMoreSubmenu.audioTrack)
+            .workbenchMenuRow(PlaybackMoreSubmenu.audioTrack.rawValue)
+        }
+        .workbenchSubmenuTriggerContainer(state: submenuState)
+    }
+}
+
+/// `Audio Track` submenu panel for the Player Chrome `More` menu.
+struct PlaybackChromeAudioTrackSubmenu: View {
+    let menu: PlaybackMoreMenu
+    let maximumHeight: CGFloat
+    let itemWidth: CGFloat?
+    let suppressesInteraction: Bool
+    @ObservedObject var highlight: MenuHighlightModel
+    let onSelect: (Int) -> Void
+    @ObservedObject private var localizationObserver = AppLocalizationRevisionStore.shared
+
+    var body: some View {
+        let _ = localizationObserver.revision
+        let checkedPosition = menu.audioTracks.names.isEmpty ? nil : menu.checkedIndex
+        WorkbenchPopoverPanel(
+            surface: .playerChrome,
+            maximumHeight: maximumHeight,
+            checkedPosition: checkedPosition,
+            highlight: highlight
+        ) {
+            PlaybackChromeAudioTrackItems(
+                menu: menu,
+                itemWidth: itemWidth,
+                suppressesInteraction: suppressesInteraction,
+                highlight: highlight,
+                onSelect: onSelect
+            )
         }
     }
 
-    /// The Audio Track submenu's items, laid out at the given width, or each
-    /// name on one line when measuring natural width. When the video has no
-    /// audio tracks, the submenu shows a single disabled row without a leading
-    /// checkmark slot.
-    @ViewBuilder
-    private func items(itemWidth: CGFloat?) -> some View {
+    @MainActor
+    static func resolveLayout(
+        menu: PlaybackMoreMenu,
+        parentMenuFrame: CGRect,
+        triggerFrame: CGRect,
+        visibleRect: CGRect,
+        suppressesInteraction: Bool,
+        highlight: MenuHighlightModel
+    ) -> (frame: CGRect, layout: WorkbenchPopoverLayout) {
+        let padding = MenuMetrics.padding * 2
+        let itemsView: (CGFloat?) -> PlaybackChromeAudioTrackItems = { width in
+            PlaybackChromeAudioTrackItems(
+                menu: menu,
+                itemWidth: width,
+                suppressesInteraction: suppressesInteraction,
+                highlight: highlight,
+                onSelect: { _ in }
+            )
+        }
+        let naturalItemWidth = NSHostingView(rootView: itemsView(nil)).fittingSize.width
+        let wanted = min(
+            naturalItemWidth + padding,
+            PlaybackChromeMetrics.audioTrackMenuMaxWidth
+        )
+        let roomRight = visibleRect.maxX - parentMenuFrame.maxX
+        let roomLeft = parentMenuFrame.minX - visibleRect.minX
+        let room = wanted <= roomRight ? roomRight
+            : wanted <= roomLeft ? roomLeft
+            : max(roomRight, roomLeft)
+        let resolved = PlaybackWrappedMenuPanelLayout.resolve(
+            naturalItemWidth: naturalItemWidth,
+            itemStackHeight: { width in
+                NSHostingView(rootView: itemsView(width)).fittingSize.height
+            },
+            room: room,
+            boundsHeight: visibleRect.height,
+            place: { size in
+                MenuSubmenuGeometry.frame(
+                    parentMenuFrame: parentMenuFrame,
+                    parentItemFrame: triggerFrame,
+                    submenuSize: size,
+                    visibleRect: visibleRect
+                )
+            }
+        )
+        return (
+            resolved.frame,
+            WorkbenchPopoverLayout(
+                anchorWidth: triggerFrame.width,
+                maximumHeight: resolved.maximumHeight,
+                wrappedItemWidth: resolved.itemWidth
+            )
+        )
+    }
+}
+
+private struct PlaybackChromeAudioTrackItems: View {
+    let menu: PlaybackMoreMenu
+    let itemWidth: CGFloat?
+    let suppressesInteraction: Bool
+    @ObservedObject var highlight: MenuHighlightModel
+    let onSelect: (Int) -> Void
+
+    var body: some View {
         let names = menu.audioTracks.names
         if names.isEmpty {
             PlaybackChromeMenuItem(
@@ -331,12 +320,13 @@ struct PlaybackChromeMoreMenuOverlay: View {
                 width: itemWidth,
                 position: 0,
                 suppressesInteraction: suppressesInteraction,
-                highlight: playback.moreSubmenuHighlight,
+                highlight: highlight,
                 action: {}
             )
+            .workbenchMenuRow(0)
         } else {
             let tag = menu.defaultTag
-            VStack(spacing: Self.itemGap) {
+            VStack(spacing: 0) {
                 ForEach(Array(names.enumerated()), id: \.offset) { index, name in
                     PlaybackChromeMenuItem(
                         name: name,
@@ -345,198 +335,89 @@ struct PlaybackChromeMoreMenuOverlay: View {
                         width: itemWidth,
                         position: index,
                         suppressesInteraction: suppressesInteraction,
-                        highlight: playback.moreSubmenuHighlight,
-                        action: {
-                            onSelect(index)
-                            playback.closeMoreMenu()
-                        }
+                        highlight: highlight,
+                        action: { onSelect(index) }
                     )
-                    .id(index)
+                    .workbenchMenuRow(index)
                 }
             }
         }
-    }
-
-    // MARK: - Geometry
-
-    /// The room the menus open into: below the top bar, above the buttons by
-    /// the gap the menu keeps from them, and inside the margin the controls
-    /// keep from the stage's sides.
-    static func bounds(stageSize: CGSize, buttonFrame: CGRect) -> CGRect {
-        let top = WorkbenchControlMetrics.redesignAppTopbarHeight
-        return CGRect(
-            x: PlaybackChromeMetrics.chromeHorizontalPadding,
-            y: top,
-            width: max(0, stageSize.width - PlaybackChromeMetrics.chromeHorizontalPadding * 2),
-            height: max(0, buttonFrame.minY - PlaybackChromeMetrics.speedMenuGap - top)
-        )
-    }
-
-    private static func triggerFrame(menuWidth: CGFloat) -> CGRect {
-        CGRect(
-            x: padding,
-            y: padding,
-            width: menuWidth - padding * 2,
-            height: itemHeight
-        )
-    }
-
-    private static func submenuRoom(
-        naturalItemWidth: CGFloat,
-        menuFrame: CGRect,
-        bounds: CGRect
-    ) -> CGFloat {
-        let wanted = min(
-            naturalItemWidth + padding * 2,
-            PlaybackChromeMetrics.audioTrackMenuMaxWidth
-        )
-        let roomRight = bounds.maxX - menuFrame.maxX
-        let roomLeft = menuFrame.minX - bounds.minX
-        return wanted <= roomRight ? roomRight
-            : wanted <= roomLeft ? roomLeft
-            : max(roomRight, roomLeft)
-    }
-
-    static func submenuLayout(
-        naturalItemWidth: CGFloat,
-        itemStackHeight: (CGFloat) -> CGFloat,
-        menuFrame: CGRect,
-        triggerFrame: CGRect,
-        bounds: CGRect
-    ) -> PlaybackMoreSubmenuLayout {
-        PlaybackWrappedMenuPanelLayout.resolve(
-            naturalItemWidth: naturalItemWidth,
-            itemStackHeight: itemStackHeight,
-            room: submenuRoom(naturalItemWidth: naturalItemWidth, menuFrame: menuFrame, bounds: bounds),
-            boundsHeight: bounds.height,
-            place: { size in
-                MenuSubmenuGeometry.frame(
-                    parentMenuFrame: menuFrame,
-                    parentItemFrame: triggerFrame,
-                    submenuSize: size,
-                    visibleRect: bounds
-                )
-            }
-        )
-    }
-
-    func measuredLayout(
-        stageSize: CGSize,
-        recordsTelemetry: Bool = false
-    ) -> PlaybackMoreMenuLayout {
-        let startedAt = ProcessInfo.processInfo.systemUptime
-        let bounds = Self.bounds(stageSize: stageSize, buttonFrame: buttonFrame)
-        let menuFrame = MenuPlacement.openingFrame(
-            anchor: buttonFrame,
-            menuSize: NSHostingView(rootView: firstLevelMenu).fittingSize,
-            in: bounds,
-            gap: PlaybackChromeMetrics.speedMenuGap
-        )
-        let submenu = Self.submenuLayout(
-            naturalItemWidth: NSHostingView(rootView: items(itemWidth: nil)).fittingSize.width,
-            itemStackHeight: { width in
-                NSHostingView(rootView: items(itemWidth: width)).fittingSize.height
-            },
-            menuFrame: menuFrame,
-            triggerFrame: Self.triggerFrame(menuWidth: menuFrame.width),
-            bounds: bounds
-        )
-        if recordsTelemetry {
-            let measureMs = max(0, (ProcessInfo.processInfo.systemUptime - startedAt) * 1_000)
-            DebugInteractionLatencyProbe.markMenuTriggerContext(
-                menuID: "player_more_menu",
-                trigger: "chrome_more_button",
-                startedAt: startedAt,
-                measureMs: measureMs
-            )
-        }
-        return PlaybackMoreMenuLayout(
-            menuFrame: menuFrame,
-            submenu: submenu
-        )
     }
 }
 
 /// The Player Subtitle Menu, laid over the playback stage above the subtitle
 /// button. It lists the video's matched subtitles (tagging the default), a
 /// divider, and the trailing `Off` item.
-struct PlaybackChromeSubtitleMenuOverlay: View {
-    @ObservedObject var playback: PlaybackStore
+struct PlaybackChromeSubtitleMenuPanel: View {
     let menu: PlaybackSubtitleMenu
-    let buttonFrame: CGRect
+    let maximumHeight: CGFloat
+    let itemWidth: CGFloat?
     let suppressesInteraction: Bool
+    @ObservedObject var highlight: MenuHighlightModel
     let onSelect: (Int) -> Void
-    @State private var layout: PlaybackSubtitleMenuLayout?
-    private let localizationRevision = AppLocalizationRevisionStore.shared.revision
     @ObservedObject private var localizationObserver = AppLocalizationRevisionStore.shared
 
-    private static let itemGap: CGFloat = 0
-
-    private struct LayoutInput: Equatable {
-        let stageSize: CGSize
-        let buttonFrame: CGRect
-        let menu: PlaybackSubtitleMenu
-    }
-
     var body: some View {
-        let _ = (localizationRevision, localizationObserver.revision)
-        GeometryReader { proxy in
-            let menuFrame = layout?.frame ?? .zero
-
-            ZStack(alignment: .topLeading) {
-                if let layout {
-                    MenuGateClientView(
-                        gate: playback.interfaceLayers.menuGate,
-                        owner: .playbackPage,
-                        kind: .playerSubtitleMenu,
-                        menuFrame: menuFrame,
-                        anchorFrame: buttonFrame,
-                        handleKey: { keyCode, isRepeat in
-                            playback.handleSubtitleMenuKey(keyCode, isRepeat: isRepeat, onSelect: onSelect)
-                        },
-                        dismiss: { _ in
-                            DispatchQueue.main.async {
-                                playback.closeSubtitleMenu()
-                            }
-                        }
-                    )
-                    .frame(width: proxy.size.width, height: proxy.size.height)
-                    .allowsHitTesting(false)
-
-                    PlaybackHostedMenuSurface(frame: menuFrame) {
-                        WorkbenchPopoverPanel(
-                            surface: .playerChrome,
-                            maximumHeight: layout.maximumHeight,
-                            highlight: playback.subtitleMenuHighlight
-                        ) {
-                            items(itemWidth: layout.itemWidth)
-                        }
-                    }
-                }
-            }
-            .onAppear {
-                layout = measuredLayout(
-                    stageSize: proxy.size,
-                    recordsTelemetry: layout == nil
-                )
-            }
-            .onChange(of: LayoutInput(stageSize: proxy.size, buttonFrame: buttonFrame, menu: menu)) { input in
-                layout = measuredLayout(
-                    stageSize: input.stageSize,
-                    recordsTelemetry: false
-                )
-            }
-            .onReceive(NotificationCenter.default.publisher(for: .cueSeekerAppLanguageChanged)) { _ in
-                layout = measuredLayout(
-                    stageSize: proxy.size,
-                    recordsTelemetry: false
-                )
-            }
+        let _ = localizationObserver.revision
+        WorkbenchPopoverPanel(
+            surface: .playerChrome,
+            maximumHeight: maximumHeight,
+            checkedPosition: menu.checkedPosition,
+            highlight: highlight
+        ) {
+            PlaybackChromeSubtitleItems(
+                menu: menu,
+                itemWidth: itemWidth,
+                suppressesInteraction: suppressesInteraction,
+                highlight: highlight,
+                onSelect: onSelect
+            )
         }
     }
 
-    private func items(itemWidth: CGFloat?) -> some View {
-        VStack(spacing: Self.itemGap) {
+    @MainActor
+    static func measureLayout(
+        menu: PlaybackSubtitleMenu,
+        roomWidth: CGFloat,
+        boundsHeight: CGFloat,
+        anchorWidth: CGFloat,
+        suppressesInteraction: Bool,
+        highlight: MenuHighlightModel
+    ) -> (size: CGSize, layout: WorkbenchPopoverLayout) {
+        let resolved = PlaybackWrappedMenuPanelLayout.measure(
+            room: roomWidth,
+            boundsHeight: boundsHeight,
+            items: { width in
+                PlaybackChromeSubtitleItems(
+                    menu: menu,
+                    itemWidth: width,
+                    suppressesInteraction: suppressesInteraction,
+                    highlight: highlight,
+                    onSelect: { _ in }
+                )
+            },
+            place: { CGRect(origin: .zero, size: $0) }
+        )
+        return (
+            resolved.frame.size,
+            WorkbenchPopoverLayout(
+                anchorWidth: anchorWidth,
+                maximumHeight: resolved.maximumHeight,
+                wrappedItemWidth: resolved.itemWidth
+            )
+        )
+    }
+}
+
+private struct PlaybackChromeSubtitleItems: View {
+    let menu: PlaybackSubtitleMenu
+    let itemWidth: CGFloat?
+    let suppressesInteraction: Bool
+    @ObservedObject var highlight: MenuHighlightModel
+    let onSelect: (Int) -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
             ForEach(Array(menu.subtitles.names.enumerated()), id: \.offset) { index, name in
                 PlaybackChromeMenuItem(
                     name: name,
@@ -545,13 +426,10 @@ struct PlaybackChromeSubtitleMenuOverlay: View {
                     width: itemWidth,
                     position: index,
                     suppressesInteraction: suppressesInteraction,
-                    highlight: playback.subtitleMenuHighlight,
-                    action: {
-                        onSelect(index)
-                        playback.closeSubtitleMenu()
-                    }
+                    highlight: highlight,
+                    action: { onSelect(index) }
                 )
-                .id(index)
+                .workbenchMenuRow(index)
             }
 
             WorkbenchMenuDivider(surface: .playerChrome)
@@ -563,82 +441,11 @@ struct PlaybackChromeSubtitleMenuOverlay: View {
                 width: itemWidth,
                 position: menu.offPosition,
                 suppressesInteraction: suppressesInteraction,
-                highlight: playback.subtitleMenuHighlight,
-                action: {
-                    onSelect(menu.offPosition)
-                    playback.closeSubtitleMenu()
-                }
+                highlight: highlight,
+                action: { onSelect(menu.offPosition) }
             )
-            .id(menu.offPosition)
+            .workbenchMenuRow(menu.offPosition)
         }
-    }
-
-    func measuredLayout(
-        stageSize: CGSize,
-        recordsTelemetry: Bool = false
-    ) -> PlaybackSubtitleMenuLayout {
-        let startedAt = ProcessInfo.processInfo.systemUptime
-        let bounds = PlaybackChromeMoreMenuOverlay.bounds(
-            stageSize: stageSize,
-            buttonFrame: buttonFrame
-        )
-        let layout = PlaybackWrappedMenuPanelLayout.measure(
-            room: bounds.width,
-            boundsHeight: bounds.height,
-            items: { width in items(itemWidth: width) },
-            place: { size in
-                MenuPlacement.openingFrame(
-                    anchor: buttonFrame,
-                    menuSize: size,
-                    in: bounds,
-                    gap: PlaybackChromeMetrics.speedMenuGap
-                )
-            }
-        )
-        if recordsTelemetry {
-            let measureMs = max(0, (ProcessInfo.processInfo.systemUptime - startedAt) * 1_000)
-            DebugInteractionLatencyProbe.markMenuTriggerContext(
-                menuID: "player_subtitle_menu",
-                trigger: "chrome_subtitle_button",
-                startedAt: startedAt,
-                measureMs: measureMs
-            )
-        }
-        return layout
-    }
-}
-
-/// Hosts a menu surface in the menu hosting view, the way every menu in the
-/// App is hosted, so the menu's own scrolling sees the wheel first and nothing
-/// underneath takes what it leaves.
-struct PlaybackMoreMenuHost: NSViewRepresentable {
-    let content: AnyView
-
-    func makeNSView(context _: Context) -> MenuHostingView {
-        MenuHostingView(rootView: content)
-    }
-
-    func updateNSView(_ nsView: MenuHostingView, context _: Context) {
-        nsView.rootView = content
-    }
-}
-
-/// Places a hosted Player Chrome menu panel at `frame` and reports its bounds
-/// as an interactive region so the Player UI's idle timer does not hide while
-/// the pointer rests on the menu.
-private struct PlaybackHostedMenuSurface<Content: View>: View {
-    let frame: CGRect
-    @ViewBuilder let content: () -> Content
-
-    var body: some View {
-        PlaybackMoreMenuHost(content: AnyView(content()))
-            .frame(width: frame.width, height: frame.height)
-            .offset(x: frame.minX, y: frame.minY)
-        Color.clear
-            .frame(width: frame.width, height: frame.height)
-            .playerInteractiveRegion()
-            .offset(x: frame.minX, y: frame.minY)
-            .allowsHitTesting(false)
     }
 }
 

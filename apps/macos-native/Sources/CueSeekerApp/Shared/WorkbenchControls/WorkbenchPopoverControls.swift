@@ -147,23 +147,6 @@ struct MenuHeightCap: Layout {
     }
 }
 
-/// The view a menu's content is hosted in.
-///
-/// A menu owns the wheel while the pointer is on it. Content that can scroll —
-/// a long destination list — sees the event first and scrolls with it; once
-/// that content reaches its end the event arrives here and stops, instead of
-/// travelling on to the page underneath the menu.
-final class MenuHostingView: CueSeekerHostingView<AnyView> {
-    var onIntrinsicContentSizeInvalidated: (() -> Void)?
-
-    override func invalidateIntrinsicContentSize() {
-        super.invalidateIntrinsicContentSize()
-        onIntrinsicContentSizeInvalidated?()
-    }
-
-    override func scrollWheel(with event: NSEvent) {}
-}
-
 // MARK: - Popover Menu Rows & Panels
 
 struct WorkbenchPopoverRow: View {
@@ -696,6 +679,49 @@ struct WorkbenchCardMenuPopover: View {
     }
 }
 
+// MARK: - Submenu Trigger Frame Probe
+
+private enum MenuSubmenuTriggerCoordinateSpace {
+    static let name = "CueSeeker.MenuSubmenuTrigger"
+}
+
+private struct MenuSubmenuItemFramePreferenceKey<Parent: Hashable>: PreferenceKey {
+    static var defaultValue: [Parent: CGRect] { [:] }
+
+    static func reduce(
+        value: inout [Parent: CGRect],
+        nextValue: () -> [Parent: CGRect]
+    ) {
+        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
+    }
+}
+
+extension View {
+    /// Records a parent submenu-trigger row's frame relative to the enclosing
+    /// `.workbenchSubmenuTriggerContainer(state:)` panel.
+    func workbenchSubmenuTriggerFrame<Parent: Hashable>(_ action: Parent) -> some View {
+        background(
+            GeometryReader { proxy in
+                Color.clear.preference(
+                    key: MenuSubmenuItemFramePreferenceKey<Parent>.self,
+                    value: [action: proxy.frame(in: .named(MenuSubmenuTriggerCoordinateSpace.name))]
+                )
+            }
+        )
+    }
+
+    /// Collects submenu-trigger frames inside a parent `WorkbenchPopoverPanel`
+    /// and feeds them to `state`.
+    func workbenchSubmenuTriggerContainer<Parent: Hashable>(
+        state: MenuSubmenuState<Parent>
+    ) -> some View {
+        coordinateSpace(name: MenuSubmenuTriggerCoordinateSpace.name)
+            .onPreferenceChange(MenuSubmenuItemFramePreferenceKey<Parent>.self) {
+                state.updateParentItemFrames($0)
+            }
+    }
+}
+
 // MARK: - Self-Contained Popover Host
 
 /// Placement containment strategy for `.workbenchPopover`.
@@ -707,12 +733,19 @@ enum WorkbenchPopoverBoundary: Equatable {
     case dropdown(edgeInset: CGFloat = WorkbenchControlMetrics.redesignSpacing2)
     /// Lock strictly below the anchor down to `container.maxY - bottomInset`.
     case belowAnchor(bottomInset: CGFloat = 0)
+    /// Constrain above the anchor between `topInset` and `anchor.minY - gap`,
+    /// inset horizontally by `horizontalInset` (Player Chrome menus).
+    case stageAboveAnchor(
+        topInset: CGFloat = WorkbenchControlMetrics.redesignAppTopbarHeight,
+        horizontalInset: CGFloat = PlaybackChromeMetrics.chromeHorizontalPadding
+    )
 }
 
 /// Measured anchor and height constraints supplied to a popover's SwiftUI view.
 struct WorkbenchPopoverLayout: Equatable {
     let anchorWidth: CGFloat
     let maximumHeight: CGFloat
+    var wrappedItemWidth: CGFloat? = nil
 }
 
 /// Anchor input for `.workbenchPopover`.
@@ -723,6 +756,14 @@ enum WorkbenchPopoverAnchor {
     case windowPoint(CGPoint)
     /// Pre-resolved host-coordinate rectangle used directly as `menuFrame` without offscreen measurement; `anchorFrame` stays `nil`.
     case hostFrame(CGRect)
+    /// Live window-coordinate rectangle whose opening direction stays locked
+    /// via pure translation (`MenuPlacement.followingFrame`) across scroll or
+    /// relayout; optional `anchorControl` provides the visible trigger rect to
+    /// `MenuGate` for `Open`/`Pressed` handling.
+    case dynamicWindowRect(
+        placement: @MainActor () -> CGRect?,
+        anchorControl: (@MainActor () -> CGRect?)? = nil
+    )
 
     var isButtonAnchored: Bool {
         if case .handle = self { return true }
@@ -743,15 +784,38 @@ struct WorkbenchPopoverConfiguration {
     var selectablePositions: [Int] = []
     var allPositions: [Int]? = nil
     var initiallySuppressed: Bool = false
+    var marksPlayerInteractiveRegion: Bool = false
     var telemetry: (menuID: String, trigger: String)? = nil
     var measureSize: ((_ maximumHeight: CGFloat, _ anchorWidth: CGFloat) -> CGSize)? = nil
+    var resolveWrappedSizeAndLayout: ((_ roomWidth: CGFloat, _ boundsHeight: CGFloat, _ anchorWidth: CGFloat) -> (size: CGSize, layout: WorkbenchPopoverLayout))? = nil
     var onActivate: ((Int) -> Void)? = nil
     var handleKey: ((_ keyCode: UInt16, _ isRepeat: Bool, _ highlight: MenuHighlightModel, _ dismiss: @escaping () -> Void) -> Bool)? = nil
     var onDismiss: (() -> Void)? = nil
 }
 
+/// Declarative configuration for a single-level submenu attached to `.workbenchPopover`.
+struct WorkbenchPopoverSubmenuConfiguration<SubmenuParent: Hashable> {
+    let selectablePositions: (SubmenuParent) -> [Int]
+    var allPositions: ((SubmenuParent) -> [Int]?)? = nil
+    var initiallySuppressed: Bool = true
+    let submenuTriggerForPosition: (_ position: Int) -> SubmenuParent?
+    var onActivateParent: ((Int) -> Void)? = nil
+    let onActivateSubmenu: (_ parent: SubmenuParent, _ position: Int) -> Void
+    var resolveSubmenuLayout: ((
+        _ parentMenuFrame: CGRect,
+        _ triggerFrame: CGRect,
+        _ visibleRect: CGRect,
+        _ openParent: SubmenuParent,
+        _ highlight: MenuHighlightModel
+    ) -> (frame: CGRect, layout: WorkbenchPopoverLayout))? = nil
+}
+
 private struct PresentedPopoverToken: Identifiable, Equatable {
     var id: Bool { true }
+}
+
+private enum NoPopoverSubmenuParent: Hashable {
+    case none
 }
 
 extension View {
@@ -765,7 +829,45 @@ extension View {
         configuration: @escaping (Item) -> WorkbenchPopoverConfiguration,
         @ViewBuilder content: @escaping (_ item: Item, _ layout: WorkbenchPopoverLayout, _ highlight: MenuHighlightModel, _ dismiss: @escaping () -> Void) -> MenuContent
     ) -> some View {
-        modifier(WorkbenchPopoverModifier(item: item, owner: owner, menuGate: menuGate, configuration: configuration, menuContent: content))
+        modifier(
+            WorkbenchPopoverModifier<Item, NoPopoverSubmenuParent, MenuContent, EmptyView>(
+                item: item,
+                submenuState: nil,
+                owner: owner,
+                menuGate: menuGate,
+                configuration: configuration,
+                submenuConfiguration: nil,
+                menuContent: content,
+                submenuContent: { _, _, _, _, _, _ in EmptyView() }
+            )
+        )
+    }
+
+    /// Presents a self-contained two-level menu (parent panel plus single-level
+    /// submenu) sharing one `MenuGate` session, safe-area crossing, and unified
+    /// keyboard / controller navigation inside one native SwiftUI `ZStack`.
+    func workbenchPopover<Item: Identifiable & Equatable, SubmenuParent: Hashable, MenuContent: View, SubmenuContent: View>(
+        item: Binding<Item?>,
+        submenuState: MenuSubmenuState<SubmenuParent>,
+        owner: InterfaceLayer? = nil,
+        menuGate: MenuGate? = nil,
+        configuration: @escaping (Item) -> WorkbenchPopoverConfiguration,
+        submenuConfiguration: @escaping (Item) -> WorkbenchPopoverSubmenuConfiguration<SubmenuParent>,
+        @ViewBuilder content: @escaping (_ item: Item, _ layout: WorkbenchPopoverLayout, _ highlight: MenuHighlightModel, _ dismiss: @escaping () -> Void) -> MenuContent,
+        @ViewBuilder submenuContent: @escaping (_ item: Item, _ openParent: SubmenuParent, _ layout: WorkbenchPopoverLayout, _ parentHighlight: MenuHighlightModel, _ submenuHighlight: MenuHighlightModel, _ dismiss: @escaping () -> Void) -> SubmenuContent
+    ) -> some View {
+        modifier(
+            WorkbenchPopoverModifier(
+                item: item,
+                submenuState: submenuState,
+                owner: owner,
+                menuGate: menuGate,
+                configuration: configuration,
+                submenuConfiguration: submenuConfiguration,
+                menuContent: content,
+                submenuContent: submenuContent
+            )
+        )
     }
 
     /// Convenience overload for single-trigger menus and popovers driven by a boolean binding.
@@ -787,6 +889,15 @@ extension View {
             content: { _, layout, highlight, dismiss in content(layout, highlight, dismiss) }
         )
     }
+
+    @ViewBuilder
+    fileprivate func applyingPlayerInteractiveRegion(_ enabled: Bool) -> some View {
+        if enabled {
+            self.playerInteractiveRegion()
+        } else {
+            self
+        }
+    }
 }
 
 /// Absorbs stray scroll-wheel events over a directly rendered SwiftUI popover
@@ -804,18 +915,21 @@ private struct MenuWheelSinkView: NSViewRepresentable {
     }
 }
 
-private struct WorkbenchPopoverModifier<Item: Identifiable & Equatable, MenuContent: View>: ViewModifier {
+private struct WorkbenchPopoverModifier<Item: Identifiable & Equatable, SubmenuParent: Hashable, MenuContent: View, SubmenuContent: View>: ViewModifier {
     @Binding var item: Item?
+    let submenuState: MenuSubmenuState<SubmenuParent>?
     let owner: InterfaceLayer?
     let menuGate: MenuGate?
     let configuration: (Item) -> WorkbenchPopoverConfiguration
+    let submenuConfiguration: ((Item) -> WorkbenchPopoverSubmenuConfiguration<SubmenuParent>)?
     let menuContent: (_ item: Item, _ layout: WorkbenchPopoverLayout, _ highlight: MenuHighlightModel, _ dismiss: @escaping () -> Void) -> MenuContent
+    let submenuContent: (_ item: Item, _ openParent: SubmenuParent, _ layout: WorkbenchPopoverLayout, _ parentHighlight: MenuHighlightModel, _ submenuHighlight: MenuHighlightModel, _ dismiss: @escaping () -> Void) -> SubmenuContent
 
     @Environment(\.interfaceLayers) private var interfaceLayers
     @Environment(\.interfaceLayerContext) private var layerContext
     @Environment(\.isWorkbenchPageCovered) private var isWorkbenchPageCovered
     @Environment(\.workbenchAccessibility) private var workbenchAccessibility
-    @StateObject private var coordinator = WorkbenchPopoverCoordinator<Item>()
+    @StateObject private var coordinator = WorkbenchPopoverCoordinator<Item, SubmenuParent>()
     @State private var windowAttachTick = 0
 
     func body(content base: Content) -> some View {
@@ -825,8 +939,14 @@ private struct WorkbenchPopoverModifier<Item: Identifiable & Equatable, MenuCont
         let playbackCoversWorkbenchPage = resolvedOwner == .workbenchPage
             && isWorkbenchPageCovered
             && (interfaceLayers?.isOpen(.playbackPage) == true)
-        let active = coordinator.prepare(item: item, owner: resolvedOwner, configuration: configuration) { item, layout, highlight in
-            let host = MenuHostingView(
+        let active = coordinator.prepare(
+            item: item,
+            owner: resolvedOwner,
+            submenuState: submenuState,
+            configuration: configuration,
+            submenuConfiguration: submenuConfiguration
+        ) { item, layout, highlight in
+            let host = NSHostingView(
                 rootView: InterfaceLayerHosting.bridgedMenuRootView(
                     menuContent(item, layout, highlight, {}),
                     layers: interfaceLayers,
@@ -847,33 +967,75 @@ private struct WorkbenchPopoverModifier<Item: Identifiable & Equatable, MenuCont
             .overlay(alignment: .topLeading) {
                 if let active, active.hasResolvedAnchor {
                     let closingHighlight = active.highlight
+                    let closingSubmenuHighlight = coordinator.submenuHighlight
                     let dismiss: () -> Void = {
-                        coordinator.dismiss(openID: active.openID) { if item != nil { item = nil } }
+                        coordinator.dismiss(openID: active.openID, submenuState: submenuState) {
+                            if item != nil { item = nil }
+                        }
                     }
-                    ZStack(alignment: .topLeading) {
-                        MenuGateClientView(
-                            gate: resolvedGate,
-                            owner: active.owner,
-                            kind: active.config.kind,
-                            menuFrame: active.menuFrame,
-                            anchorFrame: active.anchorFrame,
-                            handleKey: { keyCode, isRepeat in
-                                coordinator.handleKeyDown(openID: active.openID, keyCode: keyCode, isRepeat: isRepeat, dismiss: dismiss)
-                            },
-                            dismiss: { _ in dismiss() }
-                        )
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .allowsHitTesting(false)
+                    Group {
+                        if let submenuState, let submenuConfig = active.submenuConfig {
+                            WorkbenchPopoverTwoLevelOverlay(
+                                active: active,
+                                resolvedGate: resolvedGate,
+                                coordinator: coordinator,
+                                submenuState: submenuState,
+                                submenuConfig: submenuConfig,
+                                menuContent: menuContent,
+                                measureSubmenu: { openParent, layout, parentHighlight, submenuHighlight in
+                                    let host = NSHostingView(
+                                        rootView: InterfaceLayerHosting.bridgedMenuRootView(
+                                            submenuContent(active.item, openParent, layout, parentHighlight, submenuHighlight, {}),
+                                            layers: interfaceLayers,
+                                            owner: active.owner,
+                                            workbenchAccessibility: workbenchAccessibility
+                                        )
+                                    )
+                                    host.layoutSubtreeIfNeeded()
+                                    return host.fittingSize
+                                },
+                                submenuContent: submenuContent,
+                                dismiss: dismiss
+                            )
+                        } else {
+                            ZStack(alignment: .topLeading) {
+                                MenuGateClientView(
+                                    gate: resolvedGate,
+                                    owner: active.owner,
+                                    kind: active.config.kind,
+                                    menuFrame: active.menuFrame,
+                                    anchorFrame: active.anchorFrame,
+                                    handleKey: { keyCode, isRepeat in
+                                        coordinator.handleKeyDown(
+                                            openID: active.openID,
+                                            keyCode: keyCode,
+                                            isRepeat: isRepeat,
+                                            submenuState: nil,
+                                            dismiss: dismiss
+                                        )
+                                    },
+                                    dismiss: { _ in dismiss() }
+                                )
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .allowsHitTesting(false)
 
-                        menuContent(active.item, active.layout, active.highlight, dismiss)
-                            .background(MenuWheelSinkView())
-                            .interfaceLayer(active.owner)
-                            .frame(width: active.menuFrame.width, height: active.menuFrame.height, alignment: .topLeading)
-                            .offset(x: active.menuFrame.minX, y: active.menuFrame.minY)
+                                menuContent(active.item, active.layout, active.highlight, dismiss)
+                                    .background(MenuWheelSinkView())
+                                    .interfaceLayer(active.owner)
+                                    .applyingPlayerInteractiveRegion(active.config.marksPlayerInteractiveRegion)
+                                    .frame(width: active.menuFrame.width, height: active.menuFrame.height, alignment: .topLeading)
+                                    .offset(x: active.menuFrame.minX, y: active.menuFrame.minY)
+                            }
+                        }
                     }
                     .id(active.openID)
                     .zIndex(1000)
-                    .onDisappear { closingHighlight.close() }
+                    .onDisappear {
+                        submenuState?.onOpenParentChange = nil
+                        submenuState?.reset()
+                        closingSubmenuHighlight.close()
+                        closingHighlight.close()
+                    }
                 }
             }
             .onChange(of: playbackCoversWorkbenchPage) { isCovered in
@@ -885,12 +1047,116 @@ private struct WorkbenchPopoverModifier<Item: Identifiable & Equatable, MenuCont
     }
 
     private func closeHost() {
-        coordinator.handleHostDisappear(isItemOpen: item != nil) { item = nil }
+        coordinator.handleHostDisappear(isItemOpen: item != nil, submenuState: submenuState) { item = nil }
+    }
+}
+
+private struct WorkbenchPopoverTwoLevelOverlay<Item: Identifiable & Equatable, SubmenuParent: Hashable, MenuContent: View, SubmenuContent: View>: View {
+    let active: WorkbenchPopoverCoordinator<Item, SubmenuParent>.Active
+    let resolvedGate: MenuGate?
+    let coordinator: WorkbenchPopoverCoordinator<Item, SubmenuParent>
+    @ObservedObject var submenuState: MenuSubmenuState<SubmenuParent>
+    let submenuConfig: WorkbenchPopoverSubmenuConfiguration<SubmenuParent>
+    let menuContent: (_ item: Item, _ layout: WorkbenchPopoverLayout, _ highlight: MenuHighlightModel, _ dismiss: @escaping () -> Void) -> MenuContent
+    let measureSubmenu: (SubmenuParent, WorkbenchPopoverLayout, MenuHighlightModel, MenuHighlightModel) -> CGSize
+    let submenuContent: (_ item: Item, _ openParent: SubmenuParent, _ layout: WorkbenchPopoverLayout, _ parentHighlight: MenuHighlightModel, _ submenuHighlight: MenuHighlightModel, _ dismiss: @escaping () -> Void) -> SubmenuContent
+    let dismiss: () -> Void
+
+    var body: some View {
+        let resolvedSubmenu = submenuState.openParent.flatMap { openParent in
+            coordinator.resolveSubmenu(
+                openID: active.openID,
+                openParent: openParent,
+                item: active.item,
+                parentMenuFrame: active.menuFrame,
+                submenuState: submenuState,
+                submenuConfig: submenuConfig,
+                visibleRect: active.placementContainer,
+                edgeInset: active.placementEdgeInset,
+                maximumHeight: active.config.maximumHeight,
+                measureSubmenu: measureSubmenu
+            )
+        }
+
+        ZStack(alignment: .topLeading) {
+            MenuGateClientView(
+                gate: resolvedGate,
+                owner: active.owner,
+                kind: active.config.kind,
+                menuFrame: active.menuFrame,
+                submenuFrame: resolvedSubmenu?.frame,
+                anchorFrame: active.anchorFrame,
+                notePointer: { point in
+                    guard let openParent = submenuState.openParent,
+                          let resolvedSubmenu,
+                          let parentItemFrame = submenuState.parentItemFrame(for: openParent)
+                    else {
+                        return
+                    }
+                    submenuState.notePointer(
+                        point,
+                        parentMenuFrame: active.menuFrame,
+                        triggerFrame: parentItemFrame.offsetBy(
+                            dx: active.menuFrame.minX,
+                            dy: active.menuFrame.minY
+                        ),
+                        submenuFrame: resolvedSubmenu.frame
+                    )
+                },
+                handleKey: { keyCode, isRepeat in
+                    coordinator.handleKeyDown(
+                        openID: active.openID,
+                        keyCode: keyCode,
+                        isRepeat: isRepeat,
+                        submenuState: submenuState,
+                        dismiss: dismiss
+                    )
+                },
+                dismiss: { _ in dismiss() }
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .allowsHitTesting(false)
+
+            menuContent(active.item, active.layout, active.highlight, dismiss)
+                .background(MenuWheelSinkView())
+                .interfaceLayer(active.owner)
+                .applyingPlayerInteractiveRegion(active.config.marksPlayerInteractiveRegion)
+                .frame(width: active.menuFrame.width, height: active.menuFrame.height, alignment: .topLeading)
+                .offset(x: active.menuFrame.minX, y: active.menuFrame.minY)
+
+            if let resolvedSubmenu {
+                submenuContent(
+                    active.item,
+                    resolvedSubmenu.parent,
+                    resolvedSubmenu.layout,
+                    active.highlight,
+                    coordinator.submenuHighlight,
+                    dismiss
+                )
+                .id(resolvedSubmenu.parent)
+                .background(MenuWheelSinkView())
+                .interfaceLayer(active.owner)
+                .applyingPlayerInteractiveRegion(active.config.marksPlayerInteractiveRegion)
+                .frame(width: resolvedSubmenu.frame.width, height: resolvedSubmenu.frame.height, alignment: .topLeading)
+                .offset(x: resolvedSubmenu.frame.minX, y: resolvedSubmenu.frame.minY)
+            }
+        }
     }
 }
 
 @MainActor
-private final class WorkbenchPopoverCoordinator<Item: Identifiable & Equatable>: ObservableObject {
+private final class WorkbenchPopoverCoordinator<Item: Identifiable & Equatable, SubmenuParent: Hashable>: ObservableObject {
+    struct CachedSubmenu {
+        let openParent: SubmenuParent
+        let item: Item
+        let parentMenuFrame: CGRect
+        let parentItemFrame: CGRect
+        let visibleRect: CGRect
+        let edgeInset: CGFloat
+        let frame: CGRect
+        let layout: WorkbenchPopoverLayout
+    }
+
     struct Active {
         let openID = UUID()
         let itemID: AnyHashable
@@ -898,20 +1164,28 @@ private final class WorkbenchPopoverCoordinator<Item: Identifiable & Equatable>:
         let highlight: MenuHighlightModel
         let owner: InterfaceLayer
         var config: WorkbenchPopoverConfiguration
+        var submenuConfig: WorkbenchPopoverSubmenuConfiguration<SubmenuParent>?
         var anchorFrame: CGRect? = nil
         var menuFrame: CGRect = .zero
         var layout: WorkbenchPopoverLayout
+        var placementOffset: CGSize = .zero
+        var placementContainer: CGRect = .zero
+        var placementEdgeInset: CGFloat = 0
         var hasResolvedAnchor = false
+        var cachedSubmenu: CachedSubmenu? = nil
     }
 
     let hostAnchor = MenuAnchorHandle()
+    let submenuHighlight = MenuHighlightModel()
     private var active: Active?
     var needsAnchorResolution: Bool { active?.hasResolvedAnchor == false }
 
     func prepare(
         item: Item?,
         owner: InterfaceLayer,
+        submenuState: MenuSubmenuState<SubmenuParent>?,
         configuration: (Item) -> WorkbenchPopoverConfiguration,
+        submenuConfiguration: ((Item) -> WorkbenchPopoverSubmenuConfiguration<SubmenuParent>)?,
         measureDynamic: (Item, WorkbenchPopoverLayout, MenuHighlightModel) -> CGSize
     ) -> Active? {
         guard let item else {
@@ -921,6 +1195,7 @@ private final class WorkbenchPopoverCoordinator<Item: Identifiable & Equatable>:
 
         let itemID = AnyHashable(item.id)
         let config = configuration(item)
+        let subConfig = submenuConfiguration?(item)
         let openStartedAt = ProcessInfo.processInfo.systemUptime
         var next: Active
         let needsPlacement: Bool
@@ -929,9 +1204,36 @@ private final class WorkbenchPopoverCoordinator<Item: Identifiable & Equatable>:
            existing.owner == owner,
            existing.config.kind == config.kind
         {
-            needsPlacement = !existing.hasResolvedAnchor || existing.item != item
             existing.item = item
             existing.config = config
+            existing.submenuConfig = subConfig
+            if !existing.hasResolvedAnchor {
+                needsPlacement = true
+            } else if case .dynamicWindowRect(let placement, let anchorControl) = config.anchor {
+                needsPlacement = false
+                if let windowRect = placement(),
+                   let currentAnchor = hostAnchor.rect(fromWindow: windowRect)
+                {
+                    existing.menuFrame = MenuPlacement.followingFrame(
+                        anchor: currentAnchor,
+                        offset: existing.placementOffset,
+                        menuSize: existing.menuFrame.size
+                    )
+                }
+                existing.anchorFrame = anchorControl?().flatMap { hostAnchor.rect(fromWindow: $0) }
+                if let visibleRect = hostAnchor.visibleContainerRect() {
+                    existing.placementContainer = visibleRect
+                }
+            } else {
+                var handleChanged = false
+                if case .handle(let handle) = config.anchor {
+                    let currentContainer = hostAnchor.visibleContainerRect()
+                    let currentAnchor = handle.frame(in: hostAnchor)
+                    handleChanged = (currentContainer != nil && currentContainer?.size != existing.placementContainer.size)
+                        || (currentAnchor != nil && currentAnchor != existing.anchorFrame)
+                }
+                needsPlacement = existing.item != item || handleChanged
+            }
             next = existing
         } else {
             let highlight = MenuHighlightModel()
@@ -940,6 +1242,7 @@ private final class WorkbenchPopoverCoordinator<Item: Identifiable & Equatable>:
                 allPositions: config.allPositions,
                 initiallySuppressed: config.initiallySuppressed
             )
+            submenuHighlight.close()
             needsPlacement = true
             next = Active(
                 itemID: itemID,
@@ -947,8 +1250,30 @@ private final class WorkbenchPopoverCoordinator<Item: Identifiable & Equatable>:
                 highlight: highlight,
                 owner: owner,
                 config: config,
+                submenuConfig: subConfig,
                 layout: WorkbenchPopoverLayout(anchorWidth: 0, maximumHeight: config.maximumHeight)
             )
+            if let submenuState {
+                submenuState.reset()
+                submenuState.parentHighlight = highlight
+                let openID = next.openID
+                submenuState.onOpenParentChange = { [weak self] openParent in
+                    guard let self, let current = self.active, current.openID == openID else { return }
+                    self.syncSubmenuHighlight(for: openParent, submenuConfig: current.submenuConfig)
+                }
+            }
+        }
+
+        if let submenuState, let subConfig = next.submenuConfig {
+            submenuState.parentHighlight = next.highlight
+            let openID = next.openID
+            submenuState.onOpenParentChange = { [weak self] openParent in
+                guard let self, let current = self.active, current.openID == openID else { return }
+                self.syncSubmenuHighlight(for: openParent, submenuConfig: current.submenuConfig)
+            }
+            if let openParent = submenuState.openParent, !submenuHighlight.isOpen {
+                syncSubmenuHighlight(for: openParent, submenuConfig: subConfig)
+            }
         }
 
         if needsPlacement,
@@ -966,16 +1291,151 @@ private final class WorkbenchPopoverCoordinator<Item: Identifiable & Equatable>:
             next.anchorFrame = resolved.anchorFrame
             next.menuFrame = resolved.menuFrame
             next.layout = resolved.layout
+            next.placementOffset = MenuPlacement.offset(from: resolved.placementAnchor, to: resolved.menuFrame)
+            next.placementContainer = resolved.container
+            next.placementEdgeInset = resolved.edgeInset
+            next.cachedSubmenu = nil
             next.hasResolvedAnchor = true
         }
         active = next
         return next
     }
 
-    func handleKeyDown(openID: UUID, keyCode: UInt16, isRepeat: Bool, dismiss: @escaping () -> Void) -> Bool {
+    private func syncSubmenuHighlight(
+        for openParent: SubmenuParent?,
+        submenuConfig: WorkbenchPopoverSubmenuConfiguration<SubmenuParent>?
+    ) {
+        guard let openParent, let submenuConfig else {
+            submenuHighlight.close()
+            if var current = active {
+                current.cachedSubmenu = nil
+                active = current
+            }
+            return
+        }
+        submenuHighlight.open(
+            selectablePositions: submenuConfig.selectablePositions(openParent),
+            allPositions: submenuConfig.allPositions?(openParent),
+            initiallySuppressed: submenuConfig.initiallySuppressed
+        )
+    }
+
+    func resolveSubmenu(
+        openID: UUID,
+        openParent: SubmenuParent,
+        item: Item,
+        parentMenuFrame: CGRect,
+        submenuState: MenuSubmenuState<SubmenuParent>,
+        submenuConfig: WorkbenchPopoverSubmenuConfiguration<SubmenuParent>,
+        visibleRect: CGRect,
+        edgeInset: CGFloat,
+        maximumHeight: CGFloat,
+        measureSubmenu: (SubmenuParent, WorkbenchPopoverLayout, MenuHighlightModel, MenuHighlightModel) -> CGSize
+    ) -> (parent: SubmenuParent, frame: CGRect, layout: WorkbenchPopoverLayout)? {
+        guard let current = active,
+              current.openID == openID,
+              let parentItemFrame = submenuState.parentItemFrame(for: openParent)
+        else {
+            return nil
+        }
+        if let cached = current.cachedSubmenu,
+           cached.openParent == openParent,
+           cached.item == item,
+           cached.parentMenuFrame == parentMenuFrame,
+           cached.parentItemFrame == parentItemFrame,
+           cached.visibleRect == visibleRect,
+           cached.edgeInset == edgeInset
+        {
+            return (openParent, cached.frame, cached.layout)
+        }
+
+        let resolvedFrame: CGRect
+        let resolvedLayout: WorkbenchPopoverLayout
+        if let customResolver = submenuConfig.resolveSubmenuLayout {
+            (resolvedFrame, resolvedLayout) = customResolver(
+                parentMenuFrame,
+                parentItemFrame,
+                visibleRect,
+                openParent,
+                submenuHighlight
+            )
+        } else {
+            var layout = WorkbenchPopoverLayout(
+                anchorWidth: parentItemFrame.width,
+                maximumHeight: maximumHeight
+            )
+            let naturalSize = measureSubmenu(openParent, layout, current.highlight, submenuHighlight)
+            var frame = MenuSubmenuGeometry.frame(
+                parentMenuFrame: parentMenuFrame,
+                parentItemFrame: parentItemFrame,
+                submenuSize: naturalSize,
+                visibleRect: visibleRect,
+                edgeInset: edgeInset
+            )
+            if frame.height < naturalSize.height {
+                layout = WorkbenchPopoverLayout(
+                    anchorWidth: parentItemFrame.width,
+                    maximumHeight: frame.height
+                )
+                let adjustedSize = measureSubmenu(openParent, layout, current.highlight, submenuHighlight)
+                frame = MenuSubmenuGeometry.frame(
+                    parentMenuFrame: parentMenuFrame,
+                    parentItemFrame: parentItemFrame,
+                    submenuSize: adjustedSize,
+                    visibleRect: visibleRect,
+                    edgeInset: edgeInset
+                )
+            }
+            resolvedFrame = frame
+            resolvedLayout = layout
+        }
+
+        if var updated = active, updated.openID == openID {
+            updated.cachedSubmenu = CachedSubmenu(
+                openParent: openParent,
+                item: item,
+                parentMenuFrame: parentMenuFrame,
+                parentItemFrame: parentItemFrame,
+                visibleRect: visibleRect,
+                edgeInset: edgeInset,
+                frame: resolvedFrame,
+                layout: resolvedLayout
+            )
+            active = updated
+        }
+        return (openParent, resolvedFrame, resolvedLayout)
+    }
+
+    func handleKeyDown(
+        openID: UUID,
+        keyCode: UInt16,
+        isRepeat: Bool,
+        submenuState: MenuSubmenuState<SubmenuParent>?,
+        dismiss: @escaping () -> Void
+    ) -> Bool {
         guard let current = active, current.openID == openID else { return false }
-        if let handleKey = current.config.handleKey {
-            return handleKey(keyCode, isRepeat, current.highlight, dismiss)
+        if let handleKey = current.config.handleKey,
+           handleKey(keyCode, isRepeat, current.highlight, dismiss)
+        {
+            return true
+        }
+        if let submenuState, let submenuConfig = current.submenuConfig {
+            return submenuState.handleMenuKey(
+                keyCode: keyCode,
+                isRepeat: isRepeat,
+                parentHighlight: current.highlight,
+                submenuHighlight: submenuHighlight,
+                submenuTriggerForPosition: submenuConfig.submenuTriggerForPosition,
+                onActivateParent: { position in
+                    dismiss()
+                    submenuConfig.onActivateParent?(position)
+                },
+                onActivateSubmenu: { parent, position in
+                    dismiss()
+                    submenuConfig.onActivateSubmenu(parent, position)
+                },
+                onDismiss: dismiss
+            )
         }
         guard let onActivate = current.config.onActivate else { return false }
         return current.highlight.handleStandardMenuKey(
@@ -991,16 +1451,30 @@ private final class WorkbenchPopoverCoordinator<Item: Identifiable & Equatable>:
         )
     }
 
-    func dismiss(openID: UUID, clearBinding: () -> Void) {
+    func dismiss(
+        openID: UUID,
+        submenuState: MenuSubmenuState<SubmenuParent>?,
+        clearBinding: () -> Void
+    ) {
         guard let current = active, current.openID == openID else { return }
         active = nil
+        submenuState?.onOpenParentChange = nil
+        submenuState?.reset()
+        submenuHighlight.close()
         current.config.onDismiss?()
         clearBinding()
     }
 
-    func handleHostDisappear(isItemOpen: Bool, clearBinding: () -> Void) {
+    func handleHostDisappear(
+        isItemOpen: Bool,
+        submenuState: MenuSubmenuState<SubmenuParent>?,
+        clearBinding: () -> Void
+    ) {
         guard let current = active else { return }
         active = nil
+        submenuState?.onOpenParentChange = nil
+        submenuState?.reset()
+        submenuHighlight.close()
         if isItemOpen {
             current.config.onDismiss?()
             clearBinding()
@@ -1012,7 +1486,7 @@ private final class WorkbenchPopoverCoordinator<Item: Identifiable & Equatable>:
         config: WorkbenchPopoverConfiguration,
         highlight: MenuHighlightModel,
         measureDynamic: (Item, WorkbenchPopoverLayout, MenuHighlightModel) -> CGSize
-    ) -> (anchorFrame: CGRect?, menuFrame: CGRect, layout: WorkbenchPopoverLayout)? {
+    ) -> (anchorFrame: CGRect?, placementAnchor: CGRect, menuFrame: CGRect, layout: WorkbenchPopoverLayout, container: CGRect, edgeInset: CGFloat)? {
         let placementAnchor: CGRect
         let gateAnchorFrame: CGRect?
         switch config.anchor {
@@ -1021,7 +1495,7 @@ private final class WorkbenchPopoverCoordinator<Item: Identifiable & Equatable>:
                 anchorWidth: frame.width,
                 maximumHeight: frame.height
             )
-            return (nil, frame, layout)
+            return (nil, frame, frame, layout, hostAnchor.visibleContainerRect() ?? frame, config.edgeInset)
         case .windowPoint(let windowPoint):
             guard let localPoint = hostAnchor.point(fromWindow: windowPoint) else {
                 return nil
@@ -1034,10 +1508,73 @@ private final class WorkbenchPopoverCoordinator<Item: Identifiable & Equatable>:
             }
             placementAnchor = resolvedAnchor
             gateAnchorFrame = resolvedAnchor
+        case .dynamicWindowRect(let placement, let anchorControl):
+            guard let windowRect = placement(),
+                  let resolvedAnchor = hostAnchor.rect(fromWindow: windowRect)
+            else {
+                return nil
+            }
+            placementAnchor = resolvedAnchor
+            gateAnchorFrame = anchorControl?().flatMap { hostAnchor.rect(fromWindow: $0) }
         }
 
         guard let containerRect = hostAnchor.visibleContainerRect() else {
             return nil
+        }
+
+        func resolveContainer(naturalHeight: CGFloat) -> (container: CGRect, edgeInset: CGFloat, shrinksToFit: Bool) {
+            switch config.boundary {
+            case .viewport:
+                return (containerRect, config.edgeInset, config.shrinksToFit)
+            case .dropdown(let defaultEdgeInset):
+                let edgeInset = config.edgeInset > 0 ? config.edgeInset : defaultEdgeInset
+                let container = MenuPlacement.dropdownContainer(
+                    in: containerRect,
+                    anchor: placementAnchor,
+                    wantedHeight: naturalHeight,
+                    gap: config.gap,
+                    edgeInset: edgeInset
+                )
+                return (container, 0, true)
+            case .belowAnchor(let bottomInset):
+                let below = MenuPlacement.belowAnchorContainer(
+                    in: containerRect,
+                    anchor: placementAnchor,
+                    gap: config.gap,
+                    bottomInset: bottomInset
+                )
+                let container = config.edgeInset > 0 ? below.insetBy(dx: config.edgeInset, dy: 0) : below
+                return (container, 0, true)
+            case .stageAboveAnchor(let topInset, let horizontalInset):
+                let top = containerRect.minY + topInset
+                let bottom = max(top, placementAnchor.minY - config.gap)
+                let container = CGRect(
+                    x: containerRect.minX + horizontalInset,
+                    y: top,
+                    width: max(0, containerRect.width - horizontalInset * 2),
+                    height: bottom - top
+                )
+                return (container, 0, true)
+            }
+        }
+
+        if let resolveWrapped = config.resolveWrappedSizeAndLayout {
+            let (container, resolvedEdgeInset, _) = resolveContainer(naturalHeight: config.maximumHeight)
+            let (wrappedSize, wrappedLayout) = resolveWrapped(
+                container.width,
+                container.height,
+                placementAnchor.width
+            )
+            let frame = MenuPlacement.openingFrame(
+                anchor: placementAnchor,
+                menuSize: wrappedSize,
+                in: container,
+                gap: config.gap,
+                edgeInset: resolvedEdgeInset,
+                shrinksToFit: false,
+                prefersTrailingAlignment: config.prefersTrailingAlignment
+            )
+            return (gateAnchorFrame, placementAnchor, frame, wrappedLayout, container, resolvedEdgeInset)
         }
 
         func measure(_ layout: WorkbenchPopoverLayout) -> CGSize {
@@ -1049,37 +1586,7 @@ private final class WorkbenchPopoverCoordinator<Item: Identifiable & Equatable>:
             maximumHeight: config.maximumHeight
         )
         let naturalSize = measure(layout)
-
-        let container: CGRect
-        let resolvedEdgeInset: CGFloat
-        let shrinksToFit: Bool
-        switch config.boundary {
-        case .viewport:
-            container = containerRect
-            resolvedEdgeInset = config.edgeInset
-            shrinksToFit = config.shrinksToFit
-        case .dropdown(let defaultEdgeInset):
-            let edgeInset = config.edgeInset > 0 ? config.edgeInset : defaultEdgeInset
-            container = MenuPlacement.dropdownContainer(
-                in: containerRect,
-                anchor: placementAnchor,
-                wantedHeight: naturalSize.height,
-                gap: config.gap,
-                edgeInset: edgeInset
-            )
-            resolvedEdgeInset = 0
-            shrinksToFit = true
-        case .belowAnchor(let bottomInset):
-            let below = MenuPlacement.belowAnchorContainer(
-                in: containerRect,
-                anchor: placementAnchor,
-                gap: config.gap,
-                bottomInset: bottomInset
-            )
-            container = config.edgeInset > 0 ? below.insetBy(dx: config.edgeInset, dy: 0) : below
-            resolvedEdgeInset = 0
-            shrinksToFit = true
-        }
+        let (container, resolvedEdgeInset, shrinksToFit) = resolveContainer(naturalHeight: naturalSize.height)
 
         func place(_ size: CGSize, shrinks: Bool) -> CGRect {
             MenuPlacement.openingFrame(
@@ -1101,6 +1608,6 @@ private final class WorkbenchPopoverCoordinator<Item: Identifiable & Equatable>:
             )
             frame = place(measure(layout), shrinks: true)
         }
-        return (gateAnchorFrame, frame, layout)
+        return (gateAnchorFrame, placementAnchor, frame, layout, container, resolvedEdgeInset)
     }
 }

@@ -356,7 +356,7 @@ enum AppPointerShape {
             let skip = modalMenuOnly
                 ? !((view as? WorkbenchSelectableTextNSView)?.allowsMenuModalInteraction
                     ?? field?.allowsMenuModalInteraction
-                    ?? sequence(first: view, next: \.superview).contains { $0 is MenuHostingView })
+                    ?? false)
                 : (field.map {
                     !$0.allowsMenuModalInteraction
                         && (window as? CueSeekerWindow)?.interfaceLayers?.isFrozen($0.interfaceLayer) == true

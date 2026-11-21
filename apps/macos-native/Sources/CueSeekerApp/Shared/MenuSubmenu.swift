@@ -127,7 +127,104 @@ final class MenuSubmenuState<Parent: Hashable>: ObservableObject {
         }
         parentItemFrames = frames
         if let openParent {
+            objectWillChange.send()
             onOpenParentChange?(openParent)
+        }
+    }
+
+    /// Routes keyboard / controller keys across a parent menu and its active
+    /// single-level submenu: Right / Return / Space on an enabled trigger opens
+    /// the submenu, Left closes an open submenu keeping parent highlight,
+    /// Tab / Shift+Tab / Up / Down act on the topmost open surface, and
+    /// Esc / controller circle clears accessibility focus first, then closes
+    /// only the submenu before dismissing the parent menu.
+    func handleMenuKey(
+        keyCode: UInt16,
+        isRepeat: Bool,
+        parentHighlight: MenuHighlightModel,
+        submenuHighlight: MenuHighlightModel,
+        submenuTriggerForPosition: (Int) -> Parent?,
+        onActivateParent: (Int) -> Void,
+        onActivateSubmenu: (Parent, Int) -> Void,
+        onDismiss: () -> Void
+    ) -> Bool {
+        if let activeParent = openParent {
+            switch keyCode {
+            case 123:
+                _ = closeSubmenu()
+                return true
+            case 124:
+                return true
+            case MenuGate.tabKeyCode, MenuGate.shiftTabKeyCode, 125, 126:
+                return submenuHighlight.handleStandardMenuKey(
+                    keyCode: keyCode,
+                    onActivate: {},
+                    onDismiss: {}
+                )
+            case 36, 76, 49:
+                guard !isRepeat,
+                      let position = submenuHighlight.activeTriggerPosition,
+                      submenuHighlight.selectablePositions.contains(position)
+                else {
+                    return true
+                }
+                onActivateSubmenu(activeParent, position)
+                return true
+            case 53:
+                guard !isRepeat else {
+                    return true
+                }
+                if submenuHighlight.clearAccessibility() {
+                    return true
+                }
+                _ = closeSubmenu()
+                return true
+            default:
+                return false
+            }
+        }
+
+        switch keyCode {
+        case 124:
+            if let position = parentHighlight.activeTriggerPosition,
+               parentHighlight.selectablePositions.contains(position),
+               let trigger = submenuTriggerForPosition(position)
+            {
+                open(trigger)
+            }
+            return true
+        case 123:
+            return true
+        case MenuGate.tabKeyCode, MenuGate.shiftTabKeyCode, 125, 126:
+            return parentHighlight.handleStandardMenuKey(
+                keyCode: keyCode,
+                onActivate: {},
+                onDismiss: {}
+            )
+        case 36, 76, 49:
+            guard !isRepeat,
+                  let position = parentHighlight.activeTriggerPosition,
+                  parentHighlight.selectablePositions.contains(position)
+            else {
+                return true
+            }
+            if let trigger = submenuTriggerForPosition(position) {
+                open(trigger)
+            } else {
+                onActivateParent(position)
+            }
+            return true
+        case 53:
+            guard !isRepeat else {
+                return true
+            }
+            if parentHighlight.clearAccessibility() {
+                return true
+            }
+            onDismiss()
+            return true
+        default:
+            return false
         }
     }
 

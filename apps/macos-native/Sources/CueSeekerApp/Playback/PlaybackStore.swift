@@ -242,23 +242,16 @@ final class PlaybackStore: ObservableObject {
     /// The player speed menu lives here rather than in the chrome view because
     /// The menu's keys arrive two ways: from the menu gate's monitor, which
     /// runs before the App-wide playback monitor (a local monitor installed
-    /// later runs first), and from `handlePlaybackKeyDown`, the App's single
-    /// owner of playback-page keys, which is also where a game controller's
-    /// input arrives.
+    /// Closed by MenuGate on an outside press, or by the button itself.
     @Published private(set) var isSpeedMenuOpen = false {
         didSet {
             updateChromeMenuOpenState()
         }
     }
-    let speedMenuHighlight = MenuHighlightModel()
 
     func openSpeedMenu() {
         closeSubtitleMenu()
         closeMoreMenu()
-        speedMenuHighlight.open(
-            selectablePositions: Array(PlaybackViewModel.speedPresets.indices),
-            initiallySuppressed: true
-        )
         isSpeedMenuOpen = true
     }
 
@@ -266,46 +259,22 @@ final class PlaybackStore: ObservableObject {
         guard isSpeedMenuOpen else {
             return
         }
-        speedMenuHighlight.close()
         isSpeedMenuOpen = false
     }
 
-    /// Arrow keys, Enter and Esc for the open speed menu, offered by the menu
-    /// gate from its monitor and through the playback key owner.
-    func handleSpeedMenuKey(_ keyCode: UInt16, isRepeat: Bool) -> Bool {
-        guard isSpeedMenuOpen else {
-            return false
-        }
-        return speedMenuHighlight.handleStandardMenuKey(
-            keyCode: keyCode,
-            onActivate: {
-                guard !isRepeat else { return }
-                let presets = PlaybackViewModel.speedPresets
-                if let position = speedMenuHighlight.activeTriggerPosition,
-                   presets.indices.contains(position) {
-                    playbackViewModel?.setSpeed(presets[position])
-                    closeSpeedMenu()
-                }
-            },
-            onDismiss: {
-                closeSpeedMenu()
-            }
-        )
-    }
-    /// The open `Save to Excerpt` destination menu, and which footer it hangs
-    /// off. It lives beside the speed menu for the same reason: the App's single
-    /// owner of playback-page keys is the only thing that can hand a menu its
-    /// arrows, Enter and Esc before seeking and cue navigation see them.
+    /// The open `Save to Excerpt` destination menu, and which footer it hangs off.
     @Published private(set) var excerptDestinationMenu: PlaybackExcerptDestinationMenu?
-    let excerptDestinationMenuHighlight = MenuHighlightModel()
+    let overlayExcerptMenuAnchor = MenuAnchorHandle()
+    let commandPanelExcerptMenuAnchor = MenuAnchorHandle()
+
+    func excerptDestinationAnchor(for surface: PlaybackCueFooterSurface) -> MenuAnchorHandle {
+        switch surface {
+        case .playbackOverlay: overlayExcerptMenuAnchor
+        case .commandPanel: commandPanelExcerptMenuAnchor
+        }
+    }
 
     func openExcerptDestinationMenu(_ menu: PlaybackExcerptDestinationMenu) {
-        excerptDestinationMenuHighlight.open(
-            selectablePositions: ExcerptDestinationMenu.selectablePositions(
-                destinationCount: menu.destinations.count
-            ),
-            initiallySuppressed: true
-        )
         excerptDestinationMenu = menu
     }
 
@@ -313,26 +282,19 @@ final class PlaybackStore: ObservableObject {
         guard excerptDestinationMenu != nil else {
             return
         }
-        excerptDestinationMenuHighlight.close()
         excerptDestinationMenu = nil
     }
 
-    /// The open Player Subtitle Menu and what it lists; nil while closed. Its
-    /// keys arrive the same two ways as the speed menu's.
+    /// The open Player Subtitle Menu and what it lists; nil while closed.
     @Published private(set) var subtitleMenu: PlaybackSubtitleMenu? {
         didSet {
             updateChromeMenuOpenState()
         }
     }
-    let subtitleMenuHighlight = MenuHighlightModel()
 
     func openSubtitleMenu(_ menu: PlaybackSubtitleMenu) {
         closeSpeedMenu()
         closeMoreMenu()
-        subtitleMenuHighlight.open(
-            selectablePositions: menu.selectablePositions,
-            initiallySuppressed: true
-        )
         subtitleMenu = menu
     }
 
@@ -340,48 +302,15 @@ final class PlaybackStore: ObservableObject {
         guard subtitleMenu != nil else {
             return
         }
-        subtitleMenuHighlight.close()
         subtitleMenu = nil
     }
 
-    /// Arrow keys, Enter and Esc for the open Player Subtitle Menu, offered by
-    /// the menu gate and through the playback key owner.
-    func handleSubtitleMenuKey(
-        _ keyCode: UInt16,
-        isRepeat: Bool,
-        onSelect: (Int) -> Void
-    ) -> Bool {
-        guard let subtitleMenu else {
-            return false
-        }
-        return subtitleMenuHighlight.handleStandardMenuKey(
-            keyCode: keyCode,
-            onActivate: {
-                guard !isRepeat,
-                      let position = subtitleMenuHighlight.activeTriggerPosition,
-                      subtitleMenu.selectablePositions.contains(position)
-                else {
-                    return
-                }
-                onSelect(position)
-                closeSubtitleMenu()
-            },
-            onDismiss: {
-                closeSubtitleMenu()
-            }
-        )
-    }
-
-    /// The open More menu and what it lists; nil while closed. Its keys arrive
-    /// the same two ways as the speed menu's.
+    /// The open More menu and what it lists; nil while closed.
     @Published private(set) var moreMenu: PlaybackMoreMenu? {
         didSet {
             updateChromeMenuOpenState()
         }
     }
-    let moreMenuHighlight = MenuHighlightModel()
-    let moreSubmenuHighlight = MenuHighlightModel()
-    let moreSubmenuState = MenuSubmenuState<PlaybackMoreSubmenu>()
 
     private func updateChromeMenuOpenState() {
         chromeVisibility.setMenuOpen(
@@ -393,81 +322,13 @@ final class PlaybackStore: ObservableObject {
         closeSpeedMenu()
         closeSubtitleMenu()
         moreMenu = menu
-        moreSubmenuState.reset()
-        moreMenuHighlight.open(
-            selectablePositions: [PlaybackMoreSubmenu.audioTrack.rawValue],
-            initiallySuppressed: true
-        )
     }
 
     func closeMoreMenu() {
         guard moreMenu != nil else {
             return
         }
-        moreSubmenuState.reset()
-        moreMenuHighlight.close()
         moreMenu = nil
-    }
-
-    /// Arrows, Enter and Esc for the open More menu, offered by the menu gate
-    /// and through the playback key owner. Up and down move in the open
-    /// submenu, or in the menu while none is open; right and Enter open the
-    /// highlighted submenu, left closes it, and Enter in a submenu picks.
-    func handleMoreMenuKey(
-        _ keyCode: UInt16,
-        isRepeat: Bool,
-        onSelect: (Int) -> Void
-    ) -> Bool {
-        guard moreMenu != nil else {
-            return false
-        }
-        let openSubmenu = moreSubmenuState.openParent
-        let highlight = openSubmenu == nil ? moreMenuHighlight : moreSubmenuHighlight
-        switch keyCode {
-        case MenuGate.tabKeyCode:
-            highlight.moveAccessibility(forward: true)
-        case MenuGate.shiftTabKeyCode:
-            highlight.moveAccessibility(forward: false)
-        case 53:
-            if !highlight.clearAccessibility() {
-                closeMoreMenu()
-            }
-        case 126:
-            highlight.moveHighlight(by: -1)
-        case 125:
-            highlight.moveHighlight(by: 1)
-        case 124:
-            openHighlightedMoreSubmenu()
-        case 123:
-            moreSubmenuState.closeSubmenu()
-        case 36, 76, 49:
-            guard !isRepeat else {
-                break
-            }
-            if openSubmenu != nil {
-                if let index = moreSubmenuHighlight.activeTriggerPosition,
-                   moreSubmenuHighlight.selectablePositions.contains(index) {
-                    onSelect(index)
-                    closeMoreMenu()
-                }
-            } else {
-                openHighlightedMoreSubmenu()
-            }
-        default:
-            return false
-        }
-        return true
-    }
-
-    private func openHighlightedMoreSubmenu() {
-        guard moreSubmenuState.openParent == nil,
-              let position = moreMenuHighlight.activeTriggerPosition,
-              moreMenuHighlight.selectablePositions.contains(position),
-              let submenu = PlaybackMoreSubmenu(rawValue: position)
-        else {
-            return
-        }
-        moreSubmenuState.open(submenu)
     }
 
     private var subtitleFocusSessionGeneration = 0
@@ -480,28 +341,6 @@ final class PlaybackStore: ObservableObject {
     ) {
         self.interfaceLayers = interfaceLayers ?? InterfaceLayerRegistry()
         self.toast = toast ?? ToastCenter()
-        moreSubmenuState.parentHighlight = moreMenuHighlight
-        // A submenu opens with no default highlight. Its trigger reports the
-        // same submenu again when its frame moves, which must not reset the
-        // highlight a key has since moved.
-        moreSubmenuState.onOpenParentChange = { [weak self] submenu in
-            guard let self else {
-                return
-            }
-            if submenu != nil {
-                if !moreSubmenuHighlight.isOpen, let moreMenu {
-                    let selectable = Array(moreMenu.audioTracks.names.indices)
-                    let all = selectable.isEmpty ? [0] : selectable
-                    moreSubmenuHighlight.open(
-                        selectablePositions: selectable,
-                        allPositions: all,
-                        initiallySuppressed: true
-                    )
-                }
-            } else {
-                moreSubmenuHighlight.close()
-            }
-        }
         languageChangeCancellable = NotificationCenter.default
             .publisher(for: .cueSeekerAppLanguageChanged)
             .sink { [weak self] _ in

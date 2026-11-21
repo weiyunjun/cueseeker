@@ -233,6 +233,8 @@ struct PlaybackOverlay: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        .interfaceLayer(.playbackOverlay)
+        .playbackExcerptDestinationPopover(surface: .playbackOverlay)
         .onAppear {
             scheduleModulePreparationIfNeeded(for: session.selectedModule)
         }

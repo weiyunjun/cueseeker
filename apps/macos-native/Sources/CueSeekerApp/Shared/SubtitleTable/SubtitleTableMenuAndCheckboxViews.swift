@@ -7,23 +7,6 @@ enum SubtitleTableRowActionMenuStyle {
     case excerpt
 }
 
-private enum RowActionMenuCoordinateSpace {
-    static let name = "SubtitleTableRowActionMenu"
-}
-
-private struct RowActionMenuItemFramePreferenceKey: PreferenceKey {
-    static let defaultValue: [SubtitleTableRowAction: CGRect] = [:]
-
-    static func reduce(
-        value: inout [SubtitleTableRowAction: CGRect],
-        nextValue: () -> [SubtitleTableRowAction: CGRect]
-    ) {
-        value.merge(nextValue(), uniquingKeysWith: { _, newValue in
-            newValue
-        })
-    }
-}
-
 struct RowActionMenu: View {
     var style: SubtitleTableRowActionMenuStyle = .search
     var showsCueGroup = false
@@ -58,10 +41,7 @@ struct RowActionMenu: View {
                 }
             }
         }
-        .coordinateSpace(name: RowActionMenuCoordinateSpace.name)
-        .onPreferenceChange(RowActionMenuItemFramePreferenceKey.self) {
-            submenuState.updateParentItemFrames($0)
-        }
+        .workbenchSubmenuTriggerContainer(state: submenuState)
     }
 
     private var model: SubtitleTableRowActionMenuModel {
@@ -107,19 +87,8 @@ struct RowActionMenu: View {
                 )
             }
         )
-        .background(
-            GeometryReader { proxy in
-                Color.clear.preference(
-                    key: RowActionMenuItemFramePreferenceKey.self,
-                    value: [
-                        action: proxy.frame(
-                            in: .named(RowActionMenuCoordinateSpace.name)
-                        ),
-                    ]
-                )
-            }
-        )
-        .id(position)
+        .workbenchSubmenuTriggerFrame(action)
+        .workbenchMenuRow(position)
     }
 }
 
@@ -155,39 +124,6 @@ enum CueStateTipGeometry {
             size: size,
             visibleRect: visibleRect
         )
-    }
-}
-
-/// Holds the table's menus and cuts off whatever leaves the menu boundary.
-///
-/// Its bounds match its frame, so a menu inside it is placed in the
-/// boundary view's coordinates.
-final class SubtitleTableMenuClipView: NSView {
-    var onLayoutSizeChange: (() -> Void)?
-    private var lastLaidOutSize: CGSize = .zero
-
-    override var isFlipped: Bool { true }
-
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        wantsLayer = true
-        layer?.masksToBounds = true
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-
-    override func layout() {
-        super.layout()
-        guard bounds.size != lastLaidOutSize else { return }
-        lastLaidOutSize = bounds.size
-        onLayoutSizeChange?()
-    }
-
-    /// Transparent itself, so a press that misses the menus keeps travelling.
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        let hit = super.hitTest(point)
-        return hit === self ? nil : hit
     }
 }
 

@@ -1894,7 +1894,7 @@ extension SubtitleTableView.Coordinator {
         else {
             return false
         }
-        if isMenuOpen, isWindowPointInsideOpenMenu(windowPoint) {
+        if isMenuOpen {
             return true
         }
         let point = documentView.convert(windowPoint, from: nil)
