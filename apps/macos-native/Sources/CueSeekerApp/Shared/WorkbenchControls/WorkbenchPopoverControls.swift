@@ -344,6 +344,9 @@ struct WorkbenchPopoverPanel<Content: View>: View {
     /// that opened on a side with less room than that is given the room it has,
     /// and scrolls whatever no longer fits.
     var maximumHeight: CGFloat = MenuMetrics.maximumHeight
+    /// Optional checked radio item position to center without animation on open
+    /// when the menu overflows its available height and no keyboard highlight is active.
+    var checkedPosition: Int? = nil
     /// The open menu's highlight. Keeping the highlighted item visible belongs
     /// to the surface every menu shares, not to each menu: a menu that grows
     /// past the cap then reveals its highlight without doing anything itself,
@@ -352,6 +355,7 @@ struct WorkbenchPopoverPanel<Content: View>: View {
     @ObservedObject var highlight: MenuHighlightModel
     @ViewBuilder var content: () -> Content
     @State private var contentHeight: CGFloat = .infinity
+    @State private var didApplyInitialCheckedScroll = false
 
     var body: some View {
         let isPlayerChrome = surface == .playerChrome
@@ -427,11 +431,36 @@ struct WorkbenchPopoverPanel<Content: View>: View {
             // does. The wheel and the scrollbar bump neither signal, so they
             // never pull the menu back to the highlight.
             .onAppear {
-                revealHighlight(proxy)
+                revealInitialPosition(proxy)
+            }
+            .onChange(of: contentHeight) { _ in
+                revealInitialPosition(proxy)
             }
             .onChange(of: highlight.keyboardMoveCount) { _ in
+                didApplyInitialCheckedScroll = true
                 revealHighlight(proxy)
             }
+        }
+    }
+
+    private func revealInitialPosition(_ proxy: ScrollViewProxy) {
+        if highlight.revealPosition != nil {
+            didApplyInitialCheckedScroll = true
+            revealHighlight(proxy)
+            return
+        }
+        guard !didApplyInitialCheckedScroll,
+              let checkedPosition,
+              contentHeight.isFinite,
+              contentHeight > floor(maximumHeight)
+        else {
+            return
+        }
+        didApplyInitialCheckedScroll = true
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            proxy.scrollTo(checkedPosition, anchor: .center)
         }
     }
 
@@ -684,6 +713,9 @@ struct WorkbenchCardMenuPopover: View {
 enum WorkbenchPopoverBoundary: Equatable {
     /// Flip and edge-slide within the enclosing visible viewport.
     case viewport
+    /// Strictly place below or above the anchor and shrink `maximumHeight` to
+    /// the larger vertical room when neither single side fits whole.
+    case dropdown(edgeInset: CGFloat = WorkbenchControlMetrics.redesignSpacing2)
     /// Lock strictly below the anchor down to `container.maxY - bottomInset`.
     case belowAnchor(bottomInset: CGFloat = 0)
 }
@@ -991,6 +1023,38 @@ private final class WorkbenchPopoverCoordinator<Item: Identifiable & Equatable>:
             let container = config.edgeInset > 0 ? below.insetBy(dx: config.edgeInset, dy: 0) : below
             let layout = WorkbenchPopoverLayout(anchorWidth: anchorFrame.width, maximumHeight: min(config.maximumHeight, container.height))
             return (anchorFrame, place(measure(layout), in: container, edgeInset: 0, shrinksToFit: true), layout)
+
+        case .dropdown(let defaultEdgeInset):
+            let edgeInset = config.edgeInset > 0 ? config.edgeInset : defaultEdgeInset
+            let initialLayout = WorkbenchPopoverLayout(anchorWidth: anchorFrame.width, maximumHeight: config.maximumHeight)
+            let naturalSize = measure(initialLayout)
+            let decision = MenuPlacement.dropdownVerticalPlacement(
+                anchor: anchorFrame,
+                wantedHeight: naturalSize.height,
+                in: containerRect,
+                gap: config.gap,
+                edgeInset: edgeInset,
+                maximumHeight: config.maximumHeight
+            )
+            let resolvedLayout: WorkbenchPopoverLayout
+            let resolvedSize: CGSize
+            if config.shrinksToFit, decision.maximumHeight < initialLayout.maximumHeight {
+                resolvedLayout = WorkbenchPopoverLayout(anchorWidth: anchorFrame.width, maximumHeight: decision.maximumHeight)
+                resolvedSize = measure(resolvedLayout)
+            } else {
+                resolvedLayout = initialLayout
+                resolvedSize = naturalSize
+            }
+            let frame = MenuPlacement.dropdownFrame(
+                anchor: anchorFrame,
+                menuSize: resolvedSize,
+                in: containerRect,
+                gap: config.gap,
+                edgeInset: edgeInset,
+                prefersTrailingAlignment: config.prefersTrailingAlignment,
+                placement: decision
+            )
+            return (anchorFrame, frame, resolvedLayout)
 
         case .viewport:
             var layout = WorkbenchPopoverLayout(anchorWidth: anchorFrame.width, maximumHeight: config.maximumHeight)

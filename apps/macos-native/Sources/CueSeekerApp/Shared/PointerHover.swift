@@ -443,10 +443,12 @@ struct PointerHoverPressState: Equatable {
         ignoresLayerFreeze: Bool = false
     ) -> Bool {
         if isFrozen { return true }
-        if isTooltip || blocksAllHover || menuDragKind == .menuScrollbar {
+        if isTooltip || menuDragKind == .menuScrollbar {
             return false
         }
-        if menuDragKind == .menuItem && ignoresLayerFreeze { return true }
+        if !blocksAllHover && menuDragKind == .menuItem && ignoresLayerFreeze {
+            return true
+        }
         return originSessionIDs.contains(sessionID)
     }
 
@@ -466,7 +468,7 @@ struct PointerHoverPressState: Equatable {
     }
 
     mutating func handleSessionHoverEvaluation(sessionID: ObjectIdentifier, isInside: Bool) {
-        if hasActivatedTextSelection, !isInside {
+        if (hasActivatedTextSelection || blocksAllHover), !isInside {
             originSessionIDs.remove(sessionID)
         }
     }
@@ -567,25 +569,29 @@ final class PointerHoverSession: ObservableObject {
         let key = ObjectIdentifier(window)
         let resolvedMask = buttonMask != 0 ? buttonMask : 1
         if windowPressContexts[key] != nil {
-            updateExistingPressMask(key: key, resolvedMask: resolvedMask)
+            if updateExistingPressMask(key: key, resolvedMask: resolvedMask) {
+                syncSessionsDuringPress(in: window, atWindowPoint: windowPoint, clearsAllNonFrozen: true)
+            }
             return
         }
         let blocksAllHover = (resolvedMask & ~1) != 0
+        let isIndependentSecondaryPress = blocksAllHover && (resolvedMask & 1) == 0
         let effectiveMenuDragKind: PointerHoverPressState.MenuDragKind? =
             (!blocksAllHover && !consumedByDismiss) ? menuDragKind : nil
         var originIDs: Set<ObjectIdentifier> = []
         var nonLocationCount = 0
-        if !blocksAllHover && effectiveMenuDragKind != .menuScrollbar {
+        if (!blocksAllHover && effectiveMenuDragKind != .menuScrollbar) || isIndependentSecondaryPress {
             for session in liveSessions() {
                 guard session.probeView?.window === window,
                       !session.isFrozen,
                       !session.isTooltip,
+                      !isIndependentSecondaryPress || session.gate.deliveredIsHovered,
                       session.hasVisibleOpacity,
                       !session.isWindowPointOccluded(windowPoint),
                       session.probeLocalPointIfInside(windowPoint) != nil
                 else { continue }
                 originIDs.insert(ObjectIdentifier(session))
-                if !session.tracksLocation { nonLocationCount += 1 }
+                if !blocksAllHover, !session.tracksLocation { nonLocationCount += 1 }
             }
         }
         let targetView: NSView? = switch effectiveMenuDragKind {
@@ -611,7 +617,11 @@ final class PointerHoverSession: ObservableObject {
             pressOriginWindowPoint: windowPoint,
             pointerShapeTargetView: targetView
         )
-        syncSessionsDuringPress(in: window, atWindowPoint: windowPoint, clearsAllNonFrozen: blocksAllHover)
+        syncSessionsDuringPress(
+            in: window,
+            atWindowPoint: windowPoint,
+            clearsAllNonFrozen: blocksAllHover && !isIndependentSecondaryPress
+        )
     }
 
     static func handleWindowMouseDragged(in window: NSWindow, at windowPoint: CGPoint, buttonMask: Int) {
@@ -661,10 +671,12 @@ final class PointerHoverSession: ObservableObject {
             return false
         }
         let wasBlocked = context.state.blocksAllHover
+        let hadOrigins = !context.state.originSessionIDs.isEmpty
         context.state.updatePressedButtonsMask(resolvedMask)
         if context.state.blocksAllHover { context.pointerShapeTargetView = nil }
         windowPressContexts[key] = context
-        return !wasBlocked && context.state.blocksAllHover
+        return (!wasBlocked && context.state.blocksAllHover)
+            || (hadOrigins && context.state.originSessionIDs.isEmpty)
     }
 
     static func clearMenuDragIfNeeded(in window: NSWindow?) {

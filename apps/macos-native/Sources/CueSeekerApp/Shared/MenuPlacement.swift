@@ -64,9 +64,13 @@ enum MenuPlacement {
         }
         y = clamp(y, min: minY, max: maxY - height)
 
-        var x = prefersTrailingAlignment
-            ? anchor.maxX - menuSize.width
-            : anchor.minX
+        var x = alignedHorizontalOrigin(
+            anchor: anchor,
+            menuWidth: menuSize.width,
+            minX: minX,
+            maxX: maxX,
+            prefersTrailingAlignment: prefersTrailingAlignment
+        )
         let overlapsButtonVertically = anchor.width > 0
             && anchor.width < menuSize.width
             && y < anchor.maxY
@@ -77,33 +81,120 @@ enum MenuPlacement {
                     x = anchor.minX - gap - menuSize.width
                 } else if anchor.maxX + gap + menuSize.width <= maxX {
                     x = anchor.maxX + gap
-                } else if x < minX, anchor.minX + menuSize.width <= maxX {
-                    x = anchor.minX
                 }
             } else if anchor.maxX + gap + menuSize.width <= maxX {
                 x = anchor.maxX + gap
             } else if anchor.minX - gap - menuSize.width >= minX {
                 x = anchor.minX - gap - menuSize.width
-            } else if x + menuSize.width > maxX,
-                      anchor.maxX - menuSize.width >= minX
-            {
-                x = anchor.maxX - menuSize.width
             }
-        } else if prefersTrailingAlignment {
-            if x < minX, anchor.minX + menuSize.width <= maxX {
-                x = anchor.minX
-            }
-        } else if x + menuSize.width > maxX,
-                  anchor.maxX - menuSize.width >= minX
-        {
-            x = anchor.maxX - menuSize.width
+            x = clamp(x, min: minX, max: maxX - menuSize.width)
         }
-        x = clamp(x, min: minX, max: maxX - menuSize.width)
 
         return CGRect(
             origin: CGPoint(x: x, y: y),
             size: CGSize(width: menuSize.width, height: height)
         )
+    }
+
+    struct DropdownVerticalPlacement: Equatable {
+        let opensBelow: Bool
+        let maximumHeight: CGFloat
+    }
+
+    /// Resolves vertical direction and available-height cap for button-triggered
+    /// dropdown menus (`DROPDOWN_COLLISION_AVOIDANCE` + `--available-height`):
+    /// prefers below, flips above only when below cannot fit while above can,
+    /// and otherwise picks the taller vertical side and shrinks `maximumHeight`
+    /// to that side's available room without covering the trigger or shifting
+    /// horizontally to its sides.
+    static func dropdownVerticalPlacement(
+        anchor: CGRect,
+        wantedHeight: CGFloat,
+        in container: CGRect,
+        gap: CGFloat,
+        edgeInset: CGFloat = WorkbenchControlMetrics.redesignSpacing2,
+        maximumHeight: CGFloat
+    ) -> DropdownVerticalPlacement {
+        let minY = container.minY + edgeInset
+        let maxY = container.maxY - edgeInset
+        let roomBelow = max(0, maxY - (anchor.maxY + gap))
+        let roomAbove = max(0, (anchor.minY - gap) - minY)
+
+        if wantedHeight <= roomBelow {
+            return DropdownVerticalPlacement(opensBelow: true, maximumHeight: maximumHeight)
+        }
+        if wantedHeight <= roomAbove {
+            return DropdownVerticalPlacement(opensBelow: false, maximumHeight: maximumHeight)
+        }
+        let opensBelow = roomBelow >= roomAbove
+        let chosenRoom = opensBelow ? roomBelow : roomAbove
+        return DropdownVerticalPlacement(
+            opensBelow: opensBelow,
+            maximumHeight: min(maximumHeight, chosenRoom)
+        )
+    }
+
+    /// Computes the opening frame of a button-triggered dropdown strictly below
+    /// or above `anchor` within `container` inset by `edgeInset`.
+    static func dropdownFrame(
+        anchor: CGRect,
+        menuSize: CGSize,
+        in container: CGRect,
+        gap: CGFloat,
+        edgeInset: CGFloat = WorkbenchControlMetrics.redesignSpacing2,
+        prefersTrailingAlignment: Bool = false,
+        placement: DropdownVerticalPlacement? = nil
+    ) -> CGRect {
+        let resolvedPlacement = placement ?? dropdownVerticalPlacement(
+            anchor: anchor,
+            wantedHeight: menuSize.height,
+            in: container,
+            gap: gap,
+            edgeInset: edgeInset,
+            maximumHeight: menuSize.height
+        )
+        let minX = container.minX + edgeInset
+        let maxX = container.maxX - edgeInset
+        let minY = container.minY + edgeInset
+        let maxY = container.maxY - edgeInset
+        let sideRoom = resolvedPlacement.opensBelow
+            ? max(0, maxY - (anchor.maxY + gap))
+            : max(0, (anchor.minY - gap) - minY)
+        let height = min(menuSize.height, sideRoom)
+        let y = resolvedPlacement.opensBelow
+            ? (anchor.maxY + gap)
+            : (anchor.minY - gap - height)
+        let x = alignedHorizontalOrigin(
+            anchor: anchor,
+            menuWidth: menuSize.width,
+            minX: minX,
+            maxX: maxX,
+            prefersTrailingAlignment: prefersTrailingAlignment
+        )
+        return CGRect(
+            origin: CGPoint(x: x, y: y),
+            size: CGSize(width: menuSize.width, height: height)
+        )
+    }
+
+    private static func alignedHorizontalOrigin(
+        anchor: CGRect,
+        menuWidth: CGFloat,
+        minX: CGFloat,
+        maxX: CGFloat,
+        prefersTrailingAlignment: Bool
+    ) -> CGFloat {
+        var x = prefersTrailingAlignment
+            ? anchor.maxX - menuWidth
+            : anchor.minX
+        if prefersTrailingAlignment {
+            if x < minX, anchor.minX + menuWidth <= maxX {
+                x = anchor.minX
+            }
+        } else if x + menuWidth > maxX, anchor.maxX - menuWidth >= minX {
+            x = anchor.maxX - menuWidth
+        }
+        return clamp(x, min: minX, max: maxX - menuWidth)
     }
 
     /// Constrains placement strictly below `anchor` with `gap` above and

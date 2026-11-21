@@ -323,13 +323,11 @@ class CueSeekerWindow: NSWindow {
         }
         let pressState = PointerHoverSession.pressState(in: self)
         let pointerDidWake: Bool = switch event.type {
-        case .leftMouseDragged, .otherMouseDragged, .mouseMoved:
+        case .leftMouseDragged, .rightMouseDragged, .otherMouseDragged, .mouseMoved:
             PointerHoverScrollState.shared.notePointerMoved(
                 atScreenLocation: NSEvent.mouseLocation,
                 deferWindowEvaluation: true
             )
-        case .rightMouseDragged:
-            PointerHoverScrollState.shared.notePointerMoved(deferWindowEvaluation: true)
         default:
             true
         }

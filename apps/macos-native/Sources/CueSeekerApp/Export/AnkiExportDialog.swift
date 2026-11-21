@@ -320,6 +320,7 @@ struct AnkiExportDialog: View {
                     kind: .excerptDestinationMenu,
                     gap: WorkbenchControlMetrics.redesignSpacing1,
                     edgeInset: WorkbenchControlMetrics.redesignSpacing2,
+                    boundary: .dropdown(),
                     shrinksToFit: true,
                     selectablePositions: Array(menuItem.items.indices),
                     telemetry: (
@@ -334,9 +335,10 @@ struct AnkiExportDialog: View {
                     }
                 )
             },
-            content: { menuItem, _, highlight, dismiss in
+            content: { menuItem, layout, highlight, dismiss in
                 AnkiCardItemMenuPopover(
                     items: menuItem.items,
+                    maximumHeight: layout.maximumHeight,
                     highlight: highlight,
                     onSelect: { item in
                         dismiss()
@@ -702,6 +704,7 @@ struct AnkiExportDialog: View {
 
 private struct AnkiCardItemMenuPopover: View {
     let items: [AnkiCardItem]
+    var maximumHeight: CGFloat = MenuMetrics.maximumHeight
     @ObservedObject var highlight: MenuHighlightModel
     let onSelect: (AnkiCardItem) -> Void
     @State private var languageRevision = 0
@@ -709,7 +712,7 @@ private struct AnkiCardItemMenuPopover: View {
     var body: some View {
         let _ = languageRevision
         WorkbenchPopoverPanel(
-            maximumHeight: MenuMetrics.maximumHeight,
+            maximumHeight: maximumHeight,
             highlight: highlight
         ) {
             VStack(alignment: .leading, spacing: 0) {

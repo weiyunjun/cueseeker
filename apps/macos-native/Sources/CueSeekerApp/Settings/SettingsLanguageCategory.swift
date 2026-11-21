@@ -29,13 +29,15 @@ struct SettingsLanguageCategory: View {
             configuration: {
                 WorkbenchPopoverConfiguration(
                     anchor: languageTriggerAnchor,
-                    kind: .cardMenu,
+                    kind: .excerptDestinationMenu,
                     gap: WorkbenchControlMetrics.redesignSpacing1,
-                    shrinksToFit: false,
+                    boundary: .dropdown(),
+                    shrinksToFit: true,
+                    prefersTrailingAlignment: true,
                     selectablePositions: Array(AppLanguage.allCases.indices),
                     telemetry: (menuID: "settings_language_menu", trigger: "dropdown_button"),
-                    measureSize: { _, _ in
-                        SettingsLanguageMenu.panelSize
+                    measureSize: { maxHeight, _ in
+                        SettingsLanguageMenu.panelSize(maximumHeight: maxHeight)
                     },
                     onActivate: { position in
                         guard AppLanguage.allCases.indices.contains(position) else {
@@ -45,9 +47,10 @@ struct SettingsLanguageCategory: View {
                     }
                 )
             },
-            content: { _, highlight, dismiss in
+            content: { layout, highlight, dismiss in
                 SettingsLanguageMenu(
                     selectedLanguage: localization.language,
+                    maximumHeight: layout.maximumHeight,
                     highlight: highlight,
                     onSelect: { language in
                         dismiss()
@@ -80,13 +83,21 @@ struct SettingsLanguageCategory: View {
 struct SettingsLanguageMenu: View {
     static let itemStackWidth =
         WorkbenchControlMetrics.redesignSettingsPopupWidth - MenuMetrics.padding * 2
-    static let panelSize = CGSize(
-        width: WorkbenchControlMetrics.redesignSettingsPopupWidth,
-        height: CGFloat(AppLanguage.allCases.count) * WorkbenchControlMetrics.redesignMenuItemHeight
+    static let panelSize = panelSize(maximumHeight: MenuMetrics.maximumHeight)
+
+    static func panelSize(maximumHeight: CGFloat) -> CGSize {
+        let unclippedHeight = CGFloat(AppLanguage.allCases.count)
+            * WorkbenchControlMetrics.redesignMenuItemHeight
             + MenuMetrics.padding * 2
-    )
+        let reservesStrip = unclippedHeight > floor(maximumHeight)
+        let width = WorkbenchControlMetrics.redesignSettingsPopupWidth
+            + (reservesStrip ? MenuMetrics.scrollbarStrip : 0)
+        let height = max(0, min(unclippedHeight, floor(maximumHeight)))
+        return CGSize(width: width, height: height)
+    }
 
     let selectedLanguage: AppLanguage
+    var maximumHeight: CGFloat = MenuMetrics.maximumHeight
     @ObservedObject var highlight: MenuHighlightModel
     let onSelect: (AppLanguage) -> Void
     private let localizationRevision = AppLocalizationRevisionStore.shared.revision
@@ -95,7 +106,8 @@ struct SettingsLanguageMenu: View {
     var body: some View {
         let _ = (localizationRevision, localizationObserver.revision)
         WorkbenchPopoverPanel(
-            maximumHeight: MenuMetrics.maximumHeight,
+            maximumHeight: maximumHeight,
+            checkedPosition: AppLanguage.allCases.firstIndex(of: selectedLanguage),
             highlight: highlight
         ) {
             VStack(alignment: .leading, spacing: 0) {

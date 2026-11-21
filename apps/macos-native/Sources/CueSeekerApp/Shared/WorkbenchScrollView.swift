@@ -11,6 +11,22 @@ final class WorkbenchScrollViewController {
 
     var onVerticalScrollChange: ((_ offsetY: CGFloat, _ viewportHeight: CGFloat) -> Void)?
     fileprivate weak var bridge: WorkbenchScrollViewBridge?
+    fileprivate var pendingInitialCenterRange: (minY: CGFloat, maxY: CGFloat)?
+
+    static func centeredVerticalOffset(
+        rowMinY: CGFloat,
+        rowMaxY: CGFloat,
+        contentHeight: CGFloat,
+        viewportHeight: CGFloat
+    ) -> CGFloat? {
+        guard contentHeight > viewportHeight, viewportHeight > 0 else {
+            return nil
+        }
+        let rowMidY = (rowMinY + rowMaxY) * 0.5
+        let desiredOffset = rowMidY - viewportHeight * 0.5
+        let maximumOffset = max(0, contentHeight - viewportHeight)
+        return min(max(0, desiredOffset), maximumOffset)
+    }
 
     var currentOffsetY: CGFloat {
         bridge?.currentVerticalOffset ?? 0
@@ -20,11 +36,18 @@ final class WorkbenchScrollViewController {
         bridge?.currentViewportHeight ?? 0
     }
 
+    func requestInitialCenteredVerticalRange(minY: CGFloat, maxY: CGFloat) {
+        pendingInitialCenterRange = (minY: minY, maxY: maxY)
+        bridge?.applyPendingInitialCenterIfReady()
+    }
+
     func revealVerticalRange(minY: CGFloat, maxY: CGFloat) {
+        pendingInitialCenterRange = nil
         bridge?.revealVerticalRange(minY: minY, maxY: maxY)
     }
 
     func scrollToTop() {
+        pendingInitialCenterRange = nil
         bridge?.scrollToTop()
     }
 
@@ -331,19 +354,59 @@ private final class WorkbenchScrollViewBridge: NSObject, ObservableObject {
 
     private func updatePresentation() {
         refreshDocumentObservation()
-        if let controller, let scrollView, scrollView.documentView != nil {
-            let offset = scrollView.scrollbarVerticalOffset()
+        applyPendingInitialCenterIfReady()
+        if let controller,
+           controller.pendingInitialCenterRange == nil,
+           let scrollView,
+           let documentView = scrollView.documentView
+        {
             let viewport = scrollView.documentVisibleRect.height
-            if abs(offset - lastReportedOffset) > 0.1 || abs(viewport - lastReportedViewportHeight) > 0.1 {
-                lastReportedOffset = offset
-                lastReportedViewportHeight = viewport
-                controller.onVerticalScrollChange?(offset, viewport)
+            let contentHeight = documentView.frame.height
+            if viewport > 0, contentHeight > 0 {
+                let offset = scrollView.scrollbarVerticalOffset(
+                    visibleRect: scrollView.documentVisibleRect,
+                    documentView: documentView
+                )
+                if abs(offset - lastReportedOffset) > 0.1 || abs(viewport - lastReportedViewportHeight) > 0.1 {
+                    lastReportedOffset = offset
+                    lastReportedViewportHeight = viewport
+                    controller.onVerticalScrollChange?(offset, viewport)
+                }
             }
         }
         guard let overlayView else { return }
         overlayView.isPresented = overlayView.currentPresentation() != nil
         if overlayView.isPresented {
             overlayView.scrollbarMetricsDidChange()
+        }
+    }
+
+    func applyPendingInitialCenterIfReady() {
+        guard let controller,
+              let range = controller.pendingInitialCenterRange,
+              let scrollView,
+              let documentView = scrollView.documentView
+        else {
+            return
+        }
+        let visibleRect = scrollView.documentVisibleRect
+        let viewportHeight = visibleRect.height
+        let contentHeight = documentView.frame.height
+        guard let targetOffset = WorkbenchScrollViewController.centeredVerticalOffset(
+            rowMinY: range.minY,
+            rowMaxY: range.maxY,
+            contentHeight: contentHeight,
+            viewportHeight: viewportHeight
+        ) else {
+            return
+        }
+        controller.pendingInitialCenterRange = nil
+        let currentOffset = scrollView.scrollbarVerticalOffset(
+            visibleRect: visibleRect,
+            documentView: documentView
+        )
+        if abs(targetOffset - currentOffset) > 0.01 {
+            scrollView.setScrollbarVerticalOffset(targetOffset)
         }
     }
 

@@ -325,4 +325,198 @@ struct MenuPlacementTests {
         #expect(clampedFrame.minY == anchor.maxY + menuGap)
         #expect(clampedFrame.height == 0)
     }
+
+    @Test
+    func dropdownPrefersBelowFlipsAboveAndShrinksToLargerSideWithoutSideShift() {
+        let container = CGRect(x: 0, y: 0, width: 696, height: 372)
+        let menuWidth: CGFloat = 260
+
+        // 1. Below room sufficient: stays below and keeps full wanted height.
+        let topTrigger = CGRect(x: 476, y: 40, width: 180, height: 30)
+        let shortPlacement = MenuPlacement.dropdownVerticalPlacement(
+            anchor: topTrigger,
+            wantedHeight: 200,
+            in: container,
+            gap: gap,
+            edgeInset: inset,
+            maximumHeight: MenuMetrics.maximumHeight
+        )
+        #expect(shortPlacement == .init(opensBelow: true, maximumHeight: MenuMetrics.maximumHeight))
+        let shortFrame = MenuPlacement.dropdownFrame(
+            anchor: topTrigger,
+            menuSize: CGSize(width: menuWidth, height: 200),
+            in: container,
+            gap: gap,
+            edgeInset: inset,
+            prefersTrailingAlignment: true,
+            placement: shortPlacement
+        )
+        #expect(shortFrame == CGRect(x: 396, y: 74, width: 260, height: 200))
+        #expect(!shortFrame.intersects(topTrigger))
+
+        // 2. Below insufficient, above sufficient: flips above without covering trigger.
+        let lowTrigger = CGRect(x: 476, y: 290, width: 180, height: 30)
+        let flippedPlacement = MenuPlacement.dropdownVerticalPlacement(
+            anchor: lowTrigger,
+            wantedHeight: 200,
+            in: container,
+            gap: gap,
+            edgeInset: inset,
+            maximumHeight: MenuMetrics.maximumHeight
+        )
+        #expect(flippedPlacement == .init(opensBelow: false, maximumHeight: MenuMetrics.maximumHeight))
+        let flippedFrame = MenuPlacement.dropdownFrame(
+            anchor: lowTrigger,
+            menuSize: CGSize(width: menuWidth, height: 200),
+            in: container,
+            gap: gap,
+            edgeInset: inset,
+            prefersTrailingAlignment: true,
+            placement: flippedPlacement
+        )
+        #expect(flippedFrame == CGRect(x: 396, y: 86, width: 260, height: 200))
+        #expect(flippedFrame.maxY == lowTrigger.minY - gap)
+        #expect(!flippedFrame.intersects(lowTrigger))
+
+        // 3. Neither single side fits whole and below has more room: shrinks to below room
+        //    with 8pt inset and widens for scrollbar without jumping left of the trigger.
+        let shrunkBelowPlacement = MenuPlacement.dropdownVerticalPlacement(
+            anchor: topTrigger,
+            wantedHeight: MenuMetrics.maximumHeight,
+            in: container,
+            gap: gap,
+            edgeInset: inset,
+            maximumHeight: MenuMetrics.maximumHeight
+        )
+        #expect(shrunkBelowPlacement == .init(opensBelow: true, maximumHeight: 290))
+        let shrunkBelowFrame = MenuPlacement.dropdownFrame(
+            anchor: topTrigger,
+            menuSize: CGSize(width: menuWidth + MenuMetrics.scrollbarStrip, height: 290),
+            in: container,
+            gap: gap,
+            edgeInset: inset,
+            prefersTrailingAlignment: true,
+            placement: shrunkBelowPlacement
+        )
+        #expect(shrunkBelowFrame.minY == topTrigger.maxY + gap)
+        #expect(shrunkBelowFrame.maxY == container.maxY - inset)
+        #expect(shrunkBelowFrame.maxX == topTrigger.maxX)
+        #expect(!shrunkBelowFrame.intersects(topTrigger))
+
+        // 4. Neither single side fits whole and above has more room: shrinks to above room.
+        let lowerMidTrigger = CGRect(x: 476, y: 270, width: 180, height: 30)
+        let shrunkAbovePlacement = MenuPlacement.dropdownVerticalPlacement(
+            anchor: lowerMidTrigger,
+            wantedHeight: MenuMetrics.maximumHeight,
+            in: container,
+            gap: gap,
+            edgeInset: inset,
+            maximumHeight: MenuMetrics.maximumHeight
+        )
+        #expect(shrunkAbovePlacement == .init(opensBelow: false, maximumHeight: 258))
+        let shrunkAboveFrame = MenuPlacement.dropdownFrame(
+            anchor: lowerMidTrigger,
+            menuSize: CGSize(width: menuWidth + MenuMetrics.scrollbarStrip, height: 258),
+            in: container,
+            gap: gap,
+            edgeInset: inset,
+            prefersTrailingAlignment: true,
+            placement: shrunkAbovePlacement
+        )
+        #expect(shrunkAboveFrame.minY == container.minY + inset)
+        #expect(shrunkAboveFrame.maxY == lowerMidTrigger.minY - gap)
+        #expect(shrunkAboveFrame.maxX == lowerMidTrigger.maxX)
+        #expect(!shrunkAboveFrame.intersects(lowerMidTrigger))
+
+        // 5. Equal room tie prefers below; narrow button near right edge flips trailing edge
+        //    instead of shifting beside the button.
+        let equalContainer = CGRect(x: 0, y: 0, width: 600, height: 300)
+        let centeredNarrowTrigger = CGRect(x: 560, y: 138, width: 24, height: 24)
+        let tiePlacement = MenuPlacement.dropdownVerticalPlacement(
+            anchor: centeredNarrowTrigger,
+            wantedHeight: 300,
+            in: equalContainer,
+            gap: gap,
+            edgeInset: inset,
+            maximumHeight: MenuMetrics.maximumHeight
+        )
+        #expect(tiePlacement == .init(opensBelow: true, maximumHeight: 126))
+        let narrowFrame = MenuPlacement.dropdownFrame(
+            anchor: centeredNarrowTrigger,
+            menuSize: CGSize(width: 180, height: 126),
+            in: equalContainer,
+            gap: gap,
+            edgeInset: inset,
+            prefersTrailingAlignment: false,
+            placement: tiePlacement
+        )
+        #expect(narrowFrame.maxX == centeredNarrowTrigger.maxX)
+        #expect(narrowFrame.minY == centeredNarrowTrigger.maxY + gap)
+        #expect(!narrowFrame.intersects(centeredNarrowTrigger))
+    }
+
+    @Test
+    @MainActor
+    func centeredVerticalOffsetAndFontMenuSliceClampAtEndsAndCenterInMiddle() {
+        #expect(WorkbenchScrollViewController.centeredVerticalOffset(
+            rowMinY: 100,
+            rowMaxY: 132,
+            contentHeight: 300,
+            viewportHeight: 480
+        ) == nil)
+        #expect(WorkbenchScrollViewController.centeredVerticalOffset(
+            rowMinY: 100,
+            rowMaxY: 132,
+            contentHeight: 300,
+            viewportHeight: 0
+        ) == nil)
+        #expect(WorkbenchScrollViewController.centeredVerticalOffset(
+            rowMinY: 6,
+            rowMaxY: 38,
+            contentHeight: 2000,
+            viewportHeight: 300
+        ) == 0)
+        #expect(WorkbenchScrollViewController.centeredVerticalOffset(
+            rowMinY: 1000,
+            rowMaxY: 1032,
+            contentHeight: 2000,
+            viewportHeight: 300
+        ) == 866)
+        #expect(WorkbenchScrollViewController.centeredVerticalOffset(
+            rowMinY: 1962,
+            rowMaxY: 1994,
+            contentHeight: 2000,
+            viewportHeight: 300
+        ) == 1700)
+
+        let fonts = (0..<200).map { index in
+            SettingsSubtitleFontOption(id: "F\(index)", title: "Font \(index)", fontName: "Font\(index)")
+        }
+        #expect(SettingsSubtitleFontMenu.checkedPosition(
+            selectedFontName: nil,
+            availableFonts: fonts,
+            systemFontTitle: "System Font"
+        ) == 0)
+        #expect(SettingsSubtitleFontMenu.initialQuantizedWindowStart(
+            selectedFontName: nil,
+            availableFonts: fonts,
+            systemFontTitle: "System Font",
+            maximumHeight: 290
+        ) == 0)
+
+        let targetFontIndex = 195
+        #expect(SettingsSubtitleFontMenu.checkedPosition(
+            selectedFontName: "Font\(targetFontIndex)",
+            availableFonts: fonts,
+            systemFontTitle: "System Font"
+        ) == targetFontIndex + 1)
+        let start = SettingsSubtitleFontMenu.initialQuantizedWindowStart(
+            selectedFontName: "Font\(targetFontIndex)",
+            availableFonts: fonts,
+            systemFontTitle: "System Font",
+            maximumHeight: 290
+        )
+        #expect(start > 150)
+        #expect(start <= targetFontIndex)
+    }
 }

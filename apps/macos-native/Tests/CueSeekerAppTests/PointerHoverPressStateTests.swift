@@ -444,4 +444,47 @@ struct PointerHoverPressStateTests {
         #expect(submenu.openParent == nil)
         #expect(highlight.highlightedPosition == nil)
     }
+
+    @Test
+    func independentSecondaryPressPreservesHoveredOriginEvictsOnExitAndBlocksOthers() {
+        let originToken = SessionToken()
+        let otherToken = SessionToken()
+        let otherMenuToken = SessionToken()
+        let originID = ObjectIdentifier(originToken)
+        let otherID = ObjectIdentifier(otherToken)
+        let otherMenuID = ObjectIdentifier(otherMenuToken)
+
+        var state = PointerHoverPressState(
+            pressedButtonsMask: 2,
+            blocksAllHover: true,
+            originSessionIDs: [originID],
+            consumedByDismiss: true
+        )
+
+        #expect(state.blocksExternalSurfaceHover)
+        #expect(state.keepsMenuArrowPointer)
+        #expect(state.allowsHover(for: originID, isTooltip: false, isFrozen: false))
+        #expect(!state.allowsHover(for: otherID, isTooltip: false, isFrozen: false))
+        #expect(!state.allowsHover(for: otherMenuID, isTooltip: false, isFrozen: false, ignoresLayerFreeze: true))
+        #expect(!state.allowsHover(for: originID, isTooltip: true, isFrozen: false))
+
+        state.handleSessionHoverEvaluation(sessionID: originID, isInside: true)
+        #expect(state.allowsHover(for: originID, isTooltip: false, isFrozen: false))
+
+        // Dragging out of the hovered origin evicts it so moving back in does not re-hover while held.
+        state.handleSessionHoverEvaluation(sessionID: originID, isInside: false)
+        #expect(!state.allowsHover(for: originID, isTooltip: false, isFrozen: false))
+        state.handleSessionHoverEvaluation(sessionID: originID, isInside: true)
+        #expect(!state.allowsHover(for: originID, isTooltip: false, isFrozen: false))
+
+        // Escalating to primary + secondary (0b11) clears even a still-inside origin.
+        var comboState = PointerHoverPressState(
+            pressedButtonsMask: 2,
+            blocksAllHover: true,
+            originSessionIDs: [originID]
+        )
+        comboState.updatePressedButtonsMask(0b11)
+        #expect(comboState.originSessionIDs.isEmpty)
+        #expect(!comboState.allowsHover(for: originID, isTooltip: false, isFrozen: false))
+    }
 }

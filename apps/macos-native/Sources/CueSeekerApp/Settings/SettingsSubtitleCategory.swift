@@ -346,6 +346,7 @@ struct SettingsSubtitleCategory: View {
                 anchor: fontTriggerAnchor,
                 kind: .excerptDestinationMenu,
                 gap: WorkbenchControlMetrics.redesignSpacing1,
+                boundary: .dropdown(),
                 shrinksToFit: true,
                 prefersTrailingAlignment: true,
                 selectablePositions: Array(0...fonts.count),
@@ -898,8 +899,37 @@ struct SettingsSubtitleFontMenu: View {
 
     @Environment(\.interfaceLayerContext) private var layerContext
     @State private var scrollController = WorkbenchScrollViewController()
-    @State private var quantizedWindowStart: Int = 0
-    @State private var viewportHeight: CGFloat = MenuMetrics.maximumHeight
+    @State private var quantizedWindowStart: Int
+    @State private var viewportHeight: CGFloat
+
+    init(
+        systemFontTitle: String,
+        availableFonts: [SettingsSubtitleFontOption],
+        selectedFontName: String?,
+        maximumHeight: CGFloat = MenuMetrics.maximumHeight,
+        itemStackWidth: CGFloat? = nil,
+        dividerHeight: CGFloat = Self.defaultDividerHeight,
+        highlight: MenuHighlightModel,
+        onSelect: @escaping (SettingsSubtitleFontOption) -> Void
+    ) {
+        self.systemFontTitle = systemFontTitle
+        self.availableFonts = availableFonts
+        self.selectedFontName = selectedFontName
+        self.maximumHeight = maximumHeight
+        self.itemStackWidth = itemStackWidth
+        self.dividerHeight = dividerHeight
+        self.highlight = highlight
+        self.onSelect = onSelect
+        let initialStart = Self.initialQuantizedWindowStart(
+            selectedFontName: selectedFontName,
+            availableFonts: availableFonts,
+            systemFontTitle: systemFontTitle,
+            dividerHeight: dividerHeight,
+            maximumHeight: maximumHeight
+        )
+        _quantizedWindowStart = State(initialValue: initialStart)
+        _viewportHeight = State(initialValue: floor(maximumHeight))
+    }
 
     private var resolvedDividerHeight: CGFloat {
         availableFonts.isEmpty ? 0 : dividerHeight
@@ -1033,7 +1063,11 @@ struct SettingsSubtitleFontMenu: View {
         )
         .onAppear {
             bindScrollController()
-            revealHighlightedPosition()
+            if highlight.revealPosition != nil {
+                revealHighlightedPosition()
+            } else {
+                centerCheckedPositionIfNeeded()
+            }
         }
         .onChange(of: highlight.keyboardMoveCount) { _ in
             revealHighlightedPosition()
@@ -1063,11 +1097,7 @@ struct SettingsSubtitleFontMenu: View {
         let maxCap = maximumHeight
         controller.onVerticalScrollChange = { offsetY, currentViewportHeight in
             let effectiveViewport = currentViewportHeight > 0 ? currentViewportHeight : maxCap
-            let rawFirstVisible = max(0, Int(floor((offsetY - startY) / Self.rowHeight)))
-            let nextQuantized = max(
-                0,
-                (rawFirstVisible / Self.quantizeStep) * Self.quantizeStep - Self.overscanRows
-            )
+            let nextQuantized = Self.quantizedWindowStart(forOffsetY: offsetY, fontsStartY: startY)
             if nextQuantized != quantizedWindowStart {
                 quantizedWindowStart = nextQuantized
             }
@@ -1077,26 +1107,69 @@ struct SettingsSubtitleFontMenu: View {
         }
     }
 
+    private func rowVerticalRange(
+        for position: Int,
+        includeEdgePadding: Bool
+    ) -> (minY: CGFloat, maxY: CGFloat) {
+        Self.rowVerticalRange(
+            for: position,
+            availableFontCount: availableFonts.count,
+            dividerHeight: resolvedDividerHeight,
+            includeEdgePadding: includeEdgePadding
+        )
+    }
+
+    private static func rowVerticalRange(
+        for position: Int,
+        availableFontCount: Int,
+        dividerHeight: CGFloat,
+        includeEdgePadding: Bool
+    ) -> (minY: CGFloat, maxY: CGFloat) {
+        if position <= 0 {
+            return (
+                minY: includeEdgePadding ? 0 : MenuMetrics.padding,
+                maxY: MenuMetrics.padding + rowHeight
+            )
+        }
+        let resolvedDivider = availableFontCount > 0 ? dividerHeight : 0
+        let startY = MenuMetrics.padding + rowHeight + resolvedDivider
+        let fontIndex = min(max(0, position - 1), max(0, availableFontCount - 1))
+        let rowMinY = startY + CGFloat(fontIndex) * rowHeight
+        let rowMaxY = rowMinY + rowHeight
+        let contentHeight = startY + CGFloat(availableFontCount) * rowHeight + MenuMetrics.padding
+        return (
+            minY: rowMinY,
+            maxY: (includeEdgePadding && position == availableFontCount) ? contentHeight : rowMaxY
+        )
+    }
+
+    private func centerCheckedPositionIfNeeded() {
+        guard totalContentHeight > floor(maximumHeight),
+              let position = Self.checkedPosition(
+                  selectedFontName: selectedFontName,
+                  availableFonts: availableFonts,
+                  systemFontTitle: systemFontTitle
+              )
+        else {
+            return
+        }
+        let range = rowVerticalRange(for: position, includeEdgePadding: false)
+        scrollController.requestInitialCenteredVerticalRange(minY: range.minY, maxY: range.maxY)
+    }
+
     private func revealHighlightedPosition() {
         guard totalContentHeight > floor(maximumHeight),
               let position = highlight.revealPosition
         else {
             return
         }
-        let minY: CGFloat
-        let maxY: CGFloat
+        let range = rowVerticalRange(for: position, includeEdgePadding: true)
         if position <= 0 {
-            minY = 0
-            maxY = MenuMetrics.padding + Self.rowHeight
             if quantizedWindowStart != 0 {
                 quantizedWindowStart = 0
             }
         } else {
             let fontIndex = min(max(0, position - 1), max(0, availableFonts.count - 1))
-            let rowMinY = fontsStartY + CGFloat(fontIndex) * Self.rowHeight
-            let rowMaxY = rowMinY + Self.rowHeight
-            minY = rowMinY
-            maxY = position == availableFonts.count ? totalContentHeight : rowMaxY
             let currentRange = visibleFontSliceRange()
             if !currentRange.contains(fontIndex) {
                 quantizedWindowStart = max(
@@ -1105,7 +1178,69 @@ struct SettingsSubtitleFontMenu: View {
                 )
             }
         }
-        scrollController.revealVerticalRange(minY: minY, maxY: maxY)
+        scrollController.revealVerticalRange(minY: range.minY, maxY: range.maxY)
+    }
+
+    static func checkedPosition(
+        selectedFontName: String?,
+        availableFonts: [SettingsSubtitleFontOption],
+        systemFontTitle: String = ""
+    ) -> Int? {
+        let resolvedFamilyName = SettingsSubtitleCategory.resolvedFamilyName(for: selectedFontName)
+        let systemOption = SettingsSubtitleFontOption.systemFont(title: systemFontTitle)
+        if systemOption.matches(
+            selectedFontName: selectedFontName,
+            resolvedFamilyName: resolvedFamilyName
+        ) {
+            return 0
+        }
+        if let fontIndex = availableFonts.firstIndex(where: {
+            $0.matches(selectedFontName: selectedFontName, resolvedFamilyName: resolvedFamilyName)
+        }) {
+            return fontIndex + 1
+        }
+        return nil
+    }
+
+    static func quantizedWindowStart(forOffsetY offsetY: CGFloat, fontsStartY: CGFloat) -> Int {
+        let rawFirstVisible = max(0, Int(floor((offsetY - fontsStartY) / rowHeight)))
+        return max(0, (rawFirstVisible / quantizeStep) * quantizeStep - overscanRows)
+    }
+
+    static func initialQuantizedWindowStart(
+        selectedFontName: String?,
+        availableFonts: [SettingsSubtitleFontOption],
+        systemFontTitle: String,
+        dividerHeight: CGFloat = defaultDividerHeight,
+        maximumHeight: CGFloat = MenuMetrics.maximumHeight
+    ) -> Int {
+        guard !availableFonts.isEmpty,
+              let position = checkedPosition(
+                  selectedFontName: selectedFontName,
+                  availableFonts: availableFonts,
+                  systemFontTitle: systemFontTitle
+              ),
+              position > 0
+        else {
+            return 0
+        }
+        let startY = MenuMetrics.padding + rowHeight + dividerHeight
+        let contentHeight = startY + CGFloat(availableFonts.count) * rowHeight + MenuMetrics.padding
+        let range = rowVerticalRange(
+            for: position,
+            availableFontCount: availableFonts.count,
+            dividerHeight: dividerHeight,
+            includeEdgePadding: false
+        )
+        guard let targetOffset = WorkbenchScrollViewController.centeredVerticalOffset(
+            rowMinY: range.minY,
+            rowMaxY: range.maxY,
+            contentHeight: contentHeight,
+            viewportHeight: floor(maximumHeight)
+        ) else {
+            return 0
+        }
+        return quantizedWindowStart(forOffsetY: targetOffset, fontsStartY: startY)
     }
 
     private func syncHoverAfterScrollSettled(itemStackWidth: CGFloat) {
