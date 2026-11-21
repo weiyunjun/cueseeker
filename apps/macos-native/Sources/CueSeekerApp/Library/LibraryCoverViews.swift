@@ -28,7 +28,6 @@ struct LibraryCoverBadge: View {
 
 struct LibraryCoverMoreButton: View {
     @Environment(\.interfaceLayerContext) private var layerContext
-    @Environment(\.libraryCardContextMenuAnchorUpdate) private var updateAnchor
     let isVisible: Bool
     let isOpen: Bool
     var isFocused: Bool = false
@@ -36,7 +35,6 @@ struct LibraryCoverMoreButton: View {
     var onHoverChange: (Bool) -> Void = { _ in }
     let action: () -> Void
 
-    @State private var didOpenFromButton = false
     @State private var isPressingMoreButton = false
     @State private var isButtonHovered = false
 
@@ -60,28 +58,9 @@ struct LibraryCoverMoreButton: View {
                         onHoverChange(hovered && isVisible)
                     },
                     onPressChange: { if $0 { isPressingMoreButton = true } },
-                    action: {
-                        didOpenFromButton = !isOpen
-                        action()
-                    }
+                    action: action
                 )
                 .background(MenuAnchorProbe(handle: anchor))
-                .background {
-                    if isOpen && didOpenFromButton {
-                        GeometryReader { proxy in
-                            let origin = proxy.frame(
-                                in: .named(LibraryCardContextMenuCoordinateSpace.name)
-                            ).origin
-                            Color.clear
-                                .onChange(of: origin) { newOrigin in
-                                    guard isOpen, didOpenFromButton else {
-                                        return
-                                    }
-                                    updateAnchor?(newOrigin)
-                                }
-                        }
-                    }
-                }
                 .opacity(isVisible ? 1 : 0)
                 .allowsHitTesting(isVisible || isPressingMoreButton)
                 .padding(.trailing, WorkbenchLibraryMetrics.timeBadgeInset)
@@ -91,11 +70,6 @@ struct LibraryCoverMoreButton: View {
         }
         .onChange(of: isVisible) { visible in
             onHoverChange(isButtonHovered && visible)
-        }
-        .onChange(of: isOpen) { open in
-            if !open {
-                didOpenFromButton = false
-            }
         }
         .background {
             if isPressingMoreButton {

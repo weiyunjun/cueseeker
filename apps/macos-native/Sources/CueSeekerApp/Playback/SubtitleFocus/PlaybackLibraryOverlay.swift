@@ -19,37 +19,43 @@ struct PlaybackLibraryOverlay: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            PlaybackLibraryEpisodeList(
-                store: store,
-                selection: store.selection,
-                onOpenEpisode: onOpenEpisode
-            )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        LibraryCardContextMenuHost { _ in
+            VStack(spacing: 0) {
+                PlaybackLibraryEpisodeList(
+                    store: store,
+                    selection: store.selection,
+                    onOpenEpisode: onOpenEpisode
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            PlaybackCueFooter(
-                surface: .playbackOverlay,
-                status: store.isDetailResolved
-                    ? PlaybackCueFooterStatus.videos(
-                        totalCount: store.detail?.videos.count ?? 0
-                    )
-                    : nil,
-                actions: [
-                    .primary(id: .play, title: L("playback.play")) {
-                        // The same path Return takes: resolve the selected
-                        // episode, then open it.
-                        guard let video = store.primaryActionVideo() else {
-                            return
-                        }
-                        _ = onOpenEpisode(video)
-                    },
-                ]
-            )
-            .padding(
-                .horizontal,
-                PlaybackSubtitleFocusMetrics.contentInset
-            )
+                PlaybackCueFooter(
+                    surface: .playbackOverlay,
+                    status: store.isDetailResolved
+                        ? PlaybackCueFooterStatus.videos(
+                            totalCount: store.detail?.videos.count ?? 0
+                        )
+                        : nil,
+                    actions: [
+                        .primary(id: .play, title: L("playback.play")) {
+                            // The same path Return takes: resolve the selected
+                            // episode, then open it.
+                            guard let video = store.primaryActionVideo() else {
+                                return
+                            }
+                            _ = onOpenEpisode(video)
+                        },
+                    ]
+                )
+                .padding(
+                    .horizontal,
+                    PlaybackSubtitleFocusMetrics.contentInset
+                )
+            }
         }
+        // The overlay reuses the workbench episode grid; it must answer for
+        // this layer (including its card context menus) rather than for the page below.
+        .cardHighlightFreeze(store.selection.highlight)
+        .interfaceLayer(.playbackOverlay)
         .onAppear {
             store.activate()
         }
@@ -109,11 +115,7 @@ private struct PlaybackLibraryEpisodeList: View {
 
     @ViewBuilder
     private func content(viewportHeight: CGFloat) -> some View {
-        // The overlay reuses the workbench episode grid; it must answer for
-        // this layer rather than for the page underneath it.
         contentBody(viewportHeight: viewportHeight)
-            .cardHighlightFreeze(selection.highlight)
-            .interfaceLayer(.playbackOverlay)
     }
 
     @ViewBuilder

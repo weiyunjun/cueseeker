@@ -204,6 +204,7 @@ struct WorkbenchOverviewActionBarLayout: Layout {
 }
 
 struct LibraryOverviewLayout<Content: View>: View {
+    @Environment(\.libraryCardContextMenuOpen) private var pageContextMenuOpen
     let searchPlaceholder: String
     @Binding var searchText: String
     let sortOptions: [SchemaWorkbenchSortOption]
@@ -240,6 +241,19 @@ struct LibraryOverviewLayout<Content: View>: View {
     }
 
     var body: some View {
+        Group {
+            if pageContextMenuOpen == nil {
+                LibraryCardContextMenuHost { _ in
+                    layoutBody
+                }
+            } else {
+                layoutBody
+            }
+        }
+        .background(WorkbenchRedesignColors.bgSurface)
+    }
+
+    private var layoutBody: some View {
         SchemaWorkbenchSortMenuHost(
             sortOptions: sortOptions,
             selectedSortOptionID: selectedSortOptionID,
@@ -338,7 +352,6 @@ struct LibraryOverviewLayout<Content: View>: View {
                 }
             }
         }
-        .background(WorkbenchRedesignColors.bgSurface)
     }
 }
 

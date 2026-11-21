@@ -243,13 +243,18 @@ struct CoverSummaryCard<Cover: View>: View {
     let onToggleMoreMenu: (() -> Void)?
     let cover: () -> Cover
 
+    private static var escapeKeyCode: UInt16 { 53 }
+
     @Environment(\.workbenchAccessibility) private var workbenchAccessibility
-    @Environment(\.interfaceLayers) private var interfaceLayers
     @Environment(\.interfaceLayerContext) private var interfaceLayerContext
-    @State private var isDescriptionPopoverOpen = false
+    @State private var descriptionPopoverID: UUID?
     @State private var isSecondaryMetadataHovered = false
     @State private var secondaryLineOffsetY: CGFloat = 68
     @State private var languageRevision = 0
+
+    private var isDescriptionPopoverOpen: Bool {
+        descriptionPopoverID != nil
+    }
 
     init(
         title: String,
@@ -283,6 +288,30 @@ struct CoverSummaryCard<Cover: View>: View {
             GeometryReader { proxy in
                 let layout = CoverSummaryCardLayout.resolve(
                     containerWidth: proxy.size.width
+                )
+                let descriptionPopoverBinding = Binding<CoverSummaryDescriptionPopoverItem?>(
+                    get: {
+                        guard let id = descriptionPopoverID,
+                              let fullText = expandableDescriptionFullText
+                        else {
+                            return nil
+                        }
+                        return CoverSummaryDescriptionPopoverItem(
+                            id: id,
+                            fullText: fullText,
+                            form: layout.form,
+                            layout: CoverSummaryDescriptionPopoverLayout.resolve(
+                                contentFrame: layout.contentFrame,
+                                descriptionTopOffset: secondaryLineOffsetY,
+                                descriptionText: fullText
+                            )
+                        )
+                    },
+                    set: { next in
+                        if next == nil {
+                            descriptionPopoverID = nil
+                        }
+                    }
                 )
 
                 ZStack(alignment: .topLeading) {
@@ -328,47 +357,45 @@ struct CoverSummaryCard<Cover: View>: View {
                             x: layout.contentFrame.minX,
                             y: layout.contentFrame.minY
                         )
-
-                    if isDescriptionPopoverOpen,
-                       let fullText = expandableDescriptionFullText
-                    {
-                        let popoverLayout = CoverSummaryDescriptionPopoverLayout.resolve(
-                            contentFrame: layout.contentFrame,
-                            descriptionTopOffset: secondaryLineOffsetY,
-                            descriptionText: fullText
-                        )
-
-                        CoverSummaryDescriptionDetailPopover(
-                            fullText: fullText,
-                            form: layout.form,
-                            textColor: supportingColor(for: layout.form),
-                            layout: popoverLayout,
-                            interfaceLayers: interfaceLayers,
-                            interfaceLayerContext: interfaceLayerContext,
-                            onDismiss: {
-                                isDescriptionPopoverOpen = false
-                            }
-                        )
-                    }
                 }
                 .frame(
                     width: proxy.size.width,
                     height: layout.cardHeight,
                     alignment: .topLeading
                 )
+                .workbenchPopover(
+                    item: descriptionPopoverBinding,
+                    configuration: { popoverItem in
+                        WorkbenchPopoverConfiguration(
+                            anchor: .hostFrame(popoverItem.layout.frame),
+                            kind: .coverSummaryDescriptionPopover,
+                            handleKey: { keyCode, _, _, dismiss in
+                                if keyCode == Self.escapeKeyCode {
+                                    dismiss()
+                                    return true
+                                }
+                                return false
+                            }
+                        )
+                    },
+                    content: { popoverItem, _, _, _ in
+                        CoverSummaryDescriptionDetailPopover(
+                            fullText: popoverItem.fullText,
+                            form: popoverItem.form,
+                            textColor: supportingColor(for: popoverItem.form),
+                            layout: popoverItem.layout,
+                            interfaceLayerContext: interfaceLayerContext
+                        )
+                    }
+                )
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .onChange(of: supportingContent) { _ in
-            isDescriptionPopoverOpen = false
-        }
-        .onChange(of: interfaceLayerContext.isCovered) { isCovered in
-            if isCovered {
-                isDescriptionPopoverOpen = false
-            }
+            descriptionPopoverID = nil
         }
         .onDisappear {
-            isDescriptionPopoverOpen = false
+            descriptionPopoverID = nil
         }
         .onReceive(NotificationCenter.default.publisher(for: .cueSeekerAppLanguageChanged)) { _ in
             languageRevision &+= 1
@@ -759,7 +786,7 @@ struct CoverSummaryCard<Cover: View>: View {
                             measureMilliseconds: 0
                         )
                         isSecondaryMetadataHovered = false
-                        isDescriptionPopoverOpen = true
+                        descriptionPopoverID = UUID()
                     }
                 )
                 .opacity(isDescriptionPopoverOpen ? 0 : 1)
@@ -791,8 +818,8 @@ struct CoverSummaryCard<Cover: View>: View {
                 supportingText(text, color: color, lineLimit: 1)
                     .onAppear {
                         isSecondaryMetadataHovered = false
-                        if isDescriptionPopoverOpen {
-                            isDescriptionPopoverOpen = false
+                        if descriptionPopoverID != nil {
+                            descriptionPopoverID = nil
                         }
                     }
             }
@@ -816,16 +843,19 @@ struct CoverSummaryCard<Cover: View>: View {
     }
 }
 
-private struct CoverSummaryDescriptionDetailPopover: View {
-    private static let escapeKeyCode: UInt16 = 53
+private struct CoverSummaryDescriptionPopoverItem: Identifiable, Equatable {
+    let id: UUID
+    let fullText: String
+    let form: CoverSummaryCardForm
+    let layout: CoverSummaryDescriptionPopoverLayout
+}
 
+private struct CoverSummaryDescriptionDetailPopover: View {
     let fullText: String
     let form: CoverSummaryCardForm
     let textColor: Color
     let layout: CoverSummaryDescriptionPopoverLayout
-    let interfaceLayers: InterfaceLayerRegistry?
     let interfaceLayerContext: InterfaceLayerContext
-    let onDismiss: () -> Void
 
     private var popoverCornerRadius: CGFloat {
         WorkbenchControlMetrics.redesignCornerRadius
@@ -858,75 +888,50 @@ private struct CoverSummaryDescriptionDetailPopover: View {
     }
 
     var body: some View {
-        ZStack(alignment: .topLeading) {
-            WorkbenchScrollView(
-                .vertical,
-                scrollbarInset: TableScrollbarPrimitiveMetrics.inset,
-                scrollbarAppearanceMode: scrollbarAppearanceMode
-            ) {
-                WorkbenchSelectableText(
-                    fullText,
-                    fontSize: WorkbenchControlMetrics.redesignFontSizeBody,
-                    weight: .regular,
-                    color: textColor,
-                    lineLimit: nil,
-                    lineHeight: WorkbenchControlMetrics.redesignLineHeightCoverSummaryDescription,
-                    alignment: .leading,
-                    isSelectable: true,
-                    preferredPointerShape: .iBeam,
-                    allowsMenuModalInteraction: true
-                )
-                .frame(
-                    width: layout.textWidth,
-                    height: layout.textHeight,
-                    alignment: .topLeading
-                )
-                .padding(
-                    .horizontal,
-                    WorkbenchControlMetrics.redesignCoverSummaryDescriptionPopoverPaddingX
-                )
-                .padding(
-                    .vertical,
-                    WorkbenchControlMetrics.redesignCoverSummaryDescriptionPopoverPaddingY
-                )
-            }
-            .environment(\.interfaceLayerContext, popoverChildLayerContext)
+        WorkbenchScrollView(
+            .vertical,
+            scrollbarInset: TableScrollbarPrimitiveMetrics.inset,
+            scrollbarAppearanceMode: scrollbarAppearanceMode
+        ) {
+            WorkbenchSelectableText(
+                fullText,
+                fontSize: WorkbenchControlMetrics.redesignFontSizeBody,
+                weight: .regular,
+                color: textColor,
+                lineLimit: nil,
+                lineHeight: WorkbenchControlMetrics.redesignLineHeightCoverSummaryDescription,
+                alignment: .leading,
+                isSelectable: true,
+                preferredPointerShape: .iBeam,
+                allowsMenuModalInteraction: true
+            )
             .frame(
-                width: layout.frame.width,
-                height: layout.frame.height,
+                width: layout.textWidth,
+                height: layout.textHeight,
                 alignment: .topLeading
             )
-            .clipShape(popoverShape)
-            .background {
-                popoverBackground
-            }
-            .overlay {
-                popoverBorder
-            }
-            .offset(
-                x: layout.frame.minX,
-                y: layout.frame.minY
+            .padding(
+                .horizontal,
+                WorkbenchControlMetrics.redesignCoverSummaryDescriptionPopoverPaddingX
             )
-
-            MenuGateClientView(
-                gate: interfaceLayers?.menuGate,
-                owner: interfaceLayerContext.layer,
-                kind: .coverSummaryDescriptionPopover,
-                menuFrame: layout.frame,
-                handleKey: { keyCode, _ in
-                    if keyCode == Self.escapeKeyCode {
-                        onDismiss()
-                        return true
-                    }
-                    return false
-                },
-                dismiss: { _ in
-                    onDismiss()
-                }
+            .padding(
+                .vertical,
+                WorkbenchControlMetrics.redesignCoverSummaryDescriptionPopoverPaddingY
             )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .environment(\.interfaceLayerContext, popoverChildLayerContext)
+        .frame(
+            width: layout.frame.width,
+            height: layout.frame.height,
+            alignment: .topLeading
+        )
+        .clipShape(popoverShape)
+        .background {
+            popoverBackground
+        }
+        .overlay {
+            popoverBorder
+        }
     }
 
     @ViewBuilder

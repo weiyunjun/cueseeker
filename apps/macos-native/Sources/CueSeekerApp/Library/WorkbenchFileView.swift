@@ -11,18 +11,15 @@ struct WorkbenchFileView: View {
     @EnvironmentObject private var indexing: IndexingStore
     @EnvironmentObject private var routeState: WorkbenchRouteState
     @EnvironmentObject private var library: LibraryStore
-    static let fileCardCoordinateSpaceName = "WorkbenchFileViewCoordinateSpace"
-    private static let addFolderMenuID = "__add_folder_menu__"
+    fileprivate static let addFolderMenuID = "__add_folder_menu__"
 
     /// Observed because any library task disables the folder controls and the
     /// rename menus.
     @ObservedObject var tasks: TaskQueueStore
     @Environment(\.workbenchAccessibility) private var workbenchAccessibility
     @State private var isChoosingFolder = false
-    @State private var activeMenu: FileCardMenuState?
-    @State private var addFolderButtonAnchorFrame: CGRect = .zero
-    @StateObject private var highlight = MenuHighlightModel()
-    @State private var viewportSize: CGSize = .zero
+    @State private var activeMenu: FileMenuState?
+    @State private var addFolderAnchor = MenuAnchorHandle()
 
     var body: some View {
         WorkbenchAccessibilityReader { accessibility in
@@ -52,13 +49,13 @@ struct WorkbenchFileView: View {
         }
         .background(WorkbenchRedesignColors.bgSurface)
         .onChange(of: routeState.currentRoute) { _ in
-            dismissMenu()
+            activeMenu = nil
             if !indexing.isDatabaseOperationActive {
                 indexing.clearTransientNotice()
             }
         }
         .onDisappear {
-            dismissMenu()
+            activeMenu = nil
             indexing.clearTransientNotice()
             workbenchAccessibility?.onToggleFileAddFolderMenu = nil
         }
@@ -67,57 +64,44 @@ struct WorkbenchFileView: View {
     private func fileViewportHost<Content: View>(
         @ViewBuilder content: @escaping () -> Content
     ) -> some View {
-        GeometryReader { geometry in
-            content()
-                .frame(
-                    width: geometry.size.width,
-                    height: geometry.size.height,
-                    alignment: .topLeading
-                )
-                .coordinateSpace(name: Self.fileCardCoordinateSpaceName)
-                .onAppear {
-                    viewportSize = geometry.size
-                }
-                .onChange(of: geometry.size) { newSize in
-                    viewportSize = newSize
-                }
-                .overlay(alignment: .topLeading) {
-                    if let activeMenu {
-                        let menuFrame = activeMenu.menuFrame
-                        ZStack(alignment: .topLeading) {
-                            MenuGateClientView(
-                                gate: appState.interfaceLayers.menuGate,
-                                owner: .workbenchPage,
-                                kind: .cardMenu,
-                                menuFrame: menuFrame,
-                                anchorFrame: activeMenu.anchorFrame,
-                                handleKey: { keyCode, _ in
-                                    highlight.handleStandardMenuKey(
-                                        keyCode: keyCode,
-                                        onActivate: { _ = activateHighlightedItem(in: activeMenu) },
-                                        onDismiss: { dismissMenu() }
-                                    )
-                                },
-                                dismiss: { _ in
-                                    dismissMenu(openedAs: activeMenu.id)
-                                }
-                            )
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .allowsHitTesting(false)
-
-                            FileCardMenuPopover(
-                                items: activeMenu.items,
-                                highlight: highlight,
-                                maximumHeight: activeMenu.maximumHeight,
-                                onDismiss: { dismissMenu() }
-                            )
-                            .offset(x: menuFrame.minX, y: menuFrame.minY)
+        content()
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .workbenchPopover(
+                item: $activeMenu,
+                owner: .workbenchPage,
+                menuGate: appState.interfaceLayers.menuGate,
+                configuration: { menu in
+                    WorkbenchPopoverConfiguration(
+                        anchor: menu.anchor,
+                        kind: .cardMenu,
+                        gap: WorkbenchControlMetrics.redesignSpacing1,
+                        edgeInset: WorkbenchControlMetrics.redesignSpacing2,
+                        boundary: menu.isAddFolderMenu ? .dropdown() : .viewport,
+                        selectablePositions: menu.items.indices.filter { menu.items[$0].isEnabled },
+                        allPositions: Array(menu.items.indices),
+                        telemetry: (
+                            menuID: menu.isAddFolderMenu
+                                ? "file_add_folder_menu"
+                                : (menu.isButtonAnchored ? "file_card_button_menu" : "file_card_context_menu"),
+                            trigger: menu.isButtonAnchored ? "button_anchor" : "right_click"
+                        ),
+                        onActivate: { position in
+                            guard menu.items.indices.contains(position), menu.items[position].isEnabled else {
+                                return
+                            }
+                            menu.items[position].action()
                         }
-                        .id(activeMenu.id)
-                        .zIndex(1000)
-                    }
+                    )
+                },
+                content: { menu, layout, highlight, dismiss in
+                    WorkbenchCardMenuPopover(
+                        items: menu.items,
+                        highlight: highlight,
+                        maximumHeight: layout.maximumHeight,
+                        onDismiss: dismiss
+                    )
                 }
-        }
+            )
     }
 
     private func fileScrollSurface<Content: View>(
@@ -170,131 +154,36 @@ struct WorkbenchFileView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
-    private func toggleMenu(for cardID: String, anchorFrame: CGRect, items: [FileCardMenuItem]) {
+    private func toggleMenu(for cardID: String, anchor: MenuAnchorHandle, items: [FileCardMenuItem]) {
         if activeMenu?.cardID == cardID, activeMenu?.isButtonAnchored == true {
-            dismissMenu()
-        } else {
-            openButtonMenu(for: cardID, anchorFrame: anchorFrame, items: items)
+            activeMenu = nil
+            return
         }
-    }
-
-    private func openButtonMenu(for cardID: String, anchorFrame: CGRect, items: [FileCardMenuItem]) {
-        openMenu(
-            for: cardID,
-            anchor: anchorFrame,
-            anchorFrame: anchorFrame,
-            items: items,
-            menuID: cardID == Self.addFolderMenuID ? "file_add_folder_menu" : "file_card_button_menu",
-            trigger: "button_anchor"
-        )
-    }
-
-    private func openContextMenu(for cardID: String, at point: CGPoint, items: [FileCardMenuItem]) {
-        openMenu(
-            for: cardID,
-            anchor: CGRect(origin: point, size: .zero),
-            anchorFrame: nil,
-            items: items,
-            menuID: "file_card_context_menu",
-            trigger: "right_click"
-        )
-    }
-
-    private func openMenu(
-        for cardID: String,
-        anchor: CGRect,
-        anchorFrame: CGRect?,
-        items: [FileCardMenuItem],
-        menuID: String,
-        trigger: String
-    ) {
-        let startedAt = ProcessInfo.processInfo.systemUptime
-        let measureStartedAt = ProcessInfo.processInfo.systemUptime
-        let container = CGRect(origin: .zero, size: viewportSize)
-        let place = { (menuSize: CGSize) in
-            MenuPlacement.openingFrame(
-                anchor: anchor,
-                menuSize: menuSize,
-                in: container,
-                gap: WorkbenchControlMetrics.redesignSpacing1,
-                edgeInset: WorkbenchControlMetrics.redesignSpacing2,
-                shrinksToFit: true
-            )
-        }
-        let naturalSize = measuredMenuSize(
-            for: items,
-            maximumHeight: MenuMetrics.maximumHeight
-        )
-        var maximumHeight = MenuMetrics.maximumHeight
-        var openingFrame = place(naturalSize)
-        if openingFrame.height < naturalSize.height {
-            maximumHeight = openingFrame.height
-            let scrollingSize = measuredMenuSize(
-                for: items,
-                maximumHeight: maximumHeight
-            )
-            openingFrame = place(scrollingSize)
-        }
-        let measureMs = max(0, (ProcessInfo.processInfo.systemUptime - measureStartedAt) * 1_000)
-        DebugInteractionLatencyProbe.markMenuTriggerContext(
-            menuID: menuID,
-            trigger: trigger,
-            startedAt: startedAt,
-            measureMs: measureMs
-        )
         PointerHoverSession.resyncHoverForMenuRelay(
             on: .workbenchPage,
             in: appState.interfaceLayers
         )
         workbenchAccessibility?.clearMainFocus(keepTextInputFocus: true)
-        activeMenu = FileCardMenuState(
+        activeMenu = FileMenuState(
             cardID: cardID,
-            anchorFrame: anchorFrame,
-            menuFrame: openingFrame,
-            maximumHeight: maximumHeight,
-            items: items
-        )
-        highlight.open(
-            selectablePositions: items.indices.filter { items[$0].isEnabled },
-            allPositions: Array(items.indices)
+            anchor: .handle(anchor),
+            items: items,
+            isButtonAnchored: true
         )
     }
 
-    private func dismissMenu(openedAs id: UUID? = nil) {
-        if let id, activeMenu?.id != id {
-            return
-        }
-        activeMenu = nil
-        highlight.close()
-    }
-
-    private func activateHighlightedItem(in menu: FileCardMenuState) -> Bool {
-        guard let position = highlight.activeTriggerPosition,
-              menu.items.indices.contains(position),
-              menu.items[position].isEnabled
-        else {
-            return false
-        }
-        let item = menu.items[position]
-        dismissMenu()
-        item.action()
-        return true
-    }
-
-    private func measuredMenuSize(
-        for items: [FileCardMenuItem],
-        maximumHeight: CGFloat
-    ) -> CGSize {
-        let host = NSHostingView(
-            rootView: FileCardMenuPopover(
-                items: items,
-                highlight: highlight,
-                maximumHeight: maximumHeight,
-                onDismiss: {}
-            )
+    private func openContextMenu(for cardID: String, at windowPoint: CGPoint, items: [FileCardMenuItem]) {
+        PointerHoverSession.resyncHoverForMenuRelay(
+            on: .workbenchPage,
+            in: appState.interfaceLayers
         )
-        host.layoutSubtreeIfNeeded()
-        return host.fittingSize
+        workbenchAccessibility?.clearMainFocus(keepTextInputFocus: true)
+        activeMenu = FileMenuState(
+            cardID: cardID,
+            anchor: .windowPoint(windowPoint),
+            items: items,
+            isButtonAnchored: false
+        )
     }
 
     // MARK: - Level 1: Roots
@@ -446,7 +335,7 @@ struct WorkbenchFileView: View {
         ) {
             toggleMenu(
                 for: Self.addFolderMenuID,
-                anchorFrame: addFolderButtonAnchorFrame,
+                anchor: addFolderAnchor,
                 items: addFolderMenuItems
             )
         }
@@ -456,36 +345,15 @@ struct WorkbenchFileView: View {
             isActive: isAddFolderDisabled,
             label: L("tooltip.disabled.file.task_or_compaction_running")
         )
-        .background(
-            GeometryReader { geo in
-                Color.clear
-                    .preference(
-                        key: WorkbenchDropdownAnchorPreferenceKey.self,
-                        value: [Self.addFolderMenuID: geo.frame(in: .named(Self.fileCardCoordinateSpaceName))]
-                    )
-            }
-        )
+        .background(MenuAnchorProbe(handle: addFolderAnchor))
         .onAppear {
             accessibility?.onToggleFileAddFolderMenu = {
                 guard !(isFolderOperationBlocked || isChoosingFolder) else { return }
                 toggleMenu(
                     for: Self.addFolderMenuID,
-                    anchorFrame: addFolderButtonAnchorFrame,
+                    anchor: addFolderAnchor,
                     items: addFolderMenuItems
                 )
-            }
-        }
-        .onPreferenceChange(WorkbenchDropdownAnchorPreferenceKey.self) { anchors in
-            if let frame = anchors[Self.addFolderMenuID], frame != .zero {
-                addFolderButtonAnchorFrame = frame
-                accessibility?.onToggleFileAddFolderMenu = {
-                    guard !(isFolderOperationBlocked || isChoosingFolder) else { return }
-                    toggleMenu(
-                        for: Self.addFolderMenuID,
-                        anchorFrame: frame,
-                        items: addFolderMenuItems
-                    )
-                }
             }
         }
     }
@@ -584,11 +452,11 @@ struct WorkbenchFileView: View {
                         menuItems: items,
                         isCardMenuOpen: activeMenu?.cardID == rootPath,
                         isButtonMenuOpen: activeMenu?.cardID == rootPath && activeMenu?.isButtonAnchored == true,
-                        onOpenButtonMenu: { anchorFrame in
-                            toggleMenu(for: rootPath, anchorFrame: anchorFrame, items: items)
+                        onOpenButtonMenu: { anchor in
+                            toggleMenu(for: rootPath, anchor: anchor, items: items)
                         },
-                        onOpenContextMenu: { point in
-                            openContextMenu(for: rootPath, at: point, items: items)
+                        onOpenContextMenu: { windowPoint in
+                            openContextMenu(for: rootPath, at: windowPoint, items: items)
                         }
                     )
                 }
@@ -683,11 +551,11 @@ struct WorkbenchFileView: View {
                                     menuItems: items,
                                     isCardMenuOpen: activeMenu?.cardID == folder.folderPath,
                                     isButtonMenuOpen: activeMenu?.cardID == folder.folderPath && activeMenu?.isButtonAnchored == true,
-                                    onOpenButtonMenu: { anchorFrame in
-                                        toggleMenu(for: folder.folderPath, anchorFrame: anchorFrame, items: items)
+                                    onOpenButtonMenu: { anchor in
+                                        toggleMenu(for: folder.folderPath, anchor: anchor, items: items)
                                     },
-                                    onOpenContextMenu: { point in
-                                        openContextMenu(for: folder.folderPath, at: point, items: items)
+                                    onOpenContextMenu: { windowPoint in
+                                        openContextMenu(for: folder.folderPath, at: windowPoint, items: items)
                                     }
                                 )
                             }
@@ -820,11 +688,11 @@ struct WorkbenchFileView: View {
                             menuItems: videoItems,
                             isCardMenuOpen: activeMenu?.cardID == object.videoPath,
                             isButtonMenuOpen: activeMenu?.cardID == object.videoPath && activeMenu?.isButtonAnchored == true,
-                            onOpenButtonMenu: { anchorFrame in
-                                toggleMenu(for: object.videoPath, anchorFrame: anchorFrame, items: videoItems)
+                            onOpenButtonMenu: { anchor in
+                                toggleMenu(for: object.videoPath, anchor: anchor, items: videoItems)
                             },
-                            onOpenContextMenu: { point in
-                                openContextMenu(for: object.videoPath, at: point, items: videoItems)
+                            onOpenContextMenu: { windowPoint in
+                                openContextMenu(for: object.videoPath, at: windowPoint, items: videoItems)
                             }
                         )
                     }
@@ -870,11 +738,11 @@ struct WorkbenchFileView: View {
                             menuItems: subtitleItems,
                             isCardMenuOpen: activeMenu?.cardID == subtitle.path,
                             isButtonMenuOpen: activeMenu?.cardID == subtitle.path && activeMenu?.isButtonAnchored == true,
-                            onOpenButtonMenu: { anchorFrame in
-                                toggleMenu(for: subtitle.path, anchorFrame: anchorFrame, items: subtitleItems)
+                            onOpenButtonMenu: { anchor in
+                                toggleMenu(for: subtitle.path, anchor: anchor, items: subtitleItems)
                             },
-                            onOpenContextMenu: { point in
-                                openContextMenu(for: subtitle.path, at: point, items: subtitleItems)
+                            onOpenContextMenu: { windowPoint in
+                                openContextMenu(for: subtitle.path, at: windowPoint, items: subtitleItems)
                             }
                         )
                     }
@@ -1107,8 +975,22 @@ struct BreadcrumbLink: View {
 }
 
 typealias FileCardMenuItem = WorkbenchCardMenuItem
-typealias FileCardMenuState = WorkbenchCardMenuState
-typealias FileCardMenuPopover = WorkbenchCardMenuPopover
+
+private struct FileMenuState: Identifiable, Equatable {
+    let id = UUID()
+    let cardID: String
+    let anchor: WorkbenchPopoverAnchor
+    let items: [FileCardMenuItem]
+    let isButtonAnchored: Bool
+
+    var isAddFolderMenu: Bool {
+        cardID == WorkbenchFileView.addFolderMenuID
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.id == rhs.id
+    }
+}
 
 
 private struct WorkbenchFileCard: View {
@@ -1124,11 +1006,12 @@ private struct WorkbenchFileCard: View {
     let menuItems: [FileCardMenuItem]
     let isCardMenuOpen: Bool
     let isButtonMenuOpen: Bool
-    let onOpenButtonMenu: (CGRect) -> Void
+    let onOpenButtonMenu: (MenuAnchorHandle) -> Void
     let onOpenContextMenu: (CGPoint) -> Void
 
     @Environment(\.interfaceLayers) private var interfaceLayers
     @Environment(\.workbenchAccessibility) private var workbenchAccessibility
+    @State private var moreMenuAnchor = MenuAnchorHandle()
     @State private var isHovered = false
     @State private var isPressed = false
     @State private var isPressingMoreButton = false
@@ -1181,40 +1064,37 @@ private struct WorkbenchFileCard: View {
             Spacer(minLength: 0)
 
             HStack(alignment: .center, spacing: WorkbenchControlMetrics.redesignSpacing2) {
-                GeometryReader { buttonProxy in
-                    WorkbenchIconButton(
-                        icon: .dotsThree,
-                        isOpen: isButtonMenuOpen,
-                        isFocused: isActionFocused,
-                        hoverBackground: (isCardMenuOpen && !isButtonMenuOpen)
-                            ? Color.clear
-                            : WorkbenchRedesignColors.rowSelected,
-                        pressedBackground: WorkbenchRedesignColors.rowActionBgPressed,
-                        onPressChange: { if $0 { isPressingMoreButton = true } },
-                        action: {
-                            let frame = buttonProxy.frame(in: .named(WorkbenchFileView.fileCardCoordinateSpaceName))
-                            onOpenButtonMenu(frame)
-                        }
+                WorkbenchIconButton(
+                    icon: .dotsThree,
+                    isOpen: isButtonMenuOpen,
+                    isFocused: isActionFocused,
+                    hoverBackground: (isCardMenuOpen && !isButtonMenuOpen)
+                        ? Color.clear
+                        : WorkbenchRedesignColors.rowSelected,
+                    pressedBackground: WorkbenchRedesignColors.rowActionBgPressed,
+                    onPressChange: { if $0 { isPressingMoreButton = true } },
+                    action: {
+                        onOpenButtonMenu(moreMenuAnchor)
+                    }
+                )
+                .background(MenuAnchorProbe(handle: moreMenuAnchor))
+                .onAppear {
+                    guard !cardID.isEmpty else { return }
+                    workbenchAccessibility?.registerCardAction(
+                        scope: .fileCard,
+                        id: cardID,
+                        ownerToken: ObjectIdentifier(actionRegistrationToken)
+                    ) {
+                        onOpenButtonMenu(moreMenuAnchor)
+                    }
+                }
+                .onDisappear {
+                    guard !cardID.isEmpty else { return }
+                    workbenchAccessibility?.unregisterCardAction(
+                        scope: .fileCard,
+                        id: cardID,
+                        ownerToken: ObjectIdentifier(actionRegistrationToken)
                     )
-                    .onAppear {
-                        guard !cardID.isEmpty else { return }
-                        workbenchAccessibility?.registerCardAction(
-                            scope: .fileCard,
-                            id: cardID,
-                            ownerToken: ObjectIdentifier(actionRegistrationToken)
-                        ) {
-                            let frame = buttonProxy.frame(in: .named(WorkbenchFileView.fileCardCoordinateSpaceName))
-                            onOpenButtonMenu(frame)
-                        }
-                    }
-                    .onDisappear {
-                        guard !cardID.isEmpty else { return }
-                        workbenchAccessibility?.unregisterCardAction(
-                            scope: .fileCard,
-                            id: cardID,
-                            ownerToken: ObjectIdentifier(actionRegistrationToken)
-                        )
-                    }
                 }
                 .frame(
                     width: WorkbenchControlMetrics.redesignIconButtonSize,
@@ -1265,20 +1145,12 @@ private struct WorkbenchFileCard: View {
                     .focusable(false)
                 }
 
-                GeometryReader { cardProxy in
-                    WorkbenchCardRightClickMonitor(
-                        isEnabled: true,
-                        interfaceLayers: interfaceLayers,
-                        layer: .workbenchPage
-                    ) { _, localPoint in
-                        let frame = cardProxy.frame(in: .named(WorkbenchFileView.fileCardCoordinateSpaceName))
-                        onOpenContextMenu(
-                            CGPoint(
-                                x: frame.minX + localPoint.x,
-                                y: frame.minY + localPoint.y
-                            )
-                        )
-                    }
+                WorkbenchCardRightClickMonitor(
+                    isEnabled: true,
+                    interfaceLayers: interfaceLayers,
+                    layer: .workbenchPage
+                ) { windowPoint in
+                    onOpenContextMenu(windowPoint)
                 }
             }
         }

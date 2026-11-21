@@ -853,76 +853,78 @@ private struct PlaybackCommandPanelRecentCards<Grid: View>: View {
     var body: some View {
         let _ = selection.highlight.syncSelectedDuringRender(selection.selectedItemID)
 
-        VStack(spacing: 0) {
-            PlaybackCommandPanelSecondaryHeader(
-                title: title,
-                onBack: onBack
-            )
-
-            GeometryReader { geometry in
-                let gridWidth = max(
-                    0,
-                    geometry.size.width
-                        - PlaybackCommandPanelMetrics.contentInset * 2
+        LibraryCardContextMenuHost { _ in
+            VStack(spacing: 0) {
+                PlaybackCommandPanelSecondaryHeader(
+                    title: title,
+                    onBack: onBack
                 )
-                Group {
-                    if itemIDs.isEmpty {
-                        if isLoading {
-                            Color.clear
-                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                GeometryReader { geometry in
+                    let gridWidth = max(
+                        0,
+                        geometry.size.width
+                            - PlaybackCommandPanelMetrics.contentInset * 2
+                    )
+                    Group {
+                        if itemIDs.isEmpty {
+                            if isLoading {
+                                Color.clear
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            } else {
+                                WorkbenchEmptyHint(
+                                    icon: emptyIcon,
+                                    message: emptyMessage,
+                                    actionTitle: emptyActionTitle,
+                                    actionIcon: emptyActionIcon,
+                                    isActionFocused: isEmptyActionFocused,
+                                    action: onEmptyAction
+                                )
+                                .padding(.horizontal, PlaybackCommandPanelMetrics.contentInset)
+                            }
                         } else {
-                            WorkbenchEmptyHint(
-                                icon: emptyIcon,
-                                message: emptyMessage,
-                                actionTitle: emptyActionTitle,
-                                actionIcon: emptyActionIcon,
-                                isActionFocused: isEmptyActionFocused,
-                                action: onEmptyAction
-                            )
-                            .padding(.horizontal, PlaybackCommandPanelMetrics.contentInset)
-                        }
-                    } else {
-                        WorkbenchScrollView {
-                            grid(selection.highlight, coordinateSpaceName) { frames in
-                                selection.recordVisibleFrames(
-                                    frames,
-                                    viewportHeight: geometry.size.height
+                            WorkbenchScrollView {
+                                grid(selection.highlight, coordinateSpaceName) { frames in
+                                    selection.recordVisibleFrames(
+                                        frames,
+                                        viewportHeight: geometry.size.height
+                                    )
+                                }
+                                .environment(\.mediaCardGridContainerWidth, gridWidth)
+                                .background(alignment: .topLeading) {
+                                    PlaybackMediaScrollPositionBridge(
+                                        selection: selection,
+                                        restoresScrollOffset: false,
+                                        topPadding: WorkbenchControlMetrics.redesignSpacing2,
+                                        bottomPadding: WorkbenchControlMetrics.redesignSpacing2
+                                    )
+                                    .frame(width: 0, height: 0)
+                                }
+                                .padding(
+                                    .horizontal,
+                                    PlaybackCommandPanelMetrics.contentInset
                                 )
-                            }
-                            .environment(\.mediaCardGridContainerWidth, gridWidth)
-                            .background(alignment: .topLeading) {
-                                PlaybackMediaScrollPositionBridge(
-                                    selection: selection,
-                                    restoresScrollOffset: false,
-                                    topPadding: WorkbenchControlMetrics.redesignSpacing2,
-                                    bottomPadding: WorkbenchControlMetrics.redesignSpacing2
+                                .padding(
+                                    .vertical,
+                                    WorkbenchControlMetrics.redesignSpacing2
                                 )
-                                .frame(width: 0, height: 0)
+                                .coordinateSpace(name: coordinateSpaceName)
                             }
-                            .padding(
-                                .horizontal,
-                                PlaybackCommandPanelMetrics.contentInset
-                            )
-                            .padding(
-                                .vertical,
-                                WorkbenchControlMetrics.redesignSpacing2
-                            )
-                            .coordinateSpace(name: coordinateSpaceName)
                         }
                     }
+                    .onAppear {
+                        selection.updateAdaptiveGrid(containerWidth: gridWidth)
+                    }
+                    .onChange(of: gridWidth) { newGridWidth in
+                        selection.updateAdaptiveGrid(containerWidth: newGridWidth)
+                    }
                 }
-                .onAppear {
-                    selection.updateAdaptiveGrid(containerWidth: gridWidth)
-                }
-                .onChange(of: gridWidth) { newGridWidth in
-                    selection.updateAdaptiveGrid(containerWidth: newGridWidth)
-                }
-            }
 
-            PlaybackCommandPanelFooter(
-                status: isLoading && itemIDs.isEmpty ? nil : footerStatus,
-                onOpenSelectedItem: onOpenSelectedItem
-            )
+                PlaybackCommandPanelFooter(
+                    status: isLoading && itemIDs.isEmpty ? nil : footerStatus,
+                    onOpenSelectedItem: onOpenSelectedItem
+                )
+            }
         }
         .cardHighlightFreeze(selection.highlight)
         .onAppear {

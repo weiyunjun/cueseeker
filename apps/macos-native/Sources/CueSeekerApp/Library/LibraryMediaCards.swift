@@ -412,23 +412,32 @@ private struct LibraryVideoCard: View {
 
 struct CompleteLibraryFolderGrid: View {
     @EnvironmentObject private var appState: AppCoordinator
+    @Environment(\.libraryCardContextMenuOpen) private var pageContextMenuOpen
     let folders: [CompleteLibraryFolderSummaryPresentation]
     @ObservedObject var highlight: CardHighlightModel
     let onOpen: (CompleteLibraryFolderSummaryPresentation) -> Void
 
     var body: some View {
-        LibraryCardContextMenuHost { openContextMenu in
-            LibraryOverviewGrid(items: folders, itemTitle: \.folderTitle) { folder in
-                LibraryFolderCard(
-                    folder: folder,
-                    highlight: highlight,
-                    isSelected: highlight.isSelected(folder.id),
-                    isHovered: highlight.isHovered(folder.id),
-                    actions: .appState(appState),
-                    openContextMenu: openContextMenu
-                ) {
-                    onOpen(folder)
-                }
+        if let pageContextMenuOpen {
+            grid(openContextMenu: pageContextMenuOpen)
+        } else {
+            LibraryCardContextMenuHost { grid(openContextMenu: $0) }
+        }
+    }
+
+    private func grid(
+        openContextMenu: @escaping ([LibraryCardContextMenuItem], CGPoint, String) -> Void
+    ) -> some View {
+        LibraryOverviewGrid(items: folders, itemTitle: \.folderTitle) { folder in
+            LibraryFolderCard(
+                folder: folder,
+                highlight: highlight,
+                isSelected: highlight.isSelected(folder.id),
+                isHovered: highlight.isHovered(folder.id),
+                actions: .appState(appState),
+                openContextMenu: openContextMenu
+            ) {
+                onOpen(folder)
             }
         }
     }

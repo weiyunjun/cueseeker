@@ -41,9 +41,9 @@ final class MenuGate {
         /// it.
         var takesWheel: Bool {
             switch self {
-            case .tableRowMenu, .selectedTextMenu, .excerptDestinationMenu, .playerSubtitleMenu, .playerMoreMenu, .coverSummaryDescriptionPopover:
+            case .cardMenu, .tableRowMenu, .selectedTextMenu, .excerptDestinationMenu, .playerSubtitleMenu, .playerMoreMenu, .coverSummaryDescriptionPopover:
                 true
-            case .cardMenu, .playerSpeedMenu, .colorPicker:
+            case .playerSpeedMenu, .colorPicker:
                 false
             }
         }

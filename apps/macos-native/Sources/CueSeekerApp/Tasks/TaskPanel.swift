@@ -12,8 +12,6 @@ import CueSeekerCore
 /// Its confirmations go to the app-level holder like every page's: the dialog
 /// layer stacks them on the panel.
 struct TaskPanel: View {
-    static let taskCardCoordinateSpaceName = "TaskPanel.cardCoordinateSpace"
-
     @ObservedObject var tasks: TaskQueueStore
     /// Observed because a confirmation open above the panel takes its Escape.
     @ObservedObject var confirmation: ConfirmationCenter
@@ -23,9 +21,7 @@ struct TaskPanel: View {
     @Environment(\.workbenchDialogID) private var dialogID
     @Environment(\.workbenchAccessibility) private var workbenchAccessibility
 
-    @State private var activeMenu: WorkbenchCardMenuState?
-    @StateObject private var menuHighlight = MenuHighlightModel()
-    @State private var viewportSize: CGSize = .zero
+    @State private var activeMenu: TaskCardMenuItemState?
 
     var body: some View {
         let _ = localization.language
@@ -38,53 +34,44 @@ struct TaskPanel: View {
                 // bottom edge.
                 GeometryReader { geometry in
                     WorkbenchScrollView {
-                        tabContent(accessibility: accessibility)
+                        tabContent(viewportHeight: geometry.size.height, accessibility: accessibility)
                             .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
                             .padding(.bottom, WorkbenchControlMetrics.redesignDialogInset)
                     }
-                    .coordinateSpace(name: Self.taskCardCoordinateSpaceName)
-                    .onAppear {
-                        viewportSize = geometry.size
-                    }
-                    .onChange(of: geometry.size) { newSize in
-                        viewportSize = newSize
-                    }
-                    .overlay(alignment: .topLeading) {
-                        if let activeMenu {
-                            let menuFrame = activeMenu.menuFrame
-                            ZStack(alignment: .topLeading) {
-                                MenuGateClientView(
-                                    gate: appState.interfaceLayers.menuGate,
-                                    owner: .dialog,
-                                    kind: .cardMenu,
-                                    menuFrame: menuFrame,
-                                    anchorFrame: activeMenu.anchorFrame,
-                                    handleKey: { keyCode, _ in
-                                        menuHighlight.handleStandardMenuKey(
-                                            keyCode: keyCode,
-                                            onActivate: { _ = activateHighlightedItem(in: activeMenu) },
-                                            onDismiss: { dismissMenu() }
-                                        )
-                                    },
-                                    dismiss: { _ in
-                                        dismissMenu(openedAs: activeMenu.id)
+                    .workbenchPopover(
+                        item: $activeMenu,
+                        owner: .dialog,
+                        menuGate: appState.interfaceLayers.menuGate,
+                        configuration: { menu in
+                            WorkbenchPopoverConfiguration(
+                                anchor: menu.anchor,
+                                kind: .cardMenu,
+                                gap: WorkbenchControlMetrics.redesignSpacing1,
+                                edgeInset: WorkbenchControlMetrics.redesignSpacing2,
+                                boundary: .viewport,
+                                selectablePositions: menu.items.indices.filter { menu.items[$0].isEnabled },
+                                allPositions: Array(menu.items.indices),
+                                telemetry: (
+                                    menuID: menu.isButtonAnchored ? "task_card_button_menu" : "task_card_context_menu",
+                                    trigger: menu.isButtonAnchored ? "button_anchor" : "right_click"
+                                ),
+                                onActivate: { position in
+                                    guard menu.items.indices.contains(position), menu.items[position].isEnabled else {
+                                        return
                                     }
-                                )
-                                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                .allowsHitTesting(false)
-
-                                WorkbenchCardMenuPopover(
-                                    items: activeMenu.items,
-                                    highlight: menuHighlight,
-                                    maximumHeight: activeMenu.maximumHeight,
-                                    onDismiss: { dismissMenu() }
-                                )
-                                .offset(x: menuFrame.minX, y: menuFrame.minY)
-                            }
-                            .id(activeMenu.id)
-                            .zIndex(1000)
+                                    menu.items[position].action()
+                                }
+                            )
+                        },
+                        content: { menu, layout, highlight, dismiss in
+                            WorkbenchCardMenuPopover(
+                                items: menu.items,
+                                highlight: highlight,
+                                maximumHeight: layout.maximumHeight,
+                                onDismiss: dismiss
+                            )
                         }
-                    }
+                    )
                 }
             }
         }
@@ -95,7 +82,7 @@ struct TaskPanel: View {
         .workbenchDialogCloseButton(
             closesOnEscape: confirmation.session == nil && tasks.detailTaskID == nil,
             onClose: {
-                dismissMenu()
+                activeMenu = nil
                 tasks.closePanel()
             }
         )
@@ -136,7 +123,7 @@ struct TaskPanel: View {
                 focusedValue: focusedTab
             ) { tab in
                 let startedAt = ProcessInfo.processInfo.systemUptime
-                dismissMenu()
+                activeMenu = nil
                 tasks.selectedTab = tab
                 let itemCount: Int
                 switch tab {
@@ -164,14 +151,17 @@ struct TaskPanel: View {
     }
 
     @ViewBuilder
-    private func tabContent(accessibility: WorkbenchAccessibilityCoordinator?) -> some View {
+    private func tabContent(
+        viewportHeight: CGFloat,
+        accessibility: WorkbenchAccessibilityCoordinator?
+    ) -> some View {
         let isRightClickEnabled = confirmation.session == nil && tasks.detailTaskID == nil
         let focusedDialogTarget = accessibility?.activeDialogID == dialogID
             ? accessibility?.focusedDialogTarget
             : nil
         switch tasks.selectedTab {
         case .current:
-            cardList(isEmpty: tasks.current.isEmpty, emptyMessage: L("task.empty.current")) {
+            cardList(isEmpty: tasks.current.isEmpty, emptyMessage: L("task.empty.current"), viewportHeight: viewportHeight) {
                 ForEach(tasks.current) { entry in
                     let cardID = "current-\(entry.id)"
                     let items = currentMenuItems(for: entry)
@@ -182,17 +172,17 @@ struct TaskPanel: View {
                         isButtonMenuOpen: activeMenu?.cardID == cardID && activeMenu?.isButtonAnchored == true,
                         isActionFocused: focusedDialogTarget == .taskCardActionButton(cardID),
                         isRightClickEnabled: isRightClickEnabled,
-                        onOpenButtonMenu: { anchorFrame in
-                            toggleMenu(for: cardID, anchorFrame: anchorFrame, items: items)
+                        onOpenButtonMenu: { anchor in
+                            toggleMenu(for: cardID, anchor: anchor, items: items)
                         },
-                        onOpenContextMenu: { point in
-                            openContextMenu(for: cardID, at: point, items: items)
+                        onOpenContextMenu: { windowPoint in
+                            openContextMenu(for: cardID, at: windowPoint, items: items)
                         }
                     )
                 }
             }
         case .completed:
-            cardList(isEmpty: tasks.completed.isEmpty, emptyMessage: L("task.empty.completed")) {
+            cardList(isEmpty: tasks.completed.isEmpty, emptyMessage: L("task.empty.completed"), viewportHeight: viewportHeight) {
                 ForEach(tasks.completed) { record in
                     let cardID = "history-\(record.id)"
                     let items = historyMenuItems(for: record)
@@ -203,17 +193,17 @@ struct TaskPanel: View {
                         isButtonMenuOpen: activeMenu?.cardID == cardID && activeMenu?.isButtonAnchored == true,
                         isActionFocused: focusedDialogTarget == .taskCardActionButton(cardID),
                         isRightClickEnabled: isRightClickEnabled,
-                        onOpenButtonMenu: { anchorFrame in
-                            toggleMenu(for: cardID, anchorFrame: anchorFrame, items: items)
+                        onOpenButtonMenu: { anchor in
+                            toggleMenu(for: cardID, anchor: anchor, items: items)
                         },
-                        onOpenContextMenu: { point in
-                            openContextMenu(for: cardID, at: point, items: items)
+                        onOpenContextMenu: { windowPoint in
+                            openContextMenu(for: cardID, at: windowPoint, items: items)
                         }
                     )
                 }
             }
         case .incomplete:
-            cardList(isEmpty: tasks.incomplete.isEmpty, emptyMessage: L("task.empty.incomplete")) {
+            cardList(isEmpty: tasks.incomplete.isEmpty, emptyMessage: L("task.empty.incomplete"), viewportHeight: viewportHeight) {
                 ForEach(tasks.incomplete) { record in
                     let cardID = "history-\(record.id)"
                     let items = historyMenuItems(for: record)
@@ -224,11 +214,11 @@ struct TaskPanel: View {
                         isButtonMenuOpen: activeMenu?.cardID == cardID && activeMenu?.isButtonAnchored == true,
                         isActionFocused: focusedDialogTarget == .taskCardActionButton(cardID),
                         isRightClickEnabled: isRightClickEnabled,
-                        onOpenButtonMenu: { anchorFrame in
-                            toggleMenu(for: cardID, anchorFrame: anchorFrame, items: items)
+                        onOpenButtonMenu: { anchor in
+                            toggleMenu(for: cardID, anchor: anchor, items: items)
                         },
-                        onOpenContextMenu: { point in
-                            openContextMenu(for: cardID, at: point, items: items)
+                        onOpenContextMenu: { windowPoint in
+                            openContextMenu(for: cardID, at: windowPoint, items: items)
                         }
                     )
                 }
@@ -355,137 +345,43 @@ struct TaskPanel: View {
         )
     }
 
-    private func toggleMenu(for cardID: String, anchorFrame: CGRect, items: [WorkbenchCardMenuItem]) {
+    private func toggleMenu(for cardID: String, anchor: MenuAnchorHandle, items: [WorkbenchCardMenuItem]) {
         if activeMenu?.cardID == cardID, activeMenu?.isButtonAnchored == true {
-            dismissMenu()
-        } else {
-            openButtonMenu(for: cardID, anchorFrame: anchorFrame, items: items)
+            activeMenu = nil
+            return
         }
-    }
-
-    private func openButtonMenu(for cardID: String, anchorFrame: CGRect, items: [WorkbenchCardMenuItem]) {
-        openMenu(
-            for: cardID,
-            anchor: anchorFrame,
-            anchorFrame: anchorFrame,
-            items: items,
-            menuID: "task_card_button_menu",
-            trigger: "button_anchor"
-        )
-    }
-
-    private func openContextMenu(for cardID: String, at point: CGPoint, items: [WorkbenchCardMenuItem]) {
-        openMenu(
-            for: cardID,
-            anchor: CGRect(origin: point, size: .zero),
-            anchorFrame: nil,
-            items: items,
-            menuID: "task_card_context_menu",
-            trigger: "right_click"
-        )
-    }
-
-    private func openMenu(
-        for cardID: String,
-        anchor: CGRect,
-        anchorFrame: CGRect?,
-        items: [WorkbenchCardMenuItem],
-        menuID: String,
-        trigger: String
-    ) {
-        let startedAt = ProcessInfo.processInfo.systemUptime
-        let measureStartedAt = ProcessInfo.processInfo.systemUptime
-        let container = CGRect(origin: .zero, size: viewportSize)
-        let place = { (menuSize: CGSize) in
-            MenuPlacement.openingFrame(
-                anchor: anchor,
-                menuSize: menuSize,
-                in: container,
-                gap: WorkbenchControlMetrics.redesignSpacing1,
-                edgeInset: WorkbenchControlMetrics.redesignSpacing2,
-                shrinksToFit: true
-            )
-        }
-        let naturalSize = measuredMenuSize(
-            for: items,
-            maximumHeight: MenuMetrics.maximumHeight
-        )
-        var maximumHeight = MenuMetrics.maximumHeight
-        var openingFrame = place(naturalSize)
-        if openingFrame.height < naturalSize.height {
-            maximumHeight = openingFrame.height
-            let scrollingSize = measuredMenuSize(
-                for: items,
-                maximumHeight: maximumHeight
-            )
-            openingFrame = place(scrollingSize)
-        }
-        let measureMs = max(0, (ProcessInfo.processInfo.systemUptime - measureStartedAt) * 1_000)
-        DebugInteractionLatencyProbe.markMenuTriggerContext(
-            menuID: menuID,
-            trigger: trigger,
-            startedAt: startedAt,
-            measureMs: measureMs
-        )
         PointerHoverSession.resyncHoverForMenuRelay(
             on: .dialog,
             in: appState.interfaceLayers
         )
         workbenchAccessibility?.clearMainFocus(keepTextInputFocus: false)
-        activeMenu = WorkbenchCardMenuState(
+        activeMenu = TaskCardMenuItemState(
             cardID: cardID,
-            anchorFrame: anchorFrame,
-            menuFrame: openingFrame,
-            maximumHeight: maximumHeight,
-            items: items
-        )
-        menuHighlight.open(
-            selectablePositions: items.indices.filter { items[$0].isEnabled },
-            allPositions: Array(items.indices)
+            anchor: .handle(anchor),
+            items: items,
+            isButtonAnchored: true
         )
     }
 
-    private func dismissMenu(openedAs id: UUID? = nil) {
-        if let id, activeMenu?.id != id {
-            return
-        }
-        activeMenu = nil
-        menuHighlight.close()
-    }
-
-    private func activateHighlightedItem(in menu: WorkbenchCardMenuState) -> Bool {
-        guard let position = menuHighlight.activeTriggerPosition,
-              menu.items.indices.contains(position),
-              menu.items[position].isEnabled
-        else {
-            return false
-        }
-        let item = menu.items[position]
-        dismissMenu()
-        item.action()
-        return true
-    }
-
-    private func measuredMenuSize(
-        for items: [WorkbenchCardMenuItem],
-        maximumHeight: CGFloat
-    ) -> CGSize {
-        let host = NSHostingView(
-            rootView: WorkbenchCardMenuPopover(
-                items: items,
-                highlight: menuHighlight,
-                maximumHeight: maximumHeight,
-                onDismiss: {}
-            )
+    private func openContextMenu(for cardID: String, at windowPoint: CGPoint, items: [WorkbenchCardMenuItem]) {
+        PointerHoverSession.resyncHoverForMenuRelay(
+            on: .dialog,
+            in: appState.interfaceLayers
         )
-        host.layoutSubtreeIfNeeded()
-        return host.fittingSize
+        workbenchAccessibility?.clearMainFocus(keepTextInputFocus: false)
+        activeMenu = TaskCardMenuItemState(
+            cardID: cardID,
+            anchor: .windowPoint(windowPoint),
+            items: items,
+            isButtonAnchored: false
+        )
     }
 
     @ViewBuilder
     private func cardList<Content: View>(
         isEmpty: Bool,
         emptyMessage: String,
+        viewportHeight: CGFloat,
         @ViewBuilder content: () -> Content
     ) -> some View {
         if isEmpty {
@@ -493,7 +389,7 @@ struct TaskPanel: View {
                 .frame(
                     minHeight: max(
                         WorkbenchControlMetrics.redesignTaskPanelHeight / 2,
-                        viewportSize.height - WorkbenchControlMetrics.redesignDialogInset
+                        viewportHeight - WorkbenchControlMetrics.redesignDialogInset
                     )
                 )
         } else {
@@ -501,6 +397,20 @@ struct TaskPanel: View {
                 content()
             }
         }
+    }
+}
+
+/// Equates strictly by single-open `id` so L-06.10 keeps an already open menu
+/// pinned in place without re-anchoring when a task leaves its active tab.
+private struct TaskCardMenuItemState: Identifiable, Equatable {
+    let id = UUID()
+    let cardID: String
+    let anchor: WorkbenchPopoverAnchor
+    let items: [WorkbenchCardMenuItem]
+    let isButtonAnchored: Bool
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.id == rhs.id
     }
 }
 
@@ -512,10 +422,11 @@ private struct TaskCurrentCard: View {
     let isButtonMenuOpen: Bool
     var isActionFocused: Bool = false
     let isRightClickEnabled: Bool
-    let onOpenButtonMenu: (CGRect) -> Void
+    let onOpenButtonMenu: (MenuAnchorHandle) -> Void
     let onOpenContextMenu: (CGPoint) -> Void
 
     @Environment(\.workbenchAccessibility) private var workbenchAccessibility
+    @State private var moreMenuAnchor = MenuAnchorHandle()
     @State private var isPressingMoreButton = false
 
     var body: some View {
@@ -541,30 +452,27 @@ private struct TaskCurrentCard: View {
 
             Spacer(minLength: 0)
 
-            GeometryReader { buttonProxy in
-                WorkbenchIconButton(
-                    icon: .dotsThree,
-                    isOpen: isButtonMenuOpen,
-                    isFocused: isActionFocused,
-                    hoverBackground: (isCardMenuOpen && !isButtonMenuOpen)
-                        ? Color.clear
-                        : WorkbenchRedesignColors.rowSelected,
-                    pressedBackground: WorkbenchRedesignColors.rowActionBgPressed,
-                    onPressChange: { if $0 { isPressingMoreButton = true } },
-                    action: {
-                        let frame = buttonProxy.frame(in: .named(TaskPanel.taskCardCoordinateSpaceName))
-                        onOpenButtonMenu(frame)
-                    }
-                )
-                .onAppear {
-                    workbenchAccessibility?.registerCardAction(scope: .taskCard, id: cardID) {
-                        let frame = buttonProxy.frame(in: .named(TaskPanel.taskCardCoordinateSpaceName))
-                        onOpenButtonMenu(frame)
-                    }
+            WorkbenchIconButton(
+                icon: .dotsThree,
+                isOpen: isButtonMenuOpen,
+                isFocused: isActionFocused,
+                hoverBackground: (isCardMenuOpen && !isButtonMenuOpen)
+                    ? Color.clear
+                    : WorkbenchRedesignColors.rowSelected,
+                pressedBackground: WorkbenchRedesignColors.rowActionBgPressed,
+                onPressChange: { if $0 { isPressingMoreButton = true } },
+                action: {
+                    onOpenButtonMenu(moreMenuAnchor)
                 }
-                .onDisappear {
-                    workbenchAccessibility?.unregisterCardAction(scope: .taskCard, id: cardID)
+            )
+            .background(MenuAnchorProbe(handle: moreMenuAnchor))
+            .onAppear {
+                workbenchAccessibility?.registerCardAction(scope: .taskCard, id: cardID) {
+                    onOpenButtonMenu(moreMenuAnchor)
                 }
+            }
+            .onDisappear {
+                workbenchAccessibility?.unregisterCardAction(scope: .taskCard, id: cardID)
             }
             .frame(
                 width: WorkbenchControlMetrics.redesignIconButtonSize,
@@ -714,10 +622,11 @@ private struct TaskHistoryCard: View {
     let isButtonMenuOpen: Bool
     var isActionFocused: Bool = false
     let isRightClickEnabled: Bool
-    let onOpenButtonMenu: (CGRect) -> Void
+    let onOpenButtonMenu: (MenuAnchorHandle) -> Void
     let onOpenContextMenu: (CGPoint) -> Void
 
     @Environment(\.workbenchAccessibility) private var workbenchAccessibility
+    @State private var moreMenuAnchor = MenuAnchorHandle()
     @State private var isPressingMoreButton = false
 
     var body: some View {
@@ -758,30 +667,27 @@ private struct TaskHistoryCard: View {
 
             Spacer(minLength: 0)
 
-            GeometryReader { buttonProxy in
-                WorkbenchIconButton(
-                    icon: .dotsThree,
-                    isOpen: isButtonMenuOpen,
-                    isFocused: isActionFocused,
-                    hoverBackground: (isCardMenuOpen && !isButtonMenuOpen)
-                        ? Color.clear
-                        : WorkbenchRedesignColors.rowSelected,
-                    pressedBackground: WorkbenchRedesignColors.rowActionBgPressed,
-                    onPressChange: { if $0 { isPressingMoreButton = true } },
-                    action: {
-                        let frame = buttonProxy.frame(in: .named(TaskPanel.taskCardCoordinateSpaceName))
-                        onOpenButtonMenu(frame)
-                    }
-                )
-                .onAppear {
-                    workbenchAccessibility?.registerCardAction(scope: .taskCard, id: cardID) {
-                        let frame = buttonProxy.frame(in: .named(TaskPanel.taskCardCoordinateSpaceName))
-                        onOpenButtonMenu(frame)
-                    }
+            WorkbenchIconButton(
+                icon: .dotsThree,
+                isOpen: isButtonMenuOpen,
+                isFocused: isActionFocused,
+                hoverBackground: (isCardMenuOpen && !isButtonMenuOpen)
+                    ? Color.clear
+                    : WorkbenchRedesignColors.rowSelected,
+                pressedBackground: WorkbenchRedesignColors.rowActionBgPressed,
+                onPressChange: { if $0 { isPressingMoreButton = true } },
+                action: {
+                    onOpenButtonMenu(moreMenuAnchor)
                 }
-                .onDisappear {
-                    workbenchAccessibility?.unregisterCardAction(scope: .taskCard, id: cardID)
+            )
+            .background(MenuAnchorProbe(handle: moreMenuAnchor))
+            .onAppear {
+                workbenchAccessibility?.registerCardAction(scope: .taskCard, id: cardID) {
+                    onOpenButtonMenu(moreMenuAnchor)
                 }
+            }
+            .onDisappear {
+                workbenchAccessibility?.unregisterCardAction(scope: .taskCard, id: cardID)
             }
             .frame(
                 width: WorkbenchControlMetrics.redesignIconButtonSize,
@@ -861,21 +767,13 @@ private struct TaskCardContainer<Content: View>: View {
 
                 WorkbenchAccessibilityScrollRevealProbe(isActive: isActionFocused)
 
-                GeometryReader { cardProxy in
-                    WorkbenchCardRightClickMonitor(
-                        isEnabled: isRightClickEnabled,
-                        interfaceLayers: interfaceLayers,
-                        layer: layerContext.layer,
-                        sublayer: layerContext.sublayer
-                    ) { _, localPoint in
-                        let frame = cardProxy.frame(in: .named(TaskPanel.taskCardCoordinateSpaceName))
-                        onOpenContextMenu(
-                            CGPoint(
-                                x: frame.minX + localPoint.x,
-                                y: frame.minY + localPoint.y
-                            )
-                        )
-                    }
+                WorkbenchCardRightClickMonitor(
+                    isEnabled: isRightClickEnabled,
+                    interfaceLayers: interfaceLayers,
+                    layer: layerContext.layer,
+                    sublayer: layerContext.sublayer
+                ) { windowPoint in
+                    onOpenContextMenu(windowPoint)
                 }
             }
         }

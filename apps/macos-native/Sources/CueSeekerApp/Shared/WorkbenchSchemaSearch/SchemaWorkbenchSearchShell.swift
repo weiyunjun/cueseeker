@@ -771,10 +771,41 @@ struct SchemaWorkbenchSortMenuTriggerContext {
     let dismissSortMenu: () -> Void
 }
 
+private enum SchemaWorkbenchPopoverItem: Identifiable, Equatable {
+    case sort(
+        id: UUID,
+        options: [SchemaWorkbenchSortOption],
+        selectedOptionID: String,
+        languageRevision: Int
+    )
+    case selectionDestination(
+        id: UUID,
+        actionID: String,
+        languageRevision: Int
+    )
+
+    var id: UUID {
+        switch self {
+        case .sort(let id, _, _, _), .selectionDestination(let id, _, _):
+            id
+        }
+    }
+
+    var isSort: Bool {
+        if case .sort = self { return true }
+        return false
+    }
+
+    var selectionActionID: String? {
+        if case .selectionDestination(_, let actionID, _) = self {
+            return actionID
+        }
+        return nil
+    }
+}
+
 struct SchemaWorkbenchSortMenuHost<Content: View>: View {
-    @Environment(\.interfaceLayers) private var interfaceLayers
     @Environment(\.interfaceLayerContext) private var layerContext
-    @Environment(\.isWorkbenchPageCovered) private var isWorkbenchPageCovered
     // Observed so the copy below is re-read when the language changes.
     @EnvironmentObject private var localization: AppLocalizationStore
 
@@ -790,11 +821,8 @@ struct SchemaWorkbenchSortMenuHost<Content: View>: View {
     @ViewBuilder let content: (SchemaWorkbenchSortMenuTriggerContext) -> Content
 
     @State private var internalSortButtonAnchor = MenuAnchorHandle()
-    @State private var sortMenuHostAnchor = MenuAnchorHandle()
-    @State private var activeSortMenu: SchemaWorkbenchSortMenuState?
-    @State private var activeSelectionMenu: SchemaWorkbenchSelectionDestinationMenuState?
-    @StateObject private var sortMenuHighlight = MenuHighlightModel()
-    @StateObject private var selectionMenuHighlight = MenuHighlightModel()
+    @State private var activePopover: SchemaWorkbenchPopoverItem?
+    @State private var languageRevision = 0
 
     @MainActor
     init(
@@ -822,119 +850,39 @@ struct SchemaWorkbenchSortMenuHost<Content: View>: View {
     }
 
     var body: some View {
+        let _ = localization.language
         content(
             SchemaWorkbenchSortMenuTriggerContext(
                 sortTitle: currentSortTitle,
-                isSortMenuOpen: activeSortMenu != nil,
+                isSortMenuOpen: activePopover?.isSort == true,
                 sortButtonAnchor: resolvedSortButtonAnchor,
                 toggleSortMenu: toggleSortMenu,
                 dismissSortMenu: dismissSortMenu
             )
         )
-        .background(MenuAnchorProbe(handle: sortMenuHostAnchor))
-        .overlay(alignment: .topLeading) {
-            if let activeSortMenu {
-                let menuFrame = activeSortMenu.menuFrame
-                ZStack(alignment: .topLeading) {
-                    MenuGateClientView(
-                        gate: interfaceLayers?.menuGate,
-                        owner: layerContext.layer,
-                        kind: .cardMenu,
-                        menuFrame: menuFrame,
-                        anchorFrame: activeSortMenu.anchorFrame,
-                        handleKey: { keyCode, _ in
-                            sortMenuHighlight.handleStandardMenuKey(
-                                keyCode: keyCode,
-                                onActivate: { activateHighlightedSortItem() },
-                                onDismiss: { dismissSortMenu() }
-                            )
-                        },
-                        dismiss: { _ in
-                            dismissSortMenu()
-                        }
-                    )
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .allowsHitTesting(false)
-
-                    SchemaWorkbenchSortMenuSurfaceHost(
-                        menu: SchemaWorkbenchSortMenuPopover(
-                            options: sortOptions,
-                            selectedOptionID: selectedSortOptionID,
-                            highlight: sortMenuHighlight,
-                            onSelect: { optionID in
-                                selectSortOption(optionID)
-                            },
-                            onDismiss: {
-                                dismissSortMenu()
-                            }
-                        )
-                    )
-                    .frame(width: menuFrame.width, height: menuFrame.height)
-                    .offset(x: menuFrame.minX, y: menuFrame.minY)
-                }
-                .zIndex(1001)
+        .workbenchPopover(
+            item: $activePopover,
+            owner: layerContext.layer,
+            configuration: { popover in
+                popoverConfiguration(for: popover)
+            },
+            content: { popover, layout, highlight, dismiss in
+                popoverContent(for: popover, layout: layout, highlight: highlight, dismiss: dismiss)
             }
-
-            if let activeSelectionMenu,
-               let action = selectionActions.first(where: { $0.id == activeSelectionMenu.actionID }),
-               let destinationMenu = action.destinationMenu {
-                let menuFrame = activeSelectionMenu.menuFrame
-                ZStack(alignment: .topLeading) {
-                    MenuGateClientView(
-                        gate: interfaceLayers?.menuGate,
-                        owner: layerContext.layer,
-                        kind: .excerptDestinationMenu,
-                        menuFrame: menuFrame,
-                        anchorFrame: activeSelectionMenu.anchorFrame,
-                        handleKey: { keyCode, isRepeat in
-                            handleSelectionDestinationMenuKey(
-                                keyCode,
-                                isRepeat: isRepeat,
-                                action: action,
-                                destinationMenu: destinationMenu
-                            )
-                        },
-                        dismiss: { _ in
-                            dismissSelectionDestinationMenu()
-                        }
-                    )
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .allowsHitTesting(false)
-
-                    SchemaWorkbenchSelectionDestinationMenuSurfaceHost(
-                        menu: ExcerptDestinationMenu(
-                            destinations: destinationMenu.destinations,
-                            highlight: selectionMenuHighlight,
-                            maximumHeight: activeSelectionMenu.maximumHeight,
-                            onSelect: { destination in
-                                dismissSelectionDestinationMenu()
-                                destinationMenu.onSelect(destination)
-                            },
-                            onCreateList: {
-                                dismissSelectionDestinationMenu()
-                                destinationMenu.onCreateList()
-                            }
-                        )
-                    )
-                    .frame(width: menuFrame.width, height: menuFrame.height)
-                    .offset(x: menuFrame.minX, y: menuFrame.minY)
-                }
-                .zIndex(1001)
-            }
-        }
+        )
         .onChange(of: externalIsSortMenuOpen?.wrappedValue ?? false) { isOpen in
             if isOpen {
-                if activeSortMenu == nil {
+                if activePopover?.isSort != true {
                     openSortMenu()
                 }
-            } else if activeSortMenu != nil {
+            } else if activePopover?.isSort == true {
                 dismissSortMenu()
             }
         }
         .onChange(of: selectionMenuController.activeActionID) { actionID in
             if let actionID {
                 openSelectionDestinationMenu(for: actionID)
-            } else if activeSelectionMenu != nil {
+            } else if activePopover?.selectionActionID != nil {
                 dismissSelectionDestinationMenu()
             }
         }
@@ -948,33 +896,37 @@ struct SchemaWorkbenchSortMenuHost<Content: View>: View {
         }
         .onChange(of: isFilterDialogOpen) { isOpen in
             if isOpen {
-                dismissSortMenu()
-                dismissSelectionDestinationMenu()
+                dismissAllMenus()
             }
         }
-        .onChange(of: isHostCovered) { isCovered in
-            if isCovered {
-                dismissSortMenu()
-                dismissSelectionDestinationMenu()
+        .onChange(of: sortOptions) { newOptions in
+            if case .sort(let id, _, let selectedID, let revision) = activePopover {
+                activePopover = .sort(
+                    id: id,
+                    options: newOptions,
+                    selectedOptionID: selectedID,
+                    languageRevision: revision
+                )
+            }
+        }
+        .onChange(of: selectedSortOptionID) { newSelectedID in
+            if case .sort(let id, let options, _, let revision) = activePopover {
+                activePopover = .sort(
+                    id: id,
+                    options: options,
+                    selectedOptionID: newSelectedID,
+                    languageRevision: revision
+                )
             }
         }
         .onDisappear {
-            dismissSortMenu()
-            dismissSelectionDestinationMenu()
+            dismissAllMenus()
         }
         .onReceive(NotificationCenter.default.publisher(for: .cueSeekerAppLanguageChanged)) { _ in
-            if activeSortMenu != nil {
-                openSortMenu()
-            }
-            if let actionID = activeSelectionMenu?.actionID {
-                openSelectionDestinationMenu(for: actionID)
+            Task { @MainActor in
+                refreshOpenPopoverForLanguageChange()
             }
         }
-    }
-
-    private var isHostCovered: Bool {
-        layerContext.isCovered
-            || (layerContext.layer == .workbenchPage && isWorkbenchPageCovered)
     }
 
     private var resolvedSortButtonAnchor: MenuAnchorHandle {
@@ -985,8 +937,107 @@ struct SchemaWorkbenchSortMenuHost<Content: View>: View {
         sortOptions.resolvedSortTitle(for: selectedSortOptionID)
     }
 
+    private func popoverConfiguration(
+        for popover: SchemaWorkbenchPopoverItem
+    ) -> WorkbenchPopoverConfiguration {
+        switch popover {
+        case .sort(_, let options, _, _):
+            return WorkbenchPopoverConfiguration(
+                anchor: .handle(resolvedSortButtonAnchor),
+                kind: .cardMenu,
+                gap: WorkbenchControlMetrics.redesignSpacing1,
+                boundary: .dropdown(),
+                selectablePositions: Array(options.indices),
+                initiallySuppressed: true,
+                telemetry: (menuID: "toolbar_sort_menu", trigger: "toolbar_sort_button"),
+                onActivate: { position in
+                    guard options.indices.contains(position) else { return }
+                    selectSortOption(options[position].id)
+                },
+                onDismiss: {
+                    if externalIsSortMenuOpen?.wrappedValue == true {
+                        externalIsSortMenuOpen?.wrappedValue = false
+                    }
+                }
+            )
+        case .selectionDestination(_, let actionID, _):
+            let action = selectionActions.first(where: { $0.id == actionID })
+            let destinations = action?.destinationMenu?.destinations ?? []
+            return WorkbenchPopoverConfiguration(
+                anchor: .handle(selectionMenuController.anchor(for: actionID)),
+                kind: .excerptDestinationMenu,
+                gap: WorkbenchControlMetrics.redesignSpacing1,
+                boundary: .dropdown(),
+                selectablePositions: ExcerptDestinationMenu.selectablePositions(
+                    destinationCount: destinations.count
+                ),
+                initiallySuppressed: true,
+                telemetry: (menuID: "selection_destination_menu_\(actionID)", trigger: "selection_bar_button"),
+                handleKey: { keyCode, isRepeat, highlight, dismiss in
+                    guard let action,
+                          let destinationMenu = action.destinationMenu
+                    else {
+                        return false
+                    }
+                    return handleSelectionDestinationMenuKey(
+                        keyCode,
+                        isRepeat: isRepeat,
+                        action: action,
+                        destinationMenu: destinationMenu,
+                        highlight: highlight,
+                        dismiss: dismiss
+                    )
+                },
+                onDismiss: {
+                    if selectionMenuController.activeActionID == actionID {
+                        selectionMenuController.dismiss()
+                    }
+                }
+            )
+        }
+    }
+
+    @ViewBuilder
+    private func popoverContent(
+        for popover: SchemaWorkbenchPopoverItem,
+        layout: WorkbenchPopoverLayout,
+        highlight: MenuHighlightModel,
+        dismiss: @escaping () -> Void
+    ) -> some View {
+        switch popover {
+        case .sort(_, let options, let selectedOptionID, _):
+            SchemaWorkbenchSortMenuPopover(
+                options: options,
+                selectedOptionID: selectedOptionID,
+                highlight: highlight,
+                maximumHeight: layout.maximumHeight,
+                onSelect: { optionID in
+                    selectSortOption(optionID)
+                },
+                onDismiss: dismiss
+            )
+        case .selectionDestination(_, let actionID, _):
+            if let action = selectionActions.first(where: { $0.id == actionID }),
+               let destinationMenu = action.destinationMenu {
+                ExcerptDestinationMenu(
+                    destinations: destinationMenu.destinations,
+                    highlight: highlight,
+                    maximumHeight: layout.maximumHeight,
+                    onSelect: { destination in
+                        dismiss()
+                        destinationMenu.onSelect(destination)
+                    },
+                    onCreateList: {
+                        dismiss()
+                        destinationMenu.onCreateList()
+                    }
+                )
+            }
+        }
+    }
+
     private func toggleSortMenu() {
-        if activeSortMenu != nil {
+        if activePopover?.isSort == true {
             dismissSortMenu()
         } else {
             openSortMenu()
@@ -994,178 +1045,117 @@ struct SchemaWorkbenchSortMenuHost<Content: View>: View {
     }
 
     private func openSortMenu() {
-        let startedAt = ProcessInfo.processInfo.systemUptime
-        guard !isSelectionMode,
-              !sortOptions.isEmpty,
-              let viewportSize = sortMenuHostAnchor.bounds?.size,
-              let anchorFrame = resolvedSortButtonAnchor.frame(in: sortMenuHostAnchor)
-        else {
+        guard !isSelectionMode, !sortOptions.isEmpty else {
             externalIsSortMenuOpen?.wrappedValue = false
             return
         }
-        let measureStartedAt = ProcessInfo.processInfo.systemUptime
-        let naturalSize = measuredSortMenuSize()
-        let measureMs = max(0, (ProcessInfo.processInfo.systemUptime - measureStartedAt) * 1_000)
-        DebugInteractionLatencyProbe.markMenuTriggerContext(
-            menuID: "toolbar_sort_menu",
-            trigger: "toolbar_sort_button",
-            startedAt: startedAt,
-            measureMs: measureMs
-        )
-        let container = CGRect(origin: .zero, size: viewportSize)
-        let openingFrame = MenuPlacement.openingFrame(
-            anchor: anchorFrame,
-            menuSize: naturalSize,
-            in: container,
-            gap: WorkbenchControlMetrics.redesignSpacing1,
-            shrinksToFit: false
-        )
-        activeSortMenu = SchemaWorkbenchSortMenuState(
-            anchorFrame: anchorFrame,
-            menuFrame: openingFrame
+        selectionMenuController.dismiss()
+        activePopover = .sort(
+            id: UUID(),
+            options: sortOptions,
+            selectedOptionID: selectedSortOptionID,
+            languageRevision: languageRevision
         )
         externalIsSortMenuOpen?.wrappedValue = true
-        sortMenuHighlight.open(
-            selectablePositions: Array(sortOptions.indices),
-            initiallySuppressed: true
-        )
     }
 
     private func dismissSortMenu() {
-        activeSortMenu = nil
+        if activePopover?.isSort == true {
+            activePopover = nil
+        }
         if externalIsSortMenuOpen?.wrappedValue == true {
             externalIsSortMenuOpen?.wrappedValue = false
         }
-        sortMenuHighlight.close()
     }
 
     private func openSelectionDestinationMenu(for actionID: String) {
-        let startedAt = ProcessInfo.processInfo.systemUptime
         guard isSelectionMode,
               let action = selectionActions.first(where: { $0.id == actionID }),
-              let destinationMenu = action.destinationMenu
+              action.destinationMenu != nil
         else {
             dismissSelectionDestinationMenu()
             return
         }
-        dismissSortMenu()
-        let viewportSize = sortMenuHostAnchor.bounds?.size ?? CGSize(width: 900, height: 600)
-        let buttonAnchor = selectionMenuController.anchor(for: actionID)
-        let anchorFrame = buttonAnchor.frame(in: sortMenuHostAnchor)
-            ?? buttonAnchor.bounds
-            ?? CGRect(x: 0, y: 0, width: 120, height: WorkbenchControlMetrics.redesignHeight)
-        let measureStartedAt = ProcessInfo.processInfo.systemUptime
-        let naturalSize = measuredSelectionDestinationMenuSize(
-            destinations: destinationMenu.destinations,
-            maximumHeight: MenuMetrics.maximumHeight
-        )
-        let scrollingWidth = measuredSelectionDestinationMenuSize(
-            destinations: destinationMenu.destinations,
-            maximumHeight: 0
-        ).width
-        let measureMs = max(0, (ProcessInfo.processInfo.systemUptime - measureStartedAt) * 1_000)
-        DebugInteractionLatencyProbe.markMenuTriggerContext(
-            menuID: "selection_destination_menu_\(actionID)",
-            trigger: "selection_bar_button",
-            startedAt: startedAt,
-            measureMs: measureMs
-        )
-        let container = CGRect(origin: .zero, size: viewportSize)
-        let initialFrame = MenuPlacement.openingFrame(
-            anchor: anchorFrame,
-            menuSize: naturalSize,
-            in: container,
-            gap: WorkbenchControlMetrics.redesignSpacing1,
-            shrinksToFit: true
-        )
-        let openingFrame: CGRect
-        let maximumHeight: CGFloat
-        if initialFrame.height < naturalSize.height {
-            openingFrame = MenuPlacement.openingFrame(
-                anchor: anchorFrame,
-                menuSize: CGSize(width: scrollingWidth, height: initialFrame.height),
-                in: container,
-                gap: WorkbenchControlMetrics.redesignSpacing1,
-                shrinksToFit: true
-            )
-            maximumHeight = initialFrame.height
-        } else {
-            openingFrame = initialFrame
-            maximumHeight = MenuMetrics.maximumHeight
+        if externalIsSortMenuOpen?.wrappedValue == true {
+            externalIsSortMenuOpen?.wrappedValue = false
         }
-        activeSelectionMenu = SchemaWorkbenchSelectionDestinationMenuState(
+        activePopover = .selectionDestination(
+            id: UUID(),
             actionID: actionID,
-            anchorFrame: anchorFrame,
-            menuFrame: openingFrame,
-            maximumHeight: maximumHeight
-        )
-        selectionMenuHighlight.open(
-            selectablePositions: ExcerptDestinationMenu.selectablePositions(
-                destinationCount: destinationMenu.destinations.count
-            ),
-            initiallySuppressed: true
+            languageRevision: languageRevision
         )
     }
 
     private func dismissSelectionDestinationMenu() {
-        activeSelectionMenu = nil
+        if activePopover?.selectionActionID != nil {
+            activePopover = nil
+        }
         selectionMenuController.dismiss()
-        selectionMenuHighlight.close()
+    }
+
+    private func dismissAllMenus() {
+        dismissSortMenu()
+        dismissSelectionDestinationMenu()
+    }
+
+    private func refreshOpenPopoverForLanguageChange() {
+        languageRevision &+= 1
+        switch activePopover {
+        case .sort(let id, _, _, _):
+            activePopover = .sort(
+                id: id,
+                options: sortOptions,
+                selectedOptionID: selectedSortOptionID,
+                languageRevision: languageRevision
+            )
+        case .selectionDestination(let id, let actionID, _):
+            activePopover = .selectionDestination(
+                id: id,
+                actionID: actionID,
+                languageRevision: languageRevision
+            )
+        case nil:
+            break
+        }
     }
 
     private func handleSelectionDestinationMenuKey(
         _ keyCode: UInt16,
         isRepeat: Bool,
         action: SchemaWorkbenchSelectionAction,
-        destinationMenu: SchemaWorkbenchSelectionDestinationMenu
+        destinationMenu: SchemaWorkbenchSelectionDestinationMenu,
+        highlight: MenuHighlightModel,
+        dismiss: @escaping () -> Void
     ) -> Bool {
         if keyCode == action.keyCode {
             if !isRepeat {
-                dismissSelectionDestinationMenu()
+                dismiss()
             }
             return true
         }
-        return selectionMenuHighlight.handleStandardMenuKey(
+        return highlight.handleStandardMenuKey(
             keyCode: keyCode,
             onActivate: {
                 guard !isRepeat,
-                      let position = selectionMenuHighlight.activeTriggerPosition
+                      let position = highlight.activeTriggerPosition
                 else {
                     return
                 }
-                activateSelectionDestination(at: position, destinationMenu: destinationMenu)
+                if destinationMenu.destinations.indices.contains(position) {
+                    let destination = destinationMenu.destinations[position]
+                    dismiss()
+                    destinationMenu.onSelect(destination)
+                } else if position == destinationMenu.destinations.count {
+                    dismiss()
+                    destinationMenu.onCreateList()
+                }
             },
             onDismiss: {
                 if !isRepeat {
-                    dismissSelectionDestinationMenu()
+                    dismiss()
                 }
             }
         )
-    }
-
-    private func activateSelectionDestination(
-        at position: Int,
-        destinationMenu: SchemaWorkbenchSelectionDestinationMenu
-    ) {
-        if destinationMenu.destinations.indices.contains(position) {
-            let destination = destinationMenu.destinations[position]
-            dismissSelectionDestinationMenu()
-            destinationMenu.onSelect(destination)
-        } else if position == destinationMenu.destinations.count {
-            dismissSelectionDestinationMenu()
-            destinationMenu.onCreateList()
-        }
-    }
-
-    private func activateHighlightedSortItem() {
-        guard let position = sortMenuHighlight.activeTriggerPosition,
-              sortOptions.indices.contains(position)
-        else {
-            return
-        }
-        let option = sortOptions[position]
-        selectSortOption(option.id)
-        dismissSortMenu()
     }
 
     private func selectSortOption(_ optionID: String) {
@@ -1174,81 +1164,13 @@ struct SchemaWorkbenchSortMenuHost<Content: View>: View {
         }
         onSelectSortOption(optionID)
     }
-
-    private func measuredSortMenuSize() -> CGSize {
-        let host = NSHostingView(
-            rootView: SchemaWorkbenchSortMenuPopover(
-                options: sortOptions,
-                selectedOptionID: selectedSortOptionID,
-                highlight: sortMenuHighlight,
-                onSelect: { _ in },
-                onDismiss: {}
-            )
-        )
-        host.layoutSubtreeIfNeeded()
-        return host.fittingSize
-    }
-
-    private func measuredSelectionDestinationMenuSize(
-        destinations: [SubtitleTableRowActionDestination],
-        maximumHeight: CGFloat
-    ) -> CGSize {
-        let host = NSHostingView(
-            rootView: ExcerptDestinationMenu(
-                destinations: destinations,
-                highlight: selectionMenuHighlight,
-                maximumHeight: maximumHeight,
-                onSelect: { _ in },
-                onCreateList: {}
-            )
-        )
-        host.layoutSubtreeIfNeeded()
-        return host.fittingSize
-    }
-}
-
-private struct SchemaWorkbenchSortMenuSurfaceHost: NSViewRepresentable {
-    let menu: SchemaWorkbenchSortMenuPopover
-
-    func makeNSView(context _: Context) -> MenuHostingView {
-        MenuHostingView(rootView: AnyView(menu))
-    }
-
-    func updateNSView(_ nsView: MenuHostingView, context _: Context) {
-        nsView.rootView = AnyView(menu)
-    }
-}
-
-private struct SchemaWorkbenchSelectionDestinationMenuSurfaceHost: NSViewRepresentable {
-    let menu: ExcerptDestinationMenu
-
-    func makeNSView(context _: Context) -> MenuHostingView {
-        MenuHostingView(rootView: AnyView(menu))
-    }
-
-    func updateNSView(_ nsView: MenuHostingView, context _: Context) {
-        nsView.rootView = AnyView(menu)
-    }
-}
-
-struct SchemaWorkbenchSortMenuState: Identifiable {
-    let id = UUID()
-    let anchorFrame: CGRect
-    let menuFrame: CGRect
-}
-
-struct SchemaWorkbenchSelectionDestinationMenuState: Identifiable {
-    let id = UUID()
-    let actionID: String
-    let anchorFrame: CGRect
-    let menuFrame: CGRect
-    let maximumHeight: CGFloat
 }
 
 struct SchemaWorkbenchSortMenuPopover: View {
     let options: [SchemaWorkbenchSortOption]
     let selectedOptionID: String
     @ObservedObject var highlight: MenuHighlightModel
+    var maximumHeight: CGFloat = MenuMetrics.maximumHeight
     let onSelect: (String) -> Void
     let onDismiss: () -> Void
     private let localizationRevision = AppLocalizationRevisionStore.shared.revision
@@ -1257,7 +1179,8 @@ struct SchemaWorkbenchSortMenuPopover: View {
     var body: some View {
         let _ = (localizationRevision, localizationObserver.revision)
         WorkbenchPopoverPanel(
-            maximumHeight: MenuMetrics.maximumHeight,
+            maximumHeight: maximumHeight,
+            checkedPosition: options.firstIndex(where: { $0.id == selectedOptionID }),
             highlight: highlight
         ) {
             VStack(alignment: .leading, spacing: 0) {
@@ -1277,7 +1200,7 @@ struct SchemaWorkbenchSortMenuPopover: View {
                             highlight.noteHover(isHovered, at: position)
                         }
                     )
-                    .id(position)
+                    .workbenchMenuRow(position)
                 }
             }
             .fixedSize(horizontal: true, vertical: false)
