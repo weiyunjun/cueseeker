@@ -531,30 +531,34 @@ struct MenuPlacementTests {
     @Test
     @MainActor
     func revealedVerticalOffsetAndTopDownRowAnchorRangeSupportFlippedAndUnflippedDocuments() {
-        #expect(WorkbenchScrollViewController.revealedVerticalOffset(
+        #expect(WorkbenchScrollViewController.verticalOffset(
             rowMinY: 100,
             rowMaxY: 132,
+            alignment: .minimal,
             currentOffset: 0,
             contentHeight: 300,
             viewportHeight: 300
         ) == nil)
-        #expect(WorkbenchScrollViewController.revealedVerticalOffset(
+        #expect(WorkbenchScrollViewController.verticalOffset(
             rowMinY: 100,
             rowMaxY: 132,
+            alignment: .minimal,
             currentOffset: 50,
             contentHeight: 800,
             viewportHeight: 300
         ) == nil)
-        #expect(WorkbenchScrollViewController.revealedVerticalOffset(
+        #expect(WorkbenchScrollViewController.verticalOffset(
             rowMinY: 40,
             rowMaxY: 72,
+            alignment: .minimal,
             currentOffset: 100,
             contentHeight: 800,
             viewportHeight: 300
         ) == 40)
-        #expect(WorkbenchScrollViewController.revealedVerticalOffset(
+        #expect(WorkbenchScrollViewController.verticalOffset(
             rowMinY: 450,
             rowMaxY: 482,
+            alignment: .minimal,
             currentOffset: 100,
             contentHeight: 800,
             viewportHeight: 300

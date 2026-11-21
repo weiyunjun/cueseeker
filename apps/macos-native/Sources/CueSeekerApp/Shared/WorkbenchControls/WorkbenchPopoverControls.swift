@@ -445,55 +445,36 @@ struct WorkbenchPopoverPanel<Content: View>: View {
         // does. The wheel and the scrollbar bump neither signal, so they
         // never pull the menu back to the highlight.
         .onAppear {
-            requestInitialScroll()
-        }
-        .onChange(of: highlight.keyboardMoveCount) { _ in
-            revealHighlight()
-        }
-    }
-
-    private func requestInitialScroll() {
-        if let position = highlight.revealPosition {
-            if let rowVerticalRange {
-                let range = rowVerticalRange(position, true)
-                resolvedScrollController.requestInitialRevealVerticalRange(
-                    minY: range.minY,
-                    maxY: range.maxY
+            if let position = highlight.revealPosition {
+                resolvedScrollController.scroll(
+                    to: scrollTarget(for: position, includeEdgePadding: true),
+                    alignment: .minimal
                 )
-            } else {
-                resolvedScrollController.requestInitialRevealRow(
-                    position,
-                    edgePadding: MenuMetrics.padding
+            } else if let checkedPosition {
+                resolvedScrollController.scroll(
+                    to: scrollTarget(for: checkedPosition, includeEdgePadding: false),
+                    alignment: .centered
                 )
             }
-            return
         }
-        guard let checkedPosition else {
-            return
-        }
-        if let rowVerticalRange {
-            let range = rowVerticalRange(checkedPosition, false)
-            resolvedScrollController.requestInitialCenteredVerticalRange(
-                minY: range.minY,
-                maxY: range.maxY
+        .onChange(of: highlight.keyboardMoveCount) { _ in
+            guard let position = highlight.revealPosition else { return }
+            resolvedScrollController.scroll(
+                to: scrollTarget(for: position, includeEdgePadding: true),
+                alignment: .minimal
             )
-        } else {
-            resolvedScrollController.requestInitialCenteredRow(checkedPosition)
         }
     }
 
-    /// Scrolls the least amount that makes the highlighted item whole, without
-    /// animating: the menu is already open and the item has to be there now.
-    private func revealHighlight() {
-        guard let position = highlight.revealPosition else {
-            return
-        }
+    private func scrollTarget(
+        for position: Int,
+        includeEdgePadding: Bool
+    ) -> WorkbenchScrollViewController.ScrollTarget {
         if let rowVerticalRange {
-            let range = rowVerticalRange(position, true)
-            resolvedScrollController.revealVerticalRange(minY: range.minY, maxY: range.maxY)
-        } else {
-            resolvedScrollController.revealRow(position, edgePadding: MenuMetrics.padding)
+            let range = rowVerticalRange(position, includeEdgePadding)
+            return .range(minY: range.minY, maxY: range.maxY)
         }
+        return .row(position, edgePadding: includeEdgePadding ? MenuMetrics.padding : 0)
     }
 }
 

@@ -3,44 +3,25 @@ import SwiftUI
 
 @MainActor
 final class WorkbenchScrollViewController {
-    fileprivate struct PendingInitialScroll {
-        enum Target {
-            case range(minY: CGFloat, maxY: CGFloat)
-            case row(Int)
-        }
+    enum ScrollTarget {
+        case range(minY: CGFloat, maxY: CGFloat)
+        case row(Int, edgePadding: CGFloat = 0)
+    }
 
-        enum Mode {
-            case centered
-            case reveal(edgePadding: CGFloat)
-        }
-
-        let target: Target
-        let mode: Mode
+    enum ScrollAlignment {
+        case centered
+        case minimal
     }
 
     var onVerticalScrollChange: ((_ offsetY: CGFloat, _ viewportHeight: CGFloat) -> Void)?
     fileprivate weak var bridge: WorkbenchScrollViewBridge?
-    fileprivate var pendingInitialScroll: PendingInitialScroll?
+    fileprivate var pendingScroll: (target: ScrollTarget, alignment: ScrollAlignment)?
 
-    static func centeredVerticalOffset(
+    static func verticalOffset(
         rowMinY: CGFloat,
         rowMaxY: CGFloat,
-        contentHeight: CGFloat,
-        viewportHeight: CGFloat
-    ) -> CGFloat? {
-        guard contentHeight - viewportHeight > 0.5, viewportHeight > 0 else {
-            return nil
-        }
-        let rowMidY = (rowMinY + rowMaxY) * 0.5
-        let desiredOffset = rowMidY - viewportHeight * 0.5
-        let maximumOffset = max(0, contentHeight - viewportHeight)
-        return min(max(0, desiredOffset), maximumOffset)
-    }
-
-    static func revealedVerticalOffset(
-        rowMinY: CGFloat,
-        rowMaxY: CGFloat,
-        currentOffset: CGFloat,
+        alignment: ScrollAlignment,
+        currentOffset: CGFloat = 0,
         contentHeight: CGFloat,
         viewportHeight: CGFloat
     ) -> CGFloat? {
@@ -48,15 +29,34 @@ final class WorkbenchScrollViewController {
             return nil
         }
         let targetOffset: CGFloat
-        if rowMinY < currentOffset {
-            targetOffset = rowMinY
-        } else if rowMaxY > currentOffset + viewportHeight {
-            targetOffset = rowMaxY - viewportHeight
-        } else {
-            return nil
+        switch alignment {
+        case .centered:
+            targetOffset = (rowMinY + rowMaxY) * 0.5 - viewportHeight * 0.5
+        case .minimal:
+            if rowMinY < currentOffset {
+                targetOffset = rowMinY
+            } else if rowMaxY > currentOffset + viewportHeight {
+                targetOffset = rowMaxY - viewportHeight
+            } else {
+                return nil
+            }
         }
-        let maximumOffset = max(0, contentHeight - viewportHeight)
-        return min(max(0, targetOffset), maximumOffset)
+        return min(max(0, targetOffset), max(0, contentHeight - viewportHeight))
+    }
+
+    static func centeredVerticalOffset(
+        rowMinY: CGFloat,
+        rowMaxY: CGFloat,
+        contentHeight: CGFloat,
+        viewportHeight: CGFloat
+    ) -> CGFloat? {
+        verticalOffset(
+            rowMinY: rowMinY,
+            rowMaxY: rowMaxY,
+            alignment: .centered,
+            contentHeight: contentHeight,
+            viewportHeight: viewportHeight
+        )
     }
 
     static func topDownVerticalRange(
@@ -65,33 +65,21 @@ final class WorkbenchScrollViewController {
         isDocumentFlipped: Bool,
         edgePadding: CGFloat = 0
     ) -> (minY: CGFloat, maxY: CGFloat)? {
-        let rawMinY: CGFloat
-        let rawMaxY: CGFloat
-        if isDocumentFlipped {
-            rawMinY = rectInDocument.minY - documentBounds.minY
-            rawMaxY = rectInDocument.maxY - documentBounds.minY
-        } else {
-            rawMinY = documentBounds.maxY - rectInDocument.maxY
-            rawMaxY = documentBounds.maxY - rectInDocument.minY
-        }
-        guard rawMaxY > rawMinY else {
-            return nil
-        }
+        let height = rectInDocument.height
         let contentHeight = documentBounds.height
-        var minY = min(max(0, rawMinY), contentHeight)
-        var maxY = min(max(0, rawMaxY), contentHeight)
-        if edgePadding > 0 {
-            if minY <= edgePadding + 0.5 {
-                minY = 0
-            }
-            if contentHeight - maxY <= edgePadding + 0.5 {
-                maxY = contentHeight
-            }
-        }
-        guard maxY > minY else {
+        guard height > 0, contentHeight > 0 else {
             return nil
         }
-        return (minY: minY, maxY: maxY)
+        let rawMinY = isDocumentFlipped
+            ? rectInDocument.minY - documentBounds.minY
+            : documentBounds.maxY - rectInDocument.maxY
+        var minY = min(max(0, rawMinY), contentHeight)
+        var maxY = min(max(0, rawMinY + height), contentHeight)
+        if edgePadding > 0 {
+            if minY <= edgePadding + 0.5 { minY = 0 }
+            if contentHeight - maxY <= edgePadding + 0.5 { maxY = contentHeight }
+        }
+        return maxY > minY ? (minY: minY, maxY: maxY) : nil
     }
 
     var currentOffsetY: CGFloat {
@@ -102,43 +90,14 @@ final class WorkbenchScrollViewController {
         bridge?.currentViewportHeight ?? 0
     }
 
-    func requestInitialCenteredVerticalRange(minY: CGFloat, maxY: CGFloat) {
-        setPendingInitialScroll(.range(minY: minY, maxY: maxY), mode: .centered)
-    }
-
-    func requestInitialRevealVerticalRange(minY: CGFloat, maxY: CGFloat) {
-        setPendingInitialScroll(.range(minY: minY, maxY: maxY), mode: .reveal(edgePadding: 0))
-    }
-
-    func requestInitialCenteredRow(_ position: Int) {
-        setPendingInitialScroll(.row(position), mode: .centered)
-    }
-
-    func requestInitialRevealRow(_ position: Int, edgePadding: CGFloat = 0) {
-        setPendingInitialScroll(.row(position), mode: .reveal(edgePadding: edgePadding))
-    }
-
-    func revealVerticalRange(minY: CGFloat, maxY: CGFloat) {
-        pendingInitialScroll = nil
-        bridge?.revealTarget(.range(minY: minY, maxY: maxY))
-    }
-
-    func revealRow(_ position: Int, edgePadding: CGFloat = 0) {
-        pendingInitialScroll = nil
-        bridge?.revealTarget(.row(position), edgePadding: edgePadding)
+    func scroll(to target: ScrollTarget, alignment: ScrollAlignment) {
+        pendingScroll = (target, alignment)
+        bridge?.updatePresentation()
     }
 
     func scrollToTop() {
-        pendingInitialScroll = nil
+        pendingScroll = nil
         bridge?.scrollToTop()
-    }
-
-    private func setPendingInitialScroll(
-        _ target: PendingInitialScroll.Target,
-        mode: PendingInitialScroll.Mode
-    ) {
-        pendingInitialScroll = PendingInitialScroll(target: target, mode: mode)
-        bridge?.updatePresentation()
     }
 }
 
@@ -333,16 +292,6 @@ private final class WorkbenchMenuRowAnchorView: NSView {
         nil
     }
 
-    override func viewDidMoveToSuperview() {
-        super.viewDidMoveToSuperview()
-        notifyBridgeIfReady()
-    }
-
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        notifyBridgeIfReady()
-    }
-
     override func layout() {
         super.layout()
         notifyBridgeIfReady()
@@ -353,7 +302,7 @@ private final class WorkbenchMenuRowAnchorView: NSView {
               bounds.height > 0,
               let scrollView = enclosingScrollView,
               let bridge = WorkbenchScrollViewBridge.bridge(for: scrollView),
-              bridge.shouldRetryPendingInitialScroll
+              bridge.hasPendingScroll
         else {
             return
         }
@@ -373,7 +322,6 @@ private final class WorkbenchScrollViewBridge: NSObject, ObservableObject {
     private weak var controller: WorkbenchScrollViewController?
     private var axes: Axis.Set = .vertical
     private var isObserving = false
-    private var isApplyingPendingInitialScroll = false
     private var lastReportedOffset: CGFloat = -1
     private var lastReportedViewportHeight: CGFloat = -1
 
@@ -381,8 +329,8 @@ private final class WorkbenchScrollViewBridge: NSObject, ObservableObject {
         bridgesByScrollView.object(forKey: scrollView)
     }
 
-    var shouldRetryPendingInitialScroll: Bool {
-        !isApplyingPendingInitialScroll && controller?.pendingInitialScroll != nil
+    var hasPendingScroll: Bool {
+        controller?.pendingScroll != nil
     }
 
     var currentVerticalOffset: CGFloat {
@@ -524,9 +472,9 @@ private final class WorkbenchScrollViewBridge: NSObject, ObservableObject {
 
     func updatePresentation() {
         refreshDocumentObservation()
-        applyPendingInitialScrollIfReady()
+        applyPendingScrollIfReady()
         if let controller,
-           controller.pendingInitialScroll == nil,
+           controller.pendingScroll == nil,
            let scrollView,
            let documentView = scrollView.documentView
         {
@@ -551,24 +499,15 @@ private final class WorkbenchScrollViewBridge: NSObject, ObservableObject {
         }
     }
 
-    private func applyPendingInitialScrollIfReady() {
-        guard !isApplyingPendingInitialScroll,
-              let controller,
-              let pending = controller.pendingInitialScroll,
+    private func applyPendingScrollIfReady() {
+        guard let controller,
+              let pending = controller.pendingScroll,
               let scrollView,
               scrollView.window != nil,
               let documentView = scrollView.documentView
         else {
             return
         }
-        let initialVisibleHeight = scrollView.documentVisibleRect.height
-        guard initialVisibleHeight > 0 else {
-            return
-        }
-        isApplyingPendingInitialScroll = true
-        defer { isApplyingPendingInitialScroll = false }
-
-        documentView.layoutSubtreeIfNeeded()
         let visibleRect = scrollView.documentVisibleRect
         let viewportHeight = visibleRect.height
         let contentHeight = documentView.frame.height
@@ -576,81 +515,22 @@ private final class WorkbenchScrollViewBridge: NSObject, ObservableObject {
             return
         }
         guard contentHeight - viewportHeight > 0.5 else {
-            controller.pendingInitialScroll = nil
+            controller.pendingScroll = nil
+            return
+        }
+        guard let range = resolvedRange(for: pending.target, in: documentView) else {
             return
         }
 
-        let edgePadding: CGFloat = switch pending.mode {
-        case .centered:
-            0
-        case .reveal(let padding):
-            padding
-        }
-        guard let range = resolvedRange(
-            for: pending.target,
-            in: documentView,
-            edgePadding: edgePadding
-        ) else {
-            return
-        }
-
-        controller.pendingInitialScroll = nil
+        controller.pendingScroll = nil
         let currentOffset = scrollView.scrollbarVerticalOffset(
             visibleRect: visibleRect,
             documentView: documentView
         )
-        let targetOffset: CGFloat? = switch pending.mode {
-        case .centered:
-            WorkbenchScrollViewController.centeredVerticalOffset(
-                rowMinY: range.minY,
-                rowMaxY: range.maxY,
-                contentHeight: contentHeight,
-                viewportHeight: viewportHeight
-            )
-        case .reveal:
-            WorkbenchScrollViewController.revealedVerticalOffset(
-                rowMinY: range.minY,
-                rowMaxY: range.maxY,
-                currentOffset: currentOffset,
-                contentHeight: contentHeight,
-                viewportHeight: viewportHeight
-            )
-        }
-        if let targetOffset, abs(targetOffset - currentOffset) > 0.01 {
-            scrollView.setScrollbarVerticalOffset(targetOffset)
-        }
-    }
-
-    func revealTarget(
-        _ target: WorkbenchScrollViewController.PendingInitialScroll.Target,
-        edgePadding: CGFloat = 0
-    ) {
-        guard let scrollView,
-              let documentView = scrollView.documentView
-        else {
-            return
-        }
-        documentView.layoutSubtreeIfNeeded()
-        let visibleRect = scrollView.documentVisibleRect
-        let viewportHeight = visibleRect.height
-        let contentHeight = documentView.frame.height
-        guard contentHeight - viewportHeight > 0.5, viewportHeight > 0 else {
-            return
-        }
-        guard let range = resolvedRange(
-            for: target,
-            in: documentView,
-            edgePadding: edgePadding
-        ) else {
-            return
-        }
-        let currentOffset = scrollView.scrollbarVerticalOffset(
-            visibleRect: visibleRect,
-            documentView: documentView
-        )
-        guard let targetOffset = WorkbenchScrollViewController.revealedVerticalOffset(
+        guard let targetOffset = WorkbenchScrollViewController.verticalOffset(
             rowMinY: range.minY,
             rowMaxY: range.maxY,
+            alignment: pending.alignment,
             currentOffset: currentOffset,
             contentHeight: contentHeight,
             viewportHeight: viewportHeight
@@ -660,24 +540,21 @@ private final class WorkbenchScrollViewBridge: NSObject, ObservableObject {
             return
         }
         scrollView.setScrollbarVerticalOffset(targetOffset)
-        updatePresentation()
     }
 
     private func resolvedRange(
-        for target: WorkbenchScrollViewController.PendingInitialScroll.Target,
-        in documentView: NSView,
-        edgePadding: CGFloat
+        for target: WorkbenchScrollViewController.ScrollTarget,
+        in documentView: NSView
     ) -> (minY: CGFloat, maxY: CGFloat)? {
         switch target {
         case .range(let minY, let maxY):
             return (minY: minY, maxY: maxY)
-        case .row(let position):
+        case .row(let position, let edgePadding):
             guard let anchorView = findMenuRowAnchorView(position: position, in: documentView) else {
                 return nil
             }
-            let rectInDocument = documentView.convert(anchorView.bounds, from: anchorView)
             return WorkbenchScrollViewController.topDownVerticalRange(
-                rectInDocument: rectInDocument,
+                rectInDocument: documentView.convert(anchorView.bounds, from: anchorView),
                 documentBounds: documentView.bounds,
                 isDocumentFlipped: documentView.isFlipped,
                 edgePadding: edgePadding
