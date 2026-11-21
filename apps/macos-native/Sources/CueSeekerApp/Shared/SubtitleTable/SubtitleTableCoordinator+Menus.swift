@@ -120,10 +120,7 @@ extension SubtitleTableView.Coordinator {
         }
         let presentationID = UUID()
         isMenuOpen = true
-        activeRowMenuPresentationID = presentationID
         activeRowMenuRow = row
-        activeRowMenuColumnID = columnID
-        activeRowMenuTarget = target
         activeMenuAnchor = usesActionButtonAnchor
             ? .rowActionButton(row: row, fallbackFrame: buttonFrame)
             : .row(
@@ -150,14 +147,16 @@ extension SubtitleTableView.Coordinator {
     }
 
     func dismissMenu() {
-        let presentationID = clearMenuCoordinatorState()
+        let presentationID = rowMenuController?.presentation?.id
+        clearMenuCoordinatorState()
         if let presentationID {
             rowMenuController?.clear(id: presentationID)
         }
     }
 
     func dismissMenuDeferred() {
-        let presentationID = clearMenuCoordinatorState()
+        let presentationID = rowMenuController?.presentation?.id
+        clearMenuCoordinatorState()
         guard let presentationID else { return }
         Task { @MainActor [weak self] in
             self?.rowMenuController?.clear(id: presentationID)
@@ -165,18 +164,14 @@ extension SubtitleTableView.Coordinator {
     }
 
     func handleMenuDismissedFromHost() {
-        _ = clearMenuCoordinatorState()
+        clearMenuCoordinatorState()
     }
 
-    private func clearMenuCoordinatorState() -> UUID? {
+    private func clearMenuCoordinatorState() {
         let previousRowMenuRow = activeRowMenuRow
         let previousHoveredRow = hoveredRow
-        let previousPresentationID = activeRowMenuPresentationID
         isMenuOpen = false
-        activeRowMenuPresentationID = nil
         activeRowMenuRow = nil
-        activeRowMenuColumnID = nil
-        activeRowMenuTarget = nil
         activeMenuAnchor = nil
         pendingMenuReposition = false
         updateHoveredColumnID(nil)
@@ -187,7 +182,6 @@ extension SubtitleTableView.Coordinator {
         headerView?.refreshHoverFromWindow()
         headerView?.refreshHeaderHosts()
         invalidateRows([previousRowMenuRow, previousHoveredRow])
-        return previousPresentationID
     }
 
     func playRow(_ row: Int) {

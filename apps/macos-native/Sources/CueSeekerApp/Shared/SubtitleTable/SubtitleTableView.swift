@@ -403,10 +403,7 @@ struct SubtitleTableView: NSViewRepresentable {
         var pinnedPageChromeHost: SubtitleTablePageChromeHostingView?
         var isMenuOpen = false
         var activeMenuAnchor: ActiveMenuAnchor?
-        var activeRowMenuPresentationID: UUID?
         var activeRowMenuRow: Int?
-        var activeRowMenuColumnID: String?
-        var activeRowMenuTarget: SubtitleTableRow?
         var pendingMenuReposition = false
         nonisolated(unsafe) var textCopyTask: Task<Void, Never>?
         nonisolated(unsafe) var textDragAutoScrollTimer: Timer?
@@ -1552,16 +1549,6 @@ struct SubtitleTableRowMenuPresentation: Identifiable, Equatable {
 
     var model: SubtitleTableRowActionMenuModel {
         SubtitleTableRowActionMenuModel(style: style, showsCueGroup: showsCueGroup)
-    }
-
-    static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.id == rhs.id
-            && lhs.style == rhs.style
-            && lhs.showsCueGroup == rhs.showsCueGroup
-            && lhs.canOpenFolder == rhs.canOpenFolder
-            && lhs.disabledActions == rhs.disabledActions
-            && lhs.destinations == rhs.destinations
-            && lhs.anchorRevision == rhs.anchorRevision
     }
 }
 

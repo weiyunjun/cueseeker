@@ -379,61 +379,36 @@ struct PlaybackVideoStage: View {
 
     private func stageSubmenuConfiguration(
         for stageMenu: StageMenuItem
-    ) -> WorkbenchPopoverSubmenuConfiguration<PlaybackMoreSubmenu> {
-        switch stageMenu {
-        case .speed:
-            return WorkbenchPopoverSubmenuConfiguration(
-                selectablePositions: { _ in [] },
-                submenuTriggerForPosition: { _ in nil },
-                onActivateParent: { position in
-                    let presets = PlaybackViewModel.speedPresets
-                    guard presets.indices.contains(position) else { return }
-                    playback.playbackViewModel?.setSpeed(presets[position])
-                    playback.closeSpeedMenu()
-                },
-                onActivateSubmenu: { _, _ in }
-            )
-
-        case .subtitle(let menu, _):
-            return WorkbenchPopoverSubmenuConfiguration(
-                selectablePositions: { _ in [] },
-                submenuTriggerForPosition: { _ in nil },
-                onActivateParent: { position in
-                    guard menu.selectablePositions.contains(position) else { return }
-                    appState.selectPlaybackSubtitleMenuItem(position)
-                    playback.closeSubtitleMenu()
-                },
-                onActivateSubmenu: { _, _ in }
-            )
-
-        case .more(let menu, _):
-            let suppresses = suppressesStageMenuInteraction
-            return WorkbenchPopoverSubmenuConfiguration(
-                selectablePositions: { _ in Array(menu.audioTracks.names.indices) },
-                allPositions: { _ in
-                    let count = menu.audioTracks.names.count
-                    return count == 0 ? [0] : Array(0..<count)
-                },
-                initiallySuppressed: true,
-                submenuTriggerForPosition: { position in
-                    PlaybackMoreSubmenu(rawValue: position)
-                },
-                onActivateSubmenu: { _, index in
-                    appState.selectPlaybackAudioTrack(index)
-                    playback.closeMoreMenu()
-                },
-                resolveSubmenuLayout: { parentMenuFrame, triggerFrame, visibleRect, _, submenuHighlight in
-                    PlaybackChromeAudioTrackSubmenu.resolveLayout(
-                        menu: menu,
-                        parentMenuFrame: parentMenuFrame,
-                        triggerFrame: triggerFrame,
-                        visibleRect: visibleRect,
-                        suppressesInteraction: suppresses,
-                        highlight: submenuHighlight
-                    )
-                }
-            )
+    ) -> WorkbenchPopoverSubmenuConfiguration<PlaybackMoreSubmenu>? {
+        guard case .more(let menu, _) = stageMenu else {
+            return nil
         }
+        let suppresses = suppressesStageMenuInteraction
+        return WorkbenchPopoverSubmenuConfiguration(
+            selectablePositions: { _ in Array(menu.audioTracks.names.indices) },
+            allPositions: { _ in
+                let count = menu.audioTracks.names.count
+                return count == 0 ? [0] : Array(0..<count)
+            },
+            initiallySuppressed: true,
+            submenuTriggerForPosition: { position in
+                PlaybackMoreSubmenu(rawValue: position)
+            },
+            onActivateSubmenu: { _, index in
+                appState.selectPlaybackAudioTrack(index)
+                playback.closeMoreMenu()
+            },
+            resolveSubmenuLayout: { parentMenuFrame, triggerFrame, visibleRect, _, submenuHighlight in
+                PlaybackChromeAudioTrackSubmenu.resolveLayout(
+                    menu: menu,
+                    parentMenuFrame: parentMenuFrame,
+                    triggerFrame: triggerFrame,
+                    visibleRect: visibleRect,
+                    suppressesInteraction: suppresses,
+                    highlight: submenuHighlight
+                )
+            }
+        )
     }
 
     @ViewBuilder

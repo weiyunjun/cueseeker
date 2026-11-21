@@ -277,17 +277,13 @@ struct PlaybackCueFooterHeightKey: PreferenceKey {
 /// The open `Save to Excerpt` menu: the footer it hangs off, the cue it saves,
 /// and the lists it offers. The lists are read once, when the menu opens;
 /// creating one closes the menu, so the snapshot cannot go stale while it is up.
-struct PlaybackExcerptDestinationMenu: Equatable {
+struct PlaybackExcerptDestinationMenu: Identifiable, Equatable {
     let surface: PlaybackCueFooterSurface
     let cueID: Int64
     let destinations: [SubtitleTableRowActionDestination]
-}
-
-private struct PlaybackExcerptDestinationPopoverItem: Identifiable, Equatable {
-    let menu: PlaybackExcerptDestinationMenu
 
     var id: PlaybackCueFooterSurface {
-        menu.surface
+        surface
     }
 }
 
@@ -407,14 +403,14 @@ private struct PlaybackExcerptDestinationPopoverModifier: ViewModifier {
     @EnvironmentObject private var playback: PlaybackStore
 
     func body(content: Content) -> some View {
-        let menuBinding = Binding<PlaybackExcerptDestinationPopoverItem?>(
+        let menuBinding = Binding<PlaybackExcerptDestinationMenu?>(
             get: {
                 guard let menu = playback.excerptDestinationMenu,
                       menu.surface == surface
                 else {
                     return nil
                 }
-                return PlaybackExcerptDestinationPopoverItem(menu: menu)
+                return menu
             },
             set: { next in
                 if next == nil, playback.excerptDestinationMenu?.surface == surface {
@@ -426,9 +422,8 @@ private struct PlaybackExcerptDestinationPopoverModifier: ViewModifier {
             item: menuBinding,
             owner: surface.interfaceLayer,
             menuGate: playback.interfaceLayers.menuGate,
-            configuration: { item in
-                let menu = item.menu
-                return WorkbenchPopoverConfiguration(
+            configuration: { menu in
+                WorkbenchPopoverConfiguration(
                     anchor: .handle(playback.excerptDestinationAnchor(for: surface)),
                     kind: .excerptDestinationMenu,
                     gap: WorkbenchControlMetrics.redesignSpacing1,
@@ -448,8 +443,7 @@ private struct PlaybackExcerptDestinationPopoverModifier: ViewModifier {
                     }
                 )
             },
-            content: { item, layout, highlight, dismiss in
-                let menu = item.menu
+            content: { menu, layout, highlight, dismiss in
                 ExcerptDestinationMenu(
                     destinations: menu.destinations,
                     highlight: highlight,

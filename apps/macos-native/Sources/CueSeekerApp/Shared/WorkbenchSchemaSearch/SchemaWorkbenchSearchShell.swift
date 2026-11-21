@@ -413,12 +413,11 @@ struct SchemaWorkbenchSearchShell<TableContent: View>: View {
                         )
                     },
                     submenuContent: { presentation, openParent, layout, _, submenuHighlight, dismiss in
-                        RowActionDestinationSubmenu(
+                        ExcerptDestinationMenu(
                             destinations: presentation.destinations,
-                            submenuState: tableMenuController.submenuState,
                             highlight: submenuHighlight,
                             maximumHeight: layout.maximumHeight,
-                            onDestinationAction: { destination in
+                            onSelect: { destination in
                                 dismiss()
                                 tableMenuController.coordinator?.performRowMenuDestinationAction(
                                     openParent,

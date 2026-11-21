@@ -5,7 +5,6 @@ import SwiftUI
 /// any menu whose items open submenus. `Parent` names the triggers.
 @MainActor
 final class MenuSubmenuState<Parent: Hashable>: ObservableObject {
-    @Published private(set) var highlightedParent: Parent?
     @Published private(set) var openParent: Parent?
     var onOpenParentChange: ((Parent?) -> Void)?
     weak var parentHighlight: MenuHighlightModel?
@@ -81,7 +80,6 @@ final class MenuSubmenuState<Parent: Hashable>: ObservableObject {
             parentHighlight?.setPinnedPosition(nil)
             updateOpenParent(nil)
         }
-        highlightedParent = action
         if let parentHighlight {
             let position = parentHighlight.activeTriggerPosition ?? parentHighlight.highlightedPosition
             parentHighlight.clearAccessibility()
@@ -126,9 +124,8 @@ final class MenuSubmenuState<Parent: Hashable>: ObservableObject {
             return
         }
         parentItemFrames = frames
-        if let openParent {
+        if openParent != nil {
             objectWillChange.send()
-            onOpenParentChange?(openParent)
         }
     }
 
@@ -309,7 +306,6 @@ final class MenuSubmenuState<Parent: Hashable>: ObservableObject {
     func reset() {
         cancelPendingCrossingSettle()
         hoveredItem = nil
-        highlightedParent = nil
         parentHighlight?.setPinnedPosition(nil)
         updateOpenParent(nil)
         clearSafeArea()
@@ -323,19 +319,14 @@ final class MenuSubmenuState<Parent: Hashable>: ObservableObject {
         item.highlight?.noteHover(isHovered, at: item.position)
         guard let trigger = item.trigger else {
             if isHovered {
-                highlightedParent = nil
                 parentHighlight?.setPinnedPosition(nil)
                 updateOpenParent(nil)
             }
             return
         }
         guard isHovered else {
-            if openParent != trigger, highlightedParent == trigger {
-                highlightedParent = nil
-            }
             return
         }
-        highlightedParent = trigger
         if openParent != trigger {
             parentHighlight?.setPinnedPosition(nil)
             updateOpenParent(nil)

@@ -92,41 +92,6 @@ struct RowActionMenu: View {
     }
 }
 
-struct RowActionDestinationSubmenu: View {
-    let destinations: [SubtitleTableRowActionDestination]
-    @ObservedObject var submenuState: MenuSubmenuState<SubtitleTableRowAction>
-    @ObservedObject var highlight: MenuHighlightModel
-    var maximumHeight: CGFloat = MenuMetrics.maximumHeight
-    var onDestinationAction: (SubtitleTableRowActionDestination) -> Void
-    var onCreateList: () -> Void
-
-    var body: some View {
-        ExcerptDestinationMenu(
-            destinations: destinations,
-            highlight: highlight,
-            maximumHeight: maximumHeight,
-            onSelect: onDestinationAction,
-            onCreateList: onCreateList
-        )
-    }
-}
-
-enum CueStateTipGeometry {
-    static let gap: CGFloat = TooltipGeometry.gap
-
-    static func frame(
-        anchor: CGRect,
-        size: CGSize,
-        visibleRect: CGRect
-    ) -> CGRect {
-        TooltipGeometry.frame(
-            anchor: anchor,
-            size: size,
-            visibleRect: visibleRect
-        )
-    }
-}
-
 enum WorkbenchCheckboxDrawing {
     @MainActor
     static func draw(

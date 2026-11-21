@@ -76,25 +76,7 @@ struct PlaybackSubtitleFocusReelRepresentable: View {
     var body: some View {
         let _ = localizationObserver.revision
         PlaybackSubtitleFocusReelNSView(
-            source: source,
-            selectedOrdinal: selectedOrdinal,
-            keyboardNavigationRequest: keyboardNavigationRequest,
-            reducesMotion: reducesMotion,
-            isInteractionEnabled: isInteractionEnabled,
-            cancelsWheelMotion: cancelsWheelMotion,
-            collageSelectedCueIDs: collageSelectedCueIDs,
-            collageCanSelectAnotherCue: collageCanSelectAnotherCue,
-            onCommitSelection: onCommitSelection,
-            onToggleCollageCueSelection: onToggleCollageCueSelection,
-            onCopySelectedText: onCopySelectedText,
-            onSearchSelectedText: onSearchSelectedText,
-            allowsNativeWheelInput: allowsNativeWheelInput,
-            allowsNativeScrollbarInput: allowsNativeScrollbarInput,
-            onScrollbarDraggingChanged: onScrollbarDraggingChanged,
-            onMotionChanged: onMotionChanged,
-            interfaceLayers: interfaceLayers,
-            menuOwner: menuOwner,
-            isCoveredByHigherLayer: isCoveredByHigherLayer,
+            parent: self,
             selectedTextMenuController: selectedTextMenuController
         )
         .workbenchPopover(
@@ -128,25 +110,25 @@ struct PlaybackSubtitleFocusReelRepresentable: View {
                 )
             },
             content: { presentation, _, highlight, dismiss in
-                PlaybackSelectedTextMenu(
-                    highlight: highlight,
+                let container = selectedTextMenuController.container
+                WorkbenchCardMenuPopover(
                     items: [
-                        PlaybackSelectedTextMenu.Item(
+                        WorkbenchCardMenuItem(
                             title: L("playback.copy_selected_text"),
                             icon: .copy
-                        ),
-                        PlaybackSelectedTextMenu.Item(
+                        ) {
+                            container?.activateSelectedTextAction(at: 0, presentation: presentation)
+                        },
+                        WorkbenchCardMenuItem(
                             title: L("playback.search_selected_text"),
                             icon: .magnifyingGlass
-                        ),
+                        ) {
+                            container?.activateSelectedTextAction(at: 1, presentation: presentation)
+                        },
                     ],
-                    onActivate: { position in
-                        dismiss()
-                        selectedTextMenuController.container?.activateSelectedTextAction(
-                            at: position,
-                            presentation: presentation
-                        )
-                    }
+                    highlight: highlight,
+                    minWidth: 0,
+                    onDismiss: dismiss
                 )
             }
         )
@@ -210,25 +192,7 @@ private struct PlaybackSubtitleFocusReelNSView: NSViewRepresentable {
         }
     }
 
-    let source: PlaybackSubtitleFocusReelRepresentable.Source
-    let selectedOrdinal: Int?
-    let keyboardNavigationRequest: PlaybackSubtitleFocusKeyboardNavigationRequest?
-    let reducesMotion: Bool
-    let isInteractionEnabled: Bool
-    let cancelsWheelMotion: Bool
-    var collageSelectedCueIDs: Set<Int64>? = nil
-    var collageCanSelectAnotherCue = true
-    let onCommitSelection: (PlaybackVirtualReelSelectionCommit) -> Bool
-    var onToggleCollageCueSelection: (Int) -> Void = { _ in }
-    let onCopySelectedText: (String) -> Void
-    let onSearchSelectedText: (String) -> Void
-    let allowsNativeWheelInput: () -> Bool
-    let allowsNativeScrollbarInput: () -> Bool
-    var onScrollbarDraggingChanged: (Bool) -> Void = { _ in }
-    var onMotionChanged: (Bool) -> Void = { _ in }
-    var interfaceLayers: InterfaceLayerRegistry?
-    var menuOwner: InterfaceLayer = .playbackOverlay
-    var isCoveredByHigherLayer = false
+    let parent: PlaybackSubtitleFocusReelRepresentable
     let selectedTextMenuController: PlaybackSelectedTextMenuHostController
 
     func makeCoordinator() -> Coordinator {
@@ -259,28 +223,28 @@ private struct PlaybackSubtitleFocusReelNSView: NSViewRepresentable {
         _ view: PlaybackSubtitleFocusReelContainerView,
         coordinator: Coordinator
     ) {
-        let adapter = coordinator.resolvedAdapter(for: source)
+        let adapter = coordinator.resolvedAdapter(for: parent.source)
         view.selectedTextMenuController = selectedTextMenuController
-        view.onCommitSelection = onCommitSelection
-        view.onToggleCollageCueSelection = onToggleCollageCueSelection
-        view.onCopySelectedText = onCopySelectedText
-        view.onSearchSelectedText = onSearchSelectedText
-        view.allowsNativeWheelInput = allowsNativeWheelInput
-        view.allowsNativeScrollbarInput = allowsNativeScrollbarInput
-        view.onScrollbarDraggingChanged = onScrollbarDraggingChanged
-        view.onMotionChanged = onMotionChanged
-        view.interfaceLayers = interfaceLayers
-        view.menuOwner = menuOwner
-        view.isCoveredByHigherLayer = isCoveredByHigherLayer
+        view.onCommitSelection = parent.onCommitSelection
+        view.onToggleCollageCueSelection = parent.onToggleCollageCueSelection
+        view.onCopySelectedText = parent.onCopySelectedText
+        view.onSearchSelectedText = parent.onSearchSelectedText
+        view.allowsNativeWheelInput = parent.allowsNativeWheelInput
+        view.allowsNativeScrollbarInput = parent.allowsNativeScrollbarInput
+        view.onScrollbarDraggingChanged = parent.onScrollbarDraggingChanged
+        view.onMotionChanged = parent.onMotionChanged
+        view.interfaceLayers = parent.interfaceLayers
+        view.menuOwner = parent.menuOwner
+        view.isCoveredByHigherLayer = parent.isCoveredByHigherLayer
         view.update(
             contentAdapter: adapter,
-            selectedOrdinal: selectedOrdinal,
-            keyboardNavigationRequest: keyboardNavigationRequest,
-            reducesMotion: reducesMotion,
-            isInteractionEnabled: isInteractionEnabled,
-            cancelsWheelMotion: cancelsWheelMotion,
-            collageSelectedCueIDs: collageSelectedCueIDs,
-            collageCanSelectAnotherCue: collageCanSelectAnotherCue
+            selectedOrdinal: parent.selectedOrdinal,
+            keyboardNavigationRequest: parent.keyboardNavigationRequest,
+            reducesMotion: parent.reducesMotion,
+            isInteractionEnabled: parent.isInteractionEnabled,
+            cancelsWheelMotion: parent.cancelsWheelMotion,
+            collageSelectedCueIDs: parent.collageSelectedCueIDs,
+            collageCanSelectAnotherCue: parent.collageCanSelectAnotherCue
         )
     }
 }
@@ -357,9 +321,8 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
     private let documentView = PlaybackSubtitleFocusReelDocumentView()
     private let scrollbarView = PlaybackSubtitleFocusNativeScrollbarView()
     weak var selectedTextMenuController: PlaybackSelectedTextMenuHostController?
-    private var activeSelectedTextMenuID: UUID?
     private var isUpdatingFromRepresentable = false
-    private var isSelectedTextMenuOpen: Bool { activeSelectedTextMenuID != nil }
+    private var isSelectedTextMenuOpen: Bool { selectedTextMenuController?.presentation != nil }
     private var mountedContentAdapter:
         (any PlaybackVirtualReelContentAdapter)?
     private var contentSnapshot: PlaybackVirtualReelSnapshot?
@@ -856,12 +819,10 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
         // for as long as the menu is up.
         scrollbarView.isInteractionFrozen = true
 
-        let id = UUID()
-        activeSelectedTextMenuID = id
         selectedTextMenuController.syncOpen(
             container: self,
             presentation: PlaybackSelectedTextMenuPresentation(
-                id: id,
+                id: UUID(),
                 text: text,
                 ordinal: ordinal,
                 pointInCue: pointInCue
@@ -919,27 +880,28 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
 
     /// Closes the menu and takes the selection it hangs off with it.
     private func dismissSelectedTextActions(deferred: Bool = false) {
-        let previousID = clearSelectedTextMenuState()
-        guard let previousID else { return }
         if deferred {
-            Task { @MainActor [weak self] in
-                self?.selectedTextMenuController?.clear(id: previousID)
+            let previousID = selectedTextMenuController?.presentation?.id
+            scrollbarView.isInteractionFrozen = false
+            documentView.discardTextSelection()
+            if let previousID {
+                Task { @MainActor [weak self] in
+                    self?.selectedTextMenuController?.clear(id: previousID)
+                }
             }
         } else {
-            selectedTextMenuController?.clear(id: previousID)
+            clearSelectedTextMenuState()
         }
     }
 
     func handleSelectedTextMenuDismissedFromHost() {
-        _ = clearSelectedTextMenuState()
+        clearSelectedTextMenuState()
     }
 
-    private func clearSelectedTextMenuState() -> UUID? {
-        let previousID = activeSelectedTextMenuID
-        activeSelectedTextMenuID = nil
+    private func clearSelectedTextMenuState() {
         scrollbarView.isInteractionFrozen = false
         documentView.discardTextSelection()
-        return previousID
+        selectedTextMenuController?.presentation = nil
     }
 
     func activateSelectedTextAction(

@@ -175,17 +175,18 @@ struct PlaybackWrappedMenuPanelLayout {
 
     @MainActor
     static func measure<Items: View>(
-        room: CGFloat,
+        room: (CGFloat) -> CGFloat,
         boundsHeight: CGFloat,
         @ViewBuilder items: (CGFloat?) -> Items,
         place: (CGSize) -> CGRect
     ) -> PlaybackWrappedMenuPanelLayout {
-        resolve(
-            naturalItemWidth: NSHostingView(rootView: items(nil)).fittingSize.width,
+        let naturalItemWidth = NSHostingView(rootView: items(nil)).fittingSize.width
+        return resolve(
+            naturalItemWidth: naturalItemWidth,
             itemStackHeight: { width in
                 NSHostingView(rootView: items(width)).fittingSize.height
             },
-            room: room,
+            room: room(naturalItemWidth),
             boundsHeight: boundsHeight,
             place: place
         )
@@ -257,32 +258,28 @@ struct PlaybackChromeAudioTrackSubmenu: View {
         highlight: MenuHighlightModel
     ) -> (frame: CGRect, layout: WorkbenchPopoverLayout) {
         let padding = MenuMetrics.padding * 2
-        let itemsView: (CGFloat?) -> PlaybackChromeAudioTrackItems = { width in
-            PlaybackChromeAudioTrackItems(
-                menu: menu,
-                itemWidth: width,
-                suppressesInteraction: suppressesInteraction,
-                highlight: highlight,
-                onSelect: { _ in }
-            )
-        }
-        let naturalItemWidth = NSHostingView(rootView: itemsView(nil)).fittingSize.width
-        let wanted = min(
-            naturalItemWidth + padding,
-            PlaybackChromeMetrics.audioTrackMenuMaxWidth
-        )
-        let roomRight = visibleRect.maxX - parentMenuFrame.maxX
-        let roomLeft = parentMenuFrame.minX - visibleRect.minX
-        let room = wanted <= roomRight ? roomRight
-            : wanted <= roomLeft ? roomLeft
-            : max(roomRight, roomLeft)
-        let resolved = PlaybackWrappedMenuPanelLayout.resolve(
-            naturalItemWidth: naturalItemWidth,
-            itemStackHeight: { width in
-                NSHostingView(rootView: itemsView(width)).fittingSize.height
+        let resolved = PlaybackWrappedMenuPanelLayout.measure(
+            room: { naturalItemWidth in
+                let wanted = min(
+                    naturalItemWidth + padding,
+                    PlaybackChromeMetrics.audioTrackMenuMaxWidth
+                )
+                let roomRight = visibleRect.maxX - parentMenuFrame.maxX
+                let roomLeft = parentMenuFrame.minX - visibleRect.minX
+                return wanted <= roomRight ? roomRight
+                    : wanted <= roomLeft ? roomLeft
+                    : max(roomRight, roomLeft)
             },
-            room: room,
             boundsHeight: visibleRect.height,
+            items: { width in
+                PlaybackChromeAudioTrackItems(
+                    menu: menu,
+                    itemWidth: width,
+                    suppressesInteraction: suppressesInteraction,
+                    highlight: highlight,
+                    onSelect: { _ in }
+                )
+            },
             place: { size in
                 MenuSubmenuGeometry.frame(
                     parentMenuFrame: parentMenuFrame,
@@ -385,7 +382,7 @@ struct PlaybackChromeSubtitleMenuPanel: View {
         highlight: MenuHighlightModel
     ) -> (size: CGSize, layout: WorkbenchPopoverLayout) {
         let resolved = PlaybackWrappedMenuPanelLayout.measure(
-            room: roomWidth,
+            room: { _ in roomWidth },
             boundsHeight: boundsHeight,
             items: { width in
                 PlaybackChromeSubtitleItems(
