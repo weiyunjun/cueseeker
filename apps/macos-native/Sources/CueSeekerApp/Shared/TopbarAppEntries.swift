@@ -117,7 +117,6 @@ struct CommandPanelEntryButton: View {
         )
         .accessibilityLabel(L("settings.shortcuts.action.openCommandPanel"))
         .accessibilityIdentifier("topbar-command-panel-button")
-        .cueSeekerInteractiveControl()
     }
 }
 
@@ -159,6 +158,5 @@ struct SettingsEntryButton: View {
         )
         .accessibilityLabel(L("topbar.settings"))
         .accessibilityIdentifier("topbar-settings-button")
-        .cueSeekerInteractiveControl()
     }
 }

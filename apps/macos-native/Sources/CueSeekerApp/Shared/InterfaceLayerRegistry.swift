@@ -181,7 +181,7 @@ final class InterfaceLayerRegistry: ObservableObject {
     /// redraw could read a stale state. So the focus is given up on the next
     /// turn, and only while the page still holds it: a dialog that focused its
     /// own field on appearing keeps it.
-    private func dialogInputLayer(for responder: NSResponder) -> InterfaceLayer? {
+    static func editableInputLayer(for responder: NSResponder) -> InterfaceLayer? {
         if let field = responder as? any WorkbenchManagedSingleLineTextField {
             return field.interfaceLayer
         }
@@ -195,12 +195,12 @@ final class InterfaceLayerRegistry: ObservableObject {
     }
 
     private func givePageFocusUp() {
-        guard let window = CueSeekerWindow.activeKeyWindow,
+        guard let window,
               let pageFocus = Self.focusOwner(in: window)
         else {
             return
         }
-        if let layer = dialogInputLayer(for: pageFocus),
+        if let layer = Self.editableInputLayer(for: pageFocus),
            layer.isDialog,
            !isCovered(layer) {
             return
@@ -209,7 +209,7 @@ final class InterfaceLayerRegistry: ObservableObject {
             guard Self.focusOwner(in: window) === pageFocus else {
                 return
             }
-            if let layer = self.dialogInputLayer(for: pageFocus),
+            if let layer = Self.editableInputLayer(for: pageFocus),
                layer.isDialog,
                !self.isCovered(layer) {
                 return

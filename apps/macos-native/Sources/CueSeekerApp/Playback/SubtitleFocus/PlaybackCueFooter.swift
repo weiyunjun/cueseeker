@@ -121,7 +121,6 @@ struct PlaybackCueFooterAction: Identifiable {
     /// rather than finishing on its own. The button then takes its Open
     /// appearance while the menu is up.
     var opensExcerptDestinationMenu = false
-    var preservesEditableFocus = false
     let perform: () -> Void
 
     static let cueActionIDs: [PlaybackCueFooterActionID] = [
@@ -179,14 +178,12 @@ struct PlaybackCueFooterAction: Identifiable {
     static func primary(
         id: PlaybackCueFooterActionID,
         title: String,
-        preservesEditableFocus: Bool = false,
         perform: @escaping () -> Void
     ) -> Self {
         Self(
             id: id,
             title: title,
             keys: .returnKey,
-            preservesEditableFocus: preservesEditableFocus,
             perform: perform
         )
     }
@@ -619,7 +616,6 @@ private struct PlaybackCueFooterActionButton: View {
             }
         }
         .accessibilityIdentifier("playback-cue-footer-action-\(action.id.rawValue)")
-        .preservesEditableTextInputFocus(isActive: action.preservesEditableFocus)
     }
 }
 

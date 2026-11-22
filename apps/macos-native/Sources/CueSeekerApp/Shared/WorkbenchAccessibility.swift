@@ -1105,14 +1105,6 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
     private func resignCommandPanelSearchFieldIfNeeded() {
         if let field = activeCommandPanelSearchTextField, field.isCurrentlyFocused {
             _ = field.window?.makeFirstResponder(nil)
-        } else {
-            let activeWindow = NSApplication.shared.keyWindow
-                ?? NSApplication.shared.windows.first { $0 is CueSeekerMainWindow }
-            if let textView = activeWindow?.firstResponder as? NSTextView,
-               textView.isEditable
-            {
-                _ = activeWindow?.makeFirstResponder(nil)
-            }
         }
     }
 

@@ -50,7 +50,6 @@ struct TaskEntryButton: View {
         )
         .accessibilityLabel(L("task.entry"))
         .accessibilityIdentifier("task-entry-button")
-        .cueSeekerInteractiveControl()
     }
 }
 

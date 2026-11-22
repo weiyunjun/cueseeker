@@ -155,7 +155,6 @@ struct WorkbenchSearchField: View {
                     isActive: isEnabled,
                     label: L("tooltip.input.search.clear")
                 )
-                .preservesEditableTextInputFocus(isActive: isEnabled)
             }
         }
         .padding(.horizontal, WorkbenchControlMetrics.redesignControlPaddingX)
@@ -626,6 +625,7 @@ struct WorkbenchIconButton: View {
                     }
                     onPressChange?(false)
                 }
+                .cueSeekerInteractiveControl()
             } else {
                 label
             }

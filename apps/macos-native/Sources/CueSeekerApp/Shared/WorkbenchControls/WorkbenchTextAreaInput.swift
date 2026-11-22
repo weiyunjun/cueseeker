@@ -118,12 +118,6 @@ struct WorkbenchTextAreaInput: NSViewRepresentable {
 
 @MainActor
 final class WorkbenchTextAreaContainerView: NSView {
-    private struct AppearanceSignature: Equatable {
-        let placeholder: String
-        let isEnabled: Bool
-        let appearanceName: NSAppearance.Name
-    }
-
     static let contentInset = NSSize(
         width: WorkbenchControlMetrics.redesignFieldPaddingX,
         height: 10
@@ -139,7 +133,6 @@ final class WorkbenchTextAreaContainerView: NSView {
     private let scrollView = NSScrollView()
     private let scrollbarView = WorkbenchTextAreaScrollbarView()
     private var isUpdatingDocumentSize = false
-    private var appliedAppearanceSignature: AppearanceSignature?
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -169,7 +162,6 @@ final class WorkbenchTextAreaContainerView: NSView {
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
-        appliedAppearanceSignature = nil
         applyColors(isEnabled: textView.isEditable)
     }
 
@@ -181,19 +173,14 @@ final class WorkbenchTextAreaContainerView: NSView {
         if self.interfaceLayer != interfaceLayer {
             self.interfaceLayer = interfaceLayer
         }
-        let signature = AppearanceSignature(
-            placeholder: placeholder,
-            isEnabled: isEnabled,
-            appearanceName: effectiveAppearance.name
-        )
-        guard appliedAppearanceSignature != signature else {
-            return
+        if textView.placeholder != placeholder {
+            textView.placeholder = placeholder
         }
-        appliedAppearanceSignature = signature
-        textView.placeholder = placeholder
-        if textView.isEditable != isEnabled { textView.isEditable = isEnabled }
-        if textView.isSelectable != isEnabled { textView.isSelectable = isEnabled }
-        applyColors(isEnabled: isEnabled)
+        if textView.isEditable != isEnabled || textView.isSelectable != isEnabled {
+            textView.isEditable = isEnabled
+            textView.isSelectable = isEnabled
+            applyColors(isEnabled: isEnabled)
+        }
     }
 
     func shouldApplyExternalText(_ text: String) -> Bool {
@@ -299,6 +286,7 @@ final class WorkbenchTextAreaContainerView: NSView {
 
         scrollbarView.scrollView = scrollView
         addSubview(scrollbarView)
+        applyColors(isEnabled: true)
 
         NotificationCenter.default.addObserver(
             self,

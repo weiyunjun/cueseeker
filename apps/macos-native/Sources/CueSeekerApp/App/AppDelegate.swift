@@ -273,8 +273,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         )
         window.onMouseDownClearAccessibility = { [appState] in
             MainActor.assumeIsolated {
+                let shouldRestoreCommandPanelRootFocus = appState.playback.commandPanelPresentation?.page == .root
+                    && appState.workbenchAccessibility.isPlaybackActive
+                    && !appState.interfaceLayers.hasOpenDialog
+                    && !appState.interfaceLayers.hasUncoveredOpenMenu
+                    && appState.workbenchAccessibility.activeCommandPanelSearchTextField?.isCurrentlyFocused == false
                 _ = appState.workbenchAccessibility.clearMainFocus(keepTextInputFocus: true)
                 MenuHighlightModel.broadcastMouseDown()
+                if shouldRestoreCommandPanelRootFocus {
+                    DispatchQueue.main.async { [appState] in
+                        MainActor.assumeIsolated {
+                            guard appState.playback.commandPanelPresentation?.page == .root,
+                                  !appState.interfaceLayers.hasOpenDialog,
+                                  !appState.interfaceLayers.hasUncoveredOpenMenu,
+                                  !appState.workbenchAccessibility.isPlaybackActive,
+                                  let field = appState.workbenchAccessibility.activeCommandPanelSearchTextField,
+                                  field.window?.isKeyWindow == true,
+                                  !field.isCurrentlyFocused
+                            else {
+                                return
+                            }
+                            field.focusFromAccessibility()
+                        }
+                    }
+                }
             }
         }
         window.onPointerDragged = { [appState] in
@@ -286,6 +308,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         window.isFocusLocked = { [appState] in
             MainActor.assumeIsolated {
                 appState.interfaceLayers.hasUncoveredOpenMenu
+            }
+        }
+        window.isCommandPanelRootSearchFocused = { [appState] in
+            MainActor.assumeIsolated {
+                appState.playback.commandPanelPresentation?.page == .root
+                    && !appState.interfaceLayers.hasOpenDialog
+                    && !appState.interfaceLayers.hasUncoveredOpenMenu
+                    && appState.workbenchAccessibility.activeCommandPanelSearchTextField?.isCurrentlyFocused == true
             }
         }
         window.interfaceLayers = appState.interfaceLayers
