@@ -55,7 +55,19 @@ enum AccessibilityKeyDownTooltipDecision {
 /// managing unified keyboard/key-equivalent/IME routing, text input focus
 /// cancellation on outside clicks, and accessibility focus clearing on mouse down.
 class CueSeekerWindow: NSWindow {
-    private(set) var hasUserFocusedTextInput = false
+    private struct FocusedTextInputSnapshot {
+        weak var targetView: NSView?
+        var selectedRange: NSRange
+        var scrollOrigin: CGPoint?
+    }
+
+    private var savedFocusSnapshot: FocusedTextInputSnapshot?
+    @MainActor var hasPendingEditableFocusSnapshot: Bool { savedFocusSnapshot != nil }
+    private weak var preservedVisualFocusTarget: WorkbenchNativeSecureTextField?
+    private var isTransitioningResignKey = false
+    private var isTransitioningBecomeKey = false
+    private var isRestoringFocusSnapshot = false
+    private var isAppDeactivating = false
     /// True synchronously while `super.sendEvent` dispatches a keyDown that began with active marked text.
     private(set) var isDispatchingMarkedTextKeyDown = false
     /// Set by the App once the interface layer registry exists.
@@ -71,6 +83,51 @@ class CueSeekerWindow: NSWindow {
     var onPerformKeyEquivalent: ((NSEvent) -> Bool)?
     /// Notifies listeners (e.g. Player UI idle-hide) of pointer drag movement across window dispatch and nested tracking loops.
     var onPointerDragged: (() -> Void)?
+
+    override init(
+        contentRect: NSRect,
+        styleMask style: NSWindow.StyleMask,
+        backing backingStoreType: NSWindow.BackingStoreType,
+        defer flag: Bool
+    ) {
+        super.init(
+            contentRect: contentRect,
+            styleMask: style,
+            backing: backingStoreType,
+            defer: flag
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleApplicationWillResignActive(_:)),
+            name: NSApplication.willResignActiveNotification,
+            object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleApplicationDidResignActive(_:)),
+            name: NSApplication.didResignActiveNotification,
+            object: nil
+        )
+    }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+    }
+
+    @objc private func handleApplicationWillResignActive(_ notification: Notification) {
+        MainActor.assumeIsolated {
+            isAppDeactivating = true
+            if isKeyWindow {
+                captureFocusSnapshotIfNeeded()
+            }
+        }
+    }
+
+    @objc private func handleApplicationDidResignActive(_ notification: Notification) {
+        MainActor.assumeIsolated {
+            isAppDeactivating = false
+        }
+    }
 
     static var activeKeyWindow: NSWindow? {
         NSApp?.keyWindow ?? NSApp?.mainWindow
@@ -89,19 +146,16 @@ class CueSeekerWindow: NSWindow {
         return textView.hasMarkedText()
     }
 
-    var shouldPreserveCurrentFocusOnBecomeKey: Bool {
-        guard hasFocusedTextInput else {
+    @MainActor
+    func preservesVisualFocus(for field: any WorkbenchManagedSingleLineTextField) -> Bool {
+        guard !isKeyWindow || isTransitioningResignKey || isAppDeactivating else {
             return false
         }
-        if hasUserFocusedTextInput {
-            return true
+        guard let secureField = field as? WorkbenchNativeSecureTextField else {
+            return false
         }
-        if let field = activeFocusedTextField as? WorkbenchNativeSingleLineTextField {
-            return MainActor.assumeIsolated {
-                field.preservesFocusOnWindowBecomeKey
-            }
-        }
-        return false
+        return preservedVisualFocusTarget === secureField
+            || savedFocusSnapshot?.targetView === secureField
     }
 
     func refreshFocusedTextInputInsertionPoint() {
@@ -112,16 +166,59 @@ class CueSeekerWindow: NSWindow {
         activeEditor.needsDisplay = true
     }
 
+    override func resignKey() {
+        isTransitioningResignKey = true
+        MainActor.assumeIsolated { captureFocusSnapshotIfNeeded() }
+        super.resignKey()
+        isTransitioningResignKey = false
+    }
+
     override func becomeKey() {
         _ = MainActor.assumeIsolated { PointerHoverScrollState.shared }
+        isTransitioningBecomeKey = true
+        let staleSecureTarget = preservedVisualFocusTarget
+        let snapshot = MainActor.assumeIsolated { resolvedValidFocusSnapshotForBecomeKey() }
+        savedFocusSnapshot = nil
+        preservedVisualFocusTarget = nil
         super.becomeKey()
+        isTransitioningBecomeKey = false
+
+        MainActor.assumeIsolated {
+            if let snapshot {
+                if let staleSecureTarget, staleSecureTarget !== snapshot.targetView {
+                    staleSecureTarget.didEndEditingCleanup()
+                    staleSecureTarget.onFocusChange?(false)
+                }
+                restoreFocusedTextInput(from: snapshot)
+            } else {
+                if let staleSecureTarget {
+                    staleSecureTarget.didEndEditingCleanup()
+                    staleSecureTarget.onFocusChange?(false)
+                }
+                if hasFocusedTextInput {
+                    _ = makeFirstResponder(nil)
+                }
+            }
+        }
         refreshFocusedTextInputInsertionPoint()
     }
 
     override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
+        if isTransitioningBecomeKey && !isRestoringFocusSnapshot {
+            // Suppress AppKit's speculative super.becomeKey() initial-first-responder assignment
+            // so we neither flash wrong fields nor clear completed read-only selections (S-02 / S-17).
+            if let responder, responder !== self {
+                return false
+            }
+        }
         if responder == nil {
-            hasUserFocusedTextInput = false
-            return super.makeFirstResponder(responder)
+            let accepted = super.makeFirstResponder(nil)
+            if accepted, !isTransitioningResignKey, !isAppDeactivating, !isTransitioningBecomeKey {
+                MainActor.assumeIsolated {
+                    clearSavedFocusSnapshotAndNotify()
+                }
+            }
+            return accepted
         }
         guard !isFocusLocked() || Self.allowsFirstResponderWhenFocusLocked(responder, in: self) else {
             return false
@@ -130,12 +227,187 @@ class CueSeekerWindow: NSWindow {
         if accepted {
             refreshFocusedTextInputInsertionPoint()
             MainActor.assumeIsolated {
-                if hasFocusedTextInput {
+                if !isKeyWindow && !isTransitioningResignKey && !isAppDeactivating && !isTransitioningBecomeKey {
+                    updateSavedFocusSnapshotForBackgroundChange(responder: responder)
+                }
+                if hasFocusedTextInput && !isRestoringFocusSnapshot {
                     WorkbenchStaticTextSelectionCoordinator.shared.clearReadOnlySelections(in: self)
                 }
             }
         }
         return accepted
+    }
+
+    @MainActor
+    private func currentEditableFocusSnapshot() -> FocusedTextInputSnapshot? {
+        guard let responder = firstResponder, responder !== self else {
+            return nil
+        }
+        if let textAreaView = responder as? WorkbenchTextAreaNativeTextView,
+           textAreaView.window === self,
+           isEditableTargetValidForSnapshot(textAreaView)
+        {
+            return FocusedTextInputSnapshot(
+                targetView: textAreaView,
+                selectedRange: textAreaView.selectedRange(),
+                scrollOrigin: textAreaView.enclosingScrollView?.contentView.bounds.origin
+            )
+        }
+        if let field = activeFocusedTextField,
+           let managedField = field as? any WorkbenchManagedSingleLineTextField,
+           managedField.window === self,
+           isEditableTargetValidForSnapshot(managedField)
+        {
+            let editor = managedField.currentEditor() as? NSTextView
+            let selectedRange = editor?.selectedRange() ?? NSRange(location: 0, length: 0)
+            let scrollOrigin = (editor?.superview as? NSClipView)?.bounds.origin
+            return FocusedTextInputSnapshot(
+                targetView: managedField,
+                selectedRange: selectedRange,
+                scrollOrigin: scrollOrigin
+            )
+        }
+        return nil
+    }
+
+    @MainActor
+    private func isEditableTargetValidForSnapshot(_ view: NSView) -> Bool {
+        guard view.window === self, !view.isHiddenOrHasHiddenAncestor else {
+            return false
+        }
+        if let control = view as? NSControl {
+            guard control.isEnabled else { return false }
+        }
+        if let textField = view as? NSTextField {
+            guard textField.isEditable else { return false }
+        }
+        if let textView = view as? NSTextView {
+            guard textView.isEditable else { return false }
+        }
+        if isFocusLocked() && !Self.allowsFirstResponderDuringMenuModality(view) {
+            return false
+        }
+        if let mainWindow = self as? CueSeekerMainWindow {
+            if mainWindow.isBehindDialog(view) {
+                return false
+            }
+            if mainWindow.isWorkbenchCovered(), !mainWindow.isUncovered(view) {
+                return false
+            }
+        }
+        return true
+    }
+
+    @MainActor
+    private func captureFocusSnapshotIfNeeded() {
+        if let current = currentEditableFocusSnapshot() {
+            savedFocusSnapshot = current
+            if let secureField = current.targetView as? WorkbenchNativeSecureTextField {
+                preservedVisualFocusTarget = secureField
+            }
+            return
+        }
+        // Keep previously captured snapshot when AppKit already tore down NSSecureTextView during deactivation.
+        guard savedFocusSnapshot == nil else { return }
+        savedFocusSnapshot = nil
+        preservedVisualFocusTarget = nil
+    }
+
+    @MainActor
+    private func resolvedValidFocusSnapshotForBecomeKey() -> FocusedTextInputSnapshot? {
+        if let snapshot = savedFocusSnapshot,
+           let targetView = snapshot.targetView,
+           isEditableTargetValidForSnapshot(targetView)
+        {
+            return snapshot
+        }
+        return currentEditableFocusSnapshot()
+    }
+
+    @MainActor
+    private func clearSavedFocusSnapshotAndNotify() {
+        let previousSecure = preservedVisualFocusTarget
+        savedFocusSnapshot = nil
+        preservedVisualFocusTarget = nil
+        if let previousSecure, !previousSecure.isCurrentlyFocused {
+            previousSecure.didEndEditingCleanup()
+            previousSecure.onFocusChange?(false)
+        }
+    }
+
+    @MainActor
+    private func updateSavedFocusSnapshotForBackgroundChange(responder: NSResponder?) {
+        guard let responder, responder !== self else { return }
+        if let current = currentEditableFocusSnapshot() {
+            let previousSecure = preservedVisualFocusTarget
+            savedFocusSnapshot = current
+            let newSecure = current.targetView as? WorkbenchNativeSecureTextField
+            preservedVisualFocusTarget = newSecure
+            if let previousSecure, previousSecure !== newSecure, !previousSecure.isCurrentlyFocused {
+                previousSecure.didEndEditingCleanup()
+                previousSecure.onFocusChange?(false)
+            }
+        } else {
+            clearSavedFocusSnapshotAndNotify()
+        }
+    }
+
+    @MainActor
+    private func restoreFocusedTextInput(from snapshot: FocusedTextInputSnapshot) {
+        guard let target = snapshot.targetView else { return }
+        isRestoringFocusSnapshot = true
+        defer { isRestoringFocusSnapshot = false }
+
+        if let textAreaView = target as? WorkbenchTextAreaNativeTextView {
+            if firstResponder !== textAreaView {
+                guard makeFirstResponder(textAreaView) else { return }
+            }
+            let length = (textAreaView.string as NSString).length
+            let loc = min(max(0, snapshot.selectedRange.location), length)
+            let len = min(max(0, snapshot.selectedRange.length), length - loc)
+            let clamped = NSRange(location: loc, length: len)
+            textAreaView.setSelectedRange(clamped)
+            if let origin = snapshot.scrollOrigin,
+               let clipView = textAreaView.enclosingScrollView?.contentView,
+               let docView = textAreaView.enclosingScrollView?.documentView
+            {
+                let maxY = max(0, docView.bounds.height - clipView.bounds.height)
+                clipView.scroll(to: CGPoint(x: 0, y: min(max(0, origin.y), maxY)))
+                textAreaView.enclosingScrollView?.reflectScrolledClipView(clipView)
+            } else {
+                textAreaView.scrollRangeToVisible(clamped)
+            }
+            textAreaView.onFirstResponderChange(true)
+            return
+        }
+
+        if let field = target as? any WorkbenchManagedSingleLineTextField {
+            if !field.isCurrentlyFocused {
+                let customCell = field.cell as? any WorkbenchSingleLineEditableCell
+                let previousSelectAll = customCell?.selectsAllOnEditSessionStart ?? false
+                customCell?.selectsAllOnEditSessionStart = false
+                let accepted = makeFirstResponder(field)
+                customCell?.selectsAllOnEditSessionStart = previousSelectAll
+                guard accepted else { return }
+            }
+            if let editor = field.currentEditor() as? NSTextView {
+                field.applyTextStyle(to: editor)
+                let length = (editor.string as NSString).length
+                let loc = min(max(0, snapshot.selectedRange.location), length)
+                let len = min(max(0, snapshot.selectedRange.length), length - loc)
+                let clamped = NSRange(location: loc, length: len)
+                editor.setSelectedRange(clamped)
+                if let origin = snapshot.scrollOrigin,
+                   let clipView = editor.superview as? NSClipView
+                {
+                    let maxX = max(0, editor.bounds.width - clipView.bounds.width)
+                    clipView.scroll(to: CGPoint(x: min(max(0, origin.x), maxX), y: origin.y))
+                } else {
+                    editor.scrollRangeToVisible(clamped)
+                }
+            }
+            field.onFocusChange?(true)
+        }
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
@@ -383,24 +655,19 @@ class CueSeekerWindow: NSWindow {
                 return false
             }
             onMouseDownClearAccessibility?()
-            let consumedByOcclusionOrTextInput: Bool
-            if isOccludedWorkbenchPoint(event.locationInWindow) {
-                if hasFocusedTextInput { _ = makeFirstResponder(nil) }
-                consumedByOcclusionOrTextInput = true
-            } else if isPointInsideFocusedTextInput(at: event.locationInWindow) {
-                consumedByOcclusionOrTextInput = true
-            } else {
-                cancelFocusedTextInputIfOutside(at: event.locationInWindow)
-                consumedByOcclusionOrTextInput = handleRightMouseDownOnUnfocusedTextInput(with: event)
+            if isOccludedWorkbenchPoint(event.locationInWindow)
+                || isPointInsideFocusedTextInput(at: event.locationInWindow)
+            {
+                beginWindowPress(for: event)
+                return false
             }
-            if !consumedByOcclusionOrTextInput,
-               !PointerHoverSession.hasActivePress(in: self),
+            if !PointerHoverSession.hasActivePress(in: self),
                WorkbenchCardRightClickMonitor.dispatchRightMouseDown(event, in: self)
             {
                 return false
             }
             beginWindowPress(for: event)
-            return !consumedByOcclusionOrTextInput
+            return true
 
         case .otherMouseDown:
             guard menuOutcome.shouldForward else {
@@ -448,7 +715,6 @@ class CueSeekerWindow: NSWindow {
             finishMouseButtonReleaseIfNeeded()
         }
         if event.type == .leftMouseDown || event.type == .rightMouseDown {
-            hasUserFocusedTextInput = hasFocusedTextInput
             if hasFocusedTextInput { refreshFocusedTextInputInsertionPoint() }
         }
     }
@@ -491,28 +757,106 @@ class CueSeekerWindow: NSWindow {
         guard hasFocusedTextInput else {
             return
         }
-        if MainActor.assumeIsolated({ isOccludedWorkbenchPoint(windowPoint) }) || !isPointInsideFocusedTextInput(at: windowPoint) {
+        let shouldKeepFocus = MainActor.assumeIsolated {
+            !isOccludedWorkbenchPoint(windowPoint) && (
+                isPointInsideFocusedTextInput(at: windowPoint)
+                    || isWindowBorderOrTitlebarInteraction(at: windowPoint)
+                    || isScrollbarHit(at: windowPoint)
+                    || EditableFocusPreservingView.containsActiveRegion(atWindowPoint: windowPoint, in: self)
+            )
+        }
+        if !shouldKeepFocus {
             _ = makeFirstResponder(nil)
         }
     }
 
-    private func handleRightMouseDownOnUnfocusedTextInput(with event: NSEvent) -> Bool {
-        guard let root = contentView,
-              let hit = root.superview?.hitTest(event.locationInWindow) ?? root.hitTest(root.convert(event.locationInWindow, from: nil))
+    @MainActor
+    func containsPointInOpenCenteredOverlay(
+        _ windowPoint: NSPoint,
+        in contentRect: CGRect
+    ) -> Bool {
+        guard interfaceLayers?.hasOpenDialog == true,
+              let dialogSize = interfaceLayers?.topDialogSize
         else {
             return false
         }
-        if let overlay = hit as? WorkbenchSingleLineContainerOverlayView {
-            overlay.rightMouseDown(with: event)
+        let dialogRect = CGRect(
+            x: contentRect.minX + (contentRect.width - dialogSize.width) / 2,
+            y: contentRect.minY + (contentRect.height - dialogSize.height) / 2,
+            width: dialogSize.width,
+            height: dialogSize.height
+        )
+        return dialogRect.contains(windowPoint)
+    }
+
+    @MainActor
+    private func isWindowBorderOrTitlebarInteraction(at windowPoint: NSPoint) -> Bool {
+        if let closeButton = standardWindowButton(.closeButton),
+           !closeButton.isHiddenOrHasHiddenAncestor,
+           closeButton.convert(closeButton.bounds, to: nil).contains(windowPoint)
+        {
+            return false
+        }
+        for buttonType: NSWindow.ButtonType in [.miniaturizeButton, .zoomButton] {
+            if let button = standardWindowButton(buttonType),
+               !button.isHiddenOrHasHiddenAncestor,
+               button.convert(button.bounds, to: nil).contains(windowPoint)
+            {
+                return button.isEnabled
+            }
+        }
+        guard let contentView else {
+            return false
+        }
+        let contentRect = contentView.convert(contentView.bounds, to: nil)
+        if !contentRect.contains(windowPoint) {
             return true
         }
-        if let field = hit as? any WorkbenchManagedSingleLineTextField {
-            field.rightMouseDown(with: event)
-            return true
+        if containsPointInOpenCenteredOverlay(windowPoint, in: contentRect) {
+            return false
         }
-        if let textAreaView = hit as? WorkbenchTextAreaNativeTextView {
-            textAreaView.rightMouseDown(with: event)
-            return true
+        if CueSeekerNativeDragRegionView.containsActiveRegion(atWindowPoint: windowPoint, in: self) {
+            return false
+        }
+        return containsVisibleDraggableView(at: windowPoint, in: contentView)
+    }
+
+    @MainActor
+    private func containsVisibleDraggableView(at windowPoint: NSPoint, in view: NSView) -> Bool {
+        guard !view.isHidden,
+              view.alphaValue > 0.001,
+              view.layer?.isHidden != true,
+              (view.layer?.opacity ?? 1) > 0.001
+        else {
+            return false
+        }
+        if let draggable = view as? DraggableNSView {
+            guard draggable.allowsHitTesting else { return false }
+            let localPoint = draggable.convert(windowPoint, from: nil)
+            return draggable.bounds.intersection(draggable.visibleRect).contains(localPoint)
+        }
+        for subview in view.subviews.reversed() {
+            if containsVisibleDraggableView(at: windowPoint, in: subview) {
+                return true
+            }
+        }
+        return false
+    }
+
+    @MainActor
+    private func isScrollbarHit(at windowPoint: NSPoint) -> Bool {
+        guard let contentView else { return false }
+        let hitView = contentView.superview?.hitTest(windowPoint)
+            ?? contentView.hitTest(contentView.convert(windowPoint, from: nil))
+        var current = hitView
+        while let view = current {
+            if view is TableScrollbarOverlayView || view is NSScroller {
+                return true
+            }
+            if view === contentView {
+                break
+            }
+            current = view.superview
         }
         return false
     }
@@ -554,10 +898,6 @@ class CueSeekerWindow: NSWindow {
         guard let responder = firstResponder else {
             return false
         }
-        if let root = contentView,
-           Self.containsPointInCompanionView(windowPoint, in: root) {
-            return true
-        }
         if let textAreaView = responder as? WorkbenchTextAreaNativeTextView {
             if let container = sequence(first: textAreaView as NSView, next: \.superview)
                 .compactMap({ $0 as? WorkbenchTextAreaContainerView })
@@ -579,21 +919,6 @@ class CueSeekerWindow: NSWindow {
         return activeField.bounds.contains(localPoint)
     }
 
-    private static func containsPointInCompanionView(
-        _ windowPoint: NSPoint,
-        in view: NSView
-    ) -> Bool {
-        if let companion = view as? FocusedTextInputCompanionView,
-           companion.containsWindowPoint(windowPoint) {
-            return true
-        }
-        for subview in view.subviews {
-            if containsPointInCompanionView(windowPoint, in: subview) {
-                return true
-            }
-        }
-        return false
-    }
     fileprivate static func allowsFirstResponderDuringMenuModality(_ responder: NSResponder?) -> Bool {
         let field = (responder as? WorkbenchNativeSingleLineTextField)
             ?? (responder as? NSTextView).flatMap { textView -> WorkbenchNativeSingleLineTextField? in
@@ -673,6 +998,34 @@ final class CueSeekerMainWindow: CueSeekerWindow {
     /// Whether the Workbench docked sidebar occupies the leading column at the given content width.
     var isWorkbenchDockedSidebarVisible: (CGFloat) -> Bool = { _ in false }
 
+    @MainActor
+    override func containsPointInOpenCenteredOverlay(
+        _ windowPoint: NSPoint,
+        in contentRect: CGRect
+    ) -> Bool {
+        if super.containsPointInOpenCenteredOverlay(windowPoint, in: contentRect) {
+            return true
+        }
+        guard interfaceLayers?.isOpen(.commandPanel) == true else {
+            return false
+        }
+        let panelWidth = min(
+            WorkbenchControlMetrics.redesignCommandPanelMaxWidth,
+            max(0, contentRect.width - WorkbenchControlMetrics.redesignCommandPanelViewportInset * 2)
+        )
+        let panelHeight = min(
+            WorkbenchControlMetrics.redesignCommandPanelMaxHeight,
+            max(0, contentRect.height - WorkbenchControlMetrics.redesignCommandPanelViewportInset * 2)
+        )
+        let panelRect = CGRect(
+            x: contentRect.minX + (contentRect.width - panelWidth) / 2,
+            y: contentRect.minY + (contentRect.height - panelHeight) / 2,
+            width: panelWidth,
+            height: panelHeight
+        )
+        return panelRect.contains(windowPoint)
+    }
+
     override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
         // Giving the focus up is always allowed; that is how the menu cancels
         // it in the first place.
@@ -738,6 +1091,10 @@ final class CueSeekerMainWindow: CueSeekerWindow {
             if let delegateView = textView.delegate as? NSView {
                 return delegateView
             }
+            if let container = sequence(first: textView as NSView, next: \.superview)
+                .first(where: { $0 is WorkbenchTextAreaContainerView }) {
+                return container
+            }
             if let scrollView = textView.enclosingScrollView {
                 return scrollView
             }
@@ -746,6 +1103,20 @@ final class CueSeekerMainWindow: CueSeekerWindow {
             }
         }
         return view
+    }
+
+    @MainActor
+    private static func editableInputInterfaceLayer(for view: NSView) -> InterfaceLayer? {
+        if let field = view as? any WorkbenchManagedSingleLineTextField {
+            return field.interfaceLayer
+        }
+        if let container = view as? WorkbenchTextAreaContainerView {
+            return container.interfaceLayer
+        }
+        if let textView = view as? WorkbenchTextAreaNativeTextView {
+            return textView.interfaceLayer
+        }
+        return nil
     }
 
     /// Whether `responder` is a view of this window that lies outside the open
@@ -764,9 +1135,9 @@ final class CueSeekerMainWindow: CueSeekerWindow {
         {
             return false
         }
-        if let field = view as? WorkbenchNativeSingleLineTextField,
-           field.interfaceLayer.isDialog,
-           !isLayerCovered(field.interfaceLayer)
+        if let inputLayer = MainActor.assumeIsolated({ Self.editableInputInterfaceLayer(for: view) }),
+           inputLayer.isDialog,
+           !isLayerCovered(inputLayer)
         {
             return false
         }
@@ -793,9 +1164,9 @@ final class CueSeekerMainWindow: CueSeekerWindow {
         guard !target.isHiddenOrHasHiddenAncestor else {
             return false
         }
-        if let field = target as? WorkbenchNativeSingleLineTextField,
-           field.interfaceLayer > .workbenchPage,
-           !isLayerCovered(field.interfaceLayer),
+        if let inputLayer = MainActor.assumeIsolated({ Self.editableInputInterfaceLayer(for: target) }),
+           inputLayer > .workbenchPage,
+           !isLayerCovered(inputLayer),
            !isBehindDialog(target) {
             return true
         }

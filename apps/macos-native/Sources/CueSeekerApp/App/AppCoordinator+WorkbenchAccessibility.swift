@@ -782,14 +782,20 @@ extension AppCoordinator {
 
     // MARK: - Keyboard & Controller Routing
 
-    private func resignWorkbenchInputOrSelectionOnSecondaryExit() -> Bool {
+    private func resignWorkbenchInputOrSelectionOnSecondaryExit(in targetWindow: NSWindow? = nil) -> Bool {
         if workbenchAccessibility.isTableInSelectionMode,
            let exitSelect = workbenchAccessibility.onExitTableSelectionMode
         {
             exitSelect()
             return true
         }
-        return workbenchAccessibility.resignActiveSearchTextFieldIfFocused()
+        if let resolvedWindow = targetWindow ?? interfaceLayers.window,
+           resolvedWindow.styleMask.contains(.fullScreen)
+        {
+            resolvedWindow.toggleFullScreen(nil)
+            return true
+        }
+        return false
     }
 
     func handleMainWindowCommandKeyEquivalent(
@@ -889,7 +895,7 @@ extension AppCoordinator {
             isFocusedTextInput: workbenchAccessibility.focusedTarget == .toolbarSearchField,
             moveFocus: moveWorkbenchAccessibilityFocus,
             clearFocusRing: { workbenchAccessibility.clearMainFocus(keepTextInputFocus: true) },
-            onSecondaryExit: resignWorkbenchInputOrSelectionOnSecondaryExit,
+            onSecondaryExit: { resignWorkbenchInputOrSelectionOnSecondaryExit(in: window) },
             onActivateFocused: {
                 workbenchAccessibility.focusedTarget.map(activateWorkbenchAccessibilityTarget) ?? false
             }
@@ -1019,11 +1025,11 @@ extension AppCoordinator {
             return WorkbenchAccessibilityCoordinator.handleAccessibilityControllerButton(
                 button,
                 isRepeat: isRepeat,
-                hasMarkedText: Self.hasMarkedTextInFocusedEditor(),
+                hasMarkedText: Self.hasMarkedTextInFocusedEditor(in: interfaceLayers.window),
                 isActive: workbenchAccessibility.isActive,
                 moveFocus: moveWorkbenchAccessibilityFocus,
                 clearFocusRing: { workbenchAccessibility.clearMainFocus(keepTextInputFocus: true) },
-                onSecondaryExit: resignWorkbenchInputOrSelectionOnSecondaryExit,
+                onSecondaryExit: { resignWorkbenchInputOrSelectionOnSecondaryExit(in: interfaceLayers.window) },
                 onActivateFocused: {
                     guard let focused = workbenchAccessibility.focusedTarget else {
                         return false
@@ -1033,7 +1039,7 @@ extension AppCoordinator {
             ) ?? false
 
         case .direction(let direction, _, _):
-            guard !Self.hasMarkedTextInFocusedEditor() else {
+            guard !Self.hasMarkedTextInFocusedEditor(in: interfaceLayers.window) else {
                 return false
             }
             let selectionDirection: PlaybackMediaSelectionDirection

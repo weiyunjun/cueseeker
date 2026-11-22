@@ -53,16 +53,33 @@ extension WorkbenchSingleLineEditableCell {
     }
 }
 
+struct WorkbenchSingleLineAppearanceSignature: Equatable {
+    let placeholder: String
+    let placeholderCGColor: CGColor
+    let placeholderAlignment: NSTextAlignment
+    let textCGColor: CGColor
+    let font: NSFont
+    let accessibilityLabel: String
+    let isEnabled: Bool
+    let appearanceName: NSAppearance.Name
+}
+
 @MainActor
 protocol WorkbenchManagedSingleLineTextField: NSTextField, WorkbenchAccessibilityTextInputHost {
     var containerOverlay: WorkbenchSingleLineContainerOverlayView? { get set }
     var onFocusChange: ((Bool) -> Void)? { get set }
     var isApplyingProgrammaticText: Bool { get set }
+    var isApplyingClearAction: Bool { get }
+    var interfaceLayer: InterfaceLayer { get set }
+    var wantsFocusFromSwiftUI: Bool { get set }
+    var appliedAppearanceSignature: WorkbenchSingleLineAppearanceSignature? { get set }
     func willInteractFromUserInput()
     func didUpdateAlignmentForCurrentText()
     func resolveAndUpdateAlignment(for text: String) -> NSTextAlignment
+    func normalizeFullString(_ raw: String) -> String
     func markIntentionalFocus()
     func didEndEditingCleanup()
+    func scheduleFocusSyncIfNeeded()
 }
 
 extension WorkbenchManagedSingleLineTextField {
@@ -76,6 +93,14 @@ extension WorkbenchManagedSingleLineTextField {
     var isAccessibilityTextInputFocused: Bool {
         isCurrentlyFocused
     }
+
+    var isApplyingClearAction: Bool { false }
+
+    func normalizeFullString(_ raw: String) -> String {
+        SearchInputNormalizer.singleLine(raw)
+    }
+
+    func scheduleFocusSyncIfNeeded() {}
 
     func configureSingleLineFieldDefaults(cell: some WorkbenchSingleLineEditableCell) {
         cell.configureSingleLineCellDefaults()
@@ -113,15 +138,38 @@ extension WorkbenchManagedSingleLineTextField {
         accessibilityLabel: String,
         isEnabled: Bool
     ) {
-        self.isEnabled = isEnabled
-        self.isEditable = isEnabled
-        self.isSelectable = isEnabled
-        self.setAccessibilityLabel(accessibilityLabel)
-        self.font = font
-        self.textColor = textColor
+        var resolvedPlaceholderCGColor = placeholderColor.cgColor
+        var resolvedTextCGColor = textColor.cgColor
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            resolvedPlaceholderCGColor = placeholderColor.cgColor
+            resolvedTextCGColor = textColor.cgColor
+        }
+        let signature = WorkbenchSingleLineAppearanceSignature(
+            placeholder: placeholder,
+            placeholderCGColor: resolvedPlaceholderCGColor,
+            placeholderAlignment: placeholderAlignment,
+            textCGColor: resolvedTextCGColor,
+            font: font,
+            accessibilityLabel: accessibilityLabel,
+            isEnabled: isEnabled,
+            appearanceName: effectiveAppearance.name
+        )
+        guard appliedAppearanceSignature != signature else {
+            return
+        }
+        appliedAppearanceSignature = signature
+
+        if self.isEnabled != isEnabled { self.isEnabled = isEnabled }
+        if self.isEditable != isEnabled { self.isEditable = isEnabled }
+        if self.isSelectable != isEnabled { self.isSelectable = isEnabled }
+        if self.accessibilityLabel() != accessibilityLabel {
+            self.setAccessibilityLabel(accessibilityLabel)
+        }
+        if self.font != font { self.font = font }
+        if self.textColor != textColor { self.textColor = textColor }
         if placeholder.isEmpty {
-            self.placeholderAttributedString = nil
-            self.placeholderString = nil
+            if self.placeholderAttributedString != nil { self.placeholderAttributedString = nil }
+            if self.placeholderString != nil { self.placeholderString = nil }
         } else {
             let paragraphStyle = NSMutableParagraphStyle()
             paragraphStyle.alignment = placeholderAlignment
@@ -142,6 +190,36 @@ extension WorkbenchManagedSingleLineTextField {
         needsDisplay = true
     }
 
+    private func storageNeedsStyleUpdate(
+        _ storage: NSTextStorage,
+        font: NSFont,
+        color: NSColor,
+        alignment: NSTextAlignment
+    ) -> Bool {
+        let fullRange = NSRange(location: 0, length: storage.length)
+        var location = 0
+        while location < storage.length {
+            var effectiveRange = NSRange(location: 0, length: 0)
+            let attrs = storage.attributes(
+                at: location,
+                longestEffectiveRange: &effectiveRange,
+                in: fullRange
+            )
+            let currentFont = attrs[.font] as? NSFont
+            let currentColor = attrs[.foregroundColor] as? NSColor
+            let currentParagraph = attrs[.paragraphStyle] as? NSParagraphStyle
+            if currentFont != font
+                || currentColor != color
+                || currentParagraph?.alignment != alignment
+                || currentParagraph?.lineBreakMode != .byClipping
+            {
+                return true
+            }
+            location = NSMaxRange(effectiveRange)
+        }
+        return false
+    }
+
     func applyTextStyle(to editor: NSTextView) {
         _ = editor.layoutManager
         let resolvedFont = font ?? .systemFont(
@@ -149,6 +227,9 @@ extension WorkbenchManagedSingleLineTextField {
             weight: .regular
         )
         let resolvedColor = textColor ?? .labelColor
+        let resolvedInsertionColor = isEnabled
+            ? WorkbenchRedesignColors.NS.borderFocus
+            : WorkbenchRedesignColors.NS.textDisabled
         let effectiveAlignment = resolveAndUpdateAlignment(for: editor.string)
         let paragraphStyle = NSMutableParagraphStyle()
         paragraphStyle.alignment = effectiveAlignment
@@ -159,18 +240,44 @@ extension WorkbenchManagedSingleLineTextField {
             .foregroundColor: resolvedColor,
             .paragraphStyle: paragraphStyle,
         ]
-        editor.font = resolvedFont
-        editor.textColor = resolvedColor
-        editor.insertionPointColor = isEnabled
-            ? WorkbenchRedesignColors.NS.borderFocus
-            : WorkbenchRedesignColors.NS.textDisabled
-        editor.alignment = effectiveAlignment
+        var didChange = false
+        if editor.font != resolvedFont {
+            editor.font = resolvedFont
+            didChange = true
+        }
+        if editor.textColor != resolvedColor {
+            editor.textColor = resolvedColor
+            didChange = true
+        }
+        if editor.insertionPointColor != resolvedInsertionColor {
+            editor.insertionPointColor = resolvedInsertionColor
+            didChange = true
+        }
+        if editor.alignment != effectiveAlignment {
+            editor.alignment = effectiveAlignment
+            didChange = true
+        }
         editor.typingAttributes = attributes
-        if let storage = editor.textStorage, storage.length > 0 {
+
+        let hasMarkedText = editor.hasMarkedText()
+        if !hasMarkedText,
+           let storage = editor.textStorage,
+           storage.length > 0,
+           storageNeedsStyleUpdate(
+               storage,
+               font: resolvedFont,
+               color: resolvedColor,
+               alignment: effectiveAlignment
+           )
+        {
             storage.addAttributes(
                 attributes,
                 range: NSRange(location: 0, length: storage.length)
             )
+            didChange = true
+        }
+        guard didChange else {
+            return
         }
         if let layoutManager = editor.layoutManager,
            let textContainer = editor.textContainer {
@@ -258,18 +365,6 @@ extension WorkbenchManagedSingleLineTextField {
         (window as? CueSeekerWindow)?.refreshFocusedTextInputInsertionPoint()
     }
 
-    func focusOnRightMouseDown(atWindowPoint windowPoint: NSPoint) {
-        guard isEnabled && isEditable else { return }
-        willInteractFromUserInput()
-        markIntentionalFocus()
-        ensureFieldEditorUsesTextKit1()
-        didUpdateAlignmentForCurrentText()
-        if !isCurrentlyFocused {
-            _ = window?.makeFirstResponder(self)
-            placeCaretInCurrentEditor(atWindowPoint: windowPoint)
-        }
-    }
-
     func performBecomeFirstResponder(_ superBecome: () -> Bool) -> Bool {
         ensureFieldEditorUsesTextKit1()
         didUpdateAlignmentForCurrentText()
@@ -307,11 +402,15 @@ extension WorkbenchManagedSingleLineTextField {
     }
 
     func performTextDidEndEditing(_ superEnd: () -> Void) {
-        if let editor = currentEditor() as? NSTextView {
+        let preservesVisualFocus = (window as? CueSeekerWindow)?.preservesVisualFocus(for: self) == true
+        if !preservesVisualFocus, let editor = currentEditor() as? NSTextView {
             editor.setSelectedRange(NSRange(location: 0, length: 0))
             (editor.superview as? NSClipView)?.scroll(to: .zero)
         }
         superEnd()
+        if preservesVisualFocus {
+            return
+        }
         didEndEditingCleanup()
         didUpdateAlignmentForCurrentText()
         onFocusChange?(false)
@@ -362,6 +461,19 @@ enum WorkbenchSingleLineInputSupport {
             .replacingUnspecifiedDimensions(by: CGSize(width: 120, height: height))
             .width
         return CGSize(width: max(0, width), height: height)
+    }
+
+    static func normalizedSelectionLocation(
+        in rawText: String,
+        rawSelectionLocation: Int,
+        normalizedText: String,
+        normalize: (String) -> String
+    ) -> Int {
+        let rawNSString = rawText as NSString
+        let safeLocation = min(max(0, rawSelectionLocation), rawNSString.length)
+        let prefix = rawNSString.substring(to: safeLocation)
+        let normalizedPrefix = normalize(prefix)
+        return min((normalizedPrefix as NSString).length, (normalizedText as NSString).length)
     }
 
     static func replaceEditorText(
@@ -434,10 +546,164 @@ enum WorkbenchSingleLineInputSupport {
             if let onCancel {
                 return onCancel()
             }
-            return false
+            return true
         default:
             return false
         }
+    }
+}
+
+@MainActor
+final class WorkbenchSingleLineFieldCoordinator: NSObject, NSTextFieldDelegate {
+    struct Handlers {
+        var getText: () -> String
+        var setText: (String) -> Void
+        var getFocus: () -> Bool?
+        var setFocus: (Bool) -> Void
+        var onFocusChange: ((Bool) -> Void)?
+        var onEditingEnded: (() -> Void)?
+        var onSubmit: (() -> Void)?
+        var onMoveUp: (() -> Bool)?
+        var onMoveDown: (() -> Bool)?
+        var onCancel: (() -> Bool)?
+    }
+
+    var handlers: Handlers
+    weak var textField: (any WorkbenchManagedSingleLineTextField)?
+    var lastObservedSwiftUIFocus = false
+
+    init(handlers: Handlers) {
+        self.handlers = handlers
+    }
+
+    func controlTextDidBeginEditing(_ obj: Notification) {
+        (obj.object as? any WorkbenchManagedSingleLineTextField)?.applyTextStyleToCurrentEditor()
+        setFocus(true)
+    }
+
+    func controlTextDidChange(_ obj: Notification) {
+        guard let field = obj.object as? any WorkbenchManagedSingleLineTextField,
+              !field.isApplyingProgrammaticText
+        else {
+            return
+        }
+        let editor = field.currentEditor() as? NSTextView
+        if let editor, editor.hasMarkedText() {
+            return
+        }
+        let raw = editor?.string ?? field.stringValue
+        let normalized = field.normalizeFullString(raw)
+        if let editor, editor.string != normalized {
+            let targetLocation = WorkbenchSingleLineInputSupport.normalizedSelectionLocation(
+                in: raw,
+                rawSelectionLocation: editor.selectedRange().location,
+                normalizedText: normalized,
+                normalize: { field.normalizeFullString($0) }
+            )
+            field.isApplyingProgrammaticText = true
+            editor.string = normalized
+            field.applyTextStyle(to: editor)
+            let targetRange = NSRange(location: targetLocation, length: 0)
+            editor.setSelectedRange(targetRange)
+            editor.scrollRangeToVisible(targetRange)
+            field.isApplyingProgrammaticText = false
+        }
+        if handlers.getText() != normalized {
+            handlers.setText(normalized)
+            if !field.isApplyingClearAction {
+                PointerHoverScrollState.shared.suppressHoverUntilMouseMoves()
+            }
+        }
+    }
+
+    func controlTextDidEndEditing(_ obj: Notification) {
+        if let field = obj.object as? any WorkbenchManagedSingleLineTextField,
+           (field.window as? CueSeekerWindow)?.preservesVisualFocus(for: field) == true
+        {
+            return
+        }
+        setFocus(false)
+        handlers.onEditingEnded?()
+        if let field = obj.object as? any WorkbenchManagedSingleLineTextField {
+            let normalized = field.normalizeFullString(handlers.getText())
+            if field.stringValue != normalized {
+                field.stringValue = normalized
+                field.needsDisplay = true
+            }
+            field.didUpdateAlignmentForCurrentText()
+        }
+    }
+
+    func control(
+        _ control: NSControl,
+        textView: NSTextView,
+        doCommandBy commandSelector: Selector
+    ) -> Bool {
+        WorkbenchSingleLineInputSupport.handleCommand(
+            textView: textView,
+            doCommandBy: commandSelector,
+            onSubmit: handlers.onSubmit,
+            onNormalizeAfterSubmit: { [weak self] in
+                guard let self,
+                      let field = control as? any WorkbenchManagedSingleLineTextField
+                else {
+                    return
+                }
+                let normalized = field.normalizeFullString(self.handlers.getText())
+                guard textView.string != normalized else { return }
+                let selection = textView.selectedRange()
+                field.isApplyingProgrammaticText = true
+                textView.string = normalized
+                field.applyTextStyle(to: textView)
+                let length = (normalized as NSString).length
+                let targetLocation = selection.location == 0 ? length : min(selection.location, length)
+                textView.setSelectedRange(NSRange(location: targetLocation, length: 0))
+                field.isApplyingProgrammaticText = false
+            },
+            onMoveUp: handlers.onMoveUp,
+            onMoveDown: handlers.onMoveDown,
+            onCancel: handlers.onCancel
+        )
+    }
+
+    func clearBoundText() {
+        if !handlers.getText().isEmpty {
+            handlers.setText("")
+        }
+    }
+
+    func setFocus(_ focused: Bool) {
+        textField?.wantsFocusFromSwiftUI = focused
+        lastObservedSwiftUIFocus = focused
+        handlers.onFocusChange?(focused)
+        if let currentFocus = handlers.getFocus(), currentFocus != focused {
+            handlers.setFocus(focused)
+        }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let field = self.textField else { return }
+            let preservesVisualFocus = (field.window as? CueSeekerWindow)?.preservesVisualFocus(for: field) == true
+            let actualFocus = field.isCurrentlyFocused || preservesVisualFocus
+            guard actualFocus == focused else { return }
+            self.lastObservedSwiftUIFocus = actualFocus
+            self.handlers.onFocusChange?(actualFocus)
+            if let currentFocus = self.handlers.getFocus(), currentFocus != actualFocus {
+                self.handlers.setFocus(actualFocus)
+            }
+        }
+    }
+
+    func syncSwiftUIFocus(_ field: any WorkbenchManagedSingleLineTextField) {
+        if let swiftUIFocus = handlers.getFocus() {
+            if swiftUIFocus != lastObservedSwiftUIFocus {
+                lastObservedSwiftUIFocus = swiftUIFocus
+                field.wantsFocusFromSwiftUI = swiftUIFocus
+            } else if !swiftUIFocus {
+                field.wantsFocusFromSwiftUI = false
+            }
+        } else {
+            field.wantsFocusFromSwiftUI = false
+        }
+        field.scheduleFocusSyncIfNeeded()
     }
 }
 
@@ -472,6 +738,7 @@ final class WorkbenchNativeSingleLineTextField: NSTextField, WorkbenchManagedSin
     var wantsFocusFromSwiftUI = false
     var isApplyingProgrammaticText = false
     private(set) var isApplyingClearAction = false
+    var appliedAppearanceSignature: WorkbenchSingleLineAppearanceSignature?
 
     private var autofocusState: AutofocusState = .inactive
     private var didAcceptIntentionalFocus = false
@@ -482,10 +749,6 @@ final class WorkbenchNativeSingleLineTextField: NSTextField, WorkbenchManagedSin
 
     var preservesInitialAutofocusSelection: Bool {
         autofocusState == .appliedUninteracted
-    }
-
-    var preservesFocusOnWindowBecomeKey: Bool {
-        didAcceptIntentionalFocus || wantsFocusFromSwiftUI || autofocusState == .appliedUninteracted || autofocusState == .completed
     }
 
     override var alignment: NSTextAlignment {
@@ -683,7 +946,10 @@ final class WorkbenchNativeSingleLineTextField: NSTextField, WorkbenchManagedSin
         }
         if let editor = currentEditor() as? NSTextView {
             if editor.hasMarkedText() {
-                editor.unmarkText()
+                editor.inputContext?.discardMarkedText()
+                if editor.hasMarkedText() {
+                    editor.unmarkText()
+                }
             }
             editor.string = ""
             applyTextStyle(to: editor)
@@ -719,6 +985,7 @@ final class WorkbenchNativeSingleLineTextField: NSTextField, WorkbenchManagedSin
 
     private func performPendingFocusIfNeeded() {
         guard let window,
+              window.isKeyWindow,
               bounds.width > 0,
               isEnabled,
               isEditable,
@@ -796,8 +1063,17 @@ final class WorkbenchNativeSingleLineTextField: NSTextField, WorkbenchManagedSin
         handleMouseDown(with: event) { super.mouseDown(with: $0) }
     }
 
-    override func rightMouseDown(with event: NSEvent) {
-        focusOnRightMouseDown(atWindowPoint: event.locationInWindow)
+    override func rightMouseDown(with event: NSEvent) {}
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        nil
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        appliedAppearanceSignature = nil
+        applyTextStyleToCurrentEditor()
+        needsDisplay = true
     }
 
     override func becomeFirstResponder() -> Bool {
@@ -829,6 +1105,9 @@ final class WorkbenchNativeSingleLineTextField: NSTextField, WorkbenchManagedSin
         replacementString: String?
     ) -> Bool {
         willInteractFromUserInput()
+        if textView.hasMarkedText() {
+            return true
+        }
         guard let replacementString else {
             return true
         }
@@ -870,10 +1149,11 @@ final class WorkbenchNativeSingleLineTextField: NSTextField, WorkbenchManagedSin
         let cursorLocation: Int
         if normalizeDraft != nil {
             let prefix = currentNSString.substring(to: affectedCharRange.location)
-            let normalizedPrefix = normalizeFullString(prefix + inserted)
-            cursorLocation = min(
-                (normalizedPrefix as NSString).length,
-                (normalized as NSString).length
+            cursorLocation = WorkbenchSingleLineInputSupport.normalizedSelectionLocation(
+                in: prefix + inserted,
+                rawSelectionLocation: (prefix + inserted as NSString).length,
+                normalizedText: normalized,
+                normalize: { normalizeFullString($0) }
             )
         } else {
             cursorLocation = affectedCharRange.location + (inserted as NSString).length
@@ -1036,12 +1316,7 @@ final class WorkbenchSingleLineContainerOverlayView: NSView, PointerShapeProvidi
         onPressRelease?()
     }
 
-    override func rightMouseDown(with event: NSEvent) {
-        guard isEnabled, let field = textField else {
-            return
-        }
-        field.focusOnRightMouseDown(atWindowPoint: event.locationInWindow)
-    }
+    override func rightMouseDown(with event: NSEvent) {}
 
     private func focusEnclosedFieldForMouseInteraction() -> (field: any WorkbenchManagedSingleLineTextField, editor: NSTextView)? {
         guard isEnabled,
@@ -1106,34 +1381,112 @@ final class WorkbenchSingleLineContainerOverlayView: NSView, PointerShapeProvidi
     }
 }
 
-struct FocusedTextInputCompanionSurface: NSViewRepresentable {
-    func makeNSView(context: Context) -> FocusedTextInputCompanionView {
-        let view = FocusedTextInputCompanionView()
+private struct EditableFocusPreservingSurface: NSViewRepresentable {
+    let isActive: Bool
+
+    @Environment(\.interfaceLayers) private var interfaceLayers
+    @Environment(\.interfaceLayerContext) private var layerContext
+
+    private var effectivelyActive: Bool {
+        isActive
+            && !layerContext.isCovered
+            && interfaceLayers?.isCovered(layerContext.layer) != true
+    }
+
+    func makeNSView(context: Context) -> EditableFocusPreservingView {
+        let view = EditableFocusPreservingView()
         view.wantsLayer = true
+        applyState(to: view)
         return view
     }
 
-    func updateNSView(_ nsView: FocusedTextInputCompanionView, context: Context) {}
+    func updateNSView(_ nsView: EditableFocusPreservingView, context: Context) {
+        applyState(to: nsView)
+    }
+
+    static func dismantleNSView(_ nsView: EditableFocusPreservingView, coordinator _: ()) {
+        EditableFocusPreservingView.unregister(nsView)
+    }
+
+    private func applyState(to view: EditableFocusPreservingView) {
+        view.isActive = effectivelyActive
+        view.interfaceLayers = interfaceLayers
+        view.layerContext = layerContext
+    }
+}
+
+extension View {
+    /// Marks a same-window control region (such as Search clear `×` or Command Panel
+    /// in-page Copy) so left mouse down preserves active editable input focus/selection.
+    func preservesEditableTextInputFocus(isActive: Bool = true) -> some View {
+        background(
+            EditableFocusPreservingSurface(isActive: isActive)
+                .allowsHitTesting(false)
+        )
+    }
 }
 
 @MainActor
-final class FocusedTextInputCompanionView: NSView {
+final class EditableFocusPreservingView: NSView {
+    private static let registeredViews = NSHashTable<EditableFocusPreservingView>.weakObjects()
+
+    var isActive = false
+    weak var interfaceLayers: InterfaceLayerRegistry?
+    var layerContext = InterfaceLayerContext()
+
+    static func containsActiveRegion(atWindowPoint windowPoint: NSPoint, in window: NSWindow) -> Bool {
+        registeredViews.allObjects.contains {
+            $0.window === window && $0.containsWindowPoint(windowPoint)
+        }
+    }
+
+    static func unregister(_ view: EditableFocusPreservingView) {
+        registeredViews.remove(view)
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil {
+            Self.registeredViews.add(self)
+        } else {
+            Self.registeredViews.remove(self)
+        }
+    }
+
     override func hitTest(_ point: NSPoint) -> NSView? {
         nil
     }
 
     func containsWindowPoint(_ windowPoint: NSPoint) -> Bool {
-        guard !isHiddenOrHasHiddenAncestor, bounds.width > 0, bounds.height > 0 else {
+        let resolvedLayers = interfaceLayers ?? (window as? CueSeekerWindow)?.interfaceLayers
+        guard isActive,
+              window != nil,
+              !layerContext.isCovered,
+              resolvedLayers?.isCovered(layerContext.layer) != true,
+              resolvedLayers?.isPointOccluded(
+                  windowPoint,
+                  on: layerContext.layer,
+                  sublayer: layerContext.sublayer
+              ) != true,
+              !isHiddenOrHasHiddenAncestor,
+              alphaValue > 0.001,
+              bounds.width > 0,
+              bounds.height > 0
+        else {
             return false
         }
         let localPoint = convert(windowPoint, from: nil)
-        return bounds.contains(localPoint)
+        guard bounds.intersection(visibleRect).contains(localPoint) else {
+            return false
+        }
+        return true
     }
 }
 
 struct WorkbenchSecureSingleLineInput: NSViewRepresentable {
     @Binding var text: String
     let placeholder: String
+    var isDialogField: Bool = false
     let focus: FocusState<Bool>.Binding
     let accessibilityLabel: String
     let onFocusChange: (Bool) -> Void
@@ -1141,13 +1494,38 @@ struct WorkbenchSecureSingleLineInput: NSViewRepresentable {
     var onSubmit: (() -> Void)?
 
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.interfaceLayerContext) private var layerContext
 
-    func makeCoordinator() -> Coordinator {
-        Coordinator(parent: self)
+    private var resolvedInterfaceLayer: InterfaceLayer {
+        if layerContext.layer.isDialog {
+            return layerContext.layer
+        }
+        return isDialogField ? .dialog : layerContext.layer
+    }
+
+    private func makeHandlers(for binding: WorkbenchSecureSingleLineInput) -> WorkbenchSingleLineFieldCoordinator.Handlers {
+        WorkbenchSingleLineFieldCoordinator.Handlers(
+            getText: { binding.text },
+            setText: { binding.text = $0 },
+            getFocus: { binding.focus.wrappedValue },
+            setFocus: { binding.focus.wrappedValue = $0 },
+            onFocusChange: binding.onFocusChange,
+            onEditingEnded: nil,
+            onSubmit: binding.onSubmit,
+            onMoveUp: nil,
+            onMoveDown: nil,
+            onCancel: nil
+        )
+    }
+
+    func makeCoordinator() -> WorkbenchSingleLineFieldCoordinator {
+        WorkbenchSingleLineFieldCoordinator(handlers: makeHandlers(for: self))
     }
 
     func makeNSView(context: Context) -> WorkbenchNativeSecureTextField {
         let field = WorkbenchNativeSecureTextField()
+        context.coordinator.textField = field
+        context.coordinator.lastObservedSwiftUIFocus = focus.wrappedValue
         field.wantsLayer = true
         field.delegate = context.coordinator
         field.onFocusChange = { [weak coordinator = context.coordinator] focused in
@@ -1156,32 +1534,28 @@ struct WorkbenchSecureSingleLineInput: NSViewRepresentable {
         field.configure(
             placeholder: placeholder,
             accessibilityLabel: accessibilityLabel,
+            interfaceLayer: resolvedInterfaceLayer,
             isEnabled: isEnabled
         )
         field.stringValue = SearchInputNormalizer.singleLine(text)
+        field.wantsFocusFromSwiftUI = focus.wrappedValue
         onBindSecureField?(field)
         return field
     }
 
     func updateNSView(_ nsView: WorkbenchNativeSecureTextField, context: Context) {
-        context.coordinator.parent = self
+        context.coordinator.handlers = makeHandlers(for: self)
         nsView.configure(
             placeholder: placeholder,
             accessibilityLabel: accessibilityLabel,
+            interfaceLayer: resolvedInterfaceLayer,
             isEnabled: isEnabled
         )
         onBindSecureField?(nsView)
-        nsView.syncExternalText(SearchInputNormalizer.singleLine(text))
-        if focus.wrappedValue, !nsView.isCurrentlyFocused {
-            RunLoop.main.perform(inModes: [.common]) { [weak nsView] in
-                MainActor.assumeIsolated {
-                    guard let nsView, !nsView.isCurrentlyFocused, nsView.bounds.width > 0 else {
-                        return
-                    }
-                    _ = nsView.window?.makeFirstResponder(nsView)
-                }
-            }
+        if (nsView.currentEditor() as? NSTextView)?.hasMarkedText() != true {
+            nsView.syncExternalText(SearchInputNormalizer.singleLine(text))
         }
+        context.coordinator.syncSwiftUIFocus(nsView)
     }
 
     func sizeThatFits(
@@ -1190,57 +1564,6 @@ struct WorkbenchSecureSingleLineInput: NSViewRepresentable {
         context: Context
     ) -> CGSize? {
         WorkbenchSingleLineInputSupport.sizeThatFits(proposal, for: nsView)
-    }
-
-    @MainActor
-    final class Coordinator: NSObject, NSTextFieldDelegate {
-        var parent: WorkbenchSecureSingleLineInput
-
-        init(parent: WorkbenchSecureSingleLineInput) {
-            self.parent = parent
-        }
-
-        func controlTextDidBeginEditing(_ obj: Notification) {
-            (obj.object as? WorkbenchNativeSecureTextField)?.applyTextStyleToCurrentEditor()
-            setFocus(true)
-        }
-
-        func controlTextDidChange(_ obj: Notification) {
-            guard let field = obj.object as? WorkbenchNativeSecureTextField,
-                  !field.isApplyingProgrammaticText
-            else {
-                return
-            }
-            field.applyTextStyleToCurrentEditor()
-            let normalized = SearchInputNormalizer.singleLine(field.stringValue)
-            if parent.text != normalized {
-                parent.text = normalized
-                PointerHoverScrollState.shared.suppressHoverUntilMouseMoves()
-            }
-        }
-
-        func controlTextDidEndEditing(_ obj: Notification) {
-            setFocus(false)
-        }
-
-        func control(
-            _ control: NSControl,
-            textView: NSTextView,
-            doCommandBy commandSelector: Selector
-        ) -> Bool {
-            WorkbenchSingleLineInputSupport.handleCommand(
-                textView: textView,
-                doCommandBy: commandSelector,
-                onSubmit: parent.onSubmit
-            )
-        }
-
-        func setFocus(_ focused: Bool) {
-            parent.onFocusChange(focused)
-            if parent.focus.wrappedValue != focused {
-                parent.focus.wrappedValue = focused
-            }
-        }
     }
 }
 
@@ -1254,6 +1577,10 @@ final class WorkbenchNativeSecureTextField: NSSecureTextField, WorkbenchManagedS
     weak var containerOverlay: WorkbenchSingleLineContainerOverlayView?
     var onFocusChange: ((Bool) -> Void)?
     var isApplyingProgrammaticText = false
+    var interfaceLayer: InterfaceLayer = .workbenchPage
+    var wantsFocusFromSwiftUI = false
+    var appliedAppearanceSignature: WorkbenchSingleLineAppearanceSignature?
+    private var isFocusSyncScheduled = false
 
     override var intrinsicContentSize: NSSize {
         defaultIntrinsicContentSize()
@@ -1284,6 +1611,36 @@ final class WorkbenchNativeSecureTextField: NSSecureTextField, WorkbenchManagedS
     func markIntentionalFocus() {}
     func didEndEditingCleanup() {}
 
+    func scheduleFocusSyncIfNeeded() {
+        let needsSwiftUIFocus = wantsFocusFromSwiftUI && !isCurrentlyFocused
+        guard needsSwiftUIFocus, !isFocusSyncScheduled else {
+            return
+        }
+        isFocusSyncScheduled = true
+        RunLoop.main.perform(inModes: [.common]) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.isFocusSyncScheduled = false
+                guard self.wantsFocusFromSwiftUI,
+                      !self.isCurrentlyFocused,
+                      let window = self.window,
+                      window.isKeyWindow,
+                      (window as? CueSeekerWindow)?.preservesVisualFocus(for: self) != true,
+                      self.bounds.width > 0,
+                      self.isEnabled,
+                      self.isEditable,
+                      !self.isHiddenOrHasHiddenAncestor
+                else {
+                    return
+                }
+                if !window.makeFirstResponder(self) {
+                    self.wantsFocusFromSwiftUI = false
+                    self.onFocusChange?(false)
+                }
+            }
+        }
+    }
+
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
         isEnabled && isEditable
     }
@@ -1291,14 +1648,34 @@ final class WorkbenchNativeSecureTextField: NSSecureTextField, WorkbenchManagedS
     override func layout() {
         super.layout()
         applyTextStyleToCurrentEditor()
+        if bounds.width > 0 {
+            scheduleFocusSyncIfNeeded()
+        }
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if wantsFocusFromSwiftUI && !isCurrentlyFocused {
+            ensureFieldEditorUsesTextKit1()
+            scheduleFocusSyncIfNeeded()
+        }
     }
 
     override func mouseDown(with event: NSEvent) {
         handleMouseDown(with: event) { super.mouseDown(with: $0) }
     }
 
-    override func rightMouseDown(with event: NSEvent) {
-        focusOnRightMouseDown(atWindowPoint: event.locationInWindow)
+    override func rightMouseDown(with event: NSEvent) {}
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        nil
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        appliedAppearanceSignature = nil
+        applyTextStyleToCurrentEditor()
+        needsDisplay = true
     }
 
     override func becomeFirstResponder() -> Bool {
@@ -1311,6 +1688,9 @@ final class WorkbenchNativeSecureTextField: NSSecureTextField, WorkbenchManagedS
         shouldChangeTextIn affectedCharRange: NSRange,
         replacementString: String?
     ) -> Bool {
+        if textView.hasMarkedText() {
+            return true
+        }
         if let replacementString,
            replacementString.rangeOfCharacter(from: .newlines) != nil {
             let normalized = SearchInputNormalizer.singleLine(replacementString)
@@ -1347,7 +1727,13 @@ final class WorkbenchNativeSecureTextField: NSSecureTextField, WorkbenchManagedS
         performAccessibilityUnfocus()
     }
 
-    func configure(placeholder: String, accessibilityLabel: String, isEnabled: Bool) {
+    func configure(
+        placeholder: String,
+        accessibilityLabel: String,
+        interfaceLayer: InterfaceLayer,
+        isEnabled: Bool
+    ) {
+        self.interfaceLayer = interfaceLayer
         let resolvedFont = NSFont.systemFont(
             ofSize: WorkbenchControlMetrics.redesignFontSizeControl,
             weight: .regular

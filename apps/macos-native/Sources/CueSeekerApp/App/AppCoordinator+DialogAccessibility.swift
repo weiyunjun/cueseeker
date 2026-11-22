@@ -687,7 +687,7 @@ extension AppCoordinator {
         guard case .button(let button, let isRepeat) = input else {
             return false
         }
-        let hasMarkedText = Self.hasMarkedTextInFocusedEditor()
+        let hasMarkedText = Self.hasMarkedTextInFocusedEditor(in: interfaceLayers.window)
         if !hasMarkedText {
             reconcileDialogAccessibilityFocus()
         }

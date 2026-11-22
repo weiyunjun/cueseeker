@@ -130,7 +130,6 @@ private struct ContentRootView: View {
             }
         .ignoresSafeArea(.container, edges: .top)
         .frame(minWidth: AppShellLayout.minimumWindowWidth, minHeight: AppShellLayout.minimumWindowHeight)
-        .opensWithoutFocus()
     }
 
     @ViewBuilder
@@ -635,6 +634,7 @@ struct AppTopBar: View {
         )
         .accessibilityLabel(L("topbar.back"))
         .accessibilityIdentifier("topbar-back")
+        .cueSeekerInteractiveControl()
     }
 
     private var pageTitle: String? {
@@ -677,6 +677,7 @@ struct AppTopBar: View {
         )
         .accessibilityLabel(L("topbar.forward"))
         .accessibilityIdentifier("topbar-forward")
+        .cueSeekerInteractiveControl()
     }
 
     private var sidebarToggle: some View {
@@ -714,6 +715,7 @@ struct AppTopBar: View {
             label: sidebarToggleLabel
         )
         .accessibilityLabel(sidebarToggleLabel)
+        .cueSeekerInteractiveControl()
     }
 
     private var sidebarToggleLabel: String {

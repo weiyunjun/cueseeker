@@ -4,11 +4,20 @@ import SwiftUI
 struct WorkbenchTextAreaInput: NSViewRepresentable {
     @Binding var text: String
     let placeholder: String
+    var isDialogField: Bool = false
     let focus: FocusState<Bool>.Binding
     let onFocusChange: (Bool) -> Void
     var onBindContainerView: ((WorkbenchTextAreaContainerView) -> Void)? = nil
 
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.interfaceLayerContext) private var layerContext
+
+    private var resolvedInterfaceLayer: InterfaceLayer {
+        if layerContext.layer.isDialog {
+            return layerContext.layer
+        }
+        return isDialogField ? .dialog : layerContext.layer
+    }
 
     func makeCoordinator() -> Coordinator {
         Coordinator(parent: self)
@@ -23,6 +32,7 @@ struct WorkbenchTextAreaInput: NSViewRepresentable {
         }
         view.configure(
             placeholder: placeholder,
+            interfaceLayer: resolvedInterfaceLayer,
             isEnabled: isEnabled
         )
         context.coordinator.applyExternalText(text, to: view)
@@ -37,6 +47,7 @@ struct WorkbenchTextAreaInput: NSViewRepresentable {
         context.coordinator.parent = self
         nsView.configure(
             placeholder: placeholder,
+            interfaceLayer: resolvedInterfaceLayer,
             isEnabled: isEnabled
         )
         onBindContainerView?(nsView)
@@ -65,11 +76,27 @@ struct WorkbenchTextAreaInput: NSViewRepresentable {
             else {
                 return
             }
+            containerView?.textDidChange()
+            guard !textView.hasMarkedText() else {
+                return
+            }
             if parent.text != textView.string {
                 parent.text = textView.string
                 PointerHoverScrollState.shared.suppressHoverUntilMouseMoves()
             }
-            containerView?.textDidChange()
+        }
+
+        func textView(
+            _ textView: NSTextView,
+            doCommandBy commandSelector: Selector
+        ) -> Bool {
+            guard commandSelector == #selector(NSResponder.cancelOperation(_:)) else {
+                return false
+            }
+            if textView.hasMarkedText() {
+                WorkbenchSingleLineInputSupport.discardMarkedText(in: textView)
+            }
+            return true
         }
 
         func setFocus(_ isFocused: Bool) {
@@ -91,16 +118,28 @@ struct WorkbenchTextAreaInput: NSViewRepresentable {
 
 @MainActor
 final class WorkbenchTextAreaContainerView: NSView {
+    private struct AppearanceSignature: Equatable {
+        let placeholder: String
+        let isEnabled: Bool
+        let appearanceName: NSAppearance.Name
+    }
+
     static let contentInset = NSSize(
         width: WorkbenchControlMetrics.redesignFieldPaddingX,
         height: 10
     )
 
     let textView = WorkbenchTextAreaNativeTextView()
+    var interfaceLayer: InterfaceLayer = .workbenchPage {
+        didSet {
+            textView.interfaceLayer = interfaceLayer
+        }
+    }
 
     private let scrollView = NSScrollView()
     private let scrollbarView = WorkbenchTextAreaScrollbarView()
     private var isUpdatingDocumentSize = false
+    private var appliedAppearanceSignature: AppearanceSignature?
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -130,29 +169,48 @@ final class WorkbenchTextAreaContainerView: NSView {
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
+        appliedAppearanceSignature = nil
         applyColors(isEnabled: textView.isEditable)
     }
 
-    func configure(placeholder: String, isEnabled: Bool) {
+    func configure(
+        placeholder: String,
+        interfaceLayer: InterfaceLayer,
+        isEnabled: Bool
+    ) {
+        if self.interfaceLayer != interfaceLayer {
+            self.interfaceLayer = interfaceLayer
+        }
+        let signature = AppearanceSignature(
+            placeholder: placeholder,
+            isEnabled: isEnabled,
+            appearanceName: effectiveAppearance.name
+        )
+        guard appliedAppearanceSignature != signature else {
+            return
+        }
+        appliedAppearanceSignature = signature
         textView.placeholder = placeholder
-        textView.isEditable = isEnabled
-        textView.isSelectable = isEnabled
+        if textView.isEditable != isEnabled { textView.isEditable = isEnabled }
+        if textView.isSelectable != isEnabled { textView.isSelectable = isEnabled }
         applyColors(isEnabled: isEnabled)
     }
 
     func shouldApplyExternalText(_ text: String) -> Bool {
-        textView.string != text
-            && (!isTextViewFirstResponder || !textView.hasMarkedText())
+        !textView.hasMarkedText() && textView.string != text
     }
 
     func setText(_ text: String) {
         let selection = textView.selectedRange()
         textView.string = text
         let textLength = (text as NSString).length
-        textView.setSelectedRange(NSRange(
-            location: min(selection.location, textLength),
-            length: 0
-        ))
+        let clampedLocation = min(max(0, selection.location), textLength)
+        let clampedRange = NSRange(
+            location: clampedLocation,
+            length: min(max(0, selection.length), textLength - clampedLocation)
+        )
+        textView.setSelectedRange(clampedRange)
+        textView.scrollRangeToVisible(clampedRange)
         textDidChange()
     }
 
@@ -165,6 +223,7 @@ final class WorkbenchTextAreaContainerView: NSView {
 
     func focusTextViewIfPossible() {
         guard let window,
+              window.isKeyWindow,
               window.firstResponder !== textView
         else {
             return
@@ -323,6 +382,7 @@ final class WorkbenchTextAreaContainerView: NSView {
 @MainActor
 final class WorkbenchTextAreaNativeTextView: NSTextView {
     var onFirstResponderChange: (Bool) -> Void = { _ in }
+    var interfaceLayer: InterfaceLayer = .workbenchPage
 
     var placeholder = "" {
         didSet {
@@ -333,6 +393,7 @@ final class WorkbenchTextAreaNativeTextView: NSTextView {
 
     var placeholderColor = NSColor.placeholderTextColor {
         didSet {
+            guard placeholderColor != oldValue else { return }
             needsDisplay = true
         }
     }
@@ -346,9 +407,8 @@ final class WorkbenchTextAreaNativeTextView: NSTextView {
         if selector == #selector(NSResponder.cancelOperation(_:)) {
             if hasMarkedText() {
                 WorkbenchSingleLineInputSupport.discardMarkedText(in: self)
-                return
             }
-            if (window as? CueSeekerWindow)?.isDispatchingMarkedTextKeyDown == true { return }
+            return
         }
         super.doCommand(by: selector)
     }
@@ -366,15 +426,7 @@ final class WorkbenchTextAreaNativeTextView: NSTextView {
         super.mouseDown(with: event)
     }
 
-    override func rightMouseDown(with event: NSEvent) {
-        guard isEditable else { return }
-        if window?.firstResponder !== self {
-            _ = window?.makeFirstResponder(self)
-            let pointInTextView = convert(event.locationInWindow, from: nil)
-            let index = characterIndexForInsertion(at: pointInTextView)
-            setSelectedRange(NSRange(location: index, length: 0))
-        }
-    }
+    override func rightMouseDown(with event: NSEvent) {}
 
     override func menu(for event: NSEvent) -> NSMenu? {
         nil
@@ -444,31 +496,12 @@ private final class WorkbenchTextAreaScrollbarView: TableScrollbarOverlayView {
         visibleAxes = [.vertical]
         bindScrollView(
             { [weak self] in self?.scrollView },
-            axes: { [.vertical] },
-            beforeDrag: { [weak self] _ in
-                self?.focusEditableContainerIfPossible()
-            }
+            axes: { [.vertical] }
         )
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        focusEditableContainerIfPossible()
-        super.mouseDown(with: event)
-    }
-
-    override func rightMouseDown(with event: NSEvent) {
-        focusEditableContainerIfPossible()
-    }
-
-    private func focusEditableContainerIfPossible() {
-        if let container = superview as? WorkbenchTextAreaContainerView,
-           container.textView.isEditable {
-            container.focusTextViewIfPossible()
-        }
     }
 }

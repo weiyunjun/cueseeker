@@ -361,7 +361,8 @@ extension AppCoordinator {
         }
 
         if commandPanel.page == .root,
-           textInputState.isEditableFocused {
+           textInputState.isEditableFocused,
+           !textInputState.hasMarkedText {
             guard modifierFlags.intersection(disallowedModifiers).isEmpty
             else {
                 return false

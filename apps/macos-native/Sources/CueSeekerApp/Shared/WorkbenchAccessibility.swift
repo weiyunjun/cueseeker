@@ -536,6 +536,10 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
     private var textInputs: [AccessibilityTextInputKey: RegisteredTextInput] = [:]
     private var activeTextInputs: Set<AccessibilityTextInputKey> = []
 
+    /// Explicit window hosts wired by AppDelegate so background unfocus never depends on activeKeyWindow.
+    weak var mainWindow: NSWindow?
+    weak var settingsWindow: NSWindow?
+
     /// Closures registered by `AnkiExportDialog` for activating the Front / Back `+` buttons.
     var onTriggerAnkiAddFront: (() -> Void)?
     var onTriggerAnkiAddBack: (() -> Void)?
@@ -1034,7 +1038,8 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
 
     func unfocusAllTextInputs(
         in domain: AccessibilityTextInputDomain,
-        except keptKey: AccessibilityTextInputKey? = nil
+        except keptKey: AccessibilityTextInputKey? = nil,
+        inWindow explicitWindow: NSWindow? = nil
     ) {
         let domainKeys = Set(activeTextInputs.filter { $0.domain == domain })
             .union(textInputs.keys.filter { $0.domain == domain })
@@ -1042,15 +1047,14 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
             activeTextInputs.remove(key)
             textInputs[key]?.setFocused(false)
         }
+        let targetWindow = explicitWindow ?? (domain == .dialog ? mainWindow : settingsWindow)
         if keptKey == nil,
-           let window = CueSeekerWindow.activeKeyWindow,
-           (window.firstResponder is NSText || window.firstResponder is NSTextField)
+           let targetWindow,
+           targetWindow.firstResponder is NSText
+               || targetWindow.firstResponder is NSTextField
+               || (targetWindow as? CueSeekerWindow)?.hasPendingEditableFocusSnapshot == true
         {
-            let matchesDomain = (domain == .dialog && window is CueSeekerMainWindow)
-                || (domain == .settings && !(window is CueSeekerMainWindow))
-            if matchesDomain {
-                _ = window.makeFirstResponder(nil)
-            }
+            _ = targetWindow.makeFirstResponder(nil)
         }
     }
 
@@ -1097,15 +1101,6 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
     }
 
     // MARK: - Native Search Field Focus Linkage
-
-    @discardableResult
-    func resignActiveSearchTextFieldIfFocused() -> Bool {
-        guard let field = activeSearchTextField, field.isCurrentlyFocused else {
-            return false
-        }
-        _ = field.window?.makeFirstResponder(nil)
-        return true
-    }
 
     private func resignCommandPanelSearchFieldIfNeeded() {
         if let field = activeCommandPanelSearchTextField, field.isCurrentlyFocused {

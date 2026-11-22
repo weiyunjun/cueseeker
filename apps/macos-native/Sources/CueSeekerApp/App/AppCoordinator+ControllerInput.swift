@@ -39,8 +39,8 @@ extension AppCoordinator {
         }
         let resolvedTextInputState = textInputState
             ?? PlaybackKeyboardTextInputState(
-                isEditableFocused: Self.isEditableTextInputFocused(),
-                hasMarkedText: Self.hasMarkedTextInFocusedEditor()
+                isEditableFocused: Self.isEditableTextInputFocused(in: interfaceLayers.window),
+                hasMarkedText: Self.hasMarkedTextInFocusedEditor(in: interfaceLayers.window)
             )
         func keyboardEquivalent(
             _ keyCode: UInt16,

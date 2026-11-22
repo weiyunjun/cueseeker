@@ -654,13 +654,6 @@ extension AppCoordinator {
         }
         let copied = CueClipboard.copy(cueText, to: .general)
         toast.show(PlaybackToastRequest.subtitleCopy(copied: copied))
-        if workbenchAccessibility.isPlaybackActive {
-            clearPlaybackAccessibilityFocus(keepTextInputFocus: true)
-        }
-        if let field = workbenchAccessibility.activeCommandPanelSearchTextField,
-           !field.isCurrentlyFocused {
-            field.focusFromAccessibility()
-        }
         return true
     }
 

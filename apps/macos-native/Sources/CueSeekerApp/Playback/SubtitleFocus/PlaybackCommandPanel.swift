@@ -350,6 +350,7 @@ private struct PlaybackCommandPanelRoot: View {
                             ) {
                                 _ = onCopyCurrentCue()
                             }
+                            .preservesEditableTextInputFocus(isActive: true)
                         case .recentVideos:
                             PlaybackCommandPanelRootRow(
                                 icon: .video,
@@ -387,6 +388,8 @@ private struct PlaybackCommandPanelRoot: View {
                         == .copyCurrentCue
                         ? L("playback.copy")
                         : L("playback.open"),
+                    preservesPrimaryActionFocus: presentation.selectedRootOption
+                        == .copyCurrentCue,
                     onClose: onClose,
                     onOpenSelectedItem: onOpenSelectedItem
                 )
@@ -1059,6 +1062,7 @@ private struct PlaybackCommandPanelFooter: View {
     @EnvironmentObject private var localization: AppLocalizationStore
     let status: String?
     var primaryActionTitle: String? = nil
+    var preservesPrimaryActionFocus = false
     var onClose: (() -> Void)? = nil
     let onOpenSelectedItem: () -> Void
 
@@ -1070,7 +1074,8 @@ private struct PlaybackCommandPanelFooter: View {
         actions.append(
             .primary(
                 id: .open,
-                title: primaryActionTitle ?? L("playback.open")
+                title: primaryActionTitle ?? L("playback.open"),
+                preservesEditableFocus: preservesPrimaryActionFocus
             ) {
                 onOpenSelectedItem()
             }

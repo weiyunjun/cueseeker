@@ -101,7 +101,6 @@ struct SettingsView: View {
             minHeight: WorkbenchControlMetrics.redesignSettingsWindowMinimumHeight
         )
         .background(WorkbenchRedesignColors.bgSurface)
-        .opensWithoutFocus()
     }
 
     private var settingsTopbar: some View {
@@ -173,6 +172,7 @@ struct SettingsView: View {
         )
         .accessibilityLabel(L("topbar.back"))
         .accessibilityIdentifier("settings-topbar-back")
+        .cueSeekerInteractiveControl()
     }
 
     private var forwardButton: some View {
@@ -205,6 +205,7 @@ struct SettingsView: View {
         )
         .accessibilityLabel(L("topbar.forward"))
         .accessibilityIdentifier("settings-topbar-forward")
+        .cueSeekerInteractiveControl()
     }
 
     private var categoryList: some View {

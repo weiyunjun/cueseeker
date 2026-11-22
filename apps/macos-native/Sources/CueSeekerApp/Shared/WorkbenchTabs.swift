@@ -60,6 +60,7 @@ struct WorkbenchTabs<Value: Hashable>: View {
                     isSelected ? L("facet.selected") : L("facet.not_selected")
                 )
                 .accessibilityIdentifier(item.accessibilityIdentifier)
+                .cueSeekerInteractiveControl()
             }
         }
         .animation(PlaybackOverlayMetrics.tabSelectionAnimation, value: selection)

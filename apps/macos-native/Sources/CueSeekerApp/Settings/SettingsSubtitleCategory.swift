@@ -1281,18 +1281,7 @@ struct SettingsSubtitleColorField: View {
                             }
                         },
                         onEditingEnded: commitDraft,
-                        onSubmit: nil,
-                        onCancel: {
-                            if let workbenchAccessibility, workbenchAccessibility.isSettingsActive {
-                                _ = workbenchAccessibility.clearSettingsFocus(
-                                    keepTextInputFocus: true
-                                )
-                                return true
-                            }
-                            isFocused = false
-                            onClosePopover?()
-                            return true
-                        }
+                        onSubmit: nil
                     )
                 }
             }
@@ -1658,7 +1647,6 @@ struct SettingsSubtitleColorPresetsPopover: View {
                     lineWidth: WorkbenchControlMetrics.redesignControlBorderWidth
                 )
             )
-            .background(FocusedTextInputCompanionSurface())
         }
         .onAppear {
             workbenchAccessibility?.onSelectSettingsSubtitleColorPreset = { targetFieldID, hex in

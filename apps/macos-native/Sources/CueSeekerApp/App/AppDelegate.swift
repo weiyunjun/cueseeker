@@ -290,6 +290,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         window.interfaceLayers = appState.interfaceLayers
         appState.interfaceLayers.window = window
+        appState.workbenchAccessibility.mainWindow = window
         window.dialogSize = { [appState] in
             MainActor.assumeIsolated {
                 appState.interfaceLayers.topDialogSize
@@ -435,7 +436,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let wasCreated = settingsWindow != nil
         let targetCategory = appState.settings.selectedSettingsCategory.rawValue
         AppLogger.shared.info(.app, "Settings window opened")
-        appState.workbenchLayout.clearSearchFocus()
         appState.workbenchLayout.isSettingsWindowOpen = true
         PointerHoverScrollState.shared.suppressHoverUntilMouseMoves()
 
@@ -498,6 +498,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         settingsWindow.interfaceLayers = settingsInterfaceLayers
         settingsInterfaceLayers.window = settingsWindow
+        appState.workbenchAccessibility.settingsWindow = settingsWindow
         settingsWindow.onPreDispatchMouseDown = { [appState] event in
             MainActor.assumeIsolated { appState.settings.shortcutRecorder.handlePress(event) }
         }

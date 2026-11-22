@@ -379,15 +379,22 @@ extension AppCoordinator {
 
     // MARK: - Settings Window Keyboard & Controller Routing
 
-    private func dismissSettingsInputStateOnSecondaryExit() -> Bool {
-        guard settings.activeSubtitleColorPopover != nil
-            || workbenchAccessibility.isAnyTextInputFocused(in: .settings)
-        else {
-            return false
+    private func dismissSettingsInputStateOnSecondaryExit(in targetWindow: NSWindow? = nil) -> Bool {
+        if settings.activeSubtitleColorPopover != nil {
+            workbenchAccessibility.unfocusAllTextInputs(
+                in: .settings,
+                inWindow: targetWindow ?? settingsInterfaceLayers.window
+            )
+            settings.activeSubtitleColorPopover = nil
+            return true
         }
-        workbenchAccessibility.unfocusAllTextInputs(in: .settings)
-        settings.activeSubtitleColorPopover = nil
-        return true
+        if let resolvedWindow = targetWindow ?? settingsInterfaceLayers.window,
+           resolvedWindow.styleMask.contains(.fullScreen)
+        {
+            resolvedWindow.toggleFullScreen(nil)
+            return true
+        }
+        return false
     }
 
     func handleSettingsWindowKeyDown(_ event: NSEvent) -> WindowKeyDownOutcome {
@@ -439,17 +446,17 @@ extension AppCoordinator {
         let wasActive = workbenchAccessibility.isSettingsActive
         let isTextInputFocused = workbenchAccessibility.focusedSettingsTarget?.textInputKind != nil
             || workbenchAccessibility.isAnyTextInputFocused(in: .settings)
-            || Self.isEditableTextInputFocused(in: event.window)
+            || Self.isEditableTextInputFocused(in: event.window ?? settingsInterfaceLayers.window)
         if let handled = WorkbenchAccessibilityCoordinator.handleAccessibilityKeyDown(
             keyCode: event.keyCode,
             modifierFlags: event.modifierFlags,
             isRepeat: event.isARepeat,
-            hasMarkedText: false,
+            hasMarkedText: Self.hasMarkedTextInFocusedEditor(in: event.window ?? settingsInterfaceLayers.window),
             isActive: wasActive,
             isFocusedTextInput: isTextInputFocused,
             moveFocus: moveSettingsAccessibilityFocus,
             clearFocusRing: { workbenchAccessibility.clearSettingsFocus(keepTextInputFocus: true) },
-            onSecondaryExit: dismissSettingsInputStateOnSecondaryExit,
+            onSecondaryExit: { dismissSettingsInputStateOnSecondaryExit(in: event.window) },
             onActivateFocused: {
                 workbenchAccessibility.focusedSettingsTarget.map(activateSettingsAccessibilityTarget) ?? false
             }
@@ -485,7 +492,7 @@ extension AppCoordinator {
             return WorkbenchAccessibilityCoordinator.handleAccessibilityControllerButton(
                 button,
                 isRepeat: isRepeat,
-                hasMarkedText: Self.hasMarkedTextInFocusedEditor(),
+                hasMarkedText: Self.hasMarkedTextInFocusedEditor(in: settingsInterfaceLayers.window),
                 isActive: workbenchAccessibility.isSettingsDialogActive,
                 moveFocus: moveSettingsDialogAccessibilityFocus,
                 clearFocusRing: { workbenchAccessibility.clearSettingsFocus(keepTextInputFocus: true) },
@@ -503,11 +510,11 @@ extension AppCoordinator {
         return WorkbenchAccessibilityCoordinator.handleAccessibilityControllerButton(
             button,
             isRepeat: isRepeat,
-            hasMarkedText: Self.hasMarkedTextInFocusedEditor(),
+            hasMarkedText: Self.hasMarkedTextInFocusedEditor(in: settingsInterfaceLayers.window),
             isActive: workbenchAccessibility.isSettingsActive,
             moveFocus: moveSettingsAccessibilityFocus,
             clearFocusRing: { workbenchAccessibility.clearSettingsFocus(keepTextInputFocus: true) },
-            onSecondaryExit: dismissSettingsInputStateOnSecondaryExit,
+            onSecondaryExit: { dismissSettingsInputStateOnSecondaryExit(in: settingsInterfaceLayers.window) },
             onActivateFocused: {
                 workbenchAccessibility.focusedSettingsTarget.map(activateSettingsAccessibilityTarget) ?? false
             }

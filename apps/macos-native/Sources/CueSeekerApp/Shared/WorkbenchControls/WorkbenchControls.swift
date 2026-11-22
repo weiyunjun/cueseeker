@@ -107,7 +107,7 @@ struct WorkbenchSearchField: View {
                 placeholderColor: WorkbenchRedesignColors.textPlaceholder,
                 textColor: isEnabled
                     ? WorkbenchRedesignColors.textPrimary
-                    : WorkbenchRedesignColors.textPlaceholder,
+                    : WorkbenchRedesignColors.textDisabled,
                 fontSize: WorkbenchControlMetrics.redesignFontSizeControl,
                 autofocus: autofocus,
                 selectsAllOnAutofocus: false,
@@ -124,16 +124,7 @@ struct WorkbenchSearchField: View {
                 onSubmit: onSubmit,
                 onMoveUp: onMoveUp,
                 onMoveDown: onMoveDown,
-                onCancel: {
-                    if let onCancel, onCancel() {
-                        return true
-                    }
-                    if !isSearchAccessibilityFocused, let field = fieldRef.field, field.isCurrentlyFocused {
-                        _ = field.window?.makeFirstResponder(nil)
-                        return true
-                    }
-                    return false
-                }
+                onCancel: onCancel
             )
 
             if let trailingStatusText,
@@ -164,6 +155,7 @@ struct WorkbenchSearchField: View {
                     isActive: isEnabled,
                     label: L("tooltip.input.search.clear")
                 )
+                .preservesEditableTextInputFocus(isActive: isEnabled)
             }
         }
         .padding(.horizontal, WorkbenchControlMetrics.redesignControlPaddingX)
