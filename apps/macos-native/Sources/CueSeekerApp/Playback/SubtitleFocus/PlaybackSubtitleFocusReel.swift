@@ -573,26 +573,15 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
         guard let window,
               mountedContentAdapter != nil,
               isVisibleInWindowHierarchy,
-              !isCoveredByHigherLayer,
               isInteractionEnabled || isSelectedTextMenuOpen
         else {
             return false
         }
-        if let interfaceLayers {
-            if interfaceLayers.isCovered(menuOwner) {
+        if let resolvedLayers = interfaceLayers ?? (window as? CueSeekerWindow)?.interfaceLayers {
+            if menuOwner == .workbenchPage, resolvedLayers.isOpen(.playbackPage) {
                 return false
             }
-            // Allow this reel's own `selectedTextMenu` while blocking if an
-            // unrelated menu freezes the layer.
-            if interfaceLayers.isFrozen(menuOwner), !isSelectedTextMenuOpen {
-                return false
-            }
-        }
-        if let mainWindow = window as? CueSeekerMainWindow {
-            if mainWindow.isBehindDialog(self) || mainWindow.dialogSize() != nil {
-                return false
-            }
-            if menuOwner == .workbenchPage, mainWindow.isWorkbenchCovered() {
+            if menuOwner == .playbackPage, resolvedLayers.isOpen(.playbackOverlay) {
                 return false
             }
         }

@@ -4,10 +4,61 @@ import SwiftUI
 
 extension SubtitleTableView.Coordinator {
     func cancelPendingTextInteraction() {
-        stopTextDragAutoScroll()
-        pendingTextInteraction = nil
         pendingRowSelectionTarget = nil
         updatePressedRowActionRow(nil)
+    }
+
+    var isDraggingFlowTextSelection: Bool {
+        let window = documentView?.window ?? headerView?.window ?? container?.window
+        return WorkbenchStaticTextSelectionCoordinator.shared.isDraggingFlowSelection(in: window)
+    }
+
+    var hasArmedOrActiveTextDrag: Bool {
+        let window = documentView?.window ?? headerView?.window ?? container?.window
+        return WorkbenchStaticTextSelectionCoordinator.shared.hasArmedOrActiveFlowDrag(in: window)
+    }
+
+    var flowScope: StaticTextFlowScope? {
+        guard let window = container?.window else { return nil }
+        if interfaceLayerContext.layer.isDialog {
+            return .dialog(windowNumber: window.windowNumber, layer: interfaceLayerContext.layer, dialogID: nil)
+        }
+        return .surface(windowNumber: window.windowNumber, layer: interfaceLayerContext.layer)
+    }
+
+    func isEligibleForFlowSelection(forCopy: Bool) -> Bool {
+        guard isEnabled,
+              !isSelectionMode,
+              !visibleTextColumnOrder().isEmpty,
+              let container,
+              let window = container.window,
+              !container.isHiddenOrHasHiddenAncestor
+        else {
+            return false
+        }
+        if forCopy {
+            if interfaceLayerContext.layer == .workbenchPage,
+               effectiveInterfaceLayers?.isOpen(.playbackPage) == true
+            {
+                return false
+            }
+            return true
+        }
+        guard !isCoveredByHigherLayer,
+              !interfaceLayerContext.isCovered,
+              !isMenuOpen
+        else {
+            return false
+        }
+        if let mainWindow = window as? CueSeekerMainWindow {
+            if mainWindow.isBehindDialog(container) {
+                return false
+            }
+            if interfaceLayerContext.layer == .workbenchPage, mainWindow.isWorkbenchCovered() {
+                return false
+            }
+        }
+        return true
     }
 
     private var effectiveInterfaceLayers: InterfaceLayerRegistry? { interfaceLayers ?? (container?.window as? CueSeekerMainWindow)?.interfaceLayers }
@@ -26,7 +77,7 @@ extension SubtitleTableView.Coordinator {
     private func bodyInteractiveControlHit(
         at point: CGPoint,
         row: Int?,
-        contentWidth: CGFloat
+        contentWidth _: CGFloat
     ) -> (hit: Bool, target: PendingRowSelectionTarget?, updatesPressedActionRow: Int?) {
         if let row, isPointInRowActionButton(row: row, point: point) {
             return (true, .rowActionButton(row: row), row)
@@ -36,13 +87,6 @@ extension SubtitleTableView.Coordinator {
         }
         if let row, isPointInCueStateIndicator(row: row, point: point) {
             return (true, .cueStateIndicator(row: row), nil)
-        }
-        let layout = tableColumnLayout(
-            contentWidth: contentWidth,
-            height: max(1, currentTableBodyVisibleRect.height)
-        )
-        if point.x < layout.indexRect.maxX {
-            return (true, row.map { .rowIndexBlank(row: $0) }, nil)
         }
         if let row,
            rowProvider(row)?.cueState.isUnavailable != true,
@@ -80,27 +124,6 @@ extension SubtitleTableView.Coordinator {
         ).hit
     }
 
-    private func externalSelectionVerticalWindowRange() -> ClosedRange<CGFloat>? {
-        guard let container, container.window != nil else { return nil }
-        let topY: CGFloat? = {
-            if hasVisibleHeaderView, let headerView {
-                return headerView.convert(headerView.bounds, to: nil).standardized.maxY
-            }
-            return scrollView.map { $0.convert($0.bounds, to: nil).standardized.maxY }
-        }()
-        guard let topY else { return nil }
-        let bottomY: CGFloat
-        if rowCount > 0 {
-            bottomY = container.convert(container.bounds, to: nil).standardized.minY
-        } else if hasVisibleHeaderView, let headerView {
-            bottomY = headerView.convert(headerView.bounds, to: nil).standardized.minY
-        } else {
-            return nil
-        }
-        guard topY >= bottomY else { return nil }
-        return bottomY...topY
-    }
-
     private func horizontalClampedDataWindowPoint(_ windowPoint: CGPoint) -> CGPoint? {
         guard let documentView, let scrollView else { return nil }
         let columnIDs = visibleTextColumnOrder()
@@ -123,227 +146,67 @@ extension SubtitleTableView.Coordinator {
         )
     }
 
-    private func unlockAutoScrollEdges(
-        in interaction: inout PendingTextInteraction,
-        windowPoint: CGPoint
-    ) {
-        guard let scrollView else { return }
-        let viewport = scrollView.contentView.convert(scrollView.contentView.bounds, to: nil).standardized
-        guard !viewport.isEmpty else { return }
-        let edgeZone = SubtitleTableTextDragAutoScrollGeometry.edgeZone
-        if interaction.blocksUpwardAutoScroll && windowPoint.y < viewport.maxY - edgeZone {
-            interaction.blocksUpwardAutoScroll = false
+    func firstSelectableTextPosition() -> SubtitleTableTextPosition? {
+        guard !visibleTextColumnOrder().isEmpty else { return nil }
+        if hasVisibleHeaderView {
+            return SubtitleTableTextPosition(row: .header, columnIndex: 0, utf16Offset: 0)
         }
-        if interaction.blocksDownwardAutoScroll && windowPoint.y > viewport.minY + edgeZone {
-            interaction.blocksDownwardAutoScroll = false
+        if rowCount > 0 {
+            return SubtitleTableTextPosition(row: .body(0), columnIndex: 0, utf16Offset: 0)
         }
+        return nil
     }
 
-    private func makePendingTextInteraction(
-        startWindowPoint: CGPoint,
-        latestWindowPoint: CGPoint,
-        anchor: SubtitleTableTextPosition?,
-        initialRange: (start: SubtitleTableTextPosition, end: SubtitleTableTextPosition)? = nil,
-        didDrag: Bool = false,
-        selectionHasBegun: Bool = false
-    ) -> PendingTextInteraction {
-        let viewport = scrollView.map {
-            $0.contentView.convert($0.contentView.bounds, to: nil).standardized
-        } ?? .zero
-        let edgeZone = SubtitleTableTextDragAutoScrollGeometry.edgeZone
-        var interaction = PendingTextInteraction(
-            startPoint: startWindowPoint,
-            anchor: anchor,
-            initialRange: initialRange,
-            didDrag: didDrag,
-            selectionHasBegun: selectionHasBegun,
-            latestWindowPoint: latestWindowPoint,
-            blocksUpwardAutoScroll: !viewport.isEmpty && startWindowPoint.y >= viewport.maxY - edgeZone,
-            blocksDownwardAutoScroll: !viewport.isEmpty && startWindowPoint.y <= viewport.minY + edgeZone
-        )
-        unlockAutoScrollEdges(in: &interaction, windowPoint: latestWindowPoint)
-        return interaction
+    func endOfHeaderTextPosition() -> SubtitleTableTextPosition? {
+        let columnIDs = visibleTextColumnOrder()
+        guard hasVisibleHeaderView, let lastColumnID = columnIDs.last else { return nil }
+        let length = (headerTitle(for: lastColumnID) as NSString).length
+        return SubtitleTableTextPosition(row: .header, columnIndex: columnIDs.count - 1, utf16Offset: length)
     }
 
-    var canBeginExternalTextSelection: Bool {
-        !isPointerFrozen &&
-            isEnabled &&
-            !isSelectionMode &&
-            pendingTextInteraction == nil &&
-            container != nil &&
-            container?.window != nil &&
-            documentView != nil &&
-            headerView != nil &&
-            !visibleTextColumnOrder().isEmpty
-    }
-
-    func beginExternalTextSelection(
-        startWindowPoint: CGPoint,
-        currentWindowPoint: CGPoint
-    ) -> Bool {
-        guard canBeginExternalTextSelection,
-              !isPointOccluded(startWindowPoint),
-              let verticalRange = externalSelectionVerticalWindowRange(),
-              verticalRange.contains(startWindowPoint.y) || verticalRange.contains(currentWindowPoint.y),
-              let anchor = textPosition(atWindowPoint: startWindowPoint, requiresTextHit: false),
-              let focus = textPosition(atWindowPoint: currentWindowPoint, requiresTextHit: false),
-              anchor != focus
-        else {
-            return false
+    func lastSelectableTextPosition() -> SubtitleTableTextPosition? {
+        if rowCount > 0 {
+            return endOfBodyRowTextPosition(row: rowCount - 1)
         }
-
-        hideCueStateTip()
-        var interaction = makePendingTextInteraction(
-            startWindowPoint: startWindowPoint,
-            latestWindowPoint: currentWindowPoint,
-            anchor: anchor,
-            didDrag: true
-        )
-        beginPendingTextSelectionIfPossible(&interaction)
-        guard interaction.selectionHasBegun else { return false }
-        pendingTextInteraction = interaction
-        updateTextSelectionFocus(atWindowPoint: currentWindowPoint, for: interaction)
-        updateTextDragAutoScrollState(for: interaction)
-        return true
+        return endOfHeaderTextPosition()
     }
 
-    func updateExternalTextSelection(windowPoint: CGPoint) -> Bool {
-        handleMouseDragged(windowPoint: windowPoint)
-    }
-
-    func endExternalTextSelection(windowPoint: CGPoint) -> Bool {
-        handleMouseUp(windowPoint: windowPoint)
-    }
-
-    func cancelExternalTextSelection() {
-        cancelPendingTextInteraction()
-    }
-
-    func startTextDragAutoScrollIfNeeded() {
-        guard textDragAutoScrollTimer == nil else { return }
-        let timer = Timer(
-            timeInterval: 1.0 / 30.0,
-            target: self,
-            selector: #selector(textDragAutoScrollTick),
-            userInfo: nil,
-            repeats: true
-        )
-        textDragAutoScrollTimer = timer
-        RunLoop.main.add(timer, forMode: .common)
-    }
-
-    func updateTextDragAutoScrollState(
-        for interaction: PendingTextInteraction
-    ) {
-        guard let target = textDragAutoScrollTarget(for: interaction),
-              target.nextOrigin != target.currentOrigin
-        else {
-            stopTextDragAutoScroll()
-            return
+    func flowWindowGeometry() -> (
+        containerRect: CGRect,
+        headerRect: CGRect?,
+        bodyRect: CGRect?,
+        hasPageChrome: Bool
+    )? {
+        guard let container, container.window != nil else { return nil }
+        let containerRect = container.convert(container.bounds, to: nil).standardized
+        let headerRect: CGRect? = if hasVisibleHeaderView, let headerView {
+            headerView.convert(headerView.bounds, to: nil).standardized
+        } else {
+            nil
         }
-        startTextDragAutoScrollIfNeeded()
+        let bodyRect: CGRect? = if let documentView, !currentTableBodyVisibleRect.isEmpty {
+            documentView.convert(currentTableBodyVisibleRect, to: nil).standardized
+        } else {
+            nil
+        }
+        return (containerRect, headerRect, bodyRect, pageChromeViewport != nil)
     }
 
-    func stopTextDragAutoScroll() {
-        textDragAutoScrollTimer?.invalidate()
-        textDragAutoScrollTimer = nil
-    }
-
-    @objc func textDragAutoScrollTick() {
-        guard let interaction = pendingTextInteraction,
-              interaction.didDrag,
-              interaction.selectionHasBegun,
-              interaction.anchor != nil,
-              let scrollView
-        else {
-            stopTextDragAutoScroll()
-            return
-        }
-        if let window = documentView?.window,
-           !PointerHoverSession.hasActivePrimaryButtonPress(in: window)
-        {
-            cancelPendingTextInteraction()
-            return
-        }
-        guard let target = textDragAutoScrollTarget(for: interaction),
-              target.nextOrigin != target.currentOrigin
-        else {
-            stopTextDragAutoScroll()
-            return
-        }
-        let clipView = scrollView.contentView
-        clipView.scroll(to: target.nextOrigin)
-        scrollView.reflectScrolledClipView(clipView)
+    func didAutoScrollFromFlowCoordinator() {
+        refreshPageScrollPresentation()
         refreshHeaderForHorizontalScrollIfNeeded()
-        pageScrollbar?.metricsDidChange()
         notifyVisibleRowsChanged()
-        updateTextSelectionFocus(atWindowPoint: interaction.latestWindowPoint, for: interaction)
     }
 
-    func textDragAutoScrollTarget(
-        for interaction: PendingTextInteraction
-    ) -> (currentOrigin: CGPoint, nextOrigin: CGPoint)? {
-        guard interaction.didDrag,
-              interaction.selectionHasBegun,
-              interaction.anchor != nil,
-              let scrollView,
-              let documentView
-        else {
-            return nil
-        }
-        let clipView = scrollView.contentView
-        let viewport = clipView.convert(clipView.bounds, to: nil)
-        let allowsVerticalScrolling: Bool
-        if interaction.anchor?.row == .header,
-           let headerView
-        {
-            let headerRect = headerView.convert(headerView.bounds, to: nil)
-            allowsVerticalScrolling = interaction.latestWindowPoint.y < headerRect.minY
-        } else {
-            allowsVerticalScrolling = true
-        }
-        let currentOrigin = clipView.bounds.origin
-        var nextOrigin = SubtitleTableTextDragAutoScrollGeometry.nextOrigin(
-            pointer: interaction.latestWindowPoint,
-            viewport: viewport,
-            currentOrigin: currentOrigin,
-            contentSize: documentView.bounds.size,
-            viewportSize: clipView.bounds.size,
-            allowsVerticalScrolling: allowsVerticalScrolling
-        )
-        if interaction.blocksUpwardAutoScroll && nextOrigin.y < currentOrigin.y {
-            nextOrigin.y = currentOrigin.y
-        }
-        if interaction.blocksDownwardAutoScroll && nextOrigin.y > currentOrigin.y {
-            nextOrigin.y = currentOrigin.y
-        }
-        return (currentOrigin, nextOrigin)
-    }
-
-    func updateTextSelectionFocus(
-        atWindowPoint windowPoint: CGPoint,
-        for interaction: PendingTextInteraction? = nil
+    func applyFlowTextSelection(
+        _ range: (start: SubtitleTableTextPosition, end: SubtitleTableTextPosition)?
     ) {
-        guard let focus = textPosition(
-            atWindowPoint: windowPoint,
-            requiresTextHit: false
-        ) else {
-            return
-        }
         let previousSelection = textSelection
-        if let initialRange = interaction?.initialRange {
-            if focus < initialRange.start {
-                textSelection.begin(at: initialRange.end)
-                textSelection.updateFocus(to: focus)
-            } else if focus > initialRange.end {
-                textSelection.begin(at: initialRange.start)
-                textSelection.updateFocus(to: focus)
-            } else {
-                textSelection.begin(at: initialRange.start)
-                textSelection.updateFocus(to: initialRange.end)
-            }
+        if let range, range.start < range.end {
+            textSelection.begin(at: range.start)
+            textSelection.updateFocus(to: range.end)
         } else {
-            textSelection.updateFocus(to: focus)
+            textSelection.clear()
         }
         invalidateTextSelectionChange(from: previousSelection)
     }
@@ -353,39 +216,32 @@ extension SubtitleTableView.Coordinator {
         let previousSelection = textSelection
         textSelection.clear()
         invalidateTextSelectionChange(from: previousSelection)
+        WorkbenchStaticTextSelectionCoordinator.shared.handleTableTextInvalidated(for: self)
     }
 
-    var canCopyTableTextSelection: Bool {
-        guard isEnabled,
-              !isSelectionMode,
-              !isCoveredByHigherLayer,
-              !interfaceLayerContext.isCovered,
-              textSelection.hasSelection,
-              !visibleTextColumnOrder().isEmpty,
-              let container,
-              let window = container.window,
-              !container.isHiddenOrHasHiddenAncestor
+    func canCopyTableTextSelection(for flowSelection: SubtitleTableTextSelectionState) -> Bool {
+        guard isEligibleForFlowSelection(forCopy: true),
+              flowSelection.hasSelection,
+              let columns = copyColumnsIfAvailable(),
+              !columns.isEmpty
         else {
             return false
         }
-        if let mainWindow = window as? CueSeekerMainWindow {
-            if mainWindow.isBehindDialog(container) {
-                return false
-            }
-            if interfaceLayerContext.layer == .workbenchPage, mainWindow.isWorkbenchCovered() {
-                return false
-            }
-        }
-        return true
+        let effectiveRowCount = flowSelection.selectsAllResults ? allResultsTextCopyRowCount : rowCount
+        let request = SubtitleTableTextCopyRequest(
+            selection: flowSelection,
+            columns: columns,
+            rowCount: effectiveRowCount,
+            showsCueGroup: showsCueGroup
+        )
+        return request.includesHeader || !request.bodyRowRange.isEmpty
     }
 
-    @discardableResult
-    func copyTableTextSelectionForWindow(to pasteboard: NSPasteboard = .general) -> Bool {
-        guard canCopyTableTextSelection else {
-            return false
+    private func copyColumnsIfAvailable() -> [SubtitleTableTextCopyColumn]? {
+        let cols = visibleTextColumnOrder().map {
+            SubtitleTableTextCopyColumn(id: $0, title: headerTitle(for: $0))
         }
-        copyTableTextSelection(to: pasteboard)
-        return true
+        return cols.isEmpty ? nil : cols
     }
 
     @objc func systemColorsDidChange(_ notification: Notification) {
@@ -453,12 +309,12 @@ extension SubtitleTableView.Coordinator {
     }
 
     private func allowsBodyHoverUpdate() -> Bool {
-        if hasSecondaryOrMiddleMousePress || SubtitleTableActiveTextDragState.isDraggingSelection {
+        if hasSecondaryOrMiddleMousePress || isDraggingFlowTextSelection {
             clearHover()
             headerView?.clearHoverState()
             return false
         }
-        if pendingTextInteraction != nil || pendingRowSelectionTarget != nil {
+        if hasArmedOrActiveTextDrag || pendingRowSelectionTarget != nil {
             return false
         }
         let window = documentView?.window ?? headerView?.window
@@ -493,42 +349,69 @@ extension SubtitleTableView.Coordinator {
         }
     }
 
-    func copyTableTextSelection(to pasteboard: NSPasteboard = .general) {
+    @discardableResult
+    func copyTableTextSelection(
+        _ selection: SubtitleTableTextSelectionState? = nil,
+        leadingStaticText: String? = nil,
+        to pasteboard: NSPasteboard = .general
+    ) -> Bool {
+        let resolvedSelection = selection ?? textSelection
         guard isEnabled,
               !isSelectionMode,
-              textSelection.hasSelection
+              resolvedSelection.hasSelection,
+              let columns = copyColumnsIfAvailable(),
+              !columns.isEmpty
         else {
-            return
+            return false
         }
         let request = SubtitleTableTextCopyRequest(
-            selection: textSelection,
-            columns: visibleTextColumnOrder().map {
-                SubtitleTableTextCopyColumn(id: $0, title: headerTitle(for: $0))
-            },
-            rowCount: textSelection.selectsAllResults
+            selection: resolvedSelection,
+            columns: columns,
+            rowCount: resolvedSelection.selectsAllResults
                 ? allResultsTextCopyRowCount
                 : rowCount,
             showsCueGroup: showsCueGroup
         )
-        guard !request.columns.isEmpty else { return }
+        guard request.includesHeader || !request.bodyRowRange.isEmpty else {
+            return false
+        }
 
         textCopyTask?.cancel()
         textCopyTask = nil
         let initialPasteboardChangeCount = pasteboard.changeCount
         if request.bodyRowRange.isEmpty {
             let builder = SubtitleTableTextCopyBuilder(request: request)
-            guard pasteboard.changeCount == initialPasteboardChangeCount else { return }
-            _ = SubtitleTableClipboard.copy(
-                representations: builder.representations,
+            guard pasteboard.changeCount == initialPasteboardChangeCount else { return false }
+            return SubtitleTableClipboard.copy(
+                combined: SubtitleTableClipboard.combine(
+                    staticText: leadingStaticText,
+                    tableRepresentations: builder.representations
+                ),
                 to: pasteboard
             )
-            return
         }
 
-        let loader = request.selection.selectsAllResults
-            ? loadRowsForTextCopy
-            : nil
+        if !resolvedSelection.selectsAllResults {
+            let syncRows = request.bodyRowRange.compactMap(rowProvider)
+            if syncRows.count == request.bodyRowRange.count {
+                var builder = SubtitleTableTextCopyBuilder(request: request)
+                builder.append(rows: syncRows, startingAt: request.bodyRowRange.lowerBound)
+                guard pasteboard.changeCount == initialPasteboardChangeCount else { return false }
+                return SubtitleTableClipboard.copy(
+                    combined: SubtitleTableClipboard.combine(
+                        staticText: leadingStaticText,
+                        tableRepresentations: builder.representations
+                    ),
+                    to: pasteboard
+                )
+            }
+        }
+
+        guard let loader = loadRowsForTextCopy else {
+            return false
+        }
         let capturedRowProvider = rowProvider
+        let staticSnapshot = leadingStaticText
         textCopyTask = Task { @MainActor in
             var builder = SubtitleTableTextCopyBuilder(request: request)
             let batchSize = 512
@@ -538,11 +421,15 @@ extension SubtitleTableView.Coordinator {
                 let batchEnd = min(batchStart + batchSize, request.bodyRowRange.upperBound)
                 let batchRange = batchStart..<batchEnd
                 let rows: [SubtitleTableRow]?
-                if let loader {
-                    rows = await loader(batchRange)
-                } else {
+                if !resolvedSelection.selectsAllResults {
                     let loadedRows = batchRange.compactMap(capturedRowProvider)
-                    rows = loadedRows.count == batchRange.count ? loadedRows : nil
+                    if loadedRows.count == batchRange.count {
+                        rows = loadedRows
+                    } else {
+                        rows = await loader(batchRange)
+                    }
+                } else {
+                    rows = await loader(batchRange)
                 }
                 guard let rows,
                       rows.count == batchRange.count,
@@ -559,10 +446,14 @@ extension SubtitleTableView.Coordinator {
                 return
             }
             _ = SubtitleTableClipboard.copy(
-                representations: builder.representations,
+                combined: SubtitleTableClipboard.combine(
+                    staticText: staticSnapshot,
+                    tableRepresentations: builder.representations
+                ),
                 to: pasteboard
             )
         }
+        return true
     }
 
     func textSelectionProjection(
@@ -809,7 +700,7 @@ extension SubtitleTableView.Coordinator {
 
     func headerPointerShape(atWindowPoint windowPoint: CGPoint) -> PointerShape {
         guard !isPointerFrozen, !isPointOccluded(windowPoint) else { return .arrow }
-        if SubtitleTableActiveTextDragState.isDraggingSelection {
+        if isDraggingFlowTextSelection {
             return .iBeam
         }
         if hasSecondaryOrMiddleMousePress
@@ -819,7 +710,7 @@ extension SubtitleTableView.Coordinator {
             return .arrow
         }
         let window = headerView?.window ?? documentView?.window
-        if pendingTextInteraction == nil,
+        if !hasArmedOrActiveTextDrag,
            let window,
            PointerHoverSession.hasActiveExternalPress(in: window)
         {
@@ -849,7 +740,7 @@ extension SubtitleTableView.Coordinator {
         guard !isPointerFrozen, !isPointOccluded(windowPoint), let documentView else {
             return .arrow
         }
-        if SubtitleTableActiveTextDragState.isDraggingSelection {
+        if isDraggingFlowTextSelection {
             return .iBeam
         }
         if hasSecondaryOrMiddleMousePress {
@@ -873,7 +764,7 @@ extension SubtitleTableView.Coordinator {
         if headerView?.hasActivePress == true {
             return .arrow
         }
-        if pendingTextInteraction == nil,
+        if !hasArmedOrActiveTextDrag,
            let window = documentView.window,
            PointerHoverSession.hasActiveExternalPress(in: window)
         {
@@ -890,7 +781,7 @@ extension SubtitleTableView.Coordinator {
         {
             return .arrow
         }
-        if pendingTextInteraction == nil,
+        if !hasArmedOrActiveTextDrag,
            interactiveCellRects(in: visibleRect, rows: rows)
                .contains(where: { $0.contains(point) })
         {
@@ -1234,9 +1125,14 @@ extension SubtitleTableView.Coordinator {
             row = exactRow
         } else {
             guard rowCount > 0 else {
-                return hasVisibleHeaderView
-                    ? projectedHeaderTextPosition(forDocumentPoint: point)
-                    : nil
+                guard hasVisibleHeaderView else { return nil }
+                if let headerView {
+                    let headerPoint = headerView.convert(documentView.convert(point, to: nil), from: nil)
+                    if headerPoint.y >= headerView.bounds.maxY {
+                        return endOfHeaderTextPosition()
+                    }
+                }
+                return projectedHeaderTextPosition(forDocumentPoint: point)
             }
             let visibleRect = currentTableBodyVisibleRect
             if !hasVisibleHeaderView {
@@ -1580,27 +1476,6 @@ extension SubtitleTableView.Coordinator {
         )
     }
 
-    func applyImmediateMultiClickSelection(
-        range: (start: SubtitleTableTextPosition, end: SubtitleTableTextPosition),
-        startWindowPoint: CGPoint
-    ) {
-        WorkbenchStaticTextSelectionCoordinator.shared.clearReadOnlySelections(
-            in: documentView?.window,
-            clearTable: false
-        )
-        let previousSelection = textSelection
-        textSelection.begin(at: range.start)
-        textSelection.updateFocus(to: range.end)
-        invalidateTextSelectionChange(from: previousSelection)
-        pendingTextInteraction = makePendingTextInteraction(
-            startWindowPoint: startWindowPoint,
-            latestWindowPoint: startWindowPoint,
-            anchor: range.start,
-            initialRange: range,
-            selectionHasBegun: true
-        )
-    }
-
     func handleMouseDown(
         windowPoint: CGPoint,
         isShiftPressed: Bool = false,
@@ -1655,19 +1530,17 @@ extension SubtitleTableView.Coordinator {
         }
 
         clearTextSelection()
-        WorkbenchStaticTextSelectionCoordinator.shared.clearReadOnlySelections(
-            in: documentView.window,
-            clearTable: false
-        )
+        pendingRowSelectionTarget = nil
 
         if let multiClickRange = bodyStaticCellMultiClickSelectionRange(
             at: point,
             clickCount: clickCount
         ) {
-            pendingRowSelectionTarget = nil
-            applyImmediateMultiClickSelection(
-                range: multiClickRange,
-                startWindowPoint: windowPoint
+            WorkbenchStaticTextSelectionCoordinator.shared.beginTableMultiClickDrag(
+                coordinator: self,
+                startWindowPoint: windowPoint,
+                clickCount: clickCount,
+                range: multiClickRange
             )
             return true
         }
@@ -1677,14 +1550,13 @@ extension SubtitleTableView.Coordinator {
             atDocumentPoint: point,
             requiresTextHit: false
         )
-        guard anchor != nil else {
+        guard let anchor else {
             return false
         }
 
-        pendingRowSelectionTarget = nil
-        pendingTextInteraction = makePendingTextInteraction(
+        WorkbenchStaticTextSelectionCoordinator.shared.armTableDrag(
+            coordinator: self,
             startWindowPoint: windowPoint,
-            latestWindowPoint: windowPoint,
             anchor: anchor
         )
         return true
@@ -1704,37 +1576,32 @@ extension SubtitleTableView.Coordinator {
             return false
         }
         let point = headerView.convert(windowPoint, from: nil)
-        let headerLayout = headerColumnLayoutForRendering(
-            viewportWidth: headerView.bounds.width,
-            height: headerView.bounds.height
-        )
+        let checkboxHitRect = headerView.interactiveCheckboxHitRectInHeader
         guard headerView.bounds.contains(point),
-              !headerLayout.indexRect.contains(point),
+              checkboxHitRect?.contains(point) != true,
               let anchor = headerTextPosition(at: point, requiresTextHit: false)
         else {
             return false
         }
 
         clearTextSelection()
-        WorkbenchStaticTextSelectionCoordinator.shared.clearReadOnlySelections(
-            in: headerView.window,
-            clearTable: false
-        )
         pendingRowSelectionTarget = nil
         if let multiClickRange = headerMultiClickSelectionRange(
             at: point,
             clickCount: clickCount
         ) {
-            applyImmediateMultiClickSelection(
-                range: multiClickRange,
-                startWindowPoint: windowPoint
+            WorkbenchStaticTextSelectionCoordinator.shared.beginTableMultiClickDrag(
+                coordinator: self,
+                startWindowPoint: windowPoint,
+                clickCount: clickCount,
+                range: multiClickRange
             )
             return true
         }
 
-        pendingTextInteraction = makePendingTextInteraction(
+        WorkbenchStaticTextSelectionCoordinator.shared.armTableDrag(
+            coordinator: self,
             startWindowPoint: windowPoint,
-            latestWindowPoint: windowPoint,
             anchor: anchor
         )
         return true
@@ -1758,79 +1625,58 @@ extension SubtitleTableView.Coordinator {
     }
 
     func handleMouseDragged(windowPoint: CGPoint) -> Bool {
-        if let selectionTarget = pendingRowSelectionTarget {
-            if case .openMenuRowActionAnchor(let row) = selectionTarget {
-                let isInside = isWindowPointInsideRowActionAnchor(windowPoint)
-                updatePressedRowActionRow(isInside ? row : nil)
-                return true
-            }
-            guard let documentView else { return false }
-            if hasSecondaryOrMiddleMousePress {
-                syncRowPressHover(row: nil)
-                return true
-            }
-            let point = documentView.convert(windowPoint, from: nil)
-            let isVisible = currentTableBodyVisibleRect.contains(point)
-                && !isPointOccluded(windowPoint)
-            switch selectionTarget {
-            case .rowCheckbox(let row):
-                let isInside = isVisible && isPointInCheckbox(row: row, point: point)
-                syncRowPressHover(row: isInside ? row : nil)
-            case .rowIndexBlank(let row), .selectionModeRow(let row, _):
-                let isInRow = isVisible && rowAtDocumentPoint(point) == row
-                syncRowPressHover(row: isInRow ? row : nil)
-            case .cueStateIndicator(let row):
-                let isInRow = isVisible && rowAtDocumentPoint(point) == row
-                let isInIndicator = isInRow && isPointInCueStateIndicator(row: row, point: point)
-                syncRowPressHover(
-                    row: isInRow ? row : nil,
-                    cueStateRow: isInIndicator ? row : nil
-                )
-            case .rowActionButton(let row):
-                let isInRow = isVisible && rowAtDocumentPoint(point) == row
-                let isInButton = isInRow && isPointInRowActionButton(row: row, point: point)
-                syncRowPressHover(
-                    row: isInRow ? row : nil,
-                    rowActionRow: isInButton ? row : nil,
-                    pressedRowActionRow: isInButton ? row : nil
-                )
-            case .cueTextLink(let row):
-                let isInRow = isVisible && rowAtDocumentPoint(point) == row
-                let isInLink = isInRow
-                    && !isPointInRowActionButton(row: row, point: point)
-                    && !isPointInCueStateIndicator(row: row, point: point)
-                    && rowProvider(row)?.cueState.isUnavailable != true
-                    && isPointInCueText(row: row, point: point)
-                syncRowPressHover(
-                    row: isInRow ? row : nil,
-                    columnID: isInLink ? "cues" : nil,
-                    cueTextRow: isInLink ? row : nil
-                )
-            case .openMenuRowActionAnchor:
-                break
-            }
-            return true
-        }
-
-        guard var interaction = pendingTextInteraction else {
+        guard let selectionTarget = pendingRowSelectionTarget else {
             return false
         }
-        interaction.latestWindowPoint = windowPoint
-        unlockAutoScrollEdges(in: &interaction, windowPoint: windowPoint)
-        let distance = hypot(
-            windowPoint.x - interaction.startPoint.x,
-            windowPoint.y - interaction.startPoint.y
-        )
-        if distance >= Self.textDragThreshold {
-            interaction.didDrag = true
+        if case .openMenuRowActionAnchor(let row) = selectionTarget {
+            let isInside = isWindowPointInsideRowActionAnchor(windowPoint)
+            updatePressedRowActionRow(isInside ? row : nil)
+            return true
         }
-        if interaction.didDrag {
-            beginPendingTextSelectionIfPossible(&interaction)
+        guard let documentView else { return false }
+        if hasSecondaryOrMiddleMousePress {
+            syncRowPressHover(row: nil)
+            return true
         }
-        pendingTextInteraction = interaction
-        if interaction.didDrag && interaction.selectionHasBegun {
-            updateTextSelectionFocus(atWindowPoint: windowPoint, for: interaction)
-            updateTextDragAutoScrollState(for: interaction)
+        let point = documentView.convert(windowPoint, from: nil)
+        let isVisible = currentTableBodyVisibleRect.contains(point)
+            && !isPointOccluded(windowPoint)
+        switch selectionTarget {
+        case .rowCheckbox(let row):
+            let isInside = isVisible && isPointInCheckbox(row: row, point: point)
+            syncRowPressHover(row: isInside ? row : nil)
+        case .selectionModeRow(let row, _):
+            let isInRow = isVisible && rowAtDocumentPoint(point) == row
+            syncRowPressHover(row: isInRow ? row : nil)
+        case .cueStateIndicator(let row):
+            let isInRow = isVisible && rowAtDocumentPoint(point) == row
+            let isInIndicator = isInRow && isPointInCueStateIndicator(row: row, point: point)
+            syncRowPressHover(
+                row: isInRow ? row : nil,
+                cueStateRow: isInIndicator ? row : nil
+            )
+        case .rowActionButton(let row):
+            let isInRow = isVisible && rowAtDocumentPoint(point) == row
+            let isInButton = isInRow && isPointInRowActionButton(row: row, point: point)
+            syncRowPressHover(
+                row: isInRow ? row : nil,
+                rowActionRow: isInButton ? row : nil,
+                pressedRowActionRow: isInButton ? row : nil
+            )
+        case .cueTextLink(let row):
+            let isInRow = isVisible && rowAtDocumentPoint(point) == row
+            let isInLink = isInRow
+                && !isPointInRowActionButton(row: row, point: point)
+                && !isPointInCueStateIndicator(row: row, point: point)
+                && rowProvider(row)?.cueState.isUnavailable != true
+                && isPointInCueText(row: row, point: point)
+            syncRowPressHover(
+                row: isInRow ? row : nil,
+                columnID: isInLink ? "cues" : nil,
+                cueTextRow: isInLink ? row : nil
+            )
+        case .openMenuRowActionAnchor:
+            break
         }
         return true
     }
@@ -1850,102 +1696,66 @@ extension SubtitleTableView.Coordinator {
             }
             return true
         }
-        if let selectionTarget = pendingRowSelectionTarget {
-            pendingRowSelectionTarget = nil
-            updatePressedRowActionRow(nil)
-            guard isEnabled,
-                  !isMenuOpen,
-                  !isCoveredByHigherLayer,
-                  let documentView
-            else {
-                return false
-            }
-            let point = documentView.convert(windowPoint, from: nil)
-            guard currentTableBodyVisibleRect.contains(point),
-                  !isPointOccluded(windowPoint)
-            else {
-                return true
-            }
-            switch selectionTarget {
-            case .rowCheckbox(let row):
-                if !isSelectionMode, isPointInCheckbox(row: row, point: point) {
-                    _ = toggleRowCheckboxFromMouse(row: row)
-                }
-            case .rowActionButton(let row):
-                if !isSelectionMode,
-                   isPointInRowActionButton(row: row, point: point),
-                   let buttonFrame = rowActionButtonFrameInContainer(for: row)
-                {
-                    showMenu(
-                        for: row,
-                        columnID: "cues",
-                        buttonFrame: buttonFrame,
-                        clickPointInDocument: nil,
-                        usesActionButtonAnchor: true
-                    )
-                }
-            case .cueTextLink(let row):
-                if !isSelectionMode,
-                   rowAtDocumentPoint(point) == row,
-                   !isPointInRowActionButton(row: row, point: point),
-                   !isPointInCueStateIndicator(row: row, point: point),
-                   isPointInCueText(row: row, point: point)
-                {
-                    playRow(row)
-                }
-            case .selectionModeRow(let row, let isShiftPressed):
-                if isSelectionMode,
-                   rowAtDocumentPoint(point) == row,
-                   rowProvider(row)?.cueState.isUnavailable != true
-                {
-                    if isShiftPressed {
-                        _ = shiftSelectRowFromMouse(row: row)
-                    } else {
-                        _ = toggleRowCheckboxFromMouse(row: row)
-                    }
-                }
-            case .rowIndexBlank, .cueStateIndicator, .openMenuRowActionAnchor:
-                break
-            }
-            return true
-        }
-
-        guard var interaction = pendingTextInteraction else {
+        guard let selectionTarget = pendingRowSelectionTarget else {
             return false
         }
-        stopTextDragAutoScroll()
-        if hypot(
-            windowPoint.x - interaction.startPoint.x,
-            windowPoint.y - interaction.startPoint.y
-        ) >= Self.textDragThreshold {
-            interaction.didDrag = true
-        }
-        if interaction.didDrag {
-            beginPendingTextSelectionIfPossible(&interaction)
-            if interaction.selectionHasBegun {
-                updateTextSelectionFocus(atWindowPoint: windowPoint, for: interaction)
-            }
-        }
-        pendingTextInteraction = nil
-        return true
-    }
-
-    func beginPendingTextSelectionIfPossible(
-        _ interaction: inout PendingTextInteraction
-    ) {
-        guard !interaction.selectionHasBegun,
-              let anchor = interaction.anchor
+        pendingRowSelectionTarget = nil
+        updatePressedRowActionRow(nil)
+        guard isEnabled,
+              !isMenuOpen,
+              !isCoveredByHigherLayer,
+              let documentView
         else {
-            return
+            return false
         }
-        WorkbenchStaticTextSelectionCoordinator.shared.clearReadOnlySelections(
-            in: documentView?.window,
-            clearTable: false
-        )
-        let previousSelection = textSelection
-        textSelection.begin(at: anchor)
-        interaction.selectionHasBegun = true
-        invalidateTextSelectionChange(from: previousSelection)
+        let point = documentView.convert(windowPoint, from: nil)
+        guard currentTableBodyVisibleRect.contains(point),
+              !isPointOccluded(windowPoint)
+        else {
+            return true
+        }
+        switch selectionTarget {
+        case .rowCheckbox(let row):
+            if !isSelectionMode, isPointInCheckbox(row: row, point: point) {
+                _ = toggleRowCheckboxFromMouse(row: row)
+            }
+        case .rowActionButton(let row):
+            if !isSelectionMode,
+               isPointInRowActionButton(row: row, point: point),
+               let buttonFrame = rowActionButtonFrameInContainer(for: row)
+            {
+                showMenu(
+                    for: row,
+                    columnID: "cues",
+                    buttonFrame: buttonFrame,
+                    clickPointInDocument: nil,
+                    usesActionButtonAnchor: true
+                )
+            }
+        case .cueTextLink(let row):
+            if !isSelectionMode,
+               rowAtDocumentPoint(point) == row,
+               !isPointInRowActionButton(row: row, point: point),
+               !isPointInCueStateIndicator(row: row, point: point),
+               isPointInCueText(row: row, point: point)
+            {
+                playRow(row)
+            }
+        case .selectionModeRow(let row, let isShiftPressed):
+            if isSelectionMode,
+               rowAtDocumentPoint(point) == row,
+               rowProvider(row)?.cueState.isUnavailable != true
+            {
+                if isShiftPressed {
+                    _ = shiftSelectRowFromMouse(row: row)
+                } else {
+                    _ = toggleRowCheckboxFromMouse(row: row)
+                }
+            }
+        case .cueStateIndicator, .openMenuRowActionAnchor:
+            break
+        }
+        return true
     }
 
     func handleRightMouseDown(windowPoint: CGPoint) -> Bool {

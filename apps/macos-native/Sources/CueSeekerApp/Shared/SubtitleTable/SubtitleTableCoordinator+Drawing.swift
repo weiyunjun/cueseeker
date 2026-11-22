@@ -1051,13 +1051,6 @@ extension SubtitleTableView.Coordinator {
         )
     }
 
-    func checkboxHitRect(forRowRect rowRect: CGRect) -> CGRect {
-        checkboxRect(forRowRect: rowRect).insetBy(
-            dx: -SubtitleTableMetrics.checkboxHitSlop,
-            dy: -SubtitleTableMetrics.checkboxHitSlop
-        )
-    }
-
     func visibleRowRange() -> Range<Int>? {
         guard let scrollView else { return nil }
         return visibleRowRange(in: tableBodyVisibleRect(for: scrollView))

@@ -86,6 +86,11 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
             case mounted(WeakBox<WorkbenchSelectableTextNSView>, WeakBox<NSScrollView>?)
             case lazyItem(scrollView: WeakBox<NSScrollView>, itemID: AnyHashable, lineIndex: Int)
             case scrollBoundary(scrollView: WeakBox<NSScrollView>, isLeading: Bool)
+            case tableCell(
+                coordinator: WeakBox<SubtitleTableView.Coordinator>,
+                row: SubtitleTableTextRow,
+                columnIndex: Int
+            )
         }
 
         let target: Target
@@ -96,10 +101,21 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
             return nil
         }
 
+        var tableCoordinator: SubtitleTableView.Coordinator? {
+            if case .tableCell(let box, _, _) = target { return box.value }
+            return nil
+        }
+
+        var tablePosition: SubtitleTableTextPosition? {
+            guard case .tableCell(_, let row, let columnIndex) = target else { return nil }
+            return SubtitleTableTextPosition(row: row, columnIndex: columnIndex, utf16Offset: utf16Offset)
+        }
+
         var scrollView: NSScrollView? {
             switch target {
             case .mounted(_, let svBox): return svBox?.value ?? mountedView?.enclosingScrollView
             case .lazyItem(let svBox, _, _), .scrollBoundary(let svBox, _): return svBox.value
+            case .tableCell(let box, _, _): return box.value?.scrollView
             }
         }
     }
@@ -122,13 +138,51 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         let lazyItems: [WorkbenchLazyTextItem]?
     }
 
+    @MainActor
+    private struct FlowTableNode {
+        let coordinator: SubtitleTableView.Coordinator
+        let containerTopY: CGFloat
+        let containerVisualRect: CGRect
+        let containerWindowRect: CGRect
+        let headerVisualRect: CGRect?
+        let bodyVisualRect: CGRect?
+        let bodyWindowRect: CGRect?
+        let hasPageChrome: Bool
+        let firstPosition: SubtitleTableTextPosition
+        let lastPosition: SubtitleTableTextPosition
+
+        var leadSortKey: FlowSortKey {
+            FlowSortKey(containerTopY: containerTopY, containerSubRank: 2, innerMinY: -2, innerMinX: 0)
+        }
+
+        var trailSortKey: FlowSortKey {
+            FlowSortKey(
+                containerTopY: containerTopY,
+                containerSubRank: 2,
+                innerMinY: .greatestFiniteMagnitude,
+                innerMinX: .greatestFiniteMagnitude
+            )
+        }
+
+        var interactiveMinY: CGFloat {
+            headerVisualRect?.minY ?? bodyVisualRect?.minY ?? containerVisualRect.minY
+        }
+
+        var interactiveMaxY: CGFloat {
+            if coordinator.rowCount > 0, let bodyVisualRect {
+                return bodyVisualRect.maxY
+            }
+            return headerVisualRect?.maxY ?? containerVisualRect.maxY
+        }
+    }
+
     private struct FlowNodeMetrics {
         let containerID: ObjectIdentifier?
         let sortKey: FlowSortKey
         let innerMaxY: CGFloat
         let innerMaxX: CGFloat
         let isVisible: Bool
-        var allowsInvisiblePeerMerge: Bool { sortKey.containerSubRank == 1 }
+        let allowsInvisiblePeerMerge: Bool
     }
 
     private struct FlowNode {
@@ -161,12 +215,15 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         let flatViews: [WorkbenchSelectableTextNSView]
         let visibleRows: [(nodes: [FlowNode], minY: CGFloat, maxY: CGFloat)]
         let scrollViewports: [FlowScrollViewport]
+        let tables: [FlowTableNode]
     }
 
     private struct ArmedContainerDragSession {
         weak var window: CueSeekerWindow?
         let container: ContentContainer
         let startWindowPoint: CGPoint
+        var explicitTableCoordinator: WeakBox<SubtitleTableView.Coordinator>? = nil
+        var explicitTableAnchor: SubtitleTableTextPosition? = nil
     }
 
     private struct ActiveFlowDragSession {
@@ -177,16 +234,12 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         let clickCount: Int
         let anchor: FlowAnchor
         var scrollEdgeGates: [ObjectIdentifier: ScrollEdgeGate] = [:]
+        var bodyEdgeGates: [ObjectIdentifier: ScrollEdgeGate] = [:]
     }
 
-    private struct ExternalTableTargetEntry {
-        weak var target: (any SubtitleTableExternalTextSelectionTarget)?
+    private struct RegisteredTableEntry {
+        weak var coordinator: SubtitleTableView.Coordinator?
         weak var hostView: NSView?
-    }
-
-    private struct ActiveExternalTableDragSession {
-        weak var target: (any SubtitleTableExternalTextSelectionTarget)?
-        weak var window: CueSeekerWindow?
     }
 
     private enum ContentContainer: Equatable {
@@ -206,8 +259,10 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
             switch self {
             case .nonContentChrome, .modalBackdrop, .workbenchSidebar, .settingsSidebar:
                 return false
+            case .popoverMenu(let kind):
+                return kind != .colorPicker
             case .settingsContent, .workbenchPage, .playbackPage, .playbackOverlay,
-                 .commandPanel, .dialog, .popoverMenu:
+                 .commandPanel, .dialog:
                 return true
             }
         }
@@ -243,7 +298,6 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         var canonicalSortKeyRefHeight: CGFloat = 0
         var armedDragSession: ArmedContainerDragSession?
         var activeDragSession: ActiveFlowDragSession?
-        var activeExternalTableDragSession: ActiveExternalTableDragSession?
         var autoScrollTimer: Timer?
 
         init(window: NSWindow) {
@@ -253,11 +307,11 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
     }
 
     private var windowStates: [ObjectIdentifier: WindowState] = [:]
-    private var externalTableEntries: [ExternalTableTargetEntry] = []
+    private var tableEntries: [RegisteredTableEntry] = []
 
     private func pruneDeadWindowStates() {
         windowStates = windowStates.filter { $0.value.window != nil }
-        externalTableEntries.removeAll { $0.target == nil || $0.hostView == nil }
+        tableEntries.removeAll { $0.coordinator == nil || $0.hostView == nil }
     }
 
     private func state(for window: NSWindow) -> WindowState {
@@ -299,13 +353,21 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
     private static func isScrollViewEligible(
         _ scrollView: NSScrollView,
         in window: NSWindow,
-        scope: StaticTextFlowScope
+        scope: StaticTextFlowScope,
+        forCopy: Bool
     ) -> Bool {
         guard scope.windowNumber == window.windowNumber,
               scrollView.window === window,
               !scrollView.isHiddenOrHasHiddenAncestor
         else { return false }
-        if (window as? CueSeekerWindow)?.interfaceLayers?.isCovered(scope.layer) == true {
+        let layers = (window as? CueSeekerWindow)?.interfaceLayers
+        if forCopy {
+            if scope.layer == .workbenchPage, layers?.isOpen(.playbackPage) == true {
+                return false
+            }
+            return true
+        }
+        if layers?.isCovered(scope.layer) == true {
             return false
         }
         if let mainWindow = window as? CueSeekerMainWindow {
@@ -317,14 +379,13 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
 
     private func hasRetainableSelection(in state: WindowState) -> Bool {
         guard let window = state.window, state.selection != nil else { return false }
-        return serializedSelectionText(for: window) != nil
+        return canCopySelection(in: window)
     }
 
     var isDraggingSelection: Bool {
         pruneDeadWindowStates()
         return windowStates.values.contains {
             $0.activeDragSession?.window?.contentView != nil
-                || $0.activeExternalTableDragSession?.window?.contentView != nil
         }
     }
 
@@ -334,11 +395,18 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
             if let dragWindow = state.activeDragSession?.window, dragWindow.contentView != nil {
                 return dragWindow
             }
-            if let externalWindow = state.activeExternalTableDragSession?.window, externalWindow.contentView != nil {
-                return externalWindow
-            }
         }
         return nil
+    }
+
+    func isDraggingFlowSelection(in window: NSWindow?) -> Bool {
+        guard let window, let state = existingState(for: window) else { return false }
+        return state.activeDragSession?.window === window && window.contentView != nil
+    }
+
+    func hasArmedOrActiveFlowDrag(in window: NSWindow?) -> Bool {
+        guard let window, let state = existingState(for: window) else { return false }
+        return state.armedDragSession != nil || state.activeDragSession != nil
     }
 
     private override init() {
@@ -363,64 +431,44 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         )
     }
 
-    func registerExternalSelectionTarget(
-        _ target: any SubtitleTableExternalTextSelectionTarget,
+    func registerTableSelectionTarget(
+        _ coordinator: SubtitleTableView.Coordinator,
         hostView: NSView
     ) {
-        externalTableEntries.removeAll { $0.target == nil || $0.hostView == nil || $0.target === target }
-        externalTableEntries.append(ExternalTableTargetEntry(target: target, hostView: hostView))
+        tableEntries.removeAll { $0.coordinator == nil || $0.hostView == nil || $0.coordinator === coordinator }
+        tableEntries.append(RegisteredTableEntry(coordinator: coordinator, hostView: hostView))
     }
 
-    func unregisterExternalSelectionTarget(
-        _ target: any SubtitleTableExternalTextSelectionTarget
+    func unregisterTableSelectionTarget(
+        _ coordinator: SubtitleTableView.Coordinator
     ) {
-        cancelExternalSelection(for: target)
-        externalTableEntries.removeAll { $0.target == nil || $0.target === target }
+        cancelActiveDragIfNeeded(for: coordinator)
+        handleTableTextInvalidated(for: coordinator)
+        tableEntries.removeAll { $0.coordinator == nil || $0.coordinator === coordinator }
     }
 
-    func cancelExternalSelection(
-        for target: any SubtitleTableExternalTextSelectionTarget
-    ) {
+    func cancelActiveDragIfNeeded(for coordinator: SubtitleTableView.Coordinator) {
         for state in windowStates.values {
-            guard state.activeExternalTableDragSession?.target === target else { continue }
-            let dragWindow = state.activeExternalTableDragSession?.window
-            state.activeExternalTableDragSession = nil
-            target.cancelExternalTextSelection()
-            if let dragWindow {
-                AppPointerShape.reevaluate(in: dragWindow)
+            let cancelsArmed = state.armedDragSession?.explicitTableCoordinator?.value === coordinator
+            let cancelsActive = state.activeDragSession?.anchor.start.tableCoordinator === coordinator
+                || state.activeDragSession?.anchor.end.tableCoordinator === coordinator
+            guard cancelsArmed || cancelsActive else { continue }
+            if cancelsArmed { state.armedDragSession = nil }
+            if cancelsActive {
+                stopAutoScroll(in: state)
+                let dragWindow = state.activeDragSession?.window
+                state.activeDragSession = nil
+                dragWindow.map { AppPointerShape.reevaluate(in: $0) }
             }
         }
     }
 
-    private func externalTableTarget(in window: NSWindow) -> ExternalTableTargetEntry? {
-        externalTableEntries.removeAll { $0.target == nil || $0.hostView == nil }
-        return externalTableEntries.first { $0.hostView?.window === window }
-    }
-
-    func canCopyRegisteredExternalTableTextSelection(in window: NSWindow?) -> Bool {
-        guard let window,
-              let target = externalTableTarget(in: window)?.target
-        else {
-            return false
+    private func tablesInWindow(_ window: NSWindow) -> [SubtitleTableView.Coordinator] {
+        tableEntries.removeAll { $0.coordinator == nil || $0.hostView == nil }
+        return tableEntries.compactMap { entry in
+            guard let coordinator = entry.coordinator, entry.hostView?.window === window else { return nil }
+            return coordinator
         }
-        return target.canCopyTableTextSelection
-    }
-
-    @discardableResult
-    func copyRegisteredExternalTableTextSelection(
-        in window: NSWindow?,
-        to pasteboard: NSPasteboard = .general
-    ) -> Bool {
-        guard let window,
-              let target = externalTableTarget(in: window)?.target
-        else {
-            return false
-        }
-        return target.copyTableTextSelectionForWindow(to: pasteboard)
-    }
-
-    func clearRegisteredExternalTableTextSelection(in window: NSWindow) {
-        externalTableTarget(in: window)?.target?.clearTextSelection()
     }
 
     func clearReadOnlySelections(
@@ -428,7 +476,7 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         belowLayer upperLayer: InterfaceLayer? = nil,
         onOrAboveLayer lowerBoundLayer: InterfaceLayer? = nil,
         clearStatic: Bool = true,
-        clearTable: Bool = true,
+        clearTable _: Bool = true,
         clearReel: Bool = true,
         exceptReelDocument: PlaybackSubtitleFocusReelDocumentView? = nil
     ) {
@@ -442,19 +490,6 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
                     belowLayer: upperLayer,
                     onOrAboveLayer: lowerBoundLayer
                 )
-            }
-        }
-        if clearTable {
-            if upperLayer == nil && lowerBoundLayer == nil {
-                clearRegisteredExternalTableTextSelection(in: window)
-            } else if let entry = externalTableTarget(in: window),
-                      let tableLayer = (entry.target as? SubtitleTableView.Coordinator)?.interfaceLayerContext.layer
-            {
-                let matchesUpper = upperLayer.map { tableLayer < $0 } ?? true
-                let matchesLower = lowerBoundLayer.map { tableLayer >= $0 } ?? true
-                if matchesUpper && matchesLower {
-                    entry.target?.clearTextSelection()
-                }
             }
         }
         if clearReel {
@@ -471,18 +506,27 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
     private func resetActiveDrags(
         in state: WindowState,
         reapplyCursor: Bool,
-        cancelExternalTarget: Bool = false
+        cancelExternalTarget _: Bool = false
     ) {
         stopAutoScroll(in: state)
-        let previousDragWindow = state.activeDragSession?.window ?? state.activeExternalTableDragSession?.window
+        let previousDragWindow = state.activeDragSession?.window
         state.armedDragSession = nil
         state.activeDragSession = nil
-        cancelActiveExternalTableDrag(in: state)
-        if cancelExternalTarget, let window = state.window {
-            externalTableTarget(in: window)?.target?.cancelExternalTextSelection()
-            AppPointerShape.reevaluate(in: window)
-        } else if reapplyCursor, let previousDragWindow {
+        if reapplyCursor, let previousDragWindow {
             AppPointerShape.reevaluate(in: previousDragWindow)
+        }
+    }
+
+    private func syncRenderedTables(
+        in window: NSWindow?,
+        matchingLayer predicate: ((InterfaceLayer) -> Bool)? = nil
+    ) {
+        guard let window else { return }
+        for table in tablesInWindow(window) {
+            if let predicate, !predicate(table.interfaceLayerContext.layer) {
+                continue
+            }
+            table.applyFlowTextSelection(nil)
         }
     }
 
@@ -497,6 +541,7 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
             state.selection = nil
             state.canonicalSortKeys.removeAll()
             invalidateHighlightedViews(in: state)
+            syncRenderedTables(in: state.window)
             return
         }
         func matchesLayer(_ layer: InterfaceLayer) -> Bool {
@@ -513,8 +558,72 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
             state.selection = nil
             state.canonicalSortKeys.removeAll()
             invalidateHighlightedViews(in: state)
+            syncRenderedTables(in: state.window, matchingLayer: matchesLayer)
         } else {
             invalidateHighlightedViews(in: state) { matchesLayer($0.interfaceLayerContext.layer) }
+            syncRenderedTables(in: state.window, matchingLayer: matchesLayer)
+        }
+    }
+
+    func handleTableTextInvalidated(for tableCoordinator: SubtitleTableView.Coordinator) {
+        tableCoordinator.applyFlowTextSelection(nil)
+        for state in windowStates.values {
+            cancelActiveDragIfNeeded(for: tableCoordinator)
+            guard let window = state.window, var selection = state.selection else { continue }
+            let lowIsTable = selection.low.tableCoordinator === tableCoordinator
+            let highIsTable = selection.high.tableCoordinator === tableCoordinator
+            guard lowIsTable || highIsTable else { continue }
+
+            if lowIsTable && highIsTable {
+                clearStaticFlowState(in: state, reapplyCursor: false)
+                continue
+            }
+
+            let refHeight = max(1, window.frame.height)
+            guard let container = tableCoordinator.container else {
+                clearStaticFlowState(in: state, reapplyCursor: false)
+                continue
+            }
+            let tableTopY = Self.tableContainerTopY(for: container, refHeight: refHeight)
+            let tableLead = Self.tableSortKey(containerTopY: tableTopY, row: .header, columnIndex: 0)
+            let tableTrail = FlowSortKey(
+                containerTopY: tableTopY,
+                containerSubRank: 2,
+                innerMinY: .greatestFiniteMagnitude,
+                innerMinX: .greatestFiniteMagnitude
+            )
+            let pinnedHost = tableCoordinator.isSelectionMode ? tableCoordinator.pinnedPageChromeHost : nil
+            let outerViews: [(view: WorkbenchSelectableTextNSView, key: FlowSortKey)] = window.contentView.map { root in
+                Self.collectFlowViews(in: root, forCopy: true).views.compactMap { v in
+                    guard v.flowScope == selection.scope,
+                          v.textLengthUTF16 > 0,
+                          pinnedHost == nil || !v.isDescendant(of: pinnedHost!)
+                    else { return nil }
+                    if state.canonicalSortKeys[ObjectIdentifier(v)] == nil { v.prepareLayoutForFlow() }
+                    return resolveSortKey(for: v, state: state, refHeight: refHeight).map { (v, $0) }
+                }.sorted { $0.key < $1.key }
+            } ?? []
+
+            if highIsTable,
+               let lowPos = flowPosition(for: selection.low, in: window, state: state, refHeight: refHeight),
+               let lastOuter = outerViews.last(where: { $0.key >= lowPos.key && $0.key < tableLead })
+            {
+                selection.high = cursor(for: lastOuter.view, utf16Offset: lastOuter.view.textLengthUTF16)
+            } else if lowIsTable,
+                      let highPos = flowPosition(for: selection.high, in: window, state: state, refHeight: refHeight),
+                      let firstOuter = outerViews.first(where: { $0.key <= highPos.key && $0.key > tableTrail })
+            {
+                selection.low = cursor(for: firstOuter.view, utf16Offset: 0)
+            } else {
+                clearStaticFlowState(in: state, reapplyCursor: false)
+                continue
+            }
+
+            state.selection = selection
+            invalidateHighlightedViews(in: state)
+            if !hasRetainableSelection(in: state) {
+                clearStaticFlowState(in: state, reapplyCursor: false)
+            }
         }
     }
 
@@ -524,16 +633,55 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
             let hadHighlight = state.highlightedViewRanges.removeValue(forKey: viewID) != nil
             let dragRefs = state.activeDragSession?.anchor.start.mountedView === view
                 || state.activeDragSession?.anchor.end.mountedView === view
-            let selRefs = state.selection?.low.mountedView === view
-                || state.selection?.high.mountedView === view
-            guard hadHighlight || dragRefs || selRefs else { continue }
+            let isLow = state.selection?.low.mountedView === view
+            let isHigh = state.selection?.high.mountedView === view
+            guard hadHighlight || dragRefs || isLow || isHigh else { continue }
             if dragRefs {
                 stopAutoScroll(in: state)
                 let dragWindow = state.activeDragSession?.window
                 state.activeDragSession = nil
                 dragWindow.map { AppPointerShape.reevaluate(in: $0) }
             }
-            if selRefs { clearStaticFlowState(in: state, reapplyCursor: false) }
+            guard isLow || isHigh else { continue }
+            guard let window = state.window,
+                  let root = window.contentView,
+                  var selection = state.selection,
+                  let unmountedKey = state.canonicalSortKeys[viewID]
+            else {
+                clearStaticFlowState(in: state, reapplyCursor: false)
+                continue
+            }
+            if isLow && isHigh {
+                clearStaticFlowState(in: state, reapplyCursor: false)
+                continue
+            }
+            let refHeight = max(1, window.frame.height)
+            let survivingViews: [(view: WorkbenchSelectableTextNSView, key: FlowSortKey)] = Self.collectFlowViews(in: root, forCopy: true).views.compactMap { v in
+                guard v !== view, v.flowScope == selection.scope, v.textLengthUTF16 > 0 else { return nil }
+                if state.canonicalSortKeys[ObjectIdentifier(v)] == nil { v.prepareLayoutForFlow() }
+                return resolveSortKey(for: v, state: state, refHeight: refHeight).map { (v, $0) }
+            }.sorted { $0.key < $1.key }
+
+            if isHigh,
+               let lowPos = flowPosition(for: selection.low, in: window, state: state, refHeight: refHeight),
+               let lastOuter = survivingViews.last(where: { $0.key >= lowPos.key && $0.key < unmountedKey })
+            {
+                selection.high = cursor(for: lastOuter.view, utf16Offset: lastOuter.view.textLengthUTF16)
+            } else if isLow,
+                      let highPos = flowPosition(for: selection.high, in: window, state: state, refHeight: refHeight),
+                      let firstOuter = survivingViews.first(where: { $0.key <= highPos.key && $0.key > unmountedKey })
+            {
+                selection.low = cursor(for: firstOuter.view, utf16Offset: 0)
+            } else {
+                clearStaticFlowState(in: state, reapplyCursor: false)
+                continue
+            }
+
+            state.selection = selection
+            invalidateHighlightedViews(in: state)
+            if !hasRetainableSelection(in: state) {
+                clearStaticFlowState(in: state, reapplyCursor: false)
+            }
         }
     }
 
@@ -576,6 +724,8 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
                 return svBox.value === scrollView && (newItems?.isEmpty ?? true)
             case .mounted:
                 return cursor.scrollView === scrollView && (newItems?.isEmpty ?? true)
+            case .tableCell:
+                return false
             }
         }
     }
@@ -663,9 +813,7 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         guard clickCount >= 2, let window = view.window else { return }
         let state = state(for: window)
         resetActiveDrags(in: state, reapplyCursor: true)
-        clearStaticFlowState(in: state, reapplyCursor: false)
-        clearRegisteredExternalTableTextSelection(in: window)
-        PlaybackSubtitleFocusReelContainerView.clearTextSelection(in: window)
+        clearReadOnlySelections(in: window)
 
         guard let initialAnchorRange, initialAnchorRange.length > 0, let scope = view.flowScope else { return }
         let startCursor = cursor(for: view, utf16Offset: initialAnchorRange.location)
@@ -673,11 +821,67 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         state.selection = FlowSelection(scope: scope, low: startCursor, high: endCursor)
         state.highlightedViewRanges[ObjectIdentifier(view)] = (WeakBox(view), initialAnchorRange)
         view.needsDisplay = true
-        state.activeDragSession = ActiveFlowDragSession(
+        var dragSession = ActiveFlowDragSession(
             window: window, scope: scope,
             startWindowPoint: startWindowPoint, latestWindowPoint: startWindowPoint,
             clickCount: clickCount, anchor: FlowAnchor(start: startCursor, end: endCursor)
         )
+        if let snapshot = buildFlowSnapshot(in: window, preferredScope: scope, allowEmptyMounted: true) {
+            syncScrollEdgeGates(in: &dragSession, window: window, snapshot: snapshot)
+        }
+        state.activeDragSession = dragSession
+        PointerHoverSession.markTextSelectionActivated(in: window)
+        AppPointerShape.pointerMoved(in: window, at: startWindowPoint)
+    }
+
+    func armTableDrag(
+        coordinator: SubtitleTableView.Coordinator,
+        startWindowPoint: CGPoint,
+        anchor: SubtitleTableTextPosition
+    ) {
+        guard let window = coordinator.container?.window ?? coordinator.headerView?.window else { return }
+        let state = state(for: window)
+        resetActiveDrags(in: state, reapplyCursor: false)
+        clearReadOnlySelections(in: window)
+        state.armedDragSession = ArmedContainerDragSession(
+            window: window as? CueSeekerWindow,
+            container: container(for: coordinator.interfaceLayerContext.layer, in: window),
+            startWindowPoint: startWindowPoint,
+            explicitTableCoordinator: WeakBox(coordinator),
+            explicitTableAnchor: anchor
+        )
+    }
+
+    func beginTableMultiClickDrag(
+        coordinator: SubtitleTableView.Coordinator,
+        startWindowPoint: CGPoint,
+        clickCount: Int,
+        range: (start: SubtitleTableTextPosition, end: SubtitleTableTextPosition)
+    ) {
+        guard clickCount >= 2,
+              let window = coordinator.container?.window ?? coordinator.headerView?.window,
+              let scope = coordinator.flowScope
+        else { return }
+        let state = state(for: window)
+        resetActiveDrags(in: state, reapplyCursor: false)
+        clearReadOnlySelections(in: window)
+
+        let startCursor = cursor(for: coordinator, position: range.start)
+        let endCursor = cursor(for: coordinator, position: range.end)
+        state.selection = FlowSelection(scope: scope, low: startCursor, high: endCursor)
+        coordinator.applyFlowTextSelection((range.start, range.end))
+        var dragSession = ActiveFlowDragSession(
+            window: window,
+            scope: scope,
+            startWindowPoint: startWindowPoint,
+            latestWindowPoint: startWindowPoint,
+            clickCount: clickCount,
+            anchor: FlowAnchor(start: startCursor, end: endCursor)
+        )
+        if let snapshot = buildFlowSnapshot(in: window, preferredScope: scope, allowEmptyMounted: true) {
+            syncScrollEdgeGates(in: &dragSession, window: window, snapshot: snapshot)
+        }
+        state.activeDragSession = dragSession
         PointerHoverSession.markTextSelectionActivated(in: window)
         AppPointerShape.pointerMoved(in: window, at: startWindowPoint)
     }
@@ -878,31 +1082,6 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         return .nonInteractiveBlank
     }
 
-    private func clearSameContainerSelections(
-        in window: CueSeekerWindow,
-        matching clickedContainer: ContentContainer
-    ) {
-        if let state = existingState(for: window),
-           let staticScope = state.selection?.scope,
-           scope(staticScope, belongsTo: clickedContainer, in: window)
-        {
-            clearStaticFlowState(in: state, reapplyCursor: false)
-        }
-        if let entry = externalTableTarget(in: window),
-           let tableLayer = (entry.target as? SubtitleTableView.Coordinator)?.interfaceLayerContext.layer,
-           container(for: tableLayer, in: window) == clickedContainer
-        {
-            entry.target?.clearTextSelection()
-        }
-        if let layer = clickedContainer.interfaceLayer {
-            PlaybackSubtitleFocusReelContainerView.clearTextSelection(
-                in: window,
-                minLayer: layer,
-                maxLayer: layer
-            )
-        }
-    }
-
     func handleWindowLeftMouseDown(window: CueSeekerWindow, event: NSEvent) {
         let windowPoint = event.locationInWindow
         let state = state(for: window)
@@ -925,17 +1104,17 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         case .selectableStaticText where event.clickCount >= 2:
             return
         case .editableTextInput:
-            clearSameContainerSelections(in: window, matching: clickedContainer)
+            guard clickedContainer.allowsExternalTextDrag else { return }
+            clearReadOnlySelections(in: window)
             return
         case .selectableStaticText, .nonInteractiveBlank:
-            clearSameContainerSelections(in: window, matching: clickedContainer)
+            guard clickedContainer.allowsExternalTextDrag else { return }
+            clearReadOnlySelections(in: window)
         }
 
-        guard clickedContainer.allowsExternalTextDrag,
-              contentFrame.width > 0,
+        guard contentFrame.width > 0,
               contentFrame.height > 0,
-              contentFrame.contains(windowPoint),
-              !SubtitleTableActiveTextDragState.isDraggingSelection
+              contentFrame.contains(windowPoint)
         else {
             return
         }
@@ -960,19 +1139,6 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
     ) -> WindowMouseEventDisposition {
         let currentWindowPoint = event.locationInWindow
         let state = state(for: window)
-
-        if let tableDrag = state.activeExternalTableDragSession {
-            guard tableDrag.window === window,
-                  let target = tableDrag.target,
-                  target.updateExternalTextSelection(windowPoint: currentWindowPoint)
-            else {
-                cancelActiveExternalTableDrag(in: state)
-                return .passthrough
-            }
-            PointerHoverScrollState.shared.notePointerMoved(atScreenLocation: NSEvent.mouseLocation)
-            AppPointerShape.pointerMoved(in: window, at: currentWindowPoint)
-            return .consume
-        }
 
         if var dragSession = state.activeDragSession {
             guard dragSession.window === window,
@@ -1004,8 +1170,7 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
             return .passthrough
         }
         guard armed.window === window,
-              window.contentView != nil,
-              !SubtitleTableActiveTextDragState.isDraggingSelection
+              window.contentView != nil
         else {
             state.armedDragSession = nil
             return .passthrough
@@ -1015,58 +1180,56 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
             currentWindowPoint.x - armed.startWindowPoint.x,
             currentWindowPoint.y - armed.startWindowPoint.y
         ) >= Self.dragThreshold else {
+            return armed.explicitTableAnchor != nil ? .consume : .passthrough
+        }
+
+        guard let snapshot = buildFlowSnapshot(in: window, preferredScope: nil, container: armed.container) else {
+            return .passthrough
+        }
+        let anchorCursor: FlowCursor? = {
+            if let explicitCoord = armed.explicitTableCoordinator?.value,
+               let explicitAnchor = armed.explicitTableAnchor,
+               explicitCoord.isEligibleForFlowSelection(forCopy: false)
+            {
+                return cursor(for: explicitCoord, position: explicitAnchor)
+            }
+            return project(windowPoint: armed.startWindowPoint, in: snapshot)
+        }()
+        guard let anchorPos = anchorCursor,
+              let focusPos = project(windowPoint: currentWindowPoint, in: snapshot)
+        else {
+            return armed.explicitTableAnchor != nil ? .consume : .passthrough
+        }
+        let allowsStart = armed.explicitTableAnchor != nil
+            || hasNonEmptyFlowSelection(from: anchorPos, to: focusPos, in: snapshot)
+        guard allowsStart else {
             return .passthrough
         }
 
-        if let snapshot = buildFlowSnapshot(in: window, preferredScope: nil, container: armed.container),
-           let anchorPos = project(windowPoint: armed.startWindowPoint, in: snapshot),
-           let focusPos = project(windowPoint: currentWindowPoint, in: snapshot),
-           hasNonEmptyFlowSelection(from: anchorPos, to: focusPos, in: snapshot)
-        {
-            state.armedDragSession = nil
-            let anchor = FlowAnchor(start: anchorPos, end: anchorPos)
-            clearRegisteredExternalTableTextSelection(in: window)
-            PlaybackSubtitleFocusReelContainerView.clearTextSelection(in: window)
-            var dragSession = ActiveFlowDragSession(
-                window: window,
-                scope: snapshot.scope,
-                startWindowPoint: armed.startWindowPoint,
-                latestWindowPoint: currentWindowPoint,
-                clickCount: 1,
-                anchor: anchor
-            )
-            syncScrollEdgeGates(in: &dragSession, window: window, snapshot: snapshot)
-            state.activeDragSession = dragSession
-            PointerHoverSession.markTextSelectionActivated(in: window)
-            applyFlowSelection(
-                in: state,
-                anchor: anchor,
-                focus: focusPos,
-                clickCount: 1,
-                in: snapshot
-            )
-            updateAutoScrollState(in: state)
-            AppPointerShape.pointerMoved(in: window, at: currentWindowPoint)
-            return .consume
-        }
-
-        if armed.container == .workbenchPage,
-           let entry = externalTableTarget(in: window),
-           let tableTarget = entry.target,
-           let hostView = entry.hostView,
-           !hostView.isHiddenOrHasHiddenAncestor,
-           tableTarget.canBeginExternalTextSelection,
-           beginExternalTableDrag(
-               in: state,
-               target: tableTarget,
-               armed: armed,
-               currentWindowPoint: currentWindowPoint
-           )
-        {
-            return .consume
-        }
-
-        return .passthrough
+        state.armedDragSession = nil
+        let anchor = FlowAnchor(start: anchorPos, end: anchorPos)
+        clearReadOnlySelections(in: window)
+        var dragSession = ActiveFlowDragSession(
+            window: window,
+            scope: snapshot.scope,
+            startWindowPoint: armed.startWindowPoint,
+            latestWindowPoint: currentWindowPoint,
+            clickCount: 1,
+            anchor: anchor
+        )
+        syncScrollEdgeGates(in: &dragSession, window: window, snapshot: snapshot)
+        state.activeDragSession = dragSession
+        PointerHoverSession.markTextSelectionActivated(in: window)
+        applyFlowSelection(
+            in: state,
+            anchor: anchor,
+            focus: focusPos,
+            clickCount: 1,
+            in: snapshot
+        )
+        updateAutoScrollState(in: state)
+        AppPointerShape.pointerMoved(in: window, at: currentWindowPoint)
+        return .consume
     }
 
     func handleWindowLeftMouseUp(
@@ -1076,25 +1239,11 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         guard let state = existingState(for: window) else {
             return .passthrough
         }
+        let hadTableArmedDrag = state.armedDragSession?.explicitTableAnchor != nil
         state.armedDragSession = nil
 
-        if let tableDrag = state.activeExternalTableDragSession {
-            state.activeExternalTableDragSession = nil
-            let currentWindowPoint = event.locationInWindow
-            if tableDrag.window === window, let target = tableDrag.target {
-                let handled = target.endExternalTextSelection(windowPoint: currentWindowPoint)
-                if !handled {
-                    target.cancelExternalTextSelection()
-                }
-            } else {
-                tableDrag.target?.cancelExternalTextSelection()
-            }
-            AppPointerShape.pointerMoved(in: window, at: currentWindowPoint)
-            return .consume
-        }
-
         guard let dragSession = state.activeDragSession else {
-            return .passthrough
+            return hadTableArmedDrag ? .consume : .passthrough
         }
 
         let currentWindowPoint = event.locationInWindow
@@ -1120,39 +1269,6 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         }
 
         return .consume
-    }
-
-    private func beginExternalTableDrag(
-        in state: WindowState,
-        target: any SubtitleTableExternalTextSelectionTarget,
-        armed: ArmedContainerDragSession,
-        currentWindowPoint: CGPoint
-    ) -> Bool {
-        guard let window = armed.window,
-              target.beginExternalTextSelection(
-                  startWindowPoint: armed.startWindowPoint,
-                  currentWindowPoint: currentWindowPoint
-              )
-        else {
-            return false
-        }
-        state.armedDragSession = nil
-        state.activeExternalTableDragSession = ActiveExternalTableDragSession(
-            target: target,
-            window: window
-        )
-        PointerHoverSession.markTextSelectionActivated(in: window)
-        PointerHoverScrollState.shared.notePointerMoved(atScreenLocation: NSEvent.mouseLocation)
-        AppPointerShape.pointerMoved(in: window, at: currentWindowPoint)
-        return true
-    }
-
-    private func cancelActiveExternalTableDrag(in state: WindowState) {
-        guard let tableDrag = state.activeExternalTableDragSession else {
-            return
-        }
-        state.activeExternalTableDragSession = nil
-        tableDrag.target?.cancelExternalTextSelection()
     }
 
     // MARK: - Viewport Edge Auto-Scroll
@@ -1205,6 +1321,15 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         _ = stepAutoScroll(in: state)
     }
 
+    private struct AutoScrollCandidate {
+        let scrollView: NSScrollView
+        let viewportWindowRect: CGRect
+        let bodyEdgeWindowRect: CGRect?
+        weak var tableCoordinator: SubtitleTableView.Coordinator?
+        let hasPageChrome: Bool
+        let headerMinWindowY: CGFloat?
+    }
+
     private func stepAutoScroll(in state: WindowState) -> Bool {
         guard let session = state.activeDragSession,
               let window = session.window,
@@ -1217,6 +1342,7 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         let clipView = step.scrollView.contentView
         clipView.scroll(to: step.nextClipOrigin)
         step.scrollView.reflectScrolledClipView(clipView)
+        step.tableCoordinator?.didAutoScrollFromFlowCoordinator()
         window.contentView?.layoutSubtreeIfNeeded()
 
         if let snapshot = buildFlowSnapshot(in: window, preferredScope: session.scope, allowEmptyMounted: true),
@@ -1240,9 +1366,39 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         in window: NSWindow,
         session: ActiveFlowDragSession,
         snapshot: FlowSnapshot
-    ) -> [(scrollView: NSScrollView, viewportWindowRect: CGRect)] {
+    ) -> [AutoScrollCandidate] {
         var seen = Set<ObjectIdentifier>()
-        var candidates: [(scrollView: NSScrollView, viewportWindowRect: CGRect)] = []
+        var candidates: [AutoScrollCandidate] = []
+
+        for table in snapshot.tables {
+            guard let sv = table.coordinator.scrollView,
+                  sv.window === window,
+                  !sv.isHiddenOrHasHiddenAncestor,
+                  seen.insert(ObjectIdentifier(sv)).inserted
+            else {
+                continue
+            }
+            let viewport: CGRect = if table.hasPageChrome {
+                table.containerWindowRect
+            } else {
+                table.bodyWindowRect
+                    ?? sv.contentView.convert(sv.contentView.bounds, to: nil).standardized
+            }
+            guard !viewport.isNull, !viewport.isEmpty else { continue }
+            let bodyEdgeRect: CGRect? = table.hasPageChrome ? table.bodyWindowRect : nil
+            let headerMinY: CGFloat? = table.headerVisualRect.map { snapshot.refHeight - $0.maxY }
+            candidates.append(
+                AutoScrollCandidate(
+                    scrollView: sv,
+                    viewportWindowRect: viewport,
+                    bodyEdgeWindowRect: bodyEdgeRect,
+                    tableCoordinator: table.coordinator,
+                    hasPageChrome: table.hasPageChrome,
+                    headerMinWindowY: headerMinY
+                )
+            )
+        }
+
         let anchorViews = [session.anchor.start.mountedView].compactMap { $0 }
         for view in anchorViews + snapshot.flatViews {
             guard let resolved = Self.resolveScrollableViewport(for: view),
@@ -1250,7 +1406,16 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
             else {
                 continue
             }
-            candidates.append(resolved)
+            candidates.append(
+                AutoScrollCandidate(
+                    scrollView: resolved.scrollView,
+                    viewportWindowRect: resolved.viewportWindowRect,
+                    bodyEdgeWindowRect: nil,
+                    tableCoordinator: nil,
+                    hasPageChrome: false,
+                    headerMinWindowY: nil
+                )
+            )
         }
         let extraScrollViews = [session.anchor.start.scrollView].compactMap { $0 }
             + snapshot.scrollViewports.map(\.scrollView)
@@ -1262,10 +1427,39 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
             let clipView = scrollView.contentView
             let viewport = clipView.convert(clipView.bounds, to: nil).standardized
             if !viewport.isNull, !viewport.isEmpty {
-                candidates.append((scrollView, viewport))
+                candidates.append(
+                    AutoScrollCandidate(
+                        scrollView: scrollView,
+                        viewportWindowRect: viewport,
+                        bodyEdgeWindowRect: nil,
+                        tableCoordinator: nil,
+                        hasPageChrome: false,
+                        headerMinWindowY: nil
+                    )
+                )
             }
         }
         return candidates
+    }
+
+    private static func updatedEdgeGate(
+        _ existing: ScrollEdgeGate?,
+        startPoint: CGPoint,
+        latestPoint: CGPoint,
+        viewport: CGRect
+    ) -> ScrollEdgeGate {
+        let edgeZone = SubtitleTableTextDragAutoScrollGeometry.edgeZone
+        var gate = existing ?? ScrollEdgeGate(
+            blocksUpward: startPoint.y >= viewport.maxY - edgeZone,
+            blocksDownward: startPoint.y <= viewport.minY + edgeZone
+        )
+        if gate.blocksUpward && latestPoint.y < viewport.maxY - edgeZone {
+            gate.blocksUpward = false
+        }
+        if gate.blocksDownward && latestPoint.y > viewport.minY + edgeZone {
+            gate.blocksDownward = false
+        }
+        return gate
     }
 
     private func syncScrollEdgeGates(
@@ -1273,25 +1467,30 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         window: NSWindow,
         snapshot: FlowSnapshot
     ) {
-        let edgeZone = SubtitleTableTextDragAutoScrollGeometry.edgeZone
         for candidate in scrollableCandidates(in: window, session: session, snapshot: snapshot) {
             let scrollID = ObjectIdentifier(candidate.scrollView)
-            let viewport = candidate.viewportWindowRect
-            var gate = session.scrollEdgeGates[scrollID] ?? ScrollEdgeGate(
-                blocksUpward: session.startWindowPoint.y >= viewport.maxY - edgeZone,
-                blocksDownward: session.startWindowPoint.y <= viewport.minY + edgeZone
+            session.scrollEdgeGates[scrollID] = Self.updatedEdgeGate(
+                session.scrollEdgeGates[scrollID],
+                startPoint: session.startWindowPoint,
+                latestPoint: session.latestWindowPoint,
+                viewport: candidate.viewportWindowRect
             )
-            if gate.blocksUpward && session.latestWindowPoint.y < viewport.maxY - edgeZone {
-                gate.blocksUpward = false
+            if let bodyRect = candidate.bodyEdgeWindowRect, !bodyRect.isEmpty {
+                session.bodyEdgeGates[scrollID] = Self.updatedEdgeGate(
+                    session.bodyEdgeGates[scrollID],
+                    startPoint: session.startWindowPoint,
+                    latestPoint: session.latestWindowPoint,
+                    viewport: bodyRect
+                )
             }
-            if gate.blocksDownward && session.latestWindowPoint.y > viewport.minY + edgeZone {
-                gate.blocksDownward = false
-            }
-            session.scrollEdgeGates[scrollID] = gate
         }
     }
 
-    private func resolveAutoScrollStep(in state: WindowState) -> (scrollView: NSScrollView, nextClipOrigin: CGPoint)? {
+    private func resolveAutoScrollStep(in state: WindowState) -> (
+        scrollView: NSScrollView,
+        tableCoordinator: SubtitleTableView.Coordinator?,
+        nextClipOrigin: CGPoint
+    )? {
         guard var session = state.activeDragSession,
               let window = session.window,
               let snapshot = buildFlowSnapshot(in: window, preferredScope: session.scope, allowEmptyMounted: true)
@@ -1319,20 +1518,48 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
                     ? (visibleRect.minY - documentView.frame.minY)
                     : (documentView.frame.maxY - visibleRect.maxY)
             )
+            var allowsVerticalScrolling = true
+            if !candidate.hasPageChrome,
+               let headerMinY = candidate.headerMinWindowY,
+               case .tableCell(let coordBox, .header, _) = session.anchor.start.target,
+               coordBox.value === candidate.tableCoordinator
+            {
+                allowsVerticalScrolling = session.latestWindowPoint.y < headerMinY
+            }
             var nextTopDown = SubtitleTableTextDragAutoScrollGeometry.nextOrigin(
                 pointer: session.latestWindowPoint,
                 viewport: candidate.viewportWindowRect,
                 currentOrigin: currentTopDown,
                 contentSize: contentSize,
                 viewportSize: visibleRect.size,
-                allowsVerticalScrolling: true
+                allowsVerticalScrolling: allowsVerticalScrolling
             )
-            if let gate = session.scrollEdgeGates[ObjectIdentifier(candidate.scrollView)] {
+            let scrollID = ObjectIdentifier(candidate.scrollView)
+            if let gate = session.scrollEdgeGates[scrollID] {
                 if gate.blocksUpward && nextTopDown.y < currentTopDown.y {
                     nextTopDown.y = currentTopDown.y
                 }
                 if gate.blocksDownward && nextTopDown.y > currentTopDown.y {
                     nextTopDown.y = currentTopDown.y
+                }
+            }
+            if allowsVerticalScrolling,
+               nextTopDown.y == currentTopDown.y,
+               let bodyRect = candidate.bodyEdgeWindowRect,
+               !bodyRect.isEmpty,
+               session.latestWindowPoint.y <= bodyRect.maxY,
+               session.bodyEdgeGates[scrollID]?.blocksUpward != true
+            {
+                let bodyNextY = SubtitleTableTextDragAutoScrollGeometry.nextOrigin(
+                    pointer: session.latestWindowPoint,
+                    viewport: bodyRect,
+                    currentOrigin: currentTopDown,
+                    contentSize: contentSize,
+                    viewportSize: visibleRect.size,
+                    allowsVerticalScrolling: true
+                ).y
+                if bodyNextY < currentTopDown.y {
+                    nextTopDown.y = bodyNextY
                 }
             }
             let delta = hypot(nextTopDown.x - currentTopDown.x, nextTopDown.y - currentTopDown.y)
@@ -1345,7 +1572,7 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
                     ? (documentView.frame.minY + nextTopDown.y)
                     : (documentView.frame.maxY - visibleRect.height - nextTopDown.y)
             )
-            return (candidate.scrollView, nextClipOrigin)
+            return (candidate.scrollView, candidate.tableCoordinator, nextClipOrigin)
         }
         return nil
     }
@@ -1400,6 +1627,37 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         FlowSortKey(containerTopY: scrollVisualTopY(for: scrollView, refHeight: refHeight), containerSubRank: 1, innerMinY: isLeading ? -.greatestFiniteMagnitude : .greatestFiniteMagnitude, innerMinX: 0)
     }
 
+    private static func tableContainerTopY(for container: NSView, refHeight: CGFloat) -> CGFloat {
+        refHeight - container.convert(container.bounds, to: nil).standardized.maxY
+    }
+
+    private static func tableSortKey(
+        containerTopY: CGFloat,
+        row: SubtitleTableTextRow,
+        columnIndex: Int
+    ) -> FlowSortKey {
+        let rowRank: CGFloat = switch row {
+        case .header: -1
+        case .body(let r): CGFloat(r)
+        }
+        return FlowSortKey(
+            containerTopY: containerTopY,
+            containerSubRank: 2,
+            innerMinY: rowRank,
+            innerMinX: CGFloat(columnIndex)
+        )
+    }
+
+    private static func tableFlowPosition(
+        containerTopY: CGFloat,
+        position: SubtitleTableTextPosition
+    ) -> FlowPosition {
+        FlowPosition(
+            key: tableSortKey(containerTopY: containerTopY, row: position.row, columnIndex: position.columnIndex),
+            offset: max(0, position.utf16Offset)
+        )
+    }
+
     private static func computeMetrics(
         for view: WorkbenchSelectableTextNSView,
         localLineRects: [CGRect],
@@ -1413,23 +1671,76 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
                let itemIndex = WorkbenchScrollViewBridge.bridge(for: scrollView)?.lazyItemIndex(for: itemID)
             {
                 let key = lazySortKey(scrollView: scrollView, itemIndex: itemIndex, lineIndex: view.lazyLineIndex, refHeight: refHeight)
-                return (scrollView, FlowNodeMetrics(containerID: ObjectIdentifier(scrollView), sortKey: key, innerMaxY: key.innerMinY, innerMaxX: 0, isVisible: isVisible))
+                return (
+                    scrollView,
+                    FlowNodeMetrics(
+                        containerID: ObjectIdentifier(scrollView),
+                        sortKey: key,
+                        innerMaxY: key.innerMinY,
+                        innerMaxX: 0,
+                        isVisible: isVisible,
+                        allowsInvisiblePeerMerge: true
+                    )
+                )
             }
             let docLine = WorkbenchSelectableTextNSView.topDownRect(view.convert(localLineRects[0], to: docView), in: docView)
             let docBounds = WorkbenchSelectableTextNSView.topDownRect(view.convert(view.bounds, to: docView), in: docView)
             let key = FlowSortKey(containerTopY: scrollVisualTopY(for: scrollView, refHeight: refHeight), containerSubRank: 1, innerMinY: docLine.minY, innerMinX: docBounds.minX)
-            return (scrollView, FlowNodeMetrics(containerID: ObjectIdentifier(scrollView), sortKey: key, innerMaxY: docLine.maxY, innerMaxX: docBounds.maxX, isVisible: isVisible))
+            return (
+                scrollView,
+                FlowNodeMetrics(
+                    containerID: ObjectIdentifier(scrollView),
+                    sortKey: key,
+                    innerMaxY: docLine.maxY,
+                    innerMaxX: docBounds.maxX,
+                    isVisible: isVisible,
+                    allowsInvisiblePeerMerge: true
+                )
+            )
         }
         if let (clipViewport, child) = enclosingClipViewportChild(for: view) {
             let vpRect = clipViewport.convert(clipViewport.bounds, to: nil).standardized
-            let childTop = clipViewport.isFlipped ? child.frame.minY : (clipViewport.bounds.maxY - child.frame.maxY)
             let lineRect = WorkbenchSelectableTextNSView.topDownRect(view.convert(localLineRects[0], to: child), in: child)
             let boundsRect = WorkbenchSelectableTextNSView.topDownRect(view.convert(view.bounds, to: child), in: child)
-            let key = FlowSortKey(containerTopY: refHeight - vpRect.maxY, containerSubRank: 2, innerMinY: childTop + lineRect.minY, innerMinX: child.frame.minX + boundsRect.minX)
-            return (nil, FlowNodeMetrics(containerID: ObjectIdentifier(child), sortKey: key, innerMaxY: childTop + lineRect.maxY, innerMaxX: child.frame.minX + boundsRect.maxX, isVisible: isVisible))
+            let subRank: Int = {
+                if let pageViewport = clipViewport as? SubtitleTablePageChromeViewportView,
+                   let coord = pageViewport.coordinator
+                {
+                    if coord.scrollablePageChromeHost === child { return 0 }
+                    if coord.pinnedPageChromeHost === child { return 1 }
+                }
+                return 0
+            }()
+            let key = FlowSortKey(
+                containerTopY: refHeight - vpRect.maxY,
+                containerSubRank: subRank,
+                innerMinY: lineRect.minY,
+                innerMinX: boundsRect.minX
+            )
+            return (
+                nil,
+                FlowNodeMetrics(
+                    containerID: ObjectIdentifier(child),
+                    sortKey: key,
+                    innerMaxY: lineRect.maxY,
+                    innerMaxX: boundsRect.maxX,
+                    isVisible: isVisible,
+                    allowsInvisiblePeerMerge: true
+                )
+            )
         }
         let key = FlowSortKey(containerTopY: firstVisualLine.minY, containerSubRank: 0, innerMinY: firstVisualLine.minY, innerMinX: visualBounds.minX)
-        return (nil, FlowNodeMetrics(containerID: nil, sortKey: key, innerMaxY: firstVisualLine.maxY, innerMaxX: visualBounds.maxX, isVisible: isVisible))
+        return (
+            nil,
+            FlowNodeMetrics(
+                containerID: nil,
+                sortKey: key,
+                innerMaxY: firstVisualLine.maxY,
+                innerMaxX: visualBounds.maxX,
+                isVisible: isVisible,
+                allowsInvisiblePeerMerge: false
+            )
+        )
     }
 
     private func resolveSortKey(
@@ -1482,6 +1793,14 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         case .scrollBoundary(let svBox, let isLeading):
             guard let sv = svBox.value, sv.window === window, !sv.isHiddenOrHasHiddenAncestor else { return nil }
             return FlowPosition(key: Self.scrollBoundarySortKey(scrollView: sv, isLeading: isLeading, refHeight: refHeight), offset: 0)
+        case .tableCell(let coordBox, let row, let columnIndex):
+            guard let coord = coordBox.value,
+                  let container = coord.container,
+                  container.window === window
+            else { return nil }
+            let containerTopY = Self.tableContainerTopY(for: container, refHeight: refHeight)
+            let key = Self.tableSortKey(containerTopY: containerTopY, row: row, columnIndex: columnIndex)
+            return FlowPosition(key: key, offset: max(0, cursor.utf16Offset))
         }
     }
 
@@ -1494,6 +1813,20 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
             return FlowCursor(target: .lazyItem(scrollView: WeakBox(sv), itemID: itemID, lineIndex: view.lazyLineIndex), utf16Offset: clampedOffset)
         }
         return FlowCursor(target: .mounted(WeakBox(view), sv.map(WeakBox.init)), utf16Offset: clampedOffset)
+    }
+
+    private func cursor(
+        for coordinator: SubtitleTableView.Coordinator,
+        position: SubtitleTableTextPosition
+    ) -> FlowCursor {
+        FlowCursor(
+            target: .tableCell(
+                coordinator: WeakBox(coordinator),
+                row: position.row,
+                columnIndex: position.columnIndex
+            ),
+            utf16Offset: position.utf16Offset
+        )
     }
 
     private func buildFlowSnapshot(
@@ -1513,12 +1846,18 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         let eligibleLazyScrolls = collected.lazyScrollViews.compactMap { sv -> (scrollView: NSScrollView, scope: StaticTextFlowScope)? in
             guard let bridge = WorkbenchScrollViewBridge.bridge(for: sv), bridge.lazyTextItems != nil else { return nil }
             let scrollScope = bridge.flowScope(in: window)
-            return Self.isScrollViewEligible(sv, in: window, scope: scrollScope) ? (sv, scrollScope) : nil
+            return Self.isScrollViewEligible(sv, in: window, scope: scrollScope, forCopy: forCopy) ? (sv, scrollScope) : nil
+        }
+        let eligibleTables = tablesInWindow(window).compactMap { coord -> (coordinator: SubtitleTableView.Coordinator, scope: StaticTextFlowScope)? in
+            guard coord.isEligibleForFlowSelection(forCopy: forCopy),
+                  let tableScope = coord.flowScope
+            else { return nil }
+            return (coord, tableScope)
         }
 
         let refHeight = max(1, window.frame.height)
         func emptySnapshot(for scope: StaticTextFlowScope) -> FlowSnapshot? {
-            allowEmptyMounted ? FlowSnapshot(window: window, scope: scope, refHeight: refHeight, nodes: [], flatViews: [], visibleRows: [], scrollViewports: []) : nil
+            allowEmptyMounted ? FlowSnapshot(window: window, scope: scope, refHeight: refHeight, nodes: [], flatViews: [], visibleRows: [], scrollViewports: [], tables: []) : nil
         }
 
         let candidateViews = targetContainer.map { target in
@@ -1527,13 +1866,19 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         let candidateScrolls = targetContainer.map { target in
             eligibleLazyScrolls.filter { scope($0.scope, belongsTo: target, in: window) }
         } ?? eligibleLazyScrolls
+        let candidateTables = targetContainer.map { target in
+            eligibleTables.filter { scope($0.scope, belongsTo: target, in: window) }
+        } ?? eligibleTables
 
         let resolvedScope: StaticTextFlowScope
         if let preferredScope,
-           allowEmptyMounted || candidateViews.contains(where: { $0.flowScope == preferredScope }) || candidateScrolls.contains(where: { $0.scope == preferredScope })
+           allowEmptyMounted
+            || candidateViews.contains(where: { $0.flowScope == preferredScope })
+            || candidateScrolls.contains(where: { $0.scope == preferredScope })
+            || candidateTables.contains(where: { $0.scope == preferredScope })
         {
             resolvedScope = preferredScope
-        } else if let topScope = (candidateViews.compactMap(\.flowScope) + candidateScrolls.map(\.scope)).max(by: { $0.priorityRank < $1.priorityRank }) {
+        } else if let topScope = (candidateViews.compactMap(\.flowScope) + candidateScrolls.map(\.scope) + candidateTables.map(\.scope)).max(by: { $0.priorityRank < $1.priorityRank }) {
             resolvedScope = topScope
         } else {
             return nil
@@ -1541,7 +1886,10 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
 
         let scopedViews = candidateViews.filter { $0.flowScope == resolvedScope }
         let scopedLazyScrolls = candidateScrolls.filter { $0.scope == resolvedScope }.map(\.scrollView)
-        guard !scopedViews.isEmpty || !scopedLazyScrolls.isEmpty else { return emptySnapshot(for: resolvedScope) }
+        let scopedTableCoords = candidateTables.filter { $0.scope == resolvedScope }.map(\.coordinator)
+        guard !scopedViews.isEmpty || !scopedLazyScrolls.isEmpty || !scopedTableCoords.isEmpty else {
+            return emptySnapshot(for: resolvedScope)
+        }
 
         let state = existingState(for: window)
         let activeSession = state?.activeDragSession
@@ -1563,12 +1911,13 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
             let isVisible = !visibleVisualLines.isEmpty
             if view.enclosingScrollView == nil {
                 let viewID = ObjectIdentifier(view)
-                let isRetained = (state?.highlightedViewRanges[viewID] != nil)
+                let isClipViewportChild = Self.enclosingClipViewportChild(for: view) != nil
+                let isRetained = isClipViewportChild
+                    || (state?.highlightedViewRanges[viewID] != nil)
                     || activeSession?.anchor.start.mountedView === view
                     || activeSession?.anchor.end.mountedView === view
                     || state?.selection?.low.mountedView === view
                     || state?.selection?.high.mountedView === view
-                    || (forCopy && Self.enclosingClipViewportChild(for: view) != nil)
                 guard isVisible || isRetained else { continue }
             }
             let resolved = Self.computeMetrics(for: view, localLineRects: localLineRects, visualBounds: visualBounds, firstVisualLine: visualLines[0], isVisible: isVisible, refHeight: refHeight)
@@ -1585,7 +1934,38 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
             scrollViewports.append(FlowScrollViewport(scrollView: sv, visualRect: visualRect, visualTopY: visualRect.minY, lazyItems: WorkbenchScrollViewBridge.bridge(for: sv)?.lazyTextItems))
         }
         scrollViewports.sort { ($0.visualTopY, $0.visualRect.minX) < ($1.visualTopY, $1.visualRect.minX) }
-        guard !rawNodes.isEmpty || !scrollViewports.isEmpty else { return emptySnapshot(for: resolvedScope) }
+
+        var tables: [FlowTableNode] = []
+        for coord in scopedTableCoords {
+            guard let container = coord.container,
+                  let geom = coord.flowWindowGeometry(),
+                  let firstPos = coord.firstSelectableTextPosition(),
+                  let lastPos = coord.lastSelectableTextPosition()
+            else { continue }
+            let containerTopY = Self.tableContainerTopY(for: container, refHeight: refHeight)
+            let containerVisual = Self.toVisualRect(geom.containerRect, refHeight: refHeight)
+            let headerVisual = geom.headerRect.map { Self.toVisualRect($0, refHeight: refHeight) }
+            let bodyVisual = geom.bodyRect.map { Self.toVisualRect($0, refHeight: refHeight) }
+            tables.append(
+                FlowTableNode(
+                    coordinator: coord,
+                    containerTopY: containerTopY,
+                    containerVisualRect: containerVisual,
+                    containerWindowRect: geom.containerRect,
+                    headerVisualRect: headerVisual,
+                    bodyVisualRect: bodyVisual,
+                    bodyWindowRect: geom.bodyRect,
+                    hasPageChrome: geom.hasPageChrome,
+                    firstPosition: firstPos,
+                    lastPosition: lastPos
+                )
+            )
+        }
+        tables.sort { ($0.containerTopY, $0.containerVisualRect.minX) < ($1.containerTopY, $1.containerVisualRect.minX) }
+
+        guard !rawNodes.isEmpty || !scrollViewports.isEmpty || !tables.isEmpty else {
+            return emptySnapshot(for: resolvedScope)
+        }
 
         let rowGroups = Self.groupedFlowRowItems(from: rawNodes, metrics: \.metrics)
         var sortedNodes: [FlowNode] = []
@@ -1599,8 +1979,20 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
                 if node.view.lazyItemID == nil {
                     let old = node.metrics
                     let k = old.sortKey
-                    let normKey = FlowSortKey(containerTopY: k.containerSubRank == 0 ? rowMinY : k.containerTopY, containerSubRank: k.containerSubRank, innerMinY: rowMinY, innerMinX: k.innerMinX)
-                    node.metrics = FlowNodeMetrics(containerID: old.containerID, sortKey: normKey, innerMaxY: old.innerMaxY, innerMaxX: old.innerMaxX, isVisible: old.isVisible)
+                    let normKey = FlowSortKey(
+                        containerTopY: old.containerID == nil ? rowMinY : k.containerTopY,
+                        containerSubRank: k.containerSubRank,
+                        innerMinY: rowMinY,
+                        innerMinX: k.innerMinX
+                    )
+                    node.metrics = FlowNodeMetrics(
+                        containerID: old.containerID,
+                        sortKey: normKey,
+                        innerMaxY: old.innerMaxY,
+                        innerMaxX: old.innerMaxX,
+                        isVisible: old.isVisible,
+                        allowsInvisiblePeerMerge: old.allowsInvisiblePeerMerge
+                    )
                 }
                 sortedNodes.append(node)
             }
@@ -1622,11 +2014,83 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
             guard !visibleNodes.isEmpty else { return nil }
             return (visibleNodes, visibleNodes.map(\.visibleMinY).min() ?? 0, visibleNodes.map(\.visibleMaxY).max() ?? 0)
         }
-        return FlowSnapshot(window: window, scope: resolvedScope, refHeight: refHeight, nodes: sortedNodes, flatViews: sortedNodes.map(\.view), visibleRows: visibleRows, scrollViewports: scrollViewports)
+        return FlowSnapshot(
+            window: window,
+            scope: resolvedScope,
+            refHeight: refHeight,
+            nodes: sortedNodes,
+            flatViews: sortedNodes.map(\.view),
+            visibleRows: visibleRows,
+            scrollViewports: scrollViewports,
+            tables: tables
+        )
+    }
+
+    private func projectStaticRows(
+        _ rows: [(nodes: [FlowNode], minY: CGFloat, maxY: CGFloat)],
+        point p: CGPoint,
+        windowPoint: CGPoint,
+        refHeight: CGFloat
+    ) -> FlowCursor? {
+        guard let firstRow = rows.first, let firstNode = firstRow.nodes.first,
+              let lastRow = rows.last, let lastNode = lastRow.nodes.last
+        else { return nil }
+
+        func hitCursor(for view: WorkbenchSelectableTextNSView) -> FlowCursor {
+            cursor(for: view, utf16Offset: view.utf16Offset(at: view.convert(windowPoint, from: nil)))
+        }
+        if p.y < firstRow.minY { return cursor(for: firstNode.view, utf16Offset: Self.firstVisibleLineStartOffset(for: firstNode, refHeight: refHeight)) }
+        if p.y > lastRow.maxY { return cursor(for: lastNode.view, utf16Offset: lastNode.view.textLengthUTF16) }
+
+        for row in rows {
+            if p.y < row.minY {
+                let target = row.nodes[0]
+                return cursor(for: target.view, utf16Offset: Self.firstVisibleLineStartOffset(for: target, refHeight: refHeight))
+            }
+            if p.y <= row.maxY {
+                if row.nodes.count == 1 { return hitCursor(for: row.nodes[0].view) }
+                let covering = row.nodes.filter { $0.visibleMaxY >= p.y - 2 }
+                let peers = covering.isEmpty ? row.nodes : covering
+                if p.x < peers[0].visibleMinX { return hitCursor(for: peers[0].view) }
+                for index in peers.indices {
+                    if p.x <= peers[index].visibleMaxX { return hitCursor(for: peers[index].view) }
+                    if index + 1 < peers.count, p.x < peers[index + 1].visibleMinX {
+                        let nextPeer = peers[index + 1]
+                        return cursor(for: nextPeer.view, utf16Offset: Self.firstVisibleLineStartOffset(for: nextPeer, refHeight: refHeight))
+                    }
+                }
+                return hitCursor(for: peers[peers.count - 1].view)
+            }
+        }
+        return cursor(for: lastNode.view, utf16Offset: lastNode.view.textLengthUTF16)
     }
 
     private func project(windowPoint: CGPoint, in snapshot: FlowSnapshot) -> FlowCursor? {
         let p = CGPoint(x: windowPoint.x, y: snapshot.refHeight - windowPoint.y)
+
+        if let table = snapshot.tables.first {
+            let aboveRows = snapshot.visibleRows.filter { $0.nodes[0].sortKey < table.leadSortKey }
+            let belowRows = snapshot.visibleRows.filter { $0.nodes[0].sortKey > table.trailSortKey }
+            let tableMinY = table.interactiveMinY
+            let tableMaxY = table.interactiveMaxY
+            if p.y < tableMinY {
+                if !aboveRows.isEmpty {
+                    if p.y <= aboveRows.last!.maxY {
+                        return projectStaticRows(aboveRows, point: p, windowPoint: windowPoint, refHeight: snapshot.refHeight)
+                    }
+                    return cursor(for: table.coordinator, position: table.firstPosition)
+                }
+                let pos = table.coordinator.textPosition(atWindowPoint: windowPoint, requiresTextHit: false)
+                    ?? table.firstPosition
+                return cursor(for: table.coordinator, position: pos)
+            }
+            if p.y <= tableMaxY || belowRows.isEmpty {
+                let fallback = p.y > tableMaxY ? table.lastPosition : table.firstPosition
+                let pos = table.coordinator.textPosition(atWindowPoint: windowPoint, requiresTextHit: false) ?? fallback
+                return cursor(for: table.coordinator, position: pos)
+            }
+            return projectStaticRows(belowRows, point: p, windowPoint: windowPoint, refHeight: snapshot.refHeight)
+        }
 
         if let sv = snapshot.scrollViewports.first(where: { $0.visualRect.minY <= p.y && p.y <= $0.visualRect.maxY }),
            !snapshot.visibleRows.contains(where: { $0.nodes.contains { $0.scrollView === sv.scrollView } })
@@ -1653,38 +2117,7 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
             return FlowCursor(target: .scrollBoundary(scrollView: WeakBox(prevSV.scrollView), isLeading: false), utf16Offset: 0)
         }
 
-        let rows = snapshot.visibleRows
-        guard let firstRow = rows.first, let firstNode = firstRow.nodes.first,
-              let lastRow = rows.last, let lastNode = lastRow.nodes.last
-        else { return nil }
-
-        func hitCursor(for view: WorkbenchSelectableTextNSView) -> FlowCursor {
-            cursor(for: view, utf16Offset: view.utf16Offset(at: view.convert(windowPoint, from: nil)))
-        }
-        if p.y < firstRow.minY { return cursor(for: firstNode.view, utf16Offset: Self.firstVisibleLineStartOffset(for: firstNode, refHeight: snapshot.refHeight)) }
-        if p.y > lastRow.maxY { return cursor(for: lastNode.view, utf16Offset: lastNode.view.textLengthUTF16) }
-
-        for row in rows {
-            if p.y < row.minY {
-                let target = row.nodes[0]
-                return cursor(for: target.view, utf16Offset: Self.firstVisibleLineStartOffset(for: target, refHeight: snapshot.refHeight))
-            }
-            if p.y <= row.maxY {
-                if row.nodes.count == 1 { return hitCursor(for: row.nodes[0].view) }
-                let covering = row.nodes.filter { $0.visibleMaxY >= p.y - 2 }
-                let peers = covering.isEmpty ? row.nodes : covering
-                if p.x < peers[0].visibleMinX { return hitCursor(for: peers[0].view) }
-                for index in peers.indices {
-                    if p.x <= peers[index].visibleMaxX { return hitCursor(for: peers[index].view) }
-                    if index + 1 < peers.count, p.x < peers[index + 1].visibleMinX {
-                        let nextPeer = peers[index + 1]
-                        return cursor(for: nextPeer.view, utf16Offset: Self.firstVisibleLineStartOffset(for: nextPeer, refHeight: snapshot.refHeight))
-                    }
-                }
-                return hitCursor(for: peers[peers.count - 1].view)
-            }
-        }
-        return cursor(for: lastNode.view, utf16Offset: lastNode.view.textLengthUTF16)
+        return projectStaticRows(snapshot.visibleRows, point: p, windowPoint: windowPoint, refHeight: snapshot.refHeight)
     }
 
     private static func firstVisibleLineStartOffset(for node: FlowNode, refHeight: CGFloat) -> Int {
@@ -1707,7 +2140,7 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         case .lazyItem(let svBox, let itemID, let lineIndex):
             guard let sv = svBox.value else { return nil }
             return snapshot.nodes.first { $0.scrollView === sv && $0.view.lazyItemID == itemID && $0.view.lazyLineIndex == lineIndex }?.view
-        case .scrollBoundary: return nil
+        case .scrollBoundary, .tableCell: return nil
         }
     }
 
@@ -1727,8 +2160,8 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         let (focusStartOffset, focusEndOffset): (Int, Int)
         if clickCount >= 3 {
             switch focus.target {
-            case .scrollBoundary:
-                (focusStartOffset, focusEndOffset) = (0, 0)
+            case .scrollBoundary, .tableCell:
+                (focusStartOffset, focusEndOffset) = (focusBasePos.offset, focusBasePos.offset)
             case .lazyItem(let svBox, let itemID, let lineIndex):
                 if let sv = svBox.value, let bridge = WorkbenchScrollViewBridge.bridge(for: sv),
                    let items = bridge.lazyTextItems, let idx = bridge.lazyItemIndex(for: itemID),
@@ -1783,7 +2216,7 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
                           let text = WorkbenchSelectableTextNSView.extractSelectedText(from: line, fullCopyText: nil, range: range),
                           !text.isEmpty
                     else { continue }
-                    pieces.append((FlowNodeMetrics(containerID: ObjectIdentifier(sv.scrollView), sortKey: key, innerMaxY: key.innerMinY, innerMaxX: 0, isVisible: false), text))
+                    pieces.append((FlowNodeMetrics(containerID: ObjectIdentifier(sv.scrollView), sortKey: key, innerMaxY: key.innerMinY, innerMaxX: 0, isVisible: false, allowsInvisiblePeerMerge: true), text))
                     if stopAfterFirst { return pieces }
                 }
             }
@@ -1791,11 +2224,44 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         return pieces
     }
 
+    private func tableSelectionRange(
+        for table: FlowTableNode,
+        low: FlowCursor,
+        high: FlowCursor,
+        lowPos: FlowPosition,
+        highPos: FlowPosition
+    ) -> (start: SubtitleTableTextPosition, end: SubtitleTableTextPosition)? {
+        let firstFlow = Self.tableFlowPosition(containerTopY: table.containerTopY, position: table.firstPosition)
+        let lastFlow = Self.tableFlowPosition(containerTopY: table.containerTopY, position: table.lastPosition)
+        guard lowPos < highPos, lowPos < lastFlow, firstFlow < highPos else {
+            return nil
+        }
+        let startPos: SubtitleTableTextPosition = (lowPos <= firstFlow)
+            ? table.firstPosition
+            : (low.tablePosition ?? table.firstPosition)
+        let endPos: SubtitleTableTextPosition = (highPos >= lastFlow)
+            ? table.lastPosition
+            : (high.tablePosition ?? table.lastPosition)
+        guard startPos < endPos else { return nil }
+        return (startPos, endPos)
+    }
+
     private func hasNonEmptyFlowSelection(from anchor: FlowCursor, to focus: FlowCursor, in snapshot: FlowSnapshot) -> Bool {
         guard let bounds = resolveSelectionBounds(anchor: FlowAnchor(start: anchor, end: anchor), focus: focus, clickCount: 1, in: snapshot, state: existingState(for: snapshot.window)) else {
             return false
         }
-        return !Self.selectedPieces(in: snapshot, low: bounds.lowPos, high: bounds.highPos, forCopy: false, stopAfterFirst: true).isEmpty
+        if !Self.selectedPieces(in: snapshot, low: bounds.lowPos, high: bounds.highPos, forCopy: false, stopAfterFirst: true).isEmpty {
+            return true
+        }
+        return snapshot.tables.contains { table in
+            guard let range = tableSelectionRange(for: table, low: bounds.low, high: bounds.high, lowPos: bounds.lowPos, highPos: bounds.highPos) else {
+                return false
+            }
+            var tableSel = SubtitleTableTextSelectionState()
+            tableSel.begin(at: range.start)
+            tableSel.updateFocus(to: range.end)
+            return table.coordinator.canCopyTableTextSelection(for: tableSel)
+        }
     }
 
     private func applyFlowSelection(
@@ -1828,6 +2294,22 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
             oldEntry.ref.value?.needsDisplay = true
         }
         state.highlightedViewRanges = nextRanges
+
+        let tablesByID = Dictionary(uniqueKeysWithValues: snapshot.tables.map { (ObjectIdentifier($0.coordinator), $0) })
+        for tableCoord in tablesInWindow(snapshot.window) {
+            if let tableNode = tablesByID[ObjectIdentifier(tableCoord)] {
+                let range = tableSelectionRange(
+                    for: tableNode,
+                    low: bounds.low,
+                    high: bounds.high,
+                    lowPos: bounds.lowPos,
+                    highPos: bounds.highPos
+                )
+                tableCoord.applyFlowTextSelection(range)
+            } else {
+                tableCoord.applyFlowTextSelection(nil)
+            }
+        }
     }
 
     private static func toVisualRect(_ windowRect: CGRect, refHeight: CGFloat) -> CGRect {
@@ -1857,15 +2339,75 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         return (views, lazyScrollViews)
     }
 
+    private enum CopyPayload {
+        case staticText(String)
+        case table(
+            coordinator: SubtitleTableView.Coordinator,
+            selection: SubtitleTableTextSelectionState,
+            leadingStaticText: String?
+        )
+    }
+
+    private func resolveCopyPayload(in window: NSWindow?) -> CopyPayload? {
+        guard let window,
+              let state = windowStates[ObjectIdentifier(window)],
+              let selection = state.selection,
+              let snapshot = buildFlowSnapshot(in: window, preferredScope: selection.scope, forCopy: true, allowEmptyMounted: true),
+              snapshot.scope == selection.scope
+        else { return nil }
+
+        let nodeMap = Dictionary(uniqueKeysWithValues: snapshot.nodes.map { (ObjectIdentifier($0.view), $0) })
+        guard let lowPos = flowPosition(for: selection.low, in: window, state: state, snapshotNodes: nodeMap, refHeight: snapshot.refHeight),
+              let highPos = flowPosition(for: selection.high, in: window, state: state, snapshotNodes: nodeMap, refHeight: snapshot.refHeight),
+              lowPos < highPos
+        else { return nil }
+
+        let staticPieces = Self.selectedPieces(in: snapshot, low: lowPos, high: highPos, forCopy: true)
+        let staticLines = Self.groupedFlowRowItems(from: staticPieces, metrics: \.metrics)
+            .map { $0.map(\.text).joined(separator: "\t") }
+        let staticText = staticLines.joined(separator: "\n")
+
+        for table in snapshot.tables where table.coordinator.isEligibleForFlowSelection(forCopy: true) {
+            guard let range = tableSelectionRange(
+                for: table,
+                low: selection.low,
+                high: selection.high,
+                lowPos: lowPos,
+                highPos: highPos
+            ) else { continue }
+            var tableSel = SubtitleTableTextSelectionState()
+            tableSel.begin(at: range.start)
+            tableSel.updateFocus(to: range.end)
+            if table.coordinator.canCopyTableTextSelection(for: tableSel) {
+                return .table(
+                    coordinator: table.coordinator,
+                    selection: tableSel,
+                    leadingStaticText: staticText.isEmpty ? nil : staticText
+                )
+            }
+        }
+
+        return staticText.isEmpty ? nil : .staticText(staticText)
+    }
+
     func canCopySelection(in window: NSWindow?) -> Bool {
-        serializedSelectionText(for: window) != nil
+        resolveCopyPayload(in: window) != nil
     }
 
     @discardableResult
     func copySelection(in window: NSWindow?, to pasteboard: NSPasteboard = .general) -> Bool {
-        guard let text = serializedSelectionText(for: window) else { return false }
-        pasteboard.clearContents()
-        return pasteboard.setString(text, forType: .string)
+        guard let payload = resolveCopyPayload(in: window) else { return false }
+        switch payload {
+        case .staticText(let text):
+            pasteboard.clearContents()
+            return pasteboard.setString(text, forType: .string)
+        case .table(let coordinator, let tableSelection, let leadingStaticText):
+            return coordinator.copyTableTextSelection(
+                tableSelection,
+                leadingStaticText: leadingStaticText,
+                to: pasteboard
+            )
+        }
     }
 
     private static func groupedFlowRowItems<Item>(from items: [Item], metrics: (Item) -> FlowNodeMetrics) -> [[Item]] {
@@ -1893,23 +2435,6 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
             groups.append((m.containerID, m.sortKey.innerMinY, m.innerMaxY, m.sortKey.innerMinX, m.innerMaxX, m.isVisible, [(item, m)]))
         }
         return groups.map { $0.items.map(\.0) }
-    }
-
-    private func serializedSelectionText(for window: NSWindow?) -> String? {
-        guard let window, let state = windowStates[ObjectIdentifier(window)], let selection = state.selection,
-              let snapshot = buildFlowSnapshot(in: window, preferredScope: selection.scope, forCopy: true, allowEmptyMounted: true),
-              snapshot.scope == selection.scope
-        else { return nil }
-
-        let nodeMap = Dictionary(uniqueKeysWithValues: snapshot.nodes.map { (ObjectIdentifier($0.view), $0) })
-        guard let lowPos = flowPosition(for: selection.low, in: window, state: state, snapshotNodes: nodeMap, refHeight: snapshot.refHeight),
-              let highPos = flowPosition(for: selection.high, in: window, state: state, snapshotNodes: nodeMap, refHeight: snapshot.refHeight)
-        else { return nil }
-
-        let pieces = Self.selectedPieces(in: snapshot, low: lowPos, high: highPos, forCopy: true)
-        guard !pieces.isEmpty else { return nil }
-        let lines = Self.groupedFlowRowItems(from: pieces, metrics: \.metrics).map { $0.map(\.text).joined(separator: "\t") }
-        return lines.isEmpty ? nil : lines.joined(separator: "\n")
     }
 
     @objc private func handleAppDidResignActive(_ notification: Notification) {

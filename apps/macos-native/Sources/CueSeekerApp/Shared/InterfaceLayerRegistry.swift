@@ -128,7 +128,7 @@ final class InterfaceLayerRegistry: ObservableObject {
         let isFullWindowSwitch = layer == .playbackPage || layer == .playbackOverlay
         if isOpen {
             openLayers.insert(layer)
-            if layer != .workbenchPage {
+            if isFullWindowSwitch {
                 WorkbenchStaticTextSelectionCoordinator.shared.clearReadOnlySelections(
                     in: window,
                     belowLayer: layer
@@ -149,7 +149,7 @@ final class InterfaceLayerRegistry: ObservableObject {
             AppPointerShape.reevaluateAfterInterfaceChange()
         } else {
             openLayers.remove(layer)
-            if isFullWindowSwitch {
+            if layer != .workbenchPage {
                 WorkbenchStaticTextSelectionCoordinator.shared.clearReadOnlySelections(
                     in: window,
                     onOrAboveLayer: layer

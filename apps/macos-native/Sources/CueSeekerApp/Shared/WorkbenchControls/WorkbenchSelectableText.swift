@@ -526,16 +526,10 @@ final class WorkbenchSelectableTextNSView:
         guard isSelectable, !text.isEmpty, !isHiddenOrHasHiddenAncestor else {
             return false
         }
-        if interfaceLayerContext.isCovered {
+        if interfaceLayerContext.layer == .workbenchPage,
+           effectiveInterfaceLayers?.isOpen(.playbackPage) == true
+        {
             return false
-        }
-        if let mainWindow = window as? CueSeekerMainWindow {
-            if mainWindow.isBehindDialog(self) {
-                return false
-            }
-            if mainWindow.isWorkbenchCovered(), interfaceLayerContext.layer == .workbenchPage {
-                return false
-            }
         }
         return true
     }
@@ -544,11 +538,13 @@ final class WorkbenchSelectableTextNSView:
         guard canRetainSelection, !isFrozenOrCovered else {
             return false
         }
-        if let mainWindow = window as? CueSeekerMainWindow,
-           mainWindow.isFocusLocked(),
-           !allowsMenuModalInteraction
-        {
-            return false
+        if let mainWindow = window as? CueSeekerMainWindow {
+            if mainWindow.isBehindDialog(self) {
+                return false
+            }
+            if mainWindow.isFocusLocked(), !allowsMenuModalInteraction {
+                return false
+            }
         }
         return true
     }

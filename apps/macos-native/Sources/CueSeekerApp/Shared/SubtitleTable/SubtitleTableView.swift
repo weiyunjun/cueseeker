@@ -2,41 +2,6 @@ import AppKit
 import CueSeekerCore
 import SwiftUI
 
-@MainActor
-enum SubtitleTableActiveTextDragState {
-    private static weak var activeCoordinator: SubtitleTableView.Coordinator?
-
-    static var isDraggingSelection: Bool {
-        guard let coordinator = activeCoordinator,
-              let interaction = coordinator.pendingTextInteraction
-        else {
-            return false
-        }
-        return interaction.didDrag && interaction.selectionHasBegun
-    }
-
-    static func update(for coordinator: SubtitleTableView.Coordinator) {
-        let active = coordinator.pendingTextInteraction?.didDrag == true
-            && coordinator.pendingTextInteraction?.selectionHasBegun == true
-        if active {
-            let wasActive = activeCoordinator === coordinator
-            activeCoordinator = coordinator
-            if !wasActive,
-               let window = coordinator.documentView?.window ?? coordinator.headerView?.window
-            {
-                AppPointerShape.pointerMoved(
-                    in: window,
-                    at: coordinator.pendingTextInteraction?.latestWindowPoint
-                        ?? window.mouseLocationOutsideOfEventStream
-                )
-            }
-        } else if activeCoordinator === coordinator {
-            activeCoordinator = nil
-            AppPointerShape.reevaluate()
-        }
-    }
-}
-
 struct SubtitleTableView: NSViewRepresentable {
     struct Columns: Equatable {
         var dateAddedHeader = L("table.column.date_added")
@@ -218,7 +183,7 @@ struct SubtitleTableView: NSViewRepresentable {
             outlineOverlay: outlineOverlay
         )
         context.coordinator.bindRowMenuController(rowMenuController)
-        WorkbenchStaticTextSelectionCoordinator.shared.registerExternalSelectionTarget(
+        WorkbenchStaticTextSelectionCoordinator.shared.registerTableSelectionTarget(
             context.coordinator,
             hostView: container
         )
@@ -305,7 +270,7 @@ struct SubtitleTableView: NSViewRepresentable {
             workbenchAccessibility?.activeSubtitleTableCoordinator = context.coordinator
         }
         context.coordinator.updatePageChrome(pageChrome)
-        WorkbenchStaticTextSelectionCoordinator.shared.registerExternalSelectionTarget(
+        WorkbenchStaticTextSelectionCoordinator.shared.registerTableSelectionTarget(
             context.coordinator,
             hostView: nsView
         )
@@ -325,7 +290,7 @@ struct SubtitleTableView: NSViewRepresentable {
         if coordinator.workbenchAccessibility?.activeSubtitleTableCoordinator === coordinator {
             coordinator.workbenchAccessibility?.activeSubtitleTableCoordinator = nil
         }
-        WorkbenchStaticTextSelectionCoordinator.shared.unregisterExternalSelectionTarget(coordinator)
+        WorkbenchStaticTextSelectionCoordinator.shared.unregisterTableSelectionTarget(coordinator)
         coordinator.bindRowMenuController(nil)
         coordinator.bindPageScrollbar(nil)
         coordinator.cancelPendingTextInteraction()
@@ -335,7 +300,7 @@ struct SubtitleTableView: NSViewRepresentable {
     // MARK: Coordinator
 
     @MainActor
-    final class Coordinator: NSObject, SubtitleTableExternalTextSelectionTarget {
+    final class Coordinator: NSObject {
         fileprivate var config: Configuration
 
         var tableName: String { config.tableName }
@@ -355,7 +320,7 @@ struct SubtitleTableView: NSViewRepresentable {
             didSet {
                 guard oldValue != isEnabled else { return }
                 if !isEnabled {
-                    WorkbenchStaticTextSelectionCoordinator.shared.cancelExternalSelection(for: self)
+                    clearTextSelection()
                     cancelPendingTextInteraction()
                     headerView?.endActivePress(clearsHover: true)
                     updateHoveredColumnID(nil)
@@ -406,7 +371,6 @@ struct SubtitleTableView: NSViewRepresentable {
         var activeRowMenuRow: Int?
         var pendingMenuReposition = false
         nonisolated(unsafe) var textCopyTask: Task<Void, Never>?
-        nonisolated(unsafe) var textDragAutoScrollTimer: Timer?
 
         enum ActiveMenuAnchor {
             /// A right-click anchor is kept in document coordinates, so the
@@ -428,11 +392,10 @@ struct SubtitleTableView: NSViewRepresentable {
             didSet {
                 guard isCoveredByHigherLayer != oldValue else { return }
                 if isCoveredByHigherLayer {
-                    // A surface above the table takes its input and leaves row
-                    // hover and any open menu alone, while clearing active text
-                    // selection and stopping in-flight interaction.
-                    WorkbenchStaticTextSelectionCoordinator.shared.cancelExternalSelection(for: self)
-                    clearTextSelection()
+                    // A higher surface stops in-flight interaction while retaining
+                    // read-only selection across modal Dialog presentation (`S-16`).
+                    cancelPendingTextInteraction()
+                    WorkbenchStaticTextSelectionCoordinator.shared.cancelActiveDragIfNeeded(for: self)
                     hideCueStateTip()
                 } else {
                     reevaluateHoverFromCurrentPointer()
@@ -457,8 +420,8 @@ struct SubtitleTableView: NSViewRepresentable {
                 }
                 updatePageChromeHosts()
                 if interfaceLayerContext.isCovered && !oldValue.isCovered {
-                    WorkbenchStaticTextSelectionCoordinator.shared.cancelExternalSelection(for: self)
-                    clearTextSelection()
+                    cancelPendingTextInteraction()
+                    WorkbenchStaticTextSelectionCoordinator.shared.cancelActiveDragIfNeeded(for: self)
                     hideCueStateTip()
                 }
                 guard interfaceLayerContext.isFrozen != oldValue.isFrozen
@@ -499,7 +462,6 @@ struct SubtitleTableView: NSViewRepresentable {
 
         enum PendingRowSelectionTarget {
             case rowCheckbox(row: Int)
-            case rowIndexBlank(row: Int)
             case cueStateIndicator(row: Int)
             case rowActionButton(row: Int)
             case cueTextLink(row: Int)
@@ -507,32 +469,6 @@ struct SubtitleTableView: NSViewRepresentable {
             case openMenuRowActionAnchor(row: Int)
         }
 
-        struct PendingTextInteraction {
-            let startPoint: CGPoint
-            let anchor: SubtitleTableTextPosition?
-            var initialRange: (start: SubtitleTableTextPosition, end: SubtitleTableTextPosition)? = nil
-            var didDrag = false
-            var selectionHasBegun = false
-            var latestWindowPoint: CGPoint
-            var blocksUpwardAutoScroll = false
-            var blocksDownwardAutoScroll = false
-        }
-
-        var pendingTextInteraction: PendingTextInteraction? {
-            didSet {
-                let wasActive = oldValue?.didDrag == true && oldValue?.selectionHasBegun == true
-                let isActive = pendingTextInteraction?.didDrag == true
-                    && pendingTextInteraction?.selectionHasBegun == true
-                if !wasActive && isActive {
-                    clearHover()
-                    headerView?.clearHoverState()
-                    PointerHoverSession.markTextSelectionActivated(
-                        in: documentView?.window ?? headerView?.window
-                    )
-                }
-                SubtitleTableActiveTextDragState.update(for: self)
-            }
-        }
         var pendingRowSelectionTarget: PendingRowSelectionTarget?
         static let textDragThreshold: CGFloat = 3
 
@@ -557,7 +493,6 @@ struct SubtitleTableView: NSViewRepresentable {
 
         deinit {
             textCopyTask?.cancel()
-            textDragAutoScrollTimer?.invalidate()
             NotificationCenter.default.removeObserver(self)
         }
 
@@ -896,9 +831,6 @@ struct SubtitleTableView: NSViewRepresentable {
                 rowsUpdateInvalidatesTextSelection = false
             }
             if tableChanged || shouldResetScroll || rowsUpdateInvalidatesTextSelection || columnVisibilityChanged || headerTitleChanged || showCueGroupChanged || selectionModeChanged {
-                if selectionModeChanged {
-                    WorkbenchStaticTextSelectionCoordinator.shared.cancelExternalSelection(for: self)
-                }
                 clearTextSelection()
             }
             if selectionModeChanged {

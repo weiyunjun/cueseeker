@@ -476,7 +476,7 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
         }
         let pressState = window.flatMap { PointerHoverSession.pressState(in: $0) }
         if pressState?.blocksAllHover == true
-            || SubtitleTableActiveTextDragState.isDraggingSelection
+            || coordinator?.isDraggingFlowTextSelection == true
             || (!hasActivePress
                 && (pressState?.blocksExternalSurfaceHover == true
                     || coordinator?.pendingRowSelectionTarget != nil))
@@ -484,7 +484,7 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
             clearHoverState()
             return
         }
-        if !hasActivePress, coordinator?.pendingTextInteraction != nil {
+        if !hasActivePress, coordinator?.hasArmedOrActiveTextDrag == true {
             return
         }
         if windowLocation == nil {
@@ -510,13 +510,14 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
         let localLoc = convert(mouseLoc, from: nil)
         let isInside = bounds.contains(localLoc)
         let layout = currentHeaderLayout()
+        let checkboxHitRect = indexCheckboxHitRect(in: layout)
         if hasActiveIndexCheckboxPress {
-            let isInsideCheckbox = isInside && layout.indexRect.contains(localLoc)
+            let isInsideCheckbox = isInside && checkboxHitRect.contains(localLoc)
             isHeaderHovered = isInsideCheckbox
             isIndexHeaderHovered = isInsideCheckbox
         } else {
             isHeaderHovered = isInside
-            isIndexHeaderHovered = isInside && layout.indexRect.contains(localLoc)
+            isIndexHeaderHovered = isInside && checkboxHitRect.contains(localLoc)
         }
     }
 
@@ -623,12 +624,13 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
 
     func refreshHeaderFramesForHorizontalScroll() {
         let layout = currentHeaderLayout()
+        let checkboxRect = indexCheckboxHitRect(in: layout)
         if hasActiveIndexCheckboxPress {
-            indexHeaderHost?.frame = layout.indexRect
+            indexHeaderHost?.frame = checkboxRect
             indexHeaderHost?.isHidden = false
             indexHeaderHost?.alphaValue = showsSelectionHeaderCheckbox ? 1 : 0
         } else if showsSelectionHeaderCheckbox {
-            indexHeaderHost?.frame = layout.indexRect
+            indexHeaderHost?.frame = checkboxRect
             indexHeaderHost?.alphaValue = 1
             indexHeaderHost?.isHidden = false
         } else {
@@ -669,6 +671,29 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
                 && coordinator?.canToggleSelectionForRendering() == true)
     }
 
+    static func indexCheckboxRect(in layout: SubtitleTableColumnLayout) -> CGRect {
+        let size = SubtitleTableMetrics.checkboxSize
+        return CGRect(
+            x: layout.indexRect.minX + (layout.indexRect.width - size) / 2,
+            y: layout.indexRect.minY + (layout.indexRect.height - size) / 2,
+            width: size,
+            height: size
+        )
+    }
+
+    private func indexCheckboxHitRect(in layout: SubtitleTableColumnLayout) -> CGRect {
+        coordinator?.isSelectionMode == true
+            ? layout.indexRect
+            : Self.indexCheckboxRect(in: layout)
+    }
+
+    var interactiveCheckboxHitRectInHeader: CGRect? {
+        guard showsSelectionHeaderCheckbox || hasActiveIndexCheckboxPress else {
+            return nil
+        }
+        return indexCheckboxHitRect(in: currentHeaderLayout())
+    }
+
     func shouldRouteTextSelectionMouseDown(
         at point: CGPoint,
         excluding overlay: SubtitleTableHeaderTextOverlayView? = nil
@@ -676,9 +701,13 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
         let resolvedOverlay = overlay ?? textInteractionOverlay
         guard bounds.contains(point),
               resolvedOverlay?.isHidden != true,
-              coordinator?.isSelectionMode != true,
-              !currentHeaderLayout().indexRect.contains(point)
+              coordinator?.isSelectionMode != true
         else {
+            return false
+        }
+        if let checkboxRect = interactiveCheckboxHitRectInHeader,
+           checkboxRect.contains(point)
+        {
             return false
         }
         if coordinator?.isHeaderTextHitForInteraction(at: point) == true {
@@ -728,12 +757,13 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
 
     private func refreshIndexHeaderHost(layout: SubtitleTableColumnLayout? = nil) {
         let currentLayout = layout ?? currentHeaderLayout()
+        let checkboxRect = indexCheckboxHitRect(in: currentLayout)
         if hasActiveIndexCheckboxPress {
-            indexHeaderHost?.frame = currentLayout.indexRect
+            indexHeaderHost?.frame = checkboxRect
             indexHeaderHost?.isHidden = false
             indexHeaderHost?.alphaValue = showsSelectionHeaderCheckbox ? 1 : 0
         } else if showsSelectionHeaderCheckbox {
-            updateSelectionHeaderHost(frame: currentLayout.indexRect)
+            updateSelectionHeaderHost(frame: checkboxRect)
         } else {
             indexHeaderHost?.alphaValue = 1
             indexHeaderHost?.isHidden = true

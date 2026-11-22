@@ -274,7 +274,6 @@ final class TooltipCenter: ObservableObject {
     private var isBlocked: Bool {
         PointerHoverSession.hasActivePress()
             || WorkbenchStaticTextSelectionCoordinator.shared.isDraggingSelection
-            || SubtitleTableActiveTextDragState.isDraggingSelection
     }
 
     private var isSuppressed: Bool { PointerHoverScrollState.shared.isHoverBlocked }

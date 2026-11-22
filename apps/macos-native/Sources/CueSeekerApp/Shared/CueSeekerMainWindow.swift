@@ -129,6 +129,11 @@ class CueSeekerWindow: NSWindow {
         let accepted = super.makeFirstResponder(responder)
         if accepted {
             refreshFocusedTextInputInsertionPoint()
+            MainActor.assumeIsolated {
+                if hasFocusedTextInput {
+                    WorkbenchStaticTextSelectionCoordinator.shared.clearReadOnlySelections(in: self)
+                }
+            }
         }
         return accepted
     }
@@ -182,7 +187,6 @@ class CueSeekerWindow: NSWindow {
             return false
         }
         return WorkbenchStaticTextSelectionCoordinator.shared.canCopySelection(in: window)
-            || WorkbenchStaticTextSelectionCoordinator.shared.canCopyRegisteredExternalTableTextSelection(in: window)
             || PlaybackSubtitleFocusReelContainerView.canCopySelection(in: window)
     }
 
@@ -198,12 +202,6 @@ class CueSeekerWindow: NSWindow {
             return false
         }
         if WorkbenchStaticTextSelectionCoordinator.shared.copySelection(
-            in: window,
-            to: pasteboard
-        ) {
-            return true
-        }
-        if WorkbenchStaticTextSelectionCoordinator.shared.copyRegisteredExternalTableTextSelection(
             in: window,
             to: pasteboard
         ) {

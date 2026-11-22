@@ -2,23 +2,6 @@ import AppKit
 import SwiftUI
 
 @MainActor
-protocol SubtitleTableExternalTextSelectionTarget: AnyObject {
-    var canBeginExternalTextSelection: Bool { get }
-    var canCopyTableTextSelection: Bool { get }
-
-    func beginExternalTextSelection(
-        startWindowPoint: CGPoint,
-        currentWindowPoint: CGPoint
-    ) -> Bool
-    func updateExternalTextSelection(windowPoint: CGPoint) -> Bool
-    func endExternalTextSelection(windowPoint: CGPoint) -> Bool
-    func cancelExternalTextSelection()
-    func clearTextSelection()
-    @discardableResult
-    func copyTableTextSelectionForWindow(to pasteboard: NSPasteboard) -> Bool
-}
-
-@MainActor
 final class CueSeekerNativeDragRegionView: NSView {
     private static let registeredRegions = NSHashTable<CueSeekerNativeDragRegionView>.weakObjects()
 

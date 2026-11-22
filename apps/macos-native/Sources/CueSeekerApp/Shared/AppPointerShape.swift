@@ -245,7 +245,7 @@ enum AppPointerShape {
 
     static func hasActiveTextDrag(in window: NSWindow) -> Bool {
         if window is CueSeekerMainWindow,
-           SubtitleTableActiveTextDragState.isDraggingSelection || PlaybackSubtitleFocusReelDocumentView.isActivelyDraggingSelection
+           PlaybackSubtitleFocusReelDocumentView.isActivelyDraggingSelection
         {
             return true
         }

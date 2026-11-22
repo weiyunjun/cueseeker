@@ -40,7 +40,6 @@ enum SubtitleTableMetrics {
     static let checkboxSize: CGFloat = 21
     /// Provisional: the cue state glyph after a row's last text line, 18px icon box.
     static let cueStateIndicatorSize: CGFloat = 18
-    static let checkboxHitSlop: CGFloat = 8
     static let tableCellHoverPaddingX = WorkbenchControlMetrics.redesignTableCellHoverPaddingX
     static let tableCellHoverPaddingY = WorkbenchControlMetrics.redesignTableCellHoverPaddingY
     static let tableCellHoverRadius = WorkbenchControlMetrics.redesignTableCellHoverRadius

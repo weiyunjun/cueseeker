@@ -381,3 +381,71 @@ func subtitleTableTextCopyHeaderRangeAndEmojiStayStructurallySafe() {
     #expect(builder.representations.html.contains("<th"))
     #expect(builder.representations.html.contains("<td"))
 }
+
+@Test
+func subtitleTableClipboardCombineStaticTextAndTableRepresentations() {
+    let columns = [
+        SubtitleTableTextCopyColumn(id: "display", title: "Name"),
+        SubtitleTableTextCopyColumn(id: "cues", title: "Cues"),
+    ]
+    var selection = SubtitleTableTextSelectionState()
+    selection.selectAll()
+    let row = SubtitleTableRow(id: 1, displayTitle: "Ep 1", cues: "Hello & <world>")
+    var builder = SubtitleTableTextCopyBuilder(
+        request: SubtitleTableTextCopyRequest(
+            selection: selection,
+            columns: columns,
+            rowCount: 1,
+            showsCueGroup: false
+        )
+    )
+    builder.append(rows: [row], startingAt: 0)
+    let tableReps = builder.representations
+
+    let combined = SubtitleTableClipboard.combine(
+        staticText: "Summary <1> & more\n5 cues",
+        tableRepresentations: tableReps
+    )
+    #expect(combined.plainText == "Summary <1> & more\n5 cues\n\(tableReps.plainText)")
+    #expect(combined.tabularText == nil)
+    #expect(
+        combined.html
+            == "<html><head><meta charset=\"utf-8\"></head><body>Summary &lt;1&gt; &amp; more<br>5 cues\n<table><tr><th style=\"mso-number-format:'\\@';white-space:pre-wrap\">Name</th><th style=\"mso-number-format:'\\@';white-space:pre-wrap\">Cues</th></tr><tr><td style=\"mso-number-format:'\\@';white-space:pre-wrap\">Ep 1</td><td style=\"mso-number-format:'\\@';white-space:pre-wrap\">Hello &amp; &lt;world&gt;</td></tr></table></body></html>"
+    )
+
+    let tableOnly = SubtitleTableClipboard.combine(
+        staticText: "",
+        tableRepresentations: tableReps
+    )
+    #expect(tableOnly.plainText == tableReps.plainText)
+    #expect(tableOnly.tabularText == tableReps.tabularText)
+    #expect(tableOnly.html == tableReps.html)
+
+    let emptyReps = SubtitleTableClipboard.Representations(plainText: "", tabularText: "", html: "")
+    let staticOnly = SubtitleTableClipboard.combine(
+        staticText: "24 cues",
+        tableRepresentations: emptyReps
+    )
+    #expect(staticOnly.plainText == "24 cues")
+    #expect(staticOnly.tabularText == nil)
+    #expect(staticOnly.html == nil)
+
+    let bothEmpty = SubtitleTableClipboard.combine(staticText: nil, tableRepresentations: emptyReps)
+    #expect(bothEmpty.isEmpty)
+}
+
+@Test @MainActor
+func subtitleTableHeaderIndexCheckboxRectCentersSquareHitArea() {
+    let layout = SubtitleTableColumnLayout.resolve(
+        contentWidth: 600,
+        height: SubtitleTableMetrics.headerHeight,
+        showsLanguageColumn: true,
+        cuesMinimumWidth: 240
+    )
+    let checkboxRect = SubtitleVirtualTableHeaderView.indexCheckboxRect(in: layout)
+    #expect(checkboxRect.width == SubtitleTableMetrics.checkboxSize)
+    #expect(checkboxRect.height == SubtitleTableMetrics.checkboxSize)
+    #expect(checkboxRect.midX == layout.indexRect.midX)
+    #expect(checkboxRect.midY == layout.indexRect.midY)
+    #expect(layout.indexRect.contains(checkboxRect))
+}
