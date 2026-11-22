@@ -316,7 +316,7 @@
 
 ##### Table Selection Checkbox
 
-- Hit Area：Containing Row
+- Hit Area：非 Select Mode 下为 Control 自身；Select Mode 下为 Containing Row（表头为整行 Table Header）
 - Disabled：所在行为 Unavailable
 
 ##### Playback Selection Checkbox
@@ -1159,7 +1159,7 @@
 ##### Selection
 
 - Label：`#`，与 Checkbox 共享水平居中对齐
-- Checkbox：Checkbox / Table Selection Checkbox（非 Select Mode 下仅点击首列单元格触发全选；Select Mode 下点击表头整行均可切换全选）
+- Checkbox：Checkbox / Table Selection Checkbox（非 Select Mode 下仅点击首列正中央 Checkbox 控件自身触发全选，控件外留白归属普通空白区；Select Mode 下点击表头整行均可切换全选）
 - Alignment：Horizontal Center / Vertical Center
 - States（非 Hover 时表头均保持 `--color-bg-surface`，无常驻选中底色）
   - None Selected
