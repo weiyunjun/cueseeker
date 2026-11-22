@@ -405,6 +405,10 @@ final class WorkbenchTextAreaNativeTextView: NSTextView {
         true
     }
 
+    override func shouldDelayWindowOrdering(for event: NSEvent) -> Bool {
+        false
+    }
+
     override func mouseDown(with event: NSEvent) {
         if event.clickCount == 1,
            !event.modifierFlags.contains(.shift),

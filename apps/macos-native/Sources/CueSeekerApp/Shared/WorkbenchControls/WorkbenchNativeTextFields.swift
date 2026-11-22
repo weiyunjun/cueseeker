@@ -152,7 +152,7 @@ extension WorkbenchManagedSingleLineTextField {
     }
 
     func ensureFieldEditorUsesTextKit1() {
-        _ = (window?.fieldEditor(true, for: self) as? NSTextView)?.layoutManager
+        _ = (cell?.fieldEditor(for: self) ?? (window?.fieldEditor(true, for: self) as? NSTextView))?.layoutManager
     }
 
     private func resolvedCGColor(for color: NSColor?) -> CGColor? {
@@ -1174,8 +1174,38 @@ final class WorkbenchNativeSingleLineTextField: NSTextField, WorkbenchManagedSin
     }
 }
 
+@MainActor
+final class WorkbenchSingleLineFieldEditor: NSTextView {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        isEditable || isSelectable
+    }
+
+    override func shouldDelayWindowOrdering(for event: NSEvent) -> Bool {
+        false
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        if event.clickCount == 1,
+           !event.modifierFlags.contains(.shift),
+           selectedRange().length > 0 {
+            setSelectedRange(NSRange(location: selectedRange().location, length: 0))
+        }
+        super.mouseDown(with: event)
+    }
+
+    override func rightMouseDown(with event: NSEvent) {}
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        nil
+    }
+}
+
 final class WorkbenchSingleLineTextFieldCell: NSTextFieldCell, WorkbenchSingleLineEditableCell {
     var selectsAllOnEditSessionStart = false
+
+    override func fieldEditor(for controlView: NSView) -> NSTextView? {
+        (controlView.window as? CueSeekerWindow)?.singleLineFieldEditor ?? super.fieldEditor(for: controlView)
+    }
 
     override func select(
         withFrame rect: NSRect,

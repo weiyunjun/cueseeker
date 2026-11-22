@@ -55,6 +55,18 @@ enum AccessibilityKeyDownTooltipDecision {
 /// managing unified keyboard/key-equivalent/IME routing, text input focus
 /// cancellation on outside clicks, and accessibility focus clearing on mouse down.
 class CueSeekerWindow: NSWindow {
+    @MainActor
+    lazy var singleLineFieldEditor: WorkbenchSingleLineFieldEditor = {
+        let editor = WorkbenchSingleLineFieldEditor()
+        editor.isFieldEditor = true
+        editor.isRichText = false
+        editor.importsGraphics = false
+        editor.allowsUndo = true
+        editor.usesFontPanel = false
+        _ = editor.layoutManager
+        return editor
+    }()
+
     private weak var pendingSecureFocusTarget: WorkbenchNativeSecureTextField?
     private var pendingSecureSelectedRange = NSRange(location: 0, length: 0)
     private var hadEditableFocusBeforeResignKey = false
@@ -638,9 +650,6 @@ class CueSeekerWindow: NSWindow {
             finishMouseButtonReleaseIfNeeded(releasingMask: event.pressedButtonBit)
         } else if event.type == .mouseMoved, PointerHoverSession.hasActivePress(in: self) {
             finishMouseButtonReleaseIfNeeded()
-        }
-        if event.type == .leftMouseDown || event.type == .rightMouseDown {
-            if hasFocusedTextInput { refreshFocusedTextInputInsertionPoint() }
         }
     }
 
