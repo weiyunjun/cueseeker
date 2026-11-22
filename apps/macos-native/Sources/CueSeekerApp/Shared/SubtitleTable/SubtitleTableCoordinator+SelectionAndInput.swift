@@ -16,85 +16,6 @@ extension SubtitleTableView.Coordinator {
         effectiveInterfaceLayers?.isPointOccluded(windowPoint, on: interfaceLayerContext.layer, sublayer: interfaceLayerContext.sublayer) ?? false
     }
 
-    var externalTextSelectionWindowRect: CGRect? {
-        guard let container, container.window != nil, let rect = selectableTableDataRectInRootCoordinates else { return nil }
-        return effectiveInterfaceLayers?.unoccludedWindowRect(rect, on: interfaceLayerContext.layer, sublayer: interfaceLayerContext.sublayer) ?? (effectiveInterfaceLayers == nil ? rect : nil)
-    }
-
-    private var selectableTableDataRectInRootCoordinates: CGRect? {
-        guard container != nil else { return nil }
-        let headerRect = headerSelectableDataWindowRect
-        let bodyRect = bodySelectableDataWindowRect
-        switch (headerRect, bodyRect) {
-        case (let h?, let b?):
-            return h.union(b)
-        case (let h?, nil):
-            return h
-        case (nil, let b?):
-            return b
-        case (nil, nil):
-            return nil
-        }
-    }
-
-    private var headerSelectableDataWindowRect: CGRect? {
-        guard showsHeader,
-              let headerView,
-              !headerView.isHidden,
-              headerView.bounds.width > 0,
-              headerView.bounds.height > 0
-        else {
-            return nil
-        }
-        let layout = headerColumnLayoutForRendering(
-            viewportWidth: headerView.bounds.width,
-            height: headerView.bounds.height
-        )
-        let minX = max(headerView.bounds.minX, layout.indexRect.maxX)
-        guard headerView.bounds.maxX > minX else { return nil }
-        let localRect = CGRect(
-            x: minX,
-            y: headerView.bounds.minY,
-            width: headerView.bounds.maxX - minX,
-            height: headerView.bounds.height
-        )
-        return headerView.convert(localRect, to: nil).standardized
-    }
-
-    private var bodySelectableDataWindowRect: CGRect? {
-        guard rowCount > 0,
-              let documentView,
-              let scrollView
-        else {
-            return nil
-        }
-        let visibleRect = currentTableBodyVisibleRect
-        let occupiedBodyMaxY = min(visibleRect.maxY, rowsOriginY + rowHeightCache.totalHeight)
-        guard visibleRect.width > 0, occupiedBodyMaxY > visibleRect.minY else { return nil }
-        let layout = tableColumnLayout(
-            contentWidth: documentView.bounds.width,
-            height: max(1, visibleRect.height)
-        )
-        let minX = max(visibleRect.minX, layout.indexRect.maxX)
-        guard visibleRect.maxX > minX else { return nil }
-        let localRect = CGRect(
-            x: minX,
-            y: visibleRect.minY,
-            width: visibleRect.maxX - minX,
-            height: occupiedBodyMaxY - visibleRect.minY
-        )
-        let clipWindowRect = scrollView.contentView.convert(
-            scrollView.contentView.bounds,
-            to: nil
-        ).standardized
-        let docWindowRect = documentView.convert(localRect, to: nil).standardized
-        let intersected = docWindowRect.intersection(clipWindowRect)
-        guard !intersected.isNull, intersected.width > 0, intersected.height > 0 else {
-            return nil
-        }
-        return intersected
-    }
-
     func containsOccupiedBodyWindowPoint(_ windowPoint: CGPoint) -> Bool {
         guard rowCount > 0, let documentView else { return false }
         let point = documentView.convert(windowPoint, from: nil)
@@ -159,25 +80,89 @@ extension SubtitleTableView.Coordinator {
         ).hit
     }
 
-    func isWindowPointInSelectableDataRegion(_ windowPoint: CGPoint) -> Bool {
-        guard !isPointOccluded(windowPoint),
-              selectableTableDataRectInRootCoordinates?.contains(windowPoint) == true
-        else {
-            return false
-        }
-        if let documentView {
-            let docPoint = documentView.convert(windowPoint, from: nil)
-            if currentTableBodyVisibleRect.contains(docPoint),
-               let row = rowAtDocumentPoint(docPoint)
-            {
-                if isPointInRowActionButton(row: row, point: docPoint)
-                    || isPointInCueStateIndicator(row: row, point: docPoint)
-                {
-                    return false
-                }
+    private func externalSelectionVerticalWindowRange() -> ClosedRange<CGFloat>? {
+        guard let container, container.window != nil else { return nil }
+        let topY: CGFloat? = {
+            if hasVisibleHeaderView, let headerView {
+                return headerView.convert(headerView.bounds, to: nil).standardized.maxY
             }
+            return scrollView.map { $0.convert($0.bounds, to: nil).standardized.maxY }
+        }()
+        guard let topY else { return nil }
+        let bottomY: CGFloat
+        if rowCount > 0 {
+            bottomY = container.convert(container.bounds, to: nil).standardized.minY
+        } else if hasVisibleHeaderView, let headerView {
+            bottomY = headerView.convert(headerView.bounds, to: nil).standardized.minY
+        } else {
+            return nil
         }
-        return true
+        guard topY >= bottomY else { return nil }
+        return bottomY...topY
+    }
+
+    private func horizontalClampedDataWindowPoint(_ windowPoint: CGPoint) -> CGPoint? {
+        guard let documentView, let scrollView else { return nil }
+        let columnIDs = visibleTextColumnOrder()
+        guard let firstCol = columnIDs.first, let lastCol = columnIDs.last else { return nil }
+        let sampleRow = CGRect(x: 0, y: 0, width: max(1, documentView.bounds.width), height: 1)
+        let layout = tableColumnLayout(contentWidth: sampleRow.width, height: 1)
+        guard let firstRect = dataCellRect(columnID: firstCol, rowRect: sampleRow, layout: layout),
+              let lastRect = dataCellRect(columnID: lastCol, rowRect: sampleRow, layout: layout)
+        else {
+            return nil
+        }
+        let docMinWinX = documentView.convert(CGPoint(x: firstRect.minX, y: 0), to: nil).x
+        let docMaxWinX = documentView.convert(CGPoint(x: lastRect.maxX, y: 0), to: nil).x
+        let clipWinRect = scrollView.contentView.convert(scrollView.contentView.bounds, to: nil).standardized
+        let minX = max(clipWinRect.minX, docMinWinX)
+        let maxX = max(minX, min(clipWinRect.maxX, docMaxWinX.nextDown))
+        return CGPoint(
+            x: min(max(minX, windowPoint.x), maxX),
+            y: windowPoint.y
+        )
+    }
+
+    private func unlockAutoScrollEdges(
+        in interaction: inout PendingTextInteraction,
+        windowPoint: CGPoint
+    ) {
+        guard let scrollView else { return }
+        let viewport = scrollView.contentView.convert(scrollView.contentView.bounds, to: nil).standardized
+        guard !viewport.isEmpty else { return }
+        let edgeZone = SubtitleTableTextDragAutoScrollGeometry.edgeZone
+        if interaction.blocksUpwardAutoScroll && windowPoint.y < viewport.maxY - edgeZone {
+            interaction.blocksUpwardAutoScroll = false
+        }
+        if interaction.blocksDownwardAutoScroll && windowPoint.y > viewport.minY + edgeZone {
+            interaction.blocksDownwardAutoScroll = false
+        }
+    }
+
+    private func makePendingTextInteraction(
+        startWindowPoint: CGPoint,
+        latestWindowPoint: CGPoint,
+        anchor: SubtitleTableTextPosition?,
+        initialRange: (start: SubtitleTableTextPosition, end: SubtitleTableTextPosition)? = nil,
+        didDrag: Bool = false,
+        selectionHasBegun: Bool = false
+    ) -> PendingTextInteraction {
+        let viewport = scrollView.map {
+            $0.contentView.convert($0.contentView.bounds, to: nil).standardized
+        } ?? .zero
+        let edgeZone = SubtitleTableTextDragAutoScrollGeometry.edgeZone
+        var interaction = PendingTextInteraction(
+            startPoint: startWindowPoint,
+            anchor: anchor,
+            initialRange: initialRange,
+            didDrag: didDrag,
+            selectionHasBegun: selectionHasBegun,
+            latestWindowPoint: latestWindowPoint,
+            blocksUpwardAutoScroll: !viewport.isEmpty && startWindowPoint.y >= viewport.maxY - edgeZone,
+            blocksDownwardAutoScroll: !viewport.isEmpty && startWindowPoint.y <= viewport.minY + edgeZone
+        )
+        unlockAutoScrollEdges(in: &interaction, windowPoint: latestWindowPoint)
+        return interaction
     }
 
     var canBeginExternalTextSelection: Bool {
@@ -196,39 +181,23 @@ extension SubtitleTableView.Coordinator {
         startWindowPoint: CGPoint,
         currentWindowPoint: CGPoint
     ) -> Bool {
-        guard canBeginExternalTextSelection, !isPointOccluded(startWindowPoint) else {
-            return false
-        }
-        return beginProjectedDragTextSelection(
-            startWindowPoint: startWindowPoint,
-            currentWindowPoint: currentWindowPoint
-        )
-    }
-
-    func beginProjectedDragTextSelection(
-        startWindowPoint: CGPoint,
-        currentWindowPoint: CGPoint
-    ) -> Bool {
-        guard !isPointerFrozen,
-              isEnabled,
-              !isSelectionMode,
-              pendingTextInteraction == nil,
-              !visibleTextColumnOrder().isEmpty,
-              isWindowPointInSelectableDataRegion(currentWindowPoint),
-              let anchor = textPosition(
-                  atWindowPoint: startWindowPoint,
-                  requiresTextHit: false
-              )
+        guard canBeginExternalTextSelection,
+              !isPointOccluded(startWindowPoint),
+              let verticalRange = externalSelectionVerticalWindowRange(),
+              verticalRange.contains(startWindowPoint.y) || verticalRange.contains(currentWindowPoint.y),
+              let anchor = textPosition(atWindowPoint: startWindowPoint, requiresTextHit: false),
+              let focus = textPosition(atWindowPoint: currentWindowPoint, requiresTextHit: false),
+              anchor != focus
         else {
             return false
         }
 
         hideCueStateTip()
-        var interaction = PendingTextInteraction(
-            startPoint: startWindowPoint,
+        var interaction = makePendingTextInteraction(
+            startWindowPoint: startWindowPoint,
+            latestWindowPoint: currentWindowPoint,
             anchor: anchor,
-            didDrag: true,
-            latestWindowPoint: currentWindowPoint
+            didDrag: true
         )
         beginPendingTextSelectionIfPossible(&interaction)
         guard interaction.selectionHasBegun else { return false }
@@ -334,17 +303,21 @@ extension SubtitleTableView.Coordinator {
             allowsVerticalScrolling = true
         }
         let currentOrigin = clipView.bounds.origin
-        return (
-            currentOrigin,
-            SubtitleTableTextDragAutoScrollGeometry.nextOrigin(
-                pointer: interaction.latestWindowPoint,
-                viewport: viewport,
-                currentOrigin: currentOrigin,
-                contentSize: documentView.bounds.size,
-                viewportSize: clipView.bounds.size,
-                allowsVerticalScrolling: allowsVerticalScrolling
-            )
+        var nextOrigin = SubtitleTableTextDragAutoScrollGeometry.nextOrigin(
+            pointer: interaction.latestWindowPoint,
+            viewport: viewport,
+            currentOrigin: currentOrigin,
+            contentSize: documentView.bounds.size,
+            viewportSize: clipView.bounds.size,
+            allowsVerticalScrolling: allowsVerticalScrolling
         )
+        if interaction.blocksUpwardAutoScroll && nextOrigin.y < currentOrigin.y {
+            nextOrigin.y = currentOrigin.y
+        }
+        if interaction.blocksDownwardAutoScroll && nextOrigin.y > currentOrigin.y {
+            nextOrigin.y = currentOrigin.y
+        }
+        return (currentOrigin, nextOrigin)
     }
 
     func updateTextSelectionFocus(
@@ -1348,8 +1321,11 @@ extension SubtitleTableView.Coordinator {
         atWindowPoint windowPoint: CGPoint,
         requiresTextHit: Bool
     ) -> SubtitleTableTextPosition? {
+        let projectedPoint = requiresTextHit
+            ? windowPoint
+            : (horizontalClampedDataWindowPoint(windowPoint) ?? windowPoint)
         if hasVisibleHeaderView, let headerView {
-            let headerPoint = headerView.convert(windowPoint, from: nil)
+            let headerPoint = headerView.convert(projectedPoint, from: nil)
             if requiresTextHit {
                 if headerView.bounds.contains(headerPoint) {
                     return headerTextPosition(at: headerPoint, requiresTextHit: true)
@@ -1360,7 +1336,7 @@ extension SubtitleTableView.Coordinator {
         }
 
         guard let documentView else { return nil }
-        let point = documentView.convert(windowPoint, from: nil)
+        let point = documentView.convert(projectedPoint, from: nil)
         if !requiresTextHit, currentTableBodyVisibleRect.isEmpty {
             return nil
         }
@@ -1616,12 +1592,12 @@ extension SubtitleTableView.Coordinator {
         textSelection.begin(at: range.start)
         textSelection.updateFocus(to: range.end)
         invalidateTextSelectionChange(from: previousSelection)
-        pendingTextInteraction = PendingTextInteraction(
-            startPoint: startWindowPoint,
+        pendingTextInteraction = makePendingTextInteraction(
+            startWindowPoint: startWindowPoint,
+            latestWindowPoint: startWindowPoint,
             anchor: range.start,
             initialRange: range,
-            selectionHasBegun: true,
-            latestWindowPoint: startWindowPoint
+            selectionHasBegun: true
         )
     }
 
@@ -1706,10 +1682,10 @@ extension SubtitleTableView.Coordinator {
         }
 
         pendingRowSelectionTarget = nil
-        pendingTextInteraction = PendingTextInteraction(
-            startPoint: windowPoint,
-            anchor: anchor,
-            latestWindowPoint: windowPoint
+        pendingTextInteraction = makePendingTextInteraction(
+            startWindowPoint: windowPoint,
+            latestWindowPoint: windowPoint,
+            anchor: anchor
         )
         return true
     }
@@ -1756,10 +1732,10 @@ extension SubtitleTableView.Coordinator {
             return true
         }
 
-        pendingTextInteraction = PendingTextInteraction(
-            startPoint: windowPoint,
-            anchor: anchor,
-            latestWindowPoint: windowPoint
+        pendingTextInteraction = makePendingTextInteraction(
+            startWindowPoint: windowPoint,
+            latestWindowPoint: windowPoint,
+            anchor: anchor
         )
         return true
     }
@@ -1840,6 +1816,7 @@ extension SubtitleTableView.Coordinator {
             return false
         }
         interaction.latestWindowPoint = windowPoint
+        unlockAutoScrollEdges(in: &interaction, windowPoint: windowPoint)
         let distance = hypot(
             windowPoint.x - interaction.startPoint.x,
             windowPoint.y - interaction.startPoint.y

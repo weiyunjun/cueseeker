@@ -362,8 +362,6 @@ final class WorkbenchSelectableTextNSView:
     NSView,
     PointerShapeProviding
 {
-    static let dragThreshold: CGFloat = 2.0
-
     struct CachedScrollDocumentMetadata {
         weak var window: NSWindow?
         weak var scrollView: NSScrollView?
@@ -372,6 +370,8 @@ final class WorkbenchSelectableTextNSView:
         let docLineMaxY: CGFloat
         let docBoundsMinX: CGFloat
         let docBoundsMaxX: CGFloat
+        let text: String
+        let fullCopyText: String?
     }
 
     private struct LineFragmentLayout {
@@ -650,11 +650,7 @@ final class WorkbenchSelectableTextNSView:
             window?.invalidateCursorRects(for: self)
             needsDisplay = true
         }
-        if hasSelection {
-            refreshScrollDocumentMetadata()
-        } else if !bounds.isEmpty, canRetainSelection, window != nil {
-            WorkbenchStaticTextSelectionCoordinator.shared.restoreOffscreenSelectionIfNeeded(for: self)
-        }
+        syncScrollDocumentSelectionState(allowDisplayInvalidation: true)
 
         configureTruncationTooltip(interfaceLayers: interfaceLayers)
         if textChanged || styleChanged || layerChanged || tooltipChanged, tooltipSession != nil {
@@ -674,12 +670,25 @@ final class WorkbenchSelectableTextNSView:
             window?.invalidateCursorRects(for: self)
             needsDisplay = true
         }
-        if window != nil, !bounds.isEmpty {
-            if hasSelection {
-                refreshScrollDocumentMetadata()
-            } else {
-                WorkbenchStaticTextSelectionCoordinator.shared.restoreOffscreenSelectionIfNeeded(for: self)
-            }
+        syncScrollDocumentSelectionState(allowDisplayInvalidation: true)
+    }
+
+    override func layout() {
+        super.layout()
+        syncScrollDocumentSelectionState(allowDisplayInvalidation: true)
+    }
+
+    private func syncScrollDocumentSelectionState(allowDisplayInvalidation: Bool) {
+        guard let window, !bounds.isEmpty else { return }
+        if hasSelection {
+            refreshScrollDocumentMetadata()
+        } else if canRetainSelection,
+                  WorkbenchStaticTextSelectionCoordinator.shared.hasOffscreenSelections(in: window)
+        {
+            WorkbenchStaticTextSelectionCoordinator.shared.restoreOffscreenSelectionIfNeeded(
+                for: self,
+                allowDisplayInvalidation: allowDisplayInvalidation
+            )
         }
     }
 
@@ -712,11 +721,13 @@ final class WorkbenchSelectableTextNSView:
             docLineMinY: lineInDoc.minY,
             docLineMaxY: lineInDoc.maxY,
             docBoundsMinX: boundsInDoc.minX,
-            docBoundsMaxX: boundsInDoc.maxX
+            docBoundsMaxX: boundsInDoc.maxX,
+            text: text,
+            fullCopyText: fullCopyText
         )
     }
 
-    private static func topDownRect(_ rawRect: CGRect, in container: NSView) -> CGRect {
+    static func topDownRect(_ rawRect: CGRect, in container: NSView) -> CGRect {
         if container.isFlipped {
             return rawRect
         }
@@ -737,9 +748,7 @@ final class WorkbenchSelectableTextNSView:
         } else {
             updateTextLayout()
             window?.invalidateCursorRects(for: self)
-            if !bounds.isEmpty {
-                WorkbenchStaticTextSelectionCoordinator.shared.restoreOffscreenSelectionIfNeeded(for: self)
-            }
+            syncScrollDocumentSelectionState(allowDisplayInvalidation: true)
         }
     }
 
@@ -844,15 +853,6 @@ final class WorkbenchSelectableTextNSView:
         clippedVisibleWindowRect(for: convert(layoutBounds, to: nil).standardized)
     }
 
-    func windowSelectionHitRect() -> CGRect? {
-        guard visibleWindowClipRect() != nil else {
-            return nil
-        }
-        return clippedVisibleWindowRect(
-            for: convert(layoutBounds.insetBy(dx: -4, dy: -2), to: nil).standardized
-        )
-    }
-
     private func clippedVisibleWindowRect(for candidateWindowRect: CGRect) -> CGRect? {
         guard let window,
               !isHiddenOrHasHiddenAncestor,
@@ -952,7 +952,7 @@ final class WorkbenchSelectableTextNSView:
         )
     }
 
-    func setFlowSelectedRange(_ range: NSRange?) {
+    func setFlowSelectedRange(_ range: NSRange?, allowDisplayInvalidation: Bool = true) {
         let normalized: NSRange? = {
             guard let range, range.length > 0 else { return nil }
             let safe = NSIntersectionRange(range, NSRange(location: 0, length: textLengthUTF16))
@@ -960,7 +960,9 @@ final class WorkbenchSelectableTextNSView:
         }()
         if selectedRange != normalized {
             selectedRange = normalized
-            needsDisplay = true
+            if allowDisplayInvalidation {
+                needsDisplay = true
+            }
         }
         if normalized != nil {
             refreshScrollDocumentMetadata()
@@ -975,10 +977,6 @@ final class WorkbenchSelectableTextNSView:
             return
         }
         (window as? CueSeekerWindow)?.cancelFocusedTextInputIfOutside(at: event.locationInWindow)
-        prepareLayoutForFlow()
-        let point = convert(event.locationInWindow, from: nil)
-        let offset = utf16Offset(at: point)
-        let clickCount = max(1, event.clickCount)
 
         if onTap != nil {
             isTrackingMouse = true
@@ -986,19 +984,22 @@ final class WorkbenchSelectableTextNSView:
         }
 
         isTrackingMouse = false
+        let clickCount = max(1, event.clickCount)
+        guard clickCount >= 2 else { return }
+
+        prepareLayoutForFlow()
+        let offset = utf16Offset(at: convert(event.locationInWindow, from: nil))
         let initialSelection: NSRange?
         if clickCount >= 3 {
             let fullRange = NSRange(location: 0, length: textStorage.length)
             initialSelection = fullRange.length > 0 ? fullRange : nil
-        } else if clickCount == 2 {
+        } else {
             let word = wordRange(at: offset)
             initialSelection = word.length > 0 ? word : nil
-        } else {
-            initialSelection = nil
         }
 
         selectedRange = initialSelection
-        WorkbenchStaticTextSelectionCoordinator.shared.prepareDirectMouseDown(
+        WorkbenchStaticTextSelectionCoordinator.shared.prepareMultiClickDrag(
             in: self,
             startWindowPoint: event.locationInWindow,
             clickCount: clickCount,
@@ -1046,6 +1047,7 @@ final class WorkbenchSelectableTextNSView:
     override func draw(_ dirtyRect: NSRect) {
         guard !text.isEmpty else { return }
         updateTextLayout()
+        syncScrollDocumentSelectionState(allowDisplayInvalidation: false)
         let origin = textOrigin()
         let glyphRange = layoutManager.glyphRange(for: textContainer)
         guard glyphRange.length > 0 else { return }

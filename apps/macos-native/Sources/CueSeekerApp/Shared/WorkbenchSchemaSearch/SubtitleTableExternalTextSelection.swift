@@ -3,7 +3,6 @@ import SwiftUI
 
 @MainActor
 protocol SubtitleTableExternalTextSelectionTarget: AnyObject {
-    var externalTextSelectionWindowRect: CGRect? { get }
     var canBeginExternalTextSelection: Bool { get }
     var canCopyTableTextSelection: Bool { get }
 
@@ -196,57 +195,22 @@ enum SubtitleTableTextSelectionHitTesting {
         atWindowPoint point: CGPoint,
         in window: NSWindow?
     ) -> Bool {
-        if let window {
-            for buttonType: NSWindow.ButtonType in [.closeButton, .miniaturizeButton, .zoomButton] {
-                guard let button = window.standardWindowButton(buttonType),
-                      !button.isHidden
-                else {
-                    continue
-                }
-                if hitView === button
-                    || (hitView?.isDescendant(of: button) == true)
-                    || button.convert(button.bounds, to: nil).contains(point)
-                {
-                    return true
-                }
-            }
-        }
-
         var candidate = hitView
         while let view = candidate {
-            if let selectable = view as? WorkbenchSelectableTextNSView, selectable.canInteract {
-                return true
-            }
-            if let draggable = view as? DraggableNSView, draggable.allowsHitTesting {
-                return true
-            }
-            if let dragRegion = view as? CueSeekerNativeDragRegionView,
-               dragRegion.contains(windowPoint: point)
-            {
-                return true
-            }
             if view is NSControl
-                || view is WorkbenchSingleLineContainerOverlayView
-                || view is WorkbenchTextAreaContainerView
-                || view is PlaybackCollagePreviewScrollContainerView
                 || view is NSScroller
                 || view is TableScrollbarOverlayView
+                || (view as? DraggableNSView)?.allowsHitTesting == true
+                || (view as? CueSeekerNativeDragRegionView)?.contains(windowPoint: point) == true
+                || (view as? NSTextView).map({ $0.isEditable || $0.isSelectable }) == true
             {
                 return true
             }
-            if let textView = view as? NSTextView,
-               textView.isEditable || textView.isSelectable
-            {
-                return true
+            if view is SubtitleVirtualTableHeaderView {
+                break
             }
             candidate = view.superview
         }
-
-        if let window,
-           CueSeekerNativeDragRegionView.containsActiveRegion(atWindowPoint: point, in: window)
-        {
-            return true
-        }
-        return false
+        return window.map { CueSeekerNativeDragRegionView.containsActiveRegion(atWindowPoint: point, in: $0) } ?? false
     }
 }

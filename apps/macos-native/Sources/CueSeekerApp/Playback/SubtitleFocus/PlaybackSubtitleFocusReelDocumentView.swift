@@ -161,7 +161,7 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
         guard let view = activeTextDragView else { return }
         if let window, view.window != nil, view.window !== window { return }
         view.isSelectingText = false
-        view.armedNonTextSelectionDrag = nil
+        view.armedNonTextSelectionStartPoint = nil
         activeTextDragView = nil
     }
 
@@ -173,11 +173,6 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
         } else if Self.activeTextDragView === self {
             Self.activeTextDragView = nil
         }
-    }
-
-    private struct ArmedNonTextSelectionDrag {
-        let startPoint: CGPoint
-        var lastPoint: CGPoint
     }
 
     var onToggleCollageCueSelection: (Int) -> Void = { _ in }
@@ -220,7 +215,7 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
     private(set) var placements: [PlaybackSubtitleFocusCuePlacement] = []
     /// Set while a drag started in this view is choosing text.
     private var isSelectingText = false
-    private var armedNonTextSelectionDrag: ArmedNonTextSelectionDrag?
+    private var armedNonTextSelectionStartPoint: CGPoint?
     private var pendingCollageCueOrdinal: Int?
 
     override var isFlipped: Bool {
@@ -583,7 +578,7 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
     func invalidate() {
         syncActiveTextDrag(false)
         isSelectingText = false
-        armedNonTextSelectionDrag = nil
+        armedNonTextSelectionStartPoint = nil
         isDrivenByExternalScrollAnimator = false
         stopFocusAnimationTimer()
         focusFadeInDebounceDeadline = nil
@@ -770,7 +765,7 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
         if let placement = collagePlacement(containing: point) {
             pendingCollageCueOrdinal = placement.ordinal
             isSelectingText = false
-            armedNonTextSelectionDrag = nil
+            armedNonTextSelectionStartPoint = nil
             return
         }
         pendingCollageCueOrdinal = nil
@@ -780,38 +775,25 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
         )
         guard !isEditingCollage else {
             isSelectingText = false
-            armedNonTextSelectionDrag = nil
+            armedNonTextSelectionStartPoint = nil
             syncActiveTextDrag(false)
             return
         }
         syncActiveTextDrag(false)
         beginTextSelection(at: point)
         isSelectingText = textSelection != nil
-        if isSelectingText {
-            armedNonTextSelectionDrag = nil
-        } else {
-            armedNonTextSelectionDrag = ArmedNonTextSelectionDrag(
-                startPoint: point,
-                lastPoint: point
-            )
-        }
+        armedNonTextSelectionStartPoint = isSelectingText ? nil : point
     }
 
     override func mouseDragged(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
-        if !isSelectingText, var armed = armedNonTextSelectionDrag {
-            let enteredSelection = beginNonTextEnteredSelectionIfNeeded(
-                armed: &armed,
-                currentPoint: point
-            )
-            if enteredSelection {
-                armedNonTextSelectionDrag = nil
+        if !isSelectingText, let armedStart = armedNonTextSelectionStartPoint {
+            if beginNonTextEnteredSelectionIfNeeded(from: armedStart, to: point) {
+                armedNonTextSelectionStartPoint = nil
                 isSelectingText = true
                 syncActiveTextDrag(true)
                 AppPointerShape.reevaluateAfterInterfaceChange()
-                return
             }
-            armedNonTextSelectionDrag = armed
             return
         }
         guard isSelectingText else {
@@ -822,7 +804,7 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
     }
 
     override func mouseUp(with event: NSEvent) {
-        armedNonTextSelectionDrag = nil
+        armedNonTextSelectionStartPoint = nil
         if let pendingOrdinal = pendingCollageCueOrdinal {
             pendingCollageCueOrdinal = nil
             let point = convert(event.locationInWindow, from: nil)
@@ -937,49 +919,45 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
     }
 
     private func beginNonTextEnteredSelectionIfNeeded(
-        armed: inout ArmedNonTextSelectionDrag,
-        currentPoint: CGPoint
+        from startPoint: CGPoint,
+        to currentPoint: CGPoint
     ) -> Bool {
-        let previousPoint = armed.lastPoint
-        armed.lastPoint = currentPoint
-        guard hypot(currentPoint.x - armed.startPoint.x, currentPoint.y - armed.startPoint.y)
+        guard hypot(currentPoint.x - startPoint.x, currentPoint.y - startPoint.y)
             >= Self.dragSelectionThreshold,
               !isEditingCollage,
               let contentAdapter
         else {
             return false
         }
-        guard let entry = firstEnteredSelectableText(
-            from: previousPoint,
-            to: currentPoint,
-            using: contentAdapter
-        ) ?? firstEnteredSelectableText(
-            from: armed.startPoint,
+        guard let candidate = firstEnteredLineBand(
+            from: startPoint,
             to: currentPoint,
             using: contentAdapter
         ) else {
             return false
         }
-        let cueRect = cueContentRect(for: entry.placement.rect)
-        guard let itemID = contentAdapter.itemID(at: entry.placement.ordinal),
+        let cueRect = cueContentRect(for: candidate.placement.rect)
+        let probePoint = CGPoint(x: candidate.lineRect.midX, y: candidate.lineRect.midY)
+        guard let itemID = contentAdapter.itemID(at: candidate.placement.ordinal),
               let entryHit = contentAdapter.textSelectionHit(
-                  at: entry.placement.ordinal,
-                  point: entry.clampedPoint,
+                  at: candidate.placement.ordinal,
+                  point: probePoint,
                   in: cueRect,
                   constrainedToLine: nil
               ),
               let anchorHit = contentAdapter.textSelectionHit(
-                  at: entry.placement.ordinal,
-                  point: armed.startPoint,
+                  at: candidate.placement.ordinal,
+                  point: startPoint,
                   in: cueRect,
                   constrainedToLine: entryHit.lineUTF16Range
               ),
               let focusHit = contentAdapter.textSelectionHit(
-                  at: entry.placement.ordinal,
+                  at: candidate.placement.ordinal,
                   point: currentPoint,
                   in: cueRect,
                   constrainedToLine: entryHit.lineUTF16Range
-              )
+              ),
+              anchorHit.utf16Offset != focusHit.utf16Offset
         else {
             return false
         }
@@ -988,7 +966,7 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
             exceptReelDocument: self
         )
         textSelection = TextSelection(
-            ordinal: entry.placement.ordinal,
+            ordinal: candidate.placement.ordinal,
             itemID: itemID,
             lineUTF16Range: entryHit.lineUTF16Range,
             anchorUTF16Offset: anchorHit.utf16Offset,
@@ -996,105 +974,61 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
             focusUTF16Offset: focusHit.utf16Offset,
             focusPoint: focusHit.boundaryPoint
         )
-        invalidateRow(entry.placement.ordinal)
+        invalidateRow(candidate.placement.ordinal)
         return true
     }
 
-    private func firstEnteredSelectableText(
+    private func firstEnteredLineBand(
         from startPoint: CGPoint,
         to endPoint: CGPoint,
         using contentAdapter: any PlaybackVirtualReelContentAdapter
-    ) -> (placement: PlaybackSubtitleFocusCuePlacement, clampedPoint: CGPoint)? {
+    ) -> (placement: PlaybackSubtitleFocusCuePlacement, lineRect: CGRect)? {
+        let dy = endPoint.y - startPoint.y
         var bestMatch: (
             t: CGFloat,
+            distance: CGFloat,
             placement: PlaybackSubtitleFocusCuePlacement,
-            clampedPoint: CGPoint
+            lineRect: CGRect
         )?
         for placement in placements {
             let cueRect = cueContentRect(for: placement.rect)
-            let lineRects = contentAdapter.selectableTextRects(
-                at: placement.ordinal,
-                in: cueRect
-            )
-            for lineRect in lineRects {
-                guard let hit = Self.segmentEntryPoint(
-                    from: startPoint,
-                    to: endPoint,
-                    rect: lineRect
-                ) else {
+            let lineRects = contentAdapter.selectableTextRects(at: placement.ordinal, in: cueRect)
+            for lineRect in lineRects where !lineRect.isEmpty {
+                let tY: CGFloat
+                if startPoint.y >= lineRect.minY && startPoint.y <= lineRect.maxY {
+                    tY = 0
+                } else if abs(dy) > 1e-6 {
+                    let t0 = (lineRect.minY - startPoint.y) / dy
+                    let t1 = (lineRect.maxY - startPoint.y) / dy
+                    let tEnter = max(0, min(t0, t1))
+                    let tExit = min(1, max(t0, t1))
+                    guard tEnter <= tExit, tEnter <= 1, tExit >= 0 else { continue }
+                    tY = tEnter
+                } else {
                     continue
                 }
-                let insetX = min(0.5, lineRect.width / 2)
-                let insetY = min(0.5, lineRect.height / 2)
-                let clampedPoint = CGPoint(
-                    x: min(
-                        max(hit.point.x, lineRect.minX + insetX),
-                        max(lineRect.minX, lineRect.maxX - insetX)
-                    ),
-                    y: min(
-                        max(hit.point.y, lineRect.minY + insetY),
-                        max(lineRect.minY, lineRect.maxY - insetY)
-                    )
-                )
-                if bestMatch == nil || hit.t < bestMatch!.t {
-                    bestMatch = (hit.t, placement, clampedPoint)
+                let distance = abs(lineRect.midY - startPoint.y)
+                if bestMatch == nil || (tY, distance) < (bestMatch!.t, bestMatch!.distance) {
+                    bestMatch = (tY, distance, placement, lineRect)
                 }
             }
         }
-        guard let bestMatch else {
-            return nil
+        if let bestMatch {
+            return (bestMatch.placement, bestMatch.lineRect)
         }
-        return (bestMatch.placement, bestMatch.clampedPoint)
-    }
-
-    private static func segmentEntryPoint(
-        from startPoint: CGPoint,
-        to endPoint: CGPoint,
-        rect: CGRect
-    ) -> (t: CGFloat, point: CGPoint)? {
-        guard !rect.isEmpty else {
-            return nil
-        }
-        let dx = endPoint.x - startPoint.x
-        let dy = endPoint.y - startPoint.y
-        var tMin: CGFloat = 0
-        var tMax: CGFloat = 1
-
-        if dx == 0 {
-            if startPoint.x < rect.minX || startPoint.x > rect.maxX {
-                return nil
+        for placement in placements {
+            let cueRect = cueContentRect(for: placement.rect)
+            let lineRects = contentAdapter.selectableTextRects(at: placement.ordinal, in: cueRect)
+            guard let firstLine = lineRects.first, let lastLine = lineRects.last else { continue }
+            let pad = PlaybackSubtitleFocusMetrics.cueVerticalPadding
+            guard startPoint.y >= firstLine.minY - pad, startPoint.y <= lastLine.maxY + pad else {
+                continue
             }
-        } else {
-            let inv = 1 / dx
-            let t0 = (rect.minX - startPoint.x) * inv
-            let t1 = (rect.maxX - startPoint.x) * inv
-            tMin = max(tMin, min(t0, t1))
-            tMax = min(tMax, max(t0, t1))
-        }
-
-        if dy == 0 {
-            if startPoint.y < rect.minY || startPoint.y > rect.maxY {
-                return nil
+            if let closest = lineRects.min(by: { abs($0.midY - startPoint.y) < abs($1.midY - startPoint.y) }) {
+                return (placement, closest)
             }
-        } else {
-            let inv = 1 / dy
-            let t0 = (rect.minY - startPoint.y) * inv
-            let t1 = (rect.maxY - startPoint.y) * inv
-            tMin = max(tMin, min(t0, t1))
-            tMax = min(tMax, max(t0, t1))
         }
-
-        guard tMin <= tMax, tMin <= 1, tMax >= 0 else {
-            return nil
-        }
-        let clampedT = min(1, max(0, tMin))
-        return (
-            clampedT,
-            CGPoint(
-                x: startPoint.x + clampedT * dx,
-                y: startPoint.y + clampedT * dy
-            )
-        )
+        return nil
     }
 
     private func updateTextSelection(focusPoint: CGPoint) {
@@ -1120,7 +1054,7 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
     }
 
     private func clearTextSelection() {
-        armedNonTextSelectionDrag = nil
+        armedNonTextSelectionStartPoint = nil
         isSelectingText = false
         syncActiveTextDrag(false)
         guard let textSelection else {
@@ -1134,7 +1068,7 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
     /// Drops the selection without reporting it, for the reel closing the menu
     /// that hangs off it.
     func discardTextSelection() {
-        armedNonTextSelectionDrag = nil
+        armedNonTextSelectionStartPoint = nil
         isSelectingText = false
         syncActiveTextDrag(false)
         guard let textSelection else {

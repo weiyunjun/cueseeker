@@ -514,6 +514,8 @@ struct SubtitleTableView: NSViewRepresentable {
             var didDrag = false
             var selectionHasBegun = false
             var latestWindowPoint: CGPoint
+            var blocksUpwardAutoScroll = false
+            var blocksDownwardAutoScroll = false
         }
 
         var pendingTextInteraction: PendingTextInteraction? {
