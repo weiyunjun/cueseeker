@@ -123,7 +123,6 @@ private struct WorkbenchExcerptTableContent: View {
                         onToggleAll: toggleAllRowSelection,
                         overlayAnchor: selectionOverlayAnchor
                     ),
-                    allResultsTextCopyRowCount: textCopySource.resultRowCount,
                     loadRowsForTextCopy: { range in
                         await loadRowsForTextCopy(range: range, source: textCopySource)
                     },

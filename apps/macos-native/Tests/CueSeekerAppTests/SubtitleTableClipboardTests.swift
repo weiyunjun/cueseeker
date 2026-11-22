@@ -208,13 +208,13 @@ func subtitleTableClipboardRepresentationsPreserveGridAndEscapeContent() {
     )
     #expect(representations.plainText == representations.tabularText)
     #expect(
-        representations.html.contains(
+        representations.html?.contains(
             "<th style=\"mso-number-format:'\\@';white-space:pre-wrap\">Cues</th>"
-        )
+        ) == true
     )
-    #expect(representations.html.contains("&lt;first&gt;<br>second &amp; &quot;third&quot;"))
-    #expect(representations.html.contains("A&#9;B"))
-    #expect(representations.html.components(separatedBy: "<tr>").count - 1 == 2)
+    #expect(representations.html?.contains("&lt;first&gt;<br>second &amp; &quot;third&quot;") == true)
+    #expect(representations.html?.contains("A&#9;B") == true)
+    #expect((representations.html?.components(separatedBy: "<tr>").count ?? 0) - 1 == 2)
 }
 
 @Test
@@ -334,7 +334,8 @@ func subtitleTableTextCopySelectAllIncludesHeaderAndDisplayedCueGroup() {
         primaryGroupIndex: 1
     )
     var selection = SubtitleTableTextSelectionState()
-    selection.selectAll()
+    selection.begin(at: SubtitleTableTextPosition(row: .header, columnIndex: 0, utf16Offset: 0))
+    selection.updateFocus(to: SubtitleTableTextPosition(row: .body(0), columnIndex: 1, utf16Offset: 19))
     let request = SubtitleTableTextCopyRequest(
         selection: selection,
         columns: columns,
@@ -378,8 +379,8 @@ func subtitleTableTextCopyHeaderRangeAndEmojiStayStructurallySafe() {
     builder.append(rows: [row], startingAt: 0)
 
     #expect(builder.representations.tabularText == "Title\tCues\n😀\t")
-    #expect(builder.representations.html.contains("<th"))
-    #expect(builder.representations.html.contains("<td"))
+    #expect(builder.representations.html?.contains("<th") == true)
+    #expect(builder.representations.html?.contains("<td") == true)
 }
 
 @Test
@@ -389,7 +390,8 @@ func subtitleTableClipboardCombineStaticTextAndTableRepresentations() {
         SubtitleTableTextCopyColumn(id: "cues", title: "Cues"),
     ]
     var selection = SubtitleTableTextSelectionState()
-    selection.selectAll()
+    selection.begin(at: SubtitleTableTextPosition(row: .header, columnIndex: 0, utf16Offset: 0))
+    selection.updateFocus(to: SubtitleTableTextPosition(row: .body(0), columnIndex: 1, utf16Offset: 15))
     let row = SubtitleTableRow(id: 1, displayTitle: "Ep 1", cues: "Hello & <world>")
     var builder = SubtitleTableTextCopyBuilder(
         request: SubtitleTableTextCopyRequest(
@@ -417,18 +419,14 @@ func subtitleTableClipboardCombineStaticTextAndTableRepresentations() {
         staticText: "",
         tableRepresentations: tableReps
     )
-    #expect(tableOnly.plainText == tableReps.plainText)
-    #expect(tableOnly.tabularText == tableReps.tabularText)
-    #expect(tableOnly.html == tableReps.html)
+    #expect(tableOnly == tableReps)
 
-    let emptyReps = SubtitleTableClipboard.Representations(plainText: "", tabularText: "", html: "")
+    let emptyReps = SubtitleTableClipboard.Representations(plainText: "", tabularText: nil, html: nil)
     let staticOnly = SubtitleTableClipboard.combine(
         staticText: "24 cues",
         tableRepresentations: emptyReps
     )
-    #expect(staticOnly.plainText == "24 cues")
-    #expect(staticOnly.tabularText == nil)
-    #expect(staticOnly.html == nil)
+    #expect(staticOnly == SubtitleTableClipboard.Representations(plainText: "24 cues", tabularText: nil, html: nil))
 
     let bothEmpty = SubtitleTableClipboard.combine(staticText: nil, tableRepresentations: emptyReps)
     #expect(bothEmpty.isEmpty)

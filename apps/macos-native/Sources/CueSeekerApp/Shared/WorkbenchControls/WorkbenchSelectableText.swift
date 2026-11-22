@@ -341,7 +341,6 @@ private struct WorkbenchSelectableTextRepresentable: NSViewRepresentable {
     static func dismantleNSView(_ nsView: WorkbenchSelectableTextNSView, coordinator _: ()) {
         MainActor.assumeIsolated {
             nsView.endTruncationTooltip()
-            nsView.resetTrackingMouse()
             WorkbenchStaticTextSelectionCoordinator.shared.handleViewUnmounted(nsView)
         }
     }
@@ -681,10 +680,6 @@ final class WorkbenchSelectableTextNSView:
         if needsTextLayout || textStorage.length != textLengthUTF16 {
             updateTextLayout()
         }
-    }
-
-    func resetTrackingMouse() {
-        isTrackingMouse = false
     }
 
     static func topDownRect(_ rawRect: CGRect, in container: NSView) -> CGRect {

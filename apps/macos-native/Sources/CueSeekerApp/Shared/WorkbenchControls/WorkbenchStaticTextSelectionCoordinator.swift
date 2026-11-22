@@ -182,7 +182,7 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         let innerMaxY: CGFloat
         let innerMaxX: CGFloat
         let isVisible: Bool
-        let allowsInvisiblePeerMerge: Bool
+        var allowsInvisiblePeerMerge: Bool { containerID != nil }
     }
 
     private struct FlowNode {
@@ -476,7 +476,6 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         belowLayer upperLayer: InterfaceLayer? = nil,
         onOrAboveLayer lowerBoundLayer: InterfaceLayer? = nil,
         clearStatic: Bool = true,
-        clearTable _: Bool = true,
         clearReel: Bool = true,
         exceptReelDocument: PlaybackSubtitleFocusReelDocumentView? = nil
     ) {
@@ -505,8 +504,7 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
 
     private func resetActiveDrags(
         in state: WindowState,
-        reapplyCursor: Bool,
-        cancelExternalTarget _: Bool = false
+        reapplyCursor: Bool
     ) {
         stopAutoScroll(in: state)
         let previousDragWindow = state.activeDragSession?.window
@@ -565,6 +563,58 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         }
     }
 
+    private func trimOrClearSelection(
+        in state: WindowState,
+        selection: inout FlowSelection,
+        invLow: Bool,
+        invHigh: Bool,
+        leadKey: FlowSortKey,
+        trailKey: FlowSortKey,
+        excludingView: WorkbenchSelectableTextNSView? = nil,
+        excludingScrollView: NSScrollView? = nil,
+        excludingHost: NSView? = nil
+    ) {
+        guard !invLow || !invHigh,
+              let window = state.window,
+              let root = window.contentView
+        else {
+            clearStaticFlowState(in: state, reapplyCursor: false)
+            return
+        }
+        let refHeight = max(1, window.frame.height)
+        let survivingViews: [(view: WorkbenchSelectableTextNSView, key: FlowSortKey)] = Self.collectFlowViews(in: root, forCopy: true).views.compactMap { v in
+            guard v.flowScope == selection.scope,
+                  v.textLengthUTF16 > 0,
+                  v !== excludingView,
+                  excludingScrollView == nil || v.enclosingScrollView !== excludingScrollView,
+                  excludingHost == nil || !v.isDescendant(of: excludingHost!)
+            else { return nil }
+            if state.canonicalSortKeys[ObjectIdentifier(v)] == nil { v.prepareLayoutForFlow() }
+            return resolveSortKey(for: v, state: state, refHeight: refHeight).map { (v, $0) }
+        }.sorted { $0.key < $1.key }
+
+        if invHigh,
+           let lowPos = flowPosition(for: selection.low, in: window, state: state, refHeight: refHeight),
+           let lastOuter = survivingViews.last(where: { $0.key >= lowPos.key && $0.key < leadKey })
+        {
+            selection.high = cursor(for: lastOuter.view, utf16Offset: lastOuter.view.textLengthUTF16)
+        } else if invLow,
+                  let highPos = flowPosition(for: selection.high, in: window, state: state, refHeight: refHeight),
+                  let firstOuter = survivingViews.first(where: { $0.key <= highPos.key && $0.key > trailKey })
+        {
+            selection.low = cursor(for: firstOuter.view, utf16Offset: 0)
+        } else {
+            clearStaticFlowState(in: state, reapplyCursor: false)
+            return
+        }
+
+        state.selection = selection
+        invalidateHighlightedViews(in: state)
+        if !hasRetainableSelection(in: state) {
+            clearStaticFlowState(in: state, reapplyCursor: false)
+        }
+    }
+
     func handleTableTextInvalidated(for tableCoordinator: SubtitleTableView.Coordinator) {
         tableCoordinator.applyFlowTextSelection(nil)
         for state in windowStates.values {
@@ -574,16 +624,13 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
             let highIsTable = selection.high.tableCoordinator === tableCoordinator
             guard lowIsTable || highIsTable else { continue }
 
-            if lowIsTable && highIsTable {
+            guard !(lowIsTable && highIsTable),
+                  let container = tableCoordinator.container
+            else {
                 clearStaticFlowState(in: state, reapplyCursor: false)
                 continue
             }
-
             let refHeight = max(1, window.frame.height)
-            guard let container = tableCoordinator.container else {
-                clearStaticFlowState(in: state, reapplyCursor: false)
-                continue
-            }
             let tableTopY = Self.tableContainerTopY(for: container, refHeight: refHeight)
             let tableLead = Self.tableSortKey(containerTopY: tableTopY, row: .header, columnIndex: 0)
             let tableTrail = FlowSortKey(
@@ -593,37 +640,15 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
                 innerMinX: .greatestFiniteMagnitude
             )
             let pinnedHost = tableCoordinator.isSelectionMode ? tableCoordinator.pinnedPageChromeHost : nil
-            let outerViews: [(view: WorkbenchSelectableTextNSView, key: FlowSortKey)] = window.contentView.map { root in
-                Self.collectFlowViews(in: root, forCopy: true).views.compactMap { v in
-                    guard v.flowScope == selection.scope,
-                          v.textLengthUTF16 > 0,
-                          pinnedHost == nil || !v.isDescendant(of: pinnedHost!)
-                    else { return nil }
-                    if state.canonicalSortKeys[ObjectIdentifier(v)] == nil { v.prepareLayoutForFlow() }
-                    return resolveSortKey(for: v, state: state, refHeight: refHeight).map { (v, $0) }
-                }.sorted { $0.key < $1.key }
-            } ?? []
-
-            if highIsTable,
-               let lowPos = flowPosition(for: selection.low, in: window, state: state, refHeight: refHeight),
-               let lastOuter = outerViews.last(where: { $0.key >= lowPos.key && $0.key < tableLead })
-            {
-                selection.high = cursor(for: lastOuter.view, utf16Offset: lastOuter.view.textLengthUTF16)
-            } else if lowIsTable,
-                      let highPos = flowPosition(for: selection.high, in: window, state: state, refHeight: refHeight),
-                      let firstOuter = outerViews.first(where: { $0.key <= highPos.key && $0.key > tableTrail })
-            {
-                selection.low = cursor(for: firstOuter.view, utf16Offset: 0)
-            } else {
-                clearStaticFlowState(in: state, reapplyCursor: false)
-                continue
-            }
-
-            state.selection = selection
-            invalidateHighlightedViews(in: state)
-            if !hasRetainableSelection(in: state) {
-                clearStaticFlowState(in: state, reapplyCursor: false)
-            }
+            trimOrClearSelection(
+                in: state,
+                selection: &selection,
+                invLow: lowIsTable,
+                invHigh: highIsTable,
+                leadKey: tableLead,
+                trailKey: tableTrail,
+                excludingHost: pinnedHost
+            )
         }
     }
 
@@ -643,45 +668,21 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
                 dragWindow.map { AppPointerShape.reevaluate(in: $0) }
             }
             guard isLow || isHigh else { continue }
-            guard let window = state.window,
-                  let root = window.contentView,
-                  var selection = state.selection,
+            guard var selection = state.selection,
                   let unmountedKey = state.canonicalSortKeys[viewID]
             else {
                 clearStaticFlowState(in: state, reapplyCursor: false)
                 continue
             }
-            if isLow && isHigh {
-                clearStaticFlowState(in: state, reapplyCursor: false)
-                continue
-            }
-            let refHeight = max(1, window.frame.height)
-            let survivingViews: [(view: WorkbenchSelectableTextNSView, key: FlowSortKey)] = Self.collectFlowViews(in: root, forCopy: true).views.compactMap { v in
-                guard v !== view, v.flowScope == selection.scope, v.textLengthUTF16 > 0 else { return nil }
-                if state.canonicalSortKeys[ObjectIdentifier(v)] == nil { v.prepareLayoutForFlow() }
-                return resolveSortKey(for: v, state: state, refHeight: refHeight).map { (v, $0) }
-            }.sorted { $0.key < $1.key }
-
-            if isHigh,
-               let lowPos = flowPosition(for: selection.low, in: window, state: state, refHeight: refHeight),
-               let lastOuter = survivingViews.last(where: { $0.key >= lowPos.key && $0.key < unmountedKey })
-            {
-                selection.high = cursor(for: lastOuter.view, utf16Offset: lastOuter.view.textLengthUTF16)
-            } else if isLow,
-                      let highPos = flowPosition(for: selection.high, in: window, state: state, refHeight: refHeight),
-                      let firstOuter = survivingViews.first(where: { $0.key <= highPos.key && $0.key > unmountedKey })
-            {
-                selection.low = cursor(for: firstOuter.view, utf16Offset: 0)
-            } else {
-                clearStaticFlowState(in: state, reapplyCursor: false)
-                continue
-            }
-
-            state.selection = selection
-            invalidateHighlightedViews(in: state)
-            if !hasRetainableSelection(in: state) {
-                clearStaticFlowState(in: state, reapplyCursor: false)
-            }
+            trimOrClearSelection(
+                in: state,
+                selection: &selection,
+                invLow: isLow,
+                invHigh: isHigh,
+                leadKey: unmountedKey,
+                trailKey: unmountedKey,
+                excludingView: view
+            )
         }
     }
 
@@ -742,7 +743,7 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
             let invHigh = isInvalidCursor(selection.high)
             guard invLow || invHigh else { continue }
 
-            if (invLow && invHigh) || (selection.low.scrollView === scrollView && selection.high.scrollView === scrollView) {
+            guard !((invLow && invHigh) || (selection.low.scrollView === scrollView && selection.high.scrollView === scrollView)) else {
                 clearStaticFlowState(in: state, reapplyCursor: false)
                 continue
             }
@@ -750,30 +751,15 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
             let refHeight = max(1, window.frame.height)
             let svLead = Self.scrollBoundarySortKey(scrollView: scrollView, isLeading: true, refHeight: refHeight)
             let svTrail = Self.scrollBoundarySortKey(scrollView: scrollView, isLeading: false, refHeight: refHeight)
-            let outerViews: [(view: WorkbenchSelectableTextNSView, key: FlowSortKey)] = window.contentView.map { root in
-                Self.collectFlowViews(in: root, forCopy: true).views.compactMap { v in
-                    guard v.flowScope == selection.scope, v.enclosingScrollView !== scrollView, v.textLengthUTF16 > 0 else { return nil }
-                    if state.canonicalSortKeys[ObjectIdentifier(v)] == nil { v.prepareLayoutForFlow() }
-                    return resolveSortKey(for: v, state: state, refHeight: refHeight).map { (v, $0) }
-                }.sorted { $0.key < $1.key }
-            } ?? []
-
-            if invHigh, let lowPos = flowPosition(for: selection.low, in: window, state: state, refHeight: refHeight),
-               let lastOuter = outerViews.last(where: { $0.key >= lowPos.key && $0.key < svLead })
-            {
-                selection.high = cursor(for: lastOuter.view, utf16Offset: lastOuter.view.textLengthUTF16)
-            } else if invLow, let highPos = flowPosition(for: selection.high, in: window, state: state, refHeight: refHeight),
-                      let firstOuter = outerViews.first(where: { $0.key <= highPos.key && $0.key > svTrail })
-            {
-                selection.low = cursor(for: firstOuter.view, utf16Offset: 0)
-            } else {
-                clearStaticFlowState(in: state, reapplyCursor: false)
-                continue
-            }
-
-            state.selection = selection
-            invalidateHighlightedViews(in: state)
-            if !hasRetainableSelection(in: state) { clearStaticFlowState(in: state, reapplyCursor: false) }
+            trimOrClearSelection(
+                in: state,
+                selection: &selection,
+                invLow: invLow,
+                invHigh: invHigh,
+                leadKey: svLead,
+                trailKey: svTrail,
+                excludingScrollView: scrollView
+            )
         }
     }
 
@@ -804,6 +790,32 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
 
     // MARK: - Multi-Click Node Mouse Tracking
 
+    private func activateMultiClickDragSession(
+        in window: NSWindow,
+        scope: StaticTextFlowScope,
+        startWindowPoint: CGPoint,
+        clickCount: Int,
+        startCursor: FlowCursor,
+        endCursor: FlowCursor
+    ) {
+        let state = state(for: window)
+        state.selection = FlowSelection(scope: scope, low: startCursor, high: endCursor)
+        var dragSession = ActiveFlowDragSession(
+            window: window,
+            scope: scope,
+            startWindowPoint: startWindowPoint,
+            latestWindowPoint: startWindowPoint,
+            clickCount: clickCount,
+            anchor: FlowAnchor(start: startCursor, end: endCursor)
+        )
+        if let snapshot = buildFlowSnapshot(in: window, preferredScope: scope, allowEmptyMounted: true) {
+            syncScrollEdgeGates(in: &dragSession, window: window, snapshot: snapshot)
+        }
+        state.activeDragSession = dragSession
+        PointerHoverSession.markTextSelectionActivated(in: window)
+        AppPointerShape.pointerMoved(in: window, at: startWindowPoint)
+    }
+
     func prepareMultiClickDrag(
         in view: WorkbenchSelectableTextNSView,
         startWindowPoint: CGPoint,
@@ -816,22 +828,16 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         clearReadOnlySelections(in: window)
 
         guard let initialAnchorRange, initialAnchorRange.length > 0, let scope = view.flowScope else { return }
-        let startCursor = cursor(for: view, utf16Offset: initialAnchorRange.location)
-        let endCursor = cursor(for: view, utf16Offset: NSMaxRange(initialAnchorRange))
-        state.selection = FlowSelection(scope: scope, low: startCursor, high: endCursor)
         state.highlightedViewRanges[ObjectIdentifier(view)] = (WeakBox(view), initialAnchorRange)
         view.needsDisplay = true
-        var dragSession = ActiveFlowDragSession(
-            window: window, scope: scope,
-            startWindowPoint: startWindowPoint, latestWindowPoint: startWindowPoint,
-            clickCount: clickCount, anchor: FlowAnchor(start: startCursor, end: endCursor)
+        activateMultiClickDragSession(
+            in: window,
+            scope: scope,
+            startWindowPoint: startWindowPoint,
+            clickCount: clickCount,
+            startCursor: cursor(for: view, utf16Offset: initialAnchorRange.location),
+            endCursor: cursor(for: view, utf16Offset: NSMaxRange(initialAnchorRange))
         )
-        if let snapshot = buildFlowSnapshot(in: window, preferredScope: scope, allowEmptyMounted: true) {
-            syncScrollEdgeGates(in: &dragSession, window: window, snapshot: snapshot)
-        }
-        state.activeDragSession = dragSession
-        PointerHoverSession.markTextSelectionActivated(in: window)
-        AppPointerShape.pointerMoved(in: window, at: startWindowPoint)
     }
 
     func armTableDrag(
@@ -866,24 +872,15 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         resetActiveDrags(in: state, reapplyCursor: false)
         clearReadOnlySelections(in: window)
 
-        let startCursor = cursor(for: coordinator, position: range.start)
-        let endCursor = cursor(for: coordinator, position: range.end)
-        state.selection = FlowSelection(scope: scope, low: startCursor, high: endCursor)
         coordinator.applyFlowTextSelection((range.start, range.end))
-        var dragSession = ActiveFlowDragSession(
-            window: window,
+        activateMultiClickDragSession(
+            in: window,
             scope: scope,
             startWindowPoint: startWindowPoint,
-            latestWindowPoint: startWindowPoint,
             clickCount: clickCount,
-            anchor: FlowAnchor(start: startCursor, end: endCursor)
+            startCursor: cursor(for: coordinator, position: range.start),
+            endCursor: cursor(for: coordinator, position: range.end)
         )
-        if let snapshot = buildFlowSnapshot(in: window, preferredScope: scope, allowEmptyMounted: true) {
-            syncScrollEdgeGates(in: &dragSession, window: window, snapshot: snapshot)
-        }
-        state.activeDragSession = dragSession
-        PointerHoverSession.markTextSelectionActivated(in: window)
-        AppPointerShape.pointerMoved(in: window, at: startWindowPoint)
     }
 
     // MARK: - Window External Drag Entry & Container Isolation
@@ -1051,13 +1048,11 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
             }
             if let headerView = view as? SubtitleVirtualTableHeaderView {
                 let headerPoint = headerView.convert(windowPoint, from: nil)
-                if headerView.shouldRouteTextSelectionMouseDown(at: headerPoint, excluding: nil) {
+                let isCheckboxHit = headerView.interactiveCheckboxHitRectInHeader?.contains(headerPoint) == true
+                if headerView.coordinator?.isSelectionMode != true, !isCheckboxHit {
                     return .dedicatedTableSurface
                 }
                 return .interactiveControl
-            }
-            if view is SubtitleTableHeaderTextOverlayView {
-                return .dedicatedTableSurface
             }
             if view is PlaybackSubtitleFocusReelDocumentView {
                 return .dedicatedReelSurface
@@ -1261,8 +1256,6 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         }
         stopAutoScroll(in: state)
         state.activeDragSession = nil
-        state.highlightedViewRanges.values.forEach { $0.ref.value?.resetTrackingMouse() }
-        dragSession.anchor.start.mountedView?.resetTrackingMouse()
         AppPointerShape.pointerMoved(in: window, at: currentWindowPoint)
         if !hasRetainableSelection(in: state) {
             clearStaticFlowState(in: state, reapplyCursor: false)
@@ -1678,8 +1671,7 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
                         sortKey: key,
                         innerMaxY: key.innerMinY,
                         innerMaxX: 0,
-                        isVisible: isVisible,
-                        allowsInvisiblePeerMerge: true
+                        isVisible: isVisible
                     )
                 )
             }
@@ -1693,8 +1685,7 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
                     sortKey: key,
                     innerMaxY: docLine.maxY,
                     innerMaxX: docBounds.maxX,
-                    isVisible: isVisible,
-                    allowsInvisiblePeerMerge: true
+                    isVisible: isVisible
                 )
             )
         }
@@ -1724,8 +1715,7 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
                     sortKey: key,
                     innerMaxY: lineRect.maxY,
                     innerMaxX: boundsRect.maxX,
-                    isVisible: isVisible,
-                    allowsInvisiblePeerMerge: true
+                    isVisible: isVisible
                 )
             )
         }
@@ -1737,8 +1727,7 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
                 sortKey: key,
                 innerMaxY: firstVisualLine.maxY,
                 innerMaxX: visualBounds.maxX,
-                isVisible: isVisible,
-                allowsInvisiblePeerMerge: false
+                isVisible: isVisible
             )
         )
     }
@@ -1990,8 +1979,7 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
                         sortKey: normKey,
                         innerMaxY: old.innerMaxY,
                         innerMaxX: old.innerMaxX,
-                        isVisible: old.isVisible,
-                        allowsInvisiblePeerMerge: old.allowsInvisiblePeerMerge
+                        isVisible: old.isVisible
                     )
                 }
                 sortedNodes.append(node)
@@ -2216,7 +2204,7 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
                           let text = WorkbenchSelectableTextNSView.extractSelectedText(from: line, fullCopyText: nil, range: range),
                           !text.isEmpty
                     else { continue }
-                    pieces.append((FlowNodeMetrics(containerID: ObjectIdentifier(sv.scrollView), sortKey: key, innerMaxY: key.innerMinY, innerMaxX: 0, isVisible: false, allowsInvisiblePeerMerge: true), text))
+                    pieces.append((FlowNodeMetrics(containerID: ObjectIdentifier(sv.scrollView), sortKey: key, innerMaxY: key.innerMinY, innerMaxX: 0, isVisible: false), text))
                     if stopAfterFirst { return pieces }
                 }
             }
@@ -2440,7 +2428,7 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
     @objc private func handleAppDidResignActive(_ notification: Notification) {
         pruneDeadWindowStates()
         for state in windowStates.values {
-            resetActiveDrags(in: state, reapplyCursor: true, cancelExternalTarget: true)
+            resetActiveDrags(in: state, reapplyCursor: true)
         }
     }
 
@@ -2450,7 +2438,7 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         else {
             return
         }
-        resetActiveDrags(in: state, reapplyCursor: true, cancelExternalTarget: true)
+        resetActiveDrags(in: state, reapplyCursor: true)
     }
 
     @objc private func handleWindowWillClose(_ notification: Notification) {

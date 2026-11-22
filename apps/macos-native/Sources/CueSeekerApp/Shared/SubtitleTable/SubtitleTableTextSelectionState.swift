@@ -41,56 +41,38 @@ enum SubtitleTableTextCellSelection: Equatable, Sendable {
 }
 
 struct SubtitleTableTextSelectionState: Equatable, Sendable {
-    private enum Storage: Equatable, Sendable {
-        case none
-        case range(anchor: SubtitleTableTextPosition, focus: SubtitleTableTextPosition)
-        case all
+    private struct RangeStorage: Equatable, Sendable {
+        var anchor: SubtitleTableTextPosition
+        var focus: SubtitleTableTextPosition
     }
 
-    private var storage: Storage = .none
+    private var storage: RangeStorage?
 
     var hasSelection: Bool {
-        switch storage {
-        case .none:
-            return false
-        case .range(let anchor, let focus):
-            return anchor != focus
-        case .all:
-            return true
-        }
-    }
-
-    var selectsAllResults: Bool {
-        if case .all = storage {
-            return true
-        }
-        return false
+        orderedRange != nil
     }
 
     var orderedRange: (start: SubtitleTableTextPosition, end: SubtitleTableTextPosition)? {
-        guard case .range(let anchor, let focus) = storage,
-              anchor != focus
+        guard let storage,
+              storage.anchor != storage.focus
         else {
             return nil
         }
-        return anchor < focus ? (anchor, focus) : (focus, anchor)
+        return storage.anchor < storage.focus
+            ? (storage.anchor, storage.focus)
+            : (storage.focus, storage.anchor)
     }
 
     mutating func begin(at position: SubtitleTableTextPosition) {
-        storage = .range(anchor: position, focus: position)
+        storage = RangeStorage(anchor: position, focus: position)
     }
 
     mutating func updateFocus(to position: SubtitleTableTextPosition) {
-        guard case .range(let anchor, _) = storage else { return }
-        storage = .range(anchor: anchor, focus: position)
-    }
-
-    mutating func selectAll() {
-        storage = .all
+        storage?.focus = position
     }
 
     mutating func clear() {
-        storage = .none
+        storage = nil
     }
 
     func selectedUTF16Range(
@@ -115,43 +97,36 @@ struct SubtitleTableTextSelectionState: Equatable, Sendable {
         utf16Length: Int
     ) -> SubtitleTableTextCellSelection {
         let safeLength = max(0, utf16Length)
-        switch storage {
-        case .none:
-            return .none
-        case .all:
-            return .full
-        case .range:
-            guard let selection = orderedRange else { return .none }
-            let cellStart = SubtitleTableTextPosition(
-                row: row,
-                columnIndex: columnIndex,
-                utf16Offset: 0
-            )
-            if safeLength == 0 {
-                return selection.start <= cellStart && cellStart <= selection.end ? .full : .none
-            }
-            let cellEnd = SubtitleTableTextPosition(
-                row: row,
-                columnIndex: columnIndex,
-                utf16Offset: safeLength
-            )
-            guard selection.start < cellEnd, cellStart < selection.end else {
-                return .none
-            }
-
-            let lower = selection.start.row == row && selection.start.columnIndex == columnIndex
-                ? selection.start.utf16Offset
-                : 0
-            let upper = selection.end.row == row && selection.end.columnIndex == columnIndex
-                ? selection.end.utf16Offset
-                : safeLength
-            let clampedLower = min(max(0, lower), safeLength)
-            let clampedUpper = min(max(clampedLower, upper), safeLength)
-            guard clampedUpper > clampedLower else { return .none }
-            if clampedLower == 0, clampedUpper == safeLength {
-                return .full
-            }
-            return .range(NSRange(location: clampedLower, length: clampedUpper - clampedLower))
+        guard let selection = orderedRange else { return .none }
+        let cellStart = SubtitleTableTextPosition(
+            row: row,
+            columnIndex: columnIndex,
+            utf16Offset: 0
+        )
+        if safeLength == 0 {
+            return selection.start <= cellStart && cellStart <= selection.end ? .full : .none
         }
+        let cellEnd = SubtitleTableTextPosition(
+            row: row,
+            columnIndex: columnIndex,
+            utf16Offset: safeLength
+        )
+        guard selection.start < cellEnd, cellStart < selection.end else {
+            return .none
+        }
+
+        let lower = selection.start.row == row && selection.start.columnIndex == columnIndex
+            ? selection.start.utf16Offset
+            : 0
+        let upper = selection.end.row == row && selection.end.columnIndex == columnIndex
+            ? selection.end.utf16Offset
+            : safeLength
+        let clampedLower = min(max(0, lower), safeLength)
+        let clampedUpper = min(max(clampedLower, upper), safeLength)
+        guard clampedUpper > clampedLower else { return .none }
+        if clampedLower == 0, clampedUpper == safeLength {
+            return .full
+        }
+        return .range(NSRange(location: clampedLower, length: clampedUpper - clampedLower))
     }
 }

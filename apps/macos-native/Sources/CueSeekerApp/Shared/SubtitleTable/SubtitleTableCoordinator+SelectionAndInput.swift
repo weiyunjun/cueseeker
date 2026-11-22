@@ -76,8 +76,7 @@ extension SubtitleTableView.Coordinator {
 
     private func bodyInteractiveControlHit(
         at point: CGPoint,
-        row: Int?,
-        contentWidth _: CGFloat
+        row: Int?
     ) -> (hit: Bool, target: PendingRowSelectionTarget?, updatesPressedActionRow: Int?) {
         if let row, isPointInRowActionButton(row: row, point: point) {
             return (true, .rowActionButton(row: row), row)
@@ -119,8 +118,7 @@ extension SubtitleTableView.Coordinator {
         }
         return bodyInteractiveControlHit(
             at: point,
-            row: row,
-            contentWidth: documentView.bounds.width
+            row: row
         ).hit
     }
 
@@ -227,11 +225,10 @@ extension SubtitleTableView.Coordinator {
         else {
             return false
         }
-        let effectiveRowCount = flowSelection.selectsAllResults ? allResultsTextCopyRowCount : rowCount
         let request = SubtitleTableTextCopyRequest(
             selection: flowSelection,
             columns: columns,
-            rowCount: effectiveRowCount,
+            rowCount: rowCount,
             showsCueGroup: showsCueGroup
         )
         return request.includesHeader || !request.bodyRowRange.isEmpty
@@ -367,9 +364,7 @@ extension SubtitleTableView.Coordinator {
         let request = SubtitleTableTextCopyRequest(
             selection: resolvedSelection,
             columns: columns,
-            rowCount: resolvedSelection.selectsAllResults
-                ? allResultsTextCopyRowCount
-                : rowCount,
+            rowCount: rowCount,
             showsCueGroup: showsCueGroup
         )
         guard request.includesHeader || !request.bodyRowRange.isEmpty else {
@@ -383,7 +378,7 @@ extension SubtitleTableView.Coordinator {
             let builder = SubtitleTableTextCopyBuilder(request: request)
             guard pasteboard.changeCount == initialPasteboardChangeCount else { return false }
             return SubtitleTableClipboard.copy(
-                combined: SubtitleTableClipboard.combine(
+                representations: SubtitleTableClipboard.combine(
                     staticText: leadingStaticText,
                     tableRepresentations: builder.representations
                 ),
@@ -391,20 +386,18 @@ extension SubtitleTableView.Coordinator {
             )
         }
 
-        if !resolvedSelection.selectsAllResults {
-            let syncRows = request.bodyRowRange.compactMap(rowProvider)
-            if syncRows.count == request.bodyRowRange.count {
-                var builder = SubtitleTableTextCopyBuilder(request: request)
-                builder.append(rows: syncRows, startingAt: request.bodyRowRange.lowerBound)
-                guard pasteboard.changeCount == initialPasteboardChangeCount else { return false }
-                return SubtitleTableClipboard.copy(
-                    combined: SubtitleTableClipboard.combine(
-                        staticText: leadingStaticText,
-                        tableRepresentations: builder.representations
-                    ),
-                    to: pasteboard
-                )
-            }
+        let syncRows = request.bodyRowRange.compactMap(rowProvider)
+        if syncRows.count == request.bodyRowRange.count {
+            var builder = SubtitleTableTextCopyBuilder(request: request)
+            builder.append(rows: syncRows, startingAt: request.bodyRowRange.lowerBound)
+            guard pasteboard.changeCount == initialPasteboardChangeCount else { return false }
+            return SubtitleTableClipboard.copy(
+                representations: SubtitleTableClipboard.combine(
+                    staticText: leadingStaticText,
+                    tableRepresentations: builder.representations
+                ),
+                to: pasteboard
+            )
         }
 
         guard let loader = loadRowsForTextCopy else {
@@ -420,17 +413,10 @@ extension SubtitleTableView.Coordinator {
                 guard !Task.isCancelled else { return }
                 let batchEnd = min(batchStart + batchSize, request.bodyRowRange.upperBound)
                 let batchRange = batchStart..<batchEnd
-                let rows: [SubtitleTableRow]?
-                if !resolvedSelection.selectsAllResults {
-                    let loadedRows = batchRange.compactMap(capturedRowProvider)
-                    if loadedRows.count == batchRange.count {
-                        rows = loadedRows
-                    } else {
-                        rows = await loader(batchRange)
-                    }
-                } else {
-                    rows = await loader(batchRange)
-                }
+                let loadedRows = batchRange.compactMap(capturedRowProvider)
+                let rows = loadedRows.count == batchRange.count
+                    ? loadedRows
+                    : await loader(batchRange)
                 guard let rows,
                       rows.count == batchRange.count,
                       !Task.isCancelled
@@ -446,7 +432,7 @@ extension SubtitleTableView.Coordinator {
                 return
             }
             _ = SubtitleTableClipboard.copy(
-                combined: SubtitleTableClipboard.combine(
+                representations: SubtitleTableClipboard.combine(
                     staticText: staticSnapshot,
                     tableRepresentations: builder.representations
                 ),
@@ -460,10 +446,6 @@ extension SubtitleTableView.Coordinator {
         _ selection: SubtitleTableTextSelectionState,
         for row: SubtitleTableTextRow
     ) -> TextSelectionRowProjection {
-        guard selection.hasSelection else { return .none }
-        if selection.selectsAllResults {
-            return .full
-        }
         guard let range = selection.orderedRange,
               range.start.row <= row,
               row <= range.end.row
@@ -1517,8 +1499,7 @@ extension SubtitleTableView.Coordinator {
         }
         let controlHit = bodyInteractiveControlHit(
             at: point,
-            row: row,
-            contentWidth: documentView.bounds.width
+            row: row
         )
         if controlHit.hit {
             cancelPendingTextInteraction()

@@ -56,18 +56,12 @@ struct SubtitleTableTextCopyRequest: Equatable, Sendable {
     let showsCueGroup: Bool
 
     var includesHeader: Bool {
-        if selection.selectsAllResults {
-            return true
-        }
         guard let range = selection.orderedRange else { return false }
         return range.start.row == .header
     }
 
     var bodyRowRange: Range<Int> {
         let safeRowCount = max(0, rowCount)
-        if selection.selectsAllResults {
-            return 0..<safeRowCount
-        }
         guard let range = selection.orderedRange,
               case .body(let endRow) = range.end.row
         else {
@@ -161,16 +155,6 @@ struct SubtitleTableTextCopyBuilder {
 enum SubtitleTableClipboard {
     struct Representations: Equatable {
         let plainText: String
-        let tabularText: String
-        let html: String
-
-        var isEmpty: Bool {
-            tabularText.isEmpty
-        }
-    }
-
-    struct CombinedRepresentations: Equatable {
-        let plainText: String
         let tabularText: String?
         let html: String?
 
@@ -204,7 +188,7 @@ enum SubtitleTableClipboard {
 
         var representations: Representations {
             guard !tabularText.isEmpty else {
-                return Representations(plainText: "", tabularText: "", html: "")
+                return Representations(plainText: "", tabularText: nil, html: nil)
             }
             let html = "<html><head><meta charset=\"utf-8\"></head><body><table>\(htmlRows)</table></body></html>"
             return Representations(
@@ -242,7 +226,7 @@ enum SubtitleTableClipboard {
         }
 
         var text: String {
-            representations.tabularText
+            representations.tabularText ?? representations.plainText
         }
     }
 
@@ -286,76 +270,50 @@ enum SubtitleTableClipboard {
             return false
         }
 
-        let item = NSPasteboardItem()
-        guard item.setString(representations.html, forType: .html),
-              item.setString(representations.tabularText, forType: .tabularText),
-              item.setString(representations.plainText, forType: .string)
-        else {
-            return false
-        }
-        pasteboard.clearContents()
-        return pasteboard.writeObjects([item])
-    }
-
-    static func combine(
-        staticText: String?,
-        tableRepresentations: Representations
-    ) -> CombinedRepresentations {
-        let leadingStatic = staticText ?? ""
-        switch (!leadingStatic.isEmpty, !tableRepresentations.isEmpty) {
-        case (false, false):
-            return CombinedRepresentations(plainText: "", tabularText: nil, html: nil)
-        case (true, false):
-            return CombinedRepresentations(plainText: leadingStatic, tabularText: nil, html: nil)
-        case (false, true):
-            return CombinedRepresentations(
-                plainText: tableRepresentations.plainText,
-                tabularText: tableRepresentations.tabularText,
-                html: tableRepresentations.html
-            )
-        case (true, true):
-            let plainText = "\(leadingStatic)\n\(tableRepresentations.plainText)"
-            let escapedStatic = htmlCell(normalizedCell(leadingStatic))
-            let tableBodyHTML = extractHTMLBodyContent(from: tableRepresentations.html)
-            let html = "<html><head><meta charset=\"utf-8\"></head><body>\(escapedStatic)\n\(tableBodyHTML)</body></html>"
-            return CombinedRepresentations(
-                plainText: plainText,
-                tabularText: nil,
-                html: html
-            )
-        }
-    }
-
-    @discardableResult
-    static func copy(
-        combined: CombinedRepresentations,
-        to pasteboard: NSPasteboard = .general
-    ) -> Bool {
-        guard !combined.isEmpty else {
-            return false
-        }
-        if let tabularText = combined.tabularText, let html = combined.html {
-            return copy(
-                representations: Representations(
-                    plainText: combined.plainText,
-                    tabularText: tabularText,
-                    html: html
-                ),
-                to: pasteboard
-            )
-        }
-        if let html = combined.html {
+        if representations.tabularText != nil || representations.html != nil {
             let item = NSPasteboardItem()
-            guard item.setString(html, forType: .html),
-                  item.setString(combined.plainText, forType: .string)
-            else {
+            if let html = representations.html, !item.setString(html, forType: .html) {
+                return false
+            }
+            if let tabularText = representations.tabularText, !item.setString(tabularText, forType: .tabularText) {
+                return false
+            }
+            guard item.setString(representations.plainText, forType: .string) else {
                 return false
             }
             pasteboard.clearContents()
             return pasteboard.writeObjects([item])
         }
+
         pasteboard.clearContents()
-        return pasteboard.setString(combined.plainText, forType: .string)
+        return pasteboard.setString(representations.plainText, forType: .string)
+    }
+
+    static func combine(
+        staticText: String?,
+        tableRepresentations: Representations
+    ) -> Representations {
+        let leadingStatic = staticText ?? ""
+        switch (!leadingStatic.isEmpty, !tableRepresentations.isEmpty) {
+        case (false, false):
+            return Representations(plainText: "", tabularText: nil, html: nil)
+        case (true, false):
+            return Representations(plainText: leadingStatic, tabularText: nil, html: nil)
+        case (false, true):
+            return tableRepresentations
+        case (true, true):
+            let plainText = "\(leadingStatic)\n\(tableRepresentations.plainText)"
+            let html: String? = tableRepresentations.html.map { tableHTML in
+                let escapedStatic = htmlCell(normalizedCell(leadingStatic))
+                let tableBodyHTML = extractHTMLBodyContent(from: tableHTML)
+                return "<html><head><meta charset=\"utf-8\"></head><body>\(escapedStatic)\n\(tableBodyHTML)</body></html>"
+            }
+            return Representations(
+                plainText: plainText,
+                tabularText: nil,
+                html: html
+            )
+        }
     }
 
     private static func extractHTMLBodyContent(from htmlDocument: String) -> String {

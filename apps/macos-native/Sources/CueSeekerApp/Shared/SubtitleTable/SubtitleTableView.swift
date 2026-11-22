@@ -75,7 +75,6 @@ struct SubtitleTableView: NSViewRepresentable {
         var scrollTargetRow: Int?
         var onVisibleRowsChange: (Range<Int>) -> Void
         var selection: Selection
-        var allResultsTextCopyRowCount: Int
         var loadRowsForTextCopy: SubtitleTableTextCopyRowLoader?
         var actions: Actions
     }
@@ -97,7 +96,6 @@ struct SubtitleTableView: NSViewRepresentable {
     var scrollTargetRow: Int?
     var onVisibleRowsChange: (Range<Int>) -> Void = { _ in }
     var selection = Selection()
-    var allResultsTextCopyRowCount: Int?
     var loadRowsForTextCopy: SubtitleTableTextCopyRowLoader?
     var actions: Actions
     var showsHeader: Bool = true
@@ -119,7 +117,6 @@ struct SubtitleTableView: NSViewRepresentable {
             scrollTargetRow: scrollTargetRow,
             onVisibleRowsChange: onVisibleRowsChange,
             selection: selection,
-            allResultsTextCopyRowCount: max(0, allResultsTextCopyRowCount ?? safeRowCount),
             loadRowsForTextCopy: loadRowsForTextCopy,
             actions: actions
         )
@@ -312,7 +309,6 @@ struct SubtitleTableView: NSViewRepresentable {
         var showsCueGroup: Bool { config.showsCueGroup }
         var selection: Selection { config.selection }
         var isSelectionMode: Bool { config.selection.isSelectionMode }
-        var allResultsTextCopyRowCount: Int { config.allResultsTextCopyRowCount }
         var loadRowsForTextCopy: SubtitleTableTextCopyRowLoader? { config.loadRowsForTextCopy }
         var actions: Actions { config.actions }
 

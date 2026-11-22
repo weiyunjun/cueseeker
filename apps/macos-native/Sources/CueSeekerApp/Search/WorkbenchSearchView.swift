@@ -149,7 +149,6 @@ struct WorkbenchSearchView: View {
                             onToggleAll: toggleAllRowSelection,
                             overlayAnchor: selectionOverlayAnchor
                         ),
-                        allResultsTextCopyRowCount: textCopySource?.resultRowCount,
                         loadRowsForTextCopy: { range in
                             guard let textCopySource else { return nil }
                             return await loadRowsForTextCopy(range: range, source: textCopySource)
