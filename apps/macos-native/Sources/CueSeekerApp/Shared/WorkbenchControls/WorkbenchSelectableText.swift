@@ -2,6 +2,23 @@ import AppKit
 import CoreText
 import SwiftUI
 
+private struct WorkbenchLazyItemIDKey: EnvironmentKey {
+    static let defaultValue: AnyHashable? = nil
+}
+
+extension EnvironmentValues {
+    var workbenchLazyItemID: AnyHashable? {
+        get { self[WorkbenchLazyItemIDKey.self] }
+        set { self[WorkbenchLazyItemIDKey.self] = newValue }
+    }
+}
+
+extension View {
+    func workbenchLazyItemID(_ id: AnyHashable?) -> some View {
+        environment(\.workbenchLazyItemID, id)
+    }
+}
+
 /// Reusable static text component supporting mouse drag selection, double-click word
 /// selection, triple-click select-all, `Cmd + C` copy, `.iBeam` / `.grab` pointer shape,
 /// and optional single-click action disambiguated from drag selection.
@@ -24,9 +41,11 @@ struct WorkbenchSelectableText: View {
     var tapContainsWindowPoint: ((CGPoint) -> Bool)? = nil
     var truncationTooltipScenarioID: String? = nil
     var truncationTooltipSurface: TooltipSurface = .main
+    var lazyLineIndex: Int = 0
 
     @Environment(\.interfaceLayerContext) private var interfaceLayerContext
     @Environment(\.workbenchDialogID) private var dialogID
+    @Environment(\.workbenchLazyItemID) private var lazyItemID
 
     init(
         _ text: String,
@@ -46,7 +65,8 @@ struct WorkbenchSelectableText: View {
         onTap: (() -> Void)? = nil,
         tapContainsWindowPoint: ((CGPoint) -> Bool)? = nil,
         truncationTooltipScenarioID: String? = nil,
-        truncationTooltipSurface: TooltipSurface = .main
+        truncationTooltipSurface: TooltipSurface = .main,
+        lazyLineIndex: Int = 0
     ) {
         self.text = text
         self.fullCopyText = fullCopyText
@@ -66,6 +86,7 @@ struct WorkbenchSelectableText: View {
         self.tapContainsWindowPoint = tapContainsWindowPoint
         self.truncationTooltipScenarioID = truncationTooltipScenarioID
         self.truncationTooltipSurface = truncationTooltipSurface
+        self.lazyLineIndex = lazyLineIndex
     }
 
     private var swiftUIFont: Font {
@@ -141,7 +162,9 @@ struct WorkbenchSelectableText: View {
                     truncationTooltipScenarioID: truncationTooltipScenarioID,
                     truncationTooltipSurface: truncationTooltipSurface,
                     interfaceLayerContext: interfaceLayerContext,
-                    dialogID: dialogID
+                    dialogID: dialogID,
+                    lazyItemID: lazyItemID,
+                    lazyLineIndex: lazyLineIndex
                 )
                 .padding(.vertical, -verticalBleed)
             }
@@ -302,6 +325,8 @@ private struct WorkbenchSelectableTextRepresentable: NSViewRepresentable {
     let truncationTooltipSurface: TooltipSurface
     let interfaceLayerContext: InterfaceLayerContext
     let dialogID: WorkbenchDialogAccessibilityID?
+    let lazyItemID: AnyHashable?
+    let lazyLineIndex: Int
 
     func makeNSView(context: Context) -> WorkbenchSelectableTextNSView {
         let view = WorkbenchSelectableTextNSView()
@@ -344,7 +369,9 @@ private struct WorkbenchSelectableTextRepresentable: NSViewRepresentable {
             isPlayerUIVisible: environment.isPlayerUIVisible,
             interfaceLayers: environment.interfaceLayers,
             interfaceLayerContext: interfaceLayerContext,
-            dialogID: dialogID
+            dialogID: dialogID,
+            lazyItemID: lazyItemID,
+            lazyLineIndex: lazyLineIndex
         )
     }
 }
@@ -362,18 +389,6 @@ final class WorkbenchSelectableTextNSView:
     NSView,
     PointerShapeProviding
 {
-    struct CachedScrollDocumentMetadata {
-        weak var window: NSWindow?
-        weak var scrollView: NSScrollView?
-        let scope: StaticTextFlowScope
-        let docLineMinY: CGFloat
-        let docLineMaxY: CGFloat
-        let docBoundsMinX: CGFloat
-        let docBoundsMaxX: CGFloat
-        let text: String
-        let fullCopyText: String?
-    }
-
     private struct LineFragmentLayout {
         let lineFragmentRect: CGRect
         let usedRect: CGRect
@@ -415,13 +430,13 @@ final class WorkbenchSelectableTextNSView:
     private weak var interfaceLayers: InterfaceLayerRegistry?
     private(set) var interfaceLayerContext = InterfaceLayerContext()
     private(set) var dialogID: WorkbenchDialogAccessibilityID? = nil
+    private(set) var lazyItemID: AnyHashable? = nil
+    private(set) var lazyLineIndex: Int = 0
 
-    private(set) var selectedRange: NSRange?
     private(set) var isTrackingMouse = false
     private var needsTextLayout = true
     private var tooltipSession: PointerHoverSession?
     private var tooltipProbe: PointerHoverProbeView?
-    private(set) var cachedScrollDocumentMetadata: CachedScrollDocumentMetadata?
 
     override var isFlipped: Bool { true }
     override var isOpaque: Bool { false }
@@ -450,23 +465,11 @@ final class WorkbenchSelectableTextNSView:
         return .surface(windowNumber: wn, layer: interfaceLayerContext.layer)
     }
 
-    var hasSelection: Bool {
-        guard let selectedRange else { return false }
-        return selectedRange.length > 0
-    }
-
     private var hasSyntheticEllipsisSuffix: Bool {
         guard let fullCopyText, !fullCopyText.isEmpty, fullCopyText != text else {
             return false
         }
         return text.hasSuffix("...") && textLengthUTF16 >= 3
-    }
-
-    var selectedText: String? {
-        guard let selectedRange, selectedRange.length > 0 else {
-            return nil
-        }
-        return Self.extractSelectedText(from: text, fullCopyText: fullCopyText, range: selectedRange)
     }
 
     nonisolated static func extractSelectedText(
@@ -593,7 +596,9 @@ final class WorkbenchSelectableTextNSView:
         isPlayerUIVisible: Bool = true,
         interfaceLayers: InterfaceLayerRegistry? = nil,
         interfaceLayerContext: InterfaceLayerContext,
-        dialogID: WorkbenchDialogAccessibilityID? = nil
+        dialogID: WorkbenchDialogAccessibilityID? = nil,
+        lazyItemID: AnyHashable? = nil,
+        lazyLineIndex: Int = 0
     ) {
         let resolvedBleed = max(0, verticalBleed)
         let textChanged = self.text != text || self.fullCopyText != fullCopyText
@@ -613,6 +618,7 @@ final class WorkbenchSelectableTextNSView:
             || self.interfaceLayerContext.isCovered != interfaceLayerContext.isCovered
             || self.interfaceLayerContext.isFrozen != interfaceLayerContext.isFrozen
             || self.dialogID != dialogID
+        let lazyChanged = self.lazyItemID != lazyItemID || self.lazyLineIndex != lazyLineIndex
         let tooltipChanged = self.truncationTooltipScenarioID != truncationTooltipScenarioID
             || self.truncationTooltipSurface != truncationTooltipSurface
             || self.isPlayerUIVisible != isPlayerUIVisible
@@ -639,18 +645,21 @@ final class WorkbenchSelectableTextNSView:
         self.interfaceLayers = interfaceLayers
         self.interfaceLayerContext = interfaceLayerContext
         self.dialogID = dialogID
+        self.lazyItemID = lazyItemID
+        self.lazyLineIndex = lazyLineIndex
 
-        if textChanged || !canRetainSelection {
-            clearSelection(notifyCoordinator: true)
+        if textChanged {
+            WorkbenchStaticTextSelectionCoordinator.shared.handleViewTextChanged(self)
+        } else if !canRetainSelection {
+            WorkbenchStaticTextSelectionCoordinator.shared.handleViewUnmounted(self)
         }
 
-        if textChanged || styleChanged || layerChanged {
+        if textChanged || styleChanged || layerChanged || lazyChanged {
             needsTextLayout = true
             updateTextLayout()
             window?.invalidateCursorRects(for: self)
             needsDisplay = true
         }
-        syncScrollDocumentSelectionState(allowDisplayInvalidation: true)
 
         configureTruncationTooltip(interfaceLayers: interfaceLayers)
         if textChanged || styleChanged || layerChanged || tooltipChanged, tooltipSession != nil {
@@ -670,26 +679,6 @@ final class WorkbenchSelectableTextNSView:
             window?.invalidateCursorRects(for: self)
             needsDisplay = true
         }
-        syncScrollDocumentSelectionState(allowDisplayInvalidation: true)
-    }
-
-    override func layout() {
-        super.layout()
-        syncScrollDocumentSelectionState(allowDisplayInvalidation: true)
-    }
-
-    private func syncScrollDocumentSelectionState(allowDisplayInvalidation: Bool) {
-        guard let window, !bounds.isEmpty else { return }
-        if hasSelection {
-            refreshScrollDocumentMetadata()
-        } else if canRetainSelection,
-                  WorkbenchStaticTextSelectionCoordinator.shared.hasOffscreenSelections(in: window)
-        {
-            WorkbenchStaticTextSelectionCoordinator.shared.restoreOffscreenSelectionIfNeeded(
-                for: self,
-                allowDisplayInvalidation: allowDisplayInvalidation
-            )
-        }
     }
 
     func prepareLayoutForFlow() {
@@ -700,31 +689,6 @@ final class WorkbenchSelectableTextNSView:
 
     func resetTrackingMouse() {
         isTrackingMouse = false
-    }
-
-    func refreshScrollDocumentMetadata() {
-        guard let window,
-              let scrollView = enclosingScrollView,
-              let docView = scrollView.documentView,
-              let scope = flowScope
-        else {
-            return
-        }
-        prepareLayoutForFlow()
-        guard let firstLine = lineUsedRects().first else { return }
-        let lineInDoc = Self.topDownRect(convert(firstLine, to: docView), in: docView)
-        let boundsInDoc = Self.topDownRect(convert(bounds, to: docView), in: docView)
-        cachedScrollDocumentMetadata = CachedScrollDocumentMetadata(
-            window: window,
-            scrollView: scrollView,
-            scope: scope,
-            docLineMinY: lineInDoc.minY,
-            docLineMaxY: lineInDoc.maxY,
-            docBoundsMinX: boundsInDoc.minX,
-            docBoundsMaxX: boundsInDoc.maxX,
-            text: text,
-            fullCopyText: fullCopyText
-        )
     }
 
     static func topDownRect(_ rawRect: CGRect, in container: NSView) -> CGRect {
@@ -748,14 +712,15 @@ final class WorkbenchSelectableTextNSView:
         } else {
             updateTextLayout()
             window?.invalidateCursorRects(for: self)
-            syncScrollDocumentSelectionState(allowDisplayInvalidation: true)
+            needsDisplay = true
         }
     }
 
     override func viewDidHide() {
         super.viewDidHide()
         endTruncationTooltip()
-        clearSelection(notifyCoordinator: true)
+        isTrackingMouse = false
+        WorkbenchStaticTextSelectionCoordinator.shared.handleViewUnmounted(self)
     }
 
     func endTruncationTooltip() {
@@ -952,23 +917,6 @@ final class WorkbenchSelectableTextNSView:
         )
     }
 
-    func setFlowSelectedRange(_ range: NSRange?, allowDisplayInvalidation: Bool = true) {
-        let normalized: NSRange? = {
-            guard let range, range.length > 0 else { return nil }
-            let safe = NSIntersectionRange(range, NSRange(location: 0, length: textLengthUTF16))
-            return safe.length > 0 ? safe : nil
-        }()
-        if selectedRange != normalized {
-            selectedRange = normalized
-            if allowDisplayInvalidation {
-                needsDisplay = true
-            }
-        }
-        if normalized != nil {
-            refreshScrollDocumentMetadata()
-        }
-    }
-
     // MARK: - Mouse & Keyboard Handling
 
     override func mouseDown(with event: NSEvent) {
@@ -998,7 +946,6 @@ final class WorkbenchSelectableTextNSView:
             initialSelection = word.length > 0 ? word : nil
         }
 
-        selectedRange = initialSelection
         WorkbenchStaticTextSelectionCoordinator.shared.prepareMultiClickDrag(
             in: self,
             startWindowPoint: event.locationInWindow,
@@ -1030,29 +977,18 @@ final class WorkbenchSelectableTextNSView:
         }
     }
 
-    func clearSelection(notifyCoordinator: Bool) {
-        isTrackingMouse = false
-        let hadSelection = selectedRange != nil
-        selectedRange = nil
-        if notifyCoordinator {
-            WorkbenchStaticTextSelectionCoordinator.shared.unregister(self)
-        }
-        if hadSelection {
-            needsDisplay = true
-        }
-    }
-
     // MARK: - Drawing & TextKit Layout
 
     override func draw(_ dirtyRect: NSRect) {
         guard !text.isEmpty else { return }
         updateTextLayout()
-        syncScrollDocumentSelectionState(allowDisplayInvalidation: false)
         let origin = textOrigin()
         let glyphRange = layoutManager.glyphRange(for: textContainer)
         guard glyphRange.length > 0 else { return }
 
-        if let selectedRange, selectedRange.length > 0 {
+        if let selectedRange = WorkbenchStaticTextSelectionCoordinator.shared.selectedRange(for: self),
+           selectedRange.length > 0
+        {
             NSColor.selectedTextBackgroundColor.setFill()
             for rect in selectionRects(forUTF16Range: selectedRange, at: origin) {
                 let clippedMinX = max(bounds.minX, rect.minX)

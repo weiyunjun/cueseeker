@@ -110,6 +110,11 @@ extension View {
     }
 }
 
+struct WorkbenchLazyTextItem: Equatable {
+    let id: AnyHashable
+    let lines: [String]
+}
+
 @MainActor
 struct WorkbenchScrollView<Content: View>: View {
     private let axes: Axis.Set
@@ -117,8 +122,10 @@ struct WorkbenchScrollView<Content: View>: View {
     private let scrollbarAppearanceMode: TableScrollbarAppearanceMode
     private let ignoresLayerFreeze: Bool
     private let controller: WorkbenchScrollViewController?
+    private let lazyTextItems: [WorkbenchLazyTextItem]?
     private let content: Content
     @Environment(\.interfaceLayerContext) private var layerContext
+    @Environment(\.workbenchDialogID) private var dialogID
     @StateObject private var bridge: WorkbenchScrollViewBridge
 
     private var isFrozen: Bool {
@@ -131,6 +138,7 @@ struct WorkbenchScrollView<Content: View>: View {
         scrollbarAppearanceMode: TableScrollbarAppearanceMode = .inherited,
         ignoresLayerFreeze: Bool = false,
         controller: WorkbenchScrollViewController? = nil,
+        lazyTextItems: [WorkbenchLazyTextItem]? = nil,
         @ViewBuilder content: () -> Content
     ) {
         self.axes = axes
@@ -138,6 +146,7 @@ struct WorkbenchScrollView<Content: View>: View {
         self.scrollbarAppearanceMode = scrollbarAppearanceMode
         self.ignoresLayerFreeze = ignoresLayerFreeze
         self.controller = controller
+        self.lazyTextItems = lazyTextItems
         self.content = content()
         _bridge = StateObject(wrappedValue: WorkbenchScrollViewBridge())
     }
@@ -147,9 +156,8 @@ struct WorkbenchScrollView<Content: View>: View {
             content
                 .background(alignment: .topLeading) {
                     WorkbenchScrollViewBindingRepresentable(
-                        axes: axes,
-                        bridge: bridge,
-                        controller: controller
+                        axes: axes, bridge: bridge, controller: controller,
+                        lazyTextItems: lazyTextItems, layerContext: layerContext, dialogID: dialogID
                     )
                     .frame(width: 0, height: 0)
                 }
@@ -173,18 +181,18 @@ private struct WorkbenchScrollViewBindingRepresentable: NSViewRepresentable {
     let axes: Axis.Set
     let bridge: WorkbenchScrollViewBridge
     let controller: WorkbenchScrollViewController?
+    let lazyTextItems: [WorkbenchLazyTextItem]?
+    let layerContext: InterfaceLayerContext
+    let dialogID: WorkbenchDialogAccessibilityID?
 
     func makeNSView(context: Context) -> WorkbenchScrollViewBindingView {
         let view = WorkbenchScrollViewBindingView()
-        bridge.register(bindingView: view, axes: axes, controller: controller)
+        bridge.register(bindingView: view, from: self)
         return view
     }
 
-    func updateNSView(
-        _ nsView: WorkbenchScrollViewBindingView,
-        context: Context
-    ) {
-        bridge.register(bindingView: nsView, axes: axes, controller: controller)
+    func updateNSView(_ nsView: WorkbenchScrollViewBindingView, context: Context) {
+        bridge.register(bindingView: nsView, from: self)
     }
 
     static func dismantleNSView(
@@ -311,7 +319,7 @@ private final class WorkbenchMenuRowAnchorView: NSView {
 }
 
 @MainActor
-private final class WorkbenchScrollViewBridge: NSObject, ObservableObject {
+final class WorkbenchScrollViewBridge: NSObject, ObservableObject {
     private static let bridgesByScrollView =
         NSMapTable<NSScrollView, WorkbenchScrollViewBridge>.weakToWeakObjects()
 
@@ -324,9 +332,22 @@ private final class WorkbenchScrollViewBridge: NSObject, ObservableObject {
     private var isObserving = false
     private var lastReportedOffset: CGFloat = -1
     private var lastReportedViewportHeight: CGFloat = -1
+    private(set) var lazyTextItems: [WorkbenchLazyTextItem]?
+    private var lazyItemIndexByID: [AnyHashable: Int] = [:]
+    private(set) var layerContext = InterfaceLayerContext()
+    private(set) var dialogID: WorkbenchDialogAccessibilityID?
 
     static func bridge(for scrollView: NSScrollView) -> WorkbenchScrollViewBridge? {
         bridgesByScrollView.object(forKey: scrollView)
+    }
+
+    func lazyItemIndex(for id: AnyHashable) -> Int? { lazyItemIndexByID[id] }
+
+    func flowScope(in window: NSWindow) -> StaticTextFlowScope {
+        let wn = window.windowNumber
+        return layerContext.layer.isDialog
+            ? .dialog(windowNumber: wn, layer: layerContext.layer, dialogID: dialogID)
+            : .surface(windowNumber: wn, layer: layerContext.layer)
     }
 
     var hasPendingScroll: Bool {
@@ -356,15 +377,24 @@ private final class WorkbenchScrollViewBridge: NSObject, ObservableObject {
         NotificationCenter.default.removeObserver(self)
     }
 
-    func register(
+    fileprivate func register(
         bindingView: WorkbenchScrollViewBindingView,
-        axes: Axis.Set,
-        controller: WorkbenchScrollViewController?
+        from config: WorkbenchScrollViewBindingRepresentable
     ) {
-        self.axes = axes
+        self.axes = config.axes
         self.bindingView = bindingView
-        self.controller = controller
-        controller?.bridge = self
+        self.controller = config.controller
+        self.layerContext = config.layerContext
+        self.dialogID = config.dialogID
+        if self.lazyTextItems != config.lazyTextItems {
+            let oldItems = self.lazyTextItems
+            self.lazyTextItems = config.lazyTextItems
+            lazyItemIndexByID = config.lazyTextItems.map { items in
+                Dictionary(items.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { first, _ in first })
+            } ?? [:]
+            scrollView.map { WorkbenchStaticTextSelectionCoordinator.shared.handleLazyItemsChanged(in: $0, oldItems: oldItems, newItems: config.lazyTextItems) }
+        }
+        config.controller?.bridge = self
         bindingView.bridge = self
         resolveScrollView(for: bindingView)
     }
@@ -383,13 +413,13 @@ private final class WorkbenchScrollViewBridge: NSObject, ObservableObject {
         activateIfReady()
     }
 
-    func remove(bindingView: WorkbenchScrollViewBindingView) {
+    fileprivate func remove(bindingView: WorkbenchScrollViewBindingView) {
         guard self.bindingView === bindingView else { return }
         self.bindingView = nil
         detachScrollView()
     }
 
-    func resolveScrollView(for bindingView: WorkbenchScrollViewBindingView) {
+    fileprivate func resolveScrollView(for bindingView: WorkbenchScrollViewBindingView) {
         guard self.bindingView === bindingView,
               let resolvedScrollView = bindingView.enclosingScrollView
         else {
@@ -456,6 +486,7 @@ private final class WorkbenchScrollViewBridge: NSObject, ObservableObject {
 
     private func detachScrollView() {
         NotificationCenter.default.removeObserver(self)
+        let detachedScrollView = scrollView
         if let scrollView, Self.bridgesByScrollView.object(forKey: scrollView) === self {
             Self.bridgesByScrollView.removeObject(forKey: scrollView)
         }
@@ -463,6 +494,7 @@ private final class WorkbenchScrollViewBridge: NSObject, ObservableObject {
         observedDocumentView = nil
         isObserving = false
         scrollView = nil
+        detachedScrollView.map { WorkbenchStaticTextSelectionCoordinator.shared.handleScrollViewDetached($0) }
     }
 
     @objc

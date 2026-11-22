@@ -467,7 +467,11 @@ struct RemoteFolderDialogContainer<
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             let disabledIDs = session.disabledFolderItemIDs
-            WorkbenchScrollView {
+            let lazyTextItems = session.items.map { item in
+                let isInteractiveFolder = item.kind == .folder && !disabledIDs.contains(item.id)
+                return WorkbenchLazyTextItem(id: item.id, lines: isInteractiveFolder ? [] : [item.name])
+            }
+            WorkbenchScrollView(lazyTextItems: lazyTextItems) {
                 LazyVStack(spacing: WorkbenchControlMetrics.redesignSpacing3) {
                     ForEach(session.items) { item in
                         WebDAVBrowserCard(
@@ -484,6 +488,7 @@ struct RemoteFolderDialogContainer<
                                 onOpenFolder?(item)
                             }
                         )
+                        .workbenchLazyItemID(item.id)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

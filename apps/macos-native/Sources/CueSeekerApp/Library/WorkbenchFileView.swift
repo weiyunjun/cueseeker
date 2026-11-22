@@ -26,18 +26,36 @@ struct WorkbenchFileView: View {
             fileViewportHost {
                 switch routeState.currentRoute {
                 case .fileFolder(let rootPath):
-                    fileScrollSurface(id: rootPath, accessibility: accessibility) { emptyMinHeight in
+                    let partition = FileFolderGroupingResolver.level2Partition(
+                        folders: library.fileSubfolders(for: rootPath),
+                        objects: library.fileObjects(for: rootPath),
+                        rootPath: rootPath
+                    )
+                    fileScrollSurface(
+                        id: rootPath,
+                        lazyTextItems: Self.episodeGroupLazyTextItems(for: partition.directEpisodeGroups),
+                        accessibility: accessibility
+                    ) { emptyMinHeight in
                         subfolderContent(
                             rootPath: rootPath,
+                            partition: partition,
                             emptyMinHeight: emptyMinHeight,
                             accessibility: accessibility
                         )
                     }
                 case .fileFiles(let rootPath, let folderPath):
-                    fileScrollSurface(id: "\(rootPath)/\(folderPath)", accessibility: accessibility) { emptyMinHeight in
+                    let episodeGroups = FileFolderGroupingResolver.displayableEpisodeGroups(
+                        from: library.fileObjects(for: folderPath)
+                    )
+                    fileScrollSurface(
+                        id: "\(rootPath)/\(folderPath)",
+                        lazyTextItems: Self.episodeGroupLazyTextItems(for: episodeGroups),
+                        accessibility: accessibility
+                    ) { emptyMinHeight in
                         filesContent(
                             rootPath: rootPath,
                             folderPath: folderPath,
+                            episodeGroups: episodeGroups,
                             emptyMinHeight: emptyMinHeight,
                             accessibility: accessibility
                         )
@@ -107,6 +125,7 @@ struct WorkbenchFileView: View {
 
     private func fileScrollSurface<Content: View>(
         id: AnyHashable,
+        lazyTextItems: [WorkbenchLazyTextItem]? = nil,
         accessibility: WorkbenchAccessibilityCoordinator?,
         @ViewBuilder content: @escaping (CGFloat) -> Content
     ) -> some View {
@@ -141,7 +160,7 @@ struct WorkbenchFileView: View {
                         - topFocusClearance
                         - WorkbenchControlMetrics.redesignWorkbenchPageBottomPadding
                 )
-                WorkbenchScrollView([.vertical]) {
+                WorkbenchScrollView([.vertical], lazyTextItems: lazyTextItems) {
                     content(emptyMinHeight)
                         .padding(.top, topFocusClearance)
                         .workbenchPageInlinePadding()
@@ -461,16 +480,10 @@ struct WorkbenchFileView: View {
     @ViewBuilder
     private func subfolderContent(
         rootPath: String,
+        partition: (subfolders: [IndexedContentFolder], directEpisodeGroups: [IndexedContentObject]),
         emptyMinHeight: CGFloat,
         accessibility: WorkbenchAccessibilityCoordinator?
     ) -> some View {
-        let allFolders = library.fileSubfolders(for: rootPath)
-        let directObjects = library.fileObjects(for: rootPath)
-        let partition = FileFolderGroupingResolver.level2Partition(
-            folders: allFolders,
-            objects: directObjects,
-            rootPath: rootPath
-        )
         let subfolderStatus = library.fileSubfolderStatus(for: rootPath)
         let directObjectStatus = library.fileObjectStatus(for: rootPath)
         let isLoading: Bool = {
@@ -576,11 +589,10 @@ struct WorkbenchFileView: View {
     private func filesContent(
         rootPath: String,
         folderPath: String,
+        episodeGroups: [IndexedContentObject],
         emptyMinHeight: CGFloat,
         accessibility: WorkbenchAccessibilityCoordinator?
     ) -> some View {
-        let objects = library.fileObjects(for: folderPath)
-        let episodeGroups = FileFolderGroupingResolver.displayableEpisodeGroups(from: objects)
         let status = library.fileObjectStatus(for: folderPath)
 
         Group {
@@ -673,6 +685,8 @@ struct WorkbenchFileView: View {
                             subtitle: FileCardSubtitleFormatter.videoSubtitle(for: object),
                             showsChevron: false,
                             showsCardChrome: false,
+                            titleLineIndex: 1,
+                            subtitleLineIndex: 2,
                             isCardFocused: false,
                             isActionFocused: accessibility?.isFocused(.fileRowActionButton(object.videoPath)) == true,
                             onTap: nil,
@@ -689,6 +703,7 @@ struct WorkbenchFileView: View {
                     }
 
                     ForEach(Array(object.subtitles.enumerated()), id: \.element.id) { index, subtitle in
+                        let baseLineIndex = (object.videoPath.isEmpty ? 1 : 3) + index * 2
                         if !object.videoPath.isEmpty || index > 0 {
                             Rectangle()
                                 .fill(WorkbenchRedesignColors.borderDivider)
@@ -723,6 +738,8 @@ struct WorkbenchFileView: View {
                             subtitle: FileCardSubtitleFormatter.subtitleSubtitle(for: subtitle),
                             showsChevron: false,
                             showsCardChrome: false,
+                            titleLineIndex: baseLineIndex,
+                            subtitleLineIndex: baseLineIndex + 1,
                             isCardFocused: false,
                             isActionFocused: accessibility?.isFocused(.fileRowActionButton(subtitle.path)) == true,
                             onTap: nil,
@@ -756,9 +773,28 @@ struct WorkbenchFileView: View {
                         lineWidth: WorkbenchControlMetrics.redesignControlBorderWidth
                     )
                 )
+                .workbenchLazyItemID(object.id)
             }
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+
+    private static func episodeGroupLazyTextItems(
+        for objects: [IndexedContentObject]
+    ) -> [WorkbenchLazyTextItem]? {
+        guard !objects.isEmpty else { return nil }
+        return objects.map { object in
+            var lines = [object.displayTitle]
+            if !object.videoPath.isEmpty {
+                lines.append(object.videoName)
+                lines.append(FileCardSubtitleFormatter.videoSubtitle(for: object))
+            }
+            for subtitle in object.subtitles {
+                lines.append(subtitle.name)
+                lines.append(FileCardSubtitleFormatter.subtitleSubtitle(for: subtitle))
+            }
+            return WorkbenchLazyTextItem(id: object.id, lines: lines)
+        }
     }
 
     // MARK: - Removal & Selection
@@ -975,6 +1011,8 @@ private struct WorkbenchFileCard: View {
     let subtitle: String
     let showsChevron: Bool
     var showsCardChrome: Bool = true
+    var titleLineIndex: Int = 0
+    var subtitleLineIndex: Int = 0
     var isCardFocused: Bool = false
     var isActionFocused: Bool = false
     let onTap: (() -> Void)?
@@ -1019,7 +1057,8 @@ private struct WorkbenchFileCard: View {
                     fontSize: WorkbenchControlMetrics.redesignFontSizeBody,
                     weight: WorkbenchControlMetrics.redesignFontWeightControl,
                     color: WorkbenchRedesignColors.textPrimary,
-                    isSelectable: isRowTextSelectable
+                    isSelectable: isRowTextSelectable,
+                    lazyLineIndex: titleLineIndex
                 )
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -1029,7 +1068,8 @@ private struct WorkbenchFileCard: View {
                     fontSize: WorkbenchControlMetrics.redesignFontSizeCaption,
                     weight: .regular,
                     color: WorkbenchRedesignColors.textMuted,
-                    isSelectable: isRowTextSelectable
+                    isSelectable: isRowTextSelectable,
+                    lazyLineIndex: subtitleLineIndex
                 )
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)

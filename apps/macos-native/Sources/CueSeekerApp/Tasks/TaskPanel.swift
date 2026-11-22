@@ -33,7 +33,7 @@ struct TaskPanel: View {
                 // runs in the inset, and the last card ends one inset above the
                 // bottom edge.
                 GeometryReader { geometry in
-                    WorkbenchScrollView {
+                    WorkbenchScrollView(lazyTextItems: tabLazyTextItems) {
                         tabContent(viewportHeight: geometry.size.height, accessibility: accessibility)
                             .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
                             .padding(.bottom, WorkbenchControlMetrics.redesignDialogInset)
@@ -180,6 +180,7 @@ struct TaskPanel: View {
                             openContextMenu(for: cardID, at: windowPoint, items: items)
                         }
                     )
+                    .workbenchLazyItemID(cardID)
                 }
             }
         case .completed:
@@ -201,6 +202,7 @@ struct TaskPanel: View {
                             openContextMenu(for: cardID, at: windowPoint, items: items)
                         }
                     )
+                    .workbenchLazyItemID(cardID)
                 }
             }
         case .incomplete:
@@ -222,7 +224,38 @@ struct TaskPanel: View {
                             openContextMenu(for: cardID, at: windowPoint, items: items)
                         }
                     )
+                    .workbenchLazyItemID(cardID)
                 }
+            }
+        }
+    }
+
+    private var tabLazyTextItems: [WorkbenchLazyTextItem]? {
+        switch tasks.selectedTab {
+        case .current:
+            guard !tasks.current.isEmpty else { return nil }
+            return tasks.current.map { entry in
+                WorkbenchLazyTextItem(
+                    id: "current-\(entry.id)",
+                    lines: [
+                        entry.record.displayTitle,
+                        entry.record.state == .running
+                            ? entry.record.runningStageText(progress: entry.progress)
+                            : entry.record.queuedSummaryText
+                    ]
+                )
+            }
+        case .completed:
+            guard !tasks.completed.isEmpty else { return nil }
+            return tasks.completed.map {
+                WorkbenchLazyTextItem(id: "history-\($0.id)", lines: [$0.displayTitle, $0.historySubtitleText])
+            }
+        case .incomplete:
+            guard !tasks.incomplete.isEmpty else { return nil }
+            return tasks.incomplete.map { record in
+                var lines = [record.displayTitle, record.historySubtitleText]
+                if let errorMessage = record.displayErrorMessage { lines.append(errorMessage) }
+                return WorkbenchLazyTextItem(id: "history-\(record.id)", lines: lines)
             }
         }
     }
@@ -476,22 +509,14 @@ private struct TaskCurrentQueuedContent: View {
 
     var body: some View {
         WorkbenchSelectableText(
-            queuedText,
+            entry.record.queuedSummaryText,
             fontSize: WorkbenchControlMetrics.redesignFontSizeCaption,
             weight: .regular,
             color: WorkbenchRedesignColors.textMuted,
             lineLimit: 1,
-            truncationMode: .middle
+            truncationMode: .middle,
+            lazyLineIndex: 1
         )
-    }
-
-    private var queuedText: String {
-        switch entry.record.kind {
-        case .ankiExport:
-            return "\(L("task.status.queued"))  \(L("task.card_count", entry.record.itemCount))"
-        case .renameFolder, .renameFiles, .index, .addFolder, .removeFolder:
-            return L("task.status.queued")
-        }
     }
 }
 
@@ -514,7 +539,8 @@ private struct TaskCurrentRunningContent: View {
                 weight: .regular,
                 color: WorkbenchRedesignColors.textMuted,
                 lineLimit: 1,
-                truncationMode: .middle
+                truncationMode: .middle,
+                lazyLineIndex: 1
             )
         }
     }
@@ -532,7 +558,8 @@ private struct TaskRunningAnkiContent: View {
             weight: .regular,
             color: WorkbenchRedesignColors.textMuted,
             lineLimit: 1,
-            truncationMode: .middle
+            truncationMode: .middle,
+            lazyLineIndex: 1
         )
 
         TaskProgressBarRow(fraction: fraction)
@@ -555,7 +582,8 @@ private struct TaskRunningRenameContent: View {
             weight: .regular,
             color: WorkbenchRedesignColors.textMuted,
             lineLimit: 1,
-            truncationMode: .middle
+            truncationMode: .middle,
+            lazyLineIndex: 1
         )
 
         TaskProgressBarRow(fraction: progress.renameStage.fraction)
@@ -573,7 +601,8 @@ private struct TaskRunningIndexContent: View {
             weight: .regular,
             color: WorkbenchRedesignColors.textMuted,
             lineLimit: 1,
-            truncationMode: .middle
+            truncationMode: .middle,
+            lazyLineIndex: 1
         )
 
         TaskProgressBarRow(fraction: progress.indexProgress.fraction)
@@ -620,12 +649,13 @@ private struct TaskHistoryCard: View {
                 TaskCardTitleView(title: record.displayTitle)
  
                  WorkbenchSelectableText(
-                     subtitleText,
+                     record.historySubtitleText,
                      fontSize: WorkbenchControlMetrics.redesignFontSizeCaption,
                      weight: .regular,
                      color: WorkbenchRedesignColors.textMuted,
                      lineLimit: 1,
-                     truncationMode: .middle
+                     truncationMode: .middle,
+                     lazyLineIndex: 1
                  )
  
                  if record.state == .incomplete, let errorMessage = record.displayErrorMessage {
@@ -635,7 +665,8 @@ private struct TaskHistoryCard: View {
                          weight: .regular,
                          color: WorkbenchRedesignColors.dangerText,
                          lineLimit: 1,
-                         truncationMode: .tail
+                         truncationMode: .tail,
+                         lazyLineIndex: 2
                      )
                      .frame(height: WorkbenchControlMetrics.redesignTaskCardLine3Height, alignment: .leading)
                  }
@@ -682,19 +713,6 @@ private struct TaskHistoryCard: View {
              }
          }
          .onDisappear { isPressingMoreButton = false }
-     }
- 
-     private var subtitleText: String {
-         let time = tableSandboxExcerptDateAddedDisplayText(for: record.stateChangedAt)
-         switch record.kind {
-         case .ankiExport:
-             let displayedCardCount = record.state == .completed ? record.ankiSucceededCount : record.itemCount
-             return "\(L("task.card_count", displayedCardCount))  \(time)"
-         case .renameFolder, .index, .addFolder, .removeFolder:
-             return time
-         case .renameFiles:
-             return "\(L("task.files_count", record.itemCount))  \(time)"
-         }
      }
  }
  
@@ -790,6 +808,28 @@ extension TaskRecord {
 
     var displayTitle: String {
         "\(titleActionPrefix)\(titleTargetName)"
+    }
+
+    var queuedSummaryText: String {
+        switch kind {
+        case .ankiExport:
+            return "\(L("task.status.queued"))  \(L("task.card_count", itemCount))"
+        case .renameFolder, .renameFiles, .index, .addFolder, .removeFolder:
+            return L("task.status.queued")
+        }
+    }
+
+    var historySubtitleText: String {
+        let time = tableSandboxExcerptDateAddedDisplayText(for: stateChangedAt)
+        switch kind {
+        case .ankiExport:
+            let displayedCardCount = state == .completed ? ankiSucceededCount : itemCount
+            return "\(L("task.card_count", displayedCardCount))  \(time)"
+        case .renameFolder, .index, .addFolder, .removeFolder:
+            return time
+        case .renameFiles:
+            return "\(L("task.files_count", itemCount))  \(time)"
+        }
     }
 
     var titleActionPrefix: String {

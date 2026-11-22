@@ -38,13 +38,14 @@ enum StaticTextFlowScope: Hashable {
 }
 
 /// Global coordinator managing per-window continuous static text flow selection,
-/// pure geometry content-container isolation, LazyVStack offscreen fragment retention,
+/// pure geometry content-container isolation, unified FlowSortKey interval selection (`[low, high]`),
 /// edge auto-scrolling, clipboard serialization (`\t`/`\n`/fullCopyText), and same-window mutual exclusion.
 @MainActor
 final class WorkbenchStaticTextSelectionCoordinator: NSObject {
     static let shared = WorkbenchStaticTextSelectionCoordinator()
     private static let dragThreshold: CGFloat = 3.0
     private static let autoScrollInterval: TimeInterval = 1.0 / 30.0
+    private static let lazyItemStride: Int = 1024
 
     private struct WeakBox<Object: AnyObject> {
         weak var value: Object?
@@ -52,8 +53,6 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
             self.value = value
         }
     }
-
-    typealias DocPositionSnapshot = WorkbenchSelectableTextNSView.CachedScrollDocumentMetadata
 
     private struct FlowSortKey: Comparable {
         let containerTopY: CGFloat
@@ -67,33 +66,60 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         }
     }
 
+    private struct FlowPosition: Comparable {
+        let key: FlowSortKey
+        let offset: Int
+
+        static func < (lhs: Self, rhs: Self) -> Bool {
+            (lhs.key, lhs.offset) < (rhs.key, rhs.offset)
+        }
+    }
+
     private struct ScrollEdgeGate {
         var blocksUpward: Bool
         var blocksDownward: Bool
     }
 
-    struct FlowCursor {
-        weak var view: WorkbenchSelectableTextNSView?
+    @MainActor
+    private struct FlowCursor {
+        enum Target {
+            case mounted(WeakBox<WorkbenchSelectableTextNSView>, WeakBox<NSScrollView>?)
+            case lazyItem(scrollView: WeakBox<NSScrollView>, itemID: AnyHashable, lineIndex: Int)
+            case scrollBoundary(scrollView: WeakBox<NSScrollView>, isLeading: Bool)
+        }
+
+        let target: Target
         let utf16Offset: Int
-        var docSnapshot: DocPositionSnapshot?
+
+        var mountedView: WorkbenchSelectableTextNSView? {
+            if case .mounted(let box, _) = target { return box.value }
+            return nil
+        }
+
+        var scrollView: NSScrollView? {
+            switch target {
+            case .mounted(_, let svBox): return svBox?.value ?? mountedView?.enclosingScrollView
+            case .lazyItem(let svBox, _, _), .scrollBoundary(let svBox, _): return svBox.value
+            }
+        }
     }
 
-    struct FlowAnchor {
+    private struct FlowAnchor {
         let start: FlowCursor
         let end: FlowCursor
     }
 
-    private struct OffscreenSelectedFragment {
-        let doc: DocPositionSnapshot
-        var range: NSRange
+    private struct FlowSelection {
+        let scope: StaticTextFlowScope
+        var low: FlowCursor
+        var high: FlowCursor
+    }
 
-        var selectedText: String? {
-            WorkbenchSelectableTextNSView.extractSelectedText(
-                from: doc.text,
-                fullCopyText: doc.fullCopyText,
-                range: range
-            )
-        }
+    private struct FlowScrollViewport {
+        let scrollView: NSScrollView
+        let visualRect: CGRect
+        let visualTopY: CGFloat
+        let lazyItems: [WorkbenchLazyTextItem]?
     }
 
     private struct FlowNodeMetrics {
@@ -107,7 +133,8 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
 
     private struct FlowNode {
         let view: WorkbenchSelectableTextNSView
-        let metrics: FlowNodeMetrics
+        let scrollView: NSScrollView?
+        var metrics: FlowNodeMetrics
         let visualBounds: CGRect
         let visibleVisualLineRects: [CGRect]
 
@@ -120,21 +147,10 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         var innerSortMinX: CGFloat { metrics.sortKey.innerMinX }
         var innerSortMaxX: CGFloat { metrics.innerMaxX }
 
-        var visibleMinX: CGFloat {
-            visibleVisualLineRects.map(\.minX).min() ?? visualBounds.minX
-        }
-
-        var visibleMaxX: CGFloat {
-            visibleVisualLineRects.map(\.maxX).max() ?? visualBounds.maxX
-        }
-
-        var visibleMinY: CGFloat {
-            visibleVisualLineRects.map(\.minY).min() ?? visualBounds.minY
-        }
-
-        var visibleMaxY: CGFloat {
-            visibleVisualLineRects.map(\.maxY).max() ?? visualBounds.maxY
-        }
+        var visibleMinX: CGFloat { visibleVisualLineRects.map(\.minX).min() ?? visualBounds.minX }
+        var visibleMaxX: CGFloat { visibleVisualLineRects.map(\.maxX).max() ?? visualBounds.maxX }
+        var visibleMinY: CGFloat { visibleVisualLineRects.map(\.minY).min() ?? visualBounds.minY }
+        var visibleMaxY: CGFloat { visibleVisualLineRects.map(\.maxY).max() ?? visualBounds.maxY }
     }
 
     private struct FlowSnapshot {
@@ -144,6 +160,7 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         let nodes: [FlowNode]
         let flatViews: [WorkbenchSelectableTextNSView]
         let visibleRows: [(nodes: [FlowNode], minY: CGFloat, maxY: CGFloat)]
+        let scrollViewports: [FlowScrollViewport]
     }
 
     private struct ArmedContainerDragSession {
@@ -220,9 +237,10 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
     private final class WindowState {
         let windowID: ObjectIdentifier
         weak var window: NSWindow?
-        var selectedViewRefs: [WeakBox<WorkbenchSelectableTextNSView>] = []
-        var offscreenFragments: [OffscreenSelectedFragment] = []
-        var activeScope: StaticTextFlowScope?
+        var selection: FlowSelection?
+        var highlightedViewRanges: [ObjectIdentifier: (ref: WeakBox<WorkbenchSelectableTextNSView>, range: NSRange)] = [:]
+        var canonicalSortKeys: [ObjectIdentifier: FlowSortKey] = [:]
+        var canonicalSortKeyRefHeight: CGFloat = 0
         var armedDragSession: ArmedContainerDragSession?
         var activeDragSession: ActiveFlowDragSession?
         var activeExternalTableDragSession: ActiveExternalTableDragSession?
@@ -259,61 +277,47 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         return windowStates[ObjectIdentifier(window)]
     }
 
-    private func liveSelectedViews(in state: WindowState) -> [WorkbenchSelectableTextNSView] {
-        guard let window = state.window else { return [] }
-        return state.selectedViewRefs.compactMap { ref in
-            guard let view = ref.value, view.window === window, view.hasSelection else {
-                return nil
+    private func invalidateHighlightedViews(
+        in state: WindowState,
+        matching predicate: ((WorkbenchSelectableTextNSView) -> Bool)? = nil
+    ) {
+        if let predicate {
+            state.highlightedViewRanges = state.highlightedViewRanges.filter { _, entry in
+                guard let view = entry.ref.value else { return false }
+                if predicate(view) {
+                    view.needsDisplay = true
+                    return false
+                }
+                return true
             }
-            return view
+        } else {
+            state.highlightedViewRanges.values.forEach { $0.ref.value?.needsDisplay = true }
+            state.highlightedViewRanges.removeAll()
         }
     }
 
-    private func pruneOffscreenFragments(in state: WindowState) {
-        guard let window = state.window else {
-            state.offscreenFragments.removeAll()
-            return
-        }
-        state.offscreenFragments.removeAll { !isValidOffscreenFragment($0, in: window) }
-    }
-
-    private func isValidOffscreenFragment(
-        _ fragment: OffscreenSelectedFragment,
-        in window: NSWindow
+    private static func isScrollViewEligible(
+        _ scrollView: NSScrollView,
+        in window: NSWindow,
+        scope: StaticTextFlowScope
     ) -> Bool {
-        guard fragment.range.length > 0,
-              fragment.doc.scope.windowNumber == window.windowNumber,
-              let scrollView = fragment.doc.scrollView,
+        guard scope.windowNumber == window.windowNumber,
               scrollView.window === window,
               !scrollView.isHiddenOrHasHiddenAncestor
-        else {
-            return false
-        }
-        if let cueWindow = window as? CueSeekerWindow,
-           let layers = cueWindow.interfaceLayers,
-           layers.isCovered(fragment.doc.scope.layer)
-        {
+        else { return false }
+        if (window as? CueSeekerWindow)?.interfaceLayers?.isCovered(scope.layer) == true {
             return false
         }
         if let mainWindow = window as? CueSeekerMainWindow {
-            if mainWindow.isBehindDialog(scrollView) {
-                return false
-            }
-            if mainWindow.isWorkbenchCovered(), fragment.doc.scope.layer == .workbenchPage {
-                return false
-            }
+            if mainWindow.isBehindDialog(scrollView) { return false }
+            if mainWindow.isWorkbenchCovered(), scope.layer == .workbenchPage { return false }
         }
         return true
     }
 
-    func hasOffscreenSelections(in window: NSWindow) -> Bool {
-        windowStates[ObjectIdentifier(window)]?.offscreenFragments.isEmpty == false
-    }
-
     private func hasRetainableSelection(in state: WindowState) -> Bool {
-        pruneOffscreenFragments(in: state)
-        return liveSelectedViews(in: state).contains { $0.canRetainSelection }
-            || !state.offscreenFragments.isEmpty
+        guard let window = state.window, state.selection != nil else { return false }
+        return serializedSelectionText(for: window) != nil
     }
 
     var isDraggingSelection: Bool {
@@ -482,15 +486,6 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         }
     }
 
-    private func clearScopeIfIdle(in state: WindowState) {
-        if state.selectedViewRefs.isEmpty,
-           state.offscreenFragments.isEmpty,
-           state.activeDragSession == nil
-        {
-            state.activeScope = nil
-        }
-    }
-
     private func clearStaticFlowState(
         in state: WindowState,
         belowLayer upperLayer: InterfaceLayer? = nil,
@@ -499,154 +494,162 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
     ) {
         if upperLayer == nil && lowerBoundLayer == nil {
             resetActiveDrags(in: state, reapplyCursor: reapplyCursor)
-            state.activeScope = nil
-            state.offscreenFragments.removeAll()
-            let refs = state.selectedViewRefs
-            state.selectedViewRefs.removeAll()
-            for ref in refs {
-                ref.value?.clearSelection(notifyCoordinator: false)
-            }
+            state.selection = nil
+            state.canonicalSortKeys.removeAll()
+            invalidateHighlightedViews(in: state)
             return
         }
-
         func matchesLayer(_ layer: InterfaceLayer) -> Bool {
-            let matchesUpper = upperLayer.map { layer < $0 } ?? true
-            let matchesLower = lowerBoundLayer.map { layer >= $0 } ?? true
-            return matchesUpper && matchesLower
+            (upperLayer.map { layer < $0 } ?? true) && (lowerBoundLayer.map { layer >= $0 } ?? true)
         }
-
         if let session = state.activeDragSession, matchesLayer(session.scope.layer) {
             stopAutoScroll(in: state)
             state.activeDragSession = nil
         }
-        if let armed = state.armedDragSession,
-           let armedLayer = armed.container.interfaceLayer,
-           matchesLayer(armedLayer)
-        {
+        if let armed = state.armedDragSession, let armedLayer = armed.container.interfaceLayer, matchesLayer(armedLayer) {
             state.armedDragSession = nil
         }
-        if let activeScope = state.activeScope, matchesLayer(activeScope.layer) {
-            state.activeScope = nil
-        }
-        state.offscreenFragments.removeAll { matchesLayer($0.doc.scope.layer) }
-        var keptRefs: [WeakBox<WorkbenchSelectableTextNSView>] = []
-        for ref in state.selectedViewRefs {
-            guard let view = ref.value else { continue }
-            if matchesLayer(view.interfaceLayerContext.layer) {
-                view.clearSelection(notifyCoordinator: false)
-            } else if view.hasSelection {
-                keptRefs.append(ref)
-            }
-        }
-        state.selectedViewRefs = keptRefs
-    }
-
-    func unregister(_ view: WorkbenchSelectableTextNSView) {
-        for state in windowStates.values {
-            let owned = state.selectedViewRefs.contains { $0.value === view }
-                || state.activeDragSession?.anchor.start.view === view
-                || state.activeDragSession?.anchor.end.view === view
-            guard owned else { continue }
-            state.selectedViewRefs.removeAll { $0.value == nil || $0.value === view }
-            if state.activeDragSession?.anchor.start.view === view
-                || state.activeDragSession?.anchor.end.view === view
-            {
-                stopAutoScroll(in: state)
-                let dragWindow = state.activeDragSession?.window
-                state.activeDragSession = nil
-                if let dragWindow {
-                    AppPointerShape.reevaluate(in: dragWindow)
-                }
-            }
-            clearScopeIfIdle(in: state)
+        if let selection = state.selection, matchesLayer(selection.scope.layer) {
+            state.selection = nil
+            state.canonicalSortKeys.removeAll()
+            invalidateHighlightedViews(in: state)
+        } else {
+            invalidateHighlightedViews(in: state) { matchesLayer($0.interfaceLayerContext.layer) }
         }
     }
 
     func handleViewUnmounted(_ view: WorkbenchSelectableTextNSView) {
-        let targetState = existingState(for: view.cachedScrollDocumentMetadata?.window ?? view.window)
-            ?? windowStates.values.first { state in
-                state.selectedViewRefs.contains { $0.value === view }
-                    || state.activeDragSession?.anchor.start.view === view
-                    || state.activeDragSession?.anchor.end.view === view
+        let viewID = ObjectIdentifier(view)
+        for state in windowStates.values {
+            let hadHighlight = state.highlightedViewRanges.removeValue(forKey: viewID) != nil
+            let dragRefs = state.activeDragSession?.anchor.start.mountedView === view
+                || state.activeDragSession?.anchor.end.mountedView === view
+            let selRefs = state.selection?.low.mountedView === view
+                || state.selection?.high.mountedView === view
+            guard hadHighlight || dragRefs || selRefs else { continue }
+            if dragRefs {
+                stopAutoScroll(in: state)
+                let dragWindow = state.activeDragSession?.window
+                state.activeDragSession = nil
+                dragWindow.map { AppPointerShape.reevaluate(in: $0) }
             }
-        guard let state = targetState else { return }
-
-        state.selectedViewRefs.removeAll { $0.value == nil || $0.value === view }
-
-        let meta = view.cachedScrollDocumentMetadata
-        if view.hasSelection,
-           let selectedRange = view.selectedRange,
-           let meta,
-           let scrollView = meta.scrollView,
-           let window = state.window,
-           scrollView.window === window,
-           !scrollView.isHiddenOrHasHiddenAncestor
-        {
-            state.offscreenFragments.removeAll {
-                $0.doc.scrollView === scrollView
-                    && $0.doc.scope == meta.scope
-                    && abs($0.doc.docLineMinY - meta.docLineMinY) <= 1.0
-                    && abs($0.doc.docBoundsMinX - meta.docBoundsMinX) <= 1.0
-            }
-            state.offscreenFragments.append(
-                OffscreenSelectedFragment(doc: meta, range: selectedRange)
-            )
-            state.activeScope = meta.scope
-            view.clearSelection(notifyCoordinator: false)
-            Task { @MainActor [weak self, weak window] in
-                guard let self, let window, let delayedState = self.existingState(for: window) else {
-                    return
-                }
-                self.pruneOffscreenFragments(in: delayedState)
-                self.clearScopeIfIdle(in: delayedState)
-            }
-        } else {
-            view.clearSelection(notifyCoordinator: false)
-            clearScopeIfIdle(in: state)
+            if selRefs { clearStaticFlowState(in: state, reapplyCursor: false) }
         }
     }
 
-    func restoreOffscreenSelectionIfNeeded(
-        for view: WorkbenchSelectableTextNSView,
-        allowDisplayInvalidation: Bool = true
+    func handleViewTextChanged(_ view: WorkbenchSelectableTextNSView) {
+        guard let window = view.window, let state = existingState(for: window) else { return }
+        let refsDrag = state.activeDragSession?.anchor.start.mountedView === view
+            || state.activeDragSession?.anchor.end.mountedView === view
+        let refsSel = state.selection?.low.mountedView === view || state.selection?.high.mountedView === view
+        if refsDrag || refsSel {
+            clearStaticFlowState(in: state, reapplyCursor: false)
+        } else if state.highlightedViewRanges[ObjectIdentifier(view)] != nil {
+            view.needsDisplay = true
+        }
+    }
+
+    func handleScrollViewDetached(_ scrollView: NSScrollView) {
+        invalidateSelection(for: scrollView) { $0.scrollView === scrollView }
+    }
+
+    func handleLazyItemsChanged(
+        in scrollView: NSScrollView,
+        oldItems: [WorkbenchLazyTextItem]?,
+        newItems: [WorkbenchLazyTextItem]?
     ) {
+        guard oldItems != newItems else { return }
+        let bridge = WorkbenchScrollViewBridge.bridge(for: scrollView)
+        invalidateSelection(for: scrollView) { cursor in
+            switch cursor.target {
+            case .lazyItem(let svBox, let itemID, let lineIndex):
+                guard svBox.value === scrollView else { return false }
+                guard let idx = bridge?.lazyItemIndex(for: itemID),
+                      let newItems, idx < newItems.count,
+                      (0 ..< newItems[idx].lines.count).contains(lineIndex)
+                else { return true }
+                guard let oldLines = oldItems?.first(where: { $0.id == itemID })?.lines,
+                      (0 ..< oldLines.count).contains(lineIndex)
+                else { return false }
+                return oldLines[lineIndex] != newItems[idx].lines[lineIndex]
+            case .scrollBoundary(let svBox, _):
+                return svBox.value === scrollView && (newItems?.isEmpty ?? true)
+            case .mounted:
+                return cursor.scrollView === scrollView && (newItems?.isEmpty ?? true)
+            }
+        }
+    }
+
+    private func invalidateSelection(for scrollView: NSScrollView, isInvalidCursor: (FlowCursor) -> Bool) {
+        for state in windowStates.values {
+            if let drag = state.activeDragSession, isInvalidCursor(drag.anchor.start) || isInvalidCursor(drag.anchor.end) {
+                stopAutoScroll(in: state)
+                state.activeDragSession = nil
+                drag.window.map { AppPointerShape.reevaluate(in: $0) }
+            }
+            guard let window = state.window, var selection = state.selection else { continue }
+            let invLow = isInvalidCursor(selection.low)
+            let invHigh = isInvalidCursor(selection.high)
+            guard invLow || invHigh else { continue }
+
+            if (invLow && invHigh) || (selection.low.scrollView === scrollView && selection.high.scrollView === scrollView) {
+                clearStaticFlowState(in: state, reapplyCursor: false)
+                continue
+            }
+
+            let refHeight = max(1, window.frame.height)
+            let svLead = Self.scrollBoundarySortKey(scrollView: scrollView, isLeading: true, refHeight: refHeight)
+            let svTrail = Self.scrollBoundarySortKey(scrollView: scrollView, isLeading: false, refHeight: refHeight)
+            let outerViews: [(view: WorkbenchSelectableTextNSView, key: FlowSortKey)] = window.contentView.map { root in
+                Self.collectFlowViews(in: root, forCopy: true).views.compactMap { v in
+                    guard v.flowScope == selection.scope, v.enclosingScrollView !== scrollView, v.textLengthUTF16 > 0 else { return nil }
+                    if state.canonicalSortKeys[ObjectIdentifier(v)] == nil { v.prepareLayoutForFlow() }
+                    return resolveSortKey(for: v, state: state, refHeight: refHeight).map { (v, $0) }
+                }.sorted { $0.key < $1.key }
+            } ?? []
+
+            if invHigh, let lowPos = flowPosition(for: selection.low, in: window, state: state, refHeight: refHeight),
+               let lastOuter = outerViews.last(where: { $0.key >= lowPos.key && $0.key < svLead })
+            {
+                selection.high = cursor(for: lastOuter.view, utf16Offset: lastOuter.view.textLengthUTF16)
+            } else if invLow, let highPos = flowPosition(for: selection.high, in: window, state: state, refHeight: refHeight),
+                      let firstOuter = outerViews.first(where: { $0.key <= highPos.key && $0.key > svTrail })
+            {
+                selection.low = cursor(for: firstOuter.view, utf16Offset: 0)
+            } else {
+                clearStaticFlowState(in: state, reapplyCursor: false)
+                continue
+            }
+
+            state.selection = selection
+            invalidateHighlightedViews(in: state)
+            if !hasRetainableSelection(in: state) { clearStaticFlowState(in: state, reapplyCursor: false) }
+        }
+    }
+
+    func selectedRange(for view: WorkbenchSelectableTextNSView) -> NSRange? {
         guard let window = view.window,
               let state = windowStates[ObjectIdentifier(window)],
-              !state.offscreenFragments.isEmpty,
-              let scrollView = view.enclosingScrollView,
-              let scope = view.flowScope,
-              view.canRetainSelection
-        else {
-            return
-        }
-        pruneOffscreenFragments(in: state)
-        guard !state.offscreenFragments.isEmpty else { return }
-        view.refreshScrollDocumentMetadata()
-        guard let meta = view.cachedScrollDocumentMetadata else { return }
+              let selection = state.selection,
+              view.flowScope == selection.scope,
+              (state.activeDragSession != nil ? view.canInteract : view.canRetainSelection),
+              view.textLengthUTF16 > 0
+        else { return nil }
 
-        let candidates = state.offscreenFragments.enumerated().filter { _, fragment in
-            fragment.doc.scrollView === scrollView
-                && fragment.doc.scope == scope
-                && fragment.doc.text == view.text
-                && fragment.doc.fullCopyText == view.fullCopyText
-                && abs(fragment.doc.docBoundsMinX - meta.docBoundsMinX) <= 8.0
-                && abs(fragment.doc.docLineMinY - meta.docLineMinY) <= 28.0
+        let refHeight = max(1, window.frame.height)
+        guard let lowPos = flowPosition(for: selection.low, in: window, state: state, refHeight: refHeight),
+              let highPos = flowPosition(for: selection.high, in: window, state: state, refHeight: refHeight),
+              let viewKey = resolveSortKey(for: view, state: state, refHeight: refHeight)
+        else { return nil }
+
+        let range = Self.intersectSelectionRange(textLengthUTF16: view.textLengthUTF16, key: viewKey, low: lowPos, high: highPos)
+        let viewID = ObjectIdentifier(view)
+        if let range {
+            state.highlightedViewRanges[viewID] = (WeakBox(view), range)
+        } else {
+            state.highlightedViewRanges.removeValue(forKey: viewID)
         }
-        guard let best = candidates.min(by: {
-            abs($0.element.doc.docLineMinY - meta.docLineMinY)
-                < abs($1.element.doc.docLineMinY - meta.docLineMinY)
-        }) else {
-            return
-        }
-        let fragment = state.offscreenFragments.remove(at: best.offset)
-        view.setFlowSelectedRange(
-            fragment.range,
-            allowDisplayInvalidation: allowDisplayInvalidation
-        )
-        if !state.selectedViewRefs.contains(where: { $0.value === view }) {
-            state.selectedViewRefs.append(WeakBox(view))
-        }
-        state.activeScope = scope
+        return range
     }
 
     // MARK: - Multi-Click Node Mouse Tracking
@@ -660,35 +663,23 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         guard clickCount >= 2, let window = view.window else { return }
         let state = state(for: window)
         resetActiveDrags(in: state, reapplyCursor: true)
-        clearSelectedViews(in: state, except: view)
-        state.offscreenFragments.removeAll()
+        clearStaticFlowState(in: state, reapplyCursor: false)
         clearRegisteredExternalTableTextSelection(in: window)
         PlaybackSubtitleFocusReelContainerView.clearTextSelection(in: window)
-        state.activeScope = view.flowScope
-        view.refreshScrollDocumentMetadata()
 
-        let docSnap = view.cachedScrollDocumentMetadata
-        if let initialAnchorRange, initialAnchorRange.length > 0 {
-            state.selectedViewRefs = [WeakBox(view)]
-            if let scope = view.flowScope {
-                let anchor = FlowAnchor(
-                    start: FlowCursor(view: view, utf16Offset: initialAnchorRange.location, docSnapshot: docSnap),
-                    end: FlowCursor(view: view, utf16Offset: NSMaxRange(initialAnchorRange), docSnapshot: docSnap)
-                )
-                state.activeDragSession = ActiveFlowDragSession(
-                    window: window,
-                    scope: scope,
-                    startWindowPoint: startWindowPoint,
-                    latestWindowPoint: startWindowPoint,
-                    clickCount: clickCount,
-                    anchor: anchor
-                )
-                PointerHoverSession.markTextSelectionActivated(in: window)
-                AppPointerShape.pointerMoved(in: window, at: startWindowPoint)
-            }
-        } else {
-            state.selectedViewRefs.removeAll()
-        }
+        guard let initialAnchorRange, initialAnchorRange.length > 0, let scope = view.flowScope else { return }
+        let startCursor = cursor(for: view, utf16Offset: initialAnchorRange.location)
+        let endCursor = cursor(for: view, utf16Offset: NSMaxRange(initialAnchorRange))
+        state.selection = FlowSelection(scope: scope, low: startCursor, high: endCursor)
+        state.highlightedViewRanges[ObjectIdentifier(view)] = (WeakBox(view), initialAnchorRange)
+        view.needsDisplay = true
+        state.activeDragSession = ActiveFlowDragSession(
+            window: window, scope: scope,
+            startWindowPoint: startWindowPoint, latestWindowPoint: startWindowPoint,
+            clickCount: clickCount, anchor: FlowAnchor(start: startCursor, end: endCursor)
+        )
+        PointerHoverSession.markTextSelectionActivated(in: window)
+        AppPointerShape.pointerMoved(in: window, at: startWindowPoint)
     }
 
     // MARK: - Window External Drag Entry & Container Isolation
@@ -891,13 +882,11 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         in window: CueSeekerWindow,
         matching clickedContainer: ContentContainer
     ) {
-        if let state = existingState(for: window) {
-            let staticScope = state.activeScope
-                ?? liveSelectedViews(in: state).first?.flowScope
-                ?? state.offscreenFragments.first?.doc.scope
-            if let staticScope, scope(staticScope, belongsTo: clickedContainer, in: window) {
-                clearStaticFlowState(in: state, reapplyCursor: false)
-            }
+        if let state = existingState(for: window),
+           let staticScope = state.selection?.scope,
+           scope(staticScope, belongsTo: clickedContainer, in: window)
+        {
+            clearStaticFlowState(in: state, reapplyCursor: false)
         }
         if let entry = externalTableTarget(in: window),
            let tableLayer = (entry.target as? SubtitleTableView.Coordinator)?.interfaceLayerContext.layer,
@@ -953,7 +942,7 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
 
         if let mainWindow = window as? CueSeekerMainWindow,
            mainWindow.isFocusLocked(),
-           !Self.collectFlowViews(in: contentView, forCopy: false).contains(where: \.allowsMenuModalInteraction)
+           !Self.collectFlowViews(in: contentView, forCopy: false).views.contains(where: \.allowsMenuModalInteraction)
         {
             return
         }
@@ -1030,17 +1019,12 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         }
 
         if let snapshot = buildFlowSnapshot(in: window, preferredScope: nil, container: armed.container),
-           var anchorPos = project(windowPoint: armed.startWindowPoint, in: snapshot),
+           let anchorPos = project(windowPoint: armed.startWindowPoint, in: snapshot),
            let focusPos = project(windowPoint: currentWindowPoint, in: snapshot),
            hasNonEmptyFlowSelection(from: anchorPos, to: focusPos, in: snapshot)
         {
             state.armedDragSession = nil
-            if let anchorView = anchorPos.view {
-                anchorView.refreshScrollDocumentMetadata()
-                anchorPos.docSnapshot = anchorView.cachedScrollDocumentMetadata
-            }
             let anchor = FlowAnchor(start: anchorPos, end: anchorPos)
-            state.activeScope = snapshot.scope
             clearRegisteredExternalTableTextSelection(in: window)
             PlaybackSubtitleFocusReelContainerView.clearTextSelection(in: window)
             var dragSession = ActiveFlowDragSession(
@@ -1128,7 +1112,8 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         }
         stopAutoScroll(in: state)
         state.activeDragSession = nil
-        state.selectedViewRefs.forEach { $0.value?.resetTrackingMouse() }
+        state.highlightedViewRanges.values.forEach { $0.ref.value?.resetTrackingMouse() }
+        dragSession.anchor.start.mountedView?.resetTrackingMouse()
         AppPointerShape.pointerMoved(in: window, at: currentWindowPoint)
         if !hasRetainableSelection(in: state) {
             clearStaticFlowState(in: state, reapplyCursor: false)
@@ -1258,7 +1243,7 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
     ) -> [(scrollView: NSScrollView, viewportWindowRect: CGRect)] {
         var seen = Set<ObjectIdentifier>()
         var candidates: [(scrollView: NSScrollView, viewportWindowRect: CGRect)] = []
-        let anchorViews = [session.anchor.start.view].compactMap { $0 }
+        let anchorViews = [session.anchor.start.mountedView].compactMap { $0 }
         for view in anchorViews + snapshot.flatViews {
             guard let resolved = Self.resolveScrollableViewport(for: view),
                   seen.insert(ObjectIdentifier(resolved.scrollView)).inserted
@@ -1267,15 +1252,17 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
             }
             candidates.append(resolved)
         }
-        if let anchorScrollView = session.anchor.start.docSnapshot?.scrollView,
-           anchorScrollView.window === window,
-           !anchorScrollView.isHiddenOrHasHiddenAncestor,
-           seen.insert(ObjectIdentifier(anchorScrollView)).inserted
+        let extraScrollViews = [session.anchor.start.scrollView].compactMap { $0 }
+            + snapshot.scrollViewports.map(\.scrollView)
+        for scrollView in extraScrollViews where
+            scrollView.window === window
+            && !scrollView.isHiddenOrHasHiddenAncestor
+            && seen.insert(ObjectIdentifier(scrollView)).inserted
         {
-            let clipView = anchorScrollView.contentView
+            let clipView = scrollView.contentView
             let viewport = clipView.convert(clipView.bounds, to: nil).standardized
             if !viewport.isNull, !viewport.isEmpty {
-                candidates.append((anchorScrollView, viewport))
+                candidates.append((scrollView, viewport))
             }
         }
         return candidates
@@ -1401,6 +1388,114 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
 
     // MARK: - Continuous Flow Snapshot, Projection & Selection Application
 
+    private static func scrollVisualTopY(for scrollView: NSScrollView, refHeight: CGFloat) -> CGFloat {
+        refHeight - scrollView.contentView.convert(scrollView.contentView.bounds, to: nil).standardized.maxY
+    }
+
+    private static func lazySortKey(scrollView: NSScrollView, itemIndex: Int, lineIndex: Int, refHeight: CGFloat) -> FlowSortKey {
+        FlowSortKey(containerTopY: scrollVisualTopY(for: scrollView, refHeight: refHeight), containerSubRank: 1, innerMinY: CGFloat(itemIndex * lazyItemStride + lineIndex), innerMinX: 0)
+    }
+
+    private static func scrollBoundarySortKey(scrollView: NSScrollView, isLeading: Bool, refHeight: CGFloat) -> FlowSortKey {
+        FlowSortKey(containerTopY: scrollVisualTopY(for: scrollView, refHeight: refHeight), containerSubRank: 1, innerMinY: isLeading ? -.greatestFiniteMagnitude : .greatestFiniteMagnitude, innerMinX: 0)
+    }
+
+    private static func computeMetrics(
+        for view: WorkbenchSelectableTextNSView,
+        localLineRects: [CGRect],
+        visualBounds: CGRect,
+        firstVisualLine: CGRect,
+        isVisible: Bool,
+        refHeight: CGFloat
+    ) -> (scrollView: NSScrollView?, metrics: FlowNodeMetrics) {
+        if let scrollView = view.enclosingScrollView, let docView = scrollView.documentView {
+            if let itemID = view.lazyItemID,
+               let itemIndex = WorkbenchScrollViewBridge.bridge(for: scrollView)?.lazyItemIndex(for: itemID)
+            {
+                let key = lazySortKey(scrollView: scrollView, itemIndex: itemIndex, lineIndex: view.lazyLineIndex, refHeight: refHeight)
+                return (scrollView, FlowNodeMetrics(containerID: ObjectIdentifier(scrollView), sortKey: key, innerMaxY: key.innerMinY, innerMaxX: 0, isVisible: isVisible))
+            }
+            let docLine = WorkbenchSelectableTextNSView.topDownRect(view.convert(localLineRects[0], to: docView), in: docView)
+            let docBounds = WorkbenchSelectableTextNSView.topDownRect(view.convert(view.bounds, to: docView), in: docView)
+            let key = FlowSortKey(containerTopY: scrollVisualTopY(for: scrollView, refHeight: refHeight), containerSubRank: 1, innerMinY: docLine.minY, innerMinX: docBounds.minX)
+            return (scrollView, FlowNodeMetrics(containerID: ObjectIdentifier(scrollView), sortKey: key, innerMaxY: docLine.maxY, innerMaxX: docBounds.maxX, isVisible: isVisible))
+        }
+        if let (clipViewport, child) = enclosingClipViewportChild(for: view) {
+            let vpRect = clipViewport.convert(clipViewport.bounds, to: nil).standardized
+            let childTop = clipViewport.isFlipped ? child.frame.minY : (clipViewport.bounds.maxY - child.frame.maxY)
+            let lineRect = WorkbenchSelectableTextNSView.topDownRect(view.convert(localLineRects[0], to: child), in: child)
+            let boundsRect = WorkbenchSelectableTextNSView.topDownRect(view.convert(view.bounds, to: child), in: child)
+            let key = FlowSortKey(containerTopY: refHeight - vpRect.maxY, containerSubRank: 2, innerMinY: childTop + lineRect.minY, innerMinX: child.frame.minX + boundsRect.minX)
+            return (nil, FlowNodeMetrics(containerID: ObjectIdentifier(child), sortKey: key, innerMaxY: childTop + lineRect.maxY, innerMaxX: child.frame.minX + boundsRect.maxX, isVisible: isVisible))
+        }
+        let key = FlowSortKey(containerTopY: firstVisualLine.minY, containerSubRank: 0, innerMinY: firstVisualLine.minY, innerMinX: visualBounds.minX)
+        return (nil, FlowNodeMetrics(containerID: nil, sortKey: key, innerMaxY: firstVisualLine.maxY, innerMaxX: visualBounds.maxX, isVisible: isVisible))
+    }
+
+    private func resolveSortKey(
+        for view: WorkbenchSelectableTextNSView,
+        state: WindowState?,
+        snapshotNodes: [ObjectIdentifier: FlowNode]? = nil,
+        refHeight: CGFloat
+    ) -> FlowSortKey? {
+        let viewID = ObjectIdentifier(view)
+        if let node = snapshotNodes?[viewID] { return node.sortKey }
+        if let itemID = view.lazyItemID,
+           let sv = view.enclosingScrollView,
+           let idx = WorkbenchScrollViewBridge.bridge(for: sv)?.lazyItemIndex(for: itemID)
+        {
+            return Self.lazySortKey(scrollView: sv, itemIndex: idx, lineIndex: view.lazyLineIndex, refHeight: refHeight)
+        }
+        if let state, abs(state.canonicalSortKeyRefHeight - refHeight) < 0.5, let cached = state.canonicalSortKeys[viewID] {
+            return cached
+        }
+        let localLines = view.lineUsedRects()
+        guard let firstLocalLine = localLines.first else { return nil }
+        let visualBounds = Self.toVisualRect(view.convert(view.bounds, to: nil).standardized, refHeight: refHeight)
+        let firstVisual = Self.toVisualRect(view.convert(firstLocalLine, to: nil).standardized, refHeight: refHeight)
+        return Self.computeMetrics(for: view, localLineRects: localLines, visualBounds: visualBounds, firstVisualLine: firstVisual, isVisible: true, refHeight: refHeight).metrics.sortKey
+    }
+
+    private func flowPosition(
+        for cursor: FlowCursor,
+        in window: NSWindow,
+        state: WindowState?,
+        snapshotNodes: [ObjectIdentifier: FlowNode]? = nil,
+        refHeight: CGFloat
+    ) -> FlowPosition? {
+        switch cursor.target {
+        case .mounted(let viewBox, _):
+            guard let view = viewBox.value, view.window === window,
+                  let key = resolveSortKey(for: view, state: state, snapshotNodes: snapshotNodes, refHeight: refHeight)
+            else { return nil }
+            return FlowPosition(key: key, offset: min(max(0, cursor.utf16Offset), view.textLengthUTF16))
+        case .lazyItem(let svBox, let itemID, let lineIndex):
+            guard let sv = svBox.value, sv.window === window, !sv.isHiddenOrHasHiddenAncestor,
+                  let bridge = WorkbenchScrollViewBridge.bridge(for: sv),
+                  let items = bridge.lazyTextItems,
+                  let idx = bridge.lazyItemIndex(for: itemID),
+                  (0 ..< items[idx].lines.count).contains(lineIndex)
+            else { return nil }
+            let key = Self.lazySortKey(scrollView: sv, itemIndex: idx, lineIndex: lineIndex, refHeight: refHeight)
+            let len = (items[idx].lines[lineIndex] as NSString).length
+            return FlowPosition(key: key, offset: min(max(0, cursor.utf16Offset), len))
+        case .scrollBoundary(let svBox, let isLeading):
+            guard let sv = svBox.value, sv.window === window, !sv.isHiddenOrHasHiddenAncestor else { return nil }
+            return FlowPosition(key: Self.scrollBoundarySortKey(scrollView: sv, isLeading: isLeading, refHeight: refHeight), offset: 0)
+        }
+    }
+
+    private func cursor(for view: WorkbenchSelectableTextNSView, utf16Offset: Int) -> FlowCursor {
+        let clampedOffset = min(max(0, utf16Offset), view.textLengthUTF16)
+        let sv = view.enclosingScrollView
+        if let itemID = view.lazyItemID, let sv,
+           WorkbenchScrollViewBridge.bridge(for: sv)?.lazyItemIndex(for: itemID) != nil
+        {
+            return FlowCursor(target: .lazyItem(scrollView: WeakBox(sv), itemID: itemID, lineIndex: view.lazyLineIndex), utf16Offset: clampedOffset)
+        }
+        return FlowCursor(target: .mounted(WeakBox(view), sv.map(WeakBox.init)), utf16Offset: clampedOffset)
+    }
+
     private func buildFlowSnapshot(
         in window: NSWindow,
         preferredScope: StaticTextFlowScope?,
@@ -1408,51 +1503,45 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         forCopy: Bool = false,
         allowEmptyMounted: Bool = false
     ) -> FlowSnapshot? {
-        guard let contentView = window.contentView else {
-            return nil
-        }
+        guard let contentView = window.contentView else { return nil }
 
-        let interactiveViews = Self.collectFlowViews(in: contentView, forCopy: forCopy).filter { selectable in
-            selectable.prepareLayoutForFlow()
-            return selectable.textLengthUTF16 > 0 && !selectable.lineUsedRects().isEmpty
+        let collected = Self.collectFlowViews(in: contentView, forCopy: forCopy)
+        let interactiveViews = collected.views.filter {
+            $0.prepareLayoutForFlow()
+            return $0.textLengthUTF16 > 0 && !$0.lineUsedRects().isEmpty
+        }
+        let eligibleLazyScrolls = collected.lazyScrollViews.compactMap { sv -> (scrollView: NSScrollView, scope: StaticTextFlowScope)? in
+            guard let bridge = WorkbenchScrollViewBridge.bridge(for: sv), bridge.lazyTextItems != nil else { return nil }
+            let scrollScope = bridge.flowScope(in: window)
+            return Self.isScrollViewEligible(sv, in: window, scope: scrollScope) ? (sv, scrollScope) : nil
         }
 
         let refHeight = max(1, window.frame.height)
         func emptySnapshot(for scope: StaticTextFlowScope) -> FlowSnapshot? {
-            allowEmptyMounted
-                ? FlowSnapshot(window: window, scope: scope, refHeight: refHeight, nodes: [], flatViews: [], visibleRows: [])
-                : nil
+            allowEmptyMounted ? FlowSnapshot(window: window, scope: scope, refHeight: refHeight, nodes: [], flatViews: [], visibleRows: [], scrollViewports: []) : nil
         }
 
-        let candidateViews: [WorkbenchSelectableTextNSView]
-        if let targetContainer {
-            candidateViews = interactiveViews.filter { view in
-                guard let viewScope = view.flowScope else { return false }
-                return scope(viewScope, belongsTo: targetContainer, in: window)
-            }
-        } else {
-            candidateViews = interactiveViews
-        }
+        let candidateViews = targetContainer.map { target in
+            interactiveViews.filter { $0.flowScope.map { scope($0, belongsTo: target, in: window) } ?? false }
+        } ?? interactiveViews
+        let candidateScrolls = targetContainer.map { target in
+            eligibleLazyScrolls.filter { scope($0.scope, belongsTo: target, in: window) }
+        } ?? eligibleLazyScrolls
 
         let resolvedScope: StaticTextFlowScope
         if let preferredScope,
-           allowEmptyMounted || candidateViews.contains(where: { $0.flowScope == preferredScope })
+           allowEmptyMounted || candidateViews.contains(where: { $0.flowScope == preferredScope }) || candidateScrolls.contains(where: { $0.scope == preferredScope })
         {
             resolvedScope = preferredScope
-        } else {
-            guard let topScope = candidateViews
-                .compactMap(\.flowScope)
-                .max(by: { $0.priorityRank < $1.priorityRank })
-            else {
-                return nil
-            }
+        } else if let topScope = (candidateViews.compactMap(\.flowScope) + candidateScrolls.map(\.scope)).max(by: { $0.priorityRank < $1.priorityRank }) {
             resolvedScope = topScope
+        } else {
+            return nil
         }
 
         let scopedViews = candidateViews.filter { $0.flowScope == resolvedScope }
-        guard !scopedViews.isEmpty else {
-            return emptySnapshot(for: resolvedScope)
-        }
+        let scopedLazyScrolls = candidateScrolls.filter { $0.scope == resolvedScope }.map(\.scrollView)
+        guard !scopedViews.isEmpty || !scopedLazyScrolls.isEmpty else { return emptySnapshot(for: resolvedScope) }
 
         let state = existingState(for: window)
         let activeSession = state?.activeDragSession
@@ -1461,12 +1550,9 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
 
         for view in scopedViews {
             let localLineRects = view.lineUsedRects()
-            guard let firstLocalLine = localLineRects.first else { continue }
-
+            guard !localLineRects.isEmpty else { continue }
             let visualBounds = Self.toVisualRect(view.convert(view.bounds, to: nil).standardized, refHeight: refHeight)
-            let visualLines = localLineRects.map {
-                Self.toVisualRect(view.convert($0, to: nil).standardized, refHeight: refHeight)
-            }
+            let visualLines = localLineRects.map { Self.toVisualRect(view.convert($0, to: nil).standardized, refHeight: refHeight) }
             let clipVisualRect = view.visibleWindowClipRect().map { Self.toVisualRect($0, refHeight: refHeight) }
             let visibleVisualLines: [CGRect] = clipVisualRect.map { clip in
                 visualLines.compactMap { line in
@@ -1475,176 +1561,241 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
                 }
             } ?? []
             let isVisible = !visibleVisualLines.isEmpty
-            let metrics: FlowNodeMetrics
-            if let scrollView = view.enclosingScrollView,
-               let docView = scrollView.documentView
-            {
-                view.refreshScrollDocumentMetadata()
-                let scrollWindowRect = scrollView.contentView.convert(scrollView.contentView.bounds, to: nil).standardized
-                let docLine = WorkbenchSelectableTextNSView.topDownRect(view.convert(firstLocalLine, to: docView), in: docView)
-                let docBounds = WorkbenchSelectableTextNSView.topDownRect(view.convert(view.bounds, to: docView), in: docView)
-                metrics = FlowNodeMetrics(
-                    containerID: ObjectIdentifier(scrollView),
-                    sortKey: FlowSortKey(
-                        containerTopY: refHeight - scrollWindowRect.maxY,
-                        containerSubRank: 1,
-                        innerMinY: docLine.minY,
-                        innerMinX: docBounds.minX
-                    ),
-                    innerMaxY: docLine.maxY,
-                    innerMaxX: docBounds.maxX,
-                    isVisible: isVisible
-                )
-            } else {
-                let isRetained = view.hasSelection
-                    || activeSession?.anchor.start.view === view
-                    || activeSession?.anchor.end.view === view
+            if view.enclosingScrollView == nil {
+                let viewID = ObjectIdentifier(view)
+                let isRetained = (state?.highlightedViewRanges[viewID] != nil)
+                    || activeSession?.anchor.start.mountedView === view
+                    || activeSession?.anchor.end.mountedView === view
+                    || state?.selection?.low.mountedView === view
+                    || state?.selection?.high.mountedView === view
+                    || (forCopy && Self.enclosingClipViewportChild(for: view) != nil)
                 guard isVisible || isRetained else { continue }
-                if let (clipViewport, viewportChild) = Self.enclosingClipViewportChild(for: view) {
-                    let viewportWindowRect = clipViewport.convert(clipViewport.bounds, to: nil).standardized
-                    let childTop = clipViewport.isFlipped
-                        ? viewportChild.frame.minY
-                        : (clipViewport.bounds.maxY - viewportChild.frame.maxY)
-                    let childLine = WorkbenchSelectableTextNSView.topDownRect(view.convert(firstLocalLine, to: viewportChild), in: viewportChild)
-                    let childBounds = WorkbenchSelectableTextNSView.topDownRect(view.convert(view.bounds, to: viewportChild), in: viewportChild)
-                    metrics = FlowNodeMetrics(
-                        containerID: ObjectIdentifier(viewportChild),
-                        sortKey: FlowSortKey(
-                            containerTopY: refHeight - viewportWindowRect.maxY,
-                            containerSubRank: 2,
-                            innerMinY: childTop + childLine.minY,
-                            innerMinX: viewportChild.frame.minX + childBounds.minX
-                        ),
-                        innerMaxY: childTop + childLine.maxY,
-                        innerMaxX: viewportChild.frame.minX + childBounds.maxX,
-                        isVisible: isVisible
-                    )
-                } else {
-                    let firstVisualLine = visualLines[0]
-                    metrics = FlowNodeMetrics(
-                        containerID: nil,
-                        sortKey: FlowSortKey(
-                            containerTopY: firstVisualLine.minY,
-                            containerSubRank: 0,
-                            innerMinY: firstVisualLine.minY,
-                            innerMinX: visualBounds.minX
-                        ),
-                        innerMaxY: firstVisualLine.maxY,
-                        innerMaxX: visualBounds.maxX,
-                        isVisible: isVisible
-                    )
-                }
             }
-            rawNodes.append(FlowNode(
-                view: view,
-                metrics: metrics,
-                visualBounds: visualBounds,
-                visibleVisualLineRects: visibleVisualLines
-            ))
+            let resolved = Self.computeMetrics(for: view, localLineRects: localLineRects, visualBounds: visualBounds, firstVisualLine: visualLines[0], isVisible: isVisible, refHeight: refHeight)
+            rawNodes.append(FlowNode(view: view, scrollView: resolved.scrollView, metrics: resolved.metrics, visualBounds: visualBounds, visibleVisualLineRects: visibleVisualLines))
         }
 
-        guard !rawNodes.isEmpty else {
-            return emptySnapshot(for: resolvedScope)
+        var seenScrollIDs = Set<ObjectIdentifier>()
+        var scrollViewports: [FlowScrollViewport] = []
+        for sv in rawNodes.compactMap(\.scrollView) + scopedLazyScrolls {
+            guard seenScrollIDs.insert(ObjectIdentifier(sv)).inserted else { continue }
+            let rect = sv.contentView.convert(sv.contentView.bounds, to: nil).standardized
+            guard !rect.isNull, !rect.isEmpty else { continue }
+            let visualRect = Self.toVisualRect(rect, refHeight: refHeight)
+            scrollViewports.append(FlowScrollViewport(scrollView: sv, visualRect: visualRect, visualTopY: visualRect.minY, lazyItems: WorkbenchScrollViewBridge.bridge(for: sv)?.lazyTextItems))
         }
+        scrollViewports.sort { ($0.visualTopY, $0.visualRect.minX) < ($1.visualTopY, $1.visualRect.minX) }
+        guard !rawNodes.isEmpty || !scrollViewports.isEmpty else { return emptySnapshot(for: resolvedScope) }
 
         let rowGroups = Self.groupedFlowRowItems(from: rawNodes, metrics: \.metrics)
-        let sortedNodes = rowGroups.flatMap { $0 }
-        let visibleRows = rowGroups.compactMap { group -> (nodes: [FlowNode], minY: CGFloat, maxY: CGFloat)? in
-            let visibleNodes = group.filter(\.metrics.isVisible)
+        var sortedNodes: [FlowNode] = []
+        sortedNodes.reserveCapacity(rawNodes.count)
+        var groupRanges: [Range<Int>] = []
+        groupRanges.reserveCapacity(rowGroups.count)
+        for group in rowGroups {
+            let startIdx = sortedNodes.count
+            let rowMinY = group.map(\.sortKey.innerMinY).min() ?? 0
+            for var node in group {
+                if node.view.lazyItemID == nil {
+                    let old = node.metrics
+                    let k = old.sortKey
+                    let normKey = FlowSortKey(containerTopY: k.containerSubRank == 0 ? rowMinY : k.containerTopY, containerSubRank: k.containerSubRank, innerMinY: rowMinY, innerMinX: k.innerMinX)
+                    node.metrics = FlowNodeMetrics(containerID: old.containerID, sortKey: normKey, innerMaxY: old.innerMaxY, innerMaxX: old.innerMaxX, isVisible: old.isVisible)
+                }
+                sortedNodes.append(node)
+            }
+            groupRanges.append(startIdx ..< sortedNodes.count)
+        }
+
+        if let state {
+            if abs(state.canonicalSortKeyRefHeight - refHeight) >= 0.5 {
+                state.canonicalSortKeys.removeAll()
+                state.canonicalSortKeyRefHeight = refHeight
+            }
+            for node in sortedNodes where node.view.lazyItemID == nil {
+                state.canonicalSortKeys[ObjectIdentifier(node.view)] = node.sortKey
+            }
+        }
+
+        let visibleRows = groupRanges.compactMap { range -> (nodes: [FlowNode], minY: CGFloat, maxY: CGFloat)? in
+            let visibleNodes = sortedNodes[range].filter(\.metrics.isVisible)
             guard !visibleNodes.isEmpty else { return nil }
             return (visibleNodes, visibleNodes.map(\.visibleMinY).min() ?? 0, visibleNodes.map(\.visibleMaxY).max() ?? 0)
         }
-
-        return FlowSnapshot(
-            window: window,
-            scope: resolvedScope,
-            refHeight: refHeight,
-            nodes: sortedNodes,
-            flatViews: sortedNodes.map(\.view),
-            visibleRows: visibleRows
-        )
+        return FlowSnapshot(window: window, scope: resolvedScope, refHeight: refHeight, nodes: sortedNodes, flatViews: sortedNodes.map(\.view), visibleRows: visibleRows, scrollViewports: scrollViewports)
     }
 
-    private func project(
-        windowPoint: CGPoint,
-        in snapshot: FlowSnapshot
-    ) -> FlowCursor? {
-        let rows = snapshot.visibleRows
-        guard let firstRow = rows.first,
-              let firstNode = firstRow.nodes.first,
-              let lastRow = rows.last,
-              let lastNode = lastRow.nodes.last
-        else {
-            return nil
-        }
-
+    private func project(windowPoint: CGPoint, in snapshot: FlowSnapshot) -> FlowCursor? {
         let p = CGPoint(x: windowPoint.x, y: snapshot.refHeight - windowPoint.y)
-        func hitCursor(for view: WorkbenchSelectableTextNSView) -> FlowCursor {
-            FlowCursor(view: view, utf16Offset: view.utf16Offset(at: view.convert(windowPoint, from: nil)))
+
+        if let sv = snapshot.scrollViewports.first(where: { $0.visualRect.minY <= p.y && p.y <= $0.visualRect.maxY }),
+           !snapshot.visibleRows.contains(where: { $0.nodes.contains { $0.scrollView === sv.scrollView } })
+        {
+            let nearBottom: Bool = {
+                guard let doc = sv.scrollView.documentView else { return false }
+                let vis = sv.scrollView.documentVisibleRect
+                let maxOff = max(0, doc.frame.height - vis.height)
+                let curY = doc.isFlipped ? (vis.minY - doc.frame.minY) : (doc.frame.maxY - vis.maxY)
+                return maxOff > 1 && curY > maxOff * 0.5
+            }()
+            return FlowCursor(target: .scrollBoundary(scrollView: WeakBox(sv.scrollView), isLeading: !nearBottom), utf16Offset: 0)
         }
 
-        if p.y < firstRow.minY {
-            return FlowCursor(view: firstNode.view, utf16Offset: Self.firstVisibleLineStartOffset(for: firstNode, refHeight: snapshot.refHeight))
+        if let nextSV = snapshot.scrollViewports.first(where: { p.y < $0.visualRect.minY }),
+           !snapshot.visibleRows.contains(where: { !$0.nodes.contains { $0.scrollView === nextSV.scrollView } && $0.minY < nextSV.visualRect.minY && $0.maxY >= p.y })
+        {
+            return FlowCursor(target: .scrollBoundary(scrollView: WeakBox(nextSV.scrollView), isLeading: true), utf16Offset: 0)
         }
-        if p.y > lastRow.maxY {
-            return FlowCursor(view: lastNode.view, utf16Offset: lastNode.view.textLengthUTF16)
+
+        if let prevSV = snapshot.scrollViewports.last(where: { p.y > $0.visualRect.maxY }),
+           !snapshot.visibleRows.contains(where: { !$0.nodes.contains { $0.scrollView === prevSV.scrollView } && $0.maxY > prevSV.visualRect.maxY && $0.minY <= p.y })
+        {
+            return FlowCursor(target: .scrollBoundary(scrollView: WeakBox(prevSV.scrollView), isLeading: false), utf16Offset: 0)
         }
+
+        let rows = snapshot.visibleRows
+        guard let firstRow = rows.first, let firstNode = firstRow.nodes.first,
+              let lastRow = rows.last, let lastNode = lastRow.nodes.last
+        else { return nil }
+
+        func hitCursor(for view: WorkbenchSelectableTextNSView) -> FlowCursor {
+            cursor(for: view, utf16Offset: view.utf16Offset(at: view.convert(windowPoint, from: nil)))
+        }
+        if p.y < firstRow.minY { return cursor(for: firstNode.view, utf16Offset: Self.firstVisibleLineStartOffset(for: firstNode, refHeight: snapshot.refHeight)) }
+        if p.y > lastRow.maxY { return cursor(for: lastNode.view, utf16Offset: lastNode.view.textLengthUTF16) }
 
         for row in rows {
             if p.y < row.minY {
                 let target = row.nodes[0]
-                return FlowCursor(view: target.view, utf16Offset: Self.firstVisibleLineStartOffset(for: target, refHeight: snapshot.refHeight))
+                return cursor(for: target.view, utf16Offset: Self.firstVisibleLineStartOffset(for: target, refHeight: snapshot.refHeight))
             }
             if p.y <= row.maxY {
-                if row.nodes.count == 1 {
-                    return hitCursor(for: row.nodes[0].view)
-                }
-                let coveringPeers = row.nodes.filter { $0.visibleMaxY >= p.y - 2 }
-                let peers = coveringPeers.isEmpty ? row.nodes : coveringPeers
-                if p.x < peers[0].visibleMinX {
-                    return hitCursor(for: peers[0].view)
-                }
+                if row.nodes.count == 1 { return hitCursor(for: row.nodes[0].view) }
+                let covering = row.nodes.filter { $0.visibleMaxY >= p.y - 2 }
+                let peers = covering.isEmpty ? row.nodes : covering
+                if p.x < peers[0].visibleMinX { return hitCursor(for: peers[0].view) }
                 for index in peers.indices {
-                    if p.x <= peers[index].visibleMaxX {
-                        return hitCursor(for: peers[index].view)
-                    }
+                    if p.x <= peers[index].visibleMaxX { return hitCursor(for: peers[index].view) }
                     if index + 1 < peers.count, p.x < peers[index + 1].visibleMinX {
                         let nextPeer = peers[index + 1]
-                        return FlowCursor(view: nextPeer.view, utf16Offset: Self.firstVisibleLineStartOffset(for: nextPeer, refHeight: snapshot.refHeight))
+                        return cursor(for: nextPeer.view, utf16Offset: Self.firstVisibleLineStartOffset(for: nextPeer, refHeight: snapshot.refHeight))
                     }
                 }
                 return hitCursor(for: peers[peers.count - 1].view)
             }
         }
-
-        return FlowCursor(view: lastNode.view, utf16Offset: lastNode.view.textLengthUTF16)
+        return cursor(for: lastNode.view, utf16Offset: lastNode.view.textLengthUTF16)
     }
 
     private static func firstVisibleLineStartOffset(for node: FlowNode, refHeight: CGFloat) -> Int {
         guard !node.visibleVisualLineRects.isEmpty else { return 0 }
-        let sampleVisualY = min(
-            node.visibleMinY + 0.25,
-            (node.visibleMinY + node.visibleMaxY) * 0.5
-        )
-        let sampleWindowPoint = CGPoint(
-            x: node.visibleMinX - 1,
-            y: refHeight - sampleVisualY
-        )
+        let sampleVisualY = min(node.visibleMinY + 0.25, (node.visibleMinY + node.visibleMaxY) * 0.5)
+        let sampleWindowPoint = CGPoint(x: node.visibleMinX - 1, y: refHeight - sampleVisualY)
         return node.view.utf16Offset(at: node.view.convert(sampleWindowPoint, from: nil))
     }
 
-    private func hasNonEmptyFlowSelection(
-        from anchor: FlowCursor,
-        to focus: FlowCursor,
-        in snapshot: FlowSnapshot
-    ) -> Bool {
-        let ranges = resolvedNodeSelectionRanges(
-            anchor: FlowAnchor(start: anchor, end: anchor),
-            focus: focus,
-            clickCount: 1,
-            in: snapshot
-        )
-        return ranges.contains { ($0?.length ?? 0) > 0 }
+    private static func intersectSelectionRange(textLengthUTF16: Int, key: FlowSortKey, low: FlowPosition, high: FlowPosition) -> NSRange? {
+        guard textLengthUTF16 > 0, low < high, key >= low.key, key <= high.key else { return nil }
+        let start = (key == low.key) ? min(max(0, low.offset), textLengthUTF16) : 0
+        let end = (key == high.key) ? min(max(0, high.offset), textLengthUTF16) : textLengthUTF16
+        return end > start ? NSRange(location: start, length: end - start) : nil
+    }
+
+    private func mountedView(for cursor: FlowCursor, in snapshot: FlowSnapshot) -> WorkbenchSelectableTextNSView? {
+        switch cursor.target {
+        case .mounted(let box, _): return box.value
+        case .lazyItem(let svBox, let itemID, let lineIndex):
+            guard let sv = svBox.value else { return nil }
+            return snapshot.nodes.first { $0.scrollView === sv && $0.view.lazyItemID == itemID && $0.view.lazyLineIndex == lineIndex }?.view
+        case .scrollBoundary: return nil
+        }
+    }
+
+    private func resolveSelectionBounds(
+        anchor: FlowAnchor,
+        focus: FlowCursor,
+        clickCount: Int,
+        in snapshot: FlowSnapshot,
+        state: WindowState?
+    ) -> (low: FlowCursor, high: FlowCursor, lowPos: FlowPosition, highPos: FlowPosition)? {
+        let nodeMap = Dictionary(uniqueKeysWithValues: snapshot.nodes.map { (ObjectIdentifier($0.view), $0) })
+        guard let anchorStartPos = flowPosition(for: anchor.start, in: snapshot.window, state: state, snapshotNodes: nodeMap, refHeight: snapshot.refHeight),
+              let anchorEndPos = flowPosition(for: anchor.end, in: snapshot.window, state: state, snapshotNodes: nodeMap, refHeight: snapshot.refHeight),
+              let focusBasePos = flowPosition(for: focus, in: snapshot.window, state: state, snapshotNodes: nodeMap, refHeight: snapshot.refHeight)
+        else { return nil }
+
+        let (focusStartOffset, focusEndOffset): (Int, Int)
+        if clickCount >= 3 {
+            switch focus.target {
+            case .scrollBoundary:
+                (focusStartOffset, focusEndOffset) = (0, 0)
+            case .lazyItem(let svBox, let itemID, let lineIndex):
+                if let sv = svBox.value, let bridge = WorkbenchScrollViewBridge.bridge(for: sv),
+                   let items = bridge.lazyTextItems, let idx = bridge.lazyItemIndex(for: itemID),
+                   (0 ..< items[idx].lines.count).contains(lineIndex)
+                {
+                    (focusStartOffset, focusEndOffset) = (0, (items[idx].lines[lineIndex] as NSString).length)
+                } else {
+                    (focusStartOffset, focusEndOffset) = (focusBasePos.offset, focusBasePos.offset)
+                }
+            case .mounted(let box, _):
+                (focusStartOffset, focusEndOffset) = (0, box.value?.textLengthUTF16 ?? 0)
+            }
+        } else if clickCount == 2, let focusView = mountedView(for: focus, in: snapshot) {
+            let word = focusView.wordRange(at: focusBasePos.offset)
+            (focusStartOffset, focusEndOffset) = (word.location, NSMaxRange(word))
+        } else {
+            (focusStartOffset, focusEndOffset) = (focusBasePos.offset, focusBasePos.offset)
+        }
+
+        let focusStartPos = FlowPosition(key: focusBasePos.key, offset: focusStartOffset)
+        let focusEndPos = FlowPosition(key: focusBasePos.key, offset: focusEndOffset)
+        let lowCursor = focusStartPos < anchorStartPos ? FlowCursor(target: focus.target, utf16Offset: focusStartOffset) : anchor.start
+        let highCursor = anchorEndPos < focusEndPos ? FlowCursor(target: focus.target, utf16Offset: focusEndOffset) : anchor.end
+        return (lowCursor, highCursor, min(anchorStartPos, focusStartPos), max(anchorEndPos, focusEndPos))
+    }
+
+    private static func selectedPieces(
+        in snapshot: FlowSnapshot,
+        low: FlowPosition,
+        high: FlowPosition,
+        forCopy: Bool,
+        stopAfterFirst: Bool = false
+    ) -> [(metrics: FlowNodeMetrics, text: String)] {
+        guard low < high else { return [] }
+        var pieces: [(metrics: FlowNodeMetrics, text: String)] = []
+        for node in snapshot.nodes where node.view.lazyItemID == nil && (!forCopy || node.view.canRetainSelection) {
+            guard let range = intersectSelectionRange(textLengthUTF16: node.view.textLengthUTF16, key: node.sortKey, low: low, high: high),
+                  let text = WorkbenchSelectableTextNSView.extractSelectedText(from: node.view.text, fullCopyText: node.view.fullCopyText, range: range),
+                  !text.isEmpty
+            else { continue }
+            pieces.append((node.metrics, text))
+            if stopAfterFirst { return pieces }
+        }
+        for sv in snapshot.scrollViewports {
+            guard let items = sv.lazyItems else { continue }
+            for (itemIndex, item) in items.enumerated() {
+                for (lineIndex, line) in item.lines.enumerated() {
+                    let utf16Len = (line as NSString).length
+                    guard utf16Len > 0 else { continue }
+                    let key = FlowSortKey(containerTopY: sv.visualTopY, containerSubRank: 1, innerMinY: CGFloat(itemIndex * lazyItemStride + lineIndex), innerMinX: 0)
+                    guard let range = intersectSelectionRange(textLengthUTF16: utf16Len, key: key, low: low, high: high),
+                          let text = WorkbenchSelectableTextNSView.extractSelectedText(from: line, fullCopyText: nil, range: range),
+                          !text.isEmpty
+                    else { continue }
+                    pieces.append((FlowNodeMetrics(containerID: ObjectIdentifier(sv.scrollView), sortKey: key, innerMaxY: key.innerMinY, innerMaxX: 0, isVisible: false), text))
+                    if stopAfterFirst { return pieces }
+                }
+            }
+        }
+        return pieces
+    }
+
+    private func hasNonEmptyFlowSelection(from anchor: FlowCursor, to focus: FlowCursor, in snapshot: FlowSnapshot) -> Bool {
+        guard let bounds = resolveSelectionBounds(anchor: FlowAnchor(start: anchor, end: anchor), focus: focus, clickCount: 1, in: snapshot, state: existingState(for: snapshot.window)) else {
+            return false
+        }
+        return !Self.selectedPieces(in: snapshot, low: bounds.lowPos, high: bounds.highPos, forCopy: false, stopAfterFirst: true).isEmpty
     }
 
     private func applyFlowSelection(
@@ -1654,248 +1805,33 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         clickCount: Int,
         in snapshot: FlowSnapshot
     ) {
-        let ranges = resolvedNodeSelectionRanges(
-            anchor: anchor,
-            focus: focus,
-            clickCount: clickCount,
-            in: snapshot
-        )
-        let activeSet = Set(snapshot.flatViews.map(ObjectIdentifier.init))
-        for ref in state.selectedViewRefs {
-            if let existing = ref.value, !activeSet.contains(ObjectIdentifier(existing)) {
-                existing.setFlowSelectedRange(nil)
-            }
-        }
-
-        var nextSelected: [WeakBox<WorkbenchSelectableTextNSView>] = []
-        for (index, view) in snapshot.flatViews.enumerated() {
-            let range = ranges[index]
-            view.setFlowSelectedRange(range)
-            if let range, range.length > 0 {
-                nextSelected.append(WeakBox(view))
-            }
-        }
-        state.selectedViewRefs = nextSelected
-        reconcileOffscreenFragmentsDuringDrag(
-            in: state,
-            anchor: anchor,
-            focus: focus,
-            in: snapshot
-        )
-        state.activeScope = (nextSelected.isEmpty && state.offscreenFragments.isEmpty)
-            ? state.activeDragSession?.scope
-            : snapshot.scope
-    }
-
-    private static func sortKey(
-        for doc: DocPositionSnapshot,
-        refHeight: CGFloat
-    ) -> FlowSortKey? {
-        guard let scrollView = doc.scrollView, scrollView.window != nil else {
-            return nil
-        }
-        let scrollWindowRect = scrollView.contentView
-            .convert(scrollView.contentView.bounds, to: nil)
-            .standardized
-        return FlowSortKey(
-            containerTopY: refHeight - scrollWindowRect.maxY,
-            containerSubRank: 1,
-            innerMinY: doc.docLineMinY,
-            innerMinX: doc.docBoundsMinX
-        )
-    }
-
-    private func reconcileOffscreenFragmentsDuringDrag(
-        in state: WindowState,
-        anchor: FlowAnchor,
-        focus: FlowCursor,
-        in snapshot: FlowSnapshot
-    ) {
-        pruneOffscreenFragments(in: state)
-        guard !state.offscreenFragments.isEmpty else {
+        guard let bounds = resolveSelectionBounds(anchor: anchor, focus: focus, clickCount: clickCount, in: snapshot, state: state) else {
             return
         }
-        let flatNodes = snapshot.nodes
+        state.selection = FlowSelection(scope: snapshot.scope, low: bounds.low, high: bounds.high)
 
-        func resolveSortKey(for cursor: FlowCursor) -> FlowSortKey? {
-            if let mounted = flatNodes.first(where: { $0.view === cursor.view }) {
-                return mounted.sortKey
-            }
-            if let doc = cursor.docSnapshot {
-                return Self.sortKey(for: doc, refHeight: snapshot.refHeight)
-            }
-            return nil
-        }
-
-        guard let anchorKey = resolveSortKey(for: anchor.start),
-              let focusKey = resolveSortKey(for: focus)
-        else {
-            state.offscreenFragments.removeAll()
-            return
-        }
-        let focusBeforeAnchor = focusKey < anchorKey
-        let lowKey = focusBeforeAnchor ? focusKey : anchorKey
-        let highKey = focusBeforeAnchor ? anchorKey : focusKey
-        let isAnchorOffscreen = anchor.start.view == nil
-            || !snapshot.flatViews.contains(where: { $0 === anchor.start.view })
-        let anchorDoc = anchor.start.docSnapshot
-
-        var updated: [OffscreenSelectedFragment] = []
-        var sawOffscreenAnchor = false
-        for var fragment in state.offscreenFragments {
-            guard fragment.doc.scope == snapshot.scope,
-                  let fKey = Self.sortKey(for: fragment.doc, refHeight: snapshot.refHeight)
-            else {
-                continue
-            }
-            let isAnchorFragment: Bool = {
-                guard let anchorDoc else { return false }
-                return fragment.doc.scrollView === anchorDoc.scrollView
-                    && fragment.doc.text == anchorDoc.text
-                    && fragment.doc.fullCopyText == anchorDoc.fullCopyText
-                    && abs(fragment.doc.docLineMinY - anchorDoc.docLineMinY) <= 28.0
-                    && abs(fragment.doc.docBoundsMinX - anchorDoc.docBoundsMinX) <= 8.0
-            }()
-            if isAnchorFragment {
-                guard isAnchorOffscreen else { continue }
-                sawOffscreenAnchor = true
-                let len = (fragment.doc.text as NSString).length
-                if focusBeforeAnchor {
-                    let endOffset = min(max(0, anchor.end.utf16Offset), len)
-                    if endOffset > 0 {
-                        fragment.range = NSRange(location: 0, length: endOffset)
-                        updated.append(fragment)
-                    }
-                } else {
-                    let startOffset = min(max(0, anchor.start.utf16Offset), len)
-                    if len - startOffset > 0 {
-                        fragment.range = NSRange(location: startOffset, length: len - startOffset)
-                        updated.append(fragment)
-                    }
-                }
-            } else if fKey >= lowKey && fKey <= highKey {
-                let isAlreadyMounted = flatNodes.contains { node in
-                    node.view.enclosingScrollView === fragment.doc.scrollView
-                        && abs(node.innerSortMinY - fragment.doc.docLineMinY) <= 4.0
-                        && abs(node.innerSortMinX - fragment.doc.docBoundsMinX) <= 4.0
-                        && node.view.text == fragment.doc.text
-                }
-                guard !isAlreadyMounted else { continue }
-                let len = (fragment.doc.text as NSString).length
-                if len > 0 {
-                    fragment.range = NSRange(location: 0, length: len)
-                    updated.append(fragment)
-                }
+        let previousRanges = state.highlightedViewRanges
+        var nextRanges: [ObjectIdentifier: (ref: WeakBox<WorkbenchSelectableTextNSView>, range: NSRange)] = [:]
+        var activeIDs = Set<ObjectIdentifier>()
+        for node in snapshot.nodes {
+            let view = node.view
+            let viewID = ObjectIdentifier(view)
+            activeIDs.insert(viewID)
+            if let range = Self.intersectSelectionRange(textLengthUTF16: view.textLengthUTF16, key: node.sortKey, low: bounds.lowPos, high: bounds.highPos) {
+                nextRanges[viewID] = (WeakBox(view), range)
+                if previousRanges[viewID]?.range != range { view.needsDisplay = true }
+            } else if previousRanges[viewID] != nil {
+                view.needsDisplay = true
             }
         }
-
-        if isAnchorOffscreen && !sawOffscreenAnchor,
-           let anchorDoc,
-           Self.sortKey(for: anchorDoc, refHeight: snapshot.refHeight) != nil
-        {
-            let len = (anchorDoc.text as NSString).length
-            let startOffset = min(max(0, anchor.start.utf16Offset), len)
-            let endOffset = min(max(0, anchor.end.utf16Offset), len)
-            let range: NSRange = focusBeforeAnchor
-                ? NSRange(location: 0, length: endOffset)
-                : NSRange(location: startOffset, length: max(0, len - startOffset))
-            if range.length > 0 {
-                updated.append(OffscreenSelectedFragment(doc: anchorDoc, range: range))
-            }
+        for (oldID, oldEntry) in previousRanges where !activeIDs.contains(oldID) {
+            oldEntry.ref.value?.needsDisplay = true
         }
-        state.offscreenFragments = updated
-    }
-
-    private func resolvedNodeSelectionRanges(
-        anchor: FlowAnchor,
-        focus: FlowCursor,
-        clickCount: Int,
-        in snapshot: FlowSnapshot
-    ) -> [NSRange?] {
-        let views = snapshot.flatViews
-        guard !views.isEmpty else { return [] }
-        let nodes = snapshot.nodes
-
-        func slotPosition(of cursor: FlowCursor) -> (slot: Int, offset: Int)? {
-            if let cursorView = cursor.view,
-               let idx = views.firstIndex(where: { $0 === cursorView })
-            {
-                let clamped = min(max(0, cursor.utf16Offset), views[idx].textLengthUTF16)
-                return (idx * 2 + 1, clamped)
-            }
-            guard let doc = cursor.docSnapshot,
-                  let cursorKey = Self.sortKey(for: doc, refHeight: snapshot.refHeight)
-            else {
-                return nil
-            }
-            if let insertIdx = nodes.firstIndex(where: { $0.sortKey > cursorKey }) {
-                return (insertIdx * 2, 0)
-            }
-            return (nodes.count * 2, 0)
-        }
-
-        guard let anchorStart = slotPosition(of: anchor.start),
-              let anchorEnd = slotPosition(of: anchor.end),
-              let rawFocusIdx = focus.view.flatMap({ view in views.firstIndex(where: { $0 === view }) })
-        else {
-            return Array(repeating: nil, count: views.count)
-        }
-        let clampedRawOffset = min(max(0, focus.utf16Offset), views[rawFocusIdx].textLengthUTF16)
-        let rawFocusSlot = rawFocusIdx * 2 + 1
-
-        let focusStart: (slot: Int, offset: Int)
-        let focusEnd: (slot: Int, offset: Int)
-        let focusView = views[rawFocusIdx]
-        if clickCount >= 3 {
-            focusStart = (rawFocusSlot, 0)
-            focusEnd = (rawFocusSlot, focusView.textLengthUTF16)
-        } else if clickCount == 2 {
-            let word = focusView.wordRange(at: clampedRawOffset)
-            focusStart = (rawFocusSlot, word.location)
-            focusEnd = (rawFocusSlot, NSMaxRange(word))
-        } else {
-            focusStart = (rawFocusSlot, clampedRawOffset)
-            focusEnd = (rawFocusSlot, clampedRawOffset)
-        }
-
-        let low = anchorStart < focusStart ? anchorStart : focusStart
-        let high = anchorEnd < focusEnd ? focusEnd : anchorEnd
-
-        return views.indices.map { idx in
-            let slot = idx * 2 + 1
-            let length = views[idx].textLengthUTF16
-            guard length > 0, slot >= low.slot, slot <= high.slot else {
-                return nil
-            }
-            if low.slot == high.slot {
-                let span = high.offset - low.offset
-                return span > 0 ? NSRange(location: low.offset, length: span) : nil
-            }
-            if slot == low.slot {
-                let span = length - low.offset
-                return span > 0 ? NSRange(location: low.offset, length: span) : nil
-            }
-            if slot == high.slot {
-                return high.offset > 0 ? NSRange(location: 0, length: high.offset) : nil
-            }
-            return NSRange(location: 0, length: length)
-        }
-    }
-
-    private func clearSelectedViews(in state: WindowState, except keptView: WorkbenchSelectableTextNSView?) {
-        for ref in state.selectedViewRefs {
-            guard let view = ref.value, view !== keptView else { continue }
-            view.clearSelection(notifyCoordinator: false)
-        }
+        state.highlightedViewRanges = nextRanges
     }
 
     private static func toVisualRect(_ windowRect: CGRect, refHeight: CGFloat) -> CGRect {
-        CGRect(
-            x: windowRect.minX,
-            y: refHeight - windowRect.maxY,
-            width: windowRect.width,
-            height: windowRect.height
-        )
+        CGRect(x: windowRect.minX, y: refHeight - windowRect.maxY, width: windowRect.width, height: windowRect.height)
     }
 
     // MARK: - Collection & Clipboard Serialization
@@ -1903,25 +1839,22 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
     private static func collectFlowViews(
         in rootView: NSView,
         forCopy: Bool
-    ) -> [WorkbenchSelectableTextNSView] {
+    ) -> (views: [WorkbenchSelectableTextNSView], lazyScrollViews: [NSScrollView]) {
         var views: [WorkbenchSelectableTextNSView] = []
+        var lazyScrollViews: [NSScrollView] = []
         func visit(_ view: NSView) {
-            guard view.window != nil, !view.isHidden, view.alphaValue > 0 else {
-                return
-            }
+            guard view.window != nil, !view.isHidden, view.alphaValue > 0 else { return }
             if let selectable = view as? WorkbenchSelectableTextNSView {
-                let eligible = forCopy ? selectable.canRetainSelection : selectable.canInteract
-                if eligible {
-                    views.append(selectable)
-                }
+                if forCopy ? selectable.canRetainSelection : selectable.canInteract { views.append(selectable) }
                 return
             }
-            for subview in view.subviews {
-                visit(subview)
+            if let sv = view as? NSScrollView, WorkbenchScrollViewBridge.bridge(for: sv)?.lazyTextItems != nil {
+                lazyScrollViews.append(sv)
             }
+            view.subviews.forEach(visit)
         }
         visit(rootView)
-        return views
+        return (views, lazyScrollViews)
     }
 
     func canCopySelection(in window: NSWindow?) -> Bool {
@@ -1929,31 +1862,15 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
     }
 
     @discardableResult
-    func copySelection(
-        in window: NSWindow?,
-        to pasteboard: NSPasteboard = .general
-    ) -> Bool {
-        guard let text = serializedSelectionText(for: window) else {
-            return false
-        }
+    func copySelection(in window: NSWindow?, to pasteboard: NSPasteboard = .general) -> Bool {
+        guard let text = serializedSelectionText(for: window) else { return false }
         pasteboard.clearContents()
         return pasteboard.setString(text, forType: .string)
     }
 
-    private static func groupedFlowRowItems<Item>(
-        from items: [Item],
-        metrics: (Item) -> FlowNodeMetrics
-    ) -> [[Item]] {
+    private static func groupedFlowRowItems<Item>(from items: [Item], metrics: (Item) -> FlowNodeMetrics) -> [[Item]] {
         let sorted = items.map { ($0, metrics($0)) }.sorted { $0.1.sortKey < $1.1.sortKey }
-        var groups: [(
-            containerID: ObjectIdentifier?,
-            firstBandMinY: CGFloat,
-            firstBandMaxY: CGFloat,
-            minX: CGFloat,
-            maxX: CGFloat,
-            allVisible: Bool,
-            items: [(Item, FlowNodeMetrics)]
-        )] = []
+        var groups: [(containerID: ObjectIdentifier?, firstBandMinY: CGFloat, firstBandMaxY: CGFloat, minX: CGFloat, maxX: CGFloat, allVisible: Bool, items: [(Item, FlowNodeMetrics)])] = []
         for (item, m) in sorted {
             if let lastIdx = groups.indices.last,
                groups[lastIdx].containerID == m.containerID,
@@ -1979,72 +1896,20 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
     }
 
     private func serializedSelectionText(for window: NSWindow?) -> String? {
-        guard let window, let state = existingState(for: window) else { return nil }
-        pruneOffscreenFragments(in: state)
-        let matchingViews = liveSelectedViews(in: state).filter(\.canRetainSelection)
-        guard !matchingViews.isEmpty || !state.offscreenFragments.isEmpty else {
-            return nil
-        }
+        guard let window, let state = windowStates[ObjectIdentifier(window)], let selection = state.selection,
+              let snapshot = buildFlowSnapshot(in: window, preferredScope: selection.scope, forCopy: true, allowEmptyMounted: true),
+              snapshot.scope == selection.scope
+        else { return nil }
 
-        let preferredScope = state.activeScope
-            ?? matchingViews.first?.flowScope
-            ?? state.offscreenFragments.first?.doc.scope
-        let refHeight = max(1, window.frame.height)
-        var pieces: [(metrics: FlowNodeMetrics, text: String)] = []
+        let nodeMap = Dictionary(uniqueKeysWithValues: snapshot.nodes.map { (ObjectIdentifier($0.view), $0) })
+        guard let lowPos = flowPosition(for: selection.low, in: window, state: state, snapshotNodes: nodeMap, refHeight: snapshot.refHeight),
+              let highPos = flowPosition(for: selection.high, in: window, state: state, snapshotNodes: nodeMap, refHeight: snapshot.refHeight)
+        else { return nil }
 
-        if let snapshot = buildFlowSnapshot(
-            in: window,
-            preferredScope: preferredScope,
-            forCopy: true,
-            allowEmptyMounted: true
-        ) {
-            for node in snapshot.nodes {
-                guard node.view.canRetainSelection,
-                      let text = node.view.selectedText,
-                      !text.isEmpty
-                else {
-                    continue
-                }
-                pieces.append((node.metrics, text))
-            }
-        }
-
-        for fragment in state.offscreenFragments {
-            if let preferredScope, fragment.doc.scope != preferredScope {
-                continue
-            }
-            guard let scrollView = fragment.doc.scrollView,
-                  let sortKey = Self.sortKey(for: fragment.doc, refHeight: refHeight),
-                  let text = fragment.selectedText,
-                  !text.isEmpty
-            else {
-                continue
-            }
-            pieces.append((
-                FlowNodeMetrics(
-                    containerID: ObjectIdentifier(scrollView),
-                    sortKey: sortKey,
-                    innerMaxY: fragment.doc.docLineMaxY,
-                    innerMaxX: fragment.doc.docBoundsMaxX,
-                    isVisible: false
-                ),
-                text
-            ))
-        }
-
-        if !pieces.isEmpty {
-            let lines = Self.groupedFlowRowItems(from: pieces, metrics: \.metrics)
-                .map { $0.map(\.text).joined(separator: "\t") }
-            if !lines.isEmpty {
-                return lines.joined(separator: "\n")
-            }
-        }
-
-        let fallbackPieces = matchingViews.compactMap(\.selectedText).filter { !$0.isEmpty }
-        guard !fallbackPieces.isEmpty else {
-            return nil
-        }
-        return fallbackPieces.joined(separator: "\n")
+        let pieces = Self.selectedPieces(in: snapshot, low: lowPos, high: highPos, forCopy: true)
+        guard !pieces.isEmpty else { return nil }
+        let lines = Self.groupedFlowRowItems(from: pieces, metrics: \.metrics).map { $0.map(\.text).joined(separator: "\t") }
+        return lines.isEmpty ? nil : lines.joined(separator: "\n")
     }
 
     @objc private func handleAppDidResignActive(_ notification: Notification) {
