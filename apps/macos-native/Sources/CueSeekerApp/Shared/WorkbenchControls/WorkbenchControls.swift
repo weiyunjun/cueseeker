@@ -111,7 +111,6 @@ struct WorkbenchSearchField: View {
                 fontSize: WorkbenchControlMetrics.redesignFontSizeControl,
                 autofocus: autofocus,
                 selectsAllOnAutofocus: false,
-                focus: nil,
                 accessibilityLabel: placeholder,
                 onFocusChange: { isNativeFocused = $0 },
                 onBindTextField: { field in

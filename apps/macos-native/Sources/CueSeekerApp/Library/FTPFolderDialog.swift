@@ -60,10 +60,6 @@ struct FTPFolderDialog: View {
     var onOpenFolder: ((WebDAVBrowserItem) -> Void)? = nil
     var onSelectBreadcrumb: ((FTPFolderDialogSession.BreadcrumbNode) -> Void)? = nil
 
-    @FocusState private var isAddressFocused: Bool
-    @FocusState private var isPortFocused: Bool
-    @FocusState private var isUsernameFocused: Bool
-    @FocusState private var isPasswordFocused: Bool
     @State private var languageRevision = 0
 
     var body: some View {
@@ -81,7 +77,6 @@ struct FTPFolderDialog: View {
                 label: L("ftp.field.address"),
                 placeholder: "",
                 text: $session.address,
-                focus: $isAddressFocused,
                 normalizeDraft: FTPAddress.decodedDisplayAddress,
                 dialogInputKind: .remoteAddress
             )
@@ -92,7 +87,6 @@ struct FTPFolderDialog: View {
                 label: L("ftp.field.port"),
                 placeholder: "",
                 text: $session.port,
-                focus: $isPortFocused,
                 dialogInputKind: .remotePort
             )
             .disabled(session.isSubmitting)
@@ -102,7 +96,6 @@ struct FTPFolderDialog: View {
                 label: L("ftp.field.username"),
                 placeholder: "",
                 text: $session.username,
-                focus: $isUsernameFocused,
                 dialogInputKind: .remoteUsername
             )
             .disabled(session.isSubmitting)
@@ -114,7 +107,6 @@ struct FTPFolderDialog: View {
                 text: $session.password,
                 validationMessage: session.validationMessage,
                 reservesValidationLine: true,
-                focus: $isPasswordFocused,
                 dialogInputKind: .remotePassword
             )
             .disabled(session.isSubmitting)

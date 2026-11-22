@@ -99,14 +99,12 @@ struct SettingsShortcutsCategory: View {
 
                 // Starts under the field; a message longer than the field runs
                 // back toward the name instead of past the card.
-                if let message {
-                    WorkbenchValidationMessage(text: message)
-                        .fixedSize()
-                        .frame(
-                            minWidth: SettingsShortcutsMetrics.fieldWidth,
-                            alignment: .leading
-                        )
-                }
+                WorkbenchValidationMessage(
+                    text: message,
+                    reservesLine: false,
+                    expandsToMaxWidth: false,
+                    minWidth: SettingsShortcutsMetrics.fieldWidth
+                )
             }
             // The name stays level with the field while a message shows.
             .alignmentGuide(VerticalAlignment.center) { _ in

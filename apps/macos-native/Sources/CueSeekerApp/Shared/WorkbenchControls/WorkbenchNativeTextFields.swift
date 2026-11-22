@@ -60,16 +60,12 @@ protocol WorkbenchManagedSingleLineTextField: NSTextField, WorkbenchAccessibilit
     var isApplyingProgrammaticText: Bool { get set }
     var isApplyingClearAction: Bool { get }
     var interfaceLayer: InterfaceLayer { get set }
-    var wantsFocusFromSwiftUI: Bool { get set }
-    var isFocusSyncScheduled: Bool { get set }
-    var needsPendingFocusSync: Bool { get }
     func willInteractFromUserInput()
     func didUpdateAlignmentForCurrentText()
     func resolveAndUpdateAlignment(for text: String) -> NSTextAlignment
     func normalizeFullString(_ raw: String) -> String
     func markIntentionalFocus()
     func didEndEditingCleanup()
-    func performPendingFocusIfNeeded(in window: NSWindow)
 }
 
 extension WorkbenchManagedSingleLineTextField {
@@ -86,46 +82,8 @@ extension WorkbenchManagedSingleLineTextField {
 
     var isApplyingClearAction: Bool { false }
 
-    var needsPendingFocusSync: Bool {
-        wantsFocusFromSwiftUI && !isCurrentlyFocused
-    }
-
     func normalizeFullString(_ raw: String) -> String {
         SearchInputNormalizer.singleLine(raw)
-    }
-
-    func scheduleFocusSyncIfNeeded() {
-        guard needsPendingFocusSync, !isFocusSyncScheduled else {
-            return
-        }
-        isFocusSyncScheduled = true
-        RunLoop.main.perform(inModes: [.common]) { [weak self] in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                self.isFocusSyncScheduled = false
-                guard let window = self.window,
-                      window.isKeyWindow,
-                      (window as? CueSeekerWindow)?.preservesVisualFocus(for: self) != true,
-                      self.bounds.width > 0,
-                      self.isEnabled,
-                      self.isEditable,
-                      !self.isHiddenOrHasHiddenAncestor
-                else {
-                    return
-                }
-                self.performPendingFocusIfNeeded(in: window)
-            }
-        }
-    }
-
-    func performPendingFocusIfNeeded(in window: NSWindow) {
-        guard wantsFocusFromSwiftUI, !isCurrentlyFocused else {
-            return
-        }
-        if !window.makeFirstResponder(self) {
-            wantsFocusFromSwiftUI = false
-            onFocusChange?(false)
-        }
     }
 
     func configureSingleLineFieldDefaults(cell: some WorkbenchSingleLineEditableCell) {
@@ -584,8 +542,6 @@ final class WorkbenchSingleLineFieldCoordinator: NSObject, NSTextFieldDelegate {
     struct Handlers {
         var getText: () -> String
         var setText: (String) -> Void
-        var getFocus: () -> Bool?
-        var setFocus: (Bool) -> Void
         var onFocusChange: ((Bool) -> Void)?
         var onEditingEnded: (() -> Void)?
         var onSubmit: (() -> Void)?
@@ -596,7 +552,6 @@ final class WorkbenchSingleLineFieldCoordinator: NSObject, NSTextFieldDelegate {
 
     var handlers: Handlers
     weak var textField: (any WorkbenchManagedSingleLineTextField)?
-    var lastObservedSwiftUIFocus = false
 
     init(handlers: Handlers) {
         self.handlers = handlers
@@ -699,26 +654,7 @@ final class WorkbenchSingleLineFieldCoordinator: NSObject, NSTextFieldDelegate {
     }
 
     func setFocus(_ focused: Bool) {
-        textField?.wantsFocusFromSwiftUI = focused
-        lastObservedSwiftUIFocus = focused
         handlers.onFocusChange?(focused)
-        if let currentFocus = handlers.getFocus(), currentFocus != focused {
-            handlers.setFocus(focused)
-        }
-    }
-
-    func syncSwiftUIFocus(_ field: any WorkbenchManagedSingleLineTextField) {
-        if let swiftUIFocus = handlers.getFocus() {
-            if swiftUIFocus != lastObservedSwiftUIFocus {
-                lastObservedSwiftUIFocus = swiftUIFocus
-                field.wantsFocusFromSwiftUI = swiftUIFocus
-            } else if !swiftUIFocus {
-                field.wantsFocusFromSwiftUI = false
-            }
-        } else {
-            field.wantsFocusFromSwiftUI = false
-        }
-        field.scheduleFocusSyncIfNeeded()
     }
 }
 
@@ -750,13 +686,12 @@ final class WorkbenchNativeSingleLineTextField: NSTextField, WorkbenchManagedSin
     var selectsAllOnAutofocus = true
     var allowsMenuModalInteraction = false
     var interfaceLayer: InterfaceLayer = .workbenchPage
-    var wantsFocusFromSwiftUI = false
     var isApplyingProgrammaticText = false
     private(set) var isApplyingClearAction = false
 
     private var autofocusState: AutofocusState = .inactive
     private var didAcceptIntentionalFocus = false
-    var isFocusSyncScheduled = false
+    private var isFocusSyncScheduled = false
     private var needsScrollSelectionVisibleOnLayout = false
     private var configuredAlignment: NSTextAlignment = .left
     private var isUpdatingEffectiveAlignment = false
@@ -889,6 +824,9 @@ final class WorkbenchNativeSingleLineTextField: NSTextField, WorkbenchManagedSin
             accessibilityLabel: input.accessibilityLabel,
             isEnabled: isEnabled
         )
+        if autofocusState == .pending, bounds.width > 0, window != nil {
+            scheduleFocusSyncIfNeeded()
+        }
     }
 
     func selectAllInCurrentEditor() {
@@ -981,32 +919,44 @@ final class WorkbenchNativeSingleLineTextField: NSTextField, WorkbenchManagedSin
         needsDisplay = true
     }
 
-    var needsPendingFocusSync: Bool {
-        autofocusState == .pending || (wantsFocusFromSwiftUI && !isCurrentlyFocused)
-    }
-
-    func performPendingFocusIfNeeded(in window: NSWindow) {
-        if autofocusState == .pending {
-            let customCell = cell as? WorkbenchSingleLineTextFieldCell
-            customCell?.selectsAllOnEditSessionStart = selectsAllOnAutofocus
-            let focused = isCurrentlyFocused || window.makeFirstResponder(self)
-            customCell?.selectsAllOnEditSessionStart = false
-            guard focused, isCurrentlyFocused else {
-                return
-            }
-            autofocusState = .appliedUninteracted
-            didAcceptIntentionalFocus = true
-            applyInitialFocusSelectionInCurrentEditor()
+    private func scheduleFocusSyncIfNeeded() {
+        guard autofocusState == .pending, !isFocusSyncScheduled else {
             return
         }
-        if wantsFocusFromSwiftUI, !isCurrentlyFocused {
-            if window.makeFirstResponder(self) {
-                didAcceptIntentionalFocus = true
-            } else {
-                wantsFocusFromSwiftUI = false
-                onFocusChange?(false)
+        isFocusSyncScheduled = true
+        RunLoop.main.perform(inModes: [.common]) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.isFocusSyncScheduled = false
+                guard let window = self.window,
+                      window.isKeyWindow,
+                      (window as? CueSeekerWindow)?.preservesVisualFocus(for: self) != true,
+                      self.bounds.width > 0,
+                      self.isEnabled,
+                      self.isEditable,
+                      !self.isHiddenOrHasHiddenAncestor
+                else {
+                    return
+                }
+                self.performPendingFocusIfNeeded(in: window)
             }
         }
+    }
+
+    private func performPendingFocusIfNeeded(in window: NSWindow) {
+        guard autofocusState == .pending else {
+            return
+        }
+        let customCell = cell as? WorkbenchSingleLineTextFieldCell
+        customCell?.selectsAllOnEditSessionStart = selectsAllOnAutofocus
+        let focused = isCurrentlyFocused || window.makeFirstResponder(self)
+        customCell?.selectsAllOnEditSessionStart = false
+        guard focused, isCurrentlyFocused else {
+            return
+        }
+        autofocusState = .appliedUninteracted
+        didAcceptIntentionalFocus = true
+        applyInitialFocusSelectionInCurrentEditor()
     }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
@@ -1046,7 +996,7 @@ final class WorkbenchNativeSingleLineTextField: NSTextField, WorkbenchManagedSin
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if autofocusState == .pending || (wantsFocusFromSwiftUI && !isCurrentlyFocused) {
+        if autofocusState == .pending {
             ensureFieldEditorUsesTextKit1()
             scheduleFocusSyncIfNeeded()
         }
@@ -1407,7 +1357,6 @@ struct WorkbenchSecureSingleLineInput: NSViewRepresentable {
     @Binding var text: String
     let placeholder: String
     var isDialogField: Bool = false
-    let focus: FocusState<Bool>.Binding
     let accessibilityLabel: String
     let onFocusChange: (Bool) -> Void
     var onBindSecureField: ((WorkbenchNativeSecureTextField) -> Void)? = nil
@@ -1427,8 +1376,6 @@ struct WorkbenchSecureSingleLineInput: NSViewRepresentable {
         WorkbenchSingleLineFieldCoordinator.Handlers(
             getText: { binding.text },
             setText: { binding.text = $0 },
-            getFocus: { binding.focus.wrappedValue },
-            setFocus: { binding.focus.wrappedValue = $0 },
             onFocusChange: binding.onFocusChange,
             onEditingEnded: nil,
             onSubmit: binding.onSubmit,
@@ -1445,7 +1392,6 @@ struct WorkbenchSecureSingleLineInput: NSViewRepresentable {
     func makeNSView(context: Context) -> WorkbenchNativeSecureTextField {
         let field = WorkbenchNativeSecureTextField()
         context.coordinator.textField = field
-        context.coordinator.lastObservedSwiftUIFocus = focus.wrappedValue
         field.wantsLayer = true
         field.delegate = context.coordinator
         field.onFocusChange = { [weak coordinator = context.coordinator] focused in
@@ -1458,7 +1404,6 @@ struct WorkbenchSecureSingleLineInput: NSViewRepresentable {
             isEnabled: isEnabled
         )
         field.stringValue = SearchInputNormalizer.singleLine(text)
-        field.wantsFocusFromSwiftUI = focus.wrappedValue
         onBindSecureField?(field)
         return field
     }
@@ -1475,7 +1420,6 @@ struct WorkbenchSecureSingleLineInput: NSViewRepresentable {
         if (nsView.currentEditor() as? NSTextView)?.hasMarkedText() != true {
             nsView.syncExternalText(SearchInputNormalizer.singleLine(text))
         }
-        context.coordinator.syncSwiftUIFocus(nsView)
     }
 
     func sizeThatFits(
@@ -1498,8 +1442,6 @@ final class WorkbenchNativeSecureTextField: NSSecureTextField, WorkbenchManagedS
     var onFocusChange: ((Bool) -> Void)?
     var isApplyingProgrammaticText = false
     var interfaceLayer: InterfaceLayer = .workbenchPage
-    var wantsFocusFromSwiftUI = false
-    var isFocusSyncScheduled = false
 
     override var intrinsicContentSize: NSSize {
         defaultIntrinsicContentSize()
@@ -1537,17 +1479,6 @@ final class WorkbenchNativeSecureTextField: NSSecureTextField, WorkbenchManagedS
     override func layout() {
         super.layout()
         applyTextStyleToCurrentEditor()
-        if bounds.width > 0 {
-            scheduleFocusSyncIfNeeded()
-        }
-    }
-
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        if wantsFocusFromSwiftUI && !isCurrentlyFocused {
-            ensureFieldEditorUsesTextKit1()
-            scheduleFocusSyncIfNeeded()
-        }
     }
 
     override func mouseDown(with event: NSEvent) {

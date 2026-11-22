@@ -5,7 +5,6 @@ struct WorkbenchTextAreaInput: NSViewRepresentable {
     @Binding var text: String
     let placeholder: String
     var isDialogField: Bool = false
-    let focus: FocusState<Bool>.Binding
     let onFocusChange: (Bool) -> Void
     var onBindContainerView: ((WorkbenchTextAreaContainerView) -> Void)? = nil
 
@@ -54,10 +53,6 @@ struct WorkbenchTextAreaInput: NSViewRepresentable {
         if nsView.shouldApplyExternalText(text) {
             context.coordinator.applyExternalText(text, to: nsView)
         }
-
-        if focus.wrappedValue {
-            nsView.focusTextViewIfPossible()
-        }
     }
 
     @MainActor
@@ -101,8 +96,6 @@ struct WorkbenchTextAreaInput: NSViewRepresentable {
 
         func setFocus(_ isFocused: Bool) {
             parent.onFocusChange(isFocused)
-            guard parent.focus.wrappedValue != isFocused else { return }
-            parent.focus.wrappedValue = isFocused
         }
 
         func applyExternalText(
@@ -210,7 +203,6 @@ final class WorkbenchTextAreaContainerView: NSView {
 
     func focusTextViewIfPossible() {
         guard let window,
-              window.isKeyWindow,
               window.firstResponder !== textView
         else {
             return

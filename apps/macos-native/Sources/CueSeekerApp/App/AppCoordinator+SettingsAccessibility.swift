@@ -290,7 +290,10 @@ extension AppCoordinator {
             return true
 
         case .subtitleRestoreDefaults:
-            workbenchAccessibility.unfocusAllTextInputs(in: .settings)
+            workbenchAccessibility.unfocusAllTextInputs(
+                in: .settings,
+                inWindow: settingsInterfaceLayers.window
+            )
             settings.restoreDefaultSubtitleStyle()
             return true
 

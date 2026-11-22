@@ -133,7 +133,6 @@ struct LibraryRenameDialog: View {
     let onConfirm: () -> Void
     let onClose: () -> Void
 
-    @FocusState private var isNameFocused: Bool
     @Environment(\.workbenchDialogID) private var dialogID
     @State private var languageRevision = 0
 
@@ -169,7 +168,6 @@ struct LibraryRenameDialog: View {
                         validationMessage: session.validationMessage,
                         reservesValidationLine: true,
                         autofocus: true,
-                        focus: $isNameFocused,
                         dialogInputKind: .renameNewName
                     )
                     .accessibilityIdentifier("rename-new-name")

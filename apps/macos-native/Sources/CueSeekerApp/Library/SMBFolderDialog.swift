@@ -65,10 +65,6 @@ struct SMBFolderDialog: View {
     var onOpenFolder: ((WebDAVBrowserItem) -> Void)? = nil
     var onSelectBreadcrumb: ((SMBFolderDialogSession.BreadcrumbNode) -> Void)? = nil
 
-    @FocusState private var isAddressFocused: Bool
-    @FocusState private var isPortFocused: Bool
-    @FocusState private var isUsernameFocused: Bool
-    @FocusState private var isPasswordFocused: Bool
     @State private var languageRevision = 0
 
     var body: some View {
@@ -86,7 +82,6 @@ struct SMBFolderDialog: View {
                 label: L("smb.field.address"),
                 placeholder: "",
                 text: $session.address,
-                focus: $isAddressFocused,
                 normalizeDraft: SMBAddress.decodedDisplayAddress,
                 dialogInputKind: .remoteAddress
             )
@@ -97,7 +92,6 @@ struct SMBFolderDialog: View {
                 label: L("smb.field.port"),
                 placeholder: "",
                 text: $session.port,
-                focus: $isPortFocused,
                 dialogInputKind: .remotePort
             )
             .disabled(session.isSubmitting)
@@ -107,7 +101,6 @@ struct SMBFolderDialog: View {
                 label: L("smb.field.username"),
                 placeholder: "",
                 text: $session.username,
-                focus: $isUsernameFocused,
                 dialogInputKind: .remoteUsername
             )
             .disabled(session.isSubmitting)
@@ -119,7 +112,6 @@ struct SMBFolderDialog: View {
                 text: $session.password,
                 validationMessage: session.validationMessage,
                 reservesValidationLine: true,
-                focus: $isPasswordFocused,
                 dialogInputKind: .remotePassword
             )
             .disabled(session.isSubmitting)

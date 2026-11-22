@@ -58,7 +58,6 @@ struct NFSFolderDialog: View {
     var onOpenFolder: ((WebDAVBrowserItem) -> Void)? = nil
     var onSelectBreadcrumb: ((NFSFolderDialogSession.BreadcrumbNode) -> Void)? = nil
 
-    @FocusState private var isAddressFocused: Bool
     @State private var languageRevision = 0
 
     var body: some View {
@@ -79,7 +78,6 @@ struct NFSFolderDialog: View {
                 validationMessage: session.validationMessage,
                 reservesValidationLine: true,
                 showsErrorBorder: false,
-                focus: $isAddressFocused,
                 normalizeDraft: NFSAddress.decodedDisplayAddress,
                 dialogInputKind: .remoteAddress
             )

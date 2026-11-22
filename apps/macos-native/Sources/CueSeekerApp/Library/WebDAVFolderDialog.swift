@@ -59,9 +59,6 @@ struct WebDAVFolderDialog: View {
     var onOpenFolder: ((WebDAVBrowserItem) -> Void)? = nil
     var onSelectBreadcrumb: ((WebDAVFolderDialogSession.BreadcrumbNode) -> Void)? = nil
 
-    @FocusState private var isAddressFocused: Bool
-    @FocusState private var isUsernameFocused: Bool
-    @FocusState private var isPasswordFocused: Bool
     @State private var languageRevision = 0
 
     var body: some View {
@@ -79,7 +76,6 @@ struct WebDAVFolderDialog: View {
                 label: L("webdav.field.address"),
                 placeholder: "",
                 text: $session.address,
-                focus: $isAddressFocused,
                 normalizeDraft: WebDAVAddress.decodedDisplayAddress,
                 dialogInputKind: .remoteAddress
             )
@@ -90,7 +86,6 @@ struct WebDAVFolderDialog: View {
                 label: L("webdav.field.username"),
                 placeholder: "",
                 text: $session.username,
-                focus: $isUsernameFocused,
                 dialogInputKind: .remoteUsername
             )
             .disabled(session.isSubmitting)
@@ -102,7 +97,6 @@ struct WebDAVFolderDialog: View {
                 text: $session.password,
                 validationMessage: session.validationMessage,
                 reservesValidationLine: true,
-                focus: $isPasswordFocused,
                 dialogInputKind: .remotePassword
             )
             .disabled(session.isSubmitting)

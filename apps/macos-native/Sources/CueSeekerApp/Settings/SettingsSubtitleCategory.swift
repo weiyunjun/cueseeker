@@ -49,6 +49,7 @@ struct SettingsSubtitleCategory: View {
     @EnvironmentObject private var localization: AppLocalizationStore
     @EnvironmentObject private var settingsStore: SettingsStore
     @Environment(\.workbenchAccessibility) private var workbenchAccessibility
+    @Environment(\.interfaceLayers) private var interfaceLayers
 
     @State private var activePopover: SubtitlePopoverItem?
     @State private var fontTriggerAnchor = MenuAnchorHandle()
@@ -241,6 +242,10 @@ struct SettingsSubtitleCategory: View {
                         isFocused: accessibility?.isSettingsFocused(.subtitleRestoreDefaults) == true
                     ) {
                         closeAllPopovers()
+                        workbenchAccessibility?.unfocusAllTextInputs(
+                            in: .settings,
+                            inWindow: interfaceLayers?.window
+                        )
                         settingsStore.restoreDefaultSubtitleStyle()
                     }
                     .disabled(style == SRTSubtitleStyle())
@@ -422,7 +427,10 @@ struct SettingsSubtitleCategory: View {
     private func openColorPopover(for id: ColorFieldID) {
         _ = workbenchAccessibility?.clearSettingsFocus(keepTextInputFocus: false)
         if case .color(let oldID) = activePopover, oldID != id {
-            workbenchAccessibility?.unfocusAllTextInputs(in: .settings)
+            workbenchAccessibility?.unfocusAllTextInputs(
+                in: .settings,
+                inWindow: interfaceLayers?.window
+            )
             workbenchAccessibility?.onSelectSettingsSubtitleColorPreset = nil
         }
         activePopover = .color(id)
@@ -432,7 +440,10 @@ struct SettingsSubtitleCategory: View {
     }
 
     private func cleanupColorPopoverState() {
-        workbenchAccessibility?.unfocusAllTextInputs(in: .settings)
+        workbenchAccessibility?.unfocusAllTextInputs(
+            in: .settings,
+            inWindow: interfaceLayers?.window
+        )
         workbenchAccessibility?.onSelectSettingsSubtitleColorPreset = nil
         if workbenchAccessibility?.focusedSettingsTarget?.colorWellID != nil {
             _ = workbenchAccessibility?.clearSettingsFocus(keepTextInputFocus: false)
@@ -499,40 +510,42 @@ struct SettingsSubtitleCategory: View {
         unit: String? = nil,
         fieldID: SettingsNumberFieldID
     ) -> some View {
-        SettingsSubtitleNumberField(
+        WorkbenchNumberField(
             value: Binding(
-                get: { settingsStore.srtSubtitleStyle[keyPath: keyPath] },
-                set: { settingsStore.srtSubtitleStyle[keyPath: keyPath] = $0 }
+                get: { Int(settingsStore.srtSubtitleStyle[keyPath: keyPath].rounded()) },
+                set: { settingsStore.srtSubtitleStyle[keyPath: keyPath] = Double($0) }
             ),
-            minimum: minimum,
-            maximum: maximum,
+            minimum: Int(minimum.rounded()),
+            maximum: Int(maximum.rounded()),
             unit: unit,
             settingsInputKind: .numberField(fieldID)
         )
+        .frame(width: WorkbenchControlMetrics.redesignSettingsNumberFieldWidth)
     }
 
     private func opacityField(
         _ colorKeyPath: WritableKeyPath<SRTSubtitleStyle, SRTSubtitleStyle.Color>,
         fieldID: SettingsNumberFieldID
     ) -> some View {
-        SettingsSubtitleNumberField(
+        WorkbenchNumberField(
             value: Binding(
                 get: {
-                    (settingsStore.srtSubtitleStyle[keyPath: colorKeyPath].alpha * 100).rounded()
+                    Int((settingsStore.srtSubtitleStyle[keyPath: colorKeyPath].alpha * 100).rounded())
                 },
                 set: { percentage in
                     let clamped = min(
-                        max(percentage, SettingsSubtitleBounds.opacityMinimum),
+                        max(Double(percentage), SettingsSubtitleBounds.opacityMinimum),
                         SettingsSubtitleBounds.opacityMaximum
                     )
                     settingsStore.srtSubtitleStyle[keyPath: colorKeyPath].alpha = clamped / 100.0
                 }
             ),
-            minimum: SettingsSubtitleBounds.opacityMinimum,
-            maximum: SettingsSubtitleBounds.opacityMaximum,
+            minimum: Int(SettingsSubtitleBounds.opacityMinimum.rounded()),
+            maximum: Int(SettingsSubtitleBounds.opacityMaximum.rounded()),
             unit: "%",
             settingsInputKind: .numberField(fieldID)
         )
+        .frame(width: WorkbenchControlMetrics.redesignSettingsNumberFieldWidth)
     }
 
     private func colorTrigger(
@@ -1221,7 +1234,6 @@ struct SettingsSubtitleColorField: View {
 
     @State private var draft = ""
     @State private var lastCommittedHex = "FFFFFF"
-    @FocusState private var isFocused: Bool
     @State private var isNativeFocused = false
     @State private var fieldRef = WorkbenchSingleLineFieldReference()
     @Environment(\.workbenchAccessibility) private var workbenchAccessibility
@@ -1261,7 +1273,6 @@ struct SettingsSubtitleColorField: View {
                         alignment: .left,
                         usesMonospacedDigits: true,
                         allowsMenuModalInteraction: true,
-                        focus: $isFocused,
                         accessibilityLabel: accessibilityLabel,
                         normalizeDraft: Self.normalizeDraft,
                         resolveTextEdit: Self.resolveHexEdit,
@@ -1274,8 +1285,7 @@ struct SettingsSubtitleColorField: View {
                             workbenchAccessibility?.bindTextInput(
                                 accessibilityKey,
                                 host: field,
-                                isEnabled: true,
-                                focus: $isFocused
+                                isEnabled: true
                             ) { focused in
                                 isNativeFocused = focused
                             }
@@ -1316,14 +1326,6 @@ struct SettingsSubtitleColorField: View {
                 ownerToken: fieldRef.field.map(ObjectIdentifier.init)
             )
         }
-        .onChange(of: draft) { newDraft in
-            applyDraft(newDraft)
-        }
-        .onChange(of: isFocused) { focused in
-            if !focused {
-                commitDraft()
-            }
-        }
         .onChange(of: color) { newColor in
             // If updated externally (e.g. preset swatch click or Restore Defaults)
             // and current committed hex does not match newColor's RGB, sync draft.
@@ -1331,7 +1333,7 @@ struct SettingsSubtitleColorField: View {
                 let updatedHex = Self.hexString(for: newColor)
                 lastCommittedHex = updatedHex
                 draft = updatedHex
-            } else if !isFocused && !isNativeFocused && draft != lastCommittedHex {
+            } else if !isNativeFocused && draft != lastCommittedHex {
                 draft = lastCommittedHex
             }
         }
@@ -1354,7 +1356,6 @@ struct SettingsSubtitleColorField: View {
         } else if let rgb = Self.parseRGB(fromHex: normalized) {
             updateColorRGB(rgb)
         }
-        isFocused = false
         isNativeFocused = false
         workbenchAccessibility?.syncTextInputActive(
             AccessibilityTextInputKey.settings(.subtitleColorField(fieldID)),
@@ -1662,124 +1663,6 @@ struct SettingsSubtitleColorPresetsPopover: View {
         } else {
             onSelectPreset(hex)
         }
-    }
-}
-
-/// A number typed as integer text. A value in range applies as it is typed,
-/// values above `maximum` clamp immediately, and leaving the field brings a
-/// value below `minimum` to `minimum` or restores an empty draft. Pressing
-/// Return performs no action.
-struct SettingsSubtitleNumberField: View {
-    @Binding var value: Double
-    let minimum: Double
-    var maximum: Double = SettingsSubtitleBounds.marginMaximum
-    var unit: String? = nil
-    var settingsInputKind: SettingsTextInputKind? = nil
-
-    @State private var draft = ""
-    @FocusState private var isFocused: Bool
-
-    var body: some View {
-        WorkbenchNumberField(
-            placeholder: "",
-            text: Binding(
-                get: { draft },
-                set: { newValue in
-                    draft = newValue
-                    applyDraft(newValue)
-                }
-            ),
-            unit: unit,
-            focus: $isFocused,
-            normalizeDraft: { raw in
-                Self.normalizeDraft(raw, maximum: maximum)
-            },
-            onEditingEnded: commitDraft,
-            onSubmit: nil,
-            settingsInputKind: settingsInputKind
-        )
-        .frame(width: WorkbenchControlMetrics.redesignSettingsNumberFieldWidth)
-        .onAppear {
-            draft = Self.text(for: value)
-        }
-        .onDisappear {
-            commitDraft()
-        }
-        .onChange(of: draft) { draft in
-            applyDraft(draft)
-        }
-        .onChange(of: isFocused) { isFocused in
-            if !isFocused {
-                commitDraft()
-            }
-        }
-        .onChange(of: value) { value in
-            if !isFocused,
-               Self.parseDouble(draft) != value {
-                draft = Self.text(for: value)
-            }
-        }
-    }
-
-    static func filterDraft(_ draft: String) -> String {
-        WorkbenchNumberField.filterIntegerDraft(draft)
-    }
-
-    static func normalizeDraft(_ draft: String, maximum: Double) -> String {
-        WorkbenchNumberField.normalizeIntegerDraft(
-            draft,
-            maximum: Int(maximum.rounded())
-        )
-    }
-
-    private static func parseDouble(_ draft: String) -> Double? {
-        guard !draft.isEmpty else { return nil }
-        return Int(draft).map(Double.init) ?? Double(draft)
-    }
-
-    private func applyDraft(_ rawDraft: String) {
-        let normalized = Self.normalizeDraft(rawDraft, maximum: maximum)
-        guard normalized == rawDraft else {
-            self.draft = normalized
-            return
-        }
-        guard let parsed = Self.parseDouble(normalized),
-              parsed >= minimum,
-              parsed <= maximum
-        else {
-            return
-        }
-        value = parsed
-    }
-
-    private func commitDraft() {
-        let normalized = Self.normalizeDraft(draft, maximum: maximum)
-        guard let parsed = Self.parseDouble(normalized) else {
-            draft = Self.text(for: value)
-            return
-        }
-        if parsed < minimum {
-            value = minimum
-            draft = Self.text(for: minimum)
-        } else if parsed > maximum {
-            value = maximum
-            draft = Self.text(for: maximum)
-        } else {
-            value = parsed
-            let stripped = String(normalized.drop(while: { $0 == "0" }))
-            draft = stripped.isEmpty ? "0" : stripped
-        }
-    }
-
-    private static func text(for value: Double) -> String {
-        if value == value.rounded() && abs(value) < 1e15 {
-            return String(Int(value))
-        }
-        if value == value.rounded(),
-           let decimal = Decimal(string: String(format: "%.0f", value)) {
-            return NSDecimalNumber(decimal: decimal).stringValue
-        }
-        return String(value)
     }
 }
 

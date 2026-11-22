@@ -214,10 +214,6 @@ struct AnkiExportDialog: View {
     let onExport: () -> Void
     let onClose: () -> Void
 
-    @FocusState private var isFileNameFocused: Bool
-    @FocusState private var isLocationFocused: Bool
-    @State private var isLocationFieldFocused = false
-    @State private var locationFieldRef = WorkbenchSingleLineFieldReference()
     @Environment(\.workbenchDialogAvailableSize) private var availableSize
     @Environment(\.workbenchDialogID) private var dialogID
     @Environment(\.workbenchAccessibility) private var workbenchAccessibility
@@ -275,11 +271,38 @@ struct AnkiExportDialog: View {
                                 text: $session.fileName,
                                 validationMessage: session.validationMessage,
                                 reservesValidationLine: true,
-                                focus: $isFileNameFocused,
                                 dialogInputKind: .ankiFileName
                             )
 
-                            locationRow(accessibility: accessibility)
+                            WorkbenchDialogFormTextField(
+                                label: L("anki_export.location"),
+                                placeholder: "",
+                                text: $session.locationPath,
+                                validationMessage: session.locationValidationMessage,
+                                reservesValidationLine: true,
+                                dialogInputKind: .ankiLocation
+                            ) {
+                                let isChooseFolderFocused = accessibility?.isDialogFocused(
+                                    .ankiChooseFolderButton,
+                                    dialogID: dialogID
+                                ) == true
+                                WorkbenchIconButton(
+                                    icon: .folder,
+                                    isFocused: isChooseFolderFocused,
+                                    action: {
+                                        activeMenu = nil
+                                        onChooseFolder()
+                                    }
+                                )
+                                .background(WorkbenchAccessibilityScrollRevealProbe(isActive: isChooseFolderFocused))
+                                .workbenchTooltip(
+                                    scenarioID: "anki_export.location.choose_folder",
+                                    label: L("tooltip.anki_export.choose_folder")
+                                )
+                                .accessibilityLabel(L("anki_export.choose_folder"))
+                                .padding(.trailing, -Self.folderButtonTrailingSlack)
+                            }
+                            .accessibilityIdentifier("anki-export-location")
                         }
                     }
                     .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
@@ -302,7 +325,6 @@ struct AnkiExportDialog: View {
         .onDisappear {
             workbenchAccessibility?.onTriggerAnkiAddFront = nil
             workbenchAccessibility?.onTriggerAnkiAddBack = nil
-            workbenchAccessibility?.unregisterTextInput(.dialog(.ankiLocation))
             activeMenu = nil
         }
         .workbenchDialogWidth(WorkbenchControlMetrics.redesignDialogWidthLarge)
@@ -355,17 +377,6 @@ struct AnkiExportDialog: View {
         .onChange(of: session.locationPath) { _ in
             if session.hasAttemptedValidation {
                 session.validate()
-            }
-        }
-        .onChange(of: isFileNameFocused) { focused in
-            if focused {
-                isLocationFocused = false
-                isLocationFieldFocused = false
-            }
-        }
-        .onChange(of: isLocationFocused) { focused in
-            if focused {
-                isFileNameFocused = false
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .cueSeekerAppLanguageChanged)) { _ in
@@ -600,79 +611,11 @@ struct AnkiExportDialog: View {
     }
 
     private func clearInputFocus() {
-        isFileNameFocused = false
-        isLocationFocused = false
-        isLocationFieldFocused = false
         let targetWindow = frontAddAnchor.window ?? backAddAnchor.window ?? CueSeekerWindow.activeKeyWindow
-        targetWindow?.makeFirstResponder(nil)
-    }
-
-    private func locationRow(accessibility: WorkbenchAccessibilityCoordinator?) -> some View {
-        let isLocationAccessibilityFocused = accessibility?.isDialogFocused(.ankiLocationField, dialogID: dialogID) == true
-        let isChooseFolderFocused = accessibility?.isDialogFocused(.ankiChooseFolderButton, dialogID: dialogID) == true
-
-        return HStack(alignment: .top, spacing: WorkbenchControlMetrics.redesignSpacing3) {
-            WorkbenchFormLabel(text: L("anki_export.location"))
-                .frame(
-                    width: WorkbenchControlMetrics.redesignFormLabelWidth,
-                    height: WorkbenchControlMetrics.redesignFieldHeight,
-                    alignment: .leading
-                )
-
-            VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing1) {
-                HStack(spacing: WorkbenchControlMetrics.redesignSpacing2) {
-                    WorkbenchSingleLineTextInput(
-                        placeholder: "",
-                        text: $session.locationPath,
-                        placeholderColor: WorkbenchRedesignColors.textPlaceholder,
-                        textColor: WorkbenchRedesignColors.textPrimary,
-                        fontSize: WorkbenchControlMetrics.redesignFontSizeControl,
-                        focus: $isLocationFocused,
-                        accessibilityLabel: L("anki_export.location"),
-                        onFocusChange: { focused in
-                            isLocationFieldFocused = focused
-                            workbenchAccessibility?.syncTextInputActive(.dialog(.ankiLocation), isActive: focused)
-                            if focused {
-                                isFileNameFocused = false
-                            }
-                        },
-                        onBindTextField: { field in
-                            locationFieldRef.field = field
-                            workbenchAccessibility?.bindTextInput(
-                                .dialog(.ankiLocation),
-                                host: field,
-                                isEnabled: true,
-                                focus: $isLocationFocused
-                            ) { isLocationFieldFocused = $0 }
-                        }
-                    )
-                    .workbenchSingleLineFieldContainer(
-                        fieldReference: locationFieldRef,
-                        hasError: session.locationValidationMessage != nil,
-                        isFocused: isLocationFieldFocused || isLocationFocused,
-                        isAccessibilityFocused: isLocationAccessibilityFocused
-                    )
-                    .accessibilityIdentifier("anki-export-location")
-
-                    WorkbenchIconButton(
-                        icon: .folder,
-                        isFocused: isChooseFolderFocused,
-                        action: {
-                            activeMenu = nil
-                            onChooseFolder()
-                        }
-                    )
-                    .background(WorkbenchAccessibilityScrollRevealProbe(isActive: isChooseFolderFocused))
-                    .workbenchTooltip(
-                        scenarioID: "anki_export.location.choose_folder",
-                        label: L("tooltip.anki_export.choose_folder")
-                    )
-                    .accessibilityLabel(L("anki_export.choose_folder"))
-                    .padding(.trailing, -Self.folderButtonTrailingSlack)
-                }
-
-                WorkbenchValidationMessage(text: session.locationValidationMessage)
-            }
+        if let workbenchAccessibility {
+            workbenchAccessibility.unfocusAllTextInputs(in: .dialog, inWindow: targetWindow)
+        } else {
+            targetWindow?.makeFirstResponder(nil)
         }
     }
 

@@ -129,14 +129,36 @@ extension AppCoordinator {
         "remote_folder_\(String(describing: type(of: session)))"
     }
 
+    static func remoteDialogValidationTextInput(
+        forValidationMessageKey key: String?
+    ) -> WorkbenchDialogTextInputKind? {
+        guard let key else {
+            return nil
+        }
+        if key.hasSuffix(".invalid_address") {
+            return .remoteAddress
+        }
+        if key.hasSuffix(".invalid_port") {
+            return .remotePort
+        }
+        return nil
+    }
+
     private func connectRemoteFolderDialog(_ session: RemoteFolderDialogSessionBase) {
         guard library.remoteFolderDialog.activeSession?.id == session.id,
               session.step == .connection,
               !session.isSubmitting,
               !tasks.hasLibraryTask,
-              !indexing.databaseMaintenanceStatus.isCompacting,
-              let connect = session.makeConnector(using: remoteRouter)
+              !indexing.databaseMaintenanceStatus.isCompacting
         else {
+            return
+        }
+        guard let connect = session.makeConnector(using: remoteRouter) else {
+            if let invalidInputKind = Self.remoteDialogValidationTextInput(
+                forValidationMessageKey: session.validationMessageKey
+            ) {
+                workbenchAccessibility.focusTextInput(.dialog(invalidInputKind))
+            }
             return
         }
 

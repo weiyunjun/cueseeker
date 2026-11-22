@@ -133,8 +133,6 @@ struct ExcerptListEditorDialog: View {
     let onSave: () -> Void
     let onClose: () -> Void
 
-    @FocusState private var isNameFocused: Bool
-    @FocusState private var isDescriptionFocused: Bool
     @Environment(\.workbenchDialogAvailableSize) private var availableSize
     @Environment(\.workbenchDialogID) private var dialogID
     @State private var languageRevision = 0
@@ -186,12 +184,6 @@ struct ExcerptListEditorDialog: View {
         }
         .onChange(of: session.listDescription) { _ in
             revalidateIfNeeded()
-        }
-        .onChange(of: session.nameValidationMessage) { _ in
-            focusFirstErrorIfNeeded()
-        }
-        .onChange(of: session.descriptionValidationMessage) { _ in
-            focusFirstErrorIfNeeded()
         }
         .onReceive(NotificationCenter.default.publisher(for: .cueSeekerAppLanguageChanged)) { _ in
             languageRevision &+= 1
@@ -258,7 +250,6 @@ struct ExcerptListEditorDialog: View {
                 placeholder: L("excerpt.list_name.placeholder"),
                 text: $session.name,
                 validationMessage: session.nameValidationMessage,
-                focus: $isNameFocused,
                 dialogInputKind: .excerptEditorName
             )
 
@@ -267,7 +258,6 @@ struct ExcerptListEditorDialog: View {
                 placeholder: L("excerpt.description.placeholder"),
                 text: $session.listDescription,
                 validationMessage: session.descriptionValidationMessage,
-                focus: $isDescriptionFocused,
                 height: WorkbenchControlMetrics.redesignExcerptListEditorDescriptionHeight,
                 dialogInputKind: .excerptEditorDescription
             )
@@ -300,13 +290,5 @@ struct ExcerptListEditorDialog: View {
             return
         }
         onValidate()
-    }
-
-    private func focusFirstErrorIfNeeded() {
-        if session.nameValidationMessage != nil {
-            isNameFocused = true
-        } else if session.descriptionValidationMessage != nil {
-            isDescriptionFocused = true
-        }
     }
 }
