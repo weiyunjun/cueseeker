@@ -2,7 +2,6 @@ import AppKit
 import SwiftUI
 
 extension Notification.Name {
-    static let topbarDismissMenusRequested = Notification.Name("CueSeekerTopbarDismissMenusRequested")
     static let topbarTitlebarZoomRequested = Notification.Name("CueSeekerTopbarTitlebarZoomRequested")
 }
 

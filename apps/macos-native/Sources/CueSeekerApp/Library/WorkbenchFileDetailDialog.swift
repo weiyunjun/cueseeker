@@ -170,11 +170,11 @@ struct WorkbenchFileDetailDialog: View {
                             subtitleContent(subtitleInfo)
                         }
                     }
-                    .id(session.selectedItemID)
                     .padding(.top, Self.scrollContentTopAntiClipPadding)
                     .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
                     .padding(.bottom, WorkbenchControlMetrics.redesignDialogInset)
                 }
+                .id(session.selectedItemID)
             }
         }
         .padding(.top, WorkbenchControlMetrics.redesignDialogTopPadding)

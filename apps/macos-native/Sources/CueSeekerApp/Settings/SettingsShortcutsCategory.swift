@@ -309,7 +309,6 @@ final class PlaybackShortcutRecorder: ObservableObject {
         anchor.view?.window?.makeFirstResponder(nil)
         _ = accessibility?.clearSettingsFocus(keepTextInputFocus: false)
         settingsStore?.activeSubtitleColorPopover = nil
-        WorkbenchStaticTextSelectionCoordinator.shared.clearSelection()
         recordingAction = action
         self.anchor = anchor
         self.record = record

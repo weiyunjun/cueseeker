@@ -306,7 +306,6 @@ final class TaskQueueStore: ObservableObject {
     @Published var selectedTab: TaskQueueTab = .current {
         didSet {
             if selectedTab != oldValue {
-                WorkbenchStaticTextSelectionCoordinator.shared.clearSelection()
                 PointerHoverScrollState.shared.suppressHoverUntilMouseMoves()
             }
         }

@@ -301,11 +301,6 @@ struct AppTopbarLayout<
             functionRegion
         }
         .frame(height: WorkbenchControlMetrics.redesignWorkbenchTopbarHeight)
-        .simultaneousGesture(
-            TapGesture().onEnded {
-                NotificationCenter.default.post(name: .topbarDismissMenusRequested, object: nil)
-            }
-        )
     }
 
     private var functionRegion: some View {

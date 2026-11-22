@@ -195,9 +195,6 @@ final class SettingsStore: ObservableObject {
     @Published private(set) var releaseUpdateState: ReleaseUpdateState = .idle
     @Published var selectedSettingsCategory: SettingsCategory = .general {
         didSet {
-            if selectedSettingsCategory != oldValue {
-                WorkbenchStaticTextSelectionCoordinator.shared.clearSelection()
-            }
             guard !isMutatingSettingsCategoryFromHistoryNavigation,
                   selectedSettingsCategory != oldValue
             else {

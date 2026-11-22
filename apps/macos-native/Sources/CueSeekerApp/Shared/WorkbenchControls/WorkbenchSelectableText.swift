@@ -316,8 +316,8 @@ private struct WorkbenchSelectableTextRepresentable: NSViewRepresentable {
     static func dismantleNSView(_ nsView: WorkbenchSelectableTextNSView, coordinator _: ()) {
         MainActor.assumeIsolated {
             nsView.endTruncationTooltip()
-            nsView.clearSelection(notifyCoordinator: true)
-            WorkbenchStaticTextSelectionCoordinator.shared.unregister(nsView)
+            nsView.resetTrackingMouse()
+            WorkbenchStaticTextSelectionCoordinator.shared.handleViewUnmounted(nsView)
         }
     }
 
@@ -360,10 +360,19 @@ protocol WorkbenchSelectableTextClipViewport: NSView {
 @MainActor
 final class WorkbenchSelectableTextNSView:
     NSView,
-    PointerShapeProviding,
-    NSMenuItemValidation
+    PointerShapeProviding
 {
     static let dragThreshold: CGFloat = 2.0
+
+    struct CachedScrollDocumentMetadata {
+        weak var window: NSWindow?
+        weak var scrollView: NSScrollView?
+        let scope: StaticTextFlowScope
+        let docLineMinY: CGFloat
+        let docLineMaxY: CGFloat
+        let docBoundsMinX: CGFloat
+        let docBoundsMaxX: CGFloat
+    }
 
     private struct LineFragmentLayout {
         let lineFragmentRect: CGRect
@@ -409,20 +418,13 @@ final class WorkbenchSelectableTextNSView:
 
     private(set) var selectedRange: NSRange?
     private(set) var isTrackingMouse = false
-    private var anchorRange = NSRange(location: 0, length: 0)
-    private var startWindowPoint: CGPoint = .zero
-    private var activeClickCount = 1
-    private var didDrag = false
     private var needsTextLayout = true
     private var tooltipSession: PointerHoverSession?
     private var tooltipProbe: PointerHoverProbeView?
+    private(set) var cachedScrollDocumentMetadata: CachedScrollDocumentMetadata?
 
     override var isFlipped: Bool { true }
     override var isOpaque: Bool { false }
-
-    override var acceptsFirstResponder: Bool {
-        canInteract
-    }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
         true
@@ -436,7 +438,7 @@ final class WorkbenchSelectableTextNSView:
         guard let window else { return nil }
         let wn = window.windowNumber
         if allowsMenuModalInteraction {
-            return .menuModalPopover(windowNumber: wn)
+            return .menuModalPopover(windowNumber: wn, layer: interfaceLayerContext.layer)
         }
         if interfaceLayerContext.layer.isDialog {
             return .dialog(
@@ -464,9 +466,17 @@ final class WorkbenchSelectableTextNSView:
         guard let selectedRange, selectedRange.length > 0 else {
             return nil
         }
+        return Self.extractSelectedText(from: text, fullCopyText: fullCopyText, range: selectedRange)
+    }
+
+    nonisolated static func extractSelectedText(
+        from text: String,
+        fullCopyText: String?,
+        range: NSRange
+    ) -> String? {
         let nsText = text as NSString
         let safeRange = NSIntersectionRange(
-            selectedRange,
+            range,
             NSRange(location: 0, length: nsText.length)
         )
         guard safeRange.length > 0 else {
@@ -509,20 +519,33 @@ final class WorkbenchSelectableTextNSView:
         return interfaceLayerContext.isFrozen || interfaceLayerContext.isCovered
     }
 
-    var canInteract: Bool {
-        guard isSelectable, !text.isEmpty, !isFrozenOrCovered, !isHiddenOrHasHiddenAncestor else {
+    var canRetainSelection: Bool {
+        guard isSelectable, !text.isEmpty, !isHiddenOrHasHiddenAncestor else {
+            return false
+        }
+        if interfaceLayerContext.isCovered {
             return false
         }
         if let mainWindow = window as? CueSeekerMainWindow {
             if mainWindow.isBehindDialog(self) {
                 return false
             }
-            if mainWindow.isFocusLocked(), !allowsMenuModalInteraction {
-                return false
-            }
             if mainWindow.isWorkbenchCovered(), interfaceLayerContext.layer == .workbenchPage {
                 return false
             }
+        }
+        return true
+    }
+
+    var canInteract: Bool {
+        guard canRetainSelection, !isFrozenOrCovered else {
+            return false
+        }
+        if let mainWindow = window as? CueSeekerMainWindow,
+           mainWindow.isFocusLocked(),
+           !allowsMenuModalInteraction
+        {
+            return false
         }
         return true
     }
@@ -617,7 +640,7 @@ final class WorkbenchSelectableTextNSView:
         self.interfaceLayerContext = interfaceLayerContext
         self.dialogID = dialogID
 
-        if textChanged || !canInteract {
+        if textChanged || !canRetainSelection {
             clearSelection(notifyCoordinator: true)
         }
 
@@ -626,6 +649,11 @@ final class WorkbenchSelectableTextNSView:
             updateTextLayout()
             window?.invalidateCursorRects(for: self)
             needsDisplay = true
+        }
+        if hasSelection {
+            refreshScrollDocumentMetadata()
+        } else if !bounds.isEmpty, canRetainSelection, window != nil {
+            WorkbenchStaticTextSelectionCoordinator.shared.restoreOffscreenSelectionIfNeeded(for: self)
         }
 
         configureTruncationTooltip(interfaceLayers: interfaceLayers)
@@ -646,6 +674,13 @@ final class WorkbenchSelectableTextNSView:
             window?.invalidateCursorRects(for: self)
             needsDisplay = true
         }
+        if window != nil, !bounds.isEmpty {
+            if hasSelection {
+                refreshScrollDocumentMetadata()
+            } else {
+                WorkbenchStaticTextSelectionCoordinator.shared.restoreOffscreenSelectionIfNeeded(for: self)
+            }
+        }
     }
 
     func prepareLayoutForFlow() {
@@ -654,27 +689,56 @@ final class WorkbenchSelectableTextNSView:
         }
     }
 
+    func resetTrackingMouse() {
+        isTrackingMouse = false
+    }
+
+    func refreshScrollDocumentMetadata() {
+        guard let window,
+              let scrollView = enclosingScrollView,
+              let docView = scrollView.documentView,
+              let scope = flowScope
+        else {
+            return
+        }
+        prepareLayoutForFlow()
+        guard let firstLine = lineUsedRects().first else { return }
+        let lineInDoc = Self.topDownRect(convert(firstLine, to: docView), in: docView)
+        let boundsInDoc = Self.topDownRect(convert(bounds, to: docView), in: docView)
+        cachedScrollDocumentMetadata = CachedScrollDocumentMetadata(
+            window: window,
+            scrollView: scrollView,
+            scope: scope,
+            docLineMinY: lineInDoc.minY,
+            docLineMaxY: lineInDoc.maxY,
+            docBoundsMinX: boundsInDoc.minX,
+            docBoundsMaxX: boundsInDoc.maxX
+        )
+    }
+
+    private static func topDownRect(_ rawRect: CGRect, in container: NSView) -> CGRect {
+        if container.isFlipped {
+            return rawRect
+        }
+        return CGRect(
+            x: rawRect.minX,
+            y: container.bounds.maxY - rawRect.maxY,
+            width: rawRect.width,
+            height: rawRect.height
+        )
+    }
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if window == nil {
             endTruncationTooltip()
-            clearSelection(notifyCoordinator: true)
-            WorkbenchStaticTextSelectionCoordinator.shared.unregister(self)
+            isTrackingMouse = false
+            WorkbenchStaticTextSelectionCoordinator.shared.handleViewUnmounted(self)
         } else {
             updateTextLayout()
             window?.invalidateCursorRects(for: self)
-            if allowsMenuModalInteraction {
-                Task { @MainActor [weak self] in
-                    guard let self,
-                          self.allowsMenuModalInteraction,
-                          self.canInteract,
-                          let window = self.window,
-                          window.firstResponder == nil || window.firstResponder === window
-                    else {
-                        return
-                    }
-                    _ = window.makeFirstResponder(self)
-                }
+            if !bounds.isEmpty {
+                WorkbenchStaticTextSelectionCoordinator.shared.restoreOffscreenSelectionIfNeeded(for: self)
             }
         }
     }
@@ -898,17 +962,12 @@ final class WorkbenchSelectableTextNSView:
             selectedRange = normalized
             needsDisplay = true
         }
+        if normalized != nil {
+            refreshScrollDocumentMetadata()
+        }
     }
 
     // MARK: - Mouse & Keyboard Handling
-
-    override func rightMouseDown(with event: NSEvent) {
-        if canInteract, !isPointOccluded(event.locationInWindow) {
-            clearSelection(notifyCoordinator: true)
-            WorkbenchStaticTextSelectionCoordinator.shared.clearSelection()
-        }
-        super.rightMouseDown(with: event)
-    }
 
     override func mouseDown(with event: NSEvent) {
         guard canInteract, !isPointOccluded(event.locationInWindow) else {
@@ -921,34 +980,21 @@ final class WorkbenchSelectableTextNSView:
         let offset = utf16Offset(at: point)
         let clickCount = max(1, event.clickCount)
 
-        startWindowPoint = event.locationInWindow
-        activeClickCount = clickCount
-        isTrackingMouse = true
-
         if onTap != nil {
-            anchorRange = NSRange(location: 0, length: 0)
-            selectedRange = nil
-            didDrag = false
-            WorkbenchStaticTextSelectionCoordinator.shared.clearSelection()
-            needsDisplay = true
+            isTrackingMouse = true
             return
         }
 
+        isTrackingMouse = false
         let initialSelection: NSRange?
         if clickCount >= 3 {
             let fullRange = NSRange(location: 0, length: textStorage.length)
-            anchorRange = fullRange
             initialSelection = fullRange.length > 0 ? fullRange : nil
-            didDrag = true
         } else if clickCount == 2 {
             let word = wordRange(at: offset)
-            anchorRange = word
             initialSelection = word.length > 0 ? word : nil
-            didDrag = true
         } else {
-            anchorRange = NSRange(location: offset, length: 0)
             initialSelection = nil
-            didDrag = false
         }
 
         selectedRange = initialSelection
@@ -962,36 +1008,8 @@ final class WorkbenchSelectableTextNSView:
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard isTrackingMouse else {
-            super.mouseDragged(with: event)
-            return
-        }
-        guard canInteract else {
-            clearSelection(notifyCoordinator: true)
-            return
-        }
-        guard onTap == nil else {
-            return
-        }
-        let windowPoint = event.locationInWindow
-        if !didDrag {
-            let distance = hypot(
-                windowPoint.x - startWindowPoint.x,
-                windowPoint.y - startWindowPoint.y
-            )
-            guard distance >= Self.dragThreshold else {
-                return
-            }
-            didDrag = true
-        }
-
-        WorkbenchStaticTextSelectionCoordinator.shared.updateDirectDrag(
-            from: self,
-            startWindowPoint: startWindowPoint,
-            currentWindowPoint: windowPoint,
-            clickCount: activeClickCount,
-            initialAnchorRange: anchorRange
-        )
+        guard !isTrackingMouse else { return }
+        super.mouseDragged(with: event)
     }
 
     override func mouseUp(with event: NSEvent) {
@@ -1000,80 +1018,19 @@ final class WorkbenchSelectableTextNSView:
             return
         }
         isTrackingMouse = false
-        guard canInteract else {
-            clearSelection(notifyCoordinator: true)
-            return
-        }
+        guard canInteract, let onTap else { return }
 
         let windowPoint = event.locationInWindow
-        if let onTap {
-            let point = convert(windowPoint, from: nil)
-            let isInsideHotspot = tapContainsWindowPoint?(windowPoint)
-                ?? (visibleWindowClipRect()?.contains(windowPoint) == true && layoutBounds.contains(point))
-            WorkbenchStaticTextSelectionCoordinator.shared.clearSelection()
-            if !isPointOccluded(windowPoint), isInsideHotspot {
-                onTap()
-            }
-            return
+        let point = convert(windowPoint, from: nil)
+        let isInsideHotspot = tapContainsWindowPoint?(windowPoint)
+            ?? (visibleWindowClipRect()?.contains(windowPoint) == true && layoutBounds.contains(point))
+        if !isPointOccluded(windowPoint), isInsideHotspot {
+            onTap()
         }
-
-        if !didDrag {
-            let distance = hypot(
-                windowPoint.x - startWindowPoint.x,
-                windowPoint.y - startWindowPoint.y
-            )
-            if distance >= Self.dragThreshold {
-                didDrag = true
-                WorkbenchStaticTextSelectionCoordinator.shared.updateDirectDrag(
-                    from: self,
-                    startWindowPoint: startWindowPoint,
-                    currentWindowPoint: windowPoint,
-                    clickCount: activeClickCount,
-                    initialAnchorRange: anchorRange
-                )
-            }
-        }
-
-        if didDrag {
-            WorkbenchStaticTextSelectionCoordinator.shared.endDirectDrag(
-                from: self,
-                currentWindowPoint: windowPoint
-            )
-            return
-        }
-
-        WorkbenchStaticTextSelectionCoordinator.shared.clearSelection()
-    }
-
-    override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if event.type == .keyDown {
-            let flags = event.modifierFlags
-                .intersection(.deviceIndependentFlagsMask)
-                .subtracting([.numericPad, .function])
-            if flags == .command,
-               event.charactersIgnoringModifiers?.lowercased() == "c" || event.keyCode == 8,
-               WorkbenchStaticTextSelectionCoordinator.shared.canCopySelection(in: window)
-            {
-                return WorkbenchStaticTextSelectionCoordinator.shared.copySelection(in: window)
-            }
-        }
-        return super.performKeyEquivalent(with: event)
-    }
-
-    @IBAction func copy(_ sender: Any?) {
-        _ = CueSeekerWindow.copyActiveSelection(in: window)
-    }
-
-    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-        if menuItem.action == #selector(NSText.copy(_:)) {
-            return CueSeekerWindow.canCopyActiveSelection(in: window)
-        }
-        return true
     }
 
     func clearSelection(notifyCoordinator: Bool) {
         isTrackingMouse = false
-        didDrag = false
         let hadSelection = selectedRange != nil
         selectedRange = nil
         if notifyCoordinator {

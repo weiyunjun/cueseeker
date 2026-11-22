@@ -774,9 +774,9 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
             return
         }
         pendingCollageCueOrdinal = nil
-        NotificationCenter.default.post(
-            name: .cueSeekerClearTextSelection,
-            object: self
+        WorkbenchStaticTextSelectionCoordinator.shared.clearReadOnlySelections(
+            in: window,
+            exceptReelDocument: self
         )
         guard !isEditingCollage else {
             isSelectingText = false
@@ -983,9 +983,9 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
         else {
             return false
         }
-        NotificationCenter.default.post(
-            name: .cueSeekerClearTextSelection,
-            object: self
+        WorkbenchStaticTextSelectionCoordinator.shared.clearReadOnlySelections(
+            in: window,
+            exceptReelDocument: self
         )
         textSelection = TextSelection(
             ordinal: entry.placement.ordinal,

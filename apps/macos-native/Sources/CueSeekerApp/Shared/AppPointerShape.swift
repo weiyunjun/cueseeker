@@ -273,10 +273,8 @@ enum AppPointerShape {
         forControllers(in: window) { $0.reevaluate() }
     }
 
-    /// Clears stale text selection from an outgoing interface and re-evaluates
-    /// pointer shapes immediately and after layout settles.
+    /// Re-evaluates pointer shapes immediately and after layout settles.
     static func reevaluateAfterInterfaceChange(in window: NSWindow? = nil) {
-        WorkbenchStaticTextSelectionCoordinator.shared.clearSelection()
         reevaluate(in: window)
         Task { @MainActor in reevaluate(in: window) }
     }

@@ -47,13 +47,6 @@ final class MenuGate {
                 false
             }
         }
-
-        /// 选中文字菜单 hangs off the very selection it would clear, so it is
-        /// the one menu that keeps the selection and clears it on the way out
-        /// instead.
-        var clearsTextSelection: Bool {
-            self != .selectedTextMenu
-        }
     }
 
     struct Client {
@@ -142,6 +135,21 @@ final class MenuGate {
         clients.contains { $0.client.kind == kind }
     }
 
+    func activeMenuContainsWindowPoint(
+        kind: Kind,
+        event: NSEvent,
+        in window: NSWindow
+    ) -> Bool {
+        clients.contains { entry in
+            let client = entry.client
+            let menuWindow = client.window() ?? window
+            return client.kind == kind
+                && menuWindow === window
+                && !interfaceLayers.isMenuCovered(ownedBy: client.owner)
+                && client.isPointerOnMenu(event)
+        }
+    }
+
     func open(_ client: Client) -> Session {
         let id = UUID()
         let isFirstMenu = clients.isEmpty
@@ -155,12 +163,6 @@ final class MenuGate {
         )
         if isFirstMenu, let targetWindow = client.window() {
             applyBarrier(to: targetWindow)
-        }
-        if client.kind.clearsTextSelection {
-            NotificationCenter.default.post(
-                name: .cueSeekerClearTextSelection,
-                object: nil
-            )
         }
         DebugInteractionLatencyProbe.recordMenuGateOpen(
             kind: String(describing: client.kind),

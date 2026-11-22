@@ -124,8 +124,14 @@ struct WorkbenchDialogLayer<Dialogs: View>: View {
         .onChange(of: allDialogIDs) { newDialogIDs in
             let oldDialogIDs = previousDialogIDs
             previousDialogIDs = newDialogIDs
-            if newDialogIDs != oldDialogIDs {
-                WorkbenchStaticTextSelectionCoordinator.shared.clearSelection()
+            let openedOrReplacedTop = newDialogIDs.count > oldDialogIDs.count
+                || (!oldDialogIDs.isEmpty && newDialogIDs.count == oldDialogIDs.count && newDialogIDs.last != oldDialogIDs.last)
+            if openedOrReplacedTop {
+                let targetTopLayer: InterfaceLayer = stackedDialogIDs.isEmpty ? .dialog : .stackedDialog
+                WorkbenchStaticTextSelectionCoordinator.shared.clearReadOnlySelections(
+                    in: interfaceLayers?.window,
+                    belowLayer: targetTopLayer
+                )
             }
             if let lastID = newDialogIDs.last {
                 DebugInteractionLatencyProbe.beginDialogOpenIfNeeded(

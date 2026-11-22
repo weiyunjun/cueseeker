@@ -32,6 +32,21 @@ struct PlaybackCommandPanel: View {
             ZStack {
                 WorkbenchRedesignColors.commandPanelScrim
 
+                if playback.commandPanelPresentation != nil {
+                    TitlebarBackgroundView(
+                        backgroundColor: Color.clear,
+                        onDoubleClickZoom: { window in
+                            NotificationCenter.default.post(
+                                name: .topbarTitlebarZoomRequested,
+                                object: window
+                            )
+                            return true
+                        }
+                    )
+                    .frame(height: WorkbenchControlMetrics.redesignAppTopbarHeight)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                }
+
                 if let presentation = playback.commandPanelPresentation {
                     let presentedPage = activePage(for: presentation)
                     let panelShape = RoundedRectangle(

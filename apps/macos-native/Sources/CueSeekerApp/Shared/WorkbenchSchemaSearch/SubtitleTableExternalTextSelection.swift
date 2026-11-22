@@ -5,6 +5,7 @@ import SwiftUI
 protocol SubtitleTableExternalTextSelectionTarget: AnyObject {
     var externalTextSelectionWindowRect: CGRect? { get }
     var canBeginExternalTextSelection: Bool { get }
+    var canCopyTableTextSelection: Bool { get }
 
     func beginExternalTextSelection(
         startWindowPoint: CGPoint,
@@ -14,6 +15,8 @@ protocol SubtitleTableExternalTextSelectionTarget: AnyObject {
     func endExternalTextSelection(windowPoint: CGPoint) -> Bool
     func cancelExternalTextSelection()
     func clearTextSelection()
+    @discardableResult
+    func copyTableTextSelectionForWindow(to pasteboard: NSPasteboard) -> Bool
 }
 
 @MainActor
@@ -44,7 +47,7 @@ final class CueSeekerNativeDragRegionView: NSView {
     }
 
     func contains(windowPoint: CGPoint) -> Bool {
-        let resolvedLayers = interfaceLayers ?? (window as? CueSeekerMainWindow)?.interfaceLayers
+        let resolvedLayers = interfaceLayers ?? (window as? CueSeekerWindow)?.interfaceLayers
         guard isActive,
               let window,
               !layerContext.isCovered,

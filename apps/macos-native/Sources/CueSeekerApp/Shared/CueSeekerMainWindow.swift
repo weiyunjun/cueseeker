@@ -123,11 +123,6 @@ class CueSeekerWindow: NSWindow {
             hasUserFocusedTextInput = false
             return super.makeFirstResponder(responder)
         }
-        MainActor.assumeIsolated {
-            if !WorkbenchStaticTextSelectionCoordinator.shared.isResponderOwnedByActiveSelection(responder) {
-                WorkbenchStaticTextSelectionCoordinator.shared.clearSelection()
-            }
-        }
         guard !isFocusLocked() || Self.allowsFirstResponderWhenFocusLocked(responder, in: self) else {
             return false
         }
@@ -181,7 +176,13 @@ class CueSeekerWindow: NSWindow {
 
     @MainActor
     static func canCopyActiveSelection(in window: NSWindow?) -> Bool {
-        WorkbenchStaticTextSelectionCoordinator.shared.canCopySelection(in: window)
+        guard let window,
+              !AppCoordinator.isEditableTextInputFocused(in: window)
+        else {
+            return false
+        }
+        return WorkbenchStaticTextSelectionCoordinator.shared.canCopySelection(in: window)
+            || WorkbenchStaticTextSelectionCoordinator.shared.canCopyRegisteredExternalTableTextSelection(in: window)
             || PlaybackSubtitleFocusReelContainerView.canCopySelection(in: window)
     }
 
@@ -191,7 +192,18 @@ class CueSeekerWindow: NSWindow {
         in window: NSWindow?,
         to pasteboard: NSPasteboard = .general
     ) -> Bool {
+        guard let window,
+              !AppCoordinator.isEditableTextInputFocused(in: window)
+        else {
+            return false
+        }
         if WorkbenchStaticTextSelectionCoordinator.shared.copySelection(
+            in: window,
+            to: pasteboard
+        ) {
+            return true
+        }
+        if WorkbenchStaticTextSelectionCoordinator.shared.copyRegisteredExternalTableTextSelection(
             in: window,
             to: pasteboard
         ) {
@@ -356,18 +368,9 @@ class CueSeekerWindow: NSWindow {
                 beginWindowPress(for: event, consumedByDismiss: true)
                 TooltipCenter.shared.dismissFromUserInteraction()
                 AppPointerShape.pointerMoved(in: self, at: event.locationInWindow)
-                WorkbenchStaticTextSelectionCoordinator.shared.clearSelection()
-                WorkbenchStaticTextSelectionCoordinator.shared.clearRegisteredExternalTableTextSelection(in: self)
             } else if case .passthrough(let menuDragKind) = menuOutcome {
                 beginWindowPress(for: event, menuDragKind: menuDragKind)
-                if menuDragKind == nil || menuDragKind == .descriptionPopover {
-                    WorkbenchStaticTextSelectionCoordinator.shared.clearRegisteredExternalTableTextSelection(in: self)
-                }
-                if isOccludedWorkbenchPoint(event.locationInWindow)
-                    || (menuDragKind != nil && menuDragKind != .descriptionPopover && menuDragKind != .colorPicker)
-                {
-                    WorkbenchStaticTextSelectionCoordinator.shared.clearSelection()
-                } else {
+                if menuDragKind == nil || menuDragKind == .descriptionPopover || menuDragKind == .colorPicker {
                     WorkbenchStaticTextSelectionCoordinator.shared.handleWindowLeftMouseDown(window: self, event: event)
                 }
             }
@@ -381,7 +384,6 @@ class CueSeekerWindow: NSWindow {
                 if clearsAccessibility { onMouseDownClearAccessibility?() }
                 return false
             }
-            WorkbenchStaticTextSelectionCoordinator.shared.clearSelection()
             onMouseDownClearAccessibility?()
             let consumedByOcclusionOrTextInput: Bool
             if isOccludedWorkbenchPoint(event.locationInWindow) {
@@ -408,7 +410,6 @@ class CueSeekerWindow: NSWindow {
                 return false
             }
             beginWindowPress(for: event)
-            WorkbenchStaticTextSelectionCoordinator.shared.clearSelection()
             onMouseDownClearAccessibility?()
             return true
 
@@ -596,11 +597,6 @@ class CueSeekerWindow: NSWindow {
         return false
     }
     fileprivate static func allowsFirstResponderDuringMenuModality(_ responder: NSResponder?) -> Bool {
-        if let selectableText = responder as? WorkbenchSelectableTextNSView {
-            return MainActor.assumeIsolated {
-                selectableText.allowsMenuModalInteraction && selectableText.canInteract
-            }
-        }
         let field = (responder as? WorkbenchNativeSingleLineTextField)
             ?? (responder as? NSTextView).flatMap { textView -> WorkbenchNativeSingleLineTextField? in
                 guard textView.isFieldEditor else { return nil }
@@ -617,19 +613,9 @@ class CueSeekerWindow: NSWindow {
 
     fileprivate static func allowsFirstResponderWhenFocusLocked(
         _ responder: NSResponder?,
-        in window: CueSeekerWindow
+        in _: CueSeekerWindow
     ) -> Bool {
-        if allowsFirstResponderDuringMenuModality(responder) {
-            return true
-        }
-        guard !(window is CueSeekerMainWindow),
-              let selectableText = responder as? WorkbenchSelectableTextNSView
-        else {
-            return false
-        }
-        return MainActor.assumeIsolated {
-            selectableText.interfaceLayerContext.layer.isDialog && selectableText.canInteract
-        }
+        allowsFirstResponderDuringMenuModality(responder)
     }
 }
 
@@ -685,6 +671,9 @@ final class CueSeekerMainWindow: CueSeekerWindow {
 
     /// Whether a specific interface layer is currently covered by a higher open layer.
     var isLayerCovered: (InterfaceLayer) -> Bool = { _ in false }
+
+    /// Whether the Workbench docked sidebar occupies the leading column at the given content width.
+    var isWorkbenchDockedSidebarVisible: (CGFloat) -> Bool = { _ in false }
 
     override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
         // Giving the focus up is always allowed; that is how the menu cancels
@@ -769,6 +758,18 @@ final class CueSeekerMainWindow: CueSeekerWindow {
               view.window === self,
               let content = contentView
         else {
+            return false
+        }
+        if let selectable = view as? WorkbenchSelectableTextNSView,
+           selectable.interfaceLayerContext.layer.isDialog,
+           !isLayerCovered(selectable.interfaceLayerContext.layer)
+        {
+            return false
+        }
+        if let field = view as? WorkbenchNativeSingleLineTextField,
+           field.interfaceLayer.isDialog,
+           !isLayerCovered(field.interfaceLayer)
+        {
             return false
         }
         let dialog = CGRect(

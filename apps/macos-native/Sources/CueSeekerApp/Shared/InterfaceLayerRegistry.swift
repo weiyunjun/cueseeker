@@ -75,6 +75,7 @@ final class InterfaceLayerRegistry: ObservableObject {
     /// right-click relay opens the next menu before the previous one has
     /// finished closing.
     @Published private(set) var openMenuCounts: [InterfaceLayer: Int] = [:]
+    weak var window: NSWindow?
     /// The size of the dialog that owns input, or nil while no dialog is open.
     /// Dialogs are centred in the main window, so this is where it keeps the
     /// keyboard.
@@ -128,7 +129,10 @@ final class InterfaceLayerRegistry: ObservableObject {
         if isOpen {
             openLayers.insert(layer)
             if layer != .workbenchPage {
-                WorkbenchStaticTextSelectionCoordinator.shared.clearSelection()
+                WorkbenchStaticTextSelectionCoordinator.shared.clearReadOnlySelections(
+                    in: window,
+                    belowLayer: layer
+                )
             }
             if layer.isDialog || layer == .playbackPage {
                 givePageFocusUp()
@@ -145,6 +149,12 @@ final class InterfaceLayerRegistry: ObservableObject {
             AppPointerShape.reevaluateAfterInterfaceChange()
         } else {
             openLayers.remove(layer)
+            if isFullWindowSwitch {
+                WorkbenchStaticTextSelectionCoordinator.shared.clearReadOnlySelections(
+                    in: window,
+                    onOrAboveLayer: layer
+                )
+            }
             if layer.isDialog && !hasOpenDialog {
                 topDialogSize = nil
             }

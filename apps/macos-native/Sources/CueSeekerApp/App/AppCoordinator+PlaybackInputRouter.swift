@@ -722,8 +722,7 @@ extension AppCoordinator {
         if let targetWindow = window ?? CueSeekerWindow.activeKeyWindow {
             return CueSeekerWindow.canCopyActiveSelection(in: targetWindow)
         }
-        return WorkbenchStaticTextSelectionCoordinator.shared.hasSelection
-            || PlaybackSubtitleFocusReelContainerView.hasUncoveredSelection
+        return false
     }
 
     static func hasMarkedTextInFocusedEditor(in window: NSWindow? = nil) -> Bool {

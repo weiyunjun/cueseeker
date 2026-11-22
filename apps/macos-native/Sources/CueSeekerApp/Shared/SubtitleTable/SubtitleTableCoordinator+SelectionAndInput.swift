@@ -69,7 +69,8 @@ extension SubtitleTableView.Coordinator {
             return nil
         }
         let visibleRect = currentTableBodyVisibleRect
-        guard visibleRect.width > 0, visibleRect.height > 0 else { return nil }
+        let occupiedBodyMaxY = min(visibleRect.maxY, rowsOriginY + rowHeightCache.totalHeight)
+        guard visibleRect.width > 0, occupiedBodyMaxY > visibleRect.minY else { return nil }
         let layout = tableColumnLayout(
             contentWidth: documentView.bounds.width,
             height: max(1, visibleRect.height)
@@ -80,7 +81,7 @@ extension SubtitleTableView.Coordinator {
             x: minX,
             y: visibleRect.minY,
             width: visibleRect.maxX - minX,
-            height: visibleRect.height
+            height: occupiedBodyMaxY - visibleRect.minY
         )
         let clipWindowRect = scrollView.contentView.convert(
             scrollView.contentView.bounds,
@@ -92,6 +93,70 @@ extension SubtitleTableView.Coordinator {
             return nil
         }
         return intersected
+    }
+
+    func containsOccupiedBodyWindowPoint(_ windowPoint: CGPoint) -> Bool {
+        guard rowCount > 0, let documentView else { return false }
+        let point = documentView.convert(windowPoint, from: nil)
+        return currentTableBodyVisibleRect.contains(point)
+            && point.y < rowsOriginY + rowHeightCache.totalHeight
+    }
+
+    private func bodyInteractiveControlHit(
+        at point: CGPoint,
+        row: Int?,
+        contentWidth: CGFloat
+    ) -> (hit: Bool, target: PendingRowSelectionTarget?, updatesPressedActionRow: Int?) {
+        if let row, isPointInRowActionButton(row: row, point: point) {
+            return (true, .rowActionButton(row: row), row)
+        }
+        if let row, isPointInCheckbox(row: row, point: point) {
+            return (true, .rowCheckbox(row: row), nil)
+        }
+        if let row, isPointInCueStateIndicator(row: row, point: point) {
+            return (true, .cueStateIndicator(row: row), nil)
+        }
+        let layout = tableColumnLayout(
+            contentWidth: contentWidth,
+            height: max(1, currentTableBodyVisibleRect.height)
+        )
+        if point.x < layout.indexRect.maxX {
+            return (true, row.map { .rowIndexBlank(row: $0) }, nil)
+        }
+        if let row,
+           rowProvider(row)?.cueState.isUnavailable != true,
+           isPointInCueText(row: row, point: point)
+        {
+            return (true, .cueTextLink(row: row), nil)
+        }
+        return (false, nil, nil)
+    }
+
+    func isInteractiveControlHit(atWindowPoint windowPoint: CGPoint) -> Bool {
+        if isMenuOpen {
+            if isWindowPointInsideRowActionAnchor(windowPoint),
+               case .rowActionButton = activeMenuAnchor
+            {
+                return true
+            }
+            return false
+        }
+        guard let documentView else { return false }
+        let point = documentView.convert(windowPoint, from: nil)
+        guard currentTableBodyVisibleRect.contains(point),
+              point.y < rowsOriginY + rowHeightCache.totalHeight
+        else {
+            return false
+        }
+        let row = rowAtDocumentPoint(point)
+        if isSelectionMode {
+            return row != nil
+        }
+        return bodyInteractiveControlHit(
+            at: point,
+            row: row,
+            contentWidth: documentView.bounds.width
+        ).hit
     }
 
     func isWindowPointInSelectableDataRegion(_ windowPoint: CGPoint) -> Bool {
@@ -159,7 +224,6 @@ extension SubtitleTableView.Coordinator {
         }
 
         hideCueStateTip()
-        documentView?.window?.makeFirstResponder(documentView)
         var interaction = PendingTextInteraction(
             startPoint: startWindowPoint,
             anchor: anchor,
@@ -318,10 +382,39 @@ extension SubtitleTableView.Coordinator {
         invalidateTextSelectionChange(from: previousSelection)
     }
 
-    /// A menu opening anywhere in the App takes every selection with it.
-    @objc func appClearTextSelection(_ notification: Notification) {
-        clearTextSelection()
+    var canCopyTableTextSelection: Bool {
+        guard isEnabled,
+              !isSelectionMode,
+              !isCoveredByHigherLayer,
+              !interfaceLayerContext.isCovered,
+              textSelection.hasSelection,
+              !visibleTextColumnOrder().isEmpty,
+              let container,
+              let window = container.window,
+              !container.isHiddenOrHasHiddenAncestor
+        else {
+            return false
+        }
+        if let mainWindow = window as? CueSeekerMainWindow {
+            if mainWindow.isBehindDialog(container) {
+                return false
+            }
+            if interfaceLayerContext.layer == .workbenchPage, mainWindow.isWorkbenchCovered() {
+                return false
+            }
+        }
+        return true
     }
+
+    @discardableResult
+    func copyTableTextSelectionForWindow(to pasteboard: NSPasteboard = .general) -> Bool {
+        guard canCopyTableTextSelection else {
+            return false
+        }
+        copyTableTextSelection(to: pasteboard)
+        return true
+    }
+
     @objc func systemColorsDidChange(_ notification: Notification) {
         guard isSelectionMode else { return }
         invalidateVisibleDocument()
@@ -1515,7 +1608,10 @@ extension SubtitleTableView.Coordinator {
         range: (start: SubtitleTableTextPosition, end: SubtitleTableTextPosition),
         startWindowPoint: CGPoint
     ) {
-        WorkbenchStaticTextSelectionCoordinator.shared.clearSelection()
+        WorkbenchStaticTextSelectionCoordinator.shared.clearReadOnlySelections(
+            in: documentView?.window,
+            clearTable: false
+        )
         let previousSelection = textSelection
         textSelection.begin(at: range.start)
         textSelection.updateFocus(to: range.end)
@@ -1553,7 +1649,9 @@ extension SubtitleTableView.Coordinator {
             return true
         }
         let point = documentView.convert(windowPoint, from: nil)
-        guard currentTableBodyVisibleRect.contains(point) else {
+        guard currentTableBodyVisibleRect.contains(point),
+              point.y < rowsOriginY + rowHeightCache.totalHeight
+        else {
             return false
         }
         let row = rowAtDocumentPoint(point)
@@ -1566,42 +1664,25 @@ extension SubtitleTableView.Coordinator {
             )
             return true
         }
-        clearTextSelection()
-        if let row, isPointInRowActionButton(row: row, point: point) {
-            cancelPendingTextInteraction()
-            pendingRowSelectionTarget = .rowActionButton(row: row)
-            updatePressedRowActionRow(row)
-            return true
-        }
-        if let row, isPointInCheckbox(row: row, point: point) {
-            cancelPendingTextInteraction()
-            pendingRowSelectionTarget = .rowCheckbox(row: row)
-            return true
-        }
-        if let row, isPointInCueStateIndicator(row: row, point: point) {
-            cancelPendingTextInteraction()
-            pendingRowSelectionTarget = .cueStateIndicator(row: row)
-            return true
-        }
-
-        let layout = tableColumnLayout(
-            contentWidth: documentView.bounds.width,
-            height: max(1, currentTableBodyVisibleRect.height)
+        let controlHit = bodyInteractiveControlHit(
+            at: point,
+            row: row,
+            contentWidth: documentView.bounds.width
         )
-        if point.x < layout.indexRect.maxX {
+        if controlHit.hit {
             cancelPendingTextInteraction()
-            pendingRowSelectionTarget = row.map { .rowIndexBlank(row: $0) }
+            pendingRowSelectionTarget = controlHit.target
+            if let pressedRow = controlHit.updatesPressedActionRow {
+                updatePressedRowActionRow(pressedRow)
+            }
             return true
         }
 
-        if let row,
-           rowProvider(row)?.cueState.isUnavailable != true,
-           isPointInCueText(row: row, point: point)
-        {
-            cancelPendingTextInteraction()
-            pendingRowSelectionTarget = .cueTextLink(row: row)
-            return true
-        }
+        clearTextSelection()
+        WorkbenchStaticTextSelectionCoordinator.shared.clearReadOnlySelections(
+            in: documentView.window,
+            clearTable: false
+        )
 
         if let multiClickRange = bodyStaticCellMultiClickSelectionRange(
             at: point,
@@ -1659,6 +1740,10 @@ extension SubtitleTableView.Coordinator {
         }
 
         clearTextSelection()
+        WorkbenchStaticTextSelectionCoordinator.shared.clearReadOnlySelections(
+            in: headerView.window,
+            clearTable: false
+        )
         pendingRowSelectionTarget = nil
         if let multiClickRange = headerMultiClickSelectionRange(
             at: point,
@@ -1876,7 +1961,10 @@ extension SubtitleTableView.Coordinator {
         else {
             return
         }
-        WorkbenchStaticTextSelectionCoordinator.shared.clearSelection()
+        WorkbenchStaticTextSelectionCoordinator.shared.clearReadOnlySelections(
+            in: documentView?.window,
+            clearTable: false
+        )
         let previousSelection = textSelection
         textSelection.begin(at: anchor)
         interaction.selectionHasBegun = true

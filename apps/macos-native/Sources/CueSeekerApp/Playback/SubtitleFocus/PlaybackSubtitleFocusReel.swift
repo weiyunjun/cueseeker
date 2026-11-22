@@ -449,32 +449,39 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
         if window == nil {
             Self.unregisterContainer(self)
             removeEventMonitor()
-            NotificationCenter.default.removeObserver(
-                self,
-                name: .cueSeekerClearTextSelection,
-                object: nil
-            )
             dismissSelectedTextActions()
             resetWheelInteraction(requiresNewGesture: true)
         } else {
             Self.registerContainer(self)
             installEventMonitorIfNeeded()
-            NotificationCenter.default.addObserver(
-                self,
-                selector: #selector(appClearTextSelection),
-                name: .cueSeekerClearTextSelection,
-                object: nil
-            )
         }
     }
 
-    /// A menu opening anywhere in the App takes every selection with it, so the
-    /// reel drops its own — and the menu hanging off it — when one does.
-    @objc private func appClearTextSelection(_ notification: Notification) {
-        if let sender = notification.object as? NSView, sender === documentView {
-            return
+    static func clearTextSelection(
+        in window: NSWindow?,
+        minLayer: InterfaceLayer? = nil,
+        maxLayer: InterfaceLayer? = nil,
+        exceptDocument: PlaybackSubtitleFocusReelDocumentView? = nil
+    ) {
+        guard let window else { return }
+        pruneDeadContainers()
+        for box in registeredContainers {
+            guard let container = box.value,
+                  container.window === window
+            else {
+                continue
+            }
+            if let minLayer, container.menuOwner < minLayer {
+                continue
+            }
+            if let maxLayer, container.menuOwner > maxLayer {
+                continue
+            }
+            if let exceptDocument, container.documentView === exceptDocument {
+                continue
+            }
+            container.dismissSelectedTextActions()
         }
-        dismissSelectedTextActions()
     }
 
     /// Non-empty selected cue text eligible for silent window copy (`Cmd + C` / `Edit -> Copy`).

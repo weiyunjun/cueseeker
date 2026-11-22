@@ -593,7 +593,6 @@ struct SubtitleTableView: NSViewRepresentable {
                 self?.repositionOpenMenu()
             }
             for (name, selector) in [
-                (Notification.Name.cueSeekerClearTextSelection, #selector(appClearTextSelection)),
                 (NSColor.systemColorsDidChangeNotification, #selector(systemColorsDidChange)),
                 (Notification.Name.cueSeekerScrollDebounceSettled, #selector(scrollDebounceDidSettle)),
                 (Notification.Name.cueSeekerHoverSuppressed, #selector(hoverDidSuppress)),

@@ -179,36 +179,14 @@ final class SubtitleTableScrollbarOverlayView: TableScrollbarOverlayView {
     }
 }
 
-@MainActor
-private weak var activeTableFirstResponderHandoffCoordinator: SubtitleTableView.Coordinator?
-
-@MainActor
-private func claimTableFirstResponder(
-    _ view: NSView,
-    coordinator: SubtitleTableView.Coordinator?
-) {
-    let previous = activeTableFirstResponderHandoffCoordinator
-    activeTableFirstResponderHandoffCoordinator = coordinator
-    defer { activeTableFirstResponderHandoffCoordinator = previous }
-    _ = view.window?.makeFirstResponder(view)
-}
-
 final class SubtitleTableHeaderTextOverlayView: NSView {
     weak var coordinator: SubtitleTableView.Coordinator?
 
     override var isFlipped: Bool { true }
-    override var acceptsFirstResponder: Bool { true }
     override var isOpaque: Bool { false }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
         true
-    }
-
-    override func resignFirstResponder() -> Bool {
-        if let coordinator, coordinator !== activeTableFirstResponderHandoffCoordinator {
-            coordinator.cancelPendingTextInteraction()
-        }
-        return super.resignFirstResponder()
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
@@ -230,7 +208,6 @@ final class SubtitleTableHeaderTextOverlayView: NSView {
             windowPoint: event.locationInWindow,
             clickCount: event.clickCount
         ) == true {
-            claimTableFirstResponder(self, coordinator: coordinator)
             return
         }
         super.mouseDown(with: event)
@@ -248,10 +225,6 @@ final class SubtitleTableHeaderTextOverlayView: NSView {
             return
         }
         super.mouseUp(with: event)
-    }
-
-    @IBAction func copy(_ sender: Any?) {
-        coordinator?.copyTableTextSelection()
     }
 }
 
@@ -698,10 +671,11 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
 
     func shouldRouteTextSelectionMouseDown(
         at point: CGPoint,
-        excluding overlay: SubtitleTableHeaderTextOverlayView
+        excluding overlay: SubtitleTableHeaderTextOverlayView? = nil
     ) -> Bool {
+        let resolvedOverlay = overlay ?? textInteractionOverlay
         guard bounds.contains(point),
-              !overlay.isHidden,
+              resolvedOverlay?.isHidden != true,
               coordinator?.isSelectionMode != true,
               !currentHeaderLayout().indexRect.contains(point)
         else {
@@ -711,9 +685,9 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
             return true
         }
 
-        let wasHidden = overlay.isHidden
-        overlay.isHidden = true
-        defer { overlay.isHidden = wasHidden }
+        let wasHidden = resolvedOverlay?.isHidden ?? true
+        resolvedOverlay?.isHidden = true
+        defer { resolvedOverlay?.isHidden = wasHidden }
         let hitView = hitTest(point)
         if showsSelectionHeaderCheckbox,
            let indexHeaderHost,
@@ -728,10 +702,6 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
                 atWindowPoint: convert(point, to: nil),
                 in: window
             )
-    }
-
-    @IBAction func copy(_ sender: Any?) {
-        coordinator?.copyTableTextSelection()
     }
 
     private func refreshHeaderHostsForLayoutChange() {
@@ -823,17 +793,9 @@ final class SubtitleVirtualTableDocumentView: NSView, PointerShapeProviding {
     private var hoverTracking: NSTrackingArea?
 
     override var isFlipped: Bool { true }
-    override var acceptsFirstResponder: Bool { true }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
         true
-    }
-
-    override func resignFirstResponder() -> Bool {
-        if let coordinator, coordinator !== activeTableFirstResponderHandoffCoordinator {
-            coordinator.cancelPendingTextInteraction()
-        }
-        return super.resignFirstResponder()
     }
 
     override func updateTrackingAreas() {
@@ -887,15 +849,11 @@ final class SubtitleVirtualTableDocumentView: NSView, PointerShapeProviding {
     }
 
     override func mouseDown(with event: NSEvent) {
-        let wasMenuOpen = coordinator?.isMenuOpen == true
         if coordinator?.handleMouseDown(
             windowPoint: event.locationInWindow,
             isShiftPressed: event.modifierFlags.contains(.shift),
             clickCount: event.clickCount
         ) == true {
-            if !wasMenuOpen {
-                claimTableFirstResponder(self, coordinator: coordinator)
-            }
             return
         }
         super.mouseDown(with: event)
@@ -928,10 +886,6 @@ final class SubtitleVirtualTableDocumentView: NSView, PointerShapeProviding {
             coordinator?.headerView?.clearHoverState()
         }
         super.otherMouseDown(with: event)
-    }
-
-    @IBAction func copy(_ sender: Any?) {
-        coordinator?.copyTableTextSelection()
     }
 
     override func draw(_ dirtyRect: NSRect) {

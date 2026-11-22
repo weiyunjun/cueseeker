@@ -38,6 +38,7 @@ struct TaskPanel: View {
                             .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
                             .padding(.bottom, WorkbenchControlMetrics.redesignDialogInset)
                     }
+                    .id(tasks.selectedTab)
                     .workbenchPopover(
                         item: $activeMenu,
                         owner: .dialog,

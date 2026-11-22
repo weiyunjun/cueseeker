@@ -6,9 +6,6 @@ import CueSeekerPlayback
 extension Notification.Name {
     static let cueSeekerShowSettings = Notification.Name("cueSeekerShowSettings")
     static let cueSeekerAppLanguageChanged = Notification.Name("cueSeekerAppLanguageChanged")
-    /// Posted when a menu opens. Every surface holding selected text drops it,
-    /// so no selection outlives the menu that covered it.
-    static let cueSeekerClearTextSelection = Notification.Name("cueSeekerClearTextSelection")
 }
 
 @MainActor
@@ -292,6 +289,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             }
         }
         window.interfaceLayers = appState.interfaceLayers
+        appState.interfaceLayers.window = window
         window.dialogSize = { [appState] in
             MainActor.assumeIsolated {
                 appState.interfaceLayers.topDialogSize
@@ -305,6 +303,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         window.isLayerCovered = { [appState] layer in
             MainActor.assumeIsolated {
                 appState.interfaceLayers.isCovered(layer)
+            }
+        }
+        window.isWorkbenchDockedSidebarVisible = { [appState] width in
+            MainActor.assumeIsolated {
+                !AppShellLayout.isCompactWindow(width: width)
+                    && appState.workbenchLayout.isSidebarVisible
             }
         }
         window.handlesFullscreenRequest = { [appState] in
@@ -493,6 +497,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             }
         }
         settingsWindow.interfaceLayers = settingsInterfaceLayers
+        settingsInterfaceLayers.window = settingsWindow
         settingsWindow.onPreDispatchMouseDown = { [appState] event in
             MainActor.assumeIsolated { appState.settings.shortcutRecorder.handlePress(event) }
         }
