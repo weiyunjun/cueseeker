@@ -21,7 +21,8 @@
 - Applies To：Text Field, Search Field, Number Field
 - Line Breaks：Disallowed；pasted line breaks are replaced with spaces
 - Return Key：Does not insert line breaks, select all text, or trigger dialog confirmation（Command Panel Search Field keeps its action execution）
-- Escape Key：存在输入法未上屏候选文本时优先关闭输入法候选区并保留输入框聚焦；无未上屏候选文本时再由所在界面响应关闭或返回
+- Escape Key：存在输入法未上屏候选文本时优先关闭输入法候选区并保留输入框聚焦；无未上屏候选文本时再由所在界面响应关闭或返回，普通输入框自身不因按 `Esc` 取消焦点（亦不弹出系统自动补全词表）
+- IME Composition（亦适用于 Text Area 与 Color Well Hex Input）：存在未上屏候选文本期间，暂不触发实时搜索、字符过滤截断或表单校验；`Esc`、`Return`、`Space`、`Tab`、方向键及手柄按键均优先由输入法处理
 
 #### Pointer
 
@@ -363,7 +364,7 @@
 - Trigger Button
   - 无外框圆角容器（Radius `--radius-control`），内嵌纯色块（Radius `--radius-settings-color-swatch`，内侧 `1px` 描边 `--color-settings-color-swatch-inner-stroke`）
 - Preset Popover
-  - 菜单式轻量浮层（Background `--color-bg-popover`，Border Color `--color-border-muted`，Radius `--radius-menu`，Shadow `--shadow-popover`），遵循菜单模态（与下拉菜单互斥、锁定窗口滚动、外部点击仅收起并收口色值且不穿透；打开时不自动聚焦输入框）
+  - 菜单式轻量浮层（Background `--color-bg-popover`，Border Color `--color-border-muted`，Radius `--radius-menu`，Shadow `--shadow-popover`），遵循菜单模态（与下拉菜单互斥、锁定窗口滚动、外部点击仅收起并收口色值且不穿透；打开时不自动聚焦输入框；点击面板内空白内边距取消输入框焦点并保持面板展开）
   - Preset Grid：`6×2` 无文字纯色块网格（无 Tooltip；单色块 Size `--size-settings-color-preset-swatch`，Radius `--radius-settings-color-swatch`，内侧 `1px` 描边 `--color-settings-color-swatch-inner-stroke`，外侧预留无障碍光圈槽位且整槽可点击；点击立即生效、取消输入框焦点并保持面板展开）
   - Hex Input（容器同 Text Field，位于网格下方）
     - Preview Swatch：Size `--size-settings-color-swatch`，Radius `--radius-settings-color-swatch`，内侧 `1px` 描边 `--color-settings-color-swatch-inner-stroke`
