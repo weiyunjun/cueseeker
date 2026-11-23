@@ -156,12 +156,7 @@ struct FileRouteNavigationTests {
         let encodedWebDAVAddress = "http://192.168.1.173:5244/dav/115/%E4%BA%91%E4%B8%8B%E8%BD%BD/%5BDHR%26Airota%5D%5BKonoSuba%5D/%E4%B8%BA%E7%BE%8E%E5%A5%BD%E7%9A%84%E4%B8%96%E7%95%8C%E7%8C%AE%E4%B8%8A%E7%A5%9D%E7%A6%8F%EF%BC%81S1"
         let webdavURL = URL.fromMediaPath(encodedWebDAVAddress)
 
-        // 1. Unified root folders list (no Local / WebDav split)
-        #expect(FileFolderGroupingResolver.rootFolders(for: []).isEmpty)
-        let unifiedFolders = FileFolderGroupingResolver.rootFolders(for: [localURL1, webdavURL, localURL2])
-        #expect(unifiedFolders == [localURL1, webdavURL, localURL2])
-
-        // 2. Folder protocol icon resolution (Local -> .folder, WebDAV -> .folderWebdav) and reserved protocol badges
+        // 1. Folder protocol icon resolution (Local -> .folder, WebDAV -> .folderWebdav) and reserved protocol badges
         #expect(FileFolderGroupingResolver.folderIcon(for: localURL1) == .folder)
         #expect(FileFolderGroupingResolver.folderIcon(for: webdavURL) == .folderWebdav)
         #expect(FileFolderGroupingResolver.folderIcon(forFolderPath: "/Volumes/Media/Anime/Season1") == .folder)

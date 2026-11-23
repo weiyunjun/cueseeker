@@ -139,3 +139,60 @@ final class IndexingStore: ObservableObject {
             .map { URL.fromMediaPath($0) } ?? []
     }
 }
+
+enum FileStatusInfo: Equatable {
+    case completed(String)
+    case inProgress(String)
+    case failed(String)
+    case idle(String)
+}
+
+enum FileStatusResolver {
+    static let dateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        return formatter
+    }()
+
+    static func resolve(
+        indexingStatus: IndexingStatus,
+        folderRemovalStatus: LibraryFolderRemovalStatus,
+        operationNotice: DatabaseOperationNotice?,
+        lastUpdatedDate: Date?
+    ) -> FileStatusInfo {
+        if case .removing(let folder) = folderRemovalStatus {
+            return .inProgress(L("file.status.removing", IndexingStore.displayName(for: folder)))
+        }
+
+        switch indexingStatus {
+        case .indexing(let folder):
+            return .inProgress(L("file.status.indexing", IndexingStore.displayName(for: folder)))
+        case .indexingAll:
+            return .inProgress(L("file.status.indexing_all"))
+        default:
+            break
+        }
+
+        if let notice = operationNotice {
+            switch notice {
+            case .indexed(let folderName):
+                return .completed(L("file.status.indexed", folderName))
+            case .indexedAll:
+                return .completed(L("file.status.indexed_all"))
+            case .removed(let folderName):
+                return .completed(L("file.status.removed", folderName))
+            case .indexFailed(let folderName):
+                return .failed(L("file.status.failed", folderName))
+            case .removalFailed(let folderName):
+                return .failed(L("file.status.removal_failed", folderName))
+            }
+        }
+
+        if let date = lastUpdatedDate {
+            return .idle(L("file.status.last_updated", dateFormatter.string(from: date)))
+        } else {
+            return .idle(L("file.status.last_updated_never"))
+        }
+    }
+}

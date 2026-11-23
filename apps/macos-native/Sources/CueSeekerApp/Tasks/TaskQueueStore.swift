@@ -1033,3 +1033,175 @@ final class TaskQueueStore: ObservableObject {
         }
     }
 }
+
+extension TaskRecord {
+    var icon: AppIcon {
+        switch kind {
+        case .ankiExport:
+            return .ankiStar
+        case .renameFolder, .renameFiles:
+            return .pencilSimple
+        case .index:
+            return .arrowClockwise
+        case .addFolder:
+            return .folderPlus
+        case .removeFolder:
+            return .folderMinus
+        }
+    }
+
+    var displayTitle: String {
+        "\(titleActionPrefix)\(titleTargetName)"
+    }
+
+    var queuedSummaryText: String {
+        switch kind {
+        case .ankiExport:
+            return "\(L("task.status.queued"))  \(L("task.card_count", itemCount))"
+        case .renameFolder, .renameFiles, .index, .addFolder, .removeFolder:
+            return L("task.status.queued")
+        }
+    }
+
+    var historySubtitleText: String {
+        let time = tableSandboxExcerptDateAddedDisplayText(for: stateChangedAt)
+        switch kind {
+        case .ankiExport:
+            let displayedCardCount = state == .completed ? ankiSucceededCount : itemCount
+            return "\(L("task.card_count", displayedCardCount))  \(time)"
+        case .renameFolder, .index, .addFolder, .removeFolder:
+            return time
+        case .renameFiles:
+            return "\(L("task.files_count", itemCount))  \(time)"
+        }
+    }
+
+    var titleActionPrefix: String {
+        switch kind {
+        case .ankiExport:
+            return L("task.title.anki_export")
+        case .renameFolder:
+            return L("task.title.rename_folder")
+        case .renameFiles:
+            return L("task.title.rename_files")
+        case .index:
+            return fileName.isEmpty ? L("task.title.index") : L("task.title.index_folder")
+        case .addFolder:
+            return L("task.title.add_folder")
+        case .removeFolder:
+            return L("task.title.remove")
+        }
+    }
+
+    var titleTargetName: String {
+        switch kind {
+        case .ankiExport:
+            return fileName
+        case .renameFolder:
+            if !fileName.isEmpty {
+                return fileName
+            }
+            return LibraryRenamer.lastPathComponent(of: newPaths.first ?? "")
+        case .renameFiles:
+            if !fileName.isEmpty {
+                return fileName
+            }
+            return (LibraryRenamer.lastPathComponent(of: newPaths.first ?? "") as NSString).deletingPathExtension
+        case .index:
+            return fileName
+        case .addFolder, .removeFolder:
+            if !fileName.isEmpty {
+                return fileName
+            }
+            return IndexingStore.displayName(for: URL.fromMediaPath(oldPaths.first ?? ""))
+        }
+    }
+
+    var typeTitle: String {
+        switch kind {
+        case .ankiExport:
+            return L("task.name.anki_export")
+        case .renameFolder:
+            return L("rename.folder")
+        case .renameFiles:
+            return L("rename.files")
+        case .index:
+            return fileName.isEmpty ? L("task.title.index") : L("task.name.index")
+        case .addFolder:
+            return L("task.name.add_folder")
+        case .removeFolder:
+            return L("task.name.remove_folder")
+        }
+    }
+
+    var statusDetailText: String {
+        switch state {
+        case .running:
+            return L("task_detail.status.in_progress")
+        case .queued:
+            return L("task_detail.status.queued")
+        case .completed:
+            return L("task_detail.status.completed")
+        case .incomplete:
+            return L("task_detail.status.incomplete")
+        }
+    }
+
+    var renameFilesLocation: String {
+        if !folderPath.isEmpty {
+            return folderPath
+        }
+        if let firstOldPath = oldPaths.first, !firstOldPath.isEmpty {
+            return LibraryRenamer.parentPath(of: firstOldPath)
+        }
+        return "-"
+    }
+
+    var removeConfirmationMessage: String {
+        switch kind {
+        case .ankiExport:
+            return L("task.confirm.remove.message", fileName)
+        case .index:
+            return L("task.confirm.remove.index")
+        case .addFolder:
+            return L("task.confirm.remove.add_folder", fileName)
+        case .renameFolder, .renameFiles, .removeFolder:
+            return ""
+        }
+    }
+
+    var deleteConfirmationMessage: String {
+        kind == .ankiExport
+            ? L("task.confirm.delete.message", fileName)
+            : L("task.confirm.delete.other")
+    }
+
+    @MainActor
+    func runningStageText(progress: TaskProgressModel) -> String {
+        switch kind {
+        case .ankiExport:
+            return L("task.progress.exported", progress.exportedCount, itemCount, progress.failedCount)
+        case .renameFolder, .renameFiles:
+            return progress.renameStage.label
+        case .index, .addFolder:
+            return progress.indexProgress.label
+        case .removeFolder:
+            return L("task.progress.removing")
+        }
+    }
+
+    @MainActor
+    func runningProgressFraction(progress: TaskProgressModel) -> Double {
+        switch kind {
+        case .ankiExport:
+            guard itemCount > 0 else { return 0 }
+            return min(1, Double(progress.exportedCount + progress.failedCount) / Double(itemCount))
+        case .renameFolder, .renameFiles:
+            return progress.renameStage.fraction
+        case .index, .addFolder:
+            return progress.indexProgress.fraction
+        case .removeFolder:
+            return 0
+        }
+    }
+}

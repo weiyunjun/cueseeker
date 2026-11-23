@@ -1,109 +1,5 @@
-import AppKit
 import CueSeekerCore
 import SwiftUI
-
-@MainActor
-final class FileDetailDialogSession: ObservableObject, Identifiable {
-    enum DetailKind: Equatable {
-        case folder(FileDetailFolderInfo)
-        case video(FileDetailVideoInfo)
-        case subtitle(FileDetailSubtitleInfo)
-    }
-
-    let id = UUID()
-    let pairedItems: [FileDetailPairedItem]
-    @Published private(set) var kind: DetailKind
-    @Published private(set) var selectedIndex: Int
-
-    init(kind: DetailKind) {
-        self.kind = kind
-        switch kind {
-        case .folder:
-            self.pairedItems = []
-            self.selectedIndex = 0
-        case .video(let info):
-            self.pairedItems = [.video(info)]
-            self.selectedIndex = 0
-        case .subtitle(let info):
-            self.pairedItems = [.subtitle(info)]
-            self.selectedIndex = 0
-        }
-    }
-
-    init(pairedItems: [FileDetailPairedItem], initialSelectedIndex: Int = 0) {
-        precondition(!pairedItems.isEmpty, "pairedItems must not be empty")
-        let clampedIndex = min(max(0, initialSelectedIndex), pairedItems.count - 1)
-        self.pairedItems = pairedItems
-        self.selectedIndex = clampedIndex
-        self.kind = Self.detailKind(for: pairedItems[clampedIndex])
-    }
-
-    var isFileDetail: Bool {
-        switch kind {
-        case .folder:
-            return false
-        case .video, .subtitle:
-            return true
-        }
-    }
-
-    var dialogTitle: String {
-        switch kind {
-        case .folder:
-            return L("file_detail.folder_title")
-        case .video, .subtitle:
-            return L("file_detail.title")
-        }
-    }
-
-    var fileName: String {
-        switch kind {
-        case .folder(let info):
-            return info.name
-        case .video(let info):
-            return info.name
-        case .subtitle(let info):
-            return info.name
-        }
-    }
-
-    var icon: AppIcon {
-        switch kind {
-        case .folder(let info):
-            return FileFolderGroupingResolver.folderIcon(forFolderPath: info.path)
-        case .video:
-            return .video
-        case .subtitle:
-            return .subtitles
-        }
-    }
-
-    var selectedItemID: String {
-        switch kind {
-        case .folder(let info):
-            return "folder:\(info.path)"
-        case .video(let info):
-            return "video:\(info.path)"
-        case .subtitle(let info):
-            return "subtitle:\(info.path)"
-        }
-    }
-
-    func selectItem(at index: Int) {
-        guard pairedItems.indices.contains(index) else { return }
-        selectedIndex = index
-        kind = Self.detailKind(for: pairedItems[index])
-    }
-
-    private static func detailKind(for item: FileDetailPairedItem) -> DetailKind {
-        switch item {
-        case .video(let info):
-            return .video(info)
-        case .subtitle(let info):
-            return .subtitle(info)
-        }
-    }
-}
 
 struct WorkbenchFileDetailDialog: View {
     private static let scrollContentTopAntiClipPadding: CGFloat = 2
@@ -113,7 +9,6 @@ struct WorkbenchFileDetailDialog: View {
     let onClose: () -> Void
 
     @Environment(\.workbenchDialogAvailableSize) private var availableSize
-    @Environment(\.workbenchDialogID) private var dialogID
     @Environment(\.workbenchAccessibility) private var workbenchAccessibility
     @State private var languageRevision = 0
     @State private var isMenuOpen = false
@@ -236,7 +131,6 @@ struct WorkbenchFileDetailDialog: View {
     private func selectPairedItem(at index: Int) {
         let startedAt = ProcessInfo.processInfo.systemUptime
         session.selectItem(at: index)
-        scrollController.scrollToTop()
         DebugInteractionLatencyProbe.recordDialogInternalTransition(
             dialogID: "file_detail",
             action: "switch_paired_item",
@@ -274,12 +168,12 @@ struct WorkbenchFileDetailDialog: View {
         SettingsGroup(title: L("file_detail.section.index_info")) {
             FileDetailRow(
                 label: L("file_detail.added"),
-                value: Self.dateText(info.addedAt)
+                value: MediaDetailFormatter.dateText(info.addedAt)
             )
             SettingsRowDivider()
             FileDetailRow(
                 label: L("file_detail.updated"),
-                value: Self.dateText(info.updatedAt)
+                value: MediaDetailFormatter.dateText(info.updatedAt)
             )
         }
     }
@@ -288,33 +182,34 @@ struct WorkbenchFileDetailDialog: View {
 
     @ViewBuilder
     private func videoContent(_ info: FileDetailVideoInfo) -> some View {
+        let locale = AppLocalization.locale
         SettingsGroup(title: L("file_detail.video")) {
             FileDetailRow(
                 label: L("file_detail.resolution"),
-                value: Self.resolutionText(width: info.videoWidth, height: info.videoHeight)
+                value: MediaDetailFormatter.resolutionText(width: info.videoWidth, height: info.videoHeight)
             )
             SettingsRowDivider()
             FileDetailRow(
                 label: L("file_detail.frame_rate"),
-                value: Self.frameRateText(info.frameRate)
+                value: MediaDetailFormatter.frameRateText(info.frameRate)
             )
             SettingsRowDivider()
             FileDetailRow(
                 label: L("file_detail.codec"),
-                value: Self.codecText(info.videoCodec)
+                value: MediaDetailFormatter.codecText(info.videoCodec)
             )
             SettingsRowDivider()
             FileDetailRow(
                 label: L("file_detail.bit_depth"),
-                value: Self.bitDepthText(info.videoBitDepth)
+                value: MediaDetailFormatter.bitDepthText(info.videoBitDepth)
             )
             SettingsRowDivider()
             FileDetailRow(
                 label: L("file_detail.pixel_format"),
-                value: Self.pixelFormatText(info.videoPixelFormat)
+                value: MediaDetailFormatter.pixelFormatText(info.videoPixelFormat)
             )
             ForEach(
-                Array(Self.hdrPropertyItems(for: info.hdrMetadata).enumerated()),
+                Array(MediaDetailFormatter.hdrProperties(for: info.hdrMetadata, locale: locale).enumerated()),
                 id: \.offset
             ) { _, item in
                 SettingsRowDivider()
@@ -323,11 +218,13 @@ struct WorkbenchFileDetailDialog: View {
             SettingsRowDivider()
             FileDetailRow(
                 label: L("file_detail.duration"),
-                value: Self.durationText(info.duration)
+                value: MediaDetailFormatter.durationText(info.duration)
             )
         }
 
-        let validAudioTracks = Self.validAudioTrackPropertyGroups(for: info.audioTracks)
+        let validAudioTracks = info.audioTracks
+            .map { MediaDetailFormatter.audioTrackProperties(for: $0, locale: locale) }
+            .filter { !$0.isEmpty }
         ForEach(Array(validAudioTracks.enumerated()), id: \.offset) { index, items in
             SettingsGroup(title: "\(L("file_detail.audio")) #\(index + 1)") {
                 ForEach(Array(items.enumerated()), id: \.offset) { itemIndex, item in
@@ -348,26 +245,10 @@ struct WorkbenchFileDetailDialog: View {
         fileDetailsSection(
             path: info.path,
             fileSize: info.fileSize,
-            bitrate: Self.bitrateText(fileSize: info.fileSize, duration: info.duration),
+            bitrate: MediaDetailFormatter.bitrateText(fileSize: info.fileSize, duration: info.duration),
             containerFormat: info.containerFormat,
             modifiedAt: info.modifiedAt
         )
-    }
-
-    static func hdrPropertyItems(
-        for hdrMetadata: VideoHDRMetadata?,
-        locale: Locale = AppLocalization.locale
-    ) -> [MediaDetailPropertyItem] {
-        MediaDetailFormatter.hdrProperties(for: hdrMetadata, locale: locale)
-    }
-
-    static func validAudioTrackPropertyGroups(
-        for tracks: [VideoAudioTrack]
-    ) -> [[MediaDetailPropertyItem]] {
-        let locale = AppLocalization.locale
-        return tracks
-            .map { MediaDetailFormatter.audioTrackProperties(for: $0, locale: locale) }
-            .filter { !$0.isEmpty }
     }
 
     // MARK: - Subtitle Content
@@ -413,7 +294,7 @@ struct WorkbenchFileDetailDialog: View {
         modifiedAt: Date?
     ) -> some View {
         SettingsGroup(title: L("file_detail.file_details")) {
-            FileDetailRow(label: L("file_detail.file_size"), value: Self.fileSizeText(fileSize))
+            FileDetailRow(label: L("file_detail.file_size"), value: MediaDetailFormatter.fileSizeText(fileSize))
             if let bitrate {
                 SettingsRowDivider()
                 FileDetailRow(label: L("file_detail.bitrate"), value: bitrate)
@@ -421,7 +302,7 @@ struct WorkbenchFileDetailDialog: View {
             SettingsRowDivider()
             FileDetailRow(
                 label: L("file_detail.format"),
-                value: Self.fileFormatText(path: path, containerFormat: containerFormat)
+                value: MediaDetailFormatter.fileFormatText(path: path, containerFormat: containerFormat)
             )
             SettingsRowDivider()
             FileDetailRow(
@@ -429,66 +310,8 @@ struct WorkbenchFileDetailDialog: View {
                 value: RemoteAddressParser.decodedDisplayAddress(path)
             )
             SettingsRowDivider()
-            FileDetailRow(label: L("file_detail.modified"), value: Self.dateText(modifiedAt))
+            FileDetailRow(label: L("file_detail.modified"), value: MediaDetailFormatter.dateText(modifiedAt))
         }
-    }
-
-    // MARK: - Format Helpers
-
-    static func fileSizeText(_ bytes: Int64) -> String {
-        MediaDetailFormatter.fileSizeText(bytes)
-    }
-
-    static func dateText(_ date: Date?) -> String {
-        MediaDetailFormatter.dateText(date)
-    }
-
-    static func durationText(_ duration: Double?) -> String {
-        MediaDetailFormatter.durationText(duration)
-    }
-
-    static func resolutionText(width: Int?, height: Int?) -> String {
-        MediaDetailFormatter.resolutionText(width: width, height: height)
-    }
-
-    static func frameRateText(_ fps: Double?) -> String {
-        MediaDetailFormatter.frameRateText(fps)
-    }
-
-    static func bitrateText(fileSize: Int64, duration: Double?) -> String {
-        MediaDetailFormatter.bitrateText(fileSize: fileSize, duration: duration)
-    }
-
-    static func codecText(_ codec: String?) -> String {
-        MediaDetailFormatter.codecText(codec)
-    }
-
-    static func bitDepthText(_ bitDepth: Int?) -> String {
-        MediaDetailFormatter.bitDepthText(bitDepth)
-    }
-
-    static func pixelFormatText(_ pixelFormat: String?) -> String {
-        MediaDetailFormatter.pixelFormatText(pixelFormat)
-    }
-
-    static func channelsText(_ channels: Int?) -> String? {
-        MediaDetailFormatter.channelsText(channels, locale: AppLocalization.locale)
-    }
-
-    static func sampleRateText(_ sampleRate: Int?) -> String? {
-        MediaDetailFormatter.sampleRateText(sampleRate)
-    }
-
-    static func audioBitDepthText(_ bitDepth: Int?) -> String? {
-        MediaDetailFormatter.audioBitDepthText(bitDepth)
-    }
-
-    static func languageText(_ languageCode: String?) -> String? {
-        MediaDetailFormatter.languageText(languageCode, locale: AppLocalization.locale)
-    }
-
-    static func fileFormatText(path: String, containerFormat: String? = nil) -> String {
-        MediaDetailFormatter.fileFormatText(path: path, containerFormat: containerFormat)
     }
 }
 
@@ -604,77 +427,29 @@ struct FileDetailPairedSwitcherMenuPopover: View {
     @ObservedObject var highlight: MenuHighlightModel
     let onSelect: (Int) -> Void
 
-    @State private var contentHeight: CGFloat = 0
-
     var body: some View {
-        let cornerRadius = WorkbenchControlMetrics.redesignMenuRadius
-        ScrollViewReader { proxy in
-            FileDetailPairedMenuHeightCap(width: width, height: maximumHeight) {
-                WorkbenchScrollView(
-                    scrollbarInset: MenuMetrics.scrollbarOuterGap,
-                    ignoresLayerFreeze: true
-                ) {
-                    FileDetailPairedMenuItemStack(
-                        menuWidth: width,
-                        padding: MenuMetrics.padding,
-                        strip: MenuMetrics.scrollbarStrip,
-                        cap: maximumHeight
-                    ) {
-                        VStack(alignment: .leading, spacing: 0) {
-                            ForEach(Array(items.enumerated()), id: \.offset) { position, item in
-                                FileDetailPairedMenuItemRow(
-                                    title: item.name,
-                                    icon: item.isVideo ? .video : .subtitles,
-                                    isHighlighted: highlight.isSelected(position),
-                                    isRowHovered: highlight.isHovered(position),
-                                    isAccessibilityFocused: highlight.isAccessibilityFocused(position),
-                                    action: {
-                                        onSelect(position)
-                                    },
-                                    onHoverChange: { isHovered in
-                                        highlight.noteHover(isHovered, at: position)
-                                    }
-                                )
-                                .id(position)
-                            }
+        WorkbenchPopoverPanel(
+            maximumHeight: maximumHeight,
+            fixedWidth: width,
+            highlight: highlight
+        ) {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(items.enumerated()), id: \.offset) { position, item in
+                    FileDetailPairedMenuItemRow(
+                        title: item.name,
+                        icon: item.isVideo ? .video : .subtitles,
+                        isHighlighted: highlight.isSelected(position),
+                        isRowHovered: highlight.isHovered(position),
+                        isAccessibilityFocused: highlight.isAccessibilityFocused(position),
+                        action: {
+                            onSelect(position)
+                        },
+                        onHoverChange: { isHovered in
+                            highlight.noteHover(isHovered, at: position)
                         }
-                        .background(
-                            GeometryReader { contentGeo in
-                                Color.clear
-                                    .onAppear {
-                                        contentHeight = contentGeo.size.height
-                                    }
-                                    .onChange(of: contentGeo.size.height) { newHeight in
-                                        contentHeight = newHeight
-                                    }
-                            }
-                        )
-                    }
-                }
-            }
-            .frame(width: width)
-            .background(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(WorkbenchRedesignColors.bgPopover)
-                    .shadowToken(
-                        WorkbenchRedesignColors.shadowPopover,
-                        cornerRadius: cornerRadius
                     )
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(
-                        WorkbenchRedesignColors.borderControl,
-                        lineWidth: WorkbenchControlMetrics.redesignControlBorderWidth
-                    )
-            )
-            .onChange(of: highlight.keyboardMoveCount) { _ in
-                guard contentHeight + 2 * MenuMetrics.padding > floor(maximumHeight),
-                      let position = highlight.revealPosition
-                else {
-                    return
+                    .workbenchMenuRow(position)
                 }
-                proxy.scrollTo(position)
             }
         }
     }
@@ -758,109 +533,5 @@ struct FileDetailPairedMenuItemRow: View {
         }
         .buttonStyle(StaticButtonStyle())
         .focusable(false)
-    }
-}
-
-private struct FileDetailPairedMenuHeightCap: Layout {
-    let width: CGFloat
-    let height: CGFloat
-
-    func sizeThatFits(
-        proposal: ProposedViewSize,
-        subviews: Subviews,
-        cache: inout ()
-    ) -> CGSize {
-        guard let subview = subviews.first else {
-            return .zero
-        }
-        let resolvedWidth = proposal.width ?? width
-        let wanted = subview.sizeThatFits(ProposedViewSize(width: resolvedWidth, height: nil))
-        return CGSize(
-            width: resolvedWidth,
-            height: max(0, min(ceil(wanted.height), floor(height)))
-        )
-    }
-
-    func placeSubviews(
-        in bounds: CGRect,
-        proposal: ProposedViewSize,
-        subviews: Subviews,
-        cache: inout ()
-    ) {
-        guard let subview = subviews.first else {
-            return
-        }
-        subview.place(
-            at: CGPoint(x: bounds.minX, y: bounds.minY),
-            anchor: .topLeading,
-            proposal: ProposedViewSize(bounds.size)
-        )
-    }
-}
-
-private struct FileDetailPairedMenuItemStack: Layout {
-    let menuWidth: CGFloat
-    let padding: CGFloat
-    let strip: CGFloat
-    let cap: CGFloat
-
-    func sizeThatFits(
-        proposal: ProposedViewSize,
-        subviews: Subviews,
-        cache: inout ()
-    ) -> CGSize {
-        guard let subview = subviews.first else {
-            return .zero
-        }
-        let resolvedMenuWidth = proposal.width ?? menuWidth
-        let (_, contentHeight) = resolvedLayout(
-            for: subview,
-            menuWidth: resolvedMenuWidth
-        )
-        return CGSize(
-            width: resolvedMenuWidth,
-            height: contentHeight + 2 * padding
-        )
-    }
-
-    func placeSubviews(
-        in bounds: CGRect,
-        proposal: ProposedViewSize,
-        subviews: Subviews,
-        cache: inout ()
-    ) {
-        guard let subview = subviews.first else {
-            return
-        }
-        let (itemWidth, contentHeight) = resolvedLayout(
-            for: subview,
-            menuWidth: bounds.width
-        )
-        subview.place(
-            at: CGPoint(x: bounds.minX + padding, y: bounds.minY + padding),
-            anchor: .topLeading,
-            proposal: ProposedViewSize(
-                width: itemWidth,
-                height: contentHeight
-            )
-        )
-    }
-
-    private func resolvedLayout(
-        for subview: LayoutSubview,
-        menuWidth: CGFloat
-    ) -> (itemWidth: CGFloat, contentHeight: CGFloat) {
-        let unreservedWidth = max(0, menuWidth - 2 * padding)
-        let unreservedHeight = ceil(
-            subview.sizeThatFits(ProposedViewSize(width: unreservedWidth, height: nil)).height
-        )
-        guard unreservedHeight + 2 * padding > floor(cap) else {
-            return (unreservedWidth, unreservedHeight)
-        }
-        let reservedWidth = max(0, menuWidth - 2 * padding - strip)
-        let reservedHeight = ceil(
-            subview.sizeThatFits(ProposedViewSize(width: reservedWidth, height: nil)).height
-        )
-        return (reservedWidth, reservedHeight)
     }
 }

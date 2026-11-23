@@ -1,4 +1,3 @@
-import AppKit
 import CueSeekerPlayback
 import SwiftUI
 
@@ -33,14 +32,19 @@ struct SettingsSubtitleCategory: View {
 
         var styleKeyPath: WritableKeyPath<SRTSubtitleStyle, SRTSubtitleStyle.Color> {
             switch self {
-            case .textColor:
-                return \.textColor
-            case .outlineColor:
-                return \.outlineColor
-            case .backgroundColor:
-                return \.backgroundColor
-            case .shadowColor:
-                return \.shadowColor
+            case .textColor: \.textColor
+            case .outlineColor: \.outlineColor
+            case .backgroundColor: \.backgroundColor
+            case .shadowColor: \.shadowColor
+            }
+        }
+
+        var accessibilityLabel: String {
+            switch self {
+            case .textColor: L("settings.subtitle.color")
+            case .outlineColor: L("settings.subtitle.outline_color")
+            case .backgroundColor: L("settings.subtitle.background_color")
+            case .shadowColor: L("settings.subtitle.shadow_color")
             }
         }
     }
@@ -49,17 +53,43 @@ struct SettingsSubtitleCategory: View {
     @EnvironmentObject private var localization: AppLocalizationStore
     @EnvironmentObject private var settingsStore: SettingsStore
     @Environment(\.workbenchAccessibility) private var workbenchAccessibility
-    @Environment(\.interfaceLayers) private var interfaceLayers
 
-    @State private var activePopover: SubtitlePopoverItem?
+    @State private var isFontMenuOpen = false
     @State private var fontTriggerAnchor = MenuAnchorHandle()
     @State private var colorTriggerAnchors: [ColorFieldID: MenuAnchorHandle] = Dictionary(
         uniqueKeysWithValues: ColorFieldID.allCases.map { ($0, MenuAnchorHandle()) }
     )
     @State private var availableFonts: [SettingsSubtitleFontOption] = []
 
-    private var isFontMenuOpen: Bool {
-        activePopover == .font
+    private var activePopoverBinding: Binding<SubtitlePopoverItem?> {
+        Binding(
+            get: {
+                if let colorFieldID = settingsStore.activeSubtitleColorPopover {
+                    return .color(colorFieldID)
+                }
+                return isFontMenuOpen ? .font : nil
+            },
+            set: { newValue in
+                switch newValue {
+                case .font:
+                    cleanupColorPopoverState()
+                    isFontMenuOpen = true
+                case .color(let fieldID):
+                    isFontMenuOpen = false
+                    openColorPopover(for: fieldID)
+                case nil:
+                    isFontMenuOpen = false
+                    cleanupColorPopoverState()
+                }
+            }
+        )
+    }
+
+    private var isColorPopoverAccessibilityFocused: Bool {
+        if case .settingsColorPopover = workbenchAccessibility?.settingsFocus?.scope {
+            return true
+        }
+        return false
     }
 
     var body: some View {
@@ -69,8 +99,8 @@ struct SettingsSubtitleCategory: View {
         VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing6) {
             SettingsGroup(title: L("settings.subtitle.section.text")) {
                 row(L("settings.subtitle.font"), isFirst: true) {
-                    SettingsSubtitleFontTrigger(
-                        title: fontTitle(style.fontName),
+                    WorkbenchSettingsPopupTrigger(
+                        title: SettingsStore.subtitleFontTitle(style.fontName, availableFonts: availableFonts),
                         isOpen: isFontMenuOpen,
                         accessibilityNodeID: "settings.subtitle.fontDropdown"
                     ) {
@@ -79,146 +109,73 @@ struct SettingsSubtitleCategory: View {
                     .background(MenuAnchorProbe(handle: fontTriggerAnchor))
                 }
                 row(L("settings.subtitle.size")) {
-                    numberField(
-                        \.size,
-                        minimum: SRTSubtitleStyle.minimumSize,
-                        maximum: SettingsSubtitleBounds.sizeMaximum,
-                        fieldID: "subtitleSize"
-                    )
+                    numberField(\.size, minimum: SRTSubtitleStyle.minimumSize, maximum: SettingsSubtitleBounds.sizeMaximum, fieldID: "subtitleSize")
                 }
                 row(L("settings.subtitle.style")) {
                     HStack(spacing: WorkbenchControlMetrics.redesignSpacing6) {
-                        checkbox(
-                            L("settings.subtitle.bold"),
-                            \.isBold,
-                            nodeID: "settings.subtitle.bold"
-                        )
-                        checkbox(
-                            L("settings.subtitle.italic"),
-                            \.isItalic,
-                            nodeID: "settings.subtitle.italic"
-                        )
+                        checkbox(L("settings.subtitle.bold"), \.isBold, nodeID: "settings.subtitle.bold")
+                        checkbox(L("settings.subtitle.italic"), \.isItalic, nodeID: "settings.subtitle.italic")
                     }
                 }
                 row(L("settings.subtitle.color")) {
-                    colorTrigger(
-                        id: .textColor,
-                        label: L("settings.subtitle.color"),
-                        keyPath: \.textColor
-                    )
+                    colorTrigger(for: .textColor)
                 }
                 row(L("settings.subtitle.letter_spacing")) {
-                    numberField(
-                        \.letterSpacing,
-                        minimum: SettingsSubtitleBounds.spacingMinimum,
-                        maximum: SettingsSubtitleBounds.spacingMaximum,
-                        fieldID: "subtitleLetterSpacing"
-                    )
+                    numberField(\.letterSpacing, minimum: SettingsSubtitleBounds.spacingMinimum, maximum: SettingsSubtitleBounds.spacingMaximum, fieldID: "subtitleLetterSpacing")
                 }
                 row(L("settings.subtitle.line_spacing")) {
-                    numberField(
-                        \.lineSpacing,
-                        minimum: SettingsSubtitleBounds.spacingMinimum,
-                        maximum: SettingsSubtitleBounds.spacingMaximum,
-                        fieldID: "subtitleLineSpacing"
-                    )
+                    numberField(\.lineSpacing, minimum: SettingsSubtitleBounds.spacingMinimum, maximum: SettingsSubtitleBounds.spacingMaximum, fieldID: "subtitleLineSpacing")
                 }
             }
 
             SettingsGroup(title: L("settings.subtitle.section.position")) {
                 row(L("settings.subtitle.horizontal"), isFirst: true) {
-                    segmentedControl(
-                        \.horizontalAlignment,
-                        nodeIDPrefix: "settings.subtitle.horizontal"
-                    )
+                    segmentedControl(\.horizontalAlignment, nodeIDPrefix: "settings.subtitle.horizontal")
                 }
                 row(L("settings.subtitle.margin_x")) {
-                    numberField(
-                        \.marginX,
-                        minimum: SettingsSubtitleBounds.marginMinimum,
-                        maximum: SettingsSubtitleBounds.marginMaximum,
-                        fieldID: "subtitleMarginX"
-                    )
+                    numberField(\.marginX, minimum: SettingsSubtitleBounds.marginMinimum, maximum: SettingsSubtitleBounds.marginMaximum, fieldID: "subtitleMarginX")
                 }
                 row(L("settings.subtitle.vertical")) {
-                    segmentedControl(
-                        \.verticalAlignment,
-                        nodeIDPrefix: "settings.subtitle.vertical"
-                    )
+                    segmentedControl(\.verticalAlignment, nodeIDPrefix: "settings.subtitle.vertical")
                 }
                 row(L("settings.subtitle.margin_y")) {
-                    numberField(
-                        \.marginY,
-                        minimum: SettingsSubtitleBounds.marginMinimum,
-                        maximum: SettingsSubtitleBounds.marginMaximum,
-                        fieldID: "subtitleMarginY"
-                    )
+                    numberField(\.marginY, minimum: SettingsSubtitleBounds.marginMinimum, maximum: SettingsSubtitleBounds.marginMaximum, fieldID: "subtitleMarginY")
                 }
             }
 
             SettingsGroup(title: L("settings.subtitle.section.border")) {
                 row(L("settings.subtitle.border_type"), isFirst: true) {
-                    segmentedControl(
-                        \.borderType,
-                        nodeIDPrefix: "settings.subtitle.borderType"
-                    )
+                    segmentedControl(\.borderType, nodeIDPrefix: "settings.subtitle.borderType")
                 }
                 if style.borderType == .outline {
                     row(L("settings.subtitle.outline_color")) {
-                        colorTrigger(
-                            id: .outlineColor,
-                            label: L("settings.subtitle.outline_color"),
-                            keyPath: \.outlineColor
-                        )
+                        colorTrigger(for: .outlineColor)
                     }
                     row(L("settings.subtitle.outline_width")) {
-                        numberField(
-                            \.outlineWidth,
-                            minimum: SettingsSubtitleBounds.effectMinimum,
-                            maximum: SettingsSubtitleBounds.effectMaximum,
-                            fieldID: "subtitleOutlineWidth"
-                        )
+                        numberField(\.outlineWidth, minimum: SettingsSubtitleBounds.effectMinimum, maximum: SettingsSubtitleBounds.effectMaximum, fieldID: "subtitleOutlineWidth")
                     }
                 } else {
                     row(L("settings.subtitle.background_color")) {
-                        colorTrigger(
-                            id: .backgroundColor,
-                            label: L("settings.subtitle.background_color"),
-                            keyPath: \.backgroundColor
-                        )
+                        colorTrigger(for: .backgroundColor)
                     }
                     row(L("settings.subtitle.background_opacity")) {
                         opacityField(\.backgroundColor, fieldID: "subtitleBackgroundOpacity")
                     }
                 }
                 row(L("settings.subtitle.blur")) {
-                    numberField(
-                        \.blur,
-                        minimum: SettingsSubtitleBounds.effectMinimum,
-                        maximum: SettingsSubtitleBounds.effectMaximum,
-                        fieldID: "subtitleBlur"
-                    )
+                    numberField(\.blur, minimum: SettingsSubtitleBounds.effectMinimum, maximum: SettingsSubtitleBounds.effectMaximum, fieldID: "subtitleBlur")
                 }
             }
 
             SettingsGroup(title: L("settings.subtitle.section.shadow")) {
                 row(L("settings.subtitle.shadow_color"), isFirst: true) {
-                    colorTrigger(
-                        id: .shadowColor,
-                        label: L("settings.subtitle.shadow_color"),
-                        keyPath: \.shadowColor
-                    )
+                    colorTrigger(for: .shadowColor)
                 }
                 row(L("settings.subtitle.shadow_opacity")) {
                     opacityField(\.shadowColor, fieldID: "subtitleShadowOpacity")
                 }
                 row(L("settings.subtitle.shadow_offset")) {
-                    numberField(
-                        \.shadowOffset,
-                        minimum: SettingsSubtitleBounds.effectMinimum,
-                        maximum: SettingsSubtitleBounds.effectMaximum,
-                        fieldID: "subtitleShadowOffset"
-                    )
+                    numberField(\.shadowOffset, minimum: SettingsSubtitleBounds.effectMinimum, maximum: SettingsSubtitleBounds.effectMaximum, fieldID: "subtitleShadowOffset")
                 }
             }
 
@@ -231,10 +188,7 @@ struct SettingsSubtitleCategory: View {
                     accessibilityNodeID: "settings.subtitle.restoreDefaults"
                 ) {
                     closeAllPopovers()
-                    workbenchAccessibility?.unfocusAllTextInputs(
-                        in: .settings,
-                        inWindow: interfaceLayers?.window
-                    )
+                    _ = workbenchAccessibility?.clearSettingsFocus(keepTextInputFocus: false)
                     settingsStore.restoreDefaultSubtitleStyle()
                 }
                 .disabled(style == SRTSubtitleStyle())
@@ -246,17 +200,8 @@ struct SettingsSubtitleCategory: View {
                 )
             }
         }
-        .onChange(of: settingsStore.activeSubtitleColorPopover) { newPopover in
-            if let newPopover {
-                if activePopover != .color(newPopover) {
-                    openColorPopover(for: newPopover)
-                }
-            } else if case .color = activePopover {
-                closeColorPopover()
-            }
-        }
         .workbenchPopover(
-            item: $activePopover,
+            item: activePopoverBinding,
             configuration: { item in
                 popoverConfiguration(for: item, systemFontTitle: systemFontTitle)
             },
@@ -283,31 +228,25 @@ struct SettingsSubtitleCategory: View {
                 case .color(let fieldID):
                     SettingsSubtitleColorPresetsPopover(
                         color: colorBinding(for: fieldID),
-                        accessibilityLabel: colorAccessibilityLabel(for: fieldID),
+                        accessibilityLabel: fieldID.accessibilityLabel,
                         fieldID: fieldID,
                         onSelectPreset: { presetHex in
                             applyPresetColor(presetHex, for: fieldID)
-                        },
-                        onClosePopover: dismiss
+                        }
                     )
                 }
             }
         )
         .onAppear {
             if availableFonts.isEmpty {
-                availableFonts = Self.loadSystemFonts()
-            }
-            if let coordPopover = settingsStore.activeSubtitleColorPopover,
-               activePopover != .color(coordPopover)
-            {
-                openColorPopover(for: coordPopover)
+                availableFonts = SettingsStore.loadSystemFonts()
             }
         }
         .onChange(of: style.borderType) { _ in
-            if activePopover == .color(.outlineColor)
-                || activePopover == .color(.backgroundColor)
+            if settingsStore.activeSubtitleColorPopover == .outlineColor
+                || settingsStore.activeSubtitleColorPopover == .backgroundColor
             {
-                closeColorPopover()
+                cleanupColorPopoverState()
             }
         }
         .onDisappear {
@@ -345,7 +284,7 @@ struct SettingsSubtitleCategory: View {
                     )
                 },
                 onActivate: { position in
-                    guard let option = Self.option(
+                    guard let option = SettingsSubtitleFontMenu.option(
                         at: position,
                         availableFonts: fonts,
                         systemFontTitle: systemFontTitle
@@ -358,7 +297,7 @@ struct SettingsSubtitleCategory: View {
 
         case .color(let fieldID):
             return WorkbenchPopoverConfiguration(
-                anchor: .handle(colorTriggerAnchor(for: fieldID)),
+                anchor: .handle(colorTriggerAnchors[fieldID] ?? MenuAnchorHandle()),
                 kind: .colorPicker,
                 gap: WorkbenchControlMetrics.redesignSpacing1,
                 edgeInset: WorkbenchControlMetrics.redesignSpacing2,
@@ -368,36 +307,15 @@ struct SettingsSubtitleCategory: View {
                     menuID: "settings_subtitle_color_popover_\(fieldID.rawValue)",
                     trigger: "color_swatch"
                 ),
-                measureSize: { _, _ in
-                    SettingsSubtitleColorPresetsPopover.panelSize
-                },
-                onDismiss: {
-                    cleanupColorPopoverState()
-                }
+                measureSize: { _, _ in SettingsSubtitleColorPresetsPopover.panelSize },
+                onDismiss: { cleanupColorPopoverState() }
             )
         }
     }
 
-    private func colorTriggerAnchor(for id: ColorFieldID) -> MenuAnchorHandle {
-        colorTriggerAnchors[id] ?? MenuAnchorHandle()
-    }
-
-    private func colorAccessibilityLabel(for id: ColorFieldID) -> String {
-        switch id {
-        case .textColor:
-            L("settings.subtitle.color")
-        case .outlineColor:
-            L("settings.subtitle.outline_color")
-        case .backgroundColor:
-            L("settings.subtitle.background_color")
-        case .shadowColor:
-            L("settings.subtitle.shadow_color")
-        }
-    }
-
     private func toggleColorPopover(for id: ColorFieldID) {
-        if activePopover == .color(id) {
-            closeColorPopover()
+        if settingsStore.activeSubtitleColorPopover == id {
+            cleanupColorPopoverState()
         } else {
             openColorPopover(for: id)
         }
@@ -405,24 +323,18 @@ struct SettingsSubtitleCategory: View {
 
     private func openColorPopover(for id: ColorFieldID) {
         _ = workbenchAccessibility?.clearSettingsFocus(keepTextInputFocus: false)
-        if case .color(let oldID) = activePopover, oldID != id {
-            workbenchAccessibility?.unfocusAllTextInputs(
-                in: .settings,
-                inWindow: interfaceLayers?.window
-            )
-        }
-        activePopover = .color(id)
+        isFontMenuOpen = false
         if settingsStore.activeSubtitleColorPopover != id {
             settingsStore.activeSubtitleColorPopover = id
         }
     }
 
     private func cleanupColorPopoverState() {
-        workbenchAccessibility?.unfocusAllTextInputs(
-            in: .settings,
-            inWindow: interfaceLayers?.window
-        )
-        if case .settingsColorPopover = workbenchAccessibility?.settingsFocus?.scope {
+        guard settingsStore.activeSubtitleColorPopover != nil || isColorPopoverAccessibilityFocused else {
+            return
+        }
+        workbenchAccessibility?.unfocusAllTextInputs(in: .settings)
+        if isColorPopoverAccessibilityFocused {
             _ = workbenchAccessibility?.clearSettingsFocus(keepTextInputFocus: false)
         }
         if settingsStore.activeSubtitleColorPopover != nil {
@@ -430,23 +342,16 @@ struct SettingsSubtitleCategory: View {
         }
     }
 
-    private func closeColorPopover() {
-        cleanupColorPopoverState()
-        if case .color = activePopover {
-            activePopover = nil
-        }
-    }
-
     private func toggleFontMenu() {
         if isFontMenuOpen {
-            activePopover = nil
+            isFontMenuOpen = false
         } else {
             _ = workbenchAccessibility?.clearSettingsFocus(keepTextInputFocus: false)
             cleanupColorPopoverState()
             if availableFonts.isEmpty {
-                availableFonts = Self.loadSystemFonts()
+                availableFonts = SettingsStore.loadSystemFonts()
             }
-            activePopover = .font
+            isFontMenuOpen = true
         }
     }
 
@@ -455,13 +360,13 @@ struct SettingsSubtitleCategory: View {
             menuID: "settings_subtitle_font_menu",
             item: option.title
         ) {
-            settingsStore.srtSubtitleStyle.fontName = Self.resolvedFontName(for: option)
+            settingsStore.srtSubtitleStyle.fontName = SettingsStore.resolvedFontName(for: option)
         }
     }
 
     private func closeAllPopovers() {
         cleanupColorPopoverState()
-        activePopover = nil
+        isFontMenuOpen = false
     }
 
     /// A row, with the line above it unless it opens its card.
@@ -474,7 +379,6 @@ struct SettingsSubtitleCategory: View {
         if !isFirst {
             SettingsRowDivider()
         }
-
         SettingsRow(title) {
             content()
         }
@@ -525,20 +429,16 @@ struct SettingsSubtitleCategory: View {
         .frame(width: WorkbenchControlMetrics.redesignSettingsNumberFieldWidth)
     }
 
-    private func colorTrigger(
-        id: ColorFieldID,
-        label: String,
-        keyPath: WritableKeyPath<SRTSubtitleStyle, SRTSubtitleStyle.Color>
-    ) -> some View {
+    private func colorTrigger(for id: ColorFieldID) -> some View {
         SettingsSubtitleColorTrigger(
-            color: settingsStore.srtSubtitleStyle[keyPath: keyPath],
-            accessibilityLabel: label,
-            isOpen: activePopover == .color(id),
+            color: settingsStore.srtSubtitleStyle[keyPath: id.styleKeyPath],
+            accessibilityLabel: id.accessibilityLabel,
+            isOpen: settingsStore.activeSubtitleColorPopover == id,
             accessibilityNodeID: "settings.subtitle.color.\(id.rawValue)"
         ) {
             toggleColorPopover(for: id)
         }
-        .background(MenuAnchorProbe(handle: colorTriggerAnchor(for: id)))
+        .background(MenuAnchorProbe(handle: colorTriggerAnchors[id] ?? MenuAnchorHandle()))
     }
 
     private func colorBinding(for id: ColorFieldID) -> Binding<SRTSubtitleStyle.Color> {
@@ -609,150 +509,6 @@ struct SettingsSubtitleCategory: View {
             accessibilityNodeID: { "\(nodeIDPrefix).\(String(describing: $0))" }
         )
     }
-
-    private func fontTitle(_ fontName: String?) -> String {
-        guard let fontName, !fontName.isEmpty else {
-            return L("settings.subtitle.system_font")
-        }
-        if let match = availableFonts.first(where: {
-            $0.fontName == fontName || $0.title == fontName
-        }) {
-            return match.title
-        }
-        return Self.resolvedFamilyName(for: fontName) ?? fontName
-    }
-
-    @MainActor
-    private static var cachedSystemFonts: [SettingsSubtitleFontOption]?
-
-    @MainActor
-    static func loadSystemFonts() -> [SettingsSubtitleFontOption] {
-        if let cached = cachedSystemFonts {
-            return cached
-        }
-        let families = NSFontManager.shared.availableFontFamilies
-            .filter { !$0.hasPrefix(".") }
-            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
-        let options = families.map { family in
-            SettingsSubtitleFontOption(
-                id: family,
-                title: family,
-                fontName: family
-            )
-        }
-        cachedSystemFonts = options
-        return options
-    }
-
-    static func resolvedFamilyName(for selectedFontName: String?) -> String? {
-        guard let selectedFontName, !selectedFontName.isEmpty else {
-            return nil
-        }
-        if let nsFont = NSFont(name: selectedFontName, size: 12) {
-            return nsFont.familyName ?? nsFont.displayName ?? selectedFontName
-        }
-        return selectedFontName
-    }
-
-    static func resolvedFontName(for option: SettingsSubtitleFontOption) -> String? {
-        guard let rawName = option.fontName, !rawName.isEmpty else {
-            return nil
-        }
-        return NSFontManager.shared
-            .font(withFamily: option.title, traits: [], weight: 5, size: 12)?
-            .fontName
-            ?? NSFont(name: rawName, size: 12)?.fontName
-            ?? rawName
-    }
-
-    static func menuOptions(
-        availableFonts: [SettingsSubtitleFontOption],
-        systemFontTitle: String
-    ) -> [SettingsSubtitleFontOption] {
-        [SettingsSubtitleFontOption.systemFont(title: systemFontTitle)] + availableFonts
-    }
-
-    static func option(
-        at position: Int,
-        availableFonts: [SettingsSubtitleFontOption],
-        systemFontTitle: String
-    ) -> SettingsSubtitleFontOption? {
-        if position == 0 {
-            return .systemFont(title: systemFontTitle)
-        }
-        let fontIndex = position - 1
-        guard availableFonts.indices.contains(fontIndex) else {
-            return nil
-        }
-        return availableFonts[fontIndex]
-    }
-}
-
-private struct SettingsSubtitleColorSwatch: View {
-    let color: Color
-
-    var body: some View {
-        let shape = RoundedRectangle(
-            cornerRadius: WorkbenchControlMetrics.redesignSettingsColorSwatchRadius,
-            style: .continuous
-        )
-        shape
-            .fill(color)
-            .overlay(
-                shape.strokeBorder(
-                    WorkbenchRedesignColors.settingsColorSwatchInnerStroke,
-                    lineWidth: WorkbenchControlMetrics.redesignControlBorderWidth
-                )
-            )
-    }
-}
-
-struct SettingsSubtitleColorTrigger: View {
-    let color: SRTSubtitleStyle.Color
-    let accessibilityLabel: String
-    let isOpen: Bool
-    var accessibilityNodeID: String? = nil
-    let action: () -> Void
-
-    @State private var isHovered = false
-    @State private var isPressed = false
-
-    var body: some View {
-        Button(action: action) {
-            SettingsSubtitleColorSwatch(color: color.opaqueSwiftUIColor)
-                .padding(WorkbenchControlMetrics.redesignSpacing1)
-                .frame(
-                    width: WorkbenchControlMetrics.redesignSettingsColorTriggerWidth,
-                    height: WorkbenchControlMetrics.redesignFieldHeight
-                )
-                .background(
-                    RoundedRectangle(
-                        cornerRadius: WorkbenchControlMetrics.redesignCornerRadius,
-                        style: .continuous
-                    )
-                    .fill(
-                        isPressed
-                            ? WorkbenchRedesignColors.bgPressed
-                            : ((isOpen || isHovered)
-                                ? WorkbenchRedesignColors.bgHover
-                                : Color.clear)
-                    )
-                )
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(PressableButtonStyle(isPressed: $isPressed, isHovered: $isHovered))
-        .focusable(false)
-        .accessibilityLabel(accessibilityLabel)
-        .workbenchControlAccessibility(
-            nodeID: accessibilityNodeID,
-            cornerRadius: WorkbenchControlMetrics.redesignCornerRadius,
-            onActivate: {
-                action()
-                return true
-            }
-        )
-        .onPointerHover { isHovered = $0 }
-    }
 }
 
 enum SettingsSubtitleBounds {
@@ -767,909 +523,6 @@ enum SettingsSubtitleBounds {
     static let opacityMaximum: Double = 100
 }
 
-struct SettingsSubtitleFontOption: Identifiable, Equatable {
-    static let systemFontID = "__system_font__"
-
-    let id: String
-    let title: String
-    let fontName: String?
-
-    static func systemFont(title: String) -> SettingsSubtitleFontOption {
-        SettingsSubtitleFontOption(
-            id: systemFontID,
-            title: title,
-            fontName: nil
-        )
-    }
-
-    func matches(
-        selectedFontName: String?,
-        resolvedFamilyName: String? = nil
-    ) -> Bool {
-        guard let selectedFontName, !selectedFontName.isEmpty else {
-            return fontName == nil
-        }
-        if fontName == selectedFontName || title == selectedFontName {
-            return true
-        }
-        if let resolvedFamilyName {
-            return title == resolvedFamilyName || fontName == resolvedFamilyName
-        }
-        if let nsFont = NSFont(name: selectedFontName, size: 12),
-           nsFont.familyName == title {
-            return true
-        }
-        return false
-    }
-}
-
-struct SettingsSubtitleFontTrigger: View {
-    let title: String
-    let isOpen: Bool
-    var accessibilityNodeID: String? = nil
-    let action: () -> Void
-
-    @State private var isHovered = false
-    @State private var isPressed = false
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: WorkbenchControlMetrics.redesignSpacing2) {
-                Text(title)
-                    .font(.system(
-                        size: WorkbenchControlMetrics.redesignFontSizeControl,
-                        weight: .regular
-                    ))
-                    .foregroundStyle(WorkbenchRedesignColors.textPrimary)
-                    .lineLimit(1)
-
-                Spacer(minLength: 0)
-
-                AppIconImage(
-                    .caretDown,
-                    size: WorkbenchControlMetrics.redesignSelectIndicatorSymbolFontSizeMacOS
-                )
-                .foregroundStyle(WorkbenchRedesignColors.textSecondary)
-            }
-            .padding(.horizontal, WorkbenchControlMetrics.redesignFieldPaddingX)
-            .frame(
-                width: WorkbenchControlMetrics.redesignSettingsPopupWidth,
-                height: WorkbenchControlMetrics.redesignFieldHeight
-            )
-            .background(
-                RoundedRectangle(
-                    cornerRadius: WorkbenchControlMetrics.redesignFieldRadius,
-                    style: .continuous
-                )
-                .fill(
-                    isPressed
-                        ? WorkbenchRedesignColors.bgPressed
-                        : (isOpen || isHovered
-                            ? WorkbenchRedesignColors.bgHover
-                            : WorkbenchRedesignColors.bgControl)
-                )
-            )
-            .overlay(
-                RoundedRectangle(
-                    cornerRadius: WorkbenchControlMetrics.redesignFieldRadius,
-                    style: .continuous
-                )
-                .strokeBorder(
-                    (isPressed || isOpen || isHovered)
-                        ? WorkbenchRedesignColors.borderControlHover
-                        : WorkbenchRedesignColors.borderControl,
-                    lineWidth: WorkbenchControlMetrics.redesignControlBorderWidth
-                )
-            )
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PressableButtonStyle(isPressed: $isPressed, isHovered: $isHovered))
-        .focusable(false)
-        .workbenchControlAccessibility(
-            nodeID: accessibilityNodeID,
-            cornerRadius: WorkbenchControlMetrics.redesignFieldRadius,
-            onActivate: {
-                action()
-                return true
-            }
-        )
-        .onPointerHover { isHovered = $0 }
-    }
-}
-
-struct SettingsSubtitleFontMenu: View {
-    struct Metrics: Equatable {
-        let itemStackWidth: CGFloat
-        let dividerHeight: CGFloat
-    }
-
-    private static let rowHeight = WorkbenchControlMetrics.redesignMenuItemHeight
-    private static let defaultDividerHeight = 1 + WorkbenchControlMetrics.redesignMenuDividerGap * 2
-    private static let overscanRows = 8
-    private static let quantizeStep = 4
-
-    let systemFontTitle: String
-    let availableFonts: [SettingsSubtitleFontOption]
-    let selectedFontName: String?
-    var maximumHeight: CGFloat = MenuMetrics.maximumHeight
-    var itemStackWidth: CGFloat? = nil
-    var dividerHeight: CGFloat = Self.defaultDividerHeight
-    @ObservedObject var highlight: MenuHighlightModel
-    let onSelect: (SettingsSubtitleFontOption) -> Void
-
-    @State private var scrollController = WorkbenchScrollViewController()
-    @State private var quantizedWindowStart: Int? = nil
-
-    private var resolvedDividerHeight: CGFloat {
-        availableFonts.isEmpty ? 0 : dividerHeight
-    }
-
-    private var resolvedQuantizedWindowStart: Int {
-        quantizedWindowStart ?? Self.initialQuantizedWindowStart(
-            selectedFontName: selectedFontName,
-            availableFonts: availableFonts,
-            systemFontTitle: systemFontTitle,
-            dividerHeight: resolvedDividerHeight,
-            maximumHeight: maximumHeight
-        )
-    }
-
-    var body: some View {
-        let resolvedWidth = itemStackWidth
-            ?? Self.measureMetrics(
-                systemFontTitle: systemFontTitle,
-                availableFonts: availableFonts
-            ).itemStackWidth
-        let resolvedFamilyName = SettingsSubtitleCategory.resolvedFamilyName(
-            for: selectedFontName
-        )
-        let systemOption = SettingsSubtitleFontOption.systemFont(
-            title: systemFontTitle
-        )
-        let sliceRange = visibleFontSliceRange()
-        let topSpacerHeight = CGFloat(sliceRange.lowerBound) * Self.rowHeight
-        let bottomSpacerHeight = CGFloat(
-            max(0, availableFonts.count - sliceRange.upperBound)
-        ) * Self.rowHeight
-
-        WorkbenchPopoverPanel(
-            maximumHeight: maximumHeight,
-            checkedPosition: Self.checkedPosition(
-                selectedFontName: selectedFontName,
-                availableFonts: availableFonts,
-                systemFontTitle: systemFontTitle
-            ),
-            scrollController: scrollController,
-            rowVerticalRange: { position, includeEdgePadding in
-                Self.rowVerticalRange(
-                    for: position,
-                    availableFontCount: availableFonts.count,
-                    dividerHeight: resolvedDividerHeight,
-                    includeEdgePadding: includeEdgePadding
-                )
-            },
-            highlight: highlight
-        ) {
-            VStack(alignment: .leading, spacing: 0) {
-                WorkbenchPopoverRow(
-                    title: systemOption.title,
-                    isSelected: systemOption.matches(
-                        selectedFontName: selectedFontName,
-                        resolvedFamilyName: resolvedFamilyName
-                    ),
-                    isHighlighted: highlight.isSelected(0),
-                    isRowHovered: highlight.isHovered(0),
-                    isAccessibilityFocused: highlight.isAccessibilityFocused(0),
-                    showsCheckmarkSlot: true,
-                    action: {
-                        onSelect(systemOption)
-                    },
-                    onHoverChange: { isHovered in
-                        highlight.noteHover(isHovered, at: 0)
-                    }
-                )
-                .id(0)
-
-                if !availableFonts.isEmpty {
-                    WorkbenchMenuDivider()
-
-                    if topSpacerHeight > 0 {
-                        Color.clear
-                            .frame(height: topSpacerHeight)
-                            .allowsHitTesting(false)
-                    }
-
-                    ForEach(sliceRange, id: \.self) { fontIndex in
-                        let option = availableFonts[fontIndex]
-                        let position = fontIndex + 1
-                        WorkbenchPopoverRow(
-                            title: option.title,
-                            isSelected: option.matches(
-                                selectedFontName: selectedFontName,
-                                resolvedFamilyName: resolvedFamilyName
-                            ),
-                            isHighlighted: highlight.isSelected(position),
-                            isRowHovered: highlight.isHovered(position),
-                            isAccessibilityFocused: highlight.isAccessibilityFocused(position),
-                            showsCheckmarkSlot: true,
-                            action: {
-                                onSelect(option)
-                            },
-                            onHoverChange: { isHovered in
-                                highlight.noteHover(isHovered, at: position)
-                            }
-                        )
-                        .id(position)
-                    }
-
-                    if bottomSpacerHeight > 0 {
-                        Color.clear
-                            .frame(height: bottomSpacerHeight)
-                            .allowsHitTesting(false)
-                    }
-                }
-            }
-            .frame(width: resolvedWidth, alignment: .leading)
-            .onAppear {
-                bindScrollController()
-            }
-        }
-    }
-
-    private func visibleFontSliceRange() -> Range<Int> {
-        guard !availableFonts.isEmpty else {
-            return 0..<0
-        }
-        let visibleCount = max(1, Int(ceil(maximumHeight / Self.rowHeight)))
-        let start = min(max(0, resolvedQuantizedWindowStart), availableFonts.count)
-        let span = visibleCount + Self.overscanRows * 2 + Self.quantizeStep
-        let end = min(availableFonts.count, start + span)
-        return start..<end
-    }
-
-    private func bindScrollController() {
-        let startY = MenuMetrics.padding + Self.rowHeight + resolvedDividerHeight
-        scrollController.onVerticalScrollChange = { offsetY, _ in
-            let nextQuantized = Self.quantizedWindowStart(forOffsetY: offsetY, fontsStartY: startY)
-            if nextQuantized != resolvedQuantizedWindowStart {
-                quantizedWindowStart = nextQuantized
-            }
-        }
-    }
-
-    private static func rowVerticalRange(
-        for position: Int,
-        availableFontCount: Int,
-        dividerHeight: CGFloat,
-        includeEdgePadding: Bool
-    ) -> (minY: CGFloat, maxY: CGFloat) {
-        if position <= 0 {
-            return (
-                minY: includeEdgePadding ? 0 : MenuMetrics.padding,
-                maxY: MenuMetrics.padding + rowHeight
-            )
-        }
-        let resolvedDivider = availableFontCount > 0 ? dividerHeight : 0
-        let startY = MenuMetrics.padding + rowHeight + resolvedDivider
-        let fontIndex = min(max(0, position - 1), max(0, availableFontCount - 1))
-        let rowMinY = startY + CGFloat(fontIndex) * rowHeight
-        let rowMaxY = rowMinY + rowHeight
-        let contentHeight = startY + CGFloat(availableFontCount) * rowHeight + MenuMetrics.padding
-        return (
-            minY: rowMinY,
-            maxY: (includeEdgePadding && position == availableFontCount) ? contentHeight : rowMaxY
-        )
-    }
-
-    static func checkedPosition(
-        selectedFontName: String?,
-        availableFonts: [SettingsSubtitleFontOption],
-        systemFontTitle: String = ""
-    ) -> Int? {
-        let resolvedFamilyName = SettingsSubtitleCategory.resolvedFamilyName(for: selectedFontName)
-        let systemOption = SettingsSubtitleFontOption.systemFont(title: systemFontTitle)
-        if systemOption.matches(
-            selectedFontName: selectedFontName,
-            resolvedFamilyName: resolvedFamilyName
-        ) {
-            return 0
-        }
-        if let fontIndex = availableFonts.firstIndex(where: {
-            $0.matches(selectedFontName: selectedFontName, resolvedFamilyName: resolvedFamilyName)
-        }) {
-            return fontIndex + 1
-        }
-        return nil
-    }
-
-    static func quantizedWindowStart(forOffsetY offsetY: CGFloat, fontsStartY: CGFloat) -> Int {
-        let rawFirstVisible = max(0, Int(floor((offsetY - fontsStartY) / rowHeight)))
-        return max(0, (rawFirstVisible / quantizeStep) * quantizeStep - overscanRows)
-    }
-
-    static func initialQuantizedWindowStart(
-        selectedFontName: String?,
-        availableFonts: [SettingsSubtitleFontOption],
-        systemFontTitle: String,
-        dividerHeight: CGFloat = defaultDividerHeight,
-        maximumHeight: CGFloat = MenuMetrics.maximumHeight
-    ) -> Int {
-        guard !availableFonts.isEmpty,
-              let position = checkedPosition(
-                  selectedFontName: selectedFontName,
-                  availableFonts: availableFonts,
-                  systemFontTitle: systemFontTitle
-              ),
-              position > 0
-        else {
-            return 0
-        }
-        let startY = MenuMetrics.padding + rowHeight + dividerHeight
-        let contentHeight = startY + CGFloat(availableFonts.count) * rowHeight + MenuMetrics.padding
-        let range = rowVerticalRange(
-            for: position,
-            availableFontCount: availableFonts.count,
-            dividerHeight: dividerHeight,
-            includeEdgePadding: false
-        )
-        guard let targetOffset = WorkbenchScrollViewController.centeredVerticalOffset(
-            rowMinY: range.minY,
-            rowMaxY: range.maxY,
-            contentHeight: contentHeight,
-            viewportHeight: floor(maximumHeight)
-        ) else {
-            return 0
-        }
-        return quantizedWindowStart(forOffsetY: targetOffset, fontsStartY: startY)
-    }
-
-    @MainActor
-    private static var cachedMetricsKey: String?
-    @MainActor
-    private static var cachedMetrics: Metrics?
-
-    @MainActor
-    static func measureMetrics(
-        systemFontTitle: String,
-        availableFonts: [SettingsSubtitleFontOption]
-    ) -> Metrics {
-        let key = "\(systemFontTitle)|\(availableFonts.count)|\(availableFonts.first?.id ?? "")|\(availableFonts.last?.id ?? "")"
-        if cachedMetricsKey == key, let cached = cachedMetrics {
-            return cached
-        }
-        let font = NSFont.systemFont(
-            ofSize: WorkbenchControlMetrics.redesignFontSizeTable,
-            weight: .regular
-        )
-        let attributes: [NSAttributedString.Key: Any] = [.font: font]
-        var candidateTitles: [String] = [systemFontTitle]
-        let topFontTitles = availableFonts
-            .map { option in
-                (
-                    title: option.title,
-                    width: (option.title as NSString).size(withAttributes: attributes).width
-                )
-            }
-            .sorted { $0.width > $1.width }
-            .prefix(3)
-            .map(\.title)
-        candidateTitles.append(contentsOf: topFontTitles)
-
-        let rowHost = NSHostingView(
-            rootView: VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(candidateTitles.enumerated()), id: \.offset) { _, title in
-                    WorkbenchPopoverRow(
-                        title: title,
-                        showsCheckmarkSlot: true
-                    )
-                }
-            }
-            .fixedSize()
-        )
-        rowHost.layoutSubtreeIfNeeded()
-        let itemStackWidth = ceil(rowHost.fittingSize.width)
-
-        let dividerHost = NSHostingView(
-            rootView: WorkbenchMenuDivider()
-                .frame(width: max(1, itemStackWidth))
-                .fixedSize(horizontal: false, vertical: true)
-        )
-        dividerHost.layoutSubtreeIfNeeded()
-        let dividerHeight = max(1, ceil(dividerHost.fittingSize.height))
-
-        let metrics = Metrics(
-            itemStackWidth: itemStackWidth,
-            dividerHeight: dividerHeight
-        )
-        cachedMetricsKey = key
-        cachedMetrics = metrics
-        return metrics
-    }
-
-    static func panelSize(
-        availableFontCount: Int,
-        itemStackWidth: CGFloat,
-        dividerHeight: CGFloat = defaultDividerHeight,
-        maximumHeight: CGFloat = MenuMetrics.maximumHeight
-    ) -> CGSize {
-        let resolvedDivider = availableFontCount > 0 ? dividerHeight : 0
-        let contentHeight = rowHeight
-            + resolvedDivider
-            + CGFloat(availableFontCount) * rowHeight
-        return MenuMetrics.panelSize(
-            itemStackWidth: itemStackWidth,
-            contentHeight: contentHeight,
-            maximumHeight: maximumHeight
-        )
-    }
-}
-
-/// A hex color input inside the color popover: a solid preview swatch on the
-/// left and a fixed `#` prefix with a 3- or 6-digit hex input on the right.
-struct SettingsSubtitleColorField: View {
-    static let presetHexColors: [String] = [
-        "FFFFFF", "FFFF00", "00FFFF", "00FF00", "FF9900", "FF3B30",
-        "000000", "8E8E93", "007AFF", "AF52DE", "FF2D55", "5856D6",
-    ]
-
-    @Binding var color: SRTSubtitleStyle.Color
-    let accessibilityLabel: String
-    var fieldID: SettingsSubtitleCategory.ColorFieldID = .textColor
-    var onApplyPreset: ((String) -> Void)? = nil
-    var onClosePopover: (() -> Void)? = nil
-    var onBindApplyPreset: ((@escaping (String) -> Void) -> Void)? = nil
-
-    @State private var draft = ""
-    @State private var lastCommittedHex = "FFFFFF"
-    @State private var isNativeFocused = false
-    @State private var fieldRef = WorkbenchSingleLineFieldReference()
-    @Environment(\.workbenchAccessibility) private var workbenchAccessibility
-    @Environment(\.resolvedWorkbenchAccessibilityScope) private var accessibilityScope
-
-    var body: some View {
-        let nodeID = "settings.subtitle.hex.\(fieldID.rawValue)"
-        HStack(spacing: WorkbenchControlMetrics.redesignSpacing2) {
-            SettingsSubtitleColorSwatch(color: color.opaqueSwiftUIColor)
-                .frame(
-                    width: WorkbenchControlMetrics.redesignSettingsColorSwatchSize,
-                    height: WorkbenchControlMetrics.redesignSettingsColorSwatchSize
-                )
-
-            HStack(spacing: WorkbenchControlMetrics.redesignSettingsColorPrefixGap) {
-                Text("#")
-                    .font(.system(
-                        size: WorkbenchControlMetrics.redesignFontSizeControl,
-                        weight: .regular
-                    ))
-                    .foregroundStyle(WorkbenchRedesignColors.textMuted)
-                    .fixedSize()
-
-                WorkbenchSingleLineTextInput(
-                    placeholder: "",
-                    text: Binding(
-                        get: { draft },
-                        set: { newValue in
-                            draft = newValue
-                            applyDraft(newValue)
-                        }
-                    ),
-                    placeholderColor: WorkbenchRedesignColors.textPlaceholder,
-                    textColor: WorkbenchRedesignColors.textPrimary,
-                    fontSize: WorkbenchControlMetrics.redesignFontSizeControl,
-                    alignment: .left,
-                    usesMonospacedDigits: true,
-                    allowsMenuModalInteraction: true,
-                    accessibilityLabel: accessibilityLabel,
-                    normalizeDraft: Self.normalizeDraft,
-                    resolveTextEdit: Self.resolveHexEdit,
-                    onFocusChange: { focused in
-                        isNativeFocused = focused
-                        workbenchAccessibility?.syncTextInputActive(
-                            nodeID,
-                            in: accessibilityScope,
-                            isActive: focused
-                        )
-                    },
-                    onBindTextField: { field in
-                        fieldRef.field = field
-                        workbenchAccessibility?.bindTextInput(
-                            nodeID,
-                            in: accessibilityScope,
-                            host: field,
-                            isEnabled: true
-                        ) { focused in
-                            isNativeFocused = focused
-                        }
-                    },
-                    onEditingEnded: commitDraft,
-                    onSubmit: nil
-                )
-            }
-        }
-        .padding(.horizontal, WorkbenchControlMetrics.redesignFieldPaddingX)
-        .frame(height: WorkbenchControlMetrics.redesignFieldHeight)
-        .workbenchFormFieldChrome(isFocused: isNativeFocused)
-        .workbenchControlAccessibility(
-            nodeID: nodeID,
-            isEnabled: true,
-            isTextInput: true,
-            cornerRadius: WorkbenchControlMetrics.redesignFieldRadius
-        )
-        .overlay(
-            WorkbenchSingleLineContainerOverlay(
-                fieldReference: fieldRef,
-                isEnabled: true
-            )
-        )
-        .onAppear {
-            let initial = Self.hexString(for: color)
-            draft = initial
-            lastCommittedHex = initial
-            onBindApplyPreset? { presetHex in
-                applyPresetSynchronously(presetHex)
-            }
-        }
-        .onDisappear {
-            if draft != lastCommittedHex {
-                commitDraft()
-            }
-            workbenchAccessibility?.unregisterTextInput(
-                nodeID,
-                in: accessibilityScope,
-                ownerToken: fieldRef.field.map(ObjectIdentifier.init)
-            )
-        }
-        .onChange(of: color) { newColor in
-            // If updated externally (e.g. preset swatch click or Restore Defaults)
-            // and current committed hex does not match newColor's RGB, sync draft.
-            if !Self.hexMatchesColor(lastCommittedHex, color: newColor) {
-                let updatedHex = Self.hexString(for: newColor)
-                lastCommittedHex = updatedHex
-                draft = updatedHex
-            } else if !isNativeFocused && draft != lastCommittedHex {
-                draft = lastCommittedHex
-            }
-        }
-    }
-
-    private func applyPresetSynchronously(_ presetHex: String) {
-        let normalized = Self.normalizeDraft(presetHex)
-        guard normalized.count == 6 else {
-            return
-        }
-        // Sync draft and clear IME markedText BEFORE resigning first responder so
-        // controlTextDidEndEditing -> commitDraft() never overwrites with stale text.
-        lastCommittedHex = normalized
-        draft = normalized
-        if let field = fieldRef.field as? WorkbenchNativeSingleLineTextField {
-            field.replaceTextAndClearMarkedText(normalized)
-        }
-        if let onApplyPreset {
-            onApplyPreset(normalized)
-        } else if let rgb = Self.parseRGB(fromHex: normalized) {
-            updateColorRGB(rgb)
-        }
-        isNativeFocused = false
-        workbenchAccessibility?.syncTextInputActive(
-            "settings.subtitle.hex.\(fieldID.rawValue)",
-            in: accessibilityScope,
-            isActive: false
-        )
-        if let field = fieldRef.field, field.isCurrentlyFocused {
-            _ = field.window?.makeFirstResponder(nil)
-        }
-    }
-
-    private static func filterHexSegment(_ raw: String) -> String {
-        let prefix = raw.prefix { $0 != "." && !$0.isNewline }
-        let hexChars = prefix.compactMap { character -> Character? in
-            guard character.isASCII, character.isHexDigit else {
-                return nil
-            }
-            return Character(character.uppercased())
-        }
-        return String(hexChars)
-    }
-
-    static func normalizeDraft(_ draft: String) -> String {
-        String(filterHexSegment(draft).prefix(6))
-    }
-
-    static func resolveHexEdit(
-        current: String,
-        affectedRange: NSRange,
-        replacement: String
-    ) -> WorkbenchSingleLineEditResult {
-        if replacement.isEmpty {
-            return .allow
-        }
-
-        let currentNSString = current as NSString
-        let safeLocation = min(max(0, affectedRange.location), currentNSString.length)
-        let safeLength = min(max(0, affectedRange.length), currentNSString.length - safeLocation)
-        let safeRange = NSRange(location: safeLocation, length: safeLength)
-
-        let filteredHex = filterHexSegment(replacement)
-        guard !filteredHex.isEmpty else {
-            return .reject
-        }
-
-        let remainingLength = currentNSString.length - safeRange.length
-        let availableSlots = max(0, 6 - remainingLength)
-        guard availableSlots > 0 else {
-            return .reject
-        }
-
-        let inserted = String(filteredHex.prefix(availableSlots))
-        let prefix = currentNSString.substring(to: safeRange.location)
-        let suffix = currentNSString.substring(from: safeRange.location + safeRange.length)
-        let updated = prefix + inserted + suffix
-        if inserted == replacement
-            && updated == currentNSString.replacingCharacters(in: safeRange, with: replacement)
-        {
-            return .allow
-        }
-        let cursorLocation = (prefix as NSString).length + (inserted as NSString).length
-        return .replace(text: updated, cursorLocation: cursorLocation)
-    }
-
-    static func parseRGB(fromHex hex: String) -> (red: Double, green: Double, blue: Double)? {
-        let normalized = normalizeDraft(hex)
-        var value: UInt64 = 0
-        guard Scanner(string: normalized).scanHexInt64(&value) else {
-            return nil
-        }
-        switch normalized.count {
-        case 3:
-            let r = Double((value >> 8) & 0xF) * 17.0 / 255.0
-            let g = Double((value >> 4) & 0xF) * 17.0 / 255.0
-            let b = Double(value & 0xF) * 17.0 / 255.0
-            return (r, g, b)
-        case 6:
-            let r = Double((value >> 16) & 0xFF) / 255.0
-            let g = Double((value >> 8) & 0xFF) / 255.0
-            let b = Double(value & 0xFF) / 255.0
-            return (r, g, b)
-        default:
-            return nil
-        }
-    }
-
-    static func hexString(for color: SRTSubtitleStyle.Color) -> String {
-        let r = Int((min(max(color.red, 0), 1) * 255).rounded())
-        let g = Int((min(max(color.green, 0), 1) * 255).rounded())
-        let b = Int((min(max(color.blue, 0), 1) * 255).rounded())
-        return String(format: "%02X%02X%02X", r, g, b)
-    }
-
-    static func hexMatchesColor(_ hex: String, color: SRTSubtitleStyle.Color) -> Bool {
-        guard let parsed = parseRGB(fromHex: hex) else {
-            return false
-        }
-        let parsedColor = SRTSubtitleStyle.Color(
-            red: parsed.red,
-            green: parsed.green,
-            blue: parsed.blue,
-            alpha: 1
-        )
-        return hexString(for: parsedColor) == hexString(for: color)
-    }
-
-    private func applyDraft(_ rawDraft: String) {
-        let normalized = Self.normalizeDraft(rawDraft)
-        guard normalized == rawDraft else {
-            draft = normalized
-            return
-        }
-        guard normalized.count == 6,
-              let rgb = Self.parseRGB(fromHex: normalized)
-        else {
-            return
-        }
-        lastCommittedHex = normalized
-        updateColorRGB(rgb)
-    }
-
-    private func commitDraft() {
-        let normalized = Self.normalizeDraft(draft)
-        switch normalized.count {
-        case 6:
-            if let rgb = Self.parseRGB(fromHex: normalized) {
-                lastCommittedHex = normalized
-                draft = normalized
-                updateColorRGB(rgb)
-            }
-        case 4, 5:
-            let truncated3 = String(normalized.prefix(3))
-            if let rgb = Self.parseRGB(fromHex: truncated3) {
-                lastCommittedHex = truncated3
-                draft = truncated3
-                updateColorRGB(rgb)
-            }
-        case 3:
-            if let rgb = Self.parseRGB(fromHex: normalized) {
-                lastCommittedHex = normalized
-                draft = normalized
-                updateColorRGB(rgb)
-            }
-        default:
-            draft = lastCommittedHex
-        }
-    }
-
-    private func updateColorRGB(_ rgb: (red: Double, green: Double, blue: Double)) {
-        guard abs(color.red - rgb.red) > 0.0001
-            || abs(color.green - rgb.green) > 0.0001
-            || abs(color.blue - rgb.blue) > 0.0001
-        else {
-            return
-        }
-        color = SRTSubtitleStyle.Color(
-            red: rgb.red,
-            green: rgb.green,
-            blue: rgb.blue,
-            alpha: color.alpha
-        )
-    }
-}
-
-struct SettingsSubtitleColorPresetsPopover: View {
-    @Binding var color: SRTSubtitleStyle.Color
-    let accessibilityLabel: String
-    var fieldID: SettingsSubtitleCategory.ColorFieldID = .textColor
-    let onSelectPreset: (String) -> Void
-    let onClosePopover: () -> Void
-
-    @State private var applyPresetToInput: ((String) -> Void)?
-    @Environment(\.workbenchAccessibility) private var workbenchAccessibility
-
-    static var gridWidth: CGFloat {
-        let columns = CGFloat(WorkbenchControlMetrics.redesignSettingsColorPresetColumns)
-        let slot = WorkbenchControlMetrics.redesignSettingsColorPresetSlotSize
-        let gap = WorkbenchControlMetrics.redesignSpacing1
-        return columns * slot + (columns - 1) * gap
-    }
-
-    static var gridHeight: CGFloat {
-        let columns = WorkbenchControlMetrics.redesignSettingsColorPresetColumns
-        let rowCount = CGFloat((SettingsSubtitleColorField.presetHexColors.count + columns - 1) / columns)
-        let slot = WorkbenchControlMetrics.redesignSettingsColorPresetSlotSize
-        let gap = WorkbenchControlMetrics.redesignSpacing1
-        return rowCount * slot + max(0, rowCount - 1) * gap
-    }
-
-    static var panelSize: CGSize {
-        let width = gridWidth + WorkbenchControlMetrics.redesignSpacing3 * 2
-        let height = WorkbenchControlMetrics.redesignSpacing3
-            + gridHeight
-            + WorkbenchControlMetrics.redesignSpacing2
-            + WorkbenchControlMetrics.redesignFieldHeight
-            + WorkbenchControlMetrics.redesignSpacing4
-        return CGSize(width: width, height: height)
-    }
-
-    var body: some View {
-        let columns = WorkbenchControlMetrics.redesignSettingsColorPresetColumns
-        let presets = SettingsSubtitleColorField.presetHexColors
-        let rowCount = (presets.count + columns - 1) / columns
-
-        VStack(spacing: WorkbenchControlMetrics.redesignSpacing2) {
-            VStack(spacing: WorkbenchControlMetrics.redesignSpacing1) {
-                ForEach(0..<rowCount, id: \.self) { rowIndex in
-                    HStack(spacing: WorkbenchControlMetrics.redesignSpacing1) {
-                        ForEach(0..<columns, id: \.self) { columnIndex in
-                            let index = rowIndex * columns + columnIndex
-                            if index < presets.count {
-                                let hex = presets[index]
-                                SettingsSubtitleColorPresetButton(
-                                    hex: hex,
-                                    nodeID: "settings.subtitle.preset.\(fieldID.rawValue).\(index)",
-                                    isSelected: SettingsSubtitleColorField.hexMatchesColor(hex, color: color),
-                                    onSelect: { selectPreset(hex) }
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            SettingsSubtitleColorField(
-                color: $color,
-                accessibilityLabel: accessibilityLabel,
-                fieldID: fieldID,
-                onApplyPreset: onSelectPreset,
-                onClosePopover: onClosePopover,
-                onBindApplyPreset: { applier in
-                    applyPresetToInput = applier
-                }
-            )
-            .padding(.horizontal, WorkbenchControlMetrics.redesignSpacing1)
-        }
-        .padding(.top, WorkbenchControlMetrics.redesignSpacing3)
-        .padding(.horizontal, WorkbenchControlMetrics.redesignSpacing3)
-        .padding(.bottom, WorkbenchControlMetrics.redesignSpacing4)
-        .frame(width: Self.panelSize.width, height: Self.panelSize.height)
-        .background(
-            RoundedRectangle(
-                cornerRadius: WorkbenchControlMetrics.redesignMenuRadius,
-                style: .continuous
-            )
-            .fill(WorkbenchRedesignColors.bgPopover)
-            .shadowToken(
-                WorkbenchRedesignColors.shadowPopover,
-                cornerRadius: WorkbenchControlMetrics.redesignMenuRadius
-            )
-        )
-        .overlay(
-            RoundedRectangle(
-                cornerRadius: WorkbenchControlMetrics.redesignMenuRadius,
-                style: .continuous
-            )
-            .strokeBorder(
-                WorkbenchRedesignColors.borderMuted,
-                lineWidth: WorkbenchControlMetrics.redesignControlBorderWidth
-            )
-        )
-        .environment(\.workbenchAccessibilityScope, .settingsColorPopover(fieldID))
-    }
-
-    private func selectPreset(_ hex: String) {
-        if let applyPresetToInput {
-            applyPresetToInput(hex)
-        } else {
-            onSelectPreset(hex)
-        }
-    }
-}
-
-private struct SettingsSubtitleColorPresetButton: View {
-    let hex: String
-    let nodeID: String
-    let isSelected: Bool
-    let onSelect: () -> Void
-
-    @State private var isAccessibilityFocused = false
-
-    var body: some View {
-        Button(action: onSelect) {
-            ZStack {
-                if isSelected && !isAccessibilityFocused {
-                    RoundedRectangle(
-                        cornerRadius: WorkbenchControlMetrics.redesignSettingsColorPresetSlotRadius,
-                        style: .continuous
-                    )
-                    .strokeBorder(
-                        WorkbenchRedesignColors.settingsColorSwatchSelectedRing,
-                        lineWidth: WorkbenchControlMetrics.redesignSettingsColorSwatchSelectedRingWidth
-                    )
-                }
-
-                SettingsSubtitleColorSwatch(color: Color(nsColor: .hex(hex)))
-                    .frame(
-                        width: WorkbenchControlMetrics.redesignSettingsColorPresetSwatchSize,
-                        height: WorkbenchControlMetrics.redesignSettingsColorPresetSwatchSize
-                    )
-                    .workbenchAccessibilityNode(
-                        id: nodeID,
-                        cornerRadius: WorkbenchControlMetrics.redesignSettingsColorSwatchRadius,
-                        onAccessibilityFocusChange: { isAccessibilityFocused = $0 },
-                        onActivate: {
-                            onSelect()
-                            return true
-                        }
-                    )
-            }
-            .frame(
-                width: WorkbenchControlMetrics.redesignSettingsColorPresetSlotSize,
-                height: WorkbenchControlMetrics.redesignSettingsColorPresetSlotSize
-            )
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(StaticButtonStyle())
-        .focusable(false)
-    }
-}
-
 private protocol SettingsSubtitleOption: Hashable, CaseIterable {
     var title: String { get }
 }
@@ -1677,10 +530,8 @@ private protocol SettingsSubtitleOption: Hashable, CaseIterable {
 extension SRTSubtitleStyle.BorderType: SettingsSubtitleOption {
     fileprivate var title: String {
         switch self {
-        case .outline:
-            L("settings.subtitle.border_type.outline")
-        case .backgroundBox:
-            L("settings.subtitle.border_type.background_box")
+        case .outline: L("settings.subtitle.border_type.outline")
+        case .backgroundBox: L("settings.subtitle.border_type.background_box")
         }
     }
 }
@@ -1688,12 +539,9 @@ extension SRTSubtitleStyle.BorderType: SettingsSubtitleOption {
 extension SRTSubtitleStyle.HorizontalAlignment: SettingsSubtitleOption {
     fileprivate var title: String {
         switch self {
-        case .left:
-            L("settings.subtitle.left")
-        case .center:
-            L("settings.subtitle.center")
-        case .right:
-            L("settings.subtitle.right")
+        case .left: L("settings.subtitle.left")
+        case .center: L("settings.subtitle.center")
+        case .right: L("settings.subtitle.right")
         }
     }
 }
@@ -1701,23 +549,9 @@ extension SRTSubtitleStyle.HorizontalAlignment: SettingsSubtitleOption {
 extension SRTSubtitleStyle.VerticalAlignment: SettingsSubtitleOption {
     fileprivate var title: String {
         switch self {
-        case .top:
-            L("settings.subtitle.top")
-        case .center:
-            L("settings.subtitle.center")
-        case .bottom:
-            L("settings.subtitle.bottom")
+        case .top: L("settings.subtitle.top")
+        case .center: L("settings.subtitle.center")
+        case .bottom: L("settings.subtitle.bottom")
         }
-    }
-}
-
-private extension SRTSubtitleStyle.Color {
-    var opaqueSwiftUIColor: SwiftUI.Color {
-        SwiftUI.Color(nsColor: NSColor(
-            srgbRed: CGFloat(red),
-            green: CGFloat(green),
-            blue: CGFloat(blue),
-            alpha: 1
-        ))
     }
 }

@@ -133,71 +133,71 @@ struct FileDetailDialogTests {
 
     @Test
     func formattingHelpers() {
-        #expect(WorkbenchFileDetailDialog.resolutionText(width: 1920, height: 1080) == "1920 × 1080")
-        #expect(WorkbenchFileDetailDialog.resolutionText(width: nil, height: 1080) == "-")
+        #expect(MediaDetailFormatter.resolutionText(width: 1920, height: 1080) == "1920 × 1080")
+        #expect(MediaDetailFormatter.resolutionText(width: nil, height: 1080) == "-")
 
-        #expect(WorkbenchFileDetailDialog.bitDepthText(8) == "8 bit")
-        #expect(WorkbenchFileDetailDialog.bitDepthText(10) == "10 bit")
-        #expect(WorkbenchFileDetailDialog.bitDepthText(nil) == "-")
+        #expect(MediaDetailFormatter.bitDepthText(8) == "8 bit")
+        #expect(MediaDetailFormatter.bitDepthText(10) == "10 bit")
+        #expect(MediaDetailFormatter.bitDepthText(nil) == "-")
 
         defer {
             AppLocalization.apply(.english)
         }
         AppLocalization.apply(.english)
-        #expect(WorkbenchFileDetailDialog.pixelFormatText("yuv420p") == "YUV 4:2:0")
-        #expect(WorkbenchFileDetailDialog.pixelFormatText("yuv420p10le") == "YUV 4:2:0")
-        #expect(WorkbenchFileDetailDialog.pixelFormatText("yuv422p10le") == "YUV 4:2:2")
-        #expect(WorkbenchFileDetailDialog.pixelFormatText("yuv444p") == "YUV 4:4:4")
-        #expect(WorkbenchFileDetailDialog.pixelFormatText("rgb24") == "RGB")
-        #expect(WorkbenchFileDetailDialog.pixelFormatText(nil) == "-")
+        #expect(MediaDetailFormatter.pixelFormatText("yuv420p") == "YUV 4:2:0")
+        #expect(MediaDetailFormatter.pixelFormatText("yuv420p10le") == "YUV 4:2:0")
+        #expect(MediaDetailFormatter.pixelFormatText("yuv422p10le") == "YUV 4:2:2")
+        #expect(MediaDetailFormatter.pixelFormatText("yuv444p") == "YUV 4:4:4")
+        #expect(MediaDetailFormatter.pixelFormatText("rgb24") == "RGB")
+        #expect(MediaDetailFormatter.pixelFormatText(nil) == "-")
 
-        #expect(WorkbenchFileDetailDialog.channelsText(1) == "Mono (1.0)")
-        #expect(WorkbenchFileDetailDialog.channelsText(2) == "Stereo (2.0)")
-        #expect(WorkbenchFileDetailDialog.channelsText(6) == "Surround (5.1)")
-        #expect(WorkbenchFileDetailDialog.channelsText(8) == "Surround (7.1)")
-        #expect(WorkbenchFileDetailDialog.channelsText(nil) == nil)
+        #expect(MediaDetailFormatter.channelsText(1, locale: AppLocalization.locale) == "Mono (1.0)")
+        #expect(MediaDetailFormatter.channelsText(2, locale: AppLocalization.locale) == "Stereo (2.0)")
+        #expect(MediaDetailFormatter.channelsText(6, locale: AppLocalization.locale) == "Surround (5.1)")
+        #expect(MediaDetailFormatter.channelsText(8, locale: AppLocalization.locale) == "Surround (7.1)")
+        #expect(MediaDetailFormatter.channelsText(nil, locale: AppLocalization.locale) == nil)
 
-        #expect(WorkbenchFileDetailDialog.sampleRateText(48_000) == "48 kHz")
-        #expect(WorkbenchFileDetailDialog.sampleRateText(44_100) == "44.1 kHz")
-        #expect(WorkbenchFileDetailDialog.sampleRateText(22_050) == "22.05 kHz")
-        #expect(WorkbenchFileDetailDialog.sampleRateText(nil) == nil)
+        #expect(MediaDetailFormatter.sampleRateText(48_000) == "48 kHz")
+        #expect(MediaDetailFormatter.sampleRateText(44_100) == "44.1 kHz")
+        #expect(MediaDetailFormatter.sampleRateText(22_050) == "22.05 kHz")
+        #expect(MediaDetailFormatter.sampleRateText(nil) == nil)
 
-        #expect(WorkbenchFileDetailDialog.frameRateText(23.9760239) == "23.976 fps")
-        #expect(WorkbenchFileDetailDialog.frameRateText(29.97) == "29.97 fps")
-        #expect(WorkbenchFileDetailDialog.frameRateText(24.0) == "24 fps")
+        #expect(MediaDetailFormatter.frameRateText(23.9760239) == "23.976 fps")
+        #expect(MediaDetailFormatter.frameRateText(29.97) == "29.97 fps")
+        #expect(MediaDetailFormatter.frameRateText(24.0) == "24 fps")
 
-        #expect(WorkbenchFileDetailDialog.durationText(1422) == "23:42")
-        #expect(WorkbenchFileDetailDialog.durationText(3661) == "01:01:01")
+        #expect(MediaDetailFormatter.durationText(1422) == "23:42")
+        #expect(MediaDetailFormatter.durationText(3661) == "01:01:01")
 
-        #expect(WorkbenchFileDetailDialog.bitrateText(fileSize: 831_660_000, duration: 1422) == "4.68 Mbps")
-        #expect(WorkbenchFileDetailDialog.bitrateText(fileSize: 500_000, duration: 5.0) == "800 kbps")
+        #expect(MediaDetailFormatter.bitrateText(fileSize: 831_660_000, duration: 1422) == "4.68 Mbps")
+        #expect(MediaDetailFormatter.bitrateText(fileSize: 500_000, duration: 5.0) == "800 kbps")
 
-        #expect(WorkbenchFileDetailDialog.audioBitDepthText(24) == "24 bit")
-        #expect(WorkbenchFileDetailDialog.audioBitDepthText(nil) == nil)
-        #expect(WorkbenchFileDetailDialog.audioBitDepthText(0) == nil)
+        #expect(MediaDetailFormatter.audioBitDepthText(24) == "24 bit")
+        #expect(MediaDetailFormatter.audioBitDepthText(nil) == nil)
+        #expect(MediaDetailFormatter.audioBitDepthText(0) == nil)
 
-        #expect(WorkbenchFileDetailDialog.languageText("eng") == "English")
-        #expect(WorkbenchFileDetailDialog.languageText("jpn") == "Japanese")
+        #expect(MediaDetailFormatter.languageText("eng", locale: AppLocalization.locale) == "English")
+        #expect(MediaDetailFormatter.languageText("jpn", locale: AppLocalization.locale) == "Japanese")
 
         AppLocalization.apply(.simplifiedChinese)
-        #expect(WorkbenchFileDetailDialog.languageText("eng") == "英语")
-        #expect(WorkbenchFileDetailDialog.languageText("jpn") == "日语")
-        #expect(WorkbenchFileDetailDialog.channelsText(1) == "单声道 (1.0)")
-        #expect(WorkbenchFileDetailDialog.channelsText(2) == "立体声 (2.0)")
-        #expect(WorkbenchFileDetailDialog.channelsText(6) == "环绕声 (5.1)")
-        #expect(WorkbenchFileDetailDialog.channelsText(8) == "环绕声 (7.1)")
+        #expect(MediaDetailFormatter.languageText("eng", locale: AppLocalization.locale) == "英语")
+        #expect(MediaDetailFormatter.languageText("jpn", locale: AppLocalization.locale) == "日语")
+        #expect(MediaDetailFormatter.channelsText(1, locale: AppLocalization.locale) == "单声道 (1.0)")
+        #expect(MediaDetailFormatter.channelsText(2, locale: AppLocalization.locale) == "立体声 (2.0)")
+        #expect(MediaDetailFormatter.channelsText(6, locale: AppLocalization.locale) == "环绕声 (5.1)")
+        #expect(MediaDetailFormatter.channelsText(8, locale: AppLocalization.locale) == "环绕声 (7.1)")
 
         AppLocalization.apply(.traditionalChinese)
-        #expect(WorkbenchFileDetailDialog.channelsText(1) == "單聲道 (1.0)")
-        #expect(WorkbenchFileDetailDialog.channelsText(2) == "立體聲 (2.0)")
-        #expect(WorkbenchFileDetailDialog.channelsText(6) == "環繞聲 (5.1)")
-        #expect(WorkbenchFileDetailDialog.channelsText(8) == "環繞聲 (7.1)")
+        #expect(MediaDetailFormatter.channelsText(1, locale: AppLocalization.locale) == "單聲道 (1.0)")
+        #expect(MediaDetailFormatter.channelsText(2, locale: AppLocalization.locale) == "立體聲 (2.0)")
+        #expect(MediaDetailFormatter.channelsText(6, locale: AppLocalization.locale) == "環繞聲 (5.1)")
+        #expect(MediaDetailFormatter.channelsText(8, locale: AppLocalization.locale) == "環繞聲 (7.1)")
         AppLocalization.apply(.english)
 
         // 1000-based decimal file size formatting aligned with File cards
-        #expect(WorkbenchFileDetailDialog.fileSizeText(100_000_000) == "100.00 MB")
-        #expect(WorkbenchFileDetailDialog.fileSizeText(1_500_000_000) == "1.50 GB")
-        #expect(WorkbenchFileDetailDialog.fileSizeText(0) == "0 B")
+        #expect(MediaDetailFormatter.fileSizeText(100_000_000) == "100.00 MB")
+        #expect(MediaDetailFormatter.fileSizeText(1_500_000_000) == "1.50 GB")
+        #expect(MediaDetailFormatter.fileSizeText(0) == "0 B")
 
         // Centralized dictionary mappings in MediaDetailFormatter
         #expect(MediaDetailFormatter.codecText("hevc") == "HEVC / H.265")
@@ -502,7 +502,7 @@ struct FileDetailDialogTests {
             maxCLL: 0,
             maxFALL: 185
         )
-        let enItems = WorkbenchFileDetailDialog.hdrPropertyItems(for: hdr, locale: Locale(identifier: "en"))
+        let enItems = MediaDetailFormatter.hdrProperties(for: hdr, locale: Locale(identifier: "en"))
         #expect(enItems.map(\.labelKey) == [
             "file_detail.hdr",
             "file_detail.color_primaries",
@@ -511,13 +511,13 @@ struct FileDetailDialogTests {
         ])
         #expect(enItems.first?.value == "Dolby Vision (Profile 8.4) / HLG")
 
-        let zhHansItems = WorkbenchFileDetailDialog.hdrPropertyItems(for: hdr, locale: Locale(identifier: "zh-Hans"))
+        let zhHansItems = MediaDetailFormatter.hdrProperties(for: hdr, locale: Locale(identifier: "zh-Hans"))
         #expect(zhHansItems.first?.value == "杜比视界 (Profile 8.4) / HLG")
 
-        let zhHantItems = WorkbenchFileDetailDialog.hdrPropertyItems(for: hdr, locale: Locale(identifier: "zh-Hant"))
+        let zhHantItems = MediaDetailFormatter.hdrProperties(for: hdr, locale: Locale(identifier: "zh-Hant"))
         #expect(zhHantItems.first?.value == "杜比視界 (Profile 8.4) / HLG")
 
-        #expect(WorkbenchFileDetailDialog.hdrPropertyItems(for: nil).isEmpty)
+        #expect(MediaDetailFormatter.hdrProperties(for: nil, locale: AppLocalization.locale).isEmpty)
 
         let enBundle = AppLocalization.bundle(for: .english)
         let hansBundle = AppLocalization.bundle(for: .simplifiedChinese)

@@ -3,6 +3,109 @@ import CueSeekerCore
 import CueSeekerPlayback
 
 @MainActor
+final class FileDetailDialogSession: ObservableObject, Identifiable {
+    enum DetailKind: Equatable {
+        case folder(FileDetailFolderInfo)
+        case video(FileDetailVideoInfo)
+        case subtitle(FileDetailSubtitleInfo)
+    }
+
+    let id = UUID()
+    let pairedItems: [FileDetailPairedItem]
+    @Published private(set) var kind: DetailKind
+    @Published private(set) var selectedIndex: Int
+
+    init(kind: DetailKind) {
+        self.kind = kind
+        switch kind {
+        case .folder:
+            self.pairedItems = []
+            self.selectedIndex = 0
+        case .video(let info):
+            self.pairedItems = [.video(info)]
+            self.selectedIndex = 0
+        case .subtitle(let info):
+            self.pairedItems = [.subtitle(info)]
+            self.selectedIndex = 0
+        }
+    }
+
+    init(pairedItems: [FileDetailPairedItem], initialSelectedIndex: Int = 0) {
+        precondition(!pairedItems.isEmpty, "pairedItems must not be empty")
+        let clampedIndex = min(max(0, initialSelectedIndex), pairedItems.count - 1)
+        self.pairedItems = pairedItems
+        self.selectedIndex = clampedIndex
+        self.kind = Self.detailKind(for: pairedItems[clampedIndex])
+    }
+
+    var isFileDetail: Bool {
+        switch kind {
+        case .folder:
+            return false
+        case .video, .subtitle:
+            return true
+        }
+    }
+
+    var dialogTitle: String {
+        switch kind {
+        case .folder:
+            return L("file_detail.folder_title")
+        case .video, .subtitle:
+            return L("file_detail.title")
+        }
+    }
+
+    var fileName: String {
+        switch kind {
+        case .folder(let info):
+            return info.name
+        case .video(let info):
+            return info.name
+        case .subtitle(let info):
+            return info.name
+        }
+    }
+
+    var icon: AppIcon {
+        switch kind {
+        case .folder(let info):
+            return FileFolderGroupingResolver.folderIcon(forFolderPath: info.path)
+        case .video:
+            return .video
+        case .subtitle:
+            return .subtitles
+        }
+    }
+
+    var selectedItemID: String {
+        switch kind {
+        case .folder(let info):
+            return "folder:\(info.path)"
+        case .video(let info):
+            return "video:\(info.path)"
+        case .subtitle(let info):
+            return "subtitle:\(info.path)"
+        }
+    }
+
+    func selectItem(at index: Int) {
+        guard pairedItems.indices.contains(index) else { return }
+        selectedIndex = index
+        kind = Self.detailKind(for: pairedItems[index])
+    }
+
+    private static func detailKind(for item: FileDetailPairedItem) -> DetailKind {
+        switch item {
+        case .video(let info):
+            return .video(info)
+        case .subtitle(let info):
+            return .subtitle(info)
+        }
+    }
+}
+
+@MainActor
 final class FileDetailDialogCenter: ObservableObject {
     @Published var session: FileDetailDialogSession?
 }
@@ -237,5 +340,141 @@ extension LibrarySortOrder {
 
     static var workbenchSortOptions: [SchemaWorkbenchSortOption] {
         allCases.map { SchemaWorkbenchSortOption(id: $0.rawValue, title: $0.title) }
+    }
+}
+
+enum FileFolderGroupingResolver {
+    static func folderIcon(for folder: URL) -> AppIcon {
+        folderIcon(forProtocol: folder.remoteMediaProtocol)
+    }
+
+    static func folderIcon(forFolderPath folderPath: String) -> AppIcon {
+        folderIcon(forProtocol: folderPath.remoteMediaProtocol)
+    }
+
+    private static func folderIcon(forProtocol protocolKind: RemoteMediaProtocol?) -> AppIcon {
+        switch protocolKind {
+        case .webdav:
+            return .folderWebdav
+        case .smb:
+            return .folderSmb
+        case .ftp:
+            return .folderFtp
+        case .nfs:
+            return .folderNfs
+        case nil:
+            return .folder
+        }
+    }
+
+    static func rootSubtitle(for folder: URL) -> String {
+        if folder.isRemoteMediaURL {
+            let rawAddress = RemoteMediaRouter.shared.configuredAddress(for: folder) ?? folder.mediaPath
+            return RemoteAddressParser.decodedDisplayAddress(rawAddress)
+        }
+        return folder.path
+    }
+
+    static func subfolderSubtitle(for folderPath: String) -> String {
+        if folderPath.isRemoteMediaPath {
+            return RemoteAddressParser.decodedDisplayAddress(folderPath)
+        }
+        return folderPath
+    }
+
+    static func level2Partition(
+        folders: [IndexedContentFolder],
+        objects: [IndexedContentObject],
+        rootPath: String
+    ) -> (subfolders: [IndexedContentFolder], directEpisodeGroups: [IndexedContentObject]) {
+        let standardizedRoot = URL.fromMediaPath(rootPath).mediaPath
+        let subfolders = folders.filter { folder in
+            !folder.relativePath.isEmpty
+                && URL.fromMediaPath(folder.folderPath).mediaPath != standardizedRoot
+        }
+        let directEpisodeGroups = displayableEpisodeGroups(from: objects)
+        return (subfolders: subfolders, directEpisodeGroups: directEpisodeGroups)
+    }
+
+    static func displayableEpisodeGroups(
+        from objects: [IndexedContentObject]
+    ) -> [IndexedContentObject] {
+        objects.filter { !$0.videoPath.isEmpty || !$0.subtitles.isEmpty }
+    }
+}
+
+struct FileBreadcrumbNode: Identifiable, Equatable, Sendable {
+    let id: String
+    let title: String
+    let destination: WorkbenchRoute?
+}
+
+enum FileBreadcrumbResolver {
+    static func nodes(
+        for route: WorkbenchRoute,
+        rootTitle: String
+    ) -> [FileBreadcrumbNode] {
+        switch route {
+        case .fileFolder(let rootPath):
+            let rootURL = URL.fromMediaPath(rootPath)
+            let allNode = FileBreadcrumbNode(
+                id: "all",
+                title: rootTitle,
+                destination: .file
+            )
+            let rootName = IndexingStore.displayName(for: rootURL)
+            let rootNode = FileBreadcrumbNode(
+                id: "root",
+                title: rootName,
+                destination: nil
+            )
+            return [allNode, rootNode]
+
+        case .fileFiles(let rootPath, let folderPath):
+            let rootURL = URL.fromMediaPath(rootPath)
+            let allNode = FileBreadcrumbNode(
+                id: "all",
+                title: rootTitle,
+                destination: .file
+            )
+            let rootName = IndexingStore.displayName(for: rootURL)
+            let rootNode = FileBreadcrumbNode(
+                id: "root",
+                title: rootName,
+                destination: .fileFolder(rootPath: rootPath)
+            )
+            let folderName = URL.fromMediaPath(folderPath).lastPathComponent
+            let folderNode = FileBreadcrumbNode(
+                id: "folder",
+                title: folderName,
+                destination: nil
+            )
+            return [allNode, rootNode, folderNode]
+
+        default:
+            return []
+        }
+    }
+}
+
+extension FileCardSubtitleFormatter {
+    static func videoSubtitle(for object: IndexedContentObject) -> String {
+        videoSubtitle(for: object, locale: AppLocalization.locale)
+    }
+
+    static func subtitleSubtitle(for subtitle: IndexedContentSubtitle) -> String {
+        subtitleSubtitle(
+            for: subtitle,
+            formatRawCues: { count in
+                count == 1
+                    ? L("file.card.raw_cue_count.one")
+                    : L("file.card.raw_cue_count.other", count)
+            },
+            formatValidCues: { count in
+                count == 1
+                    ? L("file.card.valid_cue_count.one")
+                    : L("file.card.valid_cue_count.other", count)
+            }
+        )
     }
 }

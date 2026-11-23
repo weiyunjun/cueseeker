@@ -1035,3 +1035,59 @@ final class SearchStore: ObservableObject {
     }
 
 }
+
+/// What the Filter dialog shows of Search. The search changes on every row it
+/// adds; this changes only when a count, the total or the calculating state
+/// does.
+struct SearchFacetDialogSearchState: Equatable {
+    let isQueryEmpty: Bool
+    let searchFilter: CueFacetFilter
+    let searchCounts: CueFacetFilterCounts
+    /// Every match of the query with its facet values, once the search has
+    /// completed.
+    let completeSnapshot: CueFacetSnapshot?
+    let availableLanguages: [SubtitleLanguageCode]
+    let availableFolders: [CueFacetFolderOption]
+
+    @MainActor
+    init(_ search: SearchStore) {
+        isQueryEmpty = search.searchQuery
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .isEmpty
+        searchFilter = search.searchFacetFilter
+        searchCounts = CueFacetFilterCounts(
+            distribution: search.displayedSearchFacetDistribution,
+            isCalculating: search.isFacetSnapshotCalculating,
+            totalCount: search.searchStatus == .completed
+                && search.searchCountState == .exact
+                ? search.searchResultTotalCount
+                : nil
+        )
+        completeSnapshot = search.searchFacetSnapshot
+        availableLanguages = SubtitleLanguageCode.listed(
+            emptyDistribution: search.emptySearchFacetDistribution,
+            snapshot: search.searchFacetSnapshot
+        )
+        availableFolders = CueFacetFolderOption.listed(
+            emptyDistribution: search.emptySearchFacetDistribution,
+            snapshot: search.searchFacetSnapshot
+        )
+    }
+
+    func counts(for selection: CueFacetFilter) -> CueFacetFilterCounts {
+        CueFacetFilterCounts.search(
+            selection: selection,
+            searchFilter: searchFilter,
+            isQueryEmpty: isQueryEmpty,
+            searchCounts: searchCounts,
+            completeDistribution: { selection in
+                completeSnapshot.map { snapshot in
+                    snapshot.filteredCueIDs(
+                        using: selection,
+                        limit: snapshot.cueIDs.count
+                    ).distribution
+                }
+            }
+        )
+    }
+}

@@ -60,6 +60,11 @@ struct WorkbenchFileView: View {
             }
         }
         .background(WorkbenchRedesignColors.bgSurface)
+        .onAppear {
+            if !indexing.isDatabaseOperationActive {
+                indexing.clearTransientNotice()
+            }
+        }
         .onChange(of: routeState.currentRoute) { _ in
             activeMenu = nil
             if !indexing.isDatabaseOperationActive {
@@ -166,7 +171,7 @@ struct WorkbenchFileView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
-    private func toggleMenu(for cardID: String, anchor: MenuAnchorHandle, items: [FileCardMenuItem]) {
+    private func toggleMenu(for cardID: String, anchor: MenuAnchorHandle, items: [WorkbenchCardMenuItem]) {
         if activeMenu?.ownerID == cardID, activeMenu?.isButtonAnchored == true {
             activeMenu = nil
             return
@@ -179,7 +184,7 @@ struct WorkbenchFileView: View {
         )
     }
 
-    private func openContextMenu(for cardID: String, at windowPoint: CGPoint, items: [FileCardMenuItem]) {
+    private func openContextMenu(for cardID: String, at windowPoint: CGPoint, items: [WorkbenchCardMenuItem]) {
         workbenchAccessibility?.clearMainFocus(keepTextInputFocus: true)
         activeMenu = WorkbenchCardMenuPresentation(
             ownerID: cardID,
@@ -192,7 +197,7 @@ struct WorkbenchFileView: View {
 
     @ViewBuilder
     private var rootPageSurface: some View {
-        let folders = FileFolderGroupingResolver.rootFolders(for: indexing.selectedFolders)
+        let folders = indexing.selectedFolders
         if folders.isEmpty {
             fileZeroFolderEmptyStateView
         } else {
@@ -248,14 +253,6 @@ struct WorkbenchFileView: View {
 
     private func rootContent(emptyMinHeight: CGFloat) -> some View {
         folderRegion(emptyMinHeight: emptyMinHeight)
-            .onAppear {
-                if !indexing.isDatabaseOperationActive {
-                    indexing.clearTransientNotice()
-                }
-            }
-            .onDisappear {
-                indexing.clearTransientNotice()
-            }
     }
 
     /// Only one library task exists at a time, so every control that would
@@ -264,9 +261,9 @@ struct WorkbenchFileView: View {
         tasks.hasLibraryTask || indexing.databaseMaintenanceStatus.isCompacting
     }
 
-    private var addFolderMenuItems: [FileCardMenuItem] {
+    private var addFolderMenuItems: [WorkbenchCardMenuItem] {
         [
-            FileCardMenuItem(
+            WorkbenchCardMenuItem(
                 title: L("file.add_folder.local"),
                 icon: .folder,
                 isEnabled: !isFolderOperationBlocked && !isChoosingFolder,
@@ -275,7 +272,7 @@ struct WorkbenchFileView: View {
                     chooseFolder()
                 }
             ),
-            FileCardMenuItem(
+            WorkbenchCardMenuItem(
                 title: L("file.add_folder.webdav"),
                 icon: .folderWebdav,
                 isEnabled: !isFolderOperationBlocked,
@@ -284,7 +281,7 @@ struct WorkbenchFileView: View {
                     appState.openRemoteFolderDialog(for: .webdav)
                 }
             ),
-            FileCardMenuItem(
+            WorkbenchCardMenuItem(
                 title: L("file.add_folder.smb"),
                 icon: .folderSmb,
                 isEnabled: !isFolderOperationBlocked,
@@ -293,7 +290,7 @@ struct WorkbenchFileView: View {
                     appState.openRemoteFolderDialog(for: .smb)
                 }
             ),
-            FileCardMenuItem(
+            WorkbenchCardMenuItem(
                 title: L("file.add_folder.ftp"),
                 icon: .folderFtp,
                 isEnabled: !isFolderOperationBlocked,
@@ -302,7 +299,7 @@ struct WorkbenchFileView: View {
                     appState.openRemoteFolderDialog(for: .ftp)
                 }
             ),
-            FileCardMenuItem(
+            WorkbenchCardMenuItem(
                 title: L("file.add_folder.nfs"),
                 icon: .folderNfs,
                 isEnabled: !isFolderOperationBlocked,
@@ -364,7 +361,7 @@ struct WorkbenchFileView: View {
 
     @ViewBuilder
     private func folderRegion(emptyMinHeight: CGFloat) -> some View {
-        let folders = FileFolderGroupingResolver.rootFolders(for: indexing.selectedFolders)
+        let folders = indexing.selectedFolders
 
         if !folders.isEmpty {
             let folderSlots = folders.flatMap {
@@ -376,7 +373,7 @@ struct WorkbenchFileView: View {
                     let title = IndexingStore.displayName(for: folder)
                     let subtitle = FileFolderGroupingResolver.rootSubtitle(for: folder)
                     let items = [
-                        FileCardMenuItem(
+                        WorkbenchCardMenuItem(
                             title: L("file_detail.get_info"),
                             icon: .info,
                             isEnabled: true,
@@ -385,7 +382,7 @@ struct WorkbenchFileView: View {
                                 library.requestRootFolderDetail(for: folder)
                             }
                         ),
-                        FileCardMenuItem(
+                        WorkbenchCardMenuItem(
                             title: L("file.menu.rename_folder"),
                             icon: .pencilSimple,
                             isEnabled: !isFolderOperationBlocked,
@@ -394,7 +391,7 @@ struct WorkbenchFileView: View {
                                 appState.requestRootFolderRename(folder)
                             }
                         ),
-                        FileCardMenuItem(
+                        WorkbenchCardMenuItem(
                             title: L("file.menu.index_folder"),
                             icon: .arrowClockwise,
                             isEnabled: !isFolderOperationBlocked,
@@ -403,7 +400,7 @@ struct WorkbenchFileView: View {
                                 appState.indexFolder(folder)
                             }
                         ),
-                        FileCardMenuItem(
+                        WorkbenchCardMenuItem(
                             title: L("file.menu.remove_folder"),
                             icon: .folderMinus,
                             isEnabled: !isFolderOperationBlocked,
@@ -493,7 +490,7 @@ struct WorkbenchFileView: View {
                             ForEach(partition.subfolders) { folder in
                                 let title = URL.fromMediaPath(folder.folderPath).lastPathComponent
                                 let items = [
-                                    FileCardMenuItem(
+                                    WorkbenchCardMenuItem(
                                         title: L("file_detail.get_info"),
                                         icon: .info,
                                         isEnabled: true,
@@ -502,7 +499,7 @@ struct WorkbenchFileView: View {
                                             library.requestSubfolderDetail(for: folder.folderPath)
                                         }
                                     ),
-                                    FileCardMenuItem(
+                                    WorkbenchCardMenuItem(
                                         title: L("file.menu.rename_folder"),
                                         icon: .pencilSimple,
                                         isEnabled: !isFolderOperationBlocked,
@@ -639,48 +636,17 @@ struct WorkbenchFileView: View {
                         .frame(height: WorkbenchControlMetrics.redesignControlBorderWidth)
 
                     if !object.videoPath.isEmpty {
-                        let videoItems = [
-                            FileCardMenuItem(
-                                title: L("file_detail.get_info"),
-                                icon: .info,
-                                isEnabled: true,
-                                isDestructive: false,
-                                action: {
-                                    library.requestVideoDetail(for: object.videoPath)
-                                }
-                            ),
-                            FileCardMenuItem(
-                                title: L("rename.files"),
-                                icon: .pencilSimple,
-                                isEnabled: !isFolderOperationBlocked,
-                                isDestructive: false,
-                                action: {
-                                    appState.requestFileGroupRename(object)
-                                }
-                            )
-                        ]
-
-                        WorkbenchFileCard(
+                        fileGroupRowCard(
                             cardID: object.videoPath,
                             icon: .video,
                             title: object.videoName,
                             subtitle: FileCardSubtitleFormatter.videoSubtitle(for: object),
-                            showsChevron: false,
-                            showsCardChrome: false,
                             titleLineIndex: 1,
-                            subtitleLineIndex: 2,
-                            onTap: nil,
-                            menuItems: videoItems,
-                            isCardMenuOpen: activeMenu?.ownerID == object.videoPath,
-                            isButtonMenuOpen: activeMenu?.ownerID == object.videoPath && activeMenu?.isButtonAnchored == true,
-                            onOpenButtonMenu: { anchor in
-                                toggleMenu(for: object.videoPath, anchor: anchor, items: videoItems)
-                            },
-                            onOpenContextMenu: { windowPoint in
-                                openContextMenu(for: object.videoPath, at: windowPoint, items: videoItems)
+                            for: object,
+                            detailAction: {
+                                library.requestVideoDetail(for: object.videoPath)
                             }
                         )
-                        .id(object.videoPath)
                     }
 
                     ForEach(Array(object.subtitles.enumerated()), id: \.element.id) { index, subtitle in
@@ -691,48 +657,17 @@ struct WorkbenchFileView: View {
                                 .frame(height: WorkbenchControlMetrics.redesignControlBorderWidth)
                         }
 
-                        let subtitleItems = [
-                            FileCardMenuItem(
-                                title: L("file_detail.get_info"),
-                                icon: .info,
-                                isEnabled: true,
-                                isDestructive: false,
-                                action: {
-                                    library.requestSubtitleDetail(for: subtitle.path)
-                                }
-                            ),
-                            FileCardMenuItem(
-                                title: L("rename.files"),
-                                icon: .pencilSimple,
-                                isEnabled: !isFolderOperationBlocked,
-                                isDestructive: false,
-                                action: {
-                                    appState.requestFileGroupRename(object)
-                                }
-                            )
-                        ]
-
-                        WorkbenchFileCard(
+                        fileGroupRowCard(
                             cardID: subtitle.path,
                             icon: .subtitles,
                             title: subtitle.name,
                             subtitle: FileCardSubtitleFormatter.subtitleSubtitle(for: subtitle),
-                            showsChevron: false,
-                            showsCardChrome: false,
                             titleLineIndex: baseLineIndex,
-                            subtitleLineIndex: baseLineIndex + 1,
-                            onTap: nil,
-                            menuItems: subtitleItems,
-                            isCardMenuOpen: activeMenu?.ownerID == subtitle.path,
-                            isButtonMenuOpen: activeMenu?.ownerID == subtitle.path && activeMenu?.isButtonAnchored == true,
-                            onOpenButtonMenu: { anchor in
-                                toggleMenu(for: subtitle.path, anchor: anchor, items: subtitleItems)
-                            },
-                            onOpenContextMenu: { windowPoint in
-                                openContextMenu(for: subtitle.path, at: windowPoint, items: subtitleItems)
+                            for: object,
+                            detailAction: {
+                                library.requestSubtitleDetail(for: subtitle.path)
                             }
                         )
-                        .id(subtitle.path)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -763,6 +698,54 @@ struct WorkbenchFileView: View {
             source: .slots(episodeSlots),
             revealItemID: AccessibilityNodeID.workbenchFileItemPath(from:)
         )
+    }
+
+    private func fileGroupRowCard(
+        cardID: String,
+        icon: AppIcon,
+        title: String,
+        subtitle: String,
+        titleLineIndex: Int,
+        for object: IndexedContentObject,
+        detailAction: @escaping () -> Void
+    ) -> some View {
+        let menuItems = [
+            WorkbenchCardMenuItem(
+                title: L("file_detail.get_info"),
+                icon: .info,
+                action: detailAction
+            ),
+            WorkbenchCardMenuItem(
+                title: L("rename.files"),
+                icon: .pencilSimple,
+                isEnabled: !isFolderOperationBlocked,
+                action: {
+                    appState.requestFileGroupRename(object)
+                }
+            )
+        ]
+
+        return WorkbenchFileCard(
+            cardID: cardID,
+            icon: icon,
+            title: title,
+            subtitle: subtitle,
+            showsChevron: false,
+            showsCardChrome: false,
+            titleLineIndex: titleLineIndex,
+            subtitleLineIndex: titleLineIndex + 1,
+            onTap: nil,
+            menuItems: menuItems,
+            isCardMenuOpen: activeMenu?.ownerID == cardID,
+            isButtonMenuOpen: activeMenu?.ownerID == cardID && activeMenu?.isButtonAnchored == true,
+            onOpenButtonMenu: { anchor in
+                toggleMenu(for: cardID, anchor: anchor, items: menuItems)
+            },
+            onOpenContextMenu: { windowPoint in
+                openContextMenu(for: cardID, at: windowPoint, items: menuItems)
+            }
+        )
+        .id(cardID)
     }
 
     private static func episodeGroupLazyTextItems(
@@ -859,38 +842,18 @@ struct WorkbenchFileView: View {
     }
 
     private var breadcrumbRow: some View {
-        HStack(spacing: WorkbenchControlMetrics.redesignSpacing2) {
-            ForEach(Array(breadcrumbNodes.enumerated()), id: \.element.id) { index, node in
-                if index > 0 {
-                    AppIconImage(
-                        .caretRight,
-                        size: WorkbenchControlMetrics.redesignBreadcrumbSeparatorSize
-                    )
-                    .foregroundStyle(WorkbenchRedesignColors.textMuted)
-                }
-
-                if let destination = node.destination {
-                    BreadcrumbLink(
-                        title: node.title,
-                        accessibilityNodeID: "workbench.file.breadcrumb.\(node.id)"
-                    ) {
-                        appState.navigateWorkbench(to: destination, trigger: "file_breadcrumb")
+        WorkbenchBreadcrumbBar(
+            items: breadcrumbNodes.map { node in
+                WorkbenchBreadcrumbItem(
+                    id: node.id,
+                    title: node.title,
+                    accessibilityNodeID: node.destination == nil ? nil : "workbench.file.breadcrumb.\(node.id)",
+                    onSelect: node.destination.map { destination in
+                        { appState.navigateWorkbench(to: destination, trigger: "file_breadcrumb") }
                     }
-                } else {
-                    Text(node.title)
-                        .font(.system(
-                            size: WorkbenchControlMetrics.redesignFontSizeBody,
-                            weight: WorkbenchControlMetrics.redesignFontWeightControl
-                        ))
-                        .foregroundStyle(WorkbenchRedesignColors.textPrimary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                }
+                )
             }
-        }
-        .lineLimit(1)
-        .cueSeekerInteractiveControl()
-        .frame(maxWidth: .infinity, alignment: .leading)
+        )
     }
 
     private var currentStatusInfo: FileStatusInfo {
@@ -961,39 +924,6 @@ struct WorkbenchFileView: View {
     }
 }
 
-struct BreadcrumbLink: View {
-    let title: String
-    var accessibilityNodeID: String? = nil
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(
-                    size: WorkbenchControlMetrics.redesignFontSizeBody,
-                    weight: WorkbenchControlMetrics.redesignFontWeightControl
-                ))
-                .foregroundStyle(WorkbenchRedesignColors.textSecondary)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .workbenchControlAccessibility(
-                    nodeID: accessibilityNodeID,
-                    cornerRadius: WorkbenchControlMetrics.redesignFieldRadius,
-                    onActivate: {
-                        action()
-                        return true
-                    }
-                )
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(StaticButtonStyle())
-        .focusable(false)
-    }
-}
-
-typealias FileCardMenuItem = WorkbenchCardMenuItem
-
-
 private struct WorkbenchFileCard: View {
     var cardID: String = ""
     let icon: AppIcon
@@ -1004,7 +934,7 @@ private struct WorkbenchFileCard: View {
     var titleLineIndex: Int = 0
     var subtitleLineIndex: Int = 0
     let onTap: (() -> Void)?
-    let menuItems: [FileCardMenuItem]
+    let menuItems: [WorkbenchCardMenuItem]
     let isCardMenuOpen: Bool
     let isButtonMenuOpen: Bool
     let onOpenButtonMenu: (MenuAnchorHandle) -> Void
@@ -1057,242 +987,6 @@ private struct WorkbenchFileCard: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-    }
-}
-
-enum FileFolderGroupingResolver {
-    static func rootFolders(for selectedFolders: [URL]) -> [URL] {
-        selectedFolders
-    }
-
-    static func folderIcon(for folder: URL) -> AppIcon {
-        folderIcon(forProtocol: folder.remoteMediaProtocol)
-    }
-
-    static func folderIcon(forFolderPath folderPath: String) -> AppIcon {
-        folderIcon(forProtocol: folderPath.remoteMediaProtocol)
-    }
-
-    private static func folderIcon(forProtocol protocolKind: RemoteMediaProtocol?) -> AppIcon {
-        switch protocolKind {
-        case .webdav:
-            return .folderWebdav
-        case .smb:
-            return .folderSmb
-        case .ftp:
-            return .folderFtp
-        case .nfs:
-            return .folderNfs
-        case nil:
-            return .folder
-        }
-    }
-
-    static func rootSubtitle(for folder: URL) -> String {
-        if folder.isRemoteMediaURL {
-            let rawAddress = RemoteMediaRouter.shared.configuredAddress(for: folder) ?? folder.mediaPath
-            return RemoteAddressParser.decodedDisplayAddress(rawAddress)
-        }
-        return folder.path
-    }
-
-    static func subfolderSubtitle(for folderPath: String) -> String {
-        if folderPath.isRemoteMediaPath {
-            return RemoteAddressParser.decodedDisplayAddress(folderPath)
-        }
-        return folderPath
-    }
-
-    static func level2Partition(
-        folders: [IndexedContentFolder],
-        objects: [IndexedContentObject],
-        rootPath: String
-    ) -> (subfolders: [IndexedContentFolder], directEpisodeGroups: [IndexedContentObject]) {
-        let standardizedRoot = URL.fromMediaPath(rootPath).mediaPath
-        let subfolders = folders.filter { folder in
-            !folder.relativePath.isEmpty
-                && URL.fromMediaPath(folder.folderPath).mediaPath != standardizedRoot
-        }
-        let directEpisodeGroups = displayableEpisodeGroups(from: objects)
-        return (subfolders: subfolders, directEpisodeGroups: directEpisodeGroups)
-    }
-
-    static func displayableEpisodeGroups(
-        from objects: [IndexedContentObject]
-    ) -> [IndexedContentObject] {
-        objects.filter { !$0.videoPath.isEmpty || !$0.subtitles.isEmpty }
-    }
-}
-
-struct FileBreadcrumbNode: Identifiable, Equatable, Sendable {
-    let id: String
-    let title: String
-    let destination: WorkbenchRoute?
-}
-
-enum FileBreadcrumbResolver {
-    static func nodes(
-        for route: WorkbenchRoute,
-        rootTitle: String
-    ) -> [FileBreadcrumbNode] {
-        switch route {
-        case .fileFolder(let rootPath):
-            let rootURL = URL.fromMediaPath(rootPath)
-            let allNode = FileBreadcrumbNode(
-                id: "all",
-                title: rootTitle,
-                destination: .file
-            )
-            let rootName = IndexingStore.displayName(for: rootURL)
-            let rootNode = FileBreadcrumbNode(
-                id: "root",
-                title: rootName,
-                destination: nil
-            )
-            return [allNode, rootNode]
-
-        case .fileFiles(let rootPath, let folderPath):
-            let rootURL = URL.fromMediaPath(rootPath)
-            let allNode = FileBreadcrumbNode(
-                id: "all",
-                title: rootTitle,
-                destination: .file
-            )
-            let rootName = IndexingStore.displayName(for: rootURL)
-            let rootNode = FileBreadcrumbNode(
-                id: "root",
-                title: rootName,
-                destination: .fileFolder(rootPath: rootPath)
-            )
-            let folderName = URL.fromMediaPath(folderPath).lastPathComponent
-            let folderNode = FileBreadcrumbNode(
-                id: "folder",
-                title: folderName,
-                destination: nil
-            )
-            return [allNode, rootNode, folderNode]
-
-        default:
-            return []
-        }
-    }
-}
-
-enum FileStatusInfo: Equatable {
-    case completed(String)
-    case inProgress(String)
-    case failed(String)
-    case idle(String)
-}
-
-enum FileStatusResolver {
-    static let dateFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
-        return formatter
-    }()
-
-    static func resolve(
-        indexingStatus: IndexingStatus,
-        folderRemovalStatus: LibraryFolderRemovalStatus,
-        operationNotice: DatabaseOperationNotice?,
-        lastUpdatedDate: Date?
-    ) -> FileStatusInfo {
-        if case .removing(let folder) = folderRemovalStatus {
-            return .inProgress(L("file.status.removing", IndexingStore.displayName(for: folder)))
-        }
-
-        switch indexingStatus {
-        case .indexing(let folder):
-            return .inProgress(L("file.status.indexing", IndexingStore.displayName(for: folder)))
-        case .indexingAll:
-            return .inProgress(L("file.status.indexing_all"))
-        default:
-            break
-        }
-
-        if let notice = operationNotice {
-            switch notice {
-            case .indexed(let folderName):
-                return .completed(L("file.status.indexed", folderName))
-            case .indexedAll:
-                return .completed(L("file.status.indexed_all"))
-            case .removed(let folderName):
-                return .completed(L("file.status.removed", folderName))
-            case .indexFailed(let folderName):
-                return .failed(L("file.status.failed", folderName))
-            case .removalFailed(let folderName):
-                return .failed(L("file.status.removal_failed", folderName))
-            }
-        }
-
-        if let date = lastUpdatedDate {
-            return .idle(L("file.status.last_updated", dateFormatter.string(from: date)))
-        } else {
-            return .idle(L("file.status.last_updated_never"))
-        }
-    }
-}
-
-/// Formats line 2 subtitles for `File` page video and subtitle cards without
-/// altering underlying static text layout or line-breaking behavior.
-enum FileCardSubtitleFormatter {
-    static let fieldSeparator = "  "
-
-    static func videoSubtitle(
-        for object: IndexedContentObject,
-        locale: Locale = AppLocalization.locale
-    ) -> String {
-        let sizeText = object.fileSize.map { FileSizeFormatter.format(bytes: $0) }
-        return [
-            MediaDetailFormatter.shortResolutionText(
-                width: object.videoWidth,
-                height: object.videoHeight
-            ),
-            MediaDetailFormatter.shortHDRStandardText(
-                object.hdrMetadata,
-                locale: locale
-            ),
-            MediaDetailFormatter.shortVideoCodecText(object.videoCodec),
-            MediaDetailFormatter.shortDurationText(object.duration),
-            sizeText
-        ]
-        .compactMap { $0 }
-        .joined(separator: fieldSeparator)
-    }
-
-    static func subtitleSubtitle(for subtitle: IndexedContentSubtitle) -> String {
-        let rawText = subtitle.rawCueCount.map {
-            cueCountText(
-                $0,
-                oneKey: "file.card.raw_cue_count.one",
-                otherKey: "file.card.raw_cue_count.other"
-            )
-        }
-        let validText = subtitle.validCueCount.map {
-            cueCountText(
-                $0,
-                oneKey: "file.card.valid_cue_count.one",
-                otherKey: "file.card.valid_cue_count.other"
-            )
-        }
-        let sizeText = subtitle.fileSize.map { FileSizeFormatter.format(bytes: $0) }
-        return [rawText, validText, sizeText]
-            .compactMap { $0 }
-            .joined(separator: fieldSeparator)
-    }
-
-    private static func cueCountText(
-        _ count: Int,
-        oneKey: String,
-        otherKey: String
-    ) -> String {
-        let clamped = max(0, count)
-        if clamped == 1 {
-            return L(oneKey)
-        }
-        return L(otherKey, clamped)
     }
 }
 

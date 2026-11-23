@@ -1244,3 +1244,42 @@ extension LibraryDatabase {
         return ISO8601DateFormatter().date(from: trimmed)
     }
 }
+
+public enum FileCardSubtitleFormatter {
+    public static let fieldSeparator = "  "
+
+    public static func videoSubtitle(
+        for object: IndexedContentObject,
+        locale: Locale
+    ) -> String {
+        let sizeText = object.fileSize.map { FileSizeFormatter.format(bytes: $0) }
+        return [
+            MediaDetailFormatter.shortResolutionText(
+                width: object.videoWidth,
+                height: object.videoHeight
+            ),
+            MediaDetailFormatter.shortHDRStandardText(
+                object.hdrMetadata,
+                locale: locale
+            ),
+            MediaDetailFormatter.shortVideoCodecText(object.videoCodec),
+            MediaDetailFormatter.shortDurationText(object.duration),
+            sizeText
+        ]
+        .compactMap { $0 }
+        .joined(separator: fieldSeparator)
+    }
+
+    public static func subtitleSubtitle(
+        for subtitle: IndexedContentSubtitle,
+        formatRawCues: (Int) -> String,
+        formatValidCues: (Int) -> String
+    ) -> String {
+        let rawText = subtitle.rawCueCount.map { formatRawCues(max(0, $0)) }
+        let validText = subtitle.validCueCount.map { formatValidCues(max(0, $0)) }
+        let sizeText = subtitle.fileSize.map { FileSizeFormatter.format(bytes: $0) }
+        return [rawText, validText, sizeText]
+            .compactMap { $0 }
+            .joined(separator: fieldSeparator)
+    }
+}

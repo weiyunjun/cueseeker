@@ -77,52 +77,6 @@ extension CueFacetFilterDialogSession.Source {
     }
 }
 
-/// What the dialog knows for its selection: the counts, whether they are
-/// known yet, and the total, nil while it is not known.
-struct CueFacetFilterCounts: Equatable {
-    static let unknown = CueFacetFilterCounts(
-        distribution: nil,
-        isCalculating: true,
-        totalCount: nil
-    )
-
-    let distribution: CueFacetDistribution?
-    /// No count is known yet.
-    let isCalculating: Bool
-    let totalCount: Int?
-
-    /// Search never runs for the dialog's selection (requirement 6.4). The
-    /// selection the search runs with has the search's own counts; once every
-    /// count is complete, any other selection is answered from the complete
-    /// rows; before that it waits for them.
-    static func search(
-        selection: CueFacetFilter,
-        searchFilter: CueFacetFilter,
-        isQueryEmpty: Bool,
-        searchCounts: CueFacetFilterCounts,
-        completeDistribution: (CueFacetFilter) -> CueFacetDistribution?
-    ) -> CueFacetFilterCounts {
-        if isQueryEmpty {
-            return CueFacetFilterCounts(
-                distribution: .zero,
-                isCalculating: false,
-                totalCount: 0
-            )
-        }
-        if selection == searchFilter {
-            return searchCounts
-        }
-        guard let distribution = completeDistribution(selection) else {
-            return .unknown
-        }
-        return CueFacetFilterCounts(
-            distribution: distribution,
-            isCalculating: false,
-            totalCount: distribution.totalCount
-        )
-    }
-}
-
 struct CueFacetOption: Identifiable {
     let id: String
     let title: String
@@ -130,36 +84,6 @@ struct CueFacetOption: Identifiable {
     let count: Int?
     let isSelected: Bool
     let toggle: () -> Void
-}
-
-/// A listed folder: the dialog shows its name, the selection keeps its path.
-struct CueFacetFolderOption: Equatable {
-    let path: String
-    let title: String
-
-    /// Every folder the library lists, in the Library Video tab's order: name,
-    /// then path, both without regard to case.
-    static func listed(
-        emptyDistribution: CueFacetDistribution?,
-        snapshot: CueFacetSnapshot?
-    ) -> [CueFacetFolderOption] {
-        var paths = Set<String>()
-        if let emptyDistribution {
-            paths.formUnion(emptyDistribution.folderCounts.keys)
-        }
-        if let snapshot {
-            paths.formUnion(snapshot.distribution.folderCounts.keys)
-        }
-        return paths
-            .map { CueFacetFolderOption(path: $0, title: IndexingStore.displayName(for: URL.fromMediaPath($0))) }
-            .sorted { lhs, rhs in
-                let titles = lhs.title.localizedStandardCompare(rhs.title)
-                if titles != .orderedSame {
-                    return titles == .orderedAscending
-                }
-                return lhs.path.localizedStandardCompare(rhs.path) == .orderedAscending
-            }
-    }
 }
 
 struct CueFacetSection: Identifiable {
@@ -280,30 +204,6 @@ struct CueFacetSection: Identifiable {
                 }
             ),
         ]
-    }
-}
-
-extension CueFacetFilter {
-    /// The number beside the Filter trigger: the options this selection holds
-    /// among those the dialog lists, which is the sum of its groups' numbers.
-    func selectedOptionCount(
-        emptyDistribution: CueFacetDistribution?,
-        snapshot: CueFacetSnapshot?
-    ) -> Int {
-        CueFacetSection.sections(
-            counts: .unknown,
-            availableLanguages: SubtitleLanguageCode.listed(
-                emptyDistribution: emptyDistribution,
-                snapshot: snapshot
-            ),
-            availableFolders: CueFacetFolderOption.listed(
-                emptyDistribution: emptyDistribution,
-                snapshot: snapshot
-            ),
-            selection: self,
-            update: { _ in }
-        )
-        .reduce(0) { $0 + $1.selectedCount }
     }
 }
 
@@ -466,62 +366,6 @@ struct CueFacetFilterDialog: View {
     }
 }
 
-/// What the Filter dialog shows of Search. The search changes on every row it
-/// adds; this changes only when a count, the total or the calculating state
-/// does.
-struct SearchFacetDialogSearchState: Equatable {
-    let isQueryEmpty: Bool
-    let searchFilter: CueFacetFilter
-    let searchCounts: CueFacetFilterCounts
-    /// Every match of the query with its facet values, once the search has
-    /// completed.
-    let completeSnapshot: CueFacetSnapshot?
-    let availableLanguages: [SubtitleLanguageCode]
-    let availableFolders: [CueFacetFolderOption]
-
-    @MainActor
-    init(_ search: SearchStore) {
-        isQueryEmpty = search.searchQuery
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .isEmpty
-        searchFilter = search.searchFacetFilter
-        searchCounts = CueFacetFilterCounts(
-            distribution: search.displayedSearchFacetDistribution,
-            isCalculating: search.isFacetSnapshotCalculating,
-            totalCount: search.searchStatus == .completed
-                && search.searchCountState == .exact
-                ? search.searchResultTotalCount
-                : nil
-        )
-        completeSnapshot = search.searchFacetSnapshot
-        availableLanguages = SubtitleLanguageCode.listed(
-            emptyDistribution: search.emptySearchFacetDistribution,
-            snapshot: search.searchFacetSnapshot
-        )
-        availableFolders = CueFacetFolderOption.listed(
-            emptyDistribution: search.emptySearchFacetDistribution,
-            snapshot: search.searchFacetSnapshot
-        )
-    }
-
-    func counts(for selection: CueFacetFilter) -> CueFacetFilterCounts {
-        CueFacetFilterCounts.search(
-            selection: selection,
-            searchFilter: searchFilter,
-            isQueryEmpty: isQueryEmpty,
-            searchCounts: searchCounts,
-            completeDistribution: { selection in
-                completeSnapshot.map { snapshot in
-                    snapshot.filteredCueIDs(
-                        using: selection,
-                        limit: snapshot.cueIDs.count
-                    ).distribution
-                }
-            }
-        )
-    }
-}
-
 /// The Filter dialog over Search. It follows only what it shows of the
 /// search, so it redraws when a count, the total or the calculating state
 /// changes, not on every row the search adds.
@@ -570,50 +414,17 @@ struct ExcerptFacetFilterDialog: View {
     let appState: AppCoordinator
     let onClose: () -> Void
 
-    @MainActor
-    static func resolveState(
-        for filter: CueFacetFilter,
-        excerptStore: ExcerptStore,
-        appState: AppCoordinator
-    ) -> (
-        counts: CueFacetFilterCounts,
-        availableLanguages: [SubtitleLanguageCode],
-        availableFolders: [CueFacetFolderOption]
-    ) {
-        let availableLanguages = SubtitleLanguageCode.listed(
-            emptyDistribution: appState.search.emptySearchFacetDistribution,
-            snapshot: excerptStore.residentFacetSnapshot
-        )
-        let availableFolders = CueFacetFolderOption.listed(
-            emptyDistribution: appState.search.emptySearchFacetDistribution,
-            snapshot: excerptStore.residentFacetSnapshot
-        )
-        let counts: CueFacetFilterCounts
-        if excerptStore.residentFacetSnapshot != nil {
-            let projection = appState.residentExcerptTableProjection(
-                searchText: excerptStore.tableSearchDraft,
-                facetFilter: filter
-            )
-            counts = CueFacetFilterCounts(
-                distribution: projection.distribution,
-                isCalculating: false,
-                totalCount: projection.distribution.totalCount
-            )
-        } else {
-            counts = .unknown
-        }
-        return (
-            counts: counts,
-            availableLanguages: availableLanguages,
-            availableFolders: availableFolders
-        )
-    }
-
     var body: some View {
-        let resolved = Self.resolveState(
+        let resolved = ExcerptFacetDialogState.resolve(
             for: session.filter,
             excerptStore: excerptStore,
-            appState: appState
+            emptySearchDistribution: appState.search.emptySearchFacetDistribution,
+            distributionForFilter: { searchText, filter in
+                appState.residentExcerptTableProjection(
+                    searchText: searchText,
+                    facetFilter: filter
+                ).distribution
+            }
         )
         CueFacetFilterDialog(
             session: session,
@@ -621,63 +432,6 @@ struct ExcerptFacetFilterDialog: View {
             availableLanguages: resolved.availableLanguages,
             availableFolders: resolved.availableFolders,
             onClose: onClose
-        )
-    }
-}
-
-@MainActor
-extension AppCoordinator {
-    func filterDialogPresentationState(
-        for session: CueFacetFilterDialogSession
-    ) -> (
-        sections: [CueFacetSection],
-        isResetEnabled: Bool,
-        isShowEnabled: Bool
-    ) {
-        let counts: CueFacetFilterCounts
-        let availableLanguages: [SubtitleLanguageCode]
-        let availableFolders: [CueFacetFolderOption]
-        let isQueryEmpty: Bool
-
-        switch session.source {
-        case .search:
-            let state = SearchFacetDialogSearchState(search)
-            counts = state.counts(for: session.filter)
-            availableLanguages = state.availableLanguages
-            availableFolders = state.availableFolders
-            isQueryEmpty = state.isQueryEmpty
-        case .excerpt:
-            let resolved = ExcerptFacetFilterDialog.resolveState(
-                for: session.filter,
-                excerptStore: excerpt,
-                appState: self
-            )
-            counts = resolved.counts
-            availableLanguages = resolved.availableLanguages
-            availableFolders = resolved.availableFolders
-            isQueryEmpty = false
-        }
-
-        let sections = CueFacetSection.sections(
-            counts: counts,
-            availableLanguages: availableLanguages,
-            availableFolders: availableFolders,
-            selection: session.filter,
-            update: { change in change(&session.filter) }
-        )
-        let isResetEnabled = CueFacetFilterDialog.isResetEnabled(
-            filter: session.filter,
-            availableFolders: availableFolders
-        )
-        let isShowEnabled = CueFacetFilterDialog.isShowEnabled(
-            source: session.source,
-            isQueryEmpty: isQueryEmpty,
-            counts: counts
-        )
-        return (
-            sections: sections,
-            isResetEnabled: isResetEnabled,
-            isShowEnabled: isShowEnabled
         )
     }
 }
@@ -712,24 +466,7 @@ private extension CueCharacterFacet {
     }
 }
 
-extension SubtitleLanguageCode {
-    /// Every language the library has a cue in, and Unknown, in this order.
-    static func listed(
-        emptyDistribution: CueFacetDistribution?,
-        snapshot: CueFacetSnapshot?
-    ) -> [SubtitleLanguageCode] {
-        var available = Set(
-            emptyDistribution?.languageCounts.compactMap {
-                $0.value > 0 ? $0.key : nil
-            } ?? []
-        )
-        if let snapshot {
-            available.formUnion(snapshot.distribution.languageCounts.keys)
-        }
-        available.insert(.unknown)
-        return allCases.filter(available.contains)
-    }
-
+private extension SubtitleLanguageCode {
     var title: String {
         switch self {
         case .english:
@@ -749,12 +486,6 @@ extension SubtitleLanguageCode {
 }
 
 private extension LibraryWatchState {
-    static let facetCases: [LibraryWatchState] = [
-        .finished,
-        .watching,
-        .unwatched,
-    ]
-
     var title: String {
         switch self {
         case .finished:

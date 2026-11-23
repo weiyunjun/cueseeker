@@ -494,48 +494,15 @@ private struct ContentDialogLayerHost: View {
         filterDialog.session = nil
     }
 
-    @ViewBuilder
     private func remoteFolderDialogView(for session: RemoteFolderDialogSessionBase) -> some View {
-        switch session {
-        case let webdav as WebDAVFolderDialogSession:
-            WebDAVFolderDialog(
-                session: webdav,
-                onConfirm: { appState.confirmRemoteFolderDialog(webdav) },
-                onClose: appState.closeRemoteFolderDialog,
-                onBack: { appState.navigateBackInRemoteFolderDialog(webdav) },
-                onOpenFolder: { appState.openRemoteSubfolder($0, in: webdav) },
-                onSelectBreadcrumb: { appState.navigateRemoteBreadcrumb(to: $0, in: webdav) }
-            )
-        case let smb as SMBFolderDialogSession:
-            SMBFolderDialog(
-                session: smb,
-                onConfirm: { appState.confirmRemoteFolderDialog(smb) },
-                onClose: appState.closeRemoteFolderDialog,
-                onBack: { appState.navigateBackInRemoteFolderDialog(smb) },
-                onOpenFolder: { appState.openRemoteSubfolder($0, in: smb) },
-                onSelectBreadcrumb: { appState.navigateRemoteBreadcrumb(to: $0, in: smb) }
-            )
-        case let ftp as FTPFolderDialogSession:
-            FTPFolderDialog(
-                session: ftp,
-                onConfirm: { appState.confirmRemoteFolderDialog(ftp) },
-                onClose: appState.closeRemoteFolderDialog,
-                onBack: { appState.navigateBackInRemoteFolderDialog(ftp) },
-                onOpenFolder: { appState.openRemoteSubfolder($0, in: ftp) },
-                onSelectBreadcrumb: { appState.navigateRemoteBreadcrumb(to: $0, in: ftp) }
-            )
-        case let nfs as NFSFolderDialogSession:
-            NFSFolderDialog(
-                session: nfs,
-                onConfirm: { appState.confirmRemoteFolderDialog(nfs) },
-                onClose: appState.closeRemoteFolderDialog,
-                onBack: { appState.navigateBackInRemoteFolderDialog(nfs) },
-                onOpenFolder: { appState.openRemoteSubfolder($0, in: nfs) },
-                onSelectBreadcrumb: { appState.navigateRemoteBreadcrumb(to: $0, in: nfs) }
-            )
-        default:
-            EmptyView()
-        }
+        RemoteFolderDialog(
+            session: session,
+            onConfirm: { appState.confirmRemoteFolderDialog(session) },
+            onClose: appState.closeRemoteFolderDialog,
+            onBack: { appState.navigateBackInRemoteFolderDialog(session) },
+            onOpenFolder: { appState.openRemoteSubfolder($0, in: session) },
+            onSelectBreadcrumb: { appState.navigateRemoteBreadcrumb(to: $0, in: session) }
+        )
     }
 }
 

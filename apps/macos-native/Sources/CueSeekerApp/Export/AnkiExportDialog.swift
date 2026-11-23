@@ -1,191 +1,4 @@
-import AppKit
 import SwiftUI
-import CueSeekerCore
-
-enum AnkiExportSide: String, Sendable {
-    case front
-    case back
-}
-
-/// One open Export to Anki dialog: the cues it exports and what the reader has
-/// chosen so far. Presented like the other dialog sessions: the coordinator
-/// writes it, the window presents it.
-///
-/// See `docs/human/requirements/20261017-UI-Export To Anki Card Layout And Drag Redesign.md`.
-@MainActor
-final class AnkiExportSession: ObservableObject, Identifiable {
-    let id = UUID()
-    let items: [AnkiExportItem]
-    /// Kept as the reader changes it, not only on Export, so the next dialog
-    /// opens on the choices this one was left with.
-    @Published var options: AnkiExportOptions {
-        didSet {
-            onOptionsChange(options)
-        }
-    }
-    @Published var fileName = AnkiPackageExporter.defaultFileName()
-    @Published var folderURL: URL {
-        didSet {
-            if locationPath != folderURL.path {
-                locationPath = folderURL.path
-            }
-            if hasAttemptedValidation {
-                validate()
-            }
-        }
-    }
-    @Published var locationPath: String
-    @Published private(set) var validationMessage: String?
-    @Published private(set) var locationValidationMessage: String?
-    @Published private(set) var frontValidationError: String?
-    @Published private(set) var backValidationError: String?
-    @Published private(set) var hasAttemptedValidation = false
-    private let onOptionsChange: (AnkiExportOptions) -> Void
-
-    init(
-        items: [AnkiExportItem],
-        options: AnkiExportOptions,
-        folderURL: URL,
-        onOptionsChange: @escaping (AnkiExportOptions) -> Void
-    ) {
-        self.items = items
-        self.options = options
-        self.folderURL = folderURL
-        self.locationPath = folderURL.path
-        self.onOptionsChange = onOptionsChange
-    }
-
-    static func isValidExportFolderPath(_ rawPath: String) -> Bool {
-        let trimmed = (rawPath.trimmingCharacters(in: .whitespacesAndNewlines) as NSString)
-            .expandingTildeInPath
-        guard !trimmed.isEmpty else {
-            return false
-        }
-        var isDirectory: ObjCBool = false
-        return FileManager.default.fileExists(atPath: trimmed, isDirectory: &isDirectory)
-            && isDirectory.boolValue
-            && FileManager.default.isWritableFile(atPath: trimmed)
-    }
-
-    /// The package the export writes: the typed name, given `.apkg` when it
-    /// does not end with it.
-    var destinationURL: URL {
-        let name = fileName.lowercased().hasSuffix(".apkg") ? fileName : fileName + ".apkg"
-        let trimmedLocation = (locationPath.trimmingCharacters(in: .whitespacesAndNewlines) as NSString)
-            .expandingTildeInPath
-        let baseFolder = trimmedLocation.isEmpty
-            ? folderURL
-            : URL(fileURLWithPath: trimmedLocation, isDirectory: true)
-        return baseFolder.appendingPathComponent(name)
-    }
-
-    func items(for side: AnkiExportSide) -> [AnkiCardItem] {
-        switch side {
-        case .front:
-            options.frontItems
-        case .back:
-            options.backItems
-        }
-    }
-
-    func remainingItems(for side: AnkiExportSide) -> [AnkiCardItem] {
-        options.remainingItems(for: side)
-    }
-
-    func addItem(_ item: AnkiCardItem, to side: AnkiExportSide) {
-        switch side {
-        case .front:
-            guard !options.frontItems.contains(item) else { return }
-            options.frontItems.append(item)
-            frontValidationError = nil
-        case .back:
-            guard !options.backItems.contains(item) else { return }
-            options.backItems.append(item)
-            backValidationError = nil
-        }
-    }
-
-    func removeItem(_ item: AnkiCardItem, from side: AnkiExportSide) {
-        switch side {
-        case .front:
-            options.frontItems.removeAll { $0 == item }
-        case .back:
-            options.backItems.removeAll { $0 == item }
-        }
-    }
-
-    func moveItem(_ item: AnkiCardItem, on side: AnkiExportSide, to targetIndex: Int) {
-        switch side {
-        case .front:
-            guard let fromIndex = options.frontItems.firstIndex(of: item) else { return }
-            let clampedIndex = min(max(0, targetIndex), options.frontItems.count - 1)
-            guard fromIndex != clampedIndex else { return }
-            var updated = options.frontItems
-            updated.remove(at: fromIndex)
-            updated.insert(item, at: clampedIndex)
-            options.frontItems = updated
-        case .back:
-            guard let fromIndex = options.backItems.firstIndex(of: item) else { return }
-            let clampedIndex = min(max(0, targetIndex), options.backItems.count - 1)
-            guard fromIndex != clampedIndex else { return }
-            var updated = options.backItems
-            updated.remove(at: fromIndex)
-            updated.insert(item, at: clampedIndex)
-            options.backItems = updated
-        }
-    }
-
-    /// Applies Rename's name rules, location folder rules, and layout rules.
-    /// From the first attempt on, every change is checked again.
-    @discardableResult
-    func validate() -> Bool {
-        hasAttemptedValidation = true
-        var isValid = true
-
-        // 1. File Name validation
-        switch LibraryRenameNameValidator.validate(fileName, currentName: "") {
-        case nil:
-            validationMessage = nil
-        case .empty:
-            validationMessage = L("rename.validation.empty")
-            isValid = false
-        case .invalid, .unchanged:
-            validationMessage = L("rename.validation.invalid")
-            isValid = false
-        }
-
-        // 2. Location validation
-        let trimmedLocation = (locationPath.trimmingCharacters(in: .whitespacesAndNewlines) as NSString)
-            .expandingTildeInPath
-        if Self.isValidExportFolderPath(trimmedLocation) {
-            let resolvedURL = URL(fileURLWithPath: trimmedLocation, isDirectory: true)
-            if folderURL.standardizedFileURL != resolvedURL.standardizedFileURL {
-                folderURL = resolvedURL
-            }
-            locationValidationMessage = nil
-        } else {
-            locationValidationMessage = L("anki_export.validation.location_invalid")
-            isValid = false
-        }
-
-        // 3. Card Layout validation (Front and Back cannot be empty)
-        if options.frontItems.isEmpty {
-            frontValidationError = L("anki_export.validation.front_empty")
-            isValid = false
-        } else {
-            frontValidationError = nil
-        }
-
-        if options.backItems.isEmpty {
-            backValidationError = L("anki_export.validation.back_empty")
-            isValid = false
-        } else {
-            backValidationError = nil
-        }
-
-        return isValid
-    }
-}
 
 private struct AnkiAddMenuItem: Identifiable, Equatable {
     let side: AnkiExportSide
@@ -214,8 +27,6 @@ struct AnkiExportDialog: View {
     let onExport: () -> Void
     let onClose: () -> Void
 
-    @Environment(\.workbenchDialogAvailableSize) private var availableSize
-    @Environment(\.workbenchDialogID) private var dialogID
     @Environment(\.workbenchAccessibility) private var workbenchAccessibility
 
     @State private var activeMenu: AnkiAddMenuItem?
@@ -319,14 +130,15 @@ struct AnkiExportDialog: View {
                 )
             },
             content: { menuItem, layout, highlight, dismiss in
-                AnkiCardItemMenuPopover(
-                    items: menuItem.items,
-                    maximumHeight: layout.maximumHeight,
+                WorkbenchCardMenuPopover(
+                    items: menuItem.items.map { item in
+                        WorkbenchCardMenuItem(title: item.title) {
+                            session.addItem(item, to: menuItem.side)
+                        }
+                    },
                     highlight: highlight,
-                    onSelect: { item in
-                        dismiss()
-                        session.addItem(item, to: menuItem.side)
-                    }
+                    maximumHeight: layout.maximumHeight,
+                    onDismiss: dismiss
                 )
             }
         )
@@ -353,7 +165,7 @@ struct AnkiExportDialog: View {
     private func cardSideColumn(side: AnkiExportSide) -> some View {
         let items = session.items(for: side)
         let remaining = session.remainingItems(for: side)
-        let validationError = side == .front ? session.frontValidationError : session.backValidationError
+        let validationError = session.validationError(for: side)
 
         return VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing2) {
             HStack(alignment: .center, spacing: WorkbenchControlMetrics.redesignSpacing1) {
@@ -543,7 +355,7 @@ struct AnkiExportDialog: View {
     }
 
     private func handleAddButtonTap(for side: AnkiExportSide) {
-        clearInputFocus()
+        workbenchAccessibility?.clearMainFocus(keepTextInputFocus: false)
         let remaining = session.remainingItems(for: side)
         guard !remaining.isEmpty else { return }
 
@@ -556,17 +368,7 @@ struct AnkiExportDialog: View {
         if activeMenu?.side == side {
             activeMenu = nil
         } else {
-            workbenchAccessibility?.clearMainFocus(keepTextInputFocus: false)
             activeMenu = AnkiAddMenuItem(side: side, items: remaining)
-        }
-    }
-
-    private func clearInputFocus() {
-        let targetWindow = frontAddAnchor.window ?? backAddAnchor.window ?? CueSeekerWindow.activeKeyWindow
-        if let workbenchAccessibility {
-            workbenchAccessibility.unfocusAllTextInputs(in: .mainDialog, inWindow: targetWindow)
-        } else {
-            targetWindow?.makeFirstResponder(nil)
         }
     }
 
@@ -596,46 +398,6 @@ struct AnkiExportDialog: View {
     }
 }
 
-private struct AnkiCardItemMenuPopover: View {
-    let items: [AnkiCardItem]
-    var maximumHeight: CGFloat = MenuMetrics.maximumHeight
-    @ObservedObject var highlight: MenuHighlightModel
-    let onSelect: (AnkiCardItem) -> Void
-    @State private var languageRevision = 0
-
-    var body: some View {
-        let _ = languageRevision
-        WorkbenchPopoverPanel(
-            maximumHeight: maximumHeight,
-            highlight: highlight
-        ) {
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(items.enumerated()), id: \.element.id) { position, item in
-                    WorkbenchPopoverRow(
-                        title: item.title,
-                        isHighlighted: highlight.isSelected(position),
-                        isRowHovered: highlight.isHovered(position),
-                        isAccessibilityFocused: highlight.isAccessibilityFocused(position),
-                        showsCheckmarkSlot: false,
-                        action: {
-                            onSelect(item)
-                        },
-                        onHoverChange: { isHovered in
-                            highlight.noteHover(isHovered, at: position)
-                        }
-                    )
-                    .workbenchMenuRow(position)
-                }
-            }
-            .frame(minWidth: 160, alignment: .leading)
-        }
-        .fixedSize(horizontal: true, vertical: false)
-        .onReceive(NotificationCenter.default.publisher(for: .cueSeekerAppLanguageChanged)) { _ in
-            languageRevision &+= 1
-        }
-    }
-}
-
 /// A badge row within Front or Back card area, featuring a 6-dot drag handle on
 /// the left and an 'x' remove button on the right.
 private struct AnkiCardBadgeRow: View {
@@ -643,10 +405,7 @@ private struct AnkiCardBadgeRow: View {
     let removeNodeID: String
     let onRemove: () -> Void
 
-    @State private var languageRevision = 0
-
     var body: some View {
-        let _ = languageRevision
         HStack(spacing: WorkbenchControlMetrics.redesignSpacing2) {
             AppIconImage(
                 .dotsSixVertical,
@@ -692,8 +451,5 @@ private struct AnkiCardBadgeRow: View {
         )
         .contentShape(Rectangle())
         .cueSeekerNativeDragRegion()
-        .onReceive(NotificationCenter.default.publisher(for: .cueSeekerAppLanguageChanged)) { _ in
-            languageRevision &+= 1
-        }
     }
 }

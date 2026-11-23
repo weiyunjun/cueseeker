@@ -885,6 +885,86 @@ extension VerticalAlignment {
     static let feedbackFirstLineCenter = VerticalAlignment(FeedbackFirstLineCenter.self)
 }
 
+struct WorkbenchBreadcrumbItem: Identifiable, Equatable {
+    let id: String
+    let title: String
+    var accessibilityNodeID: String? = nil
+    let onSelect: (() -> Void)?
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.id == rhs.id && lhs.title == rhs.title && lhs.accessibilityNodeID == rhs.accessibilityNodeID
+    }
+}
+
+/// Shared C-05.6 Breadcrumb navigation bar with clickable ancestor links and a truncated tail leaf.
+struct WorkbenchBreadcrumbBar: View {
+    let items: [WorkbenchBreadcrumbItem]
+
+    var body: some View {
+        HStack(spacing: WorkbenchControlMetrics.redesignSpacing2) {
+            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                if index > 0 {
+                    AppIconImage(
+                        .caretRight,
+                        size: WorkbenchControlMetrics.redesignBreadcrumbSeparatorSize
+                    )
+                    .foregroundStyle(WorkbenchRedesignColors.textMuted)
+                }
+
+                if let onSelect = item.onSelect {
+                    BreadcrumbLink(
+                        title: item.title,
+                        accessibilityNodeID: item.accessibilityNodeID,
+                        action: onSelect
+                    )
+                } else {
+                    Text(item.title)
+                        .font(.system(
+                            size: WorkbenchControlMetrics.redesignFontSizeBody,
+                            weight: WorkbenchControlMetrics.redesignFontWeightControl
+                        ))
+                        .foregroundStyle(WorkbenchRedesignColors.textPrimary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+            }
+        }
+        .lineLimit(1)
+        .cueSeekerInteractiveControl()
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+struct BreadcrumbLink: View {
+    let title: String
+    var accessibilityNodeID: String? = nil
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(
+                    size: WorkbenchControlMetrics.redesignFontSizeBody,
+                    weight: WorkbenchControlMetrics.redesignFontWeightControl
+                ))
+                .foregroundStyle(WorkbenchRedesignColors.textSecondary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .workbenchControlAccessibility(
+                    nodeID: accessibilityNodeID,
+                    cornerRadius: WorkbenchControlMetrics.redesignFieldRadius,
+                    onActivate: {
+                        action()
+                        return true
+                    }
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(StaticButtonStyle())
+        .focusable(false)
+    }
+}
+
 struct WorkbenchCardIcon: View {
     let icon: AppIcon
     var size: CGFloat = WorkbenchControlMetrics.redesignCardIconContainerSize

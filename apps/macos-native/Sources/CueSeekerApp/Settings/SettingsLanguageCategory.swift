@@ -12,7 +12,7 @@ struct SettingsLanguageCategory: View {
     var body: some View {
         SettingsGroup(title: L("settings.category.language")) {
             SettingsRow(L("settings.language.field")) {
-                SettingsSubtitleFontTrigger(
+                WorkbenchSettingsPopupTrigger(
                     title: localization.language.displayName,
                     isOpen: isLanguageMenuOpen,
                     accessibilityNodeID: "settings.language.dropdown"

@@ -55,6 +55,7 @@ struct MenuItemStack: Layout {
     let padding: CGFloat
     let strip: CGFloat
     let cap: CGFloat
+    var fixedWidth: CGFloat? = nil
 
     func sizeThatFits(
         proposal: ProposedViewSize,
@@ -63,6 +64,17 @@ struct MenuItemStack: Layout {
     ) -> CGSize {
         guard let subview = subviews.first else {
             return .zero
+        }
+        if let fixedWidth {
+            let resolvedMenuWidth = proposal.width ?? fixedWidth
+            let (_, contentHeight) = resolvedWrappedLayout(
+                for: subview,
+                menuWidth: resolvedMenuWidth
+            )
+            return CGSize(
+                width: resolvedMenuWidth,
+                height: contentHeight + 2 * padding
+            )
         }
         let wanted = subview.sizeThatFits(.unspecified)
         let contentWidth = ceil(wanted.width)
@@ -82,6 +94,21 @@ struct MenuItemStack: Layout {
         guard let subview = subviews.first else {
             return
         }
+        if fixedWidth != nil {
+            let (itemWidth, contentHeight) = resolvedWrappedLayout(
+                for: subview,
+                menuWidth: bounds.width
+            )
+            subview.place(
+                at: CGPoint(x: bounds.minX + padding, y: bounds.minY + padding),
+                anchor: .topLeading,
+                proposal: ProposedViewSize(
+                    width: itemWidth,
+                    height: contentHeight
+                )
+            )
+            return
+        }
         let wanted = subview.sizeThatFits(.unspecified)
         let contentHeight = ceil(wanted.height)
         let reserved = reserve(forContentHeight: contentHeight)
@@ -93,6 +120,24 @@ struct MenuItemStack: Layout {
                 height: contentHeight
             )
         )
+    }
+
+    private func resolvedWrappedLayout(
+        for subview: LayoutSubview,
+        menuWidth: CGFloat
+    ) -> (itemWidth: CGFloat, contentHeight: CGFloat) {
+        let unreservedWidth = max(0, menuWidth - 2 * padding)
+        let unreservedHeight = ceil(
+            subview.sizeThatFits(ProposedViewSize(width: unreservedWidth, height: nil)).height
+        )
+        guard unreservedHeight + 2 * padding > floor(cap) else {
+            return (unreservedWidth, unreservedHeight)
+        }
+        let reservedWidth = max(0, menuWidth - 2 * padding - strip)
+        let reservedHeight = ceil(
+            subview.sizeThatFits(ProposedViewSize(width: reservedWidth, height: nil)).height
+        )
+        return (reservedWidth, reservedHeight)
     }
 
     private func reserve(forContentHeight height: CGFloat) -> CGFloat {
@@ -114,6 +159,7 @@ struct MenuItemStack: Layout {
 /// nothing to scroll, or the cap, in which case it scrolls.
 struct MenuHeightCap: Layout {
     let height: CGFloat
+    var fixedWidth: CGFloat? = nil
 
     func sizeThatFits(
         proposal: ProposedViewSize,
@@ -122,6 +168,14 @@ struct MenuHeightCap: Layout {
     ) -> CGSize {
         guard let subview = subviews.first else {
             return .zero
+        }
+        if let fixedWidth {
+            let resolvedWidth = proposal.width ?? fixedWidth
+            let wanted = subview.sizeThatFits(ProposedViewSize(width: resolvedWidth, height: nil))
+            return CGSize(
+                width: resolvedWidth,
+                height: max(0, min(ceil(wanted.height), floor(height)))
+            )
         }
         let wanted = subview.sizeThatFits(.unspecified)
         return CGSize(
@@ -343,6 +397,8 @@ struct WorkbenchPopoverPanel<Content: View>: View {
     /// that opened on a side with less room than that is given the room it has,
     /// and scrolls whatever no longer fits.
     var maximumHeight: CGFloat = MenuMetrics.maximumHeight
+    /// Optional fixed menu width for multi-line wrapped items such as paired file names.
+    var fixedWidth: CGFloat? = nil
     /// Optional checked radio item position to center without animation on open
     /// when the menu overflows its available height and no keyboard highlight is active.
     var checkedPosition: Int? = nil
@@ -374,23 +430,7 @@ struct WorkbenchPopoverPanel<Content: View>: View {
         // not scroll spends nothing on a scrollbar that never appears. The cap
         // makes the menu its items' own height until they pass it; width stays
         // whatever the items need, plus that strip when it is reserved.
-        MenuHeightCap(height: maximumHeight) {
-            WorkbenchScrollView(
-                scrollbarInset: MenuMetrics.scrollbarOuterGap,
-                scrollbarAppearanceMode: isPlayerChrome ? .playerChrome : .inherited,
-                ignoresLayerFreeze: true,
-                controller: resolvedScrollController
-            ) {
-                MenuItemStack(
-                    padding: MenuMetrics.padding,
-                    strip: MenuMetrics.scrollbarStrip,
-                    cap: maximumHeight
-                ) {
-                    content()
-                }
-            }
-        }
-        .fixedSize(horizontal: true, vertical: false)
+        sizedPanel(isPlayerChrome: isPlayerChrome)
         .background(
             Group {
                 if isPlayerChrome {
@@ -449,6 +489,32 @@ struct WorkbenchPopoverPanel<Content: View>: View {
         }
     }
 
+    @ViewBuilder
+    private func sizedPanel(isPlayerChrome: Bool) -> some View {
+        let panel = MenuHeightCap(height: maximumHeight, fixedWidth: fixedWidth) {
+            WorkbenchScrollView(
+                scrollbarInset: MenuMetrics.scrollbarOuterGap,
+                scrollbarAppearanceMode: isPlayerChrome ? .playerChrome : .inherited,
+                ignoresLayerFreeze: true,
+                controller: resolvedScrollController
+            ) {
+                MenuItemStack(
+                    padding: MenuMetrics.padding,
+                    strip: MenuMetrics.scrollbarStrip,
+                    cap: maximumHeight,
+                    fixedWidth: fixedWidth
+                ) {
+                    content()
+                }
+            }
+        }
+        if let fixedWidth {
+            panel.frame(width: fixedWidth)
+        } else {
+            panel.fixedSize(horizontal: true, vertical: false)
+        }
+    }
+
     private func scrollTarget(
         for position: Int,
         includeEdgePadding: Bool
@@ -463,7 +529,7 @@ struct WorkbenchPopoverPanel<Content: View>: View {
 
 struct WorkbenchCardMenuItem: Identifiable {
     let title: String
-    let icon: AppIcon
+    var icon: AppIcon? = nil
     var isEnabled: Bool = true
     var isDestructive: Bool = false
     let action: () -> Void

@@ -1,346 +1,147 @@
-import AppKit
-import SwiftUI
 import CueSeekerCore
+import SwiftUI
 
-protocol RemoteFolderDialogConfigProtocol: Equatable, Sendable {
-    var name: String { get }
-    var rootURL: URL { get }
-    func scopedConfig(for folderURL: URL) -> Self
-}
+struct RemoteFolderDialog: View {
+    @ObservedObject var session: RemoteFolderDialogSessionBase
+    let onConfirm: () -> Void
+    let onClose: () -> Void
+    var onBack: (() -> Void)? = nil
+    var onOpenFolder: ((WebDAVBrowserItem) -> Void)? = nil
+    var onSelectBreadcrumb: ((RemoteFolderBreadcrumbNode) -> Void)? = nil
 
-extension WebDAVRootConfig: RemoteFolderDialogConfigProtocol {}
-extension SMBRootConfig: RemoteFolderDialogConfigProtocol {}
-extension FTPRootConfig: RemoteFolderDialogConfigProtocol {}
-extension NFSRootConfig: RemoteFolderDialogConfigProtocol {}
-
-enum RemoteFolderDialogStep: Equatable {
-    case connection
-    case browser
-}
-
-struct RemoteFolderConnectResult: Sendable {
-    let config: any RemoteFolderDialogConfigProtocol
-    let items: [WebDAVBrowserItem]
-}
-
-struct RemoteFolderBreadcrumbNode: Identifiable, Equatable {
-    let url: URL
-    let title: String
-
-    var id: String {
-        url.mediaPath
-    }
-
-    init(url: URL, title: String? = nil) {
-        let normalized = url.standardizedMediaURL
-        self.url = normalized
-        self.title = title ?? RemoteAddressParser.defaultDisplayName(for: normalized)
-    }
-}
-
-@MainActor
-class RemoteFolderDialogSessionBase: ObservableObject, Identifiable {
-    typealias Step = RemoteFolderDialogStep
-    typealias BreadcrumbNode = RemoteFolderBreadcrumbNode
-
-    let id = UUID()
-    @Published var step: RemoteFolderDialogStep = .connection
-    @Published var address: String = "" {
-        didSet {
-            let decoded = RemoteAddressParser.decodedDisplayAddress(address)
-            if address != decoded {
-                address = decoded
+    var body: some View {
+        RemoteFolderDialogContainer(
+            session: session,
+            style: session.dialogStyle,
+            onConfirm: onConfirm,
+            onClose: onClose,
+            onBack: onBack,
+            onOpenFolder: onOpenFolder,
+            onSelectBreadcrumb: onSelectBreadcrumb
+        ) {
+            switch session {
+            case let webdav as WebDAVFolderDialogSession:
+                WebDAVConnectionFields(session: webdav)
+            case let smb as SMBFolderDialogSession:
+                RemoteHostPortConnectionFields(
+                    session: smb,
+                    schemePrefix: "smb",
+                    normalizeAddress: SMBAddress.decodedDisplayAddress
+                )
+            case let ftp as FTPFolderDialogSession:
+                RemoteHostPortConnectionFields(
+                    session: ftp,
+                    schemePrefix: "ftp",
+                    normalizeAddress: FTPAddress.decodedDisplayAddress
+                )
+            case let nfs as NFSFolderDialogSession:
+                NFSConnectionFields(session: nfs)
+            default:
+                EmptyView()
             }
         }
     }
-    @Published var validationMessage: String? = nil
-    var validationMessageKey: String? = nil
-    @Published var isSubmitting: Bool = false
+}
 
-    @Published var breadcrumbNodes: [RemoteFolderBreadcrumbNode] = []
-    @Published var items: [WebDAVBrowserItem] = []
-    @Published var selectedFolderPaths: Set<String> = []
-    @Published var existingRootFolders: [URL] = []
-    @Published var isLoadingDirectory: Bool = false
-    @Published var directoryErrorMessage: String? = nil
+private struct WebDAVConnectionFields: View {
+    @ObservedObject var session: WebDAVFolderDialogSession
 
-    var validationTask: Task<Void, Never>?
-    var directoryTask: Task<Void, Never>?
+    var body: some View {
+        WorkbenchDialogFormTextField(
+            label: L("webdav.field.address"),
+            placeholder: "",
+            text: $session.address,
+            normalizeDraft: WebDAVAddress.decodedDisplayAddress,
+            accessibilityNodeID: AccessibilityNodeID.remoteAddress
+        )
+        .disabled(session.isSubmitting)
+        .accessibilityIdentifier("webdav-address")
 
-    var isAtHostRoot: Bool { false }
-    var hasBaseConfig: Bool { false }
-    var baseConfigRootURL: URL? { nil }
-    var protocolKind: RemoteMediaProtocol { fatalError("Subclass must override") }
+        WorkbenchDialogFormTextField(
+            label: L("webdav.field.username"),
+            placeholder: "",
+            text: $session.username,
+            accessibilityNodeID: AccessibilityNodeID.remoteUsername
+        )
+        .disabled(session.isSubmitting)
+        .accessibilityIdentifier("webdav-username")
 
-    var accessibilityDialogID: WorkbenchDialogAccessibilityID {
-        switch protocolKind {
-        case .webdav:
-            return .webdav
-        case .smb:
-            return .smb
-        case .ftp:
-            return .ftp
-        case .nfs:
-            return .nfs
-        }
-    }
-
-    func makeConnector(using _: RemoteMediaRouter) -> (@Sendable () async throws -> RemoteFolderConnectResult)? {
-        fatalError("Subclass must override")
-    }
-
-    func applyConnectedResult(_: RemoteFolderConnectResult) {
-        fatalError("Subclass must override")
-    }
-
-    func browseDirectory(at _: URL, using _: RemoteMediaRouter) async throws -> [WebDAVBrowserItem] {
-        fatalError("Subclass must override")
-    }
-
-    func saveScopedConfigs(for _: [URL], using _: RemoteMediaRouter) {
-        fatalError("Subclass must override")
-    }
-
-    var currentDirectoryURL: URL? {
-        breadcrumbNodes.last?.url ?? baseConfigRootURL
-    }
-
-    func isFolderAlreadyAdded(_ folderURL: URL) -> Bool {
-        guard !existingRootFolders.isEmpty else {
-            return false
-        }
-        return LibraryRootGroups.coveringRoot(
-            of: folderURL.standardizedMediaURL,
-            in: existingRootFolders
-        ) != nil
-    }
-
-    func isFolderItemDisabled(_ item: WebDAVBrowserItem) -> Bool {
-        guard item.kind == .folder else {
-            return true
-        }
-        return isFolderAlreadyAdded(item.url)
-    }
-
-    var disabledFolderItemIDs: Set<String> {
-        guard !existingRootFolders.isEmpty else {
-            return []
-        }
-        var result: Set<String> = []
-        for item in items where item.kind == .folder {
-            if isFolderAlreadyAdded(item.url) {
-                result.insert(item.id)
-            }
-        }
-        return result
-    }
-
-    var activeSelectedFolderItems: [WebDAVBrowserItem] {
-        guard !selectedFolderPaths.isEmpty else {
-            return []
-        }
-        let disabledIDs = disabledFolderItemIDs
-        return items.filter {
-            $0.kind == .folder
-                && !disabledIDs.contains($0.id)
-                && selectedFolderPaths.contains($0.id)
-        }
-    }
-
-    var browserAddButtonTitle: String {
-        let count = activeSelectedFolderItems.count
-        if count == 0 {
-            return L("remote.browser.add_current_folder")
-        } else if count == 1 {
-            return L("remote.browser.add_folders.one")
-        } else {
-            return L("remote.browser.add_folders.other", count)
-        }
-    }
-
-    var canAddInBrowser: Bool {
-        guard step == .browser,
-              !isLoadingDirectory,
-              directoryErrorMessage == nil,
-              let currentDirectoryURL,
-              hasBaseConfig
-        else {
-            return false
-        }
-        let disabledIDs = disabledFolderItemIDs
-        if selectedFolderPaths.contains(where: { id in
-            !disabledIDs.contains(id) && items.contains(where: { $0.id == id && $0.kind == .folder })
-        }) {
-            return true
-        }
-        if isAtHostRoot {
-            return false
-        }
-        if isFolderAlreadyAdded(currentDirectoryURL) {
-            return false
-        }
-        let folderItems = items.filter { $0.kind == .folder }
-        if !folderItems.isEmpty && folderItems.allSatisfy({ disabledIDs.contains($0.id) }) {
-            return false
-        }
-        return true
-    }
-
-    func enterBrowser(rootURL: URL, rootName: String, initialItems: [WebDAVBrowserItem]) {
-        breadcrumbNodes = [BreadcrumbNode(url: rootURL, title: rootName)]
-        items = initialItems
-        selectedFolderPaths.removeAll()
-        isLoadingDirectory = false
-        directoryErrorMessage = nil
-        step = .browser
-        PointerHoverScrollState.shared.suppressHoverUntilMouseMoves()
-    }
-
-    func toggleFolderSelection(_ item: WebDAVBrowserItem) {
-        guard item.kind == .folder, !isFolderItemDisabled(item) else {
-            return
-        }
-        if selectedFolderPaths.contains(item.id) {
-            selectedFolderPaths.remove(item.id)
-        } else {
-            selectedFolderPaths.insert(item.id)
-        }
-    }
-
-    func targetFoldersToAdd() -> [URL] {
-        guard let currentDirectoryURL else {
-            return []
-        }
-        let selectedItems = activeSelectedFolderItems
-        if !selectedItems.isEmpty {
-            return selectedItems.map { $0.url.standardizedMediaURL }
-        }
-        guard canAddInBrowser else {
-            return []
-        }
-        return [currentDirectoryURL.standardizedMediaURL]
-    }
-
-    func returnToConnection() {
-        directoryTask?.cancel()
-        directoryTask = nil
-        selectedFolderPaths.removeAll()
-        isLoadingDirectory = false
-        directoryErrorMessage = nil
-        step = .connection
-        PointerHoverScrollState.shared.suppressHoverUntilMouseMoves()
-    }
-
-    func cancelValidation() {
-        validationTask?.cancel()
-        validationTask = nil
-        directoryTask?.cancel()
-        directoryTask = nil
-        isSubmitting = false
-        isLoadingDirectory = false
-    }
-
-    func setValidationError(key: String) {
-        validationMessageKey = key
-        validationMessage = L(key)
-    }
-
-    func setRawValidationError(_ message: String) {
-        validationMessageKey = nil
-        validationMessage = message
-    }
-
-    func clearValidationError() {
-        validationMessageKey = nil
-        validationMessage = nil
-    }
-
-    func refreshLocalizedValidationMessage() {
-        guard let key = validationMessageKey, validationMessage != nil else {
-            return
-        }
-        validationMessage = L(key)
+        WorkbenchDialogFormPasswordField(
+            label: L("webdav.field.password"),
+            placeholder: "",
+            text: $session.password,
+            validationMessage: session.validationMessage,
+            reservesValidationLine: true,
+            accessibilityNodeID: AccessibilityNodeID.remotePassword
+        )
+        .disabled(session.isSubmitting)
+        .accessibilityIdentifier("webdav-password")
     }
 }
 
-@MainActor
-class RemoteFolderDialogSession<Config: RemoteFolderDialogConfigProtocol>: RemoteFolderDialogSessionBase {
-    @Published var baseConfig: Config? = nil
+private struct RemoteHostPortConnectionFields<Config: RemoteFolderDialogConfigProtocol>: View {
+    @ObservedObject var session: RemoteHostPortFolderDialogSession<Config>
+    let schemePrefix: String
+    let normalizeAddress: (String) -> String
 
-    override var hasBaseConfig: Bool {
-        baseConfig != nil
-    }
+    var body: some View {
+        WorkbenchDialogFormTextField(
+            label: L("\(schemePrefix).field.address"),
+            placeholder: "",
+            text: $session.address,
+            normalizeDraft: normalizeAddress,
+            accessibilityNodeID: AccessibilityNodeID.remoteAddress
+        )
+        .disabled(session.isSubmitting)
+        .accessibilityIdentifier("\(schemePrefix)-address")
 
-    override var baseConfigRootURL: URL? {
-        baseConfig?.rootURL
-    }
+        WorkbenchDialogFormTextField(
+            label: L("\(schemePrefix).field.port"),
+            placeholder: "",
+            text: $session.port,
+            accessibilityNodeID: AccessibilityNodeID.remotePort
+        )
+        .disabled(session.isSubmitting)
+        .accessibilityIdentifier("\(schemePrefix)-port")
 
-    override func applyConnectedResult(_ result: RemoteFolderConnectResult) {
-        guard let config = result.config as? Config else {
-            return
-        }
-        baseConfig = config
-        enterBrowser(rootURL: config.rootURL, rootName: config.name, initialItems: result.items)
-    }
+        WorkbenchDialogFormTextField(
+            label: L("\(schemePrefix).field.username"),
+            placeholder: "",
+            text: $session.username,
+            accessibilityNodeID: AccessibilityNodeID.remoteUsername
+        )
+        .disabled(session.isSubmitting)
+        .accessibilityIdentifier("\(schemePrefix)-username")
 
-    func validateHostPortAndBuildConnector(
-        errorPrefix: String,
-        rawPort: String,
-        parseURL: (String, Int) -> URL?,
-        connect: @escaping @Sendable (_ address: String, _ port: String) async throws -> (config: Config, items: [WebDAVBrowserItem])
-    ) -> (@Sendable () async throws -> RemoteFolderConnectResult)? {
-        let trimmedAddress = address.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedAddress.isEmpty else {
-            setValidationError(key: "\(errorPrefix).error.invalid_address")
-            return nil
-        }
-        guard let parsedPort = RemoteAddressParser.parsePort(rawPort) else {
-            setValidationError(key: "\(errorPrefix).error.invalid_port")
-            return nil
-        }
-        guard parseURL(trimmedAddress, parsedPort) != nil else {
-            setValidationError(key: "\(errorPrefix).error.invalid_address")
-            return nil
-        }
-        let rawAddress = address
-        return {
-            let connected = try await connect(rawAddress, rawPort)
-            return RemoteFolderConnectResult(config: connected.config, items: connected.items)
-        }
-    }
-
-    func saveScopedConfigs(
-        for folders: [URL],
-        save: (Config) -> Void
-    ) {
-        guard let baseConfig else {
-            return
-        }
-        for folder in folders {
-            save(baseConfig.scopedConfig(for: folder))
-        }
+        WorkbenchDialogFormPasswordField(
+            label: L("\(schemePrefix).field.password"),
+            placeholder: "",
+            text: $session.password,
+            validationMessage: session.validationMessage,
+            reservesValidationLine: true,
+            accessibilityNodeID: AccessibilityNodeID.remotePassword
+        )
+        .disabled(session.isSubmitting)
+        .accessibilityIdentifier("\(schemePrefix)-password")
     }
 }
 
-struct RemoteFolderDialogStyle {
-    let titleKey: String
-    let connectTitleKey: String
-    let emptyFolderItemsKey: String
-    let folderIcon: AppIcon
-    let connectAccessibilityID: String
-    let backAccessibilityID: String
-    let addAccessibilityID: String
-    let browserFallbackID: String
+private struct NFSConnectionFields: View {
+    @ObservedObject var session: NFSFolderDialogSession
 
-    init(schemePrefix: String, folderIcon: AppIcon) {
-        self.titleKey = "\(schemePrefix).dialog.title"
-        self.connectTitleKey = "\(schemePrefix).connect"
-        self.emptyFolderItemsKey = "\(schemePrefix).empty_folder_items"
-        self.folderIcon = folderIcon
-        self.connectAccessibilityID = "\(schemePrefix)-connect"
-        self.backAccessibilityID = "\(schemePrefix)-back"
-        self.addAccessibilityID = "\(schemePrefix)-add"
-        self.browserFallbackID = "\(schemePrefix)-browser"
+    var body: some View {
+        WorkbenchDialogFormTextField(
+            label: L("nfs.field.address"),
+            placeholder: "",
+            text: $session.address,
+            validationMessage: session.validationMessage,
+            reservesValidationLine: true,
+            showsErrorBorder: false,
+            normalizeDraft: NFSAddress.decodedDisplayAddress,
+            accessibilityNodeID: AccessibilityNodeID.remoteAddress
+        )
+        .disabled(session.isSubmitting)
+        .accessibilityIdentifier("nfs-address")
     }
 }
 
@@ -430,9 +231,16 @@ struct RemoteFolderDialogContainer<
             },
             subheader: {
                 if !session.breadcrumbNodes.isEmpty {
-                    RemoteFolderBreadcrumbBar(
-                        nodes: session.breadcrumbNodes,
-                        onSelectNode: onSelectBreadcrumb
+                    let count = session.breadcrumbNodes.count
+                    WorkbenchBreadcrumbBar(
+                        items: Array(session.breadcrumbNodes.enumerated()).map { index, node in
+                            WorkbenchBreadcrumbItem(
+                                id: node.id,
+                                title: node.title,
+                                accessibilityNodeID: index < count - 1 ? "remote.breadcrumb.\(node.id)" : nil,
+                                onSelect: index < count - 1 ? { onSelectBreadcrumb?(node) } : nil
+                            )
+                        }
                     )
                 }
             }
@@ -555,46 +363,6 @@ struct RemoteFolderDialogContainer<
     }
 }
 
-struct RemoteFolderBreadcrumbBar: View {
-    let nodes: [RemoteFolderBreadcrumbNode]
-    var onSelectNode: ((RemoteFolderBreadcrumbNode) -> Void)? = nil
-
-    var body: some View {
-        HStack(spacing: WorkbenchControlMetrics.redesignSpacing2) {
-            ForEach(Array(nodes.enumerated()), id: \.element.id) { index, node in
-                if index > 0 {
-                    AppIconImage(
-                        .caretRight,
-                        size: WorkbenchControlMetrics.redesignBreadcrumbSeparatorSize
-                    )
-                    .foregroundStyle(WorkbenchRedesignColors.textMuted)
-                }
-
-                if index < nodes.count - 1 {
-                    BreadcrumbLink(
-                        title: node.title,
-                        accessibilityNodeID: "remote.breadcrumb.\(node.id)"
-                    ) {
-                        onSelectNode?(node)
-                    }
-                } else {
-                    Text(node.title)
-                        .font(.system(
-                            size: WorkbenchControlMetrics.redesignFontSizeBody,
-                            weight: WorkbenchControlMetrics.redesignFontWeightControl
-                        ))
-                        .foregroundStyle(WorkbenchRedesignColors.textPrimary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                }
-            }
-        }
-        .lineLimit(1)
-        .cueSeekerInteractiveControl()
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
 struct WebDAVBrowserCard: View {
     static let enterButtonWidth: CGFloat =
         WorkbenchControlMetrics.redesignCardChevronSize
@@ -615,122 +383,46 @@ struct WebDAVBrowserCard: View {
     private let localizationRevision = AppLocalizationRevisionStore.shared.revision
     @ObservedObject private var localizationObserver = AppLocalizationRevisionStore.shared
 
-    var isFolder: Bool {
-        item.kind == .folder
+    private var isCardInteractive: Bool {
+        item.kind == .folder && !isDisabled
     }
 
-    var isCardInteractive: Bool {
-        isFolder && !isDisabled
-    }
-
-    var showsAddedBadge: Bool {
-        isFolder && isDisabled
-    }
-
-    var showsEnterButton: Bool {
-        isFolder
-    }
-
-    var icon: AppIcon {
+    private var icon: AppIcon {
         switch item.kind {
-        case .folder:
-            return folderIcon
-        case .video:
-            return .video
-        case .subtitle:
-            return .subtitles
+        case .folder: folderIcon
+        case .video: .video
+        case .subtitle: .subtitles
         }
     }
 
-    var backgroundFillColor: Color {
-        Self.resolveBackgroundFillColor(
-            isFolder: isFolder,
-            isDisabled: isDisabled,
-            isSelected: isSelected,
-            isHovered: isCardHovered,
-            isPressed: isCardPressed
-        )
-    }
-
-    var borderStrokeColor: Color {
-        Self.resolveBorderStrokeColor(
-            isFolder: isFolder,
-            isDisabled: isDisabled,
-            isSelected: isSelected
-        )
-    }
-
-    var enterButtonBackgroundFillColor: Color {
-        Self.resolveEnterButtonBackgroundFillColor(
-            isHovered: isEnterButtonHovered,
-            isPressed: isEnterButtonPressed
-        )
-    }
-
-    var enterButtonIconColor: Color {
-        Self.resolveEnterButtonIconColor(
-            isHovered: isEnterButtonHovered,
-            isPressed: isEnterButtonPressed
-        )
-    }
-
-    static func resolveBackgroundFillColor(
-        isFolder: Bool,
-        isDisabled: Bool = false,
-        isSelected: Bool = false,
-        isHovered: Bool,
-        isPressed: Bool = false
-    ) -> Color {
-        guard isFolder, !isDisabled else {
+    private var backgroundFillColor: Color {
+        guard isCardInteractive else {
             return WorkbenchRedesignColors.tableBg
         }
         if isSelected {
-            if isPressed {
-                return WorkbenchRedesignColors.filterChipSelectedBgPressed
-            }
-            if isHovered {
-                return WorkbenchRedesignColors.filterChipSelectedBgHover
-            }
-            return WorkbenchRedesignColors.filterChipSelectedBg
+            return isCardPressed
+                ? WorkbenchRedesignColors.filterChipSelectedBgPressed
+                : (isCardHovered ? WorkbenchRedesignColors.filterChipSelectedBgHover : WorkbenchRedesignColors.filterChipSelectedBg)
         }
-        if isPressed {
-            return WorkbenchRedesignColors.fileFolderCardBgPressed
-        }
-        if isHovered {
-            return WorkbenchRedesignColors.rowHover
-        }
-        return WorkbenchRedesignColors.tableBg
+        return isCardPressed
+            ? WorkbenchRedesignColors.fileFolderCardBgPressed
+            : (isCardHovered ? WorkbenchRedesignColors.rowHover : WorkbenchRedesignColors.tableBg)
     }
 
-    static func resolveBorderStrokeColor(
-        isFolder: Bool,
-        isDisabled: Bool = false,
-        isSelected: Bool = false
-    ) -> Color {
-        if isFolder && !isDisabled && isSelected {
-            return WorkbenchRedesignColors.filterChipSelectedContent
-        }
-        return WorkbenchRedesignColors.borderControl
+    private var borderStrokeColor: Color {
+        (isCardInteractive && isSelected)
+            ? WorkbenchRedesignColors.filterChipSelectedContent
+            : WorkbenchRedesignColors.borderControl
     }
 
-    static func resolveEnterButtonBackgroundFillColor(
-        isHovered: Bool,
-        isPressed: Bool = false
-    ) -> Color {
-        if isPressed {
-            return WorkbenchRedesignColors.fileFolderCardBgPressed
-        }
-        if isHovered {
-            return WorkbenchRedesignColors.rowHover
-        }
-        return WorkbenchRedesignColors.tableBg
+    private var enterButtonBackgroundFillColor: Color {
+        isEnterButtonPressed
+            ? WorkbenchRedesignColors.fileFolderCardBgPressed
+            : (isEnterButtonHovered ? WorkbenchRedesignColors.rowHover : WorkbenchRedesignColors.tableBg)
     }
 
-    static func resolveEnterButtonIconColor(
-        isHovered: Bool,
-        isPressed: Bool = false
-    ) -> Color {
-        (isHovered || isPressed)
+    private var enterButtonIconColor: Color {
+        (isEnterButtonHovered || isEnterButtonPressed)
             ? WorkbenchRedesignColors.textPrimary
             : WorkbenchRedesignColors.textMuted
     }
@@ -759,7 +451,7 @@ struct WebDAVBrowserCard: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .allowsHitTesting(!isCardInteractive)
 
-                if showsAddedBadge {
+                if item.kind == .folder && isDisabled {
                     WorkbenchBadge(
                         title: addedBadgeTitle ?? L("remote.browser.added"),
                         foregroundColor: WorkbenchRedesignColors.watchStatusFinishedText,
@@ -810,7 +502,7 @@ struct WebDAVBrowserCard: View {
                 isCardHovered = isCardInteractive ? hovering : false
             }
 
-            if showsEnterButton {
+            if item.kind == .folder {
                 Button(action: onOpenFolder) {
                     AppIconImage(
                         .caretRight,
@@ -842,7 +534,6 @@ struct WebDAVBrowserCard: View {
                         return true
                     }
                 )
-                .contentShape(shape)
                 .onPointerHover { isEnterButtonHovered = $0 }
             } else {
                 Color.clear

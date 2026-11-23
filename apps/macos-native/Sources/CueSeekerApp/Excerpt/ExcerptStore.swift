@@ -878,3 +878,42 @@ extension ExcerptOverviewSortOrder {
     }
 }
 
+struct ExcerptFacetDialogState: Equatable {
+    let counts: CueFacetFilterCounts
+    let availableLanguages: [SubtitleLanguageCode]
+    let availableFolders: [CueFacetFolderOption]
+
+    @MainActor
+    static func resolve(
+        for filter: CueFacetFilter,
+        excerptStore: ExcerptStore,
+        emptySearchDistribution: CueFacetDistribution?,
+        distributionForFilter: (String, CueFacetFilter) -> CueFacetDistribution
+    ) -> ExcerptFacetDialogState {
+        let availableLanguages = SubtitleLanguageCode.listed(
+            emptyDistribution: emptySearchDistribution,
+            snapshot: excerptStore.residentFacetSnapshot
+        )
+        let availableFolders = CueFacetFolderOption.listed(
+            emptyDistribution: emptySearchDistribution,
+            snapshot: excerptStore.residentFacetSnapshot
+        )
+        let counts: CueFacetFilterCounts
+        if excerptStore.residentFacetSnapshot != nil {
+            let distribution = distributionForFilter(excerptStore.tableSearchDraft, filter)
+            counts = CueFacetFilterCounts(
+                distribution: distribution,
+                isCalculating: false,
+                totalCount: distribution.totalCount
+            )
+        } else {
+            counts = .unknown
+        }
+        return ExcerptFacetDialogState(
+            counts: counts,
+            availableLanguages: availableLanguages,
+            availableFolders: availableFolders
+        )
+    }
+}
+

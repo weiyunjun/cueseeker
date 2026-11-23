@@ -1,0 +1,536 @@
+import Combine
+import CueSeekerCore
+import Foundation
+
+protocol RemoteFolderDialogConfigProtocol: Equatable, Sendable {
+    var name: String { get }
+    var rootURL: URL { get }
+    func scopedConfig(for folderURL: URL) -> Self
+}
+
+extension WebDAVRootConfig: RemoteFolderDialogConfigProtocol {}
+extension SMBRootConfig: RemoteFolderDialogConfigProtocol {}
+extension FTPRootConfig: RemoteFolderDialogConfigProtocol {}
+extension NFSRootConfig: RemoteFolderDialogConfigProtocol {}
+
+enum RemoteFolderDialogStep: Equatable {
+    case connection
+    case browser
+}
+
+struct RemoteFolderConnectResult: Sendable {
+    let config: any RemoteFolderDialogConfigProtocol
+    let items: [WebDAVBrowserItem]
+}
+
+struct RemoteFolderBreadcrumbNode: Identifiable, Equatable {
+    let url: URL
+    let title: String
+
+    var id: String {
+        url.mediaPath
+    }
+
+    init(url: URL, title: String? = nil) {
+        let normalized = url.standardizedMediaURL
+        self.url = normalized
+        self.title = title ?? RemoteAddressParser.defaultDisplayName(for: normalized)
+    }
+}
+
+struct RemoteFolderDialogStyle {
+    let titleKey: String
+    let connectTitleKey: String
+    let emptyFolderItemsKey: String
+    let folderIcon: AppIcon
+    let connectAccessibilityID: String
+    let backAccessibilityID: String
+    let addAccessibilityID: String
+    let browserFallbackID: String
+
+    init(schemePrefix: String, folderIcon: AppIcon) {
+        self.titleKey = "\(schemePrefix).dialog.title"
+        self.connectTitleKey = "\(schemePrefix).connect"
+        self.emptyFolderItemsKey = "\(schemePrefix).empty_folder_items"
+        self.folderIcon = folderIcon
+        self.connectAccessibilityID = "\(schemePrefix)-connect"
+        self.backAccessibilityID = "\(schemePrefix)-back"
+        self.addAccessibilityID = "\(schemePrefix)-add"
+        self.browserFallbackID = "\(schemePrefix)-browser"
+    }
+}
+
+@MainActor
+class RemoteFolderDialogSessionBase: ObservableObject, Identifiable {
+    typealias Step = RemoteFolderDialogStep
+    typealias BreadcrumbNode = RemoteFolderBreadcrumbNode
+
+    let id = UUID()
+    @Published var step: RemoteFolderDialogStep = .connection
+    @Published var address: String = "" {
+        didSet {
+            let decoded = RemoteAddressParser.decodedDisplayAddress(address)
+            if address != decoded {
+                address = decoded
+            }
+        }
+    }
+    @Published var validationMessage: String? = nil
+    var validationMessageKey: String? = nil
+    @Published var isSubmitting: Bool = false
+
+    @Published var breadcrumbNodes: [RemoteFolderBreadcrumbNode] = []
+    @Published var items: [WebDAVBrowserItem] = []
+    @Published var selectedFolderPaths: Set<String> = []
+    @Published var existingRootFolders: [URL] = []
+    @Published var isLoadingDirectory: Bool = false
+    @Published var directoryErrorMessage: String? = nil
+
+    var validationTask: Task<Void, Never>?
+    var directoryTask: Task<Void, Never>?
+
+    var isAtHostRoot: Bool { false }
+    var hasBaseConfig: Bool { false }
+    var baseConfigRootURL: URL? { nil }
+    var protocolKind: RemoteMediaProtocol { fatalError("Subclass must override") }
+
+    var dialogStyle: RemoteFolderDialogStyle {
+        switch protocolKind {
+        case .webdav:
+            RemoteFolderDialogStyle(schemePrefix: "webdav", folderIcon: .folderWebdav)
+        case .smb:
+            RemoteFolderDialogStyle(schemePrefix: "smb", folderIcon: .folderSmb)
+        case .ftp:
+            RemoteFolderDialogStyle(schemePrefix: "ftp", folderIcon: .folderFtp)
+        case .nfs:
+            RemoteFolderDialogStyle(schemePrefix: "nfs", folderIcon: .folderNfs)
+        }
+    }
+
+    var accessibilityDialogID: WorkbenchDialogAccessibilityID {
+        switch protocolKind {
+        case .webdav: .webdav
+        case .smb: .smb
+        case .ftp: .ftp
+        case .nfs: .nfs
+        }
+    }
+
+    func makeConnector(using _: RemoteMediaRouter) -> (@Sendable () async throws -> RemoteFolderConnectResult)? {
+        fatalError("Subclass must override")
+    }
+
+    func applyConnectedResult(_: RemoteFolderConnectResult) {
+        fatalError("Subclass must override")
+    }
+
+    func browseDirectory(at _: URL, using _: RemoteMediaRouter) async throws -> [WebDAVBrowserItem] {
+        fatalError("Subclass must override")
+    }
+
+    func saveScopedConfigs(for _: [URL], using _: RemoteMediaRouter) {
+        fatalError("Subclass must override")
+    }
+
+    var currentDirectoryURL: URL? {
+        breadcrumbNodes.last?.url ?? baseConfigRootURL
+    }
+
+    func isFolderAlreadyAdded(_ folderURL: URL) -> Bool {
+        guard !existingRootFolders.isEmpty else {
+            return false
+        }
+        return LibraryRootGroups.coveringRoot(
+            of: folderURL.standardizedMediaURL,
+            in: existingRootFolders
+        ) != nil
+    }
+
+    func isFolderItemDisabled(_ item: WebDAVBrowserItem) -> Bool {
+        guard item.kind == .folder else {
+            return true
+        }
+        return isFolderAlreadyAdded(item.url)
+    }
+
+    var disabledFolderItemIDs: Set<String> {
+        guard !existingRootFolders.isEmpty else {
+            return []
+        }
+        var result: Set<String> = []
+        for item in items where item.kind == .folder {
+            if isFolderAlreadyAdded(item.url) {
+                result.insert(item.id)
+            }
+        }
+        return result
+    }
+
+    var activeSelectedFolderItems: [WebDAVBrowserItem] {
+        guard !selectedFolderPaths.isEmpty else {
+            return []
+        }
+        let disabledIDs = disabledFolderItemIDs
+        return items.filter {
+            $0.kind == .folder
+                && !disabledIDs.contains($0.id)
+                && selectedFolderPaths.contains($0.id)
+        }
+    }
+
+    var browserAddButtonTitle: String {
+        let count = activeSelectedFolderItems.count
+        if count == 0 {
+            return L("remote.browser.add_current_folder")
+        } else if count == 1 {
+            return L("remote.browser.add_folders.one")
+        } else {
+            return L("remote.browser.add_folders.other", count)
+        }
+    }
+
+    var canAddInBrowser: Bool {
+        guard step == .browser,
+              !isLoadingDirectory,
+              directoryErrorMessage == nil,
+              let currentDirectoryURL,
+              hasBaseConfig
+        else {
+            return false
+        }
+        let disabledIDs = disabledFolderItemIDs
+        if selectedFolderPaths.contains(where: { id in
+            !disabledIDs.contains(id) && items.contains(where: { $0.id == id && $0.kind == .folder })
+        }) {
+            return true
+        }
+        if isAtHostRoot {
+            return false
+        }
+        if isFolderAlreadyAdded(currentDirectoryURL) {
+            return false
+        }
+        let folderItems = items.filter { $0.kind == .folder }
+        if !folderItems.isEmpty && folderItems.allSatisfy({ disabledIDs.contains($0.id) }) {
+            return false
+        }
+        return true
+    }
+
+    func enterBrowser(rootURL: URL, rootName: String, initialItems: [WebDAVBrowserItem]) {
+        breadcrumbNodes = [BreadcrumbNode(url: rootURL, title: rootName)]
+        items = initialItems
+        selectedFolderPaths.removeAll()
+        isLoadingDirectory = false
+        directoryErrorMessage = nil
+        step = .browser
+        PointerHoverScrollState.shared.suppressHoverUntilMouseMoves()
+    }
+
+    func toggleFolderSelection(_ item: WebDAVBrowserItem) {
+        guard item.kind == .folder, !isFolderItemDisabled(item) else {
+            return
+        }
+        if selectedFolderPaths.contains(item.id) {
+            selectedFolderPaths.remove(item.id)
+        } else {
+            selectedFolderPaths.insert(item.id)
+        }
+    }
+
+    func targetFoldersToAdd() -> [URL] {
+        guard let currentDirectoryURL else {
+            return []
+        }
+        let selectedItems = activeSelectedFolderItems
+        if !selectedItems.isEmpty {
+            return selectedItems.map { $0.url.standardizedMediaURL }
+        }
+        guard canAddInBrowser else {
+            return []
+        }
+        return [currentDirectoryURL.standardizedMediaURL]
+    }
+
+    func returnToConnection() {
+        directoryTask?.cancel()
+        directoryTask = nil
+        selectedFolderPaths.removeAll()
+        isLoadingDirectory = false
+        directoryErrorMessage = nil
+        step = .connection
+        PointerHoverScrollState.shared.suppressHoverUntilMouseMoves()
+    }
+
+    func cancelValidation() {
+        validationTask?.cancel()
+        validationTask = nil
+        directoryTask?.cancel()
+        directoryTask = nil
+        isSubmitting = false
+        isLoadingDirectory = false
+    }
+
+    func setValidationError(key: String) {
+        validationMessageKey = key
+        validationMessage = L(key)
+    }
+
+    func setRawValidationError(_ message: String) {
+        validationMessageKey = nil
+        validationMessage = message
+    }
+
+    func clearValidationError() {
+        validationMessageKey = nil
+        validationMessage = nil
+    }
+
+    func refreshLocalizedValidationMessage() {
+        guard let key = validationMessageKey, validationMessage != nil else {
+            return
+        }
+        validationMessage = L(key)
+    }
+}
+
+@MainActor
+class RemoteFolderDialogSession<Config: RemoteFolderDialogConfigProtocol>: RemoteFolderDialogSessionBase {
+    @Published var baseConfig: Config? = nil
+
+    override var hasBaseConfig: Bool {
+        baseConfig != nil
+    }
+
+    override var baseConfigRootURL: URL? {
+        baseConfig?.rootURL
+    }
+
+    override func applyConnectedResult(_ result: RemoteFolderConnectResult) {
+        guard let config = result.config as? Config else {
+            return
+        }
+        baseConfig = config
+        enterBrowser(rootURL: config.rootURL, rootName: config.name, initialItems: result.items)
+    }
+
+    func validateHostPortAndBuildConnector(
+        errorPrefix: String,
+        rawPort: String,
+        parseURL: (String, Int) -> URL?,
+        connect: @escaping @Sendable (_ address: String, _ port: String) async throws -> (config: Config, items: [WebDAVBrowserItem])
+    ) -> (@Sendable () async throws -> RemoteFolderConnectResult)? {
+        let trimmedAddress = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedAddress.isEmpty else {
+            setValidationError(key: "\(errorPrefix).error.invalid_address")
+            return nil
+        }
+        guard let parsedPort = RemoteAddressParser.parsePort(rawPort) else {
+            setValidationError(key: "\(errorPrefix).error.invalid_port")
+            return nil
+        }
+        guard parseURL(trimmedAddress, parsedPort) != nil else {
+            setValidationError(key: "\(errorPrefix).error.invalid_address")
+            return nil
+        }
+        let rawAddress = address
+        return {
+            let connected = try await connect(rawAddress, rawPort)
+            return RemoteFolderConnectResult(config: connected.config, items: connected.items)
+        }
+    }
+
+    func saveScopedConfigs(
+        for folders: [URL],
+        save: (Config) -> Void
+    ) {
+        guard let baseConfig else {
+            return
+        }
+        for folder in folders {
+            save(baseConfig.scopedConfig(for: folder))
+        }
+    }
+}
+
+@MainActor
+class RemoteHostPortFolderDialogSession<Config: RemoteFolderDialogConfigProtocol>: RemoteFolderDialogSession<Config> {
+    @Published var port: String
+    @Published var username: String = ""
+    @Published var password: String = ""
+
+    init(defaultPort: String) {
+        self.port = defaultPort
+        super.init()
+    }
+}
+
+@MainActor
+final class WebDAVFolderDialogSession: RemoteFolderDialogSession<WebDAVRootConfig> {
+    @Published var username: String = ""
+    @Published var password: String = ""
+
+    override var protocolKind: RemoteMediaProtocol { .webdav }
+
+    override func makeConnector(
+        using router: RemoteMediaRouter
+    ) -> (@Sendable () async throws -> RemoteFolderConnectResult)? {
+        guard WebDAVAddress.parseURL(from: address) != nil else {
+            setValidationError(key: "webdav.error.invalid_address")
+            return nil
+        }
+        let rawAddress = address
+        let trimmedUsername = username.trimmingCharacters(in: .whitespacesAndNewlines)
+        let password = password
+        let client = router.webdavClient
+        return {
+            let connected = try await client.connectAndBrowseDirectory(
+                address: rawAddress,
+                username: trimmedUsername,
+                password: password
+            )
+            return RemoteFolderConnectResult(config: connected.config, items: connected.items)
+        }
+    }
+
+    override func browseDirectory(
+        at folderURL: URL,
+        using router: RemoteMediaRouter
+    ) async throws -> [WebDAVBrowserItem] {
+        guard let baseConfig else { return [] }
+        return try await router.webdavClient.browseDirectory(at: folderURL, baseConfig: baseConfig)
+    }
+
+    override func saveScopedConfigs(for folders: [URL], using router: RemoteMediaRouter) {
+        saveScopedConfigs(for: folders) { router.webdavConfigurationStore.save($0) }
+    }
+}
+
+@MainActor
+final class SMBFolderDialogSession: RemoteHostPortFolderDialogSession<SMBRootConfig> {
+    init() {
+        super.init(defaultPort: SMBAddress.defaultPortString)
+    }
+
+    override var protocolKind: RemoteMediaProtocol { .smb }
+
+    override var isAtHostRoot: Bool {
+        guard let currentDirectoryURL else { return false }
+        return SMBAddress.isHostRoot(currentDirectoryURL)
+    }
+
+    override func makeConnector(
+        using router: RemoteMediaRouter
+    ) -> (@Sendable () async throws -> RemoteFolderConnectResult)? {
+        let trimmedUsername = username.trimmingCharacters(in: .whitespacesAndNewlines)
+        let password = password
+        let client = router.smbClient
+        return validateHostPortAndBuildConnector(
+            errorPrefix: "smb",
+            rawPort: port,
+            parseURL: { SMBAddress.parseURL(from: $0, portOverride: $1) },
+            connect: { rawAddress, rawPort in
+                try await client.connectAndBrowseDirectory(
+                    address: rawAddress,
+                    port: rawPort,
+                    username: trimmedUsername,
+                    password: password
+                )
+            }
+        )
+    }
+
+    override func browseDirectory(
+        at folderURL: URL,
+        using router: RemoteMediaRouter
+    ) async throws -> [WebDAVBrowserItem] {
+        guard let baseConfig else { return [] }
+        return try await router.smbClient.browseDirectory(at: folderURL, baseConfig: baseConfig)
+    }
+
+    override func saveScopedConfigs(for folders: [URL], using router: RemoteMediaRouter) {
+        saveScopedConfigs(for: folders) { router.smbConfigurationStore.save($0) }
+    }
+}
+
+@MainActor
+final class FTPFolderDialogSession: RemoteHostPortFolderDialogSession<FTPRootConfig> {
+    init() {
+        super.init(defaultPort: FTPAddress.defaultPortString)
+    }
+
+    override var protocolKind: RemoteMediaProtocol { .ftp }
+
+    override func makeConnector(
+        using router: RemoteMediaRouter
+    ) -> (@Sendable () async throws -> RemoteFolderConnectResult)? {
+        let trimmedUsername = username.trimmingCharacters(in: .whitespacesAndNewlines)
+        let password = password
+        let client = router.ftpClient
+        return validateHostPortAndBuildConnector(
+            errorPrefix: "ftp",
+            rawPort: port,
+            parseURL: { FTPAddress.parseURL(from: $0, portOverride: $1) },
+            connect: { rawAddress, rawPort in
+                try await client.connectAndBrowseDirectory(
+                    address: rawAddress,
+                    port: rawPort,
+                    username: trimmedUsername,
+                    password: password
+                )
+            }
+        )
+    }
+
+    override func browseDirectory(
+        at folderURL: URL,
+        using router: RemoteMediaRouter
+    ) async throws -> [WebDAVBrowserItem] {
+        guard let baseConfig else { return [] }
+        return try await router.ftpClient.browseDirectory(at: folderURL, baseConfig: baseConfig)
+    }
+
+    override func saveScopedConfigs(for folders: [URL], using router: RemoteMediaRouter) {
+        saveScopedConfigs(for: folders) { router.ftpConfigurationStore.save($0) }
+    }
+}
+
+@MainActor
+final class NFSFolderDialogSession: RemoteFolderDialogSession<NFSRootConfig> {
+    override var protocolKind: RemoteMediaProtocol { .nfs }
+
+    override var isAtHostRoot: Bool {
+        guard let currentDirectoryURL else { return false }
+        return NFSAddress.isHostRoot(currentDirectoryURL)
+    }
+
+    override func makeConnector(
+        using router: RemoteMediaRouter
+    ) -> (@Sendable () async throws -> RemoteFolderConnectResult)? {
+        let trimmedAddress = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedAddress.isEmpty,
+              NFSAddress.parseURL(from: trimmedAddress) != nil
+        else {
+            setValidationError(key: "nfs.error.invalid_address")
+            return nil
+        }
+        let rawAddress = address
+        let client = router.nfsClient
+        return {
+            let connected = try await client.connectAndBrowseDirectory(address: rawAddress)
+            return RemoteFolderConnectResult(config: connected.config, items: connected.items)
+        }
+    }
+
+    override func browseDirectory(
+        at folderURL: URL,
+        using router: RemoteMediaRouter
+    ) async throws -> [WebDAVBrowserItem] {
+        guard let baseConfig else { return [] }
+        return try await router.nfsClient.browseDirectory(at: folderURL, baseConfig: baseConfig)
+    }
+
+    override func saveScopedConfigs(for folders: [URL], using router: RemoteMediaRouter) {
+        saveScopedConfigs(for: folders) { router.nfsConfigurationStore.save($0) }
+    }
+}

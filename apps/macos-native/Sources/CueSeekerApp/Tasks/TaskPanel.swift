@@ -166,49 +166,46 @@ struct TaskPanel: View {
                     .workbenchLazyItemID(cardID)
                 }
             }
-        case .completed:
-            cardList(isEmpty: tasks.completed.isEmpty, emptyMessage: L("task.empty.completed"), viewportHeight: viewportHeight, scrollProxy: scrollProxy) {
-                ForEach(tasks.completed) { record in
-                    let cardID = "history-\(record.id)"
-                    let items = historyMenuItems(for: record)
-                    TaskHistoryCard(
-                        cardID: cardID,
-                        record: record,
-                        isCardMenuOpen: activeMenu?.ownerID == cardID,
-                        isButtonMenuOpen: activeMenu?.ownerID == cardID && activeMenu?.isButtonAnchored == true,
-                        isRightClickEnabled: isRightClickEnabled,
-                        onOpenButtonMenu: { anchor in
-                            toggleMenu(for: cardID, anchor: anchor, items: items)
-                        },
-                        onOpenContextMenu: { windowPoint in
-                            openContextMenu(for: cardID, at: windowPoint, items: items)
-                        }
-                    )
-                    .id(cardID)
-                    .workbenchLazyItemID(cardID)
-                }
-            }
-        case .incomplete:
-            cardList(isEmpty: tasks.incomplete.isEmpty, emptyMessage: L("task.empty.incomplete"), viewportHeight: viewportHeight, scrollProxy: scrollProxy) {
-                ForEach(tasks.incomplete) { record in
-                    let cardID = "history-\(record.id)"
-                    let items = historyMenuItems(for: record)
-                    TaskHistoryCard(
-                        cardID: cardID,
-                        record: record,
-                        isCardMenuOpen: activeMenu?.ownerID == cardID,
-                        isButtonMenuOpen: activeMenu?.ownerID == cardID && activeMenu?.isButtonAnchored == true,
-                        isRightClickEnabled: isRightClickEnabled,
-                        onOpenButtonMenu: { anchor in
-                            toggleMenu(for: cardID, anchor: anchor, items: items)
-                        },
-                        onOpenContextMenu: { windowPoint in
-                            openContextMenu(for: cardID, at: windowPoint, items: items)
-                        }
-                    )
-                    .id(cardID)
-                    .workbenchLazyItemID(cardID)
-                }
+        case .completed, .incomplete:
+            let records = tasks.selectedTab == .completed ? tasks.completed : tasks.incomplete
+            let emptyKey = tasks.selectedTab == .completed ? "task.empty.completed" : "task.empty.incomplete"
+            historyTabContent(
+                records: records,
+                emptyMessage: L(emptyKey),
+                isRightClickEnabled: isRightClickEnabled,
+                viewportHeight: viewportHeight,
+                scrollProxy: scrollProxy
+            )
+        }
+    }
+
+    @ViewBuilder
+    private func historyTabContent(
+        records: [TaskRecord],
+        emptyMessage: String,
+        isRightClickEnabled: Bool,
+        viewportHeight: CGFloat,
+        scrollProxy: ScrollViewProxy
+    ) -> some View {
+        cardList(isEmpty: records.isEmpty, emptyMessage: emptyMessage, viewportHeight: viewportHeight, scrollProxy: scrollProxy) {
+            ForEach(records) { record in
+                let cardID = "history-\(record.id)"
+                let items = historyMenuItems(for: record)
+                TaskHistoryCard(
+                    cardID: cardID,
+                    record: record,
+                    isCardMenuOpen: activeMenu?.ownerID == cardID,
+                    isButtonMenuOpen: activeMenu?.ownerID == cardID && activeMenu?.isButtonAnchored == true,
+                    isRightClickEnabled: isRightClickEnabled,
+                    onOpenButtonMenu: { anchor in
+                        toggleMenu(for: cardID, anchor: anchor, items: items)
+                    },
+                    onOpenContextMenu: { windowPoint in
+                        openContextMenu(for: cardID, at: windowPoint, items: items)
+                    }
+                )
+                .id(cardID)
+                .workbenchLazyItemID(cardID)
             }
         }
     }
@@ -228,16 +225,15 @@ struct TaskPanel: View {
                     ]
                 )
             }
-        case .completed:
-            guard !tasks.completed.isEmpty else { return nil }
-            return tasks.completed.map {
-                WorkbenchLazyTextItem(id: "history-\($0.id)", lines: [$0.displayTitle, $0.historySubtitleText])
-            }
-        case .incomplete:
-            guard !tasks.incomplete.isEmpty else { return nil }
-            return tasks.incomplete.map { record in
+        case .completed, .incomplete:
+            let records = tasks.selectedTab == .completed ? tasks.completed : tasks.incomplete
+            let includeError = tasks.selectedTab == .incomplete
+            guard !records.isEmpty else { return nil }
+            return records.map { record in
                 var lines = [record.displayTitle, record.historySubtitleText]
-                if let errorMessage = record.displayErrorMessage { lines.append(errorMessage) }
+                if includeError, let errorMessage = record.displayErrorMessage {
+                    lines.append(errorMessage)
+                }
                 return WorkbenchLazyTextItem(id: "history-\(record.id)", lines: lines)
             }
         }
@@ -318,7 +314,7 @@ struct TaskPanel: View {
     private func confirmRemove(_ record: TaskRecord) {
         confirmation.session = WorkbenchConfirmationSession(
             title: L("task.confirm.remove.title"),
-            message: removeMessage(for: record),
+            message: record.removeConfirmationMessage,
             destructiveTitle: L("common.remove"),
             cancelTitle: L("common.cancel"),
             onDestructive: {
@@ -331,25 +327,10 @@ struct TaskPanel: View {
         )
     }
 
-    private func removeMessage(for record: TaskRecord) -> String {
-        switch record.kind {
-        case .ankiExport:
-            return L("task.confirm.remove.message", record.fileName)
-        case .index:
-            return L("task.confirm.remove.index")
-        case .addFolder:
-            return L("task.confirm.remove.add_folder", record.fileName)
-        case .renameFolder, .renameFiles, .removeFolder:
-            return ""
-        }
-    }
-
     private func confirmDelete(_ record: TaskRecord) {
         confirmation.session = WorkbenchConfirmationSession(
             title: L("task.confirm.delete.title"),
-            message: record.kind == .ankiExport
-                ? L("task.confirm.delete.message", record.fileName)
-                : L("task.confirm.delete.other"),
+            message: record.deleteConfirmationMessage,
             destructiveTitle: L("excerpt.delete"),
             cancelTitle: L("common.cancel"),
             onDestructive: {
@@ -442,7 +423,7 @@ private struct TaskCurrentCard: View {
                 TaskCardTitleView(title: entry.record.displayTitle)
 
                 if entry.record.state == .running {
-                    TaskCurrentRunningContent(entry: entry)
+                    TaskCurrentRunningContent(record: entry.record, progress: entry.progress)
                 } else {
                     TaskCurrentQueuedContent(entry: entry)
                 }
@@ -470,90 +451,24 @@ private struct TaskCurrentQueuedContent: View {
 
 private struct TaskCurrentRunningContent: View {
     @EnvironmentObject private var localization: AppLocalizationStore
-    let entry: TaskQueueEntry
+    let record: TaskRecord
+    @ObservedObject var progress: TaskProgressModel
 
     var body: some View {
-        switch entry.record.kind {
-        case .ankiExport:
-            TaskRunningAnkiContent(progress: entry.progress, itemCount: entry.record.itemCount)
-        case .renameFolder, .renameFiles:
-            TaskRunningRenameContent(progress: entry.progress)
-        case .index, .addFolder:
-            TaskRunningIndexContent(progress: entry.progress)
-        case .removeFolder:
-            WorkbenchSelectableText(
-                L("task.progress.removing"),
-                fontSize: WorkbenchControlMetrics.redesignFontSizeCaption,
-                weight: .regular,
-                color: WorkbenchRedesignColors.textMuted,
-                lineLimit: 1,
-                truncationMode: .middle,
-                lazyLineIndex: 1
-            )
+        let _ = localization.language
+        WorkbenchSelectableText(
+            record.runningStageText(progress: progress),
+            fontSize: WorkbenchControlMetrics.redesignFontSizeCaption,
+            weight: .regular,
+            color: WorkbenchRedesignColors.textMuted,
+            lineLimit: 1,
+            truncationMode: .middle,
+            lazyLineIndex: 1
+        )
+
+        if record.kind != .removeFolder {
+            TaskProgressBarRow(fraction: record.runningProgressFraction(progress: progress))
         }
-    }
-}
-
-private struct TaskRunningAnkiContent: View {
-    @EnvironmentObject private var localization: AppLocalizationStore
-    @ObservedObject var progress: TaskProgressModel
-    let itemCount: Int
-
-    var body: some View {
-        WorkbenchSelectableText(
-            L("task.progress.exported", progress.exportedCount, itemCount, progress.failedCount),
-            fontSize: WorkbenchControlMetrics.redesignFontSizeCaption,
-            weight: .regular,
-            color: WorkbenchRedesignColors.textMuted,
-            lineLimit: 1,
-            truncationMode: .middle,
-            lazyLineIndex: 1
-        )
-
-        TaskProgressBarRow(fraction: fraction)
-    }
-
-    private var fraction: Double {
-        guard itemCount > 0 else { return 0 }
-        return min(1, Double(progress.exportedCount + progress.failedCount) / Double(itemCount))
-    }
-}
-
-private struct TaskRunningRenameContent: View {
-    @EnvironmentObject private var localization: AppLocalizationStore
-    @ObservedObject var progress: TaskProgressModel
-
-    var body: some View {
-        WorkbenchSelectableText(
-            progress.renameStage.label,
-            fontSize: WorkbenchControlMetrics.redesignFontSizeCaption,
-            weight: .regular,
-            color: WorkbenchRedesignColors.textMuted,
-            lineLimit: 1,
-            truncationMode: .middle,
-            lazyLineIndex: 1
-        )
-
-        TaskProgressBarRow(fraction: progress.renameStage.fraction)
-    }
-}
-
-private struct TaskRunningIndexContent: View {
-    @EnvironmentObject private var localization: AppLocalizationStore
-    @ObservedObject var progress: TaskProgressModel
-
-    var body: some View {
-        WorkbenchSelectableText(
-            progress.indexProgress.label,
-            fontSize: WorkbenchControlMetrics.redesignFontSizeCaption,
-            weight: .regular,
-            color: WorkbenchRedesignColors.textMuted,
-            lineLimit: 1,
-            truncationMode: .middle,
-            lazyLineIndex: 1
-        )
-
-        TaskProgressBarRow(fraction: progress.indexProgress.fraction)
     }
 }
 
@@ -631,159 +546,6 @@ private struct TaskCardTitleView: View {
             lineLimit: 1,
             truncationMode: .middle
         )
-    }
-}
-
-extension TaskRecord {
-    var icon: AppIcon {
-        switch kind {
-        case .ankiExport:
-            return .ankiStar
-        case .renameFolder, .renameFiles:
-            return .pencilSimple
-        case .index:
-            return .arrowClockwise
-        case .addFolder:
-            return .folderPlus
-        case .removeFolder:
-            return .folderMinus
-        }
-    }
-
-    var displayTitle: String {
-        "\(titleActionPrefix)\(titleTargetName)"
-    }
-
-    var queuedSummaryText: String {
-        switch kind {
-        case .ankiExport:
-            return "\(L("task.status.queued"))  \(L("task.card_count", itemCount))"
-        case .renameFolder, .renameFiles, .index, .addFolder, .removeFolder:
-            return L("task.status.queued")
-        }
-    }
-
-    var historySubtitleText: String {
-        let time = tableSandboxExcerptDateAddedDisplayText(for: stateChangedAt)
-        switch kind {
-        case .ankiExport:
-            let displayedCardCount = state == .completed ? ankiSucceededCount : itemCount
-            return "\(L("task.card_count", displayedCardCount))  \(time)"
-        case .renameFolder, .index, .addFolder, .removeFolder:
-            return time
-        case .renameFiles:
-            return "\(L("task.files_count", itemCount))  \(time)"
-        }
-    }
-
-    var titleActionPrefix: String {
-        switch kind {
-        case .ankiExport:
-            return L("task.title.anki_export")
-        case .renameFolder:
-            return L("task.title.rename_folder")
-        case .renameFiles:
-            return L("task.title.rename_files")
-        case .index:
-            return fileName.isEmpty ? L("task.title.index") : L("task.title.index_folder")
-        case .addFolder:
-            return L("task.title.add_folder")
-        case .removeFolder:
-            return L("task.title.remove")
-        }
-    }
-
-    var titleTargetName: String {
-        switch kind {
-        case .ankiExport:
-            return fileName
-        case .renameFolder:
-            if !fileName.isEmpty {
-                return fileName
-            }
-            return LibraryRenamer.lastPathComponent(of: newPaths.first ?? "")
-        case .renameFiles:
-            if !fileName.isEmpty {
-                return fileName
-            }
-            return (LibraryRenamer.lastPathComponent(of: newPaths.first ?? "") as NSString).deletingPathExtension
-        case .index:
-            return fileName
-        case .addFolder, .removeFolder:
-            if !fileName.isEmpty {
-                return fileName
-            }
-            return IndexingStore.displayName(for: URL.fromMediaPath(oldPaths.first ?? ""))
-        }
-    }
-
-    var typeTitle: String {
-        switch kind {
-        case .ankiExport:
-            return L("task.name.anki_export")
-        case .renameFolder:
-            return L("rename.folder")
-        case .renameFiles:
-            return L("rename.files")
-        case .index:
-            return fileName.isEmpty ? L("task.title.index") : L("task.name.index")
-        case .addFolder:
-            return L("task.name.add_folder")
-        case .removeFolder:
-            return L("task.name.remove_folder")
-        }
-    }
-
-    var statusDetailText: String {
-        switch state {
-        case .running:
-            return L("task_detail.status.in_progress")
-        case .queued:
-            return L("task_detail.status.queued")
-        case .completed:
-            return L("task_detail.status.completed")
-        case .incomplete:
-            return L("task_detail.status.incomplete")
-        }
-    }
-
-    var renameFilesLocation: String {
-        if !folderPath.isEmpty {
-            return folderPath
-        }
-        if let firstOldPath = oldPaths.first, !firstOldPath.isEmpty {
-            return LibraryRenamer.parentPath(of: firstOldPath)
-        }
-        return "-"
-    }
-
-    @MainActor
-    func runningStageText(progress: TaskProgressModel) -> String {
-        switch kind {
-        case .ankiExport:
-            return L("task.progress.exported", progress.exportedCount, itemCount, progress.failedCount)
-        case .renameFolder, .renameFiles:
-            return progress.renameStage.label
-        case .index, .addFolder:
-            return progress.indexProgress.label
-        case .removeFolder:
-            return L("task.progress.removing")
-        }
-    }
-
-    @MainActor
-    func runningProgressFraction(progress: TaskProgressModel) -> Double {
-        switch kind {
-        case .ankiExport:
-            guard itemCount > 0 else { return 0 }
-            return min(1, Double(progress.exportedCount + progress.failedCount) / Double(itemCount))
-        case .renameFolder, .renameFiles:
-            return progress.renameStage.fraction
-        case .index, .addFolder:
-            return progress.indexProgress.fraction
-        case .removeFolder:
-            return 0
-        }
     }
 }
 
@@ -965,14 +727,14 @@ struct TaskDetailDialog: View {
             SettingsRowDivider()
             FileDetailRow(
                 label: L("task_detail.created"),
-                value: WorkbenchFileDetailDialog.dateText(record.createdAt)
+                value: MediaDetailFormatter.dateText(record.createdAt)
             )
 
             if record.state != .queued {
                 SettingsRowDivider()
                 FileDetailRow(
                     label: L("task_detail.started"),
-                    value: WorkbenchFileDetailDialog.dateText(record.startedAt)
+                    value: MediaDetailFormatter.dateText(record.startedAt)
                 )
             }
 
@@ -980,7 +742,7 @@ struct TaskDetailDialog: View {
                 SettingsRowDivider()
                 FileDetailRow(
                     label: L("task_detail.completed"),
-                    value: WorkbenchFileDetailDialog.dateText(record.stateChangedAt)
+                    value: MediaDetailFormatter.dateText(record.stateChangedAt)
                 )
             }
 
@@ -988,7 +750,7 @@ struct TaskDetailDialog: View {
                 SettingsRowDivider()
                 FileDetailRow(
                     label: L("task_detail.ended"),
-                    value: WorkbenchFileDetailDialog.dateText(record.stateChangedAt)
+                    value: MediaDetailFormatter.dateText(record.stateChangedAt)
                 )
             }
         }
@@ -997,10 +759,8 @@ struct TaskDetailDialog: View {
 
 private struct TaskDetailAnkiCountRows: View {
     @ObservedObject var progress: TaskProgressModel
-    @State private var languageRevision = 0
 
     var body: some View {
-        let _ = languageRevision
         Group {
             SettingsRowDivider()
             FileDetailRow(
@@ -1013,19 +773,14 @@ private struct TaskDetailAnkiCountRows: View {
                 value: "\(progress.failedCount)"
             )
         }
-        .onReceive(NotificationCenter.default.publisher(for: .cueSeekerAppLanguageChanged)) { _ in
-            languageRevision &+= 1
-        }
     }
 }
 
 private struct TaskDetailRunningRows: View {
     let record: TaskRecord
     @ObservedObject var progress: TaskProgressModel
-    @State private var languageRevision = 0
 
     var body: some View {
-        let _ = languageRevision
         Group {
             SettingsRowDivider()
             FileDetailRow(
@@ -1040,9 +795,6 @@ private struct TaskDetailRunningRows: View {
                     fraction: record.runningProgressFraction(progress: progress)
                 )
             }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .cueSeekerAppLanguageChanged)) { _ in
-            languageRevision &+= 1
         }
     }
 }

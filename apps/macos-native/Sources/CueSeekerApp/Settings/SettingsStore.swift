@@ -808,4 +808,62 @@ final class SettingsStore: ObservableObject {
         activeSubtitleColorPopover = nil
         srtSubtitleStyle = SRTSubtitleStyle()
     }
+
+    @MainActor
+    private static var cachedSystemFonts: [SettingsSubtitleFontOption]?
+
+    @MainActor
+    static func loadSystemFonts() -> [SettingsSubtitleFontOption] {
+        if let cached = cachedSystemFonts {
+            return cached
+        }
+        let families = NSFontManager.shared.availableFontFamilies
+            .filter { !$0.hasPrefix(".") }
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        let options = families.map { family in
+            SettingsSubtitleFontOption(
+                id: family,
+                title: family,
+                fontName: family
+            )
+        }
+        cachedSystemFonts = options
+        return options
+    }
+
+    static func resolvedFamilyName(for selectedFontName: String?) -> String? {
+        guard let selectedFontName, !selectedFontName.isEmpty else {
+            return nil
+        }
+        if let nsFont = NSFont(name: selectedFontName, size: 12) {
+            return nsFont.familyName ?? nsFont.displayName ?? selectedFontName
+        }
+        return selectedFontName
+    }
+
+    static func resolvedFontName(for option: SettingsSubtitleFontOption) -> String? {
+        guard let rawName = option.fontName, !rawName.isEmpty else {
+            return nil
+        }
+        return NSFontManager.shared
+            .font(withFamily: option.title, traits: [], weight: 5, size: 12)?
+            .fontName
+            ?? NSFont(name: rawName, size: 12)?.fontName
+            ?? rawName
+    }
+
+    static func subtitleFontTitle(
+        _ fontName: String?,
+        availableFonts: [SettingsSubtitleFontOption]
+    ) -> String {
+        guard let fontName, !fontName.isEmpty else {
+            return L("settings.subtitle.system_font")
+        }
+        if let match = availableFonts.first(where: {
+            $0.fontName == fontName || $0.title == fontName
+        }) {
+            return match.title
+        }
+        return resolvedFamilyName(for: fontName) ?? fontName
+    }
 }

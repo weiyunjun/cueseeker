@@ -1,4 +1,5 @@
 import CNativePlayback
+import Combine
 import CryptoKit
 import CueSeekerCore
 import Foundation
@@ -1256,5 +1257,190 @@ private struct AnkiPackageNote {
             .replacingOccurrences(of: "&gt;", with: ">")
             .replacingOccurrences(of: "&quot;", with: "\"")
             .replacingOccurrences(of: "&amp;", with: "&")
+    }
+}
+
+enum AnkiExportSide: String, CaseIterable, Sendable {
+    case front
+    case back
+
+    var itemsKeyPath: WritableKeyPath<AnkiExportOptions, [AnkiCardItem]> {
+        switch self {
+        case .front:
+            \.frontItems
+        case .back:
+            \.backItems
+        }
+    }
+
+    var emptyValidationKey: String {
+        switch self {
+        case .front:
+            "anki_export.validation.front_empty"
+        case .back:
+            "anki_export.validation.back_empty"
+        }
+    }
+}
+
+/// One open Export to Anki dialog: the cues it exports and what the reader has
+/// chosen so far. Presented like the other dialog sessions: the coordinator
+/// writes it, the window presents it.
+///
+/// See `docs/human/requirements/20261017-UI-Export To Anki Card Layout And Drag Redesign.md`.
+@MainActor
+final class AnkiExportSession: ObservableObject, Identifiable {
+    let id = UUID()
+    let items: [AnkiExportItem]
+    /// Kept as the reader changes it, not only on Export, so the next dialog
+    /// opens on the choices this one was left with.
+    @Published var options: AnkiExportOptions {
+        didSet {
+            onOptionsChange(options)
+        }
+    }
+    @Published var fileName = AnkiPackageExporter.defaultFileName()
+    @Published var folderURL: URL {
+        didSet {
+            if locationPath != folderURL.path {
+                locationPath = folderURL.path
+            }
+            if hasAttemptedValidation {
+                validate()
+            }
+        }
+    }
+    @Published var locationPath: String
+    @Published private(set) var validationMessage: String?
+    @Published private(set) var locationValidationMessage: String?
+    @Published private(set) var frontValidationError: String?
+    @Published private(set) var backValidationError: String?
+    @Published private(set) var hasAttemptedValidation = false
+    private let onOptionsChange: (AnkiExportOptions) -> Void
+
+    init(
+        items: [AnkiExportItem],
+        options: AnkiExportOptions,
+        folderURL: URL,
+        onOptionsChange: @escaping (AnkiExportOptions) -> Void
+    ) {
+        self.items = items
+        self.options = options
+        self.folderURL = folderURL
+        self.locationPath = folderURL.path
+        self.onOptionsChange = onOptionsChange
+    }
+
+    static func isValidExportFolderPath(_ rawPath: String) -> Bool {
+        let trimmed = (rawPath.trimmingCharacters(in: .whitespacesAndNewlines) as NSString)
+            .expandingTildeInPath
+        guard !trimmed.isEmpty else {
+            return false
+        }
+        var isDirectory: ObjCBool = false
+        return FileManager.default.fileExists(atPath: trimmed, isDirectory: &isDirectory)
+            && isDirectory.boolValue
+            && FileManager.default.isWritableFile(atPath: trimmed)
+    }
+
+    /// The package the export writes: the typed name, given `.apkg` when it
+    /// does not end with it.
+    var destinationURL: URL {
+        let name = fileName.lowercased().hasSuffix(".apkg") ? fileName : fileName + ".apkg"
+        let trimmedLocation = (locationPath.trimmingCharacters(in: .whitespacesAndNewlines) as NSString)
+            .expandingTildeInPath
+        let baseFolder = trimmedLocation.isEmpty
+            ? folderURL
+            : URL(fileURLWithPath: trimmedLocation, isDirectory: true)
+        return baseFolder.appendingPathComponent(name)
+    }
+
+    func items(for side: AnkiExportSide) -> [AnkiCardItem] {
+        options[keyPath: side.itemsKeyPath]
+    }
+
+    func validationError(for side: AnkiExportSide) -> String? {
+        switch side {
+        case .front:
+            frontValidationError
+        case .back:
+            backValidationError
+        }
+    }
+
+    func remainingItems(for side: AnkiExportSide) -> [AnkiCardItem] {
+        options.remainingItems(for: side)
+    }
+
+    func addItem(_ item: AnkiCardItem, to side: AnkiExportSide) {
+        guard !options[keyPath: side.itemsKeyPath].contains(item) else { return }
+        options[keyPath: side.itemsKeyPath].append(item)
+        setValidationError(nil, for: side)
+    }
+
+    func removeItem(_ item: AnkiCardItem, from side: AnkiExportSide) {
+        options[keyPath: side.itemsKeyPath].removeAll { $0 == item }
+    }
+
+    func moveItem(_ item: AnkiCardItem, on side: AnkiExportSide, to targetIndex: Int) {
+        var updated = options[keyPath: side.itemsKeyPath]
+        guard let fromIndex = updated.firstIndex(of: item) else { return }
+        let clampedIndex = min(max(0, targetIndex), updated.count - 1)
+        guard fromIndex != clampedIndex else { return }
+        updated.remove(at: fromIndex)
+        updated.insert(item, at: clampedIndex)
+        options[keyPath: side.itemsKeyPath] = updated
+    }
+
+    /// Applies Rename's name rules, location folder rules, and layout rules.
+    /// From the first attempt on, every change is checked again.
+    @discardableResult
+    func validate() -> Bool {
+        hasAttemptedValidation = true
+        var isValid = true
+
+        switch LibraryRenameNameValidator.validate(fileName, currentName: "") {
+        case nil:
+            validationMessage = nil
+        case .empty:
+            validationMessage = L("rename.validation.empty")
+            isValid = false
+        case .invalid, .unchanged:
+            validationMessage = L("rename.validation.invalid")
+            isValid = false
+        }
+
+        let trimmedLocation = (locationPath.trimmingCharacters(in: .whitespacesAndNewlines) as NSString)
+            .expandingTildeInPath
+        if Self.isValidExportFolderPath(trimmedLocation) {
+            let resolvedURL = URL(fileURLWithPath: trimmedLocation, isDirectory: true)
+            if folderURL.standardizedFileURL != resolvedURL.standardizedFileURL {
+                folderURL = resolvedURL
+            }
+            locationValidationMessage = nil
+        } else {
+            locationValidationMessage = L("anki_export.validation.location_invalid")
+            isValid = false
+        }
+
+        for side in AnkiExportSide.allCases {
+            if options[keyPath: side.itemsKeyPath].isEmpty {
+                setValidationError(L(side.emptyValidationKey), for: side)
+                isValid = false
+            } else {
+                setValidationError(nil, for: side)
+            }
+        }
+
+        return isValid
+    }
+
+    private func setValidationError(_ message: String?, for side: AnkiExportSide) {
+        switch side {
+        case .front:
+            frontValidationError = message
+        case .back:
+            backValidationError = message
+        }
     }
 }

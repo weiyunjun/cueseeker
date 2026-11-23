@@ -1,3 +1,5 @@
+import Foundation
+
 public enum CueDurationFacet: String, CaseIterable, Hashable, Sendable {
     case underOneSecond = "under_1s"
     case oneToUnderThreeSeconds = "1s_to_2_999s"
@@ -711,5 +713,152 @@ public struct CueFacetSnapshot: Equatable, Sendable {
             watchStateFacets: watchStateFacets,
             folderFacets: rewrittenFolders
         )
+    }
+}
+
+/// What the dialog knows for its selection: the counts, whether they are
+/// known yet, and the total, nil while it is not known.
+public struct CueFacetFilterCounts: Equatable, Sendable {
+    public static let unknown = CueFacetFilterCounts(
+        distribution: nil,
+        isCalculating: true,
+        totalCount: nil
+    )
+
+    public let distribution: CueFacetDistribution?
+    /// No count is known yet.
+    public let isCalculating: Bool
+    public let totalCount: Int?
+
+    public init(
+        distribution: CueFacetDistribution?,
+        isCalculating: Bool,
+        totalCount: Int?
+    ) {
+        self.distribution = distribution
+        self.isCalculating = isCalculating
+        self.totalCount = totalCount
+    }
+
+    /// Search never runs for the dialog's selection (requirement 6.4). The
+    /// selection the search runs with has the search's own counts; once every
+    /// count is complete, any other selection is answered from the complete
+    /// rows; before that it waits for them.
+    public static func search(
+        selection: CueFacetFilter,
+        searchFilter: CueFacetFilter,
+        isQueryEmpty: Bool,
+        searchCounts: CueFacetFilterCounts,
+        completeDistribution: (CueFacetFilter) -> CueFacetDistribution?
+    ) -> CueFacetFilterCounts {
+        if isQueryEmpty {
+            return CueFacetFilterCounts(
+                distribution: .zero,
+                isCalculating: false,
+                totalCount: 0
+            )
+        }
+        if selection == searchFilter {
+            return searchCounts
+        }
+        guard let distribution = completeDistribution(selection) else {
+            return .unknown
+        }
+        return CueFacetFilterCounts(
+            distribution: distribution,
+            isCalculating: false,
+            totalCount: distribution.totalCount
+        )
+    }
+}
+
+/// A listed folder: the dialog shows its name, the selection keeps its path.
+public struct CueFacetFolderOption: Equatable, Sendable {
+    public let path: String
+    public let title: String
+
+    public init(path: String, title: String) {
+        self.path = path
+        self.title = title
+    }
+
+    /// Every folder the library lists, in the Library Video tab's order: name,
+    /// then path, both without regard to case.
+    public static func listed(
+        emptyDistribution: CueFacetDistribution?,
+        snapshot: CueFacetSnapshot?
+    ) -> [CueFacetFolderOption] {
+        var paths = Set<String>()
+        if let emptyDistribution {
+            paths.formUnion(emptyDistribution.folderCounts.keys)
+        }
+        if let snapshot {
+            paths.formUnion(snapshot.distribution.folderCounts.keys)
+        }
+        return paths
+            .map {
+                CueFacetFolderOption(
+                    path: $0,
+                    title: RemoteMediaRouter.shared.displayName(for: URL.fromMediaPath($0))
+                )
+            }
+            .sorted { lhs, rhs in
+                let titles = lhs.title.localizedStandardCompare(rhs.title)
+                if titles != .orderedSame {
+                    return titles == .orderedAscending
+                }
+                return lhs.path.localizedStandardCompare(rhs.path) == .orderedAscending
+            }
+    }
+}
+
+public extension SubtitleLanguageCode {
+    /// Every language the library has a cue in, and Unknown, in this order.
+    static func listed(
+        emptyDistribution: CueFacetDistribution?,
+        snapshot: CueFacetSnapshot?
+    ) -> [SubtitleLanguageCode] {
+        var available = Set(
+            emptyDistribution?.languageCounts.compactMap {
+                $0.value > 0 ? $0.key : nil
+            } ?? []
+        )
+        if let snapshot {
+            available.formUnion(snapshot.distribution.languageCounts.keys)
+        }
+        available.insert(.unknown)
+        return allCases.filter(available.contains)
+    }
+}
+
+public extension LibraryWatchState {
+    static let facetCases: [LibraryWatchState] = [
+        .finished,
+        .watching,
+        .unwatched,
+    ]
+}
+
+public extension CueFacetFilter {
+    /// The number beside the Filter trigger: the options this selection holds
+    /// among those the dialog lists, which is the sum of its groups' numbers.
+    func selectedOptionCount(
+        emptyDistribution: CueFacetDistribution?,
+        snapshot: CueFacetSnapshot?
+    ) -> Int {
+        let availableLanguages = SubtitleLanguageCode.listed(
+            emptyDistribution: emptyDistribution,
+            snapshot: snapshot
+        )
+        let availableFolders = CueFacetFolderOption.listed(
+            emptyDistribution: emptyDistribution,
+            snapshot: snapshot
+        )
+        let selectedFoldersCount = availableFolders.filter { isFolderSelected($0.path) }.count
+        return durations.count
+            + characters.count
+            + languages.filter(availableLanguages.contains).count
+            + watchStates.filter(LibraryWatchState.facetCases.contains).count
+            + selectedFoldersCount
     }
 }
