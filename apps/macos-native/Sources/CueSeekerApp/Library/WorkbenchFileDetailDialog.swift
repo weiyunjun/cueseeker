@@ -137,13 +137,33 @@ struct WorkbenchFileDetailDialog: View {
     }
 
     private var fileDetailDialogBody: some View {
-        WorkbenchDialogColumn(
-            spacing: WorkbenchControlMetrics.redesignSpacing4 - Self.scrollContentTopAntiClipPadding,
-            maxHeight: availableSize.height - WorkbenchControlMetrics.redesignDialogTopPadding
-        ) {
-            VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing4) {
-                WorkbenchDialogHeader(title: session.dialogTitle)
-
+        WorkbenchDialogContainer(
+            title: session.dialogTitle,
+            width: WorkbenchControlMetrics.redesignDialogWidthXLarge,
+            spacing: WorkbenchControlMetrics.redesignSpacing4,
+            layoutMode: .scrollFitContent(
+                scrollController: scrollController,
+                scrollContentID: session.selectedItemID,
+                scrollTopAntiClipPadding: Self.scrollContentTopAntiClipPadding
+            ),
+            closesOnEscape: !isMenuOpen,
+            onClose: {
+                isMenuOpen = false
+                onClose()
+            },
+            content: {
+                VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing4) {
+                    switch session.kind {
+                    case .folder(let folderInfo):
+                        folderContent(folderInfo)
+                    case .video(let videoInfo):
+                        videoContent(videoInfo)
+                    case .subtitle(let subtitleInfo):
+                        subtitleContent(subtitleInfo)
+                    }
+                }
+            },
+            subheader: {
                 FileDetailPairedSwitcherTrigger(
                     icon: session.icon,
                     title: session.fileName,
@@ -156,38 +176,10 @@ struct WorkbenchFileDetailDialog: View {
                 .background(MenuAnchorProbe(handle: switcherAnchor))
                 .accessibilityIdentifier("file-detail-paired-switcher-trigger")
             }
-            .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
-
-            WorkbenchScrollView(controller: scrollController) {
-                VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing4) {
-                    switch session.kind {
-                    case .folder(let folderInfo):
-                        folderContent(folderInfo)
-                    case .video(let videoInfo):
-                        videoContent(videoInfo)
-                    case .subtitle(let subtitleInfo):
-                        subtitleContent(subtitleInfo)
-                    }
-                }
-                .padding(.top, Self.scrollContentTopAntiClipPadding)
-                .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
-                .padding(.bottom, WorkbenchControlMetrics.redesignDialogInset)
-            }
-            .id(session.selectedItemID)
-        }
-        .padding(.top, WorkbenchControlMetrics.redesignDialogTopPadding)
+        )
         .onDisappear {
             isMenuOpen = false
         }
-        .workbenchDialogWidth(WorkbenchControlMetrics.redesignDialogWidthXLarge)
-        .background(WorkbenchRedesignColors.bgDialog)
-        .workbenchDialogCloseButton(
-            closesOnEscape: !isMenuOpen,
-            onClose: {
-                isMenuOpen = false
-                onClose()
-            }
-        )
         .workbenchPopover(
             isPresented: $isMenuOpen,
             menuGate: menuGate,

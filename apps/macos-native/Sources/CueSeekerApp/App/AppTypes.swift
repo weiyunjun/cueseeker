@@ -57,6 +57,22 @@ enum LibraryStatus: Equatable {
     case loading
     case completed
     case failed(String)
+
+    var isResolved: Bool {
+        switch self {
+        case .completed, .failed:
+            return true
+        case .idle, .loading:
+            return false
+        }
+    }
+
+    var isFailed: Bool {
+        if case .failed = self {
+            return true
+        }
+        return false
+    }
 }
 
 enum DatabaseMaintenanceStatus: Equatable {

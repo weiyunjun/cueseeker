@@ -351,6 +351,31 @@ actor LibraryCoverImagePipeline {
         return result
     }
 
+    nonisolated static func areCoversReady(
+        for keys: [LibraryCoverImageKey],
+        pipeline: LibraryCoverImagePipeline = .shared
+    ) -> Bool {
+        boundedUniqueKeys(from: keys).allSatisfy {
+            pipeline.isReadyForPresentation(for: $0)
+        }
+    }
+
+    nonisolated static func cachedPrewarmStats(
+        for keys: [LibraryCoverImageKey],
+        pipeline: LibraryCoverImagePipeline = .shared
+    ) -> LibraryCoverPrewarmStats {
+        let boundedKeys = boundedUniqueKeys(from: keys)
+        let hits = boundedKeys.filter {
+            pipeline.isReadyForPresentation(for: $0)
+        }.count
+        return LibraryCoverPrewarmStats(
+            totalCount: boundedKeys.count,
+            cacheHitCount: hits,
+            decodedCount: 0,
+            elapsedMilliseconds: 0
+        )
+    }
+
     @discardableResult
     func prewarm(keys: [LibraryCoverImageKey]) async -> LibraryCoverPrewarmStats {
         let startedAt = DispatchTime.now().uptimeNanoseconds

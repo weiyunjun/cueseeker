@@ -1010,34 +1010,29 @@ private struct WorkbenchFileCard: View {
     let onOpenButtonMenu: (MenuAnchorHandle) -> Void
     let onOpenContextMenu: (CGPoint) -> Void
 
-    @Environment(\.interfaceLayers) private var interfaceLayers
-    @State private var moreMenuAnchor = MenuAnchorHandle()
-    @State private var isHovered = false
-    @State private var isPressed = false
-    @State private var isPressingMoreButton = false
-    @State private var isActionFocused = false
-
-    private var rowCornerRadius: CGFloat {
-        showsCardChrome ? WorkbenchControlMetrics.redesignCornerRadius : 0
-    }
-
-    private var cardBackgroundColor: Color {
-        if onTap != nil && isPressed {
-            return WorkbenchRedesignColors.fileFolderCardBgPressed
-        }
-        if isHovered || isCardMenuOpen {
-            return WorkbenchRedesignColors.rowHover
-        }
-        return showsCardChrome ? WorkbenchRedesignColors.tableBg : Color.clear
-    }
-
     var body: some View {
         let isRowTextSelectable = (onTap == nil)
+        let cardNodeID: String? = (onTap != nil && !cardID.isEmpty)
+            ? AccessibilityNodeID.workbenchFileCard(cardID)
+            : nil
+        let moreNodeID: String? = cardID.isEmpty
+            ? nil
+            : (onTap == nil
+                ? AccessibilityNodeID.workbenchFileRowMore(cardID)
+                : AccessibilityNodeID.workbenchFileCardMore(cardID))
 
-        HStack(alignment: .top, spacing: WorkbenchControlMetrics.redesignSpacing4) {
-            WorkbenchCardIcon(icon: icon)
-                .allowsHitTesting(false)
-
+        WorkbenchBaselineRowCard(
+            icon: icon,
+            showsCardChrome: showsCardChrome,
+            showsChevron: showsChevron,
+            isCardMenuOpen: isCardMenuOpen,
+            isButtonMenuOpen: isButtonMenuOpen,
+            cardAccessibilityNodeID: cardNodeID,
+            moreAccessibilityNodeID: moreNodeID,
+            onTap: onTap,
+            onOpenButtonMenu: onOpenButtonMenu,
+            onOpenContextMenu: onOpenContextMenu
+        ) {
             VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing1) {
                 WorkbenchSelectableText(
                     title,
@@ -1061,119 +1056,7 @@ private struct WorkbenchFileCard: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .allowsHitTesting(isRowTextSelectable)
-
-            Spacer(minLength: 0)
-
-            HStack(alignment: .center, spacing: WorkbenchControlMetrics.redesignSpacing2) {
-                let moreNodeID: String? = cardID.isEmpty
-                    ? nil
-                    : (onTap == nil
-                        ? AccessibilityNodeID.workbenchFileRowMore(cardID)
-                        : AccessibilityNodeID.workbenchFileCardMore(cardID))
-                WorkbenchIconButton(
-                    icon: .dotsThree,
-                    isOpen: isButtonMenuOpen,
-                    hoverBackground: (isCardMenuOpen && !isButtonMenuOpen)
-                        ? Color.clear
-                        : WorkbenchRedesignColors.rowSelected,
-                    pressedBackground: WorkbenchRedesignColors.rowActionBgPressed,
-                    accessibilityNodeID: moreNodeID,
-                    onAccessibilityFocusChange: { isActionFocused = $0 },
-                    onPressChange: { if $0 { isPressingMoreButton = true } },
-                    action: {
-                        onOpenButtonMenu(moreMenuAnchor)
-                    }
-                )
-                .background(MenuAnchorProbe(handle: moreMenuAnchor))
-                .frame(
-                    width: WorkbenchControlMetrics.redesignIconButtonSize,
-                    height: WorkbenchControlMetrics.redesignIconButtonSize
-                )
-                .opacity(isHovered || isCardMenuOpen || isActionFocused ? 1 : 0)
-                .allowsHitTesting(isHovered || isCardMenuOpen || isActionFocused || isPressingMoreButton)
-
-                if showsChevron {
-                    AppIconImage(
-                        .caretRight,
-                        size: WorkbenchControlMetrics.redesignCardChevronSize
-                    )
-                    .foregroundStyle(WorkbenchRedesignColors.textMuted)
-                    .frame(
-                        width: WorkbenchControlMetrics.redesignCardChevronSize,
-                        height: WorkbenchControlMetrics.redesignIconButtonSize
-                    )
-                    .allowsHitTesting(false)
-                }
-            }
-            .padding(.top, WorkbenchControlMetrics.redesignCardTrailingIconButtonTopOffset)
         }
-        .padding(WorkbenchControlMetrics.redesignSpacing4)
-        .frame(
-            maxWidth: .infinity,
-            minHeight: WorkbenchControlMetrics.redesignCardBaselineHeight,
-            alignment: .topLeading
-        )
-        .background {
-            let shape = RoundedRectangle(
-                cornerRadius: rowCornerRadius,
-                style: .continuous
-            )
-            ZStack {
-                shape.fill(cardBackgroundColor)
-
-                if let onTap {
-                    Button(action: onTap) {
-                        Color.clear
-                            .contentShape(shape)
-                    }
-                    .buttonStyle(PressableButtonStyle(isPressed: $isPressed, isHovered: $isHovered))
-                    .focusable(false)
-                }
-
-                WorkbenchCardRightClickMonitor(
-                    isEnabled: true,
-                    interfaceLayers: interfaceLayers,
-                    layer: .workbenchPage
-                ) { windowPoint in
-                    onOpenContextMenu(windowPoint)
-                }
-            }
-        }
-        .overlay(
-            RoundedRectangle(
-                cornerRadius: rowCornerRadius,
-                style: .continuous
-            )
-            .strokeBorder(
-                WorkbenchRedesignColors.borderControl,
-                lineWidth: showsCardChrome ? WorkbenchControlMetrics.redesignControlBorderWidth : 0
-            )
-            .allowsHitTesting(false)
-        )
-        .workbenchControlAccessibility(
-            nodeID: (onTap != nil && !cardID.isEmpty) ? AccessibilityNodeID.workbenchFileCard(cardID) : nil,
-            cornerRadius: rowCornerRadius,
-            onActivate: {
-                guard let onTap else { return false }
-                onTap()
-                return true
-            }
-        )
-        .workbenchAccessibilityRevealContainer()
-        .contentShape(RoundedRectangle(
-            cornerRadius: rowCornerRadius,
-            style: .continuous
-        ))
-        .onPointerHover { isHovered = $0 }
-        .background {
-            if isPressingMoreButton {
-                Color.clear.onReceive(NotificationCenter.default.publisher(for: .cueSeekerMousePressEnded)) { _ in
-                    isPressingMoreButton = false
-                }
-            }
-        }
-        .onDisappear { isPressingMoreButton = false }
     }
 }
 

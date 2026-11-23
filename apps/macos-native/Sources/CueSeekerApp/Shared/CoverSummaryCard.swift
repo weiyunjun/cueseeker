@@ -570,10 +570,11 @@ struct CoverSummaryCard<Cover: View>: View {
                 label: L("tooltip.disabled.cover_summary.no_playable_content")
             )
         case .backdrop:
-            CoverSummaryActionButton(
+            WorkbenchButton(
                 title: actionKind.title,
                 icon: .play,
                 iconWeight: .fill,
+                variant: .coverSummary,
                 accessibilityNodeID: "workbench.coverSummary.primary",
                 action: action
             )
@@ -600,10 +601,10 @@ struct CoverSummaryCard<Cover: View>: View {
                 action: secondaryAction.action
             )
         case .backdrop:
-            CoverSummaryActionButton(
+            WorkbenchButton(
                 title: secondaryAction.title,
                 icon: secondaryAction.icon,
-                iconWeight: nil,
+                variant: .coverSummary,
                 accessibilityNodeID: "workbench.coverSummary.secondary",
                 action: secondaryAction.action
             )
@@ -624,10 +625,9 @@ struct CoverSummaryCard<Cover: View>: View {
                     action: action
                 )
             case .backdrop:
-                CoverSummaryActionButton(
-                    title: nil,
+                WorkbenchButton(
                     icon: .dotsThree,
-                    iconWeight: nil,
+                    variant: .coverSummary,
                     isOpen: isMoreMenuOpen,
                     accessibilityNodeID: "workbench.coverSummary.more",
                     action: action
@@ -978,110 +978,5 @@ private struct CoverSummaryCardSizingLayout: Layout {
                 proposal: ProposedViewSize(bounds.size)
             )
         }
-    }
-}
-
-private struct CoverSummaryActionButton: View {
-    let title: String?
-    var icon: AppIcon = .play
-    var iconWeight: AppIconWeight? = .fill
-    var isOpen: Bool = false
-    var accessibilityNodeID: String? = nil
-    let action: () -> Void
-
-    @Environment(\.isEnabled) private var isEnabled
-    @State private var isHovered = false
-    @State private var isPressed = false
-
-    private var hasTitle: Bool {
-        guard let title else { return false }
-        return !title.isEmpty
-    }
-
-    private var iconSize: CGFloat {
-        hasTitle
-            ? WorkbenchControlMetrics.redesignButtonIconSize
-            : WorkbenchControlMetrics.redesignControlIconSize
-    }
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: WorkbenchControlMetrics.redesignSpacing2) {
-                AppIconImage(
-                    icon,
-                    size: iconSize,
-                    weight: iconWeight
-                )
-                    .frame(
-                        width: iconSize,
-                        height: iconSize
-                    )
-
-                if let title, !title.isEmpty {
-                    Text(title)
-                        .font(.system(
-                            size: WorkbenchControlMetrics.redesignFontSizeControl,
-                            weight: WorkbenchControlMetrics.redesignFontWeightControl
-                        ))
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                }
-            }
-            .foregroundStyle(WorkbenchRedesignColors.coverSummaryText)
-            .padding(
-                .horizontal,
-                hasTitle ? WorkbenchControlMetrics.redesignControlPaddingX : 0
-            )
-            .frame(
-                width: hasTitle ? nil : WorkbenchControlMetrics.redesignHeight,
-                height: WorkbenchControlMetrics.redesignHeight
-            )
-            .background(buttonShape.fill(buttonBackground))
-            .overlay {
-                buttonShape.strokeBorder(
-                    WorkbenchRedesignColors.coverSummaryText.opacity(
-                        WorkbenchControlMetrics.redesignCoverSummaryButtonBorderOpacity
-                    ),
-                    lineWidth: 1
-                )
-            }
-            .opacity(
-                isEnabled
-                    ? 1
-                    : WorkbenchControlMetrics.redesignCoverSummaryButtonDisabledOpacity
-            )
-            .workbenchControlAccessibility(
-                nodeID: accessibilityNodeID,
-                isEnabled: isEnabled,
-                cornerRadius: WorkbenchControlMetrics.redesignCornerRadius,
-                onActivate: {
-                    action()
-                    return true
-                }
-            )
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PressableButtonStyle(isPressed: $isPressed, isHovered: $isHovered))
-        .focusable(false)
-        .onPointerHover { isHovered = $0 }
-    }
-
-    private var buttonBackground: Color {
-        let opacity: Double
-        if isPressed && isEnabled {
-            opacity = WorkbenchControlMetrics.redesignCoverSummaryButtonPressedBackgroundOpacity
-        } else if (isHovered || isOpen) && isEnabled {
-            opacity = WorkbenchControlMetrics.redesignCoverSummaryButtonHoverBackgroundOpacity
-        } else {
-            opacity = WorkbenchControlMetrics.redesignCoverSummaryButtonBackgroundOpacity
-        }
-        return WorkbenchRedesignColors.coverSummaryText.opacity(opacity)
-    }
-
-    private var buttonShape: RoundedRectangle {
-        RoundedRectangle(
-            cornerRadius: WorkbenchControlMetrics.redesignCornerRadius,
-            style: .continuous
-        )
     }
 }

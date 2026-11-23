@@ -544,8 +544,6 @@ struct AppTopBar: View {
     @EnvironmentObject private var appState: AppCoordinator
     @EnvironmentObject private var layoutState: WorkbenchLayoutState
     @EnvironmentObject private var routeState: WorkbenchRouteState
-    @State private var isSidebarToggleHovered = false
-    @State private var isSidebarTogglePressed = false
     // Observed so the labels below are re-read when the language changes.
     @EnvironmentObject private var localization: AppLocalizationStore
 
@@ -612,8 +610,7 @@ struct AppTopBar: View {
     private var backButton: some View {
         WorkbenchIconButton(
             icon: .caretLeft,
-            hoverBackground: WorkbenchRedesignColors.overlaySurfaceShortcutButtonHoverBg,
-            pressedBackground: WorkbenchRedesignColors.overlaySurfaceShortcutButtonPressedBg,
+            surface: .overlaySurface,
             isFrozen: layoutState.isVideoSizeTransitionInProgress,
             accessibilityNodeID: "workbench.topbar.back",
             action: {
@@ -655,8 +652,7 @@ struct AppTopBar: View {
     private var forwardButton: some View {
         WorkbenchIconButton(
             icon: .caretRight,
-            hoverBackground: WorkbenchRedesignColors.overlaySurfaceShortcutButtonHoverBg,
-            pressedBackground: WorkbenchRedesignColors.overlaySurfaceShortcutButtonPressedBg,
+            surface: .overlaySurface,
             isFrozen: layoutState.isVideoSizeTransitionInProgress,
             accessibilityNodeID: "workbench.topbar.forward",
             action: {
@@ -677,42 +673,18 @@ struct AppTopBar: View {
     }
 
     private var sidebarToggle: some View {
-        Button {
-            appState.performUserInitiatedAppCommand {
-                appState.toggleWorkbenchSidebarVisibilityFromUser()
+        WorkbenchIconButton(
+            icon: .sidebarSimple,
+            surface: .overlaySurface,
+            isFrozen: layoutState.isVideoSizeTransitionInProgress,
+            boxSize: AppShellLayout.sidebarToggleSize,
+            accessibilityNodeID: "workbench.topbar.sidebarToggle",
+            action: {
+                appState.performUserInitiatedAppCommand {
+                    appState.toggleWorkbenchSidebarVisibilityFromUser()
+                }
             }
-        } label: {
-            AppIconImage(.sidebarSimple, size: WorkbenchControlMetrics.redesignControlIconSize)
-                .frame(
-                    width: AppShellLayout.sidebarToggleSize,
-                    height: AppShellLayout.sidebarToggleSize
-                )
-                .background(
-                    RoundedRectangle(cornerRadius: WorkbenchControlMetrics.redesignCornerRadius, style: .continuous)
-                        .fill(
-                            isSidebarTogglePressed
-                                ? WorkbenchRedesignColors.overlaySurfaceShortcutButtonPressedBg
-                                : (isSidebarToggleHovered ? WorkbenchRedesignColors.overlaySurfaceShortcutButtonHoverBg : Color.clear)
-                        )
-                )
-                .workbenchControlAccessibility(
-                    nodeID: "workbench.topbar.sidebarToggle",
-                    isEnabled: !layoutState.isVideoSizeTransitionInProgress,
-                    cornerRadius: WorkbenchControlMetrics.redesignCornerRadius,
-                    onActivate: {
-                        appState.performUserInitiatedAppCommand {
-                            appState.toggleWorkbenchSidebarVisibilityFromUser()
-                        }
-                        return true
-                    }
-                )
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(PressableButtonStyle(isPressed: $isSidebarTogglePressed, isHovered: $isSidebarToggleHovered))
-        .disabled(layoutState.isVideoSizeTransitionInProgress)
-        .onPointerHover { isSidebarToggleHovered = $0 }
-        .foregroundStyle(WorkbenchRedesignColors.textSecondary)
-        .focusable(false)
+        )
         .workbenchTooltip(
             scenarioID: "topbar.sidebar.toggle",
             label: sidebarToggleLabel

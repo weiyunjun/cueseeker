@@ -10,6 +10,10 @@ private struct MediaCardGridContainerWidthKey: EnvironmentKey {
     static let defaultValue: CGFloat? = nil
 }
 
+private struct WorkbenchMediaGridViewportWidthKey: EnvironmentKey {
+    static let defaultValue: CGFloat? = nil
+}
+
 private struct MediaCardCoverSizeKey: EnvironmentKey {
     static let defaultValue: CGSize? = nil
 }
@@ -35,6 +39,14 @@ extension EnvironmentValues {
     var mediaCardGridContainerWidth: CGFloat? {
         get { self[MediaCardGridContainerWidthKey.self] }
         set { self[MediaCardGridContainerWidthKey.self] = newValue }
+    }
+
+    /// Viewport width supplied by Workbench pages so hosted media card grids
+    /// self-apply `12px` hover inline padding compensation (`20px` / `36px`)
+    /// and the minimum-width floor without per-page boilerplate.
+    var workbenchMediaGridViewportWidth: CGFloat? {
+        get { self[WorkbenchMediaGridViewportWidthKey.self] }
+        set { self[WorkbenchMediaGridViewportWidthKey.self] = newValue }
     }
 
     var mediaCardCoverSize: CGSize? {
@@ -311,12 +323,9 @@ struct LibraryOverviewLayout<Content: View>: View {
                             .workbenchPageInlinePadding()
                         } else {
                             content
-                                .workbenchMediaCardGridInlinePadding()
                                 .environment(
-                                    \.mediaCardGridContainerWidth,
-                                    WorkbenchControlMetrics.workbenchMediaCardGridWidth(
-                                        viewportWidth: geometry.size.width
-                                    )
+                                    \.workbenchMediaGridViewportWidth,
+                                    geometry.size.width
                                 )
                         }
                     }
@@ -1233,80 +1242,28 @@ extension View {
             }
         }
     }
+
+    func workbenchMediaCardGridHost() -> some View {
+        modifier(WorkbenchMediaCardGridHostModifier())
+    }
 }
 
-struct LibraryOverviewCardButtonStyle: ButtonStyle {
-    var isSelected = false
-    var isHovered = false
-    var isEnabled = true
-    var animatesHover = true
+private struct WorkbenchMediaCardGridHostModifier: ViewModifier {
+    @Environment(\.workbenchMediaGridViewportWidth) private var viewportWidth
+    @Environment(\.mediaCardGridContainerWidth) private var environmentContainerWidth
 
-    init(
-        isSelected: Bool = false,
-        isHovered: Bool = false,
-        isEnabled: Bool = true,
-        animatesHover: Bool = true
-    ) {
-        self.isSelected = isSelected
-        self.isHovered = isHovered
-        self.isEnabled = isEnabled
-        self.animatesHover = animatesHover
-    }
-
-    init(
-        isCurrent: Bool,
-        isEnabled: Bool = true,
-        animatesHover: Bool = true
-    ) {
-        self.isSelected = false
-        self.isHovered = isCurrent
-        self.isEnabled = isEnabled
-        self.animatesHover = animatesHover
-    }
-
-    private var backgroundFill: Color {
-        guard isEnabled else {
-            return .clear
-        }
-        if isSelected {
-            return WorkbenchRedesignColors.libraryMediaCardSelectedBg
-        }
-        if isHovered {
-            return WorkbenchRedesignColors.libraryMediaCardHoverBg
-        }
-        return .clear
-    }
-
-    private var hoverAnimation: Animation? {
-        guard animatesHover else {
-            return nil
-        }
-        return .easeOut(
-            duration: WorkbenchControlMetrics.redesignLibraryCoverHoverDuration
-        )
-    }
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .padding(WorkbenchControlMetrics.redesignLibraryMediaCardHoverPadding)
-            .frame(
-                maxWidth: .infinity,
-                alignment: .topLeading
-            )
-            .background(
-                RoundedRectangle(
-                    cornerRadius: WorkbenchControlMetrics.redesignLibraryMediaCardHoverRadius,
-                    style: .continuous
+    func body(content: Content) -> some View {
+        if let viewportWidth, environmentContainerWidth == nil {
+            content
+                .workbenchMediaCardGridInlinePadding()
+                .environment(
+                    \.mediaCardGridContainerWidth,
+                    WorkbenchControlMetrics.workbenchMediaCardGridWidth(
+                        viewportWidth: viewportWidth
+                    )
                 )
-                .fill(backgroundFill)
-            )
-            // The card answers the pointer over its whole rectangle, corners
-            // included, so the press, the hand and Hover share one area. The
-            // rounded background is appearance only and does not narrow it.
-            .contentShape(Rectangle())
-            .cueSeekerInteractiveControl()
-            .opacity(isEnabled ? 1 : 0.55)
-            .animation(nil, value: isSelected)
-            .animation(hoverAnimation, value: isHovered)
+        } else {
+            content
+        }
     }
 }

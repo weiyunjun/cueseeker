@@ -11,9 +11,13 @@ struct LibraryEditCoverDialog: View {
 
     var body: some View {
         let _ = languageRevision
-        VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignCoverDialogRegionGap) {
-            WorkbenchDialogHeader(title: LibraryCoverEditingCopy.dialogTitle)
-
+        WorkbenchDialogContainer(
+            title: LibraryCoverEditingCopy.dialogTitle,
+            width: WorkbenchControlMetrics.redesignDialogWidthSmall,
+            spacing: WorkbenchControlMetrics.redesignCoverDialogRegionGap,
+            isCloseEnabled: !session.isSaving,
+            onClose: onCancel
+        ) {
             coverEditor
 
             WorkbenchSelectableText(
@@ -25,7 +29,7 @@ struct LibraryEditCoverDialog: View {
                 alignment: .leading
             )
             .fixedSize(horizontal: false, vertical: true)
-
+        } footer: {
             HStack(spacing: WorkbenchControlMetrics.redesignSpacing4) {
                 Spacer(minLength: 0)
 
@@ -50,12 +54,6 @@ struct LibraryEditCoverDialog: View {
                 )
             }
         }
-        .padding(.top, WorkbenchControlMetrics.redesignDialogTopPadding)
-        .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
-        .padding(.bottom, WorkbenchControlMetrics.redesignDialogInset)
-        .workbenchDialogWidth(WorkbenchControlMetrics.redesignDialogWidthSmall)
-        .background(WorkbenchRedesignColors.bgDialog)
-        .workbenchDialogCloseButton(isEnabled: !session.isSaving, onClose: onCancel)
         .onReceive(NotificationCenter.default.publisher(for: .cueSeekerAppLanguageChanged)) { _ in
             languageRevision &+= 1
         }

@@ -57,10 +57,8 @@ struct WorkbenchLibraryView: View {
                                     WorkbenchLibraryMetrics.pageBottomPadding
                                 )
                                 .environment(
-                                    \.mediaCardGridContainerWidth,
-                                    WorkbenchControlMetrics.workbenchMediaCardGridWidth(
-                                        viewportWidth: geometry.size.width
-                                    )
+                                    \.workbenchMediaGridViewportWidth,
+                                    geometry.size.width
                                 )
                                 .frame(
                                     width: geometry.size.width,
@@ -294,7 +292,6 @@ struct WorkbenchLibraryView: View {
                     }
                 )
                 .environment(\.workbenchAccessibilityGroup, 1)
-                .workbenchMediaCardGridInlinePadding()
             }
         } else if case .failed(let message) = folderDetailStatus {
             WorkbenchEmptyHint(icon: .videoQuestion, message: message)

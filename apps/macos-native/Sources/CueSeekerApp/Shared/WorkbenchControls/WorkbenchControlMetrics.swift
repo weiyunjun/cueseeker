@@ -61,9 +61,34 @@ enum WorkbenchControlMetrics {
     static let redesignDialogCloseGlyphInk: CGFloat =
         redesignDialogCloseIconSize * 144 / 256
         + (AppIconLineWidth.bySize[redesignDialogCloseIconSize] ?? 0)
+    /// Right-side empty padding between an icon button's box edge and the
+    /// visible stroke ink of asymmetric glyphs (e.g. `folder` drawing at 224
+    /// of Phosphor's 256-unit grid) when flush-aligned to dialog bounds.
+    static func iconButtonTrailingInkSlack(
+        for icon: AppIcon,
+        iconSize: CGFloat = redesignControlIconSize,
+        boxSize: CGFloat = redesignIconButtonSize
+    ) -> CGFloat {
+        let glyphGridRightFraction: CGFloat
+        switch icon {
+        case .folder:
+            glyphGridRightFraction = 224 / 256
+        case .x:
+            glyphGridRightFraction = 200 / 256
+        default:
+            return 0
+        }
+        let lineWidth = AppIconLineWidth.bySize[iconSize] ?? 0
+        let inkTrailingEdge = iconSize * glyphGridRightFraction + lineWidth / 2
+        return (boxSize - iconSize) / 2 + iconSize - inkTrailingEdge
+    }
     /// The slack the close button's box keeps around its glyph on each side.
     static let redesignDialogCloseBoxSlack: CGFloat =
-        (redesignDialogCloseButtonSize - redesignDialogCloseGlyphInk) / 2
+        iconButtonTrailingInkSlack(
+            for: .x,
+            iconSize: redesignDialogCloseIconSize,
+            boxSize: redesignDialogCloseButtonSize
+        )
     /// --inset-dialog: 24px. Every dialog edge keeps the same visual inset,
     /// measured to what is visible: the text box for a text's horizontal edge,
     /// the cap line for the title's top, the visible border for a control, and

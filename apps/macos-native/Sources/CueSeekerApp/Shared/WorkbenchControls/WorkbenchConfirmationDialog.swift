@@ -117,9 +117,12 @@ struct WorkbenchConfirmationDialog: View {
 
     var body: some View {
         let _ = languageRevision
-        VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing3) {
-            WorkbenchDialogHeader(title: session.title)
-
+        WorkbenchDialogContainer(
+            title: session.title,
+            width: WorkbenchControlMetrics.redesignDialogWidthSmall,
+            spacing: WorkbenchControlMetrics.redesignSpacing3,
+            onClose: onClose
+        ) {
             WorkbenchSelectableText(
                 session.message,
                 fontSize: WorkbenchControlMetrics.redesignFontSizeBody,
@@ -129,7 +132,7 @@ struct WorkbenchConfirmationDialog: View {
                 alignment: .leading
             )
             .fixedSize(horizontal: false, vertical: true)
-
+        } footer: {
             HStack(spacing: WorkbenchControlMetrics.redesignSpacing4) {
                 Spacer(minLength: 0)
 
@@ -139,12 +142,6 @@ struct WorkbenchConfirmationDialog: View {
             }
             .padding(.top, WorkbenchControlMetrics.redesignSpacing1)
         }
-        .padding(.top, WorkbenchControlMetrics.redesignDialogTopPadding)
-        .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
-        .padding(.bottom, WorkbenchControlMetrics.redesignDialogInset)
-        .workbenchDialogWidth(WorkbenchControlMetrics.redesignDialogWidthSmall)
-        .background(WorkbenchRedesignColors.bgDialog)
-        .workbenchDialogCloseButton(onClose: onClose)
         .onReceive(NotificationCenter.default.publisher(for: .cueSeekerAppLanguageChanged)) { _ in
             languageRevision &+= 1
         }

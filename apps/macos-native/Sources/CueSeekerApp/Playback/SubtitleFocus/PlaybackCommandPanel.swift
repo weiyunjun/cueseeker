@@ -14,7 +14,7 @@ struct PlaybackCommandPanel: View {
     @ObservedObject var searchStore: SearchStore
     @ObservedObject var libraryStore: LibraryStore
     @ObservedObject var excerptStore: ExcerptStore
-    @State private var transitionTracker = PlaybackPageTransitionTracker<PlaybackCommandPanelPage>()
+    @State private var transitionTracker = SurfacePresentationTransitionTracker<PlaybackCommandPanelPage>()
     @State private var asyncPreparedPageRevision: UInt64 = 0
 
     private func activePage(
@@ -551,9 +551,6 @@ private struct PlaybackCommandPanelSecondaryHeader<Trailing: View>: View {
     let onBack: () -> Bool
     let trailing: Trailing
 
-    @State private var isBackHovered = false
-    @State private var isBackPressed = false
-
     init(
         title: String,
         onBack: @escaping () -> Bool,
@@ -566,47 +563,15 @@ private struct PlaybackCommandPanelSecondaryHeader<Trailing: View>: View {
 
     var body: some View {
         HStack(spacing: WorkbenchControlMetrics.redesignSpacing3) {
-            Button {
-                _ = onBack()
-            } label: {
-                AppIconImage(
-                    .arrowLeft,
-                    size: WorkbenchControlMetrics.redesignControlIconSize
-                )
-                    .foregroundStyle(WorkbenchRedesignColors.textSecondary)
-                    .frame(
-                        width: WorkbenchControlMetrics
-                            .redesignIconButtonSize,
-                        height: WorkbenchControlMetrics
-                            .redesignIconButtonSize
-                    )
-                    .background(
-                        RoundedRectangle(
-                            cornerRadius: WorkbenchControlMetrics
-                                .redesignCornerRadius,
-                            style: .continuous
-                        )
-                        .fill(
-                            isBackPressed
-                                ? WorkbenchRedesignColors.bgPressed
-                                : (isBackHovered
-                                    ? WorkbenchRedesignColors.bgHover
-                                    : Color.clear)
-                        )
-                    )
-                    .workbenchControlAccessibility(
-                        nodeID: AccessibilityNodeID.commandPanelBack,
-                        group: 0,
-                        cornerRadius: WorkbenchControlMetrics.redesignCornerRadius,
-                        onActivate: {
-                            onBack()
-                        }
-                    )
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(PressableButtonStyle(isPressed: $isBackPressed, isHovered: $isBackHovered))
-            .focusable(false)
-            .onPointerHover { isBackHovered = $0 }
+            WorkbenchIconButton(
+                icon: .arrowLeft,
+                group: 0,
+                accessibilityNodeID: AccessibilityNodeID.commandPanelBack,
+                onAccessibilityActivateResult: onBack,
+                action: {
+                    _ = onBack()
+                }
+            )
             .workbenchTooltip(
                 scenarioID: "command_panel.header.back",
                 label: L("tooltip.command_panel.back"),

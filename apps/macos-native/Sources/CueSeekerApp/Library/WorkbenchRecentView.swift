@@ -51,10 +51,8 @@ struct WorkbenchRecentView: View {
                 .padding(.top, WorkbenchLibraryMetrics.pageTopPadding)
                 .padding(.bottom, WorkbenchLibraryMetrics.pageBottomPadding)
                 .environment(
-                    \.mediaCardGridContainerWidth,
-                    WorkbenchControlMetrics.workbenchMediaCardGridWidth(
-                        viewportWidth: geometry.size.width
-                    )
+                    \.workbenchMediaGridViewportWidth,
+                    geometry.size.width
                 )
                 .frame(
                     width: geometry.size.width,
@@ -105,7 +103,6 @@ struct WorkbenchRecentView: View {
                     }
                 }
             )
-            .workbenchMediaCardGridInlinePadding()
         } else if case .failed(let message) = status {
             WorkbenchEmptyHint(icon: .videoQuestion, message: message)
                 .frame(minHeight: emptyMinHeight)
@@ -149,7 +146,6 @@ struct WorkbenchRecentView: View {
             ) { summary in
                 appState.openExcerptListPlayback(summary)
             }
-            .workbenchMediaCardGridInlinePadding()
         } else if appState.showsNoFolderRecentExcerptsOnboarding {
             WorkbenchEmptyHint(
                 icon: .folderHint,

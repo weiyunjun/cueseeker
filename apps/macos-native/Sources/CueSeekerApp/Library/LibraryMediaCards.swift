@@ -13,11 +13,14 @@ struct RecentWatchingGrid: View {
     let onOpen: (RecentLibraryWatchingPresentation) -> Void
 
     var body: some View {
-        if let pageContextMenuOpen {
-            sectionedGrid(openContextMenu: pageContextMenuOpen)
-        } else {
-            LibraryCardContextMenuHost { sectionedGrid(openContextMenu: $0) }
+        Group {
+            if let pageContextMenuOpen {
+                sectionedGrid(openContextMenu: pageContextMenuOpen)
+            } else {
+                LibraryCardContextMenuHost { sectionedGrid(openContextMenu: $0) }
+            }
         }
+        .workbenchMediaCardGridHost()
     }
 
     private func sectionedGrid(
@@ -348,11 +351,14 @@ struct CompleteLibraryFolderGrid: View {
     let onOpen: (CompleteLibraryFolderSummaryPresentation) -> Void
 
     var body: some View {
-        if let pageContextMenuOpen {
-            grid(openContextMenu: pageContextMenuOpen)
-        } else {
-            LibraryCardContextMenuHost { grid(openContextMenu: $0) }
+        Group {
+            if let pageContextMenuOpen {
+                grid(openContextMenu: pageContextMenuOpen)
+            } else {
+                LibraryCardContextMenuHost { grid(openContextMenu: $0) }
+            }
         }
+        .workbenchMediaCardGridHost()
     }
 
     private func grid(
@@ -535,27 +541,30 @@ struct CompleteLibraryEpisodeGrid: View {
     let onOpen: (CompleteLibraryVideoPresentation) -> Void
 
     var body: some View {
-        if videos.isEmpty {
-            WorkbenchEmptyHint(
-                icon: .video,
-                message: L("library.episodes_empty")
-            )
-            .frame(minHeight: emptyMinHeight)
-        } else {
-            LibraryVideoCardGrid(
-                items: videos,
-                highlight: highlight,
-                itemFrameCoordinateSpace: itemFrameCoordinateSpace,
-                onItemFramesChange: onItemFramesChange,
-                itemTitle: { _ in folderTitle },
-                content: {
-                    LibraryVideoCardContent(
-                        folderTitle: folderTitle,
-                        video: $0
-                    )
-                },
-                onOpen: onOpen
-            )
+        Group {
+            if videos.isEmpty {
+                WorkbenchEmptyHint(
+                    icon: .video,
+                    message: L("library.episodes_empty")
+                )
+                .frame(minHeight: emptyMinHeight)
+            } else {
+                LibraryVideoCardGrid(
+                    items: videos,
+                    highlight: highlight,
+                    itemFrameCoordinateSpace: itemFrameCoordinateSpace,
+                    onItemFramesChange: onItemFramesChange,
+                    itemTitle: { _ in folderTitle },
+                    content: {
+                        LibraryVideoCardContent(
+                            folderTitle: folderTitle,
+                            video: $0
+                        )
+                    },
+                    onOpen: onOpen
+                )
+            }
         }
+        .workbenchMediaCardGridHost()
     }
 }

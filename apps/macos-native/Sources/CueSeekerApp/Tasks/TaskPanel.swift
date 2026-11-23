@@ -24,132 +24,106 @@ struct TaskPanel: View {
 
     var body: some View {
         let _ = localization.language
-        VStack(spacing: WorkbenchControlMetrics.redesignSpacing4) {
-            headerRow
-
-            // The list reaches the dialog's sides and bottom: the scrollbar
-            // runs in the inset, and the last card ends one inset above the
-            // bottom edge.
-            GeometryReader { geometry in
-                ScrollViewReader { scrollProxy in
-                    WorkbenchScrollView(lazyTextItems: tabLazyTextItems) {
-                        tabContent(
-                            viewportHeight: geometry.size.height,
-                            scrollProxy: scrollProxy
-                        )
-                        .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
-                        .padding(.bottom, WorkbenchControlMetrics.redesignDialogInset)
-                    }
-                    .id(tasks.selectedTab)
-                }
-                .workbenchPopover(
-                    item: $activeMenu,
-                    owner: .dialog,
-                    menuGate: appState.interfaceLayers.menuGate,
-                    configuration: { menu in
-                        WorkbenchPopoverConfiguration(
-                            anchor: menu.anchor,
-                            kind: .cardMenu,
-                            gap: WorkbenchControlMetrics.redesignSpacing1,
-                            edgeInset: WorkbenchControlMetrics.redesignSpacing2,
-                            boundary: .viewport,
-                            selectablePositions: menu.items.indices.filter { menu.items[$0].isEnabled },
-                            allPositions: Array(menu.items.indices),
-                            telemetry: (
-                                menuID: menu.isButtonAnchored ? "task_card_button_menu" : "task_card_context_menu",
-                                trigger: menu.isButtonAnchored ? "button_anchor" : "right_click"
-                            ),
-                            onActivate: { position in
-                                guard menu.items.indices.contains(position), menu.items[position].isEnabled else {
-                                    return
-                                }
-                                menu.items[position].action()
-                            }
-                        )
-                    },
-                    content: { menu, layout, highlight, dismiss in
-                        WorkbenchCardMenuPopover(
-                            items: menu.items,
-                            highlight: highlight,
-                            maximumHeight: layout.maximumHeight,
-                            onDismiss: dismiss
-                        )
-                    }
-                )
-            }
-        }
-        .padding(.top, WorkbenchControlMetrics.redesignDialogTopPadding)
-        .workbenchDialogWidth(WorkbenchControlMetrics.redesignDialogWidthXLarge)
-        .frame(height: WorkbenchControlMetrics.redesignTaskPanelHeight)
-        .background(WorkbenchRedesignColors.bgDialog)
-        .workbenchDialogCloseButton(
+        WorkbenchDialogContainer(
+            title: L("task.title"),
+            width: WorkbenchControlMetrics.redesignDialogWidthXLarge,
+            spacing: WorkbenchControlMetrics.redesignSpacing4,
+            layoutMode: .fixedHeight(
+                WorkbenchControlMetrics.redesignTaskPanelHeight,
+                wrapsInDefaultScrollView: false
+            ),
             closesOnEscape: confirmation.session == nil && tasks.detailTaskID == nil,
             onClose: {
                 activeMenu = nil
                 tasks.closePanel()
+            },
+            content: {
+                // The list reaches the dialog's sides and bottom: the scrollbar
+                // runs in the inset, and the last card ends one inset above the
+                // bottom edge.
+                GeometryReader { geometry in
+                    ScrollViewReader { scrollProxy in
+                        WorkbenchScrollView(lazyTextItems: tabLazyTextItems) {
+                            tabContent(
+                                viewportHeight: geometry.size.height,
+                                scrollProxy: scrollProxy
+                            )
+                            .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
+                            .padding(.bottom, WorkbenchControlMetrics.redesignDialogInset)
+                        }
+                        .id(tasks.selectedTab)
+                    }
+                    .workbenchPopover(
+                        item: $activeMenu,
+                        owner: .dialog,
+                        menuGate: appState.interfaceLayers.menuGate,
+                        configuration: { menu in
+                            WorkbenchPopoverConfiguration(
+                                anchor: menu.anchor,
+                                kind: .cardMenu,
+                                gap: WorkbenchControlMetrics.redesignSpacing1,
+                                edgeInset: WorkbenchControlMetrics.redesignSpacing2,
+                                boundary: .viewport,
+                                selectablePositions: menu.items.indices.filter { menu.items[$0].isEnabled },
+                                allPositions: Array(menu.items.indices),
+                                telemetry: (
+                                    menuID: menu.isButtonAnchored ? "task_card_button_menu" : "task_card_context_menu",
+                                    trigger: menu.isButtonAnchored ? "button_anchor" : "right_click"
+                                ),
+                                onActivate: { position in
+                                    guard menu.items.indices.contains(position), menu.items[position].isEnabled else {
+                                        return
+                                    }
+                                    menu.items[position].action()
+                                }
+                            )
+                        },
+                        content: { menu, layout, highlight, dismiss in
+                            WorkbenchCardMenuPopover(
+                                items: menu.items,
+                                highlight: highlight,
+                                maximumHeight: layout.maximumHeight,
+                                onDismiss: dismiss
+                            )
+                        }
+                    )
+                }
+            },
+            headerCenter: {
+                WorkbenchTabs(
+                    items: TaskQueueTab.allCases.map {
+                        .init(
+                            value: $0,
+                            label: $0.label,
+                            accessibilityIdentifier: "task-tab-\($0.rawValue)",
+                            accessibilityNodeID: "task.panel.tab.\($0.rawValue)"
+                        )
+                    },
+                    selection: tasks.selectedTab
+                ) { tab in
+                    let startedAt = ProcessInfo.processInfo.systemUptime
+                    activeMenu = nil
+                    tasks.selectedTab = tab
+                    let itemCount: Int
+                    switch tab {
+                    case .current:
+                        itemCount = tasks.current.count
+                    case .completed:
+                        itemCount = tasks.completed.count
+                    case .incomplete:
+                        itemCount = tasks.incomplete.count
+                    }
+                    DebugInteractionLatencyProbe.recordDialogInternalTransition(
+                        dialogID: "task_panel",
+                        action: "switch_tab_\(tab.rawValue)",
+                        startedAt: startedAt,
+                        itemCount: itemCount
+                    )
+                }
+                .environment(\.workbenchAccessibilitySection, 0)
+                .environment(\.workbenchAccessibilityGroup, 0)
             }
         )
-    }
-
-    private var headerRow: some View {
-        let titleText = L("task.title")
-
-        return WorkbenchAdaptiveHeaderBar(
-            leadingInset: WorkbenchControlMetrics.redesignDialogInset,
-            trailingInset: WorkbenchControlMetrics.redesignDialogInset,
-            minimumGap: WorkbenchControlMetrics.redesignSpacing3
-        ) {
-            WorkbenchSelectableText(
-                titleText,
-                fullCopyText: titleText,
-                fontSize: WorkbenchControlMetrics.redesignDialogTitleFontSize,
-                weight: WorkbenchControlMetrics.redesignFontWeightDialogTitle,
-                color: WorkbenchRedesignColors.textPrimary,
-                lineLimit: 1,
-                truncationMode: .tail,
-                alignment: .leading,
-                truncationTooltipScenarioID: "truncated.dialog.title"
-            )
-        } center: {
-            WorkbenchTabs(
-                items: TaskQueueTab.allCases.map {
-                    .init(
-                        value: $0,
-                        label: $0.label,
-                        accessibilityIdentifier: "task-tab-\($0.rawValue)",
-                        accessibilityNodeID: "task.panel.tab.\($0.rawValue)"
-                    )
-                },
-                selection: tasks.selectedTab
-            ) { tab in
-                let startedAt = ProcessInfo.processInfo.systemUptime
-                activeMenu = nil
-                tasks.selectedTab = tab
-                let itemCount: Int
-                switch tab {
-                case .current:
-                    itemCount = tasks.current.count
-                case .completed:
-                    itemCount = tasks.completed.count
-                case .incomplete:
-                    itemCount = tasks.incomplete.count
-                }
-                DebugInteractionLatencyProbe.recordDialogInternalTransition(
-                    dialogID: "task_panel",
-                    action: "switch_tab_\(tab.rawValue)",
-                    startedAt: startedAt,
-                    itemCount: itemCount
-                )
-            }
-            .environment(\.workbenchAccessibilitySection, 0)
-            .environment(\.workbenchAccessibilityGroup, 0)
-        } trailing: {
-            Color.clear
-                .frame(width: WorkbenchControlMetrics.redesignDialogCloseGlyphInk, height: 1)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
-        .fixedSize(horizontal: false, vertical: true)
     }
 
     private var currentTabSlotIDs: [String] {
@@ -453,19 +427,17 @@ private struct TaskCurrentCard: View {
     let onOpenButtonMenu: (MenuAnchorHandle) -> Void
     let onOpenContextMenu: (CGPoint) -> Void
 
-    @State private var isActionFocused = false
-    @State private var moreMenuAnchor = MenuAnchorHandle()
-    @State private var isPressingMoreButton = false
-
     var body: some View {
         let _ = localization.language
-        TaskCardContainer(
+        WorkbenchBaselineRowCard(
+            icon: entry.record.icon,
             isCardMenuOpen: isCardMenuOpen,
+            isButtonMenuOpen: isButtonMenuOpen,
             isRightClickEnabled: isRightClickEnabled,
+            moreAccessibilityNodeID: AccessibilityNodeID.taskCardAction(cardID),
+            onOpenButtonMenu: onOpenButtonMenu,
             onOpenContextMenu: onOpenContextMenu
-        ) { isHovered in
-            WorkbenchCardIcon(icon: entry.record.icon)
-
+        ) {
             VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing1) {
                 TaskCardTitleView(title: entry.record.displayTitle)
 
@@ -475,41 +447,7 @@ private struct TaskCurrentCard: View {
                     TaskCurrentQueuedContent(entry: entry)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            Spacer(minLength: 0)
-
-            WorkbenchIconButton(
-                icon: .dotsThree,
-                isOpen: isButtonMenuOpen,
-                hoverBackground: (isCardMenuOpen && !isButtonMenuOpen)
-                    ? Color.clear
-                    : WorkbenchRedesignColors.rowSelected,
-                pressedBackground: WorkbenchRedesignColors.rowActionBgPressed,
-                accessibilityNodeID: AccessibilityNodeID.taskCardAction(cardID),
-                onAccessibilityFocusChange: { isActionFocused = $0 },
-                onPressChange: { if $0 { isPressingMoreButton = true } },
-                action: {
-                    onOpenButtonMenu(moreMenuAnchor)
-                }
-            )
-            .background(MenuAnchorProbe(handle: moreMenuAnchor))
-            .frame(
-                width: WorkbenchControlMetrics.redesignIconButtonSize,
-                height: WorkbenchControlMetrics.redesignIconButtonSize
-            )
-            .opacity(isHovered || isCardMenuOpen || isActionFocused ? 1 : 0)
-            .allowsHitTesting(isHovered || isCardMenuOpen || isActionFocused || isPressingMoreButton)
-            .padding(.top, WorkbenchControlMetrics.redesignCardTrailingIconButtonTopOffset)
         }
-        .background {
-            if isPressingMoreButton {
-                Color.clear.onReceive(NotificationCenter.default.publisher(for: .cueSeekerMousePressEnded)) { _ in
-                    isPressingMoreButton = false
-                }
-            }
-        }
-        .onDisappear { isPressingMoreButton = false }
     }
 }
 
@@ -640,152 +578,59 @@ private struct TaskHistoryCard: View {
     let onOpenButtonMenu: (MenuAnchorHandle) -> Void
     let onOpenContextMenu: (CGPoint) -> Void
 
-    @State private var isActionFocused = false
-    @State private var moreMenuAnchor = MenuAnchorHandle()
-    @State private var isPressingMoreButton = false
-
     var body: some View {
         let _ = localization.language
-        TaskCardContainer(
+        WorkbenchBaselineRowCard(
+            icon: record.icon,
             isCardMenuOpen: isCardMenuOpen,
+            isButtonMenuOpen: isButtonMenuOpen,
             isRightClickEnabled: isRightClickEnabled,
+            moreAccessibilityNodeID: AccessibilityNodeID.taskCardAction(cardID),
+            onOpenButtonMenu: onOpenButtonMenu,
             onOpenContextMenu: onOpenContextMenu
-        ) { isHovered in
-            WorkbenchCardIcon(icon: record.icon)
-
+        ) {
             VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing1) {
                 TaskCardTitleView(title: record.displayTitle)
- 
-                 WorkbenchSelectableText(
-                     record.historySubtitleText,
-                     fontSize: WorkbenchControlMetrics.redesignFontSizeCaption,
-                     weight: .regular,
-                     color: WorkbenchRedesignColors.textMuted,
-                     lineLimit: 1,
-                     truncationMode: .middle,
-                     lazyLineIndex: 1
-                 )
- 
-                 if record.state == .incomplete, let errorMessage = record.displayErrorMessage {
-                     WorkbenchSelectableText(
-                         errorMessage,
-                         fontSize: WorkbenchControlMetrics.redesignFontSizeCaption,
-                         weight: .regular,
-                         color: WorkbenchRedesignColors.dangerText,
-                         lineLimit: 1,
-                         truncationMode: .tail,
-                         lazyLineIndex: 2
-                     )
-                     .frame(height: WorkbenchControlMetrics.redesignTaskCardLine3Height, alignment: .leading)
-                 }
-             }
-             .frame(maxWidth: .infinity, alignment: .leading)
 
-            Spacer(minLength: 0)
-
-            WorkbenchIconButton(
-                icon: .dotsThree,
-                isOpen: isButtonMenuOpen,
-                hoverBackground: (isCardMenuOpen && !isButtonMenuOpen)
-                    ? Color.clear
-                    : WorkbenchRedesignColors.rowSelected,
-                pressedBackground: WorkbenchRedesignColors.rowActionBgPressed,
-                accessibilityNodeID: AccessibilityNodeID.taskCardAction(cardID),
-                onAccessibilityFocusChange: { isActionFocused = $0 },
-                onPressChange: { if $0 { isPressingMoreButton = true } },
-                action: {
-                    onOpenButtonMenu(moreMenuAnchor)
-                }
-            )
-            .background(MenuAnchorProbe(handle: moreMenuAnchor))
-            .frame(
-                width: WorkbenchControlMetrics.redesignIconButtonSize,
-                height: WorkbenchControlMetrics.redesignIconButtonSize
-            )
-            .opacity(isHovered || isCardMenuOpen || isActionFocused ? 1 : 0)
-            .allowsHitTesting(isHovered || isCardMenuOpen || isActionFocused || isPressingMoreButton)
-            .padding(.top, WorkbenchControlMetrics.redesignCardTrailingIconButtonTopOffset)
-         }
-         .background {
-             if isPressingMoreButton {
-                 Color.clear.onReceive(NotificationCenter.default.publisher(for: .cueSeekerMousePressEnded)) { _ in
-                     isPressingMoreButton = false
-                 }
-             }
-         }
-         .onDisappear { isPressingMoreButton = false }
-     }
- }
- 
- private struct TaskCardTitleView: View {
-     let title: String
- 
-     var body: some View {
-         WorkbenchSelectableText(
-             title,
-             fontSize: WorkbenchControlMetrics.redesignFontSizeBody,
-             weight: WorkbenchControlMetrics.redesignFontWeightControl,
-             color: WorkbenchRedesignColors.textPrimary,
-             lineLimit: 1,
-             truncationMode: .middle
-         )
-     }
- }
-
-private struct TaskCardContainer<Content: View>: View {
-    let isCardMenuOpen: Bool
-    let isRightClickEnabled: Bool
-    let onOpenContextMenu: (CGPoint) -> Void
-    @ViewBuilder let content: (Bool) -> Content
-
-    @Environment(\.interfaceLayers) private var interfaceLayers
-    @Environment(\.interfaceLayerContext) private var layerContext
-    @State private var isHovered = false
-
-    var body: some View {
-        HStack(alignment: .top, spacing: WorkbenchControlMetrics.redesignSpacing4) {
-            content(isHovered)
-        }
-        .padding(WorkbenchControlMetrics.redesignSpacing4)
-        .frame(
-            maxWidth: .infinity,
-            minHeight: WorkbenchControlMetrics.redesignCardBaselineHeight,
-            alignment: .topLeading
-        )
-        .background {
-            ZStack {
-                RoundedRectangle(
-                    cornerRadius: WorkbenchControlMetrics.redesignCornerRadius,
-                    style: .continuous
+                WorkbenchSelectableText(
+                    record.historySubtitleText,
+                    fontSize: WorkbenchControlMetrics.redesignFontSizeCaption,
+                    weight: .regular,
+                    color: WorkbenchRedesignColors.textMuted,
+                    lineLimit: 1,
+                    truncationMode: .middle,
+                    lazyLineIndex: 1
                 )
-                .fill((isHovered || isCardMenuOpen) ? WorkbenchRedesignColors.rowHover : WorkbenchRedesignColors.tableBg)
 
-                WorkbenchCardRightClickMonitor(
-                    isEnabled: isRightClickEnabled,
-                    interfaceLayers: interfaceLayers,
-                    layer: layerContext.layer,
-                    sublayer: layerContext.sublayer
-                ) { windowPoint in
-                    onOpenContextMenu(windowPoint)
+                if record.state == .incomplete, let errorMessage = record.displayErrorMessage {
+                    WorkbenchSelectableText(
+                        errorMessage,
+                        fontSize: WorkbenchControlMetrics.redesignFontSizeCaption,
+                        weight: .regular,
+                        color: WorkbenchRedesignColors.dangerText,
+                        lineLimit: 1,
+                        truncationMode: .tail,
+                        lazyLineIndex: 2
+                    )
+                    .frame(height: WorkbenchControlMetrics.redesignTaskCardLine3Height, alignment: .leading)
                 }
             }
         }
-        .overlay(
-            RoundedRectangle(
-                cornerRadius: WorkbenchControlMetrics.redesignCornerRadius,
-                style: .continuous
-            )
-            .strokeBorder(
-                WorkbenchRedesignColors.borderControl,
-                lineWidth: WorkbenchControlMetrics.redesignControlBorderWidth
-            )
+    }
+}
+
+private struct TaskCardTitleView: View {
+    let title: String
+
+    var body: some View {
+        WorkbenchSelectableText(
+            title,
+            fontSize: WorkbenchControlMetrics.redesignFontSizeBody,
+            weight: WorkbenchControlMetrics.redesignFontWeightControl,
+            color: WorkbenchRedesignColors.textPrimary,
+            lineLimit: 1,
+            truncationMode: .middle
         )
-        .contentShape(RoundedRectangle(
-            cornerRadius: WorkbenchControlMetrics.redesignCornerRadius,
-            style: .continuous
-        ))
-        .workbenchAccessibilityRevealContainer()
-        .onPointerHover { isHovered = $0 }
     }
 }
 

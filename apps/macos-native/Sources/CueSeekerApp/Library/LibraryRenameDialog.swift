@@ -138,9 +138,14 @@ struct LibraryRenameDialog: View {
 
     var body: some View {
         let _ = languageRevision
-        VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing4) {
-            WorkbenchDialogHeader(title: session.title)
-
+        // One column across the content width, so the field's right edge is
+        // the last button's right edge.
+        WorkbenchDialogContainer(
+            title: session.title,
+            width: WorkbenchControlMetrics.redesignDialogWidthMedium,
+            spacing: WorkbenchControlMetrics.redesignSpacing4,
+            onClose: onClose
+        ) {
             VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing3) {
                 HStack(alignment: .firstTextBaseline, spacing: WorkbenchControlMetrics.redesignSpacing3) {
                     WorkbenchFormLabel(text: L("rename.current_name"))
@@ -171,17 +176,9 @@ struct LibraryRenameDialog: View {
                 )
                 .accessibilityIdentifier("rename-new-name")
             }
-
+        } footer: {
             actions
         }
-        .padding(.top, WorkbenchControlMetrics.redesignDialogTopPadding)
-        .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
-        .padding(.bottom, WorkbenchControlMetrics.redesignDialogInset)
-        // One column across the content width, so the field's right edge is
-        // the last button's right edge.
-        .workbenchDialogWidth(WorkbenchControlMetrics.redesignDialogWidthMedium)
-        .background(WorkbenchRedesignColors.bgDialog)
-        .workbenchDialogCloseButton(onClose: onClose)
         .onChange(of: session.newName) { _ in
             if session.hasAttemptedValidation {
                 session.validate()

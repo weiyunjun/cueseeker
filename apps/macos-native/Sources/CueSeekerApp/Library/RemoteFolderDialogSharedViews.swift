@@ -357,7 +357,6 @@ struct RemoteFolderDialogContainer<
     var onSelectBreadcrumb: ((RemoteFolderBreadcrumbNode) -> Void)? = nil
     @ViewBuilder let connectionFields: () -> ConnectionFields
 
-    @Environment(\.workbenchDialogAvailableSize) private var availableSize
     @State private var languageRevision = 0
 
     var body: some View {
@@ -370,8 +369,6 @@ struct RemoteFolderDialogContainer<
                 browserStepView
             }
         }
-        .background(WorkbenchRedesignColors.bgDialog)
-        .workbenchDialogCloseButton(onClose: onClose)
         .onReceive(NotificationCenter.default.publisher(for: .cueSeekerAppLanguageChanged)) { _ in
             languageRevision &+= 1
             session.refreshLocalizedValidationMessage()
@@ -379,19 +376,18 @@ struct RemoteFolderDialogContainer<
     }
 
     private var connectionStepView: some View {
-        VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing4) {
-            WorkbenchDialogHeader(title: L(style.titleKey))
-
+        WorkbenchDialogContainer(
+            title: L(style.titleKey),
+            width: WorkbenchControlMetrics.redesignDialogWidthMedium,
+            spacing: WorkbenchControlMetrics.redesignSpacing4,
+            onClose: onClose
+        ) {
             VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing3) {
                 connectionFields()
             }
-
+        } footer: {
             connectionActions
         }
-        .padding(.top, WorkbenchControlMetrics.redesignDialogTopPadding)
-        .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
-        .padding(.bottom, WorkbenchControlMetrics.redesignDialogInset)
-        .workbenchDialogWidth(WorkbenchControlMetrics.redesignDialogWidthMedium)
     }
 
     private var connectionActions: some View {
@@ -417,28 +413,30 @@ struct RemoteFolderDialogContainer<
     }
 
     private var browserStepView: some View {
-        VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing4) {
-            WorkbenchDialogHeader(title: L(style.titleKey))
-                .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
-
-            if !session.breadcrumbNodes.isEmpty {
-                RemoteFolderBreadcrumbBar(
-                    nodes: session.breadcrumbNodes,
-                    onSelectNode: onSelectBreadcrumb
-                )
-                .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
+        WorkbenchDialogContainer(
+            title: L(style.titleKey),
+            width: WorkbenchControlMetrics.redesignDialogWidthXLarge,
+            spacing: WorkbenchControlMetrics.redesignSpacing4,
+            layoutMode: .fixedHeight(
+                WorkbenchControlMetrics.redesignTaskPanelHeight,
+                wrapsInDefaultScrollView: false
+            ),
+            onClose: onClose,
+            content: {
+                browserContent
+            },
+            footer: {
+                browserActions
+            },
+            subheader: {
+                if !session.breadcrumbNodes.isEmpty {
+                    RemoteFolderBreadcrumbBar(
+                        nodes: session.breadcrumbNodes,
+                        onSelectNode: onSelectBreadcrumb
+                    )
+                }
             }
-
-            browserContent
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-            browserActions
-                .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
-        }
-        .padding(.top, WorkbenchControlMetrics.redesignDialogTopPadding)
-        .padding(.bottom, WorkbenchControlMetrics.redesignDialogInset)
-        .workbenchDialogWidth(WorkbenchControlMetrics.redesignDialogWidthXLarge)
-        .frame(height: min(WorkbenchControlMetrics.redesignTaskPanelHeight, availableSize.height))
+        )
     }
 
     @ViewBuilder

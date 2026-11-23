@@ -81,7 +81,6 @@ struct WorkbenchDetailDialogContainer<Content: View>: View {
     let onClose: () -> Void
     let content: Content
 
-    @Environment(\.workbenchDialogAvailableSize) private var availableSize
     @State private var languageRevision = 0
 
     init(
@@ -100,26 +99,19 @@ struct WorkbenchDetailDialogContainer<Content: View>: View {
 
     var body: some View {
         let _ = languageRevision
-        WorkbenchDialogColumn(
+        WorkbenchDialogContainer(
+            title: dialogTitle,
+            width: WorkbenchControlMetrics.redesignDialogWidthXLarge,
             spacing: WorkbenchControlMetrics.redesignSpacing4,
-            maxHeight: availableSize.height - WorkbenchControlMetrics.redesignDialogTopPadding
+            layoutMode: .scrollFitContent(),
+            closesOnEscape: true,
+            onClose: onClose
         ) {
-            WorkbenchDialogHeader(title: dialogTitle)
-                .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
-
-            WorkbenchScrollView {
-                VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing4) {
-                    WorkbenchDetailHeaderRow(icon: icon, title: headerTitle)
-                    content
-                }
-                .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
-                .padding(.bottom, WorkbenchControlMetrics.redesignDialogInset)
+            VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing4) {
+                WorkbenchDetailHeaderRow(icon: icon, title: headerTitle)
+                content
             }
         }
-        .padding(.top, WorkbenchControlMetrics.redesignDialogTopPadding)
-        .workbenchDialogWidth(WorkbenchControlMetrics.redesignDialogWidthXLarge)
-        .background(WorkbenchRedesignColors.bgDialog)
-        .workbenchDialogCloseButton(closesOnEscape: true, onClose: onClose)
         .onReceive(NotificationCenter.default.publisher(for: .cueSeekerAppLanguageChanged)) { _ in
             languageRevision &+= 1
         }

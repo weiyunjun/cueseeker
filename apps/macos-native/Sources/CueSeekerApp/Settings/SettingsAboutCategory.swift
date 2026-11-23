@@ -153,7 +153,7 @@ struct SettingsAboutCategory: View {
             title: title,
             icon: icon,
             showsSpinner: showsSpinner,
-            isPrimary: isPrimary,
+            variant: isPrimary ? .primary : .neutral,
             accessibilityNodeID: AccessibilityNodeID.settingsAboutUpdateAction,
             action: action
         )

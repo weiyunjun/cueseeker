@@ -24,11 +24,14 @@ struct ExcerptListCardGrid: View {
     }
 
     var body: some View {
-        if let pageContextMenuOpen {
-            grid(openContextMenu: pageContextMenuOpen)
-        } else {
-            LibraryCardContextMenuHost { grid(openContextMenu: $0) }
+        Group {
+            if let pageContextMenuOpen {
+                grid(openContextMenu: pageContextMenuOpen)
+            } else {
+                LibraryCardContextMenuHost { grid(openContextMenu: $0) }
+            }
         }
+        .workbenchMediaCardGridHost()
     }
 
     private func grid(

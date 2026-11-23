@@ -28,7 +28,6 @@ struct LibraryCoverBadge: View {
 
 struct LibraryCoverMoreButton: View {
     @Environment(\.interfaceLayerContext) private var layerContext
-    @Environment(\.resolvedWorkbenchAccessibilityScope) private var accessibilityScope
     let isVisible: Bool
     let isOpen: Bool
     var accessibilityNodeID: String? = nil
@@ -37,55 +36,32 @@ struct LibraryCoverMoreButton: View {
     var onAccessibilityActivate: (() -> Void)? = nil
     let action: () -> Void
 
-    @State private var isPressingMoreButton = false
     @State private var isButtonHovered = false
-    @State private var isAccessibilityFocused = false
 
     var body: some View {
-        let isScoped = accessibilityScope != nil && accessibilityNodeID != nil
-        let showsButton = isVisible || isAccessibilityFocused
-        Group {
-            if isScoped || showsButton || isOpen || isPressingMoreButton {
-                WorkbenchIconButton(
-                    icon: .dotsThree,
-                    iconWeight: .fill,
-                    isOpen: isOpen,
-                    defaultBackground: WorkbenchRedesignColors.libraryCoverActionBg,
-                    hoverBackground: WorkbenchRedesignColors.libraryCoverActionBgHover,
-                    pressedBackground: WorkbenchRedesignColors.libraryCoverActionBgPressed,
-                    openBackground: WorkbenchRedesignColors.libraryCoverActionBgHover,
-                    iconColor: WorkbenchRedesignColors.libraryTimeBadgeText,
-                    openIconColor: WorkbenchRedesignColors.libraryTimeBadgeText,
-                    isFrozen: layerContext.isFrozen && !isOpen,
-                    accessibilityNodeID: accessibilityNodeID,
-                    onAccessibilityFocusChange: { isAccessibilityFocused = $0 },
-                    onHoverChange: { hovered in
-                        isButtonHovered = hovered
-                        onHoverChange(hovered && isVisible)
-                    },
-                    onPressChange: { if $0 { isPressingMoreButton = true } },
-                    onAccessibilityActivate: onAccessibilityActivate,
-                    action: action
-                )
-                .background(MenuAnchorProbe(handle: anchor))
-                .opacity((showsButton || isOpen) ? 1 : 0)
-                .allowsHitTesting(showsButton || isOpen || isPressingMoreButton)
-                .padding(.trailing, WorkbenchLibraryMetrics.timeBadgeInset)
-                .padding(.bottom, WorkbenchLibraryMetrics.timeBadgeInset)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-            }
-        }
+        WorkbenchIconButton(
+            icon: .dotsThree,
+            iconWeight: .fill,
+            isOpen: isOpen,
+            surface: .coverOverlay,
+            isFrozen: layerContext.isFrozen && !isOpen,
+            isRevealed: isVisible,
+            accessibilityNodeID: accessibilityNodeID,
+            onHoverChange: { hovered in
+                isButtonHovered = hovered
+                onHoverChange(hovered && isVisible)
+            },
+            onAccessibilityActivate: onAccessibilityActivate,
+            action: action
+        )
+        .background(MenuAnchorProbe(handle: anchor))
+        .padding(.trailing, WorkbenchLibraryMetrics.timeBadgeInset)
+        .padding(.bottom, WorkbenchLibraryMetrics.timeBadgeInset)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
         .onChange(of: isVisible) { visible in
             onHoverChange(isButtonHovered && visible)
         }
-        .background {
-            if isPressingMoreButton {
-                Color.clear.onReceive(NotificationCenter.default.publisher(for: .cueSeekerMousePressEnded)) { _ in
-                    isPressingMoreButton = false
-                }
-            }
-        }
-        .onDisappear { isButtonHovered = false; isPressingMoreButton = false; isAccessibilityFocused = false }
+        .onDisappear { isButtonHovered = false }
     }
 }
 

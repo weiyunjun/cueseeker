@@ -225,100 +225,75 @@ struct AnkiExportDialog: View {
     @State private var dragTranslationY: CGFloat = 0
     @State private var languageRevision = 0
 
-    /// The folder glyph's ink stops short of its button's box. The button
-    /// reaches past the content's edge by that much, so the ink lands on the
-    /// edge, where the dialog measures an icon button.
-    private static let folderButtonTrailingSlack: CGFloat = {
-        let iconSize = WorkbenchControlMetrics.redesignControlIconSize
-        let lineWidth = AppIconLineWidth.bySize[iconSize] ?? 0
-        // Phosphor's folder draws its right side at 224 of its 256-unit grid.
-        let inkTrailingEdge = iconSize * 224 / 256 + lineWidth / 2
-        return (WorkbenchControlMetrics.redesignIconButtonSize - iconSize) / 2
-            + iconSize - inkTrailingEdge
-    }()
-
     private static func cardListCoordinateSpaceName(for side: AnkiExportSide) -> String {
         "AnkiExportDialog.cardList.\(side.rawValue)"
     }
 
     var body: some View {
         let _ = languageRevision
-        WorkbenchDialogColumn(
+        WorkbenchDialogContainer(
+            title: L("anki_export.title"),
+            width: WorkbenchControlMetrics.redesignDialogWidthLarge,
             spacing: WorkbenchControlMetrics.redesignSpacing4,
-            maxHeight: availableSize.height
-                - WorkbenchControlMetrics.redesignDialogTopPadding
-                - WorkbenchControlMetrics.redesignDialogInset
-        ) {
-            WorkbenchDialogHeader(title: L("anki_export.title"))
-                .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
-
-            // The scroll view reaches the dialog's sides, so its scrollbar runs
-            // in the inset rather than over the form.
-            WorkbenchScrollView {
-                VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing4) {
-                    // Section 1: Front & Back Card Columns
-                    HStack(alignment: .top, spacing: WorkbenchControlMetrics.redesignSpacing5) {
-                        cardSideColumn(side: .front)
-                            .environment(\.workbenchAccessibilityGroup, 0)
-                        cardSideColumn(side: .back)
-                            .environment(\.workbenchAccessibilityGroup, 1)
-                    }
-
-                    // Section 2 & 3: File Name and Location (horizontal form rows)
-                    VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing3) {
-                        WorkbenchDialogFormTextField(
-                            label: L("anki_export.file_name"),
-                            placeholder: "",
-                            text: $session.fileName,
-                            validationMessage: session.validationMessage,
-                            reservesValidationLine: true,
-                            accessibilityNodeID: AccessibilityNodeID.ankiFileName
-                        )
-
-                        WorkbenchDialogFormTextField(
-                            label: L("anki_export.location"),
-                            placeholder: "",
-                            text: $session.locationPath,
-                            validationMessage: session.locationValidationMessage,
-                            reservesValidationLine: true,
-                            accessibilityNodeID: AccessibilityNodeID.ankiLocation
-                        ) {
-                            WorkbenchIconButton(
-                                icon: .folder,
-                                accessibilityNodeID: "anki.chooseFolder",
-                                action: {
-                                    activeMenu = nil
-                                    onChooseFolder()
-                                }
-                            )
-                            .workbenchTooltip(
-                                scenarioID: "anki_export.location.choose_folder",
-                                label: L("tooltip.anki_export.choose_folder")
-                            )
-                            .accessibilityLabel(L("anki_export.choose_folder"))
-                            .padding(.trailing, -Self.folderButtonTrailingSlack)
-                        }
-                        .accessibilityIdentifier("anki-export-location")
-                    }
-                    .environment(\.workbenchAccessibilityGroup, 2)
-                }
-                .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
+            layoutMode: .scrollFitContent(),
+            onClose: {
+                activeMenu = nil
+                onClose()
             }
+        ) {
+            VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing4) {
+                // Section 1: Front & Back Card Columns
+                HStack(alignment: .top, spacing: WorkbenchControlMetrics.redesignSpacing5) {
+                    cardSideColumn(side: .front)
+                        .environment(\.workbenchAccessibilityGroup, 0)
+                    cardSideColumn(side: .back)
+                        .environment(\.workbenchAccessibilityGroup, 1)
+                }
 
+                // Section 2 & 3: File Name and Location (horizontal form rows)
+                VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing3) {
+                    WorkbenchDialogFormTextField(
+                        label: L("anki_export.file_name"),
+                        placeholder: "",
+                        text: $session.fileName,
+                        validationMessage: session.validationMessage,
+                        reservesValidationLine: true,
+                        accessibilityNodeID: AccessibilityNodeID.ankiFileName
+                    )
+
+                    WorkbenchDialogFormTextField(
+                        label: L("anki_export.location"),
+                        placeholder: "",
+                        text: $session.locationPath,
+                        validationMessage: session.locationValidationMessage,
+                        reservesValidationLine: true,
+                        accessibilityNodeID: AccessibilityNodeID.ankiLocation
+                    ) {
+                        WorkbenchIconButton(
+                            icon: .folder,
+                            alignsTrailingInkToBounds: true,
+                            accessibilityNodeID: "anki.chooseFolder",
+                            action: {
+                                activeMenu = nil
+                                onChooseFolder()
+                            }
+                        )
+                        .workbenchTooltip(
+                            scenarioID: "anki_export.location.choose_folder",
+                            label: L("tooltip.anki_export.choose_folder")
+                        )
+                        .accessibilityLabel(L("anki_export.choose_folder"))
+                    }
+                    .accessibilityIdentifier("anki-export-location")
+                }
+                .environment(\.workbenchAccessibilityGroup, 2)
+            }
+        } footer: {
             actions
-                .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
         }
-        .padding(.top, WorkbenchControlMetrics.redesignDialogTopPadding)
-        .padding(.bottom, WorkbenchControlMetrics.redesignDialogInset)
         .onDisappear {
             activeMenu = nil
         }
-        .workbenchDialogWidth(WorkbenchControlMetrics.redesignDialogWidthLarge)
-        .background(WorkbenchRedesignColors.bgDialog)
-        .workbenchDialogCloseButton(onClose: {
-            activeMenu = nil
-            onClose()
-        })
         .workbenchPopover(
             item: $activeMenu,
             menuGate: menuGate,
@@ -668,8 +643,6 @@ private struct AnkiCardBadgeRow: View {
     let removeNodeID: String
     let onRemove: () -> Void
 
-    @State private var isRemoveHovered = false
-    @State private var isRemovePressed = false
     @State private var languageRevision = 0
 
     var body: some View {
@@ -691,38 +664,15 @@ private struct AnkiCardBadgeRow: View {
 
             Spacer(minLength: 0)
 
-            Button(action: onRemove) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: WorkbenchControlMetrics.redesignAnkiExportBadgeRemoveButtonRadius)
-                        .fill(
-                            isRemovePressed
-                                ? WorkbenchRedesignColors.bgPressed
-                                : (isRemoveHovered ? WorkbenchRedesignColors.bgHover : Color.clear)
-                        )
-                        .frame(
-                            width: WorkbenchControlMetrics.redesignAnkiExportBadgeRemoveButtonSize,
-                            height: WorkbenchControlMetrics.redesignAnkiExportBadgeRemoveButtonSize
-                        )
-
-                    AppIconImage(
-                        .x,
-                        size: WorkbenchControlMetrics.redesignAnkiExportBadgeRemoveIconSize
-                    )
-                    .foregroundStyle(WorkbenchRedesignColors.textMuted)
-                }
-                .workbenchAccessibilityNode(
-                    id: removeNodeID,
-                    cornerRadius: WorkbenchControlMetrics.redesignAnkiExportBadgeRemoveButtonRadius,
-                    onActivate: {
-                        onRemove()
-                        return true
-                    }
-                )
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(PressableButtonStyle(isPressed: $isRemovePressed, isHovered: $isRemoveHovered))
-            .focusable(false)
-            .onPointerHover { isRemoveHovered = $0 }
+            WorkbenchIconButton(
+                icon: .x,
+                iconColor: WorkbenchRedesignColors.textMuted,
+                iconSize: WorkbenchControlMetrics.redesignAnkiExportBadgeRemoveIconSize,
+                boxSize: WorkbenchControlMetrics.redesignAnkiExportBadgeRemoveButtonSize,
+                cornerRadius: WorkbenchControlMetrics.redesignAnkiExportBadgeRemoveButtonRadius,
+                accessibilityNodeID: removeNodeID,
+                action: onRemove
+            )
             .workbenchTooltip(
                 scenarioID: "anki_export.card.remove_item",
                 label: L("tooltip.anki_export.remove_item")

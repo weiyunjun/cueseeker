@@ -779,7 +779,7 @@ extension AppCoordinator {
         if indexing.selectedFolders.isEmpty {
             return false
         }
-        return !Self.isCommandPanelLibraryStatusResolved(library.testRecentWatchingStatus)
+        return !library.testRecentWatchingStatus.isResolved
             && library.testRecentWatchingItems.isEmpty
     }
 
@@ -801,29 +801,29 @@ extension AppCoordinator {
             return true
         case .recentVideos:
             if case .recentVideos(let heldItems) = playback.commandPanelHeldPage {
-                return Self.areCommandPanelCoversReady(
-                    firstScreenCommandPanelRecentVideoCoverKeys(from: heldItems)
+                return LibraryCoverImagePipeline.areCoversReady(
+                    for: firstScreenCommandPanelRecentVideoCoverKeys(from: heldItems)
                 )
             }
             guard !isPlaybackCommandPanelRecentVideosLoading else {
                 return false
             }
-            return Self.areCommandPanelCoversReady(
-                firstScreenCommandPanelRecentVideoCoverKeys(
+            return LibraryCoverImagePipeline.areCoversReady(
+                for: firstScreenCommandPanelRecentVideoCoverKeys(
                     from: playbackCommandPanelRecentVideos
                 )
             )
         case .recentExcerpts:
             if case .recentExcerpts(let heldSummaries) = playback.commandPanelHeldPage {
-                return Self.areCommandPanelCoversReady(
-                    firstScreenCommandPanelRecentExcerptCoverKeys(from: heldSummaries)
+                return LibraryCoverImagePipeline.areCoversReady(
+                    for: firstScreenCommandPanelRecentExcerptCoverKeys(from: heldSummaries)
                 )
             }
             guard !isPlaybackCommandPanelRecentExcerptsLoading else {
                 return false
             }
-            return Self.areCommandPanelCoversReady(
-                firstScreenCommandPanelRecentExcerptCoverKeys(
+            return LibraryCoverImagePipeline.areCoversReady(
+                for: firstScreenCommandPanelRecentExcerptCoverKeys(
                     from: playbackCommandPanelRecentExcerpts
                 )
             )
@@ -898,36 +898,7 @@ extension AppCoordinator {
                 from: playbackCommandPanelRecentExcerpts
             )
         }
-        let boundedKeys = LibraryCoverImagePipeline.boundedUniqueKeys(from: keys)
-        let hits = boundedKeys.filter {
-            LibraryCoverImagePipeline.shared.isReadyForPresentation(for: $0)
-        }.count
-        return LibraryCoverPrewarmStats(
-            totalCount: boundedKeys.count,
-            cacheHitCount: hits,
-            decodedCount: 0,
-            elapsedMilliseconds: 0
-        )
-    }
-
-    private static func isCommandPanelLibraryStatusResolved(
-        _ status: LibraryStatus
-    ) -> Bool {
-        switch status {
-        case .completed, .failed:
-            return true
-        case .idle, .loading:
-            return false
-        }
-    }
-
-    private static func areCommandPanelCoversReady(
-        _ keys: [LibraryCoverImageKey]
-    ) -> Bool {
-        let boundedKeys = LibraryCoverImagePipeline.boundedUniqueKeys(from: keys)
-        return boundedKeys.allSatisfy {
-            LibraryCoverImagePipeline.shared.isReadyForPresentation(for: $0)
-        }
+        return LibraryCoverImagePipeline.cachedPrewarmStats(for: keys)
     }
 
     private func firstScreenCommandPanelRecentVideoCoverKeys(

@@ -318,7 +318,6 @@ struct CueFacetFilterDialog: View {
     var isQueryEmpty: Bool = false
     let onClose: () -> Void
 
-    @Environment(\.workbenchDialogAvailableSize) private var availableSize
     @State private var languageRevision = 0
 
     var body: some View {
@@ -332,35 +331,22 @@ struct CueFacetFilterDialog: View {
         )
         let selectedFilterCount = sections.reduce(0) { $0 + $1.selectedCount }
 
-        VStack(spacing: WorkbenchControlMetrics.redesignSpacing4) {
-            WorkbenchDialogHeader(title: L("table.filter"))
-                .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
-
-            // The scroll view reaches the dialog's sides, so its scrollbar runs
-            // in the inset rather than over the options. It takes the height
-            // the header and footer leave, so the footer keeps the bottom and
-            // short content leaves room below itself.
-            WorkbenchScrollView {
-                VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing4) {
-                    ForEach(sections) { section in
-                        sectionView(section)
-                    }
+        WorkbenchDialogContainer(
+            title: L("table.filter"),
+            width: WorkbenchControlMetrics.redesignDialogWidthXLarge,
+            spacing: WorkbenchControlMetrics.redesignSpacing4,
+            layoutMode: .fixedHeight(WorkbenchControlMetrics.redesignFilterDialogHeight),
+            onClose: onClose
+        ) {
+            VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing4) {
+                ForEach(sections) { section in
+                    sectionView(section)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
             }
-
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } footer: {
             footer(selectedFilterCount: selectedFilterCount)
-                .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
         }
-        .padding(.top, WorkbenchControlMetrics.redesignDialogTopPadding)
-        .padding(.bottom, WorkbenchControlMetrics.redesignDialogInset)
-        .workbenchDialogWidth(WorkbenchControlMetrics.redesignDialogWidthXLarge)
-        // The dialog keeps one height whatever it lists, or what the window
-        // leaves when that is less.
-        .frame(height: min(WorkbenchControlMetrics.redesignFilterDialogHeight, availableSize.height))
-        .background(WorkbenchRedesignColors.bgDialog)
-        .workbenchDialogCloseButton(onClose: onClose)
         .onReceive(NotificationCenter.default.publisher(for: .cueSeekerAppLanguageChanged)) { _ in
             languageRevision &+= 1
         }
@@ -395,9 +381,12 @@ struct CueFacetFilterDialog: View {
                 verticalSpacing: WorkbenchControlMetrics.redesignSpacing2
             ) {
                 ForEach(section.options) { option in
-                    CueFacetFilterChip(
-                        option: option,
-                        nodeID: "filter.chip.\(String(describing: section.id)).\(option.id)"
+                    WorkbenchFilterChip(
+                        title: option.title,
+                        count: option.count,
+                        isSelected: option.isSelected,
+                        accessibilityNodeID: "filter.chip.\(String(describing: section.id)).\(option.id)",
+                        action: option.toggle
                     )
                 }
             }
@@ -474,142 +463,6 @@ struct CueFacetFilterDialog: View {
             )
             .disabled(showsCalculatingPrimaryAction)
         }
-    }
-}
-
-/// An option: its title and count, or a still placeholder in place of a count
-/// that is not known yet.
-private struct CueFacetFilterChip: View {
-    let option: CueFacetOption
-    let nodeID: String
-
-    @State private var isHovered = false
-    @State private var isPressed = false
-    @State private var isTitleTruncated = false
-    private let localizationRevision = AppLocalizationRevisionStore.shared.revision
-    @ObservedObject private var localizationObserver = AppLocalizationRevisionStore.shared
-
-    var body: some View {
-        let _ = (localizationRevision, localizationObserver.revision)
-        Button(action: option.toggle) {
-            label
-        }
-        .buttonStyle(PressableButtonStyle(isPressed: $isPressed, isHovered: $isHovered))
-        .focusable(false)
-        .onPointerHover { isHovered = $0 }
-        .workbenchTooltip(
-            scenarioID: "truncated.filter.chip_label",
-            isActive: isTitleTruncated,
-            label: option.title,
-            wrapsText: true
-        )
-        .accessibilityLabel(option.title)
-        .accessibilityValue(accessibilityValue)
-    }
-
-    private var label: some View {
-        HStack(spacing: WorkbenchControlMetrics.redesignSpacing2) {
-            // The name gives way to the chip's width; the count never does.
-            Text(option.title)
-                .font(.system(size: WorkbenchControlMetrics.redesignFontSizeBody))
-                .foregroundStyle(titleColor)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .onTextTruncationChange(
-                    text: option.title,
-                    font: .systemFont(ofSize: WorkbenchControlMetrics.redesignFontSizeBody, weight: .regular)
-                ) { truncated in
-                    if isTitleTruncated != truncated {
-                        isTitleTruncated = truncated
-                    }
-                }
-
-            countView
-        }
-        .padding(.horizontal, WorkbenchControlMetrics.redesignControlPaddingX)
-        .frame(maxWidth: WorkbenchControlMetrics.redesignFilterChipMaxWidth)
-        .frame(height: WorkbenchControlMetrics.redesignFilterChipHeight)
-        .background(shape.fill(backgroundColor))
-        .overlay(shape.strokeBorder(borderColor, lineWidth: 1))
-        .workbenchAccessibilityNode(
-            id: nodeID,
-            cornerRadius: WorkbenchControlMetrics.redesignCornerRadius,
-            onActivate: {
-                option.toggle()
-                return true
-            }
-        )
-        .contentShape(shape)
-    }
-
-    private var shape: RoundedRectangle {
-        RoundedRectangle(
-            cornerRadius: WorkbenchControlMetrics.redesignCornerRadius,
-            style: .continuous
-        )
-    }
-
-    @ViewBuilder
-    private var countView: some View {
-        if let count = option.count {
-            Text(String(count))
-                .font(.system(size: WorkbenchControlMetrics.redesignFontSizeCaption))
-                .foregroundStyle(countColor)
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-        } else {
-            Capsule()
-                .fill(WorkbenchRedesignColors.borderControl)
-                .frame(
-                    width: WorkbenchControlMetrics.redesignFilterChipCountPlaceholderWidth,
-                    height: WorkbenchControlMetrics.redesignFilterChipCountPlaceholderHeight
-                )
-        }
-    }
-
-    private var accessibilityValue: String {
-        guard let count = option.count else {
-            return L("facet.calculating")
-        }
-        let state = option.isSelected ? L("facet.selected") : L("facet.not_selected")
-        return "\(count), \(state)"
-    }
-
-    private var titleColor: Color {
-        option.isSelected
-            ? WorkbenchRedesignColors.filterChipSelectedContent
-            : WorkbenchRedesignColors.textPrimary
-    }
-
-    private var countColor: Color {
-        option.isSelected
-            ? WorkbenchRedesignColors.filterChipSelectedContent
-            : WorkbenchRedesignColors.textSecondary
-    }
-
-    private var backgroundColor: Color {
-        if option.isSelected {
-            if isPressed {
-                return WorkbenchRedesignColors.filterChipSelectedBgPressed
-            }
-            if isHovered {
-                return WorkbenchRedesignColors.filterChipSelectedBgHover
-            }
-            return WorkbenchRedesignColors.filterChipSelectedBg
-        }
-        if isPressed {
-            return WorkbenchRedesignColors.bgPressed
-        }
-        return isHovered ? WorkbenchRedesignColors.bgHover : WorkbenchRedesignColors.bgControl
-    }
-
-    private var borderColor: Color {
-        if option.isSelected {
-            return WorkbenchRedesignColors.filterChipSelectedContent
-        }
-        return (isPressed || isHovered)
-            ? WorkbenchRedesignColors.borderControlHover
-            : WorkbenchRedesignColors.borderControl
     }
 }
 

@@ -89,22 +89,11 @@ final class PlaybackLibrarySessionStore: ObservableObject {
         guard isDetailResolved else {
             return false
         }
-        return firstScreenCoverKeys.allSatisfy {
-            LibraryCoverImagePipeline.shared.isReadyForPresentation(for: $0)
-        }
+        return LibraryCoverImagePipeline.areCoversReady(for: firstScreenCoverKeys)
     }
 
     var cachedFirstScreenCoverStats: LibraryCoverPrewarmStats {
-        let keys = firstScreenCoverKeys
-        let hits = keys.filter {
-            LibraryCoverImagePipeline.shared.isReadyForPresentation(for: $0)
-        }.count
-        return LibraryCoverPrewarmStats(
-            totalCount: keys.count,
-            cacheHitCount: hits,
-            decodedCount: 0,
-            elapsedMilliseconds: 0
-        )
+        LibraryCoverImagePipeline.cachedPrewarmStats(for: firstScreenCoverKeys)
     }
 
     @discardableResult

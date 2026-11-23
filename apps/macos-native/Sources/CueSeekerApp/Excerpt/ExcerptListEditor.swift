@@ -139,46 +139,32 @@ struct ExcerptListEditorDialog: View {
 
     var body: some View {
         let _ = languageRevision
-        WorkbenchDialogColumn(
-            spacing: WorkbenchControlMetrics.redesignCoverDialogRegionGap,
-            maxHeight: availableSize.height
-                - WorkbenchControlMetrics.redesignDialogTopPadding
-                - WorkbenchControlMetrics.redesignDialogInset
-        ) {
-            WorkbenchDialogHeader(title: session.mode.title)
-                .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
-
-            // The scroll view reaches the dialog's sides, so its scrollbar runs
-            // in the inset rather than over the cover or the fields.
-            WorkbenchScrollView {
-                mainLayout {
-                    coverRegion
-                        .environment(\.workbenchAccessibilityGroup, 0)
-                        .frame(width: WorkbenchControlMetrics.redesignExcerptListEditorCoverWidth)
-
-                    formRegion
-                        .environment(\.workbenchAccessibilityGroup, isWide ? 1 : 0)
-                        .frame(
-                            width: isWide
-                                ? WorkbenchControlMetrics.redesignExcerptListEditorWideFormWidth
-                                : WorkbenchControlMetrics.redesignExcerptListEditorCoverWidth
-                        )
-                }
-                .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
-            }
-
-            actions
-                .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
-        }
-        .padding(.top, WorkbenchControlMetrics.redesignDialogTopPadding)
-        .padding(.bottom, WorkbenchControlMetrics.redesignDialogInset)
-        .workbenchDialogWidth(
-            isWide
+        WorkbenchDialogContainer(
+            title: session.mode.title,
+            width: isWide
                 ? WorkbenchControlMetrics.redesignDialogWidthXLarge
-                : WorkbenchControlMetrics.redesignDialogWidthSmall
-        )
-        .background(WorkbenchRedesignColors.bgDialog)
-        .workbenchDialogCloseButton(isEnabled: !session.isSaving, onClose: onClose)
+                : WorkbenchControlMetrics.redesignDialogWidthSmall,
+            spacing: WorkbenchControlMetrics.redesignCoverDialogRegionGap,
+            layoutMode: .scrollFitContent(),
+            isCloseEnabled: !session.isSaving,
+            onClose: onClose
+        ) {
+            mainLayout {
+                coverRegion
+                    .environment(\.workbenchAccessibilityGroup, 0)
+                    .frame(width: WorkbenchControlMetrics.redesignExcerptListEditorCoverWidth)
+
+                formRegion
+                    .environment(\.workbenchAccessibilityGroup, isWide ? 1 : 0)
+                    .frame(
+                        width: isWide
+                            ? WorkbenchControlMetrics.redesignExcerptListEditorWideFormWidth
+                            : WorkbenchControlMetrics.redesignExcerptListEditorCoverWidth
+                    )
+            }
+        } footer: {
+            actions
+        }
         .onChange(of: session.name) { _ in
             revalidateIfNeeded()
         }

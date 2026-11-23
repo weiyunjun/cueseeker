@@ -82,18 +82,6 @@ private struct WorkbenchSurfacePreparationTrigger: Equatable {
     let transitionRevision: UInt64
 }
 
-private final class WorkbenchSurfaceTransitionTracker {
-    var lastTargetSurface: WorkbenchPresentedSurface?
-    var lastPresentedSurface: WorkbenchPresentedSurface?
-    var lastRecordedSurface: WorkbenchPresentedSurface?
-    var asyncPreparedSurface: WorkbenchPresentedSurface?
-    var preparationTask: Task<Void, Never>?
-
-    deinit {
-        preparationTask?.cancel()
-    }
-}
-
 struct WorkbenchWorkspaceView: View {
     @EnvironmentObject private var appState: AppCoordinator
     @EnvironmentObject private var routeState: WorkbenchRouteState
@@ -101,7 +89,7 @@ struct WorkbenchWorkspaceView: View {
     var workbenchLeadingInset: CGFloat = 0
     var workbenchTopInset: CGFloat = 0
     @Environment(\.colorScheme) private var colorScheme
-    @State private var transitionTracker = WorkbenchSurfaceTransitionTracker()
+    @State private var transitionTracker = SurfacePresentationTransitionTracker<WorkbenchPresentedSurface>()
     @State private var asyncPreparedRevision: UInt64 = 0
 
     private var targetSurface: WorkbenchPresentedSurface {
@@ -117,18 +105,10 @@ struct WorkbenchWorkspaceView: View {
 
     private var activeSurface: WorkbenchPresentedSurface? {
         _ = asyncPreparedRevision
-        let target = targetSurface
-        if transitionTracker.lastTargetSurface != target {
-            transitionTracker.lastTargetSurface = target
-            transitionTracker.asyncPreparedSurface = nil
-        }
-        if transitionTracker.asyncPreparedSurface == target
-            || appState.isWorkbenchSurfaceReadyForPresentation(target)
-        {
-            transitionTracker.lastPresentedSurface = target
-            return target
-        }
-        return transitionTracker.lastPresentedSurface
+        return transitionTracker.resolvedDestination(
+            for: targetSurface,
+            isReady: appState.isWorkbenchSurfaceReadyForPresentation
+        )
     }
 
     var body: some View {
@@ -192,8 +172,7 @@ struct WorkbenchWorkspaceView: View {
                 }
                 .onDisappear {
                     PointerHoverScrollState.shared.setWorkbenchTransitionTrackingActive(false)
-                    transitionTracker.preparationTask?.cancel()
-                    transitionTracker.preparationTask = nil
+                    transitionTracker.cancelPreparation()
                 }
                 .onChange(of: showsPlaybackRoute) { isOpen in
                     PointerHoverScrollState.shared.setWorkbenchTransitionTrackingActive(!isOpen)
@@ -207,60 +186,26 @@ struct WorkbenchWorkspaceView: View {
     ) {
         let surface = trigger.surface
         let transitionRevision = trigger.transitionRevision
-        let preparationStartedAt = DebugInteractionLatencyProbe.now()
-        let previousLabel = transitionTracker.lastRecordedSurface?.diagnosticLabel ?? "none"
-        let didChangeSurface = transitionTracker.lastRecordedSurface != surface
-            || DebugInteractionLatencyProbe.hasPendingNavigation(domain: "workbench")
-        transitionTracker.preparationTask?.cancel()
-        transitionTracker.preparationTask = nil
-        if transitionTracker.asyncPreparedSurface == surface
-            || appState.isWorkbenchSurfaceReadyForPresentation(surface)
-        {
-            transitionTracker.lastPresentedSurface = surface
-            transitionTracker.lastRecordedSurface = surface
-            if didChangeSurface {
-                let swapAt = DebugInteractionLatencyProbe.now()
-                DebugInteractionLatencyProbe.recordNavigationPreparation(
-                    domain: "workbench",
-                    from: previousLabel,
-                    to: surface.diagnosticLabel,
-                    fallbackTrigger: "surface_ready",
-                    preparationStartedAt: preparationStartedAt,
-                    dataReadyAt: swapAt,
-                    coverStats: appState.cachedFirstScreenCoverStats(for: surface),
-                    containerSwapAt: swapAt
-                )
+        transitionTracker.schedulePreparationIfNeeded(
+            for: surface,
+            domain: "workbench",
+            readyTrigger: "surface_ready",
+            asyncTrigger: "async_prepare",
+            diagnosticLabel: { $0?.diagnosticLabel ?? "none" },
+            isReady: appState.isWorkbenchSurfaceReadyForPresentation,
+            cachedCoverStats: appState.cachedFirstScreenCoverStats,
+            prepare: appState.prepareWorkbenchSurfaceForPresentation,
+            onImmediateReady: {
+                DispatchQueue.main.async {
+                    PointerHoverScrollState.shared.completeWorkbenchTransitionSuppression(
+                        through: transitionRevision
+                    )
+                }
+            },
+            onPrepared: {
+                asyncPreparedRevision &+= 1
             }
-            DispatchQueue.main.async {
-                PointerHoverScrollState.shared.completeWorkbenchTransitionSuppression(
-                    through: transitionRevision
-                )
-            }
-            return
-        }
-        transitionTracker.preparationTask = Task { @MainActor in
-            let metrics = await appState.prepareWorkbenchSurfaceForPresentation(surface)
-            guard !Task.isCancelled else {
-                return
-            }
-            let swapAt = DebugInteractionLatencyProbe.now()
-            transitionTracker.preparationTask = nil
-            transitionTracker.lastTargetSurface = surface
-            transitionTracker.asyncPreparedSurface = surface
-            transitionTracker.lastPresentedSurface = surface
-            transitionTracker.lastRecordedSurface = surface
-            asyncPreparedRevision &+= 1
-            DebugInteractionLatencyProbe.recordNavigationPreparation(
-                domain: "workbench",
-                from: previousLabel,
-                to: surface.diagnosticLabel,
-                fallbackTrigger: "async_prepare",
-                preparationStartedAt: preparationStartedAt,
-                dataReadyAt: metrics.dataReadyAt,
-                coverStats: metrics.coverStats,
-                containerSwapAt: swapAt
-            )
-        }
+        )
     }
 
     @ViewBuilder
@@ -365,17 +310,17 @@ extension AppCoordinator {
                     return library.testRecentWatchingStatus == .idle
                         && library.testRecentWatchingItems.isEmpty
                 }
-                guard Self.isLibraryStatusResolved(library.testRecentWatchingStatus) else {
+                guard library.testRecentWatchingStatus.isResolved else {
                     return false
                 }
-                return Self.areFirstScreenCoversReady(firstScreenRecentVideoCoverKeys())
+                return LibraryCoverImagePipeline.areCoversReady(for: firstScreenRecentVideoCoverKeys())
             case .excerpts:
                 guard excerpt.hasLoadedListOverview,
                       !excerpt.needsReloadAfterIndexedContentMutation
                 else {
                     return false
                 }
-                return Self.areFirstScreenCoversReady(firstScreenRecentExcerptCoverKeys())
+                return LibraryCoverImagePipeline.areCoversReady(for: firstScreenRecentExcerptCoverKeys())
             }
         case .libraryRoot:
             guard !library.libraryNeedsReloadAfterIndexedMutation else {
@@ -385,10 +330,10 @@ extension AppCoordinator {
                 return library.completeLibraryStatus == .idle
                     && library.completeLibraryFolderSummaries.isEmpty
             }
-            guard Self.isLibraryStatusResolved(library.completeLibraryStatus) else {
+            guard library.completeLibraryStatus.isResolved else {
                 return false
             }
-            return Self.areFirstScreenCoversReady(firstScreenLibraryRootCoverKeys())
+            return LibraryCoverImagePipeline.areCoversReady(for: firstScreenLibraryRootCoverKeys())
         case .libraryFolder(let folderPath):
             guard !library.libraryNeedsReloadAfterIndexedMutation else {
                 return false
@@ -396,16 +341,16 @@ extension AppCoordinator {
             if isWorkbenchRouteUnknown(.libraryFolder(folderPath: folderPath)) {
                 return true
             }
-            guard Self.isLibraryStatusResolved(library.completeLibraryStatus) else {
+            guard library.completeLibraryStatus.isResolved else {
                 return false
             }
             guard let folder = library.completeLibraryFolderSummaries.first(where: {
                 $0.folderPath == folderPath
             }) else {
-                return Self.isLibraryStatusFailed(library.completeLibraryStatus)
+                return library.completeLibraryStatus.isFailed
             }
             let detailStatus = library.completeLibraryFolderDetailStatusesByPath[folderPath] ?? .idle
-            if Self.isLibraryStatusFailed(detailStatus) {
+            if detailStatus.isFailed {
                 return true
             }
             guard let detail = library.completeLibraryFolderDetailsByPath[folderPath],
@@ -413,8 +358,8 @@ extension AppCoordinator {
             else {
                 return false
             }
-            return Self.areFirstScreenCoversReady(
-                firstScreenLibraryFolderCoverKeys(folder: folder, detail: detail)
+            return LibraryCoverImagePipeline.areCoversReady(
+                for: firstScreenLibraryFolderCoverKeys(folder: folder, detail: detail)
             )
         case .excerptOverview:
             guard excerpt.hasLoadedListOverview,
@@ -422,7 +367,7 @@ extension AppCoordinator {
             else {
                 return false
             }
-            return Self.areFirstScreenCoversReady(firstScreenExcerptOverviewCoverKeys())
+            return LibraryCoverImagePipeline.areCoversReady(for: firstScreenExcerptOverviewCoverKeys())
         }
     }
 
@@ -439,7 +384,7 @@ extension AppCoordinator {
             switch section {
             case .videos:
                 library.hydrateTestRecentWatchingAsync()
-                if !Self.isLibraryStatusResolved(library.testRecentWatchingStatus) {
+                if !library.testRecentWatchingStatus.isResolved {
                     await library.testRecentWatchingTask?.value
                 }
                 let dataReadyAt = DebugInteractionLatencyProbe.now()
@@ -464,7 +409,7 @@ extension AppCoordinator {
             library.refreshLibraryOnReappearanceIfNeeded()
             library.hydrateCompleteLibraryAsync()
             library.hydrateTestRecentWatchingAsync()
-            if !Self.isLibraryStatusResolved(library.completeLibraryStatus) {
+            if !library.completeLibraryStatus.isResolved {
                 await library.completeLibraryTask?.value
             }
             let dataReadyAt = DebugInteractionLatencyProbe.now()
@@ -477,7 +422,7 @@ extension AppCoordinator {
             library.refreshLibraryOnReappearanceIfNeeded()
             library.hydrateCompleteLibraryAsync()
             library.hydrateTestRecentWatchingAsync()
-            if !Self.isLibraryStatusResolved(library.completeLibraryStatus) {
+            if !library.completeLibraryStatus.isResolved {
                 await library.completeLibraryTask?.value
             }
             guard !Task.isCancelled else {
@@ -547,41 +492,7 @@ extension AppCoordinator {
         case .excerptOverview:
             keys = firstScreenExcerptOverviewCoverKeys()
         }
-        let boundedKeys = LibraryCoverImagePipeline.boundedUniqueKeys(from: keys)
-        let hits = boundedKeys.filter {
-            LibraryCoverImagePipeline.shared.isReadyForPresentation(for: $0)
-        }.count
-        return LibraryCoverPrewarmStats(
-            totalCount: boundedKeys.count,
-            cacheHitCount: hits,
-            decodedCount: 0,
-            elapsedMilliseconds: 0
-        )
-    }
-
-    private static func isLibraryStatusResolved(_ status: LibraryStatus) -> Bool {
-        switch status {
-        case .completed, .failed:
-            return true
-        case .idle, .loading:
-            return false
-        }
-    }
-
-    private static func isLibraryStatusFailed(_ status: LibraryStatus) -> Bool {
-        if case .failed = status {
-            return true
-        }
-        return false
-    }
-
-    private static func areFirstScreenCoversReady(
-        _ keys: [LibraryCoverImageKey]
-    ) -> Bool {
-        let boundedKeys = LibraryCoverImagePipeline.boundedUniqueKeys(from: keys)
-        return boundedKeys.allSatisfy {
-            LibraryCoverImagePipeline.shared.isReadyForPresentation(for: $0)
-        }
+        return LibraryCoverImagePipeline.cachedPrewarmStats(for: keys)
     }
 
     private func firstScreenRecentVideoCoverKeys() -> [LibraryCoverImageKey] {

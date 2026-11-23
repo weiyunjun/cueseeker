@@ -240,13 +240,20 @@ struct WorkbenchSearchField: View {
 }
 
 struct WorkbenchButton: View {
+    enum Variant {
+        case neutral
+        case coverSummary
+        case primary
+        case destructive
+    }
+
     var title: String? = nil
     var icon: AppIcon? = nil
     var iconWeight: AppIconWeight? = nil
     /// A spinner in the icon's place, while the button waits for what its
     /// title needs.
     var showsSpinner: Bool = false
-    var isPrimary: Bool = false
+    var variant: Variant = .neutral
     var count: Int = 0
     var countBackground: Color = WorkbenchRedesignColors.badgeNeutralBg
     var countTextColor: Color = WorkbenchRedesignColors.textSecondary
@@ -272,11 +279,12 @@ struct WorkbenchButton: View {
                         .fill(backgroundColor)
                 )
                 .overlay {
-                    if !isPrimary {
+                    if showsBorder {
                         RoundedRectangle(cornerRadius: WorkbenchControlMetrics.redesignCornerRadius, style: .continuous)
                             .strokeBorder(borderColor, lineWidth: 1)
                     }
                 }
+                .opacity(contentOpacity)
                 .workbenchControlAccessibility(
                     nodeID: accessibilityNodeID,
                     section: section,
@@ -303,7 +311,7 @@ struct WorkbenchButton: View {
                 WorkbenchSpinner()
             } else if let icon {
                 AppIconImage(icon, size: iconSize, weight: iconWeight)
-                    .foregroundStyle(iconForegroundColor)
+                    .foregroundStyle(foregroundColor)
             }
 
             if let title, !title.isEmpty {
@@ -312,7 +320,7 @@ struct WorkbenchButton: View {
                         size: WorkbenchControlMetrics.redesignFontSizeControl,
                         weight: WorkbenchControlMetrics.redesignFontWeightControl
                     ))
-                    .foregroundStyle(textForegroundColor)
+                    .foregroundStyle(foregroundColor)
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
             }
@@ -330,6 +338,10 @@ struct WorkbenchButton: View {
     private var hasTitle: Bool {
         guard let title else { return false }
         return !title.isEmpty
+    }
+
+    private var showsBorder: Bool {
+        variant != .primary
     }
 
     private var boxHeight: CGFloat {
@@ -361,31 +373,48 @@ struct WorkbenchButton: View {
     }
 
     private var iconSize: CGFloat {
-        if isPrimary || hasTitle {
+        if variant == .primary || hasTitle {
             return WorkbenchControlMetrics.redesignButtonIconSize
         }
         return WorkbenchControlMetrics.redesignControlIconSize
     }
 
-    private var iconForegroundColor: Color {
-        guard isEnabled else {
-            return WorkbenchRedesignColors.textDisabled
+    private var contentOpacity: Double {
+        if variant == .coverSummary && !isEnabled {
+            return WorkbenchControlMetrics.redesignCoverSummaryButtonDisabledOpacity
         }
-        return isPrimary ? WorkbenchRedesignColors.primaryButtonText : WorkbenchRedesignColors.textSecondary
+        return 1
     }
 
-    private var textForegroundColor: Color {
-        guard isEnabled else {
-            return WorkbenchRedesignColors.textDisabled
+    private var foregroundColor: Color {
+        switch variant {
+        case .coverSummary:
+            return WorkbenchRedesignColors.coverSummaryText
+        case .primary:
+            return isEnabled ? WorkbenchRedesignColors.primaryButtonText : WorkbenchRedesignColors.textDisabled
+        case .destructive:
+            return isEnabled ? WorkbenchRedesignColors.dangerText : WorkbenchRedesignColors.textDisabled
+        case .neutral:
+            return isEnabled ? WorkbenchRedesignColors.textSecondary : WorkbenchRedesignColors.textDisabled
         }
-        return isPrimary ? WorkbenchRedesignColors.primaryButtonText : WorkbenchRedesignColors.textSecondary
     }
 
     private var backgroundColor: Color {
-        guard isEnabled else {
-            return WorkbenchRedesignColors.bgDisabled
-        }
-        if isPrimary {
+        switch variant {
+        case .coverSummary:
+            let opacity: Double
+            if isPressed && isEnabled {
+                opacity = WorkbenchControlMetrics.redesignCoverSummaryButtonPressedBackgroundOpacity
+            } else if (isOpen || isHovered) && isEnabled {
+                opacity = WorkbenchControlMetrics.redesignCoverSummaryButtonHoverBackgroundOpacity
+            } else {
+                opacity = WorkbenchControlMetrics.redesignCoverSummaryButtonBackgroundOpacity
+            }
+            return WorkbenchRedesignColors.coverSummaryText.opacity(opacity)
+        case .primary:
+            guard isEnabled else {
+                return WorkbenchRedesignColors.bgDisabled
+            }
             if isPressed {
                 return WorkbenchRedesignColors.primaryButtonBgPressed
             }
@@ -393,24 +422,54 @@ struct WorkbenchButton: View {
                 return WorkbenchRedesignColors.primaryButtonBgHover
             }
             return WorkbenchRedesignColors.primaryButtonBg
+        case .destructive:
+            guard isEnabled else {
+                return WorkbenchRedesignColors.bgDisabled
+            }
+            if isPressed {
+                return WorkbenchRedesignColors.dangerBgPressed
+            }
+            if isOpen || isHovered {
+                return WorkbenchRedesignColors.dangerBgHover
+            }
+            return WorkbenchRedesignColors.bgControl
+        case .neutral:
+            guard isEnabled else {
+                return WorkbenchRedesignColors.bgDisabled
+            }
+            if isPressed {
+                return WorkbenchRedesignColors.bgPressed
+            }
+            if isOpen || isHovered {
+                return WorkbenchRedesignColors.bgHover
+            }
+            return WorkbenchRedesignColors.bgControl
         }
-        if isPressed {
-            return WorkbenchRedesignColors.bgPressed
-        }
-        if isOpen || isHovered {
-            return WorkbenchRedesignColors.bgHover
-        }
-        return WorkbenchRedesignColors.bgControl
     }
 
     private var borderColor: Color {
-        guard isEnabled else {
-            return WorkbenchRedesignColors.borderDisabled
+        switch variant {
+        case .coverSummary:
+            return WorkbenchRedesignColors.coverSummaryText.opacity(
+                WorkbenchControlMetrics.redesignCoverSummaryButtonBorderOpacity
+            )
+        case .primary:
+            return Color.clear
+        case .destructive:
+            guard isEnabled else {
+                return WorkbenchRedesignColors.borderDisabled
+            }
+            return (isPressed || isOpen || isHovered)
+                ? WorkbenchRedesignColors.dangerBorderHover
+                : WorkbenchRedesignColors.dangerBorder
+        case .neutral:
+            guard isEnabled else {
+                return WorkbenchRedesignColors.borderDisabled
+            }
+            return (isPressed || isOpen || isHovered)
+                ? WorkbenchRedesignColors.borderControlHover
+                : WorkbenchRedesignColors.borderControl
         }
-        if isPressed || isOpen || isHovered {
-            return WorkbenchRedesignColors.borderControlHover
-        }
-        return WorkbenchRedesignColors.borderControl
     }
 }
 
@@ -430,7 +489,7 @@ struct WorkbenchPrimaryButton: View {
             icon: icon,
             iconWeight: iconWeight,
             showsSpinner: showsSpinner,
-            isPrimary: true,
+            variant: .primary,
             accessibilityNodeID: accessibilityNodeID,
             action: action
         )
@@ -443,71 +502,14 @@ struct WorkbenchDestructiveButton: View {
     var accessibilityNodeID: String? = nil
     var action: () -> Void
 
-    @State private var isHovered = false
-    @State private var isPressed = false
-    @Environment(\.isEnabled) private var isEnabled
-
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: WorkbenchControlMetrics.redesignSpacing2) {
-                if let icon {
-                    AppIconImage(icon, size: WorkbenchControlMetrics.redesignButtonIconSize)
-                        .foregroundStyle(isEnabled ? WorkbenchRedesignColors.dangerText : WorkbenchRedesignColors.textDisabled)
-                }
-
-                Text(title)
-                    .font(.system(size: WorkbenchControlMetrics.redesignFontSizeControl, weight: WorkbenchControlMetrics.redesignFontWeightControl))
-                    .foregroundStyle(isEnabled ? WorkbenchRedesignColors.dangerText : WorkbenchRedesignColors.textDisabled)
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-            }
-            .padding(.horizontal, WorkbenchControlMetrics.redesignControlPaddingX)
-            .frame(height: WorkbenchControlMetrics.redesignHeight)
-            .background(
-                RoundedRectangle(cornerRadius: WorkbenchControlMetrics.redesignCornerRadius, style: .continuous)
-                    .fill(backgroundColor)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: WorkbenchControlMetrics.redesignCornerRadius, style: .continuous)
-                    .strokeBorder(borderColor, lineWidth: 1)
-            )
-            .workbenchControlAccessibility(
-                nodeID: accessibilityNodeID,
-                isEnabled: isEnabled,
-                cornerRadius: WorkbenchControlMetrics.redesignCornerRadius,
-                onActivate: {
-                    action()
-                    return true
-                }
-            )
-            .fixedSize(horizontal: true, vertical: false)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PressableButtonStyle(isPressed: $isPressed, isHovered: $isHovered))
-        .focusable(false)
-        .onPointerHover { isHovered = $0 }
-    }
-
-    private var backgroundColor: Color {
-        guard isEnabled else {
-            return WorkbenchRedesignColors.bgDisabled
-        }
-        if isPressed {
-            return WorkbenchRedesignColors.dangerBgPressed
-        }
-        if isHovered {
-            return WorkbenchRedesignColors.dangerBgHover
-        }
-        return WorkbenchRedesignColors.bgControl
-    }
-
-    private var borderColor: Color {
-        guard isEnabled else {
-            return WorkbenchRedesignColors.borderDisabled
-        }
-        return (isPressed || isHovered)
-            ? WorkbenchRedesignColors.dangerBorderHover
-            : WorkbenchRedesignColors.dangerBorder
+        WorkbenchButton(
+            title: title,
+            icon: icon,
+            variant: .destructive,
+            accessibilityNodeID: accessibilityNodeID,
+            action: action
+        )
     }
 }
 
@@ -557,21 +559,98 @@ struct WorkbenchBadge: View {
 }
 
 struct WorkbenchIconButton: View {
+    enum Surface: Equatable {
+        case workbench
+        case overlaySurface
+        case rowAction
+        case coverOverlay
+        case playerChrome
+
+        var defaultBackground: Color {
+            switch self {
+            case .coverOverlay:
+                WorkbenchRedesignColors.libraryCoverActionBg
+            case .workbench, .overlaySurface, .rowAction, .playerChrome:
+                .clear
+            }
+        }
+
+        var hoverBackground: Color {
+            switch self {
+            case .workbench:
+                WorkbenchRedesignColors.bgHover
+            case .overlaySurface:
+                WorkbenchRedesignColors.overlaySurfaceShortcutButtonHoverBg
+            case .rowAction:
+                WorkbenchRedesignColors.rowSelected
+            case .coverOverlay:
+                WorkbenchRedesignColors.libraryCoverActionBgHover
+            case .playerChrome:
+                PlaybackTheme.controlHoverBackground
+            }
+        }
+
+        var pressedBackground: Color {
+            switch self {
+            case .workbench:
+                WorkbenchRedesignColors.bgPressed
+            case .overlaySurface:
+                WorkbenchRedesignColors.overlaySurfaceShortcutButtonPressedBg
+            case .rowAction:
+                WorkbenchRedesignColors.rowActionBgPressed
+            case .coverOverlay:
+                WorkbenchRedesignColors.libraryCoverActionBgPressed
+            case .playerChrome:
+                PlaybackTheme.controlPressedBackground
+            }
+        }
+
+        var openBackground: Color? {
+            switch self {
+            case .coverOverlay:
+                WorkbenchRedesignColors.libraryCoverActionBgHover
+            case .workbench, .overlaySurface, .rowAction, .playerChrome:
+                nil
+            }
+        }
+
+        var iconColor: Color {
+            switch self {
+            case .coverOverlay:
+                WorkbenchRedesignColors.libraryTimeBadgeText
+            case .playerChrome:
+                PlaybackTheme.textPrimary
+            case .workbench, .overlaySurface, .rowAction:
+                WorkbenchRedesignColors.textSecondary
+            }
+        }
+
+        var openIconColor: Color? {
+            switch self {
+            case .coverOverlay:
+                WorkbenchRedesignColors.libraryTimeBadgeText
+            case .workbench, .overlaySurface, .rowAction, .playerChrome:
+                nil
+            }
+        }
+    }
+
     let icon: AppIcon
     var iconWeight: AppIconWeight? = nil
     /// The button stays lit for as long as the menu or panel it hangs off is
     /// open, and for as long as the mode it switches on is on. Lit looks the
     /// same as hover, the way a shortcut button does.
     var isOpen: Bool = false
-    var isPlayerChrome: Bool = false
+    var surface: Surface = .workbench
+    var isPlayerChrome: Bool? = nil
     /// Default resting background when not hovered, pressed, or open.
-    var defaultBackground: Color = Color.clear
+    var defaultBackground: Color? = nil
     /// Hover is read against the surface the button sits on, so a button drawn
     /// on another surface passes that surface's own step; the Workbench
     /// surface's is the default.
-    var hoverBackground: Color = WorkbenchRedesignColors.bgHover
+    var hoverBackground: Color? = nil
     /// Pressed advances one step beyond hover on the surface the button sits on.
-    var pressedBackground: Color = WorkbenchRedesignColors.bgPressed
+    var pressedBackground: Color? = nil
     /// Open uses a translucent accent tint background by default, distinguishing
     /// the active state from hover. Surfaces like the player top bar pass their
     /// own open background step.
@@ -588,12 +667,23 @@ struct WorkbenchIconButton: View {
     /// freeze is not a disabled state, so the button keeps the look it had
     /// before the transition started and nothing about it changes on screen.
     var isFrozen: Bool = false
+    /// When non-nil, the button stays hidden until revealed by hover/focus/open,
+    /// while keeping hit-testing alive across an in-flight drag-out press.
+    var isRevealed: Bool? = nil
+    /// Card-level right-click menus keep the row highlighted while suppressing
+    /// hover fill on the secondary dots button.
+    var suppressesHoverHighlight: Bool = false
+    /// Pulls trailing optical whitespace out of asymmetric glyphs (such as
+    /// `folder` in dialog form rows) so the visible ink aligns flush with the
+    /// dialog's trailing content edge.
+    var alignsTrailingInkToBounds: Bool = false
     /// Dialog close buttons carry a smaller glyph than the rest of the icon
     /// buttons; everything else keeps the shared control icon size.
     var iconSize: CGFloat? = nil
     /// Dialog close buttons also carry a smaller box, so their hover block stays
     /// in proportion to the smaller glyph; everything else keeps the shared one.
     var boxSize: CGFloat? = nil
+    var cornerRadius: CGFloat = WorkbenchControlMetrics.redesignCornerRadius
     /// The Task entry's or the Filter trigger's count, drawn beside the glyph
     /// inside the button, so hover and Open cover it and a click on it is a
     /// click on the button. At zero nothing is drawn and the box stays square.
@@ -612,11 +702,13 @@ struct WorkbenchIconButton: View {
     var onHoverChange: ((Bool) -> Void)? = nil
     var onPressChange: ((Bool) -> Void)? = nil
     var onAccessibilityActivate: (() -> Void)? = nil
+    var onAccessibilityActivateResult: (() -> Bool)? = nil
     var action: (() -> Void)? = nil
 
     @Environment(\.isEnabled) private var isEnabled
     @State private var isHovered = false
     @State private var isPressed = false
+    @State private var isAccessibilityFocused = false
 
     var body: some View {
         Group {
@@ -636,16 +728,35 @@ struct WorkbenchIconButton: View {
                 }
                 .onDisappear {
                     isHovered = false
+                    isAccessibilityFocused = false
                     if isPressed {
                         isPressed = false
                     }
                     onPressChange?(false)
                 }
                 .cueSeekerInteractiveControl()
+                .opacity(showsRevealButton ? 1 : 0)
+                .allowsHitTesting(showsRevealButton || isPressed)
+                .padding(.trailing, -trailingInkSlack)
             } else {
                 label
+                    .padding(.trailing, -trailingInkSlack)
             }
         }
+    }
+
+    private var trailingInkSlack: CGFloat {
+        guard alignsTrailingInkToBounds else { return 0 }
+        return WorkbenchControlMetrics.iconButtonTrailingInkSlack(
+            for: icon,
+            iconSize: glyphLength,
+            boxSize: boxLength
+        )
+    }
+
+    private var showsRevealButton: Bool {
+        guard let isRevealed else { return true }
+        return isRevealed || isOpen || isAccessibilityFocused
     }
 
     private var label: some View {
@@ -658,7 +769,7 @@ struct WorkbenchIconButton: View {
                         background: resolvedCountBackgroundColor,
                         textColor: isEnabled
                             ? countTextColor
-                            : (isPlayerChrome ? PlaybackTheme.textTertiary : WorkbenchRedesignColors.textDisabled)
+                            : (effectiveIsPlayerChrome ? PlaybackTheme.textTertiary : WorkbenchRedesignColors.textDisabled)
                     )
                 }
                 // The count ends as far from the button's edge as the glyph
@@ -671,7 +782,7 @@ struct WorkbenchIconButton: View {
             }
         }
         .background(
-            RoundedRectangle(cornerRadius: WorkbenchControlMetrics.redesignCornerRadius, style: .continuous)
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                 .fill(redesignBackgroundColor)
         )
         .workbenchControlAccessibility(
@@ -679,10 +790,16 @@ struct WorkbenchIconButton: View {
             section: section,
             group: group,
             isEnabled: isAccessibilityEnabled && isEnabled && !isFrozen,
-            cornerRadius: WorkbenchControlMetrics.redesignCornerRadius,
-            isPlayerChrome: isPlayerChrome,
-            onAccessibilityFocusChange: onAccessibilityFocusChange,
+            cornerRadius: cornerRadius,
+            isPlayerChrome: effectiveIsPlayerChrome,
+            onAccessibilityFocusChange: { focused in
+                isAccessibilityFocused = focused
+                onAccessibilityFocusChange?(focused)
+            },
             onActivate: {
+                if let onAccessibilityActivateResult {
+                    return onAccessibilityActivateResult()
+                }
                 if let onAccessibilityActivate {
                     onAccessibilityActivate()
                     return true
@@ -708,14 +825,35 @@ struct WorkbenchIconButton: View {
         boxSize ?? WorkbenchControlMetrics.redesignIconButtonSize
     }
 
+    private var effectiveIsPlayerChrome: Bool {
+        isPlayerChrome ?? (surface == .playerChrome)
+    }
+
+    private var effectiveDefaultBackground: Color {
+        defaultBackground ?? surface.defaultBackground
+    }
+
+    private var effectiveHoverBackground: Color {
+        guard !suppressesHoverHighlight else { return .clear }
+        return hoverBackground ?? surface.hoverBackground
+    }
+
+    private var effectivePressedBackground: Color {
+        pressedBackground ?? surface.pressedBackground
+    }
+
+    private var effectiveOpenBackground: Color? {
+        openBackground ?? surface.openBackground
+    }
+
     var redesignIconColor: Color {
         guard isEnabled else {
-            return isPlayerChrome ? PlaybackTheme.textTertiary : WorkbenchRedesignColors.textDisabled
+            return effectiveIsPlayerChrome ? PlaybackTheme.textTertiary : WorkbenchRedesignColors.textDisabled
         }
         if isOpen {
-            return openIconColor ?? iconColor ?? WorkbenchRedesignColors.textSecondary
+            return openIconColor ?? surface.openIconColor ?? iconColor ?? surface.iconColor
         }
-        return iconColor ?? WorkbenchRedesignColors.textSecondary
+        return iconColor ?? surface.iconColor
     }
 
     private var redesignBackgroundColor: Color {
@@ -723,15 +861,15 @@ struct WorkbenchIconButton: View {
             return Color.clear
         }
         if isPressed {
-            return pressedBackground
+            return effectivePressedBackground
         }
         if isOpen {
-            return openBackground ?? hoverBackground
+            return effectiveOpenBackground ?? (hoverBackground ?? surface.hoverBackground)
         }
         if isHovered {
-            return hoverBackground
+            return effectiveHoverBackground
         }
-        return defaultBackground
+        return effectiveDefaultBackground
     }
 
     private var resolvedCountBackgroundColor: Color {
