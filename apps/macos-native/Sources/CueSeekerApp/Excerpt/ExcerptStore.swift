@@ -67,6 +67,7 @@ final class ExcerptStore: ObservableObject {
     @Published private(set) var residentFacetSnapshot: CueFacetSnapshot?
     private(set) var tableFacetFilter = CueFacetFilter()
     @Published private(set) var tableSortOrder: ExcerptSortOrder = .earliestDateAdded
+    @Published var libraryFacetDistribution: CueFacetDistribution?
     private var tableSearchDraftsByListID: [Int64: String] = [:]
     private(set) var tableResultSnapshotID = UUID()
     private(set) var tableResultExcerptIDs: [Int64]?
@@ -928,24 +929,8 @@ final class ExcerptListEditorDialogCenter: ObservableObject {
 
 @MainActor
 extension ExcerptStore {
-    func showsNoFolderOverviewOnboarding(
-        indexing: IndexingStore,
-        routeState: WorkbenchRouteState
-    ) -> Bool {
-        hasLoadedListOverview
-            && listOverview.lists.isEmpty
-            && indexing.selectedFolders.isEmpty
-            && routeState.heldNoFolderSurface != .excerptOverview
-    }
-
-    func showsNoFolderRecentOnboarding(
-        indexing: IndexingStore,
-        routeState: WorkbenchRouteState
-    ) -> Bool {
-        hasLoadedListOverview
-            && recentListSummaries.isEmpty
-            && indexing.selectedFolders.isEmpty
-            && routeState.heldNoFolderSurface != .recent(.excerpts)
+    func isExcerptListMissing(_ id: Int64) -> Bool {
+        hasLoadedListOverview && !listOverview.lists.contains { $0.id == id }
     }
 
     func commandPanelRecentExcerpts(
@@ -967,16 +952,6 @@ extension ExcerptStore {
             return true
         }
         return !hasLoadedListOverview && recentListSummaries.isEmpty
-    }
-
-    func showsCommandPanelNoFolderRecentExcerptsOnboarding(
-        heldPage: PlaybackCommandPanelHeldPage?,
-        indexing: IndexingStore
-    ) -> Bool {
-        heldPage == nil
-            && !isCommandPanelRecentExcerptsLoading(heldPage: heldPage)
-            && commandPanelRecentExcerpts(heldPage: heldPage).isEmpty
-            && indexing.selectedFolders.isEmpty
     }
 }
 

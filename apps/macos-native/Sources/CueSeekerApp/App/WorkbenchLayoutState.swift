@@ -344,58 +344,8 @@ final class WorkbenchRouteState: ObservableObject {
         }
     }
 
-    /// Evaluates whether a Workbench route no longer points to an existing folder
-    /// or list using only the domain slices relevant to that route family.
-    func isRouteUnknown(
-        _ route: WorkbenchRoute,
-        selectedFolders: [URL] = [],
-        completeLibraryStatus: LibraryStatus = .idle,
-        completeLibraryRevision: Int = 0,
-        completeLibraryFolderSummaries: [CompleteLibraryFolderSummaryPresentation] = [],
-        hasLoadedExcerptOverview: Bool = false,
-        excerptLists: [ExcerptListSummary] = []
-    ) -> Bool {
-        if route == heldWorkbenchRoute {
-            return false
-        }
-        switch route {
-        case .libraryFolder(let folderPath):
-            guard completeLibraryStatus == .completed
-                || (completeLibraryRevision > 0 && selectedFolders.isEmpty)
-            else {
-                return false
-            }
-            if !selectedFolders.contains(where: { MediaFolderPathMatching.path(folderPath, isUnder: $0) }) {
-                return true
-            }
-            return !completeLibraryFolderSummaries.contains {
-                $0.folderPath == folderPath
-            }
-        case .excerptList(let id):
-            return hasLoadedExcerptOverview
-                && !excerptLists.contains { $0.id == id }
-        case .fileFolder(let rootPath), .fileFiles(let rootPath, _):
-            return !selectedFolders.contains { $0.mediaPath == rootPath }
-        case .search, .recent, .library, .file, .excerpt:
-            return false
-        }
-    }
-
-    func isRouteUnknown(
-        _ route: WorkbenchRoute,
-        indexing: IndexingStore,
-        library: LibraryStore,
-        excerpt: ExcerptStore
-    ) -> Bool {
-        isRouteUnknown(
-            route,
-            selectedFolders: indexing.selectedFolders,
-            completeLibraryStatus: library.completeLibraryStatus,
-            completeLibraryRevision: library.completeLibraryRevision,
-            completeLibraryFolderSummaries: library.completeLibraryFolderSummaries,
-            hasLoadedExcerptOverview: excerpt.hasLoadedListOverview,
-            excerptLists: excerpt.listOverview.lists
-        )
+    func isHeld(_ route: WorkbenchRoute) -> Bool {
+        heldWorkbenchRoute == route
     }
 }
 

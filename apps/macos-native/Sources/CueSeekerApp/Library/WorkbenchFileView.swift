@@ -463,10 +463,8 @@ struct WorkbenchFileView: View {
         }()
 
         Group {
-            if routeState.isRouteUnknown(
-                .fileFolder(rootPath: rootPath),
-                selectedFolders: indexing.selectedFolders
-            ) {
+            if !routeState.isHeld(.fileFolder(rootPath: rootPath)),
+               indexing.isRootFolderMissing(rootPath) {
                 WorkbenchEmptyHint(
                     icon: .folderQuestion,
                     message: L("library.folder.not_found")
@@ -575,10 +573,8 @@ struct WorkbenchFileView: View {
         let status = library.fileObjectStatus(for: folderPath)
 
         Group {
-            if routeState.isRouteUnknown(
-                .fileFiles(rootPath: rootPath, folderPath: folderPath),
-                selectedFolders: indexing.selectedFolders
-            ) {
+            if !routeState.isHeld(.fileFiles(rootPath: rootPath, folderPath: folderPath)),
+               indexing.isRootFolderMissing(rootPath) {
                 WorkbenchEmptyHint(
                     icon: .folderQuestion,
                     message: L("library.folder.not_found")

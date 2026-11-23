@@ -257,7 +257,6 @@ struct WorkbenchWorkspaceView: View {
             if let listID = selectedListID {
                 WorkbenchExcerptListSurfaceView(
                     listID: listID,
-                    searchStore: appState.search,
                     isTableResponseActive: !playbackRouteVisibility.isPlaybackPageVisible
                 )
             } else {
@@ -276,15 +275,11 @@ private struct WorkbenchExcerptListSurfaceView: View {
     // leaves the overview.
     @EnvironmentObject private var excerptStore: ExcerptStore
     let listID: Int64
-    let searchStore: SearchStore
     let isTableResponseActive: Bool
 
     var body: some View {
-        if routeState.isRouteUnknown(
-            .excerptList(id: listID),
-            hasLoadedExcerptOverview: excerptStore.hasLoadedListOverview,
-            excerptLists: excerptStore.listOverview.lists
-        ) {
+        if !routeState.isHeld(.excerptList(id: listID)),
+           excerptStore.isExcerptListMissing(listID) {
             WorkbenchEmptyHint(
                 icon: .excerptQuestion,
                 message: L("excerpt.list.not_found")
@@ -292,7 +287,6 @@ private struct WorkbenchExcerptListSurfaceView: View {
             .workbenchPageInlinePadding()
         } else {
             WorkbenchExcerptTableView(
-                searchStore: searchStore,
                 isTableResponseActive: isTableResponseActive
             )
         }
@@ -345,12 +339,8 @@ extension AppCoordinator {
             guard !library.libraryNeedsReloadAfterIndexedMutation else {
                 return false
             }
-            if workbenchLayout.route.isRouteUnknown(
-                .libraryFolder(folderPath: folderPath),
-                indexing: indexing,
-                library: library,
-                excerpt: excerpt
-            ) {
+            if !workbenchLayout.route.isHeld(.libraryFolder(folderPath: folderPath)),
+               library.isLibraryFolderMissing(folderPath, selectedFolders: indexing.selectedFolders) {
                 return true
             }
             guard library.completeLibraryStatus.isResolved else {
@@ -440,12 +430,8 @@ extension AppCoordinator {
             guard !Task.isCancelled else {
                 return (DebugInteractionLatencyProbe.now(), .zero)
             }
-            guard !workbenchLayout.route.isRouteUnknown(
-                .libraryFolder(folderPath: folderPath),
-                indexing: indexing,
-                library: library,
-                excerpt: excerpt
-            ),
+            guard workbenchLayout.route.isHeld(.libraryFolder(folderPath: folderPath))
+                    || !library.isLibraryFolderMissing(folderPath, selectedFolders: indexing.selectedFolders),
                   library.completeLibraryFolderSummaries.contains(where: {
                       $0.folderPath == folderPath
                   })

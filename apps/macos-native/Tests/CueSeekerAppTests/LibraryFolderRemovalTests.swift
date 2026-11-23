@@ -575,22 +575,13 @@ func addingOrRemovingEmptyFolderDoesNotMarkDeferredPageRefreshes() async throws 
 
     // While staying on emptyFolder's File Level 2, the route stays held (not unknown)
     #expect(app.workbenchLayout.route.heldWorkbenchRoute == emptyFolderRoute)
-    #expect(app.workbenchLayout.route.isRouteUnknown(
-        emptyFolderRoute,
-        indexing: app.indexing,
-        library: app.library,
-        excerpt: app.excerpt
-    ) == false)
+    #expect(app.workbenchLayout.route.isHeld(emptyFolderRoute))
 
     // Once the user navigates away, emptyFolder's File Level 2 becomes unknown on reappearance
     app.navigateWorkbench(to: .file)
     #expect(app.workbenchLayout.route.heldWorkbenchRoute == nil)
-    #expect(app.workbenchLayout.route.isRouteUnknown(
-        emptyFolderRoute,
-        indexing: app.indexing,
-        library: app.library,
-        excerpt: app.excerpt
-    ) == true)
+    #expect(!app.workbenchLayout.route.isHeld(emptyFolderRoute))
+    #expect(app.indexing.isRootFolderMissing(emptyFolder.mediaPath))
 }
 
 @MainActor

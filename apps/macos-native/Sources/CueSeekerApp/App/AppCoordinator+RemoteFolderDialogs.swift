@@ -10,7 +10,7 @@ extension AppCoordinator {
         }
         let session = Self.makeRemoteFolderDialogSession(for: protocolKind)
         session.existingRootFolders = indexing.selectedFolders
-        library.remoteFolderDialog.activeSession = session
+        library.dialogs.remoteFolderSession = session
         reconcileWorkbenchAccessibilityFocus()
         reconcileDialogAccessibilityFocus()
         DebugInteractionLatencyProbe.beginDialogOpen(
@@ -22,8 +22,8 @@ extension AppCoordinator {
     }
 
     func closeRemoteFolderDialog() {
-        library.remoteFolderDialog.activeSession?.cancelValidation()
-        library.remoteFolderDialog.activeSession = nil
+        library.dialogs.remoteFolderSession?.cancelValidation()
+        library.dialogs.remoteFolderSession = nil
         reconcileDialogAccessibilityFocus()
         reconcileWorkbenchAccessibilityFocus()
     }
@@ -39,7 +39,7 @@ extension AppCoordinator {
 
     func navigateBackInRemoteFolderDialog(_ session: RemoteFolderDialogSessionBase) {
         let startedAt = DebugInteractionLatencyProbe.now()
-        guard library.remoteFolderDialog.activeSession?.id == session.id else {
+        guard library.dialogs.remoteFolderSession?.id == session.id else {
             return
         }
         session.returnToConnection()
@@ -56,7 +56,7 @@ extension AppCoordinator {
         _ item: WebDAVBrowserItem,
         in session: RemoteFolderDialogSessionBase
     ) {
-        guard library.remoteFolderDialog.activeSession?.id == session.id,
+        guard library.dialogs.remoteFolderSession?.id == session.id,
               session.step == .browser,
               item.kind == .folder,
               session.hasBaseConfig
@@ -86,7 +86,7 @@ extension AppCoordinator {
         to node: RemoteFolderBreadcrumbNode,
         in session: RemoteFolderDialogSessionBase
     ) {
-        guard library.remoteFolderDialog.activeSession?.id == session.id,
+        guard library.dialogs.remoteFolderSession?.id == session.id,
               session.step == .browser,
               session.hasBaseConfig,
               let targetIndex = session.breadcrumbNodes.firstIndex(where: { $0.id == node.id })
@@ -145,7 +145,7 @@ extension AppCoordinator {
     }
 
     private func connectRemoteFolderDialog(_ session: RemoteFolderDialogSessionBase) {
-        guard library.remoteFolderDialog.activeSession?.id == session.id,
+        guard library.dialogs.remoteFolderSession?.id == session.id,
               session.step == .connection,
               !session.isSubmitting,
               !tasks.hasLibraryTask,
@@ -175,7 +175,7 @@ extension AppCoordinator {
                 guard !Task.isCancelled,
                       let self,
                       let session,
-                      self.library.remoteFolderDialog.activeSession?.id == session.id
+                      self.library.dialogs.remoteFolderSession?.id == session.id
                 else {
                     return
                 }
@@ -202,7 +202,7 @@ extension AppCoordinator {
                 guard !Task.isCancelled,
                       let self,
                       let session,
-                      self.library.remoteFolderDialog.activeSession?.id == session.id
+                      self.library.dialogs.remoteFolderSession?.id == session.id
                 else {
                     return
                 }
@@ -249,7 +249,7 @@ extension AppCoordinator {
                 let loadedItems = try await session.browseDirectory(at: folderURL, using: remoteRouter)
                 guard !Task.isCancelled,
                       let self,
-                      self.library.remoteFolderDialog.activeSession?.id == session.id,
+                      self.library.dialogs.remoteFolderSession?.id == session.id,
                       session.step == .browser,
                       session.currentDirectoryURL?.mediaPath == targetID
                 else {
@@ -273,7 +273,7 @@ extension AppCoordinator {
                 guard !Task.isCancelled,
                       let self,
                       let session,
-                      self.library.remoteFolderDialog.activeSession?.id == session.id,
+                      self.library.dialogs.remoteFolderSession?.id == session.id,
                       session.step == .browser,
                       session.currentDirectoryURL?.mediaPath == targetID
                 else {
@@ -302,7 +302,7 @@ extension AppCoordinator {
     }
 
     private func confirmRemoteBrowserAdd(_ session: RemoteFolderDialogSessionBase) {
-        guard library.remoteFolderDialog.activeSession?.id == session.id,
+        guard library.dialogs.remoteFolderSession?.id == session.id,
               session.canAddInBrowser,
               session.hasBaseConfig,
               !tasks.hasLibraryTask,
@@ -318,7 +318,7 @@ extension AppCoordinator {
 
         session.saveScopedConfigs(for: targetFolders, using: remoteRouter)
         session.cancelValidation()
-        library.remoteFolderDialog.activeSession = nil
+        library.dialogs.remoteFolderSession = nil
         reconcileDialogAccessibilityFocus()
         reconcileWorkbenchAccessibilityFocus()
         addFolders(targetFolders)

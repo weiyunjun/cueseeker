@@ -557,7 +557,7 @@ struct FileRouteNavigationTests {
         let libraryCancellable = app.library.objectWillChange.sink { _ in
             libraryInvalidationCount += 1
         }
-        let remoteDialogCancellable = app.library.remoteFolderDialog.objectWillChange.sink { _ in
+        let remoteDialogCancellable = app.library.dialogs.objectWillChange.sink { _ in
             remoteDialogInvalidationCount += 1
         }
         _ = (libraryCancellable, remoteDialogCancellable)

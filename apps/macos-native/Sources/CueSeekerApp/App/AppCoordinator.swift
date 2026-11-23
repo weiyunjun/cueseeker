@@ -575,9 +575,6 @@ final class AppCoordinator: ObservableObject {
         library.selectedFoldersProvider = { [indexing] in
             indexing.selectedFolders
         }
-        library.panelModeProvider = { [workbenchLayout] in
-            workbenchLayout.panelMode
-        }
         library.routeState = workbenchLayout.route
         library.isIndexingBusyProvider = { [indexing] in
             indexing.indexingStatus.isIndexing
@@ -696,9 +693,9 @@ final class AppCoordinator: ObservableObject {
             settings.confirmation.objectWillChange.eraseToAnyPublisher(),
             search.objectWillChange.eraseToAnyPublisher(),
             library.objectWillChange.eraseToAnyPublisher(),
-            library.fileDetailDialog.objectWillChange.eraseToAnyPublisher(),
-            library.remoteFolderDialog.objectWillChange.eraseToAnyPublisher(),
+            library.dialogs.objectWillChange.eraseToAnyPublisher(),
             excerpt.objectWillChange.eraseToAnyPublisher(),
+            excerpt.listEditorDialog.objectWillChange.eraseToAnyPublisher(),
             indexing.objectWillChange.eraseToAnyPublisher(),
             tasks.objectWillChange.eraseToAnyPublisher(),
             playback.objectWillChange.eraseToAnyPublisher(),
@@ -721,6 +718,9 @@ final class AppCoordinator: ObservableObject {
                 _ = search.updateFolderScope(folders)
             }
             .store(in: &settingsCancellables)
+
+        search.$emptySearchFacetDistribution
+            .assign(to: &excerpt.$libraryFacetDistribution)
 
         // The remembered save target is answered from the store, and settings
         // keep whatever it currently is — both the list a save just went to and
@@ -1041,12 +1041,9 @@ final class AppCoordinator: ObservableObject {
             refreshExcerptOnReappearanceIfNeeded()
             excerpt.loadListOverviewIfNeeded()
         case .excerptList(let id):
-            guard !workbenchLayout.route.isRouteUnknown(
-                route,
-                indexing: indexing,
-                library: library,
-                excerpt: excerpt
-            ) else {
+            guard workbenchLayout.route.isHeld(route)
+                || !excerpt.isExcerptListMissing(id)
+            else {
                 return
             }
             let listTitle = excerpt.listOverview.lists.first(where: { $0.id == id })?.list.name

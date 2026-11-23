@@ -108,10 +108,9 @@ struct WorkbenchRecentView: View {
             WorkbenchEmptyHint(icon: .videoQuestion, message: message)
                 .frame(minHeight: emptyMinHeight)
                 .workbenchPageInlinePadding()
-        } else if library.showsNoFolderRecentWatchingOnboarding(
-            indexing: indexing,
-            routeState: routeState
-        ) {
+        } else if library.testRecentWatchingItems.isEmpty,
+                  indexing.selectedFolders.isEmpty,
+                  routeState.heldNoFolderSurface != .recent(.videos) {
             WorkbenchEmptyHint(
                 icon: .folderHint,
                 message: L("onboarding.no_folder.message"),
@@ -150,10 +149,10 @@ struct WorkbenchRecentView: View {
             ) { summary in
                 appState.openExcerptListPlayback(summary)
             }
-        } else if excerpt.showsNoFolderRecentOnboarding(
-            indexing: indexing,
-            routeState: routeState
-        ) {
+        } else if excerpt.hasLoadedListOverview,
+                  excerpt.recentListSummaries.isEmpty,
+                  indexing.selectedFolders.isEmpty,
+                  routeState.heldNoFolderSurface != .recent(.excerpts) {
             WorkbenchEmptyHint(
                 icon: .folderHint,
                 message: L("onboarding.no_folder.message"),

@@ -13,7 +13,7 @@ extension AppCoordinator {
         if tasks.ankiExportSession != nil { return .ankiExport }
         if filterDialog.session != nil { return .filter }
         if library.fileDetailSession != nil { return .fileDetail }
-        if let remote = library.remoteFolderDialog.activeSession { return remote.accessibilityDialogID }
+        if let remote = library.dialogs.remoteFolderSession { return remote.accessibilityDialogID }
         if library.renameSession != nil { return .rename }
         if excerpt.listEditorSession != nil { return .excerptListEditor }
         if library.coverEditingSession != nil { return .editCover }

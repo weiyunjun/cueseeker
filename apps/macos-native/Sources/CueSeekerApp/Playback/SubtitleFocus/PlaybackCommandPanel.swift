@@ -955,25 +955,16 @@ private struct PlaybackCommandPanelRecentVideos: View {
     let onOpen: (Int) -> Void
     let onOpenSelectedItem: () -> Void
 
-    private var items: [RecentLibraryWatchingPresentation] {
-        libraryStore.commandPanelRecentVideos(heldPage: heldPage)
-    }
-
-    private var isLoading: Bool {
-        libraryStore.isCommandPanelRecentVideosLoading(
-            heldPage: heldPage,
-            indexing: indexingStore
-        )
-    }
-
-    private var showsNoFolderOnboarding: Bool {
-        libraryStore.showsCommandPanelNoFolderRecentVideosOnboarding(
-            heldPage: heldPage,
-            indexing: indexingStore
-        )
-    }
-
     var body: some View {
+        let items = libraryStore.commandPanelRecentVideos(heldPage: heldPage)
+        let isLoading = libraryStore.isCommandPanelRecentVideosLoading(
+            heldPage: heldPage,
+            hasSelectedFolders: !indexingStore.selectedFolders.isEmpty
+        )
+        let showsNoFolderOnboarding = heldPage == nil
+            && !isLoading
+            && items.isEmpty
+            && indexingStore.selectedFolders.isEmpty
         PlaybackCommandPanelRecentCards(
             title: L("sidebar.recent_videos"),
             selection: selection,
@@ -1022,22 +1013,13 @@ private struct PlaybackCommandPanelRecentExcerpts: View {
     let onOpen: (Int) -> Void
     let onOpenSelectedItem: () -> Void
 
-    private var summaries: [ExcerptListSummary] {
-        excerptStore.commandPanelRecentExcerpts(heldPage: heldPage)
-    }
-
-    private var isLoading: Bool {
-        excerptStore.isCommandPanelRecentExcerptsLoading(heldPage: heldPage)
-    }
-
-    private var showsNoFolderOnboarding: Bool {
-        excerptStore.showsCommandPanelNoFolderRecentExcerptsOnboarding(
-            heldPage: heldPage,
-            indexing: indexingStore
-        )
-    }
-
     var body: some View {
+        let summaries = excerptStore.commandPanelRecentExcerpts(heldPage: heldPage)
+        let isLoading = excerptStore.isCommandPanelRecentExcerptsLoading(heldPage: heldPage)
+        let showsNoFolderOnboarding = heldPage == nil
+            && !isLoading
+            && summaries.isEmpty
+            && indexingStore.selectedFolders.isEmpty
         PlaybackCommandPanelRecentCards(
             title: L("sidebar.recent_excerpts"),
             selection: selection,

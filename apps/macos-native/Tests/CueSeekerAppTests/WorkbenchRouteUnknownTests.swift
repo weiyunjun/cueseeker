@@ -21,12 +21,17 @@ func historyEntriesReadAsUnknownOnlyOnceTheirStoreKnowsThePageIsGone() throws {
     let goneFolder = WorkbenchRoute.libraryFolder(folderPath: "/Media/Gone")
     let keptFolder = WorkbenchRoute.libraryFolder(folderPath: "/Media/Show")
     let isUnknown: (WorkbenchRoute) -> Bool = { route in
-        app.workbenchLayout.route.isRouteUnknown(
-            route,
-            indexing: app.indexing,
-            library: app.library,
-            excerpt: app.excerpt
-        )
+        guard !app.workbenchLayout.route.isHeld(route) else { return false }
+        switch route {
+        case .libraryFolder(let folderPath):
+            return app.library.isLibraryFolderMissing(folderPath, selectedFolders: app.indexing.selectedFolders)
+        case .excerptList(let id):
+            return app.excerpt.isExcerptListMissing(id)
+        case .fileFolder(let rootPath), .fileFiles(let rootPath, _):
+            return app.indexing.isRootFolderMissing(rootPath)
+        case .search, .recent, .library, .file, .excerpt:
+            return false
+        }
     }
     #expect(!isUnknown(goneFolder))
     app.library.completeLibraryFolderSummaries = [

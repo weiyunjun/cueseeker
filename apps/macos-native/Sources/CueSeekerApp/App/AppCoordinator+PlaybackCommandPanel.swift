@@ -768,7 +768,7 @@ extension AppCoordinator {
             }
             guard !library.isCommandPanelRecentVideosLoading(
                 heldPage: heldPage,
-                indexing: indexing
+                hasSelectedFolders: !indexing.selectedFolders.isEmpty
             ) else {
                 return false
             }
@@ -806,7 +806,7 @@ extension AppCoordinator {
             if heldPage == nil {
                 if library.isCommandPanelRecentVideosLoading(
                     heldPage: heldPage,
-                    indexing: indexing
+                    hasSelectedFolders: !indexing.selectedFolders.isEmpty
                 ) {
                     refreshRecentOnReappearanceIfNeeded()
                     library.hydrateTestRecentWatchingAsync()

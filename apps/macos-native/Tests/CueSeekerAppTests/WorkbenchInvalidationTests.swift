@@ -69,26 +69,21 @@ struct WorkbenchInvalidationTests {
             let goneFileFiles = WorkbenchRoute.fileFiles(rootPath: "/Media/Gone", folderPath: "/Media/Gone/Sub")
 
             // Without hold, removed routes read as unknown
-            let isUnknown: (WorkbenchRoute) -> Bool = { route in
-                app.workbenchLayout.route.isRouteUnknown(
-                    route,
-                    indexing: app.indexing,
-                    library: app.library,
-                    excerpt: app.excerpt
-                )
-            }
-            #expect(isUnknown(goneFolder))
-            #expect(isUnknown(goneFileFolder))
-            #expect(isUnknown(goneFileFiles))
+            #expect(!app.workbenchLayout.route.isHeld(goneFolder))
+            #expect(!app.workbenchLayout.route.isHeld(goneFileFolder))
+            #expect(!app.workbenchLayout.route.isHeld(goneFileFiles))
+            #expect(app.library.isLibraryFolderMissing("/Media/Gone", selectedFolders: app.indexing.selectedFolders))
+            #expect(app.indexing.isRootFolderMissing("/Media/Gone"))
 
             // When held, active routes are protected from premature invalidation
             app.workbenchLayout.route.heldWorkbenchRoute = goneFolder
-            #expect(!isUnknown(goneFolder))
+            #expect(app.workbenchLayout.route.isHeld(goneFolder))
 
             // Navigating away clears the hold and reconciles
             app.navigateWorkbench(to: .library)
             #expect(app.workbenchLayout.route.heldWorkbenchRoute == nil)
-            #expect(isUnknown(goneFolder))
+            #expect(!app.workbenchLayout.route.isHeld(goneFolder))
+            #expect(app.library.isLibraryFolderMissing("/Media/Gone", selectedFolders: app.indexing.selectedFolders))
         }
     }
 
@@ -143,15 +138,8 @@ struct WorkbenchInvalidationTests {
             app.library.refreshCompleteLibrary()
 
             // Level 2 remains held: summaries preserved, route known
-            let isUnknown: (WorkbenchRoute) -> Bool = { route in
-                app.workbenchLayout.route.isRouteUnknown(
-                    route,
-                    indexing: app.indexing,
-                    library: app.library,
-                    excerpt: app.excerpt
-                )
-            }
-            #expect(!isUnknown(.libraryFolder(folderPath: "/Media/Show")))
+            let heldShowRoute = WorkbenchRoute.libraryFolder(folderPath: "/Media/Show")
+            #expect(app.workbenchLayout.route.isHeld(heldShowRoute))
             #expect(app.library.completeLibraryFolderSummaries.contains { $0.folderPath == "/Media/Show" })
             #expect(app.library.libraryNeedsReloadAfterIndexedMutation)
 
@@ -161,7 +149,8 @@ struct WorkbenchInvalidationTests {
             #expect(app.workbenchLayout.route.heldWorkbenchRoute == nil)
             #expect(!app.library.libraryNeedsReloadAfterIndexedMutation)
             #expect(app.library.completeLibraryFolderSummaries.isEmpty)
-            #expect(isUnknown(.libraryFolder(folderPath: "/Media/Show")))
+            #expect(!app.workbenchLayout.route.isHeld(heldShowRoute))
+            #expect(app.library.isLibraryFolderMissing("/Media/Show", selectedFolders: app.indexing.selectedFolders))
         }
     }
 

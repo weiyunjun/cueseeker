@@ -163,6 +163,10 @@ final class IndexingStore: ObservableObject {
             return false
         }
     }
+
+    func isRootFolderMissing(_ rootPath: String) -> Bool {
+        !selectedFolders.contains { $0.mediaPath == rootPath }
+    }
 }
 
 enum FileStatusInfo: Equatable {

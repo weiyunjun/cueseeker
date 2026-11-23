@@ -137,23 +137,20 @@ struct SubscriptionBoundaryIsolationTests {
                 coverStorage: ExcerptListCoverStorage(coverDirectory: tempDir)
             )
 
-            var coverDialogInvalidations = 0
-            var renameDialogInvalidations = 0
+            var libraryDialogInvalidations = 0
             var listEditorDialogInvalidations = 0
             var libraryStoreInvalidations = 0
             var excerptStoreInvalidations = 0
 
-            let c1 = library.coverEditingDialog.objectWillChange.sink { coverDialogInvalidations += 1 }
-            let c2 = library.renameDialog.objectWillChange.sink { renameDialogInvalidations += 1 }
-            let c3 = excerpt.listEditorDialog.objectWillChange.sink { listEditorDialogInvalidations += 1 }
-            let c4 = library.objectWillChange.sink { libraryStoreInvalidations += 1 }
-            let c5 = excerpt.objectWillChange.sink { excerptStoreInvalidations += 1 }
+            let c1 = library.dialogs.objectWillChange.sink { libraryDialogInvalidations += 1 }
+            let c2 = excerpt.listEditorDialog.objectWillChange.sink { listEditorDialogInvalidations += 1 }
+            let c3 = library.objectWillChange.sink { libraryStoreInvalidations += 1 }
+            let c4 = excerpt.objectWillChange.sink { excerptStoreInvalidations += 1 }
             defer {
                 c1.cancel()
                 c2.cancel()
                 c3.cancel()
                 c4.cancel()
-                c5.cancel()
             }
 
             // Library/Excerpt search drafts, sort orders, and overview updates never invalidate dialog centers.
@@ -173,8 +170,7 @@ struct SubscriptionBoundaryIsolationTests {
             excerpt.tableSearchDraft = "hello"
             excerpt.tableDataRevision += 1
 
-            #expect(coverDialogInvalidations == 0)
-            #expect(renameDialogInvalidations == 0)
+            #expect(libraryDialogInvalidations == 0)
             #expect(listEditorDialogInvalidations == 0)
 
             let baselineLibraryInvalidations = libraryStoreInvalidations
@@ -191,8 +187,7 @@ struct SubscriptionBoundaryIsolationTests {
             )
             excerpt.listEditorSession = ExcerptListEditorSession(mode: .newList)
 
-            #expect(coverDialogInvalidations == 1)
-            #expect(renameDialogInvalidations == 1)
+            #expect(libraryDialogInvalidations == 2)
             #expect(listEditorDialogInvalidations == 1)
             #expect(libraryStoreInvalidations == baselineLibraryInvalidations)
             #expect(excerptStoreInvalidations == baselineExcerptInvalidations)
@@ -203,16 +198,14 @@ struct SubscriptionBoundaryIsolationTests {
     func workbenchRouteStateHeldRouteClearsOnNavigationAndRewritesOnRename() throws {
         try withIsolatedUserDefaults { userDefaults in
             let layout = WorkbenchLayoutState(userDefaults: userDefaults)
+            let library = LibraryStore(userDefaults: userDefaults)
+            library.completeLibraryStatus = .completed
             let originalRoute = WorkbenchRoute.libraryFolder(folderPath: "/Media/Show")
             layout.navigate(to: originalRoute)
             layout.route.heldWorkbenchRoute = originalRoute
 
-            #expect(!layout.route.isRouteUnknown(
-                originalRoute,
-                selectedFolders: [],
-                completeLibraryStatus: .completed,
-                completeLibraryFolderSummaries: []
-            ))
+            #expect(layout.route.isHeld(originalRoute))
+            #expect(library.isLibraryFolderMissing("/Media/Show", selectedFolders: []))
 
             layout.rewriteFolderPaths([
                 LibraryRenameStep(oldPath: "/Media/Show", newPath: "/Media/ShowRenamed"),
@@ -220,15 +213,12 @@ struct SubscriptionBoundaryIsolationTests {
             let renamedRoute = WorkbenchRoute.libraryFolder(folderPath: "/Media/ShowRenamed")
             #expect(layout.currentRoute == renamedRoute)
             #expect(layout.route.heldWorkbenchRoute == renamedRoute)
+            #expect(layout.route.isHeld(renamedRoute))
 
             layout.navigate(to: .library)
             #expect(layout.route.heldWorkbenchRoute == nil)
-            #expect(layout.route.isRouteUnknown(
-                renamedRoute,
-                selectedFolders: [],
-                completeLibraryStatus: .completed,
-                completeLibraryFolderSummaries: []
-            ))
+            #expect(!layout.route.isHeld(renamedRoute))
+            #expect(library.isLibraryFolderMissing("/Media/ShowRenamed", selectedFolders: []))
         }
     }
 }

@@ -171,7 +171,7 @@ func deletingActiveLastExcerptListNavigatesBackToEmptyOnboardingAndClearsSearchD
     app.excerpt.reloadListOverview()
     try await waitForExcerptListEditorTasks(app)
     #expect(app.excerpt.listOverview.lists.map(\.id) == [onlyList.id])
-    #expect(!app.excerpt.showsNoFolderOverviewOnboarding(indexing: app.indexing, routeState: app.workbenchLayout.route))
+    #expect(!(app.indexing.selectedFolders.isEmpty && app.workbenchLayout.route.heldNoFolderSurface != .excerptOverview))
 
     app.excerpt.overviewSearchDraft = "Only"
     app.openExcerptList(id: onlyList.id)
@@ -187,7 +187,7 @@ func deletingActiveLastExcerptListNavigatesBackToEmptyOnboardingAndClearsSearchD
     #expect(app.excerpt.listOverview.lists.isEmpty)
     #expect(app.excerpt.recentListSummaries.isEmpty)
     #expect(app.excerpt.overviewSearchDraft.isEmpty)
-    #expect(!app.excerpt.showsNoFolderOverviewOnboarding(indexing: app.indexing, routeState: app.workbenchLayout.route))
+    #expect(!(app.indexing.selectedFolders.isEmpty && app.workbenchLayout.route.heldNoFolderSurface != .excerptOverview))
 }
 
 @MainActor

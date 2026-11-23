@@ -149,10 +149,9 @@ struct WorkbenchLibraryView: View {
                     .frame(minHeight: emptyMinHeight)
                     .workbenchPageInlinePadding()
             }
-        } else if library.showsNoFolderLibraryOnboarding(
-            indexing: indexing,
-            routeState: routeState
-        ) {
+        } else if library.completeLibraryFolderSummaries.isEmpty,
+                  indexing.selectedFolders.isEmpty,
+                  routeState.heldNoFolderSurface != .libraryRoot {
             completeLibraryFullPageState { emptyMinHeight in
                 WorkbenchEmptyHint(
                     icon: .folderHint,
@@ -226,13 +225,8 @@ struct WorkbenchLibraryView: View {
                 - WorkbenchControlMetrics.redesignCoverSummaryDetailTopPadding
                 - WorkbenchLibraryMetrics.pageBottomPadding
         )
-        if routeState.isRouteUnknown(
-            .libraryFolder(folderPath: folderPath),
-            selectedFolders: indexing.selectedFolders,
-            completeLibraryStatus: library.completeLibraryStatus,
-            completeLibraryRevision: library.completeLibraryRevision,
-            completeLibraryFolderSummaries: library.completeLibraryFolderSummaries
-        ) {
+        if !routeState.isHeld(.libraryFolder(folderPath: folderPath)),
+           library.isLibraryFolderMissing(folderPath, selectedFolders: indexing.selectedFolders) {
             WorkbenchEmptyHint(
                 icon: .videoQuestion,
                 message: L("library.folder.not_found")

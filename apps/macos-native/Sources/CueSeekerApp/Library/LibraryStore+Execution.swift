@@ -173,7 +173,7 @@ extension LibraryStore {
         force: Bool = false,
         preservesExistingSnapshot: Bool = false
     ) {
-        if !force && panelModeProvider() == .testLibrary {
+        if !force && routeState?.panelMode == .testLibrary {
             libraryNeedsReloadAfterIndexedMutation = true
             return
         }
@@ -417,7 +417,7 @@ extension LibraryStore {
         force: Bool = false,
         preservesExistingSnapshot: Bool = false
     ) {
-        if !force && panelModeProvider() == .recentWatching {
+        if !force && routeState?.panelMode == .recentWatching {
             recentNeedsReloadAfterIndexedMutation = true
             return
         }
@@ -521,7 +521,7 @@ extension LibraryStore {
         guard testRecentWatchingStatus != .idle || !testRecentWatchingItems.isEmpty else {
             return
         }
-        if !force && panelModeProvider() == .recentWatching {
+        if !force && routeState?.panelMode == .recentWatching {
             recentNeedsReloadAfterIndexedMutation = true
             return
         }
@@ -532,7 +532,7 @@ extension LibraryStore {
         force: Bool = false,
         preservesExistingSnapshot: Bool = false
     ) {
-        if !force && panelModeProvider() == .testLibrary {
+        if !force && routeState?.panelMode == .testLibrary {
             libraryNeedsReloadAfterIndexedMutation = true
             return
         }
@@ -1166,7 +1166,7 @@ extension LibraryStore {
     }
 
     func removeLibraryPresentation(under folder: URL) {
-        if panelModeProvider() == .testLibrary || routeState?.heldWorkbenchRoute != nil {
+        if routeState?.panelMode == .testLibrary || routeState?.heldWorkbenchRoute != nil {
             libraryNeedsReloadAfterIndexedMutation = true
             return
         }
@@ -1183,7 +1183,7 @@ extension LibraryStore {
     }
 
     func removeCompleteLibraryPresentation(under folder: URL) {
-        if panelModeProvider() == .testLibrary || routeState?.heldWorkbenchRoute != nil {
+        if routeState?.panelMode == .testLibrary || routeState?.heldWorkbenchRoute != nil {
             libraryNeedsReloadAfterIndexedMutation = true
             return
         }

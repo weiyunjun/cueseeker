@@ -77,14 +77,10 @@ private struct ContentRootView: View {
                         appState: appState,
                         confirmation: appState.confirmation,
                         tasks: appState.tasks,
-                        coverEditingDialog: appState.library.coverEditingDialog,
-                        renameDialog: appState.library.renameDialog,
+                        libraryDialogs: appState.library.dialogs,
                         listEditorDialog: appState.excerpt.listEditorDialog,
-                        fileDetailDialog: appState.library.fileDetailDialog,
-                        remoteFolderDialog: appState.library.remoteFolderDialog,
                         libraryStore: appState.library,
                         excerptStore: appState.excerpt,
-                        searchStore: appState.search,
                         isPlaybackPageVisible: hidesWorkbenchChrome
                     )
                     .zIndex(AppShellLayout.dialogLayerZIndex)
@@ -308,15 +304,11 @@ private struct ContentDialogLayerHost: View {
     /// Observed because the window root presents the Task panel, so the dialog
     /// layer has to be re-read when the panel opens or closes.
     @ObservedObject var tasks: TaskQueueStore
-    @ObservedObject var coverEditingDialog: LibraryCoverEditingDialogCenter
-    @ObservedObject var renameDialog: LibraryRenameDialogCenter
+    @ObservedObject var libraryDialogs: LibraryDialogCenter
     @ObservedObject var listEditorDialog: ExcerptListEditorDialogCenter
-    @ObservedObject var fileDetailDialog: FileDetailDialogCenter
-    @ObservedObject var remoteFolderDialog: RemoteFolderDialogCenter
     @EnvironmentObject private var filterDialog: CueFacetFilterDialogCenter
     let libraryStore: LibraryStore
     let excerptStore: ExcerptStore
-    let searchStore: SearchStore
     let isPlaybackPageVisible: Bool
 
     /// The dialogs, bottom first. Only a Confirmation stacks on another one:
@@ -329,7 +321,7 @@ private struct ContentDialogLayerHost: View {
                 ? WorkbenchControlMetrics.redesignAppTopbarHeight
                 : AppShellLayout.topBarHeight
         ) {
-            if let session = coverEditingDialog.session {
+            if let session = libraryDialogs.coverEditingSession {
                 LibraryEditCoverDialog(
                     session: session,
                     onChooseImage: {
@@ -362,7 +354,7 @@ private struct ContentDialogLayerHost: View {
                 .workbenchDialog()
             }
 
-            if let session = renameDialog.session {
+            if let session = libraryDialogs.renameSession {
                 LibraryRenameDialog(
                     session: session,
                     onConfirm: {
@@ -374,13 +366,13 @@ private struct ContentDialogLayerHost: View {
                 .workbenchDialog()
             }
 
-            if let session = remoteFolderDialog.activeSession {
+            if let session = libraryDialogs.remoteFolderSession {
                 remoteFolderDialogView(for: session)
                     .environment(\.workbenchDialogID, session.accessibilityDialogID)
                     .workbenchDialog()
             }
 
-            if let session = fileDetailDialog.session {
+            if let session = libraryDialogs.fileDetailSession {
                 WorkbenchFileDetailDialog(
                     session: session,
                     menuGate: appState.interfaceLayers.menuGate,
@@ -396,14 +388,13 @@ private struct ContentDialogLayerHost: View {
                     case .search:
                         SearchFacetFilterDialog(
                             session: session,
-                            search: searchStore,
+                            search: appState.search,
                             onClose: closeFilterDialog
                         )
                     case .excerpt:
                         ExcerptFacetFilterDialog(
                             session: session,
                             excerptStore: excerptStore,
-                            searchStore: searchStore,
                             appState: appState,
                             onClose: closeFilterDialog
                         )
@@ -460,19 +451,19 @@ private struct ContentDialogLayerHost: View {
 
     private var baseDialogIDs: [AnyHashable] {
         var ids: [AnyHashable] = []
-        if let session = coverEditingDialog.session {
+        if let session = libraryDialogs.coverEditingSession {
             ids.append("edit_cover:\(session.id)")
         }
         if let session = listEditorDialog.session {
             ids.append("excerpt_list_editor:\(session.id)")
         }
-        if let session = renameDialog.session {
+        if let session = libraryDialogs.renameSession {
             ids.append("rename:\(session.id)")
         }
-        if let session = remoteFolderDialog.activeSession {
+        if let session = libraryDialogs.remoteFolderSession {
             ids.append("\(session.protocolKind.rawValue)_folder:\(session.id)")
         }
-        if let session = fileDetailDialog.session {
+        if let session = libraryDialogs.fileDetailSession {
             ids.append("file_detail:\(session.id)")
         }
         if let session = filterDialog.session {

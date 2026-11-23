@@ -53,10 +53,8 @@ struct ExcerptListOverviewView: View {
                             appState.openExcerptList(id: summary.id)
                         }
                     }
-                } else if excerptStore.showsNoFolderOverviewOnboarding(
-                    indexing: indexing,
-                    routeState: routeState
-                ) {
+                } else if indexing.selectedFolders.isEmpty,
+                          routeState.heldNoFolderSurface != .excerptOverview {
                     WorkbenchEmptyHint(
                         icon: .folderHint,
                         message: L("onboarding.no_folder.message"),

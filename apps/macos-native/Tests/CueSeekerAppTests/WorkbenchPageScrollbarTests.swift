@@ -44,9 +44,11 @@ struct WorkbenchPageScrollbarTests {
                 indexedAt: "2026-10-10T00:00:00Z"
             ),
         ]
-        libraryStore.panelModeProvider = { .testLibrary }
+        let routeState = WorkbenchRouteState(panelMode: .testLibrary)
+        libraryStore.routeState = routeState
         libraryStore.refreshCompleteLibrary(force: false)
         #expect(libraryStore.libraryNeedsReloadAfterIndexedMutation)
+        withExtendedLifetime(routeState) {}
 
         libraryStore.overviewSearchDraft = "show"
         libraryStore.sortOrder = .oldestAdded
