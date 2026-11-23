@@ -4,6 +4,9 @@ import AppKit
 struct WorkbenchInlineClearButton: View {
     var isEnabled: Bool = true
     var isFocused: Bool = false
+    var subOrder: Int = 0
+    var accessibilityNodeID: String? = nil
+    var onAccessibilityActivate: (() -> Void)? = nil
     var action: () -> Void
 
     @State private var isHovered = false
@@ -19,9 +22,20 @@ struct WorkbenchInlineClearButton: View {
                     RoundedRectangle(cornerRadius: WorkbenchControlMetrics.redesignInlineClearButtonRadius, style: .continuous)
                         .fill(backgroundColor)
                 )
-                .workbenchAccessibilityFocusRing(
-                    isFocused: isFocused,
-                    cornerRadius: WorkbenchControlMetrics.redesignInlineClearButtonRadius
+                .workbenchControlAccessibility(
+                    nodeID: accessibilityNodeID,
+                    subOrder: subOrder,
+                    isEnabled: isEnabled,
+                    legacyIsFocused: isFocused,
+                    cornerRadius: WorkbenchControlMetrics.redesignInlineClearButtonRadius,
+                    onActivate: {
+                        if let onAccessibilityActivate {
+                            onAccessibilityActivate()
+                        } else {
+                            action()
+                        }
+                        return true
+                    }
                 )
         }
         .buttonStyle(PressableButtonStyle(isPressed: $isPressed, isHovered: $isHovered))
@@ -51,6 +65,8 @@ struct WorkbenchSearchField: View {
     var trailingStatusText: String?
     var isSearchAccessibilityFocused: Bool
     var isClearAccessibilityFocused: Bool
+    var accessibilityNodeID: String?
+    var clearAccessibilityNodeID: String?
     var onBindAccessibilityTextField: ((WorkbenchNativeSingleLineTextField?) -> Void)?
     var onSubmit: (() -> Void)?
     var onMoveUp: (() -> Bool)?
@@ -63,6 +79,7 @@ struct WorkbenchSearchField: View {
     @ObservedObject private var localizationObserver = AppLocalizationRevisionStore.shared
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.workbenchAccessibility) private var workbenchAccessibility
+    @Environment(\.resolvedWorkbenchAccessibilityScope) private var accessibilityScope
 
     init(
         placeholder: String,
@@ -71,6 +88,8 @@ struct WorkbenchSearchField: View {
         trailingStatusText: String? = nil,
         isSearchAccessibilityFocused: Bool = false,
         isClearAccessibilityFocused: Bool = false,
+        accessibilityNodeID: String? = AccessibilityNodeID.workbenchToolbarSearchField,
+        clearAccessibilityNodeID: String? = AccessibilityNodeID.workbenchToolbarSearchClear,
         onSubmit: (() -> Void)? = nil,
         onMoveUp: (() -> Bool)? = nil,
         onMoveDown: (() -> Bool)? = nil,
@@ -83,6 +102,8 @@ struct WorkbenchSearchField: View {
         self.trailingStatusText = trailingStatusText
         self.isSearchAccessibilityFocused = isSearchAccessibilityFocused
         self.isClearAccessibilityFocused = isClearAccessibilityFocused
+        self.accessibilityNodeID = accessibilityNodeID
+        self.clearAccessibilityNodeID = clearAccessibilityNodeID
         self.onBindAccessibilityTextField = onBindAccessibilityTextField
         self.onSubmit = onSubmit
         self.onMoveUp = onMoveUp
@@ -92,6 +113,8 @@ struct WorkbenchSearchField: View {
 
     var body: some View {
         let _ = (localizationRevision, localizationObserver.revision)
+        let scopedSearchNodeID = accessibilityScope != nil ? accessibilityNodeID : nil
+        let scopedClearNodeID = accessibilityScope != nil ? clearAccessibilityNodeID : nil
         HStack(spacing: WorkbenchControlMetrics.redesignSpacing2) {
             AppIconImage(.magnifyingGlass, size: WorkbenchControlMetrics.redesignControlIconSize)
                 .foregroundStyle(isEnabled ? WorkbenchRedesignColors.textSecondary : WorkbenchRedesignColors.textDisabled)
@@ -112,12 +135,28 @@ struct WorkbenchSearchField: View {
                 autofocus: autofocus,
                 selectsAllOnAutofocus: false,
                 accessibilityLabel: placeholder,
-                onFocusChange: { isNativeFocused = $0 },
+                onFocusChange: { focused in
+                    isNativeFocused = focused
+                    workbenchAccessibility?.syncTextInputActive(
+                        scopedSearchNodeID,
+                        in: accessibilityScope,
+                        isActive: focused
+                    )
+                },
                 onBindTextField: { field in
                     fieldRef.field = field
-                    onBindAccessibilityTextField?(field)
-                    if isSearchAccessibilityFocused {
-                        field.focusFromAccessibility()
+                    if accessibilityScope != nil, let scopedSearchNodeID {
+                        workbenchAccessibility?.bindTextInput(
+                            scopedSearchNodeID,
+                            in: accessibilityScope,
+                            host: field,
+                            isEnabled: isEnabled
+                        ) { _ in }
+                    } else {
+                        onBindAccessibilityTextField?(field)
+                        if isSearchAccessibilityFocused {
+                            field.focusFromAccessibility()
+                        }
                     }
                 },
                 onSubmit: onSubmit,
@@ -141,7 +180,16 @@ struct WorkbenchSearchField: View {
             if !text.isEmpty {
                 WorkbenchInlineClearButton(
                     isEnabled: isEnabled,
-                    isFocused: isClearAccessibilityFocused
+                    isFocused: isClearAccessibilityFocused,
+                    subOrder: 1,
+                    accessibilityNodeID: scopedClearNodeID,
+                    onAccessibilityActivate: {
+                        if let field = fieldRef.field as? WorkbenchNativeSingleLineTextField {
+                            field.clearTextWithoutFocus()
+                        } else {
+                            text = ""
+                        }
+                    }
                 ) {
                     if let field = fieldRef.field as? WorkbenchNativeSingleLineTextField {
                         field.clearTextAndFocus()
@@ -170,9 +218,17 @@ struct WorkbenchSearchField: View {
                 )
                 .allowsHitTesting(false)
         )
-        .workbenchAccessibilityFocusRing(
-            isFocused: isSearchAccessibilityFocused,
-            cornerRadius: WorkbenchControlMetrics.redesignSearchRadius
+        .workbenchControlAccessibility(
+            nodeID: scopedSearchNodeID,
+            subOrder: 0,
+            isEnabled: isEnabled,
+            isTextInput: true,
+            legacyIsFocused: isSearchAccessibilityFocused,
+            cornerRadius: WorkbenchControlMetrics.redesignSearchRadius,
+            onActivate: {
+                fieldRef.field?.focusFromAccessibility()
+                return true
+            }
         )
         .overlay(
             WorkbenchSingleLineContainerOverlay(
@@ -188,14 +244,21 @@ struct WorkbenchSearchField: View {
             )
         )
         .onChange(of: isSearchAccessibilityFocused) { focused in
-            if focused {
+            if accessibilityScope == nil && focused {
                 fieldRef.field?.focusFromAccessibility()
             }
         }
         .onDisappear {
+            if accessibilityScope != nil, let scopedSearchNodeID {
+                workbenchAccessibility?.unregisterTextInput(
+                    scopedSearchNodeID,
+                    in: accessibilityScope,
+                    ownerToken: fieldRef.field.map(ObjectIdentifier.init)
+                )
+                return
+            }
             if let field = fieldRef.field as? WorkbenchNativeSingleLineTextField,
                let workbenchAccessibility,
-               workbenchAccessibility.activeSearchTextField !== field,
                workbenchAccessibility.activeCommandPanelSearchTextField !== field
             {
                 return
@@ -582,6 +645,7 @@ struct WorkbenchIconButton: View {
     var section: Int? = nil
     var group: Int? = nil
     var accessibilityNodeID: String? = nil
+    var isAccessibilityEnabled: Bool = true
     var onAccessibilityFocusChange: ((Bool) -> Void)? = nil
     var onHoverChange: ((Bool) -> Void)? = nil
     var onPressChange: ((Bool) -> Void)? = nil
@@ -651,7 +715,7 @@ struct WorkbenchIconButton: View {
             nodeID: accessibilityNodeID,
             section: section,
             group: group,
-            isEnabled: isEnabled && !isFrozen,
+            isEnabled: isAccessibilityEnabled && isEnabled && !isFrozen,
             legacyIsFocused: isFocused,
             cornerRadius: WorkbenchControlMetrics.redesignCornerRadius,
             isPlayerChrome: isPlayerChrome,

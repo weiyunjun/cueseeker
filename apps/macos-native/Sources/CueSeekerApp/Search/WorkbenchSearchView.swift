@@ -64,25 +64,21 @@ struct WorkbenchSearchView: View {
 
     var body: some View {
         if indexing.selectedFolders.isEmpty && routeState.heldNoFolderSurface != .search {
-            WorkbenchAccessibilityReader { accessibility in
-                WorkbenchEmptyHint(
-                    icon: .folderHint,
-                    message: L("onboarding.no_folder.message"),
-                    actionTitle: L("onboarding.no_folder.go_to_file"),
-                    actionIcon: .folder,
-                    isActionFocused: accessibility?.isFocused(.noFolderGoToFileButton) == true,
-                    action: {
-                        appState.goToFileFromNoFolderOnboarding()
-                    }
-                )
-                .workbenchPageInlinePadding()
-                .background(WorkbenchRedesignColors.bgSurface)
-                .onAppear {
-                    exitSelectionMode()
-                    closeFilterDialog()
-                    accessibility?.onOpenToolbarFilterDialog = nil
-                    accessibility?.onToggleToolbarSortMenu = nil
+            WorkbenchEmptyHint(
+                icon: .folderHint,
+                message: L("onboarding.no_folder.message"),
+                actionTitle: L("onboarding.no_folder.go_to_file"),
+                actionIcon: .folder,
+                actionNodeID: AccessibilityNodeID.workbenchNoFolderGoToFile,
+                action: {
+                    appState.goToFileFromNoFolderOnboarding()
                 }
+            )
+            .workbenchPageInlinePadding()
+            .background(WorkbenchRedesignColors.bgSurface)
+            .onAppear {
+                exitSelectionMode()
+                closeFilterDialog()
             }
         } else {
             searchShellBody

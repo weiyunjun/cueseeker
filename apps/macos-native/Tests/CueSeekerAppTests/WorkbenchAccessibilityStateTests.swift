@@ -9,29 +9,34 @@ struct WorkbenchAccessibilityStateTests {
     @Test
     func tabAndShiftTabEnterAtEndsWrapAroundAndPreserveOtherWindowFocus() {
         let coordinator = WorkbenchAccessibilityCoordinator()
-        let targets: [WorkbenchAccessibilityTarget] = [.topbarSidebarToggle, .topbarTaskButton, .topbarSettingsButton]
+        let slotIDs = [
+            AccessibilityNodeID.workbenchTopbarSidebarToggle,
+            AccessibilityNodeID.workbenchTopbarTasks,
+            AccessibilityNodeID.workbenchTopbarSettings,
+        ]
         let step: (Bool) -> Bool = { forward in
             guard let next = WorkbenchAccessibilityCoordinator.nextCyclicTarget(
-                in: targets, current: coordinator.focusedTarget, forward: forward
+                in: slotIDs, current: coordinator.focusedNodeID(in: .workbench), forward: forward
             ) else { return false }
-            coordinator.setMainFocus(.workbench(next))
+            coordinator.setScopedFocus(next, in: .workbench)
             return true
         }
         let sendTab: (Bool) -> Bool? = { shift in
             WorkbenchAccessibilityCoordinator.handleAccessibilityKeyDown(
                 keyCode: 48, modifierFlags: shift ? [.shift] : [], isRepeat: false,
-                hasMarkedText: false, isActive: coordinator.isActive, isFocusedTextInput: false,
+                hasMarkedText: false, isActive: coordinator.isWorkbenchActive, isFocusedTextInput: false,
                 moveFocus: step, clearFocusRing: { coordinator.clearMainFocus(keepTextInputFocus: true) },
                 onActivateFocused: { true }
             )
         }
 
         coordinator.setScopedFocus("settings.topbar.back", in: .settingsPage)
-        #expect(sendTab(false) == true && coordinator.isFocused(.topbarSidebarToggle))
-        #expect(sendTab(true) == true && coordinator.isFocused(.topbarSettingsButton))
-        #expect(sendTab(false) == true && coordinator.isFocused(.topbarSidebarToggle))
+        #expect(sendTab(false) == true && coordinator.isScopedNodeFocused(slotIDs[0], in: .workbench))
+        #expect(sendTab(true) == true && coordinator.isScopedNodeFocused(slotIDs[2], in: .workbench))
+        #expect(sendTab(false) == true && coordinator.isScopedNodeFocused(slotIDs[0], in: .workbench))
+        #expect(coordinator.isWorkbenchActive && !coordinator.isDialogActive)
         coordinator.clearMainFocus(keepTextInputFocus: true)
-        #expect(sendTab(true) == true && coordinator.isFocused(.topbarSettingsButton))
+        #expect(sendTab(true) == true && coordinator.isScopedNodeFocused(slotIDs[2], in: .workbench))
         #expect(coordinator.isScopedNodeFocused("settings.topbar.back", in: .settingsPage))
         #expect(coordinator.clearMainFocus(keepTextInputFocus: true) && coordinator.mainFocus == nil)
         #expect(coordinator.isScopedNodeFocused("settings.topbar.back", in: .settingsPage))
@@ -40,14 +45,22 @@ struct WorkbenchAccessibilityStateTests {
     @Test
     func removingFocusedTargetFromListExitsAccessibilityState() {
         let coordinator = WorkbenchAccessibilityCoordinator()
-        let matchWorkbench: (MainWindowAccessibilityFocus) -> WorkbenchAccessibilityTarget? = {
-            if case .workbench(let target) = $0 { return target }
-            return nil
-        }
-        coordinator.setMainFocus(.workbench(.toolbarSearchClearButton))
-        #expect(!coordinator.reconcileMainFocus(matching: matchWorkbench, validTargets: [.toolbarSearchField, .toolbarSearchClearButton]))
-        #expect(coordinator.isFocused(.toolbarSearchClearButton))
-        #expect(coordinator.reconcileMainFocus(matching: matchWorkbench, validTargets: [.toolbarSearchField]))
+        coordinator.setScopedFocus(AccessibilityNodeID.workbenchToolbarSearchClear, in: .workbench)
+        #expect(WorkbenchAccessibilityCoordinator.shouldPreserveScopedFocus(
+            currentScope: .workbench,
+            currentNodeID: AccessibilityNodeID.workbenchToolbarSearchClear,
+            activeScope: .workbench,
+            mountedNodeIDs: [AccessibilityNodeID.workbenchToolbarSearchField, AccessibilityNodeID.workbenchToolbarSearchClear],
+            rangeSlotIDs: []
+        ))
+        #expect(!WorkbenchAccessibilityCoordinator.shouldPreserveScopedFocus(
+            currentScope: .workbench,
+            currentNodeID: AccessibilityNodeID.workbenchToolbarSearchClear,
+            activeScope: .workbench,
+            mountedNodeIDs: [AccessibilityNodeID.workbenchToolbarSearchField],
+            rangeSlotIDs: []
+        ))
+        #expect(coordinator.reconcileScopedFocus(for: .workbench, in: .mainDialog))
         #expect(coordinator.mainFocus == nil)
     }
 
@@ -282,12 +295,12 @@ struct WorkbenchAccessibilityStateTests {
         let currentOwner = ObjectIdentifier(currentObject)
         var activated = ""
 
-        coordinator.registerCardAction(scope: .mediaCard, id: "card-1", ownerToken: oldOwner) { activated = "old" }
-        coordinator.registerCardAction(scope: .mediaCard, id: "card-1", ownerToken: currentOwner) { activated = "media" }
+        coordinator.registerCardAction(scope: .playbackOverlayCard, id: "card-1", ownerToken: oldOwner) { activated = "old" }
+        coordinator.registerCardAction(scope: .playbackOverlayCard, id: "card-1", ownerToken: currentOwner) { activated = "overlay" }
         coordinator.registerCardAction(scope: .commandPanelCard, id: "card-1", ownerToken: currentOwner) { activated = "panel" }
 
-        coordinator.unregisterCardAction(scope: .mediaCard, id: "card-1", ownerToken: oldOwner)
-        #expect(coordinator.activateCardAction(scope: .mediaCard, id: "card-1") && activated == "media")
+        coordinator.unregisterCardAction(scope: .playbackOverlayCard, id: "card-1", ownerToken: oldOwner)
+        #expect(coordinator.activateCardAction(scope: .playbackOverlayCard, id: "card-1") && activated == "overlay")
         #expect(coordinator.activateCardAction(scope: .commandPanelCard, id: "card-1") && activated == "panel")
     }
 
@@ -380,5 +393,79 @@ struct WorkbenchAccessibilityStateTests {
         #expect(!layers.menuGate.handleKeyDown(keyCode: 53, modifierFlags: [], isRepeat: false))
         layers.setOpen(.dialog, false)
         menuSession.close()
+    }
+
+    @Test
+    func compactSubtitleTableRangeStepsInConstantTimeAndSkipsUnavailableSlots() {
+        let normalRange = SubtitleTableAccessibilityRange(
+            hasHeaderSelectAll: true,
+            rowCount: 100_000,
+            isSelectionMode: false,
+            unavailableRows: [1]
+        )
+        #expect(normalRange.firstSlotID() == AccessibilityNodeID.workbenchTableHeaderCheckbox)
+        #expect(normalRange.lastSlotID() == AccessibilityNodeID.workbenchTableRowActionButton(99_999))
+        #expect(normalRange.contains(AccessibilityNodeID.workbenchTableRowCueText(0)))
+        #expect(!normalRange.contains(AccessibilityNodeID.workbenchTableRowCheckbox(1)))
+        #expect(!normalRange.contains(AccessibilityNodeID.workbenchTableRowCueText(1)))
+        #expect(normalRange.contains(AccessibilityNodeID.workbenchTableRowActionButton(1)))
+
+        #expect(normalRange.step(from: AccessibilityNodeID.workbenchTableHeaderCheckbox, forward: true)
+            == AccessibilityNodeID.workbenchTableRowCheckbox(0))
+        #expect(normalRange.step(from: AccessibilityNodeID.workbenchTableRowActionButton(0), forward: true)
+            == AccessibilityNodeID.workbenchTableRowActionButton(1))
+        #expect(normalRange.step(from: AccessibilityNodeID.workbenchTableRowActionButton(1), forward: true)
+            == AccessibilityNodeID.workbenchTableRowCheckbox(2))
+        #expect(normalRange.step(from: AccessibilityNodeID.workbenchTableRowCheckbox(2), forward: false)
+            == AccessibilityNodeID.workbenchTableRowActionButton(1))
+        #expect(normalRange.step(from: AccessibilityNodeID.workbenchTableRowActionButton(1), forward: false)
+            == AccessibilityNodeID.workbenchTableRowActionButton(0))
+
+        let selectionRange = SubtitleTableAccessibilityRange(
+            hasHeaderSelectAll: true,
+            rowCount: 4,
+            isSelectionMode: true,
+            unavailableRows: [1, 3]
+        )
+        #expect(selectionRange.lastSlotID() == AccessibilityNodeID.workbenchTableRowCheckbox(2))
+        #expect(!selectionRange.contains(AccessibilityNodeID.workbenchTableRowCueText(0)))
+        #expect(!selectionRange.contains(AccessibilityNodeID.workbenchTableRowActionButton(0)))
+        #expect(selectionRange.step(from: AccessibilityNodeID.workbenchTableRowCheckbox(0), forward: true)
+            == AccessibilityNodeID.workbenchTableRowCheckbox(2))
+        #expect(selectionRange.step(from: AccessibilityNodeID.workbenchTableRowCheckbox(2), forward: true) == nil)
+    }
+
+    @Test
+    func workbenchMediaGridDescriptorNavigatesAcrossSectionsSkipsDisabledFoldersAndResolvesSelectCardID() {
+        let recentDescriptor = WorkbenchMediaGridDescriptor(
+            items: [
+                .init(cardID: "v1", isAvailable: true),
+                .init(cardID: "v2", isAvailable: true),
+                .init(cardID: "v3", isAvailable: true),
+                .init(cardID: "v4", isAvailable: true),
+            ],
+            columnCount: 2,
+            sectionItemCounts: [3, 1]
+        )
+        // Clamps short section row and crosses section boundary vertically
+        #expect(recentDescriptor.targetCardNodeID(from: AccessibilityNodeID.workbenchMediaCardMore("v2"), direction: .down)
+            == AccessibilityNodeID.workbenchMediaCard("v3"))
+        #expect(recentDescriptor.targetCardNodeID(from: AccessibilityNodeID.workbenchMediaCard("v3"), direction: .down)
+            == AccessibilityNodeID.workbenchMediaCard("v4"))
+        #expect(recentDescriptor.targetCardNodeID(from: AccessibilityNodeID.workbenchMediaCard("v1"), direction: .up) == nil)
+        #expect(recentDescriptor.selectedCardID(for: AccessibilityNodeID.workbenchMediaCardMore("v2")) == "v2")
+
+        let libraryDescriptor = WorkbenchMediaGridDescriptor(
+            items: [
+                .init(cardID: "f1", isAvailable: true),
+                .init(cardID: "emptyFolder", isAvailable: false),
+                .init(cardID: "f3", isAvailable: true),
+            ],
+            columnCount: 3
+        )
+        #expect(!libraryDescriptor.contains(AccessibilityNodeID.workbenchMediaCardMore("emptyFolder")))
+        #expect(libraryDescriptor.selectedCardID(for: AccessibilityNodeID.workbenchMediaCard("emptyFolder")) == nil)
+        #expect(libraryDescriptor.targetCardNodeID(from: AccessibilityNodeID.workbenchMediaCard("f1"), direction: .right)
+            == AccessibilityNodeID.workbenchMediaCard("f3"))
     }
 }

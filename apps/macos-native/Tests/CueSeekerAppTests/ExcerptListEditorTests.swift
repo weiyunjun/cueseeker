@@ -171,10 +171,7 @@ func deletingActiveLastExcerptListNavigatesBackToEmptyOnboardingAndClearsSearchD
     app.excerpt.reloadListOverview()
     try await waitForExcerptListEditorTasks(app)
     #expect(app.excerpt.listOverview.lists.map(\.id) == [onlyList.id])
-    let targetsWithList = app.currentWorkbenchAccessibilityTargets()
-    #expect(targetsWithList.contains(.toolbarSearchField))
-    #expect(targetsWithList.contains(.toolbarSortButton))
-    #expect(targetsWithList.contains(.excerptNewListButton))
+    #expect(!app.showsNoFolderExcerptOnboarding)
 
     app.excerpt.overviewSearchDraft = "Only"
     app.openExcerptList(id: onlyList.id)
@@ -190,10 +187,7 @@ func deletingActiveLastExcerptListNavigatesBackToEmptyOnboardingAndClearsSearchD
     #expect(app.excerpt.listOverview.lists.isEmpty)
     #expect(app.excerpt.recentListSummaries.isEmpty)
     #expect(app.excerpt.overviewSearchDraft.isEmpty)
-    let targetsWhenEmpty = app.currentWorkbenchAccessibilityTargets()
-    #expect(!targetsWhenEmpty.contains(.toolbarSearchField))
-    #expect(!targetsWhenEmpty.contains(.toolbarSortButton))
-    #expect(targetsWhenEmpty.contains(.excerptNewListButton))
+    #expect(!app.showsNoFolderExcerptOnboarding)
 }
 
 @MainActor

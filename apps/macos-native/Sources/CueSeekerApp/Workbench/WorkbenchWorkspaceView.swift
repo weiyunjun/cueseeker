@@ -139,6 +139,8 @@ struct WorkbenchWorkspaceView: View {
 
                 ZStack(alignment: .topLeading) {
                     mainContent
+                        .environment(\.workbenchAccessibilityScope, showsPlaybackRoute ? nil : .workbench)
+                        .environment(\.workbenchAccessibilitySection, 2)
                         .frame(width: workbenchWidth, height: workbenchHeight)
                         .frame(maxHeight: .infinity, alignment: .top)
                         .clipped()

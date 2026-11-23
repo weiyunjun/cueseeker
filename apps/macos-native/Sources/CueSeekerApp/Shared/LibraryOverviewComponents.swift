@@ -273,45 +273,32 @@ struct LibraryOverviewLayout<Content: View>: View {
                         alignment: .leading,
                         spacing: WorkbenchControlMetrics.redesignSpacing4
                     ) {
-                        WorkbenchAccessibilityReader { accessibility in
-                            WorkbenchOverviewActionBarLayout {
-                                WorkbenchSearchField(
-                                    placeholder: searchPlaceholder,
-                                    text: $searchText,
-                                    autofocus: false,
-                                    isSearchAccessibilityFocused: accessibility?.isFocused(.toolbarSearchField) == true,
-                                    isClearAccessibilityFocused: accessibility?.isFocused(.toolbarSearchClearButton) == true,
-                                    onBindAccessibilityTextField: { field in
-                                        accessibility?.activeSearchTextField = field
-                                    }
-                                )
+                        WorkbenchOverviewActionBarLayout {
+                            WorkbenchSearchField(
+                                placeholder: searchPlaceholder,
+                                text: $searchText,
+                                autofocus: false
+                            )
 
+                            WorkbenchButton(
+                                title: sortMenu.sortTitle,
+                                icon: .funnelSimple,
+                                isOpen: sortMenu.isSortMenuOpen,
+                                accessibilityNodeID: AccessibilityNodeID.workbenchToolbarSort,
+                                action: sortMenu.toggleSortMenu
+                            )
+                            .background(MenuAnchorProbe(handle: sortMenu.sortButtonAnchor))
+
+                            if let actionTitle, let action {
                                 WorkbenchButton(
-                                    title: sortMenu.sortTitle,
-                                    icon: .funnelSimple,
-                                    isOpen: sortMenu.isSortMenuOpen,
-                                    isFocused: accessibility?.isFocused(.toolbarSortButton) == true,
-                                    action: sortMenu.toggleSortMenu
+                                    title: actionTitle,
+                                    icon: .plus,
+                                    accessibilityNodeID: AccessibilityNodeID.workbenchExcerptNewList,
+                                    action: action
                                 )
-                                .background(MenuAnchorProbe(handle: sortMenu.sortButtonAnchor))
+                            }
 
-                                if let actionTitle, let action {
-                                    WorkbenchButton(
-                                        title: actionTitle,
-                                        icon: .plus,
-                                        isFocused: accessibility?.isFocused(.excerptNewListButton) == true,
-                                        action: action
-                                    )
-                                }
-
-                                WorkbenchStatusIndicator(summaryText)
-                            }
-                            .onAppear {
-                                accessibility?.onToggleToolbarSortMenu = sortMenu.toggleSortMenu
-                            }
-                            .onDisappear {
-                                accessibility?.onToggleToolbarSortMenu = nil
-                            }
+                            WorkbenchStatusIndicator(summaryText)
                         }
                         .workbenchPageInlinePadding()
 
@@ -440,7 +427,6 @@ where Data.Element: Identifiable {
     @Environment(\.interfaceLayerContext) private var layerContext
     @Environment(\.isWorkbenchSidebarVisible) private var isWorkbenchSidebarVisible
     @Environment(\.mediaCardGridContainerWidth) private var environmentContainerWidth
-    @Environment(\.workbenchAccessibility) private var workbenchAccessibility
     @State private var measuredContainerWidth: CGFloat = 0
     @State private var activeCoverRowRange: ClosedRange<Int>?
     private let items: [Data.Element]
@@ -455,6 +441,20 @@ where Data.Element: Identifiable {
         self.items = Array(items)
         self.itemTitle = itemTitle
         self.content = content
+    }
+
+    static func resolvedColumnCount(
+        containerWidth: CGFloat?,
+        isWorkbenchPage: Bool,
+        isSidebarVisible: Bool
+    ) -> Int {
+        let maxColumns = isWorkbenchPage && isSidebarVisible
+            ? WorkbenchControlMetrics.redesignLibraryRecentGridMaxColumnsWithSidebar
+            : WorkbenchControlMetrics.redesignLibraryRecentGridMaxColumnsWithoutSidebar
+        guard let containerWidth, containerWidth > 0 else {
+            return maxColumns
+        }
+        return columnCount(containerWidth: containerWidth, maxColumns: maxColumns)
     }
 
     static func columnCount(
@@ -592,16 +592,6 @@ where Data.Element: Identifiable {
         }
         .environment(\.mediaCardCoverSize, coverSize)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .onAppear {
-            if layerContext.layer == .workbenchPage {
-                workbenchAccessibility?.cardGridColumnCount = max(1, resolvedColumnCount)
-            }
-        }
-        .onChange(of: resolvedColumnCount) { newCount in
-            if layerContext.layer == .workbenchPage {
-                workbenchAccessibility?.cardGridColumnCount = max(1, newCount)
-            }
-        }
         .background {
             if environmentContainerWidth == nil {
                 GeometryReader { proxy in
@@ -1089,6 +1079,7 @@ struct LibraryOverviewCardSurface<Content: View>: View {
     var isFocused = false
     var isEnabled = true
     var animatesHover = true
+    var accessibilityNodeID: String? = nil
     let action: () -> Void
     private let content: Content
 
@@ -1098,6 +1089,7 @@ struct LibraryOverviewCardSurface<Content: View>: View {
         isFocused: Bool = false,
         isEnabled: Bool = true,
         animatesHover: Bool = true,
+        accessibilityNodeID: String? = nil,
         action: @escaping () -> Void,
         @ViewBuilder content: () -> Content
     ) {
@@ -1106,6 +1098,7 @@ struct LibraryOverviewCardSurface<Content: View>: View {
         self.isFocused = isFocused
         self.isEnabled = isEnabled
         self.animatesHover = animatesHover
+        self.accessibilityNodeID = accessibilityNodeID
         self.action = action
         self.content = content()
     }
@@ -1163,10 +1156,6 @@ struct LibraryOverviewCardSurface<Content: View>: View {
             .contentShape(Rectangle())
             .cueSeekerInteractiveControl()
             .opacity(isEnabled ? 1 : 0.55)
-            .workbenchAccessibilityFocusRing(
-                isFocused: isFocused,
-                cornerRadius: WorkbenchControlMetrics.redesignLibraryMediaCardHoverRadius
-            )
             .animation(nil, value: isSelected)
             .animation(hoverAnimation, value: isHovered)
     }

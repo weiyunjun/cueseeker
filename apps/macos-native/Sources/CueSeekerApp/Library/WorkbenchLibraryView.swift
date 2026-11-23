@@ -10,7 +10,6 @@ struct WorkbenchLibraryView: View {
     @EnvironmentObject private var indexing: IndexingStore
     @EnvironmentObject private var routeState: WorkbenchRouteState
     @EnvironmentObject private var library: LibraryStore
-    @Environment(\.workbenchAccessibility) private var workbenchAccessibility
     private let presentedFolderPath: String?
     private let usesPresentedFolderPath: Bool
     /// The folder list and one folder's detail are two interfaces sharing this
@@ -159,7 +158,7 @@ struct WorkbenchLibraryView: View {
                     message: L("onboarding.no_folder.message"),
                     actionTitle: L("onboarding.no_folder.go_to_file"),
                     actionIcon: .folder,
-                    isActionFocused: workbenchAccessibility?.isFocused(.noFolderGoToFileButton) == true,
+                    actionNodeID: AccessibilityNodeID.workbenchNoFolderGoToFile,
                     action: {
                         appState.goToFileFromNoFolderOnboarding()
                     }
@@ -278,6 +277,7 @@ struct WorkbenchLibraryView: View {
                     toggleAnchorMenu: toggleAnchorMenu,
                     activeMenuOwnerID: activeMenuOwnerID
                 )
+                    .environment(\.workbenchAccessibilityGroup, 0)
                     .workbenchPageInlinePadding()
 
                 CompleteLibraryEpisodeGrid(
@@ -293,6 +293,7 @@ struct WorkbenchLibraryView: View {
                         )
                     }
                 )
+                .environment(\.workbenchAccessibilityGroup, 1)
                 .workbenchMediaCardGridInlinePadding()
             }
         } else if case .failed(let message) = folderDetailStatus {

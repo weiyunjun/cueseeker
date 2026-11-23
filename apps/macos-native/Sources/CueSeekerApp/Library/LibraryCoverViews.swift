@@ -28,19 +28,25 @@ struct LibraryCoverBadge: View {
 
 struct LibraryCoverMoreButton: View {
     @Environment(\.interfaceLayerContext) private var layerContext
+    @Environment(\.resolvedWorkbenchAccessibilityScope) private var accessibilityScope
     let isVisible: Bool
     let isOpen: Bool
     var isFocused: Bool = false
+    var accessibilityNodeID: String? = nil
     let anchor: MenuAnchorHandle
     var onHoverChange: (Bool) -> Void = { _ in }
     let action: () -> Void
 
     @State private var isPressingMoreButton = false
     @State private var isButtonHovered = false
+    @State private var isAccessibilityFocused = false
 
     var body: some View {
+        let isScoped = accessibilityScope != nil && accessibilityNodeID != nil
+        let effectiveFocused = isScoped ? isAccessibilityFocused : isFocused
+        let showsButton = isVisible || effectiveFocused
         Group {
-            if isVisible || isOpen || isFocused || isPressingMoreButton {
+            if isScoped || showsButton || isOpen || isPressingMoreButton {
                 WorkbenchIconButton(
                     icon: .dotsThree,
                     iconWeight: .fill,
@@ -53,6 +59,8 @@ struct LibraryCoverMoreButton: View {
                     iconColor: WorkbenchRedesignColors.libraryTimeBadgeText,
                     openIconColor: WorkbenchRedesignColors.libraryTimeBadgeText,
                     isFrozen: layerContext.isFrozen && !isOpen,
+                    accessibilityNodeID: accessibilityNodeID,
+                    onAccessibilityFocusChange: { isAccessibilityFocused = $0 },
                     onHoverChange: { hovered in
                         isButtonHovered = hovered
                         onHoverChange(hovered && isVisible)
@@ -61,8 +69,8 @@ struct LibraryCoverMoreButton: View {
                     action: action
                 )
                 .background(MenuAnchorProbe(handle: anchor))
-                .opacity(isVisible ? 1 : 0)
-                .allowsHitTesting(isVisible || isPressingMoreButton)
+                .opacity((showsButton || isOpen) ? 1 : 0)
+                .allowsHitTesting(showsButton || isOpen || isPressingMoreButton)
                 .padding(.trailing, WorkbenchLibraryMetrics.timeBadgeInset)
                 .padding(.bottom, WorkbenchLibraryMetrics.timeBadgeInset)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
@@ -78,7 +86,7 @@ struct LibraryCoverMoreButton: View {
                 }
             }
         }
-        .onDisappear { isButtonHovered = false; isPressingMoreButton = false }
+        .onDisappear { isButtonHovered = false; isPressingMoreButton = false; isAccessibilityFocused = false }
     }
 }
 
@@ -91,6 +99,7 @@ struct LibraryCoverWithProgress: View {
     var showsMoreButton: Bool = false
     var isMoreMenuOpen: Bool = false
     var isMoreButtonFocused: Bool = false
+    var moreButtonNodeID: String? = nil
     var moreMenuAnchor: MenuAnchorHandle? = nil
     var onMoreHoverChange: (Bool) -> Void = { _ in }
     var onToggleMoreMenu: (() -> Void)? = nil
@@ -127,6 +136,7 @@ struct LibraryCoverWithProgress: View {
                         isVisible: showsMoreButton,
                         isOpen: isMoreMenuOpen,
                         isFocused: isMoreButtonFocused,
+                        accessibilityNodeID: moreButtonNodeID,
                         anchor: moreMenuAnchor,
                         onHoverChange: onMoreHoverChange,
                         action: onToggleMoreMenu
@@ -237,6 +247,7 @@ struct LibraryCoverWithBadge: View {
     var showsMoreButton: Bool = false
     var isMoreMenuOpen: Bool = false
     var isMoreButtonFocused: Bool = false
+    var moreButtonNodeID: String? = nil
     var moreMenuAnchor: MenuAnchorHandle? = nil
     var onMoreHoverChange: (Bool) -> Void = { _ in }
     var onToggleMoreMenu: (() -> Void)? = nil
@@ -258,6 +269,7 @@ struct LibraryCoverWithBadge: View {
                         isVisible: showsMoreButton,
                         isOpen: isMoreMenuOpen,
                         isFocused: isMoreButtonFocused,
+                        accessibilityNodeID: moreButtonNodeID,
                         anchor: moreMenuAnchor,
                         onHoverChange: onMoreHoverChange,
                         action: onToggleMoreMenu

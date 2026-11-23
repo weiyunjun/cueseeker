@@ -577,24 +577,35 @@ struct FileRouteNavigationTests {
         #expect(libraryInvalidationCount == 0)
         #expect(remoteDialogInvalidationCount == 2)
 
-        // Verify lazy-stack ownerToken prevents stale onDisappear from unregistering a newer card action
+        // Verify lazy-stack ownerToken prevents stale unregister from removing a newer range
         let coordinator = WorkbenchAccessibilityCoordinator()
         let firstOwnerObject = NSObject()
         let secondOwnerObject = NSObject()
         let firstOwner = ObjectIdentifier(firstOwnerObject)
         let secondOwner = ObjectIdentifier(secondOwnerObject)
-        var triggeredBy = ""
-        coordinator.registerCardAction(scope: .fileCard, id: "folder-1", ownerToken: firstOwner) {
-            triggeredBy = "first"
-        }
-        coordinator.registerCardAction(scope: .fileCard, id: "folder-1", ownerToken: secondOwner) {
-            triggeredBy = "second"
-        }
-        coordinator.unregisterCardAction(scope: .fileCard, id: "folder-1", ownerToken: firstOwner)
-        #expect(coordinator.activateCardAction(scope: .fileCard, id: "folder-1") == true)
-        #expect(triggeredBy == "second")
-        coordinator.unregisterCardAction(scope: .fileCard, id: "folder-1", ownerToken: secondOwner)
-        #expect(coordinator.activateCardAction(scope: .fileCard, id: "folder-1") == false)
+        let firstSlots = AccessibilityRangeSource.slots([AccessibilityNodeID.workbenchFileCard("folder-1")])
+        let secondSlots = AccessibilityRangeSource.slots([AccessibilityNodeID.workbenchFileCard("folder-2")])
+        coordinator.registerVirtualRange(
+            "workbench.file.roots",
+            in: .workbench,
+            ownerToken: firstOwner,
+            view: nil,
+            section: 2,
+            source: firstSlots,
+            reveal: { _, _ in }
+        )
+        coordinator.registerVirtualRange(
+            "workbench.file.roots",
+            in: .workbench,
+            ownerToken: secondOwner,
+            view: nil,
+            section: 2,
+            source: secondSlots,
+            reveal: { _, _ in }
+        )
+        coordinator.unregisterVirtualRange("workbench.file.roots", in: .workbench, ownerToken: firstOwner)
+        #expect(coordinator.snapshotOrderedNodeIDs(for: .workbench).isEmpty)
+        coordinator.unregisterVirtualRange("workbench.file.roots", in: .workbench, ownerToken: secondOwner)
     }
 
     @Test

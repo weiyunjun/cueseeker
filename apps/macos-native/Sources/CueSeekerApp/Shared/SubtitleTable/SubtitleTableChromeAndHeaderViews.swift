@@ -6,6 +6,7 @@ import SwiftUI
 
 final class SubtitleTableContainerView: NSView {
     var onLayout: (() -> Void)?
+    var onWindowChange: (() -> Void)?
 
     /// The document, the header, the page chrome viewport and the menu overlay
     /// all measure downward from their top edge. The container was the one view
@@ -32,6 +33,11 @@ final class SubtitleTableContainerView: NSView {
         onLayout?()
     }
 
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        onWindowChange?()
+    }
+
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         applyAppearanceColors()
@@ -48,7 +54,7 @@ final class SubtitleTableContainerView: NSView {
     }
 }
 
-final class SubtitleTablePageChromeViewportView: NSView, WorkbenchSelectableTextClipViewport {
+final class SubtitleTablePageChromeViewportView: NSView, WorkbenchSelectableTextClipViewport, WorkbenchAccessibilityScrollableViewport {
     weak var scrollView: NSScrollView?
     weak var coordinator: SubtitleTableView.Coordinator?
 
@@ -59,6 +65,41 @@ final class SubtitleTablePageChromeViewportView: NSView, WorkbenchSelectableText
     func isOpaqueTextOccluder(_ subview: NSView) -> Bool {
         subview is SubtitleTablePageChromeHostingView
             || subview is SubtitleVirtualTableHeaderView
+    }
+
+    func visibleAccessibilityRect(in descendant: NSView) -> CGRect {
+        var visibleInSelf = bounds
+        if let coordinator,
+           let scrollableHost = coordinator.scrollablePageChromeHost,
+           descendant.isDescendant(of: scrollableHost),
+           let pinnedHost = coordinator.pinnedPageChromeHost
+        {
+            let unoccludedMaxY = max(bounds.minY, min(bounds.maxY, pinnedHost.frame.minY))
+            visibleInSelf = CGRect(
+                x: bounds.minX,
+                y: bounds.minY,
+                width: bounds.width,
+                height: max(0, unoccludedMaxY - bounds.minY)
+            )
+        }
+        return descendant.convert(visibleInSelf, from: self)
+    }
+
+    func revealAccessibilityDescendant(_ descendant: NSView) {
+        guard let coordinator,
+              let scrollableHost = coordinator.scrollablePageChromeHost,
+              descendant.isDescendant(of: scrollableHost)
+        else {
+            return
+        }
+        let visibleRect = visibleAccessibilityRect(in: descendant)
+        let clipped = descendant.bounds.intersection(visibleRect)
+        if clipped.isNull
+            || clipped.height + 0.5 < descendant.bounds.height
+            || clipped.width + 0.5 < descendant.bounds.width
+        {
+            coordinator.scrollToTop()
+        }
     }
 
     override var isFlipped: Bool { true }

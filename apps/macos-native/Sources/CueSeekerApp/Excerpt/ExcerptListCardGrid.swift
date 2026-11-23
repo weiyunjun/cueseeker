@@ -12,6 +12,10 @@ struct ExcerptListCardGrid: View {
     /// uses that host, so the menu covers the whole page instead of only the
     /// grid it was opened from.
     @Environment(\.libraryCardContextMenuOpen) private var pageContextMenuOpen
+    @Environment(\.interfaceLayerContext) private var layerContext
+    @Environment(\.isWorkbenchSidebarVisible) private var isWorkbenchSidebarVisible
+    @Environment(\.mediaCardGridContainerWidth) private var containerWidth
+    @Environment(\.workbenchScrollProxy) private var scrollProxy
     let summaries: [ExcerptListSummary]
     @ObservedObject var highlight: CardHighlightModel
     var groupsByRecentSection: Bool = false
@@ -35,6 +39,32 @@ struct ExcerptListCardGrid: View {
     private func grid(
         openContextMenu: @escaping ([LibraryCardContextMenuItem], CGPoint, String) -> Void
     ) -> some View {
+        let isWorkbench = layerContext.layer == .workbenchPage && !highlight.keepsCurrentWhenPointerLeaves
+        let columnCount = LibraryOverviewGrid<EmptyCollection<ExcerptListSummary>, EmptyView>.resolvedColumnCount(
+            containerWidth: containerWidth,
+            isWorkbenchPage: isWorkbench,
+            isSidebarVisible: isWorkbenchSidebarVisible
+        )
+        let gridDescriptor: WorkbenchMediaGridDescriptor = {
+            if groupsByRecentSection {
+                let grouped = sections
+                return WorkbenchMediaGridDescriptor(
+                    items: grouped.flatMap { $0.items.map { .init(cardID: String($0.id), isAvailable: true) } },
+                    columnCount: columnCount,
+                    sectionItemCounts: grouped.map { $0.items.count }
+                )
+            }
+            return WorkbenchMediaGridDescriptor(
+                items: summaries.map { .init(cardID: String($0.id), isAvailable: true) },
+                columnCount: columnCount
+            )
+        }()
+        let rangeID = groupsByRecentSection ? "workbench.recent.excerpts" : "workbench.excerpt.lists"
+        let revealCard: (_ nodeID: String, _ forward: Bool) -> Void = { nodeID, forward in
+            if let cardID = AccessibilityNodeID.workbenchMediaCardID(from: nodeID) {
+                scrollProxy?.scrollTo(cardID, anchor: forward ? .bottom : .top)
+            }
+        }
         if groupsByRecentSection {
             VStack(
                 alignment: .leading,
@@ -53,6 +83,11 @@ struct ExcerptListCardGrid: View {
                     }
                 }
             }
+            .workbenchAccessibilityFocusRange(
+                id: rangeID,
+                source: isWorkbench ? .grid(gridDescriptor) : .slots([]),
+                reveal: revealCard
+            )
             .onPreferenceChange(LibraryItemFramePreferenceKey.self) { frames in
                 guard itemFrameCoordinateSpace != nil else {
                     return
@@ -61,6 +96,11 @@ struct ExcerptListCardGrid: View {
             }
         } else {
             sectionGrid(summaries: summaries, openContextMenu: openContextMenu)
+                .workbenchAccessibilityFocusRange(
+                    id: rangeID,
+                    source: isWorkbench ? .grid(gridDescriptor) : .slots([]),
+                    reveal: revealCard
+                )
                 .onPreferenceChange(LibraryItemFramePreferenceKey.self) { frames in
                     guard itemFrameCoordinateSpace != nil else {
                         return
@@ -155,20 +195,19 @@ private struct ExcerptListCard: View {
         WorkbenchAccessibilityReader { accessibility in
             let isWorkbench = layerContext.layer == .workbenchPage && !highlight.keepsCurrentWhenPointerLeaves
             let isCommandPanel = layerContext.layer == .commandPanel
-            let _ = isWorkbench ? highlight.syncSelectedDuringRender(accessibility?.focusedCardID) : ()
-            let _ = (isWorkbench || isCommandPanel)
+            let _ = isWorkbench ? highlight.syncSelectedDuringRender(accessibility?.focusedWorkbenchSelectedCardID) : ()
+            let _ = isCommandPanel
                 ? syncAccessibilityAction(accessibility, layer: layerContext.layer)
                 : ()
-            let isCardFocused = (isWorkbench && accessibility?.isFocused(.mediaCard(cardID)) == true)
-                || (isCommandPanel && accessibility?.isPlaybackFocused(.commandPanelRecentCard(cardID)) == true)
-            let isActionFocused = (isWorkbench && accessibility?.isFocused(.mediaCardActionButton(cardID)) == true)
-                || (isCommandPanel && accessibility?.isPlaybackFocused(.commandPanelRecentCardActionButton(cardID)) == true)
+            let isCardFocused = isCommandPanel && accessibility?.isPlaybackFocused(.commandPanelRecentCard(cardID)) == true
+            let isActionFocused = isCommandPanel && accessibility?.isPlaybackFocused(.commandPanelRecentCardActionButton(cardID)) == true
 
             LibraryOverviewCardSurface(
                 isSelected: highlight.isSelected(cardID),
                 isHovered: highlight.isHovered(cardID),
                 isFocused: isCardFocused,
                 animatesHover: highlight.animatesHoverBackground,
+                accessibilityNodeID: isWorkbench ? AccessibilityNodeID.workbenchMediaCard(cardID) : nil,
                 action: {
                     PointerHoverSession.resyncHoverForMenuRelay(
                         on: layerContext.layer,
@@ -182,9 +221,10 @@ private struct ExcerptListCard: View {
                     title: summary.list.name,
                     description: summary.list.description
                 ) {
-                    cover(isActionFocused: isActionFocused)
+                    cover(isWorkbench: isWorkbench, isActionFocused: isActionFocused)
                 }
             }
+            .workbenchAccessibilityRevealContainer()
             .onPointerHover { highlight.noteHover($0, id: cardID) }
             .libraryCardContextMenuTrigger(
                 isEnabled: true,
@@ -196,7 +236,7 @@ private struct ExcerptListCard: View {
                 }
             )
             .onAppear {
-                guard isWorkbench || isCommandPanel else { return }
+                guard isCommandPanel else { return }
                 syncAccessibilityAction(accessibility, layer: layerContext.layer)
             }
             .onDisappear {
@@ -215,8 +255,6 @@ private struct ExcerptListCard: View {
 
     private func accessibilityActionScope(for layer: InterfaceLayer) -> AccessibilityActionScope? {
         switch layer {
-        case .workbenchPage:
-            return .mediaCard
         case .commandPanel:
             return .commandPanelCard
         default:
@@ -243,7 +281,7 @@ private struct ExcerptListCard: View {
         }
     }
 
-    private func cover(isActionFocused: Bool) -> some View {
+    private func cover(isWorkbench: Bool, isActionFocused: Bool) -> some View {
         LibraryCoverFrame {
             ZStack(alignment: .bottomLeading) {
                 ExcerptListCoverView(coverPath: summary.list.coverPath) {
@@ -259,6 +297,7 @@ private struct ExcerptListCard: View {
                     isVisible: isMoreButtonVisible || isActionFocused,
                     isOpen: isMoreMenuOpen,
                     isFocused: isActionFocused,
+                    accessibilityNodeID: isWorkbench ? AccessibilityNodeID.workbenchMediaCardMore(cardID) : nil,
                     anchor: moreMenuAnchor,
                     onHoverChange: { isButtonHovered in
                         highlight.noteActionButtonHover(isButtonHovered, id: cardID)

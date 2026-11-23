@@ -4,59 +4,6 @@ import Foundation
 
 @MainActor
 extension AppCoordinator {
-    // MARK: - Workbench Accessibility Targets (L-01 ~ L-05)
-
-    func currentWorkbenchAccessibilityTargets() -> [WorkbenchAccessibilityTarget] {
-        var targets: [WorkbenchAccessibilityTarget] = []
-
-        // 1. Topbar (L-01.2)
-        if !workbenchLayout.isVideoSizeTransitionInProgress {
-            targets.append(.topbarSidebarToggle)
-            targets.append(.topbarBackButton)
-            targets.append(.topbarForwardButton)
-        }
-        if workbenchLayout.currentRoute == .recent {
-            for section in WorkbenchRecentSection.allCases {
-                targets.append(.topbarRecentSegment(section))
-            }
-        }
-        targets.append(.topbarTaskButton)
-        targets.append(.topbarSettingsButton)
-
-        // 2. Sidebar (L-01.1, only when expanded)
-        if workbenchLayout.isSidebarVisible && !workbenchLayout.isVideoSizeTransitionInProgress {
-            targets.append(.sidebarItem(.search))
-            targets.append(.sidebarItem(.recentWatching))
-            targets.append(.sidebarItem(.testLibrary))
-            targets.append(.sidebarItem(.file))
-            targets.append(.sidebarItem(.excerpt))
-        }
-
-        // 3. Page Content (L-01.3)
-        switch workbenchLayout.currentRoute {
-        case .recent:
-            appendRecentAccessibilityTargets(to: &targets)
-        case .library:
-            appendLibraryOverviewAccessibilityTargets(to: &targets)
-        case .libraryFolder(let folderPath):
-            appendLibraryFolderDetailAccessibilityTargets(folderPath: folderPath, to: &targets)
-        case .file:
-            appendFileRootAccessibilityTargets(to: &targets)
-        case .fileFolder(let rootPath):
-            appendFileSubfolderAccessibilityTargets(rootPath: rootPath, to: &targets)
-        case .fileFiles(let rootPath, let folderPath):
-            appendFileFilesAccessibilityTargets(rootPath: rootPath, folderPath: folderPath, to: &targets)
-        case .excerpt:
-            appendExcerptOverviewAccessibilityTargets(to: &targets)
-        case .excerptList(let listID):
-            appendExcerptDetailAccessibilityTargets(listID: listID, to: &targets)
-        case .search:
-            appendSearchAccessibilityTargets(to: &targets)
-        }
-
-        return targets
-    }
-
     var showsNoFolderSearchOnboarding: Bool {
         indexing.selectedFolders.isEmpty && workbenchLayout.route.heldNoFolderSurface != .search
     }
@@ -106,281 +53,6 @@ extension AppCoordinator {
         }
     }
 
-    private func appendRecentAccessibilityTargets(to targets: inout [WorkbenchAccessibilityTarget]) {
-        switch workbenchLayout.route.selectedRecentSection {
-        case .videos:
-            if showsNoFolderRecentVideosOnboarding {
-                targets.append(.noFolderGoToFileButton)
-                return
-            }
-            if case .loading = library.testRecentWatchingStatus, library.testRecentWatchingItems.isEmpty {
-                return
-            }
-            if case .failed = library.testRecentWatchingStatus {
-                return
-            }
-            let sections = RecentTimeSection.group(
-                library.testRecentWatchingItems,
-                timestamp: \.updatedAt
-            )
-            for entry in sections {
-                for item in entry.items {
-                    targets.append(.mediaCard(item.id))
-                    targets.append(.mediaCardActionButton(item.id))
-                }
-            }
-        case .excerpts:
-            if showsNoFolderRecentExcerptsOnboarding {
-                targets.append(.noFolderGoToFileButton)
-                return
-            }
-            if !excerpt.hasLoadedListOverview && excerpt.recentListSummaries.isEmpty {
-                return
-            }
-            let sections = RecentTimeSection.group(
-                excerpt.recentListSummaries,
-                timestamp: \.list.recentPlayedAt
-            )
-            for group in sections {
-                for summary in group.items {
-                    let cardID = String(summary.id)
-                    targets.append(.mediaCard(cardID))
-                    targets.append(.mediaCardActionButton(cardID))
-                }
-            }
-        }
-    }
-
-    private func appendLibraryOverviewAccessibilityTargets(to targets: inout [WorkbenchAccessibilityTarget]) {
-        if showsNoFolderLibraryOnboarding {
-            targets.append(.noFolderGoToFileButton)
-            return
-        }
-        if case .loading = library.completeLibraryStatus, library.completeLibraryFolderSummaries.isEmpty {
-            return
-        }
-        if case .failed = library.completeLibraryStatus {
-            return
-        }
-        guard !library.completeLibraryFolderSummaries.isEmpty else {
-            return
-        }
-        targets.append(.toolbarSearchField)
-        if !library.overviewSearchDraft.isEmpty {
-            targets.append(.toolbarSearchClearButton)
-        }
-        targets.append(.toolbarSortButton)
-
-        for folder in library.displayedCompleteLibraryFolderSummaries {
-            targets.append(.mediaCard(folder.id))
-            if folder.episodeCount > 0 {
-                targets.append(.mediaCardActionButton(folder.id))
-            }
-        }
-    }
-
-    private func appendLibraryFolderDetailAccessibilityTargets(
-        folderPath: String,
-        to targets: inout [WorkbenchAccessibilityTarget]
-    ) {
-        guard !isWorkbenchRouteUnknown(.libraryFolder(folderPath: folderPath)),
-              let selectedFolder = library.completeLibraryFolderSummaries.first(where: { $0.folderPath == folderPath })
-        else {
-            return
-        }
-        let status = library.completeLibraryFolderDetailStatusesByPath[selectedFolder.folderPath] ?? .idle
-        let detail = library.completeLibraryFolderDetailsByPath[selectedFolder.folderPath]
-        if case .loading = status, detail?.folderPath != selectedFolder.folderPath {
-            return
-        }
-        if case .failed = status {
-            return
-        }
-        guard let detail, detail.folderPath == selectedFolder.folderPath else {
-            return
-        }
-
-        targets.append(.coverSummaryPrimaryButton)
-        targets.append(.coverSummaryEditCoverButton)
-        targets.append(.coverSummaryMoreButton)
-
-        for video in detail.videos {
-            targets.append(.mediaCard(video.id))
-            targets.append(.mediaCardActionButton(video.id))
-        }
-    }
-
-    private var isFileFolderOperationBlocked: Bool {
-        tasks.hasLibraryTask || indexing.databaseMaintenanceStatus.isCompacting
-    }
-
-    private func appendFileTopBarAndBreadcrumbTargets(to targets: inout [WorkbenchAccessibilityTarget]) {
-        targets.append(.fileAddFolderButton)
-        targets.append(.fileIndexNowButton)
-        targets.append(.fileStatusIndicatorText)
-
-        let nodes = FileBreadcrumbResolver.nodes(
-            for: workbenchLayout.currentRoute,
-            rootTitle: L("file.all_folders")
-        )
-        for node in nodes where node.destination != nil {
-            targets.append(.fileBreadcrumb(node.id))
-        }
-    }
-
-    private func appendFileRootAccessibilityTargets(to targets: inout [WorkbenchAccessibilityTarget]) {
-        let folders = FileFolderGroupingResolver.rootFolders(for: indexing.selectedFolders)
-        if folders.isEmpty {
-            targets.append(.fileAddFolderButton)
-            if showsFileZeroFolderStatusIndicator {
-                targets.append(.fileStatusIndicatorText)
-            }
-            return
-        }
-
-        appendFileTopBarAndBreadcrumbTargets(to: &targets)
-        for folder in folders {
-            let rootPath = folder.mediaPath
-            targets.append(.fileCard(rootPath))
-            targets.append(.fileCardActionButton(rootPath))
-        }
-    }
-
-    private func appendFileSubfolderAccessibilityTargets(
-        rootPath: String,
-        to targets: inout [WorkbenchAccessibilityTarget]
-    ) {
-        appendFileTopBarAndBreadcrumbTargets(to: &targets)
-        guard !isWorkbenchRouteUnknown(.fileFolder(rootPath: rootPath)) else {
-            return
-        }
-        let partition = FileFolderGroupingResolver.level2Partition(
-            folders: library.fileSubfolders(for: rootPath),
-            objects: library.fileObjects(for: rootPath),
-            rootPath: rootPath
-        )
-        for folder in partition.subfolders {
-            targets.append(.fileCard(folder.folderPath))
-            targets.append(.fileCardActionButton(folder.folderPath))
-        }
-        for object in partition.directEpisodeGroups {
-            if !object.videoPath.isEmpty {
-                targets.append(.fileRowActionButton(object.videoPath))
-            }
-            for subtitle in object.subtitles {
-                targets.append(.fileRowActionButton(subtitle.path))
-            }
-        }
-    }
-
-    private func appendFileFilesAccessibilityTargets(
-        rootPath: String,
-        folderPath: String,
-        to targets: inout [WorkbenchAccessibilityTarget]
-    ) {
-        appendFileTopBarAndBreadcrumbTargets(to: &targets)
-        guard !isWorkbenchRouteUnknown(.fileFiles(rootPath: rootPath, folderPath: folderPath)) else {
-            return
-        }
-        let episodeGroups = FileFolderGroupingResolver.displayableEpisodeGroups(
-            from: library.fileObjects(for: folderPath)
-        )
-        for object in episodeGroups {
-            if !object.videoPath.isEmpty {
-                targets.append(.fileRowActionButton(object.videoPath))
-            }
-            for subtitle in object.subtitles {
-                targets.append(.fileRowActionButton(subtitle.path))
-            }
-        }
-    }
-
-    private func appendExcerptOverviewAccessibilityTargets(to targets: inout [WorkbenchAccessibilityTarget]) {
-        guard excerpt.hasLoadedListOverview else {
-            return
-        }
-        if showsNoFolderExcerptOnboarding {
-            targets.append(.noFolderGoToFileButton)
-            return
-        }
-        if excerpt.listOverview.lists.isEmpty {
-            targets.append(.excerptNewListButton)
-            return
-        }
-        targets.append(.toolbarSearchField)
-        if !excerpt.overviewSearchDraft.isEmpty {
-            targets.append(.toolbarSearchClearButton)
-        }
-        targets.append(.toolbarSortButton)
-        targets.append(.excerptNewListButton)
-
-        for summary in excerpt.displayedListSummaries {
-            let cardID = String(summary.id)
-            targets.append(.mediaCard(cardID))
-            targets.append(.mediaCardActionButton(cardID))
-        }
-    }
-
-    private func appendSchemaToolbarAndTableTargets(
-        searchDraft: String,
-        isExcerptTable: Bool,
-        to targets: inout [WorkbenchAccessibilityTarget]
-    ) {
-        if workbenchAccessibility.isTableInSelectionMode {
-            targets.append(.toolbarExitSelectButton)
-            targets.append(.toolbarSelectionAction(.exportToAnki))
-            targets.append(.toolbarSelectionAction(.copyDeepLinks))
-            targets.append(.toolbarSelectionAction(.copyTable))
-            if isExcerptTable {
-                targets.append(.toolbarSelectionAction(.moveTo))
-                targets.append(.toolbarSelectionAction(.duplicateTo))
-                targets.append(.toolbarSelectionAction(.removeExcerpt))
-            } else {
-                targets.append(.toolbarSelectionAction(.saveToExcerpt))
-            }
-        } else {
-            targets.append(.toolbarSearchField)
-            if !searchDraft.isEmpty {
-                targets.append(.toolbarSearchClearButton)
-            }
-            targets.append(.toolbarFilterButton)
-            targets.append(.toolbarSortButton)
-        }
-        if let tableCoordinator = workbenchAccessibility.activeSubtitleTableCoordinator {
-            targets.append(contentsOf: tableCoordinator.accessibilityTargets())
-        }
-    }
-
-    private func appendExcerptDetailAccessibilityTargets(
-        listID: Int64,
-        to targets: inout [WorkbenchAccessibilityTarget]
-    ) {
-        guard !isWorkbenchRouteUnknown(.excerptList(id: listID)) else {
-            return
-        }
-        if excerpt.activeListSummary != nil {
-            targets.append(.coverSummaryPrimaryButton)
-            targets.append(.coverSummaryMoreButton)
-        }
-        appendSchemaToolbarAndTableTargets(
-            searchDraft: excerpt.tableSearchDraft,
-            isExcerptTable: true,
-            to: &targets
-        )
-    }
-
-    private func appendSearchAccessibilityTargets(to targets: inout [WorkbenchAccessibilityTarget]) {
-        if showsNoFolderSearchOnboarding {
-            targets.append(.noFolderGoToFileButton)
-            return
-        }
-        appendSchemaToolbarAndTableTargets(
-            searchDraft: search.searchQuery,
-            isExcerptTable: false,
-            to: &targets
-        )
-    }
-
     // MARK: - Reconcile & Navigation
 
     func activeDialogAccessibilityID() -> WorkbenchDialogAccessibilityID? {
@@ -399,6 +71,19 @@ extension AppCoordinator {
 
     var activeDialogAccessibilityScope: AccessibilityScope? { activeDialogAccessibilityID().map(AccessibilityScope.dialog) }
 
+    var activeWorkbenchAccessibilityScope: AccessibilityScope? {
+        guard !isPlaybackPageVisible,
+              !playbackFullscreenManager.isFullscreen,
+              activeDialogAccessibilityID() == nil,
+              !interfaceLayers.hasOpenDialog,
+              !interfaceLayers.isCovered(.workbenchPage),
+              !interfaceLayers.isFrozen(.workbenchPage)
+        else {
+            return nil
+        }
+        return .workbench
+    }
+
     var activeSettingsAccessibilityScope: AccessibilityScope? {
         if settings.confirmation.session != nil { return .dialog(.settingsConfirmation) }
         if hasBlockingSettingsOpenMenu || settings.isShortcutRecording { return nil }
@@ -411,11 +96,12 @@ extension AppCoordinator {
 
     func reconcileActiveAccessibilityFocusIfNeeded() {
         switch workbenchAccessibility.mainFocus {
-        case .workbench: reconcileWorkbenchAccessibilityFocus()
-        case .scoped: reconcileDialogAccessibilityFocus()
+        case .scoped(.workbench, _): reconcileWorkbenchAccessibilityFocus()
+        case .scoped(.dialog, _): reconcileDialogAccessibilityFocus()
+        case .scoped: break
         case .playback: reconcilePlaybackAccessibilityFocus()
         case nil:
-            if workbenchAccessibility.isAnyTextInputFocused(in: .mainDialog) { reconcileDialogAccessibilityFocus() }
+            if workbenchAccessibility.isAnyDialogTextInputFocused(in: .mainDialog) { reconcileDialogAccessibilityFocus() }
             if playback.chromeVisibility.isAccessibilityFocused { playback.chromeVisibility.setAccessibilityFocused(false) }
         }
         if workbenchAccessibility.settingsFocus != nil || settings.confirmation.session != nil
@@ -429,8 +115,8 @@ extension AppCoordinator {
     func reconcileDialogAccessibilityFocus() {
         guard !interfaceLayers.hasUncoveredOpenMenu, let scope = activeDialogAccessibilityScope else {
             _ = workbenchAccessibility.reconcileScopedFocus(for: nil, in: .mainDialog)
-            if activeDialogAccessibilityID() == nil && workbenchAccessibility.isAnyTextInputFocused(in: .mainDialog) {
-                workbenchAccessibility.unfocusAllTextInputs(in: .mainDialog)
+            if activeDialogAccessibilityID() == nil && workbenchAccessibility.isAnyDialogTextInputFocused(in: .mainDialog) {
+                workbenchAccessibility.unfocusAllDialogTextInputs(in: .mainDialog)
             }
             return
         }
@@ -455,364 +141,14 @@ extension AppCoordinator {
     }
 
     func reconcileWorkbenchAccessibilityFocus() {
-        guard case .workbench = workbenchAccessibility.mainFocus else {
+        guard case .scoped(.workbench, _) = workbenchAccessibility.mainFocus else {
             return
         }
-        if isPlaybackPageVisible
-            || playbackFullscreenManager.isFullscreen
-            || activeDialogAccessibilityID() != nil
-            || interfaceLayers.isCovered(.workbenchPage)
-            || interfaceLayers.isFrozen(.workbenchPage)
-        {
+        guard let scope = activeWorkbenchAccessibilityScope else {
             _ = workbenchAccessibility.clearMainFocus(keepTextInputFocus: true)
             return
         }
-        let targets = currentWorkbenchAccessibilityTargets()
-        workbenchAccessibility.reconcileMainFocus(
-            matching: {
-                if case .workbench(let target) = $0 { return target }
-                return nil
-            },
-            validTargets: targets,
-            keepTextInputFocus: true
-        )
-    }
-
-    @discardableResult
-    func moveWorkbenchAccessibilityFocus(forward: Bool) -> Bool {
-        let targets = currentWorkbenchAccessibilityTargets()
-        guard let next = WorkbenchAccessibilityCoordinator.nextCyclicTarget(
-            in: targets,
-            current: workbenchAccessibility.focusedTarget,
-            forward: forward
-        ) else {
-            _ = workbenchAccessibility.clearMainFocus(keepTextInputFocus: true)
-            return true
-        }
-        workbenchAccessibility.setMainFocus(.workbench(next))
-        return true
-    }
-
-    @discardableResult
-    func moveWorkbenchCardSelection(_ direction: PlaybackMediaSelectionDirection) -> Bool {
-        guard let focused = workbenchAccessibility.focusedTarget,
-              let currentCardID = focused.mediaCardID
-        else {
-            return false
-        }
-
-        let orderedIDs: [String]
-        let availableIDs: Set<String>
-        let sectionItemCounts: [Int]
-
-        switch workbenchLayout.currentRoute {
-        case .recent:
-            switch workbenchLayout.route.selectedRecentSection {
-            case .videos:
-                let sections = RecentTimeSection.group(
-                    library.testRecentWatchingItems,
-                    timestamp: \.updatedAt
-                )
-                orderedIDs = sections.flatMap { $0.items.map(\.id) }
-                availableIDs = Set(orderedIDs)
-                sectionItemCounts = sections.map { $0.items.count }
-            case .excerpts:
-                let sections = RecentTimeSection.group(
-                    excerpt.recentListSummaries,
-                    timestamp: \.list.recentPlayedAt
-                )
-                orderedIDs = sections.flatMap { $0.items.map { String($0.id) } }
-                availableIDs = Set(orderedIDs)
-                sectionItemCounts = sections.map { $0.items.count }
-            }
-        case .library:
-            let folders = library.displayedCompleteLibraryFolderSummaries
-            orderedIDs = folders.map(\.id)
-            availableIDs = Set(folders.filter { $0.episodeCount > 0 }.map(\.id))
-            sectionItemCounts = []
-        case .libraryFolder(let folderPath):
-            let videos = library.completeLibraryFolderDetailsByPath[folderPath]?.videos ?? []
-            orderedIDs = videos.map(\.id)
-            availableIDs = Set(orderedIDs)
-            sectionItemCounts = []
-        case .excerpt:
-            let summaries = excerpt.displayedListSummaries
-            orderedIDs = summaries.map { String($0.id) }
-            availableIDs = Set(orderedIDs)
-            sectionItemCounts = []
-        default:
-            return false
-        }
-
-        guard let currentIndex = orderedIDs.firstIndex(of: currentCardID) else {
-            return false
-        }
-
-        PointerHoverScrollState.shared.noteSelectionMovedByKeyboardOrController()
-
-        if let targetIndex = PlaybackMediaSelectionStore.targetIndex(
-            from: currentIndex,
-            direction: direction,
-            orderedItemIDs: orderedIDs,
-            availableItemIDs: availableIDs,
-            columnCount: max(1, workbenchAccessibility.cardGridColumnCount),
-            sectionItemCounts: sectionItemCounts
-        ) {
-            workbenchAccessibility.setMainFocus(.workbench(.mediaCard(orderedIDs[targetIndex])))
-        }
-        return true
-    }
-
-    @discardableResult
-    func activateWorkbenchAccessibilityTarget(_ target: WorkbenchAccessibilityTarget) -> Bool {
-        defer {
-            reconcileWorkbenchAccessibilityFocus()
-            DispatchQueue.main.async { [weak self] in
-                self?.reconcileWorkbenchAccessibilityFocus()
-            }
-        }
-
-        switch target {
-        case .topbarSidebarToggle:
-            guard !workbenchLayout.isVideoSizeTransitionInProgress else { return false }
-            performUserInitiatedAppCommand {
-                toggleWorkbenchSidebarVisibilityFromUser()
-            }
-            return true
-
-        case .topbarBackButton:
-            guard workbenchLayout.route.canGoBack,
-                  !workbenchLayout.isVideoSizeTransitionInProgress
-            else {
-                return false
-            }
-            performUserInitiatedAppCommand {
-                goBackInWorkbench()
-            }
-            return true
-
-        case .topbarForwardButton:
-            guard workbenchLayout.route.canGoForward,
-                  !workbenchLayout.isVideoSizeTransitionInProgress
-            else {
-                return false
-            }
-            performUserInitiatedAppCommand {
-                goForwardInWorkbench()
-            }
-            return true
-
-        case .topbarRecentSegment(let section):
-            workbenchLayout.selectRecentSection(section)
-            return true
-
-        case .topbarTaskButton:
-            performUserInitiatedAppCommand {
-                tasks.openPanel()
-            }
-            return true
-
-        case .topbarSettingsButton:
-            performUserInitiatedAppCommand {
-                NotificationCenter.default.post(name: .cueSeekerShowSettings, object: nil)
-            }
-            return true
-
-        case .sidebarItem(let mode):
-            guard !workbenchLayout.isVideoSizeTransitionInProgress else { return false }
-            performUserInitiatedAppCommand {
-                activateWorkbenchPanelMode(mode)
-            }
-            return true
-
-        case .coverSummaryPrimaryButton:
-            switch workbenchLayout.currentRoute {
-            case .libraryFolder(let folderPath):
-                return openLibraryFolderSummaryPlayback(forFolderPath: folderPath)
-
-            case .excerptList:
-                guard let summary = excerpt.activeListSummary,
-                      excerpt.activeListHasPlayableContent
-                else {
-                    return false
-                }
-                openExcerptListPlayback(summary)
-                return true
-
-            default:
-                return false
-            }
-
-        case .coverSummaryEditCoverButton:
-            guard case .libraryFolder(let folderPath) = workbenchLayout.currentRoute else {
-                return false
-            }
-            openLibraryFolderInFile(folderPath: folderPath)
-            return true
-
-        case .coverSummaryMoreButton:
-            guard let toggle = workbenchAccessibility.onToggleCoverSummaryMoreMenu else {
-                return false
-            }
-            toggle()
-            return true
-
-        case .toolbarSearchField:
-            workbenchAccessibility.activeSearchTextField?.focusFromAccessibility()
-            return true
-
-        case .toolbarSearchClearButton:
-            guard let field = workbenchAccessibility.activeSearchTextField else {
-                return false
-            }
-            field.clearTextAndFocus()
-            return true
-
-        case .toolbarFilterButton:
-            guard let openFilter = workbenchAccessibility.onOpenToolbarFilterDialog else {
-                return false
-            }
-            openFilter()
-            return true
-
-        case .toolbarSortButton:
-            guard let toggleSort = workbenchAccessibility.onToggleToolbarSortMenu else {
-                return false
-            }
-            toggleSort()
-            return true
-
-        case .excerptNewListButton:
-            beginCreatingExcerptList()
-            return true
-
-        case .toolbarExitSelectButton:
-            guard let exitSelect = workbenchAccessibility.onExitTableSelectionMode else {
-                return false
-            }
-            exitSelect()
-            return true
-
-        case .toolbarSelectionAction(let actionID):
-            guard let performAction = workbenchAccessibility.onPerformSelectionAction else {
-                return false
-            }
-            performAction(actionID)
-            return true
-
-        case .tableHeaderCheckbox, .tableRowCheckbox, .tableRowCueText, .tableRowActionButton:
-            guard let tableCoordinator = workbenchAccessibility.activeSubtitleTableCoordinator else {
-                return false
-            }
-            return tableCoordinator.activateAccessibilityTarget(target)
-
-        case .mediaCard(let cardID):
-            switch workbenchLayout.currentRoute {
-            case .recent:
-                switch workbenchLayout.route.selectedRecentSection {
-                case .videos:
-                    guard let item = library.testRecentWatchingItems.first(where: { $0.id == cardID }) else {
-                        return false
-                    }
-                    Task {
-                        await openRecentLibraryWatching(item)
-                    }
-                    return true
-                case .excerpts:
-                    guard let summary = excerpt.recentListSummaries.first(where: { String($0.id) == cardID }) else {
-                        return false
-                    }
-                    openExcerptListPlayback(summary)
-                    return true
-                }
-
-            case .library:
-                guard let folder = library.displayedCompleteLibraryFolderSummaries.first(where: { $0.id == cardID }),
-                      folder.episodeCount > 0
-                else {
-                    return false
-                }
-                navigateWorkbench(to: .libraryFolder(folderPath: folder.folderPath))
-                return true
-
-            case .libraryFolder(let folderPath):
-                guard let detail = library.completeLibraryFolderDetailsByPath[folderPath],
-                      let video = detail.videos.first(where: { $0.id == cardID })
-                else {
-                    return false
-                }
-                library.prepareLibraryNavigationVideos(detail.videos)
-                openLibraryVideo(video.libraryVideo, displayTitle: video.displayTitle)
-                return true
-
-            case .excerpt:
-                guard let summary = excerpt.displayedListSummaries.first(where: { String($0.id) == cardID }) else {
-                    return false
-                }
-                openExcerptList(id: summary.id)
-                return true
-
-            default:
-                return false
-            }
-
-        case .mediaCardActionButton(let cardID):
-            return workbenchAccessibility.activateCardAction(scope: .mediaCard, id: cardID)
-
-        case .noFolderGoToFileButton:
-            guard !workbenchLayout.isVideoSizeTransitionInProgress else { return false }
-            performUserInitiatedAppCommand {
-                goToFileFromNoFolderOnboarding()
-            }
-            return true
-
-        case .fileAddFolderButton:
-            guard !isFileFolderOperationBlocked,
-                  let toggle = workbenchAccessibility.onToggleFileAddFolderMenu
-            else {
-                return false
-            }
-            toggle()
-            return true
-
-        case .fileIndexNowButton:
-            guard !indexing.selectedFolders.isEmpty, !isFileFolderOperationBlocked else {
-                return false
-            }
-            indexAllFolders()
-            return true
-
-        case .fileStatusIndicatorText:
-            return openCurrentFileStatusTaskDetail()
-
-        case .fileBreadcrumb(let nodeID):
-            let nodes = FileBreadcrumbResolver.nodes(
-                for: workbenchLayout.currentRoute,
-                rootTitle: L("file.all_folders")
-            )
-            guard let destination = nodes.first(where: { $0.id == nodeID })?.destination else {
-                return false
-            }
-            navigateWorkbench(to: destination, trigger: "accessibility_file_breadcrumb")
-            return true
-
-        case .fileCard(let path):
-            switch workbenchLayout.currentRoute {
-            case .file:
-                library.loadFileSubfolders(rootPath: path)
-                navigateWorkbench(to: .fileFolder(rootPath: path), trigger: "accessibility_file_card")
-                return true
-            case .fileFolder(let rootPath):
-                library.loadFileObjects(folderPath: path)
-                navigateWorkbench(to: .fileFiles(rootPath: rootPath, folderPath: path), trigger: "accessibility_file_card")
-                return true
-            default:
-                return false
-            }
-
-        case .fileCardActionButton(let id), .fileRowActionButton(let id):
-            return workbenchAccessibility.activateCardAction(scope: .fileCard, id: id)
-        }
+        _ = workbenchAccessibility.reconcileScopedFocus(for: scope, in: .mainDialog)
     }
 
     // MARK: - Keyboard & Controller Routing
@@ -1075,30 +411,23 @@ extension AppCoordinator {
             )
         }
 
-        guard !interfaceLayers.isCovered(.workbenchPage), !interfaceLayers.isFrozen(.workbenchPage) else {
+        guard let scope = activeWorkbenchAccessibilityScope else {
             return .unhandled
         }
-        if isBareEsc { reconcileWorkbenchAccessibilityFocus() }
-        let wasActive = workbenchAccessibility.isActive
-        if let handled = WorkbenchAccessibilityCoordinator.handleAccessibilityKeyDown(
-            keyCode: event.keyCode,
-            modifierFlags: event.modifierFlags,
-            isRepeat: event.isARepeat,
-            hasMarkedText: false,
-            isActive: wasActive,
-            isFocusedTextInput: workbenchAccessibility.focusedTarget == .toolbarSearchField,
-            moveFocus: moveWorkbenchAccessibilityFocus,
-            clearFocusRing: { workbenchAccessibility.clearMainFocus(keepTextInputFocus: true) },
-            onSecondaryExit: { resignWorkbenchInputOrSelectionOnSecondaryExit(in: window) },
-            onActivateFocused: {
-                workbenchAccessibility.focusedTarget.map(activateWorkbenchAccessibilityTarget) ?? false
-            }
-        ) {
+        let result = handleScopedAccessibilityKeyDown(
+            event,
+            scope: scope,
+            in: window,
+            hasMarkedText: Self.hasMarkedTextInFocusedEditor(in: window),
+            includesWindowTextFocusCheck: true,
+            onSecondaryExit: { resignWorkbenchInputOrSelectionOnSecondaryExit(in: window) }
+        )
+        if let handled = result.handled {
             return AccessibilityKeyDownTooltipDecision.outcome(
                 for: event,
                 handled: handled,
-                wasAccessibilityActive: wasActive,
-                isAccessibilityActiveNow: workbenchAccessibility.isActive,
+                wasAccessibilityActive: result.wasActive,
+                isAccessibilityActiveNow: workbenchAccessibility.isWorkbenchActive,
                 isSelectAreaFocusedNow: workbenchAccessibility.isWorkbenchSelectAreaFocused
             )
         }
@@ -1116,10 +445,10 @@ extension AppCoordinator {
             return .consumed()
         }
         switch event.keyCode {
-        case 123: return moveWorkbenchCardSelection(.left) ? .consumed() : .unhandled
-        case 124: return moveWorkbenchCardSelection(.right) ? .consumed() : .unhandled
-        case 125: return moveWorkbenchCardSelection(.down) ? .consumed() : .unhandled
-        case 126: return moveWorkbenchCardSelection(.up) ? .consumed() : .unhandled
+        case 123: return workbenchAccessibility.moveWorkbenchGridFocus(.left) ? .consumed() : .unhandled
+        case 124: return workbenchAccessibility.moveWorkbenchGridFocus(.right) ? .consumed() : .unhandled
+        case 125: return workbenchAccessibility.moveWorkbenchGridFocus(.down) ? .consumed() : .unhandled
+        case 126: return workbenchAccessibility.moveWorkbenchGridFocus(.up) ? .consumed() : .unhandled
         default: return .unhandled
         }
     }
@@ -1206,31 +535,19 @@ extension AppCoordinator {
             return handleDialogControllerInput(input)
         }
 
-        guard !isPlaybackPageVisible,
-              !playbackFullscreenManager.isFullscreen,
-              !interfaceLayers.isCovered(.workbenchPage),
-              !interfaceLayers.isFrozen(.workbenchPage)
-        else {
+        guard activeWorkbenchAccessibilityScope == .workbench else {
             return false
         }
 
         switch input {
         case .button(let button, let isRepeat):
-            return WorkbenchAccessibilityCoordinator.handleAccessibilityControllerButton(
+            return handleScopedAccessibilityControllerButton(
                 button,
                 isRepeat: isRepeat,
-                hasMarkedText: Self.hasMarkedTextInFocusedEditor(in: interfaceLayers.window),
-                isActive: workbenchAccessibility.isActive,
-                moveFocus: moveWorkbenchAccessibilityFocus,
-                clearFocusRing: { workbenchAccessibility.clearMainFocus(keepTextInputFocus: true) },
-                onSecondaryExit: { resignWorkbenchInputOrSelectionOnSecondaryExit(in: interfaceLayers.window) },
-                onActivateFocused: {
-                    guard let focused = workbenchAccessibility.focusedTarget else {
-                        return false
-                    }
-                    return activateWorkbenchAccessibilityTarget(focused)
-                }
-            ) ?? false
+                scope: .workbench,
+                window: interfaceLayers.window,
+                onSecondaryExit: { resignWorkbenchInputOrSelectionOnSecondaryExit(in: interfaceLayers.window) }
+            )
 
         case .direction(let direction, _, _):
             guard !Self.hasMarkedTextInFocusedEditor(in: interfaceLayers.window) else {
@@ -1243,7 +560,7 @@ extension AppCoordinator {
             case .left: selectionDirection = .left
             case .right: selectionDirection = .right
             }
-            return moveWorkbenchCardSelection(selectionDirection)
+            return workbenchAccessibility.moveWorkbenchGridFocus(selectionDirection)
         }
     }
 }

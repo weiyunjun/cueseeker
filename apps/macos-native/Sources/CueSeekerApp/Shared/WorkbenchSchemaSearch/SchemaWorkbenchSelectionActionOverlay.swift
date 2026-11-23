@@ -169,18 +169,14 @@ struct SchemaWorkbenchSelectionAction: Identifiable {
 
 /// Standard Neutral or Destructive button with a shortcut tooltip for a batch selection action.
 struct SchemaWorkbenchSelectionActionButton: View {
-    static var lastRenderedFocusedByID: [String: Bool] = [:]
-
     let action: SchemaWorkbenchSelectionAction
     var isOpen: Bool = false
     var isFocused: Bool = false
+    var accessibilityNodeID: String? = nil
     var anchor: MenuAnchorHandle? = nil
     var onTrigger: (() -> Void)? = nil
 
     var body: some View {
-        let _ = {
-            Self.lastRenderedFocusedByID[action.id] = isFocused
-        }()
         buttonContent
             .background {
                 if let anchor {
@@ -206,6 +202,7 @@ struct SchemaWorkbenchSelectionActionButton: View {
                 icon: action.icon,
                 isOpen: isOpen,
                 isFocused: isFocused,
+                accessibilityNodeID: accessibilityNodeID,
                 action: trigger
             )
         case .destructive:
@@ -213,6 +210,7 @@ struct SchemaWorkbenchSelectionActionButton: View {
                 title: action.title,
                 icon: action.icon,
                 isFocused: isFocused,
+                accessibilityNodeID: accessibilityNodeID,
                 action: trigger
             )
         }

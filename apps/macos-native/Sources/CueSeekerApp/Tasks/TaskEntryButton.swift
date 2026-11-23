@@ -21,6 +21,8 @@ struct TaskEntryButton: View {
     var countTextColor: Color = WorkbenchRedesignColors.textSecondary
     var isFocused: Bool = false
     var isPlayerChrome: Bool = false
+    var accessibilityNodeID: String? = nil
+    var isAccessibilityEnabled: Bool = true
     let onOpen: () -> Void
     private let localizationRevision = AppLocalizationRevisionStore.shared.revision
     @ObservedObject private var localizationObserver = AppLocalizationRevisionStore.shared
@@ -42,6 +44,8 @@ struct TaskEntryButton: View {
             countHoverBackground: countHoverBackground,
             countPressedBackground: countPressedBackground,
             countTextColor: countTextColor,
+            accessibilityNodeID: accessibilityNodeID,
+            isAccessibilityEnabled: isAccessibilityEnabled,
             action: onOpen
         )
         .workbenchTooltip(

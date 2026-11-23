@@ -9,6 +9,7 @@ struct WorkbenchTabs<Value: Hashable>: View {
         let label: String
         let accessibilityIdentifier: String
         var accessibilityNodeID: String? = nil
+        var isEnabled: Bool = true
 
         var id: Value { value }
     }
@@ -46,6 +47,7 @@ struct WorkbenchTabs<Value: Hashable>: View {
                     .padding(.horizontal, PlaybackOverlayMetrics.tabHorizontalPadding)
                     .workbenchControlAccessibility(
                         nodeID: item.accessibilityNodeID,
+                        isEnabled: item.isEnabled,
                         legacyIsFocused: focusedValue == item.value,
                         cornerRadius: WorkbenchControlMetrics.redesignFieldRadius,
                         onActivate: {

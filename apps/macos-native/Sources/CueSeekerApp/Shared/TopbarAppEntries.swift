@@ -23,6 +23,9 @@ struct TopbarAppEntries: View {
     var isTaskFocused: Bool = false
     var isSettingsFocused: Bool = false
     var isPlayerChrome: Bool = false
+    var taskNodeID: String? = nil
+    var settingsNodeID: String? = nil
+    var isAccessibilityEnabled: Bool = true
 
     var body: some View {
         HStack(spacing: WorkbenchControlMetrics.redesignSpacing1) {
@@ -56,7 +59,9 @@ struct TopbarAppEntries: View {
                 countPressedBackground: countPressedBackground,
                 countTextColor: countTextColor,
                 isFocused: isTaskFocused,
-                isPlayerChrome: isPlayerChrome
+                isPlayerChrome: isPlayerChrome,
+                accessibilityNodeID: taskNodeID,
+                isAccessibilityEnabled: isAccessibilityEnabled
             ) {
                 appState.performUserInitiatedAppCommand {
                     appState.tasks.openPanel()
@@ -72,7 +77,9 @@ struct TopbarAppEntries: View {
                 pressedBackground: pressedBackground,
                 openBackground: openBackground,
                 isFocused: isSettingsFocused,
-                isPlayerChrome: isPlayerChrome
+                isPlayerChrome: isPlayerChrome,
+                accessibilityNodeID: settingsNodeID,
+                isAccessibilityEnabled: isAccessibilityEnabled
             ) {
                 appState.performUserInitiatedAppCommand {
                     NotificationCenter.default.post(name: .cueSeekerShowSettings, object: nil)
@@ -133,6 +140,8 @@ struct SettingsEntryButton: View {
     var openBackground: Color? = nil
     var isFocused: Bool = false
     var isPlayerChrome: Bool = false
+    var accessibilityNodeID: String? = nil
+    var isAccessibilityEnabled: Bool = true
     let onOpen: () -> Void
     private let localizationRevision = AppLocalizationRevisionStore.shared.revision
     @ObservedObject private var localizationObserver = AppLocalizationRevisionStore.shared
@@ -149,6 +158,8 @@ struct SettingsEntryButton: View {
             openBackground: openBackground,
             iconColor: iconColor,
             openIconColor: openIconColor,
+            accessibilityNodeID: accessibilityNodeID,
+            isAccessibilityEnabled: isAccessibilityEnabled,
             action: onOpen
         )
         .workbenchTooltip(

@@ -116,6 +116,17 @@ struct WorkbenchLazyTextItem: Equatable {
 }
 
 @MainActor
+private struct WorkbenchScrollProxyEnvironmentKey: @preconcurrency EnvironmentKey {
+    static let defaultValue: ScrollViewProxy? = nil
+}
+
+extension EnvironmentValues {
+    var workbenchScrollProxy: ScrollViewProxy? {
+        get { self[WorkbenchScrollProxyEnvironmentKey.self] }
+        set { self[WorkbenchScrollProxyEnvironmentKey.self] = newValue }
+    }
+}
+
 struct WorkbenchScrollView<Content: View>: View {
     private let axes: Axis.Set
     private let scrollbarInset: CGFloat
@@ -152,15 +163,18 @@ struct WorkbenchScrollView<Content: View>: View {
     }
 
     var body: some View {
-        ScrollView(axes, showsIndicators: false) {
-            content
-                .background(alignment: .topLeading) {
-                    WorkbenchScrollViewBindingRepresentable(
-                        axes: axes, bridge: bridge, controller: controller,
-                        lazyTextItems: lazyTextItems, layerContext: layerContext, dialogID: dialogID
-                    )
-                    .frame(width: 0, height: 0)
-                }
+        ScrollViewReader { scrollProxy in
+            ScrollView(axes, showsIndicators: false) {
+                content
+                    .environment(\.workbenchScrollProxy, scrollProxy)
+                    .background(alignment: .topLeading) {
+                        WorkbenchScrollViewBindingRepresentable(
+                            axes: axes, bridge: bridge, controller: controller,
+                            lazyTextItems: lazyTextItems, layerContext: layerContext, dialogID: dialogID
+                        )
+                        .frame(width: 0, height: 0)
+                    }
+            }
         }
         .scrollDisabled(isFrozen)
         .overlay {

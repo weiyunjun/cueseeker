@@ -479,14 +479,27 @@ enum InterfaceLayerHosting {
         _ view: AnyView,
         layers: InterfaceLayerRegistry?,
         context: InterfaceLayerContext,
-        workbenchAccessibility: WorkbenchAccessibilityCoordinator? = nil
+        workbenchAccessibility: WorkbenchAccessibilityCoordinator? = nil,
+        workbenchAccessibilityScope: AccessibilityScope? = nil,
+        workbenchAccessibilitySection: Int? = nil,
+        workbenchAccessibilityGroup: Int? = nil
     ) -> AnyView {
-        AnyView(
+        var wrapped = AnyView(
             view
                 .environment(\.interfaceLayers, layers)
                 .environment(\.interfaceLayerContext, context)
                 .environment(\.workbenchAccessibility, workbenchAccessibility)
         )
+        if let workbenchAccessibilityScope {
+            wrapped = AnyView(wrapped.environment(\.workbenchAccessibilityScope, workbenchAccessibilityScope))
+        }
+        if let workbenchAccessibilitySection {
+            wrapped = AnyView(wrapped.environment(\.workbenchAccessibilitySection, workbenchAccessibilitySection))
+        }
+        if let workbenchAccessibilityGroup {
+            wrapped = AnyView(wrapped.environment(\.workbenchAccessibilityGroup, workbenchAccessibilityGroup))
+        }
+        return wrapped
     }
 
     static func bridgedMenuRootView<Content: View>(

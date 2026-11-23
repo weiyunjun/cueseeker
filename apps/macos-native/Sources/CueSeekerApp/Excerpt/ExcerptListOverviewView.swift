@@ -8,7 +8,6 @@ struct ExcerptListOverviewView: View {
     @EnvironmentObject private var indexing: IndexingStore
     @EnvironmentObject private var routeState: WorkbenchRouteState
     @EnvironmentObject private var excerptStore: ExcerptStore
-    @Environment(\.workbenchAccessibility) private var accessibility
     @StateObject private var highlight = CardHighlightModel(
         keepsCurrentWhenPointerLeaves: false
     )
@@ -60,7 +59,7 @@ struct ExcerptListOverviewView: View {
                         message: L("onboarding.no_folder.message"),
                         actionTitle: L("onboarding.no_folder.go_to_file"),
                         actionIcon: .folder,
-                        isActionFocused: accessibility?.isFocused(.noFolderGoToFileButton) == true,
+                        actionNodeID: AccessibilityNodeID.workbenchNoFolderGoToFile,
                         action: {
                             appState.goToFileFromNoFolderOnboarding()
                         }
@@ -77,7 +76,7 @@ struct ExcerptListOverviewView: View {
                         message: L("excerpt.overview.empty_hint"),
                         actionTitle: L("excerpt.new_list"),
                         actionIcon: .plus,
-                        isActionFocused: accessibility?.isFocused(.excerptNewListButton) == true,
+                        actionNodeID: AccessibilityNodeID.workbenchExcerptNewList,
                         action: { appState.beginCreatingExcerptList() }
                     )
                     .workbenchPageInlinePadding()

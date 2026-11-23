@@ -124,7 +124,7 @@ extension SubtitleTableView.Coordinator {
         let layout = tableColumnLayout(contentWidth: rowRect.width, height: rowRect.height)
         let measurement = resolvedMeasurement(for: row, rowRect: rowRect)
 
-        let isRowCheckboxAccessibilityFocused = accessibilityFocusedTarget == .tableRowCheckbox(row)
+        let isRowCheckboxAccessibilityFocused = accessibilityFocusedSlot == .rowCheckbox(row)
         if !isUnavailable && (isSelectionMode || hoveredRow == row || isRowCheckboxAccessibilityFocused) {
             let checkboxState: WorkbenchCheckboxState = selection.isRowSelected(row) ? .checked : .unchecked
             WorkbenchCheckboxDrawing.draw(
@@ -176,7 +176,7 @@ extension SubtitleTableView.Coordinator {
                 )
                 if !isSelectionMode,
                    !isUnavailable,
-                   accessibilityFocusedTarget == .tableRowCueText(row),
+                   accessibilityFocusedSlot == .rowCueText(row),
                    let cueHoverRect = fragmentsContentHoverRect(fragments, in: cellRect)
                 {
                     let expansion = WorkbenchControlMetrics.redesignFocusRingPathExpansion
@@ -427,7 +427,7 @@ extension SubtitleTableView.Coordinator {
         }
         return hoveredRow == row
             || isRowActionMenuOpen(row: row)
-            || accessibilityFocusedTarget == .tableRowActionButton(row)
+            || accessibilityFocusedSlot == .rowActionButton(row)
     }
 
     func rowActionButtonBackgroundColor(row: Int) -> NSColor? {
@@ -482,7 +482,7 @@ extension SubtitleTableView.Coordinator {
             height: iconSize
         )
         image.draw(in: iconRect)
-        if accessibilityFocusedTarget == .tableRowActionButton(row) {
+        if accessibilityFocusedSlot == .rowActionButton(row) {
             let expansion = WorkbenchControlMetrics.redesignFocusRingPathExpansion
             let focusRect = buttonRect.insetBy(dx: -expansion, dy: -expansion)
             let focusPath = NSBezierPath(

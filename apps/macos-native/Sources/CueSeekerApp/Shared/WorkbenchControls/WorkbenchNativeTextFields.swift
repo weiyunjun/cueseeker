@@ -888,13 +888,23 @@ final class WorkbenchNativeSingleLineTextField: NSTextField, WorkbenchManagedSin
     }
 
     func clearTextAndFocus() {
+        clearText(focusingField: true)
+    }
+
+    func clearTextWithoutFocus() {
+        clearText(focusingField: false)
+    }
+
+    private func clearText(focusingField: Bool) {
         guard isEnabled && isEditable else {
             return
         }
-        willInteractFromUserInput()
-        didAcceptIntentionalFocus = true
-        if !isCurrentlyFocused {
-            _ = window?.makeFirstResponder(self)
+        if focusingField {
+            willInteractFromUserInput()
+            didAcceptIntentionalFocus = true
+            if !isCurrentlyFocused {
+                _ = window?.makeFirstResponder(self)
+            }
         }
         if let editor = currentEditor() as? NSTextView {
             if editor.hasMarkedText() {

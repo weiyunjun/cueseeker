@@ -11,6 +11,7 @@ struct WorkbenchStatusIndicator: View {
     var iconColor: Color = WorkbenchRedesignColors.textSecondary
     var iconCustomView: AnyView? = nil
     var isTextFocused: Bool = false
+    var accessibilityNodeID: String? = nil
     var onTapText: (() -> Void)? = nil
     @State private var isTextHovered = false
 
@@ -20,6 +21,7 @@ struct WorkbenchStatusIndicator: View {
         textColor: Color = WorkbenchRedesignColors.textSecondary,
         iconColor: Color = WorkbenchRedesignColors.textSecondary,
         isTextFocused: Bool = false,
+        accessibilityNodeID: String? = nil,
         onTapText: (() -> Void)? = nil
     ) {
         self.text = text
@@ -28,6 +30,7 @@ struct WorkbenchStatusIndicator: View {
         self.iconColor = iconColor
         self.iconCustomView = nil
         self.isTextFocused = isTextFocused
+        self.accessibilityNodeID = accessibilityNodeID
         self.onTapText = onTapText
     }
 
@@ -36,6 +39,7 @@ struct WorkbenchStatusIndicator: View {
         iconCustomView: AnyView,
         textColor: Color = WorkbenchRedesignColors.textSecondary,
         isTextFocused: Bool = false,
+        accessibilityNodeID: String? = nil,
         onTapText: (() -> Void)? = nil
     ) {
         self.text = text
@@ -44,6 +48,7 @@ struct WorkbenchStatusIndicator: View {
         self.iconColor = textColor
         self.iconCustomView = iconCustomView
         self.isTextFocused = isTextFocused
+        self.accessibilityNodeID = accessibilityNodeID
         self.onTapText = onTapText
     }
 
@@ -54,6 +59,7 @@ struct WorkbenchStatusIndicator: View {
         iconColor: Color = WorkbenchRedesignColors.textSecondary,
         iconCustomView: AnyView? = nil,
         isTextFocused: Bool = false,
+        accessibilityNodeID: String? = nil,
         onTapText: (() -> Void)? = nil
     ) {
         self.text = text
@@ -62,10 +68,12 @@ struct WorkbenchStatusIndicator: View {
         self.iconColor = iconColor
         self.iconCustomView = iconCustomView
         self.isTextFocused = isTextFocused
+        self.accessibilityNodeID = accessibilityNodeID
         self.onTapText = onTapText
     }
 
     var body: some View {
+        let isClickable = onTapText != nil
         HStack(spacing: WorkbenchControlMetrics.redesignSpacing2) {
             if let iconCustomView {
                 iconCustomView
@@ -74,29 +82,30 @@ struct WorkbenchStatusIndicator: View {
                     .foregroundStyle(iconColor)
             }
 
-            if let onTapText {
-                textLabel(showsUnderline: isTextHovered, onTap: onTapText)
-                    .workbenchAccessibilityFocusRing(
-                        isFocused: isTextFocused,
-                        cornerRadius: WorkbenchControlMetrics.redesignFieldRadius
-                    )
-                    .contentShape(Rectangle())
-                    .onPointerHover(showsHand: true) { isHovered in
-                        isTextHovered = isHovered
+            textLabel(showsUnderline: isClickable && isTextHovered, onTap: onTapText)
+                .workbenchControlAccessibility(
+                    nodeID: accessibilityNodeID,
+                    isEnabled: accessibilityNodeID != nil ? isClickable : nil,
+                    legacyIsFocused: isTextFocused,
+                    cornerRadius: WorkbenchControlMetrics.redesignFieldRadius,
+                    onActivate: {
+                        guard let onTapText else { return false }
+                        onTapText()
+                        return true
                     }
-                    .onDisappear {
+                )
+                .contentShape(Rectangle())
+                .onPointerHover(showsHand: isClickable) { isHovered in
+                    isTextHovered = isClickable && isHovered
+                }
+                .onChange(of: isClickable) { clickable in
+                    if !clickable {
                         isTextHovered = false
                     }
-            } else {
-                textLabel(showsUnderline: false, onTap: nil)
-                    .workbenchAccessibilityFocusRing(
-                        isFocused: isTextFocused,
-                        cornerRadius: WorkbenchControlMetrics.redesignFieldRadius
-                    )
-                    .onAppear {
-                        isTextHovered = false
-                    }
-            }
+                }
+                .onDisappear {
+                    isTextHovered = false
+                }
         }
         .frame(height: WorkbenchControlMetrics.redesignHeight)
     }

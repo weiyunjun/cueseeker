@@ -69,6 +69,8 @@ private struct ContentRootView: View {
                         AppTopBar(
                             isDockedSidebarVisible: isDockedSidebarVisible
                         )
+                        .environment(\.workbenchAccessibilityScope, .workbench)
+                        .environment(\.workbenchAccessibilitySection, 0)
                         .zIndex(AppShellLayout.topBarZIndex)
                     }
 
@@ -148,6 +150,8 @@ private struct ContentRootView: View {
 
             if isVisible {
                 AppSidebar()
+                    .environment(\.workbenchAccessibilityScope, hidesWorkbenchChrome ? nil : .workbench)
+                    .environment(\.workbenchAccessibilitySection, 1)
                     .overlay(alignment: .trailing) {
                         if isOverlay {
                             Rectangle()
@@ -540,7 +544,6 @@ struct AppTopBar: View {
     @EnvironmentObject private var appState: AppCoordinator
     @EnvironmentObject private var layoutState: WorkbenchLayoutState
     @EnvironmentObject private var routeState: WorkbenchRouteState
-    @EnvironmentObject private var workbenchAccessibility: WorkbenchAccessibilityCoordinator
     @State private var isSidebarToggleHovered = false
     @State private var isSidebarTogglePressed = false
     // Observed so the labels below are re-read when the language changes.
@@ -574,8 +577,9 @@ struct AppTopBar: View {
                 countBackground: WorkbenchRedesignColors.overlaySurfaceKeycapBg,
                 countHoverBackground: WorkbenchRedesignColors.overlaySurfaceKeycapHoverBg,
                 countPressedBackground: WorkbenchRedesignColors.overlaySurfaceKeycapPressedBg,
-                isTaskFocused: workbenchAccessibility.isFocused(.topbarTaskButton),
-                isSettingsFocused: workbenchAccessibility.isFocused(.topbarSettingsButton)
+                taskNodeID: AccessibilityNodeID.workbenchTopbarTasks,
+                settingsNodeID: AccessibilityNodeID.workbenchTopbarSettings,
+                isAccessibilityEnabled: !layoutState.isVideoSizeTransitionInProgress
             )
         } centerContent: {
             if routeState.currentRoute == .recent {
@@ -587,15 +591,6 @@ struct AppTopBar: View {
         }
     }
 
-    private var focusedRecentSegment: WorkbenchRecentSection? {
-        for section in WorkbenchRecentSection.allCases {
-            if workbenchAccessibility.isFocused(.topbarRecentSegment(section)) {
-                return section
-            }
-        }
-        return nil
-    }
-
     @ViewBuilder
     private var recentSegmentedControl: some View {
         WorkbenchTabs(
@@ -603,11 +598,12 @@ struct AppTopBar: View {
                 .init(
                     value: $0,
                     label: $0.shortLabel,
-                    accessibilityIdentifier: "recent-segment-\($0.rawValue)"
+                    accessibilityIdentifier: "recent-segment-\($0.rawValue)",
+                    accessibilityNodeID: AccessibilityNodeID.workbenchTopbarRecentSegment($0),
+                    isEnabled: !layoutState.isVideoSizeTransitionInProgress
                 )
             },
-            selection: routeState.selectedRecentSection,
-            focusedValue: focusedRecentSegment
+            selection: routeState.selectedRecentSection
         ) { section in
             appState.workbenchLayout.selectRecentSection(section)
         }
@@ -616,15 +612,16 @@ struct AppTopBar: View {
     private var backButton: some View {
         WorkbenchIconButton(
             icon: .caretLeft,
-            isFocused: workbenchAccessibility.isFocused(.topbarBackButton),
             hoverBackground: WorkbenchRedesignColors.overlaySurfaceShortcutButtonHoverBg,
             pressedBackground: WorkbenchRedesignColors.overlaySurfaceShortcutButtonPressedBg,
-            isFrozen: layoutState.isVideoSizeTransitionInProgress
-        ) {
-            appState.performUserInitiatedAppCommand {
-                appState.goBackInWorkbench()
+            isFrozen: layoutState.isVideoSizeTransitionInProgress,
+            accessibilityNodeID: AccessibilityNodeID.workbenchTopbarBack,
+            action: {
+                appState.performUserInitiatedAppCommand {
+                    appState.goBackInWorkbench()
+                }
             }
-        }
+        )
         .disabled(!routeState.canGoBack)
         .workbenchTooltip(
             scenarioID: "topbar.navigation.back",
@@ -658,15 +655,16 @@ struct AppTopBar: View {
     private var forwardButton: some View {
         WorkbenchIconButton(
             icon: .caretRight,
-            isFocused: workbenchAccessibility.isFocused(.topbarForwardButton),
             hoverBackground: WorkbenchRedesignColors.overlaySurfaceShortcutButtonHoverBg,
             pressedBackground: WorkbenchRedesignColors.overlaySurfaceShortcutButtonPressedBg,
-            isFrozen: layoutState.isVideoSizeTransitionInProgress
-        ) {
-            appState.performUserInitiatedAppCommand {
-                appState.goForwardInWorkbench()
+            isFrozen: layoutState.isVideoSizeTransitionInProgress,
+            accessibilityNodeID: AccessibilityNodeID.workbenchTopbarForward,
+            action: {
+                appState.performUserInitiatedAppCommand {
+                    appState.goForwardInWorkbench()
+                }
             }
-        }
+        )
         .disabled(!routeState.canGoForward)
         .workbenchTooltip(
             scenarioID: "topbar.navigation.forward",
@@ -697,9 +695,16 @@ struct AppTopBar: View {
                                 : (isSidebarToggleHovered ? WorkbenchRedesignColors.overlaySurfaceShortcutButtonHoverBg : Color.clear)
                         )
                 )
-                .workbenchAccessibilityFocusRing(
-                    isFocused: workbenchAccessibility.isFocused(.topbarSidebarToggle),
-                    cornerRadius: WorkbenchControlMetrics.redesignCornerRadius
+                .workbenchControlAccessibility(
+                    nodeID: AccessibilityNodeID.workbenchTopbarSidebarToggle,
+                    isEnabled: !layoutState.isVideoSizeTransitionInProgress,
+                    cornerRadius: WorkbenchControlMetrics.redesignCornerRadius,
+                    onActivate: {
+                        appState.performUserInitiatedAppCommand {
+                            appState.toggleWorkbenchSidebarVisibilityFromUser()
+                        }
+                        return true
+                    }
                 )
                 .contentShape(Rectangle())
         }
@@ -774,7 +779,6 @@ private struct AppSidebar: View {
     @EnvironmentObject private var appState: AppCoordinator
     @EnvironmentObject private var layoutState: WorkbenchLayoutState
     @EnvironmentObject private var routeState: WorkbenchRouteState
-    @EnvironmentObject private var workbenchAccessibility: WorkbenchAccessibilityCoordinator
     // Observed so the labels below are re-read when the language changes.
     @EnvironmentObject private var localization: AppLocalizationStore
 
@@ -783,7 +787,6 @@ private struct AppSidebar: View {
             AppSidebarNavigationItem(
                 mode: .search,
                 isSelected: routeState.panelMode == .search,
-                isFocused: workbenchAccessibility.isFocused(.sidebarItem(.search)),
                 isEnabled: !layoutState.isVideoSizeTransitionInProgress
             ) {
                 appState.performUserInitiatedAppCommand {
@@ -794,7 +797,6 @@ private struct AppSidebar: View {
             AppSidebarNavigationItem(
                 mode: .recentWatching,
                 isSelected: routeState.panelMode == .recentWatching,
-                isFocused: workbenchAccessibility.isFocused(.sidebarItem(.recentWatching)),
                 isEnabled: !layoutState.isVideoSizeTransitionInProgress
             ) {
                 appState.performUserInitiatedAppCommand {
@@ -805,7 +807,6 @@ private struct AppSidebar: View {
             AppSidebarNavigationItem(
                 mode: .testLibrary,
                 isSelected: routeState.panelMode == .testLibrary,
-                isFocused: workbenchAccessibility.isFocused(.sidebarItem(.testLibrary)),
                 isEnabled: !layoutState.isVideoSizeTransitionInProgress
             ) {
                 appState.performUserInitiatedAppCommand {
@@ -816,7 +817,6 @@ private struct AppSidebar: View {
             AppSidebarNavigationItem(
                 mode: .file,
                 isSelected: routeState.panelMode == .file,
-                isFocused: workbenchAccessibility.isFocused(.sidebarItem(.file)),
                 isEnabled: !layoutState.isVideoSizeTransitionInProgress
             ) {
                 appState.performUserInitiatedAppCommand {
@@ -827,7 +827,6 @@ private struct AppSidebar: View {
             AppSidebarNavigationItem(
                 mode: .excerpt,
                 isSelected: routeState.panelMode == .excerpt,
-                isFocused: workbenchAccessibility.isFocused(.sidebarItem(.excerpt)),
                 isEnabled: !layoutState.isVideoSizeTransitionInProgress
             ) {
                 appState.performUserInitiatedAppCommand {
@@ -852,7 +851,6 @@ private struct AppSidebar: View {
 private struct AppSidebarNavigationItem: View {
     let mode: WorkbenchPanelMode
     let isSelected: Bool
-    var isFocused: Bool = false
     let isEnabled: Bool
     let onSelect: () -> Void
     private let localizationRevision = AppLocalizationRevisionStore.shared.revision
@@ -879,9 +877,14 @@ private struct AppSidebarNavigationItem: View {
                     : Color.clear
             )
         )
-        .workbenchAccessibilityFocusRing(
-            isFocused: isFocused,
-            cornerRadius: WorkbenchControlMetrics.redesignAppSidebarItemRadius
+        .workbenchControlAccessibility(
+            nodeID: AccessibilityNodeID.workbenchSidebarItem(mode),
+            isEnabled: isEnabled,
+            cornerRadius: WorkbenchControlMetrics.redesignAppSidebarItemRadius,
+            onActivate: {
+                onSelect()
+                return true
+            }
         )
         .disabled(!isEnabled)
         .focusable(false)

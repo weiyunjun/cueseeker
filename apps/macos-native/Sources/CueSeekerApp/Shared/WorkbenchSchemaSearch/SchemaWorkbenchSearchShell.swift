@@ -627,15 +627,14 @@ struct SchemaWorkbenchSearchToolbar: View {
             let _ = syncAccessibilityCallbacks(accessibility)
             VStack(spacing: SchemaWorkbenchStyle.toolbarRowSpacing) {
                 if isSelectionMode {
-                    selectionSummaryRow(accessibility: accessibility)
+                    selectionSummaryRow
                     SchemaWorkbenchSelectionActionsRow(
                         selectionActions: selectionActions,
                         selectionMenuController: resolvedSelectionMenuController,
-                        focusedTarget: accessibility?.focusedTarget,
                         onTriggerAction: triggerSelectionAction
                     )
                 } else {
-                    topInputAndActionsRow(accessibility: accessibility)
+                    topInputAndActionsRow
                     defaultResultCountRow
                 }
             }
@@ -653,10 +652,7 @@ struct SchemaWorkbenchSearchToolbar: View {
             .onDisappear {
                 resolvedSelectionMenuController.dismiss()
                 accessibility?.isTableInSelectionMode = false
-                accessibility?.onOpenToolbarFilterDialog = nil
-                accessibility?.onToggleToolbarSortMenu = nil
                 accessibility?.onExitTableSelectionMode = nil
-                accessibility?.onPerformSelectionAction = nil
                 accessibility?.onPerformSelectionShortcutKeyCode = nil
             }
         }
@@ -664,14 +660,7 @@ struct SchemaWorkbenchSearchToolbar: View {
 
     private func syncAccessibilityCallbacks(_ accessibility: WorkbenchAccessibilityCoordinator?) {
         accessibility?.isTableInSelectionMode = isSelectionMode
-        accessibility?.onOpenToolbarFilterDialog = onFilter
-        accessibility?.onToggleToolbarSortMenu = onSort
         accessibility?.onExitTableSelectionMode = onToggleSelectionMode
-        accessibility?.onPerformSelectionAction = { actionID in
-            if let matched = selectionActions.first(where: { $0.id == actionID.rawValue }) {
-                triggerSelectionAction(matched)
-            }
-        }
         accessibility?.onPerformSelectionShortcutKeyCode = { keyCode, isRepeat in
             guard let action = selectionActions.first(where: { $0.keyCode == keyCode }) else {
                 return false
@@ -692,24 +681,19 @@ struct SchemaWorkbenchSearchToolbar: View {
         }
     }
 
-    private func searchField(accessibility: WorkbenchAccessibilityCoordinator?) -> some View {
+    private var searchField: some View {
         WorkbenchSearchField(
             placeholder: placeholder,
             text: $searchDraft,
             autofocus: autofocusSearchOnAppear && !hasConsumedInitialAutofocus && !isSelectionMode,
             trailingStatusText: nil,
-            isSearchAccessibilityFocused: accessibility?.isFocused(.toolbarSearchField) == true,
-            isClearAccessibilityFocused: accessibility?.isFocused(.toolbarSearchClearButton) == true,
-            onSubmit: onSubmit,
-            onBindAccessibilityTextField: { field in
-                accessibility?.activeSearchTextField = field
-            }
+            onSubmit: onSubmit
         )
     }
 
-    private func topInputAndActionsRow(accessibility: WorkbenchAccessibilityCoordinator?) -> some View {
+    private var topInputAndActionsRow: some View {
         HStack(spacing: WorkbenchControlMetrics.redesignSpacing4) {
-            searchField(accessibility: accessibility)
+            searchField
                 .frame(minWidth: 0, maxWidth: .infinity)
 
             SchemaWorkbenchFilterAndSortControls(
@@ -717,8 +701,8 @@ struct SchemaWorkbenchSearchToolbar: View {
                 isFilterDialogOpen: isFilterDialogOpen,
                 sortTitle: sortTitle,
                 isSortMenuOpen: isSortMenuOpen,
-                isFilterFocused: accessibility?.isFocused(.toolbarFilterButton) == true,
-                isSortFocused: accessibility?.isFocused(.toolbarSortButton) == true,
+                filterNodeID: AccessibilityNodeID.workbenchToolbarFilter,
+                sortNodeID: AccessibilityNodeID.workbenchToolbarSort,
                 sortButtonAnchor: sortButtonAnchor,
                 onFilter: onFilter,
                 onSort: onSort
@@ -741,7 +725,7 @@ struct SchemaWorkbenchSearchToolbar: View {
         .frame(height: WorkbenchControlMetrics.redesignHeight)
     }
 
-    private func selectionSummaryRow(accessibility: WorkbenchAccessibilityCoordinator?) -> some View {
+    private var selectionSummaryRow: some View {
         let bannerHint = L("table.batch_selection_banner_hint")
         return HStack(spacing: WorkbenchControlMetrics.redesignSpacing4) {
             if let selectedCountText, !selectedCountText.isEmpty {
@@ -765,7 +749,7 @@ struct SchemaWorkbenchSearchToolbar: View {
             WorkbenchButton(
                 title: L("table.exit_select"),
                 icon: .signOut,
-                isFocused: accessibility?.isFocused(.toolbarExitSelectButton) == true,
+                accessibilityNodeID: AccessibilityNodeID.workbenchToolbarExitSelection,
                 action: onToggleSelectionMode
             )
             .workbenchTooltip(
@@ -784,7 +768,6 @@ struct SchemaWorkbenchSearchToolbar: View {
 private struct SchemaWorkbenchSelectionActionsRow: View {
     let selectionActions: [SchemaWorkbenchSelectionAction]
     @ObservedObject var selectionMenuController: SchemaWorkbenchSelectionMenuController
-    let focusedTarget: WorkbenchAccessibilityTarget?
     let onTriggerAction: (SchemaWorkbenchSelectionAction) -> Void
 
     var body: some View {
@@ -794,14 +777,12 @@ private struct SchemaWorkbenchSelectionActionsRow: View {
             verticalSpacing: SchemaWorkbenchStyle.toolbarRowSpacing
         ) {
             ForEach(selectionActions) { action in
-                let actionID = SchemaWorkbenchSelectionActionID(rawValue: action.id)
-                let isFocused = actionID.map { focusedTarget == .toolbarSelectionAction($0) } ?? false
                 let hasMenu = action.destinationMenu != nil
                 let isOpen = hasMenu && selectionMenuController.isMenuOpen(for: action.id)
                 SchemaWorkbenchSelectionActionButton(
                     action: action,
                     isOpen: isOpen,
-                    isFocused: isFocused,
+                    accessibilityNodeID: AccessibilityNodeID.workbenchToolbarSelectionAction(action.id),
                     anchor: hasMenu ? selectionMenuController.anchor(for: action.id) : nil,
                     onTrigger: {
                         onTriggerAction(action)
@@ -824,6 +805,8 @@ struct SchemaWorkbenchFilterAndSortControls: View {
     let isSortMenuOpen: Bool
     var isFilterFocused: Bool = false
     var isSortFocused: Bool = false
+    var filterNodeID: String? = nil
+    var sortNodeID: String? = nil
     var sortButtonAnchor: MenuAnchorHandle? = nil
     let onFilter: () -> Void
     let onSort: () -> Void
@@ -836,6 +819,7 @@ struct SchemaWorkbenchFilterAndSortControls: View {
                 count: filterSelectionCount,
                 isOpen: isFilterDialogOpen,
                 isFocused: isFilterFocused,
+                accessibilityNodeID: filterNodeID,
                 action: onFilter
             )
             .layoutPriority(1)
@@ -846,6 +830,7 @@ struct SchemaWorkbenchFilterAndSortControls: View {
                 icon: .funnelSimple,
                 isOpen: isSortMenuOpen,
                 isFocused: isSortFocused,
+                accessibilityNodeID: sortNodeID,
                 action: onSort
             )
             .background {

@@ -9,7 +9,6 @@ struct WorkbenchRecentView: View {
     @EnvironmentObject private var routeState: WorkbenchRouteState
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var excerpt: ExcerptStore
-    @Environment(\.workbenchAccessibility) private var workbenchAccessibility
     var presentedSection: WorkbenchRecentSection? = nil
     /// One highlight for the page: only one card may be lit at a time.
     @StateObject private var highlight = CardHighlightModel(
@@ -117,7 +116,7 @@ struct WorkbenchRecentView: View {
                 message: L("onboarding.no_folder.message"),
                 actionTitle: L("onboarding.no_folder.go_to_file"),
                 actionIcon: .folder,
-                isActionFocused: workbenchAccessibility?.isFocused(.noFolderGoToFileButton) == true,
+                actionNodeID: AccessibilityNodeID.workbenchNoFolderGoToFile,
                 action: {
                     appState.goToFileFromNoFolderOnboarding()
                 }
@@ -157,7 +156,7 @@ struct WorkbenchRecentView: View {
                 message: L("onboarding.no_folder.message"),
                 actionTitle: L("onboarding.no_folder.go_to_file"),
                 actionIcon: .folder,
-                isActionFocused: workbenchAccessibility?.isFocused(.noFolderGoToFileButton) == true,
+                actionNodeID: AccessibilityNodeID.workbenchNoFolderGoToFile,
                 action: {
                     appState.goToFileFromNoFolderOnboarding()
                 }
