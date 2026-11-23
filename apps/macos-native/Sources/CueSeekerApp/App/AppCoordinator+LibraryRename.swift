@@ -28,7 +28,10 @@ extension AppCoordinator {
             return
         }
         guard session.validate() else {
-            workbenchAccessibility.focusTextInput(.dialog(.renameNewName))
+            workbenchAccessibility.focusTextInput(
+                nodeID: AccessibilityNodeID.renameNewName,
+                in: .dialog(.rename)
+            )
             return
         }
         tasks.enqueueRename(

@@ -129,17 +129,17 @@ extension AppCoordinator {
         "remote_folder_\(String(describing: type(of: session)))"
     }
 
-    static func remoteDialogValidationTextInput(
+    static func remoteDialogValidationTextInputNodeID(
         forValidationMessageKey key: String?
-    ) -> WorkbenchDialogTextInputKind? {
+    ) -> String? {
         guard let key else {
             return nil
         }
         if key.hasSuffix(".invalid_address") {
-            return .remoteAddress
+            return AccessibilityNodeID.remoteAddress
         }
         if key.hasSuffix(".invalid_port") {
-            return .remotePort
+            return AccessibilityNodeID.remotePort
         }
         return nil
     }
@@ -154,10 +154,13 @@ extension AppCoordinator {
             return
         }
         guard let connect = session.makeConnector(using: remoteRouter) else {
-            if let invalidInputKind = Self.remoteDialogValidationTextInput(
+            if let invalidNodeID = Self.remoteDialogValidationTextInputNodeID(
                 forValidationMessageKey: session.validationMessageKey
             ) {
-                workbenchAccessibility.focusTextInput(.dialog(invalidInputKind))
+                workbenchAccessibility.focusTextInput(
+                    nodeID: invalidNodeID,
+                    in: .dialog(session.accessibilityDialogID)
+                )
             }
             return
         }

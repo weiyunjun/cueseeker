@@ -27,11 +27,13 @@ extension View {
     /// the buttons below it.
     /// A dialog with no Cancel button lets Escape press this one instead.
     func workbenchDialogCloseButton(
+        isEnabled: Bool = true,
         closesOnEscape: Bool = false,
         onClose: @escaping () -> Void
     ) -> some View {
         overlay(alignment: .topTrailing) {
             WorkbenchDialogCloseButtonOverlay(
+                isCloseEnabled: isEnabled,
                 closesOnEscape: closesOnEscape,
                 onClose: onClose
             )
@@ -40,33 +42,34 @@ extension View {
 }
 
 private struct WorkbenchDialogCloseButtonOverlay: View {
+    let isCloseEnabled: Bool
     let closesOnEscape: Bool
     let onClose: () -> Void
 
-    @Environment(\.workbenchDialogID) private var dialogID
     private let localizationRevision = AppLocalizationRevisionStore.shared.revision
     @ObservedObject private var localizationObserver = AppLocalizationRevisionStore.shared
 
     var body: some View {
         let _ = (localizationRevision, localizationObserver.revision)
-        WorkbenchAccessibilityReader { accessibility in
-            WorkbenchIconButton(
-                icon: .x,
-                isFocused: accessibility?.isDialogFocused(.dialogCloseButton, dialogID: dialogID) == true,
-                iconSize: WorkbenchControlMetrics.redesignDialogCloseIconSize,
-                boxSize: WorkbenchControlMetrics.redesignDialogCloseButtonSize,
-                action: onClose
-            )
-            .workbenchTooltip(
-                scenarioID: "dialog.header.close",
-                label: L("common.close"),
-                shortcut: .fixed("Esc")
-            )
-            .keyboardShortcut(closesOnEscape ? .cancelAction : nil)
-            .accessibilityLabel(L("common.close"))
-            .padding(.top, WorkbenchControlMetrics.redesignDialogCloseAnchorInset)
-            .padding(.trailing, WorkbenchControlMetrics.redesignDialogCloseAnchorInset)
-        }
+        WorkbenchIconButton(
+            icon: .x,
+            iconSize: WorkbenchControlMetrics.redesignDialogCloseIconSize,
+            boxSize: WorkbenchControlMetrics.redesignDialogCloseButtonSize,
+            section: 0,
+            group: 1,
+            accessibilityNodeID: AccessibilityNodeID.dialogClose,
+            action: onClose
+        )
+        .disabled(!isCloseEnabled)
+        .workbenchTooltip(
+            scenarioID: "dialog.header.close",
+            label: L("common.close"),
+            shortcut: .fixed("Esc")
+        )
+        .keyboardShortcut(closesOnEscape ? .cancelAction : nil)
+        .accessibilityLabel(L("common.close"))
+        .padding(.top, WorkbenchControlMetrics.redesignDialogCloseAnchorInset)
+        .padding(.trailing, WorkbenchControlMetrics.redesignDialogCloseAnchorInset)
     }
 }
 

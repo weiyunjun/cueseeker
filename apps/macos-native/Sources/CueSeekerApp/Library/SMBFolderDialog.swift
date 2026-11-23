@@ -9,10 +9,6 @@ final class SMBFolderDialogSession: RemoteFolderDialogSession<SMBRootConfig> {
 
     override var protocolKind: RemoteMediaProtocol { .smb }
 
-    override var connectionAccessibilityTargets: [WorkbenchDialogAccessibilityTarget] {
-        [.remoteAddressField, .remotePortField, .remoteUsernameField, .remotePasswordField]
-    }
-
     override var isAtHostRoot: Bool {
         guard let currentDirectoryURL else { return false }
         return SMBAddress.isHostRoot(currentDirectoryURL)
@@ -83,7 +79,7 @@ struct SMBFolderDialog: View {
                 placeholder: "",
                 text: $session.address,
                 normalizeDraft: SMBAddress.decodedDisplayAddress,
-                dialogInputKind: .remoteAddress
+                accessibilityNodeID: AccessibilityNodeID.remoteAddress
             )
             .disabled(session.isSubmitting)
             .accessibilityIdentifier("smb-address")
@@ -92,7 +88,7 @@ struct SMBFolderDialog: View {
                 label: L("smb.field.port"),
                 placeholder: "",
                 text: $session.port,
-                dialogInputKind: .remotePort
+                accessibilityNodeID: AccessibilityNodeID.remotePort
             )
             .disabled(session.isSubmitting)
             .accessibilityIdentifier("smb-port")
@@ -101,7 +97,7 @@ struct SMBFolderDialog: View {
                 label: L("smb.field.username"),
                 placeholder: "",
                 text: $session.username,
-                dialogInputKind: .remoteUsername
+                accessibilityNodeID: AccessibilityNodeID.remoteUsername
             )
             .disabled(session.isSubmitting)
             .accessibilityIdentifier("smb-username")
@@ -112,7 +108,7 @@ struct SMBFolderDialog: View {
                 text: $session.password,
                 validationMessage: session.validationMessage,
                 reservesValidationLine: true,
-                dialogInputKind: .remotePassword
+                accessibilityNodeID: AccessibilityNodeID.remotePassword
             )
             .disabled(session.isSubmitting)
             .accessibilityIdentifier("smb-password")

@@ -978,6 +978,7 @@ struct WorkbenchFileView: View {
 struct BreadcrumbLink: View {
     let title: String
     var isFocused: Bool = false
+    var accessibilityNodeID: String? = nil
     let action: () -> Void
 
     var body: some View {
@@ -990,9 +991,14 @@ struct BreadcrumbLink: View {
                 .foregroundStyle(WorkbenchRedesignColors.textSecondary)
                 .lineLimit(1)
                 .truncationMode(.tail)
-                .workbenchAccessibilityFocusRing(
-                    isFocused: isFocused,
-                    cornerRadius: WorkbenchControlMetrics.redesignFieldRadius
+                .workbenchControlAccessibility(
+                    nodeID: accessibilityNodeID,
+                    legacyIsFocused: isFocused,
+                    cornerRadius: WorkbenchControlMetrics.redesignFieldRadius,
+                    onActivate: {
+                        action()
+                        return true
+                    }
                 )
                 .contentShape(Rectangle())
         }

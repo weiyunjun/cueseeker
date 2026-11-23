@@ -66,6 +66,7 @@ struct SettingsView: View {
         ZStack(alignment: .topLeading) {
             HStack(spacing: 0) {
                 categoryList
+                    .environment(\.workbenchAccessibilitySection, 1)
                     .frame(width: WorkbenchControlMetrics.redesignSettingsSidebarWidth)
 
                 Rectangle()
@@ -74,10 +75,12 @@ struct SettingsView: View {
 
                 VStack(spacing: 0) {
                     settingsTopbar
+                        .environment(\.workbenchAccessibilitySection, 0)
 
                     SettingsPage {
                         selectedContent
                     }
+                    .environment(\.workbenchAccessibilitySection, 2)
                     // Each category opens scrolled to its top.
                     .id(selectedCategory)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -94,6 +97,7 @@ struct SettingsView: View {
         }
         .environmentObject(settingsStore.playbackShortcuts)
         .environment(\.workbenchAccessibility, workbenchAccessibility)
+        .environment(\.workbenchAccessibilityScope, .settingsPage)
         .modifier(InterfaceLayerCoverageBridge(layers: activeInterfaceLayers))
         .ignoresSafeArea(.container, edges: .top)
         .frame(
@@ -145,9 +149,9 @@ struct SettingsView: View {
     private var backButton: some View {
         WorkbenchIconButton(
             icon: .caretLeft,
-            isFocused: workbenchAccessibility.isSettingsFocused(.topbarBackButton),
             iconSize: WorkbenchControlMetrics.redesignDialogCloseIconSize,
             boxSize: WorkbenchControlMetrics.redesignDialogCloseButtonSize,
+            accessibilityNodeID: "settings.topbar.back",
             action: {
                 let startedAt = DebugInteractionLatencyProbe.now()
                 let previousCategory = settingsStore.selectedSettingsCategory
@@ -177,9 +181,9 @@ struct SettingsView: View {
     private var forwardButton: some View {
         WorkbenchIconButton(
             icon: .caretRight,
-            isFocused: workbenchAccessibility.isSettingsFocused(.topbarForwardButton),
             iconSize: WorkbenchControlMetrics.redesignDialogCloseIconSize,
             boxSize: WorkbenchControlMetrics.redesignDialogCloseButtonSize,
+            accessibilityNodeID: "settings.topbar.forward",
             action: {
                 let startedAt = DebugInteractionLatencyProbe.now()
                 let previousCategory = settingsStore.selectedSettingsCategory
@@ -206,24 +210,27 @@ struct SettingsView: View {
         .accessibilityIdentifier("settings-topbar-forward")
     }
 
+    private func selectCategory(_ category: SettingsCategory, trigger: String) {
+        let startedAt = DebugInteractionLatencyProbe.now()
+        let previousCategory = settingsStore.selectedSettingsCategory
+        if settingsStore.navigateSettingsCategory(to: category) {
+            DebugInteractionLatencyProbe.completeImmediateNavigation(
+                domain: "settings",
+                from: "settings_\(previousCategory.rawValue)",
+                to: "settings_\(category.rawValue)",
+                trigger: trigger,
+                startedAt: startedAt
+            )
+        }
+    }
+
     private var categoryList: some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(SettingsCategory.allCases) { category in
                 let isSelected = selectedCategory == category
-                let isAccessibilityFocused = workbenchAccessibility.isSettingsFocused(.sidebarCategory(category))
 
                 Button {
-                    let startedAt = DebugInteractionLatencyProbe.now()
-                    let previousCategory = settingsStore.selectedSettingsCategory
-                    if settingsStore.navigateSettingsCategory(to: category) {
-                        DebugInteractionLatencyProbe.completeImmediateNavigation(
-                            domain: "settings",
-                            from: "settings_\(previousCategory.rawValue)",
-                            to: "settings_\(category.rawValue)",
-                            trigger: "settings_sidebar_click",
-                            startedAt: startedAt
-                        )
-                    }
+                    selectCategory(category, trigger: "settings_sidebar_click")
                 } label: {
                     HStack(spacing: WorkbenchControlMetrics.redesignSpacing3) {
                         AppIconImage(
@@ -275,9 +282,13 @@ struct SettingsView: View {
                 }
                 .buttonStyle(StaticButtonStyle())
                 .focusable(false)
-                .workbenchAccessibilityFocusRing(
-                    isFocused: isAccessibilityFocused,
-                    cornerRadius: WorkbenchControlMetrics.redesignAppSidebarItemRadius
+                .workbenchAccessibilityNode(
+                    id: "settings.sidebar.\(category.rawValue)",
+                    cornerRadius: WorkbenchControlMetrics.redesignAppSidebarItemRadius,
+                    onActivate: {
+                        selectCategory(category, trigger: "settings_sidebar_accessibility")
+                        return true
+                    }
                 )
             }
 
@@ -331,6 +342,7 @@ private struct SettingsDialogLayerHost: View {
                     onClose: { confirmation.session = nil }
                 )
                 .environment(\.workbenchDialogID, .settingsConfirmation)
+                .environment(\.workbenchAccessibilityScope, .dialog(.settingsConfirmation))
                 .workbenchDialog(level: 2)
             }
         }

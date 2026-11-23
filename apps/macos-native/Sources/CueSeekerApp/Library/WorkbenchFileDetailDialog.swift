@@ -137,54 +137,46 @@ struct WorkbenchFileDetailDialog: View {
     }
 
     private var fileDetailDialogBody: some View {
-        WorkbenchAccessibilityReader { accessibility in
-            WorkbenchDialogColumn(
-                spacing: WorkbenchControlMetrics.redesignSpacing4 - Self.scrollContentTopAntiClipPadding,
-                maxHeight: availableSize.height - WorkbenchControlMetrics.redesignDialogTopPadding
-            ) {
-                VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing4) {
-                    WorkbenchDialogHeader(title: session.dialogTitle)
+        WorkbenchDialogColumn(
+            spacing: WorkbenchControlMetrics.redesignSpacing4 - Self.scrollContentTopAntiClipPadding,
+            maxHeight: availableSize.height - WorkbenchControlMetrics.redesignDialogTopPadding
+        ) {
+            VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing4) {
+                WorkbenchDialogHeader(title: session.dialogTitle)
 
-                    FileDetailPairedSwitcherTrigger(
-                        icon: session.icon,
-                        title: session.fileName,
-                        isOpen: isMenuOpen,
-                        isFocused: accessibility?.isDialogFocused(.fileDetailPairedSwitcher, dialogID: dialogID) == true,
-                        action: {
-                            toggleMenu()
-                        }
-                    )
-                    .background(MenuAnchorProbe(handle: switcherAnchor))
-                    .accessibilityIdentifier("file-detail-paired-switcher-trigger")
-                }
-                .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
-
-                WorkbenchScrollView(controller: scrollController) {
-                    VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing4) {
-                        switch session.kind {
-                        case .folder(let folderInfo):
-                            folderContent(folderInfo)
-                        case .video(let videoInfo):
-                            videoContent(videoInfo)
-                        case .subtitle(let subtitleInfo):
-                            subtitleContent(subtitleInfo)
-                        }
+                FileDetailPairedSwitcherTrigger(
+                    icon: session.icon,
+                    title: session.fileName,
+                    isOpen: isMenuOpen,
+                    accessibilityNodeID: "fileDetail.pairedSwitcher",
+                    action: {
+                        toggleMenu()
                     }
-                    .padding(.top, Self.scrollContentTopAntiClipPadding)
-                    .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
-                    .padding(.bottom, WorkbenchControlMetrics.redesignDialogInset)
-                }
-                .id(session.selectedItemID)
+                )
+                .background(MenuAnchorProbe(handle: switcherAnchor))
+                .accessibilityIdentifier("file-detail-paired-switcher-trigger")
             }
+            .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
+
+            WorkbenchScrollView(controller: scrollController) {
+                VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing4) {
+                    switch session.kind {
+                    case .folder(let folderInfo):
+                        folderContent(folderInfo)
+                    case .video(let videoInfo):
+                        videoContent(videoInfo)
+                    case .subtitle(let subtitleInfo):
+                        subtitleContent(subtitleInfo)
+                    }
+                }
+                .padding(.top, Self.scrollContentTopAntiClipPadding)
+                .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
+                .padding(.bottom, WorkbenchControlMetrics.redesignDialogInset)
+            }
+            .id(session.selectedItemID)
         }
         .padding(.top, WorkbenchControlMetrics.redesignDialogTopPadding)
-        .onAppear {
-            workbenchAccessibility?.onToggleFileDetailPairedMenu = {
-                toggleMenu()
-            }
-        }
         .onDisappear {
-            workbenchAccessibility?.onToggleFileDetailPairedMenu = nil
             isMenuOpen = false
         }
         .workbenchDialogWidth(WorkbenchControlMetrics.redesignDialogWidthXLarge)
@@ -512,7 +504,7 @@ struct FileDetailPairedSwitcherTrigger: View {
     let icon: AppIcon
     let title: String
     let isOpen: Bool
-    var isFocused: Bool = false
+    var accessibilityNodeID: String? = nil
     let action: () -> Void
 
     @State private var isHovered = false
@@ -572,9 +564,13 @@ struct FileDetailPairedSwitcherTrigger: View {
                     lineWidth: WorkbenchControlMetrics.redesignControlBorderWidth
                 )
             )
-            .workbenchAccessibilityFocusRing(
-                isFocused: isFocused,
-                cornerRadius: WorkbenchControlMetrics.redesignSettingsGroupRadius
+            .workbenchControlAccessibility(
+                nodeID: accessibilityNodeID,
+                cornerRadius: WorkbenchControlMetrics.redesignSettingsGroupRadius,
+                onActivate: {
+                    action()
+                    return true
+                }
             )
             .contentShape(Rectangle())
         }

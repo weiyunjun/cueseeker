@@ -8,10 +8,6 @@ final class WebDAVFolderDialogSession: RemoteFolderDialogSession<WebDAVRootConfi
 
     override var protocolKind: RemoteMediaProtocol { .webdav }
 
-    override var connectionAccessibilityTargets: [WorkbenchDialogAccessibilityTarget] {
-        [.remoteAddressField, .remoteUsernameField, .remotePasswordField]
-    }
-
     override func makeConnector(
         using router: RemoteMediaRouter
     ) -> (@Sendable () async throws -> RemoteFolderConnectResult)? {
@@ -77,7 +73,7 @@ struct WebDAVFolderDialog: View {
                 placeholder: "",
                 text: $session.address,
                 normalizeDraft: WebDAVAddress.decodedDisplayAddress,
-                dialogInputKind: .remoteAddress
+                accessibilityNodeID: AccessibilityNodeID.remoteAddress
             )
             .disabled(session.isSubmitting)
             .accessibilityIdentifier("webdav-address")
@@ -86,7 +82,7 @@ struct WebDAVFolderDialog: View {
                 label: L("webdav.field.username"),
                 placeholder: "",
                 text: $session.username,
-                dialogInputKind: .remoteUsername
+                accessibilityNodeID: AccessibilityNodeID.remoteUsername
             )
             .disabled(session.isSubmitting)
             .accessibilityIdentifier("webdav-username")
@@ -97,7 +93,7 @@ struct WebDAVFolderDialog: View {
                 text: $session.password,
                 validationMessage: session.validationMessage,
                 reservesValidationLine: true,
-                dialogInputKind: .remotePassword
+                accessibilityNodeID: AccessibilityNodeID.remotePassword
             )
             .disabled(session.isSubmitting)
             .accessibilityIdentifier("webdav-password")

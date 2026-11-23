@@ -138,43 +138,41 @@ struct LibraryRenameDialog: View {
 
     var body: some View {
         let _ = languageRevision
-        WorkbenchAccessibilityReader { accessibility in
-            VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing4) {
-                WorkbenchDialogHeader(title: session.title)
+        VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing4) {
+            WorkbenchDialogHeader(title: session.title)
 
-                VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing3) {
-                    HStack(alignment: .firstTextBaseline, spacing: WorkbenchControlMetrics.redesignSpacing3) {
-                        WorkbenchFormLabel(text: L("rename.current_name"))
-                            .frame(width: WorkbenchControlMetrics.redesignFormLabelWidth, alignment: .leading)
+            VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing3) {
+                HStack(alignment: .firstTextBaseline, spacing: WorkbenchControlMetrics.redesignSpacing3) {
+                    WorkbenchFormLabel(text: L("rename.current_name"))
+                        .frame(width: WorkbenchControlMetrics.redesignFormLabelWidth, alignment: .leading)
 
-                        WorkbenchSelectableText(
-                            session.currentName,
-                            fontSize: WorkbenchControlMetrics.redesignFontSizeControl,
-                            weight: .regular,
-                            color: WorkbenchRedesignColors.textPrimary,
-                            lineLimit: nil,
-                            alignment: .leading
-                        )
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.leading, WorkbenchControlMetrics.redesignFieldPaddingX)
-                        .accessibilityIdentifier("rename-current-name")
-                    }
-
-                    WorkbenchDialogFormTextField(
-                        label: L("rename.new_name"),
-                        placeholder: "",
-                        text: $session.newName,
-                        validationMessage: session.validationMessage,
-                        reservesValidationLine: true,
-                        autofocus: true,
-                        dialogInputKind: .renameNewName
+                    WorkbenchSelectableText(
+                        session.currentName,
+                        fontSize: WorkbenchControlMetrics.redesignFontSizeControl,
+                        weight: .regular,
+                        color: WorkbenchRedesignColors.textPrimary,
+                        lineLimit: nil,
+                        alignment: .leading
                     )
-                    .accessibilityIdentifier("rename-new-name")
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.leading, WorkbenchControlMetrics.redesignFieldPaddingX)
+                    .accessibilityIdentifier("rename-current-name")
                 }
 
-                actions(accessibility: accessibility)
+                WorkbenchDialogFormTextField(
+                    label: L("rename.new_name"),
+                    placeholder: "",
+                    text: $session.newName,
+                    validationMessage: session.validationMessage,
+                    reservesValidationLine: true,
+                    autofocus: true,
+                    accessibilityNodeID: AccessibilityNodeID.renameNewName
+                )
+                .accessibilityIdentifier("rename-new-name")
             }
+
+            actions
         }
         .padding(.top, WorkbenchControlMetrics.redesignDialogTopPadding)
         .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
@@ -197,20 +195,20 @@ struct LibraryRenameDialog: View {
         }
     }
 
-    private func actions(accessibility: WorkbenchAccessibilityCoordinator?) -> some View {
+    private var actions: some View {
         HStack(spacing: WorkbenchControlMetrics.redesignSpacing4) {
             Spacer(minLength: 0)
 
             WorkbenchButton(
                 title: L("common.cancel"),
-                isFocused: accessibility?.isDialogFocused(.renameCancel, dialogID: dialogID) == true,
+                accessibilityNodeID: "rename.cancel",
                 action: onClose
             )
             .keyboardShortcut(.cancelAction)
 
             WorkbenchPrimaryButton(
                 title: L("rename.confirm"),
-                isFocused: accessibility?.isDialogFocused(.renameConfirm, dialogID: dialogID) == true,
+                accessibilityNodeID: "rename.confirm",
                 action: onConfirm
             )
             .accessibilityIdentifier("rename-confirm")

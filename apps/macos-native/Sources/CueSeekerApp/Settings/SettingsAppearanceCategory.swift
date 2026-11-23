@@ -7,32 +7,32 @@ struct SettingsAppearanceCategory: View {
     @EnvironmentObject private var settingsStore: SettingsStore
 
     var body: some View {
-        WorkbenchAccessibilityReader { accessibility in
-            SettingsGroup(title: L("settings.category.appearance")) {
-                SettingsRow(L("settings.appearance.mode")) {
-                    WorkbenchSegmentedControl(
-                        options: AppAppearanceMode.allCases,
-                        selection: $settingsStore.appAppearanceMode,
-                        title: \.displayName,
-                        accessibilityLabel: { L("settings.appearance.accessibility", $0.displayName) },
-                        focusedOption: AppAppearanceMode.allCases.first { mode in
-                            accessibility?.isSettingsFocused(.appearanceMode(mode)) == true
+        SettingsGroup(title: L("settings.category.appearance")) {
+            SettingsRow(L("settings.appearance.mode")) {
+                WorkbenchSegmentedControl(
+                    options: AppAppearanceMode.allCases,
+                    selection: $settingsStore.appAppearanceMode,
+                    title: \.displayName,
+                    accessibilityLabel: { L("settings.appearance.accessibility", $0.displayName) },
+                    accessibilityNodeID: { "settings.appearance.mode.\($0.rawValue)" }
+                )
+            }
+
+            SettingsRowDivider()
+
+            SettingsRow(L("settings.appearance.hdr_screenshot")) {
+                Toggle("", isOn: $settingsStore.hdrScreenshotEnabled)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .focusable(false)
+                    .workbenchAccessibilityNode(
+                        id: "settings.appearance.hdrScreenshot",
+                        isCapsule: true,
+                        onActivate: {
+                            settingsStore.hdrScreenshotEnabled.toggle()
+                            return true
                         }
                     )
-                }
-
-                SettingsRowDivider()
-
-                SettingsRow(L("settings.appearance.hdr_screenshot")) {
-                    Toggle("", isOn: $settingsStore.hdrScreenshotEnabled)
-                        .labelsHidden()
-                        .toggleStyle(.switch)
-                        .focusable(false)
-                        .workbenchAccessibilityFocusRing(
-                            isFocused: accessibility?.isSettingsFocused(.hdrScreenshot) == true,
-                            isCapsule: true
-                        )
-                }
             }
         }
     }

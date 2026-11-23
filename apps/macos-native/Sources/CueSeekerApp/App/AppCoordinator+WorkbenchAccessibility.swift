@@ -383,40 +383,75 @@ extension AppCoordinator {
 
     // MARK: - Reconcile & Navigation
 
+    func activeDialogAccessibilityID() -> WorkbenchDialogAccessibilityID? {
+        if confirmation.session != nil { return .confirmation }
+        if let id = tasks.detailTaskID, tasks.taskDetailSnapshot(for: id) != nil { return .taskDetail }
+        if tasks.isPanelOpen { return .taskPanel }
+        if tasks.ankiExportSession != nil { return .ankiExport }
+        if filterDialog.session != nil { return .filter }
+        if library.fileDetailSession != nil { return .fileDetail }
+        if let remote = library.remoteFolderDialog.activeSession { return remote.accessibilityDialogID }
+        if library.renameSession != nil { return .rename }
+        if excerpt.listEditorSession != nil { return .excerptListEditor }
+        if library.coverEditingSession != nil { return .editCover }
+        return nil
+    }
+
+    var activeDialogAccessibilityScope: AccessibilityScope? { activeDialogAccessibilityID().map(AccessibilityScope.dialog) }
+
+    var activeSettingsAccessibilityScope: AccessibilityScope? {
+        if settings.confirmation.session != nil { return .dialog(.settingsConfirmation) }
+        if hasBlockingSettingsOpenMenu || settings.isShortcutRecording { return nil }
+        return settings.activeSubtitleColorPopover.map(AccessibilityScope.settingsColorPopover) ?? .settingsPage
+    }
+
+    var hasBlockingSettingsOpenMenu: Bool {
+        settingsInterfaceLayers.hasUncoveredOpenMenu && !settingsInterfaceLayers.menuGate.isOnlyUncoveredMenuColorPicker
+    }
+
     func reconcileActiveAccessibilityFocusIfNeeded() {
         switch workbenchAccessibility.mainFocus {
-        case .workbench:
-            reconcileWorkbenchAccessibilityFocus()
-        case .dialog:
-            reconcileDialogAccessibilityFocus()
-        case .playback:
-            reconcilePlaybackAccessibilityFocus()
+        case .workbench: reconcileWorkbenchAccessibilityFocus()
+        case .scoped: reconcileDialogAccessibilityFocus()
+        case .playback: reconcilePlaybackAccessibilityFocus()
         case nil:
-            if workbenchAccessibility.isAnyTextInputFocused(in: .dialog)
-                || activeDialogSessionObjectID != nil
-            {
-                reconcileDialogAccessibilityFocus()
-            }
-            if playback.chromeVisibility.isAccessibilityFocused {
-                playback.chromeVisibility.setAccessibilityFocused(false)
-            }
+            if workbenchAccessibility.isAnyTextInputFocused(in: .mainDialog) { reconcileDialogAccessibilityFocus() }
+            if playback.chromeVisibility.isAccessibilityFocused { playback.chromeVisibility.setAccessibilityFocused(false) }
         }
-
-        switch workbenchAccessibility.settingsFocus {
-        case .page:
+        if workbenchAccessibility.settingsFocus != nil || settings.confirmation.session != nil
+            || hasBlockingSettingsOpenMenu || settings.isShortcutRecording
+            || workbenchAccessibility.isAnyTextInputFocused(in: .settings) || settings.activeSubtitleColorPopover != nil
+        {
             reconcileSettingsAccessibilityFocus()
-        case .dialog:
-            reconcileSettingsDialogAccessibilityFocus()
-        case nil:
-            if settings.confirmation.session != nil
-                || hasBlockingSettingsOpenMenu
-                || settings.isShortcutRecording,
-               workbenchAccessibility.isAnyTextInputFocused(in: .settings)
-                || settings.activeSubtitleColorPopover != nil
-            {
-                reconcileSettingsAccessibilityFocus()
-            }
         }
+    }
+
+    func reconcileDialogAccessibilityFocus() {
+        guard !interfaceLayers.hasUncoveredOpenMenu, let scope = activeDialogAccessibilityScope else {
+            _ = workbenchAccessibility.reconcileScopedFocus(for: nil, in: .mainDialog)
+            if activeDialogAccessibilityID() == nil && workbenchAccessibility.isAnyTextInputFocused(in: .mainDialog) {
+                workbenchAccessibility.unfocusAllTextInputs(in: .mainDialog)
+            }
+            return
+        }
+        _ = workbenchAccessibility.reconcileScopedFocus(for: scope, in: .mainDialog)
+    }
+
+    func reconcileSettingsAccessibilityFocus() {
+        if settings.confirmation.session != nil {
+            if settings.activeSubtitleColorPopover != nil { settings.activeSubtitleColorPopover = nil }
+            _ = workbenchAccessibility.reconcileScopedFocus(
+                for: hasBlockingSettingsOpenMenu ? nil : .dialog(.settingsConfirmation),
+                in: .settings
+            )
+            return
+        }
+        guard let scope = activeSettingsAccessibilityScope else {
+            _ = workbenchAccessibility.clearSettingsFocus(keepTextInputFocus: false)
+            if settings.activeSubtitleColorPopover != nil { settings.activeSubtitleColorPopover = nil }
+            return
+        }
+        _ = workbenchAccessibility.reconcileScopedFocus(for: scope, in: .settings)
     }
 
     func reconcileWorkbenchAccessibilityFocus() {
@@ -827,6 +862,178 @@ extension AppCoordinator {
         )
     }
 
+    // MARK: - Scoped Dialog & Settings Accessibility Routing (Step 4.1)
+
+    @discardableResult
+    func closeTopmostDialogFromAccessibility() -> Bool {
+        guard let dialogID = activeDialogAccessibilityID() else { return false }
+        switch dialogID {
+        case .confirmation:
+            guard confirmation.session != nil else { return false }
+            confirmation.session = nil
+        case .settingsConfirmation:
+            guard settings.confirmation.session != nil else { return false }
+            settings.confirmation.session = nil
+        case .taskDetail:
+            guard tasks.detailTaskID != nil else { return false }
+            tasks.closeTaskDetail()
+        case .taskPanel:
+            guard tasks.isPanelOpen else { return false }
+            tasks.closePanel()
+        case .ankiExport: closeAnkiExportDialog()
+        case .filter: filterDialog.session = nil
+        case .fileDetail: library.closeFileDetailDialog()
+        case .nfs, .ftp, .smb, .webdav: closeRemoteFolderDialog()
+        case .rename: closeRenameDialog()
+        case .excerptListEditor:
+            guard excerpt.listEditorSession?.isSaving != true else { return false }
+            excerpt.closeExcerptListEditor()
+        case .editCover:
+            guard library.coverEditingSession?.isSaving != true else { return false }
+            library.cancelLibraryCoverEditing()
+        }
+        return true
+    }
+
+    private func dismissSettingsInputStateOnSecondaryExit(in targetWindow: NSWindow? = nil) -> Bool {
+        if settings.activeSubtitleColorPopover != nil {
+            workbenchAccessibility.unfocusAllTextInputs(in: .settings, inWindow: targetWindow ?? settingsInterfaceLayers.window)
+            settings.activeSubtitleColorPopover = nil
+            return true
+        }
+        if let resolvedWindow = targetWindow ?? settingsInterfaceLayers.window,
+           resolvedWindow.styleMask.contains(.fullScreen)
+        {
+            resolvedWindow.toggleFullScreen(nil)
+            return true
+        }
+        return false
+    }
+
+    private func handleScopedAccessibilityKeyDown(
+        _ event: NSEvent,
+        scope: AccessibilityScope,
+        in window: NSWindow?,
+        hasMarkedText: Bool,
+        swallowsUnfocusedReturn: Bool = false,
+        includesWindowTextFocusCheck: Bool = false,
+        onSecondaryExit: () -> Bool
+    ) -> (handled: Bool?, wasActive: Bool, isFocusedTextInput: Bool) {
+        if AccessibilityKeyDownTooltipDecision.isBareNonRepeatEscape(event) {
+            _ = workbenchAccessibility.reconcileScopedFocus(for: scope, in: scope.windowDomain)
+        }
+        let wasActive = workbenchAccessibility.focusedNodeID(in: scope) != nil
+        let isFocusedTextInput = workbenchAccessibility.isFocusedNodeTextInput(in: scope)
+            || (includesWindowTextFocusCheck && (
+                workbenchAccessibility.isAnyTextInputFocused(in: scope.windowDomain)
+                    || Self.isEditableTextInputFocused(in: window)
+            ))
+        let handled = WorkbenchAccessibilityCoordinator.handleAccessibilityKeyDown(
+            keyCode: event.keyCode, modifierFlags: event.modifierFlags, isRepeat: event.isARepeat,
+            hasMarkedText: hasMarkedText, isActive: wasActive, isFocusedTextInput: isFocusedTextInput,
+            swallowsUnfocusedReturn: swallowsUnfocusedReturn,
+            moveFocus: { workbenchAccessibility.moveScopedFocus(forward: $0, in: scope) },
+            clearFocusRing: { workbenchAccessibility.clearScopedFocus(in: scope.windowDomain, keepTextInputFocus: true) },
+            onSecondaryExit: onSecondaryExit,
+            onActivateFocused: { workbenchAccessibility.activateFocusedNode(in: scope) }
+        )
+        return (handled: handled, wasActive: wasActive, isFocusedTextInput: isFocusedTextInput)
+    }
+
+    @discardableResult
+    private func handleScopedAccessibilityControllerButton(
+        _ button: ControllerButton,
+        isRepeat: Bool,
+        scope: AccessibilityScope,
+        window: NSWindow?,
+        onSecondaryExit: () -> Bool
+    ) -> Bool {
+        let hasMarkedText = Self.hasMarkedTextInFocusedEditor(in: window)
+        if !hasMarkedText {
+            _ = workbenchAccessibility.reconcileScopedFocus(for: scope, in: scope.windowDomain)
+        }
+        return WorkbenchAccessibilityCoordinator.handleAccessibilityControllerButton(
+            button, isRepeat: isRepeat, hasMarkedText: hasMarkedText,
+            isActive: workbenchAccessibility.focusedNodeID(in: scope) != nil,
+            moveFocus: { workbenchAccessibility.moveScopedFocus(forward: $0, in: scope) },
+            clearFocusRing: { workbenchAccessibility.clearScopedFocus(in: scope.windowDomain, keepTextInputFocus: true) },
+            onSecondaryExit: onSecondaryExit,
+            onActivateFocused: { workbenchAccessibility.activateFocusedNode(in: scope) }
+        ) ?? false
+    }
+
+    func handleSettingsWindowKeyDown(_ event: NSEvent) -> WindowKeyDownOutcome {
+        if settings.shortcutRecorder.handleKey(event) { return .consumed() }
+        if settingsInterfaceLayers.menuGate.handleKeyDown(keyCode: event.keyCode, modifierFlags: event.modifierFlags, isRepeat: event.isARepeat) {
+            return .consumed()
+        }
+        guard !hasBlockingSettingsOpenMenu else { return .unhandled }
+        let targetWindow = event.window ?? settingsInterfaceLayers.window
+
+        if settings.confirmation.session != nil {
+            guard !settingsInterfaceLayers.hasUncoveredOpenMenu else { return .unhandled }
+            let result = handleScopedAccessibilityKeyDown(
+                event, scope: .dialog(.settingsConfirmation), in: targetWindow,
+                hasMarkedText: false, swallowsUnfocusedReturn: true,
+                onSecondaryExit: { settings.confirmation.session = nil; return true }
+            )
+            return AccessibilityKeyDownTooltipDecision.outcome(
+                for: event, handled: result.handled ?? false,
+                wasAccessibilityActive: result.wasActive, isAccessibilityActiveNow: workbenchAccessibility.isSettingsDialogActive
+            )
+        }
+
+        let scope = settings.activeSubtitleColorPopover.map(AccessibilityScope.settingsColorPopover) ?? .settingsPage
+        let result = handleScopedAccessibilityKeyDown(
+            event, scope: scope, in: targetWindow,
+            hasMarkedText: Self.hasMarkedTextInFocusedEditor(in: targetWindow),
+            includesWindowTextFocusCheck: true,
+            onSecondaryExit: { dismissSettingsInputStateOnSecondaryExit(in: targetWindow) }
+        )
+        if let handled = result.handled {
+            return AccessibilityKeyDownTooltipDecision.outcome(
+                for: event, handled: handled,
+                wasAccessibilityActive: result.wasActive, isAccessibilityActiveNow: workbenchAccessibility.isSettingsActive
+            )
+        }
+        if settings.activeSubtitleColorPopover != nil, !result.isFocusedTextInput,
+           !event.modifierFlags.intersection(.deviceIndependentFlagsMask).contains(.command)
+        {
+            return .consumed()
+        }
+        return .unhandled
+    }
+
+    @discardableResult
+    func handleSettingsControllerInput(_ input: ControllerInput) -> Bool {
+        guard !hasBlockingSettingsOpenMenu, case .button(let button, let isRepeat) = input else { return false }
+        if settings.confirmation.session != nil {
+            guard !settingsInterfaceLayers.hasUncoveredOpenMenu else { return false }
+            return handleScopedAccessibilityControllerButton(
+                button, isRepeat: isRepeat, scope: .dialog(.settingsConfirmation),
+                window: settingsInterfaceLayers.window,
+                onSecondaryExit: { settings.confirmation.session = nil; return true }
+            )
+        }
+        guard !settings.isShortcutRecording else { return false }
+        let scope = settings.activeSubtitleColorPopover.map(AccessibilityScope.settingsColorPopover) ?? .settingsPage
+        return handleScopedAccessibilityControllerButton(
+            button, isRepeat: isRepeat, scope: scope, window: settingsInterfaceLayers.window,
+            onSecondaryExit: { dismissSettingsInputStateOnSecondaryExit(in: settingsInterfaceLayers.window) }
+        )
+    }
+
+    @discardableResult
+    func handleDialogControllerInput(_ input: ControllerInput) -> Bool {
+        guard !interfaceLayers.hasUncoveredOpenMenu, let scope = activeDialogAccessibilityScope,
+              case .button(let button, let isRepeat) = input
+        else { return false }
+        return handleScopedAccessibilityControllerButton(
+            button, isRepeat: isRepeat, scope: scope, window: interfaceLayers.window,
+            onSecondaryExit: closeTopmostDialogFromAccessibility
+        )
+    }
+
     func handleMainWindowKeyDown(_ event: NSEvent, in window: NSWindow) -> WindowKeyDownOutcome {
         dropCoveredFirstResponderIfNeeded()
         if interfaceLayers.menuGate.handleKeyDown(keyCode: event.keyCode, modifierFlags: event.modifierFlags, isRepeat: event.isARepeat) {
@@ -834,29 +1041,16 @@ extension AppCoordinator {
         }
         let isBareEsc = AccessibilityKeyDownTooltipDecision.isBareNonRepeatEscape(event)
 
-        if activeDialogAccessibilityID() != nil {
+        if let dialogID = activeDialogAccessibilityID() {
             guard !interfaceLayers.hasUncoveredOpenMenu else { return .unhandled }
-            if isBareEsc { reconcileDialogAccessibilityFocus() }
-            let wasActive = workbenchAccessibility.isDialogActive
-            let handled = WorkbenchAccessibilityCoordinator.handleAccessibilityKeyDown(
-                keyCode: event.keyCode,
-                modifierFlags: event.modifierFlags,
-                isRepeat: event.isARepeat,
-                hasMarkedText: false,
-                isActive: wasActive,
-                isFocusedTextInput: workbenchAccessibility.focusedDialogTarget?.dialogTextInputKind != nil,
-                moveFocus: moveDialogAccessibilityFocus,
-                clearFocusRing: { workbenchAccessibility.clearMainFocus(keepTextInputFocus: true) },
-                onSecondaryExit: closeTopmostDialogFromAccessibility,
-                onActivateFocused: {
-                    workbenchAccessibility.focusedDialogTarget.map(activateDialogAccessibilityTarget) ?? false
-                }
-            ) ?? false
+            let result = handleScopedAccessibilityKeyDown(
+                event, scope: .dialog(dialogID), in: window,
+                hasMarkedText: false, swallowsUnfocusedReturn: dialogID == .confirmation,
+                onSecondaryExit: closeTopmostDialogFromAccessibility
+            )
             return AccessibilityKeyDownTooltipDecision.outcome(
-                for: event,
-                handled: handled,
-                wasAccessibilityActive: wasActive,
-                isAccessibilityActiveNow: workbenchAccessibility.isDialogActive
+                for: event, handled: result.handled ?? false,
+                wasAccessibilityActive: result.wasActive, isAccessibilityActiveNow: workbenchAccessibility.isDialogActive
             )
         }
         if interfaceLayers.hasOpenDialog { return .unhandled }

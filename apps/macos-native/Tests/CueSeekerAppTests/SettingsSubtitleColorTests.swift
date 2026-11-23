@@ -134,7 +134,7 @@ struct SettingsSubtitleColorTests {
     }
 
     @Test
-    func settingsSubtitleAccessibilityTargetsIsolateOpenColorPopoverAndSkipAutoOpen() throws {
+    func settingsSubtitleAccessibilityScopeIsolatesOpenColorPopoverAndOrdersPresetsBeforeHexField() throws {
         let suiteName = "CueSeekerSettingsSubtitleColorTests-\(UUID().uuidString)"
         let userDefaults = try #require(UserDefaults.temporary(suiteName: suiteName))
         let fixtureRoot = FileManager.default.temporaryDirectory
@@ -150,37 +150,78 @@ struct SettingsSubtitleColorTests {
         app.settings.selectedSettingsCategory = .subtitle
         app.settings.srtSubtitleStyle.borderType = .outline
 
-        // Closed state: only trigger buttons appear (no preset swatches or hex fields), and stepping does not auto-open.
-        let closedTargets = app.currentSettingsAccessibilityTargets()
-        #expect(closedTargets.contains(.subtitleColorTrigger(.textColor)))
-        #expect(closedTargets.contains(.subtitleColorTrigger(.outlineColor)))
-        #expect(closedTargets.contains(.subtitleColorTrigger(.shadowColor)))
-        #expect(!closedTargets.contains(.subtitleColorTrigger(.backgroundColor)))
-        #expect(!closedTargets.contains(.subtitleColorField(.textColor)))
-        #expect(!closedTargets.contains(.subtitleColorPreset(.textColor, 0)))
-
-        app.workbenchAccessibility.setSettingsFocus(.page(.subtitleItalic))
-        #expect(app.moveSettingsAccessibilityFocus(forward: true))
-        #expect(app.workbenchAccessibility.isSettingsFocused(.subtitleColorTrigger(.textColor)))
+        #expect(app.activeSettingsAccessibilityScope == .settingsPage)
+        app.workbenchAccessibility.setScopedFocus("settings.subtitle.italic", in: .settingsPage)
         #expect(app.settings.activeSubtitleColorPopover == nil)
 
-        // Activating the trigger opens the popover with no initial focus ring.
-        #expect(app.activateSettingsAccessibilityTarget(.subtitleColorTrigger(.textColor)))
-        #expect(app.settings.activeSubtitleColorPopover == .textColor)
+        // Opening a color popover switches the active accessibility scope and exits stale page focus on reconcile.
+        app.settings.activeSubtitleColorPopover = .textColor
+        #expect(app.activeSettingsAccessibilityScope == .settingsColorPopover(.textColor))
+        app.reconcileSettingsAccessibilityFocus()
         #expect(app.workbenchAccessibility.settingsFocus == nil)
 
-        // Open state: target sequence contains ONLY the 12 presets followed by the bottom hex field, wrapping cyclically.
-        let openTargets = app.currentSettingsAccessibilityTargets()
-        let expectedOpenTargets: [SettingsAccessibilityTarget] =
-            (0..<12).map { .subtitleColorPreset(.textColor, $0) }
-            + [.subtitleColorField(.textColor)]
-        #expect(openTargets == expectedOpenTargets)
+        // Pure-logic snapshot inside the open color popover: 4x3 preset swatches followed by bottom hex input.
+        var popoverItems: [AccessibilityGeometryItem] = []
+        for index in 0..<12 {
+            let row = index / 4
+            let col = index % 4
+            popoverItems.append(AccessibilityGeometryItem(
+                payload: .node("settings.subtitle.preset.textColor.\(index)"),
+                section: 1,
+                containerID: nil,
+                containerFrame: nil,
+                group: 0,
+                frame: CGRect(x: 12 + col * 40, y: 12 + row * 40, width: 36, height: 36),
+                subOrder: 0
+            ))
+        }
+        popoverItems.append(AccessibilityGeometryItem(
+            payload: .node("settings.subtitle.hex.textColor"),
+            section: 1,
+            containerID: nil,
+            containerFrame: nil,
+            group: 0,
+            frame: CGRect(x: 12, y: 140, width: 220, height: 32),
+            subOrder: 0
+        ))
 
-        #expect(app.moveSettingsAccessibilityFocus(forward: true))
-        #expect(app.workbenchAccessibility.isSettingsFocused(.subtitleColorPreset(.textColor, 0)))
-        #expect(app.moveSettingsAccessibilityFocus(forward: false))
-        #expect(app.workbenchAccessibility.isSettingsFocused(.subtitleColorField(.textColor)))
-        #expect(app.moveSettingsAccessibilityFocus(forward: true))
-        #expect(app.workbenchAccessibility.isSettingsFocused(.subtitleColorPreset(.textColor, 0)))
+        let orderedPopoverIDs = WorkbenchAccessibilityCoordinator.resolveOrderedNodeIDs(from: popoverItems)
+        let expectedOpenIDs = (0..<12).map { "settings.subtitle.preset.textColor.\($0)" }
+            + ["settings.subtitle.hex.textColor"]
+        #expect(orderedPopoverIDs == expectedOpenIDs)
+        #expect(
+            WorkbenchAccessibilityCoordinator.nextCyclicTarget(
+                in: orderedPopoverIDs,
+                current: nil,
+                forward: true
+            ) == "settings.subtitle.preset.textColor.0"
+        )
+        #expect(
+            WorkbenchAccessibilityCoordinator.nextCyclicTarget(
+                in: orderedPopoverIDs,
+                current: "settings.subtitle.preset.textColor.0",
+                forward: false
+            ) == "settings.subtitle.hex.textColor"
+        )
+        #expect(
+            WorkbenchAccessibilityCoordinator.nextCyclicTarget(
+                in: orderedPopoverIDs,
+                current: "settings.subtitle.hex.textColor",
+                forward: true
+            ) == "settings.subtitle.preset.textColor.0"
+        )
+
+        // Switching to a confirmation dialog takes scope precedence and closes the open popover on reconcile.
+        app.settings.confirmation.session = WorkbenchConfirmationSession(
+            title: "Confirm",
+            message: "Message",
+            destructiveTitle: "Confirm",
+            cancelTitle: "Cancel",
+            onDestructive: {},
+            onCancel: {}
+        )
+        #expect(app.activeSettingsAccessibilityScope == .dialog(.settingsConfirmation))
+        app.reconcileSettingsAccessibilityFocus()
+        #expect(app.settings.activeSubtitleColorPopover == nil)
     }
 }

@@ -43,8 +43,6 @@ final class AppCoordinator: ObservableObject {
     let workbenchAccessibility = WorkbenchAccessibilityCoordinator()
     var settingsCancellables: Set<AnyCancellable> = []
     private var interfaceLayerCancellables: Set<AnyCancellable> = []
-    var activeDialogSessionCancellable: AnyCancellable?
-    var activeDialogSessionObjectID: ObjectIdentifier?
 
     let databaseURL: URL
     let playbackSubtitleRenderCacheReader: PlaybackSubtitleRenderCacheReader
@@ -627,12 +625,6 @@ final class AppCoordinator: ObservableObject {
                 isPlayerStageFocused = false
             }
             self.playback.chromeVisibility.setAccessibilityFocused(isPlayerStageFocused)
-            if case .dialog = focus {
-                self.updateActiveDialogSessionSubscriptionIfNeeded()
-            } else {
-                self.activeDialogSessionObjectID = nil
-                self.activeDialogSessionCancellable = nil
-            }
         }
         search.externalRetainedCueIDsProvider = { [weak self] in
             self?.externalRetainedCueIDsForSearchReclamation() ?? []

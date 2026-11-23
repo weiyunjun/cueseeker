@@ -883,6 +883,7 @@ struct LibraryCoverChooser<Content: View>: View {
     let icon: AppIcon
     let isEnabled: Bool
     var isFocused: Bool = false
+    var accessibilityNodeID: String? = nil
     let action: () -> Void
     private let content: Content
 
@@ -893,6 +894,7 @@ struct LibraryCoverChooser<Content: View>: View {
         icon: AppIcon,
         isEnabled: Bool,
         isFocused: Bool = false,
+        accessibilityNodeID: String? = nil,
         action: @escaping () -> Void,
         @ViewBuilder content: () -> Content
     ) {
@@ -900,6 +902,7 @@ struct LibraryCoverChooser<Content: View>: View {
         self.icon = icon
         self.isEnabled = isEnabled
         self.isFocused = isFocused
+        self.accessibilityNodeID = accessibilityNodeID
         self.action = action
         self.content = content()
     }
@@ -930,9 +933,15 @@ struct LibraryCoverChooser<Content: View>: View {
                     }
                 }
             }
-            .workbenchAccessibilityFocusRing(
-                isFocused: isFocused,
-                cornerRadius: WorkbenchControlMetrics.redesignLibraryCoverRadius
+            .workbenchControlAccessibility(
+                nodeID: accessibilityNodeID,
+                isEnabled: isEnabled,
+                legacyIsFocused: isFocused,
+                cornerRadius: WorkbenchControlMetrics.redesignLibraryCoverRadius,
+                onActivate: {
+                    action()
+                    return true
+                }
             )
         }
         .buttonStyle(StaticButtonStyle())

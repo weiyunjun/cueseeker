@@ -7,22 +7,24 @@ struct SettingsURLSchemeCategory: View {
     @EnvironmentObject private var settingsStore: SettingsStore
 
     var body: some View {
-        WorkbenchAccessibilityReader { accessibility in
-            SettingsGroup(title: "Deep Link") {
-                SettingsRow(L("settings.deep_link.play_first")) {
-                    Toggle(
-                        L("settings.deep_link.play_first"),
-                        isOn: $settingsStore.urlSchemePlayFirstSearchResultEnabled
-                    )
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .focusable(false)
-                    .workbenchAccessibilityFocusRing(
-                        isFocused: accessibility?.isSettingsFocused(.deepLinkPlayFirstSearchResult) == true,
-                        isCapsule: true
-                    )
-                    .accessibilityIdentifier("settings.url-scheme.play-first-search-result")
-                }
+        SettingsGroup(title: "Deep Link") {
+            SettingsRow(L("settings.deep_link.play_first")) {
+                Toggle(
+                    L("settings.deep_link.play_first"),
+                    isOn: $settingsStore.urlSchemePlayFirstSearchResultEnabled
+                )
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .focusable(false)
+                .workbenchAccessibilityNode(
+                    id: "settings.deepLink.playFirstSearchResult",
+                    isCapsule: true,
+                    onActivate: {
+                        settingsStore.urlSchemePlayFirstSearchResultEnabled.toggle()
+                        return true
+                    }
+                )
+                .accessibilityIdentifier("settings.url-scheme.play-first-search-result")
             }
         }
     }

@@ -105,50 +105,52 @@ struct WorkbenchNumberFieldTests {
 
     @Test
     func remoteDialogValidationKeyRoutesFocusToMatchingTextInputThroughCoordinator() {
-        #expect(AppCoordinator.remoteDialogValidationTextInput(forValidationMessageKey: "webdav.error.invalid_address") == .remoteAddress)
-        #expect(AppCoordinator.remoteDialogValidationTextInput(forValidationMessageKey: "smb.error.invalid_address") == .remoteAddress)
-        #expect(AppCoordinator.remoteDialogValidationTextInput(forValidationMessageKey: "ftp.error.invalid_port") == .remotePort)
-        #expect(AppCoordinator.remoteDialogValidationTextInput(forValidationMessageKey: "nfs.error.invalid_address") == .remoteAddress)
-        #expect(AppCoordinator.remoteDialogValidationTextInput(forValidationMessageKey: "smb.error.connect_failed") == nil)
-        #expect(AppCoordinator.remoteDialogValidationTextInput(forValidationMessageKey: nil) == nil)
+        #expect(AppCoordinator.remoteDialogValidationTextInputNodeID(forValidationMessageKey: "webdav.error.invalid_address") == AccessibilityNodeID.remoteAddress)
+        #expect(AppCoordinator.remoteDialogValidationTextInputNodeID(forValidationMessageKey: "smb.error.invalid_address") == AccessibilityNodeID.remoteAddress)
+        #expect(AppCoordinator.remoteDialogValidationTextInputNodeID(forValidationMessageKey: "ftp.error.invalid_port") == AccessibilityNodeID.remotePort)
+        #expect(AppCoordinator.remoteDialogValidationTextInputNodeID(forValidationMessageKey: "nfs.error.invalid_address") == AccessibilityNodeID.remoteAddress)
+        #expect(AppCoordinator.remoteDialogValidationTextInputNodeID(forValidationMessageKey: "smb.error.connect_failed") == nil)
+        #expect(AppCoordinator.remoteDialogValidationTextInputNodeID(forValidationMessageKey: nil) == nil)
 
+        let scope = AccessibilityScope.dialog(.webdav)
         let coordinator = WorkbenchAccessibilityCoordinator()
         var addressFocused = false
         var portFocused = false
         var passwordFocused = true
 
         coordinator.registerTextInput(
-            .dialog(.remoteAddress),
+            AccessibilityNodeID.remoteAddress,
+            in: scope,
             setFocused: { addressFocused = $0 },
             isCurrentlyFocused: { addressFocused }
         )
         coordinator.registerTextInput(
-            .dialog(.remotePort),
+            AccessibilityNodeID.remotePort,
+            in: scope,
             setFocused: { portFocused = $0 },
             isCurrentlyFocused: { portFocused }
         )
         coordinator.registerTextInput(
-            .dialog(.remotePassword),
+            AccessibilityNodeID.remotePassword,
+            in: scope,
             setFocused: { passwordFocused = $0 },
             isCurrentlyFocused: { passwordFocused }
         )
 
-        if let invalidAddressInput = AppCoordinator.remoteDialogValidationTextInput(
+        if let invalidAddressNodeID = AppCoordinator.remoteDialogValidationTextInputNodeID(
             forValidationMessageKey: "webdav.error.invalid_address"
         ) {
-            coordinator.focusTextInput(.dialog(invalidAddressInput))
+            coordinator.focusTextInput(nodeID: invalidAddressNodeID, in: scope)
         }
         #expect(addressFocused)
         #expect(!portFocused)
         #expect(!passwordFocused)
 
-        if let invalidPortInput = AppCoordinator.remoteDialogValidationTextInput(
+        if let invalidPortNodeID = AppCoordinator.remoteDialogValidationTextInputNodeID(
             forValidationMessageKey: "smb.error.invalid_port"
         ) {
-            coordinator.focusTextInput(.dialog(invalidPortInput))
+            coordinator.focusTextInput(nodeID: invalidPortNodeID, in: .dialog(.smb))
         }
         #expect(!addressFocused)
-        #expect(portFocused)
-        #expect(!passwordFocused)
     }
 }

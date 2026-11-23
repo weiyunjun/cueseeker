@@ -85,10 +85,6 @@ class RemoteFolderDialogSessionBase: ObservableObject, Identifiable {
         }
     }
 
-    var connectionAccessibilityTargets: [WorkbenchDialogAccessibilityTarget] {
-        fatalError("Subclass must override")
-    }
-
     func makeConnector(using _: RemoteMediaRouter) -> (@Sendable () async throws -> RemoteFolderConnectResult)? {
         fatalError("Subclass must override")
     }
@@ -362,19 +358,16 @@ struct RemoteFolderDialogContainer<
     @ViewBuilder let connectionFields: () -> ConnectionFields
 
     @Environment(\.workbenchDialogAvailableSize) private var availableSize
-    @Environment(\.workbenchDialogID) private var dialogID
     @State private var languageRevision = 0
 
     var body: some View {
         let _ = languageRevision
-        WorkbenchAccessibilityReader { accessibility in
-            Group {
-                switch session.step {
-                case .connection:
-                    connectionStepView(accessibility: accessibility)
-                case .browser:
-                    browserStepView(accessibility: accessibility)
-                }
+        Group {
+            switch session.step {
+            case .connection:
+                connectionStepView
+            case .browser:
+                browserStepView
             }
         }
         .background(WorkbenchRedesignColors.bgDialog)
@@ -385,7 +378,7 @@ struct RemoteFolderDialogContainer<
         }
     }
 
-    private func connectionStepView(accessibility: WorkbenchAccessibilityCoordinator?) -> some View {
+    private var connectionStepView: some View {
         VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing4) {
             WorkbenchDialogHeader(title: L(style.titleKey))
 
@@ -393,7 +386,7 @@ struct RemoteFolderDialogContainer<
                 connectionFields()
             }
 
-            connectionActions(accessibility: accessibility)
+            connectionActions
         }
         .padding(.top, WorkbenchControlMetrics.redesignDialogTopPadding)
         .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
@@ -401,13 +394,13 @@ struct RemoteFolderDialogContainer<
         .workbenchDialogWidth(WorkbenchControlMetrics.redesignDialogWidthMedium)
     }
 
-    private func connectionActions(accessibility: WorkbenchAccessibilityCoordinator?) -> some View {
+    private var connectionActions: some View {
         HStack(spacing: WorkbenchControlMetrics.redesignSpacing4) {
             Spacer(minLength: 0)
 
             WorkbenchButton(
                 title: L("common.cancel"),
-                isFocused: accessibility?.isDialogFocused(.remoteCancel, dialogID: dialogID) == true,
+                accessibilityNodeID: "remote.cancel",
                 action: onClose
             )
             .keyboardShortcut(.cancelAction)
@@ -415,7 +408,7 @@ struct RemoteFolderDialogContainer<
             WorkbenchPrimaryButton(
                 title: L(style.connectTitleKey),
                 showsSpinner: session.isSubmitting,
-                isFocused: accessibility?.isDialogFocused(.remoteConnect, dialogID: dialogID) == true,
+                accessibilityNodeID: "remote.connect",
                 action: submitConnectionIfIdle
             )
             .disabled(session.isSubmitting)
@@ -423,7 +416,7 @@ struct RemoteFolderDialogContainer<
         }
     }
 
-    private func browserStepView(accessibility: WorkbenchAccessibilityCoordinator?) -> some View {
+    private var browserStepView: some View {
         VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing4) {
             WorkbenchDialogHeader(title: L(style.titleKey))
                 .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
@@ -431,17 +424,15 @@ struct RemoteFolderDialogContainer<
             if !session.breadcrumbNodes.isEmpty {
                 RemoteFolderBreadcrumbBar(
                     nodes: session.breadcrumbNodes,
-                    dialogID: dialogID,
-                    accessibility: accessibility,
                     onSelectNode: onSelectBreadcrumb
                 )
                 .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
             }
 
-            browserContent(accessibility: accessibility)
+            browserContent
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            browserActions(accessibility: accessibility)
+            browserActions
                 .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
         }
         .padding(.top, WorkbenchControlMetrics.redesignDialogTopPadding)
@@ -451,7 +442,7 @@ struct RemoteFolderDialogContainer<
     }
 
     @ViewBuilder
-    private func browserContent(accessibility: WorkbenchAccessibilityCoordinator?) -> some View {
+    private var browserContent: some View {
         if session.isLoadingDirectory {
             ZStack {
                 WorkbenchSpinner()
@@ -471,38 +462,57 @@ struct RemoteFolderDialogContainer<
                 let isInteractiveFolder = item.kind == .folder && !disabledIDs.contains(item.id)
                 return WorkbenchLazyTextItem(id: item.id, lines: isInteractiveFolder ? [] : [item.name])
             }
-            WorkbenchScrollView(lazyTextItems: lazyTextItems) {
-                LazyVStack(spacing: WorkbenchControlMetrics.redesignSpacing3) {
-                    ForEach(session.items) { item in
-                        WebDAVBrowserCard(
-                            item: item,
-                            folderIcon: style.folderIcon,
-                            isDisabled: item.kind == .folder && disabledIDs.contains(item.id),
-                            isSelected: item.kind == .folder && session.selectedFolderPaths.contains(item.id),
-                            isCardFocused: item.kind == .folder && accessibility?.isDialogFocused(.remoteFolderCard(item.id), dialogID: dialogID) == true,
-                            isEnterButtonFocused: item.kind == .folder && accessibility?.isDialogFocused(.remoteFolderEnterButton(item.id), dialogID: dialogID) == true,
-                            onToggleSelection: {
-                                session.toggleFolderSelection(item)
-                            },
-                            onOpenFolder: {
-                                onOpenFolder?(item)
-                            }
-                        )
-                        .workbenchLazyItemID(item.id)
-                    }
+            let folderSlots: [String] = session.items.flatMap { item in
+                guard item.kind == .folder else { return [String]() }
+                var ids: [String] = []
+                if !disabledIDs.contains(item.id) {
+                    ids.append(AccessibilityNodeID.remoteFolderCard(item.id))
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
+                ids.append(AccessibilityNodeID.remoteFolderEnter(item.id))
+                return ids
+            }
+            ScrollViewReader { scrollProxy in
+                WorkbenchScrollView(lazyTextItems: lazyTextItems) {
+                    LazyVStack(spacing: WorkbenchControlMetrics.redesignSpacing3) {
+                        ForEach(session.items) { item in
+                            WebDAVBrowserCard(
+                                item: item,
+                                folderIcon: style.folderIcon,
+                                isDisabled: item.kind == .folder && disabledIDs.contains(item.id),
+                                isSelected: item.kind == .folder && session.selectedFolderPaths.contains(item.id),
+                                onToggleSelection: {
+                                    session.toggleFolderSelection(item)
+                                },
+                                onOpenFolder: {
+                                    onOpenFolder?(item)
+                                }
+                            )
+                            .id(item.id)
+                            .workbenchLazyItemID(item.id)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
+                    .workbenchAccessibilityFocusRange(
+                        id: "remote.folder.list",
+                        slots: folderSlots,
+                        reveal: { nodeID, forward in
+                            if let itemID = AccessibilityNodeID.remoteFolderItemID(from: nodeID) {
+                                scrollProxy.scrollTo(itemID, anchor: forward ? .bottom : .top)
+                            }
+                        }
+                    )
+                }
             }
             .id(session.currentDirectoryURL?.mediaPath ?? style.browserFallbackID)
         }
     }
 
-    private func browserActions(accessibility: WorkbenchAccessibilityCoordinator?) -> some View {
+    private var browserActions: some View {
         HStack(spacing: WorkbenchControlMetrics.redesignSpacing4) {
             WorkbenchButton(
                 title: L("common.back"),
-                isFocused: accessibility?.isDialogFocused(.remoteBack, dialogID: dialogID) == true,
+                accessibilityNodeID: "remote.back",
                 action: {
                     if let onBack {
                         onBack()
@@ -517,14 +527,14 @@ struct RemoteFolderDialogContainer<
 
             WorkbenchButton(
                 title: L("common.cancel"),
-                isFocused: accessibility?.isDialogFocused(.remoteCancel, dialogID: dialogID) == true,
+                accessibilityNodeID: "remote.cancel",
                 action: onClose
             )
             .keyboardShortcut(.cancelAction)
 
             WorkbenchPrimaryButton(
                 title: session.browserAddButtonTitle,
-                isFocused: accessibility?.isDialogFocused(.remoteAdd, dialogID: dialogID) == true,
+                accessibilityNodeID: "remote.add",
                 action: submitAddIfReady
             )
             .disabled(!session.canAddInBrowser)
@@ -549,8 +559,6 @@ struct RemoteFolderDialogContainer<
 
 struct RemoteFolderBreadcrumbBar: View {
     let nodes: [RemoteFolderBreadcrumbNode]
-    var dialogID: WorkbenchDialogAccessibilityID? = nil
-    var accessibility: WorkbenchAccessibilityCoordinator? = nil
     var onSelectNode: ((RemoteFolderBreadcrumbNode) -> Void)? = nil
 
     var body: some View {
@@ -567,7 +575,7 @@ struct RemoteFolderBreadcrumbBar: View {
                 if index < nodes.count - 1 {
                     BreadcrumbLink(
                         title: node.title,
-                        isFocused: accessibility?.isDialogFocused(.remoteBreadcrumb(node.id), dialogID: dialogID) == true
+                        accessibilityNodeID: "remote.breadcrumb.\(node.id)"
                     ) {
                         onSelectNode?(node)
                     }
@@ -598,8 +606,6 @@ struct WebDAVBrowserCard: View {
     var folderIcon: AppIcon = .folderWebdav
     var isDisabled: Bool = false
     let isSelected: Bool
-    var isCardFocused: Bool = false
-    var isEnterButtonFocused: Bool = false
     var addedBadgeTitle: String? = nil
     let onToggleSelection: () -> Void
     let onOpenFolder: () -> Void
@@ -774,9 +780,6 @@ struct WebDAVBrowserCard: View {
             .background {
                 ZStack {
                     shape.fill(backgroundFillColor)
-                    if isCardFocused {
-                        WorkbenchAccessibilityScrollRevealProbe(isActive: true)
-                    }
 
                     if isCardInteractive {
                         Button(action: onToggleSelection) {
@@ -795,9 +798,14 @@ struct WebDAVBrowserCard: View {
                 )
                 .allowsHitTesting(false)
             )
-            .workbenchAccessibilityFocusRing(
-                isFocused: isCardFocused,
-                cornerRadius: WorkbenchControlMetrics.redesignCornerRadius
+            .workbenchControlAccessibility(
+                nodeID: isCardInteractive ? AccessibilityNodeID.remoteFolderCard(item.id) : nil,
+                cornerRadius: WorkbenchControlMetrics.redesignCornerRadius,
+                onActivate: {
+                    guard isCardInteractive else { return false }
+                    onToggleSelection()
+                    return true
+                }
             )
             .contentShape(shape)
             .onPointerHover { hovering in
@@ -820,14 +828,7 @@ struct WebDAVBrowserCard: View {
                 }
                 .buttonStyle(PressableButtonStyle(isPressed: $isEnterButtonPressed, isHovered: $isEnterButtonHovered))
                 .focusable(false)
-                .background {
-                    ZStack {
-                        shape.fill(enterButtonBackgroundFillColor)
-                        if isEnterButtonFocused {
-                            WorkbenchAccessibilityScrollRevealProbe(isActive: true)
-                        }
-                    }
-                }
+                .background(shape.fill(enterButtonBackgroundFillColor))
                 .overlay(
                     shape.strokeBorder(
                         WorkbenchRedesignColors.borderControl,
@@ -835,9 +836,13 @@ struct WebDAVBrowserCard: View {
                     )
                     .allowsHitTesting(false)
                 )
-                .workbenchAccessibilityFocusRing(
-                    isFocused: isEnterButtonFocused,
-                    cornerRadius: WorkbenchControlMetrics.redesignCornerRadius
+                .workbenchAccessibilityNode(
+                    id: AccessibilityNodeID.remoteFolderEnter(item.id),
+                    cornerRadius: WorkbenchControlMetrics.redesignCornerRadius,
+                    onActivate: {
+                        onOpenFolder()
+                        return true
+                    }
                 )
                 .contentShape(shape)
                 .onPointerHover { isEnterButtonHovered = $0 }

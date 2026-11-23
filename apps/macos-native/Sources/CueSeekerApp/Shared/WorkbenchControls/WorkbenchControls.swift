@@ -208,9 +208,11 @@ struct WorkbenchSearchField: View {
 struct WorkbenchButton: View {
     var title: String? = nil
     var icon: AppIcon? = nil
+    var iconWeight: AppIconWeight? = nil
     /// A spinner in the icon's place, while the button waits for what its
     /// title needs.
     var showsSpinner: Bool = false
+    var isPrimary: Bool = false
     var count: Int = 0
     var countBackground: Color = WorkbenchRedesignColors.badgeNeutralBg
     var countTextColor: Color = WorkbenchRedesignColors.textSecondary
@@ -219,6 +221,10 @@ struct WorkbenchButton: View {
     /// Confirmation's Cancel - is told to draw its Focused state.
     var isFocused: Bool = false
     var height: CGFloat? = nil
+    var accessibilityNodeID: String? = nil
+    var section: Int? = nil
+    var group: Int? = nil
+    var onAccessibilityFocusChange: ((Bool) -> Void)? = nil
     var action: () -> Void
 
     @State private var isHovered = false
@@ -234,13 +240,24 @@ struct WorkbenchButton: View {
                     RoundedRectangle(cornerRadius: WorkbenchControlMetrics.redesignCornerRadius, style: .continuous)
                         .fill(backgroundColor)
                 )
-                .overlay(
-                    RoundedRectangle(cornerRadius: WorkbenchControlMetrics.redesignCornerRadius, style: .continuous)
-                        .strokeBorder(borderColor, lineWidth: 1)
-                )
-                .workbenchAccessibilityFocusRing(
-                    isFocused: isFocused,
-                    cornerRadius: WorkbenchControlMetrics.redesignCornerRadius
+                .overlay {
+                    if !isPrimary {
+                        RoundedRectangle(cornerRadius: WorkbenchControlMetrics.redesignCornerRadius, style: .continuous)
+                            .strokeBorder(borderColor, lineWidth: 1)
+                    }
+                }
+                .workbenchControlAccessibility(
+                    nodeID: accessibilityNodeID,
+                    section: section,
+                    group: group,
+                    isEnabled: isEnabled,
+                    legacyIsFocused: isFocused,
+                    cornerRadius: WorkbenchControlMetrics.redesignCornerRadius,
+                    onAccessibilityFocusChange: onAccessibilityFocusChange,
+                    onActivate: {
+                        action()
+                        return true
+                    }
                 )
                 .fixedSize(horizontal: true, vertical: false)
                 .contentShape(Rectangle())
@@ -255,7 +272,7 @@ struct WorkbenchButton: View {
             if showsSpinner {
                 WorkbenchSpinner()
             } else if let icon {
-                AppIconImage(icon, size: iconSize)
+                AppIconImage(icon, size: iconSize, weight: iconWeight)
                     .foregroundStyle(iconForegroundColor)
             }
 
@@ -314,26 +331,38 @@ struct WorkbenchButton: View {
     }
 
     private var iconSize: CGFloat {
-        hasTitle ? WorkbenchControlMetrics.redesignButtonIconSize : WorkbenchControlMetrics.redesignControlIconSize
+        if isPrimary || hasTitle {
+            return WorkbenchControlMetrics.redesignButtonIconSize
+        }
+        return WorkbenchControlMetrics.redesignControlIconSize
     }
 
     private var iconForegroundColor: Color {
         guard isEnabled else {
             return WorkbenchRedesignColors.textDisabled
         }
-        return WorkbenchRedesignColors.textSecondary
+        return isPrimary ? WorkbenchRedesignColors.primaryButtonText : WorkbenchRedesignColors.textSecondary
     }
 
     private var textForegroundColor: Color {
         guard isEnabled else {
             return WorkbenchRedesignColors.textDisabled
         }
-        return WorkbenchRedesignColors.textSecondary
+        return isPrimary ? WorkbenchRedesignColors.primaryButtonText : WorkbenchRedesignColors.textSecondary
     }
 
     private var backgroundColor: Color {
         guard isEnabled else {
             return WorkbenchRedesignColors.bgDisabled
+        }
+        if isPrimary {
+            if isPressed {
+                return WorkbenchRedesignColors.primaryButtonBgPressed
+            }
+            if isHovered {
+                return WorkbenchRedesignColors.primaryButtonBgHover
+            }
+            return WorkbenchRedesignColors.primaryButtonBg
         }
         if isPressed {
             return WorkbenchRedesignColors.bgPressed
@@ -363,70 +392,20 @@ struct WorkbenchPrimaryButton: View {
     /// title needs.
     var showsSpinner: Bool = false
     var isFocused: Bool = false
+    var accessibilityNodeID: String? = nil
     var action: () -> Void
 
-    @State private var isHovered = false
-    @State private var isPressed = false
-    @Environment(\.isEnabled) private var isEnabled
-
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: WorkbenchControlMetrics.redesignSpacing2) {
-                if showsSpinner {
-                    WorkbenchSpinner()
-                } else if let icon {
-                    AppIconImage(
-                        icon,
-                        size: WorkbenchControlMetrics.redesignButtonIconSize,
-                        weight: iconWeight
-                    )
-                }
-
-                Text(title)
-                    .font(.system(
-                        size: WorkbenchControlMetrics.redesignFontSizeControl,
-                        weight: WorkbenchControlMetrics.redesignFontWeightControl
-                    ))
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-            }
-            .foregroundStyle(
-                isEnabled
-                    ? WorkbenchRedesignColors.primaryButtonText
-                    : WorkbenchRedesignColors.textDisabled
-            )
-            .padding(.horizontal, WorkbenchControlMetrics.redesignControlPaddingX)
-            .frame(height: WorkbenchControlMetrics.redesignHeight)
-            .background(
-                RoundedRectangle(
-                    cornerRadius: WorkbenchControlMetrics.redesignCornerRadius,
-                    style: .continuous
-                )
-                .fill(backgroundColor)
-            )
-            .workbenchAccessibilityFocusRing(
-                isFocused: isFocused,
-                cornerRadius: WorkbenchControlMetrics.redesignCornerRadius
-            )
-            .fixedSize(horizontal: true, vertical: false)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PressableButtonStyle(isPressed: $isPressed, isHovered: $isHovered))
-        .focusable(false)
-        .onPointerHover { isHovered = $0 }
-    }
-
-    private var backgroundColor: Color {
-        guard isEnabled else {
-            return WorkbenchRedesignColors.bgDisabled
-        }
-        if isPressed {
-            return WorkbenchRedesignColors.primaryButtonBgPressed
-        }
-        if isHovered {
-            return WorkbenchRedesignColors.primaryButtonBgHover
-        }
-        return WorkbenchRedesignColors.primaryButtonBg
+        WorkbenchButton(
+            title: title,
+            icon: icon,
+            iconWeight: iconWeight,
+            showsSpinner: showsSpinner,
+            isPrimary: true,
+            isFocused: isFocused,
+            accessibilityNodeID: accessibilityNodeID,
+            action: action
+        )
     }
 }
 
@@ -434,6 +413,7 @@ struct WorkbenchDestructiveButton: View {
     let title: String
     var icon: AppIcon? = nil
     var isFocused: Bool = false
+    var accessibilityNodeID: String? = nil
     var action: () -> Void
 
     @State private var isHovered = false
@@ -464,9 +444,15 @@ struct WorkbenchDestructiveButton: View {
                 RoundedRectangle(cornerRadius: WorkbenchControlMetrics.redesignCornerRadius, style: .continuous)
                     .strokeBorder(borderColor, lineWidth: 1)
             )
-            .workbenchAccessibilityFocusRing(
-                isFocused: isFocused,
-                cornerRadius: WorkbenchControlMetrics.redesignCornerRadius
+            .workbenchControlAccessibility(
+                nodeID: accessibilityNodeID,
+                isEnabled: isEnabled,
+                legacyIsFocused: isFocused,
+                cornerRadius: WorkbenchControlMetrics.redesignCornerRadius,
+                onActivate: {
+                    action()
+                    return true
+                }
             )
             .fixedSize(horizontal: true, vertical: false)
             .contentShape(Rectangle())
@@ -593,6 +579,10 @@ struct WorkbenchIconButton: View {
     var countHoverBackground: Color? = nil
     var countPressedBackground: Color? = nil
     var countTextColor: Color = WorkbenchRedesignColors.textSecondary
+    var section: Int? = nil
+    var group: Int? = nil
+    var accessibilityNodeID: String? = nil
+    var onAccessibilityFocusChange: ((Bool) -> Void)? = nil
     var onHoverChange: ((Bool) -> Void)? = nil
     var onPressChange: ((Bool) -> Void)? = nil
     var action: (() -> Void)? = nil
@@ -657,10 +647,20 @@ struct WorkbenchIconButton: View {
             RoundedRectangle(cornerRadius: WorkbenchControlMetrics.redesignCornerRadius, style: .continuous)
                 .fill(redesignBackgroundColor)
         )
-        .workbenchAccessibilityFocusRing(
-            isFocused: isFocused,
+        .workbenchControlAccessibility(
+            nodeID: accessibilityNodeID,
+            section: section,
+            group: group,
+            isEnabled: isEnabled && !isFrozen,
+            legacyIsFocused: isFocused,
             cornerRadius: WorkbenchControlMetrics.redesignCornerRadius,
-            isPlayerChrome: isPlayerChrome
+            isPlayerChrome: isPlayerChrome,
+            onAccessibilityFocusChange: onAccessibilityFocusChange,
+            onActivate: {
+                guard let action else { return false }
+                action()
+                return true
+            }
         )
         .contentShape(Rectangle())
     }

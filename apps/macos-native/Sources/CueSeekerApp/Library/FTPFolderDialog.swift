@@ -9,10 +9,6 @@ final class FTPFolderDialogSession: RemoteFolderDialogSession<FTPRootConfig> {
 
     override var protocolKind: RemoteMediaProtocol { .ftp }
 
-    override var connectionAccessibilityTargets: [WorkbenchDialogAccessibilityTarget] {
-        [.remoteAddressField, .remotePortField, .remoteUsernameField, .remotePasswordField]
-    }
-
     override func makeConnector(
         using router: RemoteMediaRouter
     ) -> (@Sendable () async throws -> RemoteFolderConnectResult)? {
@@ -78,7 +74,7 @@ struct FTPFolderDialog: View {
                 placeholder: "",
                 text: $session.address,
                 normalizeDraft: FTPAddress.decodedDisplayAddress,
-                dialogInputKind: .remoteAddress
+                accessibilityNodeID: AccessibilityNodeID.remoteAddress
             )
             .disabled(session.isSubmitting)
             .accessibilityIdentifier("ftp-address")
@@ -87,7 +83,7 @@ struct FTPFolderDialog: View {
                 label: L("ftp.field.port"),
                 placeholder: "",
                 text: $session.port,
-                dialogInputKind: .remotePort
+                accessibilityNodeID: AccessibilityNodeID.remotePort
             )
             .disabled(session.isSubmitting)
             .accessibilityIdentifier("ftp-port")
@@ -96,7 +92,7 @@ struct FTPFolderDialog: View {
                 label: L("ftp.field.username"),
                 placeholder: "",
                 text: $session.username,
-                dialogInputKind: .remoteUsername
+                accessibilityNodeID: AccessibilityNodeID.remoteUsername
             )
             .disabled(session.isSubmitting)
             .accessibilityIdentifier("ftp-username")
@@ -107,7 +103,7 @@ struct FTPFolderDialog: View {
                 text: $session.password,
                 validationMessage: session.validationMessage,
                 reservesValidationLine: true,
-                dialogInputKind: .remotePassword
+                accessibilityNodeID: AccessibilityNodeID.remotePassword
             )
             .disabled(session.isSubmitting)
             .accessibilityIdentifier("ftp-password")

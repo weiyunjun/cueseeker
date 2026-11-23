@@ -12,16 +12,14 @@ struct SettingsLanguageCategory: View {
     var body: some View {
         SettingsGroup(title: L("settings.category.language")) {
             SettingsRow(L("settings.language.field")) {
-                WorkbenchAccessibilityReader { accessibility in
-                    SettingsSubtitleFontTrigger(
-                        title: localization.language.displayName,
-                        isOpen: isLanguageMenuOpen,
-                        isFocused: accessibility?.isSettingsFocused(.languageDropdown) == true
-                    ) {
-                        toggleLanguageMenu()
-                    }
-                    .background(MenuAnchorProbe(handle: languageTriggerAnchor))
+                SettingsSubtitleFontTrigger(
+                    title: localization.language.displayName,
+                    isOpen: isLanguageMenuOpen,
+                    accessibilityNodeID: "settings.language.dropdown"
+                ) {
+                    toggleLanguageMenu()
                 }
+                .background(MenuAnchorProbe(handle: languageTriggerAnchor))
             }
         }
         .workbenchPopover(
@@ -59,13 +57,7 @@ struct SettingsLanguageCategory: View {
                 )
             }
         )
-        .onAppear {
-            workbenchAccessibility?.onToggleSettingsLanguageMenu = {
-                toggleLanguageMenu()
-            }
-        }
         .onDisappear {
-            workbenchAccessibility?.onToggleSettingsLanguageMenu = nil
             isLanguageMenuOpen = false
         }
     }

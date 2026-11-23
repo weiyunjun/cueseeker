@@ -7,6 +7,7 @@ struct WorkbenchSegmentedControl<Option: Hashable>: View {
     let title: (Option) -> String
     let accessibilityLabel: (Option) -> String
     var accessibilityIdentifier: ((Option) -> String)? = nil
+    var accessibilityNodeID: ((Option) -> String)? = nil
     var focusedOption: Option? = nil
     private let localizationRevision = AppLocalizationRevisionStore.shared.revision
     @ObservedObject private var localizationObserver = AppLocalizationRevisionStore.shared
@@ -64,9 +65,14 @@ struct WorkbenchSegmentedControl<Option: Hashable>: View {
         }
         .buttonStyle(StaticButtonStyle())
         .focusable(false)
-        .workbenchAccessibilityFocusRing(
-            isFocused: focusedOption == option,
-            cornerRadius: WorkbenchControlMetrics.redesignSegmentedControlSegmentRadius
+        .workbenchControlAccessibility(
+            nodeID: accessibilityNodeID?(option),
+            legacyIsFocused: focusedOption == option,
+            cornerRadius: WorkbenchControlMetrics.redesignSegmentedControlSegmentRadius,
+            onActivate: {
+                selection = option
+                return true
+            }
         )
         .accessibilityLabel(accessibilityLabel(option))
         .accessibilityValue(isSelected ? L("facet.selected") : L("facet.not_selected"))

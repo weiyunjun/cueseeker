@@ -113,72 +113,63 @@ struct WorkbenchConfirmationDialog: View {
     /// cancel action, so a confirmation without one still closes.
     let onClose: () -> Void
 
-    @Environment(\.workbenchAccessibility) private var workbenchAccessibility
-    @Environment(\.workbenchDialogID) private var workbenchDialogID
     @State private var languageRevision = 0
 
     var body: some View {
         let _ = languageRevision
-        WorkbenchAccessibilityReader { accessibility in
-            VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing3) {
-                WorkbenchDialogHeader(title: session.title)
+        VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing3) {
+            WorkbenchDialogHeader(title: session.title)
 
-                WorkbenchSelectableText(
-                    session.message,
-                    fontSize: WorkbenchControlMetrics.redesignFontSizeBody,
-                    weight: .regular,
-                    color: WorkbenchRedesignColors.textMuted,
-                    lineLimit: nil,
-                    alignment: .leading
-                )
-                .fixedSize(horizontal: false, vertical: true)
+            WorkbenchSelectableText(
+                session.message,
+                fontSize: WorkbenchControlMetrics.redesignFontSizeBody,
+                weight: .regular,
+                color: WorkbenchRedesignColors.textMuted,
+                lineLimit: nil,
+                alignment: .leading
+            )
+            .fixedSize(horizontal: false, vertical: true)
 
-                HStack(spacing: WorkbenchControlMetrics.redesignSpacing4) {
-                    Spacer(minLength: 0)
+            HStack(spacing: WorkbenchControlMetrics.redesignSpacing4) {
+                Spacer(minLength: 0)
 
-                    ForEach(session.actions) { action in
-                        actionButton(
-                            action,
-                            isFocused: accessibility?.isDialogFocused(
-                                .confirmationAction(action.id),
-                                dialogID: workbenchDialogID ?? .confirmation
-                            ) == true
-                        )
-                    }
+                ForEach(session.actions) { action in
+                    actionButton(action)
                 }
-                .padding(.top, WorkbenchControlMetrics.redesignSpacing1)
             }
-            .padding(.top, WorkbenchControlMetrics.redesignDialogTopPadding)
-            .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
-            .padding(.bottom, WorkbenchControlMetrics.redesignDialogInset)
-            .workbenchDialogWidth(WorkbenchControlMetrics.redesignDialogWidthSmall)
-            .background(WorkbenchRedesignColors.bgDialog)
-            .workbenchDialogCloseButton(onClose: onClose)
-            .onReceive(NotificationCenter.default.publisher(for: .cueSeekerAppLanguageChanged)) { _ in
-                languageRevision &+= 1
-            }
+            .padding(.top, WorkbenchControlMetrics.redesignSpacing1)
+        }
+        .padding(.top, WorkbenchControlMetrics.redesignDialogTopPadding)
+        .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
+        .padding(.bottom, WorkbenchControlMetrics.redesignDialogInset)
+        .workbenchDialogWidth(WorkbenchControlMetrics.redesignDialogWidthSmall)
+        .background(WorkbenchRedesignColors.bgDialog)
+        .workbenchDialogCloseButton(onClose: onClose)
+        .onReceive(NotificationCenter.default.publisher(for: .cueSeekerAppLanguageChanged)) { _ in
+            languageRevision &+= 1
         }
     }
 
     @ViewBuilder
-    private func actionButton(_ action: WorkbenchConfirmationAction, isFocused: Bool) -> some View {
+    private func actionButton(_ action: WorkbenchConfirmationAction) -> some View {
+        let nodeID = "confirmation.action.\(action.id)"
         switch action.style {
         case .neutral:
             WorkbenchButton(
                 title: action.title,
-                isFocused: isFocused,
+                accessibilityNodeID: nodeID,
                 action: action.action
             )
         case .primary:
             WorkbenchPrimaryButton(
                 title: action.title,
-                isFocused: isFocused,
+                accessibilityNodeID: nodeID,
                 action: action.action
             )
         case .destructive:
             WorkbenchDestructiveButton(
                 title: action.title,
-                isFocused: isFocused,
+                accessibilityNodeID: nodeID,
                 action: action.action
             )
         }

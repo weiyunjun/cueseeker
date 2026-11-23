@@ -5,10 +5,6 @@ import CueSeekerCore
 final class NFSFolderDialogSession: RemoteFolderDialogSession<NFSRootConfig> {
     override var protocolKind: RemoteMediaProtocol { .nfs }
 
-    override var connectionAccessibilityTargets: [WorkbenchDialogAccessibilityTarget] {
-        [.remoteAddressField]
-    }
-
     override var isAtHostRoot: Bool {
         guard let currentDirectoryURL else { return false }
         return NFSAddress.isHostRoot(currentDirectoryURL)
@@ -79,7 +75,7 @@ struct NFSFolderDialog: View {
                 reservesValidationLine: true,
                 showsErrorBorder: false,
                 normalizeDraft: NFSAddress.decodedDisplayAddress,
-                dialogInputKind: .remoteAddress
+                accessibilityNodeID: AccessibilityNodeID.remoteAddress
             )
             .disabled(session.isSubmitting)
             .accessibilityIdentifier("nfs-address")

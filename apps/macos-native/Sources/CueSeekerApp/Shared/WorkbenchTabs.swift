@@ -8,6 +8,7 @@ struct WorkbenchTabs<Value: Hashable>: View {
         let value: Value
         let label: String
         let accessibilityIdentifier: String
+        var accessibilityNodeID: String? = nil
 
         var id: Value { value }
     }
@@ -43,9 +44,14 @@ struct WorkbenchTabs<Value: Hashable>: View {
                             )
                     }
                     .padding(.horizontal, PlaybackOverlayMetrics.tabHorizontalPadding)
-                    .workbenchAccessibilityFocusRing(
-                        isFocused: focusedValue == item.value,
-                        cornerRadius: WorkbenchControlMetrics.redesignFieldRadius
+                    .workbenchControlAccessibility(
+                        nodeID: item.accessibilityNodeID,
+                        legacyIsFocused: focusedValue == item.value,
+                        cornerRadius: WorkbenchControlMetrics.redesignFieldRadius,
+                        onActivate: {
+                            onSelect(item.value)
+                            return true
+                        }
                     )
                     .contentShape(Rectangle())
                 }

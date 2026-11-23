@@ -8,19 +8,15 @@ struct SettingsDecodeCategory: View {
     @EnvironmentObject private var settingsStore: SettingsStore
 
     var body: some View {
-        WorkbenchAccessibilityReader { accessibility in
-            SettingsGroup(title: L("settings.category.decode")) {
-                SettingsRow(L("settings.decode.decoder")) {
-                    WorkbenchSegmentedControl(
-                        options: PlaybackDecodeMode.allCases,
-                        selection: $settingsStore.playbackDecodeMode,
-                        title: Self.displayName(for:),
-                        accessibilityLabel: { L("settings.decode.accessibility", Self.displayName(for: $0)) },
-                        focusedOption: PlaybackDecodeMode.allCases.first { mode in
-                            accessibility?.isSettingsFocused(.decodeMode(mode)) == true
-                        }
-                    )
-                }
+        SettingsGroup(title: L("settings.category.decode")) {
+            SettingsRow(L("settings.decode.decoder")) {
+                WorkbenchSegmentedControl(
+                    options: PlaybackDecodeMode.allCases,
+                    selection: $settingsStore.playbackDecodeMode,
+                    title: Self.displayName(for:),
+                    accessibilityLabel: { L("settings.decode.accessibility", Self.displayName(for: $0)) },
+                    accessibilityNodeID: { "settings.decode.mode.\($0.rawValue)" }
+                )
             }
         }
     }

@@ -139,36 +139,36 @@ struct ExcerptListEditorDialog: View {
 
     var body: some View {
         let _ = languageRevision
-        WorkbenchAccessibilityReader { accessibility in
-            WorkbenchDialogColumn(
-                spacing: WorkbenchControlMetrics.redesignCoverDialogRegionGap,
-                maxHeight: availableSize.height
-                    - WorkbenchControlMetrics.redesignDialogTopPadding
-                    - WorkbenchControlMetrics.redesignDialogInset
-            ) {
-                WorkbenchDialogHeader(title: session.mode.title)
-                    .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
+        WorkbenchDialogColumn(
+            spacing: WorkbenchControlMetrics.redesignCoverDialogRegionGap,
+            maxHeight: availableSize.height
+                - WorkbenchControlMetrics.redesignDialogTopPadding
+                - WorkbenchControlMetrics.redesignDialogInset
+        ) {
+            WorkbenchDialogHeader(title: session.mode.title)
+                .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
 
-                // The scroll view reaches the dialog's sides, so its scrollbar runs
-                // in the inset rather than over the cover or the fields.
-                WorkbenchScrollView {
-                    mainLayout {
-                        coverRegion(accessibility: accessibility)
-                            .frame(width: WorkbenchControlMetrics.redesignExcerptListEditorCoverWidth)
+            // The scroll view reaches the dialog's sides, so its scrollbar runs
+            // in the inset rather than over the cover or the fields.
+            WorkbenchScrollView {
+                mainLayout {
+                    coverRegion
+                        .environment(\.workbenchAccessibilityGroup, 0)
+                        .frame(width: WorkbenchControlMetrics.redesignExcerptListEditorCoverWidth)
 
-                        formRegion
-                            .frame(
-                                width: isWide
-                                    ? WorkbenchControlMetrics.redesignExcerptListEditorWideFormWidth
-                                    : WorkbenchControlMetrics.redesignExcerptListEditorCoverWidth
-                            )
-                    }
-                    .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
+                    formRegion
+                        .environment(\.workbenchAccessibilityGroup, isWide ? 1 : 0)
+                        .frame(
+                            width: isWide
+                                ? WorkbenchControlMetrics.redesignExcerptListEditorWideFormWidth
+                                : WorkbenchControlMetrics.redesignExcerptListEditorCoverWidth
+                        )
                 }
-
-                actions(accessibility: accessibility)
-                    .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
+                .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
             }
+
+            actions
+                .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
         }
         .padding(.top, WorkbenchControlMetrics.redesignDialogTopPadding)
         .padding(.bottom, WorkbenchControlMetrics.redesignDialogInset)
@@ -178,7 +178,7 @@ struct ExcerptListEditorDialog: View {
                 : WorkbenchControlMetrics.redesignDialogWidthSmall
         )
         .background(WorkbenchRedesignColors.bgDialog)
-        .workbenchDialogCloseButton(onClose: onClose)
+        .workbenchDialogCloseButton(isEnabled: !session.isSaving, onClose: onClose)
         .onChange(of: session.name) { _ in
             revalidateIfNeeded()
         }
@@ -206,7 +206,7 @@ struct ExcerptListEditorDialog: View {
     }
 
     @ViewBuilder
-    private func coverRegion(accessibility: WorkbenchAccessibilityCoordinator?) -> some View {
+    private var coverRegion: some View {
         VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing3) {
             if let source = session.selectedCoverSource {
                 LibraryCoverFrame {
@@ -224,7 +224,7 @@ struct ExcerptListEditorDialog: View {
                     title: LibraryCoverEditingCopy.chooseImageActionTitle,
                     icon: LibraryCoverEditingCopy.editIcon,
                     isEnabled: !session.isSaving,
-                    isFocused: accessibility?.isDialogFocused(.excerptEditorChooseImage, dialogID: dialogID) == true,
+                    accessibilityNodeID: "excerptEditor.chooseImage",
                     action: onChooseImage
                 ) {
                     ExcerptListCoverView(coverPath: session.originalCoverPath)
@@ -250,7 +250,7 @@ struct ExcerptListEditorDialog: View {
                 placeholder: L("excerpt.list_name.placeholder"),
                 text: $session.name,
                 validationMessage: session.nameValidationMessage,
-                dialogInputKind: .excerptEditorName
+                accessibilityNodeID: "excerptEditor.name"
             )
 
             WorkbenchFormTextArea(
@@ -259,18 +259,18 @@ struct ExcerptListEditorDialog: View {
                 text: $session.listDescription,
                 validationMessage: session.descriptionValidationMessage,
                 height: WorkbenchControlMetrics.redesignExcerptListEditorDescriptionHeight,
-                dialogInputKind: .excerptEditorDescription
+                accessibilityNodeID: "excerptEditor.description"
             )
         }
     }
 
-    private func actions(accessibility: WorkbenchAccessibilityCoordinator?) -> some View {
+    private var actions: some View {
         HStack(spacing: WorkbenchControlMetrics.redesignSpacing4) {
             Spacer(minLength: 0)
 
             WorkbenchButton(
                 title: L("common.cancel"),
-                isFocused: accessibility?.isDialogFocused(.excerptEditorCancel, dialogID: dialogID) == true,
+                accessibilityNodeID: "excerptEditor.cancel",
                 action: onClose
             )
             .disabled(session.isSaving)
@@ -278,7 +278,7 @@ struct ExcerptListEditorDialog: View {
 
             WorkbenchPrimaryButton(
                 title: session.mode.primaryActionTitle,
-                isFocused: accessibility?.isDialogFocused(.excerptEditorSave, dialogID: dialogID) == true,
+                accessibilityNodeID: "excerptEditor.save",
                 action: onSave
             )
             .disabled(session.isSaving)

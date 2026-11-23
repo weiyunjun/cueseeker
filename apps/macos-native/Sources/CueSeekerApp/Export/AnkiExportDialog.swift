@@ -243,88 +243,74 @@ struct AnkiExportDialog: View {
 
     var body: some View {
         let _ = languageRevision
-        WorkbenchAccessibilityReader { accessibility in
-            WorkbenchDialogColumn(
-                spacing: WorkbenchControlMetrics.redesignSpacing4,
-                maxHeight: availableSize.height
-                    - WorkbenchControlMetrics.redesignDialogTopPadding
-                    - WorkbenchControlMetrics.redesignDialogInset
-            ) {
-                WorkbenchDialogHeader(title: L("anki_export.title"))
-                    .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
+        WorkbenchDialogColumn(
+            spacing: WorkbenchControlMetrics.redesignSpacing4,
+            maxHeight: availableSize.height
+                - WorkbenchControlMetrics.redesignDialogTopPadding
+                - WorkbenchControlMetrics.redesignDialogInset
+        ) {
+            WorkbenchDialogHeader(title: L("anki_export.title"))
+                .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
 
-                // The scroll view reaches the dialog's sides, so its scrollbar runs
-                // in the inset rather than over the form.
-                WorkbenchScrollView {
-                    VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing4) {
-                        // Section 1: Front & Back Card Columns
-                        HStack(alignment: .top, spacing: WorkbenchControlMetrics.redesignSpacing5) {
-                            cardSideColumn(side: .front, accessibility: accessibility)
-                            cardSideColumn(side: .back, accessibility: accessibility)
-                        }
-
-                        // Section 2 & 3: File Name and Location (horizontal form rows)
-                        VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing3) {
-                            WorkbenchDialogFormTextField(
-                                label: L("anki_export.file_name"),
-                                placeholder: "",
-                                text: $session.fileName,
-                                validationMessage: session.validationMessage,
-                                reservesValidationLine: true,
-                                dialogInputKind: .ankiFileName
-                            )
-
-                            WorkbenchDialogFormTextField(
-                                label: L("anki_export.location"),
-                                placeholder: "",
-                                text: $session.locationPath,
-                                validationMessage: session.locationValidationMessage,
-                                reservesValidationLine: true,
-                                dialogInputKind: .ankiLocation
-                            ) {
-                                let isChooseFolderFocused = accessibility?.isDialogFocused(
-                                    .ankiChooseFolderButton,
-                                    dialogID: dialogID
-                                ) == true
-                                WorkbenchIconButton(
-                                    icon: .folder,
-                                    isFocused: isChooseFolderFocused,
-                                    action: {
-                                        activeMenu = nil
-                                        onChooseFolder()
-                                    }
-                                )
-                                .background(WorkbenchAccessibilityScrollRevealProbe(isActive: isChooseFolderFocused))
-                                .workbenchTooltip(
-                                    scenarioID: "anki_export.location.choose_folder",
-                                    label: L("tooltip.anki_export.choose_folder")
-                                )
-                                .accessibilityLabel(L("anki_export.choose_folder"))
-                                .padding(.trailing, -Self.folderButtonTrailingSlack)
-                            }
-                            .accessibilityIdentifier("anki-export-location")
-                        }
+            // The scroll view reaches the dialog's sides, so its scrollbar runs
+            // in the inset rather than over the form.
+            WorkbenchScrollView {
+                VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing4) {
+                    // Section 1: Front & Back Card Columns
+                    HStack(alignment: .top, spacing: WorkbenchControlMetrics.redesignSpacing5) {
+                        cardSideColumn(side: .front)
+                            .environment(\.workbenchAccessibilityGroup, 0)
+                        cardSideColumn(side: .back)
+                            .environment(\.workbenchAccessibilityGroup, 1)
                     }
-                    .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
-                }
 
-                actions(accessibility: accessibility)
-                    .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
+                    // Section 2 & 3: File Name and Location (horizontal form rows)
+                    VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing3) {
+                        WorkbenchDialogFormTextField(
+                            label: L("anki_export.file_name"),
+                            placeholder: "",
+                            text: $session.fileName,
+                            validationMessage: session.validationMessage,
+                            reservesValidationLine: true,
+                            accessibilityNodeID: AccessibilityNodeID.ankiFileName
+                        )
+
+                        WorkbenchDialogFormTextField(
+                            label: L("anki_export.location"),
+                            placeholder: "",
+                            text: $session.locationPath,
+                            validationMessage: session.locationValidationMessage,
+                            reservesValidationLine: true,
+                            accessibilityNodeID: AccessibilityNodeID.ankiLocation
+                        ) {
+                            WorkbenchIconButton(
+                                icon: .folder,
+                                accessibilityNodeID: "anki.chooseFolder",
+                                action: {
+                                    activeMenu = nil
+                                    onChooseFolder()
+                                }
+                            )
+                            .workbenchTooltip(
+                                scenarioID: "anki_export.location.choose_folder",
+                                label: L("tooltip.anki_export.choose_folder")
+                            )
+                            .accessibilityLabel(L("anki_export.choose_folder"))
+                            .padding(.trailing, -Self.folderButtonTrailingSlack)
+                        }
+                        .accessibilityIdentifier("anki-export-location")
+                    }
+                    .environment(\.workbenchAccessibilityGroup, 2)
+                }
+                .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
             }
+
+            actions
+                .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
         }
         .padding(.top, WorkbenchControlMetrics.redesignDialogTopPadding)
         .padding(.bottom, WorkbenchControlMetrics.redesignDialogInset)
-        .onAppear {
-            workbenchAccessibility?.onTriggerAnkiAddFront = {
-                handleAddButtonTap(for: .front)
-            }
-            workbenchAccessibility?.onTriggerAnkiAddBack = {
-                handleAddButtonTap(for: .back)
-            }
-        }
         .onDisappear {
-            workbenchAccessibility?.onTriggerAnkiAddFront = nil
-            workbenchAccessibility?.onTriggerAnkiAddBack = nil
             activeMenu = nil
         }
         .workbenchDialogWidth(WorkbenchControlMetrics.redesignDialogWidthLarge)
@@ -389,15 +375,10 @@ struct AnkiExportDialog: View {
 
     /// One side column (Front or Back) with header row (`Front`/`Back` + `+` button)
     /// and a fixed-height 288px white card box below.
-    private func cardSideColumn(
-        side: AnkiExportSide,
-        accessibility: WorkbenchAccessibilityCoordinator?
-    ) -> some View {
+    private func cardSideColumn(side: AnkiExportSide) -> some View {
         let items = session.items(for: side)
         let remaining = session.remainingItems(for: side)
         let validationError = side == .front ? session.frontValidationError : session.backValidationError
-        let addTarget: WorkbenchDialogAccessibilityTarget = side == .front ? .ankiAddFront : .ankiAddBack
-        let isAddFocused = accessibility?.isDialogFocused(addTarget, dialogID: dialogID) == true
 
         return VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing2) {
             HStack(alignment: .center, spacing: WorkbenchControlMetrics.redesignSpacing1) {
@@ -413,15 +394,14 @@ struct AnkiExportDialog: View {
                 WorkbenchIconButton(
                     icon: .plus,
                     isOpen: activeMenu?.side == side,
-                    isFocused: isAddFocused,
                     iconSize: WorkbenchControlMetrics.redesignAnkiExportAddIconSize,
                     boxSize: WorkbenchControlMetrics.redesignAnkiExportAddButtonSize,
+                    accessibilityNodeID: "anki.add.\(side.rawValue)",
                     action: {
                         handleAddButtonTap(for: side)
                     }
                 )
                 .background(MenuAnchorProbe(handle: addAnchor(for: side)))
-                .background(WorkbenchAccessibilityScrollRevealProbe(isActive: isAddFocused))
                 .disabled(remaining.isEmpty)
                 .workbenchTooltip(
                     scenarioID: "anki_export.card.add_item",
@@ -449,16 +429,12 @@ struct AnkiExportDialog: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 } else {
-                    let focusedDialogTarget = accessibility?.activeDialogID == dialogID
-                        ? accessibility?.focusedDialogTarget
-                        : nil
                     VStack(spacing: WorkbenchControlMetrics.redesignSpacing2) {
                         ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                             let isDragging = isDraggingRow(side: side, item: item)
-                            let isRemoveFocused = focusedDialogTarget == .ankiRemoveItem(side, item)
                             AnkiCardBadgeRow(
                                 item: item,
-                                isRemoveFocused: isRemoveFocused,
+                                removeNodeID: "anki.remove.\(side.rawValue).\(item.id)",
                                 onRemove: {
                                     activeMenu = nil
                                     session.removeItem(item, from: side)
@@ -613,19 +589,19 @@ struct AnkiExportDialog: View {
     private func clearInputFocus() {
         let targetWindow = frontAddAnchor.window ?? backAddAnchor.window ?? CueSeekerWindow.activeKeyWindow
         if let workbenchAccessibility {
-            workbenchAccessibility.unfocusAllTextInputs(in: .dialog, inWindow: targetWindow)
+            workbenchAccessibility.unfocusAllTextInputs(in: .mainDialog, inWindow: targetWindow)
         } else {
             targetWindow?.makeFirstResponder(nil)
         }
     }
 
-    private func actions(accessibility: WorkbenchAccessibilityCoordinator?) -> some View {
+    private var actions: some View {
         HStack(spacing: WorkbenchControlMetrics.redesignSpacing4) {
             Spacer(minLength: 0)
 
             WorkbenchButton(
                 title: L("common.cancel"),
-                isFocused: accessibility?.isDialogFocused(.ankiCancel, dialogID: dialogID) == true,
+                accessibilityNodeID: "anki.cancel",
                 action: {
                     activeMenu = nil
                     onClose()
@@ -635,7 +611,7 @@ struct AnkiExportDialog: View {
 
             WorkbenchPrimaryButton(
                 title: L("anki_export.export"),
-                isFocused: accessibility?.isDialogFocused(.ankiExport, dialogID: dialogID) == true,
+                accessibilityNodeID: "anki.export",
                 action: {
                     activeMenu = nil
                     onExport()
@@ -689,7 +665,7 @@ private struct AnkiCardItemMenuPopover: View {
 /// the left and an 'x' remove button on the right.
 private struct AnkiCardBadgeRow: View {
     let item: AnkiCardItem
-    var isRemoveFocused: Bool = false
+    let removeNodeID: String
     let onRemove: () -> Void
 
     @State private var isRemoveHovered = false
@@ -734,9 +710,13 @@ private struct AnkiCardBadgeRow: View {
                     )
                     .foregroundStyle(WorkbenchRedesignColors.textMuted)
                 }
-                .workbenchAccessibilityFocusRing(
-                    isFocused: isRemoveFocused,
-                    cornerRadius: WorkbenchControlMetrics.redesignAnkiExportBadgeRemoveButtonRadius
+                .workbenchAccessibilityNode(
+                    id: removeNodeID,
+                    cornerRadius: WorkbenchControlMetrics.redesignAnkiExportBadgeRemoveButtonRadius,
+                    onActivate: {
+                        onRemove()
+                        return true
+                    }
                 )
                 .contentShape(Rectangle())
             }
@@ -751,12 +731,7 @@ private struct AnkiCardBadgeRow: View {
         .padding(.leading, WorkbenchControlMetrics.redesignSpacing2 + 2)
         .padding(.trailing, WorkbenchControlMetrics.redesignSpacing2)
         .frame(height: WorkbenchControlMetrics.redesignFilterChipHeight)
-        .background {
-            ZStack {
-                WorkbenchRedesignColors.bgControl
-                WorkbenchAccessibilityScrollRevealProbe(isActive: isRemoveFocused)
-            }
-        }
+        .background(WorkbenchRedesignColors.bgControl)
         .clipShape(RoundedRectangle(cornerRadius: WorkbenchControlMetrics.redesignCornerRadius))
         .overlay(
             RoundedRectangle(cornerRadius: WorkbenchControlMetrics.redesignCornerRadius)

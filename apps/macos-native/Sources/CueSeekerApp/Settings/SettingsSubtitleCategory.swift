@@ -66,205 +66,193 @@ struct SettingsSubtitleCategory: View {
         let style = settingsStore.srtSubtitleStyle
         let systemFontTitle = L("settings.subtitle.system_font")
 
-        WorkbenchAccessibilityReader { accessibility in
-            VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing6) {
-                SettingsGroup(title: L("settings.subtitle.section.text")) {
-                    row(L("settings.subtitle.font"), isFirst: true) {
-                        SettingsSubtitleFontTrigger(
-                            title: fontTitle(style.fontName),
-                            isOpen: isFontMenuOpen,
-                            isFocused: accessibility?.isSettingsFocused(.subtitleFontDropdown) == true
-                        ) {
-                            toggleFontMenu()
-                        }
-                        .background(MenuAnchorProbe(handle: fontTriggerAnchor))
-                    }
-                    row(L("settings.subtitle.size")) {
-                        numberField(
-                            \.size,
-                            minimum: SRTSubtitleStyle.minimumSize,
-                            maximum: SettingsSubtitleBounds.sizeMaximum,
-                            fieldID: .subtitleSize
-                        )
-                    }
-                    row(L("settings.subtitle.style")) {
-                        HStack(spacing: WorkbenchControlMetrics.redesignSpacing6) {
-                            checkbox(
-                                L("settings.subtitle.bold"),
-                                \.isBold,
-                                isFocused: accessibility?.isSettingsFocused(.subtitleBold) == true
-                            )
-                            checkbox(
-                                L("settings.subtitle.italic"),
-                                \.isItalic,
-                                isFocused: accessibility?.isSettingsFocused(.subtitleItalic) == true
-                            )
-                        }
-                    }
-                    row(L("settings.subtitle.color")) {
-                        colorTrigger(
-                            id: .textColor,
-                            label: L("settings.subtitle.color"),
-                            keyPath: \.textColor,
-                            isFocused: accessibility?.isSettingsFocused(.subtitleColorTrigger(.textColor)) == true
-                        )
-                    }
-                    row(L("settings.subtitle.letter_spacing")) {
-                        numberField(
-                            \.letterSpacing,
-                            minimum: SettingsSubtitleBounds.spacingMinimum,
-                            maximum: SettingsSubtitleBounds.spacingMaximum,
-                            fieldID: .subtitleLetterSpacing
-                        )
-                    }
-                    row(L("settings.subtitle.line_spacing")) {
-                        numberField(
-                            \.lineSpacing,
-                            minimum: SettingsSubtitleBounds.spacingMinimum,
-                            maximum: SettingsSubtitleBounds.spacingMaximum,
-                            fieldID: .subtitleLineSpacing
-                        )
-                    }
-                }
-
-                SettingsGroup(title: L("settings.subtitle.section.position")) {
-                    row(L("settings.subtitle.horizontal"), isFirst: true) {
-                        segmentedControl(
-                            \.horizontalAlignment,
-                            focusedOption: SRTSubtitleStyle.HorizontalAlignment.allCases.first { option in
-                                accessibility?.isSettingsFocused(.subtitleHorizontalAlignment(option)) == true
-                            }
-                        )
-                    }
-                    row(L("settings.subtitle.margin_x")) {
-                        numberField(
-                            \.marginX,
-                            minimum: SettingsSubtitleBounds.marginMinimum,
-                            maximum: SettingsSubtitleBounds.marginMaximum,
-                            fieldID: .subtitleMarginX
-                        )
-                    }
-                    row(L("settings.subtitle.vertical")) {
-                        segmentedControl(
-                            \.verticalAlignment,
-                            focusedOption: SRTSubtitleStyle.VerticalAlignment.allCases.first { option in
-                                accessibility?.isSettingsFocused(.subtitleVerticalAlignment(option)) == true
-                            }
-                        )
-                    }
-                    row(L("settings.subtitle.margin_y")) {
-                        numberField(
-                            \.marginY,
-                            minimum: SettingsSubtitleBounds.marginMinimum,
-                            maximum: SettingsSubtitleBounds.marginMaximum,
-                            fieldID: .subtitleMarginY
-                        )
-                    }
-                }
-
-                SettingsGroup(title: L("settings.subtitle.section.border")) {
-                    row(L("settings.subtitle.border_type"), isFirst: true) {
-                        segmentedControl(
-                            \.borderType,
-                            focusedOption: SRTSubtitleStyle.BorderType.allCases.first { option in
-                                accessibility?.isSettingsFocused(.subtitleBorderType(option)) == true
-                            }
-                        )
-                    }
-                    if style.borderType == .outline {
-                        row(L("settings.subtitle.outline_color")) {
-                            colorTrigger(
-                                id: .outlineColor,
-                                label: L("settings.subtitle.outline_color"),
-                                keyPath: \.outlineColor,
-                                isFocused: accessibility?.isSettingsFocused(.subtitleColorTrigger(.outlineColor)) == true
-                            )
-                        }
-                        row(L("settings.subtitle.outline_width")) {
-                            numberField(
-                                \.outlineWidth,
-                                minimum: SettingsSubtitleBounds.effectMinimum,
-                                maximum: SettingsSubtitleBounds.effectMaximum,
-                                fieldID: .subtitleOutlineWidth
-                            )
-                        }
-                    } else {
-                        row(L("settings.subtitle.background_color")) {
-                            colorTrigger(
-                                id: .backgroundColor,
-                                label: L("settings.subtitle.background_color"),
-                                keyPath: \.backgroundColor,
-                                isFocused: accessibility?.isSettingsFocused(.subtitleColorTrigger(.backgroundColor)) == true
-                            )
-                        }
-                        row(L("settings.subtitle.background_opacity")) {
-                            opacityField(\.backgroundColor, fieldID: .subtitleBackgroundOpacity)
-                        }
-                    }
-                    row(L("settings.subtitle.blur")) {
-                        numberField(
-                            \.blur,
-                            minimum: SettingsSubtitleBounds.effectMinimum,
-                            maximum: SettingsSubtitleBounds.effectMaximum,
-                            fieldID: .subtitleBlur
-                        )
-                    }
-                }
-
-                SettingsGroup(title: L("settings.subtitle.section.shadow")) {
-                    row(L("settings.subtitle.shadow_color"), isFirst: true) {
-                        colorTrigger(
-                            id: .shadowColor,
-                            label: L("settings.subtitle.shadow_color"),
-                            keyPath: \.shadowColor,
-                            isFocused: accessibility?.isSettingsFocused(.subtitleColorTrigger(.shadowColor)) == true
-                        )
-                    }
-                    row(L("settings.subtitle.shadow_opacity")) {
-                        opacityField(\.shadowColor, fieldID: .subtitleShadowOpacity)
-                    }
-                    row(L("settings.subtitle.shadow_offset")) {
-                        numberField(
-                            \.shadowOffset,
-                            minimum: SettingsSubtitleBounds.effectMinimum,
-                            maximum: SettingsSubtitleBounds.effectMaximum,
-                            fieldID: .subtitleShadowOffset
-                        )
-                    }
-                }
-
-                HStack(spacing: 0) {
-                    Spacer(minLength: 0)
-
-                    WorkbenchButton(
-                        title: L("settings.subtitle.restore_defaults"),
-                        icon: .arrowCounterClockwise,
-                        isFocused: accessibility?.isSettingsFocused(.subtitleRestoreDefaults) == true
+        VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing6) {
+            SettingsGroup(title: L("settings.subtitle.section.text")) {
+                row(L("settings.subtitle.font"), isFirst: true) {
+                    SettingsSubtitleFontTrigger(
+                        title: fontTitle(style.fontName),
+                        isOpen: isFontMenuOpen,
+                        accessibilityNodeID: "settings.subtitle.fontDropdown"
                     ) {
-                        closeAllPopovers()
-                        workbenchAccessibility?.unfocusAllTextInputs(
-                            in: .settings,
-                            inWindow: interfaceLayers?.window
-                        )
-                        settingsStore.restoreDefaultSubtitleStyle()
+                        toggleFontMenu()
                     }
-                    .disabled(style == SRTSubtitleStyle())
-                    .workbenchTooltip(
-                        scenarioID: "disabled.settings.subtitle.restore_defaults",
-                        surface: .settings,
-                        isActive: style == SRTSubtitleStyle(),
-                        label: L("tooltip.disabled.settings.subtitle.restore_defaults")
+                    .background(MenuAnchorProbe(handle: fontTriggerAnchor))
+                }
+                row(L("settings.subtitle.size")) {
+                    numberField(
+                        \.size,
+                        minimum: SRTSubtitleStyle.minimumSize,
+                        maximum: SettingsSubtitleBounds.sizeMaximum,
+                        fieldID: "subtitleSize"
+                    )
+                }
+                row(L("settings.subtitle.style")) {
+                    HStack(spacing: WorkbenchControlMetrics.redesignSpacing6) {
+                        checkbox(
+                            L("settings.subtitle.bold"),
+                            \.isBold,
+                            nodeID: "settings.subtitle.bold"
+                        )
+                        checkbox(
+                            L("settings.subtitle.italic"),
+                            \.isItalic,
+                            nodeID: "settings.subtitle.italic"
+                        )
+                    }
+                }
+                row(L("settings.subtitle.color")) {
+                    colorTrigger(
+                        id: .textColor,
+                        label: L("settings.subtitle.color"),
+                        keyPath: \.textColor
+                    )
+                }
+                row(L("settings.subtitle.letter_spacing")) {
+                    numberField(
+                        \.letterSpacing,
+                        minimum: SettingsSubtitleBounds.spacingMinimum,
+                        maximum: SettingsSubtitleBounds.spacingMaximum,
+                        fieldID: "subtitleLetterSpacing"
+                    )
+                }
+                row(L("settings.subtitle.line_spacing")) {
+                    numberField(
+                        \.lineSpacing,
+                        minimum: SettingsSubtitleBounds.spacingMinimum,
+                        maximum: SettingsSubtitleBounds.spacingMaximum,
+                        fieldID: "subtitleLineSpacing"
                     )
                 }
             }
-            .onChange(of: settingsStore.activeSubtitleColorPopover) { newPopover in
-                if let newPopover {
-                    if activePopover != .color(newPopover) {
-                        openColorPopover(for: newPopover)
-                    }
-                } else if case .color = activePopover {
-                    closeColorPopover()
+
+            SettingsGroup(title: L("settings.subtitle.section.position")) {
+                row(L("settings.subtitle.horizontal"), isFirst: true) {
+                    segmentedControl(
+                        \.horizontalAlignment,
+                        nodeIDPrefix: "settings.subtitle.horizontal"
+                    )
                 }
+                row(L("settings.subtitle.margin_x")) {
+                    numberField(
+                        \.marginX,
+                        minimum: SettingsSubtitleBounds.marginMinimum,
+                        maximum: SettingsSubtitleBounds.marginMaximum,
+                        fieldID: "subtitleMarginX"
+                    )
+                }
+                row(L("settings.subtitle.vertical")) {
+                    segmentedControl(
+                        \.verticalAlignment,
+                        nodeIDPrefix: "settings.subtitle.vertical"
+                    )
+                }
+                row(L("settings.subtitle.margin_y")) {
+                    numberField(
+                        \.marginY,
+                        minimum: SettingsSubtitleBounds.marginMinimum,
+                        maximum: SettingsSubtitleBounds.marginMaximum,
+                        fieldID: "subtitleMarginY"
+                    )
+                }
+            }
+
+            SettingsGroup(title: L("settings.subtitle.section.border")) {
+                row(L("settings.subtitle.border_type"), isFirst: true) {
+                    segmentedControl(
+                        \.borderType,
+                        nodeIDPrefix: "settings.subtitle.borderType"
+                    )
+                }
+                if style.borderType == .outline {
+                    row(L("settings.subtitle.outline_color")) {
+                        colorTrigger(
+                            id: .outlineColor,
+                            label: L("settings.subtitle.outline_color"),
+                            keyPath: \.outlineColor
+                        )
+                    }
+                    row(L("settings.subtitle.outline_width")) {
+                        numberField(
+                            \.outlineWidth,
+                            minimum: SettingsSubtitleBounds.effectMinimum,
+                            maximum: SettingsSubtitleBounds.effectMaximum,
+                            fieldID: "subtitleOutlineWidth"
+                        )
+                    }
+                } else {
+                    row(L("settings.subtitle.background_color")) {
+                        colorTrigger(
+                            id: .backgroundColor,
+                            label: L("settings.subtitle.background_color"),
+                            keyPath: \.backgroundColor
+                        )
+                    }
+                    row(L("settings.subtitle.background_opacity")) {
+                        opacityField(\.backgroundColor, fieldID: "subtitleBackgroundOpacity")
+                    }
+                }
+                row(L("settings.subtitle.blur")) {
+                    numberField(
+                        \.blur,
+                        minimum: SettingsSubtitleBounds.effectMinimum,
+                        maximum: SettingsSubtitleBounds.effectMaximum,
+                        fieldID: "subtitleBlur"
+                    )
+                }
+            }
+
+            SettingsGroup(title: L("settings.subtitle.section.shadow")) {
+                row(L("settings.subtitle.shadow_color"), isFirst: true) {
+                    colorTrigger(
+                        id: .shadowColor,
+                        label: L("settings.subtitle.shadow_color"),
+                        keyPath: \.shadowColor
+                    )
+                }
+                row(L("settings.subtitle.shadow_opacity")) {
+                    opacityField(\.shadowColor, fieldID: "subtitleShadowOpacity")
+                }
+                row(L("settings.subtitle.shadow_offset")) {
+                    numberField(
+                        \.shadowOffset,
+                        minimum: SettingsSubtitleBounds.effectMinimum,
+                        maximum: SettingsSubtitleBounds.effectMaximum,
+                        fieldID: "subtitleShadowOffset"
+                    )
+                }
+            }
+
+            HStack(spacing: 0) {
+                Spacer(minLength: 0)
+
+                WorkbenchButton(
+                    title: L("settings.subtitle.restore_defaults"),
+                    icon: .arrowCounterClockwise,
+                    accessibilityNodeID: "settings.subtitle.restoreDefaults"
+                ) {
+                    closeAllPopovers()
+                    workbenchAccessibility?.unfocusAllTextInputs(
+                        in: .settings,
+                        inWindow: interfaceLayers?.window
+                    )
+                    settingsStore.restoreDefaultSubtitleStyle()
+                }
+                .disabled(style == SRTSubtitleStyle())
+                .workbenchTooltip(
+                    scenarioID: "disabled.settings.subtitle.restore_defaults",
+                    surface: .settings,
+                    isActive: style == SRTSubtitleStyle(),
+                    label: L("tooltip.disabled.settings.subtitle.restore_defaults")
+                )
+            }
+        }
+        .onChange(of: settingsStore.activeSubtitleColorPopover) { newPopover in
+            if let newPopover {
+                if activePopover != .color(newPopover) {
+                    openColorPopover(for: newPopover)
+                }
+            } else if case .color = activePopover {
+                closeColorPopover()
             }
         }
         .workbenchPopover(
@@ -309,12 +297,6 @@ struct SettingsSubtitleCategory: View {
             if availableFonts.isEmpty {
                 availableFonts = Self.loadSystemFonts()
             }
-            workbenchAccessibility?.onToggleSettingsSubtitleFontMenu = {
-                toggleFontMenu()
-            }
-            workbenchAccessibility?.onToggleSettingsSubtitleColorPopover = { id in
-                toggleColorPopover(for: id)
-            }
             if let coordPopover = settingsStore.activeSubtitleColorPopover,
                activePopover != .color(coordPopover)
             {
@@ -329,9 +311,6 @@ struct SettingsSubtitleCategory: View {
             }
         }
         .onDisappear {
-            workbenchAccessibility?.onToggleSettingsSubtitleFontMenu = nil
-            workbenchAccessibility?.onToggleSettingsSubtitleColorPopover = nil
-            workbenchAccessibility?.onSelectSettingsSubtitleColorPreset = nil
             closeAllPopovers()
         }
     }
@@ -431,7 +410,6 @@ struct SettingsSubtitleCategory: View {
                 in: .settings,
                 inWindow: interfaceLayers?.window
             )
-            workbenchAccessibility?.onSelectSettingsSubtitleColorPreset = nil
         }
         activePopover = .color(id)
         if settingsStore.activeSubtitleColorPopover != id {
@@ -444,8 +422,7 @@ struct SettingsSubtitleCategory: View {
             in: .settings,
             inWindow: interfaceLayers?.window
         )
-        workbenchAccessibility?.onSelectSettingsSubtitleColorPreset = nil
-        if workbenchAccessibility?.focusedSettingsTarget?.colorWellID != nil {
+        if case .settingsColorPopover = workbenchAccessibility?.settingsFocus?.scope {
             _ = workbenchAccessibility?.clearSettingsFocus(keepTextInputFocus: false)
         }
         if settingsStore.activeSubtitleColorPopover != nil {
@@ -508,7 +485,7 @@ struct SettingsSubtitleCategory: View {
         minimum: Double,
         maximum: Double,
         unit: String? = nil,
-        fieldID: SettingsNumberFieldID
+        fieldID: String
     ) -> some View {
         WorkbenchNumberField(
             value: Binding(
@@ -518,14 +495,14 @@ struct SettingsSubtitleCategory: View {
             minimum: Int(minimum.rounded()),
             maximum: Int(maximum.rounded()),
             unit: unit,
-            settingsInputKind: .numberField(fieldID)
+            accessibilityNodeID: "settings.subtitle.\(fieldID)"
         )
         .frame(width: WorkbenchControlMetrics.redesignSettingsNumberFieldWidth)
     }
 
     private func opacityField(
         _ colorKeyPath: WritableKeyPath<SRTSubtitleStyle, SRTSubtitleStyle.Color>,
-        fieldID: SettingsNumberFieldID
+        fieldID: String
     ) -> some View {
         WorkbenchNumberField(
             value: Binding(
@@ -543,7 +520,7 @@ struct SettingsSubtitleCategory: View {
             minimum: Int(SettingsSubtitleBounds.opacityMinimum.rounded()),
             maximum: Int(SettingsSubtitleBounds.opacityMaximum.rounded()),
             unit: "%",
-            settingsInputKind: .numberField(fieldID)
+            accessibilityNodeID: "settings.subtitle.\(fieldID)"
         )
         .frame(width: WorkbenchControlMetrics.redesignSettingsNumberFieldWidth)
     }
@@ -551,14 +528,13 @@ struct SettingsSubtitleCategory: View {
     private func colorTrigger(
         id: ColorFieldID,
         label: String,
-        keyPath: WritableKeyPath<SRTSubtitleStyle, SRTSubtitleStyle.Color>,
-        isFocused: Bool
+        keyPath: WritableKeyPath<SRTSubtitleStyle, SRTSubtitleStyle.Color>
     ) -> some View {
         SettingsSubtitleColorTrigger(
             color: settingsStore.srtSubtitleStyle[keyPath: keyPath],
             accessibilityLabel: label,
             isOpen: activePopover == .color(id),
-            isFocused: isFocused
+            accessibilityNodeID: "settings.subtitle.color.\(id.rawValue)"
         ) {
             toggleColorPopover(for: id)
         }
@@ -585,7 +561,7 @@ struct SettingsSubtitleCategory: View {
     private func checkbox(
         _ title: String,
         _ keyPath: WritableKeyPath<SRTSubtitleStyle, Bool>,
-        isFocused: Bool = false
+        nodeID: String
     ) -> some View {
         let isChecked = settingsStore.srtSubtitleStyle[keyPath: keyPath]
 
@@ -598,10 +574,13 @@ struct SettingsSubtitleCategory: View {
                     isEnabled: true,
                     size: WorkbenchControlMetrics.redesignCheckboxSize
                 )
-                .workbenchAccessibilityFocusRing(
-                    isFocused: isFocused,
-                    cornerRadius: WorkbenchControlMetrics.redesignCheckboxSize / 2,
-                    isCircular: true
+                .workbenchAccessibilityNode(
+                    id: nodeID,
+                    isCircular: true,
+                    onActivate: {
+                        settingsStore.srtSubtitleStyle[keyPath: keyPath].toggle()
+                        return true
+                    }
                 )
 
                 Text(title)
@@ -617,7 +596,7 @@ struct SettingsSubtitleCategory: View {
 
     private func segmentedControl<Option: SettingsSubtitleOption>(
         _ keyPath: WritableKeyPath<SRTSubtitleStyle, Option>,
-        focusedOption: Option? = nil
+        nodeIDPrefix: String
     ) -> some View {
         WorkbenchSegmentedControl(
             options: Array(Option.allCases),
@@ -627,7 +606,7 @@ struct SettingsSubtitleCategory: View {
             ),
             title: \.title,
             accessibilityLabel: \.title,
-            focusedOption: focusedOption
+            accessibilityNodeID: { "\(nodeIDPrefix).\(String(describing: $0))" }
         )
     }
 
@@ -732,7 +711,7 @@ struct SettingsSubtitleColorTrigger: View {
     let color: SRTSubtitleStyle.Color
     let accessibilityLabel: String
     let isOpen: Bool
-    var isFocused: Bool = false
+    var accessibilityNodeID: String? = nil
     let action: () -> Void
 
     @State private var isHovered = false
@@ -764,9 +743,13 @@ struct SettingsSubtitleColorTrigger: View {
         .buttonStyle(PressableButtonStyle(isPressed: $isPressed, isHovered: $isHovered))
         .focusable(false)
         .accessibilityLabel(accessibilityLabel)
-        .workbenchAccessibilityFocusRing(
-            isFocused: isFocused,
-            cornerRadius: WorkbenchControlMetrics.redesignCornerRadius
+        .workbenchControlAccessibility(
+            nodeID: accessibilityNodeID,
+            cornerRadius: WorkbenchControlMetrics.redesignCornerRadius,
+            onActivate: {
+                action()
+                return true
+            }
         )
         .onPointerHover { isHovered = $0 }
     }
@@ -823,7 +806,7 @@ struct SettingsSubtitleFontOption: Identifiable, Equatable {
 struct SettingsSubtitleFontTrigger: View {
     let title: String
     let isOpen: Bool
-    var isFocused: Bool = false
+    var accessibilityNodeID: String? = nil
     let action: () -> Void
 
     @State private var isHovered = false
@@ -882,9 +865,13 @@ struct SettingsSubtitleFontTrigger: View {
         }
         .buttonStyle(PressableButtonStyle(isPressed: $isPressed, isHovered: $isHovered))
         .focusable(false)
-        .workbenchAccessibilityFocusRing(
-            isFocused: isFocused,
-            cornerRadius: WorkbenchControlMetrics.redesignFieldRadius
+        .workbenchControlAccessibility(
+            nodeID: accessibilityNodeID,
+            cornerRadius: WorkbenchControlMetrics.redesignFieldRadius,
+            onActivate: {
+                action()
+                return true
+            }
         )
         .onPointerHover { isHovered = $0 }
     }
@@ -1237,78 +1224,83 @@ struct SettingsSubtitleColorField: View {
     @State private var isNativeFocused = false
     @State private var fieldRef = WorkbenchSingleLineFieldReference()
     @Environment(\.workbenchAccessibility) private var workbenchAccessibility
+    @Environment(\.resolvedWorkbenchAccessibilityScope) private var accessibilityScope
 
     var body: some View {
-        let accessibilityKey = AccessibilityTextInputKey.settings(.subtitleColorField(fieldID))
-        WorkbenchAccessibilityReader { accessibility in
-            let isAccessibilityFocused = accessibility?.isTextInputAccessibilityFocused(accessibilityKey) == true
-            HStack(spacing: WorkbenchControlMetrics.redesignSpacing2) {
-                SettingsSubtitleColorSwatch(color: color.opaqueSwiftUIColor)
-                    .frame(
-                        width: WorkbenchControlMetrics.redesignSettingsColorSwatchSize,
-                        height: WorkbenchControlMetrics.redesignSettingsColorSwatchSize
-                    )
-
-                HStack(spacing: WorkbenchControlMetrics.redesignSettingsColorPrefixGap) {
-                    Text("#")
-                        .font(.system(
-                            size: WorkbenchControlMetrics.redesignFontSizeControl,
-                            weight: .regular
-                        ))
-                        .foregroundStyle(WorkbenchRedesignColors.textMuted)
-                        .fixedSize()
-
-                    WorkbenchSingleLineTextInput(
-                        placeholder: "",
-                        text: Binding(
-                            get: { draft },
-                            set: { newValue in
-                                draft = newValue
-                                applyDraft(newValue)
-                            }
-                        ),
-                        placeholderColor: WorkbenchRedesignColors.textPlaceholder,
-                        textColor: WorkbenchRedesignColors.textPrimary,
-                        fontSize: WorkbenchControlMetrics.redesignFontSizeControl,
-                        alignment: .left,
-                        usesMonospacedDigits: true,
-                        allowsMenuModalInteraction: true,
-                        accessibilityLabel: accessibilityLabel,
-                        normalizeDraft: Self.normalizeDraft,
-                        resolveTextEdit: Self.resolveHexEdit,
-                        onFocusChange: { focused in
-                            isNativeFocused = focused
-                            workbenchAccessibility?.syncTextInputActive(accessibilityKey, isActive: focused)
-                        },
-                        onBindTextField: { field in
-                            fieldRef.field = field
-                            workbenchAccessibility?.bindTextInput(
-                                accessibilityKey,
-                                host: field,
-                                isEnabled: true
-                            ) { focused in
-                                isNativeFocused = focused
-                            }
-                        },
-                        onEditingEnded: commitDraft,
-                        onSubmit: nil
-                    )
-                }
-            }
-            .padding(.horizontal, WorkbenchControlMetrics.redesignFieldPaddingX)
-            .frame(height: WorkbenchControlMetrics.redesignFieldHeight)
-            .workbenchFormFieldChrome(isFocused: isNativeFocused)
-            .workbenchAccessibilityFocusRing(
-                isFocused: isAccessibilityFocused,
-                cornerRadius: WorkbenchControlMetrics.redesignFieldRadius
-            )
-            .overlay(
-                WorkbenchSingleLineContainerOverlay(
-                    fieldReference: fieldRef,
-                    isEnabled: true
+        let nodeID = "settings.subtitle.hex.\(fieldID.rawValue)"
+        HStack(spacing: WorkbenchControlMetrics.redesignSpacing2) {
+            SettingsSubtitleColorSwatch(color: color.opaqueSwiftUIColor)
+                .frame(
+                    width: WorkbenchControlMetrics.redesignSettingsColorSwatchSize,
+                    height: WorkbenchControlMetrics.redesignSettingsColorSwatchSize
                 )
-            )
+
+            HStack(spacing: WorkbenchControlMetrics.redesignSettingsColorPrefixGap) {
+                Text("#")
+                    .font(.system(
+                        size: WorkbenchControlMetrics.redesignFontSizeControl,
+                        weight: .regular
+                    ))
+                    .foregroundStyle(WorkbenchRedesignColors.textMuted)
+                    .fixedSize()
+
+                WorkbenchSingleLineTextInput(
+                    placeholder: "",
+                    text: Binding(
+                        get: { draft },
+                        set: { newValue in
+                            draft = newValue
+                            applyDraft(newValue)
+                        }
+                    ),
+                    placeholderColor: WorkbenchRedesignColors.textPlaceholder,
+                    textColor: WorkbenchRedesignColors.textPrimary,
+                    fontSize: WorkbenchControlMetrics.redesignFontSizeControl,
+                    alignment: .left,
+                    usesMonospacedDigits: true,
+                    allowsMenuModalInteraction: true,
+                    accessibilityLabel: accessibilityLabel,
+                    normalizeDraft: Self.normalizeDraft,
+                    resolveTextEdit: Self.resolveHexEdit,
+                    onFocusChange: { focused in
+                        isNativeFocused = focused
+                        workbenchAccessibility?.syncTextInputActive(
+                            nodeID,
+                            in: accessibilityScope,
+                            isActive: focused
+                        )
+                    },
+                    onBindTextField: { field in
+                        fieldRef.field = field
+                        workbenchAccessibility?.bindTextInput(
+                            nodeID,
+                            in: accessibilityScope,
+                            host: field,
+                            isEnabled: true
+                        ) { focused in
+                            isNativeFocused = focused
+                        }
+                    },
+                    onEditingEnded: commitDraft,
+                    onSubmit: nil
+                )
+            }
         }
+        .padding(.horizontal, WorkbenchControlMetrics.redesignFieldPaddingX)
+        .frame(height: WorkbenchControlMetrics.redesignFieldHeight)
+        .workbenchFormFieldChrome(isFocused: isNativeFocused)
+        .workbenchControlAccessibility(
+            nodeID: nodeID,
+            isEnabled: true,
+            isTextInput: true,
+            cornerRadius: WorkbenchControlMetrics.redesignFieldRadius
+        )
+        .overlay(
+            WorkbenchSingleLineContainerOverlay(
+                fieldReference: fieldRef,
+                isEnabled: true
+            )
+        )
         .onAppear {
             let initial = Self.hexString(for: color)
             draft = initial
@@ -1322,7 +1314,8 @@ struct SettingsSubtitleColorField: View {
                 commitDraft()
             }
             workbenchAccessibility?.unregisterTextInput(
-                AccessibilityTextInputKey.settings(.subtitleColorField(fieldID)),
+                nodeID,
+                in: accessibilityScope,
                 ownerToken: fieldRef.field.map(ObjectIdentifier.init)
             )
         }
@@ -1358,7 +1351,8 @@ struct SettingsSubtitleColorField: View {
         }
         isNativeFocused = false
         workbenchAccessibility?.syncTextInputActive(
-            AccessibilityTextInputKey.settings(.subtitleColorField(fieldID)),
+            "settings.subtitle.hex.\(fieldID.rawValue)",
+            in: accessibilityScope,
             isActive: false
         )
         if let field = fieldRef.field, field.isCurrentlyFocused {
@@ -1559,102 +1553,64 @@ struct SettingsSubtitleColorPresetsPopover: View {
         let presets = SettingsSubtitleColorField.presetHexColors
         let rowCount = (presets.count + columns - 1) / columns
 
-        WorkbenchAccessibilityReader { accessibility in
-            VStack(spacing: WorkbenchControlMetrics.redesignSpacing2) {
-                VStack(spacing: WorkbenchControlMetrics.redesignSpacing1) {
-                    ForEach(0..<rowCount, id: \.self) { rowIndex in
-                        HStack(spacing: WorkbenchControlMetrics.redesignSpacing1) {
-                            ForEach(0..<columns, id: \.self) { columnIndex in
-                                let index = rowIndex * columns + columnIndex
-                                if index < presets.count {
-                                    let hex = presets[index]
-                                    let isSelected = SettingsSubtitleColorField.hexMatchesColor(hex, color: color)
-                                    let isAccessibilityFocused = accessibility?.isSettingsFocused(
-                                        .subtitleColorPreset(fieldID, index)
-                                    ) == true
-                                    Button {
-                                        selectPreset(hex)
-                                    } label: {
-                                        ZStack {
-                                            if isSelected && !isAccessibilityFocused {
-                                                RoundedRectangle(
-                                                    cornerRadius: WorkbenchControlMetrics.redesignSettingsColorPresetSlotRadius,
-                                                    style: .continuous
-                                                )
-                                                .strokeBorder(
-                                                    WorkbenchRedesignColors.settingsColorSwatchSelectedRing,
-                                                    lineWidth: WorkbenchControlMetrics.redesignSettingsColorSwatchSelectedRingWidth
-                                                )
-                                            }
-
-                                            SettingsSubtitleColorSwatch(color: Color(nsColor: .hex(hex)))
-                                                .frame(
-                                                    width: WorkbenchControlMetrics.redesignSettingsColorPresetSwatchSize,
-                                                    height: WorkbenchControlMetrics.redesignSettingsColorPresetSwatchSize
-                                                )
-                                                .workbenchAccessibilityFocusRing(
-                                                    isFocused: isAccessibilityFocused,
-                                                    cornerRadius: WorkbenchControlMetrics.redesignSettingsColorSwatchRadius
-                                                )
-                                        }
-                                        .frame(
-                                            width: WorkbenchControlMetrics.redesignSettingsColorPresetSlotSize,
-                                            height: WorkbenchControlMetrics.redesignSettingsColorPresetSlotSize
-                                        )
-                                        .contentShape(Rectangle())
-                                    }
-                                    .buttonStyle(StaticButtonStyle())
-                                    .focusable(false)
-                                }
+        VStack(spacing: WorkbenchControlMetrics.redesignSpacing2) {
+            VStack(spacing: WorkbenchControlMetrics.redesignSpacing1) {
+                ForEach(0..<rowCount, id: \.self) { rowIndex in
+                    HStack(spacing: WorkbenchControlMetrics.redesignSpacing1) {
+                        ForEach(0..<columns, id: \.self) { columnIndex in
+                            let index = rowIndex * columns + columnIndex
+                            if index < presets.count {
+                                let hex = presets[index]
+                                SettingsSubtitleColorPresetButton(
+                                    hex: hex,
+                                    nodeID: "settings.subtitle.preset.\(fieldID.rawValue).\(index)",
+                                    isSelected: SettingsSubtitleColorField.hexMatchesColor(hex, color: color),
+                                    onSelect: { selectPreset(hex) }
+                                )
                             }
                         }
                     }
                 }
+            }
 
-                SettingsSubtitleColorField(
-                    color: $color,
-                    accessibilityLabel: accessibilityLabel,
-                    fieldID: fieldID,
-                    onApplyPreset: onSelectPreset,
-                    onClosePopover: onClosePopover,
-                    onBindApplyPreset: { applier in
-                        applyPresetToInput = applier
-                    }
-                )
-                .padding(.horizontal, WorkbenchControlMetrics.redesignSpacing1)
-            }
-            .padding(.top, WorkbenchControlMetrics.redesignSpacing3)
-            .padding(.horizontal, WorkbenchControlMetrics.redesignSpacing3)
-            .padding(.bottom, WorkbenchControlMetrics.redesignSpacing4)
-            .frame(width: Self.panelSize.width, height: Self.panelSize.height)
-            .background(
-                RoundedRectangle(
-                    cornerRadius: WorkbenchControlMetrics.redesignMenuRadius,
-                    style: .continuous
-                )
-                .fill(WorkbenchRedesignColors.bgPopover)
-                .shadowToken(
-                    WorkbenchRedesignColors.shadowPopover,
-                    cornerRadius: WorkbenchControlMetrics.redesignMenuRadius
-                )
+            SettingsSubtitleColorField(
+                color: $color,
+                accessibilityLabel: accessibilityLabel,
+                fieldID: fieldID,
+                onApplyPreset: onSelectPreset,
+                onClosePopover: onClosePopover,
+                onBindApplyPreset: { applier in
+                    applyPresetToInput = applier
+                }
             )
-            .overlay(
-                RoundedRectangle(
-                    cornerRadius: WorkbenchControlMetrics.redesignMenuRadius,
-                    style: .continuous
-                )
-                .strokeBorder(
-                    WorkbenchRedesignColors.borderMuted,
-                    lineWidth: WorkbenchControlMetrics.redesignControlBorderWidth
-                )
+            .padding(.horizontal, WorkbenchControlMetrics.redesignSpacing1)
+        }
+        .padding(.top, WorkbenchControlMetrics.redesignSpacing3)
+        .padding(.horizontal, WorkbenchControlMetrics.redesignSpacing3)
+        .padding(.bottom, WorkbenchControlMetrics.redesignSpacing4)
+        .frame(width: Self.panelSize.width, height: Self.panelSize.height)
+        .background(
+            RoundedRectangle(
+                cornerRadius: WorkbenchControlMetrics.redesignMenuRadius,
+                style: .continuous
             )
-        }
-        .onAppear {
-            workbenchAccessibility?.onSelectSettingsSubtitleColorPreset = { targetFieldID, hex in
-                guard targetFieldID == fieldID else { return }
-                selectPreset(hex)
-            }
-        }
+            .fill(WorkbenchRedesignColors.bgPopover)
+            .shadowToken(
+                WorkbenchRedesignColors.shadowPopover,
+                cornerRadius: WorkbenchControlMetrics.redesignMenuRadius
+            )
+        )
+        .overlay(
+            RoundedRectangle(
+                cornerRadius: WorkbenchControlMetrics.redesignMenuRadius,
+                style: .continuous
+            )
+            .strokeBorder(
+                WorkbenchRedesignColors.borderMuted,
+                lineWidth: WorkbenchControlMetrics.redesignControlBorderWidth
+            )
+        )
+        .environment(\.workbenchAccessibilityScope, .settingsColorPopover(fieldID))
     }
 
     private func selectPreset(_ hex: String) {
@@ -1663,6 +1619,54 @@ struct SettingsSubtitleColorPresetsPopover: View {
         } else {
             onSelectPreset(hex)
         }
+    }
+}
+
+private struct SettingsSubtitleColorPresetButton: View {
+    let hex: String
+    let nodeID: String
+    let isSelected: Bool
+    let onSelect: () -> Void
+
+    @State private var isAccessibilityFocused = false
+
+    var body: some View {
+        Button(action: onSelect) {
+            ZStack {
+                if isSelected && !isAccessibilityFocused {
+                    RoundedRectangle(
+                        cornerRadius: WorkbenchControlMetrics.redesignSettingsColorPresetSlotRadius,
+                        style: .continuous
+                    )
+                    .strokeBorder(
+                        WorkbenchRedesignColors.settingsColorSwatchSelectedRing,
+                        lineWidth: WorkbenchControlMetrics.redesignSettingsColorSwatchSelectedRingWidth
+                    )
+                }
+
+                SettingsSubtitleColorSwatch(color: Color(nsColor: .hex(hex)))
+                    .frame(
+                        width: WorkbenchControlMetrics.redesignSettingsColorPresetSwatchSize,
+                        height: WorkbenchControlMetrics.redesignSettingsColorPresetSwatchSize
+                    )
+                    .workbenchAccessibilityNode(
+                        id: nodeID,
+                        cornerRadius: WorkbenchControlMetrics.redesignSettingsColorSwatchRadius,
+                        onAccessibilityFocusChange: { isAccessibilityFocused = $0 },
+                        onActivate: {
+                            onSelect()
+                            return true
+                        }
+                    )
+            }
+            .frame(
+                width: WorkbenchControlMetrics.redesignSettingsColorPresetSlotSize,
+                height: WorkbenchControlMetrics.redesignSettingsColorPresetSlotSize
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(StaticButtonStyle())
+        .focusable(false)
     }
 }
 

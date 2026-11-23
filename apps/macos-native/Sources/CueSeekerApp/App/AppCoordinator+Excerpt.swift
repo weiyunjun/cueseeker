@@ -95,11 +95,17 @@ extension AppCoordinator {
         }
         excerpt.validateExcerptListEditor(session)
         if session.nameValidationMessage != nil {
-            workbenchAccessibility.focusTextInput(.dialog(.excerptEditorName))
+            workbenchAccessibility.focusTextInput(
+                nodeID: "excerptEditor.name",
+                in: .dialog(.excerptListEditor)
+            )
             return
         }
         if session.descriptionValidationMessage != nil {
-            workbenchAccessibility.focusTextInput(.dialog(.excerptEditorDescription))
+            workbenchAccessibility.focusTextInput(
+                nodeID: "excerptEditor.description",
+                in: .dialog(.excerptListEditor)
+            )
             return
         }
         excerpt.saveExcerptListEditor(session) {

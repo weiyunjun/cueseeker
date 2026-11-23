@@ -11,45 +11,43 @@ struct LibraryEditCoverDialog: View {
 
     var body: some View {
         let _ = languageRevision
-        WorkbenchAccessibilityReader { accessibility in
-            VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignCoverDialogRegionGap) {
-                WorkbenchDialogHeader(title: LibraryCoverEditingCopy.dialogTitle)
+        VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignCoverDialogRegionGap) {
+            WorkbenchDialogHeader(title: LibraryCoverEditingCopy.dialogTitle)
 
-                coverEditor(accessibility: accessibility)
+            coverEditor
 
-                WorkbenchSelectableText(
-                    LibraryCoverEditingCopy.hint,
-                    fontSize: WorkbenchControlMetrics.redesignFontSizeBody,
-                    weight: .regular,
-                    color: WorkbenchRedesignColors.textMuted,
-                    lineLimit: nil,
-                    alignment: .leading
+            WorkbenchSelectableText(
+                LibraryCoverEditingCopy.hint,
+                fontSize: WorkbenchControlMetrics.redesignFontSizeBody,
+                weight: .regular,
+                color: WorkbenchRedesignColors.textMuted,
+                lineLimit: nil,
+                alignment: .leading
+            )
+            .fixedSize(horizontal: false, vertical: true)
+
+            HStack(spacing: WorkbenchControlMetrics.redesignSpacing4) {
+                Spacer(minLength: 0)
+
+                WorkbenchButton(
+                    title: LibraryCoverEditingCopy.cancelButtonTitle,
+                    accessibilityNodeID: "editCover.cancel",
+                    action: onCancel
                 )
-                .fixedSize(horizontal: false, vertical: true)
+                .disabled(session.isSaving)
+                .keyboardShortcut(.cancelAction)
 
-                HStack(spacing: WorkbenchControlMetrics.redesignSpacing4) {
-                    Spacer(minLength: 0)
-
-                    WorkbenchButton(
-                        title: LibraryCoverEditingCopy.cancelButtonTitle,
-                        isFocused: accessibility?.isDialogFocused(.editCoverCancel, dialogID: dialogID) == true,
-                        action: onCancel
-                    )
-                    .disabled(session.isSaving)
-                    .keyboardShortcut(.cancelAction)
-
-                    WorkbenchPrimaryButton(
-                        title: LibraryCoverEditingCopy.saveButtonTitle,
-                        isFocused: accessibility?.isDialogFocused(.editCoverSave, dialogID: dialogID) == true,
-                        action: onSave
-                    )
-                    .disabled(!session.canSave)
-                    .workbenchTooltip(
-                        scenarioID: "disabled.edit_cover.save",
-                        isActive: !session.canSave,
-                        label: L("tooltip.disabled.edit_cover.save")
-                    )
-                }
+                WorkbenchPrimaryButton(
+                    title: LibraryCoverEditingCopy.saveButtonTitle,
+                    accessibilityNodeID: "editCover.save",
+                    action: onSave
+                )
+                .disabled(!session.canSave)
+                .workbenchTooltip(
+                    scenarioID: "disabled.edit_cover.save",
+                    isActive: !session.canSave,
+                    label: L("tooltip.disabled.edit_cover.save")
+                )
             }
         }
         .padding(.top, WorkbenchControlMetrics.redesignDialogTopPadding)
@@ -57,7 +55,7 @@ struct LibraryEditCoverDialog: View {
         .padding(.bottom, WorkbenchControlMetrics.redesignDialogInset)
         .workbenchDialogWidth(WorkbenchControlMetrics.redesignDialogWidthSmall)
         .background(WorkbenchRedesignColors.bgDialog)
-        .workbenchDialogCloseButton(onClose: onCancel)
+        .workbenchDialogCloseButton(isEnabled: !session.isSaving, onClose: onCancel)
         .onReceive(NotificationCenter.default.publisher(for: .cueSeekerAppLanguageChanged)) { _ in
             languageRevision &+= 1
         }
@@ -66,7 +64,7 @@ struct LibraryEditCoverDialog: View {
     /// The cover across the content width; a chosen image is cropped in the
     /// same frame, as in the Excerpt List Editor.
     @ViewBuilder
-    private func coverEditor(accessibility: WorkbenchAccessibilityCoordinator?) -> some View {
+    private var coverEditor: some View {
         if let source = session.selectedSource {
             LibraryCoverFrame {
                 ZStack {
@@ -83,7 +81,7 @@ struct LibraryEditCoverDialog: View {
                 title: LibraryCoverEditingCopy.chooseImageActionTitle,
                 icon: LibraryCoverEditingCopy.editIcon,
                 isEnabled: !session.isSaving,
-                isFocused: accessibility?.isDialogFocused(.editCoverChooseImage, dialogID: dialogID) == true,
+                accessibilityNodeID: "editCover.chooseImage",
                 action: onChooseImage
             ) {
                 LibraryCachedCoverImage(

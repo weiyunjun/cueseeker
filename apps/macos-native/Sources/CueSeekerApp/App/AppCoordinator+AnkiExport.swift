@@ -151,9 +151,15 @@ extension AppCoordinator {
         }
         guard session.validate() else {
             if session.validationMessage != nil {
-                workbenchAccessibility.focusTextInput(.dialog(.ankiFileName))
+                workbenchAccessibility.focusTextInput(
+                    nodeID: AccessibilityNodeID.ankiFileName,
+                    in: .dialog(.ankiExport)
+                )
             } else if session.locationValidationMessage != nil {
-                workbenchAccessibility.focusTextInput(.dialog(.ankiLocation))
+                workbenchAccessibility.focusTextInput(
+                    nodeID: AccessibilityNodeID.ankiLocation,
+                    in: .dialog(.ankiExport)
+                )
             }
             return
         }

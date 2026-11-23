@@ -58,22 +58,21 @@ struct SettingsShortcutsCategory: View {
             VStack(alignment: .trailing, spacing: WorkbenchControlMetrics.redesignSpacing1) {
                 HStack(spacing: WorkbenchControlMetrics.redesignSpacing1) {
                     if !isDefault {
-                        WorkbenchAccessibilityReader { accessibility in
-                            WorkbenchIconButton(
-                                icon: .arrowCounterClockwise,
-                                isFocused: accessibility?.isSettingsFocused(.shortcutRestoreDefault(action)) == true,
-                                iconSize: WorkbenchControlMetrics.redesignDialogCloseIconSize,
-                                boxSize: WorkbenchControlMetrics.redesignDialogCloseButtonSize
-                            ) {
+                        WorkbenchIconButton(
+                            icon: .arrowCounterClockwise,
+                            iconSize: WorkbenchControlMetrics.redesignDialogCloseIconSize,
+                            boxSize: WorkbenchControlMetrics.redesignDialogCloseButtonSize,
+                            accessibilityNodeID: "settings.shortcuts.restore.\(action.rawValue)",
+                            action: {
                                 recorder.stop()
                                 shortcuts.reset(action)
                             }
-                            .workbenchTooltip(
-                                scenarioID: "settings.shortcuts.restore_default",
-                                surface: .settings,
-                                label: L("tooltip.settings.shortcuts.restore_default")
-                            )
-                        }
+                        )
+                        .workbenchTooltip(
+                            scenarioID: "settings.shortcuts.restore_default",
+                            surface: .settings,
+                            label: L("tooltip.settings.shortcuts.restore_default")
+                        )
                     }
 
                     PlaybackShortcutField(

@@ -11,26 +11,22 @@ struct SettingsAboutCategory: View {
 
     var body: some View {
         // Read localization language to force body evaluation when switching languages.
-        _ = localization.language
-        return WorkbenchAccessibilityReader { accessibility in
+        let _ = localization.language
+        VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing6) {
             projectInfoSection
 
             SettingsGroup {
                 SettingsRow(L("settings.about.update.title")) {
                     HStack(spacing: WorkbenchControlMetrics.redesignSpacing3) {
                         updateStatusIndicator
-                        updateActionButton(
-                            isFocused: accessibility?.isSettingsFocused(.aboutUpdateAction) == true
-                        )
+                        updateActionButton
                     }
                 }
 
                 SettingsRowDivider()
 
                 SettingsRow(L("settings.about.repository.title")) {
-                    repositoryLinkHotspot(
-                        isFocused: accessibility?.isSettingsFocused(.aboutRepositoryLink) == true
-                    )
+                    repositoryLinkHotspot
                 }
             }
         }
@@ -121,37 +117,50 @@ struct SettingsAboutCategory: View {
         }
     }
 
-    @ViewBuilder
-    private func updateActionButton(isFocused: Bool) -> some View {
+    private var updateActionButton: some View {
+        let title: String
+        let icon: AppIcon?
+        let showsSpinner: Bool
+        let isPrimary: Bool
+        let isDisabled: Bool
+        let action: () -> Void
+
         switch settingsStore.releaseUpdateState {
         case .idle, .upToDate, .failed:
-            WorkbenchButton(
-                title: L("settings.about.update.check"),
-                icon: .arrowClockwise,
-                isFocused: isFocused
-            ) {
-                settingsStore.checkForUpdates()
-            }
+            title = L("settings.about.update.check")
+            icon = .arrowClockwise
+            showsSpinner = false
+            isPrimary = false
+            isDisabled = false
+            action = { settingsStore.checkForUpdates() }
         case .checking:
-            WorkbenchButton(
-                title: L("settings.about.update.checking"),
-                showsSpinner: true,
-                isFocused: isFocused
-            ) {
-            }
-            .disabled(true)
+            title = L("settings.about.update.checking")
+            icon = nil
+            showsSpinner = true
+            isPrimary = false
+            isDisabled = true
+            action = {}
         case .available(let version, let releaseURL):
-            WorkbenchPrimaryButton(
-                title: L("settings.about.update.download", version),
-                icon: .linkSimple,
-                isFocused: isFocused
-            ) {
-                NSWorkspace.shared.open(releaseURL)
-            }
+            title = L("settings.about.update.download", version)
+            icon = .linkSimple
+            showsSpinner = false
+            isPrimary = true
+            isDisabled = false
+            action = { NSWorkspace.shared.open(releaseURL) }
         }
+
+        return WorkbenchButton(
+            title: title,
+            icon: icon,
+            showsSpinner: showsSpinner,
+            isPrimary: isPrimary,
+            accessibilityNodeID: AccessibilityNodeID.settingsAboutUpdateAction,
+            action: action
+        )
+        .disabled(isDisabled)
     }
 
-    private func repositoryLinkHotspot(isFocused: Bool) -> some View {
+    private var repositoryLinkHotspot: some View {
         HStack(spacing: 0) {
             WorkbenchSelectableText(
                 L("settings.about.repository.link"),
@@ -208,9 +217,13 @@ struct SettingsAboutCategory: View {
         }
         .accessibilityLabel(L("settings.about.repository.link"))
         .accessibilityAddTraits(.isLink)
-        .workbenchAccessibilityFocusRing(
-            isFocused: isFocused,
-            cornerRadius: WorkbenchControlMetrics.redesignFieldRadius
+        .workbenchAccessibilityNode(
+            id: "settings.about.repositoryLink",
+            cornerRadius: WorkbenchControlMetrics.redesignFieldRadius,
+            onActivate: {
+                settingsStore.openGitHubRepository()
+                return true
+            }
         )
     }
 }

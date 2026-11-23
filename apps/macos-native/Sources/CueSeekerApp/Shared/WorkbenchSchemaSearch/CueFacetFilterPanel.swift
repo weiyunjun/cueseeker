@@ -319,7 +319,6 @@ struct CueFacetFilterDialog: View {
     let onClose: () -> Void
 
     @Environment(\.workbenchDialogAvailableSize) private var availableSize
-    @Environment(\.workbenchDialogID) private var dialogID
     @State private var languageRevision = 0
 
     var body: some View {
@@ -332,35 +331,27 @@ struct CueFacetFilterDialog: View {
             update: { change in change(&session.filter) }
         )
         let selectedFilterCount = sections.reduce(0) { $0 + $1.selectedCount }
-        WorkbenchAccessibilityReader { accessibility in
-            let focusedDialogTarget = accessibility?.activeDialogID == dialogID
-                ? accessibility?.focusedDialogTarget
-                : nil
 
-            VStack(spacing: WorkbenchControlMetrics.redesignSpacing4) {
-                WorkbenchDialogHeader(title: L("table.filter"))
-                    .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
+        VStack(spacing: WorkbenchControlMetrics.redesignSpacing4) {
+            WorkbenchDialogHeader(title: L("table.filter"))
+                .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
 
-                // The scroll view reaches the dialog's sides, so its scrollbar runs
-                // in the inset rather than over the options. It takes the height
-                // the header and footer leave, so the footer keeps the bottom and
-                // short content leaves room below itself.
-                WorkbenchScrollView {
-                    VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing4) {
-                        ForEach(sections) { section in
-                            sectionView(section, focusedDialogTarget: focusedDialogTarget)
-                        }
+            // The scroll view reaches the dialog's sides, so its scrollbar runs
+            // in the inset rather than over the options. It takes the height
+            // the header and footer leave, so the footer keeps the bottom and
+            // short content leaves room below itself.
+            WorkbenchScrollView {
+                VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing4) {
+                    ForEach(sections) { section in
+                        sectionView(section)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
                 }
-
-                footer(
-                    accessibility: accessibility,
-                    selectedFilterCount: selectedFilterCount
-                )
-                    .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
             }
+
+            footer(selectedFilterCount: selectedFilterCount)
+                .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
         }
         .padding(.top, WorkbenchControlMetrics.redesignDialogTopPadding)
         .padding(.bottom, WorkbenchControlMetrics.redesignDialogInset)
@@ -375,10 +366,7 @@ struct CueFacetFilterDialog: View {
         }
     }
 
-    private func sectionView(
-        _ section: CueFacetSection,
-        focusedDialogTarget: WorkbenchDialogAccessibilityTarget?
-    ) -> some View {
+    private func sectionView(_ section: CueFacetSection) -> some View {
         VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing2) {
             HStack(spacing: WorkbenchControlMetrics.redesignSpacing2) {
                 AppIconImage(section.icon, size: WorkbenchControlMetrics.redesignControlIconSize)
@@ -409,7 +397,7 @@ struct CueFacetFilterDialog: View {
                 ForEach(section.options) { option in
                     CueFacetFilterChip(
                         option: option,
-                        isFocused: focusedDialogTarget == .filterChip(section.id, option.id)
+                        nodeID: "filter.chip.\(String(describing: section.id)).\(option.id)"
                     )
                 }
             }
@@ -431,10 +419,7 @@ struct CueFacetFilterDialog: View {
         !(source == .search && isQueryEmpty) ? counts.totalCount != nil : true
     }
 
-    private func footer(
-        accessibility: WorkbenchAccessibilityCoordinator?,
-        selectedFilterCount: Int
-    ) -> some View {
+    private func footer(selectedFilterCount: Int) -> some View {
         let isResetDisabled = !Self.isResetEnabled(
             filter: session.filter,
             availableFolders: availableFolders
@@ -450,7 +435,7 @@ struct CueFacetFilterDialog: View {
             // Show like any other change.
             WorkbenchButton(
                 title: L("common.reset"),
-                isFocused: accessibility?.isDialogFocused(.filterReset, dialogID: dialogID) == true,
+                accessibilityNodeID: "filter.reset",
                 action: { session.filter = CueFacetFilter() }
             )
             // A Folder selection that leaves out every listed folder is no
@@ -466,7 +451,7 @@ struct CueFacetFilterDialog: View {
 
             WorkbenchButton(
                 title: L("common.cancel"),
-                isFocused: accessibility?.isDialogFocused(.filterCancel, dialogID: dialogID) == true,
+                accessibilityNodeID: "filter.cancel",
                 action: onClose
             )
             .keyboardShortcut(.cancelAction)
@@ -481,7 +466,7 @@ struct CueFacetFilterDialog: View {
                     isQueryEmpty: isQueryEmpty
                 ),
                 showsSpinner: showsCalculatingPrimaryAction,
-                isFocused: accessibility?.isDialogFocused(.filterShow, dialogID: dialogID) == true,
+                accessibilityNodeID: "filter.show",
                 action: {
                     session.show()
                     onClose()
@@ -496,7 +481,7 @@ struct CueFacetFilterDialog: View {
 /// that is not known yet.
 private struct CueFacetFilterChip: View {
     let option: CueFacetOption
-    var isFocused: Bool = false
+    let nodeID: String
 
     @State private var isHovered = false
     @State private var isPressed = false
@@ -544,16 +529,15 @@ private struct CueFacetFilterChip: View {
         .padding(.horizontal, WorkbenchControlMetrics.redesignControlPaddingX)
         .frame(maxWidth: WorkbenchControlMetrics.redesignFilterChipMaxWidth)
         .frame(height: WorkbenchControlMetrics.redesignFilterChipHeight)
-        .background {
-            ZStack {
-                shape.fill(backgroundColor)
-                WorkbenchAccessibilityScrollRevealProbe(isActive: isFocused)
-            }
-        }
+        .background(shape.fill(backgroundColor))
         .overlay(shape.strokeBorder(borderColor, lineWidth: 1))
-        .workbenchAccessibilityFocusRing(
-            isFocused: isFocused,
-            cornerRadius: WorkbenchControlMetrics.redesignCornerRadius
+        .workbenchAccessibilityNode(
+            id: nodeID,
+            cornerRadius: WorkbenchControlMetrics.redesignCornerRadius,
+            onActivate: {
+                option.toggle()
+                return true
+            }
         )
         .contentShape(shape)
     }
