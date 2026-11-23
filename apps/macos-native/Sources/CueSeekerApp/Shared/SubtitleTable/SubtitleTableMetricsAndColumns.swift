@@ -6,11 +6,7 @@ import SwiftUI
 
 enum SubtitleTableMetrics {
     static let indexColumnWidth: CGFloat = 50
-    static let dateAddedColumnWidth: CGFloat = 160
-    static let timeColumnWidth: CGFloat = 190
-    static let nameColumnWidth: CGFloat = 240
     static let cuesColumnMinimumWidth: CGFloat = 240
-    static let languageColumnWidth: CGFloat = 160
     static let dateAddedColumnMinimumWidth: CGFloat = 120
     static let timeColumnMinimumWidth: CGFloat = 140
     static let displayTitleColumnMinimumWidth: CGFloat = 180
@@ -22,15 +18,7 @@ enum SubtitleTableMetrics {
     static let languageColumnWeight: CGFloat = 2
     static let cellLeading: CGFloat = 12
     static let trailingInset: CGFloat = 14
-    static let indexTrailingInset: CGFloat = 6
-    static let rowVerticalInset: CGFloat = SubtitleTableCueGeometry.rowPaddingY
     static let headerHeight: CGFloat = 44
-    static let headerHorizontalInset: CGFloat = 12
-    static let indexHeaderHorizontalInset: CGFloat = 16
-    static let cornerRadius: CGFloat = 10
-    static let estimatedRowHeight: CGFloat = 56
-    static let tagHeight: CGFloat = 22
-    static let tagHorizontalInset: CGFloat = 8
     static let tagRedesignHorizontalInset: CGFloat = 10
     static let tagRedesignVerticalInset: CGFloat = 4
     static let tagCornerRadius: CGFloat = 6
@@ -43,10 +31,6 @@ enum SubtitleTableMetrics {
     static let tableCellHoverPaddingX = WorkbenchControlMetrics.redesignTableCellHoverPaddingX
     static let tableCellHoverPaddingY = WorkbenchControlMetrics.redesignTableCellHoverPaddingY
     static let tableCellHoverRadius = WorkbenchControlMetrics.redesignTableCellHoverRadius
-    static let scrollbarSize = TableScrollbarPrimitiveMetrics.size
-    static let scrollbarInset = TableScrollbarPrimitiveMetrics.inset
-    static let scrollbarMinThumbLength = TableScrollbarPrimitiveMetrics.minimumThumbLength
-    static let scrollbarHitSlop = TableScrollbarPrimitiveMetrics.hitSlop
     static let interactiveTextUnderlineThickness = WorkbenchControlMetrics.redesignInteractiveTextUnderlineThickness
     static let interactiveTextUnderlineOffset = WorkbenchControlMetrics.redesignInteractiveTextUnderlineOffset
     static let rowActionButtonSize = WorkbenchControlMetrics.redesignIconButtonSize

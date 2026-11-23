@@ -99,7 +99,6 @@ extension SubtitleTableView.Coordinator {
         updateHoveredRow(row)
         if usesActionButtonAnchor {
             updateHoveredColumnID(nil)
-            updateHoveredCueTextRow(nil)
             updateHoveredRowActionRow(row)
         } else if let clickPointInDocument {
             let isActionButtonHit = isPointInRowActionButton(row: row, point: clickPointInDocument)
@@ -107,12 +106,6 @@ extension SubtitleTableView.Coordinator {
                 ? nil
                 : hoveredDataColumnID(row: row, point: clickPointInDocument)
             updateHoveredColumnID(hoveredColumn)
-            let cueTextRow = hoveredColumn == "cues"
-                && rowProvider(row)?.cueState.isUnavailable != true
-                && isPointInCueText(row: row, point: clickPointInDocument)
-                ? row
-                : nil
-            updateHoveredCueTextRow(cueTextRow)
             updateHoveredRowActionRow(nil)
         } else {
             updateHoveredColumnID(columnID)
@@ -175,7 +168,6 @@ extension SubtitleTableView.Coordinator {
         activeMenuAnchor = nil
         pendingMenuReposition = false
         updateHoveredColumnID(nil)
-        updateHoveredCueTextRow(nil)
         updateHoveredRowActionRow(nil)
         updatePressedRowActionRow(nil)
         reevaluateHoverFromCurrentPointer()
@@ -250,11 +242,6 @@ extension SubtitleTableView.Coordinator {
         actions.onCreateExcerptList(target, action)
     }
 
-    func performRowAction(_ action: SubtitleTableRowAction, row: Int) {
-        guard let target = rowProvider(row) else { return }
-        performRowAction(action, target: target)
-    }
-
     func performRowAction(
         _ action: SubtitleTableRowAction,
         target: SubtitleTableRow
@@ -293,11 +280,6 @@ extension SubtitleTableView.Coordinator {
         return actions
     }
 
-    func copyRow(_ row: Int) {
-        guard let model = rowProvider(row) else { return }
-        copyRow(target: model)
-    }
-
     func copyRow(target: SubtitleTableRow) {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
@@ -319,21 +301,11 @@ extension SubtitleTableView.Coordinator {
         actions.onToast?(TableToastRequest.copyDeepLink)
     }
 
-    func copyCueGroup(_ row: Int) {
-        guard let model = rowProvider(row) else { return }
-        copyCueGroup(target: model)
-    }
-
     func copyCueGroup(target: SubtitleTableRow) {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.setString(target.cueGroupCopyText, forType: .string)
         actions.onToast?(TableToastRequest.copyCueGroupText)
-    }
-
-    func copyCellText(row: Int, columnID: String) {
-        guard let model = rowProvider(row) else { return }
-        copyCellText(target: model, columnID: columnID)
     }
 
     func copyCellText(target: SubtitleTableRow, columnID: String) {
@@ -347,11 +319,6 @@ extension SubtitleTableView.Coordinator {
 
     func canOpenSubtitleFile(target: SubtitleTableRow) -> Bool {
         !target.subtitlePath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-
-    func openSubtitleFile(row: Int) {
-        guard let model = rowProvider(row) else { return }
-        openSubtitleFile(target: model)
     }
 
     func openSubtitleFile(target: SubtitleTableRow) {

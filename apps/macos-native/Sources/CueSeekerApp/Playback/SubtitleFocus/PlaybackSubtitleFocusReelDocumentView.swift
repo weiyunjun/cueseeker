@@ -1,127 +1,9 @@
 import AppKit
 import CueSeekerCore
 import QuartzCore
-import SwiftUI
-
-struct PlaybackCueTimelineRowLayout: Equatable {
-    let markerRect: CGRect
-    let cueRect: CGRect
-}
-
-@MainActor
-enum PlaybackCueTimelineLayout {
-    static func leadingAccessoryWidth(usesCheckbox: Bool) -> CGFloat {
-        guard usesCheckbox else {
-            return 0
-        }
-        return PlaybackCollageSelectionMetrics.checkboxSize
-            + PlaybackCueTimelineMetrics.markerHorizontalGap
-    }
-
-    static func rowLayout(
-        in rowRect: CGRect,
-        usesCheckbox: Bool,
-        markerCenterY: CGFloat? = nil
-    ) -> PlaybackCueTimelineRowLayout {
-        guard usesCheckbox else {
-            return PlaybackCueTimelineRowLayout(
-                markerRect: .zero,
-                cueRect: rowRect
-            )
-        }
-        let markerSize = PlaybackCollageSelectionMetrics.checkboxSize
-        let resolvedMarkerCenterY = markerCenterY
-            ?? rowRect.minY
-            + PlaybackSubtitleFocusMetrics.cueVerticalPadding
-            + PlaybackSubtitleFocusMetrics.cueLineHeight / 2
-        let markerY = resolvedMarkerCenterY - markerSize / 2
-        let cueX = rowRect.minX
-            + markerSize
-            + PlaybackCueTimelineMetrics.markerHorizontalGap
-        return PlaybackCueTimelineRowLayout(
-            markerRect: CGRect(
-                x: rowRect.minX,
-                y: markerY,
-                width: markerSize,
-                height: markerSize
-            ),
-            cueRect: CGRect(
-                x: cueX,
-                y: rowRect.minY,
-                width: max(0, rowRect.maxX - cueX),
-                height: rowRect.height
-            )
-        )
-    }
-
-    static func connectorRect(
-        from current: PlaybackCueTimelineRowLayout,
-        to next: PlaybackCueTimelineRowLayout
-    ) -> CGRect? {
-        guard !current.markerRect.isEmpty, !next.markerRect.isEmpty else {
-            return nil
-        }
-        let startY = current.markerRect.maxY
-            + PlaybackCueTimelineMetrics.connectorMarkerGap
-        let endY = next.markerRect.minY
-            - PlaybackCueTimelineMetrics.connectorMarkerGap
-        guard endY > startY else {
-            return nil
-        }
-        return CGRect(
-            x: current.markerRect.midX
-                - PlaybackCueTimelineMetrics.connectorWidth / 2,
-            y: startY,
-            width: PlaybackCueTimelineMetrics.connectorWidth,
-            height: endY - startY
-        )
-    }
-
-    static func drawConnector(in rect: CGRect) {
-        PlaybackTheme.cueTimelineMutedNative.setFill()
-        NSBezierPath(rect: rect).fill()
-    }
-}
-
-@MainActor
-enum PlaybackCollageCheckboxDrawing {
-    static func draw(
-        isSelected: Bool,
-        isEnabled: Bool,
-        in rect: CGRect
-    ) {
-        WorkbenchCheckboxStyle.drawAppKitGlyph(
-            for: isSelected ? .checked : .unchecked,
-            isEnabled: isEnabled,
-            size: PlaybackCollageSelectionMetrics.checkboxSize,
-            in: rect
-        )
-    }
-
-    static func image(
-        isSelected: Bool,
-        isEnabled: Bool
-    ) -> NSImage? {
-        WorkbenchCheckboxStyle.appKitImage(
-            for: isSelected ? .checked : .unchecked,
-            isEnabled: isEnabled,
-            size: PlaybackCollageSelectionMetrics.checkboxSize
-        )
-    }
-
-    static func color(
-        isSelected: Bool,
-        isEnabled: Bool
-    ) -> NSColor {
-        WorkbenchCheckboxStyle.controlColor(
-            for: isSelected ? .checked : .unchecked,
-            isEnabled: isEnabled
-        )
-    }
-}
 
 final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding {
-    private struct TextSelection {
+    struct TextSelection {
         let ordinal: Int
         let itemID: AnyHashable
         let lineUTF16Range: NSRange
@@ -139,7 +21,7 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
         }
     }
 
-    private struct CueFocusAnimation {
+    struct CueFocusAnimation {
         var currentProgress: CGFloat
         var startProgress: CGFloat
         var targetProgress: CGFloat
@@ -147,33 +29,8 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
         var duration: TimeInterval
     }
 
-    private static let dragSelectionThreshold: CGFloat = 3.0
-    private static weak var activeTextDragView: PlaybackSubtitleFocusReelDocumentView?
-
-    @MainActor
-    static var isActivelyDraggingSelection: Bool {
-        guard let view = activeTextDragView else { return false }
-        return view.window != nil && view.isSelectingText
-    }
-
-    @MainActor
-    static func clearActiveTextDrag(in window: NSWindow? = nil) {
-        guard let view = activeTextDragView else { return }
-        if let window, view.window != nil, view.window !== window { return }
-        view.isSelectingText = false
-        view.armedNonTextSelectionStartPoint = nil
-        activeTextDragView = nil
-    }
-
-    private func syncActiveTextDrag(_ isActive: Bool) {
-        if isActive {
-            guard Self.activeTextDragView !== self else { return }
-            Self.activeTextDragView = self
-            PointerHoverSession.markTextSelectionActivated(in: window)
-        } else if Self.activeTextDragView === self {
-            Self.activeTextDragView = nil
-        }
-    }
+    static let dragSelectionThreshold: CGFloat = 3.0
+    static weak var activeTextDragView: PlaybackSubtitleFocusReelDocumentView?
 
     var onToggleCollageCueSelection: (Int) -> Void = { _ in }
     /// The text, the cue it came from, and where the menu hangs off inside that
@@ -182,21 +39,23 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
     /// stays true.
     var onPresentSelectedTextActions: (String, Int, CGPoint) -> Void = { _, _, _ in }
     var onDismissSelectedTextActions: () -> Void = {}
-    private var layout = PlaybackSubtitleFocusVirtualReelLayout(
+
+    var layout = PlaybackSubtitleFocusVirtualReelLayout(
         viewportSize: .zero,
         totalCount: 0,
         loadedOrdinalRange: 0..<0,
         fractionalOrdinal: 0
     )
-    private var contentAdapter: (any PlaybackVirtualReelContentAdapter)?
-    private var contentSnapshot: PlaybackVirtualReelSnapshot?
-    private var lastPresentationStyleToken = AnyHashable(0)
-    private var selectedOrdinal: Int?
-    private var cueFocusAnimations: [Int: CueFocusAnimation] = [:]
-    private var focusAnimationTimer: Timer?
-    private var focusDisplayLink: AnyObject?
-    private var focusFadeInDebounceDeadline: TimeInterval?
-    private var focusClockTime: TimeInterval = ProcessInfo.processInfo.systemUptime
+    var contentAdapter: (any PlaybackVirtualReelContentAdapter)?
+    var contentSnapshot: PlaybackVirtualReelSnapshot?
+    var lastPresentationStyleToken = AnyHashable(0)
+    var selectedOrdinal: Int?
+    var cueFocusAnimations: [Int: CueFocusAnimation] = [:]
+    lazy var focusFrameDriver = PlaybackReelFrameDriver { [weak self] in
+        self?.handleFocusAnimationTimer()
+    }
+    var focusFadeInDebounceDeadline: TimeInterval?
+    var focusClockTime: TimeInterval = ProcessInfo.processInfo.systemUptime
     var isDrivenByExternalScrollAnimator = false {
         didSet {
             guard isDrivenByExternalScrollAnimator != oldValue else {
@@ -209,14 +68,14 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
             }
         }
     }
-    private var collageSelectedCueIDs: Set<Int64>?
-    private var collageCanSelectAnotherCue = true
-    private var textSelection: TextSelection?
+    var collageSelectedCueIDs: Set<Int64>?
+    var collageCanSelectAnotherCue = true
+    var textSelection: TextSelection?
     private(set) var placements: [PlaybackSubtitleFocusCuePlacement] = []
     /// Set while a drag started in this view is choosing text.
-    private var isSelectingText = false
-    private var armedNonTextSelectionStartPoint: CGPoint?
-    private var pendingCollageCueOrdinal: Int?
+    var isSelectingText = false
+    var armedNonTextSelectionStartPoint: CGPoint?
+    var pendingCollageCueOrdinal: Int?
 
     override var isFlipped: Bool {
         true
@@ -235,13 +94,39 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
         needsDisplay = true
     }
 
-    func cueSelectionProgress(at ordinal: Int) -> CGFloat {
-        cueFocusAnimations[ordinal]?.currentProgress ?? 0
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil {
+            syncActiveTextDrag(false)
+        }
     }
 
-    private var hasRunningCueFocusAnimation: Bool {
-        cueFocusAnimations.values.contains { $0.duration > 0 }
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        drawContent(in: dirtyRect)
     }
+
+    override func mouseDown(with event: NSEvent) {
+        handleDocumentMouseDown(with: event)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        handleDocumentMouseDragged(with: event)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        handleDocumentMouseUp(with: event)
+    }
+
+    override func resetCursorRects() {
+        addCursorRect(visibleRect, cursor: AppPointerShape.rectCursor(for: window))
+    }
+
+    override func cursorUpdate(with event: NSEvent) {
+        AppPointerShape.restate(in: window)
+    }
+
+    // MARK: - Content Lifecycle & Invalidation
 
     func updateContent(
         _ contentAdapter: any PlaybackVirtualReelContentAdapter
@@ -303,219 +188,6 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
         }
     }
 
-    func setImmediateSelection(_ ordinal: Int?) {
-        stopFocusAnimationTimer()
-        focusFadeInDebounceDeadline = nil
-        var affectedOrdinals = Set(cueFocusAnimations.keys)
-        if let selectedOrdinal {
-            affectedOrdinals.insert(selectedOrdinal)
-        }
-        if let ordinal {
-            affectedOrdinals.insert(ordinal)
-        }
-        cueFocusAnimations.removeAll(keepingCapacity: true)
-        selectedOrdinal = ordinal
-        if let ordinal {
-            cueFocusAnimations[ordinal] = CueFocusAnimation(
-                currentProgress: 1,
-                startProgress: 1,
-                targetProgress: 1,
-                startTime: 0,
-                duration: 0
-            )
-        }
-        if placements.isEmpty {
-            resolveLocalPlacementsIfNeeded()
-            needsDisplay = true
-        } else {
-            for affectedOrdinal in affectedOrdinals {
-                invalidateRow(affectedOrdinal)
-            }
-        }
-    }
-
-    func updateSelection(_ ordinal: Int?) {
-        guard selectedOrdinal != ordinal else {
-            if focusFadeInDebounceDeadline == nil,
-               !hasRunningCueFocusAnimation,
-               let ordinal,
-               cueSelectionProgress(at: ordinal) < 1 {
-                cueFocusAnimations[ordinal] = CueFocusAnimation(
-                    currentProgress: 1,
-                    startProgress: 1,
-                    targetProgress: 1,
-                    startTime: 0,
-                    duration: 0
-                )
-                if placements.isEmpty {
-                    needsDisplay = true
-                } else {
-                    invalidateRow(ordinal)
-                }
-            }
-            return
-        }
-        setImmediateSelection(ordinal)
-    }
-
-    func beginNavigationSelection(
-        _ targetOrdinal: Int?,
-        reducesMotion: Bool
-    ) {
-        if reducesMotion {
-            setImmediateSelection(targetOrdinal)
-            return
-        }
-        let now = max(focusClockTime, ProcessInfo.processInfo.systemUptime)
-        focusClockTime = now
-        selectedOrdinal = targetOrdinal
-        if placements.isEmpty {
-            resolveLocalPlacementsIfNeeded()
-        }
-
-        for ordinal in Array(cueFocusAnimations.keys) {
-            guard var anim = cueFocusAnimations[ordinal] else {
-                continue
-            }
-            if anim.currentProgress <= 0.000_5 {
-                cueFocusAnimations.removeValue(forKey: ordinal)
-                invalidateRow(ordinal)
-            } else if anim.targetProgress > 0 {
-                anim.startProgress = anim.currentProgress
-                anim.targetProgress = 0
-                anim.startTime = window?.isVisible == true
-                    ? now - (1.0 / 120.0)
-                    : now
-                anim.duration = PlaybackSubtitleFocusMetrics.focusFadeOutDuration
-                cueFocusAnimations[ordinal] = anim
-                invalidateRow(ordinal)
-            }
-        }
-
-        if let targetOrdinal {
-            focusFadeInDebounceDeadline =
-                now + PlaybackSubtitleFocusMetrics.focusFadeInDelay
-            invalidateRow(targetOrdinal)
-        } else {
-            focusFadeInDebounceDeadline = nil
-        }
-        startFocusAnimationTimerIfNeeded()
-    }
-
-    func stepFocusTransitions(at rawNow: TimeInterval) {
-        let now = max(focusClockTime, rawNow)
-        focusClockTime = now
-        if let deadline = focusFadeInDebounceDeadline,
-           now + 0.000_001 >= deadline {
-            focusFadeInDebounceDeadline = nil
-            if let selectedOrdinal {
-                let current = cueFocusAnimations[selectedOrdinal]?.currentProgress ?? 0
-                cueFocusAnimations[selectedOrdinal] = CueFocusAnimation(
-                    currentProgress: current,
-                    startProgress: current,
-                    targetProgress: 1,
-                    startTime: min(now, deadline),
-                    duration: PlaybackSubtitleFocusMetrics.focusFadeInDuration
-                )
-            }
-        }
-
-        for ordinal in Array(cueFocusAnimations.keys) {
-            guard var anim = cueFocusAnimations[ordinal],
-                  anim.duration > 0
-            else {
-                continue
-            }
-            let elapsed = max(0, now - anim.startTime)
-            let rawProgress = elapsed / anim.duration
-            let linearProgress = rawProgress >= 0.999_999
-                ? 1
-                : CGFloat(min(1, rawProgress))
-            let easedProgress = PlaybackSubtitleFocusReelPositionAnimator
-                .focusFadeEasedProgress(linearProgress)
-            anim.currentProgress = anim.startProgress
-                + (anim.targetProgress - anim.startProgress) * easedProgress
-            if linearProgress >= 1 {
-                anim.currentProgress = anim.targetProgress
-                anim.duration = 0
-            }
-            if anim.currentProgress <= 0.000_5,
-               anim.targetProgress == 0,
-               anim.duration == 0 {
-                cueFocusAnimations.removeValue(forKey: ordinal)
-            } else {
-                cueFocusAnimations[ordinal] = anim
-            }
-            invalidateRow(ordinal)
-        }
-
-        if placements.isEmpty {
-            needsDisplay = true
-        }
-        if focusFadeInDebounceDeadline == nil, !hasRunningCueFocusAnimation {
-            stopFocusAnimationTimer()
-        }
-    }
-
-    private func startFocusAnimationTimerIfNeeded() {
-        guard focusAnimationTimer == nil,
-              focusDisplayLink == nil,
-              !isDrivenByExternalScrollAnimator
-        else {
-            return
-        }
-        if #available(macOS 14.0, *), window?.isVisible == true {
-            let link = self.displayLink(
-                target: self,
-                selector: #selector(handleFocusDisplayLink(_:))
-            )
-            link.preferredFrameRateRange = CAFrameRateRange(
-                minimum: 60,
-                maximum: 120,
-                preferred: 120
-            )
-            link.add(to: .main, forMode: .common)
-            link.isPaused = false
-            focusDisplayLink = link
-            return
-        }
-        let timer = Timer(
-            timeInterval: 1 / 120,
-            target: self,
-            selector: #selector(handleFocusAnimationTimer),
-            userInfo: nil,
-            repeats: true
-        )
-        timer.tolerance = 0
-        RunLoop.main.add(timer, forMode: .common)
-        focusAnimationTimer = timer
-    }
-
-    private func stopFocusAnimationTimer() {
-        if #available(macOS 14.0, *),
-           let link = focusDisplayLink as? CADisplayLink {
-            link.invalidate()
-        }
-        focusDisplayLink = nil
-        focusAnimationTimer?.invalidate()
-        focusAnimationTimer = nil
-    }
-
-    @objc
-    private func handleFocusDisplayLink(_ sender: AnyObject) {
-        handleFocusAnimationTimer()
-    }
-
-    @objc
-    private func handleFocusAnimationTimer() {
-        guard !isDrivenByExternalScrollAnimator else {
-            return
-        }
-        stepFocusTransitions(
-            at: max(focusClockTime, ProcessInfo.processInfo.systemUptime)
-        )
-    }
-
     func updateCollageSelection(
         selectedCueIDs: Set<Int64>?,
         canSelectAnotherCue: Bool
@@ -568,13 +240,6 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
         }
     }
 
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        if window == nil {
-            syncActiveTextDrag(false)
-        }
-    }
-
     func invalidate() {
         syncActiveTextDrag(false)
         isSelectingText = false
@@ -594,517 +259,9 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
         placements.removeAll(keepingCapacity: false)
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        super.draw(dirtyRect)
+    // MARK: - Placement Calculation & Ordinal/Pixel Math
 
-        let visibleDirtyRect = dirtyRect.intersection(visibleRect)
-        guard !visibleDirtyRect.isNull, !visibleDirtyRect.isEmpty else {
-            return
-        }
-        for connectorRect in cueTimelineConnectorRects
-        where connectorRect.intersects(visibleDirtyRect) {
-            PlaybackCueTimelineLayout.drawConnector(in: connectorRect)
-        }
-        for placement in placements where placement.rect.intersects(visibleDirtyRect) {
-            let isChecked = isCollageCueChecked(at: placement.ordinal)
-            let canToggle = !isEditingCollage
-                || isChecked
-                || collageCanSelectAnotherCue
-            let selectionProgress = cueSelectionProgress(at: placement.ordinal)
-            let selectedTextRange = textSelection?.ordinal == placement.ordinal
-                ? textSelection?.range
-                : nil
-            drawRowDirectly(
-                placement: placement,
-                isSelected: placement.ordinal == selectedOrdinal,
-                selectionProgress: selectionProgress,
-                isEnabled: canToggle,
-                isChecked: isChecked,
-                selectedTextRange: selectedTextRange
-            )
-        }
-    }
-
-    private func drawRowDirectly(
-        placement: PlaybackSubtitleFocusCuePlacement,
-        isSelected: Bool,
-        selectionProgress: CGFloat,
-        isEnabled: Bool,
-        isChecked: Bool,
-        selectedTextRange: NSRange?
-    ) {
-        contentAdapter?.drawItem(
-            at: placement.ordinal,
-            isSelected: isSelected,
-            selectionProgress: selectionProgress,
-            isEnabled: isEnabled,
-            selectedTextRange: selectedTextRange,
-            in: cueContentRect(for: placement.rect)
-        )
-        if isEditingCollage {
-            let timelineLayout = cueTimelineRowLayout(for: placement)
-            PlaybackCollageCheckboxDrawing.draw(
-                isSelected: isChecked,
-                isEnabled: isEnabled,
-                in: timelineLayout.markerRect
-            )
-        }
-    }
-
-    func fractionalOrdinal(
-        afterMovingBy pixelTravel: CGFloat,
-        from currentFractionalOrdinal: CGFloat
-    ) -> CGFloat {
-        guard !layout.loadedOrdinalRange.isEmpty,
-              pixelTravel.isFinite, pixelTravel != 0 else {
-            return layout.fractionalOrdinal
-        }
-
-        let range: Range<Int>
-        if let firstPlacement = placements.first,
-           let lastPlacement = placements.last {
-            let lower = max(
-                layout.loadedOrdinalRange.lowerBound,
-                firstPlacement.ordinal
-            )
-            let upper = min(
-                layout.loadedOrdinalRange.upperBound,
-                lastPlacement.ordinal + 1
-            )
-            range = lower..<max(lower, upper)
-        } else {
-            range = layout.loadedOrdinalRange
-        }
-        var position = PlaybackSubtitleFocusVirtualReelLayout
-            .clampedFractionalOrdinal(currentFractionalOrdinal, to: range)
-        var remaining = abs(pixelTravel)
-        let movesForward = pixelTravel > 0
-        var safetyCount = 0
-
-        while remaining > 0.000_1, safetyCount < range.count + 1 {
-            safetyCount += 1
-            if movesForward {
-                guard position < CGFloat(range.upperBound - 1) else {
-                    break
-                }
-                let lower = Int(floor(position))
-                let upper = lower + 1
-                guard let lowerMeasurement = measurement(at: lower, layout: layout),
-                      let upperMeasurement = measurement(at: upper, layout: layout) else {
-                    break
-                }
-                let distance = layout.adjacentCenterDistance(
-                    from: lowerMeasurement.resolvedHeight,
-                    to: upperMeasurement.resolvedHeight
-                )
-                guard distance > 0 else {
-                    position = CGFloat(upper)
-                    continue
-                }
-                let fraction = position - CGFloat(lower)
-                let distanceToBoundary = (1 - fraction) * distance
-                if remaining < distanceToBoundary {
-                    position += remaining / distance
-                    remaining = 0
-                } else {
-                    position = CGFloat(upper)
-                    remaining -= distanceToBoundary
-                }
-            } else {
-                guard position > CGFloat(range.lowerBound) else {
-                    break
-                }
-                let upper = Int(ceil(position))
-                let lower = upper - 1
-                guard let lowerMeasurement = measurement(at: lower, layout: layout),
-                      let upperMeasurement = measurement(at: upper, layout: layout) else {
-                    break
-                }
-                let distance = layout.adjacentCenterDistance(
-                    from: lowerMeasurement.resolvedHeight,
-                    to: upperMeasurement.resolvedHeight
-                )
-                guard distance > 0 else {
-                    position = CGFloat(lower)
-                    continue
-                }
-                let fraction = position - CGFloat(lower)
-                let distanceToBoundary = fraction * distance
-                if remaining < distanceToBoundary {
-                    position -= remaining / distance
-                    remaining = 0
-                } else {
-                    position = CGFloat(lower)
-                    remaining -= distanceToBoundary
-                }
-            }
-        }
-
-        return PlaybackSubtitleFocusVirtualReelLayout.clampedFractionalOrdinal(
-            position,
-            to: range
-        )
-    }
-
-    var visibleCueCenterCapacity: Int {
-        guard !placements.isEmpty else {
-            return 1
-        }
-        let count = placements.reduce(into: 0) { result, placement in
-            if placement.rect.midY >= 0,
-               placement.rect.midY <= layout.viewportSize.height {
-                result += 1
-            }
-        }
-        return max(1, count)
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        let point = convert(event.locationInWindow, from: nil)
-        clearTextSelection()
-        if let placement = collagePlacement(containing: point) {
-            pendingCollageCueOrdinal = placement.ordinal
-            isSelectingText = false
-            armedNonTextSelectionStartPoint = nil
-            return
-        }
-        pendingCollageCueOrdinal = nil
-        WorkbenchStaticTextSelectionCoordinator.shared.clearReadOnlySelections(
-            in: window,
-            exceptReelDocument: self
-        )
-        guard !isEditingCollage else {
-            isSelectingText = false
-            armedNonTextSelectionStartPoint = nil
-            syncActiveTextDrag(false)
-            return
-        }
-        syncActiveTextDrag(false)
-        beginTextSelection(at: point)
-        isSelectingText = textSelection != nil
-        armedNonTextSelectionStartPoint = isSelectingText ? nil : point
-    }
-
-    override func mouseDragged(with event: NSEvent) {
-        let point = convert(event.locationInWindow, from: nil)
-        if !isSelectingText, let armedStart = armedNonTextSelectionStartPoint {
-            if beginNonTextEnteredSelectionIfNeeded(from: armedStart, to: point) {
-                armedNonTextSelectionStartPoint = nil
-                isSelectingText = true
-                syncActiveTextDrag(true)
-                AppPointerShape.reevaluateAfterInterfaceChange()
-            }
-            return
-        }
-        guard isSelectingText else {
-            return
-        }
-        syncActiveTextDrag(true)
-        updateTextSelection(focusPoint: point)
-    }
-
-    override func mouseUp(with event: NSEvent) {
-        armedNonTextSelectionStartPoint = nil
-        if let pendingOrdinal = pendingCollageCueOrdinal {
-            pendingCollageCueOrdinal = nil
-            let point = convert(event.locationInWindow, from: nil)
-            if bounds.contains(point),
-               let placement = collagePlacement(containing: point),
-               placement.ordinal == pendingOrdinal {
-                _ = toggleCollageCue(at: pendingOrdinal)
-            }
-            return
-        }
-
-        // A release only ends a drag this view began. The press that closes an
-        // open menu is swallowed before it reaches here, and its release must
-        // not be read as a finished selection and open the menu straight back
-        // up.
-        guard isSelectingText else {
-            syncActiveTextDrag(false)
-            return
-        }
-        isSelectingText = false
-        syncActiveTextDrag(false)
-        AppPointerShape.reevaluateAfterInterfaceChange()
-
-        let point = convert(event.locationInWindow, from: nil)
-        updateTextSelection(focusPoint: point)
-        guard let textSelection,
-              textSelection.range.length > 0,
-              let text = contentAdapter?.selectedText(
-                  at: textSelection.ordinal,
-                  range: textSelection.range
-              ),
-              !text.isEmpty,
-              let cueOrigin = cueContentOrigin(at: textSelection.ordinal)
-        else {
-            clearTextSelection()
-            return
-        }
-        let anchorPoint = textSelection.focusUTF16Offset
-            >= textSelection.anchorUTF16Offset
-            ? textSelection.focusPoint
-            : textSelection.anchorPoint
-        onPresentSelectedTextActions(
-            text,
-            textSelection.ordinal,
-            CGPoint(
-                x: anchorPoint.x - cueOrigin.x,
-                y: anchorPoint.y - cueOrigin.y
-            )
-        )
-    }
-
-    override func resetCursorRects() {
-        addCursorRect(visibleRect, cursor: AppPointerShape.rectCursor(for: window))
-    }
-
-    override func cursorUpdate(with event: NSEvent) {
-        AppPointerShape.restate(in: window)
-    }
-
-    /// The reel's answer to the pointer, asked by `AppPointerShape` when the
-    /// pointer really moved: the I-beam over selectable cue text, the arrow
-    /// elsewhere and throughout collage editing.
-    func pointerShape(atWindowPoint windowPoint: CGPoint) -> PointerShape {
-        guard !isEditingCollage, let contentAdapter else {
-            return .arrow
-        }
-        if isSelectingText {
-            return .iBeam
-        }
-        let point = convert(windowPoint, from: nil)
-        guard let placement = textPlacement(containing: point) else {
-            return .arrow
-        }
-        let isOverText = contentAdapter.selectableTextRects(
-            at: placement.ordinal,
-            in: cueContentRect(for: placement.rect)
-        ).contains { $0.contains(point) }
-        return isOverText ? .iBeam : .arrow
-    }
-
-    private func beginTextSelection(at point: CGPoint) {
-        guard let placement = textPlacement(containing: point),
-              let contentAdapter,
-              let itemID = contentAdapter.itemID(at: placement.ordinal)
-        else {
-            return
-        }
-        let cueRect = cueContentRect(for: placement.rect)
-        let isOverSelectableText = contentAdapter.selectableTextRects(
-            at: placement.ordinal,
-            in: cueRect
-        ).contains { $0.contains(point) }
-        guard isOverSelectableText,
-              let hit = contentAdapter.textSelectionHit(
-                  at: placement.ordinal,
-                  point: point,
-                  in: cueRect,
-                  constrainedToLine: nil
-              )
-        else {
-            return
-        }
-        textSelection = TextSelection(
-            ordinal: placement.ordinal,
-            itemID: itemID,
-            lineUTF16Range: hit.lineUTF16Range,
-            anchorUTF16Offset: hit.utf16Offset,
-            anchorPoint: hit.boundaryPoint,
-            focusUTF16Offset: hit.utf16Offset,
-            focusPoint: hit.boundaryPoint
-        )
-    }
-
-    private func beginNonTextEnteredSelectionIfNeeded(
-        from startPoint: CGPoint,
-        to currentPoint: CGPoint
-    ) -> Bool {
-        guard hypot(currentPoint.x - startPoint.x, currentPoint.y - startPoint.y)
-            >= Self.dragSelectionThreshold,
-              !isEditingCollage,
-              let contentAdapter
-        else {
-            return false
-        }
-        guard let candidate = firstEnteredLineBand(
-            from: startPoint,
-            to: currentPoint,
-            using: contentAdapter
-        ) else {
-            return false
-        }
-        let cueRect = cueContentRect(for: candidate.placement.rect)
-        let probePoint = CGPoint(x: candidate.lineRect.midX, y: candidate.lineRect.midY)
-        guard let itemID = contentAdapter.itemID(at: candidate.placement.ordinal),
-              let entryHit = contentAdapter.textSelectionHit(
-                  at: candidate.placement.ordinal,
-                  point: probePoint,
-                  in: cueRect,
-                  constrainedToLine: nil
-              ),
-              let anchorHit = contentAdapter.textSelectionHit(
-                  at: candidate.placement.ordinal,
-                  point: startPoint,
-                  in: cueRect,
-                  constrainedToLine: entryHit.lineUTF16Range
-              ),
-              let focusHit = contentAdapter.textSelectionHit(
-                  at: candidate.placement.ordinal,
-                  point: currentPoint,
-                  in: cueRect,
-                  constrainedToLine: entryHit.lineUTF16Range
-              ),
-              anchorHit.utf16Offset != focusHit.utf16Offset
-        else {
-            return false
-        }
-        WorkbenchStaticTextSelectionCoordinator.shared.clearReadOnlySelections(
-            in: window,
-            exceptReelDocument: self
-        )
-        textSelection = TextSelection(
-            ordinal: candidate.placement.ordinal,
-            itemID: itemID,
-            lineUTF16Range: entryHit.lineUTF16Range,
-            anchorUTF16Offset: anchorHit.utf16Offset,
-            anchorPoint: anchorHit.boundaryPoint,
-            focusUTF16Offset: focusHit.utf16Offset,
-            focusPoint: focusHit.boundaryPoint
-        )
-        invalidateRow(candidate.placement.ordinal)
-        return true
-    }
-
-    private func firstEnteredLineBand(
-        from startPoint: CGPoint,
-        to endPoint: CGPoint,
-        using contentAdapter: any PlaybackVirtualReelContentAdapter
-    ) -> (placement: PlaybackSubtitleFocusCuePlacement, lineRect: CGRect)? {
-        let dy = endPoint.y - startPoint.y
-        var bestMatch: (
-            t: CGFloat,
-            distance: CGFloat,
-            placement: PlaybackSubtitleFocusCuePlacement,
-            lineRect: CGRect
-        )?
-        for placement in placements {
-            let cueRect = cueContentRect(for: placement.rect)
-            let lineRects = contentAdapter.selectableTextRects(at: placement.ordinal, in: cueRect)
-            for lineRect in lineRects where !lineRect.isEmpty {
-                let tY: CGFloat
-                if startPoint.y >= lineRect.minY && startPoint.y <= lineRect.maxY {
-                    tY = 0
-                } else if abs(dy) > 1e-6 {
-                    let t0 = (lineRect.minY - startPoint.y) / dy
-                    let t1 = (lineRect.maxY - startPoint.y) / dy
-                    let tEnter = max(0, min(t0, t1))
-                    let tExit = min(1, max(t0, t1))
-                    guard tEnter <= tExit, tEnter <= 1, tExit >= 0 else { continue }
-                    tY = tEnter
-                } else {
-                    continue
-                }
-                let distance = abs(lineRect.midY - startPoint.y)
-                if bestMatch == nil || (tY, distance) < (bestMatch!.t, bestMatch!.distance) {
-                    bestMatch = (tY, distance, placement, lineRect)
-                }
-            }
-        }
-        if let bestMatch {
-            return (bestMatch.placement, bestMatch.lineRect)
-        }
-        for placement in placements {
-            let cueRect = cueContentRect(for: placement.rect)
-            let lineRects = contentAdapter.selectableTextRects(at: placement.ordinal, in: cueRect)
-            guard let firstLine = lineRects.first, let lastLine = lineRects.last else { continue }
-            let pad = PlaybackSubtitleFocusMetrics.cueVerticalPadding
-            guard startPoint.y >= firstLine.minY - pad, startPoint.y <= lastLine.maxY + pad else {
-                continue
-            }
-            if let closest = lineRects.min(by: { abs($0.midY - startPoint.y) < abs($1.midY - startPoint.y) }) {
-                return (placement, closest)
-            }
-        }
-        return nil
-    }
-
-    private func updateTextSelection(focusPoint: CGPoint) {
-        guard let currentSelection = textSelection,
-              let placement = placements.first(where: {
-                  $0.ordinal == currentSelection.ordinal
-                      && $0.itemID == currentSelection.itemID
-              }),
-              let hit = contentAdapter?.textSelectionHit(
-                  at: currentSelection.ordinal,
-                  point: focusPoint,
-                  in: cueContentRect(for: placement.rect),
-                  constrainedToLine: currentSelection.lineUTF16Range
-              ),
-              hit.lineUTF16Range == currentSelection.lineUTF16Range,
-              hit.utf16Offset != currentSelection.focusUTF16Offset
-        else {
-            return
-        }
-        textSelection?.focusUTF16Offset = hit.utf16Offset
-        textSelection?.focusPoint = hit.boundaryPoint
-        invalidateRow(currentSelection.ordinal)
-    }
-
-    private func clearTextSelection() {
-        armedNonTextSelectionStartPoint = nil
-        isSelectingText = false
-        syncActiveTextDrag(false)
-        guard let textSelection else {
-            return
-        }
-        self.textSelection = nil
-        onDismissSelectedTextActions()
-        invalidateRow(textSelection.ordinal)
-    }
-
-    /// Drops the selection without reporting it, for the reel closing the menu
-    /// that hangs off it.
-    func discardTextSelection() {
-        armedNonTextSelectionStartPoint = nil
-        isSelectingText = false
-        syncActiveTextDrag(false)
-        guard let textSelection else {
-            return
-        }
-        self.textSelection = nil
-        invalidateRow(textSelection.ordinal)
-    }
-
-    /// Current non-empty cue selection string for silent window-level copy
-    /// (`Cmd + C` / `Edit -> Copy`), preserving the active selection.
-    var selectedText: String? {
-        guard !isEditingCollage,
-              let textSelection,
-              textSelection.range.length > 0,
-              let text = contentAdapter?.selectedText(
-                  at: textSelection.ordinal,
-                  range: textSelection.range
-              ),
-              !text.isEmpty
-        else {
-            return nil
-        }
-        return text
-    }
-
-    private func invalidateRow(_ ordinal: Int) {
-        guard ordinal >= 0, ordinal < layout.totalCount else {
-            return
-        }
-        if let placement = placements.first(where: { $0.ordinal == ordinal }) {
-            setNeedsDisplay(placement.rect)
-        }
-    }
-
-    private func resolveLocalPlacementsIfNeeded() {
+    func resolveLocalPlacementsIfNeeded() {
         guard !layout.loadedOrdinalRange.isEmpty,
               layout.viewportSize.width > 0,
               layout.viewportSize.height > 0,
@@ -1222,7 +379,117 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
         placements = resolved.values.sorted { $0.ordinal < $1.ordinal }
     }
 
-    private func measurement(
+    func fractionalOrdinal(
+        afterMovingBy pixelTravel: CGFloat,
+        from currentFractionalOrdinal: CGFloat
+    ) -> CGFloat {
+        guard !layout.loadedOrdinalRange.isEmpty,
+              pixelTravel.isFinite, pixelTravel != 0 else {
+            return layout.fractionalOrdinal
+        }
+
+        let range: Range<Int>
+        if let firstPlacement = placements.first,
+           let lastPlacement = placements.last {
+            let lower = max(
+                layout.loadedOrdinalRange.lowerBound,
+                firstPlacement.ordinal
+            )
+            let upper = min(
+                layout.loadedOrdinalRange.upperBound,
+                lastPlacement.ordinal + 1
+            )
+            range = lower..<max(lower, upper)
+        } else {
+            range = layout.loadedOrdinalRange
+        }
+        var position = PlaybackSubtitleFocusVirtualReelLayout
+            .clampedFractionalOrdinal(currentFractionalOrdinal, to: range)
+        var remaining = abs(pixelTravel)
+        let movesForward = pixelTravel > 0
+        var safetyCount = 0
+
+        while remaining > 0.000_1, safetyCount < range.count + 1 {
+            safetyCount += 1
+            if movesForward {
+                guard position < CGFloat(range.upperBound - 1) else {
+                    break
+                }
+                let lower = Int(floor(position))
+                let upper = lower + 1
+                guard let lowerMeasurement = measurement(at: lower, layout: layout),
+                      let upperMeasurement = measurement(at: upper, layout: layout) else {
+                    break
+                }
+                let distance = layout.adjacentCenterDistance(
+                    from: lowerMeasurement.resolvedHeight,
+                    to: upperMeasurement.resolvedHeight
+                )
+                guard distance > 0 else {
+                    position = CGFloat(upper)
+                    continue
+                }
+                let fraction = position - CGFloat(lower)
+                let distanceToBoundary = (1 - fraction) * distance
+                if remaining < distanceToBoundary {
+                    position += remaining / distance
+                    remaining = 0
+                } else {
+                    position = CGFloat(upper)
+                    remaining -= distanceToBoundary
+                }
+            } else {
+                guard position > CGFloat(range.lowerBound) else {
+                    break
+                }
+                let upper = Int(ceil(position))
+                let lower = upper - 1
+                guard let lowerMeasurement = measurement(at: lower, layout: layout),
+                      let upperMeasurement = measurement(at: upper, layout: layout) else {
+                    break
+                }
+                let distance = layout.adjacentCenterDistance(
+                    from: lowerMeasurement.resolvedHeight,
+                    to: upperMeasurement.resolvedHeight
+                )
+                guard distance > 0 else {
+                    position = CGFloat(lower)
+                    continue
+                }
+                let fraction = position - CGFloat(lower)
+                let distanceToBoundary = fraction * distance
+                if remaining < distanceToBoundary {
+                    position -= remaining / distance
+                    remaining = 0
+                } else {
+                    position = CGFloat(lower)
+                    remaining -= distanceToBoundary
+                }
+            }
+        }
+
+        return PlaybackSubtitleFocusVirtualReelLayout.clampedFractionalOrdinal(
+            position,
+            to: range
+        )
+    }
+
+    var visibleCueCenterCapacity: Int {
+        guard !placements.isEmpty else {
+            return 1
+        }
+        let count = placements.reduce(into: 0) { result, placement in
+            if placement.rect.midY >= 0,
+               placement.rect.midY <= layout.viewportSize.height {
+                result += 1
+            }
+        }
+        return max(1, count)
+    }
+
+    // MARK: - Timeline & Content Geometry
+
+    func measurement(
         at ordinal: Int,
         layout: PlaybackSubtitleFocusVirtualReelLayout
     ) -> PlaybackSubtitleFocusCueMeasurement? {
@@ -1234,7 +501,7 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
         )
     }
 
-    private func placement(
+    func placement(
         ordinal: Int,
         top: CGFloat,
         measurement: PlaybackSubtitleFocusCueMeasurement,
@@ -1255,106 +522,4 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
             extent: measurement
         )
     }
-
-    var isEditingCollage: Bool {
-        collageSelectedCueIDs != nil
-    }
-
-    private func cueID(at ordinal: Int) -> Int64? {
-        contentAdapter?.itemID(at: ordinal)?.base as? Int64
-    }
-
-    private func isCollageCueChecked(at ordinal: Int) -> Bool {
-        guard let cueID = cueID(at: ordinal) else {
-            return false
-        }
-        return collageSelectedCueIDs?.contains(cueID) == true
-    }
-
-    private func cueContentWidth(for width: CGFloat) -> CGFloat {
-        return max(
-            0,
-            width - PlaybackCueTimelineLayout.leadingAccessoryWidth(
-                usesCheckbox: isEditingCollage
-            )
-        )
-    }
-
-    private func cueContentRect(for rect: CGRect) -> CGRect {
-        cueTimelineRowLayout(for: rect).cueRect
-    }
-
-    /// Where a cue's text starts in the document as the reel lays it out now.
-    /// `nil` once the reel has carried that cue outside the laid-out window.
-    func cueContentOrigin(at ordinal: Int) -> CGPoint? {
-        placements.first { $0.ordinal == ordinal }.map {
-            cueContentRect(for: $0.rect).origin
-        }
-    }
-
-    private func cueTimelineRowLayout(
-        for rect: CGRect
-    ) -> PlaybackCueTimelineRowLayout {
-        PlaybackCueTimelineLayout.rowLayout(
-            in: rect,
-            usesCheckbox: isEditingCollage
-        )
-    }
-
-    private func cueTimelineRowLayout(
-        for placement: PlaybackSubtitleFocusCuePlacement
-    ) -> PlaybackCueTimelineRowLayout {
-        PlaybackCueTimelineLayout.rowLayout(
-            in: placement.rect,
-            usesCheckbox: isEditingCollage,
-            markerCenterY: placement.rect.minY
-                + placement.extent.firstVisualLineCenterOffset
-        )
-    }
-
-    private var cueTimelineConnectorRects: [CGRect] {
-        guard isEditingCollage else {
-            return []
-        }
-        return zip(placements, placements.dropFirst()).compactMap { current, next in
-            guard next.ordinal == current.ordinal + 1 else {
-                return nil
-            }
-            return PlaybackCueTimelineLayout.connectorRect(
-                from: cueTimelineRowLayout(for: current),
-                to: cueTimelineRowLayout(for: next)
-            )
-        }
-    }
-
-    private func collagePlacement(
-        containing point: CGPoint
-    ) -> PlaybackSubtitleFocusCuePlacement? {
-        guard isEditingCollage else {
-            return nil
-        }
-        return placements.first { $0.rect.contains(point) }
-    }
-
-    private func textPlacement(
-        containing point: CGPoint
-    ) -> PlaybackSubtitleFocusCuePlacement? {
-        placements.first {
-            cueContentRect(for: $0.rect).contains(point)
-        }
-    }
-
-    private func toggleCollageCue(at ordinal: Int) -> Bool {
-        guard isEditingCollage,
-              placements.contains(where: { $0.ordinal == ordinal }),
-              isCollageCueChecked(at: ordinal) || collageCanSelectAnotherCue
-        else {
-            return false
-        }
-        onToggleCollageCueSelection(ordinal)
-        return true
-    }
 }
-
-typealias PlaybackVirtualReelDocumentView =
-    PlaybackSubtitleFocusReelDocumentView

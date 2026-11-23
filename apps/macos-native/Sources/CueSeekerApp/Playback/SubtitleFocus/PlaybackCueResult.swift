@@ -328,10 +328,6 @@ struct PlaybackCueResultLayoutPlan {
     let cueTextWidth: CGFloat
     let extent: PlaybackVirtualReelItemExtent
 
-    var primaryFirstVisualLine: PlaybackCueResultVisualLine? {
-        visualLines.first { $0.role == .primaryCue }
-    }
-
     func typographicRects(in resultRect: CGRect) -> [CGRect] {
         let contentRect = cueTextRect(in: resultRect)
         return visualLines.map { visualLine in

@@ -65,13 +65,6 @@ protocol PlaybackVirtualReelContentAdapter: AnyObject {
     func drawItem(
         at ordinal: Int,
         isSelected: Bool,
-        isEnabled: Bool,
-        selectedTextRange: NSRange?,
-        in rect: CGRect
-    )
-    func drawItem(
-        at ordinal: Int,
-        isSelected: Bool,
         selectionProgress: CGFloat,
         isEnabled: Bool,
         selectedTextRange: NSRange?,
@@ -92,40 +85,6 @@ protocol PlaybackVirtualReelContentAdapter: AnyObject {
 extension PlaybackVirtualReelContentAdapter {
     var presentationStyleToken: AnyHashable {
         AnyHashable(0)
-    }
-
-    func drawItem(
-        at ordinal: Int,
-        isSelected: Bool,
-        isEnabled: Bool,
-        selectedTextRange: NSRange?,
-        in rect: CGRect
-    ) {
-        drawItem(
-            at: ordinal,
-            isSelected: isSelected,
-            selectionProgress: isSelected ? 1 : 0,
-            isEnabled: isEnabled,
-            selectedTextRange: selectedTextRange,
-            in: rect
-        )
-    }
-
-    func drawItem(
-        at ordinal: Int,
-        isSelected: Bool,
-        selectionProgress _: CGFloat,
-        isEnabled: Bool,
-        selectedTextRange: NSRange?,
-        in rect: CGRect
-    ) {
-        drawItem(
-            at: ordinal,
-            isSelected: isSelected,
-            isEnabled: isEnabled,
-            selectedTextRange: selectedTextRange,
-            in: rect
-        )
     }
 
     func textSelectionHit(
