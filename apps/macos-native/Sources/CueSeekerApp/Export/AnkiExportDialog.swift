@@ -271,7 +271,6 @@ struct AnkiExportDialog: View {
                     ) {
                         WorkbenchIconButton(
                             icon: .folder,
-                            alignsTrailingInkToBounds: true,
                             accessibilityNodeID: "anki.chooseFolder",
                             action: {
                                 activeMenu = nil
@@ -283,6 +282,7 @@ struct AnkiExportDialog: View {
                             label: L("tooltip.anki_export.choose_folder")
                         )
                         .accessibilityLabel(L("anki_export.choose_folder"))
+                        .workbenchTrailingInkAligned(.folder)
                     }
                     .accessibilityIdentifier("anki-export-location")
                 }

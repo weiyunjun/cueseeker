@@ -673,10 +673,6 @@ struct WorkbenchIconButton: View {
     /// Card-level right-click menus keep the row highlighted while suppressing
     /// hover fill on the secondary dots button.
     var suppressesHoverHighlight: Bool = false
-    /// Pulls trailing optical whitespace out of asymmetric glyphs (such as
-    /// `folder` in dialog form rows) so the visible ink aligns flush with the
-    /// dialog's trailing content edge.
-    var alignsTrailingInkToBounds: Bool = false
     /// Dialog close buttons carry a smaller glyph than the rest of the icon
     /// buttons; everything else keeps the shared control icon size.
     var iconSize: CGFloat? = nil
@@ -737,21 +733,10 @@ struct WorkbenchIconButton: View {
                 .cueSeekerInteractiveControl()
                 .opacity(showsRevealButton ? 1 : 0)
                 .allowsHitTesting(showsRevealButton || isPressed)
-                .padding(.trailing, -trailingInkSlack)
             } else {
                 label
-                    .padding(.trailing, -trailingInkSlack)
             }
         }
-    }
-
-    private var trailingInkSlack: CGFloat {
-        guard alignsTrailingInkToBounds else { return 0 }
-        return WorkbenchControlMetrics.iconButtonTrailingInkSlack(
-            for: icon,
-            iconSize: glyphLength,
-            boxSize: boxLength
-        )
     }
 
     private var showsRevealButton: Bool {
@@ -907,5 +892,25 @@ struct WorkbenchCardIcon: View {
     var body: some View {
         AppAccentDuotoneIconView(icon: icon, size: size)
             .frame(width: size, height: size)
+    }
+}
+
+extension View {
+    /// Aligns an asymmetric trailing icon button's visible stroke ink flush
+    /// with dialog bounds after `.workbenchTooltip(...)` so the hover probe
+    /// and anchor keep covering the full button box.
+    func workbenchTrailingInkAligned(
+        _ icon: AppIcon,
+        iconSize: CGFloat = WorkbenchControlMetrics.redesignControlIconSize,
+        boxSize: CGFloat = WorkbenchControlMetrics.redesignIconButtonSize
+    ) -> some View {
+        padding(
+            .trailing,
+            -WorkbenchControlMetrics.iconButtonTrailingInkSlack(
+                for: icon,
+                iconSize: iconSize,
+                boxSize: boxSize
+            )
+        )
     }
 }
