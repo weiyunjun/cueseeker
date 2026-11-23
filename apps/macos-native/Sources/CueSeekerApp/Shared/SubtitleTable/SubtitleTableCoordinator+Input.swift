@@ -2,15 +2,25 @@ import AppKit
 import CueSeekerCore
 
 extension SubtitleTableView.Coordinator {
-    // MARK: - Layer Occlusion & Hit-Testing
+    // MARK: - Pointer Freeze, Shape & Hit-Testing
+
+    /// The one answer to "may the table follow the pointer". A table that
+    /// a higher layer covers, that has its own menu open, or whose layer
+    /// the registry reports frozen keeps its hover and cursor shapes.
+    var isPointerFrozen: Bool {
+        isCoveredByHigherLayer || isMenuOpen
+            || (effectiveInterfaceLayers?.isFrozen(interfaceLayerContext.layer)
+                ?? interfaceLayerContext.isFrozen)
+    }
+
+    private var hasSecondaryOrMiddleMousePress: Bool {
+        let window = documentView?.window ?? headerView?.window
+        return window.flatMap { PointerHoverSession.pressState(in: $0)?.blocksAllHover } == true
+    }
 
     func cancelPendingTextInteraction() {
         pendingRowSelectionTarget = nil
         updatePressedRowActionRow(nil)
-    }
-
-    var effectiveInterfaceLayers: InterfaceLayerRegistry? {
-        interfaceLayers ?? (container?.window as? CueSeekerMainWindow)?.interfaceLayers
     }
 
     func isPointOccluded(_ windowPoint: CGPoint) -> Bool {
@@ -28,7 +38,121 @@ extension SubtitleTableView.Coordinator {
             && point.y < rowsOriginY + rowHeightCache.totalHeight
     }
 
-    func bodyInteractiveControlHit(
+    func headerPointerShape(atWindowPoint windowPoint: CGPoint) -> PointerShape {
+        guard !isPointerFrozen, !isPointOccluded(windowPoint) else { return .arrow }
+        if isDraggingFlowTextSelection {
+            return .iBeam
+        }
+        if hasSecondaryOrMiddleMousePress
+            || headerView?.hasActivePress == true
+            || pendingRowSelectionTarget != nil
+        {
+            return .arrow
+        }
+        let window = headerView?.window ?? documentView?.window
+        if !hasArmedOrActiveTextDrag,
+           let window,
+           PointerHoverSession.hasActiveExternalPress(in: window)
+        {
+            return .arrow
+        }
+        guard isEnabled,
+              !isSelectionMode,
+              showsHeader,
+              let headerView,
+              !headerView.isHidden
+        else {
+            return .arrow
+        }
+        let point = headerView.convert(windowPoint, from: nil)
+        guard headerView.bounds.contains(point) else {
+            return .arrow
+        }
+        return isHeaderTextHitForInteraction(at: point) ? .iBeam : .arrow
+    }
+
+    /// Only the row under the pointer is laid out to determine `.grab` on
+    /// playable cue text, `.iBeam` on selectable text, or `.arrow` elsewhere.
+    func pointerShape(atWindowPoint windowPoint: CGPoint) -> PointerShape {
+        guard !isPointerFrozen, !isPointOccluded(windowPoint), let documentView else {
+            return .arrow
+        }
+        if isDraggingFlowTextSelection {
+            return .iBeam
+        }
+        if hasSecondaryOrMiddleMousePress {
+            return .arrow
+        }
+        let point = documentView.convert(windowPoint, from: nil)
+        let visibleRect = currentTableBodyVisibleRect
+        if let pendingRowSelectionTarget {
+            guard case .cueTextLink(let originRow) = pendingRowSelectionTarget,
+                  visibleRect.contains(point),
+                  rowAtDocumentPoint(point) == originRow,
+                  !isPointInRowActionButton(row: originRow, point: point),
+                  !isPointInCueStateIndicator(row: originRow, point: point),
+                  rowProvider(originRow)?.cueState.isUnavailable != true,
+                  isPointInCueText(row: originRow, point: point)
+            else {
+                return .arrow
+            }
+            return .grab
+        }
+        if headerView?.hasActivePress == true {
+            return .arrow
+        }
+        if !hasArmedOrActiveTextDrag,
+           let window = documentView.window,
+           PointerHoverSession.hasActiveExternalPress(in: window)
+        {
+            return .arrow
+        }
+        guard isEnabled,
+              !isSelectionMode,
+              !isMenuOpen,
+              !isCoveredByHigherLayer,
+              visibleRect.contains(point),
+              let row = rowAtDocumentPoint(point),
+              let model = rowProvider(row)
+        else {
+            return .arrow
+        }
+        if isPointInRowActionButton(row: row, point: point)
+            || isPointInCueStateIndicator(row: row, point: point)
+        {
+            return .arrow
+        }
+        if !hasArmedOrActiveTextDrag,
+           !model.cueState.isUnavailable,
+           let cueRect = cellContentHoverRectInDocument(row: row, columnID: "cues")
+        {
+            let clippedCueRect = cueRect.intersection(visibleRect)
+            if !clippedCueRect.isNull,
+               clippedCueRect.width > 0,
+               clippedCueRect.height > 0,
+               clippedCueRect.contains(point)
+            {
+                return .grab
+            }
+        }
+        let rowRect = rectForRow(row, width: documentView.bounds.width)
+        let allColumnIDs = visibleTextColumnOrder()
+        let selectableColumns = model.cueState.isUnavailable
+            ? allColumnIDs
+            : allColumnIDs.filter { $0 != "cues" }
+        for columnID in selectableColumns {
+            let rects = textLayout.clippedUsedRects(
+                for: textFragments(row: row, columnID: columnID, rowRect: rowRect),
+                in: visibleRect
+            )
+            if rects.contains(where: { $0.contains(point) }) {
+                return .iBeam
+            }
+        }
+        return .arrow
+    }
+
+    private func bodyInteractiveControlHit(
         at point: CGPoint,
         row: Int?
     ) -> (hit: Bool, target: PendingRowSelectionTarget?, updatesPressedActionRow: Int?) {
@@ -70,10 +194,7 @@ extension SubtitleTableView.Coordinator {
         if isSelectionMode {
             return row != nil
         }
-        return bodyInteractiveControlHit(
-            at: point,
-            row: row
-        ).hit
+        return bodyInteractiveControlHit(at: point, row: row).hit
     }
 
     func isPointInRowActionButton(row: Int, point: CGPoint) -> Bool {
@@ -87,7 +208,7 @@ extension SubtitleTableView.Coordinator {
         return buttonRect.contains(point)
     }
 
-    func isPointInCheckbox(row: Int, point: CGPoint) -> Bool {
+    private func isPointInCheckbox(row: Int, point: CGPoint) -> Bool {
         guard isEnabled,
               !isCoveredByHigherLayer,
               row >= 0,
@@ -102,7 +223,7 @@ extension SubtitleTableView.Coordinator {
         return checkboxRect(forRowRect: rowRect).contains(point)
     }
 
-    func isPointInCueText(row: Int, point: CGPoint) -> Bool {
+    private func isPointInCueText(row: Int, point: CGPoint) -> Bool {
         guard !isSelectionMode,
               row >= 0,
               row < rowCount,
@@ -115,17 +236,14 @@ extension SubtitleTableView.Coordinator {
         return hoverRect.contains(point)
     }
 
-    func isPointInCueStateIndicator(
-        row: Int,
-        point: CGPoint
-    ) -> Bool {
+    private func isPointInCueStateIndicator(row: Int, point: CGPoint) -> Bool {
         guard let rect = cueStateIndicatorRectInDocument(row: row) else {
             return false
         }
         return rect.insetBy(dx: -3, dy: -3).contains(point)
     }
 
-    func actionMenuColumnID(row: Int, point: CGPoint) -> String? {
+    private func actionMenuColumnID(row: Int, point: CGPoint) -> String? {
         guard row >= 0,
               row < rowCount,
               rowProvider(row) != nil,
@@ -241,10 +359,7 @@ extension SubtitleTableView.Coordinator {
             )
             return true
         }
-        let controlHit = bodyInteractiveControlHit(
-            at: point,
-            row: row
-        )
+        let controlHit = bodyInteractiveControlHit(at: point, row: row)
         if controlHit.hit {
             cancelPendingTextInteraction()
             pendingRowSelectionTarget = controlHit.target
@@ -271,11 +386,10 @@ extension SubtitleTableView.Coordinator {
         }
 
         let exactAnchor = textPosition(atDocumentPoint: point, requiresTextHit: true)
-        let anchor = exactAnchor ?? textPosition(
+        guard let anchor = exactAnchor ?? textPosition(
             atDocumentPoint: point,
             requiresTextHit: false
-        )
-        guard let anchor else {
+        ) else {
             return false
         }
 
@@ -545,7 +659,7 @@ extension SubtitleTableView.Coordinator {
 
     /// A Shift range covers rows the click never touched, so the whole
     /// visible document is redrawn instead of the clicked row.
-    func shiftSelectRowFromMouse(row: Int) -> Bool {
+    private func shiftSelectRowFromMouse(row: Int) -> Bool {
         guard isEnabled,
               isSelectionMode,
               !isMenuOpen,
@@ -560,5 +674,248 @@ extension SubtitleTableView.Coordinator {
         headerView?.refreshHeaderHosts()
         invalidateVisibleDocument()
         return true
+    }
+
+    // MARK: - Hover Tracking & Cue-State Tooltip
+
+    private func allowsBodyHoverUpdate() -> Bool {
+        if hasSecondaryOrMiddleMousePress || isDraggingFlowTextSelection {
+            clearHover()
+            headerView?.clearHoverState()
+            return false
+        }
+        if hasArmedOrActiveTextDrag || pendingRowSelectionTarget != nil {
+            return false
+        }
+        let window = documentView?.window ?? headerView?.window
+        if isScrollbarDragging
+            || headerView?.hasActivePress == true
+            || (window.map { PointerHoverSession.hasActiveExternalPress(in: $0) } ?? false)
+        {
+            clearHover()
+            return false
+        }
+        return true
+    }
+
+    func reevaluateHoverFromCurrentPointer() {
+        guard !isPointerFrozen,
+              !AppCursorVisibility.isCursorHidden,
+              !PointerHoverScrollState.shared.isHoverSuppressed,
+              let window = documentView?.window
+        else {
+            return
+        }
+        guard allowsBodyHoverUpdate() else {
+            return
+        }
+        let screenPoint = NSEvent.mouseLocation
+        let isPointerOverWindow = NSWindow.windowNumber(at: screenPoint, belowWindowWithWindowNumber: 0) == window.windowNumber
+        if isPointerOverWindow {
+            handleMouseHover(windowPoint: window.mouseLocationOutsideOfEventStream)
+        } else {
+            clearHover()
+            headerView?.clearHoverState()
+        }
+    }
+
+    func hoveredDataColumnID(row: Int, point: CGPoint) -> String? {
+        guard !isSelectionMode,
+              row >= 0,
+              row < rowCount,
+              rowProvider(row)?.cueState.isUnavailable != true,
+              let hoverRect = cellContentHoverRectInDocument(row: row, columnID: "cues"),
+              hoverRect.contains(point)
+        else {
+            return nil
+        }
+        return "cues"
+    }
+
+    func handleMouseHover(windowPoint: CGPoint) {
+        if isPointerFrozen {
+            return
+        }
+        if isPointOccluded(windowPoint) {
+            clearHover()
+            return
+        }
+        guard allowsBodyHoverUpdate() else {
+            return
+        }
+        // The Selection Action Overlay floats over the table. Inside it the
+        // table keeps the row it had when the pointer moved in, and takes a
+        // new one only after the pointer moves back onto the table.
+        if isSelectionMode,
+           let overlayFrame = selection.overlayAnchor?.windowFrame,
+           overlayFrame.contains(windowPoint) {
+            return
+        }
+        guard let documentView else { return }
+        let point = documentView.convert(windowPoint, from: nil)
+        guard currentTableBodyVisibleRect.contains(point) else {
+            clearHover()
+            return
+        }
+        let row = rowAtDocumentPoint(point)
+        updateHoveredRow(row)
+        if isSelectionMode {
+            updateHoveredCueStateRow(nil)
+            updateHoveredColumnID(nil)
+            updateHoveredRowActionRow(nil)
+            return
+        }
+        let rowActionRow = row.flatMap {
+            isPointInRowActionButton(row: $0, point: point) ? $0 : nil
+        }
+        let cueStateRow = rowActionRow == nil
+            ? row.flatMap { isPointInCueStateIndicator(row: $0, point: point) ? $0 : nil }
+            : nil
+        updateHoveredCueStateRow(cueStateRow)
+        let hoveredColumn = (rowActionRow == nil && cueStateRow == nil)
+            ? row.flatMap { hoveredDataColumnID(row: $0, point: point) }
+            : nil
+        updateHoveredColumnID(hoveredColumn)
+        updateHoveredRowActionRow(rowActionRow)
+    }
+
+    /// An exit AppKit reported. Only a pointer that really left the
+    /// table body (or became covered by another window) drops the hover.
+    func clearHoverUnlessPointerInside(windowPoint: CGPoint) {
+        if let documentView {
+            if let window = documentView.window,
+               window.windowNumber > 0,
+               NSWindow.windowNumber(
+                   at: NSEvent.mouseLocation,
+                   belowWindowWithWindowNumber: 0
+               ) != window.windowNumber {
+                clearHover()
+                return
+            }
+            if currentTableBodyVisibleRect.contains(
+                documentView.convert(windowPoint, from: nil)
+            ) {
+                return
+            }
+        }
+        clearHover()
+    }
+
+    func clearHover(ignoringFreeze: Bool = false) {
+        if !ignoringFreeze && isPointerFrozen {
+            return
+        }
+        updateHoveredColumnID(nil)
+        if ignoringFreeze, let oldRow = hoveredRow {
+            hoveredRow = nil
+            invalidateRows([oldRow])
+        } else {
+            updateHoveredRow(nil)
+        }
+        updateHoveredCueStateRow(nil)
+        updateHoveredRowActionRow(nil)
+    }
+
+    func updateHoveredRow(_ newRow: Int?) {
+        if isCoveredByHigherLayer {
+            return
+        }
+        guard newRow != hoveredRow else { return }
+        let oldRow = hoveredRow
+        hoveredRow = newRow
+        invalidateRows([oldRow, newRow])
+    }
+
+    func updateHoveredColumnID(_ newColumnID: String?) {
+        guard newColumnID != hoveredColumnID else { return }
+        let row = hoveredRow
+        hoveredColumnID = newColumnID
+        invalidateRows([row])
+    }
+
+    func updateHoveredCueStateRow(_ newRow: Int?) {
+        guard newRow != hoveredCueStateRow else {
+            if let newRow {
+                showCueStateTip(for: newRow, isSameRow: true)
+            }
+            return
+        }
+        let oldRow = hoveredCueStateRow
+        hoveredCueStateRow = newRow
+        invalidateRows([oldRow, newRow])
+        if let newRow {
+            cueStateTooltipTargetID = UUID()
+            showCueStateTip(for: newRow, isSameRow: false)
+        } else {
+            hideCueStateTip()
+        }
+    }
+
+    private func showCueStateTip(for row: Int, isSameRow: Bool) {
+        guard pendingRowSelectionTarget == nil,
+              let documentView,
+              let window = documentView.window,
+              !PointerHoverSession.hasActivePress(in: window),
+              let contentView = window.contentView,
+              let model = rowProvider(row),
+              model.cueState != .normal,
+              let documentRect = cueStateIndicatorRectInDocument(row: row)
+        else {
+            hideCueStateTip()
+            return
+        }
+        let scenarioID: String
+        switch model.cueState {
+        case .contentChanged:
+            scenarioID = "table.cue_state.content_changed"
+        case .unavailable:
+            scenarioID = "table.cue_state.unavailable"
+        case .normal:
+            hideCueStateTip()
+            return
+        }
+
+        let windowRect = documentView.convert(documentRect, to: nil)
+        let windowHeight = contentView.bounds.height
+        let anchor = CGRect(
+            x: windowRect.minX,
+            y: windowHeight - windowRect.maxY,
+            width: windowRect.width,
+            height: windowRect.height
+        )
+        let content = TooltipContent.cueState(model.cueState)
+        if isSameRow, TooltipCenter.shared.hoveredTarget?.targetID == cueStateTooltipTargetID {
+            TooltipCenter.shared.updateAnchor(
+                targetID: cueStateTooltipTargetID,
+                anchorRect: anchor,
+                content: content
+            )
+        } else {
+            TooltipCenter.shared.hoverBegan(
+                targetID: cueStateTooltipTargetID,
+                surface: .main,
+                scenarioID: scenarioID,
+                anchorRect: anchor,
+                content: content
+            )
+        }
+    }
+
+    func hideCueStateTip() {
+        TooltipCenter.shared.hoverEnded(targetID: cueStateTooltipTargetID)
+    }
+
+    func updateHoveredRowActionRow(_ newRow: Int?) {
+        guard newRow != hoveredRowActionRow else { return }
+        let oldRow = hoveredRowActionRow
+        hoveredRowActionRow = newRow
+        invalidateRows([oldRow, newRow])
+    }
+
+    func updatePressedRowActionRow(_ newRow: Int?) {
+        guard newRow != pressedRowActionRow else { return }
+        let oldRow = pressedRowActionRow
+        pressedRowActionRow = newRow
+        invalidateRows([oldRow, newRow])
     }
 }

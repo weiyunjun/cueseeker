@@ -247,13 +247,13 @@ extension PlaybackSubtitleFocusReelDocumentView {
     private func firstEnteredLineBand(
         from startPoint: CGPoint,
         to endPoint: CGPoint,
-        using contentAdapter: any PlaybackVirtualReelContentAdapter
-    ) -> (placement: PlaybackSubtitleFocusCuePlacement, lineRect: CGRect)? {
+        using contentAdapter: PlaybackCueResultReelAdapter
+    ) -> (placement: PlaybackVirtualReelItemPlacement, lineRect: CGRect)? {
         let dy = endPoint.y - startPoint.y
         var bestMatch: (
             t: CGFloat,
             distance: CGFloat,
-            placement: PlaybackSubtitleFocusCuePlacement,
+            placement: PlaybackVirtualReelItemPlacement,
             lineRect: CGRect
         )?
         for placement in placements {

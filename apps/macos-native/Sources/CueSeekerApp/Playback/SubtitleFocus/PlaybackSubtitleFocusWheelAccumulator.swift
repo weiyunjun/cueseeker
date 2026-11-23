@@ -198,83 +198,6 @@ struct PlaybackSubtitleFocusNativeWheelState: Equatable {
     }
 }
 
-/// Shared display-linked (macOS 14+ 120Hz `CADisplayLink`) or 120Hz `Timer`
-/// frame ticker shared between the Reel scroll animator and focus fade driver.
-@MainActor
-final class PlaybackReelFrameDriver: NSObject {
-    private let onTick: () -> Void
-    private var timer: Timer?
-    private var displayLink: AnyObject?
-
-    var isActive: Bool {
-        timer != nil || displayLink != nil
-    }
-
-    init(onTick: @escaping () -> Void) {
-        self.onTick = onTick
-    }
-
-    func startIfNeeded(
-        hostView: NSView?,
-        upgradesTimerToDisplayLink: Bool = false
-    ) {
-        if #available(macOS 14.0, *),
-           let hostView,
-           hostView.window?.isVisible == true {
-            if displayLink == nil, upgradesTimerToDisplayLink || timer == nil {
-                timer?.invalidate()
-                timer = nil
-                let link = hostView.displayLink(
-                    target: self,
-                    selector: #selector(handleDisplayLink(_:))
-                )
-                link.preferredFrameRateRange = CAFrameRateRange(
-                    minimum: 60,
-                    maximum: 120,
-                    preferred: 120
-                )
-                link.add(to: .main, forMode: .common)
-                link.isPaused = false
-                displayLink = link
-            }
-            return
-        }
-        guard !isActive else {
-            return
-        }
-        let nextTimer = Timer(
-            timeInterval: 1 / 120,
-            target: self,
-            selector: #selector(handleTimer),
-            userInfo: nil,
-            repeats: true
-        )
-        nextTimer.tolerance = 0
-        RunLoop.main.add(nextTimer, forMode: .common)
-        timer = nextTimer
-    }
-
-    func stop() {
-        if #available(macOS 14.0, *),
-           let link = displayLink as? CADisplayLink {
-            link.invalidate()
-        }
-        displayLink = nil
-        timer?.invalidate()
-        timer = nil
-    }
-
-    @objc
-    private func handleDisplayLink(_ sender: AnyObject) {
-        onTick()
-    }
-
-    @objc
-    private func handleTimer() {
-        onTick()
-    }
-}
-
 @MainActor
 final class PlaybackSubtitleFocusReelPositionAnimator: NSObject {
     let onUpdate: (CGFloat) -> Void
@@ -283,11 +206,10 @@ final class PlaybackSubtitleFocusReelPositionAnimator: NSObject {
 
     private(set) var isRunning = false
     var hasActiveTimer: Bool {
-        frameDriver.isActive
+        timer != nil || displayLink != nil
     }
-    private lazy var frameDriver = PlaybackReelFrameDriver { [weak self] in
-        self?.handleTimer()
-    }
+    private var timer: Timer?
+    private var displayLink: AnyObject?
     private var generation = 0
     private var startTime: TimeInterval = 0
     private var duration: TimeInterval = 0
@@ -331,10 +253,7 @@ final class PlaybackSubtitleFocusReelPositionAnimator: NSObject {
             finishImmediately(generation: generation)
             return
         }
-        frameDriver.startIfNeeded(
-            hostView: hostView,
-            upgradesTimerToDisplayLink: true
-        )
+        startTimerIfNeeded()
         if isHostVisible, initialLead > 0 {
             let easedProgress = Self.easedProgress(
                 CGFloat(initialLead / self.duration)
@@ -347,7 +266,7 @@ final class PlaybackSubtitleFocusReelPositionAnimator: NSObject {
 
     func cancel() {
         generation += 1
-        frameDriver.stop()
+        stopTimer()
         isRunning = false
     }
 
@@ -367,11 +286,64 @@ final class PlaybackSubtitleFocusReelPositionAnimator: NSObject {
         )
     }
 
+    private func startTimerIfNeeded() {
+        if #available(macOS 14.0, *),
+           let hostView,
+           hostView.window?.isVisible == true {
+            if displayLink == nil {
+                timer?.invalidate()
+                timer = nil
+                let link = hostView.displayLink(
+                    target: self,
+                    selector: #selector(handleDisplayLink(_:))
+                )
+                link.preferredFrameRateRange = CAFrameRateRange(
+                    minimum: 60,
+                    maximum: 120,
+                    preferred: 120
+                )
+                link.add(to: .main, forMode: .common)
+                link.isPaused = false
+                displayLink = link
+            }
+            return
+        }
+        guard !hasActiveTimer else {
+            return
+        }
+        let nextTimer = Timer(
+            timeInterval: 1 / 120,
+            target: self,
+            selector: #selector(handleTimer),
+            userInfo: nil,
+            repeats: true
+        )
+        nextTimer.tolerance = 0
+        RunLoop.main.add(nextTimer, forMode: .common)
+        timer = nextTimer
+    }
+
+    private func stopTimer() {
+        if #available(macOS 14.0, *),
+           let link = displayLink as? CADisplayLink {
+            link.invalidate()
+        }
+        displayLink = nil
+        timer?.invalidate()
+        timer = nil
+    }
+
+    @objc
+    private func handleDisplayLink(_ sender: AnyObject) {
+        handleTimer()
+    }
+
+    @objc
     private func handleTimer() {
         let elapsed = ProcessInfo.processInfo.systemUptime - startTime
         let linearProgress = CGFloat(min(1, max(0, elapsed / duration)))
         guard linearProgress < 1 else {
-            frameDriver.stop()
+            stopTimer()
             isRunning = false
             onUpdate(targetOffset)
             onCompletion()
@@ -384,7 +356,7 @@ final class PlaybackSubtitleFocusReelPositionAnimator: NSObject {
     }
 
     private func finishImmediately(generation expectedGeneration: Int) {
-        frameDriver.stop()
+        stopTimer()
         onUpdate(targetOffset)
         Task { @MainActor [weak self] in
             guard let self,

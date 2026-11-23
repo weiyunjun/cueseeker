@@ -22,12 +22,6 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
             needsDisplay = true
         }
     }
-    private var isIndexHeaderHovered = false {
-        didSet {
-            guard isIndexHeaderHovered != oldValue else { return }
-            refreshIndexHeaderHost()
-        }
-    }
 
     override var isFlipped: Bool { true }
 
@@ -185,7 +179,6 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
             return
         }
         isHeaderHovered = false
-        isIndexHeaderHovered = false
     }
 
     func endActivePress(clearsHover: Bool) {
@@ -197,7 +190,6 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
         }
         if clearsHover, coordinator?.isPointerFrozen != true {
             isHeaderHovered = false
-            isIndexHeaderHovered = false
         }
         refreshIndexHeaderHost()
     }
@@ -211,7 +203,6 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
                window.flatMap({ PointerHoverSession.pressState(in: $0)?.blocksAllHover }) != true
             {
                 isHeaderHovered = true
-                isIndexHeaderHovered = true
             }
             return
         }
@@ -222,7 +213,6 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
         }
         if coordinator?.isPointerFrozen != true {
             isHeaderHovered = false
-            isIndexHeaderHovered = false
         }
     }
 
@@ -288,15 +278,11 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
         }
         let localLoc = convert(mouseLoc, from: nil)
         let isInside = bounds.contains(localLoc)
-        let layout = currentHeaderLayout()
-        let checkboxHitRect = indexCheckboxHitRect(in: layout)
         if hasActiveIndexCheckboxPress {
-            let isInsideCheckbox = isInside && checkboxHitRect.contains(localLoc)
-            isHeaderHovered = isInsideCheckbox
-            isIndexHeaderHovered = isInsideCheckbox
+            let checkboxHitRect = indexCheckboxHitRect(in: currentHeaderLayout())
+            isHeaderHovered = isInside && checkboxHitRect.contains(localLoc)
         } else {
             isHeaderHovered = isInside
-            isIndexHeaderHovered = isInside && checkboxHitRect.contains(localLoc)
         }
     }
 

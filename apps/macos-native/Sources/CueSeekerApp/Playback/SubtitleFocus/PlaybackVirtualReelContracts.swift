@@ -10,8 +10,6 @@ struct PlaybackVirtualReelItemExtent: Equatable {
     let isOversized: Bool
 }
 
-typealias PlaybackSubtitleFocusCueMeasurement = PlaybackVirtualReelItemExtent
-
 struct PlaybackVirtualReelSnapshot: Equatable {
     let datasetID: AnyHashable
     let generation: UInt64
@@ -49,61 +47,6 @@ typealias PlaybackTextSelectionHit = (
     utf16Offset: Int,
     boundaryPoint: CGPoint
 )
-
-@MainActor
-protocol PlaybackVirtualReelContentAdapter: AnyObject {
-    var snapshot: PlaybackVirtualReelSnapshot { get }
-    var presentationStyleToken: AnyHashable { get }
-
-    func itemID(at ordinal: Int) -> AnyHashable?
-    func extent(
-        at ordinal: Int,
-        isSelected: Bool,
-        contentWidth: CGFloat,
-        viewportHeight: CGFloat
-    ) -> PlaybackVirtualReelItemExtent?
-    func drawItem(
-        at ordinal: Int,
-        isSelected: Bool,
-        selectionProgress: CGFloat,
-        isEnabled: Bool,
-        selectedTextRange: NSRange?,
-        in rect: CGRect
-    )
-    func textSelectionHit(
-        at ordinal: Int,
-        point: CGPoint,
-        in rect: CGRect,
-        constrainedToLine lineUTF16Range: NSRange?
-    ) -> PlaybackTextSelectionHit?
-    func selectableTextRects(at ordinal: Int, in rect: CGRect) -> [CGRect]
-    func selectedText(at ordinal: Int, range: NSRange) -> String?
-    func invalidateMeasurements()
-    func invalidate()
-}
-
-extension PlaybackVirtualReelContentAdapter {
-    var presentationStyleToken: AnyHashable {
-        AnyHashable(0)
-    }
-
-    func textSelectionHit(
-        at ordinal: Int,
-        point: CGPoint,
-        in rect: CGRect,
-        constrainedToLine lineUTF16Range: NSRange?
-    ) -> PlaybackTextSelectionHit? {
-        nil
-    }
-
-    func selectedText(at ordinal: Int, range: NSRange) -> String? {
-        nil
-    }
-
-    func selectableTextRects(at ordinal: Int, in rect: CGRect) -> [CGRect] {
-        []
-    }
-}
 
 struct PlaybackVirtualReelLayout: Equatable {
     static let overscanItemCount = 4
@@ -228,27 +171,14 @@ struct PlaybackVirtualReelLayout: Equatable {
                 )
         )
     }
-
 }
-
-typealias PlaybackSubtitleFocusVirtualReelLayout = PlaybackVirtualReelLayout
 
 struct PlaybackVirtualReelItemPlacement: Equatable {
     let ordinal: Int
     let itemID: AnyHashable
     let rect: CGRect
     let extent: PlaybackVirtualReelItemExtent
-
-    var measurement: PlaybackVirtualReelItemExtent {
-        extent
-    }
-
-    var cueID: Int64 {
-        itemID.base as? Int64 ?? 0
-    }
 }
-
-typealias PlaybackSubtitleFocusCuePlacement = PlaybackVirtualReelItemPlacement
 
 struct PlaybackSubtitleFocusNativeScrollbarMetrics: Equatable {
     let totalCount: Int
@@ -295,5 +225,100 @@ struct PlaybackSubtitleFocusNativeScrollbarMetrics: Equatable {
             : 0
         return fraction * CGFloat(max(0, totalCount - 1))
     }
+}
 
+struct PlaybackCueTimelineRowLayout: Equatable {
+    let markerRect: CGRect
+    let cueRect: CGRect
+}
+
+@MainActor
+enum PlaybackCueTimelineLayout {
+    static func leadingAccessoryWidth(usesCheckbox: Bool) -> CGFloat {
+        guard usesCheckbox else {
+            return 0
+        }
+        return PlaybackCollageSelectionMetrics.checkboxSize
+            + PlaybackCueTimelineMetrics.markerHorizontalGap
+    }
+
+    static func rowLayout(
+        in rowRect: CGRect,
+        usesCheckbox: Bool,
+        markerCenterY: CGFloat? = nil
+    ) -> PlaybackCueTimelineRowLayout {
+        guard usesCheckbox else {
+            return PlaybackCueTimelineRowLayout(
+                markerRect: .zero,
+                cueRect: rowRect
+            )
+        }
+        let markerSize = PlaybackCollageSelectionMetrics.checkboxSize
+        let resolvedMarkerCenterY = markerCenterY
+            ?? rowRect.minY
+            + PlaybackSubtitleFocusMetrics.cueVerticalPadding
+            + PlaybackSubtitleFocusMetrics.cueLineHeight / 2
+        let markerY = resolvedMarkerCenterY - markerSize / 2
+        let cueX = rowRect.minX
+            + markerSize
+            + PlaybackCueTimelineMetrics.markerHorizontalGap
+        return PlaybackCueTimelineRowLayout(
+            markerRect: CGRect(
+                x: rowRect.minX,
+                y: markerY,
+                width: markerSize,
+                height: markerSize
+            ),
+            cueRect: CGRect(
+                x: cueX,
+                y: rowRect.minY,
+                width: max(0, rowRect.maxX - cueX),
+                height: rowRect.height
+            )
+        )
+    }
+
+    static func connectorRect(
+        from current: PlaybackCueTimelineRowLayout,
+        to next: PlaybackCueTimelineRowLayout
+    ) -> CGRect? {
+        guard !current.markerRect.isEmpty, !next.markerRect.isEmpty else {
+            return nil
+        }
+        let startY = current.markerRect.maxY
+            + PlaybackCueTimelineMetrics.connectorMarkerGap
+        let endY = next.markerRect.minY
+            - PlaybackCueTimelineMetrics.connectorMarkerGap
+        guard endY > startY else {
+            return nil
+        }
+        return CGRect(
+            x: current.markerRect.midX
+                - PlaybackCueTimelineMetrics.connectorWidth / 2,
+            y: startY,
+            width: PlaybackCueTimelineMetrics.connectorWidth,
+            height: endY - startY
+        )
+    }
+
+    static func drawConnector(in rect: CGRect) {
+        PlaybackTheme.cueTimelineMutedNative.setFill()
+        NSBezierPath(rect: rect).fill()
+    }
+}
+
+@MainActor
+enum PlaybackCollageCheckboxDrawing {
+    static func draw(
+        isSelected: Bool,
+        isEnabled: Bool,
+        in rect: CGRect
+    ) {
+        WorkbenchCheckboxStyle.drawAppKitGlyph(
+            for: isSelected ? .checked : .unchecked,
+            isEnabled: isEnabled,
+            size: PlaybackCollageSelectionMetrics.checkboxSize,
+            in: rect
+        )
+    }
 }

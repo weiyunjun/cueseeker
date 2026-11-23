@@ -68,7 +68,6 @@ struct PlaybackSubtitleFocusReelRepresentable: View {
     var onMotionChanged: (Bool) -> Void = { _ in }
     var interfaceLayers: InterfaceLayerRegistry?
     var menuOwner: InterfaceLayer = .playbackOverlay
-    var isCoveredByHigherLayer = false
 
     @ObservedObject private var localizationObserver = AppLocalizationRevisionStore.shared
     @StateObject private var selectedTextMenuController = PlaybackSelectedTextMenuHostController()
@@ -235,7 +234,6 @@ private struct PlaybackSubtitleFocusReelNSView: NSViewRepresentable {
         view.onMotionChanged = parent.onMotionChanged
         view.interfaceLayers = parent.interfaceLayers
         view.menuOwner = parent.menuOwner
-        view.isCoveredByHigherLayer = parent.isCoveredByHigherLayer
         view.update(
             contentAdapter: adapter,
             selectedOrdinal: parent.selectedOrdinal,
@@ -388,7 +386,7 @@ extension PlaybackSubtitleFocusReelContainerView {
         }
         // The Scrollbar is outside the menu, so it stops answering the pointer
         // for as long as the menu is up.
-        scrollbarView.isInteractionFrozen = true
+        isScrollbarInteractionFrozen = true
 
         selectedTextMenuController.syncOpen(
             container: self,
@@ -453,7 +451,7 @@ extension PlaybackSubtitleFocusReelContainerView {
     func dismissSelectedTextActions(deferred: Bool = false) {
         if deferred {
             let previousID = selectedTextMenuController?.presentation?.id
-            scrollbarView.isInteractionFrozen = false
+            isScrollbarInteractionFrozen = false
             documentView.discardTextSelection()
             if let previousID {
                 Task { @MainActor [weak self] in
@@ -470,7 +468,7 @@ extension PlaybackSubtitleFocusReelContainerView {
     }
 
     private func clearSelectedTextMenuState() {
-        scrollbarView.isInteractionFrozen = false
+        isScrollbarInteractionFrozen = false
         documentView.discardTextSelection()
         selectedTextMenuController?.presentation = nil
     }

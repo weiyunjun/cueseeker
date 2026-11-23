@@ -5,7 +5,7 @@ import Foundation
 /// Session-scoped presentation adapter between Current/Collage cues or a
 /// Playlist/Search Result dataset and the shared viewport-virtualized Reel.
 @MainActor
-final class PlaybackCueResultReelAdapter: PlaybackVirtualReelContentAdapter {
+final class PlaybackCueResultReelAdapter {
     private struct CueSliceSignature: Equatable {
         let totalCount: Int
         let cueCount: Int

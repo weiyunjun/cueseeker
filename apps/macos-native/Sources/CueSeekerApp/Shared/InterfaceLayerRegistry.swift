@@ -352,10 +352,6 @@ private struct InterfaceLayerContextKey: EnvironmentKey {
     static let defaultValue = InterfaceLayerContext()
 }
 
-private struct IsPlaybackOverlayCoveredKey: EnvironmentKey {
-    static let defaultValue = false
-}
-
 private struct IsDialogOpenKey: EnvironmentKey {
     static let defaultValue = false
 }
@@ -381,12 +377,6 @@ extension EnvironmentValues {
     var interfaceLayerContext: InterfaceLayerContext {
         get { self[InterfaceLayerContextKey.self] }
         set { self[InterfaceLayerContextKey.self] = newValue }
-    }
-
-    /// Whether the Command Panel is stacked above the Playback Overlay.
-    var isPlaybackOverlayCovered: Bool {
-        get { self[IsPlaybackOverlayCoveredKey.self] }
-        set { self[IsPlaybackOverlayCoveredKey.self] = newValue }
     }
 
     /// Whether a dialog is open. The player reads it as the loss of its focus,
@@ -416,10 +406,6 @@ struct InterfaceLayerCoverageBridge: ViewModifier {
                     coveredLayers: layers.coveredLayers,
                     frozenLayers: layers.frozenLayers
                 )
-            )
-            .environment(
-                \.isPlaybackOverlayCovered,
-                layers.isCovered(.playbackOverlay)
             )
             .environment(\.isDialogOpen, layers.hasOpenDialog)
     }

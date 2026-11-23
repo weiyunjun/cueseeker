@@ -181,7 +181,6 @@ final class PlaybackPageTransitionTracker<Destination: Equatable> {
 struct PlaybackOverlay: View {
     // Observed so the copy below is re-read when the language changes.
     @EnvironmentObject private var localization: AppLocalizationStore
-    @Environment(\.isPlaybackOverlayCovered) private var isCoveredByHigherLayer
     @ObservedObject var session: PlaybackSubtitleFocusSessionStore
     /// Nil when the subtitle Current opened on is no longer in the library.
     let snapshot: SubtitleFocusSnapshot?
@@ -671,7 +670,6 @@ private struct PlaybackCueReelOverlay: View {
     let onExecuteAction: (PlaybackSubtitleFocusActionExecution) -> Bool
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.isPlaybackOverlayCovered) private var isCoveredByHigherLayer
     @Environment(\.interfaceLayers) private var interfaceLayers
     @State private var deferredActionTask: Task<Void, Never>?
 
@@ -723,8 +721,7 @@ private struct PlaybackCueReelOverlay: View {
                         }
                     },
                     interfaceLayers: interfaceLayers,
-                    menuOwner: .playbackOverlay,
-                    isCoveredByHigherLayer: isCoveredByHigherLayer
+                    menuOwner: .playbackOverlay
                 )
                 .frame(
                     width: viewportSize.width,

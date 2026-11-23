@@ -850,8 +850,7 @@ private struct PlaybackCommandPanelSearchReel: View {
                 allowsNativeWheelInput: { [isCovered = layerContext.isCovered] in !isCovered },
                 allowsNativeScrollbarInput: { true },
                 interfaceLayers: interfaceLayers,
-                menuOwner: .commandPanel,
-                isCoveredByHigherLayer: layerContext.isCovered
+                menuOwner: .commandPanel
             )
             .id("command-search:\(windowStore.reelDatasetID ?? "empty")")
             .frame(

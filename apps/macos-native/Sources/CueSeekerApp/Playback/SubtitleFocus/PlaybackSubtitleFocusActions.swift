@@ -32,22 +32,6 @@ enum PlaybackSubtitleFocusActionTarget: Equatable, Sendable {
     var cueID: Int64? {
         actionContext?.cue.id
     }
-
-    var sourceVideoName: String? {
-        let item: PlaybackCueResultItem
-        switch self {
-        case .current:
-            return nil
-        case .playlist(let playlistItem):
-            item = playlistItem
-        }
-        switch item.target {
-        case .search(let result):
-            return result.videoName
-        case .excerpt(let excerpt):
-            return excerpt.videoName
-        }
-    }
 }
 
 struct PlaybackSubtitleFocusActionContext: Equatable, Sendable {

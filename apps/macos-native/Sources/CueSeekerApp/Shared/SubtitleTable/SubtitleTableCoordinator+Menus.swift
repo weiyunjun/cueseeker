@@ -3,6 +3,8 @@ import CueSeekerCore
 import SwiftUI
 
 extension SubtitleTableView.Coordinator {
+    // MARK: - Row Action Menu Hosting & Actions
+
     func requestOpenMenuReposition() {
         guard isMenuOpen, !pendingMenuReposition else { return }
         pendingMenuReposition = true
@@ -93,9 +95,7 @@ extension SubtitleTableView.Coordinator {
         cancelPendingTextInteraction()
         _ = workbenchAccessibility?.clearMainFocus(keepTextInputFocus: true)
         updateHoveredCueStateRow(nil)
-        // The row the menu hangs off stays lit until the menu closes, so
-        // it is said here rather than left to whatever the pointer happened
-        // to hover on the way in. Hover is frozen from now on.
+        // The row the menu hangs off stays lit until the menu closes.
         updateHoveredRow(row)
         if usesActionButtonAnchor {
             updateHoveredColumnID(nil)
@@ -242,7 +242,7 @@ extension SubtitleTableView.Coordinator {
         actions.onCreateExcerptList(target, action)
     }
 
-    func performRowAction(
+    private func performRowAction(
         _ action: SubtitleTableRowAction,
         target: SubtitleTableRow
     ) {
@@ -269,7 +269,7 @@ extension SubtitleTableView.Coordinator {
         }
     }
 
-    func disabledRowActions(
+    private func disabledRowActions(
         for target: SubtitleTableRow
     ) -> Set<SubtitleTableRowAction> {
         var actions = target.cueState.disabledRowActions
@@ -280,14 +280,14 @@ extension SubtitleTableView.Coordinator {
         return actions
     }
 
-    func copyRow(target: SubtitleTableRow) {
+    private func copyRow(target: SubtitleTableRow) {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.setString(target.primaryCueText, forType: .string)
         actions.onToast?(TableToastRequest.copyCueText)
     }
 
-    func copyDeepLink(target: SubtitleTableRow) {
+    private func copyDeepLink(target: SubtitleTableRow) {
         guard let cueID = target.primaryCueID else { return }
         if let isCueInLibrary = actions.isCueInLibrary, !isCueInLibrary(cueID) {
             actions.onToast?(TableToastRequest.cueNotInLibrary)
@@ -301,14 +301,14 @@ extension SubtitleTableView.Coordinator {
         actions.onToast?(TableToastRequest.copyDeepLink)
     }
 
-    func copyCueGroup(target: SubtitleTableRow) {
+    private func copyCueGroup(target: SubtitleTableRow) {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.setString(target.cueGroupCopyText, forType: .string)
         actions.onToast?(TableToastRequest.copyCueGroupText)
     }
 
-    func copyCellText(target: SubtitleTableRow, columnID: String) {
+    private func copyCellText(target: SubtitleTableRow, columnID: String) {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.setString(text(for: columnID, model: target), forType: .string)
@@ -317,13 +317,162 @@ extension SubtitleTableView.Coordinator {
         }
     }
 
-    func canOpenSubtitleFile(target: SubtitleTableRow) -> Bool {
+    private func canOpenSubtitleFile(target: SubtitleTableRow) -> Bool {
         !target.subtitlePath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    func openSubtitleFile(target: SubtitleTableRow) {
+    private func openSubtitleFile(target: SubtitleTableRow) {
         let path = target.subtitlePath.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !path.isEmpty else { return }
         actions.onOpenSubtitleFile(path)
+    }
+
+    // MARK: - Workbench Accessibility
+
+    private static let virtualRangeID = "workbench.table.virtual"
+
+    var isHeaderCheckboxAccessibilityFocused: Bool {
+        accessibilityFocusedSlot == .headerCheckbox
+    }
+
+    func unregisterVirtualTableAccessibilityRange() {
+        guard let oldScope = registeredAccessibilityScope else { return }
+        workbenchAccessibility?.unregisterRange(Self.virtualRangeID, in: oldScope, ownerToken: ObjectIdentifier(self))
+        registeredAccessibilityScope = nil
+        syncAccessibilityFocusedSlot(nil)
+    }
+
+    func syncVirtualTableAccessibilityRange() {
+        guard let workbenchAccessibility, let scope = accessibilityScope,
+              let container, container.window != nil,
+              isEnabled, showsHeader, rowCount > 0, !isCoveredByHigherLayer
+        else {
+            unregisterVirtualTableAccessibilityRange()
+            return
+        }
+        if let oldScope = registeredAccessibilityScope, oldScope != scope {
+            workbenchAccessibility.unregisterRange(Self.virtualRangeID, in: oldScope, ownerToken: ObjectIdentifier(self))
+        }
+        registeredAccessibilityScope = scope
+        let source = SubtitleTableAccessibilityRange(
+            hasHeaderSelectAll: canToggleSelectionForRendering(),
+            rowCount: rowCount,
+            isSelectionMode: isSelectionMode,
+            unavailableRows: selection.unselectableRows
+        )
+        workbenchAccessibility.registerRange(
+            Self.virtualRangeID, in: scope, ownerToken: ObjectIdentifier(self),
+            view: container, section: pageChrome != nil ? accessibilityBaseSection + 2 : accessibilityBaseSection,
+            source: .subtitleTable(source),
+            reveal: { [weak self] nodeID, _ in
+                if let row = SubtitleTableAccessibilitySlot(nodeID: nodeID)?.tableRowIndex {
+                    self?.revealRowForAccessibility(row)
+                }
+            },
+            onFocusChange: { [weak self] nodeID in
+                self?.syncAccessibilityFocusedSlot(nodeID.flatMap(SubtitleTableAccessibilitySlot.init(nodeID:)))
+            },
+            onActivateSlot: { [weak self] nodeID in
+                guard let slot = SubtitleTableAccessibilitySlot(nodeID: nodeID) else { return false }
+                return self?.activateAccessibilitySlot(slot) ?? false
+            }
+        )
+    }
+
+    private func syncAccessibilityFocusedSlot(_ slot: SubtitleTableAccessibilitySlot?) {
+        let oldSlot = accessibilityFocusedSlot
+        guard oldSlot != slot else { return }
+        accessibilityFocusedSlot = slot
+
+        if oldSlot == .headerCheckbox || slot == .headerCheckbox {
+            headerView?.refreshHeaderHosts()
+            headerView?.needsDisplay = true
+        }
+        invalidateRows([oldSlot?.tableRowIndex, slot?.tableRowIndex])
+
+        if let row = slot?.tableRowIndex {
+            revealRowForAccessibility(row)
+        }
+    }
+
+    private func revealRowForAccessibility(_ row: Int) {
+        guard let scrollView,
+              let documentView,
+              row >= 0,
+              row < rowCount
+        else {
+            return
+        }
+        reflowVisibleRows(explicitTargetRow: row)
+        let rowRect = rectForRow(row, width: documentView.bounds.width)
+        let visibleRect = currentTableBodyVisibleRect
+        guard visibleRect.height > 0 else { return }
+        var origin = scrollView.contentView.bounds.origin
+        let maxY = max(0, documentView.bounds.height - scrollView.contentView.bounds.height)
+        if rowRect.minY < visibleRect.minY {
+            let delta = visibleRect.minY - rowRect.minY
+            origin.y = min(max(0, origin.y - delta), maxY)
+        } else if rowRect.maxY > visibleRect.maxY {
+            let delta = rowRect.maxY - visibleRect.maxY
+            origin.y = min(max(0, origin.y + delta), maxY)
+        } else {
+            return
+        }
+        scrollView.contentView.scroll(to: origin)
+        scrollView.reflectScrolledClipView(scrollView.contentView)
+        layoutPageChrome()
+        documentView.setNeedsDisplay(documentView.visibleRect)
+        pageScrollbar?.setNeedsDisplay()
+        notifyVisibleRowsChanged(force: true)
+    }
+
+    private func isSlotVisibleInViewport(_ slot: SubtitleTableAccessibilitySlot) -> Bool {
+        if case .headerCheckbox = slot {
+            guard showsHeader, canToggleSelectionForRendering(), let headerView, !headerView.isHidden,
+                  WorkbenchAccessibilityCoordinator.isProbeVisibleInViewport(headerView)
+            else { return false }
+            let layout = headerColumnLayoutForRendering(viewportWidth: headerView.bounds.width, height: headerView.bounds.height)
+            return WorkbenchAccessibilityCoordinator.isRectVisibleInViewport(
+                bounds: SubtitleVirtualTableHeaderView.indexCheckboxRect(in: layout),
+                visibleRect: headerView.visibleRect
+            )
+        }
+        guard let row = slot.tableRowIndex, row >= 0, row < rowCount, let documentView else { return false }
+        reflowVisibleRows(explicitTargetRow: row)
+        let rowRect = rectForRow(row, width: documentView.bounds.width)
+        let targetRect: CGRect? = switch slot {
+        case .headerCheckbox: nil
+        case .rowCheckbox: selection.unselectableRows.contains(row) ? nil : checkboxRect(forRowRect: rowRect)
+        case .rowCueText:
+            {
+                guard !isSelectionMode, let model = rowProvider(row), !model.cueState.isUnavailable,
+                      let cellRect = dataCellRect(columnID: "cues", rowRect: rowRect, layout: tableColumnLayout(contentWidth: rowRect.width, height: rowRect.height))
+                else { return nil }
+                let measurement = resolvedMeasurement(for: row, rowRect: rowRect)
+                return fragmentsContentHoverRect(cueTextFragments(model: model, in: cellRect, measurement: measurement), in: cellRect) ?? cellRect
+            }()
+        case .rowActionButton:
+            !isSelectionMode && rowProvider(row) != nil ? rowActionButtonFrameInDocument(forRowRect: rowRect) : nil
+        }
+        return targetRect.map { WorkbenchAccessibilityCoordinator.isRectVisibleInViewport(bounds: $0, visibleRect: currentTableBodyVisibleRect) } ?? false
+    }
+
+    @discardableResult
+    private func activateAccessibilitySlot(_ slot: SubtitleTableAccessibilitySlot) -> Bool {
+        guard isEnabled, !isCoveredByHigherLayer, isSlotVisibleInViewport(slot) else { return false }
+        switch slot {
+        case .headerCheckbox:
+            toggleAllRowSelection()
+            return true
+        case .rowCheckbox(let row):
+            return toggleRowCheckboxFromMouse(row: row)
+        case .rowCueText(let row):
+            playRow(row)
+            return true
+        case .rowActionButton(let row):
+            guard let buttonFrame = rowActionButtonFrameInContainer(for: row) else { return false }
+            showMenu(for: row, columnID: "cues", buttonFrame: buttonFrame, clickPointInDocument: nil, usesActionButtonAnchor: true)
+            return true
+        }
     }
 }

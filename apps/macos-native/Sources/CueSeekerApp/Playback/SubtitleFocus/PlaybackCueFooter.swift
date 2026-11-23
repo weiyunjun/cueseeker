@@ -130,12 +130,6 @@ struct PlaybackCueFooterAction: Identifiable {
         .play,
     ]
 
-    static let collageActionIDs: [PlaybackCueFooterActionID] = [
-        .copyCollage,
-        .exportCollage,
-        .select,
-    ]
-
     /// The four cue actions shared by Current, the subtitle Playlist and the
     /// Command Panel's search results.
     static func cueActions(
