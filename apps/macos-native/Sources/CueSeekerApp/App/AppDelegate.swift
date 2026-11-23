@@ -262,6 +262,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             .environmentObject(appState.library)
             .environmentObject(appState.search)
             .environmentObject(appState.playback)
+            .environmentObject(appState.playback.routeVisibility)
             .environmentObject(appState.filterDialog)
             .environmentObject(appState.workbenchAccessibility)
 

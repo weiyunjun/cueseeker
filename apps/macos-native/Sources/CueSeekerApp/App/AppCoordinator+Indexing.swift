@@ -392,28 +392,12 @@ extension AppCoordinator {
         }
     }
 
-    var currentFileStatusInfo: FileStatusInfo {
-        FileStatusResolver.resolve(
-            indexingStatus: indexing.indexingStatus,
-            folderRemovalStatus: indexing.folderRemovalStatus,
-            operationNotice: indexing.operationNotice,
-            lastUpdatedDate: indexing.lastUpdatedDate
-        )
-    }
-
-    var canOpenFileStatusTaskDetail: Bool {
-        if case .idle = currentFileStatusInfo, indexing.lastUpdatedDate == nil {
-            return false
-        }
-        return true
-    }
-
     @discardableResult
     func openCurrentFileStatusTaskDetail() -> Bool {
-        guard canOpenFileStatusTaskDetail else {
+        guard indexing.canOpenFileStatusTaskDetail else {
             return false
         }
-        openFileStatusTaskDetail(for: currentFileStatusInfo)
+        openFileStatusTaskDetail(for: indexing.currentFileStatusInfo)
         return true
     }
 
@@ -913,7 +897,7 @@ extension AppCoordinator {
 
     func holdActiveWorkbenchRouteBeforeContentMutation() {
         if workbenchLayout.currentRoute != .file {
-            heldWorkbenchRoute = workbenchLayout.currentRoute
+            workbenchLayout.route.heldWorkbenchRoute = workbenchLayout.currentRoute
         }
     }
 
@@ -921,7 +905,7 @@ extension AppCoordinator {
         switch workbenchLayout.currentRoute {
         case .fileFolder(let rootPath), .fileFiles(let rootPath, _):
             if rootPath == folder.mediaPath {
-                heldWorkbenchRoute = workbenchLayout.currentRoute
+                workbenchLayout.route.heldWorkbenchRoute = workbenchLayout.currentRoute
             }
         default:
             break

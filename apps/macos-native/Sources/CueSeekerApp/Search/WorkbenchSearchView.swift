@@ -350,7 +350,7 @@ struct WorkbenchSearchView: View {
             query: query,
             cueIDs: cueIDs,
             resultRowCount: max(0, resultRowCount),
-            folderPaths: appState.indexing.selectedFolders.map(\.path),
+            folderPaths: indexing.selectedFolders.map(\.path),
             filterSignature: search.activeFilterSetSignature,
             languageFilter: .all,
             watchStateFilter: .all
@@ -394,7 +394,7 @@ struct WorkbenchSearchView: View {
         range: Range<Int>
     ) -> Bool {
         guard allowsTableResponse,
-              appState.indexing.selectedFolders.map(\.path) == source.folderPaths
+              indexing.selectedFolders.map(\.path) == source.folderPaths
         else {
             return false
         }

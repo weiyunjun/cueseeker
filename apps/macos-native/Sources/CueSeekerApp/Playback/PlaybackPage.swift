@@ -2,7 +2,7 @@ import SwiftUI
 
 struct PlaybackPageView: View {
     let playbackSurface: AnyView
-    @ObservedObject var appState: AppCoordinator
+    let appState: AppCoordinator
     let onClose: () -> Void
     @EnvironmentObject private var playback: PlaybackStore
 

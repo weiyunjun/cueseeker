@@ -299,14 +299,21 @@ Rules:
   store for that domain; AppCoordinator holds orchestration methods that span
   multiple domains and a minimal app-level `@Published` surface (currently only
   `startupError`).
-- Views must observe every store whose state they read, including stores read
-  indirectly through AppCoordinator computed properties. Because `AppCoordinator`
-  holds the stores as plain `let` references and does not republish child store
-  changes, reading e.g. `appCoordinator.isPlaybackPageVisible` from a view that
-  observes only AppCoordinator leaves that view's body stale until something
-  else triggers a re-render. New views that consume a cross-store computed
-  property must add the underlying stores to their `@EnvironmentObject` /
-  `@ObservedObject` declarations alongside AppCoordinator.
+- `AppCoordinator` must not expose cross-store computed state properties to
+  SwiftUI views. Every view must read state directly from the domain stores,
+  lightweight visibility centers (such as `PlaybackRouteVisibilityStore` or
+  dialog session centers), or immutable snapshots it explicitly observes.
+  Because `AppCoordinator` holds domain stores as plain `let` references and
+  does not republish child store mutations, routing view reads through
+  `AppCoordinator` hides subscription dependencies and risks stale renders or
+  over-broad invalidations.
+- Main-window root hosts (such as root toast, dialog, and topbar chrome hosts)
+  and container overlays must not directly subscribe (`@ObservedObject` or
+  `@EnvironmentObject`) to high-frequency or high-cardinality business stores
+  such as `PlaybackStore`, `LibraryStore`, `ExcerptStore`, or `SearchStore`
+  merely to track visibility or dialog presentation; observe scoped
+  visibility/dialog centers or sink domain store subscriptions down into the
+  specific active child views instead.
 - Large SwiftUI views must not subscribe to unrelated high-frequency or
   high-cardinality state when a smaller store, value model, or binding can
   express the same UI responsibility.

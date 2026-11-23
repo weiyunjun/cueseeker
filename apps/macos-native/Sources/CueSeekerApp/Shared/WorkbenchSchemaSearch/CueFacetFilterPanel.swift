@@ -411,14 +411,31 @@ struct SearchFacetFilterDialog: View {
 struct ExcerptFacetFilterDialog: View {
     @ObservedObject var session: CueFacetFilterDialogSession
     @ObservedObject var excerptStore: ExcerptStore
+    let searchStore: SearchStore
     let appState: AppCoordinator
     let onClose: () -> Void
+    @State private var emptySearchDistribution: CueFacetDistribution?
+
+    init(
+        session: CueFacetFilterDialogSession,
+        excerptStore: ExcerptStore,
+        searchStore: SearchStore,
+        appState: AppCoordinator,
+        onClose: @escaping () -> Void
+    ) {
+        self.session = session
+        self.excerptStore = excerptStore
+        self.searchStore = searchStore
+        self.appState = appState
+        self.onClose = onClose
+        _emptySearchDistribution = State(initialValue: searchStore.emptySearchFacetDistribution)
+    }
 
     var body: some View {
         let resolved = ExcerptFacetDialogState.resolve(
             for: session.filter,
             excerptStore: excerptStore,
-            emptySearchDistribution: appState.search.emptySearchFacetDistribution,
+            emptySearchDistribution: emptySearchDistribution,
             distributionForFilter: { searchText, filter in
                 appState.residentExcerptTableProjection(
                     searchText: searchText,
@@ -433,6 +450,11 @@ struct ExcerptFacetFilterDialog: View {
             availableFolders: resolved.availableFolders,
             onClose: onClose
         )
+        .onReceive(searchStore.$emptySearchFacetDistribution) { distribution in
+            if emptySearchDistribution != distribution {
+                emptySearchDistribution = distribution
+            }
+        }
     }
 }
 

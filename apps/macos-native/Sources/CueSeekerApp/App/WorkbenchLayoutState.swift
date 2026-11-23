@@ -246,6 +246,9 @@ final class WorkbenchRouteState: ObservableObject {
     /// Holds a Level 1 Workbench surface after the last folder is removed so
     /// the active page stays frozen until a refresh action or page/tab switch.
     @Published private(set) var heldNoFolderSurface: WorkbenchNoFolderHoldSurface?
+    /// Holds the active Workbench route during folder mutations so Level 2
+    /// routes do not flip to unknown until the user navigates away.
+    @Published var heldWorkbenchRoute: WorkbenchRoute?
     var onHeldNoFolderSurfaceInvalidated: (() -> Void)?
     var onRecentSectionChanged: (() -> Void)?
 
@@ -305,6 +308,9 @@ final class WorkbenchRouteState: ObservableObject {
     }
 
     fileprivate func show(_ route: WorkbenchRoute) {
+        if let held = heldWorkbenchRoute, held != route {
+            heldWorkbenchRoute = nil
+        }
         let shouldInvalidateHeldSurface = heldNoFolderSurface != nil
             && heldNoFolderSurface != currentNoFolderHoldSurface(for: route)
         panelMode = route.panelMode
@@ -336,6 +342,60 @@ final class WorkbenchRouteState: ObservableObject {
             heldNoFolderSurface = nil
             onHeldNoFolderSurfaceInvalidated?()
         }
+    }
+
+    /// Evaluates whether a Workbench route no longer points to an existing folder
+    /// or list using only the domain slices relevant to that route family.
+    func isRouteUnknown(
+        _ route: WorkbenchRoute,
+        selectedFolders: [URL] = [],
+        completeLibraryStatus: LibraryStatus = .idle,
+        completeLibraryRevision: Int = 0,
+        completeLibraryFolderSummaries: [CompleteLibraryFolderSummaryPresentation] = [],
+        hasLoadedExcerptOverview: Bool = false,
+        excerptLists: [ExcerptListSummary] = []
+    ) -> Bool {
+        if route == heldWorkbenchRoute {
+            return false
+        }
+        switch route {
+        case .libraryFolder(let folderPath):
+            guard completeLibraryStatus == .completed
+                || (completeLibraryRevision > 0 && selectedFolders.isEmpty)
+            else {
+                return false
+            }
+            if !selectedFolders.contains(where: { MediaFolderPathMatching.path(folderPath, isUnder: $0) }) {
+                return true
+            }
+            return !completeLibraryFolderSummaries.contains {
+                $0.folderPath == folderPath
+            }
+        case .excerptList(let id):
+            return hasLoadedExcerptOverview
+                && !excerptLists.contains { $0.id == id }
+        case .fileFolder(let rootPath), .fileFiles(let rootPath, _):
+            return !selectedFolders.contains { $0.mediaPath == rootPath }
+        case .search, .recent, .library, .file, .excerpt:
+            return false
+        }
+    }
+
+    func isRouteUnknown(
+        _ route: WorkbenchRoute,
+        indexing: IndexingStore,
+        library: LibraryStore,
+        excerpt: ExcerptStore
+    ) -> Bool {
+        isRouteUnknown(
+            route,
+            selectedFolders: indexing.selectedFolders,
+            completeLibraryStatus: library.completeLibraryStatus,
+            completeLibraryRevision: library.completeLibraryRevision,
+            completeLibraryFolderSummaries: library.completeLibraryFolderSummaries,
+            hasLoadedExcerptOverview: excerpt.hasLoadedListOverview,
+            excerptLists: excerpt.listOverview.lists
+        )
     }
 }
 
@@ -435,6 +495,10 @@ final class WorkbenchLayoutState: ObservableObject {
     func rewriteFolderPaths(_ steps: [LibraryRenameStep]) {
         guard !steps.isEmpty else {
             return
+        }
+        let rewrittenHeld = route.heldWorkbenchRoute?.rewritingFolderPaths(steps)
+        if rewrittenHeld != route.heldWorkbenchRoute {
+            route.heldWorkbenchRoute = rewrittenHeld
         }
         let rewrittenHistory = route.history.map { $0.rewritingFolderPaths(steps) }
         guard rewrittenHistory != route.history else {

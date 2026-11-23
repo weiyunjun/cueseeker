@@ -8,12 +8,12 @@ struct PlaybackCommandPanel: View {
     @EnvironmentObject private var pointerVisibility:
         PlaybackPointerVisibilityStore
     @Environment(\.displayScale) private var displayScale
-    @ObservedObject var appState: AppCoordinator
+    let appState: AppCoordinator
     @ObservedObject var playback: PlaybackStore
-    @ObservedObject var indexingStore: IndexingStore
-    @ObservedObject var searchStore: SearchStore
-    @ObservedObject var libraryStore: LibraryStore
-    @ObservedObject var excerptStore: ExcerptStore
+    let indexingStore: IndexingStore
+    let searchStore: SearchStore
+    let libraryStore: LibraryStore
+    let excerptStore: ExcerptStore
     @State private var transitionTracker = SurfacePresentationTransitionTracker<PlaybackCommandPanelPage>()
     @State private var asyncPreparedPageRevision: UInt64 = 0
 
@@ -225,9 +225,9 @@ struct PlaybackCommandPanel: View {
         case .recentVideos:
             PlaybackCommandPanelRecentVideos(
                 selection: playback.commandPanelRecentCardSelection,
-                items: appState.playbackCommandPanelRecentVideos,
-                isLoading: appState.isPlaybackCommandPanelRecentVideosLoading,
-                showsNoFolderOnboarding: appState.showsPlaybackCommandPanelNoFolderRecentVideosOnboarding,
+                libraryStore: libraryStore,
+                indexingStore: indexingStore,
+                heldPage: playback.commandPanelHeldPage,
                 onGoToFile: {
                     appState.openFileFromPlaybackCommandPanel()
                 },
@@ -248,9 +248,9 @@ struct PlaybackCommandPanel: View {
         case .recentExcerpts:
             PlaybackCommandPanelRecentExcerpts(
                 selection: playback.commandPanelRecentCardSelection,
-                summaries: appState.playbackCommandPanelRecentExcerpts,
-                isLoading: appState.isPlaybackCommandPanelRecentExcerptsLoading,
-                showsNoFolderOnboarding: appState.showsPlaybackCommandPanelNoFolderRecentExcerptsOnboarding,
+                excerptStore: excerptStore,
+                indexingStore: indexingStore,
+                heldPage: playback.commandPanelHeldPage,
                 onGoToFile: {
                     appState.openFileFromPlaybackCommandPanel()
                 },
@@ -946,14 +946,32 @@ private struct PlaybackCommandPanelRecentCards<Grid: View>: View {
 private struct PlaybackCommandPanelRecentVideos: View {
     @EnvironmentObject private var localization: AppLocalizationStore
     @ObservedObject var selection: PlaybackMediaSelectionStore
-    let items: [RecentLibraryWatchingPresentation]
-    let isLoading: Bool
-    let showsNoFolderOnboarding: Bool
+    @ObservedObject var libraryStore: LibraryStore
+    @ObservedObject var indexingStore: IndexingStore
+    let heldPage: PlaybackCommandPanelHeldPage?
     let onGoToFile: () -> Void
     let onBack: () -> Bool
     let onSynchronize: () -> Void
     let onOpen: (Int) -> Void
     let onOpenSelectedItem: () -> Void
+
+    private var items: [RecentLibraryWatchingPresentation] {
+        libraryStore.commandPanelRecentVideos(heldPage: heldPage)
+    }
+
+    private var isLoading: Bool {
+        libraryStore.isCommandPanelRecentVideosLoading(
+            heldPage: heldPage,
+            indexing: indexingStore
+        )
+    }
+
+    private var showsNoFolderOnboarding: Bool {
+        libraryStore.showsCommandPanelNoFolderRecentVideosOnboarding(
+            heldPage: heldPage,
+            indexing: indexingStore
+        )
+    }
 
     var body: some View {
         PlaybackCommandPanelRecentCards(
@@ -995,14 +1013,29 @@ private struct PlaybackCommandPanelRecentVideos: View {
 private struct PlaybackCommandPanelRecentExcerpts: View {
     @EnvironmentObject private var localization: AppLocalizationStore
     @ObservedObject var selection: PlaybackMediaSelectionStore
-    let summaries: [ExcerptListSummary]
-    let isLoading: Bool
-    let showsNoFolderOnboarding: Bool
+    @ObservedObject var excerptStore: ExcerptStore
+    @ObservedObject var indexingStore: IndexingStore
+    let heldPage: PlaybackCommandPanelHeldPage?
     let onGoToFile: () -> Void
     let onBack: () -> Bool
     let onSynchronize: () -> Void
     let onOpen: (Int) -> Void
     let onOpenSelectedItem: () -> Void
+
+    private var summaries: [ExcerptListSummary] {
+        excerptStore.commandPanelRecentExcerpts(heldPage: heldPage)
+    }
+
+    private var isLoading: Bool {
+        excerptStore.isCommandPanelRecentExcerptsLoading(heldPage: heldPage)
+    }
+
+    private var showsNoFolderOnboarding: Bool {
+        excerptStore.showsCommandPanelNoFolderRecentExcerptsOnboarding(
+            heldPage: heldPage,
+            indexing: indexingStore
+        )
+    }
 
     var body: some View {
         PlaybackCommandPanelRecentCards(

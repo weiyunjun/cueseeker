@@ -4,55 +4,6 @@ import Foundation
 
 @MainActor
 extension AppCoordinator {
-    var showsNoFolderSearchOnboarding: Bool {
-        indexing.selectedFolders.isEmpty && workbenchLayout.route.heldNoFolderSurface != .search
-    }
-
-    var showsNoFolderLibraryOnboarding: Bool {
-        guard library.completeLibraryFolderSummaries.isEmpty else {
-            return false
-        }
-        if case .failed = library.completeLibraryStatus {
-            return false
-        }
-        return indexing.selectedFolders.isEmpty
-            && workbenchLayout.route.heldNoFolderSurface != .libraryRoot
-    }
-
-    var showsNoFolderExcerptOnboarding: Bool {
-        excerpt.hasLoadedListOverview
-            && excerpt.listOverview.lists.isEmpty
-            && indexing.selectedFolders.isEmpty
-            && workbenchLayout.route.heldNoFolderSurface != .excerptOverview
-    }
-
-    var showsNoFolderRecentVideosOnboarding: Bool {
-        guard library.testRecentWatchingItems.isEmpty else {
-            return false
-        }
-        if case .failed = library.testRecentWatchingStatus {
-            return false
-        }
-        return indexing.selectedFolders.isEmpty
-            && workbenchLayout.route.heldNoFolderSurface != .recent(.videos)
-    }
-
-    var showsNoFolderRecentExcerptsOnboarding: Bool {
-        excerpt.hasLoadedListOverview
-            && excerpt.recentListSummaries.isEmpty
-            && indexing.selectedFolders.isEmpty
-            && workbenchLayout.route.heldNoFolderSurface != .recent(.excerpts)
-    }
-
-    var showsFileZeroFolderStatusIndicator: Bool {
-        switch currentFileStatusInfo {
-        case .inProgress, .failed:
-            return true
-        case .idle, .completed:
-            return false
-        }
-    }
-
     // MARK: - Reconcile & Navigation
 
     func activeDialogAccessibilityID() -> WorkbenchDialogAccessibilityID? {

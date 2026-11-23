@@ -239,7 +239,7 @@ struct WorkbenchFileView: View {
                     .frame(height: statusSlotHeight)
                     .allowsHitTesting(false)
 
-                if appState.showsFileZeroFolderStatusIndicator {
+                if indexing.showsFileZeroFolderStatusIndicator {
                     statusIndicator
                         .padding(.top, WorkbenchControlMetrics.redesignSpacing3)
                 }
@@ -463,7 +463,10 @@ struct WorkbenchFileView: View {
         }()
 
         Group {
-            if appState.isWorkbenchRouteUnknown(.fileFolder(rootPath: rootPath)) {
+            if routeState.isRouteUnknown(
+                .fileFolder(rootPath: rootPath),
+                selectedFolders: indexing.selectedFolders
+            ) {
                 WorkbenchEmptyHint(
                     icon: .folderQuestion,
                     message: L("library.folder.not_found")
@@ -572,7 +575,10 @@ struct WorkbenchFileView: View {
         let status = library.fileObjectStatus(for: folderPath)
 
         Group {
-            if appState.isWorkbenchRouteUnknown(.fileFiles(rootPath: rootPath, folderPath: folderPath)) {
+            if routeState.isRouteUnknown(
+                .fileFiles(rootPath: rootPath, folderPath: folderPath),
+                selectedFolders: indexing.selectedFolders
+            ) {
                 WorkbenchEmptyHint(
                     icon: .folderQuestion,
                     message: L("library.folder.not_found")
@@ -857,11 +863,11 @@ struct WorkbenchFileView: View {
     }
 
     private var currentStatusInfo: FileStatusInfo {
-        appState.currentFileStatusInfo
+        indexing.currentFileStatusInfo
     }
 
     private var statusTapAction: (() -> Void)? {
-        guard appState.canOpenFileStatusTaskDetail else {
+        guard indexing.canOpenFileStatusTaskDetail else {
             return nil
         }
         return {

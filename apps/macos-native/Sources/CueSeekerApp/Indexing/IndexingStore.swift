@@ -138,6 +138,31 @@ final class IndexingStore: ObservableObject {
             .stringArray(forKey: selectedFolderPathsKey)?
             .map { URL.fromMediaPath($0) } ?? []
     }
+
+    var currentFileStatusInfo: FileStatusInfo {
+        FileStatusResolver.resolve(
+            indexingStatus: indexingStatus,
+            folderRemovalStatus: folderRemovalStatus,
+            operationNotice: operationNotice,
+            lastUpdatedDate: lastUpdatedDate
+        )
+    }
+
+    var canOpenFileStatusTaskDetail: Bool {
+        if case .idle = currentFileStatusInfo, lastUpdatedDate == nil {
+            return false
+        }
+        return true
+    }
+
+    var showsFileZeroFolderStatusIndicator: Bool {
+        switch currentFileStatusInfo {
+        case .inProgress, .failed:
+            return true
+        case .idle, .completed:
+            return false
+        }
+    }
 }
 
 enum FileStatusInfo: Equatable {

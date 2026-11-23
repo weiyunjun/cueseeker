@@ -20,20 +20,6 @@ extension PlaybackCommandPanelPage {
 
 @MainActor
 extension AppCoordinator {
-    var showsPlaybackCommandPanelNoFolderRecentVideosOnboarding: Bool {
-        playback.commandPanelHeldPage == nil
-            && !isPlaybackCommandPanelRecentVideosLoading
-            && playbackCommandPanelRecentVideos.isEmpty
-            && indexing.selectedFolders.isEmpty
-    }
-
-    var showsPlaybackCommandPanelNoFolderRecentExcerptsOnboarding: Bool {
-        playback.commandPanelHeldPage == nil
-            && !isPlaybackCommandPanelRecentExcerptsLoading
-            && playbackCommandPanelRecentExcerpts.isEmpty
-            && indexing.selectedFolders.isEmpty
-    }
-
     func copyPlaybackSelectedText(_ text: String) {
         let copied = CueClipboard.copy(text, to: .general)
         toast.show(PlaybackToastRequest.selectedTextCopy(copied: copied))
@@ -392,18 +378,24 @@ extension AppCoordinator {
     ) -> (itemIDs: [String], sectionItemCounts: [Int]) {
         switch page {
         case .recentVideos:
+            let items = library.commandPanelRecentVideos(
+                heldPage: playback.commandPanelHeldPage
+            )
             return (
-                itemIDs: playbackCommandPanelRecentVideos.map(\.id),
+                itemIDs: items.map(\.id),
                 sectionItemCounts: RecentTimeSection.group(
-                    playbackCommandPanelRecentVideos,
+                    items,
                     timestamp: \.updatedAt
                 ).map(\.items.count)
             )
         case .recentExcerpts:
+            let summaries = excerpt.commandPanelRecentExcerpts(
+                heldPage: playback.commandPanelHeldPage
+            )
             return (
-                itemIDs: playbackCommandPanelRecentExcerpts.map { String($0.id) },
+                itemIDs: summaries.map { String($0.id) },
                 sectionItemCounts: RecentTimeSection.group(
-                    playbackCommandPanelRecentExcerpts,
+                    summaries,
                     timestamp: \.list.recentPlayedAt
                 ).map(\.items.count)
             )
@@ -613,7 +605,9 @@ extension AppCoordinator {
 
     @discardableResult
     func openPlaybackCommandPanelRecentVideo(at ordinal: Int) -> Bool {
-        let items = playbackCommandPanelRecentVideos
+        let items = library.commandPanelRecentVideos(
+            heldPage: playback.commandPanelHeldPage
+        )
         guard playback.commandPanelPresentation?.page == .recentVideos,
               items.indices.contains(ordinal)
         else {
@@ -643,7 +637,9 @@ extension AppCoordinator {
 
     @discardableResult
     func openPlaybackCommandPanelRecentExcerpt(at ordinal: Int) -> Bool {
-        let summaries = playbackCommandPanelRecentExcerpts
+        let summaries = excerpt.commandPanelRecentExcerpts(
+            heldPage: playback.commandPanelHeldPage
+        )
         guard playback.commandPanelPresentation?.page == .recentExcerpts,
               summaries.indices.contains(ordinal)
         else {
@@ -747,84 +743,52 @@ extension AppCoordinator {
         case .searchResults:
             return playback.commandPanelSearchWindow?.snapshot.totalCount ?? 0
         case .recentVideos:
-            return playbackCommandPanelRecentVideos.count
+            return library.commandPanelRecentVideos(
+                heldPage: playback.commandPanelHeldPage
+            ).count
         case .recentExcerpts:
-            return playbackCommandPanelRecentExcerpts.count
+            return excerpt.commandPanelRecentExcerpts(
+                heldPage: playback.commandPanelHeldPage
+            ).count
         }
-    }
-
-    /// What the Recent pages list: what the page kept through a database
-    /// change, or what the library has now.
-    var playbackCommandPanelRecentVideos: [RecentLibraryWatchingPresentation] {
-        if case .recentVideos(let items) = playback.commandPanelHeldPage {
-            return items
-        }
-        return library.testRecentWatchingItems
-    }
-
-    var playbackCommandPanelRecentExcerpts: [ExcerptListSummary] {
-        if case .recentExcerpts(let summaries) = playback.commandPanelHeldPage {
-            return summaries
-        }
-        return excerpt.recentListSummaries
-    }
-
-    var isPlaybackCommandPanelRecentVideosLoading: Bool {
-        if case .recentVideos = playback.commandPanelHeldPage {
-            return false
-        }
-        if library.testRecentWatchingStatus == .loading || library.recentNeedsReloadAfterIndexedMutation {
-            return true
-        }
-        if indexing.selectedFolders.isEmpty {
-            return false
-        }
-        return !library.testRecentWatchingStatus.isResolved
-            && library.testRecentWatchingItems.isEmpty
-    }
-
-    var isPlaybackCommandPanelRecentExcerptsLoading: Bool {
-        if case .recentExcerpts = playback.commandPanelHeldPage {
-            return false
-        }
-        if excerpt.needsReloadAfterIndexedContentMutation {
-            return true
-        }
-        return !excerpt.hasLoadedListOverview && excerpt.recentListSummaries.isEmpty
     }
 
     func isPlaybackCommandPanelPageReadyForPresentation(
         _ page: PlaybackCommandPanelPage
     ) -> Bool {
+        let heldPage = playback.commandPanelHeldPage
         switch page {
         case .root, .searchResults:
             return true
         case .recentVideos:
-            if case .recentVideos(let heldItems) = playback.commandPanelHeldPage {
+            if case .recentVideos(let heldItems) = heldPage {
                 return LibraryCoverImagePipeline.areCoversReady(
                     for: firstScreenCommandPanelRecentVideoCoverKeys(from: heldItems)
                 )
             }
-            guard !isPlaybackCommandPanelRecentVideosLoading else {
+            guard !library.isCommandPanelRecentVideosLoading(
+                heldPage: heldPage,
+                indexing: indexing
+            ) else {
                 return false
             }
             return LibraryCoverImagePipeline.areCoversReady(
                 for: firstScreenCommandPanelRecentVideoCoverKeys(
-                    from: playbackCommandPanelRecentVideos
+                    from: library.commandPanelRecentVideos(heldPage: heldPage)
                 )
             )
         case .recentExcerpts:
-            if case .recentExcerpts(let heldSummaries) = playback.commandPanelHeldPage {
+            if case .recentExcerpts(let heldSummaries) = heldPage {
                 return LibraryCoverImagePipeline.areCoversReady(
                     for: firstScreenCommandPanelRecentExcerptCoverKeys(from: heldSummaries)
                 )
             }
-            guard !isPlaybackCommandPanelRecentExcerptsLoading else {
+            guard !excerpt.isCommandPanelRecentExcerptsLoading(heldPage: heldPage) else {
                 return false
             }
             return LibraryCoverImagePipeline.areCoversReady(
                 for: firstScreenCommandPanelRecentExcerptCoverKeys(
-                    from: playbackCommandPanelRecentExcerpts
+                    from: excerpt.commandPanelRecentExcerpts(heldPage: heldPage)
                 )
             )
         }
@@ -834,12 +798,16 @@ extension AppCoordinator {
     func preparePlaybackCommandPanelPageForPresentation(
         _ page: PlaybackCommandPanelPage
     ) async -> (dataReadyAt: UInt64, coverStats: LibraryCoverPrewarmStats) {
+        let heldPage = playback.commandPanelHeldPage
         switch page {
         case .root, .searchResults:
             return (DebugInteractionLatencyProbe.now(), .zero)
         case .recentVideos:
-            if playback.commandPanelHeldPage == nil {
-                if isPlaybackCommandPanelRecentVideosLoading {
+            if heldPage == nil {
+                if library.isCommandPanelRecentVideosLoading(
+                    heldPage: heldPage,
+                    indexing: indexing
+                ) {
                     refreshRecentOnReappearanceIfNeeded()
                     library.hydrateTestRecentWatchingAsync()
                     await library.testRecentWatchingTask?.value
@@ -854,15 +822,15 @@ extension AppCoordinator {
             let dataReadyAt = DebugInteractionLatencyProbe.now()
             let stats = await LibraryCoverImagePipeline.shared.prewarm(
                 keys: firstScreenCommandPanelRecentVideoCoverKeys(
-                    from: playbackCommandPanelRecentVideos
+                    from: library.commandPanelRecentVideos(heldPage: heldPage)
                 )
             )
             return (dataReadyAt, stats)
         case .recentExcerpts:
-            if playback.commandPanelHeldPage == nil {
+            if heldPage == nil {
                 refreshExcerptOnReappearanceIfNeeded()
                 excerpt.loadListOverviewIfNeeded()
-                if isPlaybackCommandPanelRecentExcerptsLoading {
+                if excerpt.isCommandPanelRecentExcerptsLoading(heldPage: heldPage) {
                     await excerpt.listOverviewTask?.value
                 }
                 guard !Task.isCancelled else {
@@ -875,7 +843,7 @@ extension AppCoordinator {
             let dataReadyAt = DebugInteractionLatencyProbe.now()
             let stats = await LibraryCoverImagePipeline.shared.prewarm(
                 keys: firstScreenCommandPanelRecentExcerptCoverKeys(
-                    from: playbackCommandPanelRecentExcerpts
+                    from: excerpt.commandPanelRecentExcerpts(heldPage: heldPage)
                 )
             )
             return (dataReadyAt, stats)
@@ -885,17 +853,18 @@ extension AppCoordinator {
     func cachedCommandPanelCoverStats(
         for page: PlaybackCommandPanelPage
     ) -> LibraryCoverPrewarmStats {
+        let heldPage = playback.commandPanelHeldPage
         let keys: [LibraryCoverImageKey]
         switch page {
         case .root, .searchResults:
             return .zero
         case .recentVideos:
             keys = firstScreenCommandPanelRecentVideoCoverKeys(
-                from: playbackCommandPanelRecentVideos
+                from: library.commandPanelRecentVideos(heldPage: heldPage)
             )
         case .recentExcerpts:
             keys = firstScreenCommandPanelRecentExcerptCoverKeys(
-                from: playbackCommandPanelRecentExcerpts
+                from: excerpt.commandPanelRecentExcerpts(heldPage: heldPage)
             )
         }
         return LibraryCoverImagePipeline.cachedPrewarmStats(for: keys)

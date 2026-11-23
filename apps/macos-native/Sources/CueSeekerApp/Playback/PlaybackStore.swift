@@ -83,6 +83,7 @@ struct PlaybackChromeSnapshot: Equatable {
     let canGoNext: Bool
     let hasPlaybackSelection: Bool
     var isCueQueuePlayback: Bool = false
+    var isVideoPlaylist: Bool = false
 
     static var empty: PlaybackChromeSnapshot {
         PlaybackChromeSnapshot(
@@ -90,7 +91,8 @@ struct PlaybackChromeSnapshot: Equatable {
             canGoPrevious: false,
             canGoNext: false,
             hasPlaybackSelection: false,
-            isCueQueuePlayback: false
+            isCueQueuePlayback: false,
+            isVideoPlaylist: false
         )
     }
 }
@@ -131,7 +133,13 @@ final class PlaybackPointerVisibilityStore: ObservableObject {
 final class PlaybackRouteVisibilityStore: ObservableObject {
     @Published private(set) var isPlaybackSurfaceExpanded = false
     @Published private(set) var hasPlaybackSelection = false
+    @Published private(set) var isCommandPanelPresented = false
+    @Published private(set) var isSubtitleFocusOverlayPresented = false
     @Published private(set) var playbackViewModel: PlaybackViewModel?
+
+    var isPlaybackPageVisible: Bool {
+        hasPlaybackSelection && isPlaybackSurfaceExpanded
+    }
 
     func updateIsPlaybackSurfaceExpanded(_ isExpanded: Bool) {
         if isPlaybackSurfaceExpanded != isExpanded {
@@ -142,6 +150,18 @@ final class PlaybackRouteVisibilityStore: ObservableObject {
     func updateHasPlaybackSelection(_ hasSelection: Bool) {
         if hasPlaybackSelection != hasSelection {
             hasPlaybackSelection = hasSelection
+        }
+    }
+
+    func updateIsCommandPanelPresented(_ isPresented: Bool) {
+        if isCommandPanelPresented != isPresented {
+            isCommandPanelPresented = isPresented
+        }
+    }
+
+    func updateIsSubtitleFocusOverlayPresented(_ isPresented: Bool) {
+        if isSubtitleFocusOverlayPresented != isPresented {
+            isSubtitleFocusOverlayPresented = isPresented
         }
     }
 
@@ -170,6 +190,9 @@ final class PlaybackStore: ObservableObject {
             guard (subtitleFocusSession != nil) != (oldValue != nil) else {
                 return
             }
+            routeVisibility.updateIsSubtitleFocusOverlayPresented(
+                subtitleFocusSession != nil
+            )
             interfaceLayers.setOpen(
                 .playbackOverlay,
                 subtitleFocusSession != nil
@@ -195,6 +218,9 @@ final class PlaybackStore: ObservableObject {
             guard (commandPanelPresentation != nil) != (oldValue != nil) else {
                 return
             }
+            routeVisibility.updateIsCommandPanelPresented(
+                commandPanelPresentation != nil
+            )
             interfaceLayers.setOpen(
                 .commandPanel,
                 commandPanelPresentation != nil

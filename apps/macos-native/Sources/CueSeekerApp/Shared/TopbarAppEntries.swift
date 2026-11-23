@@ -29,7 +29,7 @@ struct TopbarAppEntries: View {
         HStack(spacing: WorkbenchControlMetrics.redesignSpacing1) {
             if showsCommandPanel {
                 CommandPanelEntryButton(
-                    playback: appState.playback,
+                    playbackRouteVisibility: appState.playback.routeVisibility,
                     iconColor: iconColor,
                     openIconColor: openIconColor,
                     hoverBackground: hoverBackground,
@@ -88,7 +88,7 @@ struct TopbarAppEntries: View {
 }
 
 struct CommandPanelEntryButton: View {
-    @ObservedObject var playback: PlaybackStore
+    @ObservedObject var playbackRouteVisibility: PlaybackRouteVisibilityStore
     var iconColor: Color? = nil
     var openIconColor: Color? = nil
     var hoverBackground: Color = WorkbenchRedesignColors.bgHover
@@ -105,7 +105,7 @@ struct CommandPanelEntryButton: View {
         let _ = (localizationRevision, localizationObserver.revision)
         WorkbenchIconButton(
             icon: .magnifyingGlass,
-            isOpen: playback.commandPanelPresentation != nil,
+            isOpen: playbackRouteVisibility.isCommandPanelPresented,
             isPlayerChrome: isPlayerChrome,
             hoverBackground: hoverBackground,
             pressedBackground: pressedBackground,

@@ -1166,7 +1166,7 @@ extension LibraryStore {
     }
 
     func removeLibraryPresentation(under folder: URL) {
-        if panelModeProvider() == .testLibrary || heldWorkbenchRouteProvider() != nil {
+        if panelModeProvider() == .testLibrary || routeState?.heldWorkbenchRoute != nil {
             libraryNeedsReloadAfterIndexedMutation = true
             return
         }
@@ -1183,7 +1183,7 @@ extension LibraryStore {
     }
 
     func removeCompleteLibraryPresentation(under folder: URL) {
-        if panelModeProvider() == .testLibrary || heldWorkbenchRouteProvider() != nil {
+        if panelModeProvider() == .testLibrary || routeState?.heldWorkbenchRoute != nil {
             libraryNeedsReloadAfterIndexedMutation = true
             return
         }
@@ -1353,7 +1353,7 @@ extension LibraryStore {
 
     /// Invalidates on-demand file subfolders and objects caches when library data mutates.
     func invalidateFileTreeCache(force: Bool = false) {
-        if !force, let held = heldWorkbenchRouteProvider() {
+        if !force, let held = routeState?.heldWorkbenchRoute {
             switch held {
             case .fileFolder, .fileFiles:
                 fileNeedsReloadAfterIndexedMutation = true

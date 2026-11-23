@@ -18,7 +18,7 @@ struct ContentView: View {
 }
 
 private struct ContentRootView: View {
-    @ObservedObject var appState: AppCoordinator
+    let appState: AppCoordinator
     @ObservedObject var fullscreenManager: PlaybackFullscreenManager
     @ObservedObject var playbackRouteVisibility: PlaybackRouteVisibilityStore
     @EnvironmentObject private var settingsStore: SettingsStore
@@ -27,8 +27,7 @@ private struct ContentRootView: View {
     var body: some View {
         let isPlaybackFullscreen = fullscreenManager.isFullscreen
         let hidesWorkbenchChrome = isPlaybackFullscreen
-            || ((playbackRouteVisibility.hasPlaybackSelection || appState.hasPlaybackSelection)
-                && playbackRouteVisibility.isPlaybackSurfaceExpanded)
+            || playbackRouteVisibility.isPlaybackPageVisible
 
         GeometryReader { geometry in
                 let isCompactWindow = AppShellLayout.isCompactWindow(width: geometry.size.width)
@@ -78,15 +77,21 @@ private struct ContentRootView: View {
                         appState: appState,
                         confirmation: appState.confirmation,
                         tasks: appState.tasks,
+                        coverEditingDialog: appState.library.coverEditingDialog,
+                        renameDialog: appState.library.renameDialog,
+                        listEditorDialog: appState.excerpt.listEditorDialog,
                         fileDetailDialog: appState.library.fileDetailDialog,
                         remoteFolderDialog: appState.library.remoteFolderDialog,
+                        libraryStore: appState.library,
+                        excerptStore: appState.excerpt,
+                        searchStore: appState.search,
                         isPlaybackPageVisible: hidesWorkbenchChrome
                     )
                     .zIndex(AppShellLayout.dialogLayerZIndex)
 
                     ContentToastLayerHost(
                         center: appState.toast,
-                        playback: appState.playback,
+                        playbackRouteVisibility: playbackRouteVisibility,
                         isPlaybackPageVisible: hidesWorkbenchChrome,
                         windowSize: geometry.size
                     )
@@ -217,7 +222,7 @@ private enum ToastHostSurface: Equatable {
 
 private struct ContentToastLayerHost: View {
     @ObservedObject var center: ToastCenter
-    @ObservedObject var playback: PlaybackStore
+    @ObservedObject var playbackRouteVisibility: PlaybackRouteVisibilityStore
     let isPlaybackPageVisible: Bool
     let windowSize: CGSize
 
@@ -225,10 +230,10 @@ private struct ContentToastLayerHost: View {
         if !isPlaybackPageVisible {
             return .workbench
         }
-        if playback.commandPanelPresentation != nil {
+        if playbackRouteVisibility.isCommandPanelPresented {
             return .commandPanel
         }
-        if playback.subtitleFocusSession != nil {
+        if playbackRouteVisibility.isSubtitleFocusOverlayPresented {
             return .playbackOverlay
         }
         return nil
@@ -298,16 +303,20 @@ private struct ContentToastLayerHost: View {
 }
 
 private struct ContentDialogLayerHost: View {
-    @ObservedObject var appState: AppCoordinator
+    let appState: AppCoordinator
     @ObservedObject var confirmation: ConfirmationCenter
     /// Observed because the window root presents the Task panel, so the dialog
     /// layer has to be re-read when the panel opens or closes.
     @ObservedObject var tasks: TaskQueueStore
+    @ObservedObject var coverEditingDialog: LibraryCoverEditingDialogCenter
+    @ObservedObject var renameDialog: LibraryRenameDialogCenter
+    @ObservedObject var listEditorDialog: ExcerptListEditorDialogCenter
     @ObservedObject var fileDetailDialog: FileDetailDialogCenter
     @ObservedObject var remoteFolderDialog: RemoteFolderDialogCenter
-    @EnvironmentObject private var libraryStore: LibraryStore
-    @EnvironmentObject private var excerptStore: ExcerptStore
     @EnvironmentObject private var filterDialog: CueFacetFilterDialogCenter
+    let libraryStore: LibraryStore
+    let excerptStore: ExcerptStore
+    let searchStore: SearchStore
     let isPlaybackPageVisible: Bool
 
     /// The dialogs, bottom first. Only a Confirmation stacks on another one:
@@ -320,7 +329,7 @@ private struct ContentDialogLayerHost: View {
                 ? WorkbenchControlMetrics.redesignAppTopbarHeight
                 : AppShellLayout.topBarHeight
         ) {
-            if let session = libraryStore.coverEditingSession {
+            if let session = coverEditingDialog.session {
                 LibraryEditCoverDialog(
                     session: session,
                     onChooseImage: {
@@ -335,7 +344,7 @@ private struct ContentDialogLayerHost: View {
                 .workbenchDialog()
             }
 
-            if let session = excerptStore.listEditorSession {
+            if let session = listEditorDialog.session {
                 ExcerptListEditorDialog(
                     session: session,
                     onChooseImage: {
@@ -353,7 +362,7 @@ private struct ContentDialogLayerHost: View {
                 .workbenchDialog()
             }
 
-            if let session = libraryStore.renameSession {
+            if let session = renameDialog.session {
                 LibraryRenameDialog(
                     session: session,
                     onConfirm: {
@@ -387,13 +396,14 @@ private struct ContentDialogLayerHost: View {
                     case .search:
                         SearchFacetFilterDialog(
                             session: session,
-                            search: appState.search,
+                            search: searchStore,
                             onClose: closeFilterDialog
                         )
                     case .excerpt:
                         ExcerptFacetFilterDialog(
                             session: session,
                             excerptStore: excerptStore,
+                            searchStore: searchStore,
                             appState: appState,
                             onClose: closeFilterDialog
                         )
@@ -450,13 +460,13 @@ private struct ContentDialogLayerHost: View {
 
     private var baseDialogIDs: [AnyHashable] {
         var ids: [AnyHashable] = []
-        if let session = libraryStore.coverEditingSession {
+        if let session = coverEditingDialog.session {
             ids.append("edit_cover:\(session.id)")
         }
-        if let session = excerptStore.listEditorSession {
+        if let session = listEditorDialog.session {
             ids.append("excerpt_list_editor:\(session.id)")
         }
-        if let session = libraryStore.renameSession {
+        if let session = renameDialog.session {
             ids.append("rename:\(session.id)")
         }
         if let session = remoteFolderDialog.activeSession {
@@ -570,7 +580,7 @@ struct AppTopBar: View {
             },
             selection: routeState.selectedRecentSection
         ) { section in
-            appState.workbenchLayout.selectRecentSection(section)
+            layoutState.selectRecentSection(section)
         }
     }
 

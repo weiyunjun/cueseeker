@@ -75,10 +75,6 @@ final class AppCoordinator: ObservableObject {
         }
     }
 
-    var hasLibraryFolderGroups: Bool {
-        !library.libraryFolderGroups.isEmpty
-    }
-
     var hasPlaybackSelection: Bool {
         currentPlaybackVideoPath != nil
     }
@@ -182,7 +178,8 @@ final class AppCoordinator: ObservableObject {
                 canGoPrevious: canGoPrevious,
                 canGoNext: canGoNext,
                 hasPlaybackSelection: currentPlaybackVideoPath != nil,
-                isCueQueuePlayback: isCueQueuePlaybackActive
+                isCueQueuePlayback: isCueQueuePlaybackActive,
+                isVideoPlaylist: isLibraryPlaybackActive
             )
         )
     }
@@ -358,7 +355,6 @@ final class AppCoordinator: ObservableObject {
     let userDefaults: UserDefaults
     var player: PlaybackPlayer?
     var startupDatabaseTask: Task<Void, Never>?
-    var heldWorkbenchRoute: WorkbenchRoute?
     var playbackSubtitleFocusInitialLoadTask: Task<Void, Never>?
     var playbackSubtitleFocusCompleteLoadTask: Task<Void, Never>?
     var databaseStorageStatsTask: Task<Void, Never>?
@@ -582,9 +578,7 @@ final class AppCoordinator: ObservableObject {
         library.panelModeProvider = { [workbenchLayout] in
             workbenchLayout.panelMode
         }
-        library.heldWorkbenchRouteProvider = { [weak self] in
-            self?.heldWorkbenchRoute
-        }
+        library.routeState = workbenchLayout.route
         library.isIndexingBusyProvider = { [indexing] in
             indexing.indexingStatus.isIndexing
                 || indexing.folderRemovalStatus.isRemoving
@@ -1037,9 +1031,6 @@ final class AppCoordinator: ObservableObject {
     /// The data a page needs that its own view does not load: the Excerpt
     /// overview, and the list a Excerpt detail shows in its table.
     private func prepareWorkbenchRoute(_ route: WorkbenchRoute) {
-        if let held = heldWorkbenchRoute, held != route {
-            heldWorkbenchRoute = nil
-        }
         switch route {
         case .excerpt:
             if excerpt.hasLoadedListOverview,
@@ -1050,7 +1041,12 @@ final class AppCoordinator: ObservableObject {
             refreshExcerptOnReappearanceIfNeeded()
             excerpt.loadListOverviewIfNeeded()
         case .excerptList(let id):
-            guard !isWorkbenchRouteUnknown(route) else {
+            guard !workbenchLayout.route.isRouteUnknown(
+                route,
+                indexing: indexing,
+                library: library,
+                excerpt: excerpt
+            ) else {
                 return
             }
             let listTitle = excerpt.listOverview.lists.first(where: { $0.id == id })?.list.name
@@ -1077,38 +1073,6 @@ final class AppCoordinator: ObservableObject {
             refreshSearchOnReappearanceIfNeeded()
         case .libraryFolder:
             break
-        }
-    }
-
-    /// Whether the page a history entry points to is gone: a Excerpt list that
-    /// was deleted, or a Library folder that is no longer indexed. Unknown is
-    /// never claimed before the store that would know has loaded.
-    func isWorkbenchRouteUnknown(_ route: WorkbenchRoute) -> Bool {
-        if route == heldWorkbenchRoute {
-            return false
-        }
-        switch route {
-        case .libraryFolder(let folderPath):
-            guard library.completeLibraryStatus == .completed
-                || (library.completeLibraryRevision > 0 && indexing.selectedFolders.isEmpty)
-            else {
-                return false
-            }
-            if !indexing.selectedFolders.contains(where: { Self.path(folderPath, isUnder: $0) }) {
-                return true
-            }
-            return !library.completeLibraryFolderSummaries.contains {
-                $0.folderPath == folderPath
-            }
-        case .excerptList(let id):
-            return excerpt.hasLoadedListOverview
-                && !excerpt.listOverview.lists.contains { $0.id == id }
-        case .fileFolder(let rootPath):
-            return !indexing.selectedFolders.contains { $0.mediaPath == rootPath }
-        case .fileFiles(let rootPath, _):
-            return !indexing.selectedFolders.contains { $0.mediaPath == rootPath }
-        case .search, .recent, .library, .file, .excerpt:
-            return false
         }
     }
 

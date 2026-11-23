@@ -53,7 +53,11 @@ final class ExcerptStore: ObservableObject {
     /// settings at launch. Only the destination menu's opening highlight reads
     /// it; a list that is gone by then is cleared rather than tracked here.
     @Published private(set) var recentSaveListID: Int64?
-    @Published var listEditorSession: ExcerptListEditorSession?
+    let listEditorDialog = ExcerptListEditorDialogCenter()
+    var listEditorSession: ExcerptListEditorSession? {
+        get { listEditorDialog.session }
+        set { listEditorDialog.session = newValue }
+    }
     var selectedExcerpt: Excerpt?
     @Published var tableSearchDraft = ""
     @Published var tableTotalSavedRowCount = 0
@@ -914,6 +918,65 @@ struct ExcerptFacetDialogState: Equatable {
             availableLanguages: availableLanguages,
             availableFolders: availableFolders
         )
+    }
+}
+
+@MainActor
+final class ExcerptListEditorDialogCenter: ObservableObject {
+    @Published var session: ExcerptListEditorSession?
+}
+
+@MainActor
+extension ExcerptStore {
+    func showsNoFolderOverviewOnboarding(
+        indexing: IndexingStore,
+        routeState: WorkbenchRouteState
+    ) -> Bool {
+        hasLoadedListOverview
+            && listOverview.lists.isEmpty
+            && indexing.selectedFolders.isEmpty
+            && routeState.heldNoFolderSurface != .excerptOverview
+    }
+
+    func showsNoFolderRecentOnboarding(
+        indexing: IndexingStore,
+        routeState: WorkbenchRouteState
+    ) -> Bool {
+        hasLoadedListOverview
+            && recentListSummaries.isEmpty
+            && indexing.selectedFolders.isEmpty
+            && routeState.heldNoFolderSurface != .recent(.excerpts)
+    }
+
+    func commandPanelRecentExcerpts(
+        heldPage: PlaybackCommandPanelHeldPage?
+    ) -> [ExcerptListSummary] {
+        if case .recentExcerpts(let summaries) = heldPage {
+            return summaries
+        }
+        return recentListSummaries
+    }
+
+    func isCommandPanelRecentExcerptsLoading(
+        heldPage: PlaybackCommandPanelHeldPage?
+    ) -> Bool {
+        if case .recentExcerpts = heldPage {
+            return false
+        }
+        if needsReloadAfterIndexedContentMutation {
+            return true
+        }
+        return !hasLoadedListOverview && recentListSummaries.isEmpty
+    }
+
+    func showsCommandPanelNoFolderRecentExcerptsOnboarding(
+        heldPage: PlaybackCommandPanelHeldPage?,
+        indexing: IndexingStore
+    ) -> Bool {
+        heldPage == nil
+            && !isCommandPanelRecentExcerptsLoading(heldPage: heldPage)
+            && commandPanelRecentExcerpts(heldPage: heldPage).isEmpty
+            && indexing.selectedFolders.isEmpty
     }
 }
 

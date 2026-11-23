@@ -524,7 +524,7 @@ func anOpenCommandPanelPageKeepsWhatItListedUntilItIsLeft() async throws {
         app.holdPlaybackBeforeIndexedContentChange()
         app.library.testRecentWatchingItems = []
 
-        #expect(app.playbackCommandPanelRecentVideos.map(\.videoPath) == ["/Media/A.mkv"])
+        #expect(app.library.commandPanelRecentVideos(heldPage: app.playback.commandPanelHeldPage).map(\.videoPath) == ["/Media/A.mkv"])
         #expect(app.openPlaybackCommandPanelRecentVideo(at: 0))
         #expect(app.playback.commandPanelPresentation?.page == .recentVideos)
         #expect(
@@ -533,7 +533,7 @@ func anOpenCommandPanelPageKeepsWhatItListedUntilItIsLeft() async throws {
         )
 
         #expect(app.returnPlaybackCommandPanelToRoot())
-        #expect(app.playbackCommandPanelRecentVideos.isEmpty)
+        #expect(app.library.commandPanelRecentVideos(heldPage: app.playback.commandPanelHeldPage).isEmpty)
     }
 }
 

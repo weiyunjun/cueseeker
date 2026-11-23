@@ -14,9 +14,14 @@ struct WorkbenchExcerptTableView: View {
     @EnvironmentObject private var localization: AppLocalizationStore
 
     @EnvironmentObject private var excerptStore: ExcerptStore
+    let searchStore: SearchStore
     let isTableResponseActive: Bool
 
-    init(isTableResponseActive: Bool = true) {
+    init(
+        searchStore: SearchStore,
+        isTableResponseActive: Bool = true
+    ) {
+        self.searchStore = searchStore
         self.isTableResponseActive = isTableResponseActive
     }
 
@@ -26,6 +31,7 @@ struct WorkbenchExcerptTableView: View {
         ) { _ in
             WorkbenchExcerptTableContent(
                 isTableResponseActive: isTableResponseActive,
+                searchStore: searchStore,
                 rowStore: excerptStore.tableRowStore
             )
         }
@@ -36,6 +42,7 @@ private struct WorkbenchExcerptTableContent: View {
     private static let summaryMoreMenuOwnerID = "excerpt-cover-summary-more"
 
     let isTableResponseActive: Bool
+    let searchStore: SearchStore
     @EnvironmentObject private var localization: AppLocalizationStore
     @EnvironmentObject private var appState: AppCoordinator
     @EnvironmentObject private var excerptStore: ExcerptStore
@@ -44,6 +51,7 @@ private struct WorkbenchExcerptTableContent: View {
     @Environment(\.libraryCardContextMenuToggleAnchor) private var toggleContextMenuAnchor
     @Environment(\.libraryCardContextMenuOwner) private var contextMenuOwnerID
     @ObservedObject var rowStore: TableSandboxRowModelStore
+    @State private var emptySearchFacetDistribution: CueFacetDistribution?
     @State private var appliedShowCueGroup: Bool?
     @State private var tableScrollResetToken = 0
     @State private var tableScrollTargetRow: Int?
@@ -156,6 +164,9 @@ private struct WorkbenchExcerptTableContent: View {
             }
         }
         .onAppear {
+            if emptySearchFacetDistribution != searchStore.emptySearchFacetDistribution {
+                emptySearchFacetDistribution = searchStore.emptySearchFacetDistribution
+            }
             restoreExcerptFacetFilter()
             excerptStore.setTableProjectionResponseActive(allowsTableResponse)
             prepareViewportRestoration()
@@ -217,6 +228,11 @@ private struct WorkbenchExcerptTableContent: View {
                 appliedValue: $appliedShowCueGroup
             )
         )
+        .onReceive(searchStore.$emptySearchFacetDistribution) { distribution in
+            if emptySearchFacetDistribution != distribution {
+                emptySearchFacetDistribution = distribution
+            }
+        }
     }
 
     private var tableSummary: SchemaWorkbenchTableSummary {
@@ -299,7 +315,7 @@ private struct WorkbenchExcerptTableContent: View {
         }
         let clampedPosition = min(max(1, position), totalCount)
         let rawContent = cueID.flatMap {
-            appState.cueContent.content(for: $0)?.content
+            excerptStore.cueContentStore.content(for: $0)?.content
         } ?? targetExcerpt.content
         let cuePreview = excerptCoverSummaryCuePreviewText(rawContent)
         let fullCueText = excerptCoverSummaryCueFullText(rawContent)
@@ -376,7 +392,7 @@ private struct WorkbenchExcerptTableContent: View {
                     isSelectionMode: isSelectionMode,
                     isFilterDialogOpen: isFilterDialogOpen,
                     filterSelectionCount: excerptFacetFilter.selectedOptionCount(
-                        emptyDistribution: appState.search.emptySearchFacetDistribution,
+                        emptyDistribution: emptySearchFacetDistribution,
                         snapshot: excerptStore.residentFacetSnapshot
                     ),
                     canEnterSelectionMode: canEnterSelectionMode,

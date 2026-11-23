@@ -107,7 +107,6 @@ extension AppCoordinator {
             _ = search.updateFolderScope(indexing.selectedFolders)
         }
         workbenchLayout.rewriteFolderPaths(plan.steps)
-        heldWorkbenchRoute = heldWorkbenchRoute?.rewritingFolderPaths(plan.steps)
 
         settings.rewriteFacetFilterFolderPaths(plan.steps)
         search.applyRename(plan.steps, databaseURL: databaseURL)

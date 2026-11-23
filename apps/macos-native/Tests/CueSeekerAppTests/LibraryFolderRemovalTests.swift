@@ -563,7 +563,7 @@ func addingOrRemovingEmptyFolderDoesNotMarkDeferredPageRefreshes() async throws 
     #expect(app.library.libraryNeedsReloadAfterIndexedMutation == false)
     #expect(app.excerpt.needsReloadAfterIndexedContentMutation == false)
     #expect(app.library.fileNeedsReloadAfterIndexedMutation == false)
-    #expect(app.heldWorkbenchRoute == nil)
+    #expect(app.workbenchLayout.route.heldWorkbenchRoute == nil)
 
     // Add the empty folder again, navigate into emptyFolder's File Level 2, and remove it
     app.addFolder(emptyFolder)
@@ -574,13 +574,23 @@ func addingOrRemovingEmptyFolderDoesNotMarkDeferredPageRefreshes() async throws 
     await app.tasks.waitUntilIdle()
 
     // While staying on emptyFolder's File Level 2, the route stays held (not unknown)
-    #expect(app.heldWorkbenchRoute == emptyFolderRoute)
-    #expect(app.isWorkbenchRouteUnknown(emptyFolderRoute) == false)
+    #expect(app.workbenchLayout.route.heldWorkbenchRoute == emptyFolderRoute)
+    #expect(app.workbenchLayout.route.isRouteUnknown(
+        emptyFolderRoute,
+        indexing: app.indexing,
+        library: app.library,
+        excerpt: app.excerpt
+    ) == false)
 
     // Once the user navigates away, emptyFolder's File Level 2 becomes unknown on reappearance
     app.navigateWorkbench(to: .file)
-    #expect(app.heldWorkbenchRoute == nil)
-    #expect(app.isWorkbenchRouteUnknown(emptyFolderRoute) == true)
+    #expect(app.workbenchLayout.route.heldWorkbenchRoute == nil)
+    #expect(app.workbenchLayout.route.isRouteUnknown(
+        emptyFolderRoute,
+        indexing: app.indexing,
+        library: app.library,
+        excerpt: app.excerpt
+    ) == true)
 }
 
 @MainActor

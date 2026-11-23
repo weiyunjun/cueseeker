@@ -111,6 +111,16 @@ final class FileDetailDialogCenter: ObservableObject {
 }
 
 @MainActor
+final class LibraryCoverEditingDialogCenter: ObservableObject {
+    @Published var session: LibraryCoverEditingSession?
+}
+
+@MainActor
+final class LibraryRenameDialogCenter: ObservableObject {
+    @Published var session: LibraryRenameSession?
+}
+
+@MainActor
 final class RemoteFolderDialogCenter: ObservableObject {
     @Published var activeSession: RemoteFolderDialogSessionBase?
 
@@ -151,7 +161,7 @@ final class LibraryStore: ObservableObject {
 
     var selectedFoldersProvider: () -> [URL] = { [] }
     var panelModeProvider: () -> WorkbenchPanelMode = { .search }
-    var heldWorkbenchRouteProvider: () -> WorkbenchRoute? = { nil }
+    weak var routeState: WorkbenchRouteState?
     var isIndexingBusyProvider: () -> Bool = { false }
     var onWatchStateChanged: () -> Void = {}
     var onWillPresentFileDetailDialog: () -> Void = {}
@@ -241,8 +251,16 @@ final class LibraryStore: ObservableObject {
     }
     var libraryPlaybackHistoryRevision = 0
     var selectedLibraryVideo: LibraryVideo?
-    @Published var coverEditingSession: LibraryCoverEditingSession?
-    @Published var renameSession: LibraryRenameSession?
+    let coverEditingDialog = LibraryCoverEditingDialogCenter()
+    var coverEditingSession: LibraryCoverEditingSession? {
+        get { coverEditingDialog.session }
+        set { coverEditingDialog.session = newValue }
+    }
+    let renameDialog = LibraryRenameDialogCenter()
+    var renameSession: LibraryRenameSession? {
+        get { renameDialog.session }
+        set { renameDialog.session = newValue }
+    }
     let remoteFolderDialog = RemoteFolderDialogCenter()
     var webdavDialogSession: WebDAVFolderDialogSession? {
         get { remoteFolderDialog.webdavSession }
@@ -476,5 +494,86 @@ extension FileCardSubtitleFormatter {
                     : L("file.card.valid_cue_count.other", count)
             }
         )
+    }
+}
+
+@MainActor
+extension LibraryStore {
+    func showsNoFolderLibraryOnboarding(
+        indexing: IndexingStore,
+        routeState: WorkbenchRouteState
+    ) -> Bool {
+        guard completeLibraryFolderSummaries.isEmpty else {
+            return false
+        }
+        if case .failed = completeLibraryStatus {
+            return false
+        }
+        return indexing.selectedFolders.isEmpty
+            && routeState.heldNoFolderSurface != .libraryRoot
+    }
+
+    func showsNoFolderRecentWatchingOnboarding(
+        indexing: IndexingStore,
+        routeState: WorkbenchRouteState
+    ) -> Bool {
+        guard testRecentWatchingItems.isEmpty else {
+            return false
+        }
+        if case .failed = testRecentWatchingStatus {
+            return false
+        }
+        return indexing.selectedFolders.isEmpty
+            && routeState.heldNoFolderSurface != .recent(.videos)
+    }
+
+    func recentWatchingItem(forFolderPath folderPath: String) -> RecentLibraryWatchingPresentation? {
+        testRecentWatchingItems.first {
+            $0.folderPath == folderPath && !$0.updatedAt.isEmpty
+        }
+    }
+
+    func isFolderSummaryPlaybackEnabled(forFolderPath folderPath: String) -> Bool {
+        guard let detail = completeLibraryFolderDetailsByPath[folderPath] else {
+            return false
+        }
+        // A video the database holds can always be opened; a file missing on
+        // disk is the player's load failure, not a reason to refuse entry.
+        return recentWatchingItem(forFolderPath: folderPath) != nil || !detail.videos.isEmpty
+    }
+
+    func commandPanelRecentVideos(
+        heldPage: PlaybackCommandPanelHeldPage?
+    ) -> [RecentLibraryWatchingPresentation] {
+        if case .recentVideos(let items) = heldPage {
+            return items
+        }
+        return testRecentWatchingItems
+    }
+
+    func isCommandPanelRecentVideosLoading(
+        heldPage: PlaybackCommandPanelHeldPage?,
+        indexing: IndexingStore
+    ) -> Bool {
+        if case .recentVideos = heldPage {
+            return false
+        }
+        if testRecentWatchingStatus == .loading || recentNeedsReloadAfterIndexedMutation {
+            return true
+        }
+        if indexing.selectedFolders.isEmpty {
+            return false
+        }
+        return !testRecentWatchingStatus.isResolved && testRecentWatchingItems.isEmpty
+    }
+
+    func showsCommandPanelNoFolderRecentVideosOnboarding(
+        heldPage: PlaybackCommandPanelHeldPage?,
+        indexing: IndexingStore
+    ) -> Bool {
+        heldPage == nil
+            && !isCommandPanelRecentVideosLoading(heldPage: heldPage, indexing: indexing)
+            && commandPanelRecentVideos(heldPage: heldPage).isEmpty
+            && indexing.selectedFolders.isEmpty
     }
 }

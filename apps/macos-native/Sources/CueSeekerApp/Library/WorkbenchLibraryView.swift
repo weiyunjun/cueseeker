@@ -149,7 +149,10 @@ struct WorkbenchLibraryView: View {
                     .frame(minHeight: emptyMinHeight)
                     .workbenchPageInlinePadding()
             }
-        } else if appState.showsNoFolderLibraryOnboarding {
+        } else if library.showsNoFolderLibraryOnboarding(
+            indexing: indexing,
+            routeState: routeState
+        ) {
             completeLibraryFullPageState { emptyMinHeight in
                 WorkbenchEmptyHint(
                     icon: .folderHint,
@@ -223,7 +226,13 @@ struct WorkbenchLibraryView: View {
                 - WorkbenchControlMetrics.redesignCoverSummaryDetailTopPadding
                 - WorkbenchLibraryMetrics.pageBottomPadding
         )
-        if appState.isWorkbenchRouteUnknown(.libraryFolder(folderPath: folderPath)) {
+        if routeState.isRouteUnknown(
+            .libraryFolder(folderPath: folderPath),
+            selectedFolders: indexing.selectedFolders,
+            completeLibraryStatus: library.completeLibraryStatus,
+            completeLibraryRevision: library.completeLibraryRevision,
+            completeLibraryFolderSummaries: library.completeLibraryFolderSummaries
+        ) {
             WorkbenchEmptyHint(
                 icon: .videoQuestion,
                 message: L("library.folder.not_found")
@@ -309,7 +318,7 @@ struct WorkbenchLibraryView: View {
         toggleAnchorMenu: @escaping ([LibraryCardContextMenuItem], MenuAnchorHandle, String) -> Void,
         activeMenuOwnerID: String?
     ) -> some View {
-        let recentItem = appState.recentLibraryWatchingItem(forFolderPath: detail.folderPath)
+        let recentItem = library.recentWatchingItem(forFolderPath: detail.folderPath)
         let itemCount = detail.videos.count
         let moreMenuOwnerID = "cover-summary-more:\(folder.id)"
         let progress = recentItem.map { item in
@@ -330,7 +339,7 @@ struct WorkbenchLibraryView: View {
             ),
             progress: progress,
             actionKind: recentItem == nil ? .play : .resume,
-            isActionEnabled: appState.isLibraryFolderSummaryPlaybackEnabled(forFolderPath: detail.folderPath),
+            isActionEnabled: library.isFolderSummaryPlaybackEnabled(forFolderPath: detail.folderPath),
             action: {
                 appState.openLibraryFolderSummaryPlayback(forFolderPath: detail.folderPath)
             },

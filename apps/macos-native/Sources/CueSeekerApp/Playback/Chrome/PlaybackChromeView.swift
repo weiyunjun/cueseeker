@@ -29,7 +29,7 @@ extension PlaybackChromeControls {
         fullscreenAction: (() -> Void)? = nil
     ) -> PlaybackChromeControls {
         PlaybackChromeControls(
-            isVideoPlaylist: appState.isLibraryPlaybackActive,
+            isVideoPlaylist: snapshot.isVideoPlaylist,
             canGoPrevious: snapshot.canGoPrevious,
             goPrevious: { appState.goPrevious() },
             togglePlayPause: appState.togglePlaybackFromUser,

@@ -291,6 +291,7 @@ struct PlaybackCueFooter: View {
     @EnvironmentObject private var localization: AppLocalizationStore
     @EnvironmentObject private var appState: AppCoordinator
     @EnvironmentObject private var playback: PlaybackStore
+    @EnvironmentObject private var playbackShortcuts: PlaybackShortcutStore
     let surface: PlaybackCueFooterSurface
     let status: String?
     let actions: [PlaybackCueFooterAction]
@@ -317,7 +318,7 @@ struct PlaybackCueFooter: View {
                     PlaybackCueFooterActionButton(
                         surface: surface,
                         action: action,
-                        shortcuts: appState.settings.playbackShortcuts,
+                        shortcuts: playbackShortcuts,
                         accessibilityNodeID: AccessibilityNodeID.playbackFooterAction(
                             surface: surface,
                             actionID: action.id
@@ -386,6 +387,7 @@ private struct PlaybackExcerptDestinationPopoverModifier: ViewModifier {
     let surface: PlaybackCueFooterSurface
     @EnvironmentObject private var appState: AppCoordinator
     @EnvironmentObject private var playback: PlaybackStore
+    @EnvironmentObject private var playbackShortcuts: PlaybackShortcutStore
 
     func body(content: Content) -> some View {
         let menuBinding = Binding<PlaybackExcerptDestinationMenu?>(
@@ -453,7 +455,7 @@ private struct PlaybackExcerptDestinationPopoverModifier: ViewModifier {
         highlight: MenuHighlightModel,
         dismiss: @escaping () -> Void
     ) -> Bool {
-        let saveToExcerptKeyCode = appState.settings.playbackShortcuts.keymap
+        let saveToExcerptKeyCode = playbackShortcuts.keymap
             .effectiveKey(for: .saveToExcerpt)?
             .keyCode
         if keyCode == saveToExcerptKeyCode {

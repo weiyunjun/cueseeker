@@ -371,7 +371,7 @@ func commandPanelRecentVideosRefreshesWhenStatusAlreadyCompleted() async throws 
         #expect(app.presentPlaybackCommandPanelPage(.recentVideos))
         await app.library.testRecentWatchingTask?.value
 
-        #expect(app.playbackCommandPanelRecentVideos.first?.videoPath == episode2.path)
+        #expect(app.library.commandPanelRecentVideos(heldPage: app.playback.commandPanelHeldPage).first?.videoPath == episode2.path)
     }
 }
 

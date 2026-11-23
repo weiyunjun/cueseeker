@@ -9,6 +9,7 @@ struct WorkbenchRecentView: View {
     @EnvironmentObject private var routeState: WorkbenchRouteState
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var excerpt: ExcerptStore
+    @EnvironmentObject private var playbackRouteVisibility: PlaybackRouteVisibilityStore
     var presentedSection: WorkbenchRecentSection? = nil
     /// One highlight for the page: only one card may be lit at a time.
     @StateObject private var highlight = CardHighlightModel(
@@ -73,13 +74,13 @@ struct WorkbenchRecentView: View {
             appState.refreshRecentOnReappearanceIfNeeded()
         }
         .task {
-            appState.library.hydrateTestRecentWatchingAsync()
+            library.hydrateTestRecentWatchingAsync()
             excerpt.loadListOverviewIfNeeded()
         }
         .onAppear {
             appState.refreshRecentOnReappearanceIfNeeded()
         }
-        .onChange(of: appState.isPlaybackPageVisible) { isVisible in
+        .onChange(of: playbackRouteVisibility.isPlaybackPageVisible) { isVisible in
             if !isVisible {
                 appState.refreshExcerptOnReappearanceIfNeeded()
                 appState.refreshRecentOnReappearanceIfNeeded()
@@ -107,7 +108,10 @@ struct WorkbenchRecentView: View {
             WorkbenchEmptyHint(icon: .videoQuestion, message: message)
                 .frame(minHeight: emptyMinHeight)
                 .workbenchPageInlinePadding()
-        } else if appState.showsNoFolderRecentVideosOnboarding {
+        } else if library.showsNoFolderRecentWatchingOnboarding(
+            indexing: indexing,
+            routeState: routeState
+        ) {
             WorkbenchEmptyHint(
                 icon: .folderHint,
                 message: L("onboarding.no_folder.message"),
@@ -146,7 +150,10 @@ struct WorkbenchRecentView: View {
             ) { summary in
                 appState.openExcerptListPlayback(summary)
             }
-        } else if appState.showsNoFolderRecentExcerptsOnboarding {
+        } else if excerpt.showsNoFolderRecentOnboarding(
+            indexing: indexing,
+            routeState: routeState
+        ) {
             WorkbenchEmptyHint(
                 icon: .folderHint,
                 message: L("onboarding.no_folder.message"),

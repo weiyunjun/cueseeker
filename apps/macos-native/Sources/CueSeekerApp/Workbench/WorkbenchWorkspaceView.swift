@@ -113,7 +113,7 @@ struct WorkbenchWorkspaceView: View {
 
     var body: some View {
         GeometryReader { geometry in
-                let showsPlaybackRoute = appState.isPlaybackPageVisible
+                let showsPlaybackRoute = playbackRouteVisibility.isPlaybackPageVisible
                 let workbenchWidth = max(0, geometry.size.width - workbenchLeadingInset)
                 let workbenchHeight = max(0, geometry.size.height - workbenchTopInset)
 
@@ -243,7 +243,7 @@ struct WorkbenchWorkspaceView: View {
 
             WorkbenchSearchView(
                 rowStore: appState.search.tableRowStore,
-                isTableResponseActive: !appState.isPlaybackPageVisible
+                isTableResponseActive: !playbackRouteVisibility.isPlaybackPageVisible
             )
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -257,7 +257,8 @@ struct WorkbenchWorkspaceView: View {
             if let listID = selectedListID {
                 WorkbenchExcerptListSurfaceView(
                     listID: listID,
-                    isTableResponseActive: !appState.isPlaybackPageVisible
+                    searchStore: appState.search,
+                    isTableResponseActive: !playbackRouteVisibility.isPlaybackPageVisible
                 )
             } else {
                 ExcerptListOverviewView()
@@ -270,15 +271,20 @@ struct WorkbenchWorkspaceView: View {
 
 private struct WorkbenchExcerptListSurfaceView: View {
     @EnvironmentObject private var localization: AppLocalizationStore
-    @EnvironmentObject private var appState: AppCoordinator
+    @EnvironmentObject private var routeState: WorkbenchRouteState
     // Observed so a Excerpt detail turns into the unknown page when its list
     // leaves the overview.
     @EnvironmentObject private var excerptStore: ExcerptStore
     let listID: Int64
+    let searchStore: SearchStore
     let isTableResponseActive: Bool
 
     var body: some View {
-        if appState.isWorkbenchRouteUnknown(.excerptList(id: listID)) {
+        if routeState.isRouteUnknown(
+            .excerptList(id: listID),
+            hasLoadedExcerptOverview: excerptStore.hasLoadedListOverview,
+            excerptLists: excerptStore.listOverview.lists
+        ) {
             WorkbenchEmptyHint(
                 icon: .excerptQuestion,
                 message: L("excerpt.list.not_found")
@@ -286,6 +292,7 @@ private struct WorkbenchExcerptListSurfaceView: View {
             .workbenchPageInlinePadding()
         } else {
             WorkbenchExcerptTableView(
+                searchStore: searchStore,
                 isTableResponseActive: isTableResponseActive
             )
         }
@@ -338,7 +345,12 @@ extension AppCoordinator {
             guard !library.libraryNeedsReloadAfterIndexedMutation else {
                 return false
             }
-            if isWorkbenchRouteUnknown(.libraryFolder(folderPath: folderPath)) {
+            if workbenchLayout.route.isRouteUnknown(
+                .libraryFolder(folderPath: folderPath),
+                indexing: indexing,
+                library: library,
+                excerpt: excerpt
+            ) {
                 return true
             }
             guard library.completeLibraryStatus.isResolved else {
@@ -428,7 +440,12 @@ extension AppCoordinator {
             guard !Task.isCancelled else {
                 return (DebugInteractionLatencyProbe.now(), .zero)
             }
-            guard !isWorkbenchRouteUnknown(.libraryFolder(folderPath: folderPath)),
+            guard !workbenchLayout.route.isRouteUnknown(
+                .libraryFolder(folderPath: folderPath),
+                indexing: indexing,
+                library: library,
+                excerpt: excerpt
+            ),
                   library.completeLibraryFolderSummaries.contains(where: {
                       $0.folderPath == folderPath
                   })

@@ -20,7 +20,15 @@ func historyEntriesReadAsUnknownOnlyOnceTheirStoreKnowsThePageIsGone() throws {
 
     let goneFolder = WorkbenchRoute.libraryFolder(folderPath: "/Media/Gone")
     let keptFolder = WorkbenchRoute.libraryFolder(folderPath: "/Media/Show")
-    #expect(!app.isWorkbenchRouteUnknown(goneFolder))
+    let isUnknown: (WorkbenchRoute) -> Bool = { route in
+        app.workbenchLayout.route.isRouteUnknown(
+            route,
+            indexing: app.indexing,
+            library: app.library,
+            excerpt: app.excerpt
+        )
+    }
+    #expect(!isUnknown(goneFolder))
     app.library.completeLibraryFolderSummaries = [
         CompleteLibraryFolderSummaryPresentation(
             folderPath: "/Media/Show",
@@ -32,29 +40,29 @@ func historyEntriesReadAsUnknownOnlyOnceTheirStoreKnowsThePageIsGone() throws {
     ]
     app.indexing.selectedFolders = [URL(fileURLWithPath: "/Media/Show")]
     app.library.completeLibraryStatus = .loading
-    #expect(!app.isWorkbenchRouteUnknown(goneFolder))
+    #expect(!isUnknown(goneFolder))
     app.library.completeLibraryStatus = .completed
-    #expect(app.isWorkbenchRouteUnknown(goneFolder))
-    #expect(!app.isWorkbenchRouteUnknown(keptFolder))
+    #expect(isUnknown(goneFolder))
+    #expect(!isUnknown(keptFolder))
 
     let goneList = WorkbenchRoute.excerptList(id: 99)
-    #expect(!app.isWorkbenchRouteUnknown(goneList))
+    #expect(!isUnknown(goneList))
     app.excerpt.installListOverview(
         ExcerptListOverview(lists: [], uniqueCueCount: 0)
     )
-    #expect(app.isWorkbenchRouteUnknown(goneList))
+    #expect(isUnknown(goneList))
 
     let goneFileFolder = WorkbenchRoute.fileFolder(rootPath: "/Media/Gone")
     let keptFileFolder = WorkbenchRoute.fileFolder(rootPath: "/Media/Show")
     let goneFileFiles = WorkbenchRoute.fileFiles(rootPath: "/Media/Gone", folderPath: "/Media/Gone/Sub")
     let keptFileFiles = WorkbenchRoute.fileFiles(rootPath: "/Media/Show", folderPath: "/Media/Show/Sub")
-    #expect(app.isWorkbenchRouteUnknown(goneFileFolder))
-    #expect(!app.isWorkbenchRouteUnknown(keptFileFolder))
-    #expect(app.isWorkbenchRouteUnknown(goneFileFiles))
-    #expect(!app.isWorkbenchRouteUnknown(keptFileFiles))
+    #expect(isUnknown(goneFileFolder))
+    #expect(!isUnknown(keptFileFolder))
+    #expect(isUnknown(goneFileFiles))
+    #expect(!isUnknown(keptFileFiles))
 
     for route in [WorkbenchRoute.search, .recent, .library, .file, .excerpt] {
-        #expect(!app.isWorkbenchRouteUnknown(route))
+        #expect(!isUnknown(route))
     }
 }
 

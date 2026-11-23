@@ -2,7 +2,7 @@ import SwiftUI
 
 struct PlaybackVideoStage: View {
     let playbackSurface: AnyView
-    @ObservedObject var appState: AppCoordinator
+    let appState: AppCoordinator
     @ObservedObject var fullscreenManager: PlaybackFullscreenManager
     @ObservedObject var chrome: PlaybackChromeVisibilityModel
     /// A playback layer is open above the stage. The window controls stay
