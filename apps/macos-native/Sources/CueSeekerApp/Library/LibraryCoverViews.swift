@@ -35,6 +35,7 @@ struct LibraryCoverMoreButton: View {
     var accessibilityNodeID: String? = nil
     let anchor: MenuAnchorHandle
     var onHoverChange: (Bool) -> Void = { _ in }
+    var onAccessibilityActivate: (() -> Void)? = nil
     let action: () -> Void
 
     @State private var isPressingMoreButton = false
@@ -66,6 +67,7 @@ struct LibraryCoverMoreButton: View {
                         onHoverChange(hovered && isVisible)
                     },
                     onPressChange: { if $0 { isPressingMoreButton = true } },
+                    onAccessibilityActivate: onAccessibilityActivate,
                     action: action
                 )
                 .background(MenuAnchorProbe(handle: anchor))
@@ -103,6 +105,7 @@ struct LibraryCoverWithProgress: View {
     var moreMenuAnchor: MenuAnchorHandle? = nil
     var onMoreHoverChange: (Bool) -> Void = { _ in }
     var onToggleMoreMenu: (() -> Void)? = nil
+    var onAccessibilityActivateMoreMenu: (() -> Void)? = nil
 
     private var presentation: LibraryCoverProgressPresentation {
         LibraryCoverProgressPresentation(
@@ -139,6 +142,7 @@ struct LibraryCoverWithProgress: View {
                         accessibilityNodeID: moreButtonNodeID,
                         anchor: moreMenuAnchor,
                         onHoverChange: onMoreHoverChange,
+                        onAccessibilityActivate: onAccessibilityActivateMoreMenu,
                         action: onToggleMoreMenu
                     )
                 }
@@ -251,6 +255,7 @@ struct LibraryCoverWithBadge: View {
     var moreMenuAnchor: MenuAnchorHandle? = nil
     var onMoreHoverChange: (Bool) -> Void = { _ in }
     var onToggleMoreMenu: (() -> Void)? = nil
+    var onAccessibilityActivateMoreMenu: (() -> Void)? = nil
 
     var body: some View {
         LibraryCoverFrame {
@@ -272,6 +277,7 @@ struct LibraryCoverWithBadge: View {
                         accessibilityNodeID: moreButtonNodeID,
                         anchor: moreMenuAnchor,
                         onHoverChange: onMoreHoverChange,
+                        onAccessibilityActivate: onAccessibilityActivateMoreMenu,
                         action: onToggleMoreMenu
                     )
                 }

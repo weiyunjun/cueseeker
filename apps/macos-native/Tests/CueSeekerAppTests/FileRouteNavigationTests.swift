@@ -583,29 +583,29 @@ struct FileRouteNavigationTests {
         let secondOwnerObject = NSObject()
         let firstOwner = ObjectIdentifier(firstOwnerObject)
         let secondOwner = ObjectIdentifier(secondOwnerObject)
-        let firstSlots = AccessibilityRangeSource.slots([AccessibilityNodeID.workbenchFileCard("folder-1")])
-        let secondSlots = AccessibilityRangeSource.slots([AccessibilityNodeID.workbenchFileCard("folder-2")])
-        coordinator.registerVirtualRange(
-            "workbench.file.roots",
+        let secondCard = AccessibilityNodeID.workbenchMediaCard("folder-2")
+        coordinator.registerRange(
+            "workbench.media.grid",
             in: .workbench,
             ownerToken: firstOwner,
             view: nil,
             section: 2,
-            source: firstSlots,
+            source: .grid(.init(orderedCardIDs: ["folder-1"], availableCardIDs: ["folder-1"], columnCount: 2)),
             reveal: { _, _ in }
         )
-        coordinator.registerVirtualRange(
-            "workbench.file.roots",
+        coordinator.registerRange(
+            "workbench.media.grid",
             in: .workbench,
             ownerToken: secondOwner,
             view: nil,
             section: 2,
-            source: secondSlots,
+            source: .grid(.init(orderedCardIDs: ["folder-2"], availableCardIDs: ["folder-2"], columnCount: 2)),
             reveal: { _, _ in }
         )
-        coordinator.unregisterVirtualRange("workbench.file.roots", in: .workbench, ownerToken: firstOwner)
-        #expect(coordinator.snapshotOrderedNodeIDs(for: .workbench).isEmpty)
-        coordinator.unregisterVirtualRange("workbench.file.roots", in: .workbench, ownerToken: secondOwner)
+        coordinator.setScopedFocus(secondCard, in: .workbench)
+        coordinator.unregisterRange("workbench.media.grid", in: .workbench, ownerToken: firstOwner)
+        #expect(coordinator.focusedWorkbenchSelectedCardID == "folder-2")
+        coordinator.unregisterRange("workbench.media.grid", in: .workbench, ownerToken: secondOwner)
     }
 
     @Test

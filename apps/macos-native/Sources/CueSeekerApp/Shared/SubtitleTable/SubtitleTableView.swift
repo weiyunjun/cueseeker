@@ -1341,34 +1341,21 @@ struct SubtitleTableView: NSViewRepresentable {
 
         func unregisterVirtualTableAccessibilityRange() {
             guard let oldScope = registeredAccessibilityScope else { return }
-            workbenchAccessibility?.unregisterVirtualRange(
-                Self.virtualRangeID,
-                in: oldScope,
-                ownerToken: ObjectIdentifier(self)
-            )
+            workbenchAccessibility?.unregisterRange(Self.virtualRangeID, in: oldScope, ownerToken: ObjectIdentifier(self))
             registeredAccessibilityScope = nil
             syncAccessibilityFocusedSlot(nil)
         }
 
         func syncVirtualTableAccessibilityRange() {
-            guard let workbenchAccessibility,
-                  let scope = accessibilityScope,
-                  let container,
-                  container.window != nil,
-                  isEnabled,
-                  showsHeader,
-                  rowCount > 0,
-                  !isCoveredByHigherLayer
+            guard let workbenchAccessibility, let scope = accessibilityScope,
+                  let container, container.window != nil,
+                  isEnabled, showsHeader, rowCount > 0, !isCoveredByHigherLayer
             else {
                 unregisterVirtualTableAccessibilityRange()
                 return
             }
             if let oldScope = registeredAccessibilityScope, oldScope != scope {
-                workbenchAccessibility.unregisterVirtualRange(
-                    Self.virtualRangeID,
-                    in: oldScope,
-                    ownerToken: ObjectIdentifier(self)
-                )
+                workbenchAccessibility.unregisterRange(Self.virtualRangeID, in: oldScope, ownerToken: ObjectIdentifier(self))
             }
             registeredAccessibilityScope = scope
             let source = SubtitleTableAccessibilityRange(
@@ -1377,32 +1364,21 @@ struct SubtitleTableView: NSViewRepresentable {
                 isSelectionMode: isSelectionMode,
                 unavailableRows: selection.unselectableRows
             )
-            let rangeSection = pageChrome != nil ? accessibilityBaseSection + 2 : accessibilityBaseSection
-            workbenchAccessibility.registerVirtualRange(
-                Self.virtualRangeID,
-                in: scope,
-                ownerToken: ObjectIdentifier(self),
-                view: container,
-                section: rangeSection,
-                group: 0,
-                subOrder: 0,
+            workbenchAccessibility.registerRange(
+                Self.virtualRangeID, in: scope, ownerToken: ObjectIdentifier(self),
+                view: container, section: pageChrome != nil ? accessibilityBaseSection + 2 : accessibilityBaseSection,
                 source: .subtitleTable(source),
                 reveal: { [weak self] nodeID, _ in
-                    guard let self, let slot = SubtitleTableAccessibilitySlot(nodeID: nodeID) else {
-                        return
-                    }
-                    if let row = slot.tableRowIndex {
-                        self.revealRowForAccessibility(row)
+                    if let row = SubtitleTableAccessibilitySlot(nodeID: nodeID)?.tableRowIndex {
+                        self?.revealRowForAccessibility(row)
                     }
                 },
                 onFocusChange: { [weak self] nodeID in
                     self?.syncAccessibilityFocusedSlot(nodeID.flatMap(SubtitleTableAccessibilitySlot.init(nodeID:)))
                 },
                 onActivateSlot: { [weak self] nodeID in
-                    guard let self, let slot = SubtitleTableAccessibilitySlot(nodeID: nodeID) else {
-                        return false
-                    }
-                    return self.activateAccessibilitySlot(slot)
+                    guard let slot = SubtitleTableAccessibilitySlot(nodeID: nodeID) else { return false }
+                    return self?.activateAccessibilitySlot(slot) ?? false
                 }
             )
         }
@@ -1455,126 +1431,51 @@ struct SubtitleTableView: NSViewRepresentable {
         }
 
         private func isSlotVisibleInViewport(_ slot: SubtitleTableAccessibilitySlot) -> Bool {
-            switch slot {
-            case .headerCheckbox:
-                guard showsHeader,
-                      canToggleSelectionForRendering(),
-                      let headerView,
-                      !headerView.isHidden,
+            if case .headerCheckbox = slot {
+                guard showsHeader, canToggleSelectionForRendering(), let headerView, !headerView.isHidden,
                       WorkbenchAccessibilityCoordinator.isProbeVisibleInViewport(headerView)
-                else {
-                    return false
-                }
-                let layout = headerColumnLayoutForRendering(
-                    viewportWidth: headerView.bounds.width,
-                    height: headerView.bounds.height
-                )
-                let boxRect = SubtitleVirtualTableHeaderView.indexCheckboxRect(in: layout)
+                else { return false }
+                let layout = headerColumnLayoutForRendering(viewportWidth: headerView.bounds.width, height: headerView.bounds.height)
                 return WorkbenchAccessibilityCoordinator.isRectVisibleInViewport(
-                    bounds: boxRect,
+                    bounds: SubtitleVirtualTableHeaderView.indexCheckboxRect(in: layout),
                     visibleRect: headerView.visibleRect
                 )
-
-            case .rowCheckbox(let row):
-                guard row >= 0,
-                      row < rowCount,
-                      !selection.unselectableRows.contains(row),
-                      let documentView
-                else {
-                    return false
-                }
-                reflowVisibleRows(explicitTargetRow: row)
-                let rowRect = rectForRow(row, width: documentView.bounds.width)
-                let boxRect = checkboxRect(forRowRect: rowRect)
-                return WorkbenchAccessibilityCoordinator.isRectVisibleInViewport(
-                    bounds: boxRect,
-                    visibleRect: currentTableBodyVisibleRect
-                )
-
-            case .rowCueText(let row):
-                guard !isSelectionMode,
-                      row >= 0,
-                      row < rowCount,
-                      let model = rowProvider(row),
-                      !model.cueState.isUnavailable,
-                      let documentView
-                else {
-                    return false
-                }
-                reflowVisibleRows(explicitTargetRow: row)
-                let rowRect = rectForRow(row, width: documentView.bounds.width)
-                let layout = tableColumnLayout(contentWidth: rowRect.width, height: rowRect.height)
-                guard let cellRect = dataCellRect(columnID: "cues", rowRect: rowRect, layout: layout) else {
-                    return false
-                }
-                let measurement = resolvedMeasurement(for: row, rowRect: rowRect)
-                let fragments = cueTextFragments(model: model, in: cellRect, measurement: measurement)
-                let targetRect = fragmentsContentHoverRect(fragments, in: cellRect) ?? cellRect
-                return WorkbenchAccessibilityCoordinator.isRectVisibleInViewport(
-                    bounds: targetRect,
-                    visibleRect: currentTableBodyVisibleRect
-                )
-
-            case .rowActionButton(let row):
-                guard !isSelectionMode,
-                      row >= 0,
-                      row < rowCount,
-                      rowProvider(row) != nil,
-                      let documentView
-                else {
-                    return false
-                }
-                reflowVisibleRows(explicitTargetRow: row)
-                let rowRect = rectForRow(row, width: documentView.bounds.width)
-                guard let buttonRect = rowActionButtonFrameInDocument(forRowRect: rowRect) else {
-                    return false
-                }
-                return WorkbenchAccessibilityCoordinator.isRectVisibleInViewport(
-                    bounds: buttonRect,
-                    visibleRect: currentTableBodyVisibleRect
-                )
             }
+            guard let row = slot.tableRowIndex, row >= 0, row < rowCount, let documentView else { return false }
+            reflowVisibleRows(explicitTargetRow: row)
+            let rowRect = rectForRow(row, width: documentView.bounds.width)
+            let targetRect: CGRect? = switch slot {
+            case .headerCheckbox: nil
+            case .rowCheckbox: selection.unselectableRows.contains(row) ? nil : checkboxRect(forRowRect: rowRect)
+            case .rowCueText:
+                {
+                    guard !isSelectionMode, let model = rowProvider(row), !model.cueState.isUnavailable,
+                          let cellRect = dataCellRect(columnID: "cues", rowRect: rowRect, layout: tableColumnLayout(contentWidth: rowRect.width, height: rowRect.height))
+                    else { return nil }
+                    let measurement = resolvedMeasurement(for: row, rowRect: rowRect)
+                    return fragmentsContentHoverRect(cueTextFragments(model: model, in: cellRect, measurement: measurement), in: cellRect) ?? cellRect
+                }()
+            case .rowActionButton:
+                !isSelectionMode && rowProvider(row) != nil ? rowActionButtonFrameInDocument(forRowRect: rowRect) : nil
+            }
+            return targetRect.map { WorkbenchAccessibilityCoordinator.isRectVisibleInViewport(bounds: $0, visibleRect: currentTableBodyVisibleRect) } ?? false
         }
 
         @discardableResult
         private func activateAccessibilitySlot(_ slot: SubtitleTableAccessibilitySlot) -> Bool {
-            guard isEnabled, !isCoveredByHigherLayer, isSlotVisibleInViewport(slot) else {
-                return false
-            }
+            guard isEnabled, !isCoveredByHigherLayer, isSlotVisibleInViewport(slot) else { return false }
             switch slot {
             case .headerCheckbox:
-                guard canToggleSelectionForRendering() else { return false }
                 toggleAllRowSelection()
                 return true
             case .rowCheckbox(let row):
                 return toggleRowCheckboxFromMouse(row: row)
             case .rowCueText(let row):
-                guard !isSelectionMode,
-                      row >= 0,
-                      row < rowCount,
-                      let model = rowProvider(row),
-                      !model.cueState.isUnavailable
-                else {
-                    return false
-                }
                 playRow(row)
                 return true
             case .rowActionButton(let row):
-                guard !isSelectionMode,
-                      row >= 0,
-                      row < rowCount,
-                      rowProvider(row) != nil,
-                      let buttonFrame = rowActionButtonFrameInContainer(for: row)
-                else {
-                    return false
-                }
-                showMenu(
-                    for: row,
-                    columnID: "cues",
-                    buttonFrame: buttonFrame,
-                    clickPointInDocument: nil,
-                    usesActionButtonAnchor: true
-                )
+                guard let buttonFrame = rowActionButtonFrameInContainer(for: row) else { return false }
+                showMenu(for: row, columnID: "cues", buttonFrame: buttonFrame, clickPointInDocument: nil, usesActionButtonAnchor: true)
                 return true
             }
         }

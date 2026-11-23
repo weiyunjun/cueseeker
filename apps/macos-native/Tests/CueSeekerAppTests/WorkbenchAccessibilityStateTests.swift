@@ -10,9 +10,9 @@ struct WorkbenchAccessibilityStateTests {
     func tabAndShiftTabEnterAtEndsWrapAroundAndPreserveOtherWindowFocus() {
         let coordinator = WorkbenchAccessibilityCoordinator()
         let slotIDs = [
-            AccessibilityNodeID.workbenchTopbarSidebarToggle,
-            AccessibilityNodeID.workbenchTopbarTasks,
-            AccessibilityNodeID.workbenchTopbarSettings,
+            "workbench.topbar.sidebarToggle",
+            "workbench.topbar.tasks",
+            "workbench.topbar.settings",
         ]
         let step: (Bool) -> Bool = { forward in
             guard let next = WorkbenchAccessibilityCoordinator.nextCyclicTarget(
@@ -438,12 +438,8 @@ struct WorkbenchAccessibilityStateTests {
     @Test
     func workbenchMediaGridDescriptorNavigatesAcrossSectionsSkipsDisabledFoldersAndResolvesSelectCardID() {
         let recentDescriptor = WorkbenchMediaGridDescriptor(
-            items: [
-                .init(cardID: "v1", isAvailable: true),
-                .init(cardID: "v2", isAvailable: true),
-                .init(cardID: "v3", isAvailable: true),
-                .init(cardID: "v4", isAvailable: true),
-            ],
+            orderedCardIDs: ["v1", "v2", "v3", "v4"],
+            availableCardIDs: ["v1", "v2", "v3", "v4"],
             columnCount: 2,
             sectionItemCounts: [3, 1]
         )
@@ -456,16 +452,43 @@ struct WorkbenchAccessibilityStateTests {
         #expect(recentDescriptor.selectedCardID(for: AccessibilityNodeID.workbenchMediaCardMore("v2")) == "v2")
 
         let libraryDescriptor = WorkbenchMediaGridDescriptor(
-            items: [
-                .init(cardID: "f1", isAvailable: true),
-                .init(cardID: "emptyFolder", isAvailable: false),
-                .init(cardID: "f3", isAvailable: true),
-            ],
+            orderedCardIDs: ["f1", "emptyFolder", "f3"],
+            availableCardIDs: ["f1", "f3"],
             columnCount: 3
         )
-        #expect(!libraryDescriptor.contains(AccessibilityNodeID.workbenchMediaCardMore("emptyFolder")))
+        #expect(!AccessibilityRangeSource.grid(libraryDescriptor).contains(AccessibilityNodeID.workbenchMediaCardMore("emptyFolder")))
         #expect(libraryDescriptor.selectedCardID(for: AccessibilityNodeID.workbenchMediaCard("emptyFolder")) == nil)
         #expect(libraryDescriptor.targetCardNodeID(from: AccessibilityNodeID.workbenchMediaCard("f1"), direction: .right)
             == AccessibilityNodeID.workbenchMediaCard("f3"))
+    }
+
+    @Test
+    func activeScopedFocusResignsCompetingSearchInputOnBindWhileDialogCleanupPreservesWorkbenchInput() {
+        let coordinator = WorkbenchAccessibilityCoordinator()
+        var isSearchFocused = true
+
+        // Inactive scope preserves an already-focused Search input on registration and stays excluded from dialog-only blur
+        coordinator.registerTextInput(
+            AccessibilityNodeID.workbenchToolbarSearchField,
+            in: .workbench,
+            setFocused: { isSearchFocused = $0 },
+            isCurrentlyFocused: { isSearchFocused }
+        )
+        #expect(isSearchFocused)
+        #expect(!coordinator.isAnyTextInputFocused(in: .mainDialog, dialogOnly: true))
+        coordinator.unfocusAllTextInputs(in: .mainDialog, dialogOnly: true)
+        #expect(isSearchFocused)
+
+        // When Workbench accessibility focus rests on another node (e.g. Sidebar Search), binding Search blurs it immediately
+        coordinator.setScopedFocus("workbench.sidebar.search", in: .workbench)
+        isSearchFocused = true
+        coordinator.registerTextInput(
+            AccessibilityNodeID.workbenchToolbarSearchField,
+            in: .workbench,
+            setFocused: { isSearchFocused = $0 },
+            isCurrentlyFocused: { isSearchFocused }
+        )
+        #expect(!isSearchFocused)
+        #expect(!coordinator.isTextInputActive(AccessibilityNodeID.workbenchToolbarSearchField, in: .workbench))
     }
 }

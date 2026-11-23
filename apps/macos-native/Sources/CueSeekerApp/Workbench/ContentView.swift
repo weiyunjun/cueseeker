@@ -577,8 +577,8 @@ struct AppTopBar: View {
                 countBackground: WorkbenchRedesignColors.overlaySurfaceKeycapBg,
                 countHoverBackground: WorkbenchRedesignColors.overlaySurfaceKeycapHoverBg,
                 countPressedBackground: WorkbenchRedesignColors.overlaySurfaceKeycapPressedBg,
-                taskNodeID: AccessibilityNodeID.workbenchTopbarTasks,
-                settingsNodeID: AccessibilityNodeID.workbenchTopbarSettings,
+                taskNodeID: "workbench.topbar.tasks",
+                settingsNodeID: "workbench.topbar.settings",
                 isAccessibilityEnabled: !layoutState.isVideoSizeTransitionInProgress
             )
         } centerContent: {
@@ -599,7 +599,7 @@ struct AppTopBar: View {
                     value: $0,
                     label: $0.shortLabel,
                     accessibilityIdentifier: "recent-segment-\($0.rawValue)",
-                    accessibilityNodeID: AccessibilityNodeID.workbenchTopbarRecentSegment($0),
+                    accessibilityNodeID: "workbench.topbar.recent.\($0.rawValue)",
                     isEnabled: !layoutState.isVideoSizeTransitionInProgress
                 )
             },
@@ -615,7 +615,7 @@ struct AppTopBar: View {
             hoverBackground: WorkbenchRedesignColors.overlaySurfaceShortcutButtonHoverBg,
             pressedBackground: WorkbenchRedesignColors.overlaySurfaceShortcutButtonPressedBg,
             isFrozen: layoutState.isVideoSizeTransitionInProgress,
-            accessibilityNodeID: AccessibilityNodeID.workbenchTopbarBack,
+            accessibilityNodeID: "workbench.topbar.back",
             action: {
                 appState.performUserInitiatedAppCommand {
                     appState.goBackInWorkbench()
@@ -658,7 +658,7 @@ struct AppTopBar: View {
             hoverBackground: WorkbenchRedesignColors.overlaySurfaceShortcutButtonHoverBg,
             pressedBackground: WorkbenchRedesignColors.overlaySurfaceShortcutButtonPressedBg,
             isFrozen: layoutState.isVideoSizeTransitionInProgress,
-            accessibilityNodeID: AccessibilityNodeID.workbenchTopbarForward,
+            accessibilityNodeID: "workbench.topbar.forward",
             action: {
                 appState.performUserInitiatedAppCommand {
                     appState.goForwardInWorkbench()
@@ -696,7 +696,7 @@ struct AppTopBar: View {
                         )
                 )
                 .workbenchControlAccessibility(
-                    nodeID: AccessibilityNodeID.workbenchTopbarSidebarToggle,
+                    nodeID: "workbench.topbar.sidebarToggle",
                     isEnabled: !layoutState.isVideoSizeTransitionInProgress,
                     cornerRadius: WorkbenchControlMetrics.redesignCornerRadius,
                     onActivate: {
@@ -878,7 +878,7 @@ private struct AppSidebarNavigationItem: View {
             )
         )
         .workbenchControlAccessibility(
-            nodeID: AccessibilityNodeID.workbenchSidebarItem(mode),
+            nodeID: "workbench.sidebar.\(mode.rawValue)",
             isEnabled: isEnabled,
             cornerRadius: WorkbenchControlMetrics.redesignAppSidebarItemRadius,
             onActivate: {

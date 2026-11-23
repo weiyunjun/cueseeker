@@ -101,7 +101,7 @@ extension AppCoordinator {
         case .scoped: break
         case .playback: reconcilePlaybackAccessibilityFocus()
         case nil:
-            if workbenchAccessibility.isAnyDialogTextInputFocused(in: .mainDialog) { reconcileDialogAccessibilityFocus() }
+            if workbenchAccessibility.isAnyTextInputFocused(in: .mainDialog, dialogOnly: true) { reconcileDialogAccessibilityFocus() }
             if playback.chromeVisibility.isAccessibilityFocused { playback.chromeVisibility.setAccessibilityFocused(false) }
         }
         if workbenchAccessibility.settingsFocus != nil || settings.confirmation.session != nil
@@ -115,8 +115,8 @@ extension AppCoordinator {
     func reconcileDialogAccessibilityFocus() {
         guard !interfaceLayers.hasUncoveredOpenMenu, let scope = activeDialogAccessibilityScope else {
             _ = workbenchAccessibility.reconcileScopedFocus(for: nil, in: .mainDialog)
-            if activeDialogAccessibilityID() == nil && workbenchAccessibility.isAnyDialogTextInputFocused(in: .mainDialog) {
-                workbenchAccessibility.unfocusAllDialogTextInputs(in: .mainDialog)
+            if activeDialogAccessibilityID() == nil && workbenchAccessibility.isAnyTextInputFocused(in: .mainDialog, dialogOnly: true) {
+                workbenchAccessibility.unfocusAllTextInputs(in: .mainDialog, dialogOnly: true)
             }
             return
         }
@@ -550,17 +550,14 @@ extension AppCoordinator {
             )
 
         case .direction(let direction, _, _):
-            guard !Self.hasMarkedTextInFocusedEditor(in: interfaceLayers.window) else {
-                return false
+            guard !Self.hasMarkedTextInFocusedEditor(in: interfaceLayers.window) else { return false }
+            let mapped: PlaybackMediaSelectionDirection = switch direction {
+            case .up: .up
+            case .down: .down
+            case .left: .left
+            case .right: .right
             }
-            let selectionDirection: PlaybackMediaSelectionDirection
-            switch direction {
-            case .up: selectionDirection = .up
-            case .down: selectionDirection = .down
-            case .left: selectionDirection = .left
-            case .right: selectionDirection = .right
-            }
-            return workbenchAccessibility.moveWorkbenchGridFocus(selectionDirection)
+            return workbenchAccessibility.moveWorkbenchGridFocus(mapped)
         }
     }
 }

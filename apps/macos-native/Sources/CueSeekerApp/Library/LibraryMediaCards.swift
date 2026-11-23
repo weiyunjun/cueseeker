@@ -6,10 +6,6 @@ struct RecentWatchingGrid: View {
     @EnvironmentObject private var appState: AppCoordinator
     @EnvironmentObject private var localization: AppLocalizationStore
     @Environment(\.libraryCardContextMenuOpen) private var pageContextMenuOpen
-    @Environment(\.interfaceLayerContext) private var layerContext
-    @Environment(\.isWorkbenchSidebarVisible) private var isWorkbenchSidebarVisible
-    @Environment(\.mediaCardGridContainerWidth) private var containerWidth
-    @Environment(\.workbenchScrollProxy) private var scrollProxy
     let items: [RecentLibraryWatchingPresentation]
     @ObservedObject var highlight: CardHighlightModel
     var itemFrameCoordinateSpace: String? = nil
@@ -27,20 +23,9 @@ struct RecentWatchingGrid: View {
     private func sectionedGrid(
         openContextMenu: @escaping ([LibraryCardContextMenuItem], CGPoint, String) -> Void
     ) -> some View {
-        let isWorkbench = layerContext.layer == .workbenchPage && !highlight.keepsCurrentWhenPointerLeaves
         let sections = RecentTimeSection.group(
             items,
             timestamp: \.updatedAt
-        )
-        let columnCount = LibraryOverviewGrid<EmptyCollection<RecentLibraryWatchingPresentation>, EmptyView>.resolvedColumnCount(
-            containerWidth: containerWidth,
-            isWorkbenchPage: isWorkbench,
-            isSidebarVisible: isWorkbenchSidebarVisible
-        )
-        let gridDescriptor = WorkbenchMediaGridDescriptor(
-            items: sections.flatMap { $0.items.map { .init(cardID: $0.id, isAvailable: true) } },
-            columnCount: columnCount,
-            sectionItemCounts: sections.map { $0.items.count }
         )
         return VStack(
             alignment: .leading,
@@ -63,33 +48,17 @@ struct RecentWatchingGrid: View {
                             openContextMenu: openContextMenu,
                             onOpen: { onOpen(item) }
                         )
-                        .background {
-                            if let itemFrameCoordinateSpace {
-                                GeometryReader { proxy in
-                                    Color.clear.preference(
-                                        key: LibraryItemFramePreferenceKey.self,
-                                        value: [
-                                            item.id: proxy.frame(
-                                                in: .named(itemFrameCoordinateSpace)
-                                            )
-                                        ]
-                                    )
-                                }
-                            }
-                        }
+                        .libraryItemFrameReporter(id: item.id, in: itemFrameCoordinateSpace)
                         .id(item.id)
                     }
                 }
             }
         }
-        .workbenchAccessibilityFocusRange(
-            id: "workbench.recent.videos",
-            source: isWorkbench ? .grid(gridDescriptor) : .slots([]),
-            reveal: { nodeID, forward in
-                if let cardID = AccessibilityNodeID.workbenchMediaCardID(from: nodeID) {
-                    scrollProxy?.scrollTo(cardID, anchor: forward ? .bottom : .top)
-                }
-            }
+        .workbenchMediaGridAccessibility(
+            rangeID: "workbench.recent.videos",
+            highlight: highlight,
+            orderedCardIDs: sections.flatMap { $0.items.map(\.id) },
+            sectionItemCounts: sections.map { $0.items.count }
         )
         .onPreferenceChange(LibraryItemFramePreferenceKey.self) { frames in
             guard itemFrameCoordinateSpace != nil else {
@@ -107,10 +76,6 @@ where Item.ID == String {
     /// uses that host, so the menu covers the whole page instead of only the
     /// grid it was opened from.
     @Environment(\.libraryCardContextMenuOpen) private var pageContextMenuOpen
-    @Environment(\.interfaceLayerContext) private var layerContext
-    @Environment(\.isWorkbenchSidebarVisible) private var isWorkbenchSidebarVisible
-    @Environment(\.mediaCardGridContainerWidth) private var containerWidth
-    @Environment(\.workbenchScrollProxy) private var scrollProxy
     let items: [Item]
     @ObservedObject var highlight: CardHighlightModel
     let itemFrameCoordinateSpace: String?
@@ -130,17 +95,7 @@ where Item.ID == String {
     private func grid(
         openContextMenu: @escaping ([LibraryCardContextMenuItem], CGPoint, String) -> Void
     ) -> some View {
-        let isWorkbench = layerContext.layer == .workbenchPage && !highlight.keepsCurrentWhenPointerLeaves
-        let columnCount = LibraryOverviewGrid<EmptyCollection<Item>, EmptyView>.resolvedColumnCount(
-            containerWidth: containerWidth,
-            isWorkbenchPage: isWorkbench,
-            isSidebarVisible: isWorkbenchSidebarVisible
-        )
-        let gridDescriptor = WorkbenchMediaGridDescriptor(
-            items: items.map { .init(cardID: $0.id, isAvailable: true) },
-            columnCount: columnCount
-        )
-        return LibraryOverviewGrid(items: items, itemTitle: itemTitle) { item in
+        LibraryOverviewGrid(items: items, itemTitle: itemTitle) { item in
             LibraryVideoCard(
                 content: content(item),
                 highlight: highlight,
@@ -150,30 +105,13 @@ where Item.ID == String {
                 openContextMenu: openContextMenu,
                 onOpen: { onOpen(item) }
             )
-            .background {
-                if let itemFrameCoordinateSpace {
-                    GeometryReader { proxy in
-                        Color.clear.preference(
-                            key: LibraryItemFramePreferenceKey.self,
-                            value: [
-                                item.id: proxy.frame(
-                                    in: .named(itemFrameCoordinateSpace)
-                                )
-                            ]
-                        )
-                    }
-                }
-            }
+            .libraryItemFrameReporter(id: item.id, in: itemFrameCoordinateSpace)
             .id(item.id)
         }
-        .workbenchAccessibilityFocusRange(
-            id: "workbench.library.episodes",
-            source: isWorkbench ? .grid(gridDescriptor) : .slots([]),
-            reveal: { nodeID, forward in
-                if let cardID = AccessibilityNodeID.workbenchMediaCardID(from: nodeID) {
-                    scrollProxy?.scrollTo(cardID, anchor: forward ? .bottom : .top)
-                }
-            }
+        .workbenchMediaGridAccessibility(
+            rangeID: "workbench.library.episodes",
+            highlight: highlight,
+            orderedCardIDs: items.map(\.id)
         )
         .onPreferenceChange(LibraryItemFramePreferenceKey.self) { frames in
             guard itemFrameCoordinateSpace != nil else {
@@ -291,86 +229,96 @@ private struct LibraryVideoCard: View {
     }
 
     var body: some View {
-        WorkbenchAccessibilityReader { accessibility in
-            let isWorkbench = layerContext.layer == .workbenchPage && !highlight.keepsCurrentWhenPointerLeaves
-            let isPlaybackOverlay = layerContext.layer == .playbackOverlay
-            let isCommandPanel = layerContext.layer == .commandPanel
-            let _ = isWorkbench ? highlight.syncSelectedDuringRender(accessibility?.focusedWorkbenchSelectedCardID) : ()
-            let _ = (isPlaybackOverlay || isCommandPanel)
-                ? syncAccessibilityAction(accessibility, layer: layerContext.layer)
-                : ()
-            let isCardFocused = (isPlaybackOverlay && accessibility?.isPlaybackFocused(.overlayVideoCard(cardID)) == true)
-                || (isCommandPanel && accessibility?.isPlaybackFocused(.commandPanelRecentCard(cardID)) == true)
-            let isActionFocused = (isPlaybackOverlay && accessibility?.isPlaybackFocused(.overlayVideoCardActionButton(cardID)) == true)
-                || (isCommandPanel && accessibility?.isPlaybackFocused(.commandPanelRecentCardActionButton(cardID)) == true)
-
-            LibraryOverviewCardSurface(
-                isSelected: highlight.isSelected(cardID),
-                isHovered: highlight.isHovered(cardID),
-                isFocused: isCardFocused,
-                animatesHover: highlight.animatesHoverBackground,
-                accessibilityNodeID: isWorkbench ? AccessibilityNodeID.workbenchMediaCard(cardID) : nil,
-                action: {
-                    PointerHoverSession.resyncHoverForMenuRelay(
-                        on: layerContext.layer,
-                        in: interfaceLayers
-                    )
-                    highlight.notePress(id: cardID)
-                    onOpen()
-                }
-            ) {
-                VStack(alignment: .leading, spacing: WorkbenchLibraryMetrics.recentCardGap) {
-                    cover(isWorkbench: isWorkbench, isActionFocused: isActionFocused)
-
-                    Text(content.folderTitle)
-                        .font(.system(size: WorkbenchLibraryMetrics.titleSize, weight: .semibold))
-                        .foregroundStyle(WorkbenchRedesignColors.textPrimary)
-                        .lineLimit(2)
-                        .truncationMode(.tail)
-                        .multilineTextAlignment(.leading)
-                        .frame(maxWidth: .infinity, minHeight: rowTitleHeight, alignment: .topLeading)
-                        .allowsHitTesting(false)
-
-                    HStack(spacing: WorkbenchControlMetrics.redesignSpacing2) {
-                        Text(episodeLabel)
-                            .font(.system(size: WorkbenchLibraryMetrics.metaSize, weight: .medium))
-                            .foregroundStyle(WorkbenchRedesignColors.textMuted)
-                            .monospacedDigit()
-
-                        WatchStatusBadge(status: content.watchStatus)
-                    }
-                    .allowsHitTesting(false)
-                }
+        if layerContext.layer == .workbenchPage && !highlight.keepsCurrentWhenPointerLeaves {
+            cardView(accessibility: nil)
+        } else {
+            WorkbenchAccessibilityReader { accessibility in
+                cardView(accessibility: accessibility)
             }
-            .workbenchAccessibilityRevealContainer()
-            .onPointerHover { highlight.noteHover($0, id: cardID, showsHand: true) }
-            .libraryCardContextMenuTrigger(
-                isEnabled: true,
-                ownerID: cardID,
-                items: { contextMenuItems },
-                openContextMenu: { items, point, ownerID in
-                    highlight.notePress(id: cardID)
-                    openContextMenu(items, point, ownerID)
-                }
-            )
-            .onAppear {
-                guard isPlaybackOverlay || isCommandPanel else { return }
-                syncAccessibilityAction(accessibility, layer: layerContext.layer)
-            }
-            .onDisappear {
-                guard let scope = accessibilityActionScope(for: layerContext.layer) else {
-                    return
-                }
-                accessibility?.unregisterCardAction(
-                    scope: scope,
-                    id: cardID,
-                    ownerToken: ObjectIdentifier(moreMenuAnchor)
+        }
+    }
+
+    private func cardView(accessibility: WorkbenchAccessibilityCoordinator?) -> some View {
+        let isWorkbench = layerContext.layer == .workbenchPage && !highlight.keepsCurrentWhenPointerLeaves
+        let isPlaybackOverlay = layerContext.layer == .playbackOverlay
+        let isCommandPanel = layerContext.layer == .commandPanel
+        let _ = (isPlaybackOverlay || isCommandPanel)
+            ? syncAccessibilityAction(accessibility, layer: layerContext.layer)
+            : ()
+        let isCardFocused = (isPlaybackOverlay && accessibility?.isPlaybackFocused(.overlayVideoCard(cardID)) == true)
+            || (isCommandPanel && accessibility?.isPlaybackFocused(.commandPanelRecentCard(cardID)) == true)
+        let isActionFocused = (isPlaybackOverlay && accessibility?.isPlaybackFocused(.overlayVideoCardActionButton(cardID)) == true)
+            || (isCommandPanel && accessibility?.isPlaybackFocused(.commandPanelRecentCardActionButton(cardID)) == true)
+
+        return LibraryOverviewCardSurface(
+            isSelected: highlight.isSelected(cardID),
+            isHovered: highlight.isHovered(cardID),
+            isFocused: isCardFocused,
+            animatesHover: highlight.animatesHoverBackground,
+            accessibilityNodeID: isWorkbench ? AccessibilityNodeID.workbenchMediaCard(cardID) : nil,
+            action: {
+                PointerHoverSession.resyncHoverForMenuRelay(
+                    on: layerContext.layer,
+                    in: interfaceLayers
                 )
+                highlight.notePress(id: cardID)
+                onOpen()
+            },
+            onAccessibilityActivate: {
+                onOpen()
             }
-            .accessibilityLabel(
-                "\(content.folderTitle), \(episodeLabel), \(content.watchStatus.title)"
+        ) {
+            VStack(alignment: .leading, spacing: WorkbenchLibraryMetrics.recentCardGap) {
+                cover(isWorkbench: isWorkbench, isActionFocused: isActionFocused)
+
+                Text(content.folderTitle)
+                    .font(.system(size: WorkbenchLibraryMetrics.titleSize, weight: .semibold))
+                    .foregroundStyle(WorkbenchRedesignColors.textPrimary)
+                    .lineLimit(2)
+                    .truncationMode(.tail)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, minHeight: rowTitleHeight, alignment: .topLeading)
+                    .allowsHitTesting(false)
+
+                HStack(spacing: WorkbenchControlMetrics.redesignSpacing2) {
+                    Text(episodeLabel)
+                        .font(.system(size: WorkbenchLibraryMetrics.metaSize, weight: .medium))
+                        .foregroundStyle(WorkbenchRedesignColors.textMuted)
+                        .monospacedDigit()
+
+                    WatchStatusBadge(status: content.watchStatus)
+                }
+                .allowsHitTesting(false)
+            }
+        }
+        .workbenchAccessibilityRevealContainer()
+        .onPointerHover { highlight.noteHover($0, id: cardID, showsHand: true) }
+        .libraryCardContextMenuTrigger(
+            isEnabled: true,
+            ownerID: cardID,
+            items: { contextMenuItems },
+            openContextMenu: { items, point, ownerID in
+                highlight.notePress(id: cardID)
+                openContextMenu(items, point, ownerID)
+            }
+        )
+        .onAppear {
+            guard isPlaybackOverlay || isCommandPanel else { return }
+            syncAccessibilityAction(accessibility, layer: layerContext.layer)
+        }
+        .onDisappear {
+            guard let scope = accessibilityActionScope(for: layerContext.layer) else {
+                return
+            }
+            accessibility?.unregisterCardAction(
+                scope: scope,
+                id: cardID,
+                ownerToken: ObjectIdentifier(moreMenuAnchor)
             )
         }
+        .accessibilityLabel(
+            "\(content.folderTitle), \(episodeLabel), \(content.watchStatus.title)"
+        )
     }
 
     private func accessibilityActionScope(for layer: InterfaceLayer) -> AccessibilityActionScope? {
@@ -420,6 +368,9 @@ private struct LibraryVideoCard: View {
             onToggleMoreMenu: {
                 highlight.notePress(id: cardID)
                 toggleAnchorMenu?(contextMenuItems, moreMenuAnchor, cardID)
+            },
+            onAccessibilityActivateMoreMenu: {
+                toggleAnchorMenu?(contextMenuItems, moreMenuAnchor, cardID)
             }
         )
     }
@@ -459,10 +410,6 @@ private struct LibraryVideoCard: View {
 struct CompleteLibraryFolderGrid: View {
     @EnvironmentObject private var appState: AppCoordinator
     @Environment(\.libraryCardContextMenuOpen) private var pageContextMenuOpen
-    @Environment(\.interfaceLayerContext) private var layerContext
-    @Environment(\.isWorkbenchSidebarVisible) private var isWorkbenchSidebarVisible
-    @Environment(\.mediaCardGridContainerWidth) private var containerWidth
-    @Environment(\.workbenchScrollProxy) private var scrollProxy
     let folders: [CompleteLibraryFolderSummaryPresentation]
     @ObservedObject var highlight: CardHighlightModel
     let onOpen: (CompleteLibraryFolderSummaryPresentation) -> Void
@@ -478,17 +425,7 @@ struct CompleteLibraryFolderGrid: View {
     private func grid(
         openContextMenu: @escaping ([LibraryCardContextMenuItem], CGPoint, String) -> Void
     ) -> some View {
-        let isWorkbench = layerContext.layer == .workbenchPage && !highlight.keepsCurrentWhenPointerLeaves
-        let columnCount = LibraryOverviewGrid<EmptyCollection<CompleteLibraryFolderSummaryPresentation>, EmptyView>.resolvedColumnCount(
-            containerWidth: containerWidth,
-            isWorkbenchPage: isWorkbench,
-            isSidebarVisible: isWorkbenchSidebarVisible
-        )
-        let gridDescriptor = WorkbenchMediaGridDescriptor(
-            items: folders.map { .init(cardID: $0.id, isAvailable: $0.episodeCount > 0) },
-            columnCount: columnCount
-        )
-        return LibraryOverviewGrid(items: folders, itemTitle: \.folderTitle) { folder in
+        LibraryOverviewGrid(items: folders, itemTitle: \.folderTitle) { folder in
             LibraryFolderCard(
                 folder: folder,
                 highlight: highlight,
@@ -501,14 +438,11 @@ struct CompleteLibraryFolderGrid: View {
             }
             .id(folder.id)
         }
-        .workbenchAccessibilityFocusRange(
-            id: "workbench.library.folders",
-            source: isWorkbench ? .grid(gridDescriptor) : .slots([]),
-            reveal: { nodeID, forward in
-                if let cardID = AccessibilityNodeID.workbenchMediaCardID(from: nodeID) {
-                    scrollProxy?.scrollTo(cardID, anchor: forward ? .bottom : .top)
-                }
-            }
+        .workbenchMediaGridAccessibility(
+            rangeID: "workbench.library.folders",
+            highlight: highlight,
+            orderedCardIDs: folders.map(\.id),
+            availableCardIDs: Set(folders.lazy.filter { $0.episodeCount > 0 }.map(\.id))
         )
     }
 }
@@ -546,46 +480,46 @@ struct LibraryFolderCard: View {
     }
 
     var body: some View {
-        WorkbenchAccessibilityReader { accessibility in
-            let _ = !highlight.keepsCurrentWhenPointerLeaves
-                ? highlight.syncSelectedDuringRender(accessibility?.focusedWorkbenchSelectedCardID)
-                : ()
-
-            LibraryOverviewCardSurface(
-                isSelected: highlight.isSelected(cardID),
-                isHovered: highlight.isHovered(cardID),
-                isEnabled: isAvailable,
-                animatesHover: highlight.animatesHoverBackground,
-                accessibilityNodeID: AccessibilityNodeID.workbenchMediaCard(cardID),
-                action: {
-                    guard isAvailable else {
-                        return
-                    }
-                    PointerHoverSession.resyncHoverForMenuRelay(
-                        on: layerContext.layer,
-                        in: interfaceLayers
-                    )
-                    highlight.notePress(id: cardID)
-                    onOpen()
+        LibraryOverviewCardSurface(
+            isSelected: highlight.isSelected(cardID),
+            isHovered: highlight.isHovered(cardID),
+            isEnabled: isAvailable,
+            animatesHover: highlight.animatesHoverBackground,
+            accessibilityNodeID: AccessibilityNodeID.workbenchMediaCard(cardID),
+            action: {
+                guard isAvailable else {
+                    return
                 }
-            ) {
-                LibraryOverviewCardContent(title: folder.folderTitle) {
-                    cover
+                PointerHoverSession.resyncHoverForMenuRelay(
+                    on: layerContext.layer,
+                    in: interfaceLayers
+                )
+                highlight.notePress(id: cardID)
+                onOpen()
+            },
+            onAccessibilityActivate: {
+                guard isAvailable else {
+                    return
                 }
+                onOpen()
             }
-            .workbenchAccessibilityRevealContainer()
-            .onPointerHover { highlight.noteHover($0, id: cardID, showsHand: isAvailable) }
-            .libraryCardContextMenuTrigger(
-                isEnabled: isAvailable,
-                ownerID: cardID,
-                items: { folderContextMenuItems },
-                openContextMenu: { items, point, ownerID in
-                    highlight.notePress(id: cardID)
-                    openContextMenu(items, point, ownerID)
-                }
-            )
-            .accessibilityLabel(folder.folderTitle)
+        ) {
+            LibraryOverviewCardContent(title: folder.folderTitle) {
+                cover
+            }
         }
+        .workbenchAccessibilityRevealContainer()
+        .onPointerHover { highlight.noteHover($0, id: cardID, showsHand: isAvailable) }
+        .libraryCardContextMenuTrigger(
+            isEnabled: isAvailable,
+            ownerID: cardID,
+            items: { folderContextMenuItems },
+            openContextMenu: { items, point, ownerID in
+                highlight.notePress(id: cardID)
+                openContextMenu(items, point, ownerID)
+            }
+        )
+        .accessibilityLabel(folder.folderTitle)
     }
 
     private var cover: some View {
@@ -605,6 +539,12 @@ struct LibraryFolderCard: View {
                     return
                 }
                 highlight.notePress(id: cardID)
+                toggleAnchorMenu?(folderContextMenuItems, moreMenuAnchor, cardID)
+            },
+            onAccessibilityActivateMoreMenu: {
+                guard isAvailable else {
+                    return
+                }
                 toggleAnchorMenu?(folderContextMenuItems, moreMenuAnchor, cardID)
             }
         )

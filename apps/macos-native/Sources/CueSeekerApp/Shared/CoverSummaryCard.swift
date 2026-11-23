@@ -560,7 +560,7 @@ struct CoverSummaryCard<Cover: View>: View {
                 title: actionKind.title,
                 icon: .play,
                 iconWeight: .fill,
-                accessibilityNodeID: AccessibilityNodeID.workbenchCoverSummaryPrimary,
+                accessibilityNodeID: "workbench.coverSummary.primary",
                 action: action
             )
             .disabled(!isActionEnabled)
@@ -574,7 +574,7 @@ struct CoverSummaryCard<Cover: View>: View {
                 title: actionKind.title,
                 icon: .play,
                 iconWeight: .fill,
-                accessibilityNodeID: AccessibilityNodeID.workbenchCoverSummaryPrimary,
+                accessibilityNodeID: "workbench.coverSummary.primary",
                 action: action
             )
             .disabled(!isActionEnabled)
@@ -596,7 +596,7 @@ struct CoverSummaryCard<Cover: View>: View {
             WorkbenchButton(
                 title: secondaryAction.title,
                 icon: secondaryAction.icon,
-                accessibilityNodeID: AccessibilityNodeID.workbenchCoverSummarySecondary,
+                accessibilityNodeID: "workbench.coverSummary.secondary",
                 action: secondaryAction.action
             )
         case .backdrop:
@@ -604,7 +604,7 @@ struct CoverSummaryCard<Cover: View>: View {
                 title: secondaryAction.title,
                 icon: secondaryAction.icon,
                 iconWeight: nil,
-                accessibilityNodeID: AccessibilityNodeID.workbenchCoverSummarySecondary,
+                accessibilityNodeID: "workbench.coverSummary.secondary",
                 action: secondaryAction.action
             )
         }
@@ -620,7 +620,7 @@ struct CoverSummaryCard<Cover: View>: View {
                 WorkbenchButton(
                     icon: .dotsThree,
                     isOpen: isMoreMenuOpen,
-                    accessibilityNodeID: AccessibilityNodeID.workbenchCoverSummaryMore,
+                    accessibilityNodeID: "workbench.coverSummary.more",
                     action: action
                 )
             case .backdrop:
@@ -629,7 +629,7 @@ struct CoverSummaryCard<Cover: View>: View {
                     icon: .dotsThree,
                     iconWeight: nil,
                     isOpen: isMoreMenuOpen,
-                    accessibilityNodeID: AccessibilityNodeID.workbenchCoverSummaryMore,
+                    accessibilityNodeID: "workbench.coverSummary.more",
                     action: action
                 )
             }

@@ -115,6 +115,12 @@ struct WorkbenchSearchField: View {
         let _ = (localizationRevision, localizationObserver.revision)
         let scopedSearchNodeID = accessibilityScope != nil ? accessibilityNodeID : nil
         let scopedClearNodeID = accessibilityScope != nil ? clearAccessibilityNodeID : nil
+        let isAutofocusBlockedByScope: Bool = {
+            guard let accessibilityScope, let scopedSearchNodeID,
+                  let focusedID = workbenchAccessibility?.focusedNodeID(in: accessibilityScope)
+            else { return false }
+            return focusedID != scopedSearchNodeID
+        }()
         HStack(spacing: WorkbenchControlMetrics.redesignSpacing2) {
             AppIconImage(.magnifyingGlass, size: WorkbenchControlMetrics.redesignControlIconSize)
                 .foregroundStyle(isEnabled ? WorkbenchRedesignColors.textSecondary : WorkbenchRedesignColors.textDisabled)
@@ -132,7 +138,7 @@ struct WorkbenchSearchField: View {
                     ? WorkbenchRedesignColors.textPrimary
                     : WorkbenchRedesignColors.textDisabled,
                 fontSize: WorkbenchControlMetrics.redesignFontSizeControl,
-                autofocus: autofocus,
+                autofocus: autofocus && !isAutofocusBlockedByScope,
                 selectsAllOnAutofocus: false,
                 accessibilityLabel: placeholder,
                 onFocusChange: { focused in
@@ -649,6 +655,7 @@ struct WorkbenchIconButton: View {
     var onAccessibilityFocusChange: ((Bool) -> Void)? = nil
     var onHoverChange: ((Bool) -> Void)? = nil
     var onPressChange: ((Bool) -> Void)? = nil
+    var onAccessibilityActivate: (() -> Void)? = nil
     var action: (() -> Void)? = nil
 
     @Environment(\.isEnabled) private var isEnabled
@@ -721,6 +728,10 @@ struct WorkbenchIconButton: View {
             isPlayerChrome: isPlayerChrome,
             onAccessibilityFocusChange: onAccessibilityFocusChange,
             onActivate: {
+                if let onAccessibilityActivate {
+                    onAccessibilityActivate()
+                    return true
+                }
                 guard let action else { return false }
                 action()
                 return true

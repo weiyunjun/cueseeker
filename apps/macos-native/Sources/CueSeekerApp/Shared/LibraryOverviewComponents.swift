@@ -443,20 +443,6 @@ where Data.Element: Identifiable {
         self.content = content
     }
 
-    static func resolvedColumnCount(
-        containerWidth: CGFloat?,
-        isWorkbenchPage: Bool,
-        isSidebarVisible: Bool
-    ) -> Int {
-        let maxColumns = isWorkbenchPage && isSidebarVisible
-            ? WorkbenchControlMetrics.redesignLibraryRecentGridMaxColumnsWithSidebar
-            : WorkbenchControlMetrics.redesignLibraryRecentGridMaxColumnsWithoutSidebar
-        guard let containerWidth, containerWidth > 0 else {
-            return maxColumns
-        }
-        return columnCount(containerWidth: containerWidth, maxColumns: maxColumns)
-    }
-
     static func columnCount(
         containerWidth: CGFloat,
         minimumItemWidth: CGFloat = WorkbenchControlMetrics.redesignLibraryRecentCardMinWidth,
@@ -1081,6 +1067,7 @@ struct LibraryOverviewCardSurface<Content: View>: View {
     var animatesHover = true
     var accessibilityNodeID: String? = nil
     let action: () -> Void
+    var onAccessibilityActivate: (() -> Void)? = nil
     private let content: Content
 
     init(
@@ -1091,6 +1078,7 @@ struct LibraryOverviewCardSurface<Content: View>: View {
         animatesHover: Bool = true,
         accessibilityNodeID: String? = nil,
         action: @escaping () -> Void,
+        onAccessibilityActivate: (() -> Void)? = nil,
         @ViewBuilder content: () -> Content
     ) {
         self.isSelected = isSelected
@@ -1100,6 +1088,7 @@ struct LibraryOverviewCardSurface<Content: View>: View {
         self.animatesHover = animatesHover
         self.accessibilityNodeID = accessibilityNodeID
         self.action = action
+        self.onAccessibilityActivate = onAccessibilityActivate
         self.content = content()
     }
 
@@ -1128,10 +1117,7 @@ struct LibraryOverviewCardSurface<Content: View>: View {
     var body: some View {
         content
             .padding(WorkbenchControlMetrics.redesignLibraryMediaCardHoverPadding)
-            .frame(
-                maxWidth: .infinity,
-                alignment: .topLeading
-            )
+            .frame(maxWidth: .infinity, alignment: .topLeading)
             .background {
                 ZStack {
                     RoundedRectangle(
@@ -1141,12 +1127,9 @@ struct LibraryOverviewCardSurface<Content: View>: View {
                     .fill(backgroundFill)
 
                     if isEnabled {
-                        Button(action: action) {
-                            Color.clear
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(StaticButtonStyle())
-                        .focusable(false)
+                        Button(action: action) { Color.clear.contentShape(Rectangle()) }
+                            .buttonStyle(StaticButtonStyle())
+                            .focusable(false)
                     }
                 }
             }
@@ -1158,6 +1141,76 @@ struct LibraryOverviewCardSurface<Content: View>: View {
             .opacity(isEnabled ? 1 : 0.55)
             .animation(nil, value: isSelected)
             .animation(hoverAnimation, value: isHovered)
+            .workbenchControlAccessibility(
+                nodeID: accessibilityNodeID,
+                isEnabled: isEnabled,
+                legacyIsFocused: isFocused,
+                cornerRadius: WorkbenchControlMetrics.redesignLibraryMediaCardHoverRadius,
+                onActivate: {
+                    guard isEnabled else { return false }
+                    if let onAccessibilityActivate { onAccessibilityActivate() } else { action() }
+                    return true
+                }
+            )
+    }
+}
+
+private struct WorkbenchMediaGridAccessibilityModifier: ViewModifier {
+    let rangeID: String
+    let highlight: CardHighlightModel
+    let orderedCardIDs: [String]
+    let availableCardIDs: Set<String>
+    let sectionItemCounts: [Int]?
+
+    @Environment(\.workbenchAccessibility) private var workbenchAccessibility
+    @Environment(\.interfaceLayerContext) private var layerContext
+    @Environment(\.isWorkbenchSidebarVisible) private var isWorkbenchSidebarVisible
+    @Environment(\.mediaCardGridContainerWidth) private var containerWidth
+
+    func body(content: Content) -> some View {
+        let isWorkbench = layerContext.layer == .workbenchPage && !highlight.keepsCurrentWhenPointerLeaves
+        let _ = isWorkbench ? highlight.syncSelectedDuringRender(workbenchAccessibility?.focusedWorkbenchSelectedCardID) : ()
+        let maxColumns = isWorkbench && isWorkbenchSidebarVisible
+            ? WorkbenchControlMetrics.redesignLibraryRecentGridMaxColumnsWithSidebar
+            : WorkbenchControlMetrics.redesignLibraryRecentGridMaxColumnsWithoutSidebar
+        let columnCount = containerWidth.flatMap { $0 > 0 ? $0 : nil }.map {
+            WorkbenchControlMetrics.mediaCardGridColumnCount(
+                containerWidth: $0,
+                minimumItemWidth: WorkbenchControlMetrics.redesignLibraryRecentCardMinWidth,
+                itemGap: WorkbenchControlMetrics.redesignLibraryRecentGridGap,
+                maxColumns: maxColumns
+            )
+        } ?? maxColumns
+        let source: AccessibilityRangeSource = isWorkbench
+            ? .grid(.init(orderedCardIDs: orderedCardIDs, availableCardIDs: availableCardIDs, columnCount: columnCount, sectionItemCounts: sectionItemCounts))
+            : .slots([])
+
+        content.workbenchAccessibilityFocusRange(id: rangeID, source: source, revealItemID: AccessibilityNodeID.workbenchMediaCardID(from:))
+    }
+}
+
+extension View {
+    func workbenchMediaGridAccessibility(
+        rangeID: String,
+        highlight: CardHighlightModel,
+        orderedCardIDs: [String],
+        availableCardIDs: Set<String>? = nil,
+        sectionItemCounts: [Int]? = nil
+    ) -> some View {
+        modifier(WorkbenchMediaGridAccessibilityModifier(
+            rangeID: rangeID, highlight: highlight, orderedCardIDs: orderedCardIDs,
+            availableCardIDs: availableCardIDs ?? Set(orderedCardIDs), sectionItemCounts: sectionItemCounts
+        ))
+    }
+
+    func libraryItemFrameReporter(id: String, in coordinateSpace: String?) -> some View {
+        background {
+            if let coordinateSpace {
+                GeometryReader { proxy in
+                    Color.clear.preference(key: LibraryItemFramePreferenceKey.self, value: [id: proxy.frame(in: .named(coordinateSpace))])
+                }
+            }
+        }
     }
 }
 

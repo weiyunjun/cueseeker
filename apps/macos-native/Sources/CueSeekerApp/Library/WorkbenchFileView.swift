@@ -321,7 +321,7 @@ struct WorkbenchFileView: View {
             title: L("settings.library.add_folder"),
             icon: .folderPlus,
             isOpen: activeMenu?.ownerID == Self.addFolderMenuID,
-            accessibilityNodeID: AccessibilityNodeID.workbenchFileAddFolder
+            accessibilityNodeID: "workbench.file.addFolder"
         ) {
             toggleMenu(
                 for: Self.addFolderMenuID,
@@ -347,7 +347,7 @@ struct WorkbenchFileView: View {
             WorkbenchButton(
                 title: L("settings.library.index_now"),
                 icon: .arrowClockwise,
-                accessibilityNodeID: AccessibilityNodeID.workbenchFileIndexAll
+                accessibilityNodeID: "workbench.file.indexAll"
             ) {
                 appState.indexAllFolders()
             }
@@ -367,86 +367,85 @@ struct WorkbenchFileView: View {
         let folders = FileFolderGroupingResolver.rootFolders(for: indexing.selectedFolders)
 
         if !folders.isEmpty {
-            let folderSlots = folders.flatMap { folder -> [String] in
-                let rootPath = folder.mediaPath
-                return [
-                    AccessibilityNodeID.workbenchFileCard(rootPath),
-                    AccessibilityNodeID.workbenchFileCardMore(rootPath),
-                ]
+            let folderSlots = folders.flatMap {
+                [AccessibilityNodeID.workbenchFileCard($0.mediaPath), AccessibilityNodeID.workbenchFileCardMore($0.mediaPath)]
             }
-            FileAccessibilityRangeWrapper(id: "workbench.file.roots", slots: folderSlots) {
-                LazyVStack(spacing: WorkbenchControlMetrics.redesignSpacing3) {
-                    ForEach(folders, id: \.self) { folder in
-                        let rootPath = folder.mediaPath
-                        let title = IndexingStore.displayName(for: folder)
-                        let subtitle = FileFolderGroupingResolver.rootSubtitle(for: folder)
-                        let items = [
-                            FileCardMenuItem(
-                                title: L("file_detail.get_info"),
-                                icon: .info,
-                                isEnabled: true,
-                                isDestructive: false,
-                                action: {
-                                    library.requestRootFolderDetail(for: folder)
-                                }
-                            ),
-                            FileCardMenuItem(
-                                title: L("file.menu.rename_folder"),
-                                icon: .pencilSimple,
-                                isEnabled: !isFolderOperationBlocked,
-                                isDestructive: false,
-                                action: {
-                                    appState.requestRootFolderRename(folder)
-                                }
-                            ),
-                            FileCardMenuItem(
-                                title: L("file.menu.index_folder"),
-                                icon: .arrowClockwise,
-                                isEnabled: !isFolderOperationBlocked,
-                                isDestructive: false,
-                                action: {
-                                    appState.indexFolder(folder)
-                                }
-                            ),
-                            FileCardMenuItem(
-                                title: L("file.menu.remove_folder"),
-                                icon: .folderMinus,
-                                isEnabled: !isFolderOperationBlocked,
-                                isDestructive: true,
-                                action: {
-                                    requestRemoval(of: folder)
-                                }
-                            )
-                        ]
-
-                        WorkbenchFileCard(
-                            cardID: rootPath,
-                            icon: FileFolderGroupingResolver.folderIcon(for: folder),
-                            title: title,
-                            subtitle: subtitle,
-                            showsChevron: true,
-                            onTap: {
-                                library.hydrateFileSubfoldersAsync(rootPath: rootPath)
-                                appState.navigateWorkbench(
-                                    to: .fileFolder(rootPath: rootPath),
-                                    trigger: "file_card_open"
-                                )
-                            },
-                            menuItems: items,
-                            isCardMenuOpen: activeMenu?.ownerID == rootPath,
-                            isButtonMenuOpen: activeMenu?.ownerID == rootPath && activeMenu?.isButtonAnchored == true,
-                            onOpenButtonMenu: { anchor in
-                                toggleMenu(for: rootPath, anchor: anchor, items: items)
-                            },
-                            onOpenContextMenu: { windowPoint in
-                                openContextMenu(for: rootPath, at: windowPoint, items: items)
+            LazyVStack(spacing: WorkbenchControlMetrics.redesignSpacing3) {
+                ForEach(folders, id: \.self) { folder in
+                    let rootPath = folder.mediaPath
+                    let title = IndexingStore.displayName(for: folder)
+                    let subtitle = FileFolderGroupingResolver.rootSubtitle(for: folder)
+                    let items = [
+                        FileCardMenuItem(
+                            title: L("file_detail.get_info"),
+                            icon: .info,
+                            isEnabled: true,
+                            isDestructive: false,
+                            action: {
+                                library.requestRootFolderDetail(for: folder)
+                            }
+                        ),
+                        FileCardMenuItem(
+                            title: L("file.menu.rename_folder"),
+                            icon: .pencilSimple,
+                            isEnabled: !isFolderOperationBlocked,
+                            isDestructive: false,
+                            action: {
+                                appState.requestRootFolderRename(folder)
+                            }
+                        ),
+                        FileCardMenuItem(
+                            title: L("file.menu.index_folder"),
+                            icon: .arrowClockwise,
+                            isEnabled: !isFolderOperationBlocked,
+                            isDestructive: false,
+                            action: {
+                                appState.indexFolder(folder)
+                            }
+                        ),
+                        FileCardMenuItem(
+                            title: L("file.menu.remove_folder"),
+                            icon: .folderMinus,
+                            isEnabled: !isFolderOperationBlocked,
+                            isDestructive: true,
+                            action: {
+                                requestRemoval(of: folder)
                             }
                         )
-                        .id(rootPath)
-                    }
+                    ]
+
+                    WorkbenchFileCard(
+                        cardID: rootPath,
+                        icon: FileFolderGroupingResolver.folderIcon(for: folder),
+                        title: title,
+                        subtitle: subtitle,
+                        showsChevron: true,
+                        onTap: {
+                            library.hydrateFileSubfoldersAsync(rootPath: rootPath)
+                            appState.navigateWorkbench(
+                                to: .fileFolder(rootPath: rootPath),
+                                trigger: "file_card_open"
+                            )
+                        },
+                        menuItems: items,
+                        isCardMenuOpen: activeMenu?.ownerID == rootPath,
+                        isButtonMenuOpen: activeMenu?.ownerID == rootPath && activeMenu?.isButtonAnchored == true,
+                        onOpenButtonMenu: { anchor in
+                            toggleMenu(for: rootPath, anchor: anchor, items: items)
+                        },
+                        onOpenContextMenu: { windowPoint in
+                            openContextMenu(for: rootPath, at: windowPoint, items: items)
+                        }
+                    )
+                    .id(rootPath)
                 }
-                .frame(maxWidth: .infinity, alignment: .topLeading)
             }
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .workbenchAccessibilityFocusRange(
+                id: "workbench.file.roots",
+                source: .slots(folderSlots),
+                revealItemID: AccessibilityNodeID.workbenchFileItemPath(from:)
+            )
         }
     }
 
@@ -487,69 +486,66 @@ struct WorkbenchFileView: View {
             } else {
                 VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing6) {
                     if !partition.subfolders.isEmpty {
-                        let subfolderSlots = partition.subfolders.flatMap { folder in
-                            [
-                                AccessibilityNodeID.workbenchFileCard(folder.folderPath),
-                                AccessibilityNodeID.workbenchFileCardMore(folder.folderPath),
-                            ]
+                        let subfolderSlots = partition.subfolders.flatMap {
+                            [AccessibilityNodeID.workbenchFileCard($0.folderPath), AccessibilityNodeID.workbenchFileCardMore($0.folderPath)]
                         }
-                        FileAccessibilityRangeWrapper(
-                            id: "workbench.file.subfolders",
-                            group: 0,
-                            slots: subfolderSlots
-                        ) {
-                            LazyVStack(spacing: WorkbenchControlMetrics.redesignSpacing3) {
-                                ForEach(partition.subfolders) { folder in
-                                    let title = URL.fromMediaPath(folder.folderPath).lastPathComponent
-                                    let items = [
-                                        FileCardMenuItem(
-                                            title: L("file_detail.get_info"),
-                                            icon: .info,
-                                            isEnabled: true,
-                                            isDestructive: false,
-                                            action: {
-                                                library.requestSubfolderDetail(for: folder.folderPath)
-                                            }
-                                        ),
-                                        FileCardMenuItem(
-                                            title: L("file.menu.rename_folder"),
-                                            icon: .pencilSimple,
-                                            isEnabled: !isFolderOperationBlocked,
-                                            isDestructive: false,
-                                            action: {
-                                                appState.requestFolderRename(folder)
-                                            }
-                                        )
-                                    ]
-
-                                    WorkbenchFileCard(
-                                        cardID: folder.folderPath,
-                                        icon: FileFolderGroupingResolver.folderIcon(forFolderPath: folder.folderPath),
-                                        title: title,
-                                        subtitle: FileFolderGroupingResolver.subfolderSubtitle(for: folder.folderPath),
-                                        showsChevron: true,
-                                        onTap: {
-                                            library.hydrateFileObjectsAsync(folderPath: folder.folderPath)
-                                            appState.navigateWorkbench(
-                                                to: .fileFiles(rootPath: rootPath, folderPath: folder.folderPath),
-                                                trigger: "file_card_open"
-                                            )
-                                        },
-                                        menuItems: items,
-                                        isCardMenuOpen: activeMenu?.ownerID == folder.folderPath,
-                                        isButtonMenuOpen: activeMenu?.ownerID == folder.folderPath && activeMenu?.isButtonAnchored == true,
-                                        onOpenButtonMenu: { anchor in
-                                            toggleMenu(for: folder.folderPath, anchor: anchor, items: items)
-                                        },
-                                        onOpenContextMenu: { windowPoint in
-                                            openContextMenu(for: folder.folderPath, at: windowPoint, items: items)
+                        LazyVStack(spacing: WorkbenchControlMetrics.redesignSpacing3) {
+                            ForEach(partition.subfolders) { folder in
+                                let title = URL.fromMediaPath(folder.folderPath).lastPathComponent
+                                let items = [
+                                    FileCardMenuItem(
+                                        title: L("file_detail.get_info"),
+                                        icon: .info,
+                                        isEnabled: true,
+                                        isDestructive: false,
+                                        action: {
+                                            library.requestSubfolderDetail(for: folder.folderPath)
+                                        }
+                                    ),
+                                    FileCardMenuItem(
+                                        title: L("file.menu.rename_folder"),
+                                        icon: .pencilSimple,
+                                        isEnabled: !isFolderOperationBlocked,
+                                        isDestructive: false,
+                                        action: {
+                                            appState.requestFolderRename(folder)
                                         }
                                     )
-                                    .id(folder.folderPath)
-                                }
+                                ]
+
+                                WorkbenchFileCard(
+                                    cardID: folder.folderPath,
+                                    icon: FileFolderGroupingResolver.folderIcon(forFolderPath: folder.folderPath),
+                                    title: title,
+                                    subtitle: FileFolderGroupingResolver.subfolderSubtitle(for: folder.folderPath),
+                                    showsChevron: true,
+                                    onTap: {
+                                        library.hydrateFileObjectsAsync(folderPath: folder.folderPath)
+                                        appState.navigateWorkbench(
+                                            to: .fileFiles(rootPath: rootPath, folderPath: folder.folderPath),
+                                            trigger: "file_card_open"
+                                        )
+                                    },
+                                    menuItems: items,
+                                    isCardMenuOpen: activeMenu?.ownerID == folder.folderPath,
+                                    isButtonMenuOpen: activeMenu?.ownerID == folder.folderPath && activeMenu?.isButtonAnchored == true,
+                                    onOpenButtonMenu: { anchor in
+                                        toggleMenu(for: folder.folderPath, anchor: anchor, items: items)
+                                    },
+                                    onOpenContextMenu: { windowPoint in
+                                        openContextMenu(for: folder.folderPath, at: windowPoint, items: items)
+                                    }
+                                )
+                                .id(folder.folderPath)
                             }
-                            .frame(maxWidth: .infinity, alignment: .topLeading)
                         }
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                        .workbenchAccessibilityFocusRange(
+                            id: "workbench.file.subfolders",
+                            group: 0,
+                            source: .slots(subfolderSlots),
+                            revealItemID: AccessibilityNodeID.workbenchFileItemPath(from:)
+                        )
                     }
 
                     if !partition.directEpisodeGroups.isEmpty {
@@ -615,161 +611,158 @@ struct WorkbenchFileView: View {
         folderPath: String
     ) -> some View {
         let episodeSlots = objects.flatMap { object -> [String] in
-            var ids: [String] = []
-            if !object.videoPath.isEmpty {
-                ids.append(AccessibilityNodeID.workbenchFileRowMore(object.videoPath))
-            }
+            var ids = object.videoPath.isEmpty ? [] : [AccessibilityNodeID.workbenchFileRowMore(object.videoPath)]
             ids.append(contentsOf: object.subtitles.map { AccessibilityNodeID.workbenchFileRowMore($0.path) })
             return ids
         }
-        return FileAccessibilityRangeWrapper(
+        return LazyVStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing4) {
+            ForEach(objects) { object in
+                VStack(alignment: .leading, spacing: 0) {
+                    WorkbenchSelectableText(
+                        object.displayTitle,
+                        fontSize: WorkbenchControlMetrics.redesignFontSizeBody,
+                        weight: WorkbenchControlMetrics.redesignFontWeightControl,
+                        color: WorkbenchRedesignColors.textMuted
+                    )
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, WorkbenchControlMetrics.redesignSpacing4)
+                    .padding(.vertical, WorkbenchControlMetrics.redesignSpacing2)
+                    .frame(
+                        maxWidth: .infinity,
+                        minHeight: WorkbenchControlMetrics.redesignHeight,
+                        alignment: .leading
+                    )
+                    .background(WorkbenchRedesignColors.fileGroupHeaderBg)
+
+                    Rectangle()
+                        .fill(WorkbenchRedesignColors.borderDivider)
+                        .frame(height: WorkbenchControlMetrics.redesignControlBorderWidth)
+
+                    if !object.videoPath.isEmpty {
+                        let videoItems = [
+                            FileCardMenuItem(
+                                title: L("file_detail.get_info"),
+                                icon: .info,
+                                isEnabled: true,
+                                isDestructive: false,
+                                action: {
+                                    library.requestVideoDetail(for: object.videoPath)
+                                }
+                            ),
+                            FileCardMenuItem(
+                                title: L("rename.files"),
+                                icon: .pencilSimple,
+                                isEnabled: !isFolderOperationBlocked,
+                                isDestructive: false,
+                                action: {
+                                    appState.requestFileGroupRename(object)
+                                }
+                            )
+                        ]
+
+                        WorkbenchFileCard(
+                            cardID: object.videoPath,
+                            icon: .video,
+                            title: object.videoName,
+                            subtitle: FileCardSubtitleFormatter.videoSubtitle(for: object),
+                            showsChevron: false,
+                            showsCardChrome: false,
+                            titleLineIndex: 1,
+                            subtitleLineIndex: 2,
+                            onTap: nil,
+                            menuItems: videoItems,
+                            isCardMenuOpen: activeMenu?.ownerID == object.videoPath,
+                            isButtonMenuOpen: activeMenu?.ownerID == object.videoPath && activeMenu?.isButtonAnchored == true,
+                            onOpenButtonMenu: { anchor in
+                                toggleMenu(for: object.videoPath, anchor: anchor, items: videoItems)
+                            },
+                            onOpenContextMenu: { windowPoint in
+                                openContextMenu(for: object.videoPath, at: windowPoint, items: videoItems)
+                            }
+                        )
+                        .id(object.videoPath)
+                    }
+
+                    ForEach(Array(object.subtitles.enumerated()), id: \.element.id) { index, subtitle in
+                        let baseLineIndex = (object.videoPath.isEmpty ? 1 : 3) + index * 2
+                        if !object.videoPath.isEmpty || index > 0 {
+                            Rectangle()
+                                .fill(WorkbenchRedesignColors.borderDivider)
+                                .frame(height: WorkbenchControlMetrics.redesignControlBorderWidth)
+                        }
+
+                        let subtitleItems = [
+                            FileCardMenuItem(
+                                title: L("file_detail.get_info"),
+                                icon: .info,
+                                isEnabled: true,
+                                isDestructive: false,
+                                action: {
+                                    library.requestSubtitleDetail(for: subtitle.path)
+                                }
+                            ),
+                            FileCardMenuItem(
+                                title: L("rename.files"),
+                                icon: .pencilSimple,
+                                isEnabled: !isFolderOperationBlocked,
+                                isDestructive: false,
+                                action: {
+                                    appState.requestFileGroupRename(object)
+                                }
+                            )
+                        ]
+
+                        WorkbenchFileCard(
+                            cardID: subtitle.path,
+                            icon: .subtitles,
+                            title: subtitle.name,
+                            subtitle: FileCardSubtitleFormatter.subtitleSubtitle(for: subtitle),
+                            showsChevron: false,
+                            showsCardChrome: false,
+                            titleLineIndex: baseLineIndex,
+                            subtitleLineIndex: baseLineIndex + 1,
+                            onTap: nil,
+                            menuItems: subtitleItems,
+                            isCardMenuOpen: activeMenu?.ownerID == subtitle.path,
+                            isButtonMenuOpen: activeMenu?.ownerID == subtitle.path && activeMenu?.isButtonAnchored == true,
+                            onOpenButtonMenu: { anchor in
+                                toggleMenu(for: subtitle.path, anchor: anchor, items: subtitleItems)
+                            },
+                            onOpenContextMenu: { windowPoint in
+                                openContextMenu(for: subtitle.path, at: windowPoint, items: subtitleItems)
+                            }
+                        )
+                        .id(subtitle.path)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .background(WorkbenchRedesignColors.tableBg)
+                .clipShape(
+                    RoundedRectangle(
+                        cornerRadius: WorkbenchControlMetrics.redesignSettingsGroupRadius,
+                        style: .continuous
+                    )
+                )
+                .overlay(
+                    RoundedRectangle(
+                        cornerRadius: WorkbenchControlMetrics.redesignSettingsGroupRadius,
+                        style: .continuous
+                    )
+                    .strokeBorder(
+                        WorkbenchRedesignColors.borderControl,
+                        lineWidth: WorkbenchControlMetrics.redesignControlBorderWidth
+                    )
+                )
+                .workbenchLazyItemID(object.id)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .workbenchAccessibilityFocusRange(
             id: "workbench.file.episodes",
             group: 1,
-            slots: episodeSlots
-        ) {
-            LazyVStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing4) {
-                ForEach(objects) { object in
-                    VStack(alignment: .leading, spacing: 0) {
-                        WorkbenchSelectableText(
-                            object.displayTitle,
-                            fontSize: WorkbenchControlMetrics.redesignFontSizeBody,
-                            weight: WorkbenchControlMetrics.redesignFontWeightControl,
-                            color: WorkbenchRedesignColors.textMuted
-                        )
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, WorkbenchControlMetrics.redesignSpacing4)
-                        .padding(.vertical, WorkbenchControlMetrics.redesignSpacing2)
-                        .frame(
-                            maxWidth: .infinity,
-                            minHeight: WorkbenchControlMetrics.redesignHeight,
-                            alignment: .leading
-                        )
-                        .background(WorkbenchRedesignColors.fileGroupHeaderBg)
-
-                        Rectangle()
-                            .fill(WorkbenchRedesignColors.borderDivider)
-                            .frame(height: WorkbenchControlMetrics.redesignControlBorderWidth)
-
-                        if !object.videoPath.isEmpty {
-                            let videoItems = [
-                                FileCardMenuItem(
-                                    title: L("file_detail.get_info"),
-                                    icon: .info,
-                                    isEnabled: true,
-                                    isDestructive: false,
-                                    action: {
-                                        library.requestVideoDetail(for: object.videoPath)
-                                    }
-                                ),
-                                FileCardMenuItem(
-                                    title: L("rename.files"),
-                                    icon: .pencilSimple,
-                                    isEnabled: !isFolderOperationBlocked,
-                                    isDestructive: false,
-                                    action: {
-                                        appState.requestFileGroupRename(object)
-                                    }
-                                )
-                            ]
-
-                            WorkbenchFileCard(
-                                cardID: object.videoPath,
-                                icon: .video,
-                                title: object.videoName,
-                                subtitle: FileCardSubtitleFormatter.videoSubtitle(for: object),
-                                showsChevron: false,
-                                showsCardChrome: false,
-                                titleLineIndex: 1,
-                                subtitleLineIndex: 2,
-                                onTap: nil,
-                                menuItems: videoItems,
-                                isCardMenuOpen: activeMenu?.ownerID == object.videoPath,
-                                isButtonMenuOpen: activeMenu?.ownerID == object.videoPath && activeMenu?.isButtonAnchored == true,
-                                onOpenButtonMenu: { anchor in
-                                    toggleMenu(for: object.videoPath, anchor: anchor, items: videoItems)
-                                },
-                                onOpenContextMenu: { windowPoint in
-                                    openContextMenu(for: object.videoPath, at: windowPoint, items: videoItems)
-                                }
-                            )
-                            .id(object.videoPath)
-                        }
-
-                        ForEach(Array(object.subtitles.enumerated()), id: \.element.id) { index, subtitle in
-                            let baseLineIndex = (object.videoPath.isEmpty ? 1 : 3) + index * 2
-                            if !object.videoPath.isEmpty || index > 0 {
-                                Rectangle()
-                                    .fill(WorkbenchRedesignColors.borderDivider)
-                                    .frame(height: WorkbenchControlMetrics.redesignControlBorderWidth)
-                            }
-
-                            let subtitleItems = [
-                                FileCardMenuItem(
-                                    title: L("file_detail.get_info"),
-                                    icon: .info,
-                                    isEnabled: true,
-                                    isDestructive: false,
-                                    action: {
-                                        library.requestSubtitleDetail(for: subtitle.path)
-                                    }
-                                ),
-                                FileCardMenuItem(
-                                    title: L("rename.files"),
-                                    icon: .pencilSimple,
-                                    isEnabled: !isFolderOperationBlocked,
-                                    isDestructive: false,
-                                    action: {
-                                        appState.requestFileGroupRename(object)
-                                    }
-                                )
-                            ]
-
-                            WorkbenchFileCard(
-                                cardID: subtitle.path,
-                                icon: .subtitles,
-                                title: subtitle.name,
-                                subtitle: FileCardSubtitleFormatter.subtitleSubtitle(for: subtitle),
-                                showsChevron: false,
-                                showsCardChrome: false,
-                                titleLineIndex: baseLineIndex,
-                                subtitleLineIndex: baseLineIndex + 1,
-                                onTap: nil,
-                                menuItems: subtitleItems,
-                                isCardMenuOpen: activeMenu?.ownerID == subtitle.path,
-                                isButtonMenuOpen: activeMenu?.ownerID == subtitle.path && activeMenu?.isButtonAnchored == true,
-                                onOpenButtonMenu: { anchor in
-                                    toggleMenu(for: subtitle.path, anchor: anchor, items: subtitleItems)
-                                },
-                                onOpenContextMenu: { windowPoint in
-                                    openContextMenu(for: subtitle.path, at: windowPoint, items: subtitleItems)
-                                }
-                            )
-                            .id(subtitle.path)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .topLeading)
-                    .background(WorkbenchRedesignColors.tableBg)
-                    .clipShape(
-                        RoundedRectangle(
-                            cornerRadius: WorkbenchControlMetrics.redesignSettingsGroupRadius,
-                            style: .continuous
-                        )
-                    )
-                    .overlay(
-                        RoundedRectangle(
-                            cornerRadius: WorkbenchControlMetrics.redesignSettingsGroupRadius,
-                            style: .continuous
-                        )
-                        .strokeBorder(
-                            WorkbenchRedesignColors.borderControl,
-                            lineWidth: WorkbenchControlMetrics.redesignControlBorderWidth
-                        )
-                    )
-                    .workbenchLazyItemID(object.id)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .topLeading)
-        }
+            source: .slots(episodeSlots),
+            revealItemID: AccessibilityNodeID.workbenchFileItemPath(from:)
+        )
     }
 
     private static func episodeGroupLazyTextItems(
@@ -879,7 +872,7 @@ struct WorkbenchFileView: View {
                 if let destination = node.destination {
                     BreadcrumbLink(
                         title: node.title,
-                        accessibilityNodeID: AccessibilityNodeID.workbenchFileBreadcrumb(node.id)
+                        accessibilityNodeID: "workbench.file.breadcrumb.\(node.id)"
                     ) {
                         appState.navigateWorkbench(to: destination, trigger: "file_breadcrumb")
                     }
@@ -949,7 +942,7 @@ struct WorkbenchFileView: View {
             textColor: textColor,
             iconColor: iconColor,
             iconCustomView: iconCustomView,
-            accessibilityNodeID: AccessibilityNodeID.workbenchFileStatusIndicator,
+            accessibilityNodeID: "workbench.file.statusIndicator",
             onTapText: statusTapAction
         )
     }
@@ -965,28 +958,6 @@ struct WorkbenchFileView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .frame(height: WorkbenchControlMetrics.redesignHeight)
-    }
-}
-
-private struct FileAccessibilityRangeWrapper<Content: View>: View {
-    let id: String
-    var group: Int? = nil
-    let slots: [String]
-    @ViewBuilder let content: () -> Content
-    @Environment(\.workbenchScrollProxy) private var scrollProxy
-
-    var body: some View {
-        content()
-            .workbenchAccessibilityFocusRange(
-                id: id,
-                group: group,
-                slots: slots,
-                reveal: { nodeID, forward in
-                    if let path = AccessibilityNodeID.workbenchFileItemPath(from: nodeID) {
-                        scrollProxy?.scrollTo(path, anchor: forward ? .bottom : .top)
-                    }
-                }
-            )
     }
 }
 

@@ -634,12 +634,18 @@ struct SchemaWorkbenchSearchToolbar: View {
                         onTriggerAction: triggerSelectionAction
                     )
                 } else {
-                    topInputAndActionsRow
+                    topInputAndActionsRow(accessibility: accessibility)
                     defaultResultCountRow
                 }
             }
             .onAppear {
                 syncAccessibilityCallbacks(accessibility)
+                if autofocusSearchOnAppear,
+                   accessibility?.isWorkbenchActive == true,
+                   accessibility?.focusedNodeID(in: .workbench) != AccessibilityNodeID.workbenchToolbarSearchField
+                {
+                    hasConsumedInitialAutofocus = true
+                }
             }
             .onChange(of: isSelectionMode) { inSelectionMode in
                 if inSelectionMode {
@@ -681,19 +687,31 @@ struct SchemaWorkbenchSearchToolbar: View {
         }
     }
 
-    private var searchField: some View {
+    private func shouldAllowInitialAutofocus(accessibility: WorkbenchAccessibilityCoordinator?) -> Bool {
+        guard autofocusSearchOnAppear, !hasConsumedInitialAutofocus, !isSelectionMode else {
+            return false
+        }
+        if accessibility?.isWorkbenchActive == true,
+           accessibility?.focusedNodeID(in: .workbench) != AccessibilityNodeID.workbenchToolbarSearchField
+        {
+            return false
+        }
+        return true
+    }
+
+    private func searchField(accessibility: WorkbenchAccessibilityCoordinator?) -> some View {
         WorkbenchSearchField(
             placeholder: placeholder,
             text: $searchDraft,
-            autofocus: autofocusSearchOnAppear && !hasConsumedInitialAutofocus && !isSelectionMode,
+            autofocus: shouldAllowInitialAutofocus(accessibility: accessibility),
             trailingStatusText: nil,
             onSubmit: onSubmit
         )
     }
 
-    private var topInputAndActionsRow: some View {
+    private func topInputAndActionsRow(accessibility: WorkbenchAccessibilityCoordinator?) -> some View {
         HStack(spacing: WorkbenchControlMetrics.redesignSpacing4) {
-            searchField
+            searchField(accessibility: accessibility)
                 .frame(minWidth: 0, maxWidth: .infinity)
 
             SchemaWorkbenchFilterAndSortControls(
@@ -701,7 +719,7 @@ struct SchemaWorkbenchSearchToolbar: View {
                 isFilterDialogOpen: isFilterDialogOpen,
                 sortTitle: sortTitle,
                 isSortMenuOpen: isSortMenuOpen,
-                filterNodeID: AccessibilityNodeID.workbenchToolbarFilter,
+                filterNodeID: "workbench.toolbar.filter",
                 sortNodeID: AccessibilityNodeID.workbenchToolbarSort,
                 sortButtonAnchor: sortButtonAnchor,
                 onFilter: onFilter,
@@ -749,7 +767,7 @@ struct SchemaWorkbenchSearchToolbar: View {
             WorkbenchButton(
                 title: L("table.exit_select"),
                 icon: .signOut,
-                accessibilityNodeID: AccessibilityNodeID.workbenchToolbarExitSelection,
+                accessibilityNodeID: "workbench.toolbar.exitSelection",
                 action: onToggleSelectionMode
             )
             .workbenchTooltip(
@@ -782,7 +800,7 @@ private struct SchemaWorkbenchSelectionActionsRow: View {
                 SchemaWorkbenchSelectionActionButton(
                     action: action,
                     isOpen: isOpen,
-                    accessibilityNodeID: AccessibilityNodeID.workbenchToolbarSelectionAction(action.id),
+                    accessibilityNodeID: "workbench.toolbar.selection.\(action.id)",
                     anchor: hasMenu ? selectionMenuController.anchor(for: action.id) : nil,
                     onTrigger: {
                         onTriggerAction(action)
