@@ -3,7 +3,6 @@ import AppKit
 
 struct WorkbenchInlineClearButton: View {
     var isEnabled: Bool = true
-    var isFocused: Bool = false
     var subOrder: Int = 0
     var accessibilityNodeID: String? = nil
     var onAccessibilityActivate: (() -> Void)? = nil
@@ -26,7 +25,6 @@ struct WorkbenchInlineClearButton: View {
                     nodeID: accessibilityNodeID,
                     subOrder: subOrder,
                     isEnabled: isEnabled,
-                    legacyIsFocused: isFocused,
                     cornerRadius: WorkbenchControlMetrics.redesignInlineClearButtonRadius,
                     onActivate: {
                         if let onAccessibilityActivate {
@@ -63,11 +61,8 @@ struct WorkbenchSearchField: View {
     @Binding var text: String
     var autofocus: Bool
     var trailingStatusText: String?
-    var isSearchAccessibilityFocused: Bool
-    var isClearAccessibilityFocused: Bool
     var accessibilityNodeID: String?
     var clearAccessibilityNodeID: String?
-    var onBindAccessibilityTextField: ((WorkbenchNativeSingleLineTextField?) -> Void)?
     var onSubmit: (() -> Void)?
     var onMoveUp: (() -> Bool)?
     var onMoveDown: (() -> Bool)?
@@ -86,25 +81,19 @@ struct WorkbenchSearchField: View {
         text: Binding<String>,
         autofocus: Bool = false,
         trailingStatusText: String? = nil,
-        isSearchAccessibilityFocused: Bool = false,
-        isClearAccessibilityFocused: Bool = false,
         accessibilityNodeID: String? = AccessibilityNodeID.workbenchToolbarSearchField,
         clearAccessibilityNodeID: String? = AccessibilityNodeID.workbenchToolbarSearchClear,
         onSubmit: (() -> Void)? = nil,
         onMoveUp: (() -> Bool)? = nil,
         onMoveDown: (() -> Bool)? = nil,
-        onCancel: (() -> Bool)? = nil,
-        onBindAccessibilityTextField: ((WorkbenchNativeSingleLineTextField?) -> Void)? = nil
+        onCancel: (() -> Bool)? = nil
     ) {
         self.placeholder = placeholder
         _text = text
         self.autofocus = autofocus
         self.trailingStatusText = trailingStatusText
-        self.isSearchAccessibilityFocused = isSearchAccessibilityFocused
-        self.isClearAccessibilityFocused = isClearAccessibilityFocused
         self.accessibilityNodeID = accessibilityNodeID
         self.clearAccessibilityNodeID = clearAccessibilityNodeID
-        self.onBindAccessibilityTextField = onBindAccessibilityTextField
         self.onSubmit = onSubmit
         self.onMoveUp = onMoveUp
         self.onMoveDown = onMoveDown
@@ -151,19 +140,12 @@ struct WorkbenchSearchField: View {
                 },
                 onBindTextField: { field in
                     fieldRef.field = field
-                    if accessibilityScope != nil, let scopedSearchNodeID {
-                        workbenchAccessibility?.bindTextInput(
-                            scopedSearchNodeID,
-                            in: accessibilityScope,
-                            host: field,
-                            isEnabled: isEnabled
-                        ) { _ in }
-                    } else {
-                        onBindAccessibilityTextField?(field)
-                        if isSearchAccessibilityFocused {
-                            field.focusFromAccessibility()
-                        }
-                    }
+                    workbenchAccessibility?.bindTextInput(
+                        scopedSearchNodeID,
+                        in: accessibilityScope,
+                        host: field,
+                        isEnabled: isEnabled
+                    ) { _ in }
                 },
                 onSubmit: onSubmit,
                 onMoveUp: onMoveUp,
@@ -186,7 +168,6 @@ struct WorkbenchSearchField: View {
             if !text.isEmpty {
                 WorkbenchInlineClearButton(
                     isEnabled: isEnabled,
-                    isFocused: isClearAccessibilityFocused,
                     subOrder: 1,
                     accessibilityNodeID: scopedClearNodeID,
                     onAccessibilityActivate: {
@@ -229,7 +210,6 @@ struct WorkbenchSearchField: View {
             subOrder: 0,
             isEnabled: isEnabled,
             isTextInput: true,
-            legacyIsFocused: isSearchAccessibilityFocused,
             cornerRadius: WorkbenchControlMetrics.redesignSearchRadius,
             onActivate: {
                 fieldRef.field?.focusFromAccessibility()
@@ -249,27 +229,12 @@ struct WorkbenchSearchField: View {
                 trailingExclusionRightInset: WorkbenchControlMetrics.redesignControlPaddingX
             )
         )
-        .onChange(of: isSearchAccessibilityFocused) { focused in
-            if accessibilityScope == nil && focused {
-                fieldRef.field?.focusFromAccessibility()
-            }
-        }
         .onDisappear {
-            if accessibilityScope != nil, let scopedSearchNodeID {
-                workbenchAccessibility?.unregisterTextInput(
-                    scopedSearchNodeID,
-                    in: accessibilityScope,
-                    ownerToken: fieldRef.field.map(ObjectIdentifier.init)
-                )
-                return
-            }
-            if let field = fieldRef.field as? WorkbenchNativeSingleLineTextField,
-               let workbenchAccessibility,
-               workbenchAccessibility.activeCommandPanelSearchTextField !== field
-            {
-                return
-            }
-            onBindAccessibilityTextField?(nil)
+            workbenchAccessibility?.unregisterTextInput(
+                scopedSearchNodeID,
+                in: accessibilityScope,
+                ownerToken: fieldRef.field.map(ObjectIdentifier.init)
+            )
         }
     }
 }
@@ -286,9 +251,6 @@ struct WorkbenchButton: View {
     var countBackground: Color = WorkbenchRedesignColors.badgeNeutralBg
     var countTextColor: Color = WorkbenchRedesignColors.textSecondary
     var isOpen: Bool = false
-    /// Buttons never take the keyboard focus, so the one that opens focused -
-    /// Confirmation's Cancel - is told to draw its Focused state.
-    var isFocused: Bool = false
     var height: CGFloat? = nil
     var accessibilityNodeID: String? = nil
     var section: Int? = nil
@@ -320,7 +282,6 @@ struct WorkbenchButton: View {
                     section: section,
                     group: group,
                     isEnabled: isEnabled,
-                    legacyIsFocused: isFocused,
                     cornerRadius: WorkbenchControlMetrics.redesignCornerRadius,
                     onAccessibilityFocusChange: onAccessibilityFocusChange,
                     onActivate: {
@@ -460,7 +421,6 @@ struct WorkbenchPrimaryButton: View {
     /// A spinner in the icon's place, while the button waits for what its
     /// title needs.
     var showsSpinner: Bool = false
-    var isFocused: Bool = false
     var accessibilityNodeID: String? = nil
     var action: () -> Void
 
@@ -471,7 +431,6 @@ struct WorkbenchPrimaryButton: View {
             iconWeight: iconWeight,
             showsSpinner: showsSpinner,
             isPrimary: true,
-            isFocused: isFocused,
             accessibilityNodeID: accessibilityNodeID,
             action: action
         )
@@ -481,7 +440,6 @@ struct WorkbenchPrimaryButton: View {
 struct WorkbenchDestructiveButton: View {
     let title: String
     var icon: AppIcon? = nil
-    var isFocused: Bool = false
     var accessibilityNodeID: String? = nil
     var action: () -> Void
 
@@ -516,7 +474,6 @@ struct WorkbenchDestructiveButton: View {
             .workbenchControlAccessibility(
                 nodeID: accessibilityNodeID,
                 isEnabled: isEnabled,
-                legacyIsFocused: isFocused,
                 cornerRadius: WorkbenchControlMetrics.redesignCornerRadius,
                 onActivate: {
                     action()
@@ -606,7 +563,6 @@ struct WorkbenchIconButton: View {
     /// open, and for as long as the mode it switches on is on. Lit looks the
     /// same as hover, the way a shortcut button does.
     var isOpen: Bool = false
-    var isFocused: Bool = false
     var isPlayerChrome: Bool = false
     /// Default resting background when not hovered, pressed, or open.
     var defaultBackground: Color = Color.clear
@@ -723,7 +679,6 @@ struct WorkbenchIconButton: View {
             section: section,
             group: group,
             isEnabled: isAccessibilityEnabled && isEnabled && !isFrozen,
-            legacyIsFocused: isFocused,
             cornerRadius: WorkbenchControlMetrics.redesignCornerRadius,
             isPlayerChrome: isPlayerChrome,
             onAccessibilityFocusChange: onAccessibilityFocusChange,

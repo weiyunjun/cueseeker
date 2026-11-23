@@ -858,7 +858,6 @@ struct LibraryCoverChooser<Content: View>: View {
     let title: String
     let icon: AppIcon
     let isEnabled: Bool
-    var isFocused: Bool = false
     var accessibilityNodeID: String? = nil
     let action: () -> Void
     private let content: Content
@@ -869,7 +868,6 @@ struct LibraryCoverChooser<Content: View>: View {
         title: String,
         icon: AppIcon,
         isEnabled: Bool,
-        isFocused: Bool = false,
         accessibilityNodeID: String? = nil,
         action: @escaping () -> Void,
         @ViewBuilder content: () -> Content
@@ -877,7 +875,6 @@ struct LibraryCoverChooser<Content: View>: View {
         self.title = title
         self.icon = icon
         self.isEnabled = isEnabled
-        self.isFocused = isFocused
         self.accessibilityNodeID = accessibilityNodeID
         self.action = action
         self.content = content()
@@ -912,7 +909,6 @@ struct LibraryCoverChooser<Content: View>: View {
             .workbenchControlAccessibility(
                 nodeID: accessibilityNodeID,
                 isEnabled: isEnabled,
-                legacyIsFocused: isFocused,
                 cornerRadius: WorkbenchControlMetrics.redesignLibraryCoverRadius,
                 onActivate: {
                     action()
@@ -1062,7 +1058,6 @@ struct LibraryOverviewCardContent<Cover: View>: View {
 struct LibraryOverviewCardSurface<Content: View>: View {
     var isSelected = false
     var isHovered = false
-    var isFocused = false
     var isEnabled = true
     var animatesHover = true
     var accessibilityNodeID: String? = nil
@@ -1073,7 +1068,6 @@ struct LibraryOverviewCardSurface<Content: View>: View {
     init(
         isSelected: Bool = false,
         isHovered: Bool = false,
-        isFocused: Bool = false,
         isEnabled: Bool = true,
         animatesHover: Bool = true,
         accessibilityNodeID: String? = nil,
@@ -1083,7 +1077,6 @@ struct LibraryOverviewCardSurface<Content: View>: View {
     ) {
         self.isSelected = isSelected
         self.isHovered = isHovered
-        self.isFocused = isFocused
         self.isEnabled = isEnabled
         self.animatesHover = animatesHover
         self.accessibilityNodeID = accessibilityNodeID
@@ -1144,7 +1137,6 @@ struct LibraryOverviewCardSurface<Content: View>: View {
             .workbenchControlAccessibility(
                 nodeID: accessibilityNodeID,
                 isEnabled: isEnabled,
-                legacyIsFocused: isFocused,
                 cornerRadius: WorkbenchControlMetrics.redesignLibraryMediaCardHoverRadius,
                 onActivate: {
                     guard isEnabled else { return false }
@@ -1152,6 +1144,17 @@ struct LibraryOverviewCardSurface<Content: View>: View {
                     return true
                 }
             )
+    }
+}
+
+private struct WorkbenchMediaAccessibilitySelectHandlerKey: EnvironmentKey {
+    static let defaultValue: ((String) -> Void)? = nil
+}
+
+extension EnvironmentValues {
+    var workbenchMediaAccessibilitySelectHandler: ((String) -> Void)? {
+        get { self[WorkbenchMediaAccessibilitySelectHandlerKey.self] }
+        set { self[WorkbenchMediaAccessibilitySelectHandlerKey.self] = newValue }
     }
 }
 
@@ -1163,12 +1166,13 @@ private struct WorkbenchMediaGridAccessibilityModifier: ViewModifier {
     let sectionItemCounts: [Int]?
 
     @Environment(\.workbenchAccessibility) private var workbenchAccessibility
-    @Environment(\.interfaceLayerContext) private var layerContext
+    @Environment(\.resolvedWorkbenchAccessibilityScope) private var scope
     @Environment(\.isWorkbenchSidebarVisible) private var isWorkbenchSidebarVisible
     @Environment(\.mediaCardGridContainerWidth) private var containerWidth
+    @Environment(\.workbenchMediaAccessibilitySelectHandler) private var mediaSelectHandler
 
     func body(content: Content) -> some View {
-        let isWorkbench = layerContext.layer == .workbenchPage && !highlight.keepsCurrentWhenPointerLeaves
+        let isWorkbench = scope == .workbench && !highlight.keepsCurrentWhenPointerLeaves
         let _ = isWorkbench ? highlight.syncSelectedDuringRender(workbenchAccessibility?.focusedWorkbenchSelectedCardID) : ()
         let maxColumns = isWorkbench && isWorkbenchSidebarVisible
             ? WorkbenchControlMetrics.redesignLibraryRecentGridMaxColumnsWithSidebar
@@ -1181,11 +1185,28 @@ private struct WorkbenchMediaGridAccessibilityModifier: ViewModifier {
                 maxColumns: maxColumns
             )
         } ?? maxColumns
-        let source: AccessibilityRangeSource = isWorkbench
-            ? .grid(.init(orderedCardIDs: orderedCardIDs, availableCardIDs: availableCardIDs, columnCount: columnCount, sectionItemCounts: sectionItemCounts))
-            : .slots([])
+        let descriptor = WorkbenchMediaGridDescriptor(
+            orderedCardIDs: orderedCardIDs,
+            availableCardIDs: availableCardIDs,
+            columnCount: columnCount,
+            sectionItemCounts: sectionItemCounts
+        )
+        let source: AccessibilityRangeSource = scope != nil ? .grid(descriptor) : .slots([])
 
-        content.workbenchAccessibilityFocusRange(id: rangeID, source: source, revealItemID: AccessibilityNodeID.workbenchMediaCardID(from:))
+        content.workbenchAccessibilityFocusRange(
+            id: rangeID,
+            source: source,
+            onFocusChange: { nodeID in
+                guard let nodeID,
+                      let cardID = descriptor.selectedCardID(for: nodeID)
+                else {
+                    return
+                }
+                PointerHoverScrollState.shared.noteSelectionMovedByKeyboardOrController()
+                mediaSelectHandler?(cardID)
+            },
+            revealItemID: AccessibilityNodeID.workbenchMediaCardID(from:)
+        )
     }
 }
 

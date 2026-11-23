@@ -20,6 +20,20 @@ extension PlaybackCommandPanelPage {
 
 @MainActor
 extension AppCoordinator {
+    var showsPlaybackCommandPanelNoFolderRecentVideosOnboarding: Bool {
+        playback.commandPanelHeldPage == nil
+            && !isPlaybackCommandPanelRecentVideosLoading
+            && playbackCommandPanelRecentVideos.isEmpty
+            && indexing.selectedFolders.isEmpty
+    }
+
+    var showsPlaybackCommandPanelNoFolderRecentExcerptsOnboarding: Bool {
+        playback.commandPanelHeldPage == nil
+            && !isPlaybackCommandPanelRecentExcerptsLoading
+            && playbackCommandPanelRecentExcerpts.isEmpty
+            && indexing.selectedFolders.isEmpty
+    }
+
     func copyPlaybackSelectedText(_ text: String) {
         let copied = CueClipboard.copy(text, to: .general)
         toast.show(PlaybackToastRequest.selectedTextCopy(copied: copied))
@@ -326,6 +340,45 @@ extension AppCoordinator {
         presentation.selectedOrdinal = targetOrdinal
         playback.presentCommandPanel(presentation)
         return true
+    }
+
+    func selectPlaybackCommandPanelRootOptionFromAccessibility(_ ordinal: Int) {
+        PointerHoverScrollState.shared.noteSelectionMovedByKeyboardOrController()
+        selectPlaybackCommandPanelItem(at: ordinal)
+    }
+
+    @discardableResult
+    func moveCommandPanelRootSelectionFromAccessibility(_ offset: Int) -> Bool {
+        guard playback.commandPanelPresentation?.page == .root else {
+            return false
+        }
+        _ = movePlaybackCommandPanelSelection(offset)
+        if let ordinal = playback.commandPanelPresentation?.selectedOrdinal {
+            workbenchAccessibility.setScopedFocus(
+                AccessibilityNodeID.commandPanelRootOption(ordinal),
+                in: .commandPanel(.root)
+            )
+        }
+        return true
+    }
+
+    func selectPlaybackCommandPanelRecentCardFromAccessibility(_ cardID: String) {
+        guard var presentation = playback.commandPanelPresentation,
+              presentation.page.showsRecentCardGrid
+        else {
+            return
+        }
+        synchronizeCommandPanelRecentCardSelection()
+        let itemIDs = playback.commandPanelRecentCardSelection.orderedItemIDs
+        guard let ordinal = itemIDs.firstIndex(of: cardID),
+              playback.commandPanelRecentCardSelection.selectFromAccessibility(cardID)
+        else {
+            return
+        }
+        if presentation.selectedOrdinal != ordinal {
+            presentation.selectedOrdinal = ordinal
+            playback.presentCommandPanel(presentation)
+        }
     }
 
     func playbackCommandPanelRecentCardItemIDs(

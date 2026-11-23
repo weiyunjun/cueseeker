@@ -158,6 +158,7 @@ struct PlaybackVideoStage: View {
                 .frame(width: stageSize.width, height: stageSize.height)
                 .allowsHitTesting(false)
             }
+            .environment(\.workbenchAccessibilityScope, .playerStage)
             .frame(width: stageSize.width, height: stageSize.height)
             .clipped()
             // Laid over the whole stage, ahead of the clickable controls'

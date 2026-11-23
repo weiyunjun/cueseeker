@@ -26,6 +26,9 @@ struct PlaybackLibraryOverlay: View {
                     selection: store.selection,
                     onOpenEpisode: onOpenEpisode
                 )
+                .environment(\.workbenchMediaAccessibilitySelectHandler) { cardID in
+                    _ = store.selectFromAccessibility(cardID)
+                }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
                 PlaybackCueFooter(

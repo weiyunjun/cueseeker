@@ -314,48 +314,34 @@ struct PlaybackCueFooter: View {
                 .accessibilityIdentifier("playback-cue-footer-status")
             }
 
-            WorkbenchAccessibilityReader { accessibility in
-                let focusedActionID: PlaybackCueFooterActionID? = {
-                    guard let accessibility else { return nil }
-                    for action in actions {
-                        let target: PlaybackAccessibilityTarget = switch surface {
-                        case .playbackOverlay:
-                            .overlayFooterAction(action.id)
-                        case .commandPanel:
-                            .commandPanelFooterAction(action.id)
-                        }
-                        if accessibility.isPlaybackFocused(target) {
-                            return action.id
-                        }
-                    }
-                    return nil
-                }()
-
-                WrappingFlowLayout(
-                    alignment: .trailing,
-                    horizontalSpacing: WorkbenchControlMetrics.redesignSpacing2,
-                    verticalSpacing: WorkbenchControlMetrics.redesignSpacing1
-                ) {
-                    ForEach(actions) { action in
-                        PlaybackCueFooterActionButton(
+            WrappingFlowLayout(
+                alignment: .trailing,
+                horizontalSpacing: WorkbenchControlMetrics.redesignSpacing2,
+                verticalSpacing: WorkbenchControlMetrics.redesignSpacing1
+            ) {
+                ForEach(actions) { action in
+                    PlaybackCueFooterActionButton(
+                        surface: surface,
+                        action: action,
+                        shortcuts: appState.settings.playbackShortcuts,
+                        accessibilityNodeID: AccessibilityNodeID.playbackFooterAction(
                             surface: surface,
-                            action: action,
-                            shortcuts: appState.settings.playbackShortcuts,
-                            isOpen: action.opensExcerptDestinationMenu
-                                && openMenu != nil,
-                            isFocused: focusedActionID == action.id,
-                            excerptAnchorHandle: action.opensExcerptDestinationMenu
-                                ? playback.excerptDestinationAnchor(for: surface)
-                                : nil
-                        )
-                    }
+                            actionID: action.id
+                        ),
+                        isOpen: action.opensExcerptDestinationMenu
+                            && openMenu != nil,
+                        excerptAnchorHandle: action.opensExcerptDestinationMenu
+                            ? playback.excerptDestinationAnchor(for: surface)
+                            : nil
+                    )
                 }
-                .frame(maxWidth: .infinity, alignment: .trailing)
             }
+            .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .foregroundStyle(WorkbenchRedesignColors.textMuted)
         .padding(.vertical, WorkbenchControlMetrics.redesignSpacing2)
         .frame(minHeight: PlaybackCueFooterMetrics.minimumHeight)
+        .environment(\.workbenchAccessibilitySection, 2)
         .background {
             GeometryReader { geometry in
                 Color.clear.preference(
@@ -535,10 +521,10 @@ private struct PlaybackCueFooterActionButton: View {
     let action: PlaybackCueFooterAction
     /// Observed so the keycaps follow a shortcut rebound in Settings.
     @ObservedObject var shortcuts: PlaybackShortcutStore
+    let accessibilityNodeID: String
     /// The menu this button opened is up. It wears the same background it wears
     /// on hover for as long as that menu stays open.
     var isOpen = false
-    var isFocused = false
     var excerptAnchorHandle: MenuAnchorHandle? = nil
 
     @State private var isHovered = false
@@ -601,9 +587,13 @@ private struct PlaybackCueFooterActionButton: View {
                             : Color.clear)
                 )
             }
-            .workbenchAccessibilityFocusRing(
-                isFocused: isFocused,
-                cornerRadius: WorkbenchControlMetrics.redesignChipRadius
+            .workbenchControlAccessibility(
+                nodeID: accessibilityNodeID,
+                cornerRadius: WorkbenchControlMetrics.redesignChipRadius,
+                onActivate: {
+                    action.perform()
+                    return true
+                }
             )
             .contentShape(Rectangle())
         }

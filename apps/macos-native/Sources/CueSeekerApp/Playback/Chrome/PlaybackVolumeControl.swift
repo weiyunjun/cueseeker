@@ -3,7 +3,6 @@ import SwiftUI
 struct PlaybackVolumeControl: View {
     @ObservedObject var viewModel: PlaybackViewModel
     @ObservedObject var timeline: PlaybackTimelineInteractionStore
-    var isFocused: Bool = false
     @State private var isHovered = false
     @State private var isSpeakerPressed = false
     private let localizationRevision = AppLocalizationRevisionStore.shared.revision
@@ -36,10 +35,14 @@ struct PlaybackVolumeControl: View {
                             : Color.clear
                     )
                 )
-                .workbenchAccessibilityFocusRing(
-                    isFocused: isFocused,
+                .workbenchControlAccessibility(
+                    nodeID: AccessibilityNodeID.playerMute,
                     cornerRadius: WorkbenchControlMetrics.redesignCornerRadius,
-                    isPlayerChrome: true
+                    isPlayerChrome: true,
+                    onActivate: {
+                        viewModel.toggleMute()
+                        return true
+                    }
                 )
                 .contentShape(
                     RoundedRectangle(

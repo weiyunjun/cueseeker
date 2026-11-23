@@ -271,29 +271,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             backing: .buffered,
             defer: false
         )
-        window.onMouseDownClearAccessibility = { [appState] in
+        window.onMouseDownClearAccessibility = { [appState, weak window] in
             MainActor.assumeIsolated {
+                let isSearchFocused = appState.workbenchAccessibility.isTextInputActive(
+                    AccessibilityNodeID.commandPanelSearchField,
+                    in: .commandPanel(.root)
+                )
                 let shouldRestoreCommandPanelRootFocus = appState.playback.commandPanelPresentation?.page == .root
                     && appState.workbenchAccessibility.isPlaybackActive
                     && !appState.interfaceLayers.hasOpenDialog
                     && !appState.interfaceLayers.hasUncoveredOpenMenu
-                    && appState.workbenchAccessibility.activeCommandPanelSearchTextField?.isCurrentlyFocused == false
+                    && !isSearchFocused
                 _ = appState.workbenchAccessibility.clearMainFocus(keepTextInputFocus: true)
                 MenuHighlightModel.broadcastMouseDown()
                 if shouldRestoreCommandPanelRootFocus {
-                    DispatchQueue.main.async { [appState] in
+                    DispatchQueue.main.async { [appState, weak window] in
                         MainActor.assumeIsolated {
-                            guard appState.playback.commandPanelPresentation?.page == .root,
+                            guard let window,
+                                  window.isKeyWindow,
+                                  appState.playback.commandPanelPresentation?.page == .root,
                                   !appState.interfaceLayers.hasOpenDialog,
                                   !appState.interfaceLayers.hasUncoveredOpenMenu,
                                   !appState.workbenchAccessibility.isPlaybackActive,
-                                  let field = appState.workbenchAccessibility.activeCommandPanelSearchTextField,
-                                  field.window?.isKeyWindow == true,
-                                  !field.isCurrentlyFocused
+                                  !appState.workbenchAccessibility.isTextInputActive(
+                                      AccessibilityNodeID.commandPanelSearchField,
+                                      in: .commandPanel(.root)
+                                  )
                             else {
                                 return
                             }
-                            field.focusFromAccessibility()
+                            appState.workbenchAccessibility.focusTextInput(
+                                nodeID: AccessibilityNodeID.commandPanelSearchField,
+                                in: .commandPanel(.root)
+                            )
                         }
                     }
                 }
@@ -315,7 +325,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 appState.playback.commandPanelPresentation?.page == .root
                     && !appState.interfaceLayers.hasOpenDialog
                     && !appState.interfaceLayers.hasUncoveredOpenMenu
-                    && appState.workbenchAccessibility.activeCommandPanelSearchTextField?.isCurrentlyFocused == true
+                    && appState.workbenchAccessibility.isTextInputActive(
+                        AccessibilityNodeID.commandPanelSearchField,
+                        in: .commandPanel(.root)
+                    )
             }
         }
         window.interfaceLayers = appState.interfaceLayers

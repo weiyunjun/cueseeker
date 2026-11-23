@@ -95,11 +95,15 @@ extension AppCoordinator {
     }
 
     func reconcileActiveAccessibilityFocusIfNeeded() {
-        switch workbenchAccessibility.mainFocus {
-        case .scoped(.workbench, _): reconcileWorkbenchAccessibilityFocus()
-        case .scoped(.dialog, _): reconcileDialogAccessibilityFocus()
-        case .scoped: break
-        case .playback: reconcilePlaybackAccessibilityFocus()
+        switch workbenchAccessibility.mainFocus?.scope {
+        case .workbench:
+            reconcileWorkbenchAccessibilityFocus()
+        case .dialog:
+            reconcileDialogAccessibilityFocus()
+        case .playerStage, .playbackOverlay, .commandPanel:
+            reconcilePlaybackAccessibilityFocus()
+        case .settingsPage, .settingsColorPopover:
+            break
         case nil:
             if workbenchAccessibility.isAnyTextInputFocused(in: .mainDialog, dialogOnly: true) { reconcileDialogAccessibilityFocus() }
             if playback.chromeVisibility.isAccessibilityFocused { playback.chromeVisibility.setAccessibilityFocused(false) }
@@ -110,6 +114,51 @@ extension AppCoordinator {
         {
             reconcileSettingsAccessibilityFocus()
         }
+    }
+
+    var activePlaybackAccessibilityScope: AccessibilityScope? {
+        guard activeDialogAccessibilityID() == nil,
+              !interfaceLayers.hasOpenDialog,
+              !interfaceLayers.hasUncoveredOpenMenu,
+              !playback.isSpeedMenuOpen,
+              playback.subtitleMenu == nil,
+              playback.moreMenu == nil,
+              playback.excerptDestinationMenu == nil,
+              currentPlaybackVideoPath != nil || playbackFullscreenManager.isFullscreen
+        else {
+            return nil
+        }
+        if let presentation = playback.commandPanelPresentation {
+            return .commandPanel(presentation.page)
+        }
+        if let session = playback.subtitleFocusSession,
+           session.state != .closed
+        {
+            return .playbackOverlay
+        }
+        if currentPlaybackVideoPath != nil {
+            return .playerStage
+        }
+        return nil
+    }
+
+    func reconcilePlaybackAccessibilityFocus() {
+        guard let focusedScope = workbenchAccessibility.focusedPlaybackScope else {
+            if playback.chromeVisibility.isAccessibilityFocused {
+                playback.chromeVisibility.setAccessibilityFocused(false)
+            }
+            return
+        }
+        let activeScope = activePlaybackAccessibilityScope
+        if focusedScope != activeScope {
+            // Keep an editable Command Panel root search field if the Command Panel just opened on root.
+            _ = workbenchAccessibility.clearMainFocus(
+                keepTextInputFocus: activeScope == .commandPanel(.root)
+            )
+        } else if let activeScope {
+            _ = workbenchAccessibility.reconcileScopedFocus(for: activeScope, in: .mainDialog)
+        }
+        playback.chromeVisibility.setAccessibilityFocused(workbenchAccessibility.focusedPlaybackScope == .playerStage)
     }
 
     func reconcileDialogAccessibilityFocus() {
@@ -141,7 +190,7 @@ extension AppCoordinator {
     }
 
     func reconcileWorkbenchAccessibilityFocus() {
-        guard case .scoped(.workbench, _) = workbenchAccessibility.mainFocus else {
+        guard workbenchAccessibility.isWorkbenchActive else {
             return
         }
         guard let scope = activeWorkbenchAccessibilityScope else {
@@ -445,10 +494,10 @@ extension AppCoordinator {
             return .consumed()
         }
         switch event.keyCode {
-        case 123: return workbenchAccessibility.moveWorkbenchGridFocus(.left) ? .consumed() : .unhandled
-        case 124: return workbenchAccessibility.moveWorkbenchGridFocus(.right) ? .consumed() : .unhandled
-        case 125: return workbenchAccessibility.moveWorkbenchGridFocus(.down) ? .consumed() : .unhandled
-        case 126: return workbenchAccessibility.moveWorkbenchGridFocus(.up) ? .consumed() : .unhandled
+        case 123: return workbenchAccessibility.moveMediaGridFocus(.left, in: .workbench) ? .consumed() : .unhandled
+        case 124: return workbenchAccessibility.moveMediaGridFocus(.right, in: .workbench) ? .consumed() : .unhandled
+        case 125: return workbenchAccessibility.moveMediaGridFocus(.down, in: .workbench) ? .consumed() : .unhandled
+        case 126: return workbenchAccessibility.moveMediaGridFocus(.up, in: .workbench) ? .consumed() : .unhandled
         default: return .unhandled
         }
     }
@@ -557,7 +606,7 @@ extension AppCoordinator {
             case .left: .left
             case .right: .right
             }
-            return workbenchAccessibility.moveWorkbenchGridFocus(mapped)
+            return workbenchAccessibility.moveMediaGridFocus(mapped, in: .workbench)
         }
     }
 }

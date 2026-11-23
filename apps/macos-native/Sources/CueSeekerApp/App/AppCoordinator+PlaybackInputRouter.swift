@@ -115,7 +115,10 @@ extension AppCoordinator {
         if let commandPanel = playback.commandPanelPresentation {
             if shortcuts.effectiveKey(for: .openCommandPanel) == shortcutKey,
                !textInputState.isEditableFocused,
-               workbenchAccessibility.focusedPlaybackTarget != .commandPanelSearchField {
+               !workbenchAccessibility.isScopedNodeFocused(
+                   AccessibilityNodeID.commandPanelSearchField,
+                   in: .commandPanel(.root)
+               ) {
                 if !isRepeat {
                     _ = presentPlaybackCommandPanel()
                     reconcilePlaybackAccessibilityFocus()
@@ -178,18 +181,29 @@ extension AppCoordinator {
         )
     }
 
+    private static func mediaSelectionDirection(
+        for keyCode: UInt16
+    ) -> PlaybackMediaSelectionDirection? {
+        switch keyCode {
+        case 123: .left
+        case 124: .right
+        case 125: .down
+        case 126: .up
+        default: nil
+        }
+    }
+
     private func handlePlaybackAccessibilityKeyDown(
         keyCode: UInt16,
         modifierFlags: NSEvent.ModifierFlags,
         isRepeat: Bool,
         hasMarkedText: Bool,
-        expectedSurface: PlaybackAccessibilitySurface? = nil,
+        scope: AccessibilityScope,
         isFocusedTextInput: Bool = false,
         activatesTextInputOnReturn: Bool = false,
         onSecondaryExit: () -> Bool
     ) -> Bool? {
-        let isActive = expectedSurface.map { workbenchAccessibility.activePlaybackSurface == $0 }
-            ?? workbenchAccessibility.isPlaybackActive
+        let isActive = workbenchAccessibility.focusedPlaybackScope == scope
         return WorkbenchAccessibilityCoordinator.handleAccessibilityKeyDown(
             keyCode: keyCode,
             modifierFlags: modifierFlags,
@@ -198,12 +212,22 @@ extension AppCoordinator {
             isActive: isActive,
             isFocusedTextInput: isFocusedTextInput,
             activatesTextInputOnReturn: activatesTextInputOnReturn,
-            moveFocus: movePlaybackAccessibilityFocus,
-            clearFocusRing: { clearPlaybackAccessibilityFocus(); return true },
+            moveFocus: { forward in
+                reconcilePlaybackAccessibilityFocus()
+                guard activePlaybackAccessibilityScope == scope else {
+                    return false
+                }
+                return workbenchAccessibility.moveScopedFocus(forward: forward, in: scope)
+            },
+            clearFocusRing: {
+                _ = workbenchAccessibility.clearMainFocus(keepTextInputFocus: true)
+                return true
+            },
             onSecondaryExit: onSecondaryExit,
             onActivateFocused: {
-                guard let focused = workbenchAccessibility.focusedPlaybackTarget else { return false }
-                return activatePlaybackAccessibilityTarget(focused)
+                let activated = workbenchAccessibility.activateFocusedNode(in: scope)
+                reconcilePlaybackAccessibilityFocus()
+                return activated
             }
         )
     }
@@ -222,7 +246,7 @@ extension AppCoordinator {
             modifierFlags: modifierFlags,
             isRepeat: isRepeat,
             hasMarkedText: textInputState.hasMarkedText,
-            expectedSurface: .playbackOverlay,
+            scope: .playbackOverlay,
             onSecondaryExit: dismissPlaybackSubtitleFocusFromUser
         ) {
             return handled
@@ -280,8 +304,13 @@ extension AppCoordinator {
         textInputState: PlaybackKeyboardTextInputState,
         cueShortcutAction: PlaybackSubtitleFocusAction?
     ) -> Bool {
+        let commandPanelScope = AccessibilityScope.commandPanel(commandPanel.page)
+        let isSearchFieldFocused = workbenchAccessibility.isScopedNodeFocused(
+            AccessibilityNodeID.commandPanelSearchField,
+            in: commandPanelScope
+        )
         let hasCommandPanelMarkedText = commandPanel.page == .root
-            && (textInputState.isEditableFocused || workbenchAccessibility.focusedPlaybackTarget == .commandPanelSearchField)
+            && (textInputState.isEditableFocused || isSearchFieldFocused)
             && textInputState.hasMarkedText
 
         if let handled = handlePlaybackAccessibilityKeyDown(
@@ -289,7 +318,8 @@ extension AppCoordinator {
             modifierFlags: modifierFlags,
             isRepeat: isRepeat,
             hasMarkedText: hasCommandPanelMarkedText,
-            isFocusedTextInput: workbenchAccessibility.focusedPlaybackTarget == .commandPanelSearchField,
+            scope: commandPanelScope,
+            isFocusedTextInput: isSearchFieldFocused,
             activatesTextInputOnReturn: true,
             onSecondaryExit: {
                 commandPanel.page == .root
@@ -306,8 +336,8 @@ extension AppCoordinator {
             .option,
         ]
 
-        if let focused = workbenchAccessibility.focusedPlaybackTarget {
-            if focused == .commandPanelSearchField {
+        if let focusedNodeID = workbenchAccessibility.focusedNodeID(in: commandPanelScope) {
+            if focusedNodeID == AccessibilityNodeID.commandPanelSearchField {
                 guard modifierFlags.intersection(disallowedModifiers).isEmpty,
                       !modifierFlags.contains(.shift)
                 else {
@@ -333,29 +363,23 @@ extension AppCoordinator {
             else {
                 return false
             }
-            switch keyCode {
-            case 123 where focused.commandPanelRecentCardID != nil:
-                _ = moveCommandPanelRecentCardSelectionFromAccessibility(.left)
-            case 124 where focused.commandPanelRecentCardID != nil:
-                _ = moveCommandPanelRecentCardSelectionFromAccessibility(.right)
-            case 126:
-                if focused.commandPanelRootOptionOrdinal != nil {
-                    _ = moveCommandPanelRootSelectionFromAccessibility(-1)
-                } else if focused.commandPanelRecentCardID != nil {
-                    _ = moveCommandPanelRecentCardSelectionFromAccessibility(.up)
-                } else if commandPanel.page == .searchResults {
-                    _ = movePlaybackCommandPanelSelection(-1)
+            if let direction = Self.mediaSelectionDirection(for: keyCode) {
+                if workbenchAccessibility.moveMediaGridFocus(direction, in: commandPanelScope) {
+                    return true
                 }
-            case 125:
-                if focused.commandPanelRootOptionOrdinal != nil {
-                    _ = moveCommandPanelRootSelectionFromAccessibility(1)
-                } else if focused.commandPanelRecentCardID != nil {
-                    _ = moveCommandPanelRecentCardSelectionFromAccessibility(.down)
+                if AccessibilityNodeID.commandPanelRootOptionOrdinal(from: focusedNodeID) != nil {
+                    if direction == .up {
+                        _ = moveCommandPanelRootSelectionFromAccessibility(-1)
+                    } else if direction == .down {
+                        _ = moveCommandPanelRootSelectionFromAccessibility(1)
+                    }
                 } else if commandPanel.page == .searchResults {
-                    _ = movePlaybackCommandPanelSelection(1)
+                    if direction == .up {
+                        _ = movePlaybackCommandPanelSelection(-1)
+                    } else if direction == .down {
+                        _ = movePlaybackCommandPanelSelection(1)
+                    }
                 }
-            default:
-                break
             }
             return true
         }
@@ -434,7 +458,7 @@ extension AppCoordinator {
             modifierFlags: modifierFlags,
             isRepeat: isRepeat,
             hasMarkedText: textInputState.hasMarkedText,
-            expectedSurface: .playbackOverlay,
+            scope: .playbackOverlay,
             onSecondaryExit: dismissPlaybackSubtitleFocusFromUser
         ) {
             return handled
@@ -461,20 +485,8 @@ extension AppCoordinator {
             }
 
             if workbenchAccessibility.isPlaybackActive {
-                guard workbenchAccessibility.focusedPlaybackTarget?.overlayVideoCardID != nil else {
-                    return true
-                }
-                switch keyCode {
-                case 123:
-                    _ = movePlaybackOverlayVideoCardSelection(.left)
-                case 124:
-                    _ = movePlaybackOverlayVideoCardSelection(.right)
-                case 126:
-                    _ = movePlaybackOverlayVideoCardSelection(.up)
-                case 125:
-                    _ = movePlaybackOverlayVideoCardSelection(.down)
-                default:
-                    break
+                if let direction = Self.mediaSelectionDirection(for: keyCode) {
+                    _ = workbenchAccessibility.moveMediaGridFocus(direction, in: .playbackOverlay)
                 }
                 return true
             }
@@ -561,7 +573,7 @@ extension AppCoordinator {
             modifierFlags: modifierFlags,
             isRepeat: isRepeat,
             hasMarkedText: textInputState.hasMarkedText,
-            expectedSurface: .playerStage,
+            scope: .playerStage,
             isFocusedTextInput: textInputState.isEditableFocused,
             onSecondaryExit: {
                 Self.handlePlaybackFullscreenEscape(

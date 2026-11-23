@@ -287,21 +287,144 @@ struct WorkbenchAccessibilityStateTests {
     }
 
     @Test
-    func scopedCardActionRegistryEnforcesOwnerTokenAcrossScopes() {
+    func playbackScopesOrderSectionsAndIsolateSelectAreasAndCommandPanelSearchArbitration() {
+        #expect(AccessibilityScope.playerStage.isPlayback && AccessibilityScope.playerStage.windowDomain == .mainDialog)
+        #expect(AccessibilityScope.playbackOverlay.isPlayback && AccessibilityScope.playbackOverlay.windowDomain == .mainDialog)
+        #expect(AccessibilityScope.commandPanel(.root).isPlayback && AccessibilityScope.commandPanel(.recentVideos).windowDomain == .mainDialog)
+        #expect(!AccessibilityScope.workbench.isPlayback && !AccessibilityScope.dialog(.rename).isPlayback)
+
+        // L-07 Player Stage orders section 0 (Return < AppEntries), section 1 (CueQueue), section 2 (Chrome).
+        let playerItems: [AccessibilityGeometryItem] = [
+            AccessibilityGeometryItem(
+                payload: .node(AccessibilityNodeID.playerFullscreen),
+                section: 2, containerID: nil, containerFrame: nil, group: 0,
+                frame: CGRect(x: 900, y: 660, width: 32, height: 32), subOrder: 0
+            ),
+            AccessibilityGeometryItem(
+                payload: .node(AccessibilityNodeID.playerPlayPause),
+                section: 2, containerID: nil, containerFrame: nil, group: 0,
+                frame: CGRect(x: 32, y: 660, width: 32, height: 32), subOrder: 0
+            ),
+            AccessibilityGeometryItem(
+                payload: .node(AccessibilityNodeID.playerAutoSwitch),
+                section: 1, containerID: nil, containerFrame: nil, group: 0,
+                frame: CGRect(x: 110, y: 580, width: 84, height: 28), subOrder: 0
+            ),
+            AccessibilityGeometryItem(
+                payload: .node(AccessibilityNodeID.playerAutoPause),
+                section: 1, containerID: nil, containerFrame: nil, group: 0,
+                frame: CGRect(x: 24, y: 580, width: 80, height: 28), subOrder: 0
+            ),
+            AccessibilityGeometryItem(
+                payload: .node(AccessibilityNodeID.playerSettings),
+                section: 0, containerID: nil, containerFrame: nil, group: 1,
+                frame: CGRect(x: 900, y: 12, width: 28, height: 28), subOrder: 0
+            ),
+            AccessibilityGeometryItem(
+                payload: .node(AccessibilityNodeID.playerReturn),
+                section: 0, containerID: nil, containerFrame: nil, group: 0,
+                frame: CGRect(x: 72, y: 12, width: 28, height: 28), subOrder: 0
+            ),
+        ]
+        #expect(WorkbenchAccessibilityCoordinator.resolveOrderedNodeIDs(from: playerItems) == [
+            AccessibilityNodeID.playerReturn,
+            AccessibilityNodeID.playerSettings,
+            AccessibilityNodeID.playerAutoPause,
+            AccessibilityNodeID.playerAutoSwitch,
+            AccessibilityNodeID.playerPlayPause,
+            AccessibilityNodeID.playerFullscreen,
+        ])
+
+        // L-09 Command Panel Root orders section 0 Search (subOrder 0 -> 1), section 1 options range, section 2 Footer.
+        let searchContainer = ObjectIdentifier(NSObject())
+        let rootScope = AccessibilityScope.commandPanel(.root)
+        let option0 = AccessibilityNodeID.commandPanelRootOption(0)
+        let option1 = AccessibilityNodeID.commandPanelRootOption(1)
+        let closeFooter = AccessibilityNodeID.playbackFooterAction(surface: .commandPanel, actionID: .close)
+        let openFooter = AccessibilityNodeID.playbackFooterAction(surface: .commandPanel, actionID: .open)
+        let commandPanelItems: [AccessibilityGeometryItem] = [
+            AccessibilityGeometryItem(
+                payload: .node(openFooter),
+                section: 2, containerID: nil, containerFrame: nil, group: 0,
+                frame: CGRect(x: 520, y: 360, width: 70, height: 28), subOrder: 0
+            ),
+            AccessibilityGeometryItem(
+                payload: .node(closeFooter),
+                section: 2, containerID: nil, containerFrame: nil, group: 0,
+                frame: CGRect(x: 440, y: 360, width: 70, height: 28), subOrder: 0
+            ),
+            AccessibilityGeometryItem(
+                payload: .range([option0, option1]),
+                section: 1, containerID: nil, containerFrame: nil, group: 0,
+                frame: CGRect(x: 20, y: 90, width: 570, height: 120), subOrder: 0
+            ),
+            AccessibilityGeometryItem(
+                payload: .node(AccessibilityNodeID.commandPanelSearchClear),
+                section: 0, containerID: searchContainer,
+                containerFrame: CGRect(x: 20, y: 20, width: 570, height: 36),
+                group: 0, frame: CGRect(x: 556, y: 26, width: 24, height: 24), subOrder: 1
+            ),
+            AccessibilityGeometryItem(
+                payload: .node(AccessibilityNodeID.commandPanelSearchField),
+                section: 0, containerID: searchContainer,
+                containerFrame: CGRect(x: 20, y: 20, width: 570, height: 36),
+                group: 0, frame: CGRect(x: 20, y: 20, width: 570, height: 36), subOrder: 0
+            ),
+        ]
+        #expect(WorkbenchAccessibilityCoordinator.resolveOrderedNodeIDs(from: commandPanelItems) == [
+            AccessibilityNodeID.commandPanelSearchField,
+            AccessibilityNodeID.commandPanelSearchClear,
+            option0,
+            option1,
+            closeFooter,
+            openFooter,
+        ])
+
+        // Verify coordinator transitions, PlayerStage callback, Select area isolation, and Esc/Return arbitration.
         let coordinator = WorkbenchAccessibilityCoordinator()
-        let oldObject = NSObject()
-        let currentObject = NSObject()
-        let oldOwner = ObjectIdentifier(oldObject)
-        let currentOwner = ObjectIdentifier(currentObject)
-        var activated = ""
+        var playerStageActive = false
+        var isSearchFocused = true
+        var secondaryExitCount = 0
+        coordinator.onMainFocusChanged = { focus in
+            playerStageActive = focus?.scope == .playerStage
+        }
+        coordinator.registerTextInput(
+            AccessibilityNodeID.commandPanelSearchField,
+            in: rootScope,
+            setFocused: { isSearchFocused = $0 },
+            isCurrentlyFocused: { isSearchFocused }
+        )
 
-        coordinator.registerCardAction(scope: .playbackOverlayCard, id: "card-1", ownerToken: oldOwner) { activated = "old" }
-        coordinator.registerCardAction(scope: .playbackOverlayCard, id: "card-1", ownerToken: currentOwner) { activated = "overlay" }
-        coordinator.registerCardAction(scope: .commandPanelCard, id: "card-1", ownerToken: currentOwner) { activated = "panel" }
+        coordinator.setScopedFocus(AccessibilityNodeID.playerPlayPause, in: .playerStage)
+        #expect(playerStageActive && coordinator.isPlaybackActive && !coordinator.isPlaybackSelectAreaFocused)
 
-        coordinator.unregisterCardAction(scope: .playbackOverlayCard, id: "card-1", ownerToken: oldOwner)
-        #expect(coordinator.activateCardAction(scope: .playbackOverlayCard, id: "card-1") && activated == "overlay")
-        #expect(coordinator.activateCardAction(scope: .commandPanelCard, id: "card-1") && activated == "panel")
+        coordinator.setScopedFocus(AccessibilityNodeID.commandPanelSearchField, in: rootScope)
+        #expect(!playerStageActive && !coordinator.isPlaybackSelectAreaFocused && isSearchFocused)
+        #expect(
+            WorkbenchAccessibilityCoordinator.handleAccessibilityKeyDown(
+                keyCode: 36, modifierFlags: [], isRepeat: false, hasMarkedText: false,
+                isActive: coordinator.focusedPlaybackScope == rootScope,
+                isFocusedTextInput: true, activatesTextInputOnReturn: true,
+                moveFocus: { _ in true }, clearFocusRing: { coordinator.clearMainFocus(keepTextInputFocus: true) },
+                onSecondaryExit: { secondaryExitCount += 1; return true }, onActivateFocused: { true }
+            ) == true && coordinator.isScopedNodeFocused(AccessibilityNodeID.commandPanelSearchField, in: rootScope)
+        )
+        #expect(
+            WorkbenchAccessibilityCoordinator.handleAccessibilityKeyDown(
+                keyCode: 53, modifierFlags: [], isRepeat: false, hasMarkedText: false,
+                isActive: coordinator.focusedPlaybackScope == rootScope,
+                isFocusedTextInput: true, activatesTextInputOnReturn: true,
+                moveFocus: { _ in true }, clearFocusRing: { coordinator.clearMainFocus(keepTextInputFocus: true) },
+                onSecondaryExit: { secondaryExitCount += 1; return true }, onActivateFocused: { true }
+            ) == true && coordinator.mainFocus == nil && isSearchFocused && secondaryExitCount == 0
+        )
+
+        coordinator.setScopedFocus(option1, in: rootScope)
+        #expect(!isSearchFocused && coordinator.isPlaybackSelectAreaFocused)
+        #expect(AccessibilityNodeID.commandPanelRootOptionOrdinal(from: option1) == 1)
+
+        coordinator.setScopedFocus(openFooter, in: rootScope)
+        #expect(!coordinator.isPlaybackSelectAreaFocused)
     }
 
     @Test

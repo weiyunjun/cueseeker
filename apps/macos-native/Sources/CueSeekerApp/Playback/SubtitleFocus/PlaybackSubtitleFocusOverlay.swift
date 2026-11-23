@@ -234,6 +234,7 @@ struct PlaybackOverlay: View {
             }
         }
         .interfaceLayer(.playbackOverlay)
+        .environment(\.workbenchAccessibilityScope, .playbackOverlay)
         .playbackExcerptDestinationPopover(surface: .playbackOverlay)
         .onAppear {
             scheduleModulePreparationIfNeeded(for: session.selectedModule)
@@ -527,72 +528,60 @@ struct PlaybackOverlayTopBar: View {
             }
         )
         .overlay {
-            WorkbenchAccessibilityReader { accessibility in
-                let isReturnFocused = accessibility?.isPlaybackFocused(.overlayReturn) == true
-                let focusedTab: PlaybackOverlayModule? = {
-                    guard let target = accessibility?.focusedPlaybackTarget,
-                          accessibility?.activePlaybackSurface == .playbackOverlay,
-                          case .overlayTab(let module) = target
-                    else {
-                        return nil
-                    }
-                    return module
-                }()
-                let isCommandPanelFocused = accessibility?.isPlaybackFocused(.overlayCommandPanel) == true
-                let isTaskFocused = accessibility?.isPlaybackFocused(.overlayTask) == true
-                let isSettingsFocused = accessibility?.isPlaybackFocused(.overlaySettings) == true
-
-                WorkbenchAdaptiveHeaderBar(
-                    leadingInset: 0,
-                    trailingInset: WorkbenchControlMetrics.redesignAppTopbarContentTrailingPadding,
-                    minimumGap: WorkbenchControlMetrics.redesignSpacing3,
-                    keepsCenterOnMidline: false
-                ) {
-                    PlaybackReturnButton(
-                        hoverBackground: WorkbenchRedesignColors
-                            .overlaySurfaceShortcutButtonHoverBg,
-                        pressedBackground: WorkbenchRedesignColors
-                            .overlaySurfaceShortcutButtonPressedBg,
-                        scenarioID: "playback_overlay.topbar.return",
-                        tooltipLabel: L("tooltip.playback_overlay.return_to_playback"),
-                        tooltipShortcut: .fixed("Esc"),
-                        accessibilityLabel: L("tooltip.playback_overlay.return_to_playback"),
-                        isFocused: isReturnFocused,
-                        action: onReturn
-                    )
-                } center: {
-                    WorkbenchTabs(
-                        items: modules.map {
-                            .init(
-                                value: $0,
-                                label: $0.label,
-                                accessibilityIdentifier: "playback-view-\($0.rawValue)"
-                            )
-                        },
-                        selection: selectedModule ?? modules.first ?? .current,
-                        focusedValue: focusedTab
-                    ) { module in
-                        _ = onSelect(module)
-                    }
-                } trailing: {
-                    TopbarAppEntries(
-                        showsCommandPanel: true,
-                        hoverBackground: WorkbenchRedesignColors
-                            .overlaySurfaceShortcutButtonHoverBg,
-                        pressedBackground: WorkbenchRedesignColors
-                            .overlaySurfaceShortcutButtonPressedBg,
-                        countBackground: WorkbenchRedesignColors
-                            .overlaySurfaceKeycapBg,
-                        countHoverBackground: WorkbenchRedesignColors
-                            .overlaySurfaceKeycapHoverBg,
-                        countPressedBackground: WorkbenchRedesignColors
-                            .overlaySurfaceKeycapPressedBg,
-                        isCommandPanelFocused: isCommandPanelFocused,
-                        isTaskFocused: isTaskFocused,
-                        isSettingsFocused: isSettingsFocused
-                    )
+            WorkbenchAdaptiveHeaderBar(
+                leadingInset: 0,
+                trailingInset: WorkbenchControlMetrics.redesignAppTopbarContentTrailingPadding,
+                minimumGap: WorkbenchControlMetrics.redesignSpacing3,
+                keepsCenterOnMidline: false
+            ) {
+                PlaybackReturnButton(
+                    hoverBackground: WorkbenchRedesignColors
+                        .overlaySurfaceShortcutButtonHoverBg,
+                    pressedBackground: WorkbenchRedesignColors
+                        .overlaySurfaceShortcutButtonPressedBg,
+                    scenarioID: "playback_overlay.topbar.return",
+                    tooltipLabel: L("tooltip.playback_overlay.return_to_playback"),
+                    tooltipShortcut: .fixed("Esc"),
+                    accessibilityLabel: L("tooltip.playback_overlay.return_to_playback"),
+                    accessibilityNodeID: AccessibilityNodeID.overlayReturn,
+                    action: onReturn
+                )
+                .environment(\.workbenchAccessibilityGroup, 0)
+            } center: {
+                WorkbenchTabs(
+                    items: modules.map {
+                        .init(
+                            value: $0,
+                            label: $0.label,
+                            accessibilityIdentifier: "playback-view-\($0.rawValue)",
+                            accessibilityNodeID: AccessibilityNodeID.overlayTab($0)
+                        )
+                    },
+                    selection: selectedModule ?? modules.first ?? .current
+                ) { module in
+                    _ = onSelect(module)
                 }
+                .environment(\.workbenchAccessibilityGroup, 1)
+            } trailing: {
+                TopbarAppEntries(
+                    showsCommandPanel: true,
+                    hoverBackground: WorkbenchRedesignColors
+                        .overlaySurfaceShortcutButtonHoverBg,
+                    pressedBackground: WorkbenchRedesignColors
+                        .overlaySurfaceShortcutButtonPressedBg,
+                    countBackground: WorkbenchRedesignColors
+                        .overlaySurfaceKeycapBg,
+                    countHoverBackground: WorkbenchRedesignColors
+                        .overlaySurfaceKeycapHoverBg,
+                    countPressedBackground: WorkbenchRedesignColors
+                        .overlaySurfaceKeycapPressedBg,
+                    commandPanelNodeID: AccessibilityNodeID.overlayCommandPanel,
+                    taskNodeID: AccessibilityNodeID.overlayTask,
+                    settingsNodeID: AccessibilityNodeID.overlaySettings
+                )
+                .environment(\.workbenchAccessibilityGroup, 2)
             }
+            .environment(\.workbenchAccessibilitySection, 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(PlaybackTheme.overlayTopbarBackground)

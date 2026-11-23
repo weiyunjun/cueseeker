@@ -181,7 +181,7 @@ final class PlaybackMediaSelectionStore: ObservableObject {
             return false
         }
         PointerHoverScrollState.shared.noteSelectionMovedByKeyboardOrController()
-        select(itemID)
+        select(itemID, forcesScroll: true)
         return true
     }
 

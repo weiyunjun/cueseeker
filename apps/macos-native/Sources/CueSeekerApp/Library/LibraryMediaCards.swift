@@ -229,33 +229,11 @@ private struct LibraryVideoCard: View {
     }
 
     var body: some View {
-        if layerContext.layer == .workbenchPage && !highlight.keepsCurrentWhenPointerLeaves {
-            cardView(accessibility: nil)
-        } else {
-            WorkbenchAccessibilityReader { accessibility in
-                cardView(accessibility: accessibility)
-            }
-        }
-    }
-
-    private func cardView(accessibility: WorkbenchAccessibilityCoordinator?) -> some View {
-        let isWorkbench = layerContext.layer == .workbenchPage && !highlight.keepsCurrentWhenPointerLeaves
-        let isPlaybackOverlay = layerContext.layer == .playbackOverlay
-        let isCommandPanel = layerContext.layer == .commandPanel
-        let _ = (isPlaybackOverlay || isCommandPanel)
-            ? syncAccessibilityAction(accessibility, layer: layerContext.layer)
-            : ()
-        let isCardFocused = (isPlaybackOverlay && accessibility?.isPlaybackFocused(.overlayVideoCard(cardID)) == true)
-            || (isCommandPanel && accessibility?.isPlaybackFocused(.commandPanelRecentCard(cardID)) == true)
-        let isActionFocused = (isPlaybackOverlay && accessibility?.isPlaybackFocused(.overlayVideoCardActionButton(cardID)) == true)
-            || (isCommandPanel && accessibility?.isPlaybackFocused(.commandPanelRecentCardActionButton(cardID)) == true)
-
-        return LibraryOverviewCardSurface(
+        LibraryOverviewCardSurface(
             isSelected: highlight.isSelected(cardID),
             isHovered: highlight.isHovered(cardID),
-            isFocused: isCardFocused,
             animatesHover: highlight.animatesHoverBackground,
-            accessibilityNodeID: isWorkbench ? AccessibilityNodeID.workbenchMediaCard(cardID) : nil,
+            accessibilityNodeID: AccessibilityNodeID.workbenchMediaCard(cardID),
             action: {
                 PointerHoverSession.resyncHoverForMenuRelay(
                     on: layerContext.layer,
@@ -269,7 +247,7 @@ private struct LibraryVideoCard: View {
             }
         ) {
             VStack(alignment: .leading, spacing: WorkbenchLibraryMetrics.recentCardGap) {
-                cover(isWorkbench: isWorkbench, isActionFocused: isActionFocused)
+                cover
 
                 Text(content.folderTitle)
                     .font(.system(size: WorkbenchLibraryMetrics.titleSize, weight: .semibold))
@@ -302,65 +280,20 @@ private struct LibraryVideoCard: View {
                 openContextMenu(items, point, ownerID)
             }
         )
-        .onAppear {
-            guard isPlaybackOverlay || isCommandPanel else { return }
-            syncAccessibilityAction(accessibility, layer: layerContext.layer)
-        }
-        .onDisappear {
-            guard let scope = accessibilityActionScope(for: layerContext.layer) else {
-                return
-            }
-            accessibility?.unregisterCardAction(
-                scope: scope,
-                id: cardID,
-                ownerToken: ObjectIdentifier(moreMenuAnchor)
-            )
-        }
         .accessibilityLabel(
             "\(content.folderTitle), \(episodeLabel), \(content.watchStatus.title)"
         )
     }
 
-    private func accessibilityActionScope(for layer: InterfaceLayer) -> AccessibilityActionScope? {
-        switch layer {
-        case .playbackOverlay:
-            return .playbackOverlayCard
-        case .commandPanel:
-            return .commandPanelCard
-        default:
-            return nil
-        }
-    }
-
-    private func syncAccessibilityAction(
-        _ accessibility: WorkbenchAccessibilityCoordinator?,
-        layer: InterfaceLayer
-    ) {
-        guard let scope = accessibilityActionScope(for: layer) else {
-            return
-        }
-        let anchor = moreMenuAnchor
-        let id = cardID
-        let toggle = toggleAnchorMenu
-        accessibility?.registerCardAction(
-            scope: scope,
-            id: id,
-            ownerToken: ObjectIdentifier(anchor)
-        ) {
-            toggle?(contextMenuItems, anchor, id)
-        }
-    }
-
-    private func cover(isWorkbench: Bool, isActionFocused: Bool) -> some View {
+    private var cover: some View {
         LibraryCoverWithProgress(
             coverPath: content.coverPath,
             coverRevision: content.coverRevision,
             positionMilliseconds: content.positionMilliseconds,
             duration: content.duration,
-            showsMoreButton: isMoreButtonVisible || isActionFocused,
+            showsMoreButton: isMoreButtonVisible,
             isMoreMenuOpen: isMoreMenuOpen,
-            isMoreButtonFocused: isActionFocused,
-            moreButtonNodeID: isWorkbench ? AccessibilityNodeID.workbenchMediaCardMore(cardID) : nil,
+            moreButtonNodeID: AccessibilityNodeID.workbenchMediaCardMore(cardID),
             moreMenuAnchor: moreMenuAnchor,
             onMoreHoverChange: { isButtonHovered in
                 highlight.noteActionButtonHover(isButtonHovered, id: cardID)

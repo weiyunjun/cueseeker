@@ -35,6 +35,9 @@ enum AccessibilityWindowDomain: Hashable { case mainDialog, settings }
 
 enum AccessibilityScope: Hashable {
     case workbench
+    case playerStage
+    case playbackOverlay
+    case commandPanel(PlaybackCommandPanelPage)
     case settingsPage
     case settingsColorPopover(SettingsSubtitleCategory.ColorFieldID)
     case dialog(WorkbenchDialogAccessibilityID)
@@ -42,17 +45,26 @@ enum AccessibilityScope: Hashable {
     var windowDomain: AccessibilityWindowDomain {
         switch self {
         case .settingsPage, .settingsColorPopover, .dialog(.settingsConfirmation): .settings
-        case .workbench, .dialog: .mainDialog
+        case .workbench, .playerStage, .playbackOverlay, .commandPanel, .dialog: .mainDialog
+        }
+    }
+
+    var isPlayback: Bool {
+        switch self {
+        case .playerStage, .playbackOverlay, .commandPanel: true
+        case .workbench, .settingsPage, .settingsColorPopover, .dialog: false
         }
     }
 }
 
-struct ScopedTextInputKey: Hashable {
+struct ScopedAccessibilityFocus: Hashable {
     let scope: AccessibilityScope
     let nodeID: String
 }
 
-typealias SettingsAccessibilityFocusState = ScopedTextInputKey
+typealias ScopedTextInputKey = ScopedAccessibilityFocus
+typealias MainWindowAccessibilityFocus = ScopedAccessibilityFocus
+typealias SettingsAccessibilityFocusState = ScopedAccessibilityFocus
 
 enum AccessibilityNodeID {
     static let dialogClose = "dialog.close"
@@ -85,6 +97,49 @@ enum AccessibilityNodeID {
     static func workbenchTableRowCheckbox(_ row: Int) -> String { "workbench.table.row.\(row).checkbox" }
     static func workbenchTableRowCueText(_ row: Int) -> String { "workbench.table.row.\(row).cues" }
     static func workbenchTableRowActionButton(_ row: Int) -> String { "workbench.table.row.\(row).action" }
+
+    static let playerReturn = "player.topbar.return"
+    static let playerCommandPanel = "player.topbar.commandPanel"
+    static let playerTask = "player.topbar.task"
+    static let playerSettings = "player.topbar.settings"
+    static let playerAutoPause = "player.cueQueue.autoPause"
+    static let playerAutoSwitch = "player.cueQueue.autoSwitch"
+    static let playerAutoSwitchGapDecrease = "player.cueQueue.gapDecrease"
+    static let playerAutoSwitchGapIncrease = "player.cueQueue.gapIncrease"
+    static let playerPlayPause = "player.controls.playPause"
+    static let playerPrevious = "player.controls.previous"
+    static let playerNext = "player.controls.next"
+    static let playerMute = "player.controls.mute"
+    static let playerPlaybackOverlay = "player.controls.playbackOverlay"
+    static let playerRepeat = "player.controls.repeat"
+    static let playerCopyScreenshot = "player.controls.copyScreenshot"
+    static let playerSubtitlesMenu = "player.controls.subtitles"
+    static let playerSpeedMenu = "player.controls.speed"
+    static let playerMoreMenu = "player.controls.more"
+    static let playerFullscreen = "player.controls.fullscreen"
+
+    static let overlayReturn = "overlay.topbar.return"
+    static let overlayCommandPanel = "overlay.topbar.commandPanel"
+    static let overlayTask = "overlay.topbar.task"
+    static let overlaySettings = "overlay.topbar.settings"
+    static func overlayTab(_ module: PlaybackOverlayModule) -> String { "overlay.tab.\(module.rawValue)" }
+
+    static let commandPanelSearchField = "commandPanel.searchField"
+    static let commandPanelSearchClear = "commandPanel.searchClear"
+    static let commandPanelRootOptionsRange = "commandPanel.root.options"
+    static func commandPanelRootOption(_ ordinal: Int) -> String { "commandPanel.root.option.\(ordinal)" }
+    static let commandPanelBack = "commandPanel.secondary.back"
+    static let commandPanelFilter = "commandPanel.search.filter"
+    static let commandPanelSort = "commandPanel.search.sort"
+    static let commandPanelGoToFile = "commandPanel.empty.goToFile"
+    static func playbackFooterAction(surface: PlaybackCueFooterSurface, actionID: PlaybackCueFooterActionID) -> String {
+        "playback.footer.\(surface == .playbackOverlay ? "overlay" : "commandPanel").\(actionID.rawValue)"
+    }
+
+    static func commandPanelRootOptionOrdinal(from nodeID: String) -> Int? {
+        guard nodeID.hasPrefix("commandPanel.root.option.") else { return nil }
+        return Int(nodeID.dropFirst("commandPanel.root.option.".count))
+    }
 
     static func remoteFolderItemID(from nodeID: String) -> String? {
         for prefix in ["remote.folder.card.", "remote.folder.enter."] where nodeID.hasPrefix(prefix) {
@@ -302,153 +357,12 @@ enum AccessibilityRangeSource: Equatable {
     }
 }
 
-enum PlaybackAccessibilitySurface: Equatable, Hashable {
-    case playerStage
-    case playbackOverlay
-    case commandPanel(PlaybackCommandPanelPage)
-}
-
-enum PlaybackAccessibilityTarget: Equatable, Hashable {
-    // L-07 Player Stage - Topbar (L-07.1)
-    case playerReturn
-    case playerCommandPanel
-    case playerTask
-    case playerSettings
-
-    // L-07 Player Stage - Cue Queue Control Bar (L-07.2)
-    case playerAutoPause
-    case playerAutoSwitch
-    case playerAutoSwitchGapDecrease
-    case playerAutoSwitchGapIncrease
-
-    // L-07 Player Stage - Bottom Control Bar (L-07.2)
-    case playerPlayPause
-    case playerPrevious
-    case playerNext
-    case playerMute
-    case playerPlaybackOverlay
-    case playerRepeat
-    case playerCopyScreenshot
-    case playerSubtitlesMenu
-    case playerSpeedMenu
-    case playerMoreMenu
-    case playerFullscreen
-
-    // L-08 Playback Overlay - Topbar (L-08.1)
-    case overlayReturn
-    case overlayTab(PlaybackOverlayModule)
-    case overlayCommandPanel
-    case overlayTask
-    case overlaySettings
-
-    // L-08 Playback Overlay - Video Playlist Content (L-08.2)
-    case overlayVideoCard(String)
-    case overlayVideoCardActionButton(String)
-
-    // L-08 Playback Overlay - Bottom Bar (L-08.3)
-    case overlayFooterAction(PlaybackCueFooterActionID)
-
-    // L-09 Command Panel - Root (L-09.1)
-    case commandPanelSearchField
-    case commandPanelSearchClearButton
-    case commandPanelRootOption(Int)
-
-    // L-09 Command Panel - Secondary Header (L-09.2)
-    case commandPanelBackButton
-    case commandPanelFilterButton
-    case commandPanelSortButton
-
-    // L-09 Command Panel - Recent Videos / Excerpt Lists Grid (L-09.2)
-    case commandPanelGoToFileButton
-    case commandPanelRecentCard(String)
-    case commandPanelRecentCardActionButton(String)
-
-    // L-09 Command Panel - Footer (L-09.1 / L-09.2 / L-09.3)
-    case commandPanelFooterAction(PlaybackCueFooterActionID)
-
-    var isPlayerStageTarget: Bool {
-        switch self {
-        case .playerReturn,
-             .playerCommandPanel,
-             .playerTask,
-             .playerSettings,
-             .playerAutoPause,
-             .playerAutoSwitch,
-             .playerAutoSwitchGapDecrease,
-             .playerAutoSwitchGapIncrease,
-             .playerPlayPause,
-             .playerPrevious,
-             .playerNext,
-             .playerMute,
-             .playerPlaybackOverlay,
-             .playerRepeat,
-             .playerCopyScreenshot,
-             .playerSubtitlesMenu,
-             .playerSpeedMenu,
-             .playerMoreMenu,
-             .playerFullscreen:
-            return true
-        default:
-            return false
-        }
-    }
-
-    var overlayVideoCardID: String? {
-        switch self {
-        case .overlayVideoCard(let id), .overlayVideoCardActionButton(let id):
-            return id
-        default:
-            return nil
-        }
-    }
-
-    var commandPanelRecentCardID: String? {
-        switch self {
-        case .commandPanelRecentCard(let id), .commandPanelRecentCardActionButton(let id):
-            return id
-        default:
-            return nil
-        }
-    }
-
-    var commandPanelRootOptionOrdinal: Int? {
-        switch self {
-        case .commandPanelRootOption(let ordinal):
-            return ordinal
-        default:
-            return nil
-        }
-    }
-}
-
-enum MainWindowAccessibilityFocus: Equatable {
-    case scoped(scope: AccessibilityScope, nodeID: String)
-    case playback(surface: PlaybackAccessibilitySurface, target: PlaybackAccessibilityTarget)
-}
-
-enum AccessibilityActionScope: Hashable {
-    case playbackOverlayCard
-    case commandPanelCard
-}
-
 @MainActor
 final class WorkbenchAccessibilityCoordinator: ObservableObject {
     @Published private(set) var mainFocus: MainWindowAccessibilityFocus?
     @Published private(set) var settingsFocus: SettingsAccessibilityFocusState?
 
     var onMainFocusChanged: ((MainWindowAccessibilityFocus?) -> Void)?
-
-    private struct ScopedActionKey: Hashable {
-        let scope: AccessibilityActionScope
-        let id: String
-    }
-
-    private struct RegisteredCardMenuOpener {
-        let ownerToken: ObjectIdentifier?
-        let openMenu: () -> Void
-    }
-
-    private var cardMenuOpeners: [ScopedActionKey: RegisteredCardMenuOpener] = [:]
 
     /// Closure registered by `SchemaWorkbenchSearchToolbar` to exit batch
     /// selection mode via single-key secondary exit.
@@ -505,13 +419,6 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
     weak var mainWindow: NSWindow?
     weak var settingsWindow: NSWindow?
 
-    /// Weak reference to the Command Panel Root search field's native text field.
-    weak var activeCommandPanelSearchTextField: WorkbenchNativeSingleLineTextField?
-
-    /// Closures registered by `PlaybackCommandPanelSearchResults` for Filter and Sort triggers.
-    var onOpenCommandPanelFilterDialog: (() -> Void)?
-    var onToggleCommandPanelSortMenu: (() -> Void)?
-
     // MARK: - Window-Scoped Focus Queries
 
     var isActive: Bool {
@@ -519,21 +426,18 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
     }
 
     var isWorkbenchActive: Bool {
-        if case .scoped(.workbench, _) = mainFocus {
-            return true
-        }
-        return false
+        mainFocus?.scope == .workbench
     }
 
     var isDialogActive: Bool {
-        if case .scoped(.dialog, _) = mainFocus {
+        if case .dialog = mainFocus?.scope {
             return true
         }
         return false
     }
 
     var activeDialogID: WorkbenchDialogAccessibilityID? {
-        if case .scoped(.dialog(let id), _) = mainFocus {
+        if case .dialog(let id) = mainFocus?.scope {
             return id
         }
         return nil
@@ -546,7 +450,7 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
         switch scope {
         case .settingsPage, .settingsColorPopover:
             return true
-        case .dialog, .workbench:
+        case .dialog, .workbench, .playerStage, .playbackOverlay, .commandPanel:
             return false
         }
     }
@@ -556,59 +460,56 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
     }
 
     var isPlaybackActive: Bool {
-        focusedPlaybackTarget != nil
+        mainFocus?.scope.isPlayback == true
     }
 
-    var activePlaybackSurface: PlaybackAccessibilitySurface? {
-        if case .playback(let surface, _) = mainFocus {
-            return surface
+    var focusedPlaybackScope: AccessibilityScope? {
+        guard let scope = mainFocus?.scope, scope.isPlayback else {
+            return nil
         }
-        return nil
-    }
-
-    var focusedPlaybackTarget: PlaybackAccessibilityTarget? {
-        if case .playback(_, let target) = mainFocus {
-            return target
-        }
-        return nil
+        return scope
     }
 
     var focusedWorkbenchSelectedCardID: String? {
-        guard case .scoped(.workbench, let nodeID) = mainFocus else {
+        guard let current = mainFocus, current.scope == .workbench else {
             return nil
         }
-        return mediaGridDescriptor(containing: nodeID, in: .workbench)?.selectedCardID(for: nodeID)
+        return mediaGridDescriptor(containing: current.nodeID, in: .workbench)?.selectedCardID(for: current.nodeID)
+    }
+
+    func isSelectAreaFocused(in scope: AccessibilityScope) -> Bool {
+        guard let current = mainFocus, current.scope == scope else {
+            return false
+        }
+        if mediaGridDescriptor(containing: current.nodeID, in: scope) != nil {
+            return true
+        }
+        if scope == .commandPanel(.root),
+           AccessibilityNodeID.commandPanelRootOptionOrdinal(from: current.nodeID) != nil
+        {
+            return true
+        }
+        return false
     }
 
     var isWorkbenchSelectAreaFocused: Bool {
-        guard case .scoped(.workbench, let nodeID) = mainFocus else {
-            return false
-        }
-        return mediaGridDescriptor(containing: nodeID, in: .workbench) != nil
+        isSelectAreaFocused(in: .workbench)
     }
 
     var isPlaybackSelectAreaFocused: Bool {
-        guard let target = focusedPlaybackTarget else {
+        guard let scope = focusedPlaybackScope else {
             return false
         }
-        return target.overlayVideoCardID != nil
-            || target.commandPanelRecentCardID != nil
-            || target.commandPanelRootOptionOrdinal != nil
-    }
-
-    func isPlaybackFocused(_ target: PlaybackAccessibilityTarget) -> Bool {
-        focusedPlaybackTarget == target
+        return isSelectAreaFocused(in: scope)
     }
 
     func focusedNodeID(in scope: AccessibilityScope) -> String? {
         switch scope.windowDomain {
         case .mainDialog:
-            guard case .scoped(let focusedScope, let nodeID) = mainFocus,
-                  focusedScope == scope
-            else {
+            guard let mainFocus, mainFocus.scope == scope else {
                 return nil
             }
-            return nodeID
+            return mainFocus.nodeID
         case .settings:
             guard let settingsFocus, settingsFocus.scope == scope else {
                 return nil
@@ -781,33 +682,27 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
         from previous: MainWindowAccessibilityFocus?,
         to next: MainWindowAccessibilityFocus?
     ) {
-        let prevScoped: (scope: AccessibilityScope, nodeID: String)? = {
-            if case .scoped(let s, let id) = previous { return (s, id) }; return nil
-        }()
-        let nextScoped: (scope: AccessibilityScope, nodeID: String)? = {
-            if case .scoped(let s, let id) = next { return (s, id) }; return nil
-        }()
-        let isSameScopedFocus = prevScoped?.scope == nextScoped?.scope && prevScoped?.nodeID == nextScoped?.nodeID
+        let isSameScopedFocus = previous == next
 
-        if let prevScoped, !isSameScopedFocus {
-            mountedNodes[prevScoped.scope]?[prevScoped.nodeID]?.onVisualFocusChange(false)
-            for range in (ranges[prevScoped.scope] ?? [:]).values where range.source.contains(prevScoped.nodeID) {
-                if let nextScoped, nextScoped.scope == prevScoped.scope, range.source.contains(nextScoped.nodeID) { continue }
+        if let previous, !isSameScopedFocus {
+            mountedNodes[previous.scope]?[previous.nodeID]?.onVisualFocusChange(false)
+            for range in (ranges[previous.scope] ?? [:]).values where range.source.contains(previous.nodeID) {
+                if let next, next.scope == previous.scope, range.source.contains(next.nodeID) { continue }
                 range.onFocusChange?(nil)
             }
         }
-        if let nextScoped {
-            for range in (ranges[nextScoped.scope] ?? [:]).values where range.source.contains(nextScoped.nodeID) {
-                range.onFocusChange?(nextScoped.nodeID)
+        if let next {
+            for range in (ranges[next.scope] ?? [:]).values where range.source.contains(next.nodeID) {
+                range.onFocusChange?(next.nodeID)
             }
         }
-        if nextScoped?.scope == .workbench || prevScoped?.scope == .workbench {
+        if next?.scope == .workbench || previous?.scope == .workbench {
             let selectedCardID: String? = {
-                guard let nextScoped, nextScoped.scope == .workbench,
-                      let descriptor = mediaGridDescriptor(containing: nextScoped.nodeID, in: .workbench)
+                guard let next, next.scope == .workbench,
+                      let descriptor = mediaGridDescriptor(containing: next.nodeID, in: .workbench)
                 else { return nil }
                 if !isSameScopedFocus { PointerHoverScrollState.shared.noteSelectionMovedByKeyboardOrController() }
-                return descriptor.selectedCardID(for: nextScoped.nodeID)
+                return descriptor.selectedCardID(for: next.nodeID)
             }()
             CardHighlightModel.broadcastWorkbenchAccessibilitySelectedCardChanged(selectedCardID)
         }
@@ -826,33 +721,7 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
         if mainFocus != next {
             mainFocus = next
         }
-
         syncMainScopedTransition(from: previous, to: next)
-
-        if case .scoped = previous {
-            if case .scoped = next {
-                // Scoped text inputs are synced by setScopedFocus.
-            } else {
-                unfocusAllTextInputs(in: .mainDialog)
-            }
-        }
-
-        if case .playback = previous {
-            if case .playback = next {
-                // Command panel search field is synced below.
-            } else {
-                resignCommandPanelSearchFieldIfNeeded()
-            }
-        }
-
-        switch next {
-        case .scoped:
-            break
-
-        case .playback(_, let target):
-            syncCommandPanelSearchFieldFocus(to: target)
-        }
-
         onMainFocusChanged?(mainFocus)
     }
 
@@ -866,29 +735,11 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
         syncMainScopedTransition(from: previous, to: nil)
         if !keepTextInputFocus {
             unfocusAllTextInputs(in: .mainDialog)
-            if let field = activeCommandPanelSearchTextField, field.isCurrentlyFocused {
-                _ = field.window?.makeFirstResponder(nil)
-            }
         }
         if hadFocus {
             onMainFocusChanged?(nil)
         }
         return hadFocus
-    }
-
-    @discardableResult
-    func reconcileMainFocus<Target: Equatable>(
-        matching extract: (MainWindowAccessibilityFocus) -> Target?,
-        validTargets: [Target],
-        keepTextInputFocus: Bool = true
-    ) -> Bool {
-        guard let currentFocus = mainFocus,
-              let currentTarget = extract(currentFocus),
-              !validTargets.contains(currentTarget)
-        else {
-            return false
-        }
-        return clearMainFocus(keepTextInputFocus: keepTextInputFocus)
     }
 
     @discardableResult
@@ -1108,13 +959,10 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
         }
     }
 
-    private func currentScopedFocus(in domain: AccessibilityWindowDomain) -> (scope: AccessibilityScope, nodeID: String)? {
+    private func currentScopedFocus(in domain: AccessibilityWindowDomain) -> ScopedAccessibilityFocus? {
         switch domain {
-        case .mainDialog:
-            if case .scoped(let scope, let nodeID) = mainFocus { return (scope, nodeID) }
-            return nil
-        case .settings:
-            return settingsFocus.map { ($0.scope, $0.nodeID) }
+        case .mainDialog: mainFocus
+        case .settings: settingsFocus
         }
     }
 
@@ -1184,24 +1032,24 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
     func setScopedFocus(_ nodeID: String?, in scope: AccessibilityScope, forwardRevealHint: Bool = true) {
         guard let nodeID else { _ = clearScopedFocus(in: scope.windowDomain, keepTextInputFocus: true); return }
         let previous = currentScopedFocus(in: scope.windowDomain)
+        let nextFocus = ScopedAccessibilityFocus(scope: scope, nodeID: nodeID)
         switch scope.windowDomain {
         case .mainDialog:
-            setMainFocus(.scoped(scope: scope, nodeID: nodeID))
+            setMainFocus(nextFocus)
         case .settings:
-            let next = SettingsAccessibilityFocusState(scope: scope, nodeID: nodeID)
-            if settingsFocus != next { settingsFocus = next }
-            if let previous, (previous.scope, previous.nodeID) != (scope, nodeID) {
+            if settingsFocus != nextFocus { settingsFocus = nextFocus }
+            if let previous, previous != nextFocus {
                 mountedNodes[previous.scope]?[previous.nodeID]?.onVisualFocusChange(false)
             }
         }
-        let key = ScopedTextInputKey(scope: scope, nodeID: nodeID), node = mountedNodes[scope]?[nodeID]
-        if (node?.isTextInput == true) || (textInputs[key] != nil) {
-            focusTextInput(key, isEnabled: node?.isEnabled ?? textInputs[key]?.isEnabled() ?? true)
+        let node = mountedNodes[scope]?[nodeID]
+        if (node?.isTextInput == true) || (textInputs[nextFocus] != nil) {
+            focusTextInput(nextFocus, isEnabled: node?.isEnabled ?? textInputs[nextFocus]?.isEnabled() ?? true)
         } else {
             unfocusAllTextInputs(in: scope.windowDomain)
         }
         if let node {
-            if previous?.scope != scope || previous?.nodeID != nodeID { node.onVisualFocusChange(true) }
+            if previous != nextFocus { node.onVisualFocusChange(true) }
             node.view?.revealNodeOrContainerInEnclosingScrollView()
         } else if let range = ranges[scope]?.values.first(where: { $0.source.contains(nodeID) }) {
             range.reveal(nodeID, forwardRevealHint)
@@ -1219,9 +1067,12 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
     }
 
     @discardableResult
-    func moveWorkbenchGridFocus(_ direction: PlaybackMediaSelectionDirection) -> Bool {
-        guard case .scoped(.workbench, let currentID) = mainFocus,
-              let descriptor = mediaGridDescriptor(containing: currentID, in: .workbench)
+    func moveMediaGridFocus(
+        _ direction: PlaybackMediaSelectionDirection,
+        in scope: AccessibilityScope = .workbench
+    ) -> Bool {
+        guard let currentID = focusedNodeID(in: scope),
+              let descriptor = mediaGridDescriptor(containing: currentID, in: scope)
         else {
             return false
         }
@@ -1229,7 +1080,7 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
         if let nextCardNodeID = descriptor.targetCardNodeID(from: currentID, direction: direction) {
             setScopedFocus(
                 nextCardNodeID,
-                in: .workbench,
+                in: scope,
                 forwardRevealHint: direction == .down || direction == .right
             )
         }
@@ -1257,7 +1108,7 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
         return false
     }
 
-    // MARK: - Unified Text Input & Card Action Registries
+    // MARK: - Unified Text Input Registry
 
     func registerTextInput(
         _ nodeID: String, in scope: AccessibilityScope, ownerToken: ObjectIdentifier? = nil,
@@ -1325,42 +1176,6 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
            targetWindow.firstResponder is NSText || targetWindow.firstResponder is NSTextField
                || (targetWindow as? CueSeekerWindow)?.hasPendingEditableFocusSnapshot == true
         { _ = targetWindow.makeFirstResponder(nil) }
-    }
-
-    func registerCardAction(scope: AccessibilityActionScope, id: String, ownerToken: ObjectIdentifier? = nil, openMenu: @escaping () -> Void) {
-        cardMenuOpeners[ScopedActionKey(scope: scope, id: id)] = RegisteredCardMenuOpener(ownerToken: ownerToken, openMenu: openMenu)
-    }
-
-    func unregisterCardAction(scope: AccessibilityActionScope, id: String, ownerToken: ObjectIdentifier? = nil) {
-        let key = ScopedActionKey(scope: scope, id: id)
-        if let ownerToken, let existingToken = cardMenuOpeners[key]?.ownerToken, existingToken != ownerToken { return }
-        cardMenuOpeners.removeValue(forKey: key)
-    }
-
-    @discardableResult
-    func activateCardAction(scope: AccessibilityActionScope, id: String) -> Bool {
-        guard let entry = cardMenuOpeners[ScopedActionKey(scope: scope, id: id)] else { return false }
-        entry.openMenu(); return true
-    }
-
-    // MARK: - Native Search Field Focus Linkage
-
-    private func resignCommandPanelSearchFieldIfNeeded() {
-        if let field = activeCommandPanelSearchTextField, field.isCurrentlyFocused {
-            _ = field.window?.makeFirstResponder(nil)
-        }
-    }
-
-    private func syncCommandPanelSearchFieldFocus(to next: PlaybackAccessibilityTarget) {
-        if next == .commandPanelSearchField {
-            activeCommandPanelSearchTextField?.focusFromAccessibility()
-            DispatchQueue.main.async { [weak self] in
-                guard let self, self.focusedPlaybackTarget == .commandPanelSearchField else { return }
-                self.activeCommandPanelSearchTextField?.focusFromAccessibility()
-            }
-        } else {
-            resignCommandPanelSearchFieldIfNeeded()
-        }
     }
 }
 
@@ -1457,36 +1272,9 @@ private extension NSView {
     }
 }
 
-struct WorkbenchAccessibilityScrollRevealProbe: NSViewRepresentable {
-    let isFocused: Bool
-    init(isFocused: Bool) { self.isFocused = isFocused }
-    init(isActive: Bool) { self.isFocused = isActive }
-
-    func makeNSView(context _: Context) -> ProbeView {
-        let view = ProbeView()
-        view.update(isFocused: isFocused)
-        return view
-    }
-    func updateNSView(_ nsView: ProbeView, context _: Context) { nsView.update(isFocused: isFocused) }
-
-    final class ProbeView: NSView {
-        private var wasFocused = false
-        override func hitTest(_ point: NSPoint) -> NSView? { nil }
-        func update(isFocused: Bool) {
-            let becameFocused = isFocused && !wasFocused
-            wasFocused = isFocused
-            guard becameFocused else { return }
-            DispatchQueue.main.async { [weak self] in
-                guard let self, self.wasFocused else { return }
-                self.revealAccessibilityInEnclosingScrollView()
-            }
-        }
-    }
-}
-
 fileprivate enum AccessibilityProbeKind {
     case node(isEnabled: Bool, isTextInput: Bool, revealContainer: AccessibilityRevealContainerBox?, onVisualFocusChange: (Bool) -> Void, onActivate: () -> Bool)
-    case range(source: AccessibilityRangeSource, reveal: (_ nodeID: String, _ forward: Bool) -> Void)
+    case range(source: AccessibilityRangeSource, reveal: (_ nodeID: String, _ forward: Bool) -> Void, onFocusChange: ((_ nodeID: String?) -> Void)?)
 }
 
 @MainActor
@@ -1494,7 +1282,7 @@ fileprivate final class AccessibilityProbeView: NSView {
     weak var coordinator: WorkbenchAccessibilityCoordinator?
     var scope: AccessibilityScope?
     var entryID = "", section = 1, group = 0, subOrder = 0
-    var kind: AccessibilityProbeKind = .range(source: .slots([]), reveal: { _, _ in })
+    var kind: AccessibilityProbeKind = .range(source: .slots([]), reveal: { _, _ in }, onFocusChange: nil)
     private var registeredScope: AccessibilityScope?, registeredID: String?, registeredAsRange = false
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -1519,10 +1307,10 @@ fileprivate final class AccessibilityProbeView: NSView {
                 ownerToken: ObjectIdentifier(self), view: self, section: section, group: group, subOrder: subOrder,
                 isEnabled: isEnabled, isTextInput: isTextInput, onVisualFocusChange: onVisualFocusChange, onActivate: onActivate
             ))
-        case .range(let source, let reveal):
+        case .range(let source, let reveal, let onFocusChange):
             coordinator.registerRange(
                 entryID, in: scope, ownerToken: ObjectIdentifier(self), view: self,
-                section: section, group: group, subOrder: subOrder, source: source, reveal: reveal
+                section: section, group: group, subOrder: subOrder, source: source, reveal: reveal, onFocusChange: onFocusChange
             )
         }
     }
@@ -1564,7 +1352,7 @@ private struct AccessibilityProbeRepresentable: NSViewRepresentable {
     }
     static func dismantleNSView(_ nsView: AccessibilityProbeView, coordinator _: Void) {
         nsView.unregister()
-        nsView.kind = .range(source: .slots([]), reveal: { _, _ in })
+        nsView.kind = .range(source: .slots([]), reveal: { _, _ in }, onFocusChange: nil)
     }
 }
 
@@ -1594,7 +1382,7 @@ private struct WorkbenchAccessibilityFocusRingShape: View {
 
 private struct WorkbenchAccessibilityNodeModifier: ViewModifier {
     let id: String?, section: Int?, group: Int?, subOrder: Int, isEnabledOverride: Bool?, isTextInput: Bool
-    let legacyIsFocused: Bool, cornerRadius: CGFloat, isCircular: Bool, isCapsule: Bool, isPlayerChrome: Bool
+    let cornerRadius: CGFloat, isCircular: Bool, isCapsule: Bool, isPlayerChrome: Bool
     let onAccessibilityFocusChange: ((Bool) -> Void)?, onActivate: () -> Bool
 
     @Environment(\.workbenchAccessibility) private var coordinator
@@ -1637,7 +1425,7 @@ private struct WorkbenchAccessibilityNodeModifier: ViewModifier {
                 }
                 .onDisappear { if isProbeFocused { isProbeFocused = false; onAccessibilityFocusChange?(false) } }
         } else {
-            content.workbenchAccessibilityFocusRing(isFocused: legacyIsFocused, cornerRadius: cornerRadius, isCircular: isCircular, isCapsule: isCapsule, isPlayerChrome: isPlayerChrome)
+            content
         }
     }
 }
@@ -1646,6 +1434,7 @@ private struct WorkbenchAccessibilityRangeModifier: ViewModifier {
     let id: String, section: Int?, group: Int?, subOrder: Int
     let source: AccessibilityRangeSource
     let reveal: (_ nodeID: String, _ forward: Bool, _ scrollProxy: ScrollViewProxy?) -> Void
+    let onFocusChange: ((_ nodeID: String?) -> Void)?
     @Environment(\.workbenchAccessibility) private var coordinator
     @Environment(\.resolvedWorkbenchAccessibilityScope) private var scope
     @Environment(\.workbenchAccessibilitySection) private var envSection
@@ -1658,7 +1447,7 @@ private struct WorkbenchAccessibilityRangeModifier: ViewModifier {
                 AccessibilityProbeRepresentable(
                     coordinator: coordinator, scope: scope, entryID: id,
                     section: section ?? envSection, group: group ?? envGroup, subOrder: subOrder,
-                    kind: .range(source: source, reveal: { reveal($0, $1, scrollProxy) })
+                    kind: .range(source: source, reveal: { reveal($0, $1, scrollProxy) }, onFocusChange: onFocusChange)
                 )
             }
         }
@@ -1677,30 +1466,34 @@ extension View {
         id: String, section: Int? = nil, group: Int? = nil, subOrder: Int = 0,
         isEnabled: Bool? = nil, isTextInput: Bool = false,
         cornerRadius: CGFloat = WorkbenchControlMetrics.redesignCornerRadius,
-        isCircular: Bool = false, isCapsule: Bool = false,
+        isCircular: Bool = false, isCapsule: Bool = false, isPlayerChrome: Bool = false,
         onAccessibilityFocusChange: ((Bool) -> Void)? = nil,
         onActivate: @escaping () -> Bool = { false }
     ) -> some View {
         workbenchControlAccessibility(
             nodeID: id, section: section, group: group, subOrder: subOrder, isEnabled: isEnabled,
             isTextInput: isTextInput, cornerRadius: cornerRadius, isCircular: isCircular, isCapsule: isCapsule,
-            onAccessibilityFocusChange: onAccessibilityFocusChange, onActivate: onActivate
+            isPlayerChrome: isPlayerChrome, onAccessibilityFocusChange: onAccessibilityFocusChange, onActivate: onActivate
         )
     }
 
     func workbenchAccessibilityFocusRange(
         id: String, section: Int? = nil, group: Int? = nil, subOrder: Int = 0,
-        slots: [String], reveal: @escaping (_ nodeID: String, _ forward: Bool) -> Void
+        slots: [String],
+        onFocusChange: ((_ nodeID: String?) -> Void)? = nil,
+        reveal: @escaping (_ nodeID: String, _ forward: Bool) -> Void = { _, _ in }
     ) -> some View {
         modifier(WorkbenchAccessibilityRangeModifier(
             id: id, section: section, group: group, subOrder: subOrder,
-            source: .slots(slots), reveal: { id, forward, _ in reveal(id, forward) }
+            source: .slots(slots), reveal: { id, forward, _ in reveal(id, forward) }, onFocusChange: onFocusChange
         ))
     }
 
     func workbenchAccessibilityFocusRange(
         id: String, section: Int? = nil, group: Int? = nil, subOrder: Int = 0,
-        source: AccessibilityRangeSource, revealItemID: @escaping (String) -> String?
+        source: AccessibilityRangeSource,
+        onFocusChange: ((_ nodeID: String?) -> Void)? = nil,
+        revealItemID: @escaping (String) -> String?
     ) -> some View {
         modifier(WorkbenchAccessibilityRangeModifier(
             id: id, section: section, group: group, subOrder: subOrder,
@@ -1709,7 +1502,8 @@ extension View {
                 if let itemID = revealItemID(nodeID) {
                     scrollProxy?.scrollTo(itemID, anchor: forward ? .bottom : .top)
                 }
-            }
+            },
+            onFocusChange: onFocusChange
         ))
     }
 
@@ -1719,7 +1513,7 @@ extension View {
 
     func workbenchControlAccessibility(
         nodeID: String?, section: Int? = nil, group: Int? = nil, subOrder: Int = 0,
-        isEnabled: Bool? = nil, isTextInput: Bool = false, legacyIsFocused: Bool = false,
+        isEnabled: Bool? = nil, isTextInput: Bool = false,
         cornerRadius: CGFloat = WorkbenchControlMetrics.redesignCornerRadius,
         isCircular: Bool = false, isCapsule: Bool = false, isPlayerChrome: Bool = false,
         onAccessibilityFocusChange: ((Bool) -> Void)? = nil,
@@ -1727,22 +1521,9 @@ extension View {
     ) -> some View {
         modifier(WorkbenchAccessibilityNodeModifier(
             id: nodeID, section: section, group: group, subOrder: subOrder, isEnabledOverride: isEnabled,
-            isTextInput: isTextInput, legacyIsFocused: legacyIsFocused, cornerRadius: cornerRadius,
+            isTextInput: isTextInput, cornerRadius: cornerRadius,
             isCircular: isCircular, isCapsule: isCapsule, isPlayerChrome: isPlayerChrome,
             onAccessibilityFocusChange: onAccessibilityFocusChange, onActivate: onActivate
         ))
-    }
-
-    func workbenchAccessibilityFocusRing(
-        isFocused: Bool, cornerRadius: CGFloat = WorkbenchControlMetrics.redesignCornerRadius,
-        isCircular: Bool = false, isCapsule: Bool = false, isPlayerChrome: Bool = false
-    ) -> some View {
-        self
-            .background { if isFocused { WorkbenchAccessibilityScrollRevealProbe(isFocused: true) } }
-            .overlay {
-                if isFocused {
-                    WorkbenchAccessibilityFocusRingShape(cornerRadius: cornerRadius, isCircular: isCircular, isCapsule: isCapsule, isPlayerChrome: isPlayerChrome)
-                }
-            }
     }
 }

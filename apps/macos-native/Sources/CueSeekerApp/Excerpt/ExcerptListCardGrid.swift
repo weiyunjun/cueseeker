@@ -145,30 +145,11 @@ private struct ExcerptListCard: View {
     }
 
     var body: some View {
-        if layerContext.layer == .workbenchPage && !highlight.keepsCurrentWhenPointerLeaves {
-            cardView(accessibility: nil)
-        } else {
-            WorkbenchAccessibilityReader { accessibility in
-                cardView(accessibility: accessibility)
-            }
-        }
-    }
-
-    private func cardView(accessibility: WorkbenchAccessibilityCoordinator?) -> some View {
-        let isWorkbench = layerContext.layer == .workbenchPage && !highlight.keepsCurrentWhenPointerLeaves
-        let isCommandPanel = layerContext.layer == .commandPanel
-        let _ = isCommandPanel
-            ? syncAccessibilityAction(accessibility, layer: layerContext.layer)
-            : ()
-        let isCardFocused = isCommandPanel && accessibility?.isPlaybackFocused(.commandPanelRecentCard(cardID)) == true
-        let isActionFocused = isCommandPanel && accessibility?.isPlaybackFocused(.commandPanelRecentCardActionButton(cardID)) == true
-
-        return LibraryOverviewCardSurface(
+        LibraryOverviewCardSurface(
             isSelected: highlight.isSelected(cardID),
             isHovered: highlight.isHovered(cardID),
-            isFocused: isCardFocused,
             animatesHover: highlight.animatesHoverBackground,
-            accessibilityNodeID: isWorkbench ? AccessibilityNodeID.workbenchMediaCard(cardID) : nil,
+            accessibilityNodeID: AccessibilityNodeID.workbenchMediaCard(cardID),
             action: {
                 PointerHoverSession.resyncHoverForMenuRelay(
                     on: layerContext.layer,
@@ -185,7 +166,7 @@ private struct ExcerptListCard: View {
                 title: summary.list.name,
                 description: summary.list.description
             ) {
-                cover(isWorkbench: isWorkbench, isActionFocused: isActionFocused)
+                cover
             }
         }
         .workbenchAccessibilityRevealContainer()
@@ -199,52 +180,10 @@ private struct ExcerptListCard: View {
                 openContextMenu(items, point, ownerID)
             }
         )
-        .onAppear {
-            guard isCommandPanel else { return }
-            syncAccessibilityAction(accessibility, layer: layerContext.layer)
-        }
-        .onDisappear {
-            guard let scope = accessibilityActionScope(for: layerContext.layer) else {
-                return
-            }
-            accessibility?.unregisterCardAction(
-                scope: scope,
-                id: cardID,
-                ownerToken: ObjectIdentifier(moreMenuAnchor)
-            )
-        }
         .accessibilityLabel(summary.list.name)
     }
 
-    private func accessibilityActionScope(for layer: InterfaceLayer) -> AccessibilityActionScope? {
-        switch layer {
-        case .commandPanel:
-            return .commandPanelCard
-        default:
-            return nil
-        }
-    }
-
-    private func syncAccessibilityAction(
-        _ accessibility: WorkbenchAccessibilityCoordinator?,
-        layer: InterfaceLayer
-    ) {
-        guard let scope = accessibilityActionScope(for: layer) else {
-            return
-        }
-        let anchor = moreMenuAnchor
-        let id = cardID
-        let toggle = toggleAnchorMenu
-        accessibility?.registerCardAction(
-            scope: scope,
-            id: id,
-            ownerToken: ObjectIdentifier(anchor)
-        ) {
-            toggle?(contextMenuItems, anchor, id)
-        }
-    }
-
-    private func cover(isWorkbench: Bool, isActionFocused: Bool) -> some View {
+    private var cover: some View {
         LibraryCoverFrame {
             ZStack(alignment: .bottomLeading) {
                 ExcerptListCoverView(coverPath: summary.list.coverPath) {
@@ -257,10 +196,9 @@ private struct ExcerptListCard: View {
                 .allowsHitTesting(false)
 
                 LibraryCoverMoreButton(
-                    isVisible: isMoreButtonVisible || isActionFocused,
+                    isVisible: isMoreButtonVisible,
                     isOpen: isMoreMenuOpen,
-                    isFocused: isActionFocused,
-                    accessibilityNodeID: isWorkbench ? AccessibilityNodeID.workbenchMediaCardMore(cardID) : nil,
+                    accessibilityNodeID: AccessibilityNodeID.workbenchMediaCardMore(cardID),
                     anchor: moreMenuAnchor,
                     onHoverChange: { isButtonHovered in
                         highlight.noteActionButtonHover(isButtonHovered, id: cardID)

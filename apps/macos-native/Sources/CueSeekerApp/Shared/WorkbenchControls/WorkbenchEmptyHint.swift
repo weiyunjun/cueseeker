@@ -5,7 +5,6 @@ struct WorkbenchEmptyHint: View {
     let message: String
     var actionTitle: String? = nil
     var actionIcon: AppIcon? = nil
-    var isActionFocused: Bool = false
     var actionNodeID: String? = nil
     var action: (() -> Void)? = nil
 
@@ -14,7 +13,6 @@ struct WorkbenchEmptyHint: View {
         message: String,
         actionTitle: String? = nil,
         actionIcon: AppIcon? = nil,
-        isActionFocused: Bool = false,
         actionNodeID: String? = nil,
         action: (() -> Void)? = nil
     ) {
@@ -22,7 +20,6 @@ struct WorkbenchEmptyHint: View {
         self.message = message
         self.actionTitle = actionTitle
         self.actionIcon = actionIcon
-        self.isActionFocused = isActionFocused
         self.actionNodeID = actionNodeID
         self.action = action
     }
@@ -51,7 +48,6 @@ struct WorkbenchEmptyHint: View {
                 WorkbenchButton(
                     title: actionTitle,
                     icon: actionIcon,
-                    isFocused: isActionFocused,
                     accessibilityNodeID: actionNodeID,
                     action: action
                 )

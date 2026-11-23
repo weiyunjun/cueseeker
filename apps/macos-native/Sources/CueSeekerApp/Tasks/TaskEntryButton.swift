@@ -19,7 +19,6 @@ struct TaskEntryButton: View {
     var countHoverBackground: Color? = nil
     var countPressedBackground: Color? = nil
     var countTextColor: Color = WorkbenchRedesignColors.textSecondary
-    var isFocused: Bool = false
     var isPlayerChrome: Bool = false
     var accessibilityNodeID: String? = nil
     var isAccessibilityEnabled: Bool = true
@@ -32,7 +31,6 @@ struct TaskEntryButton: View {
         WorkbenchIconButton(
             icon: .tray,
             isOpen: tasks.isPanelOpen,
-            isFocused: isFocused,
             isPlayerChrome: isPlayerChrome,
             hoverBackground: hoverBackground,
             pressedBackground: pressedBackground,

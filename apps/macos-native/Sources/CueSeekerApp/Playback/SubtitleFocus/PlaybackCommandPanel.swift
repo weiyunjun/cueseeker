@@ -48,179 +48,10 @@ struct PlaybackCommandPanel: View {
                 }
 
                 if let presentation = playback.commandPanelPresentation {
-                    let presentedPage = activePage(for: presentation)
-                    let panelShape = RoundedRectangle(
-                        cornerRadius: PlaybackCommandPanelMetrics.cornerRadius,
-                        style: .circular
+                    panelOverlay(
+                        geometry: geometry,
+                        presentation: presentation
                     )
-                    Group {
-                        switch presentedPage {
-                        case .root:
-                            PlaybackCommandPanelRoot(
-                                presentation: presentation,
-                                searchStore: searchStore,
-                                allowsHover: pointerVisibility.isVisible,
-                                onSelect: {
-                                    appState
-                                        .selectPlaybackCommandPanelItem(at: $0)
-                                },
-                                query: Binding(
-                                    get: { presentation.query },
-                                    set: {
-                                        appState
-                                            .updatePlaybackCommandPanelQuery($0)
-                                    }
-                                ),
-                                onSubmitSearch: {
-                                    appState
-                                        .submitPlaybackCommandPanelSearch()
-                                },
-                                onCopyCurrentCue: {
-                                    appState
-                                        .copyPlaybackCommandPanelCurrentCue()
-                                },
-                                onOpenPage: {
-                                    appState.presentPlaybackCommandPanelPage($0)
-                                },
-                                onClose: {
-                                    _ = appState.dismissPlaybackCommandPanelFromUser()
-                                },
-                                onOpenSelectedItem: openSelectedItem
-                            )
-                        case .searchResults:
-                            PlaybackCommandPanelSearchResults(
-                                presentation: presentation,
-                                searchStore: searchStore,
-                                heldPage: playback.commandPanelHeldPage,
-                                windowStore:
-                                    playback.commandPanelSearchWindow,
-                                keyboardNavigationRequest:
-                                    playback.commandPanelSearchKeyboardNavigationRequest,
-                                onBack: {
-                                    appState.returnPlaybackCommandPanelToRoot()
-                                },
-                                onApplyFacetFilter:
-                                    appState.applySearchFacetFilter,
-                                onUpdateSortOrder:
-                                    appState.updateSearchSortOrder,
-                                onCommitSelection: {
-                                    appState
-                                        .commitPlaybackCommandPanelSearchReelSelection(
-                                            $0
-                                        )
-                                },
-                                onCopySelectedText:
-                                    appState.copyPlaybackSelectedText,
-                                onSearchSelectedText:
-                                    appState.searchPlaybackSelectedText,
-                                onRequestAction: { action in
-                                    _ = appState
-                                        .requestPlaybackCommandPanelSearchAction(
-                                            action
-                                        )
-                                }
-                            )
-                        case .recentVideos:
-                            PlaybackCommandPanelRecentVideos(
-                                selection: playback.commandPanelRecentCardSelection,
-                                items: appState.playbackCommandPanelRecentVideos,
-                                isLoading: appState.isPlaybackCommandPanelRecentVideosLoading,
-                                showsNoFolderOnboarding: appState.showsPlaybackCommandPanelNoFolderRecentVideosOnboarding,
-                                onGoToFile: {
-                                    appState.openFileFromPlaybackCommandPanel()
-                                },
-                                onBack: {
-                                    appState.returnPlaybackCommandPanelToRoot()
-                                },
-                                onSynchronize: {
-                                    appState
-                                        .synchronizePlaybackCommandPanelSelection()
-                                },
-                                onOpen: {
-                                    appState.openPlaybackCommandPanelRecentVideo(
-                                        at: $0
-                                    )
-                                },
-                                onOpenSelectedItem: openSelectedItem
-                            )
-                        case .recentExcerpts:
-                            PlaybackCommandPanelRecentExcerpts(
-                                selection: playback.commandPanelRecentCardSelection,
-                                summaries: appState.playbackCommandPanelRecentExcerpts,
-                                isLoading: appState.isPlaybackCommandPanelRecentExcerptsLoading,
-                                showsNoFolderOnboarding: appState.showsPlaybackCommandPanelNoFolderRecentExcerptsOnboarding,
-                                onGoToFile: {
-                                    appState.openFileFromPlaybackCommandPanel()
-                                },
-                                onBack: {
-                                    appState.returnPlaybackCommandPanelToRoot()
-                                },
-                                onSynchronize: {
-                                    appState
-                                        .synchronizePlaybackCommandPanelSelection()
-                                },
-                                onOpen: {
-                                    appState.openPlaybackCommandPanelRecentExcerpt(
-                                        at: $0
-                                    )
-                                },
-                                onOpenSelectedItem: openSelectedItem
-                            )
-                        }
-                    }
-                    .frame(
-                        width: min(
-                            PlaybackCommandPanelMetrics.maximumWidth,
-                            max(
-                                0,
-                                geometry.size.width
-                                    - PlaybackCommandPanelMetrics.outerInset * 2
-                            )
-                        ),
-                        height: min(
-                            PlaybackCommandPanelMetrics.maximumHeight,
-                            max(
-                                0,
-                                geometry.size.height
-                                    - PlaybackCommandPanelMetrics.outerInset * 2
-                            )
-                        )
-                    )
-                    // The panel reuses grids written for the workbench page.
-                    // They must answer for this layer, not for the page the
-                    // panel is covering.
-                    .interfaceLayer(.commandPanel)
-                    .background(WorkbenchRedesignColors.bgDialog)
-                    .clipShape(panelShape)
-                    .overlay(
-                        panelShape
-                            .strokeBorder(
-                                WorkbenchRedesignColors.dialogEdgeHighlight,
-                                lineWidth: 1
-                            )
-                            .allowsHitTesting(false)
-                    )
-                    // One device pixel wide, left showing strictly outside the
-                    // circular panel shape so it never overlaps the panel or
-                    // its translucent interior edge highlight.
-                    .background(
-                        panelShape
-                            .inset(by: -1 / displayScale)
-                            .fill(WorkbenchRedesignColors.dialogOutline)
-                            .clipShape(
-                                WorkbenchExteriorClipShape(
-                                    cornerRadius: PlaybackCommandPanelMetrics.cornerRadius,
-                                    outset: 1 / displayScale + 1,
-                                    cornerStyle: .circular
-                                ),
-                                style: FillStyle(eoFill: true)
-                            )
-                    )
-                    .shadowToken(
-                        WorkbenchRedesignColors.shadowDialog,
-                        cornerRadius: PlaybackCommandPanelMetrics.cornerRadius
-                    )
-                    .playbackExcerptDestinationPopover(surface: .commandPanel)
                 }
             }
             .frame(width: geometry.size.width, height: geometry.size.height)
@@ -236,6 +67,207 @@ struct PlaybackCommandPanel: View {
             .onDisappear {
                 transitionTracker.reset()
             }
+        }
+    }
+
+    @ViewBuilder
+    private func panelOverlay(
+        geometry: GeometryProxy,
+        presentation: PlaybackCommandPanelPresentation
+    ) -> some View {
+        let presentedPage = activePage(for: presentation)
+        let panelShape = RoundedRectangle(
+            cornerRadius: PlaybackCommandPanelMetrics.cornerRadius,
+            style: .circular
+        )
+        Group {
+            panelPageContent(
+                for: presentedPage,
+                presentation: presentation
+            )
+        }
+        .frame(
+            width: min(
+                PlaybackCommandPanelMetrics.maximumWidth,
+                max(
+                    0,
+                    geometry.size.width
+                        - PlaybackCommandPanelMetrics.outerInset * 2
+                )
+            ),
+            height: min(
+                PlaybackCommandPanelMetrics.maximumHeight,
+                max(
+                    0,
+                    geometry.size.height
+                        - PlaybackCommandPanelMetrics.outerInset * 2
+                )
+            )
+        )
+        // The panel reuses grids written for the workbench page.
+        // They must answer for this layer, not for the page the
+        // panel is covering.
+        .interfaceLayer(.commandPanel)
+        .environment(\.workbenchAccessibilityScope, .commandPanel(presentedPage))
+        .environment(\.workbenchMediaAccessibilitySelectHandler) { cardID in
+            appState.selectPlaybackCommandPanelRecentCardFromAccessibility(cardID)
+        }
+        .background(WorkbenchRedesignColors.bgDialog)
+        .clipShape(panelShape)
+        .overlay(
+            panelShape
+                .strokeBorder(
+                    WorkbenchRedesignColors.dialogEdgeHighlight,
+                    lineWidth: 1
+                )
+                .allowsHitTesting(false)
+        )
+        // One device pixel wide, left showing strictly outside the
+        // circular panel shape so it never overlaps the panel or
+        // its translucent interior edge highlight.
+        .background(
+            panelShape
+                .inset(by: -1 / displayScale)
+                .fill(WorkbenchRedesignColors.dialogOutline)
+                .clipShape(
+                    WorkbenchExteriorClipShape(
+                        cornerRadius: PlaybackCommandPanelMetrics.cornerRadius,
+                        outset: 1 / displayScale + 1,
+                        cornerStyle: .circular
+                    ),
+                    style: FillStyle(eoFill: true)
+                )
+        )
+        .shadowToken(
+            WorkbenchRedesignColors.shadowDialog,
+            cornerRadius: PlaybackCommandPanelMetrics.cornerRadius
+        )
+        .playbackExcerptDestinationPopover(surface: .commandPanel)
+    }
+
+    @ViewBuilder
+    private func panelPageContent(
+        for presentedPage: PlaybackCommandPanelPage,
+        presentation: PlaybackCommandPanelPresentation
+    ) -> some View {
+        switch presentedPage {
+        case .root:
+            PlaybackCommandPanelRoot(
+                presentation: presentation,
+                searchStore: searchStore,
+                allowsHover: pointerVisibility.isVisible,
+                onSelect: {
+                    appState
+                        .selectPlaybackCommandPanelItem(at: $0)
+                },
+                query: Binding(
+                    get: { presentation.query },
+                    set: {
+                        appState
+                            .updatePlaybackCommandPanelQuery($0)
+                    }
+                ),
+                onSubmitSearch: {
+                    appState
+                        .submitPlaybackCommandPanelSearch()
+                },
+                onCopyCurrentCue: {
+                    appState
+                        .copyPlaybackCommandPanelCurrentCue()
+                },
+                onOpenPage: {
+                    appState.presentPlaybackCommandPanelPage($0)
+                },
+                onClose: {
+                    _ = appState.dismissPlaybackCommandPanelFromUser()
+                },
+                onOpenSelectedItem: openSelectedItem,
+                onAccessibilitySelectOption: {
+                    appState
+                        .selectPlaybackCommandPanelRootOptionFromAccessibility(
+                            $0
+                        )
+                }
+            )
+        case .searchResults:
+            PlaybackCommandPanelSearchResults(
+                presentation: presentation,
+                searchStore: searchStore,
+                heldPage: playback.commandPanelHeldPage,
+                windowStore:
+                    playback.commandPanelSearchWindow,
+                keyboardNavigationRequest:
+                    playback.commandPanelSearchKeyboardNavigationRequest,
+                onBack: {
+                    appState.returnPlaybackCommandPanelToRoot()
+                },
+                onApplyFacetFilter:
+                    appState.applySearchFacetFilter,
+                onUpdateSortOrder:
+                    appState.updateSearchSortOrder,
+                onCommitSelection: {
+                    appState
+                        .commitPlaybackCommandPanelSearchReelSelection(
+                            $0
+                        )
+                },
+                onCopySelectedText:
+                    appState.copyPlaybackSelectedText,
+                onSearchSelectedText:
+                    appState.searchPlaybackSelectedText,
+                onRequestAction: { action in
+                    _ = appState
+                        .requestPlaybackCommandPanelSearchAction(
+                            action
+                        )
+                }
+            )
+        case .recentVideos:
+            PlaybackCommandPanelRecentVideos(
+                selection: playback.commandPanelRecentCardSelection,
+                items: appState.playbackCommandPanelRecentVideos,
+                isLoading: appState.isPlaybackCommandPanelRecentVideosLoading,
+                showsNoFolderOnboarding: appState.showsPlaybackCommandPanelNoFolderRecentVideosOnboarding,
+                onGoToFile: {
+                    appState.openFileFromPlaybackCommandPanel()
+                },
+                onBack: {
+                    appState.returnPlaybackCommandPanelToRoot()
+                },
+                onSynchronize: {
+                    appState
+                        .synchronizePlaybackCommandPanelSelection()
+                },
+                onOpen: {
+                    appState.openPlaybackCommandPanelRecentVideo(
+                        at: $0
+                    )
+                },
+                onOpenSelectedItem: openSelectedItem
+            )
+        case .recentExcerpts:
+            PlaybackCommandPanelRecentExcerpts(
+                selection: playback.commandPanelRecentCardSelection,
+                summaries: appState.playbackCommandPanelRecentExcerpts,
+                isLoading: appState.isPlaybackCommandPanelRecentExcerptsLoading,
+                showsNoFolderOnboarding: appState.showsPlaybackCommandPanelNoFolderRecentExcerptsOnboarding,
+                onGoToFile: {
+                    appState.openFileFromPlaybackCommandPanel()
+                },
+                onBack: {
+                    appState.returnPlaybackCommandPanelToRoot()
+                },
+                onSynchronize: {
+                    appState
+                        .synchronizePlaybackCommandPanelSelection()
+                },
+                onOpen: {
+                    appState.openPlaybackCommandPanelRecentExcerpt(
+                        at: $0
+                    )
+                },
+                onOpenSelectedItem: openSelectedItem
+            )
         }
     }
 
@@ -284,6 +316,7 @@ private enum PlaybackCommandPanelMetrics {
 
 private struct PlaybackCommandPanelRoot: View {
     @EnvironmentObject private var localization: AppLocalizationStore
+    @Environment(\.workbenchAccessibility) private var workbenchAccessibility
     let presentation: PlaybackCommandPanelPresentation
     @ObservedObject var searchStore: SearchStore
     let allowsHover: Bool
@@ -294,103 +327,112 @@ private struct PlaybackCommandPanelRoot: View {
     let onOpenPage: (PlaybackCommandPanelPage) -> Bool
     let onClose: () -> Void
     let onOpenSelectedItem: () -> Void
+    let onAccessibilitySelectOption: (Int) -> Void
 
     var body: some View {
-        WorkbenchAccessibilityReader { accessibility in
-            VStack(spacing: 0) {
-                WorkbenchSearchField(
-                    placeholder: L("playback.command_panel.search_placeholder"),
-                    text: $query,
-                    autofocus: true,
-                    isSearchAccessibilityFocused: accessibility?.isPlaybackFocused(.commandPanelSearchField) == true,
-                    isClearAccessibilityFocused: accessibility?.isPlaybackFocused(.commandPanelSearchClearButton) == true,
-                    onSubmit: {
-                        guard accessibility?.isPlaybackActive != true else { return }
-                        onOpenSelectedItem()
-                    },
-                    onBindAccessibilityTextField: { field in
-                        accessibility?.activeCommandPanelSearchTextField = field
-                    }
-                )
-                .padding(PlaybackCommandPanelMetrics.contentInset)
+        VStack(spacing: 0) {
+            WorkbenchSearchField(
+                placeholder: L("playback.command_panel.search_placeholder"),
+                text: $query,
+                autofocus: true,
+                accessibilityNodeID: AccessibilityNodeID.commandPanelSearchField,
+                clearAccessibilityNodeID: AccessibilityNodeID.commandPanelSearchClear,
+                onSubmit: {
+                    guard workbenchAccessibility?.isPlaybackActive != true else { return }
+                    onOpenSelectedItem()
+                }
+            )
+            .environment(\.workbenchAccessibilitySection, 0)
+            .padding(PlaybackCommandPanelMetrics.contentInset)
 
-                VStack(spacing: WorkbenchControlMetrics.redesignSpacing1) {
-                    ForEach(
-                        Array(presentation.rootOptions.enumerated()),
-                        id: \.offset
-                    ) { ordinal, option in
-                        let isSelected = presentation.selectedOrdinal == ordinal
-                        let isFocused = accessibility?.isPlaybackFocused(
-                            .commandPanelRootOption(ordinal)
-                        ) == true
-                        switch option {
-                        case .search:
-                            PlaybackCommandPanelRootRow(
-                                icon: .magnifyingGlass,
-                                title: L("sidebar.search"),
-                                detail: query,
-                                trailingText: searchResultCountText,
-                                isSelected: isSelected,
-                                isFocused: isFocused,
-                                allowsHover: allowsHover
-                            ) {
-                                _ = onSubmitSearch()
-                            }
-                        case .copyCurrentCue:
-                            PlaybackCommandPanelRootRow(
-                                icon: .copy,
-                                title: L("playback.command_panel.copy_current_cue"),
-                                detail: presentation.currentCueText.map(
-                                    SearchInputNormalizer.singleLine
-                                ),
-                                trailingText: nil,
-                                isSelected: isSelected,
-                                isFocused: isFocused,
-                                allowsHover: allowsHover
-                            ) {
-                                _ = onCopyCurrentCue()
-                            }
-                        case .recentVideos:
-                            PlaybackCommandPanelRootRow(
-                                icon: .video,
-                                title: L("sidebar.recent_videos"),
-                                detail: nil,
-                                trailingText: nil,
-                                isSelected: isSelected,
-                                isFocused: isFocused,
-                                allowsHover: allowsHover
-                            ) {
-                                _ = onOpenPage(.recentVideos)
-                            }
-                        case .recentExcerpts:
-                            PlaybackCommandPanelRootRow(
-                                icon: .bookmarkSimple,
-                                title: L("sidebar.recent_excerpts"),
-                                detail: nil,
-                                trailingText: nil,
-                                isSelected: isSelected,
-                                isFocused: isFocused,
-                                allowsHover: allowsHover
-                            ) {
-                                _ = onOpenPage(.recentExcerpts)
-                            }
+            VStack(spacing: WorkbenchControlMetrics.redesignSpacing1) {
+                ForEach(
+                    Array(presentation.rootOptions.enumerated()),
+                    id: \.offset
+                ) { ordinal, option in
+                    let isSelected = presentation.selectedOrdinal == ordinal
+                    let optionNodeID = AccessibilityNodeID.commandPanelRootOption(ordinal)
+                    switch option {
+                    case .search:
+                        PlaybackCommandPanelRootRow(
+                            icon: .magnifyingGlass,
+                            title: L("sidebar.search"),
+                            detail: query,
+                            trailingText: searchResultCountText,
+                            isSelected: isSelected,
+                            allowsHover: allowsHover,
+                            accessibilityNodeID: optionNodeID
+                        ) {
+                            _ = onSubmitSearch()
+                        }
+                    case .copyCurrentCue:
+                        PlaybackCommandPanelRootRow(
+                            icon: .copy,
+                            title: L("playback.command_panel.copy_current_cue"),
+                            detail: presentation.currentCueText.map(
+                                SearchInputNormalizer.singleLine
+                            ),
+                            trailingText: nil,
+                            isSelected: isSelected,
+                            allowsHover: allowsHover,
+                            accessibilityNodeID: optionNodeID
+                        ) {
+                            _ = onCopyCurrentCue()
+                        }
+                    case .recentVideos:
+                        PlaybackCommandPanelRootRow(
+                            icon: .video,
+                            title: L("sidebar.recent_videos"),
+                            detail: nil,
+                            trailingText: nil,
+                            isSelected: isSelected,
+                            allowsHover: allowsHover,
+                            accessibilityNodeID: optionNodeID
+                        ) {
+                            _ = onOpenPage(.recentVideos)
+                        }
+                    case .recentExcerpts:
+                        PlaybackCommandPanelRootRow(
+                            icon: .bookmarkSimple,
+                            title: L("sidebar.recent_excerpts"),
+                            detail: nil,
+                            trailingText: nil,
+                            isSelected: isSelected,
+                            allowsHover: allowsHover,
+                            accessibilityNodeID: optionNodeID
+                        ) {
+                            _ = onOpenPage(.recentExcerpts)
                         }
                     }
                 }
-                .padding(.horizontal, PlaybackCommandPanelMetrics.contentInset)
-
-                Spacer(minLength: 0)
-
-                PlaybackCommandPanelFooter(
-                    status: nil,
-                    primaryActionTitle: presentation.selectedRootOption
-                        == .copyCurrentCue
-                        ? L("playback.copy")
-                        : L("playback.open"),
-                    onClose: onClose,
-                    onOpenSelectedItem: onOpenSelectedItem
-                )
             }
+            .environment(\.workbenchAccessibilitySection, 1)
+            .workbenchAccessibilityFocusRange(
+                id: AccessibilityNodeID.commandPanelRootOptionsRange,
+                section: 1,
+                slots: presentation.rootOptions.indices.map(AccessibilityNodeID.commandPanelRootOption),
+                onFocusChange: { nodeID in
+                    guard let nodeID,
+                          let ordinal = AccessibilityNodeID.commandPanelRootOptionOrdinal(from: nodeID)
+                    else {
+                        return
+                    }
+                    onAccessibilitySelectOption(ordinal)
+                }
+            )
+            .padding(.horizontal, PlaybackCommandPanelMetrics.contentInset)
+
+            Spacer(minLength: 0)
+
+            PlaybackCommandPanelFooter(
+                status: nil,
+                primaryActionTitle: presentation.selectedRootOption
+                    == .copyCurrentCue
+                    ? L("playback.copy")
+                    : L("playback.open"),
+                onClose: onClose,
+                onOpenSelectedItem: onOpenSelectedItem
+            )
         }
     }
 
@@ -406,8 +448,8 @@ private struct PlaybackCommandPanelRootRow: View {
     let detail: String?
     let trailingText: String?
     let isSelected: Bool
-    var isFocused: Bool = false
     let allowsHover: Bool
+    let accessibilityNodeID: String
     let action: () -> Void
     @State private var isHovered = false
 
@@ -487,9 +529,13 @@ private struct PlaybackCommandPanelRootRow: View {
                 )
                 .fill(backgroundFill)
             }
-            .workbenchAccessibilityFocusRing(
-                isFocused: isFocused,
-                cornerRadius: PlaybackCommandPanelMetrics.rowRadius
+            .workbenchControlAccessibility(
+                nodeID: accessibilityNodeID,
+                cornerRadius: PlaybackCommandPanelMetrics.rowRadius,
+                onActivate: {
+                    action()
+                    return true
+                }
             )
             .contentShape(Rectangle())
         }
@@ -519,72 +565,76 @@ private struct PlaybackCommandPanelSecondaryHeader<Trailing: View>: View {
     }
 
     var body: some View {
-        WorkbenchAccessibilityReader { accessibility in
-            HStack(spacing: WorkbenchControlMetrics.redesignSpacing3) {
-                Button {
-                    _ = onBack()
-                } label: {
-                    AppIconImage(
-                        .arrowLeft,
-                        size: WorkbenchControlMetrics.redesignControlIconSize
-                    )
-                        .foregroundStyle(WorkbenchRedesignColors.textSecondary)
-                        .frame(
-                            width: WorkbenchControlMetrics
-                                .redesignIconButtonSize,
-                            height: WorkbenchControlMetrics
-                                .redesignIconButtonSize
-                        )
-                        .background(
-                            RoundedRectangle(
-                                cornerRadius: WorkbenchControlMetrics
-                                    .redesignCornerRadius,
-                                style: .continuous
-                            )
-                            .fill(
-                                isBackPressed
-                                    ? WorkbenchRedesignColors.bgPressed
-                                    : (isBackHovered
-                                        ? WorkbenchRedesignColors.bgHover
-                                        : Color.clear)
-                            )
-                        )
-                        .workbenchAccessibilityFocusRing(
-                            isFocused: accessibility?.isPlaybackFocused(.commandPanelBackButton) == true,
-                            cornerRadius: WorkbenchControlMetrics.redesignCornerRadius
-                        )
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(PressableButtonStyle(isPressed: $isBackPressed, isHovered: $isBackHovered))
-                .focusable(false)
-                .onPointerHover { isBackHovered = $0 }
-                .workbenchTooltip(
-                    scenarioID: "command_panel.header.back",
-                    label: L("tooltip.command_panel.back"),
-                    shortcut: .fixed("Esc")
+        HStack(spacing: WorkbenchControlMetrics.redesignSpacing3) {
+            Button {
+                _ = onBack()
+            } label: {
+                AppIconImage(
+                    .arrowLeft,
+                    size: WorkbenchControlMetrics.redesignControlIconSize
                 )
-                .accessibilityLabel(L("playback.back"))
-
-                HStack(spacing: 0) {
-                    WorkbenchSelectableText(
-                        title,
-                        fullCopyText: title,
-                        fontSize: WorkbenchControlMetrics.redesignFontSizeBody,
-                        weight: .semibold,
-                        color: WorkbenchRedesignColors.textPrimary,
-                        lineLimit: 1,
-                        truncationMode: .tail,
-                        truncationTooltipScenarioID: "truncated.command_panel.secondary_title"
+                    .foregroundStyle(WorkbenchRedesignColors.textSecondary)
+                    .frame(
+                        width: WorkbenchControlMetrics
+                            .redesignIconButtonSize,
+                        height: WorkbenchControlMetrics
+                            .redesignIconButtonSize
                     )
-
-                    Spacer(minLength: 0)
-                }
-
-                trailing
+                    .background(
+                        RoundedRectangle(
+                            cornerRadius: WorkbenchControlMetrics
+                                .redesignCornerRadius,
+                            style: .continuous
+                        )
+                        .fill(
+                            isBackPressed
+                                ? WorkbenchRedesignColors.bgPressed
+                                : (isBackHovered
+                                    ? WorkbenchRedesignColors.bgHover
+                                    : Color.clear)
+                        )
+                    )
+                    .workbenchControlAccessibility(
+                        nodeID: AccessibilityNodeID.commandPanelBack,
+                        group: 0,
+                        cornerRadius: WorkbenchControlMetrics.redesignCornerRadius,
+                        onActivate: {
+                            onBack()
+                        }
+                    )
+                    .contentShape(Rectangle())
             }
-            .padding(.horizontal, PlaybackCommandPanelMetrics.contentInset)
-            .frame(height: PlaybackCommandPanelMetrics.headerHeight)
+            .buttonStyle(PressableButtonStyle(isPressed: $isBackPressed, isHovered: $isBackHovered))
+            .focusable(false)
+            .onPointerHover { isBackHovered = $0 }
+            .workbenchTooltip(
+                scenarioID: "command_panel.header.back",
+                label: L("tooltip.command_panel.back"),
+                shortcut: .fixed("Esc")
+            )
+            .accessibilityLabel(L("playback.back"))
+
+            HStack(spacing: 0) {
+                WorkbenchSelectableText(
+                    title,
+                    fullCopyText: title,
+                    fontSize: WorkbenchControlMetrics.redesignFontSizeBody,
+                    weight: .semibold,
+                    color: WorkbenchRedesignColors.textPrimary,
+                    lineLimit: 1,
+                    truncationMode: .tail,
+                    truncationTooltipScenarioID: "truncated.command_panel.secondary_title"
+                )
+
+                Spacer(minLength: 0)
+            }
+
+            trailing
+                .environment(\.workbenchAccessibilityGroup, 1)
         }
+        .padding(.horizontal, PlaybackCommandPanelMetrics.contentInset)
+        .frame(height: PlaybackCommandPanelMetrics.headerHeight)
+        .environment(\.workbenchAccessibilitySection, 0)
     }
 }
 
@@ -648,88 +698,65 @@ private struct PlaybackCommandPanelSearchResults: View {
             onSelectSortOption: selectSortOption,
             isFilterDialogOpen: isFilterDialogOpen
         ) { sortMenu in
-            WorkbenchAccessibilityReader { accessibility in
-                let _ = syncAccessibilityCallbacks(
-                    accessibility,
-                    dismissSortMenu: sortMenu.dismissSortMenu,
-                    toggleSortMenu: sortMenu.toggleSortMenu
+            VStack(spacing: 0) {
+                PlaybackCommandPanelSecondaryHeader(
+                    title: presentation.query,
+                    onBack: onBack
+                ) {
+                    SchemaWorkbenchFilterAndSortControls(
+                        filterSelectionCount: filterSelectionCount,
+                        isFilterDialogOpen: isFilterDialogOpen,
+                        sortTitle: sortMenu.sortTitle,
+                        isSortMenuOpen: sortMenu.isSortMenuOpen,
+                        filterNodeID: AccessibilityNodeID.commandPanelFilter,
+                        sortNodeID: AccessibilityNodeID.commandPanelSort,
+                        sortButtonAnchor: sortMenu.sortButtonAnchor,
+                        onFilter: {
+                            openFilterDialog(dismissSortMenu: sortMenu.dismissSortMenu)
+                        },
+                        onSort: sortMenu.toggleSortMenu
+                    )
+                }
+
+                GeometryReader { geometry in
+                    if let windowStore {
+                        PlaybackCommandPanelSearchReel(
+                            windowStore: windowStore,
+                            isSearching: searchStore.isSearching,
+                            showsCueGroup: cueGroupPresentation.isEnabled,
+                            viewportSize: geometry.size,
+                            keyboardNavigationRequest: keyboardNavigationRequest,
+                            reducesMotion: reduceMotion,
+                            onCommitSelection: onCommitSelection,
+                            onCopySelectedText: onCopySelectedText,
+                            onSearchSelectedText: onSearchSelectedText
+                        )
+                    } else if !searchStore.isSearching {
+                        WorkbenchEmptyHint(
+                            icon: .searchNoResults,
+                            message: L("table.search_no_results")
+                        )
+                        .padding(.horizontal, PlaybackCommandPanelMetrics.contentInset)
+                    }
+                }
+
+                PlaybackCueFooter(
+                    surface: .commandPanel,
+                    status: resultStatus,
+                    actions: PlaybackCueFooterAction.cueActions(
+                        playTitle: L("playback.play"),
+                        request: onRequestAction
+                    )
                 )
-
-                VStack(spacing: 0) {
-                    PlaybackCommandPanelSecondaryHeader(
-                        title: presentation.query,
-                        onBack: onBack
-                    ) {
-                        SchemaWorkbenchFilterAndSortControls(
-                            filterSelectionCount: filterSelectionCount,
-                            isFilterDialogOpen: isFilterDialogOpen,
-                            sortTitle: sortMenu.sortTitle,
-                            isSortMenuOpen: sortMenu.isSortMenuOpen,
-                            isFilterFocused: accessibility?.isPlaybackFocused(.commandPanelFilterButton) == true,
-                            isSortFocused: accessibility?.isPlaybackFocused(.commandPanelSortButton) == true,
-                            sortButtonAnchor: sortMenu.sortButtonAnchor,
-                            onFilter: {
-                                openFilterDialog(dismissSortMenu: sortMenu.dismissSortMenu)
-                            },
-                            onSort: sortMenu.toggleSortMenu
-                        )
-                    }
-
-                    GeometryReader { geometry in
-                        if let windowStore {
-                            PlaybackCommandPanelSearchReel(
-                                windowStore: windowStore,
-                                isSearching: searchStore.isSearching,
-                                showsCueGroup: cueGroupPresentation.isEnabled,
-                                viewportSize: geometry.size,
-                                keyboardNavigationRequest: keyboardNavigationRequest,
-                                reducesMotion: reduceMotion,
-                                onCommitSelection: onCommitSelection,
-                                onCopySelectedText: onCopySelectedText,
-                                onSearchSelectedText: onSearchSelectedText
-                            )
-                        } else if !searchStore.isSearching {
-                            WorkbenchEmptyHint(
-                                icon: .searchNoResults,
-                                message: L("table.search_no_results")
-                            )
-                            .padding(.horizontal, PlaybackCommandPanelMetrics.contentInset)
-                        }
-                    }
-
-                    PlaybackCueFooter(
-                        surface: .commandPanel,
-                        status: resultStatus,
-                        actions: PlaybackCueFooterAction.cueActions(
-                            playTitle: L("playback.play"),
-                            request: onRequestAction
-                        )
-                    )
-                    .padding(
-                        .horizontal,
-                        PlaybackCommandPanelMetrics.contentInset
-                    )
-                }
-                .onDisappear {
-                    accessibility?.onOpenCommandPanelFilterDialog = nil
-                    accessibility?.onToggleCommandPanelSortMenu = nil
-                }
+                .padding(
+                    .horizontal,
+                    PlaybackCommandPanelMetrics.contentInset
+                )
             }
         }
         .onDisappear {
             closeFilterDialog()
         }
-    }
-
-    private func syncAccessibilityCallbacks(
-        _ accessibility: WorkbenchAccessibilityCoordinator?,
-        dismissSortMenu: @escaping () -> Void,
-        toggleSortMenu: @escaping () -> Void
-    ) {
-        accessibility?.onOpenCommandPanelFilterDialog = {
-            openFilterDialog(dismissSortMenu: dismissSortMenu)
-        }
-        accessibility?.onToggleCommandPanelSortMenu = toggleSortMenu
     }
 
     private func openFilterDialog(dismissSortMenu: () -> Void) {
@@ -851,7 +878,7 @@ private struct PlaybackCommandPanelRecentCards<Grid: View>: View {
     let emptyMessage: String
     var emptyActionTitle: String? = nil
     var emptyActionIcon: AppIcon? = nil
-    var isEmptyActionFocused: Bool = false
+    var emptyActionNodeID: String? = nil
     var onEmptyAction: (() -> Void)? = nil
     let footerStatus: String?
     let onBack: () -> Bool
@@ -893,7 +920,7 @@ private struct PlaybackCommandPanelRecentCards<Grid: View>: View {
                                     message: emptyMessage,
                                     actionTitle: emptyActionTitle,
                                     actionIcon: emptyActionIcon,
-                                    isActionFocused: isEmptyActionFocused,
+                                    actionNodeID: emptyActionNodeID,
                                     action: onEmptyAction
                                 )
                                 .padding(.horizontal, PlaybackCommandPanelMetrics.contentInset)
@@ -954,7 +981,6 @@ private struct PlaybackCommandPanelRecentCards<Grid: View>: View {
 
 private struct PlaybackCommandPanelRecentVideos: View {
     @EnvironmentObject private var localization: AppLocalizationStore
-    @Environment(\.workbenchAccessibility) private var workbenchAccessibility
     @ObservedObject var selection: PlaybackMediaSelectionStore
     let items: [RecentLibraryWatchingPresentation]
     let isLoading: Bool
@@ -979,8 +1005,9 @@ private struct PlaybackCommandPanelRecentVideos: View {
                 ? L("onboarding.no_folder.go_to_file")
                 : nil,
             emptyActionIcon: showsNoFolderOnboarding ? .folder : nil,
-            isEmptyActionFocused: showsNoFolderOnboarding
-                && workbenchAccessibility?.isPlaybackFocused(.commandPanelGoToFileButton) == true,
+            emptyActionNodeID: showsNoFolderOnboarding
+                ? AccessibilityNodeID.commandPanelGoToFile
+                : nil,
             onEmptyAction: showsNoFolderOnboarding ? onGoToFile : nil,
             footerStatus: PlaybackCueFooterStatus.videos(totalCount: items.count),
             onBack: onBack,
@@ -1003,7 +1030,6 @@ private struct PlaybackCommandPanelRecentVideos: View {
 
 private struct PlaybackCommandPanelRecentExcerpts: View {
     @EnvironmentObject private var localization: AppLocalizationStore
-    @Environment(\.workbenchAccessibility) private var workbenchAccessibility
     @ObservedObject var selection: PlaybackMediaSelectionStore
     let summaries: [ExcerptListSummary]
     let isLoading: Bool
@@ -1028,8 +1054,9 @@ private struct PlaybackCommandPanelRecentExcerpts: View {
                 ? L("onboarding.no_folder.go_to_file")
                 : nil,
             emptyActionIcon: showsNoFolderOnboarding ? .folder : nil,
-            isEmptyActionFocused: showsNoFolderOnboarding
-                && workbenchAccessibility?.isPlaybackFocused(.commandPanelGoToFileButton) == true,
+            emptyActionNodeID: showsNoFolderOnboarding
+                ? AccessibilityNodeID.commandPanelGoToFile
+                : nil,
             onEmptyAction: showsNoFolderOnboarding ? onGoToFile : nil,
             footerStatus: PlaybackCueFooterStatus.excerptLists(totalCount: summaries.count),
             onBack: onBack,

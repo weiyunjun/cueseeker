@@ -963,7 +963,6 @@ struct WorkbenchFileView: View {
 
 struct BreadcrumbLink: View {
     let title: String
-    var isFocused: Bool = false
     var accessibilityNodeID: String? = nil
     let action: () -> Void
 
@@ -979,7 +978,6 @@ struct BreadcrumbLink: View {
                 .truncationMode(.tail)
                 .workbenchControlAccessibility(
                     nodeID: accessibilityNodeID,
-                    legacyIsFocused: isFocused,
                     cornerRadius: WorkbenchControlMetrics.redesignFieldRadius,
                     onActivate: {
                         action()

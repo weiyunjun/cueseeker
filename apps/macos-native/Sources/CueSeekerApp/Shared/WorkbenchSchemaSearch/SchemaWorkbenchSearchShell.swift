@@ -821,8 +821,6 @@ struct SchemaWorkbenchFilterAndSortControls: View {
     let isFilterDialogOpen: Bool
     let sortTitle: String
     let isSortMenuOpen: Bool
-    var isFilterFocused: Bool = false
-    var isSortFocused: Bool = false
     var filterNodeID: String? = nil
     var sortNodeID: String? = nil
     var sortButtonAnchor: MenuAnchorHandle? = nil
@@ -836,7 +834,6 @@ struct SchemaWorkbenchFilterAndSortControls: View {
                 icon: .funnel,
                 count: filterSelectionCount,
                 isOpen: isFilterDialogOpen,
-                isFocused: isFilterFocused,
                 accessibilityNodeID: filterNodeID,
                 action: onFilter
             )
@@ -847,7 +844,6 @@ struct SchemaWorkbenchFilterAndSortControls: View {
                 title: sortTitle,
                 icon: .funnelSimple,
                 isOpen: isSortMenuOpen,
-                isFocused: isSortFocused,
                 accessibilityNodeID: sortNodeID,
                 action: onSort
             )

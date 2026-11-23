@@ -618,13 +618,7 @@ final class AppCoordinator: ObservableObject {
         }
         workbenchAccessibility.onMainFocusChanged = { [weak self] focus in
             guard let self else { return }
-            let isPlayerStageFocused: Bool
-            if case .playback(.playerStage, _) = focus {
-                isPlayerStageFocused = true
-            } else {
-                isPlayerStageFocused = false
-            }
-            self.playback.chromeVisibility.setAccessibilityFocused(isPlayerStageFocused)
+            self.playback.chromeVisibility.setAccessibilityFocused(focus?.scope == .playerStage)
         }
         search.externalRetainedCueIDsProvider = { [weak self] in
             self?.externalRetainedCueIDsForSearchReclamation() ?? []

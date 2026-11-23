@@ -19,10 +19,8 @@ struct TopbarAppEntries: View {
     var countHoverBackground: Color? = nil
     var countPressedBackground: Color? = nil
     var countTextColor: Color = WorkbenchRedesignColors.textSecondary
-    var isCommandPanelFocused: Bool = false
-    var isTaskFocused: Bool = false
-    var isSettingsFocused: Bool = false
     var isPlayerChrome: Bool = false
+    var commandPanelNodeID: String? = nil
     var taskNodeID: String? = nil
     var settingsNodeID: String? = nil
     var isAccessibilityEnabled: Bool = true
@@ -37,8 +35,9 @@ struct TopbarAppEntries: View {
                     hoverBackground: hoverBackground,
                     pressedBackground: pressedBackground,
                     openBackground: openBackground,
-                    isFocused: isCommandPanelFocused,
-                    isPlayerChrome: isPlayerChrome
+                    isPlayerChrome: isPlayerChrome,
+                    accessibilityNodeID: commandPanelNodeID,
+                    isAccessibilityEnabled: isAccessibilityEnabled
                 ) {
                     appState.performUserInitiatedAppCommand {
                         _ = appState.presentPlaybackCommandPanel()
@@ -58,7 +57,6 @@ struct TopbarAppEntries: View {
                 countHoverBackground: countHoverBackground,
                 countPressedBackground: countPressedBackground,
                 countTextColor: countTextColor,
-                isFocused: isTaskFocused,
                 isPlayerChrome: isPlayerChrome,
                 accessibilityNodeID: taskNodeID,
                 isAccessibilityEnabled: isAccessibilityEnabled
@@ -76,7 +74,6 @@ struct TopbarAppEntries: View {
                 hoverBackground: hoverBackground,
                 pressedBackground: pressedBackground,
                 openBackground: openBackground,
-                isFocused: isSettingsFocused,
                 isPlayerChrome: isPlayerChrome,
                 accessibilityNodeID: settingsNodeID,
                 isAccessibilityEnabled: isAccessibilityEnabled
@@ -97,8 +94,9 @@ struct CommandPanelEntryButton: View {
     var hoverBackground: Color = WorkbenchRedesignColors.bgHover
     var pressedBackground: Color = WorkbenchRedesignColors.bgPressed
     var openBackground: Color? = nil
-    var isFocused: Bool = false
     var isPlayerChrome: Bool = false
+    var accessibilityNodeID: String? = nil
+    var isAccessibilityEnabled: Bool = true
     let onOpen: () -> Void
     private let localizationRevision = AppLocalizationRevisionStore.shared.revision
     @ObservedObject private var localizationObserver = AppLocalizationRevisionStore.shared
@@ -108,13 +106,14 @@ struct CommandPanelEntryButton: View {
         WorkbenchIconButton(
             icon: .magnifyingGlass,
             isOpen: playback.commandPanelPresentation != nil,
-            isFocused: isFocused,
             isPlayerChrome: isPlayerChrome,
             hoverBackground: hoverBackground,
             pressedBackground: pressedBackground,
             openBackground: openBackground,
             iconColor: iconColor,
             openIconColor: openIconColor,
+            accessibilityNodeID: accessibilityNodeID,
+            isAccessibilityEnabled: isAccessibilityEnabled,
             action: onOpen
         )
         .workbenchTooltip(
@@ -138,7 +137,6 @@ struct SettingsEntryButton: View {
     var hoverBackground: Color = WorkbenchRedesignColors.bgHover
     var pressedBackground: Color = WorkbenchRedesignColors.bgPressed
     var openBackground: Color? = nil
-    var isFocused: Bool = false
     var isPlayerChrome: Bool = false
     var accessibilityNodeID: String? = nil
     var isAccessibilityEnabled: Bool = true
@@ -151,7 +149,6 @@ struct SettingsEntryButton: View {
         WorkbenchIconButton(
             icon: .gear,
             isOpen: layoutState.isSettingsWindowOpen,
-            isFocused: isFocused,
             isPlayerChrome: isPlayerChrome,
             hoverBackground: hoverBackground,
             pressedBackground: pressedBackground,

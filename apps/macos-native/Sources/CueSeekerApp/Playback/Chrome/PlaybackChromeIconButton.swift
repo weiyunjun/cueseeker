@@ -6,7 +6,7 @@ struct PlaybackChromeIconButton: View {
     /// The menu or mode it controls is open; it looks hovered for as long.
     var isOpen = false
     var isDisabled = false
-    var isFocused = false
+    var accessibilityNodeID: String? = nil
     let accessibilityLabel: String
     let action: () -> Void
 
@@ -15,7 +15,7 @@ struct PlaybackChromeIconButton: View {
         iconWeight: AppIconWeight? = nil,
         isOpen: Bool = false,
         isDisabled: Bool = false,
-        isFocused: Bool = false,
+        accessibilityNodeID: String? = nil,
         accessibilityLabel: String,
         action: @escaping () -> Void
     ) {
@@ -23,7 +23,7 @@ struct PlaybackChromeIconButton: View {
         self.iconWeight = iconWeight
         self.isOpen = isOpen
         self.isDisabled = isDisabled
-        self.isFocused = isFocused
+        self.accessibilityNodeID = accessibilityNodeID
         self.accessibilityLabel = accessibilityLabel
         self.action = action
     }
@@ -44,10 +44,16 @@ struct PlaybackChromeIconButton: View {
                 width: WorkbenchControlMetrics.redesignIconButtonSize,
                 height: WorkbenchControlMetrics.redesignIconButtonSize
             )
-            .workbenchAccessibilityFocusRing(
-                isFocused: isFocused,
+            .workbenchControlAccessibility(
+                nodeID: accessibilityNodeID,
+                isEnabled: !isDisabled,
                 cornerRadius: WorkbenchControlMetrics.redesignCornerRadius,
-                isPlayerChrome: true
+                isPlayerChrome: true,
+                onActivate: {
+                    guard !isDisabled else { return false }
+                    action()
+                    return true
+                }
             )
             .contentShape(
                 RoundedRectangle(

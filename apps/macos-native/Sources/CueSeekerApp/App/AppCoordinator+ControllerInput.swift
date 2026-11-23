@@ -60,7 +60,10 @@ extension AppCoordinator {
                 return true
             }
             guard resolvedTextInputState.isEditableFocused
-                    || workbenchAccessibility.focusedPlaybackTarget == .commandPanelSearchField,
+                    || workbenchAccessibility.isScopedNodeFocused(
+                        AccessibilityNodeID.commandPanelSearchField,
+                        in: .commandPanel(.root)
+                    ),
                   let nativeTextAction
             else {
                 return false
@@ -84,7 +87,14 @@ extension AppCoordinator {
             guard !resolvedTextInputState.hasMarkedText else {
                 return false
             }
-            return movePlaybackAccessibilityFocus(forward: button == .rightShoulder)
+            reconcilePlaybackAccessibilityFocus()
+            guard let scope = activePlaybackAccessibilityScope else {
+                return false
+            }
+            return workbenchAccessibility.moveScopedFocus(
+                forward: button == .rightShoulder,
+                in: scope
+            )
         }
 
         if let commandPanel = playback.commandPanelPresentation,

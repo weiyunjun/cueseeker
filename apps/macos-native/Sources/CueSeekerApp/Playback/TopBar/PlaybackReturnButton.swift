@@ -14,8 +14,8 @@ struct PlaybackReturnButton: View {
     var tooltipLabel: String? = nil
     var tooltipShortcut: TooltipShortcut = .none
     var accessibilityLabel: String? = nil
-    var isFocused: Bool = false
     var isPlayerChrome: Bool = false
+    var accessibilityNodeID: String? = nil
     let action: () -> Void
     @Environment(\.isAppFullscreen) private var isAppFullscreen
     @State private var languageRevision = 0
@@ -24,11 +24,11 @@ struct PlaybackReturnButton: View {
         let _ = languageRevision
         WorkbenchIconButton(
             icon: .caretLeft,
-            isFocused: isFocused,
             isPlayerChrome: isPlayerChrome,
             hoverBackground: hoverBackground,
             pressedBackground: pressedBackground,
             iconColor: iconColor,
+            accessibilityNodeID: accessibilityNodeID,
             action: action
         )
         .workbenchTooltip(

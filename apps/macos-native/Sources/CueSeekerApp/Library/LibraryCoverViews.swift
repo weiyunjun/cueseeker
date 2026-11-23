@@ -31,7 +31,6 @@ struct LibraryCoverMoreButton: View {
     @Environment(\.resolvedWorkbenchAccessibilityScope) private var accessibilityScope
     let isVisible: Bool
     let isOpen: Bool
-    var isFocused: Bool = false
     var accessibilityNodeID: String? = nil
     let anchor: MenuAnchorHandle
     var onHoverChange: (Bool) -> Void = { _ in }
@@ -44,15 +43,13 @@ struct LibraryCoverMoreButton: View {
 
     var body: some View {
         let isScoped = accessibilityScope != nil && accessibilityNodeID != nil
-        let effectiveFocused = isScoped ? isAccessibilityFocused : isFocused
-        let showsButton = isVisible || effectiveFocused
+        let showsButton = isVisible || isAccessibilityFocused
         Group {
             if isScoped || showsButton || isOpen || isPressingMoreButton {
                 WorkbenchIconButton(
                     icon: .dotsThree,
                     iconWeight: .fill,
                     isOpen: isOpen,
-                    isFocused: isFocused,
                     defaultBackground: WorkbenchRedesignColors.libraryCoverActionBg,
                     hoverBackground: WorkbenchRedesignColors.libraryCoverActionBgHover,
                     pressedBackground: WorkbenchRedesignColors.libraryCoverActionBgPressed,
@@ -100,7 +97,6 @@ struct LibraryCoverWithProgress: View {
     let duration: Double?
     var showsMoreButton: Bool = false
     var isMoreMenuOpen: Bool = false
-    var isMoreButtonFocused: Bool = false
     var moreButtonNodeID: String? = nil
     var moreMenuAnchor: MenuAnchorHandle? = nil
     var onMoreHoverChange: (Bool) -> Void = { _ in }
@@ -138,7 +134,6 @@ struct LibraryCoverWithProgress: View {
                     LibraryCoverMoreButton(
                         isVisible: showsMoreButton,
                         isOpen: isMoreMenuOpen,
-                        isFocused: isMoreButtonFocused,
                         accessibilityNodeID: moreButtonNodeID,
                         anchor: moreMenuAnchor,
                         onHoverChange: onMoreHoverChange,
@@ -250,7 +245,6 @@ struct LibraryCoverWithBadge: View {
     let badgeText: String
     var showsMoreButton: Bool = false
     var isMoreMenuOpen: Bool = false
-    var isMoreButtonFocused: Bool = false
     var moreButtonNodeID: String? = nil
     var moreMenuAnchor: MenuAnchorHandle? = nil
     var onMoreHoverChange: (Bool) -> Void = { _ in }
@@ -273,7 +267,6 @@ struct LibraryCoverWithBadge: View {
                     LibraryCoverMoreButton(
                         isVisible: showsMoreButton,
                         isOpen: isMoreMenuOpen,
-                        isFocused: isMoreButtonFocused,
                         accessibilityNodeID: moreButtonNodeID,
                         anchor: moreMenuAnchor,
                         onHoverChange: onMoreHoverChange,

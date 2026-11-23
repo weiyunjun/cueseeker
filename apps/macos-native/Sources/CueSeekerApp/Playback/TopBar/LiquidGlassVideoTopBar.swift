@@ -36,62 +36,58 @@ struct LiquidGlassVideoTopBar: View {
             .allowsHitTesting(false)
         }
         .overlay {
-            WorkbenchAccessibilityReader { accessibility in
-                let isReturnFocused = accessibility?.isPlaybackFocused(.playerReturn) == true
-                let isCommandPanelFocused = accessibility?.isPlaybackFocused(.playerCommandPanel) == true
-                let isTaskFocused = accessibility?.isPlaybackFocused(.playerTask) == true
-                let isSettingsFocused = accessibility?.isPlaybackFocused(.playerSettings) == true
-
-                WorkbenchAdaptiveHeaderBar(
-                    leadingInset: 0,
-                    trailingInset: WorkbenchControlMetrics.redesignAppTopbarContentTrailingPadding,
-                    minimumGap: WorkbenchControlMetrics.redesignSpacing3,
-                    keepsCenterOnMidline: true,
-                    centerMaxWidthCap: PlaybackChromeMetrics.topbarTitleMaxWidth
-                ) {
-                    PlaybackReturnButton(
-                        iconColor: PlaybackTheme.textPrimary,
-                        hoverBackground: PlaybackTheme.controlHoverBackground,
-                        pressedBackground: PlaybackTheme.controlPressedBackground,
-                        isFocused: isReturnFocused,
-                        isPlayerChrome: true,
-                        action: onReturn
+            WorkbenchAdaptiveHeaderBar(
+                leadingInset: 0,
+                trailingInset: WorkbenchControlMetrics.redesignAppTopbarContentTrailingPadding,
+                minimumGap: WorkbenchControlMetrics.redesignSpacing3,
+                keepsCenterOnMidline: true,
+                centerMaxWidthCap: PlaybackChromeMetrics.topbarTitleMaxWidth
+            ) {
+                PlaybackReturnButton(
+                    iconColor: PlaybackTheme.textPrimary,
+                    hoverBackground: PlaybackTheme.controlHoverBackground,
+                    pressedBackground: PlaybackTheme.controlPressedBackground,
+                    isPlayerChrome: true,
+                    accessibilityNodeID: AccessibilityNodeID.playerReturn,
+                    action: onReturn
+                )
+                .environment(\.workbenchAccessibilityGroup, 0)
+            } center: {
+                Text(title)
+                    .font(.system(size: WorkbenchControlMetrics.redesignFontSizeBody, weight: .semibold))
+                    .foregroundStyle(PlaybackTheme.textPrimary)
+                    .lineLimit(1)
+                    // The title reads `name - sequence`; the ellipsis takes the
+                    // name so the sequence stays readable however narrow the
+                    // window is.
+                    .truncationMode(.middle)
+                    .shadow(
+                        color: PlaybackTheme.topbarTitleShadowColor,
+                        radius: PlaybackTheme.topbarTitleShadowRadius,
+                        y: PlaybackTheme.topbarTitleShadowYOffset
                     )
-                } center: {
-                    Text(title)
-                        .font(.system(size: WorkbenchControlMetrics.redesignFontSizeBody, weight: .semibold))
-                        .foregroundStyle(PlaybackTheme.textPrimary)
-                        .lineLimit(1)
-                        // The title reads `name - sequence`; the ellipsis takes the
-                        // name so the sequence stays readable however narrow the
-                        // window is.
-                        .truncationMode(.middle)
-                        .shadow(
-                            color: PlaybackTheme.topbarTitleShadowColor,
-                            radius: PlaybackTheme.topbarTitleShadowRadius,
-                            y: PlaybackTheme.topbarTitleShadowYOffset
-                        )
-                        .workbenchTruncatedTextTooltip(
-                            scenarioID: "truncated.player.title",
-                            text: title,
-                            font: .systemFont(ofSize: WorkbenchControlMetrics.redesignFontSizeBody, weight: .semibold)
-                        )
-                        .allowsHitTesting(false)
-                } trailing: {
-                    TopbarAppEntries(
-                        showsCommandPanel: true,
-                        iconColor: PlaybackTheme.textPrimary,
-                        hoverBackground: PlaybackTheme.controlHoverBackground,
-                        pressedBackground: PlaybackTheme.controlPressedBackground,
-                        countBackground: PlaybackTheme.controlHoverBackground,
-                        countTextColor: PlaybackTheme.textSecondary,
-                        isCommandPanelFocused: isCommandPanelFocused,
-                        isTaskFocused: isTaskFocused,
-                        isSettingsFocused: isSettingsFocused,
-                        isPlayerChrome: true
+                    .workbenchTruncatedTextTooltip(
+                        scenarioID: "truncated.player.title",
+                        text: title,
+                        font: .systemFont(ofSize: WorkbenchControlMetrics.redesignFontSizeBody, weight: .semibold)
                     )
-                }
+                    .allowsHitTesting(false)
+            } trailing: {
+                TopbarAppEntries(
+                    showsCommandPanel: true,
+                    iconColor: PlaybackTheme.textPrimary,
+                    hoverBackground: PlaybackTheme.controlHoverBackground,
+                    pressedBackground: PlaybackTheme.controlPressedBackground,
+                    countBackground: PlaybackTheme.controlHoverBackground,
+                    countTextColor: PlaybackTheme.textSecondary,
+                    isPlayerChrome: true,
+                    commandPanelNodeID: AccessibilityNodeID.playerCommandPanel,
+                    taskNodeID: AccessibilityNodeID.playerTask,
+                    settingsNodeID: AccessibilityNodeID.playerSettings
+                )
+                .environment(\.workbenchAccessibilityGroup, 1)
             }
+            .environment(\.workbenchAccessibilitySection, 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

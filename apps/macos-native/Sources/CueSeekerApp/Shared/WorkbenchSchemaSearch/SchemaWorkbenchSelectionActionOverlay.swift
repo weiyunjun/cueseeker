@@ -171,7 +171,6 @@ struct SchemaWorkbenchSelectionAction: Identifiable {
 struct SchemaWorkbenchSelectionActionButton: View {
     let action: SchemaWorkbenchSelectionAction
     var isOpen: Bool = false
-    var isFocused: Bool = false
     var accessibilityNodeID: String? = nil
     var anchor: MenuAnchorHandle? = nil
     var onTrigger: (() -> Void)? = nil
@@ -201,7 +200,6 @@ struct SchemaWorkbenchSelectionActionButton: View {
                 title: action.title,
                 icon: action.icon,
                 isOpen: isOpen,
-                isFocused: isFocused,
                 accessibilityNodeID: accessibilityNodeID,
                 action: trigger
             )
@@ -209,7 +207,6 @@ struct SchemaWorkbenchSelectionActionButton: View {
             WorkbenchDestructiveButton(
                 title: action.title,
                 icon: action.icon,
-                isFocused: isFocused,
                 accessibilityNodeID: accessibilityNodeID,
                 action: trigger
             )

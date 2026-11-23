@@ -10,7 +10,6 @@ struct WorkbenchStatusIndicator: View {
     var textColor: Color = WorkbenchRedesignColors.textSecondary
     var iconColor: Color = WorkbenchRedesignColors.textSecondary
     var iconCustomView: AnyView? = nil
-    var isTextFocused: Bool = false
     var accessibilityNodeID: String? = nil
     var onTapText: (() -> Void)? = nil
     @State private var isTextHovered = false
@@ -20,7 +19,6 @@ struct WorkbenchStatusIndicator: View {
         icon: AppIcon? = nil,
         textColor: Color = WorkbenchRedesignColors.textSecondary,
         iconColor: Color = WorkbenchRedesignColors.textSecondary,
-        isTextFocused: Bool = false,
         accessibilityNodeID: String? = nil,
         onTapText: (() -> Void)? = nil
     ) {
@@ -29,7 +27,6 @@ struct WorkbenchStatusIndicator: View {
         self.textColor = textColor
         self.iconColor = iconColor
         self.iconCustomView = nil
-        self.isTextFocused = isTextFocused
         self.accessibilityNodeID = accessibilityNodeID
         self.onTapText = onTapText
     }
@@ -38,7 +35,6 @@ struct WorkbenchStatusIndicator: View {
         _ text: String,
         iconCustomView: AnyView,
         textColor: Color = WorkbenchRedesignColors.textSecondary,
-        isTextFocused: Bool = false,
         accessibilityNodeID: String? = nil,
         onTapText: (() -> Void)? = nil
     ) {
@@ -47,7 +43,6 @@ struct WorkbenchStatusIndicator: View {
         self.textColor = textColor
         self.iconColor = textColor
         self.iconCustomView = iconCustomView
-        self.isTextFocused = isTextFocused
         self.accessibilityNodeID = accessibilityNodeID
         self.onTapText = onTapText
     }
@@ -58,7 +53,6 @@ struct WorkbenchStatusIndicator: View {
         textColor: Color = WorkbenchRedesignColors.textSecondary,
         iconColor: Color = WorkbenchRedesignColors.textSecondary,
         iconCustomView: AnyView? = nil,
-        isTextFocused: Bool = false,
         accessibilityNodeID: String? = nil,
         onTapText: (() -> Void)? = nil
     ) {
@@ -67,7 +61,6 @@ struct WorkbenchStatusIndicator: View {
         self.textColor = textColor
         self.iconColor = iconColor
         self.iconCustomView = iconCustomView
-        self.isTextFocused = isTextFocused
         self.accessibilityNodeID = accessibilityNodeID
         self.onTapText = onTapText
     }
@@ -86,7 +79,6 @@ struct WorkbenchStatusIndicator: View {
                 .workbenchControlAccessibility(
                     nodeID: accessibilityNodeID,
                     isEnabled: accessibilityNodeID != nil ? isClickable : nil,
-                    legacyIsFocused: isTextFocused,
                     cornerRadius: WorkbenchControlMetrics.redesignFieldRadius,
                     onActivate: {
                         guard let onTapText else { return false }
