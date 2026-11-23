@@ -317,7 +317,6 @@ private func withTemporaryLibraryRouteApp(
 
     _ = NSApplication.shared
     let app = AppCoordinator(userDefaults: userDefaults, databaseURL: databaseURL)
-    await app.startupDatabaseTask?.value
     let database = try #require(app.indexingDatabase)
     try await body(app, database)
 }

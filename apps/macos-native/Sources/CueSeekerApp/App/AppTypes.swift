@@ -19,6 +19,32 @@ enum IndexingStatus: Equatable {
             return false
         }
     }
+
+    static func running(
+        for folders: [URL],
+        at offset: Int,
+        isAllFolders: Bool
+    ) -> IndexingStatus {
+        guard isAllFolders else {
+            return .indexing(folders[offset])
+        }
+        return .indexingAll(
+            currentFolder: folders[offset],
+            completedFolders: offset,
+            totalFolders: folders.count
+        )
+    }
+
+    static func completed(
+        for folders: [URL],
+        result: SubtitleIndexingResult,
+        isAllFolders: Bool
+    ) -> IndexingStatus {
+        guard isAllFolders else {
+            return .completed(folders[0], result)
+        }
+        return .completedAll(folderCount: folders.count, result)
+    }
 }
 
 struct IndexingAuxiliaryFailure: Equatable, Sendable {
@@ -194,4 +220,13 @@ struct LibraryFolderGroup: Identifiable {
     var id: String {
         folderPath
     }
+}
+
+nonisolated func appErrorMessage(for error: Error) -> String {
+    if let localized = error as? LocalizedError,
+       let description = localized.errorDescription,
+       !description.isEmpty {
+        return description
+    }
+    return String(describing: error)
 }

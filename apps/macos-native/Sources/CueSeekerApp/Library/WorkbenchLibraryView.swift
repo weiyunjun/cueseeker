@@ -328,7 +328,7 @@ struct WorkbenchLibraryView: View {
                 itemCount: itemCount,
                 folderPath: detail.folderPath,
                 onOpenPath: {
-                    appState.openFolder(atPath: detail.folderPath)
+                    library.openFolder(atPath: detail.folderPath)
                 }
             ),
             progress: progress,

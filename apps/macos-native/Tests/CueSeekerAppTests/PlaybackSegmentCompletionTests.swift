@@ -1288,7 +1288,7 @@ func singleEpisodeNaturalLibraryPlaybackCompletionPreservesFullDurationAndRestar
 
         #expect(playbackViewModel.currentTime == 100.0)
         #expect(playbackViewModel.displayedCurrentTime == 100.0)
-        #expect(app.libraryResumePositionMilliseconds(for: onlyVideo) == 0)
+        #expect(app.library.libraryResumePositionMilliseconds(for: onlyVideo) == 0)
 
         // Staying on the completed playback page (periodic 5s save) and closing the playback surface
         // must keep positionMilliseconds at full duration rather than overwriting it with 99_960.
@@ -1302,7 +1302,7 @@ func singleEpisodeNaturalLibraryPlaybackCompletionPreservesFullDurationAndRestar
         )
         #expect(completedHistory.completedAt != nil)
         #expect(completedHistory.positionMilliseconds == 100_000)
-        #expect(app.libraryResumePositionMilliseconds(for: onlyVideo) == 0)
+        #expect(app.library.libraryResumePositionMilliseconds(for: onlyVideo) == 0)
 
         // Pressing Play while remaining at the end of the last video restarts from 00:00.
         app.togglePlaybackFromUser()
@@ -1325,7 +1325,7 @@ func singleEpisodeNaturalLibraryPlaybackCompletionPreservesFullDurationAndRestar
         )
         #expect(seekedHistory.completedAt != nil)
         #expect(seekedHistory.positionMilliseconds == 42_000)
-        #expect(app.libraryResumePositionMilliseconds(for: onlyVideo) == 42_000)
+        #expect(app.library.libraryResumePositionMilliseconds(for: onlyVideo) == 42_000)
     }
 }
 
@@ -1468,7 +1468,6 @@ private func withTemporarySegmentCompletionApp(
 
     _ = NSApplication.shared
     let app = AppCoordinator(userDefaults: userDefaults, databaseURL: databaseURL)
-    await app.startupDatabaseTask?.value
     let database = try #require(app.indexingDatabase)
     try await body(app, database)
 }

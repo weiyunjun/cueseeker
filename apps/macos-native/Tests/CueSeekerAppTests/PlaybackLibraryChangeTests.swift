@@ -693,7 +693,7 @@ func exitingPlaybackOfVideoThatLeftLibraryDoesNotSaveHistoryOrPolluteDatabase() 
         let readdedVideos = try #require(app.library.libraryDatabase).libraryVideos(under: [media])
         let readdedVideoA = try #require(readdedVideos.first { $0.videoPath == "/Media/A.mkv" })
         #expect(try app.library.libraryDatabase?.libraryPlaybackHistory(forVideoFile: videoURL) == nil)
-        #expect(app.libraryResumePositionMilliseconds(for: readdedVideoA) == 0)
+        #expect(app.library.libraryResumePositionMilliseconds(for: readdedVideoA) == 0)
         let detail = try #require(
             try LibraryDatabase(path: database.path)
                 .completeLibraryFolderDetail(folderPath: media.path)
@@ -827,7 +827,6 @@ private func withLibraryChangeApp(
 
     _ = NSApplication.shared
     let app = AppCoordinator(userDefaults: userDefaults, databaseURL: databaseURL)
-    await app.startupDatabaseTask?.value
     let database = try #require(app.indexingDatabase)
     try await body(app, database)
 }

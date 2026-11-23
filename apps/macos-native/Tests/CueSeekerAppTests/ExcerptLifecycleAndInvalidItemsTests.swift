@@ -16,7 +16,7 @@ struct ExcerptLifecycleAndInvalidItemsTests {
             let cue = try #require(try SearchDatabase(path: database.path).searchPage("placeholder", limit: 10).results.first)
             _ = try excerptDB.upsertExcerpt(cueID: cue.entryID, listID: list.id)
             app.excerpt.setActiveListID(list.id)
-            app.reloadExcerptTableRows()
+            app.excerpt.reloadTableRows()
             await app.excerpt.tableRowsTask?.value
             app.excerpt.reloadListOverview()
             await app.excerpt.listOverviewTask?.value
@@ -38,7 +38,7 @@ struct ExcerptLifecycleAndInvalidItemsTests {
             #expect(app.excerpt.needsReloadAfterIndexedContentMutation == true)
 
             // Now interface reappears (e.g. user navigates to excerpt list)
-            app.refreshExcerptOnReappearanceIfNeeded()
+            app.excerpt.refreshOnReappearanceIfNeeded()
             #expect(app.excerpt.needsReloadAfterIndexedContentMutation == false)
         }
     }
@@ -139,7 +139,7 @@ struct ExcerptLifecycleAndInvalidItemsTests {
             let saved2 = try excerptDB.upsertExcerpt(cueID: cue2.entryID, listID: list.id)
 
             app.excerpt.setActiveListID(list.id)
-            app.reloadExcerptTableRows()
+            app.excerpt.reloadTableRows()
             await app.excerpt.tableRowsTask?.value
 
             // Remove only Episode1 from library
@@ -202,17 +202,17 @@ struct ExcerptLifecycleAndInvalidItemsTests {
             )
 
             // Attempt to move
-            let moveSuccess = app.moveExcerpt(saved, toListID: list2.id, listName: list2.name)
+            let moveSuccess = app.excerpt.moveExcerpt(saved, toListID: list2.id, listName: list2.name)
             #expect(moveSuccess == false)
             #expect(app.toast.visibleItems.last?.request == TableToastRequest.cueNotInLibrary)
 
             // Attempt to duplicate
-            let dupSuccess = app.duplicateExcerpt(saved, toListID: list2.id, listName: list2.name)
+            let dupSuccess = app.excerpt.duplicateExcerpt(saved, toListID: list2.id, listName: list2.name)
             #expect(dupSuccess == false)
             #expect(app.toast.visibleItems.last?.request == TableToastRequest.cueNotInLibrary)
 
             // Attempt beginCreatingExcerptList with pending transfer
-            app.beginCreatingExcerptList(
+            app.excerpt.beginCreatingExcerptList(
                 pendingTransfer: ExcerptListEditorPendingTransfer(
                     action: .moveToList,
                     target: .excerpt(saved)
@@ -243,7 +243,7 @@ struct ExcerptLifecycleAndInvalidItemsTests {
             )
 
             app.excerpt.setActiveListID(list.id)
-            app.reloadExcerptTableRows()
+            app.excerpt.reloadTableRows()
             await app.excerpt.tableRowsTask?.value
             app.excerpt.reloadListOverview()
             await app.excerpt.listOverviewTask?.value
@@ -251,7 +251,7 @@ struct ExcerptLifecycleAndInvalidItemsTests {
             let listSummary = try #require(app.excerpt.listOverview.lists.first(where: { $0.id == list.id }))
             #expect(listSummary.cueCount == 1)
 
-            let projection = app.residentExcerptTableProjection(
+            let projection = app.excerpt.residentExcerptTableProjection(
                 searchText: "",
                 facetFilter: CueFacetFilter()
             )
@@ -275,7 +275,7 @@ struct ExcerptLifecycleAndInvalidItemsTests {
             _ = try excerptDB.upsertExcerpt(cueID: cue2.entryID, listID: list.id)
 
             app.excerpt.setActiveListID(list.id)
-            app.reloadExcerptTableRows()
+            app.excerpt.reloadTableRows()
             await app.excerpt.tableRowsTask?.value
             #expect(app.excerpt.tableRowStore.snapshot.unavailableRows.isEmpty)
 
@@ -291,7 +291,7 @@ struct ExcerptLifecycleAndInvalidItemsTests {
             #expect(app.excerpt.tableRowStore.snapshot.unavailableRows.isEmpty)
 
             // Active search input unfreezes and pulls latest DB state
-            app.updateExcerptSearchQuery("placeholder")
+            app.excerpt.updateSearchQuery("placeholder")
             await app.excerpt.tableRowsTask?.value
             await app.excerpt.listOverviewTask?.value
 
@@ -320,7 +320,7 @@ struct ExcerptLifecycleAndInvalidItemsTests {
             )
 
             app.excerpt.setActiveListID(list.id)
-            app.reloadExcerptTableRows()
+            app.excerpt.reloadTableRows()
             await app.excerpt.tableRowsTask?.value
             app.excerpt.reloadListOverview()
             await app.excerpt.listOverviewTask?.value
@@ -339,7 +339,7 @@ struct ExcerptLifecycleAndInvalidItemsTests {
             // Removing saved1 (already displayed as unavailable) does not decrement valid count
             let displayedUnavailable = try #require(app.excerpt.tableRowStore.snapshot.excerpt(entryID: Int(saved1.id)))
             #expect(!displayedUnavailable.isValid)
-            #expect(app.removeExcerpt(displayedUnavailable, reloadPresentation: false))
+            #expect(app.excerpt.removeExcerpt(displayedUnavailable, reloadPresentation: false))
             await app.excerpt.mutationTask?.value
             #expect(app.excerpt.listOverview.lists.first(where: { $0.id == list.id })?.cueCount == 1)
             #expect(app.excerpt.needsReloadAfterIndexedContentMutation == true)
@@ -347,7 +347,7 @@ struct ExcerptLifecycleAndInvalidItemsTests {
             // Removing saved2 (displayed as valid on frozen screen) decrements valid count by 1
             let displayedValid = try #require(app.excerpt.tableRowStore.snapshot.excerpt(entryID: Int(saved2.id)))
             #expect(displayedValid.isValid)
-            #expect(app.removeExcerpt(displayedValid, reloadPresentation: false))
+            #expect(app.excerpt.removeExcerpt(displayedValid, reloadPresentation: false))
             await app.excerpt.mutationTask?.value
             #expect(app.excerpt.listOverview.lists.first(where: { $0.id == list.id })?.cueCount == 0)
             #expect(app.excerpt.needsReloadAfterIndexedContentMutation == true)
@@ -428,7 +428,7 @@ struct ExcerptLifecycleAndInvalidItemsTests {
             #expect(try excerptDB.excerptList(id: playedList.id)?.recentPlayedAt == expectedPlayedAt)
 
             // 3. Reconciled Excerpt Detail hides progress/resume and disables Play, while Recent retains playedList in its played group
-            app.refreshExcerptOnReappearanceIfNeeded()
+            app.excerpt.refreshOnReappearanceIfNeeded()
             await app.excerpt.tableRowsTask?.value
             await app.excerpt.listOverviewTask?.value
 
@@ -462,7 +462,7 @@ struct ExcerptLifecycleAndInvalidItemsTests {
             await app.excerpt.listOverviewTask?.value
 
             // 1. Batch save cue1, cue2, cue3 to ListA
-            #expect(app.saveExcerpts(
+            #expect(app.excerpt.saveExcerpts(
                 cueIDs: [cue1.entryID, cue2.entryID, cue3.entryID],
                 toListID: listA.id,
                 listName: listA.name
@@ -472,7 +472,7 @@ struct ExcerptLifecycleAndInvalidItemsTests {
             #expect(try excerptDB.excerptRelations(listID: listA.id).map(\.cueID) == [cue1.entryID, cue2.entryID, cue3.entryID])
 
             // Saving the exact same 3 cues again to ListA shows already-exists warning
-            #expect(!app.saveExcerpts(
+            #expect(!app.excerpt.saveExcerpts(
                 cueIDs: [cue1.entryID, cue2.entryID, cue3.entryID],
                 toListID: listA.id,
                 listName: listA.name
@@ -485,7 +485,7 @@ struct ExcerptLifecycleAndInvalidItemsTests {
             await app.excerpt.listOverviewTask?.value
 
             app.excerpt.setActiveListID(listA.id)
-            app.reloadExcerptTableRows()
+            app.excerpt.reloadTableRows()
             await app.excerpt.tableRowsTask?.value
 
             let itemsInA = try excerptDB.excerpts(listID: listA.id)
@@ -498,7 +498,7 @@ struct ExcerptLifecycleAndInvalidItemsTests {
             app.excerpt.tableSelectionEntryIDs = app.excerpt.tableRowStore.snapshot.orderedEntryIDs
 
             // 2. Batch duplicate [item1, item2] to ListB -> partial duplicate succeeds and skips item2
-            #expect(app.duplicateExcerpts(
+            #expect(app.excerpt.duplicateExcerpts(
                 [itemsInA[0], itemsInA[1]],
                 toListID: listC.id,
                 listName: listC.name
@@ -508,7 +508,7 @@ struct ExcerptLifecycleAndInvalidItemsTests {
             #expect(try excerptDB.excerptRelations(listID: listC.id).map(\.cueID) == [cue1.entryID, cue2.entryID])
 
             // 3. Batch move all 3 items from ListA to ListB -> strict skip keeps cue2 in ListA and checked at row 0!
-            #expect(app.moveExcerpts(
+            #expect(app.excerpt.moveExcerpts(
                 itemsInA,
                 toListID: listB.id,
                 listName: listB.name
@@ -524,7 +524,7 @@ struct ExcerptLifecycleAndInvalidItemsTests {
 
             // Attempting to move the remaining duplicate item to ListB again shows already-exists warning and leaves it in ListA
             let survivingItem = try #require(try excerptDB.excerpts(listID: listA.id).first)
-            #expect(!app.moveExcerpts(
+            #expect(!app.excerpt.moveExcerpts(
                 [survivingItem],
                 toListID: listB.id,
                 listName: listB.name
@@ -534,7 +534,7 @@ struct ExcerptLifecycleAndInvalidItemsTests {
 
             // 4. Batch remove from ListB removes all items and clears selection
             app.excerpt.setActiveListID(listB.id)
-            app.reloadExcerptTableRows()
+            app.excerpt.reloadTableRows()
             await app.excerpt.tableRowsTask?.value
             let itemsInB = try excerptDB.excerpts(listID: listB.id)
             #expect(itemsInB.count == 3)
@@ -544,7 +544,7 @@ struct ExcerptLifecycleAndInvalidItemsTests {
             app.excerpt.tableSelectionState = selectionB
             app.excerpt.tableSelectionEntryIDs = app.excerpt.tableRowStore.snapshot.orderedEntryIDs
 
-            #expect(app.removeExcerpts(itemsInB, reloadPresentation: false))
+            #expect(app.excerpt.removeExcerpts(itemsInB, reloadPresentation: false))
             await app.excerpt.mutationTask?.value
             #expect(try excerptDB.excerptRelations(listID: listB.id).isEmpty)
             #expect(app.excerpt.tableRowStore.snapshot.totalRowCount == 0)
@@ -566,7 +566,7 @@ struct ExcerptLifecycleAndInvalidItemsTests {
             await app.excerpt.listOverviewTask?.value
 
             // Create new list from batch Save to Excerpt List (.cues)
-            app.beginCreatingExcerptList(
+            app.excerpt.beginCreatingExcerptList(
                 pendingTransfer: ExcerptListEditorPendingTransfer(
                     action: .saveToExcerpt,
                     target: .cues([cue1.entryID, cue2.entryID])
@@ -574,7 +574,7 @@ struct ExcerptLifecycleAndInvalidItemsTests {
             )
             let session = try #require(app.excerpt.listEditorSession)
             session.name = "BatchSavedList"
-            app.saveExcerptListEditor(session)
+            app.excerpt.saveExcerptListEditor(session)
             await app.excerpt.listSaveTask?.value
             await app.excerpt.mutationTask?.value
 
@@ -584,10 +584,10 @@ struct ExcerptLifecycleAndInvalidItemsTests {
             // Create new list from batch Move to ... (.excerpts)
             let savedItems = try excerptDB.excerpts(listID: savedList.id)
             app.excerpt.setActiveListID(savedList.id)
-            app.reloadExcerptTableRows()
+            app.excerpt.reloadTableRows()
             await app.excerpt.tableRowsTask?.value
 
-            app.beginCreatingExcerptList(
+            app.excerpt.beginCreatingExcerptList(
                 pendingTransfer: ExcerptListEditorPendingTransfer(
                     action: .moveToList,
                     target: .excerpts(savedItems)
@@ -595,7 +595,7 @@ struct ExcerptLifecycleAndInvalidItemsTests {
             )
             let moveSession = try #require(app.excerpt.listEditorSession)
             moveSession.name = "BatchMovedList"
-            app.saveExcerptListEditor(moveSession)
+            app.excerpt.saveExcerptListEditor(moveSession)
             await app.excerpt.listSaveTask?.value
             await app.excerpt.mutationTask?.value
 
@@ -697,7 +697,7 @@ struct ExcerptLifecycleAndInvalidItemsTests {
 
             // Saving alone never sets target excerpt: defaults to Play #1 / 2
             app.excerpt.setActiveListID(list.id)
-            app.reloadExcerptTableRows()
+            app.excerpt.reloadTableRows()
             await app.excerpt.tableRowsTask?.value
             app.excerpt.reloadListOverview()
             await app.excerpt.listOverviewTask?.value
@@ -727,14 +727,14 @@ struct ExcerptLifecycleAndInvalidItemsTests {
 
             // Changing sort order to mostCharacters puts savedB first -> Resume #1 / 2 and scope [savedB, savedA]
             app.settings.setExcerptSortOrder(.mostCharacters, forListID: list.id)
-            app.updateExcerptSortOrder(.mostCharacters)
+            app.excerpt.updateSortOrder(.mostCharacters)
             summary = try #require(app.excerpt.activeListSummary)
             state = app.excerpt.activeListCoverSummaryState(for: summary)
             #expect(state.actionKind == .resume)
             #expect(state.targetExcerpt?.id == savedB.id)
             #expect(state.position == 1)
             #expect(state.totalCount == 2)
-            if case .resolved(let target, let scopeIDs, let ordinal) = app.resolveExcerptListPlayback(listID: list.id) {
+            if case .resolved(let target, let scopeIDs, let ordinal) = app.excerpt.resolveListPlayback(listID: list.id) {
                 #expect(target.id == savedB.id)
                 #expect(scopeIDs == [savedB.id, savedA.id])
                 #expect(ordinal == 0)
@@ -743,7 +743,7 @@ struct ExcerptLifecycleAndInvalidItemsTests {
             }
 
             // Runtime search excludes savedB while savedA matches -> temporary Play #1 / 1 without clearing DB target
-            app.updateExcerptSearchQuery("alpha")
+            app.excerpt.updateSearchQuery("alpha")
             summary = try #require(app.excerpt.activeListSummary)
             #expect(summary.cueCount == 2)
             state = app.excerpt.activeListCoverSummaryState(for: summary)
@@ -753,7 +753,7 @@ struct ExcerptLifecycleAndInvalidItemsTests {
             #expect(state.position == 1)
             #expect(state.totalCount == 1)
             #expect(try excerptDB.excerptList(id: list.id)?.recentCueID == cueB.entryID)
-            if case .resolved(let target, let scopeIDs, let ordinal) = app.resolveExcerptListPlayback(listID: list.id) {
+            if case .resolved(let target, let scopeIDs, let ordinal) = app.excerpt.resolveListPlayback(listID: list.id) {
                 #expect(target.id == savedA.id)
                 #expect(scopeIDs == [savedA.id])
                 #expect(ordinal == 0)
@@ -762,10 +762,10 @@ struct ExcerptLifecycleAndInvalidItemsTests {
             }
 
             // Persisted facet filter excluding target while keeping savedA -> temporary Play #1 / 1 without clearing DB target
-            app.updateExcerptSearchQuery("")
+            app.excerpt.updateSearchQuery("")
             let targetExcludingFilter = CueFacetFilter(durations: [.oneToUnderThreeSeconds])
             app.settings.setExcerptFacetFilter(targetExcludingFilter, forListID: list.id)
-            app.updateExcerptFacetFilter(targetExcludingFilter)
+            app.excerpt.updateFacetFilter(targetExcludingFilter)
             summary = try #require(app.excerpt.activeListSummary)
             #expect(summary.cueCount == 2)
             state = app.excerpt.activeListCoverSummaryState(for: summary)
@@ -779,7 +779,7 @@ struct ExcerptLifecycleAndInvalidItemsTests {
             // Persisted facet filter leaving yy = 0 -> Disabled + .noAvailableExcerpts
             let strictFilter = CueFacetFilter(durations: [.fiveSecondsOrMore], characters: [.oneToTen])
             app.settings.setExcerptFacetFilter(strictFilter, forListID: list.id)
-            app.updateExcerptFacetFilter(strictFilter)
+            app.excerpt.updateFacetFilter(strictFilter)
             summary = try #require(app.excerpt.activeListSummary)
             #expect(summary.cueCount == 2)
             state = app.excerpt.activeListCoverSummaryState(for: summary)
@@ -787,7 +787,7 @@ struct ExcerptLifecycleAndInvalidItemsTests {
             #expect(state.isActionEnabled == false)
             #expect(state.targetExcerpt == nil)
             #expect(state.totalCount == 0)
-            if case .noAvailableExcerpts = app.resolveExcerptListPlayback(listID: list.id) {
+            if case .noAvailableExcerpts = app.excerpt.resolveListPlayback(listID: list.id) {
                 // Expected interception when filtered yy = 0
             } else {
                 Issue.record("Expected .noAvailableExcerpts when filtered sequence is empty")
@@ -796,7 +796,7 @@ struct ExcerptLifecycleAndInvalidItemsTests {
             // Clearing filter restores savedB Resume state automatically
             let emptyFilter = CueFacetFilter()
             app.settings.setExcerptFacetFilter(emptyFilter, forListID: list.id)
-            app.updateExcerptFacetFilter(emptyFilter)
+            app.excerpt.updateFacetFilter(emptyFilter)
             summary = try #require(app.excerpt.activeListSummary)
             state = app.excerpt.activeListCoverSummaryState(for: summary)
             #expect(state.actionKind == .resume)
@@ -831,7 +831,7 @@ struct ExcerptLifecycleAndInvalidItemsTests {
             try excerptDB.recordRecentExcerptPlayback(excerptID: saved2.id, playedAt: playedAt)
 
             app.excerpt.setActiveListID(list.id)
-            app.reloadExcerptTableRows()
+            app.excerpt.reloadTableRows()
             await app.excerpt.tableRowsTask?.value
             app.excerpt.reloadListOverview()
             await app.excerpt.listOverviewTask?.value
@@ -840,7 +840,7 @@ struct ExcerptLifecycleAndInvalidItemsTests {
             app.excerpt.markReloadNeededAfterIndexedContentMutation()
 
             let displayedTarget = try #require(app.excerpt.tableRowStore.snapshot.excerpt(entryID: Int(saved2.id)))
-            #expect(app.removeExcerpt(displayedTarget, reloadPresentation: false))
+            #expect(app.excerpt.removeExcerpt(displayedTarget, reloadPresentation: false))
 
             let summaryImmediately = try #require(app.excerpt.activeListSummary)
             #expect(summaryImmediately.list.recentCueID == nil)
@@ -901,7 +901,6 @@ private func withExcerptTestApp(
 
     _ = NSApplication.shared
     let app = AppCoordinator(userDefaults: userDefaults, databaseURL: databaseURL)
-    await app.startupDatabaseTask?.value
     let database = try #require(app.indexingDatabase)
     try await body(app, database)
 }

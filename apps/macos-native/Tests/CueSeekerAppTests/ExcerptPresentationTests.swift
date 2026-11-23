@@ -41,7 +41,7 @@ func removeExcerptDoesNotHydrateLegacyPresentationWhenTableOnly() async throws {
     #expect(try excerptDatabase.excerpts().count == 2)
     #expect(app.excerpt.residentRelations.isEmpty)
 
-    #expect(app.removeExcerpt(first, reloadPresentation: true))
+    #expect(app.excerpt.removeExcerpt(first, reloadPresentation: true))
     try await waitForExcerptTasksToFinish(app)
 
     #expect(try excerptDatabase.excerpts().count == 1)
@@ -266,7 +266,7 @@ func excerptTransfersRefreshPresentationAndPublishRegisteredToasts() async throw
     #expect(app.excerpt.tableHasLoadedInitialPage)
     #expect(app.excerpt.tableRowStore.snapshot.totalRowCount == 2)
 
-    #expect(app.moveExcerpt(
+    #expect(app.excerpt.moveExcerpt(
         movedSource,
         toListID: destination.id,
         listName: destination.name
@@ -285,7 +285,7 @@ func excerptTransfersRefreshPresentationAndPublishRegisteredToasts() async throw
         $0.id == destination.id
     }?.cueCount == 1)
 
-    #expect(app.duplicateExcerpt(
+    #expect(app.excerpt.duplicateExcerpt(
         duplicatedSource,
         toListID: destination.id,
         listName: destination.name
@@ -300,7 +300,7 @@ func excerptTransfersRefreshPresentationAndPublishRegisteredToasts() async throw
         $0.id == destination.id
     }?.cueCount == 2)
 
-    #expect(!app.duplicateExcerpt(
+    #expect(!app.excerpt.duplicateExcerpt(
         duplicatedSource,
         toListID: destination.id,
         listName: destination.name
@@ -315,7 +315,7 @@ func excerptTransfersRefreshPresentationAndPublishRegisteredToasts() async throw
 
     _ = try excerptDatabase.deleteExcerptList(id: destination.id)
     // The list is gone, so the only name left is the one the menu displayed.
-    #expect(!app.moveExcerpt(
+    #expect(!app.excerpt.moveExcerpt(
         duplicatedSource,
         toListID: destination.id,
         listName: destination.name
@@ -505,7 +505,7 @@ func excerptListsKeepIndependentSearchFilterAndSortStateAndUseEarliestDateAddedT
     #expect(app.excerpt.tableResultExcerptIDs == [itemA.id, itemB.id, itemC.id])
 
     // Latest Date Added sorts by created_at DESC, id DESC (strict reverse of Earliest Date Added).
-    app.updateExcerptSortOrder(.latestDateAdded)
+    app.excerpt.updateSortOrder(.latestDateAdded)
     #expect(app.excerpt.tableResultExcerptIDs == [itemC.id, itemB.id, itemA.id])
 
     // Same-timestamp batch-saved items keep insertion order in Earliest Date Added and reverse in Latest Date Added.
@@ -541,7 +541,7 @@ func excerptListsKeepIndependentSearchFilterAndSortStateAndUseEarliestDateAddedT
         batchItem2.id,
         batchItem3.id
     ])
-    app.updateExcerptSortOrder(.latestDateAdded)
+    app.excerpt.updateSortOrder(.latestDateAdded)
     #expect(app.excerpt.tableResultExcerptIDs == [
         batchItem3.id,
         batchItem2.id,
@@ -549,23 +549,23 @@ func excerptListsKeepIndependentSearchFilterAndSortStateAndUseEarliestDateAddedT
         secondItem2.id,
         secondItem1.id
     ])
-    app.updateExcerptSortOrder(.earliestDateAdded)
+    app.excerpt.updateSortOrder(.earliestDateAdded)
 
     // Switch back to First List to continue verifying Most/Fewest Characters.
     app.openExcerptList(id: firstList.id)
     try await waitForExcerptTasksToFinish(app)
 
     // Most Characters sorts by characterWidth DESC and breaks ties by Earliest Date Added (itemA before itemC).
-    app.updateExcerptSortOrder(.mostCharacters)
+    app.excerpt.updateSortOrder(.mostCharacters)
     #expect(app.excerpt.tableResultExcerptIDs == [itemB.id, itemA.id, itemC.id])
 
     // Fewest Characters sorts by characterWidth ASC and breaks ties by Earliest Date Added (itemA before itemC).
-    app.updateExcerptSortOrder(.fewestCharacters)
+    app.excerpt.updateSortOrder(.fewestCharacters)
     #expect(app.excerpt.tableResultExcerptIDs == [itemA.id, itemC.id, itemB.id])
 
     // Set search query and filter on First List.
-    app.updateExcerptSearchQuery("alpha")
-    app.updateExcerptFacetFilter(CueFacetFilter(characters: [.oneToTen]))
+    app.excerpt.updateSearchQuery("alpha")
+    app.excerpt.updateFacetFilter(CueFacetFilter(characters: [.oneToTen]))
     #expect(app.excerpt.tableSearchDraft == "alpha")
     #expect(app.excerpt.tableResultExcerptIDs == [itemA.id, itemC.id])
 
@@ -583,8 +583,8 @@ func excerptListsKeepIndependentSearchFilterAndSortStateAndUseEarliestDateAddedT
         batchItem3.id
     ])
 
-    app.updateExcerptSearchQuery("longer")
-    app.updateExcerptSortOrder(.mostCharacters)
+    app.excerpt.updateSearchQuery("longer")
+    app.excerpt.updateSortOrder(.mostCharacters)
     #expect(app.excerpt.tableSearchDraft == "longer")
     #expect(app.excerpt.tableResultExcerptIDs == [secondItem2.id])
 
@@ -726,15 +726,15 @@ func precomputedExcerptSortOrdersStayAccurateOverThousandPlusItemsWithFilteringS
         (.fewestCharacters, fewestIDs),
     ]
     for (order, expectedIDs) in expectedByOrder {
-        app.updateExcerptSortOrder(order)
+        app.excerpt.updateSortOrder(order)
         #expect(app.excerpt.tableResultExcerptIDs == expectedIDs)
         #expect(app.excerpt.tableRowStore.snapshot.orderedEntryIDs.map(Int64.init) == expectedIDs)
     }
 
     // Combined search + facet filter preserves each precomputed sort order.
     let characterFilter = CueFacetFilter(characters: [.oneToTen])
-    app.updateExcerptSearchQuery("needle")
-    app.updateExcerptFacetFilter(characterFilter)
+    app.excerpt.updateSearchQuery("needle")
+    app.excerpt.updateFacetFilter(characterFilter)
     let matchingSet = Set(
         earliestRelations.compactMap { relation -> Int64? in
             guard let excerpt = app.excerpt.residentExcerptsByID[relation.id],
@@ -748,10 +748,10 @@ func precomputedExcerptSortOrdersStayAccurateOverThousandPlusItemsWithFilteringS
     )
     #expect(matchingSet.count == 400)
     for (order, expectedIDs) in expectedByOrder {
-        app.updateExcerptSortOrder(order)
+        app.excerpt.updateSortOrder(order)
         let filteredExpected = expectedIDs.filter { matchingSet.contains($0) }
         #expect(app.excerpt.tableResultExcerptIDs == filteredExpected)
-        let projection = app.residentExcerptTableProjection(
+        let projection = app.excerpt.residentExcerptTableProjection(
             searchText: "needle",
             facetFilter: characterFilter,
             sortOrder: order
@@ -761,8 +761,8 @@ func precomputedExcerptSortOrdersStayAccurateOverThousandPlusItemsWithFilteringS
     }
 
     // Removing items preserves all 4 cached sequences without resorting.
-    app.updateExcerptSearchQuery("")
-    app.updateExcerptFacetFilter(CueFacetFilter())
+    app.excerpt.updateSearchQuery("")
+    app.excerpt.updateFacetFilter(CueFacetFilter())
     let removedIDs: Set<Int64> = [
         earliestIDs[0],
         earliestIDs[1],
@@ -771,11 +771,11 @@ func precomputedExcerptSortOrdersStayAccurateOverThousandPlusItemsWithFilteringS
         earliestIDs[totalCount - 1],
     ]
     let removedExcerpts = removedIDs.compactMap { app.excerpt.residentExcerptsByID[$0] }
-    #expect(app.removeExcerpts(removedExcerpts))
+    #expect(app.excerpt.removeExcerpts(removedExcerpts))
     try await waitForExcerptTasksToFinish(app)
 
     for (order, expectedIDs) in expectedByOrder {
-        app.updateExcerptSortOrder(order)
+        app.excerpt.updateSortOrder(order)
         let remainingExpected = expectedIDs.filter { !removedIDs.contains($0) }
         #expect(app.excerpt.tableResultExcerptIDs == remainingExpected)
         #expect(app.excerpt.tableRowStore.snapshot.orderedEntryIDs.map(Int64.init) == remainingExpected)

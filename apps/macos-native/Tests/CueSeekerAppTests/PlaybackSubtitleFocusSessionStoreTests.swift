@@ -816,7 +816,6 @@ func playbackSourceReplacementReleasesCompleteSubtitleFocusCollection() async th
 
     _ = NSApplication.shared
     let app = AppCoordinator(userDefaults: userDefaults, databaseURL: databaseURL)
-    await app.startupDatabaseTask?.value
     let session = try #require(app.playback.beginSubtitleFocusSession(
         openSnapshot: focusOpenSnapshot(wasPlaying: true)
     ))

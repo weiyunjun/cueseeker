@@ -174,7 +174,7 @@ struct FTPNFSFolderDialogTests {
             ftpClient: ftpClient
         )
 
-        app.openRemoteFolderDialog(for: .ftp)
+        app.library.dialogs.openRemoteFolderDialog(for: .ftp)
         let session = try #require(app.library.ftpDialogSession)
         #expect(session.step == .connection)
         #expect(session.address.isEmpty)
@@ -184,7 +184,7 @@ struct FTPNFSFolderDialogTests {
         #expect(session.validationMessage == nil)
 
         // Empty address -> inline invalid address message, no toast
-        app.confirmRemoteFolderDialog(session)
+        app.library.dialogs.confirmRemoteFolderDialog(session)
         #expect(session.step == .connection)
         #expect(session.validationMessage == L("ftp.error.invalid_address"))
         #expect(app.toast.visibleItems.isEmpty)
@@ -195,7 +195,7 @@ struct FTPNFSFolderDialogTests {
 
         // Invalid port -> inline invalid port message, no toast
         session.port = "70000"
-        app.confirmRemoteFolderDialog(session)
+        app.library.dialogs.confirmRemoteFolderDialog(session)
         #expect(session.step == .connection)
         #expect(session.validationMessage == L("ftp.error.invalid_port"))
         #expect(app.toast.visibleItems.isEmpty)
@@ -206,7 +206,7 @@ struct FTPNFSFolderDialogTests {
         session.username = ""
         session.password = ""
 
-        app.confirmRemoteFolderDialog(session)
+        app.library.dialogs.confirmRemoteFolderDialog(session)
         await session.validationTask?.value
 
         #expect(session.step == .browser)
@@ -240,21 +240,21 @@ struct FTPNFSFolderDialogTests {
             nfsClient: nfsClient
         )
 
-        app.openRemoteFolderDialog(for: .nfs)
+        app.library.dialogs.openRemoteFolderDialog(for: .nfs)
         let session = try #require(app.library.nfsDialogSession)
         #expect(session.step == .connection)
         #expect(session.address.isEmpty)
         #expect(session.validationMessage == nil)
 
         // Empty address -> inline invalid address message, no toast
-        app.confirmRemoteFolderDialog(session)
+        app.library.dialogs.confirmRemoteFolderDialog(session)
         #expect(session.step == .connection)
         #expect(session.validationMessage == L("nfs.error.invalid_address"))
         #expect(app.toast.visibleItems.isEmpty)
 
         // Host-only connection lists top-level NFS exports
         session.address = "192.168.1.200"
-        app.confirmRemoteFolderDialog(session)
+        app.library.dialogs.confirmRemoteFolderDialog(session)
         await session.validationTask?.value
 
         #expect(session.step == .browser)
@@ -271,7 +271,7 @@ struct FTPNFSFolderDialogTests {
         #expect(session.canAddInBrowser)
 
         // Double-clicking export drills into nfs://192.168.1.200/volume1/video and enables Add even with no selection
-        app.openRemoteSubfolder(videoExportItem, in: session)
+        app.library.dialogs.openRemoteSubfolder(videoExportItem, in: session)
         await session.directoryTask?.value
 
         #expect(!session.isAtHostRoot)
@@ -281,13 +281,13 @@ struct FTPNFSFolderDialogTests {
         #expect(session.items.map(\.name) == ["01. Anime", "02. Drama", "Sample.mkv"])
 
         // Back button returns to Step 1 and preserves exact user input
-        app.navigateBackInRemoteFolderDialog(session)
+        app.library.dialogs.navigateBackInRemoteFolderDialog(session)
         #expect(session.step == .connection)
         #expect(session.address == "192.168.1.200")
 
         // Connect using NAS colon syntax (192.168.1.200:/volume1/video) without mutating input field
         session.address = "192.168.1.200:/volume1/video"
-        app.confirmRemoteFolderDialog(session)
+        app.library.dialogs.confirmRemoteFolderDialog(session)
         await session.validationTask?.value
 
         #expect(session.step == .browser)

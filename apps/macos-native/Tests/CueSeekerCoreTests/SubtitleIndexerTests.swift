@@ -2358,3 +2358,46 @@ func indexesSSASubtitleFileAndSkipsUnchangedOnSecondPass() throws {
     #expect(secondResult.indexedSubtitleFiles == 0)
     #expect(secondResult.skippedUnchangedSubtitleFiles == 1)
 }
+
+@Test
+func subtitleIndexingResultFormUnionAggregatesCountsAndDeduplicatesPaths() {
+    var lhs = SubtitleIndexingResult()
+    lhs.scannedSubtitleFiles = 3
+    lhs.indexedSubtitleFiles = 2
+    lhs.indexedSubtitleEntries = 40
+    lhs.skippedUnchangedSubtitleFiles = 1
+    lhs.skippedMissingVideo = 1
+    lhs.skippedUnreadableSubtitle = 0
+    lhs.failedFiles = [SubtitleIndexingFailure(path: "/a.srt", reason: "invalid")]
+    lhs.changedSubtitlePaths = ["/b.srt", "/a.srt"]
+    lhs.affectedVideoPaths = ["/v2.mkv"]
+    lhs.affectedFolderPaths = ["/FolderB"]
+    lhs.clearedCueChangeNotices = false
+
+    var rhs = SubtitleIndexingResult()
+    rhs.scannedSubtitleFiles = 4
+    rhs.indexedSubtitleFiles = 1
+    rhs.indexedSubtitleEntries = 15
+    rhs.skippedUnchangedSubtitleFiles = 2
+    rhs.skippedMissingVideo = 0
+    rhs.skippedUnreadableSubtitle = 1
+    rhs.failedFiles = [SubtitleIndexingFailure(path: "/c.srt", reason: "encoding")]
+    rhs.changedSubtitlePaths = ["/b.srt", "/c.srt"]
+    rhs.affectedVideoPaths = ["/v2.mkv", "/v1.mkv"]
+    rhs.affectedFolderPaths = ["/FolderA", "/FolderB"]
+    rhs.clearedCueChangeNotices = true
+
+    lhs.formUnion(rhs)
+
+    #expect(lhs.scannedSubtitleFiles == 7)
+    #expect(lhs.indexedSubtitleFiles == 3)
+    #expect(lhs.indexedSubtitleEntries == 55)
+    #expect(lhs.skippedUnchangedSubtitleFiles == 3)
+    #expect(lhs.skippedMissingVideo == 1)
+    #expect(lhs.skippedUnreadableSubtitle == 1)
+    #expect(lhs.failedFiles.count == 2)
+    #expect(lhs.changedSubtitlePaths == ["/a.srt", "/b.srt", "/c.srt"])
+    #expect(lhs.affectedVideoPaths == ["/v1.mkv", "/v2.mkv"])
+    #expect(lhs.affectedFolderPaths == ["/FolderA", "/FolderB"])
+    #expect(lhs.clearedCueChangeNotices)
+}

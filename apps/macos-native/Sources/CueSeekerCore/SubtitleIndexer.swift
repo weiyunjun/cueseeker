@@ -33,6 +33,26 @@ public struct SubtitleIndexingResult: Equatable, Sendable {
     public var requiresExcerptRefresh: Bool {
         hasIndexedContentChanges || clearedCueChangeNotices
     }
+
+    public mutating func formUnion(_ other: SubtitleIndexingResult) {
+        scannedSubtitleFiles += other.scannedSubtitleFiles
+        indexedSubtitleFiles += other.indexedSubtitleFiles
+        indexedSubtitleEntries += other.indexedSubtitleEntries
+        skippedUnchangedSubtitleFiles += other.skippedUnchangedSubtitleFiles
+        skippedMissingVideo += other.skippedMissingVideo
+        skippedUnreadableSubtitle += other.skippedUnreadableSubtitle
+        failedFiles.append(contentsOf: other.failedFiles)
+        changedSubtitlePaths = Array(
+            Set(changedSubtitlePaths).union(other.changedSubtitlePaths)
+        ).sorted()
+        affectedVideoPaths = Array(
+            Set(affectedVideoPaths).union(other.affectedVideoPaths)
+        ).sorted()
+        affectedFolderPaths = Array(
+            Set(affectedFolderPaths).union(other.affectedFolderPaths)
+        ).sorted()
+        clearedCueChangeNotices = clearedCueChangeNotices || other.clearedCueChangeNotices
+    }
 }
 
 public struct SubtitleIndexingFailure: Equatable, Sendable {

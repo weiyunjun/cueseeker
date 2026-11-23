@@ -148,8 +148,8 @@ struct LibraryCardActionHandlers {
 
     static func appState(_ appState: AppCoordinator) -> LibraryCardActionHandlers {
         LibraryCardActionHandlers(
-            revealFile: { appState.revealFile(atPath: $0) },
-            openFolder: { appState.openFolder(atPath: $0) },
+            revealFile: { appState.library.revealFile(atPath: $0) },
+            openFolder: { appState.library.openFolder(atPath: $0) },
             changeCover: { target, coverPath, coverRevision in
                 appState.library.beginChangingLibraryCover(
                     target: target,

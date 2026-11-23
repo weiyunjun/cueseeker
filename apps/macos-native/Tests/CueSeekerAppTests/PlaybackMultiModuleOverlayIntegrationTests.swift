@@ -109,7 +109,6 @@ func playbackMultiModuleStopCancelsSessionWorkButPreservesFeatureStores() async 
         userDefaults: userDefaults,
         databaseURL: databaseURL
     )
-    await app.startupDatabaseTask?.value
     let featureLibrary = app.library
     featureLibrary.testRecentWatchingItems = fixture.recentItems
     featureLibrary.testRecentWatchingStatus = .completed

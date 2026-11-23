@@ -72,9 +72,7 @@ extension ExcerptStore {
     }
 
     func resolveListPlayback(
-        listID: Int64,
-        settings: SettingsStore,
-        normalizeFacetFilter: (CueFacetFilter) -> CueFacetFilter
+        listID: Int64
     ) -> ExcerptListPlaybackResolution? {
         guard let database else { return nil }
         do {
@@ -88,13 +86,14 @@ extension ExcerptStore {
             let cueContentsByID = Dictionary(
                 uniqueKeysWithValues: snapshot.cueContents.map { ($0.cueID, $0) }
             )
-            let sortOrder = settings.excerptSortOrder(forListID: listID)
+            let sortOrder = settings?.excerptSortOrder(forListID: listID) ?? .earliestDateAdded
+            let facetFilter = settings?.excerptFacetFilter(forListID: listID) ?? CueFacetFilter()
             let projectedRelations = Self.projectRelations(
                 baseRelations: snapshot.relations(for: sortOrder),
                 resolvedExcerptsByID: resolvedByID,
                 facetSnapshot: snapshot.facetSnapshot,
                 searchText: tableSearchQuery(forListID: listID),
-                facetFilter: settings.excerptFacetFilter(forListID: listID),
+                facetFilter: facetFilter,
                 includeDistribution: false,
                 normalizeFacetFilter: normalizeFacetFilter,
                 cueContentProvider: { [cueContentStore] cueID in
@@ -141,24 +140,20 @@ extension ExcerptStore {
 
     // MARK: - Excerpt List Editor Lifecycle, Validation, Cover Import & Saving
 
-    func presentCreateExcerptListEditor(
-        pendingTransfer: ExcerptListEditorPendingTransfer? = nil,
-        isExcerptInLibrary: (Int64) -> Bool,
-        validExcerptIDsInLibrary: ([Int64]) -> Set<Int64> = { _ in [] },
-        validCueIDsInLibrary: ([Int64]) -> Set<Int64> = { _ in [] },
-        onCueNotInLibrary: (Int) -> Void
+    func beginCreatingExcerptList(
+        pendingTransfer: ExcerptListEditorPendingTransfer? = nil
     ) {
         if let pendingTransfer {
             switch pendingTransfer.target {
             case .excerpt(let item):
-                guard item.isValid, isExcerptInLibrary(item.id) else {
-                    onCueNotInLibrary(1)
+                guard item.isValid, validExcerptIDsInLibrary([item.id]).contains(item.id) else {
+                    toast?.show(TableToastRequest.cueNotInLibrary(count: 1))
                     return
                 }
             case .excerpts(let items):
                 let validIDs = validExcerptIDsInLibrary(items.map(\.id))
                 guard items.contains(where: { $0.isValid && validIDs.contains($0.id) }) else {
-                    onCueNotInLibrary(max(1, items.count))
+                    toast?.show(TableToastRequest.cueNotInLibrary(count: max(1, items.count)))
                     return
                 }
             case .cue:
@@ -166,7 +161,7 @@ extension ExcerptStore {
             case .cues(let cueIDs):
                 let validIDs = validCueIDsInLibrary(cueIDs)
                 guard !validIDs.isEmpty else {
-                    onCueNotInLibrary(max(1, cueIDs.count))
+                    toast?.show(TableToastRequest.cueNotInLibrary(count: max(1, cueIDs.count)))
                     return
                 }
             }
@@ -317,21 +312,20 @@ extension ExcerptStore {
         }
     }
 
-    func saveExcerptListEditor(
-        _ session: ExcerptListEditorSession,
-        onPendingTransfer: @escaping @MainActor (ExcerptListEditorPendingTransfer, Int64, String) -> Void
-    ) {
-        guard listEditorSession?.id == session.id,
-              !session.isSaving,
-              let database,
-              let databaseURL
-        else {
+    func saveExcerptListEditor(_ session: ExcerptListEditorSession) {
+        guard listEditorSession?.id == session.id, !session.isSaving else {
             return
         }
         validateExcerptListEditor(session)
-        guard session.nameValidationMessage == nil,
-              session.descriptionValidationMessage == nil
-        else {
+        if session.nameValidationMessage != nil {
+            onFocusListEditorTextInput("excerptEditor.name")
+            return
+        }
+        if session.descriptionValidationMessage != nil {
+            onFocusListEditorTextInput("excerptEditor.description")
+            return
+        }
+        guard let database, let databaseURL else {
             return
         }
 
@@ -419,7 +413,11 @@ extension ExcerptStore {
                     self.reloadListOverview()
                 }
                 if let pendingTransfer = session.pendingTransfer {
-                    onPendingTransfer(pendingTransfer, savedList.id, savedList.name)
+                    self.runExcerptListEditorPendingTransfer(
+                        pendingTransfer,
+                        toListID: savedList.id,
+                        listName: savedList.name
+                    )
                 }
             } catch is CancellationError {
                 if let publishedCoverPath {
@@ -464,18 +462,15 @@ extension ExcerptStore {
     }
 
     @discardableResult
-    func deleteExcerptList(
-        id: Int64,
-        settings: SettingsStore
-    ) -> Bool {
+    func deleteExcerptList(id: Int64) -> Bool {
         guard database != nil, let databaseURL else {
             return false
         }
-        settings.removeExcerptListSettings(forListID: id)
+        settings?.removeExcerptListSettings(forListID: id)
         if activeListID == id {
             let nextListID = listOverview.lists.first(where: { $0.id != id })?.id
             setActiveListID(nextListID)
-            if let nextListID {
+            if let nextListID, let settings {
                 updateTableFacetFilter(
                     settings.excerptFacetFilter(forListID: nextListID)
                 )
@@ -544,11 +539,7 @@ extension ExcerptStore {
 
     // MARK: - Table Row Hydration, Projection, Filter/Sort/Search & Reappearance
 
-    func loadTableRowsIfNeeded(
-        settings: SettingsStore,
-        normalizeFacetFilter: @escaping @MainActor (CueFacetFilter) -> CueFacetFilter,
-        onProjectionApplied: @escaping @MainActor () -> Void
-    ) {
+    func loadTableRowsIfNeeded() {
         guard tableRowsTask == nil else {
             return
         }
@@ -559,18 +550,10 @@ extension ExcerptStore {
         else {
             return
         }
-        reloadTableRows(
-            settings: settings,
-            normalizeFacetFilter: normalizeFacetFilter,
-            onProjectionApplied: onProjectionApplied
-        )
+        reloadTableRows()
     }
 
-    func reloadTableRows(
-        settings: SettingsStore,
-        normalizeFacetFilter: @escaping @MainActor (CueFacetFilter) -> CueFacetFilter,
-        onProjectionApplied: @escaping @MainActor () -> Void
-    ) {
+    func reloadTableRows() {
         guard let listID = activeListID
                 ?? (try? database?.firstExcerptListID())
         else {
@@ -582,7 +565,7 @@ extension ExcerptStore {
         tableRowsTask?.cancel()
         let wasActiveListIDNil = activeListID == nil
         setActiveListID(listID)
-        if wasActiveListIDNil {
+        if wasActiveListIDNil, let settings {
             updateTableFacetFilter(
                 settings.excerptFacetFilter(forListID: listID)
             )
@@ -604,9 +587,7 @@ extension ExcerptStore {
                 facetFilter: facetFilter,
                 sortOrder: sortOrder,
                 listID: listID,
-                dataRevision: dataRevision,
-                normalizeFacetFilter: normalizeFacetFilter,
-                onProjectionApplied: onProjectionApplied
+                dataRevision: dataRevision
             )
             ExcerptOpenPerformanceTracker.recordDataReady(
                 listID: listID,
@@ -663,9 +644,7 @@ extension ExcerptStore {
                     facetFilter: facetFilter,
                     sortOrder: sortOrder,
                     listID: listID,
-                    dataRevision: dataRevision,
-                    normalizeFacetFilter: normalizeFacetFilter,
-                    onProjectionApplied: onProjectionApplied
+                    dataRevision: dataRevision
                 )
                 ExcerptOpenPerformanceTracker.recordDataReady(
                     listID: listID,
@@ -708,12 +687,7 @@ extension ExcerptStore {
         needsReloadAfterIndexedContentMutation = true
     }
 
-    func refreshOnReappearanceIfNeeded(
-        settings: SettingsStore,
-        normalizeFacetFilter: @escaping @MainActor (CueFacetFilter) -> CueFacetFilter,
-        onProjectionApplied: @escaping @MainActor () -> Void,
-        onRefreshRecentWatching: () -> Void
-    ) {
+    func refreshOnReappearanceIfNeeded() {
         guard needsReloadAfterIndexedContentMutation else {
             return
         }
@@ -723,39 +697,28 @@ extension ExcerptStore {
         if !folders.isEmpty {
             cueContentStore.remove { content in
                 folders.contains { folder in
-                    AppCoordinator.path(content.subtitlePath, isUnder: folder)
+                    MediaFolderPathMatching.path(content.subtitlePath, isUnder: folder)
                 }
             }
         }
         markTableRowsStale()
         reloadListOverview()
-        reloadTableRows(
-            settings: settings,
-            normalizeFacetFilter: normalizeFacetFilter,
-            onProjectionApplied: onProjectionApplied
-        )
+        reloadTableRows()
         onRefreshRecentWatching()
     }
 
-    func refreshForLibraryWatchStateChange(
-        settings: SettingsStore,
-        normalizeFacetFilter: @escaping @MainActor (CueFacetFilter) -> CueFacetFilter,
-        onProjectionApplied: @escaping @MainActor () -> Void
-    ) {
+    func refreshForLibraryWatchStateChange() {
         guard residentDataRevision != nil else { return }
         markTableRowsStale()
-        reloadTableRows(
-            settings: settings,
-            normalizeFacetFilter: normalizeFacetFilter,
-            onProjectionApplied: onProjectionApplied
-        )
+        reloadTableRows()
     }
 
     func applyCompletedRename(
         _ steps: [LibraryRenameStep],
-        normalizeFacetFilter: (CueFacetFilter) -> CueFacetFilter
+        normalizeFacetFilter overrideNormalizer: ((CueFacetFilter) -> CueFacetFilter)? = nil
     ) {
-        let rewrittenFilter = normalizeFacetFilter(
+        let normalizer = overrideNormalizer ?? normalizeFacetFilter
+        let rewrittenFilter = normalizer(
             tableFacetFilter.rewritingFolderPaths(steps)
         )
         _ = updateTableFacetFilter(rewrittenFilter)
@@ -779,13 +742,7 @@ extension ExcerptStore {
         reloadListOverview()
     }
 
-    func updateFacetFilter(
-        _ filter: CueFacetFilter,
-        settings: SettingsStore,
-        normalizeFacetFilter: @escaping @MainActor (CueFacetFilter) -> CueFacetFilter,
-        onProjectionApplied: @escaping @MainActor () -> Void,
-        onRefreshRecentWatching: () -> Void
-    ) {
+    func updateFacetFilter(_ filter: CueFacetFilter) {
         guard updateTableFacetFilter(filter),
               let listID = activeListID
         else {
@@ -799,25 +756,16 @@ extension ExcerptStore {
                 ("filtered", "\(!filter.isEmpty)")
             ]
         )
-        settings.setExcerptFacetFilter(filter, forListID: listID)
+        settings?.setExcerptFacetFilter(filter, forListID: listID)
         if needsReloadAfterIndexedContentMutation {
-            refreshOnReappearanceIfNeeded(
-                settings: settings,
-                normalizeFacetFilter: normalizeFacetFilter,
-                onProjectionApplied: onProjectionApplied,
-                onRefreshRecentWatching: onRefreshRecentWatching
-            )
+            refreshOnReappearanceIfNeeded()
             return
         }
         let dataRevision = tableDataRevision
         guard residentDataRevision == dataRevision,
               residentListID == listID
         else {
-            reloadTableRows(
-                settings: settings,
-                normalizeFacetFilter: normalizeFacetFilter,
-                onProjectionApplied: onProjectionApplied
-            )
+            reloadTableRows()
             return
         }
 
@@ -828,19 +776,11 @@ extension ExcerptStore {
             facetFilter: filter,
             sortOrder: tableSortOrder,
             listID: listID,
-            dataRevision: dataRevision,
-            normalizeFacetFilter: normalizeFacetFilter,
-            onProjectionApplied: onProjectionApplied
+            dataRevision: dataRevision
         )
     }
 
-    func updateSortOrder(
-        _ sortOrder: ExcerptSortOrder,
-        settings: SettingsStore,
-        normalizeFacetFilter: @escaping @MainActor (CueFacetFilter) -> CueFacetFilter,
-        onProjectionApplied: @escaping @MainActor () -> Void,
-        onRefreshRecentWatching: () -> Void
-    ) {
+    func updateSortOrder(_ sortOrder: ExcerptSortOrder) {
         guard updateTableSortOrder(sortOrder),
               let listID = activeListID
         else {
@@ -854,25 +794,16 @@ extension ExcerptStore {
                 ("sort", sortOrder.rawValue)
             ]
         )
-        settings.setExcerptSortOrder(sortOrder, forListID: listID)
+        settings?.setExcerptSortOrder(sortOrder, forListID: listID)
         if needsReloadAfterIndexedContentMutation {
-            refreshOnReappearanceIfNeeded(
-                settings: settings,
-                normalizeFacetFilter: normalizeFacetFilter,
-                onProjectionApplied: onProjectionApplied,
-                onRefreshRecentWatching: onRefreshRecentWatching
-            )
+            refreshOnReappearanceIfNeeded()
             return
         }
         let dataRevision = tableDataRevision
         guard residentDataRevision == dataRevision,
               residentListID == listID
         else {
-            reloadTableRows(
-                settings: settings,
-                normalizeFacetFilter: normalizeFacetFilter,
-                onProjectionApplied: onProjectionApplied
-            )
+            reloadTableRows()
             return
         }
 
@@ -883,49 +814,28 @@ extension ExcerptStore {
             facetFilter: tableFacetFilter,
             sortOrder: sortOrder,
             listID: listID,
-            dataRevision: dataRevision,
-            normalizeFacetFilter: normalizeFacetFilter,
-            onProjectionApplied: onProjectionApplied
+            dataRevision: dataRevision
         )
     }
 
-    func updateSearchQuery(
-        _ searchText: String,
-        settings: SettingsStore,
-        normalizeFacetFilter: @escaping @MainActor (CueFacetFilter) -> CueFacetFilter,
-        onProjectionApplied: @escaping @MainActor () -> Void,
-        onRefreshRecentWatching: () -> Void
-    ) {
+    func updateSearchQuery(_ searchText: String) {
         guard updateTableSearchDraft(searchText) else {
             return
         }
         let normalizedSearchText = tableSearchDraft
         if needsReloadAfterIndexedContentMutation {
-            refreshOnReappearanceIfNeeded(
-                settings: settings,
-                normalizeFacetFilter: normalizeFacetFilter,
-                onProjectionApplied: onProjectionApplied,
-                onRefreshRecentWatching: onRefreshRecentWatching
-            )
+            refreshOnReappearanceIfNeeded()
             return
         }
         guard let listID = activeListID else {
-            reloadTableRows(
-                settings: settings,
-                normalizeFacetFilter: normalizeFacetFilter,
-                onProjectionApplied: onProjectionApplied
-            )
+            reloadTableRows()
             return
         }
         let dataRevision = tableDataRevision
         guard residentDataRevision == dataRevision,
               residentListID == listID
         else {
-            reloadTableRows(
-                settings: settings,
-                normalizeFacetFilter: normalizeFacetFilter,
-                onProjectionApplied: onProjectionApplied
-            )
+            reloadTableRows()
             return
         }
 
@@ -936,9 +846,7 @@ extension ExcerptStore {
             facetFilter: tableFacetFilter,
             sortOrder: tableSortOrder,
             listID: listID,
-            dataRevision: dataRevision,
-            normalizeFacetFilter: normalizeFacetFilter,
-            onProjectionApplied: onProjectionApplied
+            dataRevision: dataRevision
         )
     }
 
@@ -949,8 +857,7 @@ extension ExcerptStore {
         searchText: String,
         facetFilter: CueFacetFilter,
         sortOrder: ExcerptSortOrder? = nil,
-        includeDistribution: Bool = true,
-        normalizeFacetFilter: (CueFacetFilter) -> CueFacetFilter = { $0 }
+        includeDistribution: Bool = true
     ) -> (relations: [ExcerptRelation], distribution: CueFacetDistribution) {
         let resolvedSortOrder = sortOrder ?? tableSortOrder
         return Self.projectRelations(
@@ -1064,9 +971,7 @@ extension ExcerptStore {
         facetFilter: CueFacetFilter,
         sortOrder: ExcerptSortOrder,
         listID: Int64,
-        dataRevision: Int,
-        normalizeFacetFilter: (CueFacetFilter) -> CueFacetFilter,
-        onProjectionApplied: () -> Void
+        dataRevision: Int
     ) {
         guard excerptTableRequestMatches(
             resultSnapshotID: resultSnapshotID,
@@ -1083,8 +988,7 @@ extension ExcerptStore {
             searchText: searchText,
             facetFilter: facetFilter,
             sortOrder: sortOrder,
-            includeDistribution: false,
-            normalizeFacetFilter: normalizeFacetFilter
+            includeDistribution: false
         ).relations
         let trimmedSearchText = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmedSearchText.isEmpty {
@@ -1133,21 +1037,93 @@ extension ExcerptStore {
 
     // MARK: - Excerpt CRUD Mutations & Optimistic Recent Playback Updates
 
+    private func reportExcerptSave(
+        _ request: ToastRequest,
+        _ report: ExcerptSaveReport
+    ) {
+        switch report {
+        case .toast:
+            toast?.show(request)
+        case .playbackFeedback:
+            onReportPlaybackExcerptSaveToast(request)
+        }
+    }
+
+    private func reportExcerptCueNotInLibrary(count: Int, report: ExcerptSaveReport) {
+        switch report {
+        case .toast:
+            if count <= 1 {
+                toast?.show(TableToastRequest.cueNotInLibrary)
+            } else {
+                toast?.show(TableToastRequest.cueNotInLibrary(count: count))
+            }
+        case .playbackFeedback:
+            onReportPlaybackCueNotInLibrary()
+        }
+    }
+
+    private func runExcerptListEditorPendingTransfer(
+        _ transfer: ExcerptListEditorPendingTransfer,
+        toListID destinationListID: Int64,
+        listName: String
+    ) {
+        switch (transfer.action, transfer.target) {
+        case (.saveToExcerpt, .cue(let cueID)):
+            saveExcerpt(
+                cueID: cueID,
+                toListID: destinationListID,
+                listName: listName,
+                report: transfer.report
+            )
+        case (.saveToExcerpt, .cues(let cueIDs)):
+            saveExcerpts(
+                cueIDs: cueIDs,
+                toListID: destinationListID,
+                listName: listName,
+                report: transfer.report
+            )
+        case (.moveToList, .excerpt(let item)):
+            _ = moveExcerpt(
+                item,
+                toListID: destinationListID,
+                listName: listName
+            )
+        case (.moveToList, .excerpts(let items)):
+            _ = moveExcerpts(
+                items,
+                toListID: destinationListID,
+                listName: listName
+            )
+        case (.duplicateToList, .excerpt(let item)):
+            _ = duplicateExcerpt(
+                item,
+                toListID: destinationListID,
+                listName: listName
+            )
+        case (.duplicateToList, .excerpts(let items)):
+            _ = duplicateExcerpts(
+                items,
+                toListID: destinationListID,
+                listName: listName
+            )
+        default:
+            break
+        }
+    }
+
     @discardableResult
     func saveExcerpt(
         cueID: Int64,
         toListID destinationListID: Int64,
         listName: String,
-        isCueInLibrary: (Int64) -> Bool,
-        onCueNotInLibrary: () -> Void,
-        onReportToast: @escaping @MainActor (ToastRequest) -> Void
+        report: ExcerptSaveReport
     ) -> Bool {
         if !isCueInLibrary(cueID) {
-            onCueNotInLibrary()
+            reportExcerptCueNotInLibrary(count: 1, report: report)
             return false
         }
         guard let database, let databaseURL else {
-            onReportToast(ExcerptToastRequest.saveFailed(listName: listName))
+            reportExcerptSave(ExcerptToastRequest.saveFailed(listName: listName), report)
             return false
         }
         let destination: ExcerptList
@@ -1155,10 +1131,9 @@ extension ExcerptStore {
             guard let availableDestination = try database.excerptList(
                 id: destinationListID
             ) else {
-                onReportToast(
-                    ExcerptToastRequest.destinationUnavailable(
-                        listName: listName
-                    )
+                reportExcerptSave(
+                    ExcerptToastRequest.destinationUnavailable(listName: listName),
+                    report
                 )
                 return false
             }
@@ -1169,7 +1144,7 @@ extension ExcerptStore {
                 "Failed to resolve Excerpt save destination",
                 fields: [("list_id", "\(destinationListID)"), ("error", error.localizedDescription)]
             )
-            onReportToast(ExcerptToastRequest.saveFailed(listName: listName))
+            reportExcerptSave(ExcerptToastRequest.saveFailed(listName: listName), report)
             return false
         }
 
@@ -1178,10 +1153,9 @@ extension ExcerptStore {
                 cueID: cueID,
                 listID: destinationListID
             ) == nil else {
-                onReportToast(
-                    ExcerptToastRequest.destinationAlreadyContainsCue(
-                        listName: destination.name
-                    )
+                reportExcerptSave(
+                    ExcerptToastRequest.destinationAlreadyContainsCue(listName: destination.name),
+                    report
                 )
                 return false
             }
@@ -1193,8 +1167,9 @@ extension ExcerptStore {
                 reloadListOverview()
             }
             setRecentSaveListID(destinationListID)
-            onReportToast(
-                ExcerptToastRequest.saveSucceeded(listName: destination.name)
+            reportExcerptSave(
+                ExcerptToastRequest.saveSucceeded(listName: destination.name),
+                report
             )
             AppLogger.shared.info(
                 .excerpt,
@@ -1225,8 +1200,9 @@ extension ExcerptStore {
                         fields: [("cue_id", "\(cueID)"), ("list_id", "\(destinationListID)"), ("error", error.localizedDescription)]
                     )
                     guard let self else { return }
-                    onReportToast(
-                        ExcerptToastRequest.saveFailed(listName: destination.name)
+                    self.reportExcerptSave(
+                        ExcerptToastRequest.saveFailed(listName: destination.name),
+                        report
                     )
                     self.reloadListOverview()
                 }
@@ -1238,8 +1214,9 @@ extension ExcerptStore {
                 "Failed to save Excerpt",
                 fields: [("cue_id", "\(cueID)"), ("list_id", "\(destinationListID)"), ("error", error.localizedDescription)]
             )
-            onReportToast(
-                ExcerptToastRequest.saveFailed(listName: destination.name)
+            reportExcerptSave(
+                ExcerptToastRequest.saveFailed(listName: destination.name),
+                report
             )
         }
         return false
@@ -1250,9 +1227,7 @@ extension ExcerptStore {
         cueIDs: [Int64],
         toListID destinationListID: Int64,
         listName: String,
-        validCueIDsInLibrary: ([Int64]) -> Set<Int64>,
-        onCueNotInLibrary: (Int) -> Void,
-        onReportToast: @escaping @MainActor (ToastRequest) -> Void
+        report: ExcerptSaveReport = .toast
     ) -> Bool {
         let inLibrarySet = validCueIDsInLibrary(cueIDs)
         var seenCueIDs = Set<Int64>()
@@ -1260,11 +1235,11 @@ extension ExcerptStore {
             inLibrarySet.contains($0) && seenCueIDs.insert($0).inserted
         }
         guard !validCueIDs.isEmpty else {
-            onCueNotInLibrary(max(1, cueIDs.count))
+            reportExcerptCueNotInLibrary(count: max(1, cueIDs.count), report: report)
             return false
         }
         guard let database, let databaseURL else {
-            onReportToast(ExcerptToastRequest.saveFailed(listName: listName))
+            reportExcerptSave(ExcerptToastRequest.saveFailed(listName: listName), report)
             return false
         }
         let destination: ExcerptList
@@ -1272,10 +1247,9 @@ extension ExcerptStore {
             guard let availableDestination = try database.excerptList(
                 id: destinationListID
             ) else {
-                onReportToast(
-                    ExcerptToastRequest.destinationUnavailable(
-                        listName: listName
-                    )
+                reportExcerptSave(
+                    ExcerptToastRequest.destinationUnavailable(listName: listName),
+                    report
                 )
                 return false
             }
@@ -1286,7 +1260,7 @@ extension ExcerptStore {
                 "Failed to resolve Excerpt batch save destination",
                 fields: [("list_id", "\(destinationListID)"), ("error", error.localizedDescription)]
             )
-            onReportToast(ExcerptToastRequest.saveFailed(listName: listName))
+            reportExcerptSave(ExcerptToastRequest.saveFailed(listName: listName), report)
             return false
         }
 
@@ -1297,10 +1271,9 @@ extension ExcerptStore {
             )
             let insertedCueIDs = validCueIDs.filter { !existingSet.contains($0) }
             guard !insertedCueIDs.isEmpty else {
-                onReportToast(
-                    ExcerptToastRequest.destinationAlreadyContainsCue(
-                        listName: destination.name
-                    )
+                reportExcerptSave(
+                    ExcerptToastRequest.destinationAlreadyContainsCue(listName: destination.name),
+                    report
                 )
                 return false
             }
@@ -1312,8 +1285,9 @@ extension ExcerptStore {
                 reloadListOverview()
             }
             setRecentSaveListID(destinationListID)
-            onReportToast(
-                ExcerptToastRequest.saveSucceeded(listName: destination.name)
+            reportExcerptSave(
+                ExcerptToastRequest.saveSucceeded(listName: destination.name),
+                report
             )
             AppLogger.shared.info(
                 .excerpt,
@@ -1345,8 +1319,9 @@ extension ExcerptStore {
                         fields: [("count", "\(insertedCueIDs.count)"), ("list_id", "\(destinationListID)"), ("error", error.localizedDescription)]
                     )
                     guard let self else { return }
-                    onReportToast(
-                        ExcerptToastRequest.saveFailed(listName: destination.name)
+                    self.reportExcerptSave(
+                        ExcerptToastRequest.saveFailed(listName: destination.name),
+                        report
                     )
                     self.reloadListOverview()
                 }
@@ -1358,8 +1333,9 @@ extension ExcerptStore {
                 "Failed to save Excerpts",
                 fields: [("count", "\(validCueIDs.count)"), ("list_id", "\(destinationListID)"), ("error", error.localizedDescription)]
             )
-            onReportToast(
-                ExcerptToastRequest.saveFailed(listName: destination.name)
+            reportExcerptSave(
+                ExcerptToastRequest.saveFailed(listName: destination.name),
+                report
             )
         }
         return false
@@ -1369,18 +1345,14 @@ extension ExcerptStore {
     func moveExcerpt(
         _ item: Excerpt,
         toListID destinationListID: Int64,
-        listName: String,
-        isExcerptInLibrary: (Int64) -> Bool,
-        onToast: @escaping @MainActor (ToastRequest) -> Void,
-        onItemRemovedFromCurrentList: (Excerpt) -> Void,
-        onReloadTableRows: @escaping @MainActor () -> Void
+        listName: String
     ) -> Bool {
-        guard item.isValid, isExcerptInLibrary(item.id) else {
-            onToast(TableToastRequest.cueNotInLibrary)
+        guard item.isValid, validExcerptIDsInLibrary([item.id]).contains(item.id) else {
+            toast?.show(TableToastRequest.cueNotInLibrary)
             return false
         }
         guard let database, let databaseURL else {
-            onToast(ExcerptToastRequest.moveFailed)
+            toast?.show(ExcerptToastRequest.moveFailed)
             return false
         }
         let destination: ExcerptList
@@ -1388,10 +1360,8 @@ extension ExcerptStore {
             guard let availableDestination = try database.excerptList(
                 id: destinationListID
             ) else {
-                onToast(
-                    ExcerptToastRequest.destinationUnavailable(
-                        listName: listName
-                    )
+                toast?.show(
+                    ExcerptToastRequest.destinationUnavailable(listName: listName)
                 )
                 return false
             }
@@ -1402,7 +1372,7 @@ extension ExcerptStore {
                 "Failed to resolve Excerpt move destination",
                 fields: [("list_id", "\(destinationListID)"), ("error", error.localizedDescription)]
             )
-            onToast(ExcerptToastRequest.moveFailed)
+            toast?.show(ExcerptToastRequest.moveFailed)
             return false
         }
 
@@ -1411,17 +1381,15 @@ extension ExcerptStore {
         if let relation,
            let exists = try? database.excerptRelationExists(cueID: relation.cueID, listID: destinationListID),
            exists {
-            onToast(
-                ExcerptToastRequest.destinationAlreadyContainsCue(
-                    listName: destination.name
-                )
+            toast?.show(
+                ExcerptToastRequest.destinationAlreadyContainsCue(listName: destination.name)
             )
             return false
         }
 
         invalidateCachedResidentSnapshot(forListID: destinationListID)
         let sourceListID = activeListID
-        onItemRemovedFromCurrentList(item)
+        handleExcerptsRemovedFromCurrentList([item])
         let didUpdateOverview = sourceListID.map { sourceID in
             let cueIDSet: Set<Int64> = relation.map { [$0.cueID] } ?? []
             return adjustListCueCounts(
@@ -1436,7 +1404,7 @@ extension ExcerptStore {
         if !didUpdateOverview {
             reloadListOverview()
         }
-        onToast(ExcerptToastRequest.moveSucceeded(listName: destination.name))
+        toast?.show(ExcerptToastRequest.moveSucceeded(listName: destination.name))
         AppLogger.shared.info(
             .excerpt,
             "Excerpt moved to list",
@@ -1463,22 +1431,22 @@ extension ExcerptStore {
                 self.installRecentListSummaries(recentSummaries)
                 self.syncOverviewListMetadata(from: recentSummaries)
             } catch ExcerptTransferError.destinationUnavailable {
-                onToast(ExcerptToastRequest.destinationUnavailable(listName: destinationName))
+                self?.toast?.show(ExcerptToastRequest.destinationUnavailable(listName: destinationName))
                 self?.reloadListOverview()
-                onReloadTableRows()
+                self?.reloadTableRows()
             } catch ExcerptTransferError.destinationAlreadyContainsCue {
-                onToast(ExcerptToastRequest.destinationAlreadyContainsCue(listName: destinationName))
+                self?.toast?.show(ExcerptToastRequest.destinationAlreadyContainsCue(listName: destinationName))
                 self?.reloadListOverview()
-                onReloadTableRows()
+                self?.reloadTableRows()
             } catch {
                 AppLogger.shared.error(
                     .database,
                     "Failed to move Excerpt in background",
                     fields: [("excerpt_id", "\(itemID)"), ("list_id", "\(destinationListID)"), ("error", error.localizedDescription)]
                 )
-                onToast(ExcerptToastRequest.moveFailed)
+                self?.toast?.show(ExcerptToastRequest.moveFailed)
                 self?.reloadListOverview()
-                onReloadTableRows()
+                self?.reloadTableRows()
             }
         }
         return true
@@ -1488,11 +1456,7 @@ extension ExcerptStore {
     func moveExcerpts(
         _ items: [Excerpt],
         toListID destinationListID: Int64,
-        listName: String,
-        validExcerptIDsInLibrary: ([Int64]) -> Set<Int64>,
-        onToast: @escaping @MainActor (ToastRequest) -> Void,
-        onItemsRemovedFromCurrentList: ([Excerpt]) -> Void,
-        onReloadTableRows: @escaping @MainActor () -> Void
+        listName: String
     ) -> Bool {
         let inLibrarySet = validExcerptIDsInLibrary(items.map(\.id))
         var seenIDs = Set<Int64>()
@@ -1500,11 +1464,11 @@ extension ExcerptStore {
             $0.isValid && inLibrarySet.contains($0.id) && seenIDs.insert($0.id).inserted
         }
         guard !validItems.isEmpty else {
-            onToast(TableToastRequest.cueNotInLibrary(count: max(1, items.count)))
+            toast?.show(TableToastRequest.cueNotInLibrary(count: max(1, items.count)))
             return false
         }
         guard let database, let databaseURL else {
-            onToast(ExcerptToastRequest.moveFailed)
+            toast?.show(ExcerptToastRequest.moveFailed)
             return false
         }
         let destination: ExcerptList
@@ -1512,10 +1476,8 @@ extension ExcerptStore {
             guard let availableDestination = try database.excerptList(
                 id: destinationListID
             ) else {
-                onToast(
-                    ExcerptToastRequest.destinationUnavailable(
-                        listName: listName
-                    )
+                toast?.show(
+                    ExcerptToastRequest.destinationUnavailable(listName: listName)
                 )
                 return false
             }
@@ -1526,7 +1488,7 @@ extension ExcerptStore {
                 "Failed to resolve Excerpt batch move destination",
                 fields: [("list_id", "\(destinationListID)"), ("error", error.localizedDescription)]
             )
-            onToast(ExcerptToastRequest.moveFailed)
+            toast?.show(ExcerptToastRequest.moveFailed)
             return false
         }
 
@@ -1552,17 +1514,15 @@ extension ExcerptStore {
             }
         }
         guard !itemsToMove.isEmpty else {
-            onToast(
-                ExcerptToastRequest.destinationAlreadyContainsCue(
-                    listName: destination.name
-                )
+            toast?.show(
+                ExcerptToastRequest.destinationAlreadyContainsCue(listName: destination.name)
             )
             return false
         }
 
         invalidateCachedResidentSnapshot(forListID: destinationListID)
         let sourceListID = activeListID
-        onItemsRemovedFromCurrentList(itemsToMove)
+        handleExcerptsRemovedFromCurrentList(itemsToMove)
         let moveCount = itemsToMove.count
         let didUpdateOverview = sourceListID.map { sourceID in
             adjustListCueCounts(
@@ -1577,7 +1537,7 @@ extension ExcerptStore {
         if !didUpdateOverview {
             reloadListOverview()
         }
-        onToast(ExcerptToastRequest.moveSucceeded(listName: destination.name))
+        toast?.show(ExcerptToastRequest.moveSucceeded(listName: destination.name))
         AppLogger.shared.info(
             .excerpt,
             "Excerpts moved to list",
@@ -1605,22 +1565,22 @@ extension ExcerptStore {
                 self.installRecentListSummaries(recentSummaries)
                 self.syncOverviewListMetadata(from: recentSummaries)
             } catch ExcerptTransferError.destinationUnavailable {
-                onToast(ExcerptToastRequest.destinationUnavailable(listName: destinationName))
+                self?.toast?.show(ExcerptToastRequest.destinationUnavailable(listName: destinationName))
                 self?.reloadListOverview()
-                onReloadTableRows()
+                self?.reloadTableRows()
             } catch ExcerptTransferError.destinationAlreadyContainsCue {
-                onToast(ExcerptToastRequest.destinationAlreadyContainsCue(listName: destinationName))
+                self?.toast?.show(ExcerptToastRequest.destinationAlreadyContainsCue(listName: destinationName))
                 self?.reloadListOverview()
-                onReloadTableRows()
+                self?.reloadTableRows()
             } catch {
                 AppLogger.shared.error(
                     .database,
                     "Failed to move Excerpts in background",
                     fields: [("count", "\(moveIDs.count)"), ("list_id", "\(destinationListID)"), ("error", error.localizedDescription)]
                 )
-                onToast(ExcerptToastRequest.moveFailed)
+                self?.toast?.show(ExcerptToastRequest.moveFailed)
                 self?.reloadListOverview()
-                onReloadTableRows()
+                self?.reloadTableRows()
             }
         }
         return true
@@ -1630,16 +1590,14 @@ extension ExcerptStore {
     func duplicateExcerpt(
         _ item: Excerpt,
         toListID destinationListID: Int64,
-        listName: String,
-        isExcerptInLibrary: (Int64) -> Bool,
-        onToast: @escaping @MainActor (ToastRequest) -> Void
+        listName: String
     ) -> Bool {
-        guard item.isValid, isExcerptInLibrary(item.id) else {
-            onToast(TableToastRequest.cueNotInLibrary)
+        guard item.isValid, validExcerptIDsInLibrary([item.id]).contains(item.id) else {
+            toast?.show(TableToastRequest.cueNotInLibrary)
             return false
         }
         guard let database, let databaseURL else {
-            onToast(ExcerptToastRequest.duplicateFailed)
+            toast?.show(ExcerptToastRequest.duplicateFailed)
             return false
         }
         let destination: ExcerptList
@@ -1647,10 +1605,8 @@ extension ExcerptStore {
             guard let availableDestination = try database.excerptList(
                 id: destinationListID
             ) else {
-                onToast(
-                    ExcerptToastRequest.destinationUnavailable(
-                        listName: listName
-                    )
+                toast?.show(
+                    ExcerptToastRequest.destinationUnavailable(listName: listName)
                 )
                 return false
             }
@@ -1661,7 +1617,7 @@ extension ExcerptStore {
                 "Failed to resolve Excerpt duplicate destination",
                 fields: [("list_id", "\(destinationListID)"), ("error", error.localizedDescription)]
             )
-            onToast(ExcerptToastRequest.duplicateFailed)
+            toast?.show(ExcerptToastRequest.duplicateFailed)
             return false
         }
 
@@ -1670,10 +1626,8 @@ extension ExcerptStore {
         if let relation,
            let exists = try? database.excerptRelationExists(cueID: relation.cueID, listID: destinationListID),
            exists {
-            onToast(
-                ExcerptToastRequest.destinationAlreadyContainsCue(
-                    listName: destination.name
-                )
+            toast?.show(
+                ExcerptToastRequest.destinationAlreadyContainsCue(listName: destination.name)
             )
             return false
         }
@@ -1686,7 +1640,7 @@ extension ExcerptStore {
         ) {
             reloadListOverview()
         }
-        onToast(ExcerptToastRequest.duplicateSucceeded(listName: destination.name))
+        toast?.show(ExcerptToastRequest.duplicateSucceeded(listName: destination.name))
         AppLogger.shared.info(
             .excerpt,
             "Excerpt duplicated to list",
@@ -1712,10 +1666,10 @@ extension ExcerptStore {
                 self.installRecentListSummaries(recentSummaries)
                 self.syncOverviewListMetadata(from: recentSummaries)
             } catch ExcerptTransferError.destinationUnavailable {
-                onToast(ExcerptToastRequest.destinationUnavailable(listName: destinationName))
+                self?.toast?.show(ExcerptToastRequest.destinationUnavailable(listName: destinationName))
                 self?.reloadListOverview()
             } catch ExcerptTransferError.destinationAlreadyContainsCue {
-                onToast(ExcerptToastRequest.destinationAlreadyContainsCue(listName: destinationName))
+                self?.toast?.show(ExcerptToastRequest.destinationAlreadyContainsCue(listName: destinationName))
                 self?.reloadListOverview()
             } catch {
                 AppLogger.shared.error(
@@ -1723,7 +1677,7 @@ extension ExcerptStore {
                     "Failed to duplicate Excerpt in background",
                     fields: [("excerpt_id", "\(itemID)"), ("list_id", "\(destinationListID)"), ("error", error.localizedDescription)]
                 )
-                onToast(ExcerptToastRequest.duplicateFailed)
+                self?.toast?.show(ExcerptToastRequest.duplicateFailed)
                 self?.reloadListOverview()
             }
         }
@@ -1734,9 +1688,7 @@ extension ExcerptStore {
     func duplicateExcerpts(
         _ items: [Excerpt],
         toListID destinationListID: Int64,
-        listName: String,
-        validExcerptIDsInLibrary: ([Int64]) -> Set<Int64>,
-        onToast: @escaping @MainActor (ToastRequest) -> Void
+        listName: String
     ) -> Bool {
         let inLibrarySet = validExcerptIDsInLibrary(items.map(\.id))
         var seenIDs = Set<Int64>()
@@ -1744,11 +1696,11 @@ extension ExcerptStore {
             $0.isValid && inLibrarySet.contains($0.id) && seenIDs.insert($0.id).inserted
         }
         guard !validItems.isEmpty else {
-            onToast(TableToastRequest.cueNotInLibrary(count: max(1, items.count)))
+            toast?.show(TableToastRequest.cueNotInLibrary(count: max(1, items.count)))
             return false
         }
         guard let database, let databaseURL else {
-            onToast(ExcerptToastRequest.duplicateFailed)
+            toast?.show(ExcerptToastRequest.duplicateFailed)
             return false
         }
         let destination: ExcerptList
@@ -1756,10 +1708,8 @@ extension ExcerptStore {
             guard let availableDestination = try database.excerptList(
                 id: destinationListID
             ) else {
-                onToast(
-                    ExcerptToastRequest.destinationUnavailable(
-                        listName: listName
-                    )
+                toast?.show(
+                    ExcerptToastRequest.destinationUnavailable(listName: listName)
                 )
                 return false
             }
@@ -1770,7 +1720,7 @@ extension ExcerptStore {
                 "Failed to resolve Excerpt batch duplicate destination",
                 fields: [("list_id", "\(destinationListID)"), ("error", error.localizedDescription)]
             )
-            onToast(ExcerptToastRequest.duplicateFailed)
+            toast?.show(ExcerptToastRequest.duplicateFailed)
             return false
         }
 
@@ -1796,10 +1746,8 @@ extension ExcerptStore {
             }
         }
         guard !itemsToDuplicate.isEmpty else {
-            onToast(
-                ExcerptToastRequest.destinationAlreadyContainsCue(
-                    listName: destination.name
-                )
+            toast?.show(
+                ExcerptToastRequest.destinationAlreadyContainsCue(listName: destination.name)
             )
             return false
         }
@@ -1815,7 +1763,7 @@ extension ExcerptStore {
         ) {
             reloadListOverview()
         }
-        onToast(ExcerptToastRequest.duplicateSucceeded(listName: destination.name))
+        toast?.show(ExcerptToastRequest.duplicateSucceeded(listName: destination.name))
         AppLogger.shared.info(
             .excerpt,
             "Excerpts duplicated to list",
@@ -1842,10 +1790,10 @@ extension ExcerptStore {
                 self.installRecentListSummaries(recentSummaries)
                 self.syncOverviewListMetadata(from: recentSummaries)
             } catch ExcerptTransferError.destinationUnavailable {
-                onToast(ExcerptToastRequest.destinationUnavailable(listName: destinationName))
+                self?.toast?.show(ExcerptToastRequest.destinationUnavailable(listName: destinationName))
                 self?.reloadListOverview()
             } catch ExcerptTransferError.destinationAlreadyContainsCue {
-                onToast(ExcerptToastRequest.destinationAlreadyContainsCue(listName: destinationName))
+                self?.toast?.show(ExcerptToastRequest.destinationAlreadyContainsCue(listName: destinationName))
                 self?.reloadListOverview()
             } catch {
                 AppLogger.shared.error(
@@ -1853,7 +1801,7 @@ extension ExcerptStore {
                     "Failed to duplicate Excerpts in background",
                     fields: [("count", "\(duplicateIDs.count)"), ("list_id", "\(destinationListID)"), ("error", error.localizedDescription)]
                 )
-                onToast(ExcerptToastRequest.duplicateFailed)
+                self?.toast?.show(ExcerptToastRequest.duplicateFailed)
                 self?.reloadListOverview()
             }
         }
@@ -1861,41 +1809,19 @@ extension ExcerptStore {
     }
 
     @discardableResult
-    func removeExcerpt(
-        _ item: Excerpt,
-        reloadPresentation: Bool = true,
-        onFeedback: @escaping @MainActor (ExcerptFeedbackState) -> Void,
-        onItemRemovedFromCurrentList: (Excerpt) -> Void,
-        onReloadTableRows: @escaping @MainActor () -> Void
-    ) -> Bool {
-        removeExcerpts(
-            [item],
-            reloadPresentation: reloadPresentation,
-            onFeedback: onFeedback,
-            onItemsRemovedFromCurrentList: { items in
-                for removed in items {
-                    onItemRemovedFromCurrentList(removed)
-                }
-            },
-            onReloadTableRows: onReloadTableRows
-        )
+    func removeExcerpt(_ item: Excerpt, reloadPresentation: Bool = true) -> Bool {
+        removeExcerpts([item], reloadPresentation: reloadPresentation)
     }
 
     @discardableResult
-    func removeExcerpts(
-        _ items: [Excerpt],
-        reloadPresentation: Bool = true,
-        onFeedback: @escaping @MainActor (ExcerptFeedbackState) -> Void,
-        onItemsRemovedFromCurrentList: ([Excerpt]) -> Void,
-        onReloadTableRows: @escaping @MainActor () -> Void
-    ) -> Bool {
+    func removeExcerpts(_ items: [Excerpt], reloadPresentation: Bool = true) -> Bool {
         var seenIDs = Set<Int64>()
         let uniqueItems = items.filter { seenIDs.insert($0.id).inserted }
         guard !uniqueItems.isEmpty else {
             return false
         }
         guard let database, let databaseURL else {
-            onFeedback(.unavailable)
+            onPlaybackExcerptFeedback(.unavailable)
             return false
         }
 
@@ -1906,7 +1832,7 @@ extension ExcerptStore {
         let removedCueIDSet = Set(validItems.compactMap { relationByID[$0.id]?.cueID })
         let cueCountDelta = -validItems.count
 
-        onItemsRemovedFromCurrentList(uniqueItems)
+        handleExcerptsRemovedFromCurrentList(uniqueItems)
         if let sourceListID {
             let removedCueIDs: [Int64: Set<Int64>] = removedCueIDSet.isEmpty
                 ? [:]
@@ -1918,7 +1844,7 @@ extension ExcerptStore {
         } else if !needsReloadAfterIndexedContentMutation {
             reloadListOverview()
         }
-        onFeedback(.removed)
+        onPlaybackExcerptFeedback(.removed)
         AppLogger.shared.info(
             .excerpt,
             uniqueItems.count == 1 ? "Excerpt removed from list" : "Excerpts removed from list",
@@ -1951,12 +1877,27 @@ extension ExcerptStore {
                     fields: [("count", "\(itemIDs.count)"), ("error", error.localizedDescription)]
                 )
                 guard let self else { return }
-                onFeedback(.unavailable)
+                self.onPlaybackExcerptFeedback(.unavailable)
                 self.reloadListOverview()
-                onReloadTableRows()
+                self.reloadTableRows()
             }
         }
         return true
+    }
+
+    private func handleExcerptsRemovedFromCurrentList(_ items: [Excerpt]) {
+        let removedIDs = Set(items.map(\.id))
+        guard !removedIDs.isEmpty else { return }
+        removeExcerptsFromCurrentProjection(ids: removedIDs)
+        removeExcerptsFromPlaybackNavigationScope(removedIDs)
+        var didClearSelectedExcerpt = false
+        if let selectedID = selectedExcerpt?.id,
+           removedIDs.contains(selectedID) {
+            selectedExcerpt = nil
+            playbackNavigationSnapshot = nil
+            didClearSelectedExcerpt = true
+        }
+        onExcerptsRemovedFromActivePlaybackList(didClearSelectedExcerpt)
     }
 
     private func resolvedRelationsByID(

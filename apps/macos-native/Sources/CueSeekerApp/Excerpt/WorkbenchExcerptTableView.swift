@@ -128,7 +128,7 @@ private struct WorkbenchExcerptTableContent: View {
                     },
                     actions: .init(
                         onPlay: openExcerpt,
-                        onOpenSubtitleFile: { appState.revealFile(atPath: $0) },
+                        onOpenSubtitleFile: { appState.library.revealFile(atPath: $0) },
                         rowActionMenuStyle: .excerpt,
                         rowActionDestinations: rowActionDestinations,
                         onMoveExcerpt: moveExcerpt,
@@ -610,7 +610,7 @@ private struct WorkbenchExcerptTableContent: View {
             }
             return
         }
-        appState.loadExcerptTableRowsIfNeeded()
+        excerptStore.loadTableRowsIfNeeded()
     }
 
     private func updateSearchDraft(_ searchText: String) {
@@ -623,13 +623,13 @@ private struct WorkbenchExcerptTableContent: View {
         tableScrollTargetRow = nil
         didRestoreViewport = true
         tableScrollResetToken += 1
-        appState.updateExcerptSearchQuery(searchText)
+        excerptStore.updateSearchQuery(searchText)
     }
 
     /// The dialog starts from the list's saved selection, and Show hands its
     /// selection back through the same path a changed selection always took.
     private func openFilterDialog() {
-        appState.refreshExcerptOnReappearanceIfNeeded()
+        excerptStore.refreshOnReappearanceIfNeeded()
         restoreExcerptFacetFilter()
         let filter = excerptStore.activeListID.map {
             settingsStore.excerptFacetFilter(forListID: $0)
@@ -655,8 +655,8 @@ private struct WorkbenchExcerptTableContent: View {
         let filter = settingsStore.excerptFacetFilter(forListID: listID)
         let sortOrder = settingsStore.excerptSortOrder(forListID: listID)
         excerptFacetFilter = filter
-        appState.updateExcerptSortOrder(sortOrder)
-        appState.updateExcerptFacetFilter(filter)
+        excerptStore.updateSortOrder(sortOrder)
+        excerptStore.updateFacetFilter(filter)
     }
 
     private func applyExcerptFacetFilter(_ filter: CueFacetFilter) {
@@ -668,7 +668,7 @@ private struct WorkbenchExcerptTableContent: View {
         tableScrollTargetRow = nil
         didRestoreViewport = true
         tableScrollResetToken += 1
-        appState.updateExcerptFacetFilter(filter)
+        excerptStore.updateFacetFilter(filter)
     }
 
     private func applyExcerptSortOrder(_ sortOrder: ExcerptSortOrder) {
@@ -685,7 +685,7 @@ private struct WorkbenchExcerptTableContent: View {
         tableScrollTargetRow = nil
         didRestoreViewport = true
         tableScrollResetToken += 1
-        appState.updateExcerptSortOrder(sortOrder)
+        excerptStore.updateSortOrder(sortOrder)
     }
 
     private func reloadRows(resetScroll: Bool) {
@@ -702,7 +702,7 @@ private struct WorkbenchExcerptTableContent: View {
             didRestoreViewport = true
             tableScrollResetToken += 1
         }
-        appState.reloadExcerptTableRows()
+        excerptStore.reloadTableRows()
     }
 
     private func resumeDeferredTableResponse() {
@@ -787,7 +787,7 @@ private struct WorkbenchExcerptTableContent: View {
             appState.toast.show(TableToastRequest.cueNotInLibrary)
             return
         }
-        appState.moveExcerpt(
+        excerptStore.moveExcerpt(
             item,
             toListID: listID,
             listName: excerptStore.listName(id: listID)
@@ -805,7 +805,7 @@ private struct WorkbenchExcerptTableContent: View {
             appState.toast.show(TableToastRequest.cueNotInLibrary)
             return
         }
-        appState.beginCreatingExcerptList(
+        excerptStore.beginCreatingExcerptList(
             pendingTransfer: ExcerptListEditorPendingTransfer(
                 action: action,
                 target: .excerpt(item)
@@ -821,7 +821,7 @@ private struct WorkbenchExcerptTableContent: View {
             appState.toast.show(TableToastRequest.cueNotInLibrary)
             return
         }
-        appState.duplicateExcerpt(
+        excerptStore.duplicateExcerpt(
             item,
             toListID: listID,
             listName: excerptStore.listName(id: listID)
@@ -830,7 +830,7 @@ private struct WorkbenchExcerptTableContent: View {
 
     private func confirmRemoveExcerpt(_ item: Excerpt) {
         appState.confirmation.session = nil
-        guard appState.removeExcerpt(item, reloadPresentation: false) else {
+        guard excerptStore.removeExcerpt(item, reloadPresentation: false) else {
             return
         }
     }
@@ -852,7 +852,7 @@ private struct WorkbenchExcerptTableContent: View {
                 appState.toast.show(TableToastRequest.cueNotInLibrary(count: selectedRows.count))
                 return
             }
-            appState.exportExcerptsToAnki(validSelection)
+            appState.tasks.exportExcerptsToAnki(validSelection)
         }
     }
 
@@ -939,7 +939,7 @@ private struct WorkbenchExcerptTableContent: View {
             appState.toast.show(TableToastRequest.cueNotInLibrary(count: selection.selectedCount))
             return
         }
-        _ = appState.moveExcerpts(
+        _ = excerptStore.moveExcerpts(
             selection.validItems,
             toListID: destination.id,
             listName: destination.title
@@ -952,7 +952,7 @@ private struct WorkbenchExcerptTableContent: View {
             appState.toast.show(TableToastRequest.cueNotInLibrary(count: selection.selectedCount))
             return
         }
-        _ = appState.duplicateExcerpts(
+        _ = excerptStore.duplicateExcerpts(
             selection.validItems,
             toListID: destination.id,
             listName: destination.title
@@ -965,7 +965,7 @@ private struct WorkbenchExcerptTableContent: View {
             appState.toast.show(TableToastRequest.cueNotInLibrary(count: selection.selectedCount))
             return
         }
-        appState.beginCreatingExcerptList(
+        excerptStore.beginCreatingExcerptList(
             pendingTransfer: ExcerptListEditorPendingTransfer(
                 action: action,
                 target: .excerpts(selection.validItems)
@@ -1004,7 +1004,7 @@ private struct WorkbenchExcerptTableContent: View {
 
     private func confirmRemoveSelectedExcerpts(_ items: [Excerpt]) {
         appState.confirmation.session = nil
-        guard appState.removeExcerpts(items, reloadPresentation: false) else {
+        guard excerptStore.removeExcerpts(items, reloadPresentation: false) else {
             return
         }
     }

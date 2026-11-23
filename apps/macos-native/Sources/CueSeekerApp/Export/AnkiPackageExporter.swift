@@ -134,6 +134,102 @@ enum AnkiPackageExporter {
     /// Two spaces between the items that share a line of the card.
     private static let itemSeparator = "&nbsp;&nbsp;"
 
+    /// The card takes its Display Title, Time Range, Cue Group lines and Deep
+    /// Link from the table row, so it shows what the row shows.
+    nonisolated static func ankiExportItem(
+        for result: SubtitleSearchResult,
+        row: SubtitleTableRow,
+        deckDisplayTitle: String
+    ) -> AnkiExportItem {
+        makeExportItem(
+            deckDisplayTitle: deckDisplayTitle,
+            videoPath: result.videoPath,
+            startMilliseconds: result.startMilliseconds,
+            endMilliseconds: result.endMilliseconds,
+            text: result.content,
+            row: row,
+            subtitlePath: result.subtitlePath
+        )
+    }
+
+    nonisolated static func ankiExportItem(
+        for excerpt: Excerpt,
+        row: SubtitleTableRow,
+        deckDisplayTitle: String
+    ) -> AnkiExportItem {
+        makeExportItem(
+            deckDisplayTitle: deckDisplayTitle,
+            videoPath: excerpt.videoPath,
+            startMilliseconds: excerpt.startMilliseconds,
+            endMilliseconds: excerpt.endMilliseconds,
+            text: excerpt.content,
+            row: row,
+            subtitlePath: excerpt.subtitlePath
+        )
+    }
+
+    nonisolated private static func makeExportItem(
+        deckDisplayTitle: String,
+        videoPath: String,
+        startMilliseconds: Int,
+        endMilliseconds: Int,
+        text: String,
+        row: SubtitleTableRow,
+        subtitlePath: String
+    ) -> AnkiExportItem {
+        AnkiExportItem(
+            deckDisplayTitle: deckDisplayTitle,
+            videoPath: videoPath,
+            startMilliseconds: startMilliseconds,
+            endMilliseconds: endMilliseconds,
+            text: text,
+            displayTitle: row.displayTitle,
+            timeRange: row.timeRange,
+            cueGroupOtherTexts: row.additionalCueTexts,
+            cueID: row.primaryCueID,
+            subtitlePath: subtitlePath
+        )
+    }
+
+    /// Each card's audio comes from its video's default audio track, resolved
+    /// in the background queue rather than blocking dialog presentation.
+    nonisolated static func resolveDefaultAudioTracks(
+        in items: [AnkiExportItem],
+        using database: LibraryDatabase?,
+        cueContentDatabase: CueContentDatabase? = nil
+    ) -> [AnkiExportItem] {
+        guard let database else {
+            return items
+        }
+        let liveCueIDs: Set<Int64>? = if let cueContentDatabase {
+            try? cueContentDatabase.liveCueIDs(among: items.compactMap(\.cueID))
+        } else {
+            nil
+        }
+        var audioTracksByVideoPath: [String: VideoAudioTracks?] = [:]
+        return items.map { item in
+            var item = item
+            let tracks: VideoAudioTracks?
+            if let cached = audioTracksByVideoPath[item.videoPath] {
+                tracks = cached
+            } else {
+                let fetched = try? database.videoAudioTracks(
+                    forVideoFile: URL.fromMediaPath(item.videoPath)
+                )
+                audioTracksByVideoPath[item.videoPath] = fetched
+                tracks = fetched
+            }
+            if tracks == nil {
+                item.isInLibrary = false
+            }
+            if let liveCueIDs, let cueID = item.cueID, !liveCueIDs.contains(cueID) {
+                item.isInLibrary = false
+            }
+            item.audioTrackIndex = tracks?.defaultIndex ?? 0
+            return item
+        }
+    }
+
     /// `onItemExported` and `onProgress` report card counts as each card
     /// finishes. They are called off the main actor, so a caller that drives UI
     /// with them has to hop.

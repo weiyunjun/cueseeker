@@ -283,7 +283,7 @@ struct WorkbenchInvalidationTests {
             // Non-File route: finishing auxiliary-only index run must immediately invalidate cache
             let revisionBefore = app.library.fileTreeRevision
             app.navigateWorkbench(to: .library)
-            app.finishIndexRun(
+            app.indexing.finishIndexRun(
                 SubtitleIndexingResult(),
                 folders: [rootURL],
                 auxiliaryFailures: [],
@@ -316,7 +316,7 @@ struct WorkbenchInvalidationTests {
                 audioTracks: []
             )
             app.navigateWorkbench(to: .fileFiles(rootPath: rootURL.mediaPath, folderPath: folderPath))
-            app.finishIndexRun(
+            app.indexing.finishIndexRun(
                 SubtitleIndexingResult(),
                 folders: [rootURL],
                 auxiliaryFailures: [],
@@ -357,6 +357,5 @@ private func withWorkbenchInvalidationTestApp(
 
     _ = NSApplication.shared
     let app = AppCoordinator(userDefaults: userDefaults, databaseURL: databaseURL)
-    await app.startupDatabaseTask?.value
     try await body(app)
 }

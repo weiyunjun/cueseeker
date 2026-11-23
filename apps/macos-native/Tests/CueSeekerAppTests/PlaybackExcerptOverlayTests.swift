@@ -24,7 +24,6 @@ func sharedExcerptPipelineAppliesLivePrimaryCueSearchBeforePlaybackProjection() 
         userDefaults: userDefaults,
         databaseURL: databaseURL
     )
-    await app.startupDatabaseTask?.value
     let database = try #require(app.indexingDatabase)
     _ = try playbackDatabaseExcerpt(
         database: database,
@@ -36,7 +35,7 @@ func sharedExcerptPipelineAppliesLivePrimaryCueSearchBeforePlaybackProjection() 
         content: "beta shared excerpt",
         timestamp: 2_000
     )
-    app.reloadExcerptTableRows()
+    app.excerpt.reloadTableRows()
     await app.excerpt.tableRowsTask?.value
 
     #expect(
@@ -45,7 +44,7 @@ func sharedExcerptPipelineAppliesLivePrimaryCueSearchBeforePlaybackProjection() 
             .contains { $0.localizedCaseInsensitiveContains("Media - 01") }
     )
 
-    app.updateExcerptSearchQuery("alp")
+    app.excerpt.updateSearchQuery("alp")
 
     #expect(app.excerpt.tableResultRowCount == 1)
     #expect(app.excerpt.tableRowStore.snapshot.totalRowCount == 1)
@@ -54,11 +53,11 @@ func sharedExcerptPipelineAppliesLivePrimaryCueSearchBeforePlaybackProjection() 
             == "alpha shared excerpt"
     )
 
-    app.updateExcerptSearchQuery("Media - 01")
+    app.excerpt.updateSearchQuery("Media - 01")
     #expect(app.excerpt.tableResultRowCount == 0)
     #expect(app.excerpt.tableRowStore.snapshot.totalRowCount == 0)
 
-    app.updateExcerptSearchQuery("alp")
+    app.excerpt.updateSearchQuery("alp")
     #expect(app.excerpt.tableResultRowCount == 1)
     #expect(
         app.excerpt.tableRowStore.snapshot.row(at: 0)?.primaryCueText
@@ -84,7 +83,6 @@ func sharedExcerptFacetSelectionRestoresAndProjectsWithoutDatabaseReload() async
         userDefaults: userDefaults,
         databaseURL: databaseURL
     )
-    await app.startupDatabaseTask?.value
     let database = try #require(app.indexingDatabase)
     let shortExcerpt = try playbackDatabaseExcerpt(
         database: database,
@@ -107,7 +105,7 @@ func sharedExcerptFacetSelectionRestoresAndProjectsWithoutDatabaseReload() async
     let initialSnapshotID = app.excerpt.tableResultSnapshotID
     #expect(app.excerpt.tableFacetFilter == persistedFilter)
     #expect(app.excerpt.residentFacetSnapshot?.distribution.totalCount == 2)
-    let persistedProjection = app.residentExcerptTableProjection(
+    let persistedProjection = app.excerpt.residentExcerptTableProjection(
         searchText: app.excerpt.tableSearchDraft,
         facetFilter: persistedFilter
     )
@@ -119,11 +117,11 @@ func sharedExcerptFacetSelectionRestoresAndProjectsWithoutDatabaseReload() async
     #expect(app.excerpt.tableResultRowCount == 1)
     #expect(app.excerpt.playbackTableResultExcerptIDs == [shortExcerpt.id])
 
-    app.updateExcerptFacetFilter(CueFacetFilter())
+    app.excerpt.updateFacetFilter(CueFacetFilter())
 
     #expect(app.excerpt.tableRowsTask == nil)
     #expect(app.excerpt.tableResultSnapshotID != initialSnapshotID)
-    #expect(app.residentExcerptTableProjection(
+    #expect(app.excerpt.residentExcerptTableProjection(
         searchText: app.excerpt.tableSearchDraft,
         facetFilter: CueFacetFilter()
     ).distribution.totalCount == 2)
@@ -134,7 +132,7 @@ func sharedExcerptFacetSelectionRestoresAndProjectsWithoutDatabaseReload() async
         longExcerpt.id,
     ])
 
-    app.updateExcerptFacetFilter(CueFacetFilter(languages: [.unknown]))
+    app.excerpt.updateFacetFilter(CueFacetFilter(languages: [.unknown]))
 
     #expect(app.excerpt.tableRowsTask == nil)
     #expect(app.excerpt.tableResultRowCount == 2)

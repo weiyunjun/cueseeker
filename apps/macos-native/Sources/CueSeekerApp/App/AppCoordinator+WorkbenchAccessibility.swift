@@ -216,11 +216,11 @@ extension AppCoordinator {
         case .taskPanel:
             guard tasks.isPanelOpen else { return false }
             tasks.closePanel()
-        case .ankiExport: closeAnkiExportDialog()
+        case .ankiExport: tasks.closeAnkiExportDialog()
         case .filter: filterDialog.session = nil
         case .fileDetail: library.closeFileDetailDialog()
-        case .nfs, .ftp, .smb, .webdav: closeRemoteFolderDialog()
-        case .rename: closeRenameDialog()
+        case .nfs, .ftp, .smb, .webdav: library.dialogs.closeRemoteFolderDialog()
+        case .rename: library.dialogs.closeRenameDialog()
         case .excerptListEditor:
             guard excerpt.listEditorSession?.isSaving != true else { return false }
             excerpt.closeExcerptListEditor()

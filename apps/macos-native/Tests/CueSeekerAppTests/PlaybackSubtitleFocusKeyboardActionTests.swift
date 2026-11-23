@@ -1054,7 +1054,7 @@ func subtitleFocusExcerptOpensTheDestinationMenuAndSavingRemembersTheList() asyn
         let tableRevisionBefore = app.excerpt.tableDataRevision
         app.excerpt.markTableRowsLoaded(totalSavedRowCount: 7)
 
-        #expect(app.saveExcerpt(
+        #expect(app.excerpt.saveExcerpt(
             cueID: execution.context.cue.id,
             toListID: ExcerptListIdentity.defaultListID,
             listName: app.excerpt.listName(id: ExcerptListIdentity.defaultListID),
@@ -1079,7 +1079,7 @@ private func saveThroughExcerptDestinationMenu(
     toListID listID: Int64 = ExcerptListIdentity.defaultListID
 ) async throws -> Bool {
     let menu = try #require(app.playback.excerptDestinationMenu)
-    let saved = app.saveExcerpt(
+    let saved = app.excerpt.saveExcerpt(
         cueID: menu.cueID,
         toListID: listID,
         listName: app.excerpt.listName(id: listID),

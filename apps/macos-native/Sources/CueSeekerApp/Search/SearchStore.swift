@@ -38,6 +38,8 @@ struct SearchStorePrebuiltCompletion: Sendable {
 
 @MainActor
 final class SearchStore: ObservableObject {
+    nonisolated static let searchNavigationPanelRadius = 120
+
     private let cueContentStore: CueContentStore
     private var cueContentChangesCancellable: AnyCancellable?
     let databaseURL: URL?
@@ -59,6 +61,7 @@ final class SearchStore: ObservableObject {
     private var indexedCueMutationGeneration: UInt64 = 0
     private var activeIndexedCueMutationGeneration: UInt64?
     var externalRetainedCueIDsProvider: (() -> Set<Int64>)?
+    var onLoadNextSearchPage: ((_ query: String, _ cursor: SubtitleSearchCursor) -> Void)?
 
     @Published private(set) var indexedCueDataRevision: UInt64 = 0
     @Published private(set) var searchQuery = ""

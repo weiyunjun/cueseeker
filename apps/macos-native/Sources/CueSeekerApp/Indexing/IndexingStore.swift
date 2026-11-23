@@ -64,7 +64,31 @@ final class IndexingStore: ObservableObject {
         indexingStatus.isIndexing || folderRemovalStatus.isRemoving
     }
 
+    var isDatabaseCompactionRecommended: Bool {
+        databaseStorageStats?.isCompactionRecommended ?? false
+    }
+
     private let userDefaults: UserDefaults
+    var indexingDatabase: IndexingDatabase?
+    var libraryDatabase: LibraryDatabase?
+    var libraryCoverDatabase: LibraryCoverDatabase?
+    var libraryCoverDirectory: URL = FileManager.default.temporaryDirectory
+    var beginDisplayRenditionGeneration: () -> LibraryCoverDisplayRenditionCommitToken = {
+        LibraryCoverDisplayRenditionCommitGate().beginGeneration()
+    }
+    var databaseURL: URL?
+    var remoteRouter = RemoteMediaRouter()
+    var databaseStorageStatsTask: Task<Void, Never>?
+    var databaseCompactionTask: Task<Void, Never>?
+    weak var tasks: TaskQueueStore?
+    weak var toast: ToastCenter?
+    var onRenameCompleted: ((LibraryRenamePlan) -> Void)?
+    var onPrepareAutomaticCompaction: (() -> Void)?
+    var onFinishIndexRun: (
+        _ aggregateResult: SubtitleIndexingResult,
+        _ folders: [URL],
+        _ refreshedAuxiliaryData: Bool
+    ) -> Void = { _, _, _ in }
 
     init(userDefaults: UserDefaults) {
         self.userDefaults = userDefaults

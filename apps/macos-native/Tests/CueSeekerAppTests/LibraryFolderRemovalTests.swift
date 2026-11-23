@@ -131,7 +131,7 @@ func libraryFolderRemovalExecutorCommitsTargetedDatabaseDeletion() async throws 
     )
     app.removeFolder(fixture.folder)
     await app.tasks.waitUntilIdle()
-    await app.databaseStorageStatsTask?.value
+    await app.indexing.databaseStorageStatsTask?.value
 
     #expect(app.indexing.folderRemovalStatus == .idle)
     #expect(app.indexing.removedFolderNotice == fixture.folder)
@@ -182,7 +182,7 @@ func libraryFolderRemovalKeepsUnavailableExcerptAndClearsCanonicalCueContent() a
         userDefaults: fixture.userDefaults,
         databaseURL: fixture.databaseURL
     )
-    app.reloadExcerptTableRows()
+    app.excerpt.reloadTableRows()
     await app.excerpt.tableRowsTask?.value
     #expect(app.excerpt.residentRelations.map(\.cueID) == [cueID])
     #expect(app.excerpt.tableRowStore.snapshot.totalRowCount == 1)
@@ -191,7 +191,7 @@ func libraryFolderRemovalKeepsUnavailableExcerptAndClearsCanonicalCueContent() a
     app.removeFolder(fixture.folder)
     await app.tasks.waitUntilIdle()
     #expect(app.excerpt.needsReloadAfterIndexedContentMutation == true)
-    app.refreshExcerptOnReappearanceIfNeeded()
+    app.excerpt.refreshOnReappearanceIfNeeded()
     await app.excerpt.tableRowsTask?.value
 
     #expect(app.excerpt.residentRelations.map(\.cueID) == [cueID])
@@ -642,8 +642,7 @@ func renameUpdatesFileSearchLibraryRecentAndExcerptInPlaceWithoutRerunningSearch
     userDefaults.set([oldFolder.path, otherFolder.path], forKey: "selectedFolderPaths")
 
     let app = AppCoordinator(userDefaults: userDefaults, databaseURL: databaseURL)
-    await app.startupDatabaseTask?.value
-    app.reloadExcerptTableRows()
+    app.excerpt.reloadTableRows()
     await app.excerpt.tableRowsTask?.value
     app.submitSearch("masquerade")
     await app.search.searchTask?.value
@@ -668,10 +667,10 @@ func renameUpdatesFileSearchLibraryRecentAndExcerptInPlaceWithoutRerunningSearch
     )
 
     // Rename folder "Ave Mujica" -> "BanG Dream! Ave Mujica"
-    app.requestRootFolderRename(oldFolder)
+    app.library.dialogs.requestRootFolderRename(oldFolder)
     let session = try #require(app.library.renameSession)
     session.newName = "BanG Dream! Ave Mujica"
-    app.confirmRename(session)
+    app.library.dialogs.confirmRename(session)
     await app.tasks.waitUntilIdle()
 
     // 1. File Level 3 route and loaded objects updated in place

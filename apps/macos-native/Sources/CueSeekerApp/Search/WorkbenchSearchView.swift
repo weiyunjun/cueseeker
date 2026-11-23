@@ -151,7 +151,7 @@ struct WorkbenchSearchView: View {
                         },
                         actions: .init(
                             onPlay: play,
-                            onOpenSubtitleFile: { appState.revealFile(atPath: $0) },
+                            onOpenSubtitleFile: { appState.library.revealFile(atPath: $0) },
                             rowActionDestinations: rowActionDestinations,
                             onSaveExcerpt: saveExcerpt,
                             onCreateExcerptList: createExcerptList,
@@ -517,7 +517,7 @@ struct WorkbenchSearchView: View {
 
     private func saveExcerpt(_ row: SubtitleTableRow, toListID listID: Int64) {
         guard let cueID = row.primaryCueID else { return }
-        appState.saveExcerpt(
+        excerptStore.saveExcerpt(
             cueID: cueID,
             toListID: listID,
             listName: excerptStore.listName(id: listID),
@@ -530,7 +530,7 @@ struct WorkbenchSearchView: View {
         for action: SubtitleTableRowAction
     ) {
         guard let cueID = row.primaryCueID else { return }
-        appState.beginCreatingExcerptList(
+        excerptStore.beginCreatingExcerptList(
             pendingTransfer: ExcerptListEditorPendingTransfer(
                 action: action,
                 target: .cue(cueID)
@@ -618,7 +618,7 @@ struct WorkbenchSearchView: View {
                 appState.toast.show(TableToastRequest.cueNotInLibrary(count: selectedRows.count))
                 return
             }
-            appState.exportSearchResultsToAnki(validSelection)
+            appState.tasks.exportSearchResultsToAnki(validSelection)
         }
     }
 
@@ -682,7 +682,7 @@ struct WorkbenchSearchView: View {
             appState.toast.show(TableToastRequest.cueNotInLibrary(count: selection.selectedCount))
             return
         }
-        _ = appState.saveExcerpts(
+        _ = excerptStore.saveExcerpts(
             cueIDs: selection.cueIDs,
             toListID: destination.id,
             listName: destination.title,
@@ -697,7 +697,7 @@ struct WorkbenchSearchView: View {
             appState.toast.show(TableToastRequest.cueNotInLibrary(count: selection.selectedCount))
             return
         }
-        appState.beginCreatingExcerptList(
+        excerptStore.beginCreatingExcerptList(
             pendingTransfer: ExcerptListEditorPendingTransfer(
                 action: .saveToExcerpt,
                 target: .cues(selection.cueIDs)

@@ -130,7 +130,7 @@ struct SMBFolderDialogTests {
             smbClient: smbClient
         )
 
-        app.openRemoteFolderDialog(for: .smb)
+        app.library.dialogs.openRemoteFolderDialog(for: .smb)
         let session = try #require(app.library.smbDialogSession)
         #expect(session.step == .connection)
         #expect(session.address.isEmpty)
@@ -140,7 +140,7 @@ struct SMBFolderDialogTests {
         #expect(session.validationMessage == nil)
 
         // Empty address -> inline invalid address message, no toast
-        app.confirmRemoteFolderDialog(session)
+        app.library.dialogs.confirmRemoteFolderDialog(session)
         #expect(session.step == .connection)
         #expect(session.validationMessage == L("smb.error.invalid_address"))
         #expect(app.toast.visibleItems.isEmpty)
@@ -151,7 +151,7 @@ struct SMBFolderDialogTests {
 
         // Mismatched scheme (e.g. http://) is rejected as invalid address on Connect
         session.address = "http://nas.local/Media"
-        app.confirmRemoteFolderDialog(session)
+        app.library.dialogs.confirmRemoteFolderDialog(session)
         #expect(session.step == .connection)
         #expect(session.validationMessage == L("smb.error.invalid_address"))
 
@@ -159,14 +159,14 @@ struct SMBFolderDialogTests {
 
         // Invalid port -> inline invalid port message, no toast
         session.port = "70000"
-        app.confirmRemoteFolderDialog(session)
+        app.library.dialogs.confirmRemoteFolderDialog(session)
         #expect(session.step == .connection)
         #expect(session.validationMessage == L("smb.error.invalid_port"))
         #expect(app.toast.visibleItems.isEmpty)
 
         // Auth failure -> stays on Step 1 with inline auth error
         session.port = "445"
-        app.confirmRemoteFolderDialog(session)
+        app.library.dialogs.confirmRemoteFolderDialog(session)
         await session.validationTask?.value
         #expect(session.step == .connection)
         #expect(!session.isSubmitting)
@@ -200,14 +200,14 @@ struct SMBFolderDialogTests {
             SMBConfigurationStore.shared.remove(url: seriesBURL)
         }
 
-        app.openRemoteFolderDialog(for: .smb)
+        app.library.dialogs.openRemoteFolderDialog(for: .smb)
         let session = try #require(app.library.smbDialogSession)
         session.address = "nas.local"
         session.username = "mediauser"
         session.password = "secret"
 
         // Connect to host-only address -> enters Step 2 at top-level share list
-        app.confirmRemoteFolderDialog(session)
+        app.library.dialogs.confirmRemoteFolderDialog(session)
         await session.validationTask?.value
 
         #expect(session.step == .browser)
@@ -224,7 +224,7 @@ struct SMBFolderDialogTests {
         #expect(session.canAddInBrowser)
 
         // Double-clicking Media share drills into smb://nas.local/Media and enables Add even with no selection
-        app.openRemoteSubfolder(mediaShareItem, in: session)
+        app.library.dialogs.openRemoteSubfolder(mediaShareItem, in: session)
         await session.directoryTask?.value
 
         #expect(!session.isAtHostRoot)
@@ -234,7 +234,7 @@ struct SMBFolderDialogTests {
         #expect(session.items.map(\.name) == ["01. Series A", "02. Series B", "Preview.mp4"])
 
         // Back button returns to Step 1 and preserves exact user input without mutating it to smb://
-        app.navigateBackInRemoteFolderDialog(session)
+        app.library.dialogs.navigateBackInRemoteFolderDialog(session)
         #expect(session.step == .connection)
         #expect(session.address == "nas.local")
         #expect(session.port == "445")
@@ -243,7 +243,7 @@ struct SMBFolderDialogTests {
 
         // Reconnect directly to smb://nas.local/Media and select Series B then Series A -> queues in display order (A then B)
         session.address = "nas.local/Media"
-        app.confirmRemoteFolderDialog(session)
+        app.library.dialogs.confirmRemoteFolderDialog(session)
         await session.validationTask?.value
 
         session.toggleFolderSelection(session.items[1]) // 02. Series B
@@ -268,7 +268,7 @@ struct SMBFolderDialogTests {
             return 1
         }
 
-        app.confirmRemoteFolderDialog(session)
+        app.library.dialogs.confirmRemoteFolderDialog(session)
         #expect(app.library.smbDialogSession == nil)
         #expect(app.tasks.current.count == 2)
         #expect(app.tasks.current[0].record.kind == .addFolder)

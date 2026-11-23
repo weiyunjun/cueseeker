@@ -149,7 +149,7 @@ func addingEmptyFolderLeavesActiveSearchAlone() async throws {
     await app.library.libraryTask?.value
     await app.library.recentWatchingTask?.value
     await app.library.completeLibraryTask?.value
-    await app.databaseStorageStatsTask?.value
+    await app.indexing.databaseStorageStatsTask?.value
     await runningTask.value
 
     #expect(!runningTask.isCancelled)
@@ -244,7 +244,7 @@ private func makeFolderScopeLifecycleApp(
     await app.library.libraryTask?.value
     await app.library.recentWatchingTask?.value
     await app.library.completeLibraryTask?.value
-    await app.databaseStorageStatsTask?.value
+    await app.indexing.databaseStorageStatsTask?.value
     guard case .completed = app.indexing.indexingStatus else {
         Issue.record("Expected lifecycle fixture indexing to complete")
         return app
@@ -1594,7 +1594,7 @@ func searchSortOrderProjectsCompletedSnapshotAndRestartsInFlightSearch() async t
     await app.library.libraryTask?.value
     await app.library.recentWatchingTask?.value
     await app.library.completeLibraryTask?.value
-    await app.databaseStorageStatsTask?.value
+    await app.indexing.databaseStorageStatsTask?.value
 
     app.submitSearch("sort keyword")
     await app.search.searchTask?.value
@@ -1792,10 +1792,10 @@ func excerptSnapshotsRemainValidAndPreservedAcrossSearchAndReappearanceCleanup()
         _ = try excerptDB.upsertExcerpt(cueID: betaOne.entryID, listID: listTwo.id)
 
         app.excerpt.setActiveListID(listOne.id)
-        app.reloadExcerptTableRows()
+        app.excerpt.reloadTableRows()
         await app.excerpt.tableRowsTask?.value
         app.excerpt.setActiveListID(listTwo.id)
-        app.reloadExcerptTableRows()
+        app.excerpt.reloadTableRows()
         await app.excerpt.tableRowsTask?.value
 
         #expect(app.excerpt.residentCueIDs == Set([alphaOne.entryID, betaOne.entryID]))
@@ -1822,7 +1822,7 @@ func excerptSnapshotsRemainValidAndPreservedAcrossSearchAndReappearanceCleanup()
         ) == true)
 
         app.excerpt.setActiveListID(listOne.id)
-        app.reloadExcerptTableRows()
+        app.excerpt.reloadTableRows()
         await app.excerpt.tableRowsTask?.value
         let restoredRow = try #require(app.excerpt.tableRowStore.snapshot.row(at: 0))
         #expect(restoredRow.cueState == .normal)
@@ -1883,7 +1883,7 @@ private func withReclamationSearchTestApp(
     await app.library.libraryTask?.value
     await app.library.recentWatchingTask?.value
     await app.library.completeLibraryTask?.value
-    await app.databaseStorageStatsTask?.value
+    await app.indexing.databaseStorageStatsTask?.value
 
     try await body(app, libraryRoot)
 }

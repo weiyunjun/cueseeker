@@ -61,4 +61,23 @@ public enum LibraryPlaybackIntentResolver {
 
         return positionMilliseconds >= durationMilliseconds
     }
+
+    public static func shouldMarkPlaybackCompleted(
+        positionMilliseconds: Int,
+        duration: Double?,
+        finishMetadata: SubtitlePlaybackFinishMetadata?
+    ) -> Bool {
+        guard let duration,
+              duration.isFinite,
+              duration > 0,
+              let finishPointMilliseconds = SubtitlePlaybackFinishMetadata.finishPointMilliseconds(
+                metadata: finishMetadata,
+                videoDuration: duration
+              )
+        else {
+            return false
+        }
+
+        return positionMilliseconds >= finishPointMilliseconds
+    }
 }

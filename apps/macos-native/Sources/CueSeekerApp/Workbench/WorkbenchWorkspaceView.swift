@@ -381,7 +381,7 @@ extension AppCoordinator {
         case .search, .file, .excerptList:
             return (DebugInteractionLatencyProbe.now(), .zero)
         case .recent(let section):
-            refreshExcerptOnReappearanceIfNeeded()
+            excerpt.refreshOnReappearanceIfNeeded()
             refreshRecentOnReappearanceIfNeeded()
             switch section {
             case .videos:
@@ -456,7 +456,7 @@ extension AppCoordinator {
             )
             return (dataReadyAt, stats)
         case .excerptOverview:
-            refreshExcerptOnReappearanceIfNeeded()
+            excerpt.refreshOnReappearanceIfNeeded()
             excerpt.loadListOverviewIfNeeded()
             if !excerpt.hasLoadedListOverview {
                 await excerpt.listOverviewTask?.value

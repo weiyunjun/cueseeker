@@ -57,7 +57,7 @@ struct WebDAVFolderDialogTests {
             webdavClient: webdavClient
         )
 
-        app.openRemoteFolderDialog(for: .webdav)
+        app.library.dialogs.openRemoteFolderDialog(for: .webdav)
         let session = try #require(app.library.webdavDialogSession)
         #expect(session.step == .connection)
         #expect(session.address.isEmpty)
@@ -67,7 +67,7 @@ struct WebDAVFolderDialogTests {
         #expect(!session.isSubmitting)
 
         // Invalid/empty address sets inline validation message and never shows a toast
-        app.confirmRemoteFolderDialog(session)
+        app.library.dialogs.confirmRemoteFolderDialog(session)
         #expect(app.library.webdavDialogSession?.id == session.id)
         #expect(session.step == .connection)
         #expect(!session.isSubmitting)
@@ -75,7 +75,7 @@ struct WebDAVFolderDialogTests {
         #expect(app.toast.visibleItems.isEmpty)
 
         session.address = "http://192.168.1.173:5244/115/云下载/NieR:Automata"
-        app.confirmRemoteFolderDialog(session)
+        app.library.dialogs.confirmRemoteFolderDialog(session)
         await session.validationTask?.value
 
         #expect(app.library.webdavDialogSession?.id == session.id)
@@ -107,18 +107,18 @@ struct WebDAVFolderDialogTests {
             webdavClient: webdavClient
         )
 
-        app.openRemoteFolderDialog(for: .webdav)
+        app.library.dialogs.openRemoteFolderDialog(for: .webdav)
         let session = try #require(app.library.webdavDialogSession)
         session.address = "http://192.168.1.173:5244/115/云下载/NieR:Automata"
         session.username = "admin"
         session.password = "secret"
 
-        app.confirmRemoteFolderDialog(session)
+        app.library.dialogs.confirmRemoteFolderDialog(session)
         #expect(session.isSubmitting)
         #expect(session.validationTask != nil)
 
         // Cancel while validation is in flight immediately closes dialog
-        app.closeRemoteFolderDialog()
+        app.library.dialogs.closeRemoteFolderDialog()
         gate.signal()
 
         #expect(app.library.webdavDialogSession == nil)
@@ -164,7 +164,7 @@ struct WebDAVFolderDialogTests {
             webdavClient: webdavClient
         )
 
-        app.openRemoteFolderDialog(for: .webdav)
+        app.library.dialogs.openRemoteFolderDialog(for: .webdav)
         let session = try #require(app.library.webdavDialogSession)
         session.address = rootAddress
         #expect(session.address == "192.168.1.173:5244/115/云下载/NieR:Automata")
@@ -172,7 +172,7 @@ struct WebDAVFolderDialogTests {
         session.password = ""
 
         // Step 1 Connect without scheme -> auto-completes http:// in background without mutating session.address
-        app.confirmRemoteFolderDialog(session)
+        app.library.dialogs.confirmRemoteFolderDialog(session)
         await session.validationTask?.value
 
         #expect(app.library.webdavDialogSession?.id == session.id)
@@ -183,7 +183,7 @@ struct WebDAVFolderDialogTests {
         #expect(session.selectedFolderPaths.isEmpty)
 
         // Step 2 Add with nothing selected -> adds current directory ("NieR:Automata")
-        app.confirmRemoteFolderDialog(session)
+        app.library.dialogs.confirmRemoteFolderDialog(session)
         await app.tasks.waitUntilIdle()
 
         #expect(app.library.webdavDialogSession == nil)
@@ -311,13 +311,13 @@ struct WebDAVFolderDialogTests {
             webdavClient: webdavClient
         )
 
-        app.openRemoteFolderDialog(for: .webdav)
+        app.library.dialogs.openRemoteFolderDialog(for: .webdav)
         let session = try #require(app.library.webdavDialogSession)
         session.address = rootURL.mediaPath
         session.username = "user1"
         session.password = "pass1"
 
-        app.confirmRemoteFolderDialog(session)
+        app.library.dialogs.confirmRemoteFolderDialog(session)
         await session.validationTask?.value
 
         #expect(session.step == .browser)
@@ -338,7 +338,7 @@ struct WebDAVFolderDialogTests {
 
         // Double-clicking a subfolder clears selection and updates breadcrumb; failure disables Add
         shouldFailSubfolderLoad = true
-        app.openRemoteSubfolder(folder1, in: session)
+        app.library.dialogs.openRemoteSubfolder(folder1, in: session)
         #expect(session.selectedFolderPaths.isEmpty)
         await session.directoryTask?.value
         #expect(session.breadcrumbNodes.map(\.title) == ["动漫", "01. 进击的巨人"])
@@ -348,7 +348,7 @@ struct WebDAVFolderDialogTests {
         // Clicking root breadcrumb node navigates back to root and clears error
         shouldFailSubfolderLoad = false
         let rootNode = try #require(session.breadcrumbNodes.first)
-        app.navigateRemoteBreadcrumb(to: rootNode, in: session)
+        app.library.dialogs.navigateRemoteBreadcrumb(to: rootNode, in: session)
         await session.directoryTask?.value
         #expect(session.breadcrumbNodes.map(\.title) == ["动漫"])
         #expect(session.directoryErrorMessage == nil)
@@ -357,7 +357,7 @@ struct WebDAVFolderDialogTests {
         // Select a folder, then click Back -> returns to Step 1, clears selection, and preserves inputs
         session.toggleFolderSelection(folder1)
         #expect(!session.selectedFolderPaths.isEmpty)
-        app.navigateBackInRemoteFolderDialog(session)
+        app.library.dialogs.navigateBackInRemoteFolderDialog(session)
         #expect(session.step == .connection)
         #expect(session.selectedFolderPaths.isEmpty)
         #expect(session.address == rootURL.mediaPath)
@@ -365,7 +365,7 @@ struct WebDAVFolderDialogTests {
         #expect(session.password == "pass1")
 
         // Reconnect and select two folders (03 and 01) -> queues 2 Add Folder tasks in display order (01 running, 03 queued)
-        app.confirmRemoteFolderDialog(session)
+        app.library.dialogs.confirmRemoteFolderDialog(session)
         await session.validationTask?.value
         session.toggleFolderSelection(session.items[2])
         session.toggleFolderSelection(session.items[0])
@@ -388,7 +388,7 @@ struct WebDAVFolderDialogTests {
             return 1
         }
 
-        app.confirmRemoteFolderDialog(session)
+        app.library.dialogs.confirmRemoteFolderDialog(session)
         #expect(app.library.webdavDialogSession == nil)
         #expect(app.tasks.current.count == 2)
         #expect(app.tasks.current[0].record.kind == .addFolder)
@@ -503,10 +503,10 @@ struct WebDAVFolderDialogTests {
         // Pre-populate showBURL as an already-added root folder in Library
         app.indexing.appendFolder(showBURL)
 
-        app.openRemoteFolderDialog(for: .webdav)
+        app.library.dialogs.openRemoteFolderDialog(for: .webdav)
         let session = try #require(app.library.webdavDialogSession)
         session.address = rootURL.mediaPath
-        app.confirmRemoteFolderDialog(session)
+        app.library.dialogs.confirmRemoteFolderDialog(session)
         await session.validationTask?.value
 
         #expect(session.step == .browser)
@@ -521,7 +521,7 @@ struct WebDAVFolderDialogTests {
         // Disabled folderB cannot be selected, but CAN be navigated into via its right enter button
         session.toggleFolderSelection(folderB)
         #expect(session.selectedFolderPaths.isEmpty)
-        app.openRemoteSubfolder(folderB, in: session)
+        app.library.dialogs.openRemoteSubfolder(folderB, in: session)
         await session.directoryTask?.value
         #expect(session.breadcrumbNodes.map(\.title) == ["动漫", "02. 葬送的芙莉莲"])
         #expect(!session.canAddInBrowser)
@@ -529,7 +529,7 @@ struct WebDAVFolderDialogTests {
 
         // Return to root via breadcrumb
         let initialRootNode = try #require(session.breadcrumbNodes.first)
-        app.navigateRemoteBreadcrumb(to: initialRootNode, in: session)
+        app.library.dialogs.navigateRemoteBreadcrumb(to: initialRootNode, in: session)
         await session.directoryTask?.value
         #expect(session.breadcrumbNodes.map(\.title) == ["动漫"])
 
@@ -556,14 +556,14 @@ struct WebDAVFolderDialogTests {
         session.existingRootFolders = [showBURL]
 
         // Opening folderA navigates into the subfolder and clears previous selections
-        app.openRemoteSubfolder(folderA, in: session)
+        app.library.dialogs.openRemoteSubfolder(folderA, in: session)
         #expect(session.selectedFolderPaths.isEmpty)
         await session.directoryTask?.value
         #expect(session.breadcrumbNodes.map(\.title) == ["动漫", "01. 进击的巨人"])
 
         // Navigate back to root via breadcrumb
         let rootNode = try #require(session.breadcrumbNodes.first)
-        app.navigateRemoteBreadcrumb(to: rootNode, in: session)
+        app.library.dialogs.navigateRemoteBreadcrumb(to: rootNode, in: session)
         await session.directoryTask?.value
         #expect(session.breadcrumbNodes.map(\.title) == ["动漫"])
 

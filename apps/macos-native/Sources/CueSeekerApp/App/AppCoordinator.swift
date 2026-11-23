@@ -18,10 +18,7 @@ final class AppCoordinator: ObservableObject {
     static let playbackSpeedKey = "playbackSpeed"
     static let playbackSubtitlesVisibleKey = "playbackSubtitlesVisible"
     static let assSubtitlePreparationCueLimit = 8
-    static let searchNavigationPanelRadius = 120
     nonisolated static let playbackSubtitleWindowRadius = 80
-    static let databaseCompactionMinimumReclaimableBytes: Int64 = 100 * 1024 * 1024
-    static let databaseCompactionMinimumFreelistRatio = 0.25
 
     @Published var startupError: String?
     let settings: SettingsStore
@@ -54,25 +51,6 @@ final class AppCoordinator: ObservableObject {
     let playbackFullscreenManager = PlaybackFullscreenManager()
     var playbackPlayer: PlaybackPlayer? {
         player
-    }
-
-    static func makeLibraryFolderGroups(
-        from snapshot: [LibraryFolderPresentation]
-    ) -> [LibraryFolderGroup] {
-        snapshot.map { folder in
-            LibraryFolderGroup(
-                folderPath: folder.folderPath,
-                folderTitle: folder.folderTitle,
-                videos: folder.videos.map { row in
-                    LibraryVideoRow(
-                        video: row.libraryVideo,
-                        displayTitle: row.displayTitle,
-                        fileExtension: row.fileExtension,
-                        duration: row.duration
-                    )
-                }
-            )
-        }
     }
 
     var hasPlaybackSelection: Bool {
@@ -331,34 +309,10 @@ final class AppCoordinator: ObservableObject {
             || playbackFullscreenManager.isTransitioning
     }
 
-    var isDatabaseCompactionRecommended: Bool {
-        guard let stats = indexing.databaseStorageStats else {
-            return false
-        }
-
-        return stats.freelistBytes >= Self.databaseCompactionMinimumReclaimableBytes
-            && stats.freelistRatio >= Self.databaseCompactionMinimumFreelistRatio
-    }
-
-    var canCompactDatabase: Bool {
-        indexingDatabase != nil
-            && !tasks.hasLibraryTask
-            && !indexing.folderRemovalStatus.isRemoving
-            && !indexing.databaseMaintenanceStatus.isCompacting
-            && !search.isSearching
-            && library.libraryStatus != .loading
-            && library.recentWatchingStatus != .loading
-            && library.testRecentWatchingStatus != .loading
-            && library.completeLibraryStatus != .loading
-    }
-
     let userDefaults: UserDefaults
     var player: PlaybackPlayer?
-    var startupDatabaseTask: Task<Void, Never>?
     var playbackSubtitleFocusInitialLoadTask: Task<Void, Never>?
     var playbackSubtitleFocusCompleteLoadTask: Task<Void, Never>?
-    var databaseStorageStatsTask: Task<Void, Never>?
-    var databaseCompactionTask: Task<Void, Never>?
     var videoSizeTransitionTask: Task<Void, Never>?
     var windowFrameBeforeUserZoom: NSRect?
     var activePlaybackSource: ActivePlaybackSource = .none {
@@ -572,24 +526,43 @@ final class AppCoordinator: ObservableObject {
         )
         self.taskRecordDatabase = openedTaskRecordDatabase
         self.tasks = TaskQueueStore(database: openedTaskRecordDatabase)
+        indexing.indexingDatabase = openedDatabase
+        indexing.libraryDatabase = openedLibraryDatabase
+        indexing.libraryCoverDatabase = openedLibraryCoverDatabase
+        indexing.libraryCoverDirectory = resolvedLibraryCoverDirectory
+        indexing.beginDisplayRenditionGeneration = { [weak library] in
+            library?.libraryDisplayRenditionCommitGate.beginGeneration()
+                ?? LibraryCoverDisplayRenditionCommitGate().beginGeneration()
+        }
+        indexing.databaseURL = resolvedDatabaseURL
+        indexing.remoteRouter = remoteRouter
+        indexing.tasks = tasks
+        indexing.toast = toast
+        indexing.onRenameCompleted = { [weak self] plan in
+            self?.applyCompletedRename(plan)
+        }
+        indexing.onPrepareAutomaticCompaction = { [weak library] in
+            library?.cancelDatabaseReadTasksBeforeIndexing()
+        }
+        indexing.onFinishIndexRun = { [weak self] aggregateResult, folders, refreshedAuxiliaryData in
+            self?.applyCompletedIndexRun(
+                aggregateResult,
+                folders: folders,
+                refreshedAuxiliaryData: refreshedAuxiliaryData
+            )
+        }
         library.selectedFoldersProvider = { [indexing] in
             indexing.selectedFolders
         }
         library.routeState = workbenchLayout.route
+        library.toast = toast
         library.isIndexingBusyProvider = { [indexing] in
             indexing.indexingStatus.isIndexing
                 || indexing.folderRemovalStatus.isRemoving
                 || indexing.databaseMaintenanceStatus.isCompacting
         }
-        library.onWatchStateChanged = { [weak self] in
-            guard let self else { return }
-            self.excerpt.refreshForLibraryWatchStateChange(
-                settings: self.settings,
-                normalizeFacetFilter: self.search.normalizedFacetFilter,
-                onProjectionApplied: { [weak self] in
-                    self?.refreshExcerptPlaybackPlaylistSource()
-                }
-            )
+        library.onWatchStateChanged = { [weak excerpt] in
+            excerpt?.refreshForLibraryWatchStateChange()
         }
         library.onWillPresentFileDetailDialog = { [weak self] in
             self?.interfaceLayers.setOpen(.dialog, true)
@@ -604,6 +577,34 @@ final class AppCoordinator: ObservableObject {
                 self.reconcileWorkbenchAccessibilityFocus()
             }
         }
+        library.dialogs.configure(
+            remoteRouter: remoteRouter,
+            isRemoteFolderOperationBlocked: { [weak tasks = self.tasks, weak indexing] in
+                (tasks?.hasLibraryTask ?? false) || (indexing?.databaseMaintenanceStatus.isCompacting ?? false)
+            },
+            selectedFoldersProvider: { [weak indexing] in
+                indexing?.selectedFolders ?? []
+            },
+            onRemoteDialogVisibilityDidChange: { [weak self] isOpen in
+                guard let self else { return }
+                if isOpen {
+                    self.reconcileWorkbenchAccessibilityFocus()
+                    self.reconcileDialogAccessibilityFocus()
+                } else {
+                    self.reconcileDialogAccessibilityFocus()
+                    self.reconcileWorkbenchAccessibilityFocus()
+                }
+            },
+            onFocusTextInput: { [weak workbenchAccessibility] nodeID, dialogID in
+                workbenchAccessibility?.focusTextInput(nodeID: nodeID, in: .dialog(dialogID))
+            },
+            onAddRemoteFolders: { [weak self] folders in
+                self?.addFolders(folders)
+            },
+            onEnqueueRename: { [weak tasks = self.tasks] request, oldPaths, newPaths in
+                tasks?.enqueueRename(request, oldPaths: oldPaths, newPaths: newPaths)
+            }
+        )
         settings.onCategorySwitchCleanup = { [weak workbenchAccessibility] in
             workbenchAccessibility?.unfocusAllTextInputs(in: .settings)
         }
@@ -614,18 +615,88 @@ final class AppCoordinator: ObservableObject {
         search.externalRetainedCueIDsProvider = { [weak self] in
             self?.externalRetainedCueIDsForSearchReclamation() ?? []
         }
+        search.onLoadNextSearchPage = { [weak self] query, cursor in
+            self?.startSearch(
+                query: query,
+                cursor: cursor,
+                appending: true,
+                debounce: false
+            )
+        }
+        excerpt.configure(
+            settings: settings,
+            toast: toast,
+            normalizeFacetFilter: { [weak search] filter in
+                search?.normalizedFacetFilter(filter) ?? filter
+            },
+            onProjectionApplied: { [weak self] in
+                self?.refreshExcerptPlaybackPlaylistSource()
+            },
+            onRefreshRecentWatching: { [weak library] in
+                library?.refreshRecentWatching()
+            },
+            isCueInLibrary: { [weak self] id in
+                self?.isCueInLibrary(id) == true
+            },
+            validCueIDsInLibrary: { [weak self] ids in
+                self?.cueIDsInLibrary(among: ids) ?? []
+            },
+            validExcerptIDsInLibrary: { [weak self] ids in
+                self?.excerptIDsInLibrary(among: ids) ?? []
+            },
+            onReportPlaybackExcerptSaveToast: { [weak playback] request in
+                playback?.playbackViewModel?.showExcerptSaveFeedback(
+                    message: request.message,
+                    icon: request.icon,
+                    iconWeight: request.iconWeight,
+                    durationMilliseconds: UInt64(request.duration * 1_000)
+                )
+            },
+            onReportPlaybackCueNotInLibrary: { [weak playback] in
+                playback?.playbackViewModel?.showNotInLibraryFeedback()
+            },
+            onPlaybackExcerptFeedback: { [weak playback] state in
+                playback?.playbackViewModel?.showExcerptFeedback(state)
+            },
+            onExcerptsRemovedFromActivePlaybackList: { [weak self] didClearSelectedExcerpt in
+                guard let self else { return }
+                if didClearSelectedExcerpt {
+                    self.clearPlaybackChromeSnapshot()
+                } else if let selectedExcerpt = self.excerpt.selectedExcerpt {
+                    _ = self.refreshExcerptPlaybackNavigationSnapshot(for: selectedExcerpt)
+                    self.refreshPlaybackChromeSnapshot(
+                        displayTitle: self.playback.chromeSnapshot.displayTitle
+                    )
+                }
+            },
+            onFocusListEditorTextInput: { [weak workbenchAccessibility] nodeID in
+                workbenchAccessibility?.focusTextInput(
+                    nodeID: nodeID,
+                    in: .dialog(.excerptListEditor)
+                )
+            }
+        )
         playback.onPlaylistSourceDidChange = { [weak self] in
             self?.search.reclaimUnusedCueContent()
         }
-        configureAnkiExportRunner()
-        configureRenameRunner()
+        tasks.configureAnkiExport(
+            settings: settings,
+            libraryDatabase: openedLibraryDatabase,
+            cueContentDatabase: openedCueContentDatabase,
+            focusTextInput: { [weak workbenchAccessibility] nodeID in
+                workbenchAccessibility?.focusTextInput(nodeID: nodeID, in: .dialog(.ankiExport))
+            }
+        )
+        tasks.runRename = { [weak indexing] request, onStage in
+            try await IndexingStore.runRename(request, onStage: onStage, store: indexing)
+        }
         configureLibraryTaskRunners()
         workbenchLayout.route.onHeldNoFolderSurfaceInvalidated = { [weak self] in
             self?.applyZeroFolderUnfreezeCleanupIfNeeded()
         }
         workbenchLayout.route.onRecentSectionChanged = { [weak self] in
             guard let self else { return }
-            self.refreshExcerptOnReappearanceIfNeeded()
+            self.excerpt.refreshOnReappearanceIfNeeded()
             self.refreshRecentOnReappearanceIfNeeded()
         }
 
@@ -655,7 +726,9 @@ final class AppCoordinator: ObservableObject {
             )
         }
         excerpt.setRecentSaveListID(settings.recentExcerptSaveListID)
-        discardUnfinishedFolderAdditions(tasks.loadPersistedRecords())
+        if indexing.discardUnfinishedFolderAdditions(tasks.loadPersistedRecords()) {
+            search.reloadEmptySearchFacetDistribution()
+        }
         if indexing.lastUpdatedDate != nil,
            !indexing.hasPersistedLastUpdatedTaskID,
            let latestCompletedTaskID = tasks.lastCompletedFileStatusTaskID {
@@ -1038,7 +1111,7 @@ final class AppCoordinator: ObservableObject {
                !excerpt.overviewSearchDraft.isEmpty {
                 excerpt.overviewSearchDraft = ""
             }
-            refreshExcerptOnReappearanceIfNeeded()
+            excerpt.refreshOnReappearanceIfNeeded()
             excerpt.loadListOverviewIfNeeded()
         case .excerptList(let id):
             guard workbenchLayout.route.isHeld(route)
@@ -1050,7 +1123,7 @@ final class AppCoordinator: ObservableObject {
                 ?? (try? excerpt.database?.excerptList(id: id))?.name
                 ?? ""
             ExcerptOpenPerformanceTracker.beginOpen(listID: id, title: listTitle)
-            refreshExcerptOnReappearanceIfNeeded()
+            excerpt.refreshOnReappearanceIfNeeded()
             excerpt.setActiveListID(id)
             excerpt.updateTableFacetFilter(
                 settings.excerptFacetFilter(forListID: id)
@@ -1058,9 +1131,9 @@ final class AppCoordinator: ObservableObject {
             excerpt.updateTableSortOrder(
                 settings.excerptSortOrder(forListID: id)
             )
-            reloadExcerptTableRows()
+            excerpt.reloadTableRows()
         case .recent:
-            refreshExcerptOnReappearanceIfNeeded()
+            excerpt.refreshOnReappearanceIfNeeded()
             refreshRecentOnReappearanceIfNeeded()
         case .library:
             library.refreshLibraryOnReappearanceIfNeeded()
@@ -1090,7 +1163,7 @@ final class AppCoordinator: ObservableObject {
     /// without an active subtitle match in the database. A video whose
     /// database row cannot be read counts as gone.
     func libraryHasLost(videoPath: String) -> Bool {
-        guard indexing.selectedFolders.contains(where: { Self.path(videoPath, isUnder: $0) }),
+        guard indexing.selectedFolders.contains(where: { MediaFolderPathMatching.path(videoPath, isUnder: $0) }),
               let subtitles = try? library.libraryDatabase?.videoSubtitles(
                 forVideoFile: URL.fromMediaPath(videoPath)
               )
@@ -1098,50 +1171,6 @@ final class AppCoordinator: ObservableObject {
             return true
         }
         return subtitles.subtitles.isEmpty
-    }
-
-    static func path(_ path: String, isUnder folder: URL) -> Bool {
-        MediaFolderPathMatching.path(path, isUnder: folder)
-    }
-
-    static func pathMatchesPrefixes(_ path: String, prefixes: [String]) -> Bool {
-        MediaFolderPathMatching.pathMatchesPrefixes(path, prefixes: prefixes)
-    }
-
-    static func folderPathPrefixes(for folder: URL) -> [String] {
-        MediaFolderPathMatching.folderPathPrefixes(for: folder)
-    }
-
-    static func normalizedFolderPath(_ path: String) -> String {
-        MediaFolderPathMatching.normalizedFolderPath(path)
-    }
-
-    nonisolated func aggregate(
-        _ result: SubtitleIndexingResult,
-        into aggregateResult: inout SubtitleIndexingResult
-    ) {
-        aggregateResult.scannedSubtitleFiles += result.scannedSubtitleFiles
-        aggregateResult.indexedSubtitleFiles += result.indexedSubtitleFiles
-        aggregateResult.indexedSubtitleEntries += result.indexedSubtitleEntries
-        aggregateResult.skippedUnchangedSubtitleFiles += result.skippedUnchangedSubtitleFiles
-        aggregateResult.skippedMissingVideo += result.skippedMissingVideo
-        aggregateResult.skippedUnreadableSubtitle += result.skippedUnreadableSubtitle
-        aggregateResult.failedFiles.append(contentsOf: result.failedFiles)
-        aggregateResult.changedSubtitlePaths = Array(
-            Set(aggregateResult.changedSubtitlePaths)
-                .union(result.changedSubtitlePaths)
-        ).sorted()
-        aggregateResult.affectedVideoPaths = Array(
-            Set(aggregateResult.affectedVideoPaths)
-                .union(result.affectedVideoPaths)
-        ).sorted()
-        aggregateResult.affectedFolderPaths = Array(
-            Set(aggregateResult.affectedFolderPaths)
-                .union(result.affectedFolderPaths)
-        ).sorted()
-        aggregateResult.clearedCueChangeNotices =
-            aggregateResult.clearedCueChangeNotices
-            || result.clearedCueChangeNotices
     }
 
     nonisolated static func defaultDatabaseURL(
@@ -1167,23 +1196,8 @@ final class AppCoordinator: ObservableObject {
         )
     }
 
-    static func availableDiskSpaceBytes(for databaseURL: URL) -> Int64? {
-        let directory = databaseURL.deletingLastPathComponent()
-        let attributes = try? FileManager.default.attributesOfFileSystem(forPath: directory.path)
-        return (attributes?[.systemFreeSize] as? NSNumber)?.int64Value
-    }
-
-    static func formattedBytes(_ bytes: Int64) -> String {
-        FileSizeFormatter.format(bytes: bytes)
-    }
-
     nonisolated static func errorMessage(for error: Error) -> String {
-        if let localized = error as? LocalizedError,
-           let description = localized.errorDescription,
-           !description.isEmpty {
-            return description
-        }
-        return String(describing: error)
+        appErrorMessage(for: error)
     }
 
     // MARK: - No-Folder Onboarding & File Empty State
@@ -1257,5 +1271,36 @@ final class AppCoordinator: ObservableObject {
         library.refreshRecentWatching(force: true)
         excerpt.reloadListOverview()
         reconcileWorkbenchAccessibilityFocus()
+    }
+
+    /// Synchronizes cross-module paths after an in-place rename without
+    /// rebuilding the full library search index.
+    private func applyCompletedRename(_ plan: LibraryRenamePlan) {
+        invalidateCachedVideoPlaybackMetadata()
+        if case .folder = plan.request, let step = plan.steps.first {
+            indexing.replaceFolderPathPrefix(step.oldPath, with: step.newPath)
+            _ = search.updateFolderScope(indexing.selectedFolders)
+        }
+        workbenchLayout.rewriteFolderPaths(plan.steps)
+
+        settings.rewriteFacetFilterFolderPaths(plan.steps)
+        search.applyRename(plan.steps, databaseURL: databaseURL)
+        settings.searchFacetFilter = search.searchFacetFilter
+        excerpt.applyCompletedRename(
+            plan.steps,
+            normalizeFacetFilter: search.normalizedFacetFilter
+        )
+
+        library.invalidateFileTreeCache(force: true)
+        switch workbenchLayout.currentRoute {
+        case .fileFolder(let rootPath):
+            library.loadFileSubfolders(rootPath: rootPath)
+        case .fileFiles(let rootPath, let folderPath):
+            library.loadFileSubfolders(rootPath: rootPath)
+            library.loadFileObjects(folderPath: folderPath)
+        default:
+            break
+        }
+        library.reloadPresentationsAfterRename(under: indexing.selectedFolders)
     }
 }

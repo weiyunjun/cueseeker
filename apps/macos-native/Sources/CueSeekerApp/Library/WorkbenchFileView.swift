@@ -278,7 +278,7 @@ struct WorkbenchFileView: View {
                 isEnabled: !isFolderOperationBlocked,
                 isDestructive: false,
                 action: {
-                    appState.openRemoteFolderDialog(for: .webdav)
+                    library.dialogs.openRemoteFolderDialog(for: .webdav)
                 }
             ),
             WorkbenchCardMenuItem(
@@ -287,7 +287,7 @@ struct WorkbenchFileView: View {
                 isEnabled: !isFolderOperationBlocked,
                 isDestructive: false,
                 action: {
-                    appState.openRemoteFolderDialog(for: .smb)
+                    library.dialogs.openRemoteFolderDialog(for: .smb)
                 }
             ),
             WorkbenchCardMenuItem(
@@ -296,7 +296,7 @@ struct WorkbenchFileView: View {
                 isEnabled: !isFolderOperationBlocked,
                 isDestructive: false,
                 action: {
-                    appState.openRemoteFolderDialog(for: .ftp)
+                    library.dialogs.openRemoteFolderDialog(for: .ftp)
                 }
             ),
             WorkbenchCardMenuItem(
@@ -305,7 +305,7 @@ struct WorkbenchFileView: View {
                 isEnabled: !isFolderOperationBlocked,
                 isDestructive: false,
                 action: {
-                    appState.openRemoteFolderDialog(for: .nfs)
+                    library.dialogs.openRemoteFolderDialog(for: .nfs)
                 }
             )
         ]
@@ -388,7 +388,7 @@ struct WorkbenchFileView: View {
                             isEnabled: !isFolderOperationBlocked,
                             isDestructive: false,
                             action: {
-                                appState.requestRootFolderRename(folder)
+                                library.dialogs.requestRootFolderRename(folder)
                             }
                         ),
                         WorkbenchCardMenuItem(
@@ -506,7 +506,7 @@ struct WorkbenchFileView: View {
                                         isEnabled: !isFolderOperationBlocked,
                                         isDestructive: false,
                                         action: {
-                                            appState.requestFolderRename(folder)
+                                            library.dialogs.requestFolderRename(folder)
                                         }
                                     )
                                 ]
@@ -722,7 +722,7 @@ struct WorkbenchFileView: View {
                 icon: .pencilSimple,
                 isEnabled: !isFolderOperationBlocked,
                 action: {
-                    appState.requestFileGroupRename(object)
+                    library.dialogs.requestFileGroupRename(object)
                 }
             )
         ]
@@ -867,7 +867,7 @@ struct WorkbenchFileView: View {
             return nil
         }
         return {
-            _ = appState.openCurrentFileStatusTaskDetail()
+            _ = indexing.openCurrentFileStatusTaskDetail()
         }
     }
 

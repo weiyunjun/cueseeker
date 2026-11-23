@@ -111,6 +111,66 @@ final class LibraryDialogCenter: ObservableObject {
     @Published var renameSession: LibraryRenameSession?
     @Published var fileDetailSession: FileDetailDialogSession?
     @Published var remoteFolderSession: RemoteFolderDialogSessionBase?
+
+    var remoteRouter = RemoteMediaRouter()
+    var isRemoteFolderOperationBlocked: () -> Bool = { false }
+    var selectedFoldersProvider: () -> [URL] = { [] }
+    var onRemoteDialogVisibilityDidChange: (_ isOpen: Bool) -> Void = { _ in }
+    var onFocusTextInput: (_ nodeID: String, _ dialogID: WorkbenchDialogAccessibilityID) -> Void = { _, _ in }
+    var onAddRemoteFolders: ([URL]) -> Void = { _ in }
+    var onEnqueueRename: ((_ request: LibraryRenameRequest, _ oldPaths: [String], _ newPaths: [String]) -> Void)?
+
+    func configure(
+        remoteRouter: RemoteMediaRouter,
+        isRemoteFolderOperationBlocked: @escaping () -> Bool,
+        selectedFoldersProvider: @escaping () -> [URL],
+        onRemoteDialogVisibilityDidChange: @escaping (_ isOpen: Bool) -> Void,
+        onFocusTextInput: @escaping (_ nodeID: String, _ dialogID: WorkbenchDialogAccessibilityID) -> Void,
+        onAddRemoteFolders: @escaping ([URL]) -> Void,
+        onEnqueueRename: @escaping (_ request: LibraryRenameRequest, _ oldPaths: [String], _ newPaths: [String]) -> Void
+    ) {
+        self.remoteRouter = remoteRouter
+        self.isRemoteFolderOperationBlocked = isRemoteFolderOperationBlocked
+        self.selectedFoldersProvider = selectedFoldersProvider
+        self.onRemoteDialogVisibilityDidChange = onRemoteDialogVisibilityDidChange
+        self.onFocusTextInput = onFocusTextInput
+        self.onAddRemoteFolders = onAddRemoteFolders
+        self.onEnqueueRename = onEnqueueRename
+    }
+
+    func requestFolderRename(_ folder: IndexedContentFolder) {
+        renameSession = LibraryRenameSession(folder: folder)
+    }
+
+    func requestRootFolderRename(_ url: URL) {
+        renameSession = LibraryRenameSession(rootFolder: url)
+    }
+
+    func requestFileGroupRename(_ object: IndexedContentObject) {
+        guard let session = LibraryRenameSession(object: object) else {
+            return
+        }
+        renameSession = session
+    }
+
+    /// Queues the rename the dialog holds and closes it. The dialog has
+    /// already applied the name rules; the disk and the database are checked
+    /// by the task itself when it starts.
+    func confirmRename(_ session: LibraryRenameSession) {
+        guard renameSession?.id == session.id else {
+            return
+        }
+        guard session.validate() else {
+            onFocusTextInput(AccessibilityNodeID.renameNewName, .rename)
+            return
+        }
+        onEnqueueRename?(session.request, session.oldPaths, session.newPaths)
+        renameSession = nil
+    }
+
+    func closeRenameDialog() {
+        renameSession = nil
+    }
 }
 
 @MainActor
@@ -144,6 +204,7 @@ final class LibraryStore: ObservableObject {
 
     var selectedFoldersProvider: () -> [URL] = { [] }
     weak var routeState: WorkbenchRouteState?
+    weak var toast: ToastCenter?
     var isIndexingBusyProvider: () -> Bool = { false }
     var onWatchStateChanged: () -> Void = {}
     var onWillPresentFileDetailDialog: () -> Void = {}

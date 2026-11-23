@@ -184,7 +184,7 @@ func presentingPlaybackCommandPanelPublishesPendingLibraryProgress() async throw
         )
         #expect(app.pendingLibraryPlaybackHistoryPresentationVideoPaths.isEmpty)
         #expect(history.positionMilliseconds == 42_500)
-        #expect(app.libraryResumePositionMilliseconds(for: video) == 42_500)
+        #expect(app.library.libraryResumePositionMilliseconds(for: video) == 42_500)
 
         await app.library.recentWatchingTask?.value
         await app.library.testRecentWatchingTask?.value
@@ -453,7 +453,6 @@ private func withTemporaryRecentPlaybackApp(
 
     _ = NSApplication.shared
     let app = AppCoordinator(userDefaults: userDefaults, databaseURL: databaseURL)
-    await app.startupDatabaseTask?.value
     let database = try #require(app.indexingDatabase)
     try await body(app, database)
 }

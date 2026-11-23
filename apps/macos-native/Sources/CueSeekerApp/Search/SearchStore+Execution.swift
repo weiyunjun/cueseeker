@@ -802,4 +802,204 @@ extension SearchStore {
             task.cancel()
         }
     }
+
+    // MARK: - Single-Domain Paging, Pruning & Navigation Snapshots
+
+    var searchNavigationTotalCount: Int {
+        max(
+            searchNavigationSnapshot?.totalCount ?? 0,
+            searchResultTotalCount,
+            loadedSearchResultCount
+        )
+    }
+
+    func resetTableSelectionAndAnchorForFilterOrSortChange() {
+        tableViewportAnchor = nil
+        tableSelectionState = TableSandboxRowSelectionState()
+        tableSelectionEntryIDs = []
+    }
+
+    func loadMoreSearchResultsIfNeeded(currentResult result: SubtitleSearchResult) {
+        guard hasMoreSearchResults, !isSearching else {
+            return
+        }
+
+        let loadedCount = loadedSearchResultCount
+        guard let index = loadedSearchResultIndex(forCueID: result.entryID),
+              index >= loadedCount - Self.searchPrefetchThreshold
+        else {
+            return
+        }
+
+        loadMoreSearchResultsIfNeeded()
+    }
+
+    func loadMoreSearchResultsIfNeeded() {
+        guard hasMoreSearchResults, !isSearching else {
+            return
+        }
+
+        guard let cursor = nextGlobalCursor else {
+            return
+        }
+
+        onLoadNextSearchPage?(searchQuery, cursor)
+    }
+
+    func searchCandidateCueIDsForPruning() -> [Int64] {
+        var candidateCueIDs = searchResultCueIDs.isEmpty
+            ? loadedSearchResultCueIDs
+            : searchResultCueIDs
+        if let snapshotCueIDs = searchFacetSnapshot?.cueIDs,
+           !snapshotCueIDs.isEmpty {
+            candidateCueIDs.append(contentsOf: snapshotCueIDs)
+        }
+        return candidateCueIDs
+    }
+
+    func loadedSearchNavigationSnapshot(
+        anchor: SearchNavigationAnchor,
+        radius: Int = SearchStore.searchNavigationPanelRadius,
+        validCueIDsProvider: ([Int64]) -> Set<Int64>
+    ) -> SearchNavigationSnapshot? {
+        let cueIDs: [Int64]
+        let usesDirectSearchIndex: Bool
+        if hasMutatedSinceSearchSnapshot {
+            let liveCueIDs = validCueIDsProvider(loadedSearchResultCueIDs)
+            cueIDs = loadedSearchResultCueIDs.filter { liveCueIDs.contains($0) }
+            usesDirectSearchIndex = false
+        } else {
+            cueIDs = loadedSearchResultCueIDs
+            usesDirectSearchIndex = true
+        }
+        guard !cueIDs.isEmpty else {
+            return nil
+        }
+
+        let currentIndex: Int?
+        if let selectedEntryID = anchor.selectedEntryID {
+            currentIndex = usesDirectSearchIndex
+                ? loadedSearchResultIndex(forCueID: selectedEntryID)
+                : cueIDs.firstIndex(of: selectedEntryID)
+        } else if let selectedSearchRank = anchor.selectedSearchRank {
+            if usesDirectSearchIndex, cueIDs.indices.contains(selectedSearchRank) {
+                currentIndex = selectedSearchRank
+            } else {
+                currentIndex = cueIDs.firstIndex {
+                    loadedSearchResult(forCueID: $0)?.searchRank == selectedSearchRank
+                }
+            }
+        } else {
+            currentIndex = nil
+        }
+
+        let boundedRadius = max(1, radius)
+        let sliceRange: Range<Int>
+        if let currentIndex {
+            let lowerBound = max(0, currentIndex - boundedRadius)
+            let upperBound = min(cueIDs.count, currentIndex + boundedRadius + 1)
+            sliceRange = lowerBound..<upperBound
+        } else {
+            sliceRange = 0..<min(cueIDs.count, (boundedRadius * 2) + 1)
+        }
+        let neighborhood = sliceRange.compactMap { index in
+            loadedSearchResult(
+                forCueID: cueIDs[index],
+                fallbackRank: index
+            )
+        }
+
+        let previous = currentIndex.flatMap { index in
+            index > 0
+                ? loadedSearchResult(
+                    forCueID: cueIDs[index - 1],
+                    fallbackRank: index - 1
+                )
+                : nil
+        }
+        let current = currentIndex.flatMap { index in
+            loadedSearchResult(
+                forCueID: cueIDs[index],
+                fallbackRank: index
+            )
+        }
+        let next = currentIndex.flatMap { index in
+            index + 1 < cueIDs.count
+                ? loadedSearchResult(
+                    forCueID: cueIDs[index + 1],
+                    fallbackRank: index + 1
+                )
+                : nil
+        }
+
+        return SearchNavigationSnapshot(
+            totalCount: max(searchResultTotalCount, cueIDs.count),
+            currentIndex: current?.searchRank,
+            neighborhood: neighborhood,
+            previous: previous,
+            current: current,
+            next: next
+        )
+    }
+
+    func loadedSearchNavigationSnapshot(
+        containing result: SubtitleSearchResult,
+        totalCount: Int,
+        radius: Int
+    ) -> SearchNavigationSnapshot? {
+        let loadedCount = loadedSearchResultCount
+        guard let currentIndex = loadedSearchResultIndex(forCueID: result.entryID),
+              let current = loadedSearchResult(at: currentIndex)
+        else {
+            return nil
+        }
+
+        let boundedRadius = max(1, radius)
+        let lowerBound = max(0, currentIndex - boundedRadius)
+        let upperBound = min(loadedCount, currentIndex + boundedRadius + 1)
+        let neighborhood = (lowerBound..<upperBound).compactMap {
+            loadedSearchResult(at: $0)
+        }
+        let previous = currentIndex > 0 ? loadedSearchResult(at: currentIndex - 1) : nil
+        let next = currentIndex + 1 < loadedCount ? loadedSearchResult(at: currentIndex + 1) : nil
+
+        return SearchNavigationSnapshot(
+            totalCount: max(totalCount, loadedCount),
+            currentIndex: current.searchRank,
+            neighborhood: neighborhood,
+            previous: previous,
+            current: current,
+            next: next
+        )
+    }
+
+    func searchNavigationSnapshot(
+        containing result: SubtitleSearchResult,
+        in results: [SubtitleSearchResult],
+        totalCount: Int,
+        radius: Int
+    ) -> SearchNavigationSnapshot? {
+        let loadedResults = results.sorted { lhs, rhs in
+            lhs.searchRank < rhs.searchRank
+        }
+        guard let currentIndex = loadedResults.firstIndex(where: { $0.entryID == result.entryID }) else {
+            return nil
+        }
+
+        let boundedRadius = max(1, radius)
+        let lowerBound = max(0, currentIndex - boundedRadius)
+        let upperBound = min(loadedResults.count, currentIndex + boundedRadius + 1)
+        let previous = currentIndex > 0 ? loadedResults[currentIndex - 1] : nil
+        let current = loadedResults[currentIndex]
+        let next = currentIndex + 1 < loadedResults.count ? loadedResults[currentIndex + 1] : nil
+
+        return SearchNavigationSnapshot(
+            totalCount: max(totalCount, loadedResults.count),
+            currentIndex: current.searchRank,
+            neighborhood: Array(loadedResults[lowerBound..<upperBound]),
+            previous: previous,
+            current: current,
+            next: next
+        )
+    }
 }

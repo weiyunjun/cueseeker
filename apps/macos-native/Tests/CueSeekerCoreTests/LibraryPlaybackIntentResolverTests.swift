@@ -81,3 +81,48 @@ func libraryPlaybackCompletionAdvancesOnlyWhenNextVideoExists() {
         )
     )
 }
+
+@Test
+func libraryPlaybackCompletionThresholdRespectsFinishMetadataAndDuration() {
+    let finishMetadata = SubtitlePlaybackFinishMetadata(
+        primaryStyles: ["Default"],
+        primaryStyleLastEndMilliseconds: 85_000,
+        lastSubtitleEndMilliseconds: 95_000
+    )
+
+    #expect(
+        !LibraryPlaybackIntentResolver.shouldMarkPlaybackCompleted(
+            positionMilliseconds: 84_999,
+            duration: 100,
+            finishMetadata: finishMetadata
+        )
+    )
+    #expect(
+        LibraryPlaybackIntentResolver.shouldMarkPlaybackCompleted(
+            positionMilliseconds: 85_000,
+            duration: 100,
+            finishMetadata: finishMetadata
+        )
+    )
+    #expect(
+        !LibraryPlaybackIntentResolver.shouldMarkPlaybackCompleted(
+            positionMilliseconds: 90_000,
+            duration: nil,
+            finishMetadata: finishMetadata
+        )
+    )
+    #expect(
+        !LibraryPlaybackIntentResolver.shouldMarkPlaybackCompleted(
+            positionMilliseconds: 90_000,
+            duration: 0,
+            finishMetadata: finishMetadata
+        )
+    )
+    #expect(
+        !LibraryPlaybackIntentResolver.shouldMarkPlaybackCompleted(
+            positionMilliseconds: 90_000,
+            duration: 100,
+            finishMetadata: nil
+        )
+    )
+}

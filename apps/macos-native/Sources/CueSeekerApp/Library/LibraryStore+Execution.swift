@@ -928,7 +928,7 @@ extension LibraryStore {
         }
 
         let selectedFolders = selectedFoldersProvider()
-        let selectedPrefixes = selectedFolders.flatMap { AppCoordinator.folderPathPrefixes(for: $0) }
+        let selectedPrefixes = selectedFolders.flatMap { MediaFolderPathMatching.folderPathPrefixes(for: $0) }
         var didChangeWatchState = previousWatchStatesByVideoPath.count < affectedVideoPaths.count
         var updatedDetailsByFolderPath: [String: CompleteLibraryFolderDetailPresentation] = [:]
 
@@ -992,7 +992,7 @@ extension LibraryStore {
             var removedAny = false
             for (folderPath, detail) in updatedDetailsByFolderPath {
                 let isInScope = detail.videos.contains {
-                    AppCoordinator.pathMatchesPrefixes($0.subtitlePath, prefixes: selectedPrefixes)
+                    MediaFolderPathMatching.pathMatchesPrefixes($0.subtitlePath, prefixes: selectedPrefixes)
                 }
                 let candidate = isInScope
                     ? detail.recentWatchingPresentation(includesNeverPlayed: false)
@@ -1033,7 +1033,7 @@ extension LibraryStore {
             var changed = false
             for (folderPath, detail) in updatedDetailsByFolderPath {
                 let isInScope = detail.videos.contains {
-                    AppCoordinator.pathMatchesPrefixes($0.subtitlePath, prefixes: selectedPrefixes)
+                    MediaFolderPathMatching.pathMatchesPrefixes($0.subtitlePath, prefixes: selectedPrefixes)
                 }
                 let candidate = isInScope
                     ? detail.recentWatchingPresentation(includesNeverPlayed: true)
@@ -1090,8 +1090,27 @@ extension LibraryStore {
         return lhs.folderPath.caseInsensitiveCompare(rhs.folderPath) == .orderedAscending
     }
 
+    static func makeLibraryFolderGroups(
+        from snapshot: [LibraryFolderPresentation]
+    ) -> [LibraryFolderGroup] {
+        snapshot.map { folder in
+            LibraryFolderGroup(
+                folderPath: folder.folderPath,
+                folderTitle: folder.folderTitle,
+                videos: folder.videos.map { row in
+                    LibraryVideoRow(
+                        video: row.libraryVideo,
+                        displayTitle: row.displayTitle,
+                        fileExtension: row.fileExtension,
+                        duration: row.duration
+                    )
+                }
+            )
+        }
+    }
+
     func applyLibraryPresentation(_ snapshot: [LibraryFolderPresentation]) {
-        let groups = AppCoordinator.makeLibraryFolderGroups(from: snapshot)
+        let groups = Self.makeLibraryFolderGroups(from: snapshot)
         libraryFolderGroups = groups
         libraryVideos = groups.flatMap { group in
             group.videos.map(\.video)
@@ -1170,9 +1189,9 @@ extension LibraryStore {
             libraryNeedsReloadAfterIndexedMutation = true
             return
         }
-        let prefixes = AppCoordinator.folderPathPrefixes(for: folder)
+        let prefixes = MediaFolderPathMatching.folderPathPrefixes(for: folder)
         let groups = libraryFolderGroups.filter { group in
-            !group.videos.contains { AppCoordinator.pathMatchesPrefixes($0.video.videoPath, prefixes: prefixes) }
+            !group.videos.contains { MediaFolderPathMatching.pathMatchesPrefixes($0.video.videoPath, prefixes: prefixes) }
         }
         libraryFolderGroups = groups
         libraryVideos = groups.flatMap { group in
@@ -1188,11 +1207,38 @@ extension LibraryStore {
             return
         }
         invalidateCompleteLibraryFolderDetails()
-        let prefixes = AppCoordinator.folderPathPrefixes(for: folder)
+        let prefixes = MediaFolderPathMatching.folderPathPrefixes(for: folder)
         completeLibraryFolderSummaries = completeLibraryFolderSummaries.filter { group in
-            !AppCoordinator.pathMatchesPrefixes(group.folderPath, prefixes: prefixes)
+            !MediaFolderPathMatching.pathMatchesPrefixes(group.folderPath, prefixes: prefixes)
         }
         completeLibraryRevision += 1
+    }
+
+    /// Cancels in-flight library read tasks and resets `.loading` states
+    /// before indexing, removal, or database compaction runs.
+    func cancelDatabaseReadTasksBeforeIndexing() {
+        cancelLibraryDisplayRenditionTask()
+        libraryTask?.cancel()
+        libraryTask = nil
+        recentWatchingTask?.cancel()
+        recentWatchingTask = nil
+        testRecentWatchingTask?.cancel()
+        testRecentWatchingTask = nil
+        completeLibraryTask?.cancel()
+        completeLibraryTask = nil
+
+        if case .loading = libraryStatus {
+            libraryStatus = libraryVideos.isEmpty ? .idle : .completed
+        }
+        if case .loading = recentWatchingStatus {
+            recentWatchingStatus = recentWatchingItems.isEmpty ? .idle : .completed
+        }
+        if case .loading = testRecentWatchingStatus {
+            testRecentWatchingStatus = testRecentWatchingItems.isEmpty ? .idle : .completed
+        }
+        if case .loading = completeLibraryStatus {
+            completeLibraryStatus = completeLibraryFolderSummaries.isEmpty ? .idle : .completed
+        }
     }
 
     // MARK: - File Tree On-Demand Loading & Invalidation
@@ -1556,5 +1602,129 @@ extension LibraryStore {
     func closeFileDetailDialog() {
         fileDetailSession = nil
         onDidUpdateFileDetailDialog(false)
+    }
+
+    /// Refreshes the four library presentations immediately after a rename
+    /// updates indexed paths so pages show the new titles without a full reload.
+    func reloadPresentationsAfterRename(under folders: [URL]) {
+        var updatedLibrary = false
+        var updatedRecentWatching = false
+        var updatedTestRecentWatching = false
+        var updatedCompleteLibrary = false
+        if let libraryDatabase {
+            if let snapshot = try? libraryDatabase.libraryPresentation(under: folders) {
+                libraryTask?.cancel()
+                applyLibraryPresentation(snapshot)
+                libraryStatus = .completed
+                updatedLibrary = true
+            }
+            if let snapshot = try? libraryDatabase.recentLibraryWatching(under: folders) {
+                recentWatchingTask?.cancel()
+                applyRecentWatching(snapshot)
+                recentWatchingStatus = .completed
+                updatedRecentWatching = true
+            }
+            if testRecentWatchingStatus != .idle || !testRecentWatchingItems.isEmpty,
+               let snapshot = try? libraryDatabase.recentLibraryWatching(
+                   under: folders,
+                   limit: Int.max,
+                   includesNeverPlayed: true
+               ) {
+                testRecentWatchingTask?.cancel()
+                applyTestRecentWatching(snapshot)
+                testRecentWatchingStatus = .completed
+                updatedTestRecentWatching = true
+            }
+            if let snapshot = try? libraryDatabase.completeLibraryFolderSummaries(under: folders) {
+                completeLibraryTask?.cancel()
+                applyCompleteLibrary(snapshot)
+                completeLibraryStatus = .completed
+                updatedCompleteLibrary = true
+            }
+        }
+        if !updatedLibrary {
+            refreshLibrary(force: true)
+        }
+        if !updatedRecentWatching {
+            refreshRecentWatching(force: true)
+        }
+        if !updatedTestRecentWatching {
+            refreshLoadedTestRecentWatching(force: true)
+        }
+        if !updatedCompleteLibrary {
+            refreshCompleteLibrary(force: true)
+        }
+    }
+
+    // MARK: - Single-Domain Playback Navigation, History & Local File Reveal
+
+    func openFolder(atPath path: String) {
+        guard !path.isRemoteMediaPath else {
+            toast?.show(LibraryToastRequest.remoteFolderOpenUnsupported)
+            return
+        }
+        NSWorkspace.shared.open(URL(fileURLWithPath: path, isDirectory: true))
+    }
+
+    func revealFile(atPath path: String) {
+        guard !path.isRemoteMediaPath else {
+            toast?.show(LibraryToastRequest.remoteFolderOpenUnsupported)
+            return
+        }
+        NSWorkspace.shared.activateFileViewerSelecting([
+            URL(fileURLWithPath: path)
+        ])
+    }
+
+    func libraryPlaybackHistory(for video: LibraryVideo) -> LibraryPlaybackHistory? {
+        guard let database = libraryDatabase else {
+            return nil
+        }
+        libraryPlaybackHistoryWriter.flush()
+        do {
+            return try database.libraryPlaybackHistory(
+                forVideoFile: URL.fromMediaPath(video.videoPath)
+            )
+        } catch {
+            AppLogger.shared.error(
+                .database,
+                "Failed to load Library playback history",
+                details: "error=\"\(error.localizedDescription)\""
+            )
+            return nil
+        }
+    }
+
+    func libraryResumePositionMilliseconds(for video: LibraryVideo) -> Int {
+        LibraryPlaybackIntentResolver.startPositionMilliseconds(
+            history: libraryPlaybackHistory(for: video)
+        )
+    }
+
+    func libraryNavigationAvailability(for video: LibraryVideo) -> (previous: Bool, next: Bool) {
+        (
+            previous: libraryAdjacentVideo(to: video, offset: -1) != nil,
+            next: libraryAdjacentVideo(to: video, offset: 1) != nil
+        )
+    }
+
+    func libraryAdjacentVideo(to selectedLibraryVideo: LibraryVideo, offset: Int) -> LibraryVideo? {
+        let navigationVideos = libraryPlaybackNavigationVideos.contains {
+            $0.videoPath == selectedLibraryVideo.videoPath
+        }
+            ? libraryPlaybackNavigationVideos
+            : libraryVideos
+        guard let currentIndex = navigationVideos.firstIndex(where: {
+            $0.videoPath == selectedLibraryVideo.videoPath
+        }) else {
+            return nil
+        }
+
+        let targetIndex = currentIndex + offset
+        guard navigationVideos.indices.contains(targetIndex) else {
+            return nil
+        }
+
+        return navigationVideos[targetIndex]
     }
 }

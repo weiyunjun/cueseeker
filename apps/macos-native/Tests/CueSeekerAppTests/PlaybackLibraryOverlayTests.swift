@@ -382,7 +382,6 @@ private func withPlaybackLibraryApp(
     )
     _ = NSApplication.shared
     let app = AppCoordinator(userDefaults: userDefaults, databaseURL: databaseURL)
-    await app.startupDatabaseTask?.value
     configurePlaybackLibrarySource(app)
     try await body(app)
 }

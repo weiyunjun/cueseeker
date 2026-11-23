@@ -44,17 +44,9 @@ extension AppCoordinator {
         openLibraryVideo(item.libraryVideo, displayTitle: item.displayTitle)
     }
 
-    func openFolder(atPath path: String) {
-        guard !path.isRemoteMediaPath else {
-            toast.show(LibraryToastRequest.remoteFolderOpenUnsupported)
-            return
-        }
-        NSWorkspace.shared.open(URL(fileURLWithPath: path, isDirectory: true))
-    }
-
     func openLibraryFolderInFile(folderPath: String) {
         guard let rootURL = indexing.selectedFolders
-            .filter({ Self.path(folderPath, isUnder: $0) })
+            .filter({ MediaFolderPathMatching.path(folderPath, isUnder: $0) })
             .max(by: { $0.mediaPath.count < $1.mediaPath.count }),
             (try? library.libraryDatabase?.completeLibraryFolderDetail(folderPath: folderPath)) != nil
         else {
@@ -64,8 +56,8 @@ extension AppCoordinator {
 
         library.refreshFileOnReappearanceIfNeeded()
         let rootPath = rootURL.mediaPath
-        let standardizedFolder = Self.normalizedFolderPath(URL.fromMediaPath(folderPath).mediaPath)
-        let standardizedRoot = Self.normalizedFolderPath(URL.fromMediaPath(rootPath).mediaPath)
+        let standardizedFolder = MediaFolderPathMatching.normalizedFolderPath(URL.fromMediaPath(folderPath).mediaPath)
+        let standardizedRoot = MediaFolderPathMatching.normalizedFolderPath(URL.fromMediaPath(rootPath).mediaPath)
         if standardizedFolder == standardizedRoot {
             library.loadFileSubfolders(rootPath: rootPath)
             navigateWorkbench(
@@ -92,7 +84,7 @@ extension AppCoordinator {
         )
         playback.clearPlaylistSource()
         activePlaybackSource = .library(videoPath: video.videoPath)
-        let targetSubtitle = indexing.selectedFolders.contains(where: { Self.path(video.videoPath, isUnder: $0) })
+        let targetSubtitle = indexing.selectedFolders.contains(where: { MediaFolderPathMatching.path(video.videoPath, isUnder: $0) })
             ? defaultPlaybackSubtitle(forVideoPath: video.videoPath)
             : nil
         let itemInLibrary = targetSubtitle != nil
@@ -101,7 +93,7 @@ extension AppCoordinator {
         search.selectResult(nil)
         search.reclaimUnusedCueContent()
         excerpt.selectedExcerpt = nil
-        let navigationAvailability = libraryNavigationAvailability(for: video)
+        let navigationAvailability = library.libraryNavigationAvailability(for: video)
         setPlaybackChromeSnapshot(
             displayTitle: playbackDisplayTitle(
                 for: video,
@@ -110,7 +102,7 @@ extension AppCoordinator {
             canGoPrevious: navigationAvailability.previous,
             canGoNext: navigationAvailability.next
         )
-        let existingHistory = itemInLibrary ? libraryPlaybackHistory(for: video) : nil
+        let existingHistory = itemInLibrary ? library.libraryPlaybackHistory(for: video) : nil
         let startMilliseconds = itemInLibrary
             ? LibraryPlaybackIntentResolver.startPositionMilliseconds(history: existingHistory)
             : 0
@@ -149,7 +141,7 @@ extension AppCoordinator {
         guard !currentPlaybackItemLeftLibrary else {
             return
         }
-        let existingHistory = preloadedHistory ?? libraryPlaybackHistory(for: video)
+        let existingHistory = preloadedHistory ?? library.libraryPlaybackHistory(for: video)
         let snapshot = LibraryPlaybackHistorySnapshot(
             videoPath: video.videoPath,
             positionMilliseconds: existingHistory?.positionMilliseconds ?? 0,
@@ -190,7 +182,7 @@ extension AppCoordinator {
         playback.playbackStatus = .opening
         playback.clearError(on: .video)
         playback.clearError(on: .notInLibrary)
-        let startMilliseconds = resolvedStartMilliseconds ?? libraryResumePositionMilliseconds(for: video)
+        let startMilliseconds = resolvedStartMilliseconds ?? library.libraryResumePositionMilliseconds(for: video)
         if !didPrepareTransition {
             preparePlaybackTransition(
                 forVideoPath: video.videoPath,
@@ -370,24 +362,14 @@ extension AppCoordinator {
         positionMilliseconds: Int,
         duration: Double?
     ) -> Bool {
-        guard libraryPlaybackCompletedMilestoneVideoPath != videoPath,
-              let duration,
-              duration.isFinite,
-              duration > 0,
-              let finishPointMilliseconds = SubtitlePlaybackFinishMetadata.finishPointMilliseconds(
-                metadata: libraryPlaybackFinishMetadata,
-                videoDuration: duration
-              )
-        else {
+        guard libraryPlaybackCompletedMilestoneVideoPath != videoPath else {
             return false
         }
 
-        return positionMilliseconds >= finishPointMilliseconds
-    }
-
-    func libraryResumePositionMilliseconds(for video: LibraryVideo) -> Int {
-        LibraryPlaybackIntentResolver.startPositionMilliseconds(
-            history: libraryPlaybackHistory(for: video)
+        return LibraryPlaybackIntentResolver.shouldMarkPlaybackCompleted(
+            positionMilliseconds: positionMilliseconds,
+            duration: duration,
+            finishMetadata: libraryPlaybackFinishMetadata
         )
     }
 
@@ -471,38 +453,12 @@ extension AppCoordinator {
         )
     }
 
-    func libraryPlaybackHistory(for video: LibraryVideo) -> LibraryPlaybackHistory? {
-        guard let database = library.libraryDatabase else {
-            return nil
-        }
-        library.libraryPlaybackHistoryWriter.flush()
-        do {
-            return try database.libraryPlaybackHistory(
-                forVideoFile: URL.fromMediaPath(video.videoPath)
-            )
-        } catch {
-            AppLogger.shared.error(
-                .database,
-                "Failed to load Library playback history",
-                details: "error=\"\(error.localizedDescription)\""
-            )
-            return nil
-        }
-    }
-
     func openAdjacentLibraryVideo(offset: Int) {
         guard let target = libraryAdjacentVideo(offset: offset) else {
             return
         }
 
         openLibraryVideo(target)
-    }
-
-    func libraryNavigationAvailability(for video: LibraryVideo) -> (previous: Bool, next: Bool) {
-        (
-            previous: libraryAdjacentVideo(to: video, offset: -1) != nil,
-            next: libraryAdjacentVideo(to: video, offset: 1) != nil
-        )
     }
 
     func libraryAdjacentVideo(offset: Int) -> LibraryVideo? {
@@ -512,30 +468,14 @@ extension AppCoordinator {
             return nil
         }
 
-        return libraryAdjacentVideo(to: selectedLibraryVideo, offset: offset)
-    }
-
-    func libraryAdjacentVideo(to selectedLibraryVideo: LibraryVideo, offset: Int) -> LibraryVideo? {
-        let navigationVideos = library.libraryPlaybackNavigationVideos.contains { $0.videoPath == selectedLibraryVideo.videoPath }
-            ? library.libraryPlaybackNavigationVideos
-            : library.libraryVideos
-        guard let currentIndex = navigationVideos.firstIndex(where: { $0.videoPath == selectedLibraryVideo.videoPath }) else {
-            return nil
-        }
-
-        let targetIndex = currentIndex + offset
-        guard navigationVideos.indices.contains(targetIndex) else {
-            return nil
-        }
-
-        return navigationVideos[targetIndex]
+        return library.libraryAdjacentVideo(to: selectedLibraryVideo, offset: offset)
     }
 
     func startLibraryPlaybackHistoryTracking(videoPath: String) {
         activePlaybackSource = .library(videoPath: videoPath)
         if let selectedLibraryVideo = library.selectedLibraryVideo,
            selectedLibraryVideo.videoPath == videoPath {
-            let navigationAvailability = libraryNavigationAvailability(for: selectedLibraryVideo)
+            let navigationAvailability = library.libraryNavigationAvailability(for: selectedLibraryVideo)
             setPlaybackChromeSnapshot(
                 displayTitle: playback.chromeSnapshot.displayTitle,
                 canGoPrevious: navigationAvailability.previous,

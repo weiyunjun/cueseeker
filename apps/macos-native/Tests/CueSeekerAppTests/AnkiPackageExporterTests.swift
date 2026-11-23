@@ -70,12 +70,12 @@ func ankiEntryMappingUsesExactPrimaryCueContent() {
         primaryGroupIndex: 0
     )
 
-    let searchItem = AppCoordinator.ankiExportItem(
+    let searchItem = AnkiPackageExporter.ankiExportItem(
         for: result,
         row: searchRow,
         deckDisplayTitle: "Search Deck"
     )
-    let excerptItem = AppCoordinator.ankiExportItem(
+    let excerptItem = AnkiPackageExporter.ankiExportItem(
         for: excerpt,
         row: excerptRow,
         deckDisplayTitle: "Excerpt Deck"
@@ -352,9 +352,33 @@ func ankiExportResolvesDefaultAudioTracksInBackground() throws {
     let item = ankiCardItem(videoPath: videoFile.path)
     #expect(item.audioTrackIndex == 0)
 
-    let resolved = AppCoordinator.resolveDefaultAudioTracks(in: [item], using: library)
+    let resolved = AnkiPackageExporter.resolveDefaultAudioTracks(in: [item], using: library)
     #expect(resolved.count == 1)
     #expect(resolved[0].audioTrackIndex == 1)
+    #expect(resolved[0].isInLibrary)
+
+    // Verify default track fallback (0) & isInLibrary = false for missing video and stale cueID.
+    let cueStatement = try library.database.prepare("SELECT id FROM subtitle_cue_lines LIMIT 1;")
+    try #require(try cueStatement.step())
+    let liveCueID = cueStatement.int64Column(0)
+    let cueContentDB = try CueContentDatabase(path: databaseURL)
+
+    let liveItem = ankiCardItem(videoPath: videoFile.path, cueID: liveCueID)
+    let staleCueItem = ankiCardItem(videoPath: videoFile.path, cueID: liveCueID + 99_999)
+    let missingVideoItem = ankiCardItem(videoPath: "/Media/Missing/Gone.mkv", cueID: liveCueID)
+
+    let mixedResolved = AnkiPackageExporter.resolveDefaultAudioTracks(
+        in: [liveItem, staleCueItem, missingVideoItem],
+        using: library,
+        cueContentDatabase: cueContentDB
+    )
+    #expect(mixedResolved.count == 3)
+    #expect(mixedResolved[0].audioTrackIndex == 1)
+    #expect(mixedResolved[0].isInLibrary)
+    #expect(mixedResolved[1].audioTrackIndex == 1)
+    #expect(!mixedResolved[1].isInLibrary)
+    #expect(mixedResolved[2].audioTrackIndex == 0)
+    #expect(!mixedResolved[2].isInLibrary)
 }
 
 @Test

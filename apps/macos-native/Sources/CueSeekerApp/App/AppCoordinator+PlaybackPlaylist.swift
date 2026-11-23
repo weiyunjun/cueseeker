@@ -140,7 +140,7 @@ extension AppCoordinator {
         let seedInLibrary = isCueInLibrary(result.entryID)
         let precomputedLiveCueIDs: Set<Int64>?
         if search.hasMutatedSinceSearchSnapshot || !seedInLibrary {
-            let candidateCueIDs = searchCandidateCueIDsForPruning()
+            let candidateCueIDs = search.searchCandidateCueIDsForPruning()
             let liveCueIDs = cueIDsInLibrary(among: candidateCueIDs)
             search.pruneInvalidSearchResults(liveCueIDs: liveCueIDs)
             precomputedLiveCueIDs = liveCueIDs

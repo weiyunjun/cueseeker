@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import CueSeekerCore
 
@@ -341,6 +342,8 @@ final class TaskQueueStore: ObservableObject {
     var runRemoveFolder: TaskRemoveFolderRunner
     var onCancelQueuedAddFolder: ((URL) -> Void)?
     var onCompleteFileStatusTask: ((Int64) -> Void)?
+    private weak var ankiExportSettings: SettingsStore?
+    private var onFocusAnkiExportTextInput: ((_ nodeID: String) -> Void)?
     /// The running tasks by record id, at most one per category.
     private var runningTasks: [Int64: Task<Void, Never>] = [:]
     /// Tasks the reader removed while they were running. The running task ends
@@ -349,7 +352,7 @@ final class TaskQueueStore: ObservableObject {
     private var cancelledTaskIDs: Set<Int64> = []
     private var lastHistoryChangedAt: Date = .distantPast
 
-    static let ankiExportRunner: TaskExportRunner = { items, options, destinationURL, onItemExported in
+    nonisolated static let ankiExportRunner: TaskExportRunner = { items, options, destinationURL, onItemExported in
         _ = try await AnkiPackageExporter.export(
             items: items,
             options: options,
@@ -1203,5 +1206,191 @@ extension TaskRecord {
         case .removeFolder:
             return 0
         }
+    }
+}
+
+@MainActor
+extension TaskQueueStore {
+    func configureAnkiExport(
+        settings: SettingsStore,
+        libraryDatabase: LibraryDatabase?,
+        cueContentDatabase: CueContentDatabase?,
+        focusTextInput: @escaping (_ nodeID: String) -> Void
+    ) {
+        ankiExportSettings = settings
+        onFocusAnkiExportTextInput = focusTextInput
+        runExport = { items, options, destinationURL, onItemExported in
+            let resolvedItems = AnkiPackageExporter.resolveDefaultAudioTracks(
+                in: items,
+                using: libraryDatabase,
+                cueContentDatabase: cueContentDatabase
+            )
+            try await TaskQueueStore.ankiExportRunner(
+                resolvedItems,
+                options,
+                destinationURL,
+                onItemExported
+            )
+        }
+    }
+
+    func exportSearchResultsToAnki(_ selection: [(result: SubtitleSearchResult, row: SubtitleTableRow)]) {
+        openAnkiExportDialog(selection.map { result, row in
+            AnkiPackageExporter.ankiExportItem(
+                for: result,
+                row: row,
+                deckDisplayTitle: result.displayTitle
+            )
+        })
+    }
+
+    func exportExcerptsToAnki(_ selection: [(excerpt: Excerpt, row: SubtitleTableRow)]) {
+        openAnkiExportDialog(selection.map { excerpt, row in
+            AnkiPackageExporter.ankiExportItem(
+                for: excerpt,
+                row: row,
+                deckDisplayTitle: excerpt.displayTitle
+            )
+        })
+    }
+
+    /// Opens the dialog on the choices the reader left it with last time.
+    private func openAnkiExportDialog(_ items: [AnkiExportItem]) {
+        let startedAt = DebugInteractionLatencyProbe.now()
+        guard !items.isEmpty else {
+            return
+        }
+
+        let folderURL = ankiExportFolderURL()
+        let settings = ankiExportSettings
+        ankiExportSession = AnkiExportSession(
+            items: items,
+            options: settings?.ankiExportOptions ?? AnkiExportOptions(),
+            folderURL: folderURL,
+            onOptionsChange: { [weak settings] options in
+                settings?.ankiExportOptions = options
+            }
+        )
+        DebugInteractionLatencyProbe.beginDialogOpen(
+            dialogID: "anki_export",
+            trigger: "open_anki_export",
+            startedAt: startedAt,
+            syncPrepFinishedAt: DebugInteractionLatencyProbe.now()
+        )
+    }
+
+    /// The folder last chosen, or Downloads when none was or it is gone.
+    private func ankiExportFolderURL() -> URL {
+        var isDirectory: ObjCBool = false
+        guard let path = ankiExportSettings?.ankiExportFolderPath,
+              FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory),
+              isDirectory.boolValue
+        else {
+            return URL.downloadsDirectory
+        }
+        return URL(fileURLWithPath: path, isDirectory: true)
+    }
+
+    func closeAnkiExportDialog() {
+        ankiExportSession = nil
+    }
+
+    func beginChoosingAnkiExportFolder(_ session: AnkiExportSession) {
+        let startedAt = DebugInteractionLatencyProbe.now()
+        guard ankiExportSession?.id == session.id else {
+            return
+        }
+
+        let panel = NSOpenPanel()
+        panel.title = L("anki_export.choose_folder")
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.canCreateDirectories = true
+        panel.directoryURL = session.folderURL
+        let panelPresentedAt = DebugInteractionLatencyProbe.now()
+
+        let completion: (NSApplication.ModalResponse) -> Void = { [weak self, weak session] response in
+            DebugInteractionLatencyProbe.recordSystemFilePanel(
+                panelType: "NSOpenPanel",
+                trigger: "anki_export_choose_folder",
+                mode: "sheet_or_modal",
+                startedAt: startedAt,
+                panelPresentedAt: panelPresentedAt,
+                didSelect: response == .OK
+            )
+            guard let self,
+                  let session,
+                  response == .OK,
+                  let folderURL = panel.url,
+                  self.ankiExportSession?.id == session.id
+            else {
+                return
+            }
+            session.folderURL = folderURL
+            self.ankiExportSettings?.ankiExportFolderPath = folderURL.path
+        }
+
+        SystemSheetPresentation.presentFilePanel(panel, completionHandler: completion)
+    }
+
+    /// Queues the export. A file already at the destination is replaced only
+    /// once the reader says so in the system's own warning.
+    func confirmAnkiExport(_ session: AnkiExportSession) {
+        guard ankiExportSession?.id == session.id else {
+            return
+        }
+        guard session.validate() else {
+            if session.validationMessage != nil {
+                onFocusAnkiExportTextInput?(AccessibilityNodeID.ankiFileName)
+            } else if session.locationValidationMessage != nil {
+                onFocusAnkiExportTextInput?(AccessibilityNodeID.ankiLocation)
+            }
+            return
+        }
+
+        let destinationURL = session.destinationURL
+        guard FileManager.default.fileExists(atPath: destinationURL.path) else {
+            enqueueAnkiExport(session, to: destinationURL)
+            return
+        }
+
+        let alert = NSAlert()
+        alert.alertStyle = .critical
+        alert.messageText = L("anki_export.replace.title", destinationURL.lastPathComponent)
+        alert.informativeText = L(
+            "anki_export.replace.message",
+            FileManager.default.displayName(atPath: session.folderURL.path)
+        )
+        // Added first, so it stands on the right; Return does not press it, so
+        // no key replaces a file by accident.
+        let replaceButton = alert.addButton(withTitle: L("anki_export.replace.confirm"))
+        replaceButton.hasDestructiveAction = true
+        replaceButton.keyEquivalent = ""
+        let cancelButton = alert.addButton(withTitle: L("common.cancel"))
+        cancelButton.keyEquivalent = "\u{1b}"
+
+        let completion: (NSApplication.ModalResponse) -> Void = { [weak self, weak session] response in
+            guard let self, let session, response == .alertFirstButtonReturn else {
+                return
+            }
+            self.enqueueAnkiExport(session, to: destinationURL)
+        }
+
+        SystemSheetPresentation.presentAlert(alert, completionHandler: completion)
+    }
+
+    private func enqueueAnkiExport(_ session: AnkiExportSession, to destinationURL: URL) {
+        guard ankiExportSession?.id == session.id else {
+            return
+        }
+
+        ankiExportSettings?.ankiExportFolderPath = session.folderURL.path
+        ankiExportSession = nil
+        enqueueAnkiExport(
+            items: session.items,
+            options: session.options,
+            destinationURL: destinationURL
+        )
     }
 }

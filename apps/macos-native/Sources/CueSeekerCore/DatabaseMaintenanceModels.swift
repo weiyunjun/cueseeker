@@ -1,6 +1,9 @@
 import Foundation
 
 public struct DatabaseStorageStats: Equatable, Sendable {
+    public static let compactionMinimumReclaimableBytes: Int64 = 100 * 1024 * 1024
+    public static let compactionMinimumFreelistRatio = 0.25
+
     public let databaseFileBytes: Int64
     public let walFileBytes: Int64
     public let shmFileBytes: Int64
@@ -19,5 +22,14 @@ public struct DatabaseStorageStats: Equatable, Sendable {
         }
 
         return Double(freelistCount) / Double(pageCount)
+    }
+
+    public var isCompactionRecommended: Bool {
+        freelistBytes >= Self.compactionMinimumReclaimableBytes
+            && freelistRatio >= Self.compactionMinimumFreelistRatio
+    }
+
+    public func hasEnoughDiskSpaceForCompaction(availableBytes: Int64) -> Bool {
+        availableBytes >= max(databaseFileBytes, Self.compactionMinimumReclaimableBytes)
     }
 }

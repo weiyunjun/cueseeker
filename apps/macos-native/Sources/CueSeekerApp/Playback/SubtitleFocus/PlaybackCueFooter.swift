@@ -493,7 +493,7 @@ private struct PlaybackExcerptDestinationPopoverModifier: ViewModifier {
         _ destination: SubtitleTableRowActionDestination,
         menu: PlaybackExcerptDestinationMenu
     ) {
-        appState.saveExcerpt(
+        appState.excerpt.saveExcerpt(
             cueID: menu.cueID,
             toListID: destination.id,
             listName: destination.title,
@@ -502,7 +502,7 @@ private struct PlaybackExcerptDestinationPopoverModifier: ViewModifier {
     }
 
     private func createDestinationList(menu: PlaybackExcerptDestinationMenu) {
-        appState.beginCreatingExcerptList(
+        appState.excerpt.beginCreatingExcerptList(
             pendingTransfer: ExcerptListEditorPendingTransfer(
                 action: .saveToExcerpt,
                 target: .cue(menu.cueID),

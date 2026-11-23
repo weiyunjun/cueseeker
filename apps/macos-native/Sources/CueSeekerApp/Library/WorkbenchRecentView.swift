@@ -70,7 +70,7 @@ struct WorkbenchRecentView: View {
         .cardHighlightFreeze(highlight)
         .onChange(of: activeSection) { _ in
             highlight.reset()
-            appState.refreshExcerptOnReappearanceIfNeeded()
+            excerpt.refreshOnReappearanceIfNeeded()
             appState.refreshRecentOnReappearanceIfNeeded()
         }
         .task {
@@ -82,7 +82,7 @@ struct WorkbenchRecentView: View {
         }
         .onChange(of: playbackRouteVisibility.isPlaybackPageVisible) { isVisible in
             if !isVisible {
-                appState.refreshExcerptOnReappearanceIfNeeded()
+                excerpt.refreshOnReappearanceIfNeeded()
                 appState.refreshRecentOnReappearanceIfNeeded()
             }
         }

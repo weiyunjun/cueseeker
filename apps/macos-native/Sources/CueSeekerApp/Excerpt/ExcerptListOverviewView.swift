@@ -41,7 +41,7 @@ struct ExcerptListOverviewView: View {
                                 : L("excerpt.cue_count.other", displayedCueCount)
                         ),
                         actionTitle: L("excerpt.new_list"),
-                        action: { appState.beginCreatingExcerptList() },
+                        action: { excerptStore.beginCreatingExcerptList() },
                         emptySearchMessage: displayedLists.isEmpty
                             ? L("excerpt.overview.search_no_results")
                             : nil
@@ -78,7 +78,7 @@ struct ExcerptListOverviewView: View {
                         actionTitle: L("excerpt.new_list"),
                         actionIcon: .plus,
                         actionNodeID: AccessibilityNodeID.workbenchExcerptNewList,
-                        action: { appState.beginCreatingExcerptList() }
+                        action: { excerptStore.beginCreatingExcerptList() }
                     )
                     .workbenchPageInlinePadding()
                     .onAppear {
@@ -98,7 +98,7 @@ struct ExcerptListOverviewView: View {
             excerptStore.loadListOverviewIfNeeded()
         }
         .onAppear {
-            appState.refreshExcerptOnReappearanceIfNeeded()
+            excerptStore.refreshOnReappearanceIfNeeded()
         }
     }
 }

@@ -346,7 +346,7 @@ private struct ContentDialogLayerHost: View {
                         excerptStore.validateExcerptListEditor(session)
                     },
                     onSave: {
-                        appState.saveExcerptListEditor(session)
+                        excerptStore.saveExcerptListEditor(session)
                     },
                     onClose: excerptStore.closeExcerptListEditor
                 )
@@ -358,9 +358,9 @@ private struct ContentDialogLayerHost: View {
                 LibraryRenameDialog(
                     session: session,
                     onConfirm: {
-                        appState.confirmRename(session)
+                        libraryDialogs.confirmRename(session)
                     },
-                    onClose: appState.closeRenameDialog
+                    onClose: libraryDialogs.closeRenameDialog
                 )
                 .environment(\.workbenchDialogID, .rename)
                 .workbenchDialog()
@@ -395,7 +395,6 @@ private struct ContentDialogLayerHost: View {
                         ExcerptFacetFilterDialog(
                             session: session,
                             excerptStore: excerptStore,
-                            appState: appState,
                             onClose: closeFilterDialog
                         )
                     }
@@ -409,12 +408,12 @@ private struct ContentDialogLayerHost: View {
                     session: session,
                     menuGate: appState.interfaceLayers.menuGate,
                     onChooseFolder: {
-                        appState.beginChoosingAnkiExportFolder(session)
+                        tasks.beginChoosingAnkiExportFolder(session)
                     },
                     onExport: {
-                        appState.confirmAnkiExport(session)
+                        tasks.confirmAnkiExport(session)
                     },
-                    onClose: appState.closeAnkiExportDialog
+                    onClose: tasks.closeAnkiExportDialog
                 )
                 .environment(\.workbenchDialogID, .ankiExport)
                 .workbenchDialog()
@@ -498,11 +497,11 @@ private struct ContentDialogLayerHost: View {
     private func remoteFolderDialogView(for session: RemoteFolderDialogSessionBase) -> some View {
         RemoteFolderDialog(
             session: session,
-            onConfirm: { appState.confirmRemoteFolderDialog(session) },
-            onClose: appState.closeRemoteFolderDialog,
-            onBack: { appState.navigateBackInRemoteFolderDialog(session) },
-            onOpenFolder: { appState.openRemoteSubfolder($0, in: session) },
-            onSelectBreadcrumb: { appState.navigateRemoteBreadcrumb(to: $0, in: session) }
+            onConfirm: { libraryDialogs.confirmRemoteFolderDialog(session) },
+            onClose: libraryDialogs.closeRemoteFolderDialog,
+            onBack: { libraryDialogs.navigateBackInRemoteFolderDialog(session) },
+            onOpenFolder: { libraryDialogs.openRemoteSubfolder($0, in: session) },
+            onSelectBreadcrumb: { libraryDialogs.navigateRemoteBreadcrumb(to: $0, in: session) }
         )
     }
 }

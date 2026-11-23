@@ -411,7 +411,6 @@ struct SearchFacetFilterDialog: View {
 struct ExcerptFacetFilterDialog: View {
     @ObservedObject var session: CueFacetFilterDialogSession
     @ObservedObject var excerptStore: ExcerptStore
-    let appState: AppCoordinator
     let onClose: () -> Void
 
     var body: some View {
@@ -420,7 +419,7 @@ struct ExcerptFacetFilterDialog: View {
             excerptStore: excerptStore,
             emptySearchDistribution: excerptStore.libraryFacetDistribution,
             distributionForFilter: { searchText, filter in
-                appState.residentExcerptTableProjection(
+                excerptStore.residentExcerptTableProjection(
                     searchText: searchText,
                     facetFilter: filter
                 ).distribution

@@ -604,7 +604,7 @@ extension AppCoordinator {
             return
         }
 
-        revealFile(atPath: currentPlaybackVideoPath)
+        library.revealFile(atPath: currentPlaybackVideoPath)
     }
 
     func revealCurrentSubtitleFile() {
@@ -612,7 +612,7 @@ extension AppCoordinator {
             return
         }
 
-        revealFile(atPath: currentPlaybackSubtitlePath)
+        library.revealFile(atPath: currentPlaybackSubtitlePath)
     }
 
     func resolveInitialDecodeMode(
@@ -854,9 +854,9 @@ extension AppCoordinator {
             }
             switch workbenchLayout.currentRoute {
             case .excerpt, .excerptList:
-                refreshExcerptOnReappearanceIfNeeded()
+                excerpt.refreshOnReappearanceIfNeeded()
             case .recent:
-                refreshExcerptOnReappearanceIfNeeded()
+                excerpt.refreshOnReappearanceIfNeeded()
                 refreshRecentOnReappearanceIfNeeded()
             case .library:
                 library.refreshLibraryOnReappearanceIfNeeded()
@@ -872,16 +872,6 @@ extension AppCoordinator {
         } catch {
             showPlaybackError(error)
         }
-    }
-
-    func revealFile(atPath path: String) {
-        guard !path.isRemoteMediaPath else {
-            toast.show(LibraryToastRequest.remoteFolderOpenUnsupported)
-            return
-        }
-        NSWorkspace.shared.activateFileViewerSelecting([
-            URL(fileURLWithPath: path)
-        ])
     }
 
     func playbackSubtitleSource(

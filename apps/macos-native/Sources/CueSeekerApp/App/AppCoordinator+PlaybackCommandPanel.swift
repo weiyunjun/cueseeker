@@ -230,7 +230,7 @@ extension AppCoordinator {
             refreshRecentOnReappearanceIfNeeded()
             library.refreshTestRecentWatching(preservesExistingSnapshot: true)
         case .recentExcerpts:
-            refreshExcerptOnReappearanceIfNeeded()
+            excerpt.refreshOnReappearanceIfNeeded()
             excerpt.loadListOverviewIfNeeded()
         case .root, .searchResults:
             return false
@@ -646,7 +646,7 @@ extension AppCoordinator {
             return false
         }
         let summary = summaries[ordinal]
-        guard let resolution = resolveExcerptListPlayback(listID: summary.list.id) else {
+        guard let resolution = excerpt.resolveListPlayback(listID: summary.list.id) else {
             return false
         }
         switch resolution {
@@ -828,7 +828,7 @@ extension AppCoordinator {
             return (dataReadyAt, stats)
         case .recentExcerpts:
             if heldPage == nil {
-                refreshExcerptOnReappearanceIfNeeded()
+                excerpt.refreshOnReappearanceIfNeeded()
                 excerpt.loadListOverviewIfNeeded()
                 if excerpt.isCommandPanelRecentExcerptsLoading(heldPage: heldPage) {
                     await excerpt.listOverviewTask?.value

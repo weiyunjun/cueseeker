@@ -469,8 +469,8 @@ struct FileRouteNavigationTests {
 
         // 2. Never indexed state (Last Updated: --) is non-interactive: no task target, no dialog, no toast
         #expect(app.indexing.lastUpdatedDate == nil)
-        #expect(app.fileStatusTargetTaskID(for: .idle("Last Updated: --")) == nil)
-        app.openFileStatusTaskDetail(for: .idle("Last Updated: --"))
+        #expect(app.indexing.fileStatusTargetTaskID(for: .idle("Last Updated: --")) == nil)
+        app.indexing.openFileStatusTaskDetail(for: .idle("Last Updated: --"))
         #expect(app.tasks.detailTaskID == nil)
         #expect(app.toast.visibleItems.isEmpty)
 
@@ -482,9 +482,9 @@ struct FileRouteNavigationTests {
         _ = app.tasks.enqueueIndexFolder(URL(fileURLWithPath: "/Volumes/Media/Anime"))
         let runningEntry = try #require(app.tasks.current.first)
         #expect(app.tasks.activeFileStatusTaskID == runningEntry.id)
-        #expect(app.fileStatusTargetTaskID(for: .inProgress("Indexing Anime...")) == runningEntry.id)
+        #expect(app.indexing.fileStatusTargetTaskID(for: .inProgress("Indexing Anime...")) == runningEntry.id)
 
-        app.openFileStatusTaskDetail(for: .inProgress("Indexing Anime..."))
+        app.indexing.openFileStatusTaskDetail(for: .inProgress("Indexing Anime..."))
         #expect(app.tasks.detailTaskID == runningEntry.id)
         #expect(app.tasks.isPanelOpen == false)
 
@@ -501,7 +501,7 @@ struct FileRouteNavigationTests {
         #expect(app.tasks.lastFileStatusNoticeTaskID == completedRecord.id)
         #expect(app.indexing.lastUpdatedTaskID == completedRecord.id)
 
-        app.openFileStatusTaskDetail(for: .completed("Indexed Anime"))
+        app.indexing.openFileStatusTaskDetail(for: .completed("Indexed Anime"))
         #expect(app.tasks.detailTaskID == completedRecord.id)
         app.tasks.closeTaskDetail()
 
@@ -518,17 +518,17 @@ struct FileRouteNavigationTests {
         #expect(app.tasks.lastFileStatusNoticeTaskID == failedRecord.id)
         #expect(app.indexing.lastUpdatedTaskID == completedRecord.id)
 
-        app.openFileStatusTaskDetail(for: .failed("Failed to remove Movies"))
+        app.indexing.openFileStatusTaskDetail(for: .failed("Failed to remove Movies"))
         #expect(app.tasks.detailTaskID == failedRecord.id)
 
         app.tasks.closeTaskDetail()
-        app.openFileStatusTaskDetail(for: .idle("Last Updated: 24-10-02 16:00"))
+        app.indexing.openFileStatusTaskDetail(for: .idle("Last Updated: 24-10-02 16:00"))
         #expect(app.tasks.detailTaskID == completedRecord.id)
 
         // 6. Deleting the task record and clicking the status text shows warning toast instead of opening Task Info
         app.tasks.closeTaskDetail()
         app.tasks.deleteRecord(id: completedRecord.id)
-        app.openFileStatusTaskDetail(for: .idle("Last Updated: 24-10-02 16:00"))
+        app.indexing.openFileStatusTaskDetail(for: .idle("Last Updated: 24-10-02 16:00"))
         #expect(app.tasks.detailTaskID == nil)
         let toastRequest = try #require(app.toast.visibleItems.last?.request)
         #expect(toastRequest.scenarioID == "task.detail.record_not_found")
@@ -562,12 +562,12 @@ struct FileRouteNavigationTests {
         }
         _ = (libraryCancellable, remoteDialogCancellable)
 
-        app.openRemoteFolderDialog(for: .webdav)
+        app.library.dialogs.openRemoteFolderDialog(for: .webdav)
         #expect(app.library.webdavDialogSession != nil)
         #expect(libraryInvalidationCount == 0)
         #expect(remoteDialogInvalidationCount == 1)
 
-        app.closeRemoteFolderDialog()
+        app.library.dialogs.closeRemoteFolderDialog()
         #expect(app.library.webdavDialogSession == nil)
         #expect(libraryInvalidationCount == 0)
         #expect(remoteDialogInvalidationCount == 2)

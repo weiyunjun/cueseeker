@@ -1,232 +1,5 @@
 import Foundation
 import CueSeekerCore
-import CueSeekerPlayback
-
-private struct CompletedFolderIndex: Sendable {
-    let result: SubtitleIndexingResult
-    let auxiliaryFailures: [IndexingAuxiliaryFailure]
-    let refreshedAuxiliaryData: Bool
-}
-
-/// What one Index run needs from the coordinator, read once before it starts
-/// so the run itself never has to come back to the main actor for it.
-private struct IndexRunContext: Sendable {
-    let database: IndexingDatabase
-    let libraryDatabase: LibraryDatabase
-    let coverDatabase: LibraryCoverDatabase
-    let coverDirectory: URL
-    let displayRenditionCommitToken: LibraryCoverDisplayRenditionCommitToken
-    let remoteRouter: RemoteMediaRouter
-}
-
-/// Structured task-level failure thrown by library indexing and removal paths.
-enum LibraryTaskFailure: LocalizedError {
-    case databaseNotInitialized
-    case folderIndexRemovalFailed(Error)
-
-    var errorDescription: String? {
-        switch self {
-        case .databaseNotInitialized:
-            return "Database is not initialized"
-        case .folderIndexRemovalFailed(let error):
-            return "Failed to remove folder index: \(AppCoordinator.errorMessage(for: error))"
-        }
-    }
-}
-
-/// Indexes one folder through the four stages. A removed task stops once the
-/// file or cover in hand is done; what earlier stages published stays.
-///
-/// The folder's subtitles are published at the end of the second stage.
-/// Before that a removed task throws and leaves the folder as it was; after
-/// it, the stages still to come are skipped but the folder's presentation is
-/// still brought up to what was published, so the pages can show it.
-private func performFolderIndex(
-    folder: URL,
-    database: IndexingDatabase,
-    libraryDatabase: LibraryDatabase,
-    coverDatabase: LibraryCoverDatabase,
-    coverDirectory: URL,
-    displayRenditionCommitToken:
-        LibraryCoverDisplayRenditionCommitToken,
-    remoteRouter: RemoteMediaRouter,
-    onProgress: @escaping @Sendable (TaskIndexStage, Int, Int) -> Void
-) async throws -> CompletedFolderIndex {
-    let folderStart = Date()
-    onProgress(.scanningFiles, 0, 0)
-    let result = try SubtitleIndexer(
-        subtitleCache: remoteRouter.subtitleCache,
-        webdavClient: remoteRouter.webdavClient,
-        smbClient: remoteRouter.smbClient,
-        ftpClient: remoteRouter.ftpClient,
-        nfsClient: remoteRouter.nfsClient
-    ).index(
-        folder: folder,
-        into: database
-    ) { indexed, total in
-        onProgress(.indexingSubtitles, indexed, total)
-    }
-    var failures: [IndexingAuxiliaryFailure] = []
-    var refreshedAuxiliaryData = false
-    var metadataUpdatedVideoPaths = Set<String>()
-
-    onProgress(.readingVideoInfo, 0, result.pendingVideoMetadataPaths.count)
-    if !Task.isCancelled, !result.pendingVideoMetadataPaths.isEmpty {
-        do {
-            let metadataResult =
-                try PlaybackVideoMetadataIndexer().indexDurations(
-                    videoFiles: result.pendingVideoMetadataPaths.map {
-                        URL.fromMediaPath($0)
-                    },
-                    into: libraryDatabase
-                ) { read, total in
-                    onProgress(.readingVideoInfo, read, total)
-                }
-            metadataUpdatedVideoPaths = Set(metadataResult.updatedVideoPaths)
-            refreshedAuxiliaryData =
-                !metadataResult.updatedVideoPaths.isEmpty
-            if let firstFailure = metadataResult.failures.first {
-                failures.append(
-                    IndexingAuxiliaryFailure(
-                        kind: .videoMetadata,
-                        message:
-                            L(
-                                "status.video_metadata_failed",
-                                metadataResult.failures.count,
-                                firstFailure.reason
-                            )
-                    )
-                )
-            }
-        } catch is CancellationError where Task.isCancelled {
-            // Removed: the videos read so far are kept, the rest are skipped.
-        } catch {
-            failures.append(
-                IndexingAuxiliaryFailure(
-                    kind: .videoMetadata,
-                    message:
-                        L(
-                            "status.video_metadata_refresh_failed",
-                            error.localizedDescription
-                        )
-                )
-            )
-        }
-    }
-
-    if !Task.isCancelled {
-        onProgress(.generatingCovers, 0, 0)
-        do {
-            let coverResult = try await LibraryCoverIndexer(
-                configuration: .init(
-                    maxConcurrentVideos:
-                        LibraryCoverIndexer.recommendedMaxConcurrentVideos(
-                            for: folder
-                        ),
-                    coverDirectory: coverDirectory,
-                    displayRenditionCommitToken:
-                        displayRenditionCommitToken
-                )
-            ).indexCovers(
-                under: folder,
-                affectedVideoPaths: Set(result.affectedVideoPaths).union(metadataUpdatedVideoPaths),
-                affectedFolderPaths: Set(
-                    result.affectedFolderPaths
-                ),
-                into: coverDatabase
-            ) { generated, total in
-                onProgress(.generatingCovers, generated, total)
-            }
-            if coverResult.generatedCoverCount > 0
-                || coverResult.generatedDisplayCoverCount > 0
-            {
-                refreshedAuxiliaryData = true
-            }
-            if coverResult.failedCoverCount > 0
-                || coverResult.failedDisplayCoverCount > 0
-            {
-                failures.append(
-                    IndexingAuxiliaryFailure(
-                        kind: .automaticCover,
-                        message:
-                            L(
-                                "status.cover_generation_failed_counts",
-                                coverResult.failedCoverCount,
-                                coverResult.failedDisplayCoverCount
-                            )
-                    )
-                )
-            }
-        } catch is CancellationError where Task.isCancelled {
-            // Removed: the covers already made are kept, the rest are skipped.
-        } catch {
-            failures.append(
-                IndexingAuxiliaryFailure(
-                    kind: .automaticCover,
-                    message:
-                        L(
-                            "status.cover_generation_failed",
-                            error.localizedDescription
-                        )
-                )
-            )
-        }
-    }
-
-    if let libraryID = result.libraryID {
-        do {
-            switch result.presentationRefreshRequest {
-            case .none:
-                break
-            case .affectedFolders(let folderPaths):
-                try libraryDatabase
-                    .refreshPresentationAfterIndexedContentChange(
-                        affectedFolderPaths: Set(folderPaths),
-                        clearingRetryForLibraryID: libraryID
-                    )
-                refreshedAuxiliaryData = true
-            case .fullLibrary:
-                try libraryDatabase
-                    .refreshPresentationAfterIndexedContentChange(
-                        libraryID: libraryID
-                    )
-                refreshedAuxiliaryData = true
-            }
-        } catch {
-            failures.append(
-                IndexingAuxiliaryFailure(
-                    kind: .libraryPresentation,
-                    message:
-                        L(
-                            "status.library_presentation_failed",
-                            error.localizedDescription
-                        )
-                )
-            )
-        }
-    }
-
-    let elapsedMs = max(0, Date().timeIntervalSince(folderStart) * 1000.0)
-    let folderLabel = IndexingStore.displayName(for: folder)
-    AppLogger.shared.info(
-        .task,
-        "Folder index finished",
-        details: "folder=\"\(folderLabel)\" scanned=\(result.scannedSubtitleFiles) indexed_files=\(result.indexedSubtitleFiles) indexed_cues=\(result.indexedSubtitleEntries) skipped_unchanged=\(result.skippedUnchangedSubtitleFiles) skipped_missing_video=\(result.skippedMissingVideo) skipped_unreadable=\(result.skippedUnreadableSubtitle) failed=\(result.failedFiles.count) elapsed_ms=\(String(format: "%.1f", elapsedMs))"
-    )
-    for failure in failures {
-        AppLogger.shared.warn(
-            .task,
-            "Folder index auxiliary warning",
-            details: "folder=\"\(folderLabel)\" message=\"\(failure.message)\""
-        )
-    }
-
-    return CompletedFolderIndex(
-        result: result,
-        auxiliaryFailures: failures,
-        refreshedAuxiliaryData: refreshedAuxiliaryData
-    )
-}
 
 @MainActor
 extension AppCoordinator {
@@ -299,57 +72,23 @@ extension AppCoordinator {
         tasks.enqueueIndexFolder(normalized)
     }
 
-    /// Takes back what the Add Folder tasks the previous launch left
-    /// unfinished had indexed. Runs before any page is shown, so none sees
-    /// it; the Filter Dialog's options, read when Search was set up, are read
-    /// again.
-    func discardUnfinishedFolderAdditions(_ folders: [URL]) {
-        guard let indexingDatabase, !folders.isEmpty else {
-            return
-        }
-
-        for folder in folders
-        where LibraryRootGroups.coveringRoot(of: folder, in: indexing.selectedFolders) == nil {
-            do {
-                try indexingDatabase.removeIndexedFolder(
-                    folder,
-                    keepingNestedRoots: LibraryRootGroups.representatives(
-                        inside: folder,
-                        of: indexing.selectedFolders
-                    )
-                )
-                RemoteMediaRouter.shared.removeConfiguration(for: folder)
-            } catch {
-                AppLogger.shared.warn(
-                    .task,
-                    "Failed to roll back unfinished folder addition",
-                    details: "folder=\"\(IndexingStore.displayName(for: folder))\" error=\"\(error.localizedDescription)\""
-                )
-            }
-        }
-        search.reloadEmptySearchFacetDistribution()
-    }
-
-    // MARK: - The tasks
-
-    /// Hands the queue the runners it cannot build itself: the databases, the
-    /// root list, the status the File page shows, and the page refresh once
-    /// the indexed content has moved. The queue only orders and records.
+    /// Hands the queue the library task runners once the indexing store and
+    /// cross-domain stores are initialized.
     func configureLibraryTaskRunners() {
-        tasks.runIndex = { [weak self] folders, onProgress in
-            try await AppCoordinator.runIndex(
+        tasks.runIndex = { [weak indexing] folders, onProgress in
+            try await IndexingStore.runIndex(
                 folders: folders,
                 isAllFolders: true,
                 onProgress: onProgress,
-                coordinator: self
+                store: indexing
             )
         }
-        tasks.runIndexFolder = { [weak self] folders, onProgress in
-            try await AppCoordinator.runIndex(
+        tasks.runIndexFolder = { [weak indexing] folders, onProgress in
+            try await IndexingStore.runIndex(
                 folders: folders,
                 isAllFolders: false,
                 onProgress: onProgress,
-                coordinator: self
+                store: indexing
             )
         }
         tasks.runAddFolder = { [weak self] folders, onProgress in
@@ -375,50 +114,9 @@ extension AppCoordinator {
         }
     }
 
-    func fileStatusTargetTaskID(for statusInfo: FileStatusInfo) -> Int64? {
-        switch statusInfo {
-        case .inProgress:
-            return tasks.activeFileStatusTaskID
-                ?? tasks.current.first(where: { $0.record.kind.isFileStatusTask })?.id
-        case .completed, .failed:
-            return tasks.lastFileStatusNoticeTaskID
-                ?? tasks.activeFileStatusTaskID
-        case .idle:
-            guard indexing.lastUpdatedDate != nil else {
-                return nil
-            }
-            return indexing.lastUpdatedTaskID
-                ?? tasks.lastCompletedFileStatusTaskID
-        }
-    }
-
-    @discardableResult
-    func openCurrentFileStatusTaskDetail() -> Bool {
-        guard indexing.canOpenFileStatusTaskDetail else {
-            return false
-        }
-        openFileStatusTaskDetail(for: indexing.currentFileStatusInfo)
-        return true
-    }
-
-    func openFileStatusTaskDetail(for statusInfo: FileStatusInfo) {
-        if case .idle = statusInfo, indexing.lastUpdatedDate == nil {
-            return
-        }
-        guard let taskID = fileStatusTargetTaskID(for: statusInfo),
-              tasks.taskDetailSnapshot(for: taskID) != nil
-        else {
-            toast.show(TaskToastRequest.taskRecordNotFound)
-            return
-        }
-        tasks.openTaskDetail(id: taskID)
-    }
-
-    /// Indexes a new root and then adds it to the list. A folder a root
-    /// already holds has nothing new to index. One that does not finish —
-    /// removed or failed — takes back what it indexed, also from the Filter
-    /// Dialog's options, which were read again when its subtitles were
-    /// published.
+    /// Indexes a new root and coordinates cross-store refreshes (zero-folder
+    /// surface unfreeze, library/excerpt/search/command-panel reconciliation) or
+    /// rolls back unfinished additions.
     private func performFolderAddition(
         _ folder: URL,
         onProgress: @escaping @Sendable (TaskIndexProgress) -> Void
@@ -435,12 +133,12 @@ extension AppCoordinator {
         }
 
         do {
-            let indexedCount = try await Self.runIndex(
+            let indexedCount = try await IndexingStore.runIndex(
                 folders: [folder],
                 isAllFolders: false,
                 isForFolderAddition: true,
                 onProgress: onProgress,
-                coordinator: self
+                store: indexing
             )
             indexing.appendFolder(folder)
             workbenchLayout.route.clearHeldNoFolderSurface()
@@ -477,7 +175,7 @@ extension AppCoordinator {
             return indexedCount
         } catch {
             do {
-                prepareForAutomaticDatabaseCompaction()
+                indexing.prepareForAutomaticDatabaseCompaction()
                 _ = try await libraryFolderRemovalExecutor.removeFolder(
                     folder,
                     keepingNestedRoots: LibraryRootGroups.representatives(
@@ -501,10 +199,8 @@ extension AppCoordinator {
         }
     }
 
-    /// Removes a root. One that another root still holds only leaves the
-    /// list. Otherwise its indexed content goes, except what lies in the
-    /// groups inside it that stay. The `await` on the executor leaves the main
-    /// actor free while the deletion runs.
+    /// Removes a root folder and coordinates playback, search, excerpt, and
+    /// library store updates around the removal.
     private func performFolderRemoval(_ folder: URL) async throws {
         let remainingRoots = indexing.selectedFolders.filter { $0 != folder }
         guard LibraryRootGroups.coveringRoot(of: folder, in: remainingRoots) == nil else {
@@ -524,20 +220,20 @@ extension AppCoordinator {
 
         indexing.removedFolderNotice = nil
         indexing.folderRemovalStatus = .removing(folder)
-        databaseStorageStatsTask?.cancel()
-        databaseStorageStatsTask = nil
+        indexing.databaseStorageStatsTask?.cancel()
+        indexing.databaseStorageStatsTask = nil
         if case .loadingStats = indexing.databaseMaintenanceStatus {
             indexing.databaseMaintenanceStatus = .idle
         }
-        cancelDatabaseReadTasksBeforeIndexing()
-        let prefixes = Self.folderPathPrefixes(for: folder)
+        library.cancelDatabaseReadTasksBeforeIndexing()
+        let prefixes = MediaFolderPathMatching.folderPathPrefixes(for: folder)
         if let currentPath = currentPlaybackVideoPath,
-           Self.pathMatchesPrefixes(currentPath, prefixes: prefixes) {
+           MediaFolderPathMatching.pathMatchesPrefixes(currentPath, prefixes: prefixes) {
             currentPlaybackItemLeftLibrary = true
             stopLibraryPlaybackHistoryTracking()
         }
         pendingLibraryPlaybackHistoryPresentationVideoPaths = pendingLibraryPlaybackHistoryPresentationVideoPaths.filter {
-            !Self.pathMatchesPrefixes($0, prefixes: prefixes)
+            !MediaFolderPathMatching.pathMatchesPrefixes($0, prefixes: prefixes)
         }
         holdPlaybackBeforeIndexedContentChange()
 
@@ -611,224 +307,17 @@ extension AppCoordinator {
         library.refreshRecentWatching()
         library.refreshLoadedTestRecentWatching()
         library.refreshCompleteLibrary()
-        refreshDatabaseStorageStats()
+        indexing.refreshDatabaseStorageStats()
         library.invalidateFileTreeCache()
     }
 
-    /// Indexes the folders one after another and answers how many subtitle
-    /// files were indexed.
-    ///
-    /// A removed task stops once the file or cover in hand is done and keeps
-    /// what earlier folders already published; a folder that fails ends the
-    /// run and reports itself, as the File page always showed it.
-    nonisolated private static func runIndex(
+    /// Reconciles playback, search, excerpt, and library stores after an index
+    /// run finishes.
+    func applyCompletedIndexRun(
+        _ aggregateResult: SubtitleIndexingResult,
         folders: [URL],
-        isAllFolders: Bool,
-        isForFolderAddition: Bool = false,
-        onProgress: @escaping @Sendable (TaskIndexProgress) -> Void,
-        coordinator: AppCoordinator?
-    ) async throws -> Int {
-        guard let coordinator, let firstFolder = folders.first else {
-            throw CancellationError()
-        }
-
-        let context = await MainActor.run { () -> IndexRunContext? in
-            guard let database = coordinator.indexingDatabase,
-                  let libraryDatabase = coordinator.library.libraryDatabase,
-                  let coverDatabase = coordinator.library.libraryCoverDatabase
-            else {
-                coordinator.indexing.indexingStatus = .failed(
-                    firstFolder,
-                    L("status.database_not_initialized")
-                )
-                return nil
-            }
-
-            coordinator.indexing.removedFolderNotice = nil
-            coordinator.indexing.auxiliaryFailures = []
-            coordinator.indexing.indexingStatus = Self.runningStatus(
-                for: folders,
-                at: 0,
-                isAllFolders: isAllFolders
-            )
-            return IndexRunContext(
-                database: database,
-                libraryDatabase: libraryDatabase,
-                coverDatabase: coverDatabase,
-                coverDirectory: coordinator.library.libraryCoverDirectory,
-                displayRenditionCommitToken:
-                    coordinator.library.libraryDisplayRenditionCommitGate.beginGeneration(),
-                remoteRouter: coordinator.remoteRouter
-            )
-        }
-
-        guard let context else {
-            throw LibraryTaskFailure.databaseNotInitialized
-        }
-
-        var aggregateResult: SubtitleIndexingResult?
-        var auxiliaryFailures: [IndexingAuxiliaryFailure] = []
-        var refreshedAuxiliaryData = false
-        var indexedSubtitleFiles = 0
-
-        for (offset, folder) in folders.enumerated() {
-            if Task.isCancelled {
-                break
-            }
-
-            await MainActor.run {
-                coordinator.indexing.indexingStatus = Self.runningStatus(
-                    for: folders,
-                    at: offset,
-                    isAllFolders: isAllFolders
-                )
-            }
-
-            let folderName = IndexingStore.displayName(for: folder)
-
-            do {
-                let completed = try await performFolderIndex(
-                    folder: folder,
-                    database: context.database,
-                    libraryDatabase: context.libraryDatabase,
-                    coverDatabase: context.coverDatabase,
-                    coverDirectory: context.coverDirectory,
-                    displayRenditionCommitToken: context.displayRenditionCommitToken,
-                    remoteRouter: context.remoteRouter
-                ) { stage, stageCompleted, stageTotal in
-                    onProgress(
-                        TaskIndexProgress(
-                            stage: stage,
-                            folderName: folderName,
-                            completedFolders: offset,
-                            totalFolders: folders.count,
-                            stageCompleted: stageCompleted,
-                            stageTotal: stageTotal
-                        )
-                    )
-                }
-
-                auxiliaryFailures.append(contentsOf: completed.auxiliaryFailures)
-                refreshedAuxiliaryData =
-                    refreshedAuxiliaryData || completed.refreshedAuxiliaryData
-                indexedSubtitleFiles += completed.result.indexedSubtitleFiles
-                if var currentResult = aggregateResult {
-                    coordinator.aggregate(completed.result, into: &currentResult)
-                    aggregateResult = currentResult
-                } else {
-                    aggregateResult = completed.result
-                }
-            } catch is CancellationError {
-                break
-            } catch {
-                if !isForFolderAddition,
-                   let aggregateResult,
-                   !aggregateResult.changedSubtitlePaths.isEmpty {
-                    await coordinator.prepareForAutomaticDatabaseCompaction()
-                    try? context.database.compactStorage()
-                }
-                let message = Self.errorMessage(for: error)
-                await coordinator.finishIndexRun(
-                    aggregateResult,
-                    folders: folders,
-                    auxiliaryFailures: auxiliaryFailures,
-                    refreshedAuxiliaryData: refreshedAuxiliaryData,
-                    status: .failed(folder, message)
-                )
-                throw error
-            }
-        }
-
-        guard !Task.isCancelled, let aggregateResult else {
-            if !isForFolderAddition,
-               let aggregateResult,
-               !aggregateResult.changedSubtitlePaths.isEmpty {
-                await coordinator.prepareForAutomaticDatabaseCompaction()
-                try? context.database.compactStorage()
-            }
-            await coordinator.finishIndexRun(
-                aggregateResult,
-                folders: folders,
-                auxiliaryFailures: auxiliaryFailures,
-                refreshedAuxiliaryData: refreshedAuxiliaryData,
-                status: .idle
-            )
-            throw CancellationError()
-        }
-
-        if !aggregateResult.changedSubtitlePaths.isEmpty {
-            await coordinator.prepareForAutomaticDatabaseCompaction()
-            try? context.database.compactStorage()
-        }
-
-        await coordinator.finishIndexRun(
-            aggregateResult,
-            folders: folders,
-            auxiliaryFailures: auxiliaryFailures,
-            refreshedAuxiliaryData: refreshedAuxiliaryData,
-            status: Self.completedStatus(
-                for: folders,
-                result: aggregateResult,
-                isAllFolders: isAllFolders
-            )
-        )
-        return indexedSubtitleFiles
-    }
-
-    private func prepareForAutomaticDatabaseCompaction() {
-        databaseStorageStatsTask?.cancel()
-        databaseStorageStatsTask = nil
-        if case .loadingStats = indexing.databaseMaintenanceStatus {
-            indexing.databaseMaintenanceStatus = .idle
-        }
-        cancelDatabaseReadTasksBeforeIndexing()
-    }
-
-    /// Add Folder keeps the single-folder status the File page has always
-    /// shown for it; Index Now keeps the counted one.
-    nonisolated private static func runningStatus(
-        for folders: [URL],
-        at offset: Int,
-        isAllFolders: Bool
-    ) -> IndexingStatus {
-        guard isAllFolders else {
-            return .indexing(folders[offset])
-        }
-        return .indexingAll(
-            currentFolder: folders[offset],
-            completedFolders: offset,
-            totalFolders: folders.count
-        )
-    }
-
-    nonisolated private static func completedStatus(
-        for folders: [URL],
-        result: SubtitleIndexingResult,
-        isAllFolders: Bool
-    ) -> IndexingStatus {
-        guard isAllFolders else {
-            return .completed(folders[0], result)
-        }
-        return .completedAll(folderCount: folders.count, result)
-    }
-
-    /// Publishes what the run produced: the status the File page shows, the
-    /// auxiliary failures under it, and the refresh every page needs once the
-    /// indexed content has moved.
-    func finishIndexRun(
-        _ aggregateResult: SubtitleIndexingResult?,
-        folders: [URL],
-        auxiliaryFailures: [IndexingAuxiliaryFailure],
-        refreshedAuxiliaryData: Bool,
-        status: IndexingStatus
+        refreshedAuxiliaryData: Bool
     ) {
-        indexing.indexingStatus = status
-        indexing.auxiliaryFailures = auxiliaryFailures
-
-        guard let aggregateResult else {
-            return
-        }
-
         let changesIndexedContent = aggregateResult.hasIndexedContentChanges
             || aggregateResult.requiresExcerptRefresh
         if changesIndexedContent {
@@ -865,7 +354,7 @@ extension AppCoordinator {
         guard result.hasIndexedContentChanges else {
             return
         }
-        cancelDatabaseReadTasksBeforeIndexing()
+        library.cancelDatabaseReadTasksBeforeIndexing()
         let searchMutationToken = search.beginIndexedCueDataMutation()
         for folderPath in result.affectedFolderPaths {
             clearSearchAndPlaybackState(
@@ -881,7 +370,7 @@ extension AppCoordinator {
         library.refreshRecentWatching()
         library.refreshLoadedTestRecentWatching()
         library.refreshCompleteLibrary()
-        refreshDatabaseStorageStats()
+        indexing.refreshDatabaseStorageStats()
         library.invalidateFileTreeCache()
     }
 
@@ -927,45 +416,16 @@ extension AppCoordinator {
         refreshCurrentSearch(clearExistingResults: true)
     }
 
-    func refreshDatabaseStorageStats() {
-        guard !indexing.folderRemovalStatus.isRemoving,
-              !indexing.databaseMaintenanceStatus.isCompacting
-        else {
-            return
-        }
-
-        databaseStorageStatsTask?.cancel()
-        guard indexingDatabase != nil else {
-            indexing.databaseMaintenanceStatus = .failed(L("status.database_not_initialized"))
-            return
-        }
-        let databaseURL = self.databaseURL
-
-        indexing.databaseMaintenanceStatus = .loadingStats
-        databaseStorageStatsTask = Task {
-            do {
-                let stats = try await Task.detached(priority: .utility) {
-                    let maintenance = try DatabaseMaintenanceDatabase(
-                        path: databaseURL,
-                        access: .readOnly
-                    )
-                    return try maintenance.storageStats()
-                }.value
-
-                guard !Task.isCancelled else {
-                    return
-                }
-
-                indexing.databaseStorageStats = stats
-                indexing.databaseMaintenanceStatus = .idle
-            } catch {
-                guard !Task.isCancelled else {
-                    return
-                }
-
-                indexing.databaseMaintenanceStatus = .failed(Self.errorMessage(for: error))
-            }
-        }
+    var canCompactDatabase: Bool {
+        indexingDatabase != nil
+            && !tasks.hasLibraryTask
+            && !indexing.folderRemovalStatus.isRemoving
+            && !indexing.databaseMaintenanceStatus.isCompacting
+            && !search.isSearching
+            && library.libraryStatus != .loading
+            && library.recentWatchingStatus != .loading
+            && library.testRecentWatchingStatus != .loading
+            && library.completeLibraryStatus != .loading
     }
 
     func requestCompactDatabaseConfirmation() {
@@ -992,135 +452,30 @@ extension AppCoordinator {
         guard !indexing.databaseMaintenanceStatus.isCompacting else {
             return
         }
-
         guard !indexing.folderRemovalStatus.isRemoving else {
             indexing.databaseMaintenanceStatus = .failed(L("status.folder_removal_running"))
             return
         }
-
         // Compaction is a developer option and stays out of the queue, so it is
         // the one that stands aside for every library task.
         guard !tasks.hasLibraryTask else {
             indexing.databaseMaintenanceStatus = .failed(L("status.indexing_running"))
             return
         }
-
         guard !search.isSearching else {
             indexing.databaseMaintenanceStatus = .failed(L("status.search_running"))
             return
         }
-
         guard library.libraryStatus != .loading else {
             indexing.databaseMaintenanceStatus = .failed(L("status.library_loading"))
             return
         }
-
         guard library.completeLibraryStatus != .loading else {
             indexing.databaseMaintenanceStatus = .failed(L("status.complete_library_loading"))
             return
         }
-
-        guard indexingDatabase != nil else {
-            indexing.databaseMaintenanceStatus = .failed(L("status.database_not_initialized"))
-            return
-        }
-
-        let statsBefore: DatabaseStorageStats
-        do {
-            cancelStartupDatabaseTask()
-            let maintenance = try DatabaseMaintenanceDatabase(
-                path: databaseURL,
-                access: .readOnly
-            )
-            statsBefore = try maintenance.storageStats()
-        } catch {
-            indexing.databaseMaintenanceStatus = .failed(Self.errorMessage(for: error))
-            return
-        }
-
-        if let availableBytes = Self.availableDiskSpaceBytes(for: databaseURL),
-           availableBytes < max(statsBefore.databaseFileBytes, 100 * 1024 * 1024) {
-            indexing.databaseMaintenanceStatus = .failed(L("status.not_enough_disk_space"))
-            return
-        }
-
-        databaseStorageStatsTask?.cancel()
-        cancelDatabaseReadTasksBeforeIndexing()
-        indexing.databaseStorageStats = statsBefore
-        indexing.databaseMaintenanceStatus = .compacting
-        let databaseURL = self.databaseURL
-        AppLogger.shared.info(
-            .database,
-            "Database compaction started",
-            details: "db_bytes=\(statsBefore.databaseFileBytes) wal_bytes=\(statsBefore.walFileBytes) freelist_bytes=\(statsBefore.freelistBytes)"
-        )
-
-        databaseCompactionTask = Task {
-            do {
-                let statsAfter = try await Task.detached(priority: .utility) {
-                    let maintenance = try DatabaseMaintenanceDatabase(path: databaseURL)
-                    try maintenance.compactStorage()
-                    return try maintenance.storageStats()
-                }.value
-
-                guard !Task.isCancelled else {
-                    return
-                }
-
-                indexing.databaseStorageStats = statsAfter
-                let bytesBefore = statsBefore.databaseFileBytes + statsBefore.walFileBytes
-                let bytesAfter = statsAfter.databaseFileBytes + statsAfter.walFileBytes
-                let reclaimedBytes = max(0, bytesBefore - bytesAfter)
-                AppLogger.shared.info(
-                    .database,
-                    "Database compaction completed",
-                    details: "reclaimed_bytes=\(reclaimedBytes) db_bytes=\(statsAfter.databaseFileBytes)"
-                )
-                indexing.databaseMaintenanceStatus = .completed(L("status.reclaimed", Self.formattedBytes(reclaimedBytes)))
-            } catch {
-                guard !Task.isCancelled else {
-                    return
-                }
-
-                let errorText = Self.errorMessage(for: error)
-                AppLogger.shared.error(
-                    .database,
-                    "Database compaction failed",
-                    details: "error=\"\(errorText)\""
-                )
-                indexing.databaseMaintenanceStatus = .failed(errorText)
-            }
-        }
-    }
-
-    func cancelStartupDatabaseTask() {
-        startupDatabaseTask?.cancel()
-        startupDatabaseTask = nil
-    }
-
-    func cancelDatabaseReadTasksBeforeIndexing() {
-        library.cancelLibraryDisplayRenditionTask()
-        cancelStartupDatabaseTask()
-        library.libraryTask?.cancel()
-        library.libraryTask = nil
-        library.recentWatchingTask?.cancel()
-        library.recentWatchingTask = nil
-        library.testRecentWatchingTask?.cancel()
-        library.testRecentWatchingTask = nil
-        library.completeLibraryTask?.cancel()
-        library.completeLibraryTask = nil
-
-        if case .loading = library.libraryStatus {
-            library.libraryStatus = library.libraryVideos.isEmpty ? .idle : .completed
-        }
-        if case .loading = library.recentWatchingStatus {
-            library.recentWatchingStatus = library.recentWatchingItems.isEmpty ? .idle : .completed
-        }
-        if case .loading = library.testRecentWatchingStatus {
-            library.testRecentWatchingStatus = library.testRecentWatchingItems.isEmpty ? .idle : .completed
-        }
-        if case .loading = library.completeLibraryStatus {
-            library.completeLibraryStatus = library.completeLibraryFolderSummaries.isEmpty ? .idle : .completed
+        indexing.performDatabaseCompaction { [weak library] in
+            library?.cancelDatabaseReadTasksBeforeIndexing()
         }
     }
 }

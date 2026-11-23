@@ -42,7 +42,6 @@ func appStartupDoesNotRunDatabaseMaintenanceWhenIdle() async throws {
     _ = NSApplication.shared
     let app = AppCoordinator(userDefaults: userDefaults, databaseURL: databaseURL)
 
-    #expect(app.startupDatabaseTask == nil)
     #expect(app.library.libraryDisplayRenditionTask == nil)
     #expect(try #require(app.search.database).searchResultCount("startup") == 1)
     #expect(app.indexing.databaseStorageStats == nil)
@@ -84,12 +83,11 @@ func explicitIndexFolderKeepsSearchAndLibraryReady() async throws {
 
     _ = NSApplication.shared
     let app = AppCoordinator(userDefaults: userDefaults, databaseURL: databaseURL)
-    #expect(app.startupDatabaseTask == nil)
 
     app.addFolder(fixtureRoot)
     await app.tasks.waitUntilIdle()
     await app.library.libraryTask?.value
-    await app.databaseStorageStatsTask?.value
+    await app.indexing.databaseStorageStatsTask?.value
 
     let page = try #require(app.search.database).searchVisiblePage(
         "explicit",
@@ -207,7 +205,6 @@ func libraryRouteBackfillsLegacyDisplayCoverWithoutStartupMaintenance() async th
 
     _ = NSApplication.shared
     let app = AppCoordinator(userDefaults: userDefaults, databaseURL: databaseURL)
-    #expect(app.startupDatabaseTask == nil)
     #expect(app.library.libraryDisplayRenditionTask == nil)
     #expect(
         try app.library.libraryCoverDatabase?.libraryVideoCover(forVideoFileID: candidate.videoFileID)?
@@ -268,7 +265,7 @@ func cancelDatabaseReadsResetsLibraryLoadingStates() throws {
     app.library.testRecentWatchingStatus = .loading
     app.library.completeLibraryStatus = .loading
 
-    app.cancelDatabaseReadTasksBeforeIndexing()
+    app.library.cancelDatabaseReadTasksBeforeIndexing()
 
     #expect(app.library.recentWatchingStatus == .idle)
     #expect(app.library.testRecentWatchingStatus == .idle)

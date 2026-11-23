@@ -83,11 +83,11 @@ func appCoordinatorCreatesEditsAndDeletesExcerptListsFromEditorSessions() async 
         .sink { loadedStates.append($0) }
     defer { loadedStateCancellable.cancel() }
 
-    app.beginCreatingExcerptList()
+    app.excerpt.beginCreatingExcerptList()
     let newSession = try #require(app.excerpt.listEditorSession)
     newSession.name = "Study"
     newSession.listDescription = "Review later"
-    app.saveExcerptListEditor(newSession)
+    app.excerpt.saveExcerptListEditor(newSession)
     try await waitForExcerptListEditorTasks(app)
 
     let created = try #require(try database.excerptLists().first {
@@ -100,10 +100,10 @@ func appCoordinatorCreatesEditsAndDeletesExcerptListsFromEditorSessions() async 
     #expect(app.excerpt.recentListSummaries.first?.list.recentPlayedAt == nil)
     #expect(!loadedStates.contains(false))
 
-    app.beginCreatingExcerptList()
+    app.excerpt.beginCreatingExcerptList()
     let secondSession = try #require(app.excerpt.listEditorSession)
     secondSession.name = "Archive"
-    app.saveExcerptListEditor(secondSession)
+    app.excerpt.saveExcerptListEditor(secondSession)
     try await waitForExcerptListEditorTasks(app)
     let second = try #require(try database.excerptLists().first {
         $0.name == "Archive"
@@ -116,7 +116,7 @@ func appCoordinatorCreatesEditsAndDeletesExcerptListsFromEditorSessions() async 
     #expect(!editSession.hasUnsavedChanges)
     editSession.name = "Study Queue"
     editSession.listDescription = ""
-    app.saveExcerptListEditor(editSession)
+    app.excerpt.saveExcerptListEditor(editSession)
     try await waitForExcerptListEditorTasks(app)
 
     let updated = try #require(try database.excerptList(id: created.id))
@@ -236,7 +236,7 @@ func savingCueWhenZeroListsExistShowsOnlyNewListAndSavesIntoCreatedList() async 
     #expect(ExcerptDestinationMenu.selectablePositions(destinationCount: app.excerpt.saveDestinations.count) == [0])
     #expect(ExcerptDestinationMenu.defaultPosition(destinations: app.excerpt.saveDestinations) == nil)
 
-    app.beginCreatingExcerptList(
+    app.excerpt.beginCreatingExcerptList(
         pendingTransfer: ExcerptListEditorPendingTransfer(
             action: .saveToExcerpt,
             target: .cue(cue.entryID),
@@ -245,7 +245,7 @@ func savingCueWhenZeroListsExistShowsOnlyNewListAndSavesIntoCreatedList() async 
     )
     let session = try #require(app.excerpt.listEditorSession)
     session.name = "First Created"
-    app.saveExcerptListEditor(session)
+    app.excerpt.saveExcerptListEditor(session)
     try await waitForExcerptListEditorTasks(app)
     await app.excerpt.mutationTask?.value
 
