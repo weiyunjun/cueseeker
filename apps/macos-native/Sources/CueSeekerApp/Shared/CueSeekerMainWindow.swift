@@ -91,12 +91,7 @@ class CueSeekerWindow: NSWindow {
     var onPointerDragged: (() -> Void)?
     weak var workbenchLayout: WorkbenchLayoutState?
     var isWorkbenchChromeHidden: () -> Bool = { false }
-    private(set) var isHandlingZoomTransition = false
-
-    override func performZoom(_ sender: Any?) {
-        guard !isHandlingZoomTransition, MainActor.assumeIsolated({ workbenchLayout?.isVideoSizeTransitionInProgress != true }) else { return }
-        super.performZoom(sender)
-    }
+    private var isHandlingZoomTransition = false
 
     override func zoom(_ sender: Any?) {
         guard !isHandlingZoomTransition, MainActor.assumeIsolated({ workbenchLayout?.isVideoSizeTransitionInProgress != true }) else { return }
@@ -110,7 +105,7 @@ class CueSeekerWindow: NSWindow {
             super.setFrame(frameRect, display: flag, animate: animateFlag)
             return
         }
-        let duration = animateFlag ? animationResizeTime(frameRect) : 0
+        isHandlingZoomTransition = false
         let started = MainActor.assumeIsolated {
             guard let layout = workbenchLayout,
                   layout.beginDiscreteZoomTransition(startWindowWidth: frame.width, endWindowWidth: frameRect.width, hidesWorkbenchChrome: isWorkbenchChromeHidden())
@@ -120,13 +115,10 @@ class CueSeekerWindow: NSWindow {
         }
         super.setFrame(frameRect, display: flag, animate: animateFlag)
         guard started else { return }
-        let settled = abs(frame.width - frameRect.width) <= 0.5 && abs(frame.height - frameRect.height) <= 0.5
         MainActor.assumeIsolated {
-            if settled {
-                workbenchLayout?.endVideoSizeTransition()
-                if !isWorkbenchChromeHidden() { _ = workbenchLayout?.syncCompactWindow(width: frame.width, collapsesSidebar: true) }
-            } else {
-                workbenchLayout?.completeVideoSizeTransition(after: duration)
+            workbenchLayout?.endVideoSizeTransition()
+            if !isWorkbenchChromeHidden() {
+                _ = workbenchLayout?.syncCompactWindow(width: frame.width, collapsesSidebar: true)
             }
         }
     }

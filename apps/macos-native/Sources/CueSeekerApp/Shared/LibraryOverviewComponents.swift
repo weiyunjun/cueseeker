@@ -355,7 +355,7 @@ enum LibraryMediaCardGridSurface: Equatable {
     case workbench, playbackOverlay, commandPanel
 }
 
-struct LibraryMediaCardGridLayout: Layout {
+enum LibraryMediaCardGridLayout {
     struct SlotPlan: Equatable {
         let slots: [CGRect]
         let totalSize: CGSize
@@ -367,112 +367,105 @@ struct LibraryMediaCardGridLayout: Layout {
         let startMaxColumns, endMaxColumns: Int
     }
 
-    fileprivate struct SteadyCacheKey: Equatable {
-        let width: CGFloat
-        let maxColumns: Int
-        let itemIDs: [AnyHashable]
-        let localizationRevision: Int
-    }
+    fileprivate struct ContentLayout<Item: Equatable>: Layout {
+        struct SteadyCacheKey: Equatable {
+            let width: CGFloat
+            let maxColumns: Int
+            let items: [Item]
+            let localizationRevision: Int
+        }
 
-    fileprivate struct TransitionCacheKey: Equatable {
-        let transition: DiscreteSizeTransition
+        struct TransitionCacheKey: Equatable {
+            let transition: DiscreteSizeTransition
+            let surface: LibraryMediaCardGridSurface
+            let items: [Item]
+            let localizationRevision: Int
+        }
+
+        final class Cache {
+            var steady: (key: SteadyCacheKey, plan: SlotPlan)?
+            var transition: (key: TransitionCacheKey, endpoints: EndpointMetrics, startPlan: SlotPlan, endPlan: SlotPlan)?
+        }
+
+        let items: [Item]
         let surface: LibraryMediaCardGridSurface
-        let itemIDs: [AnyHashable]
+        let isWorkbenchDockedSidebarVisible: Bool
+        let fallbackContainerWidth: CGFloat?
+        let discreteTransition: DiscreteSizeTransition?
         let localizationRevision: Int
-    }
 
-    final class Cache {
-        fileprivate var steady: (key: SteadyCacheKey, items: [Any], plan: SlotPlan)?
-        fileprivate var transition: (key: TransitionCacheKey, endpoints: EndpointMetrics, startPlan: SlotPlan, endPlan: SlotPlan)?
-    }
-
-    let items: [Any]
-    let itemIDs: [AnyHashable]
-    let surface: LibraryMediaCardGridSurface
-    let isWorkbenchDockedSidebarVisible: Bool
-    let fallbackContainerWidth: CGFloat?
-    let discreteTransition: DiscreteSizeTransition?
-    let localizationRevision: Int
-
-    private var steadyMaxColumns: Int {
-        surface == .workbench && isWorkbenchDockedSidebarVisible
-            ? WorkbenchControlMetrics.redesignLibraryRecentGridMaxColumnsWithSidebar
-            : WorkbenchControlMetrics.redesignLibraryRecentGridMaxColumnsWithoutSidebar
-    }
-
-    func makeCache(subviews _: Subviews) -> Cache { Cache() }
-
-    func updateCache(_ cache: inout Cache, subviews _: Subviews) {}
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
-        let width = proposal.width.flatMap { $0.isFinite ? max(0, $0) : nil } ?? fallbackContainerWidth ?? 0
-        guard let discreteTransition else {
-            return resolvedSteadyPlan(width: width, subviews: subviews, cache: &cache).totalSize
+        private var steadyMaxColumns: Int {
+            surface == .workbench && isWorkbenchDockedSidebarVisible
+                ? WorkbenchControlMetrics.redesignLibraryRecentGridMaxColumnsWithSidebar
+                : WorkbenchControlMetrics.redesignLibraryRecentGridMaxColumnsWithoutSidebar
         }
-        let state = resolvedTransitionState(width: width, transition: discreteTransition, subviews: subviews, cache: &cache)
-        let h = state.startPlan.totalSize.height + (state.endPlan.totalSize.height - state.startPlan.totalSize.height) * state.progress
-        return CGSize(width: width, height: max(0, h))
-    }
 
-    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
-        let slots: [CGRect]
-        if let discreteTransition {
-            let state = resolvedTransitionState(width: bounds.width, transition: discreteTransition, subviews: subviews, cache: &cache)
-            slots = Self.interpolateSlots(startSlots: state.startPlan.slots, endSlots: state.endPlan.slots, progress: state.progress)
-        } else {
-            slots = resolvedSteadyPlan(width: bounds.width, subviews: subviews, cache: &cache).slots
-        }
-        for (index, subview) in subviews.enumerated() where index < slots.count {
-            let slot = slots[index]
-            subview.place(at: CGPoint(x: bounds.minX + slot.minX, y: bounds.minY + slot.minY), anchor: .topLeading, proposal: ProposedViewSize(slot.size))
-        }
-    }
+        func makeCache(subviews _: Subviews) -> Cache { Cache() }
 
-    private func measurePlan(width: CGFloat, maxColumns: Int, subviews: Subviews) -> SlotPlan {
-        Self.resolveSlots(containerWidth: width, itemCount: subviews.count, maxColumns: maxColumns) { index, cardWidth in
-            subviews[index].sizeThatFits(ProposedViewSize(width: cardWidth, height: nil)).height
-        }
-    }
+        func updateCache(_ cache: inout Cache, subviews _: Subviews) {}
 
-    private func resolvedSteadyPlan(width: CGFloat, subviews: Subviews, cache: inout Cache) -> SlotPlan {
-        cache.transition = nil
-        let key = SteadyCacheKey(width: width, maxColumns: steadyMaxColumns, itemIDs: itemIDs, localizationRevision: localizationRevision)
-        if let steady = cache.steady, steady.key == key, steady.plan.slots.count == subviews.count, Self.itemsMatch(steady.items, items) {
-            return steady.plan
+        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
+            let width = proposal.width.flatMap { $0.isFinite ? max(0, $0) : nil } ?? fallbackContainerWidth ?? 0
+            guard let discreteTransition else {
+                return resolvedSteadyPlan(width: width, subviews: subviews, cache: &cache).totalSize
+            }
+            let state = resolvedTransitionState(width: width, transition: discreteTransition, subviews: subviews, cache: &cache)
+            let h = state.startPlan.totalSize.height + (state.endPlan.totalSize.height - state.startPlan.totalSize.height) * state.progress
+            return CGSize(width: width, height: max(0, h))
         }
-        let measured = measurePlan(width: width, maxColumns: steadyMaxColumns, subviews: subviews)
-        cache.steady = (key, items, measured)
-        return measured
-    }
 
-    private func resolvedTransitionState(
-        width: CGFloat, transition: DiscreteSizeTransition, subviews: Subviews, cache: inout Cache
-    ) -> (startPlan: SlotPlan, endPlan: SlotPlan, progress: CGFloat) {
-        let key = TransitionCacheKey(transition: transition, surface: surface, itemIDs: itemIDs, localizationRevision: localizationRevision)
-        let entry: (key: TransitionCacheKey, endpoints: EndpointMetrics, startPlan: SlotPlan, endPlan: SlotPlan)
-        if let cached = cache.transition, cached.key == key, cached.startPlan.slots.count == subviews.count, cached.endPlan.slots.count == subviews.count {
-            entry = cached
-        } else {
-            let endpoints = Self.endpointMetrics(for: transition, surface: surface)
-            let startPlan = measurePlan(width: endpoints.startGridWidth, maxColumns: endpoints.startMaxColumns, subviews: subviews)
-            let endPlan = measurePlan(width: endpoints.endGridWidth, maxColumns: endpoints.endMaxColumns, subviews: subviews)
-            cache.steady = nil
-            entry = (key, endpoints, startPlan, endPlan)
-            cache.transition = entry
+        func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
+            let slots: [CGRect]
+            if let discreteTransition {
+                let state = resolvedTransitionState(width: bounds.width, transition: discreteTransition, subviews: subviews, cache: &cache)
+                slots = LibraryMediaCardGridLayout.interpolateSlots(startSlots: state.startPlan.slots, endSlots: state.endPlan.slots, progress: state.progress)
+            } else {
+                slots = resolvedSteadyPlan(width: bounds.width, subviews: subviews, cache: &cache).slots
+            }
+            for (index, subview) in subviews.enumerated() where index < slots.count {
+                let slot = slots[index]
+                subview.place(at: CGPoint(x: bounds.minX + slot.minX, y: bounds.minY + slot.minY), anchor: .topLeading, proposal: ProposedViewSize(slot.size))
+            }
         }
-        let progress = Self.transitionProgress(
-            containerWidth: width, transition: transition, surface: surface,
-            currentDockedSidebarVisible: isWorkbenchDockedSidebarVisible,
-            startGridWidth: entry.endpoints.startGridWidth, endGridWidth: entry.endpoints.endGridWidth
-        )
-        return (entry.startPlan, entry.endPlan, progress)
-    }
 
-    private static func itemsMatch(_ lhs: [Any], _ rhs: [Any]) -> Bool {
-        guard lhs.count == rhs.count else { return false }
-        func equalIfEquatable<T: Equatable>(_ a: T, _ b: Any) -> Bool { (b as? T) == a }
-        return zip(lhs, rhs).allSatisfy { l, r in
-            (l as? any Equatable).map { equalIfEquatable($0, r) } ?? false
+        private func measurePlan(width: CGFloat, maxColumns: Int, subviews: Subviews) -> SlotPlan {
+            LibraryMediaCardGridLayout.resolveSlots(containerWidth: width, itemCount: subviews.count, maxColumns: maxColumns) { index, cardWidth in
+                subviews[index].sizeThatFits(ProposedViewSize(width: cardWidth, height: nil)).height
+            }
+        }
+
+        private func resolvedSteadyPlan(width: CGFloat, subviews: Subviews, cache: inout Cache) -> SlotPlan {
+            cache.transition = nil
+            let key = SteadyCacheKey(width: width, maxColumns: steadyMaxColumns, items: items, localizationRevision: localizationRevision)
+            if let steady = cache.steady, steady.key == key, steady.plan.slots.count == subviews.count {
+                return steady.plan
+            }
+            let measured = measurePlan(width: width, maxColumns: steadyMaxColumns, subviews: subviews)
+            cache.steady = (key, measured)
+            return measured
+        }
+
+        private func resolvedTransitionState(
+            width: CGFloat, transition: DiscreteSizeTransition, subviews: Subviews, cache: inout Cache
+        ) -> (startPlan: SlotPlan, endPlan: SlotPlan, progress: CGFloat) {
+            let key = TransitionCacheKey(transition: transition, surface: surface, items: items, localizationRevision: localizationRevision)
+            let entry: (key: TransitionCacheKey, endpoints: EndpointMetrics, startPlan: SlotPlan, endPlan: SlotPlan)
+            if let cached = cache.transition, cached.key == key, cached.startPlan.slots.count == subviews.count, cached.endPlan.slots.count == subviews.count {
+                entry = cached
+            } else {
+                let endpoints = LibraryMediaCardGridLayout.endpointMetrics(for: transition, surface: surface)
+                let startPlan = measurePlan(width: endpoints.startGridWidth, maxColumns: endpoints.startMaxColumns, subviews: subviews)
+                let endPlan = measurePlan(width: endpoints.endGridWidth, maxColumns: endpoints.endMaxColumns, subviews: subviews)
+                cache.steady = nil
+                entry = (key, endpoints, startPlan, endPlan)
+                cache.transition = entry
+            }
+            let progress = LibraryMediaCardGridLayout.transitionProgress(
+                containerWidth: width, transition: transition, surface: surface,
+                currentDockedSidebarVisible: isWorkbenchDockedSidebarVisible,
+                startGridWidth: entry.endpoints.startGridWidth, endGridWidth: entry.endpoints.endGridWidth
+            )
+            return (entry.startPlan, entry.endPlan, progress)
         }
     }
 
@@ -558,7 +551,7 @@ struct LibraryMediaCardGridLayout: Layout {
     }
 }
 
-struct LibraryOverviewGrid<Data: RandomAccessCollection, ItemContent: View>: View where Data.Element: Identifiable {
+struct LibraryOverviewGrid<Data: RandomAccessCollection, ItemContent: View>: View where Data.Element: Identifiable & Equatable {
     @Environment(\.interfaceLayerContext) private var layerContext
     @Environment(\.isWorkbenchSidebarVisible) private var isWorkbenchSidebarVisible
     @Environment(\.mediaCardGridContainerWidth) private var environmentContainerWidth
@@ -595,23 +588,25 @@ struct LibraryOverviewGrid<Data: RandomAccessCollection, ItemContent: View>: Vie
                 LibraryMediaCardGridLayout.gridColumnCount(containerWidth: e.endGridWidth, maxColumns: e.endMaxColumns))
     }
 
-    private func isItemCoverDecodeActive(at index: Int) -> Bool {
+    private func isItemCoverDecodeActive(at index: Int, columns: (start: Int, end: Int)) -> Bool {
         guard items.count > LibraryCoverImagePipeline.firstScreenPrewarmLimit else { return true }
-        let cols = activeEndpointColumns
-        return isRowDecodeActive(index / cols.start, columns: cols.start)
-            || (cols.end != cols.start && isRowDecodeActive(index / cols.end, columns: cols.end))
+        return isRowDecodeActive(index / columns.start, columns: columns.start)
+            || (columns.end != columns.start && isRowDecodeActive(index / columns.end, columns: columns.end))
     }
 
     var body: some View {
-        let endCols = activeEndpointColumns.end
-        LibraryMediaCardGridLayout(
-            items: items.map { $0 as Any }, itemIDs: items.map { AnyHashable($0.id) },
-            surface: gridSurface, isWorkbenchDockedSidebarVisible: isWorkbenchDockedSidebarVisible,
-            fallbackContainerWidth: environmentContainerWidth, discreteTransition: discreteSizeTransition,
+        let endpointColumns = activeEndpointColumns
+        let endCols = endpointColumns.end
+        LibraryMediaCardGridLayout.ContentLayout(
+            items: items,
+            surface: gridSurface,
+            isWorkbenchDockedSidebarVisible: isWorkbenchDockedSidebarVisible,
+            fallbackContainerWidth: environmentContainerWidth,
+            discreteTransition: discreteSizeTransition,
             localizationRevision: AppLocalizationRevisionStore.shared.revision
         ) {
             ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                content(item).environment(\.isLibraryCoverDecodeActive, isItemCoverDecodeActive(at: index))
+                content(item).environment(\.isLibraryCoverDecodeActive, isItemCoverDecodeActive(at: index, columns: endpointColumns))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

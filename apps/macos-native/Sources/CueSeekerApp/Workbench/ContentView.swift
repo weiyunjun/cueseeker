@@ -111,9 +111,7 @@ private struct ContentRootView: View {
             guard !hidesChrome else {
                 return
             }
-            let currentWindow = appState.interfaceLayers.window
-                ?? NSApplication.shared.windows.first { $0 is CueSeekerMainWindow }
-            if let currentWindow {
+            if let currentWindow = appState.interfaceLayers.window {
                 _ = layoutState.syncCompactWindow(
                     width: currentWindow.frame.width,
                     collapsesSidebar: true

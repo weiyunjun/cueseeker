@@ -72,7 +72,7 @@ struct RecentWatchingGrid: View {
     }
 }
 
-private struct LibraryVideoCardGrid<Item: Identifiable>: View
+private struct LibraryVideoCardGrid<Item: Identifiable & Equatable>: View
 where Item.ID == String {
     @EnvironmentObject private var appState: AppCoordinator
     /// Set when the page already hosts the menu at its own root. The grid then

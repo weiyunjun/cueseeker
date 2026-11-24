@@ -80,7 +80,6 @@ final class InterfaceLayerRegistry: ObservableObject {
     /// Dialogs are centred in the main window, so this is where it keeps the
     /// keyboard.
     var topDialogSize: CGSize?
-    var isSizeTransitionInProgress: () -> Bool = { false }
     private(set) var windowOcclusionRegions: [String: WindowOcclusionRegion] = [:]
     var hasWindowOcclusionRegions: Bool { !windowOcclusionRegions.isEmpty }
 

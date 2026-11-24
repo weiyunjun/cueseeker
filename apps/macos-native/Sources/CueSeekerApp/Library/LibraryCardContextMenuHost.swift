@@ -64,6 +64,7 @@ struct LibraryCardContextMenuHost<Content: View>: View {
     /// it considers covered, so the menu takes no keys, no outside press and
     /// no scroll ban, and the panel's own cards keep following the pointer.
     @Environment(\.interfaceLayerContext) private var layerContext
+    @Environment(\.isSizeTransitionFrozen) private var isSizeTransitionFrozen
     /// Names the interface whose cards this host is showing. A host that spans
     /// several interfaces — the Recent page hosts one menu for its overview and
     /// both of its sections — closes the menu when the interface changes under
@@ -99,6 +100,7 @@ struct LibraryCardContextMenuHost<Content: View>: View {
     }
 
     var body: some View {
+        let _ = isSizeTransitionFrozen
         buildContent(openContextMenu, toggleAnchorMenu, activeMenu?.ownerID)
             .onChange(of: interfaceID) { _ in
                 activeMenu = nil
@@ -152,7 +154,7 @@ struct LibraryCardContextMenuHost<Content: View>: View {
         anchorPoint windowPoint: CGPoint,
         ownerID: String
     ) {
-        guard interfaceLayers?.isSizeTransitionInProgress() != true else {
+        guard !isSizeTransitionFrozen else {
             return
         }
         activeMenu = WorkbenchCardMenuPresentation(
@@ -167,7 +169,7 @@ struct LibraryCardContextMenuHost<Content: View>: View {
         anchor: MenuAnchorHandle,
         ownerID: String
     ) {
-        guard interfaceLayers?.isSizeTransitionInProgress() != true else {
+        guard !isSizeTransitionFrozen else {
             return
         }
         if activeMenu?.ownerID == ownerID, activeMenu?.isButtonAnchored == true {

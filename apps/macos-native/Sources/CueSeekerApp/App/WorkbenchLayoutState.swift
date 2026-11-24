@@ -583,7 +583,7 @@ final class WorkbenchLayoutState: ObservableObject {
 
     @discardableResult
     func beginDiscreteZoomTransition(
-        startWindowWidth: CGFloat, endWindowWidth: CGFloat, hidesWorkbenchChrome: Bool, duration: TimeInterval? = nil
+        startWindowWidth: CGFloat, endWindowWidth: CGFloat, hidesWorkbenchChrome: Bool
     ) -> Bool {
         let startDocked = !AppShellLayout.isCompactWindow(width: startWindowWidth) && isSidebarVisible
         let endCompact = AppShellLayout.isCompactWindow(width: endWindowWidth)
@@ -594,7 +594,6 @@ final class WorkbenchLayoutState: ObservableObject {
             startDockedSidebarVisible: startDocked, endDockedSidebarVisible: !endCompact && endSidebarVisible
         )
         _ = syncCompactWindow(width: endWindowWidth, collapsesSidebar: !hidesWorkbenchChrome)
-        if let duration { completeVideoSizeTransition(after: duration) }
         return true
     }
 

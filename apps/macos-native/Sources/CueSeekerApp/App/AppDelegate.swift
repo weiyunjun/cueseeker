@@ -660,17 +660,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         appState.playback.playbackFullscreenManager.isFullscreen || appState.playback.isPlaybackPageVisible
     }
 
-    func windowShouldZoom(_ window: NSWindow, toFrame newFrame: NSRect) -> Bool {
-        guard window === self.window else { return true }
-        if let cueWindow = window as? CueSeekerWindow, cueWindow.isHandlingZoomTransition { return true }
-        guard !appState.workbenchLayout.isVideoSizeTransitionInProgress else { return false }
-        _ = appState.workbenchLayout.beginDiscreteZoomTransition(
-            startWindowWidth: window.frame.width, endWindowWidth: newFrame.width,
-            hidesWorkbenchChrome: isWorkbenchChromeHidden, duration: max(0, window.animationResizeTime(newFrame))
-        )
-        return true
-    }
-
     func windowDidResize(_ notification: Notification) {
         guard let resizedWindow = notification.object as? NSWindow, resizedWindow === window,
               !isWorkbenchChromeHidden, !appState.workbenchLayout.isVideoSizeTransitionInProgress

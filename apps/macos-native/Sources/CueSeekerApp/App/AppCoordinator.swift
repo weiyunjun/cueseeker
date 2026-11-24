@@ -469,9 +469,6 @@ final class AppCoordinator: ObservableObject {
         playback.settings = settings
         playback.workbenchLayout = workbenchLayout
         playback.workbenchAccessibility = workbenchAccessibility
-        interfaceLayers.isSizeTransitionInProgress = { [weak workbenchLayout] in
-            workbenchLayout?.isVideoSizeTransitionInProgress ?? false
-        }
         tasks.configureAnkiExport(
             settings: settings,
             libraryDatabase: openedLibraryDatabase,
@@ -924,9 +921,7 @@ final class AppCoordinator: ObservableObject {
     }
 
     func toggleWorkbenchSidebarVisibilityFromUser() {
-        let windowWidth = (interfaceLayers.window
-            ?? NSApplication.shared.windows.first { $0 is CueSeekerMainWindow })?
-            .frame.width ?? AppShellLayout.defaultWindowWidth
+        let windowWidth = interfaceLayers.window?.frame.width ?? AppShellLayout.defaultWindowWidth
         guard workbenchLayout.beginDiscreteSidebarToggleTransition(
             windowWidth: windowWidth,
             duration: AppShellLayout.sidePanelAnimationDuration
