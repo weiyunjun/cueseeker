@@ -469,7 +469,9 @@ class CueSeekerWindow: NSWindow {
 
     @MainActor
     func handleRootTrackingPointerEvent(_ event: NSEvent, respectDispatchGuard: Bool = false) {
-        guard !respectDispatchGuard || !isDispatchingSendEventMouseMove else { return }
+        guard !respectDispatchGuard || !isDispatchingSendEventMouseMove,
+              !PointerHoverScrollState.shared.isWindowInLiveResize(self)
+        else { return }
         _ = PointerHoverScrollState.shared.notePointerMoved(
             atScreenLocation: NSEvent.mouseLocation,
             deferWindowEvaluation: true
@@ -479,8 +481,11 @@ class CueSeekerWindow: NSWindow {
 
     @MainActor
     func handleRootTrackingMouseExited(_ event: NSEvent) {
-        guard !PointerHoverSession.hasActivePress(in: self) else { return }
-        let serverTop = NSWindow.windowNumber(at: NSEvent.mouseLocation, belowWindowWithWindowNumber: 0)
+        guard !PointerHoverSession.hasActivePress(in: self),
+              !PointerHoverScrollState.shared.isWindowInLiveResize(self)
+        else { return }
+        PointerHoverSession.invalidateTopmostWindowCache()
+        let serverTop = PointerHoverSession.topmostWindowNumber()
         if serverTop == windowNumber {
             PointerHoverSession.evaluateWindow(self, atWindowPoint: event.locationInWindow)
             AppPointerShape.pointerMoved(in: self, at: event.locationInWindow)
@@ -493,6 +498,7 @@ class CueSeekerWindow: NSWindow {
 
     @MainActor
     private func handleUnifiedPointerMoved(atWindowPoint windowPoint: CGPoint) {
+        guard !PointerHoverScrollState.shared.isWindowInLiveResize(self) else { return }
         PointerHoverSession.evaluateWindow(self, atWindowPoint: windowPoint)
         AppPointerShape.pointerMoved(in: self, at: windowPoint)
         if !PointerHoverScrollState.shared.isHoverSuppressed {
@@ -543,10 +549,12 @@ class CueSeekerWindow: NSWindow {
         let pressState = PointerHoverSession.pressState(in: self)
         let pointerDidWake: Bool = switch event.type {
         case .leftMouseDragged, .rightMouseDragged, .otherMouseDragged, .mouseMoved:
-            PointerHoverScrollState.shared.notePointerMoved(
-                atScreenLocation: NSEvent.mouseLocation,
-                deferWindowEvaluation: true
-            )
+            PointerHoverScrollState.shared.isWindowInLiveResize(self)
+                ? !PointerHoverScrollState.shared.isSuppressedByKeyboardOrController
+                : PointerHoverScrollState.shared.notePointerMoved(
+                    atScreenLocation: NSEvent.mouseLocation,
+                    deferWindowEvaluation: true
+                )
         default:
             true
         }

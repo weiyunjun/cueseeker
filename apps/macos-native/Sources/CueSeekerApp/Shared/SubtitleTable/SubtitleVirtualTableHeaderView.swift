@@ -139,7 +139,8 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
 
     override func mouseEntered(with event: NSEvent) {
         super.mouseEntered(with: event)
-        guard window != nil,
+        guard let window,
+              !PointerHoverScrollState.shared.isWindowInLiveResize(window),
               !PointerHoverScrollState.shared.isHoverSuppressed
         else {
             return
@@ -149,15 +150,15 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
 
     override func mouseExited(with event: NSEvent) {
         super.mouseExited(with: event)
+        if let window, PointerHoverScrollState.shared.isWindowInLiveResize(window) {
+            return
+        }
         guard !PointerHoverScrollState.shared.isHoverSuppressed else {
             return
         }
         if let window,
            window.windowNumber > 0,
-           NSWindow.windowNumber(
-               at: NSEvent.mouseLocation,
-               belowWindowWithWindowNumber: 0
-           ) != window.windowNumber {
+           !PointerHoverSession.isTopmostWindowOwner(window) {
             clearHoverState()
             return
         }
@@ -166,7 +167,8 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
 
     override func mouseMoved(with event: NSEvent) {
         super.mouseMoved(with: event)
-        guard window != nil,
+        guard let window,
+              !PointerHoverScrollState.shared.isWindowInLiveResize(window),
               !PointerHoverScrollState.shared.isHoverSuppressed
         else {
             return
@@ -217,13 +219,13 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
     }
 
     func refreshHoverFromWindow() {
+        if let window, PointerHoverScrollState.shared.isWindowInLiveResize(window) {
+            return
+        }
         guard !AppCursorVisibility.isCursorHidden,
               !PointerHoverScrollState.shared.isHoverSuppressed,
               let window,
-              NSWindow.windowNumber(
-                  at: NSEvent.mouseLocation,
-                  belowWindowWithWindowNumber: 0
-              ) == window.windowNumber
+              PointerHoverSession.isTopmostWindowOwner(window)
         else {
             clearHoverState()
             return
@@ -232,6 +234,11 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
     }
 
     private func updateHoverState(windowLocation: CGPoint? = nil) {
+        if windowLocation == nil,
+           PointerHoverScrollState.shared.isWindowInLiveResize(window)
+        {
+            return
+        }
         guard (window != nil || windowLocation != nil),
               coordinator?.isCoveredByHigherLayer != true
         else {
@@ -257,27 +264,33 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
             return
         }
         if windowLocation == nil {
-            guard !PointerHoverScrollState.shared.isHoverSuppressed else {
-                return
-            }
-            guard let window,
-                  NSWindow.windowNumber(
-                      at: NSEvent.mouseLocation,
-                      belowWindowWithWindowNumber: 0
-                  ) == window.windowNumber
-            else {
+            if AppCursorVisibility.isCursorHidden {
                 clearHoverState()
                 return
             }
+            guard !PointerHoverScrollState.shared.isHoverSuppressed else {
+                return
+            }
         }
-        guard let mouseLoc = windowLocation ?? window?.mouseLocationOutsideOfEventStream,
-              coordinator?.isPointOccluded(mouseLoc) != true
-        else {
+        guard let mouseLoc = windowLocation ?? window?.mouseLocationOutsideOfEventStream else {
             clearHoverState()
             return
         }
         let localLoc = convert(mouseLoc, from: nil)
         let isInside = bounds.contains(localLoc)
+        if !hasActivePress && !isHeaderHovered && !isInside {
+            return
+        }
+        if windowLocation == nil {
+            guard let window, PointerHoverSession.isTopmostWindowOwner(window) else {
+                clearHoverState()
+                return
+            }
+        }
+        guard coordinator?.isPointOccluded(mouseLoc) != true else {
+            clearHoverState()
+            return
+        }
         if hasActiveIndexCheckboxPress {
             let checkboxHitRect = indexCheckboxHitRect(in: currentHeaderLayout())
             isHeaderHovered = isInside && checkboxHitRect.contains(localLoc)

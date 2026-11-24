@@ -23,114 +23,108 @@ private struct ContentRootView: View {
     @ObservedObject var playbackRouteVisibility: PlaybackRouteVisibilityStore
     @EnvironmentObject private var settingsStore: SettingsStore
     @EnvironmentObject private var layoutState: WorkbenchLayoutState
+    @State private var resolvedCompactWindow: Bool?
+
+    private var hidesWorkbenchChrome: Bool {
+        fullscreenManager.isFullscreen
+            || playbackRouteVisibility.isPlaybackPageVisible
+    }
 
     var body: some View {
-        let isPlaybackFullscreen = fullscreenManager.isFullscreen
-        let hidesWorkbenchChrome = isPlaybackFullscreen
-            || playbackRouteVisibility.isPlaybackPageVisible
+        let isCompactWindow = resolvedCompactWindow ?? false
+        let isWorkbenchDockedSidebarVisible = !isCompactWindow
+            && layoutState.isSidebarVisible
+        let isDockedSidebarVisible = !hidesWorkbenchChrome
+            && isWorkbenchDockedSidebarVisible
+        let isOverlaySidebarVisible = !hidesWorkbenchChrome
+            && isCompactWindow
+            && layoutState.isSidebarVisible
+        let isSidebarContainerVisible = isWorkbenchDockedSidebarVisible
+            || isOverlaySidebarVisible
 
-        GeometryReader { geometry in
-                let isCompactWindow = AppShellLayout.isCompactWindow(width: geometry.size.width)
-                let isWorkbenchDockedSidebarVisible = !isCompactWindow
-                    && layoutState.isSidebarVisible
-                let isDockedSidebarVisible = !hidesWorkbenchChrome
-                    && isWorkbenchDockedSidebarVisible
-                let isOverlaySidebarVisible = !hidesWorkbenchChrome
-                    && isCompactWindow
-                    && layoutState.isSidebarVisible
-                let isSidebarContainerVisible = isWorkbenchDockedSidebarVisible
-                    || isOverlaySidebarVisible
+        ZStack(alignment: .topLeading) {
+            WorkbenchRedesignColors.bgCanvas
+                .ignoresSafeArea()
 
-                ZStack(alignment: .topLeading) {
-                    WorkbenchRedesignColors.bgCanvas
-                        .ignoresSafeArea()
+            WorkbenchWorkspaceView(
+                playbackRouteVisibility: playbackRouteVisibility,
+                workbenchLeadingInset: isWorkbenchDockedSidebarVisible
+                    ? AppShellLayout.sidebarWidth
+                    : 0,
+                workbenchTopInset: AppShellLayout.topBarHeight
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .environment(
+                \.isWorkbenchSidebarVisible,
+                isWorkbenchDockedSidebarVisible
+            )
+            .zIndex(hidesWorkbenchChrome ? 1 : 0)
 
-                    mainWorkspace(
-                        workbenchLeadingInset: isWorkbenchDockedSidebarVisible
-                            ? AppShellLayout.sidebarWidth
-                            : 0,
-                        workbenchTopInset: AppShellLayout.topBarHeight
-                    )
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .environment(
-                        \.isWorkbenchSidebarVisible,
-                        isWorkbenchDockedSidebarVisible
-                    )
-                    .zIndex(hidesWorkbenchChrome ? 1 : 0)
+            sidebarContainer(
+                isVisible: isSidebarContainerVisible,
+                isOverlay: isOverlaySidebarVisible,
+                hidesWorkbenchChrome: hidesWorkbenchChrome
+            )
 
-                    sidebarContainer(
-                        isVisible: isSidebarContainerVisible,
-                        isOverlay: isOverlaySidebarVisible,
-                        hidesWorkbenchChrome: hidesWorkbenchChrome
-                    )
-
-                    if !hidesWorkbenchChrome {
-                        AppTopBar(
-                            isDockedSidebarVisible: isDockedSidebarVisible
-                        )
-                        .environment(\.workbenchAccessibilityScope, .workbench)
-                        .environment(\.workbenchAccessibilitySection, 0)
-                        .zIndex(AppShellLayout.topBarZIndex)
-                    }
-
-                    ContentDialogLayerHost(
-                        appState: appState,
-                        confirmation: appState.confirmation,
-                        tasks: appState.tasks,
-                        libraryDialogs: appState.library.dialogs,
-                        listEditorDialog: appState.excerpt.listEditorDialog,
-                        libraryStore: appState.library,
-                        excerptStore: appState.excerpt,
-                        isPlaybackPageVisible: hidesWorkbenchChrome
-                    )
-                    .zIndex(AppShellLayout.dialogLayerZIndex)
-
-                    ContentToastLayerHost(
-                        center: appState.toast,
-                        playbackRouteVisibility: playbackRouteVisibility,
-                        isPlaybackPageVisible: hidesWorkbenchChrome,
-                        windowSize: geometry.size
-                    )
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .zIndex(AppShellLayout.toastLayerZIndex)
-
-                    TooltipOverlayView(surface: .main)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .zIndex(AppShellLayout.tooltipLayerZIndex)
-
-                    TitlebarCommandBridge()
-                        .frame(width: 0, height: 0)
-                }
-                .frame(width: geometry.size.width, height: geometry.size.height)
-                .modifier(
-                    InterfaceLayerCoverageBridge(layers: appState.interfaceLayers)
+            if !hidesWorkbenchChrome {
+                AppTopBar(
+                    isDockedSidebarVisible: isDockedSidebarVisible
                 )
-                .environment(\.workbenchAccessibility, appState.workbenchAccessibility)
-                .environmentObject(appState.workbenchAccessibility)
-                .environmentObject(settingsStore.playbackShortcuts)
-                .environment(\.isAppFullscreen, layoutState.isAppFullscreen)
-                .onAppear {
-                    collapseSidebarForCompactWindowIfNeeded(
-                        width: geometry.size.width,
-                        isWorkbenchVisible: !hidesWorkbenchChrome
-                    )
-                }
-                .onChange(of: geometry.size.width) { width in
-                    collapseSidebarForCompactWindowIfNeeded(
-                        width: width,
-                        isWorkbenchVisible: !hidesWorkbenchChrome
-                    )
-                }
-                // The playback page must not decide the Sidebar's state. While
-                // it is up the width is not tested at all, and the return to
-                // the Workbench tests the width that is in effect by then.
-                .onChange(of: hidesWorkbenchChrome) { hidesChrome in
-                    collapseSidebarForCompactWindowIfNeeded(
-                        width: geometry.size.width,
-                        isWorkbenchVisible: !hidesChrome
-                    )
-                }
+                .environment(\.workbenchAccessibilityScope, .workbench)
+                .environment(\.workbenchAccessibilitySection, 0)
+                .zIndex(AppShellLayout.topBarZIndex)
             }
+
+            ContentDialogLayerHost(
+                appState: appState,
+                confirmation: appState.confirmation,
+                tasks: appState.tasks,
+                libraryDialogs: appState.library.dialogs,
+                listEditorDialog: appState.excerpt.listEditorDialog,
+                libraryStore: appState.library,
+                excerptStore: appState.excerpt,
+                isPlaybackPageVisible: hidesWorkbenchChrome
+            )
+            .zIndex(AppShellLayout.dialogLayerZIndex)
+
+            ContentToastLayerHost(
+                center: appState.toast,
+                playbackRouteVisibility: playbackRouteVisibility,
+                isPlaybackPageVisible: hidesWorkbenchChrome
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .zIndex(AppShellLayout.toastLayerZIndex)
+
+            TooltipOverlayView(surface: .main)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .zIndex(AppShellLayout.tooltipLayerZIndex)
+
+            TitlebarCommandBridge()
+                .frame(width: 0, height: 0)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background {
+            WindowCompactBreakpointReader(
+                onCompactChange: handleCompactWindowChange
+            )
+        }
+        .modifier(
+            InterfaceLayerCoverageBridge(layers: appState.interfaceLayers)
+        )
+        .environment(\.workbenchAccessibility, appState.workbenchAccessibility)
+        .environmentObject(appState.workbenchAccessibility)
+        .environmentObject(settingsStore.playbackShortcuts)
+        .environment(\.isAppFullscreen, layoutState.isAppFullscreen)
+        // The playback page must not decide the Sidebar's state. While
+        // it is up the width is not tested at all, and the return to
+        // the Workbench tests the width that is in effect by then.
+        .onChange(of: hidesWorkbenchChrome) { hidesChrome in
+            if !hidesChrome, resolvedCompactWindow == true {
+                _ = layoutState.collapseSidebarForCompactWindowIfNeeded(
+                    isCompactWindow: true
+                )
+            }
+        }
         .ignoresSafeArea(.container, edges: .top)
         .frame(minWidth: AppShellLayout.minimumWindowWidth, minHeight: AppShellLayout.minimumWindowHeight)
     }
@@ -183,30 +177,27 @@ private struct ContentRootView: View {
         .accessibilityHidden(hidesWorkbenchChrome || !isVisible)
     }
 
-    @ViewBuilder
-    private func mainWorkspace(
-        workbenchLeadingInset: CGFloat,
-        workbenchTopInset: CGFloat
-    ) -> some View {
-        WorkbenchWorkspaceView(
-            playbackRouteVisibility: playbackRouteVisibility,
-            workbenchLeadingInset: workbenchLeadingInset,
-            workbenchTopInset: workbenchTopInset
-        )
-    }
-
-    private func collapseSidebarForCompactWindowIfNeeded(
-        width: CGFloat,
-        isWorkbenchVisible: Bool
-    ) {
-        guard isWorkbenchVisible else {
-            return
+    private func handleCompactWindowChange(_ isCompact: Bool) {
+        guard resolvedCompactWindow != isCompact else { return }
+        resolvedCompactWindow = isCompact
+        if isCompact, !hidesWorkbenchChrome {
+            _ = layoutState.collapseSidebarForCompactWindowIfNeeded(isCompactWindow: true)
         }
+    }
+}
 
-        layoutState.collapseSidebarForCompactWindowIfNeeded(
-            width: width,
-            threshold: AppShellLayout.sidebarAutoCollapseWindowWidth
-        )
+private struct WindowCompactBreakpointReader: View {
+    let onCompactChange: (Bool) -> Void
+
+    var body: some View {
+        GeometryReader { geometry in
+            let isCompact = AppShellLayout.resolvedCompactWindowState(width: geometry.size.width)
+            Color.clear
+                .onAppear { isCompact.map(onCompactChange) }
+                .onChange(of: isCompact) { $0.map(onCompactChange) }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
@@ -220,7 +211,6 @@ private struct ContentToastLayerHost: View {
     @ObservedObject var center: ToastCenter
     @ObservedObject var playbackRouteVisibility: PlaybackRouteVisibilityStore
     let isPlaybackPageVisible: Bool
-    let windowSize: CGSize
 
     private var activeSurface: ToastHostSurface? {
         if !isPlaybackPageVisible {
@@ -237,14 +227,31 @@ private struct ContentToastLayerHost: View {
 
     var body: some View {
         Group {
-            if let activeSurface {
-                let paddings = resolvedPaddings(for: activeSurface)
+            switch activeSurface {
+            case .workbench:
                 ToastStackView(
                     center: center,
-                    trailingPadding: paddings.trailing,
-                    bottomPadding: paddings.bottom
+                    trailingPadding: WorkbenchControlMetrics.redesignSpacing6,
+                    bottomPadding: WorkbenchControlMetrics.redesignSpacing6
                 )
-            } else {
+            case .playbackOverlay:
+                ToastStackView(
+                    center: center,
+                    trailingPadding: WorkbenchControlMetrics.redesignSpacing8,
+                    bottomPadding: center.cueFooterHeight(for: .playbackOverlay)
+                        + WorkbenchControlMetrics.redesignSpacing3
+                )
+            case .commandPanel:
+                GeometryReader { geometry in
+                    let paddings = commandPanelPaddings(for: geometry.size)
+                    ToastStackView(
+                        center: center,
+                        trailingPadding: paddings.trailing,
+                        bottomPadding: paddings.bottom
+                    )
+                    .frame(width: geometry.size.width, height: geometry.size.height)
+                }
+            case nil:
                 Color.clear
                     .allowsHitTesting(false)
             }
@@ -254,47 +261,33 @@ private struct ContentToastLayerHost: View {
         }
     }
 
-    private func resolvedPaddings(
-        for surface: ToastHostSurface
+    private func commandPanelPaddings(
+        for windowSize: CGSize
     ) -> (trailing: CGFloat, bottom: CGFloat) {
-        switch surface {
-        case .workbench:
-            return (
-                WorkbenchControlMetrics.redesignSpacing6,
-                WorkbenchControlMetrics.redesignSpacing6
+        let panelWidth = min(
+            WorkbenchControlMetrics.redesignCommandPanelMaxWidth,
+            max(
+                0,
+                windowSize.width
+                    - WorkbenchControlMetrics.redesignCommandPanelViewportInset * 2
             )
-        case .playbackOverlay:
-            return (
-                WorkbenchControlMetrics.redesignSpacing8,
-                center.cueFooterHeight(for: .playbackOverlay)
-                    + WorkbenchControlMetrics.redesignSpacing3
+        )
+        let panelHeight = min(
+            WorkbenchControlMetrics.redesignCommandPanelMaxHeight,
+            max(
+                0,
+                windowSize.height
+                    - WorkbenchControlMetrics.redesignCommandPanelViewportInset * 2
             )
-        case .commandPanel:
-            let panelWidth = min(
-                WorkbenchControlMetrics.redesignCommandPanelMaxWidth,
-                max(
-                    0,
-                    windowSize.width
-                        - WorkbenchControlMetrics.redesignCommandPanelViewportInset * 2
-                )
-            )
-            let panelHeight = min(
-                WorkbenchControlMetrics.redesignCommandPanelMaxHeight,
-                max(
-                    0,
-                    windowSize.height
-                        - WorkbenchControlMetrics.redesignCommandPanelViewportInset * 2
-                )
-            )
-            let panelHorizontalInset = max(0, (windowSize.width - panelWidth) / 2)
-            let panelVerticalInset = max(0, (windowSize.height - panelHeight) / 2)
-            return (
-                panelHorizontalInset + WorkbenchControlMetrics.redesignSpacing5,
-                panelVerticalInset
-                    + center.cueFooterHeight(for: .commandPanel)
-                    + WorkbenchControlMetrics.redesignSpacing3
-            )
-        }
+        )
+        let panelHorizontalInset = max(0, (windowSize.width - panelWidth) / 2)
+        let panelVerticalInset = max(0, (windowSize.height - panelHeight) / 2)
+        return (
+            panelHorizontalInset + WorkbenchControlMetrics.redesignSpacing5,
+            panelVerticalInset
+                + center.cueFooterHeight(for: .commandPanel)
+                + WorkbenchControlMetrics.redesignSpacing3
+        )
     }
 }
 
@@ -894,6 +887,11 @@ enum AppShellLayout {
 
     static func isCompactWindow(width: CGFloat) -> Bool {
         width < sidebarAutoCollapseWindowWidth
+    }
+
+    static func resolvedCompactWindowState(width: CGFloat) -> Bool? {
+        guard width > 0 else { return nil }
+        return isCompactWindow(width: width)
     }
 
     static let modeControlsOuterPadding = WorkbenchControlMetrics.redesignSpacing3

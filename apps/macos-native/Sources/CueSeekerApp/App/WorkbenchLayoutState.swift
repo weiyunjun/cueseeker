@@ -504,10 +504,9 @@ final class WorkbenchLayoutState: ObservableObject {
 
     @discardableResult
     func collapseSidebarForCompactWindowIfNeeded(
-        width: CGFloat,
-        threshold: CGFloat = AppShellLayout.sidebarAutoCollapseWindowWidth
+        isCompactWindow: Bool
     ) -> Bool {
-        guard width > 0, width < threshold, isSidebarVisible else {
+        guard isCompactWindow, isSidebarVisible else {
             return false
         }
 

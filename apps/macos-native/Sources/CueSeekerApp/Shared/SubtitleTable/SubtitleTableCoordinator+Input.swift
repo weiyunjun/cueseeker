@@ -702,16 +702,15 @@ extension SubtitleTableView.Coordinator {
         guard !isPointerFrozen,
               !AppCursorVisibility.isCursorHidden,
               !PointerHoverScrollState.shared.isHoverSuppressed,
-              let window = documentView?.window
+              let window = documentView?.window,
+              !PointerHoverScrollState.shared.isWindowInLiveResize(window)
         else {
             return
         }
         guard allowsBodyHoverUpdate() else {
             return
         }
-        let screenPoint = NSEvent.mouseLocation
-        let isPointerOverWindow = NSWindow.windowNumber(at: screenPoint, belowWindowWithWindowNumber: 0) == window.windowNumber
-        if isPointerOverWindow {
+        if PointerHoverSession.isTopmostWindowOwner(window) {
             handleMouseHover(windowPoint: window.mouseLocationOutsideOfEventStream)
         } else {
             clearHover()
@@ -733,6 +732,11 @@ extension SubtitleTableView.Coordinator {
     }
 
     func handleMouseHover(windowPoint: CGPoint) {
+        if let window = documentView?.window,
+           PointerHoverScrollState.shared.isWindowInLiveResize(window)
+        {
+            return
+        }
         if isPointerFrozen {
             return
         }
@@ -783,14 +787,15 @@ extension SubtitleTableView.Coordinator {
     /// table body (or became covered by another window) drops the hover.
     func clearHoverUnlessPointerInside(windowPoint: CGPoint) {
         if let documentView {
-            if let window = documentView.window,
-               window.windowNumber > 0,
-               NSWindow.windowNumber(
-                   at: NSEvent.mouseLocation,
-                   belowWindowWithWindowNumber: 0
-               ) != window.windowNumber {
-                clearHover()
-                return
+            if let window = documentView.window {
+                if PointerHoverScrollState.shared.isWindowInLiveResize(window) {
+                    return
+                }
+                if window.windowNumber > 0,
+                   !PointerHoverSession.isTopmostWindowOwner(window) {
+                    clearHover()
+                    return
+                }
             }
             if currentTableBodyVisibleRect.contains(
                 documentView.convert(windowPoint, from: nil)

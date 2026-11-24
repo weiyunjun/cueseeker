@@ -432,6 +432,8 @@ struct PointerHoverPressStateTests {
         #expect(highlight.highlightedPosition == 2)
 
         // Exiting the safe area onto empty padding clears the submenu once the synchronous pass finishes.
+        await Task { @MainActor in }.value
+        PointerHoverScrollState.shared.clearSuppressionForOverlayClose(recalculate: false)
         submenu.noteItemHover(false, at: 2, trigger: nil, highlight: highlight)
         submenu.noteItemHover(true, at: 0, trigger: .first, highlight: highlight)
         submenu.notePointer(CGPoint(x: 60, y: 20), parentMenuFrame: parentMenu, triggerFrame: triggerFrame, submenuFrame: submenuFrame)
@@ -440,7 +442,7 @@ struct PointerHoverPressStateTests {
         submenu.noteItemHover(true, at: 1, trigger: nil, highlight: highlight)
         submenu.notePointer(CGPoint(x: 30, y: 95), parentMenuFrame: parentMenu, triggerFrame: triggerFrame, submenuFrame: submenuFrame)
         submenu.noteItemHover(false, at: 1, trigger: nil, highlight: highlight)
-        await Task.yield()
+        await Task { @MainActor in }.value
         #expect(submenu.openParent == nil)
         #expect(highlight.highlightedPosition == nil)
     }

@@ -40,6 +40,7 @@ final class PointerHoverScrollState {
     private var isWorkbenchTransitionTrackingActive = false
     private var pendingWorkbenchTransitionRevision: UInt64 = 0
     private var completedWorkbenchTransitionRevision: UInt64 = 0
+    private var liveResizeWindowIDs: Set<ObjectIdentifier> = []
     private var debounceTask: Task<Void, Never>?
     nonisolated(unsafe) private var focusObserverTokens: [NSObjectProtocol] = []
 
@@ -51,14 +52,33 @@ final class PointerHoverScrollState {
             NSApplication.didResignActiveNotification,
             NSWindow.didResignKeyNotification,
             NSWindow.willCloseNotification,
+            NSWindow.willStartLiveResizeNotification,
+            NSWindow.didEndLiveResizeNotification,
         ] {
-            let token = center.addObserver(forName: name, object: nil, queue: .main) { notification in
+            let token = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] notification in
                 MainActor.assumeIsolated {
                     let window = notification.object as? NSWindow
+                    if name == NSWindow.willStartLiveResizeNotification {
+                        if let window {
+                            self?.liveResizeWindowIDs.insert(ObjectIdentifier(window))
+                        }
+                        if TooltipCenter.shared.activeItem != nil || TooltipCenter.shared.hoveredTarget != nil {
+                            TooltipCenter.shared.dismissFromUserInteraction()
+                        }
+                        return
+                    }
+                    if name == NSWindow.didEndLiveResizeNotification {
+                        self?.handleLiveResizeEnded(for: window)
+                        return
+                    }
+                    PointerHoverSession.invalidateTopmostWindowCache()
                     if name == NSApplication.didResignActiveNotification
                         || name == NSWindow.didResignKeyNotification
                         || name == NSWindow.willCloseNotification
                     {
+                        if name == NSWindow.willCloseNotification, let window {
+                            self?.liveResizeWindowIDs.remove(ObjectIdentifier(window))
+                        }
                         PointerHoverSession.endPressIfNeeded(
                             in: name == NSApplication.didResignActiveNotification ? nil : window,
                             clearsHover: true
@@ -75,6 +95,11 @@ final class PointerHoverScrollState {
             }
             focusObserverTokens.append(token)
         }
+    }
+
+    func isWindowInLiveResize(_ window: NSWindow?) -> Bool {
+        guard let window else { return false }
+        return window.inLiveResize || liveResizeWindowIDs.contains(ObjectIdentifier(window))
     }
 
     var isHoverSuppressed: Bool {
@@ -270,6 +295,36 @@ final class PointerHoverScrollState {
             return
         }
         recalculateHoverState(postNotification: true, recheckCards: false)
+    }
+
+    private func handleLiveResizeEnded(for window: NSWindow?) {
+        if let window { liveResizeWindowIDs.remove(ObjectIdentifier(window)) }
+        guard let window else { return }
+        PointerHoverSession.invalidateTopmostWindowCache()
+        if NSEvent.pressedMouseButtons == 0 {
+            PointerHoverSession.endPressIfNeeded(in: window, clearsHover: false)
+        }
+        guard !PointerHoverSession.hasActivePress(in: window), !AppCursorVisibility.isCursorHidden else { return }
+        let screenLocation = NSEvent.mouseLocation
+        let didMoveFromOrigin = !isAwaitingWorkbenchTransitionPresentation
+            && wakeOriginScreenLocation.map {
+                PointerDisplacementGate.hasMovedAtLeastWakeThreshold(from: $0, to: screenLocation)
+            } == true
+        if isHoverSuppressed {
+            guard !isScrolling, didMoveFromOrigin else { return }
+            isSuppressedByKeyboardOrController = false
+            scrollWakeOriginScreenLocation = nil
+            _ = MenuHighlightModel.syncAllForPointerMove(wasGloballySuppressed: true)
+        }
+        if didMoveFromOrigin {
+            wakeOriginScreenLocation = nil
+            pointerMoveGeneration &+= 1
+        }
+        PointerHoverSession.evaluateWindow(window)
+        CardHighlightModel.syncAllForPointerStateChange()
+        NotificationCenter.default.post(name: .cueSeekerScrollDebounceSettled, object: window)
+        if NSApp?.isActive == true { AppPointerShape.reevaluate(in: window) }
+        TooltipCenter.shared.notePointerMoved()
     }
 }
 
@@ -490,6 +545,7 @@ final class PointerHoverSession: ObservableObject {
     private static var registeredSessions: [ObjectIdentifier: WeakBox] = [:]
     private static var activeHoverSessions: [ObjectIdentifier: WeakBox] = [:]
     private static var windowPressContexts: [ObjectIdentifier: WindowPressContext] = [:]
+    private static var cachedTopmostWindowNumber: Int?
 
     private static func liveSessions() -> [PointerHoverSession] {
         registeredSessions = registeredSessions.filter { $0.value.value != nil }
@@ -745,15 +801,30 @@ final class PointerHoverSession: ObservableObject {
         }
     }
 
-    private static func isTopmostWindowOwner(_ window: NSWindow, topWindowNumber: Int? = nil) -> Bool {
-        let top = topWindowNumber ?? NSWindow.windowNumber(at: NSEvent.mouseLocation, belowWindowWithWindowNumber: 0)
+    static func topmostWindowNumber() -> Int {
+        if let cached = cachedTopmostWindowNumber {
+            return cached
+        }
+        AppPointerShape.installRestoreIfNeeded()
+        let resolved = NSWindow.windowNumber(at: NSEvent.mouseLocation, belowWindowWithWindowNumber: 0)
+        cachedTopmostWindowNumber = resolved
+        return resolved
+    }
+
+    static func invalidateTopmostWindowCache() {
+        cachedTopmostWindowNumber = nil
+    }
+
+    static func isTopmostWindowOwner(_ window: NSWindow, topWindowNumber: Int? = nil) -> Bool {
+        guard window.windowNumber > 0 else { return false }
+        let top = topWindowNumber ?? topmostWindowNumber()
         return window.isVisible && !window.isMiniaturized && window.windowNumber == top
     }
 
     /// Single-point Leave-then-Enter evaluation across every registered window
     /// according to topmost WindowServer ownership at `NSEvent.mouseLocation`.
     static func evaluateExposedWindows(includeFrozen: Bool = false) {
-        let serverTopWindowNumber = NSWindow.windowNumber(at: NSEvent.mouseLocation, belowWindowWithWindowNumber: 0)
+        let serverTopWindowNumber = topmostWindowNumber()
         var windowsByID: [ObjectIdentifier: NSWindow] = [:]
         var detachedSessions: [PointerHoverSession] = []
         let isCursorHidden = AppCursorVisibility.isCursorHidden
@@ -797,6 +868,7 @@ final class PointerHoverSession: ObservableObject {
         serverTopWindowNumber: Int? = nil
     ) {
         let scrollState = PointerHoverScrollState.shared
+        guard !scrollState.isWindowInLiveResize(window) else { return }
         let isScrolling = scrollState.isScrolling
         let isCursorHidden = AppCursorVisibility.isCursorHidden
         let isSuppressedByKeyboard = scrollState.isSuppressedByKeyboardOrController
@@ -839,6 +911,7 @@ final class PointerHoverSession: ObservableObject {
         activeHoverSessions = activeHoverSessions.filter { $0.value.value?.hasActiveHover == true }
         for box in activeHoverSessions.values {
             guard let session = box.value,
+                  !PointerHoverScrollState.shared.isWindowInLiveResize(session.probeView?.window),
                   session.currentVisibleWindowRect() != session.lastSyncedWindowRect
             else { continue }
             session.scheduleSyncIfNeeded()
@@ -971,15 +1044,29 @@ final class PointerHoverSession: ObservableObject {
     }
 
     func scheduleSyncIfNeeded(detachedOnly: Bool = false) {
+        if PointerHoverScrollState.shared.isWindowInLiveResize(probeView?.window) {
+            return
+        }
         guard hasActiveHover || (!detachedOnly && !isFrozen && !PointerHoverScrollState.shared.isHoverBlocked) else {
             return
         }
-        lastSyncedWindowRect = currentVisibleWindowRect()
+        if !detachedOnly && !hasActiveHover {
+            guard let window = probeView?.window,
+                  probeLocalPointIfInside(window.mouseLocationOutsideOfEventStream) != nil
+            else {
+                return
+            }
+        } else if hasActiveHover {
+            lastSyncedWindowRect = currentVisibleWindowRect()
+        }
         guard !isBoundsSyncScheduled else { return }
         isBoundsSyncScheduled = true
         Task { @MainActor [weak self] in
             guard let self else { return }
             self.isBoundsSyncScheduled = false
+            if PointerHoverScrollState.shared.isWindowInLiveResize(self.probeView?.window) {
+                return
+            }
             if detachedOnly, self.probeView?.window != nil {
                 return
             }
@@ -987,7 +1074,9 @@ final class PointerHoverSession: ObservableObject {
                 return
             }
             let wasHovered = self.gate.deliveredIsHovered
-            self.lastSyncedWindowRect = self.currentVisibleWindowRect()
+            if self.hasActiveHover {
+                self.lastSyncedWindowRect = self.currentVisibleWindowRect()
+            }
             self.evaluate()
             if self.hasActiveHover {
                 self.onBoundsChanged?()
@@ -1096,6 +1185,9 @@ final class PointerHoverSession: ObservableObject {
 
     func evaluate(atWindowPoint explicitWindowPoint: CGPoint? = nil, reemitTracksLocationOnUnfreeze: Bool = false) {
         let scrollState = PointerHoverScrollState.shared
+        if scrollState.isWindowInLiveResize(probeView?.window) {
+            return
+        }
         let isScrolling = scrollState.isScrolling
         let isCursorHidden = AppCursorVisibility.isCursorHidden
         let isSuppressedByKeyboard = scrollState.isSuppressedByKeyboardOrController
@@ -1194,8 +1286,18 @@ final class PointerHoverSession: ObservableObject {
     }
 
     private func probeLocalPointIfInside(_ windowPoint: CGPoint) -> CGPoint? {
+        guard let probeView, probeView.window != nil else { return nil }
+        let localPoint = probeView.convert(windowPoint, from: nil)
+        if windowHitRect == nil {
+            guard probeView.bounds.width > 0,
+                  probeView.bounds.height > 0,
+                  probeView.bounds.insetBy(dx: -0.5, dy: -0.5).contains(localPoint)
+            else {
+                return nil
+            }
+        }
         guard let rect = currentVisibleWindowRect(), rect.contains(windowPoint) else { return nil }
-        return probeView?.convert(windowPoint, from: nil)
+        return localPoint
     }
 }
 

@@ -112,72 +112,67 @@ struct WorkbenchWorkspaceView: View {
     }
 
     var body: some View {
-        GeometryReader { geometry in
-                let showsPlaybackRoute = playbackRouteVisibility.isPlaybackPageVisible
-                let workbenchWidth = max(0, geometry.size.width - workbenchLeadingInset)
-                let workbenchHeight = max(0, geometry.size.height - workbenchTopInset)
+        let showsPlaybackRoute = playbackRouteVisibility.isPlaybackPageVisible
 
-                ZStack(alignment: .topLeading) {
-                    mainContent
-                        .environment(\.workbenchAccessibilityScope, showsPlaybackRoute ? nil : .workbench)
-                        .environment(\.workbenchAccessibilitySection, 2)
-                        .frame(width: workbenchWidth, height: workbenchHeight)
-                        .frame(maxHeight: .infinity, alignment: .top)
-                        .clipped()
-                        .padding(.leading, workbenchLeadingInset)
-                        .padding(.top, workbenchTopInset)
-                        .allowsHitTesting(!showsPlaybackRoute)
-                        .accessibilityHidden(showsPlaybackRoute)
-
-                    if showsPlaybackRoute {
-                        PlaybackPageView(
-                            playbackSurface: AnyView(playbackSurface),
-                            appState: appState,
-                            onClose: {
-                                appState.workbenchLayout.clearSearchFocus()
-                                appState.stopPlayback()
-                            }
-                        )
-                        .frame(width: geometry.size.width, height: geometry.size.height)
-                        .zIndex(10)
-                    }
-                }
-                .frame(width: geometry.size.width, height: geometry.size.height)
+        ZStack(alignment: .topLeading) {
+            mainContent
+                .environment(\.workbenchAccessibilityScope, showsPlaybackRoute ? nil : .workbench)
+                .environment(\.workbenchAccessibilitySection, 2)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .clipped()
-                // This is where the playback page is routed over the whole
-                // workbench, so this is where that layer is registered.
-                .onAppear {
-                    PointerHoverScrollState.shared.setWorkbenchTransitionTrackingActive(
-                        !showsPlaybackRoute
-                    )
-                    scheduleSurfacePreparationIfNeeded(for: surfacePreparationTrigger)
-                    appState.interfaceLayers.setOpen(
-                        .playbackPage,
-                        showsPlaybackRoute
-                    )
-                }
-                .onChange(of: surfacePreparationTrigger) { newTrigger in
-                    scheduleSurfacePreparationIfNeeded(for: newTrigger)
-                }
-                .onChange(of: asyncPreparedRevision) { _ in
-                    guard activeSurface == targetSurface else {
-                        return
+                .padding(.leading, workbenchLeadingInset)
+                .padding(.top, workbenchTopInset)
+                .allowsHitTesting(!showsPlaybackRoute)
+                .accessibilityHidden(showsPlaybackRoute)
+
+            if showsPlaybackRoute {
+                PlaybackPageView(
+                    playbackSurface: AnyView(playbackSurface),
+                    appState: appState,
+                    onClose: {
+                        appState.workbenchLayout.clearSearchFocus()
+                        appState.stopPlayback()
                     }
-                    let revision = routeState.transitionRevision
-                    DispatchQueue.main.async {
-                        PointerHoverScrollState.shared.completeWorkbenchTransitionSuppression(
-                            through: revision
-                        )
-                    }
-                }
-                .onDisappear {
-                    PointerHoverScrollState.shared.setWorkbenchTransitionTrackingActive(false)
-                    transitionTracker.cancelPreparation()
-                }
-                .onChange(of: showsPlaybackRoute) { isOpen in
-                    PointerHoverScrollState.shared.setWorkbenchTransitionTrackingActive(!isOpen)
-                    appState.interfaceLayers.setOpen(.playbackPage, isOpen)
-                }
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .zIndex(10)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .clipped()
+        // This is where the playback page is routed over the whole
+        // workbench, so this is where that layer is registered.
+        .onAppear {
+            PointerHoverScrollState.shared.setWorkbenchTransitionTrackingActive(
+                !showsPlaybackRoute
+            )
+            scheduleSurfacePreparationIfNeeded(for: surfacePreparationTrigger)
+            appState.interfaceLayers.setOpen(
+                .playbackPage,
+                showsPlaybackRoute
+            )
+        }
+        .onChange(of: surfacePreparationTrigger) { newTrigger in
+            scheduleSurfacePreparationIfNeeded(for: newTrigger)
+        }
+        .onChange(of: asyncPreparedRevision) { _ in
+            guard activeSurface == targetSurface else {
+                return
+            }
+            let revision = routeState.transitionRevision
+            DispatchQueue.main.async {
+                PointerHoverScrollState.shared.completeWorkbenchTransitionSuppression(
+                    through: revision
+                )
+            }
+        }
+        .onDisappear {
+            PointerHoverScrollState.shared.setWorkbenchTransitionTrackingActive(false)
+            transitionTracker.cancelPreparation()
+        }
+        .onChange(of: showsPlaybackRoute) { isOpen in
+            PointerHoverScrollState.shared.setWorkbenchTransitionTrackingActive(!isOpen)
+            appState.interfaceLayers.setOpen(.playbackPage, isOpen)
         }
     }
 

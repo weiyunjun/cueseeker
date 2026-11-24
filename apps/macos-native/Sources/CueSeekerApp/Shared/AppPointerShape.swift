@@ -98,7 +98,7 @@ enum AppPointerShape {
         }
 
         func reevaluate(at explicitPoint: CGPoint? = nil, isExposedOwner: Bool? = nil) {
-            guard let window else { return }
+            guard let window, !PointerHoverScrollState.shared.isWindowInLiveResize(window) else { return }
             let hasDrag = AppPointerShape.hasActiveTextDrag(in: window)
             if !hasDrag {
                 if AppCursorVisibility.isCursorHidden || PointerHoverScrollState.shared.isScrolling {
@@ -112,7 +112,7 @@ enum AppPointerShape {
                 }
             }
             let exposed = isExposedOwner ?? self.isExposedOwner(
-                serverTopWindowNumber: NSWindow.windowNumber(at: NSEvent.mouseLocation, belowWindowWithWindowNumber: 0)
+                serverTopWindowNumber: PointerHoverSession.topmostWindowNumber()
             )
             guard exposed else { return }
             let menuOpen = window.interfaceLayers?.hasUncoveredOpenMenu == true
@@ -222,10 +222,15 @@ enum AppPointerShape {
     }
 
     private static func followPointerOwnership() {
+        defer { PointerHoverSession.invalidateTopmostWindowCache() }
         PointerHoverSession.syncActiveHoverWindowRectsIfNeeded()
-        let serverTopWindowNumber = NSWindow.windowNumber(at: NSEvent.mouseLocation, belowWindowWithWindowNumber: 0)
+        let windows = (NSApp?.windows ?? []).compactMap { $0 as? CueSeekerWindow }.filter {
+            !PointerHoverScrollState.shared.isWindowInLiveResize($0)
+        }
+        guard !windows.isEmpty else { return }
+        let serverTopWindowNumber = PointerHoverSession.topmostWindowNumber()
         let isAppActive = NSApp?.isActive == true
-        for case let window as CueSeekerWindow in NSApp?.windows ?? [] {
+        for window in windows {
             let controller = window.pointerController
             let isExposedOwner = controller.isExposedOwner(serverTopWindowNumber: serverTopWindowNumber)
             if !isExposedOwner {

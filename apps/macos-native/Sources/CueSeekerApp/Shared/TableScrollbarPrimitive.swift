@@ -461,16 +461,16 @@ class TableScrollbarOverlayView: NSView {
             hoveredAxis = nil
             return
         }
+        guard !PointerHoverScrollState.shared.isWindowInLiveResize(window) else {
+            return
+        }
         guard !checkingWindowPressSession
             || !PointerHoverSession.hasActiveExternalPress(in: window)
         else {
             hoveredAxis = nil
             return
         }
-        let isPointerOverWindow = NSWindow.windowNumber(
-            at: NSEvent.mouseLocation,
-            belowWindowWithWindowNumber: 0
-        ) == window.windowNumber
+        let isPointerOverWindow = PointerHoverSession.isTopmostWindowOwner(window)
         let windowPoint = explicitWindowPoint ?? window.mouseLocationOutsideOfEventStream
         guard !AppCursorVisibility.isCursorHidden,
               !PointerHoverScrollState.shared.isHoverSuppressed,

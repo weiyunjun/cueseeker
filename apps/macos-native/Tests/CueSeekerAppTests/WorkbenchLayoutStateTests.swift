@@ -119,10 +119,42 @@ struct WorkbenchLayoutStateTests {
         }
     }
 
+    @Test
+    func compactWindowBreakpointGuardsZeroWidthAndCollapsesOnceBelowThreshold() {
+        withTemporaryWorkbenchLayoutUserDefaults { userDefaults in
+            let layoutState = WorkbenchLayoutState(userDefaults: userDefaults)
+            #expect(layoutState.isSidebarVisible)
+
+            #expect(AppShellLayout.resolvedCompactWindowState(width: 0) == nil)
+            #expect(AppShellLayout.resolvedCompactWindowState(width: -10) == nil)
+
+            let threshold = AppShellLayout.sidebarAutoCollapseWindowWidth
+            let wideCompact = AppShellLayout.resolvedCompactWindowState(width: threshold)
+            #expect(wideCompact == false)
+            #expect(!layoutState.collapseSidebarForCompactWindowIfNeeded(isCompactWindow: wideCompact ?? false))
+            #expect(layoutState.isSidebarVisible)
+
+            let narrowCompact = AppShellLayout.resolvedCompactWindowState(width: threshold - 1)
+            #expect(narrowCompact == true)
+            #expect(layoutState.collapseSidebarForCompactWindowIfNeeded(isCompactWindow: narrowCompact ?? false))
+            #expect(!layoutState.isSidebarVisible)
+            #expect(!layoutState.collapseSidebarForCompactWindowIfNeeded(isCompactWindow: true))
+            #expect(!layoutState.collapseSidebarForCompactWindowIfNeeded(isCompactWindow: false))
+            #expect(!layoutState.isSidebarVisible)
+
+            let reloaded = WorkbenchLayoutState(userDefaults: userDefaults)
+            #expect(!reloaded.isSidebarVisible)
+        }
+    }
+
     private func withTemporaryWorkbenchLayoutUserDefaults(_ body: (UserDefaults) -> Void) {
+        let wasSuppressed = PointerHoverScrollState.shared.isSuppressedByKeyboardOrController
         let suiteName = "CueSeekerWorkbenchLayoutStateTests-\(UUID().uuidString)"
         let userDefaults = UserDefaults.temporary(suiteName: suiteName)!
         defer {
+            if !wasSuppressed {
+                PointerHoverScrollState.shared.clearSuppressionForOverlayClose(recalculate: false)
+            }
             userDefaults.removePersistentDomainAndPlist(forName: suiteName)
         }
 
