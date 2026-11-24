@@ -217,7 +217,7 @@ extension LibraryStore {
                 }
 
                 self?.applyLibraryPresentation([])
-                self?.libraryStatus = .failed(AppCoordinator.errorMessage(for: error))
+                self?.libraryStatus = .failed(appErrorMessage(for: error))
             }
         }
     }
@@ -260,7 +260,7 @@ extension LibraryStore {
                     "Failed to hydrate Library asynchronously",
                     details: "error=\"\(error.localizedDescription)\""
                 )
-                self?.libraryStatus = .failed(AppCoordinator.errorMessage(for: error))
+                self?.libraryStatus = .failed(appErrorMessage(for: error))
             }
         }
     }
@@ -460,7 +460,7 @@ extension LibraryStore {
                     details: "error=\"\(error.localizedDescription)\""
                 )
                 self?.applyRecentWatching([])
-                self?.recentWatchingStatus = .failed(AppCoordinator.errorMessage(for: error))
+                self?.recentWatchingStatus = .failed(appErrorMessage(for: error))
             }
         }
     }
@@ -509,7 +509,7 @@ extension LibraryStore {
                     details: "error=\"\(error.localizedDescription)\""
                 )
                 self?.applyTestRecentWatching([])
-                self?.testRecentWatchingStatus = .failed(AppCoordinator.errorMessage(for: error))
+                self?.testRecentWatchingStatus = .failed(appErrorMessage(for: error))
             }
         }
     }
@@ -590,7 +590,7 @@ extension LibraryStore {
                     details: "error=\"\(error.localizedDescription)\""
                 )
                 self?.applyCompleteLibrary([])
-                self?.completeLibraryStatus = .failed(AppCoordinator.errorMessage(for: error))
+                self?.completeLibraryStatus = .failed(appErrorMessage(for: error))
             }
         }
     }
@@ -756,7 +756,7 @@ extension LibraryStore {
                     return
                 }
                 self.completeLibraryFolderDetailStatusesByPath[folderPath]
-                    = .failed(AppCoordinator.errorMessage(for: error))
+                    = .failed(appErrorMessage(for: error))
             }
         }
     }
@@ -1258,7 +1258,7 @@ extension LibraryStore {
                 fileSubfolderStatusByRootPath[standardized] = .completed
             } catch {
                 fileSubfoldersByRootPath[standardized] = []
-                fileSubfolderStatusByRootPath[standardized] = .failed(AppCoordinator.errorMessage(for: error))
+                fileSubfolderStatusByRootPath[standardized] = .failed(appErrorMessage(for: error))
             }
         }
         loadFileObjects(folderPath: standardized)
@@ -1281,7 +1281,7 @@ extension LibraryStore {
             fileObjectStatusByFolderPath[standardized] = .completed
         } catch {
             fileObjectsByFolderPath[standardized] = []
-            fileObjectStatusByFolderPath[standardized] = .failed(AppCoordinator.errorMessage(for: error))
+            fileObjectStatusByFolderPath[standardized] = .failed(appErrorMessage(for: error))
         }
     }
 
@@ -1343,7 +1343,7 @@ extension LibraryStore {
                 guard !Task.isCancelled, self.fileTreeRevision == revision else {
                     return
                 }
-                let message = AppCoordinator.errorMessage(for: error)
+                let message = appErrorMessage(for: error)
                 self.fileSubfoldersByRootPath[standardized] = []
                 self.fileSubfolderStatusByRootPath[standardized] = .failed(message)
                 self.fileObjectsByFolderPath[standardized] = []
@@ -1392,7 +1392,7 @@ extension LibraryStore {
                     return
                 }
                 self.fileObjectsByFolderPath[standardized] = []
-                self.fileObjectStatusByFolderPath[standardized] = .failed(AppCoordinator.errorMessage(for: error))
+                self.fileObjectStatusByFolderPath[standardized] = .failed(appErrorMessage(for: error))
             }
         }
     }

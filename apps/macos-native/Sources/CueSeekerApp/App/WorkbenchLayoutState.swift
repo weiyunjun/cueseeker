@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import SwiftUI
 import CueSeekerCore
@@ -370,9 +371,14 @@ final class WorkbenchLayoutState: ObservableObject {
     let route: WorkbenchRouteState
 
     private let userDefaults: UserDefaults
+    private var videoSizeTransitionTask: Task<Void, Never>?
+    private var windowFrameBeforeUserZoom: NSRect?
 
     init(userDefaults: UserDefaults) {
         self.userDefaults = userDefaults
+        userDefaults.register(defaults: [
+            Self.isSidebarVisibleKey: true
+        ])
         if let rawSavedMode = userDefaults.string(forKey: Self.panelModeKey) {
             // A mode this build no longer has, such as the retired `library`,
             // opens on Search.
@@ -555,17 +561,74 @@ final class WorkbenchLayoutState: ObservableObject {
         }
     }
 
+    func beginTitlebarZoomTransitionFromUser(window: NSWindow) -> Bool {
+        let targetFrame: NSRect
+        if window.isZoomed, let windowFrameBeforeUserZoom {
+            targetFrame = windowFrameBeforeUserZoom
+            self.windowFrameBeforeUserZoom = nil
+        } else {
+            windowFrameBeforeUserZoom = window.frame
+            targetFrame = window.screen?.visibleFrame ?? window.frame
+        }
+
+        return beginVideoSizeTransition(duration: Self.animationResizeDuration(
+            for: window,
+            targetFrame: targetFrame
+        ))
+    }
+
+    func beginVideoSizeTransition(durationNanoseconds: UInt64) -> Bool {
+        beginVideoSizeTransition(duration: TimeInterval(durationNanoseconds) / 1_000_000_000)
+    }
+
+    func beginVideoSizeTransition(duration: TimeInterval) -> Bool {
+        guard beginVideoSizeTransition() else {
+            return false
+        }
+
+        completeVideoSizeTransition(after: duration)
+        return true
+    }
+
     func beginVideoSizeTransition() -> Bool {
         guard !isVideoSizeTransitionInProgress else {
             return false
         }
 
+        videoSizeTransitionTask?.cancel()
         isVideoSizeTransitionInProgress = true
         return true
     }
 
+    func completeVideoSizeTransition(after duration: TimeInterval?) {
+        let duration = max(0, duration ?? 0)
+        guard duration > 0 else {
+            endVideoSizeTransition()
+            return
+        }
+
+        videoSizeTransitionTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(duration * 1_000_000_000))
+            guard !Task.isCancelled else {
+                return
+            }
+
+            await MainActor.run {
+                self?.endVideoSizeTransition()
+            }
+        }
+    }
+
     func endVideoSizeTransition() {
         isVideoSizeTransitionInProgress = false
+        videoSizeTransitionTask = nil
+    }
+
+    static func animationResizeDuration(
+        for window: NSWindow,
+        targetFrame: NSRect
+    ) -> TimeInterval {
+        max(0, window.animationResizeTime(targetFrame))
     }
 
     func clearSearchFocus() {

@@ -3,11 +3,6 @@ import CueSeekerCore
 import CueSeekerPlayback
 import Foundation
 
-typealias PlaybackSubtitleFocusInitialSnapshotLoader = @MainActor @Sendable (
-    _ subtitleFileID: Int64,
-    _ timestampMilliseconds: Int
-) async throws -> SubtitleFocusSnapshot?
-
 @MainActor
 extension AppCoordinator {
     @discardableResult
@@ -21,11 +16,11 @@ extension AppCoordinator {
               // load opens it too.
               [.playing, .paused, .loadFailed].contains(playback.playbackStatus),
               let playbackViewModel = playback.playbackViewModel,
-              player != nil,
+              playback.player != nil,
               let videoPath = currentPlaybackVideoPath,
-              let subtitlePath = currentPlaybackSubtitlePath,
-              let subtitleFileID = currentPlaybackSubtitleFileID,
-              let subtitleFormat = currentPlaybackSubtitleFormat,
+              let subtitlePath = playback.currentPlaybackSubtitlePath,
+              let subtitleFileID = playback.currentPlaybackSubtitleFileID,
+              let subtitleFormat = playback.currentPlaybackSubtitleFormat,
               playbackViewModel.currentTime.isFinite
         else {
             return false
@@ -64,7 +59,7 @@ extension AppCoordinator {
                     .videos
                     .first { $0.videoPath == source.videoPath }
             ),
-            subtitleRenderSource: playbackSubtitleSource(
+            subtitleRenderSource: playback.playbackSubtitleSource(
                 forSubtitleFile: URL.fromMediaPath(source.subtitlePath),
                 format: source.subtitleFormat,
                 videoPath: source.videoPath,
@@ -104,52 +99,9 @@ extension AppCoordinator {
             DebugInteractionLatencyProbe.markNavigationSyncPrepFinished(domain: "playback_overlay")
             return true
         }
-        startPlaybackSubtitleFocusInitialLoad(for: session)
+        playback.startPlaybackSubtitleFocusInitialLoad(for: session)
         DebugInteractionLatencyProbe.markNavigationSyncPrepFinished(domain: "playback_overlay")
         return true
-    }
-
-    @discardableResult
-    func dismissPlaybackSubtitleFocusFromUser() -> Bool {
-        let startedAt = DebugInteractionLatencyProbe.now()
-        guard let session = playback.subtitleFocusSession else {
-            return false
-        }
-
-        cancelPlaybackSubtitleFocusCueLoadTasks()
-        guard let shouldResume = session.dismissByUser() else {
-            playback.releaseSubtitleFocusSession(session)
-            return false
-        }
-        playback.releaseSubtitleFocusSession(session)
-        AppLogger.shared.info(
-            .playback,
-            "Subtitle focus overlay closed",
-            fields: [("resumed", "\(shouldResume)")]
-        )
-
-        if shouldResume {
-            resumePlayback()
-        }
-        DebugInteractionLatencyProbe.completeImmediateNavigation(
-            domain: "playback_overlay",
-            from: "playback_overlay",
-            to: "closed",
-            trigger: "dismiss_playback_overlay",
-            startedAt: startedAt
-        )
-        return true
-    }
-
-    func invalidatePlaybackSubtitleFocusForSourceReplacement() {
-        cancelPlaybackSubtitleFocusCueLoadTasks()
-        DebugInteractionLatencyProbe.cancelPendingNavigation(domain: "playback_overlay")
-        guard let session = playback.subtitleFocusSession else {
-            return
-        }
-
-        session.invalidateForSourceReplacement()
-        playback.releaseSubtitleFocusSession(session)
     }
 
     @discardableResult
@@ -191,7 +143,7 @@ extension AppCoordinator {
                 ? detail.videos.filter { !libraryHasLost(videoPath: $0.videoPath) }
                 : detail.videos
         )
-        invalidatePlaybackSubtitleFocusForSourceReplacement()
+        playback.invalidatePlaybackSubtitleFocusForSourceReplacement()
         openLibraryVideo(
             video.libraryVideo,
             displayTitle: video.displayTitle
@@ -270,7 +222,7 @@ extension AppCoordinator {
             ]
         )
 
-        if executeSharedPlaybackCueAction(
+        if playback.executeSharedPlaybackCueAction(
             execution.action,
             surface: .playbackOverlay,
             cueText: execution.target.primaryCueText,
@@ -283,7 +235,7 @@ extension AppCoordinator {
         }
 
         if overlayTargetLeftLibrary(execution.target) {
-            cancelPlaybackSubtitleFocusCueLoadTasks()
+            playback.cancelPlaybackSubtitleFocusCueLoadTasks()
             _ = session.closeAfterPlay(execution)
             playback.releaseSubtitleFocusSession(session)
             switch execution.target {
@@ -291,14 +243,14 @@ extension AppCoordinator {
                 currentPlaybackItemLeftLibrary = true
                 stopPlaybackForItemNotInLibrary()
             case .playlist(let item):
-                invalidatePlaybackSubtitleFocusForSourceReplacement()
+                playback.invalidatePlaybackSubtitleFocusForSourceReplacement()
                 openPlaybackPlaylistItem(item)
             }
             return true
         }
         switch execution.target {
         case .current(let context):
-            cancelPlaybackSubtitleFocusCueLoadTasks()
+            playback.cancelPlaybackSubtitleFocusCueLoadTasks()
             guard session.closeAfterPlay(execution) else {
                 return false
             }
@@ -308,84 +260,10 @@ extension AppCoordinator {
             }
             playback.playbackStatus = .playing
         case .playlist(let item):
-            invalidatePlaybackSubtitleFocusForSourceReplacement()
+            playback.invalidatePlaybackSubtitleFocusForSourceReplacement()
             openPlaybackPlaylistItem(item)
         }
         return true
-    }
-
-    @discardableResult
-    func executeSharedPlaybackCueAction(
-        _ action: PlaybackSubtitleFocusAction,
-        surface: PlaybackCueFooterSurface,
-        cueText: String,
-        cueID: Int64?,
-        actionContext: PlaybackSubtitleFocusActionContext?,
-        isTargetInLibrary: () -> Bool
-    ) -> Bool {
-        switch action {
-        case .excerpt:
-            // A cue already saved somewhere still opens the menu: the point of
-            // choosing a destination is that it can go to another list too.
-            // A cue the library no longer holds cannot be saved.
-            if playback.excerptDestinationMenu?.surface != surface,
-               cueID != nil,
-               !isTargetInLibrary() {
-                toast.show(PlaybackToastRequest.cueNotInLibrary)
-            } else {
-                togglePlaybackExcerptDestinationMenu(
-                    surface: surface,
-                    context: actionContext
-                )
-            }
-            return true
-        case .copyCueText:
-            let copied = CueClipboard.copy(cueText, to: .general)
-            toast.show(PlaybackToastRequest.subtitleCopy(copied: copied))
-            return true
-        case .copyCueMarkdownLink:
-            if cueID != nil, !isTargetInLibrary() {
-                // A link to a cue the library no longer holds leads nowhere.
-                toast.show(PlaybackToastRequest.cueNotInLibrary)
-                return true
-            }
-            let copied = cueID.map {
-                CueClipboard.copyDeepLink(
-                    cueText: cueText,
-                    cueID: $0,
-                    to: .general
-                )
-            } ?? false
-            toast.show(
-                PlaybackToastRequest.subtitleMarkdownLinkCopy(copied: copied)
-            )
-            return true
-        case .playFromThisCue:
-            return false
-        }
-    }
-
-    /// Opens the destination menu the `Save to Excerpt` button hangs off, or
-    /// closes it when it is already up: the key and the button both toggle it.
-    func togglePlaybackExcerptDestinationMenu(
-        surface: PlaybackCueFooterSurface,
-        context: PlaybackSubtitleFocusActionContext?
-    ) {
-        guard playback.excerptDestinationMenu?.surface != surface else {
-            playback.closeExcerptDestinationMenu()
-            return
-        }
-        guard let context, !context.cue.text.isEmpty else {
-            toast.show(PlaybackToastRequest.noSubtitle)
-            return
-        }
-        playback.openExcerptDestinationMenu(
-            PlaybackExcerptDestinationMenu(
-                surface: surface,
-                cueID: context.cue.id,
-                destinations: excerpt.saveDestinations
-            )
-        )
     }
 
     private func playPlaybackSubtitleFocusCurrentCue(
@@ -395,10 +273,10 @@ extension AppCoordinator {
               currentPlaybackVideoPath.map({
                   URL.fromMediaPath($0).mediaPath
               }) == context.source.videoPath,
-              currentPlaybackSubtitlePath.map({
+              playback.currentPlaybackSubtitlePath.map({
                   URL.fromMediaPath($0).mediaPath
               }) == context.source.subtitlePath,
-              currentPlaybackSubtitleFormat == context.source.subtitleFormat
+              playback.currentPlaybackSubtitleFormat == context.source.subtitleFormat
         else {
             return false
         }
@@ -454,208 +332,5 @@ extension AppCoordinator {
                 playlistSelectedOrdinal: item.ordinal
             )
         }
-    }
-
-    func startPlaybackSubtitleFocusInitialLoad(
-        for session: PlaybackSubtitleFocusSessionStore,
-        initialSnapshotLoader: PlaybackSubtitleFocusInitialSnapshotLoader? = nil
-    ) {
-        playbackSubtitleFocusInitialLoadTask?.cancel()
-        guard let subtitleFileID = session.openSnapshot.source.subtitleFileID else {
-            finishPlaybackSubtitleFocusOpeningFailure(
-                session: session,
-                token: session.token,
-                error: nil
-            )
-            return
-        }
-        let timestampMilliseconds = session.openSnapshot.timestampMilliseconds
-        let token = session.token
-        let databaseReader = PlaybackSubtitleFocusDatabaseReader(
-            databaseURL: databaseURL
-        )
-        let loadInitialSnapshot = initialSnapshotLoader ?? { subtitleFileID, timestamp in
-            try await databaseReader.initialSnapshot(
-                subtitleFileID: subtitleFileID,
-                timestampMilliseconds: timestamp
-            )
-        }
-
-        playbackSubtitleFocusInitialLoadTask = Task { @MainActor [weak self, weak session] in
-            guard let self, let session else {
-                return
-            }
-
-            do {
-                let snapshot = try await loadInitialSnapshot(
-                    subtitleFileID,
-                    timestampMilliseconds
-                )
-                try Task.checkCancellation()
-                guard self.playback.subtitleFocusSession === session else {
-                    return
-                }
-
-                self.playbackSubtitleFocusInitialLoadTask = nil
-                guard let snapshot,
-                      session.publishInitialSnapshot(snapshot, token: token)
-                else {
-                    self.finishPlaybackSubtitleFocusOpeningFailure(
-                        session: session,
-                        token: token,
-                        error: nil
-                    )
-                    return
-                }
-                AppLogger.shared.info(
-                    .playback,
-                    "Subtitle focus overlay opened",
-                    fields: [
-                        ("video", URL.fromMediaPath(session.openSnapshot.source.videoPath).lastPathComponent),
-                        ("total_cues", "\(snapshot.totalCount)"),
-                        ("selected_ordinal", "\(snapshot.selectedOrdinal)")
-                    ]
-                )
-                self.startPlaybackSubtitleFocusCompleteLoadIfNeeded(
-                    for: session,
-                    databaseReader: databaseReader
-                )
-            } catch is CancellationError {
-                return
-            } catch {
-                guard self.playback.subtitleFocusSession === session else {
-                    return
-                }
-                self.playbackSubtitleFocusInitialLoadTask = nil
-                self.finishPlaybackSubtitleFocusOpeningFailure(
-                    session: session,
-                    token: token,
-                    error: error
-                )
-            }
-        }
-    }
-
-    private func startPlaybackSubtitleFocusCompleteLoadIfNeeded(
-        for session: PlaybackSubtitleFocusSessionStore,
-        databaseReader: PlaybackSubtitleFocusDatabaseReader
-    ) {
-        guard let totalCount = session.completeCueLoadTotalCount else {
-            return
-        }
-
-        playbackSubtitleFocusCompleteLoadTask?.cancel()
-        guard let subtitleFileID = session.openSnapshot.source.subtitleFileID else {
-            return
-        }
-        let token = session.token
-        playbackSubtitleFocusCompleteLoadTask = Task { @MainActor [weak self, weak session] in
-            guard let self, let session else {
-                return
-            }
-
-            do {
-                let batch = try await databaseReader.completeCueBatch(
-                    subtitleFileID: subtitleFileID,
-                    totalCount: totalCount
-                )
-                try Task.checkCancellation()
-                guard self.playback.subtitleFocusSession === session else {
-                    return
-                }
-                self.playbackSubtitleFocusCompleteLoadTask = nil
-                _ = session.publishCompleteCueBatch(batch, token: token)
-            } catch is CancellationError {
-                return
-            } catch {
-                guard self.playback.subtitleFocusSession === session else {
-                    return
-                }
-                self.playbackSubtitleFocusCompleteLoadTask = nil
-                AppLogger.shared.error(
-                    .playback,
-                    "Failed to load complete Playback Subtitle Focus cues",
-                    details: "error=\"\(error.localizedDescription)\""
-                )
-            }
-        }
-    }
-
-    private func finishPlaybackSubtitleFocusOpeningFailure(
-        session: PlaybackSubtitleFocusSessionStore,
-        token: PlaybackSubtitleFocusSessionToken,
-        error: Error?
-    ) {
-        guard playback.subtitleFocusSession === session,
-              let shouldResume = session.failOpening(token: token)
-        else {
-            return
-        }
-
-        playback.releaseSubtitleFocusSession(session)
-        if let error {
-            AppLogger.shared.error(
-                .playback,
-                "Failed to open Playback Subtitle Focus",
-                details: "error=\"\(error.localizedDescription)\""
-            )
-        }
-        if shouldResume {
-            resumePlayback()
-        }
-    }
-
-    private func cancelPlaybackSubtitleFocusCueLoadTasks() {
-        playbackSubtitleFocusInitialLoadTask?.cancel()
-        playbackSubtitleFocusInitialLoadTask = nil
-        playbackSubtitleFocusCompleteLoadTask?.cancel()
-        playbackSubtitleFocusCompleteLoadTask = nil
-    }
-
-}
-
-private actor PlaybackSubtitleFocusDatabaseReader {
-    private let databaseURL: URL
-    private var playbackDatabase: PlaybackSubtitleDatabase?
-
-    init(databaseURL: URL) {
-        self.databaseURL = databaseURL
-    }
-
-    func initialSnapshot(
-        subtitleFileID: Int64,
-        timestampMilliseconds: Int
-    ) throws -> SubtitleFocusSnapshot? {
-        try Task.checkCancellation()
-        let snapshot = try resolvedPlaybackDatabase().subtitleFocusInitialSnapshot(
-            forSubtitleFileID: subtitleFileID,
-            atMilliseconds: timestampMilliseconds
-        )
-        try Task.checkCancellation()
-        return snapshot
-    }
-
-    func completeCueBatch(
-        subtitleFileID: Int64,
-        totalCount: Int
-    ) throws -> SubtitleFocusCueBatch {
-        try Task.checkCancellation()
-        let batch = try resolvedPlaybackDatabase().subtitleFocusCueBatch(
-            forSubtitleFileID: subtitleFileID,
-            totalCount: totalCount,
-            startingAtOrdinal: 0,
-            limit: totalCount
-        )
-        try Task.checkCancellation()
-        return batch
-    }
-
-    private func resolvedPlaybackDatabase() throws -> PlaybackSubtitleDatabase {
-        if let playbackDatabase {
-            return playbackDatabase
-        }
-        let database = try PlaybackSubtitleDatabase(path: databaseURL)
-        playbackDatabase = database
-        return database
     }
 }

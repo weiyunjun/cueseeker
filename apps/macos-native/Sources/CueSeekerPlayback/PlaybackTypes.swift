@@ -1,19 +1,9 @@
 import CoreGraphics
-import Foundation
 import CueSeekerCore
+import Foundation
+@_exported import struct CueSeekerCore.PlaybackAutoStopBoundary
 
 public struct PlaybackSegment: Equatable, Sendable {
-    public let startMilliseconds: Int
-    public let endMilliseconds: Int
-
-    public init(startMilliseconds: Int, endMilliseconds: Int) {
-        let startMilliseconds = max(0, startMilliseconds)
-        self.startMilliseconds = startMilliseconds
-        self.endMilliseconds = max(startMilliseconds, endMilliseconds)
-    }
-}
-
-public struct PlaybackAutoStopBoundary: Equatable, Sendable {
     public let startMilliseconds: Int
     public let endMilliseconds: Int
 

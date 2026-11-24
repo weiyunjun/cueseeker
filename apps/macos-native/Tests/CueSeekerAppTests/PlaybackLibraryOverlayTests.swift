@@ -136,7 +136,7 @@ func playbackLibrarySourceOpensAsTheMediaPlaylist() async throws {
         app.workbenchLayout.navigate(
             to: .libraryFolder(folderPath: folder.folderPath)
         )
-        app.ensurePlayerInitialized()
+        app.playback.ensurePlayerInitialized()
         let expectedVideos = fixture
             .detailsByFolderPath[folder.folderPath]?.videos
 
@@ -146,7 +146,7 @@ func playbackLibrarySourceOpensAsTheMediaPlaylist() async throws {
         #expect(session.libraryStore?.libraryStore === app.library)
         #expect(session.libraryStore?.folderPath == folder.folderPath)
         #expect(session.libraryStore?.detail?.videos == expectedVideos)
-        app.invalidatePlaybackSubtitleFocusForSourceReplacement()
+        app.playback.invalidatePlaybackSubtitleFocusForSourceReplacement()
     }
 }
 
@@ -166,7 +166,7 @@ func playbackRecentEntryUsesTheCurrentFolderLibraryPlaylist() async throws {
         app.search.selectResult(nil)
         app.activePlaybackSource = .library(videoPath: video.videoPath)
         app.workbenchLayout.navigate(to: .recent)
-        app.ensurePlayerInitialized()
+        app.playback.ensurePlayerInitialized()
 
         #expect(app.openPlaybackSubtitleFocusFromUser())
         let session = try #require(app.playback.subtitleFocusSession)
@@ -177,7 +177,7 @@ func playbackRecentEntryUsesTheCurrentFolderLibraryPlaylist() async throws {
                 == fixture.detailsByFolderPath[folder.folderPath]?.videos
         )
         #expect(app.workbenchLayout.currentRoute == .recent)
-        app.invalidatePlaybackSubtitleFocusForSourceReplacement()
+        app.playback.invalidatePlaybackSubtitleFocusForSourceReplacement()
     }
 }
 

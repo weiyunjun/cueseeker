@@ -75,8 +75,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             presentMainWindow()
         }
         DispatchQueue.main.async { [weak self, appState] in
-            appState.ensurePlayerInitialized()
-            _ = appState.player?.renderView
+            appState.playback.ensurePlayerInitialized()
+            _ = appState.playback.player?.renderView
             PlaybackPlayer.warmUpSubtitleEnvironmentInBackground()
             guard let self,
                   let targetWindow = self.pendingForegroundWindow,
@@ -170,7 +170,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             andEventID: AEEventID(kAEGetURL)
         )
         appState.saveCurrentLibraryPlaybackHistorySynchronously()
-        appState.playbackFullscreenManager.exitFullscreen()
+        appState.playback.playbackFullscreenManager.exitFullscreen()
         AppLogger.shared.info(.app, "App terminating")
         AppLogger.shared.flush()
     }
@@ -358,12 +358,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         window.handlesFullscreenRequest = { [appState] in
             MainActor.assumeIsolated {
-                guard appState.isPlaybackPageVisible,
-                      appState.playbackFullscreenManager.state == .windowed
+                guard appState.playback.isPlaybackPageVisible,
+                      appState.playback.playbackFullscreenManager.state == .windowed
                 else {
                     return false
                 }
-                appState.togglePlaybackFullscreenFromUser()
+                appState.playback.togglePlaybackFullscreenFromUser()
                 return true
             }
         }
@@ -498,7 +498,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             return
         }
 
-        let settingsInterfaceLayers = appState.settingsInterfaceLayers
+        let settingsInterfaceLayers = appState.settings.interfaceLayers
         let contentView = SettingsView()
             .modifier(InterfaceLayerCoverageBridge(layers: settingsInterfaceLayers))
             .environment(\.workbenchAccessibility, appState.workbenchAccessibility)
@@ -547,7 +547,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             MainActor.assumeIsolated { appState.settings.shortcutRecorder.handlePress(event) }
         }
         settingsWindow.onKeyDown = { [appState] event in
-            MainActor.assumeIsolated { appState.handleSettingsWindowKeyDown(event) }
+            MainActor.assumeIsolated { appState.settings.handleWindowKeyDown(event) }
         }
         settingsWindow.onPerformKeyEquivalent = { [appState] event in
             MainActor.assumeIsolated { appState.settings.shortcutRecorder.handleKey(event) }
@@ -603,21 +603,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     func windowWillEnterFullScreen(_ notification: Notification) {
         if let window = notification.object as? NSWindow {
-            appState.windowWillEnterSystemFullscreen(window)
+            appState.playback.windowWillEnterSystemFullscreen(window)
         }
-        appState.playbackFullscreenManager.windowWillEnterFullScreen(notification)
+        appState.playback.playbackFullscreenManager.windowWillEnterFullScreen(notification)
         window?.titleVisibility = .visible
         AppWindowControls.windowWillEnterFullScreen()
         appState.workbenchLayout.isAppFullscreen = true
     }
 
     func windowDidEnterFullScreen(_ notification: Notification) {
-        appState.playbackFullscreenManager.windowDidEnterFullScreen(notification)
+        appState.playback.playbackFullscreenManager.windowDidEnterFullScreen(notification)
         AppWindowControls.windowDidEnterFullScreen()
     }
 
     func windowWillExitFullScreen(_ notification: Notification) {
-        appState.playbackFullscreenManager.windowWillExitFullScreen(notification)
+        appState.playback.playbackFullscreenManager.windowWillExitFullScreen(notification)
         window?.titleVisibility = .hidden
         AppWindowControls.windowWillExitFullScreen()
         appState.workbenchLayout.isAppFullscreen = false
@@ -625,26 +625,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     func windowWillClose(_ notification: Notification) {
         AppLogger.shared.info(.app, "Main window closing")
-        appState.playbackFullscreenManager.windowWillClose(notification)
+        appState.playback.playbackFullscreenManager.windowWillClose(notification)
         appState.saveCurrentLibraryPlaybackHistorySynchronously()
-        appState.playbackFullscreenManager.exitFullscreen()
+        appState.playback.playbackFullscreenManager.exitFullscreen()
     }
 
     func windowDidExitFullScreen(_ notification: Notification) {
-        appState.playbackFullscreenManager.windowDidExitFullScreen(notification)
+        appState.playback.playbackFullscreenManager.windowDidExitFullScreen(notification)
         window?.titleVisibility = .hidden
         AppWindowControls.windowDidLeaveSystemTitlebar()
     }
 
     func windowDidFailToEnterFullScreen(_ window: NSWindow) {
-        appState.playbackFullscreenManager.windowDidFailToEnterFullScreen(window)
+        appState.playback.playbackFullscreenManager.windowDidFailToEnterFullScreen(window)
         window.titleVisibility = .hidden
         appState.workbenchLayout.isAppFullscreen = false
         AppWindowControls.windowDidLeaveSystemTitlebar()
     }
 
     func windowDidFailToExitFullScreen(_ window: NSWindow) {
-        appState.playbackFullscreenManager.windowDidFailToExitFullScreen(window)
+        appState.playback.playbackFullscreenManager.windowDidFailToExitFullScreen(window)
         AppWindowControls.windowDidEnterFullScreen()
     }
     
@@ -737,7 +737,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     static func canPerformSelectAll(in window: NSWindow? = nil) -> Bool {
-        AppCoordinator.isEditableTextInputFocused(in: window ?? CueSeekerWindow.activeKeyWindow)
+        CueSeekerWindow.isEditableTextInputFocused(in: window ?? CueSeekerWindow.activeKeyWindow)
     }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {

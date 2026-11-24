@@ -92,9 +92,9 @@ func closingRecentLibraryPlaybackRefreshesRecentWatchingProgress() async throws 
         await app.library.recentWatchingTask?.value
         #expect(app.library.recentWatchingItems.first?.positionMilliseconds == 10_000)
 
-        app.ensurePlayerInitialized()
+        app.playback.ensurePlayerInitialized()
         let playbackViewModel = try #require(app.playback.playbackViewModel)
-        let player = try #require(app.player)
+        let player = try #require(app.playback.player)
         app.activePlaybackSource = .library(videoPath: episode.path)
         playbackViewModel.player(player, didUpdateTimePosition: 42.5)
         playbackViewModel.player(player, didUpdateDuration: 100)
@@ -125,9 +125,9 @@ func closingNonLibraryPlaybackFlushesPendingLibraryProgress() async throws {
         await app.library.testRecentWatchingTask?.value
         #expect(app.library.testRecentWatchingItems.first?.positionMilliseconds == 10_000)
 
-        app.ensurePlayerInitialized()
+        app.playback.ensurePlayerInitialized()
         let playbackViewModel = try #require(app.playback.playbackViewModel)
-        let player = try #require(app.player)
+        let player = try #require(app.playback.player)
         app.activePlaybackSource = .library(videoPath: episode.path)
         playbackViewModel.player(player, didUpdateTimePosition: 42.5)
         playbackViewModel.player(player, didUpdateDuration: 100)
@@ -169,9 +169,9 @@ func presentingPlaybackCommandPanelPublishesPendingLibraryProgress() async throw
         )
         app.library.selectedLibraryVideo = video
         app.playback.isPlaybackSurfaceExpanded = true
-        app.ensurePlayerInitialized()
+        app.playback.ensurePlayerInitialized()
         let playbackViewModel = try #require(app.playback.playbackViewModel)
-        let player = try #require(app.player)
+        let player = try #require(app.playback.player)
         app.activePlaybackSource = .library(videoPath: episode.path)
         playbackViewModel.player(player, didUpdateDuration: 100)
         playbackViewModel.player(player, didUpdateTimePosition: 42.5)
@@ -213,9 +213,9 @@ func synchronousPlaybackHistorySaveDrainsPendingWriteAfterSourceChange() async t
             duration: 100
         )
 
-        app.ensurePlayerInitialized()
+        app.playback.ensurePlayerInitialized()
         let playbackViewModel = try #require(app.playback.playbackViewModel)
-        let player = try #require(app.player)
+        let player = try #require(app.playback.player)
         app.activePlaybackSource = .library(videoPath: episode.path)
         playbackViewModel.player(player, didUpdateDuration: 100)
         playbackViewModel.player(player, didUpdateTimePosition: 42.5)

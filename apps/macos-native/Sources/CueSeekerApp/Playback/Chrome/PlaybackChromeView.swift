@@ -36,14 +36,14 @@ extension PlaybackChromeControls {
             canGoNext: snapshot.canGoNext,
             goNext: { appState.goNext() },
             openPlaybackOverlay: { _ = appState.openPlaybackSubtitleFocusFromUser() },
-            repeatCurrentCue: { _ = appState.repeatCurrentPlaylistCue() },
+            repeatCurrentCue: { _ = appState.playback.repeatCurrentPlaylistCue() },
             isFullscreen: isFullscreen,
             isFullscreenToggleDisabled: isFullscreenToggleDisabled,
             toggleFullscreen: fullscreenAction ?? {
-                appState.togglePlaybackFullscreenFromUser()
+                appState.playback.togglePlaybackFullscreenFromUser()
             },
-            toggleSubtitleMenu: { appState.togglePlaybackSubtitleMenu() },
-            toggleMoreMenu: { appState.togglePlaybackMoreMenu() }
+            toggleSubtitleMenu: { appState.playback.togglePlaybackSubtitleMenu() },
+            toggleMoreMenu: { appState.playback.togglePlaybackMoreMenu() }
         )
     }
 }

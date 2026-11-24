@@ -108,7 +108,7 @@ func playbackCommandPanelSearchPersistsWorkbenchFacetResultsAfterDismissal()
     #expect(app.search.searchResults.map(\.entryID) == [8_001])
     #expect(app.playback.commandPanelSearchWindow?.snapshot.totalCount == 1)
 
-    #expect(app.dismissPlaybackCommandPanelFromUser())
+    #expect(app.playback.dismissPlaybackCommandPanelFromUser())
     #expect(app.search.searchQuery == "shared")
     #expect(app.search.searchFacetFilter == facetFilter)
     #expect(app.search.searchResults.map(\.entryID) == [8_001])
@@ -163,19 +163,19 @@ func commandPanelPointerSelectionMovesTheRootHighlightWithinBounds() throws {
     #expect(app.playback.commandPanelPresentation?.selectedOrdinal == 0)
 
     // An empty query leaves two rows: Recent Videos and Recent Excerpts.
-    app.selectPlaybackCommandPanelItem(at: 1)
+    app.playback.selectPlaybackCommandPanelItem(at: 1)
     #expect(app.playback.commandPanelPresentation?.selectedOrdinal == 1)
 
     // Out-of-range ordinals are ignored rather than clearing the highlight.
-    app.selectPlaybackCommandPanelItem(at: 2)
+    app.playback.selectPlaybackCommandPanelItem(at: 2)
     #expect(app.playback.commandPanelPresentation?.selectedOrdinal == 1)
-    app.selectPlaybackCommandPanelItem(at: -1)
+    app.playback.selectPlaybackCommandPanelItem(at: -1)
     #expect(app.playback.commandPanelPresentation?.selectedOrdinal == 1)
 
     // A query adds the search row, so the third position becomes reachable.
     app.updatePlaybackCommandPanelQuery("query")
     #expect(app.playback.commandPanelPresentation?.selectedOrdinal == 0)
-    app.selectPlaybackCommandPanelItem(at: 2)
+    app.playback.selectPlaybackCommandPanelItem(at: 2)
     #expect(app.playback.commandPanelPresentation?.selectedOrdinal == 2)
 }
 
@@ -272,7 +272,7 @@ func commandPanelSearchSynchronizesFilterAndSortWithWorkbenchAndResetsSelection(
 
     // Move selection to the second result and hold a stale page snapshot.
     #expect(app.playback.commandPanelSearchKeyboardNavigationRequest == nil)
-    #expect(app.movePlaybackCommandPanelSelection(1))
+    #expect(app.playback.movePlaybackCommandPanelSelection(1))
     #expect(app.playback.commandPanelSearchWindow?.selectedOrdinal == 1)
     #expect(
         app.playback.commandPanelSearchKeyboardNavigationRequest?.targetOrdinal == 1
@@ -283,7 +283,7 @@ func commandPanelSearchSynchronizesFilterAndSortWithWorkbenchAndResetsSelection(
     let firstNavigationSequence = try #require(
         app.playback.commandPanelSearchKeyboardNavigationRequest?.sequence
     )
-    #expect(app.movePlaybackCommandPanelSelection(1))
+    #expect(app.playback.movePlaybackCommandPanelSelection(1))
     #expect(
         app.playback.commandPanelSearchKeyboardNavigationRequest?.sequence
             == firstNavigationSequence
@@ -304,11 +304,11 @@ func commandPanelSearchSynchronizesFilterAndSortWithWorkbenchAndResetsSelection(
     #expect(app.playback.commandPanelSearchWindow?.item(at: 0)?.identity == .search(second.entryID))
     #expect(app.playback.commandPanelSearchWindow?.selectedOrdinal == 0)
     #expect(app.playback.commandPanelSearchKeyboardNavigationRequest == nil)
-    #expect(app.movePlaybackCommandPanelSelection(-1))
+    #expect(app.playback.movePlaybackCommandPanelSelection(-1))
     #expect(app.playback.commandPanelSearchKeyboardNavigationRequest == nil)
 
     // Move selection to ordinal 1 again, then apply a Facet Filter.
-    #expect(app.movePlaybackCommandPanelSelection(1))
+    #expect(app.playback.movePlaybackCommandPanelSelection(1))
     #expect(app.playback.commandPanelSearchWindow?.selectedOrdinal == 1)
     #expect(
         app.playback.commandPanelSearchKeyboardNavigationRequest?.targetOrdinal == 1
@@ -393,7 +393,7 @@ func commandPanelSearchFromNonSearchPageKeepsWorkbenchSearchQueryAndTableStateSy
     app.applySearchFacetFilter(CueFacetFilter(languages: [.japanese]))
 
     // Close Playback and return to the Search page.
-    _ = app.dismissPlaybackCommandPanelFromUser()
+    _ = app.playback.dismissPlaybackCommandPanelFromUser()
     app.playback.isPlaybackSurfaceExpanded = false
     app.navigateWorkbench(to: .search)
     app.search.setTableProjectionResponseActive(true)

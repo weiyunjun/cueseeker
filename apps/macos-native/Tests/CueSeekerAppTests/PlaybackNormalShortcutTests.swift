@@ -14,7 +14,7 @@ struct PlaybackNormalShortcutTests {
 func selectedTextCopyUsesRequiredToast() throws {
     try withNormalPlaybackApp { app, _ in
         let viewModel = try #require(app.playback.playbackViewModel)
-        app.copyPlaybackSelectedText("selected text")
+        app.playback.copyPlaybackSelectedText("selected text")
 
         #expect(app.toast.visibleItems.last?.request.message == "Selected Text Copied")
         #expect(app.toast.visibleItems.last?.request.icon == .copy)
@@ -120,7 +120,7 @@ func normalPlaybackBareRAndTriangleConsumeUnavailableRepeatSilently() throws {
             keyCode: UInt16(kVK_ANSI_R),
             modifierFlagsRawValue: NSEvent.ModifierFlags.shift.rawValue
         ))
-        #expect(app.handlePlaybackControllerInput(.button(.north)))
+        #expect(app.playback.handlePlaybackControllerInput(.button(.north)))
         #expect(viewModel.feedback == nil)
     }
 }
@@ -133,10 +133,10 @@ func playbackControllerInputDoesNotHidePointerVisibility() throws {
         app.playback.pointerVisibility.setVisible(true)
         #expect(app.playback.pointerVisibility.isVisible)
 
-        #expect(app.handlePlaybackControllerInput(.button(.north)))
+        #expect(app.playback.handlePlaybackControllerInput(.button(.north)))
         #expect(app.playback.pointerVisibility.isVisible)
 
-        #expect(app.handlePlaybackControllerInput(.direction(.right, source: .directionalPad, isRepeat: false)))
+        #expect(app.playback.handlePlaybackControllerInput(.direction(.right, source: .directionalPad, isRepeat: false)))
         #expect(app.playback.pointerVisibility.isVisible)
     }
 }
@@ -166,7 +166,7 @@ func normalPlaybackFollowsTheReboundKeyWhileTheControllerKeepsTheDefault() throw
 
         // The controller's thumbstick still presses Q.
         app.playback.isPlaybackSurfaceExpanded = true
-        #expect(app.handlePlaybackControllerInput(.button(.leftThumbstick)))
+        #expect(app.playback.handlePlaybackControllerInput(.button(.leftThumbstick)))
         #expect(viewModel.areSubtitlesVisible)
     }
 }

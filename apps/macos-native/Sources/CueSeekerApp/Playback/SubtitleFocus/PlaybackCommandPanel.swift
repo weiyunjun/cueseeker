@@ -23,7 +23,7 @@ struct PlaybackCommandPanel: View {
         _ = asyncPreparedPageRevision
         return transitionTracker.resolvedDestination(
             for: presentation.page,
-            isReady: appState.isPlaybackCommandPanelPageReadyForPresentation
+            isReady: playback.isPlaybackCommandPanelPageReadyForPresentation
         ) ?? .root
     }
 
@@ -110,7 +110,7 @@ struct PlaybackCommandPanel: View {
         .interfaceLayer(.commandPanel)
         .environment(\.workbenchAccessibilityScope, .commandPanel(presentedPage))
         .environment(\.workbenchMediaAccessibilitySelectHandler) { cardID in
-            appState.selectPlaybackCommandPanelRecentCardFromAccessibility(cardID)
+            playback.selectPlaybackCommandPanelRecentCardFromAccessibility(cardID)
         }
         .background(WorkbenchRedesignColors.bgDialog)
         .clipShape(panelShape)
@@ -157,7 +157,7 @@ struct PlaybackCommandPanel: View {
                 searchStore: searchStore,
                 allowsHover: pointerVisibility.isVisible,
                 onSelect: {
-                    appState
+                    playback
                         .selectPlaybackCommandPanelItem(at: $0)
                 },
                 query: Binding(
@@ -172,18 +172,18 @@ struct PlaybackCommandPanel: View {
                         .submitPlaybackCommandPanelSearch()
                 },
                 onCopyCurrentCue: {
-                    appState
+                    playback
                         .copyPlaybackCommandPanelCurrentCue()
                 },
                 onOpenPage: {
                     appState.presentPlaybackCommandPanelPage($0)
                 },
                 onClose: {
-                    _ = appState.dismissPlaybackCommandPanelFromUser()
+                    _ = playback.dismissPlaybackCommandPanelFromUser()
                 },
                 onOpenSelectedItem: openSelectedItem,
                 onAccessibilitySelectOption: {
-                    appState
+                    playback
                         .selectPlaybackCommandPanelRootOptionFromAccessibility(
                             $0
                         )
@@ -206,13 +206,13 @@ struct PlaybackCommandPanel: View {
                 onUpdateSortOrder:
                     appState.updateSearchSortOrder,
                 onCommitSelection: {
-                    appState
+                    playback
                         .commitPlaybackCommandPanelSearchReelSelection(
                             $0
                         )
                 },
                 onCopySelectedText:
-                    appState.copyPlaybackSelectedText,
+                    playback.copyPlaybackSelectedText,
                 onSearchSelectedText:
                     appState.searchPlaybackSelectedText,
                 onRequestAction: { action in
@@ -235,7 +235,7 @@ struct PlaybackCommandPanel: View {
                     appState.returnPlaybackCommandPanelToRoot()
                 },
                 onSynchronize: {
-                    appState
+                    playback
                         .synchronizePlaybackCommandPanelSelection()
                 },
                 onOpen: {
@@ -258,7 +258,7 @@ struct PlaybackCommandPanel: View {
                     appState.returnPlaybackCommandPanelToRoot()
                 },
                 onSynchronize: {
-                    appState
+                    playback
                         .synchronizePlaybackCommandPanelSelection()
                 },
                 onOpen: {
@@ -280,8 +280,8 @@ struct PlaybackCommandPanel: View {
             readyTrigger: "command_panel_ready",
             asyncTrigger: "command_panel_async_prepare",
             diagnosticLabel: { $0?.diagnosticLabel ?? "closed" },
-            isReady: appState.isPlaybackCommandPanelPageReadyForPresentation,
-            cachedCoverStats: appState.cachedCommandPanelCoverStats,
+            isReady: playback.isPlaybackCommandPanelPageReadyForPresentation,
+            cachedCoverStats: playback.cachedCommandPanelCoverStats,
             prepare: appState.preparePlaybackCommandPanelPageForPresentation,
             onPrepared: {
                 asyncPreparedPageRevision &+= 1

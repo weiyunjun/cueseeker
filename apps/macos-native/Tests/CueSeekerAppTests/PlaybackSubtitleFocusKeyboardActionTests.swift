@@ -134,21 +134,21 @@ func playbackEscapeExitsNormalVideoFullscreenWithoutRepeating() {
         exitCount += 1
     }
 
-    #expect(AppCoordinator.handlePlaybackFullscreenEscape(
+    #expect(PlaybackStore.handlePlaybackFullscreenEscape(
         keyCode: 53,
         isRepeat: false,
         isFullscreen: true,
         exitFullscreen: exitFullscreen
     ))
     #expect(exitCount == 1)
-    #expect(AppCoordinator.handlePlaybackFullscreenEscape(
+    #expect(PlaybackStore.handlePlaybackFullscreenEscape(
         keyCode: 53,
         isRepeat: true,
         isFullscreen: true,
         exitFullscreen: exitFullscreen
     ))
     #expect(exitCount == 1)
-    #expect(!AppCoordinator.handlePlaybackFullscreenEscape(
+    #expect(!PlaybackStore.handlePlaybackFullscreenEscape(
         keyCode: 53,
         isRepeat: false,
         isFullscreen: false,
@@ -194,14 +194,14 @@ func playbackCommandPanelPersistsSearchQueryAndReusesValidSearchSnapshot() async
         #expect(app.playback.commandPanelPresentation?.page == .root)
         #expect(app.playback.commandPanelPresentation?.query == "keyboard action cue 1")
 
-        #expect(app.dismissPlaybackCommandPanelFromUser())
+        #expect(app.playback.dismissPlaybackCommandPanelFromUser())
         #expect(app.search.searchQuery == "keyboard action cue 1")
         #expect(app.presentPlaybackCommandPanel())
         #expect(app.playback.commandPanelPresentation?.query == "keyboard action cue 1")
 
         app.updatePlaybackCommandPanelQuery("")
         #expect(app.search.searchQuery.isEmpty)
-        #expect(app.dismissPlaybackCommandPanelFromUser())
+        #expect(app.playback.dismissPlaybackCommandPanelFromUser())
         #expect(app.presentPlaybackCommandPanel())
         #expect(app.playback.commandPanelPresentation?.query.isEmpty == true)
         #expect(app.search.searchQuery.isEmpty)
@@ -214,7 +214,7 @@ func playbackCommandPanelResolvesCopyCurrentCueAcrossPlaybackAndOverlayStates() 
     try await withKeyboardActionApp { app, database in
         let source = keyboardActionSource()
         let libraryDatabase = try #require(app.library.libraryDatabase)
-        let playbackDatabase = try #require(app.playbackSubtitleDatabase)
+        let playbackDatabase = try #require(app.playback.playbackSubtitleDatabase)
         let recordedSubtitles = try #require(
             try libraryDatabase.videoSubtitles(
                 forVideoFile: URL(fileURLWithPath: source.videoPath)
@@ -222,7 +222,7 @@ func playbackCommandPanelResolvesCopyCurrentCueAcrossPlaybackAndOverlayStates() 
         )
         let recordedSubtitle = try #require(recordedSubtitles.subtitles.first)
         app.indexing.selectedFolders = [URL(fileURLWithPath: "/Media")]
-        app.playbackSubtitle = recordedSubtitle
+        app.playback.playbackSubtitle = recordedSubtitle
         app.playback.isPlaybackSurfaceExpanded = true
 
         // DB default cue rule: active -> nearest previous -> first cue
@@ -292,7 +292,7 @@ func playbackCommandPanelResolvesCopyCurrentCueAcrossPlaybackAndOverlayStates() 
             app.playback.commandPanelPresentation?.rootOptions
                 == [.copyCurrentCue, .recentVideos, .recentExcerpts]
         )
-        #expect(app.dismissPlaybackCommandPanelFromUser())
+        #expect(app.playback.dismissPlaybackCommandPanelFromUser())
 
         // Overlay open: Current focuses raw multiline cue and snapshots it while panel is open.
         let overlaySource = SubtitleFocusSourceIdentity(
@@ -332,7 +332,7 @@ func playbackCommandPanelResolvesCopyCurrentCueAcrossPlaybackAndOverlayStates() 
             app.playback.commandPanelPresentation?.currentCueText
                 == "focused first\nfocused second"
         )
-        #expect(app.dismissPlaybackCommandPanelFromUser())
+        #expect(app.playback.dismissPlaybackCommandPanelFromUser())
 
         // Overlay open: Collage focuses selected Collage cue.
         #expect(session.selectModule(.collage))
@@ -347,7 +347,7 @@ func playbackCommandPanelResolvesCopyCurrentCueAcrossPlaybackAndOverlayStates() 
             app.playback.commandPanelPresentation?.currentCueText
                 == "keyboard action cue 11"
         )
-        #expect(app.dismissPlaybackCommandPanelFromUser())
+        #expect(app.playback.dismissPlaybackCommandPanelFromUser())
 
         // Overlay open: Video Playlist uses current video's default cue rule instead of card selection.
         #expect(session.selectModule(.playlist))
@@ -357,8 +357,8 @@ func playbackCommandPanelResolvesCopyCurrentCueAcrossPlaybackAndOverlayStates() 
             app.playback.commandPanelPresentation?.currentCueText
                 == "keyboard action cue 15"
         )
-        #expect(app.dismissPlaybackCommandPanelFromUser())
-        #expect(app.dismissPlaybackSubtitleFocusFromUser())
+        #expect(app.playback.dismissPlaybackCommandPanelFromUser())
+        #expect(app.playback.dismissPlaybackSubtitleFocusFromUser())
 
         // Cue Playlist tab focuses selected playlist cue.
         let playlistItem = PlaybackPlaylistItem(
@@ -381,8 +381,8 @@ func playbackCommandPanelResolvesCopyCurrentCueAcrossPlaybackAndOverlayStates() 
                 == "playlist first\nplaylist second"
         )
         #expect(app.playback.subtitleFocusSession === playlistSession)
-        #expect(app.dismissPlaybackCommandPanelFromUser())
-        #expect(app.dismissPlaybackSubtitleFocusFromUser())
+        #expect(app.playback.dismissPlaybackCommandPanelFromUser())
+        #expect(app.playback.dismissPlaybackSubtitleFocusFromUser())
 
         // Subtitle removed from database hides Copy Current Cue option.
         try database.replaceEntries(
@@ -520,7 +520,7 @@ func playbackCommandPanelFilteredZeroCountRecomputesFullFacetSnapshotOnSubmitAnd
         #expect(app.search.isCountOnlySearchSnapshot)
         #expect(app.search.exactSearchResultTotalCount(matchingQuery: "keyboard action cue 1") == 0)
 
-        #expect(app.dismissPlaybackCommandPanelFromUser())
+        #expect(app.playback.dismissPlaybackCommandPanelFromUser())
         app.refreshSearchOnReappearanceIfNeeded()
         await app.search.searchTask?.value
         #expect(!app.search.isCountOnlySearchSnapshot)
@@ -633,7 +633,7 @@ func playbackCommandPanelDatabaseSearchOpensCompletePlaylistOverlay() async thro
         app.search.updateSearchFacetFilter(CueFacetFilter(
             durations: [.underOneSecond]
         ))
-        app.ensurePlayerInitialized()
+        app.playback.ensurePlayerInitialized()
         app.playback.isPlaybackSurfaceExpanded = true
 
         #expect(app.presentPlaybackCommandPanelSearch(
@@ -663,7 +663,7 @@ func playbackCommandPanelDatabaseSearchOpensCompletePlaylistOverlay() async thro
         ))
         let session = try #require(app.playback.subtitleFocusSession)
         #expect(session.availableModules == [.current, .playlist, .collage])
-        await app.playbackSubtitleFocusInitialLoadTask?.value
+        await app.playback.playbackSubtitleFocusInitialLoadTask?.value
         #expect(session.selectedModule == .playlist)
 
         let playlistWindow = try #require(session.playlistWindow)
@@ -946,7 +946,7 @@ func playbackPlaylistEnterDispatchesSelectedTargetAndDestroysOverlaySession() as
             return
         }
         #expect(app.executePlaybackSubtitleFocusAction(execution))
-        app.cancelPendingPlaybackOpenTask()
+        app.playback.cancelPendingPlaybackOpenTask()
 
         #expect(app.playback.subtitleFocusSession == nil)
         #expect(session.state == .closed)
@@ -976,13 +976,13 @@ func playbackOverlayPlayActionUsesExactCueThenDestroysSession() async throws {
         }
         var receivedContext: PlaybackSubtitleFocusActionContext?
         app.settings.autoPauseAfterCueFinishesEnabled = true
-        app.beginCueAutoStopPlayback()
-        app.activateCueAutoStopBoundary(PlaybackAutoStopBoundary(
+        app.playback.beginCueAutoStopPlayback()
+        app.playback.activateCueAutoStopBoundary(PlaybackAutoStopBoundary(
             startMilliseconds: 10_000,
             endMilliseconds: 20_000
         ))
-        let itemGeneration = app.cuePlaybackGeneration
-        let itemSettings = app.activePlaylistCueSettings
+        let itemGeneration = app.playback.cuePlaybackGeneration
+        let itemSettings = app.playback.activePlaylistCueSettings
 
         let didExecute = app.executePlaybackSubtitleFocusAction(
             execution,
@@ -991,7 +991,7 @@ func playbackOverlayPlayActionUsesExactCueThenDestroysSession() async throws {
                 #expect(session.state == .closed)
                 #expect(!session.isActive)
                 receivedContext = context
-                app.handleCueAutoPauseSeekCommitted(
+                app.playback.handleCueAutoPauseSeekCommitted(
                     toMilliseconds: context.cue.startMilliseconds
                 )
                 return true
@@ -1001,10 +1001,10 @@ func playbackOverlayPlayActionUsesExactCueThenDestroysSession() async throws {
         #expect(didExecute)
         #expect(receivedContext == execution.context)
         #expect(receivedContext?.cue.startMilliseconds == 12_000)
-        #expect(app.cuePlaybackGeneration == itemGeneration)
-        #expect(app.activePlaylistCueSettings == itemSettings)
-        #expect(app.activeCueAutoPauseBoundary?.endMilliseconds == 20_000)
-        #expect(app.cueAutoPauseArmed)
+        #expect(app.playback.cuePlaybackGeneration == itemGeneration)
+        #expect(app.playback.activePlaylistCueSettings == itemSettings)
+        #expect(app.playback.activeCueAutoPauseBoundary?.endMilliseconds == 20_000)
+        #expect(app.playback.cueAutoPauseArmed)
         #expect(app.playback.subtitleFocusSession == nil)
         #expect(session.state == .closed)
         #expect(app.playback.playbackStatus == .playing)

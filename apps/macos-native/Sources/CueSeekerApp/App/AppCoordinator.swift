@@ -13,13 +13,6 @@ import CueSeekerPlayback
 /// (`startupError` only) so views observing the stores get scoped invalidation.
 @MainActor
 final class AppCoordinator: ObservableObject {
-    static let playbackVolumeKey = "playbackVolume"
-    static let playbackLastNonzeroVolumeKey = "playbackLastNonzeroVolume"
-    static let playbackSpeedKey = "playbackSpeed"
-    static let playbackSubtitlesVisibleKey = "playbackSubtitlesVisible"
-    static let assSubtitlePreparationCueLimit = 8
-    nonisolated static let playbackSubtitleWindowRadius = 80
-
     @Published var startupError: String?
     let settings: SettingsStore
     let indexing: IndexingStore
@@ -36,22 +29,15 @@ final class AppCoordinator: ObservableObject {
     let filterDialog = CueFacetFilterDialogCenter()
     let tasks: TaskQueueStore
     let interfaceLayers = InterfaceLayerRegistry()
-    let settingsInterfaceLayers = InterfaceLayerRegistry()
     let workbenchAccessibility = WorkbenchAccessibilityCoordinator()
     var settingsCancellables: Set<AnyCancellable> = []
     private var interfaceLayerCancellables: Set<AnyCancellable> = []
 
     let databaseURL: URL
-    let playbackSubtitleRenderCacheReader: PlaybackSubtitleRenderCacheReader
     var indexingDatabase: IndexingDatabase?
-    let playbackSubtitleDatabase: PlaybackSubtitleDatabase?
     let cueContentDatabase: CueContentDatabase?
     let taskRecordDatabase: TaskRecordDatabase?
     let workbenchLayout: WorkbenchLayoutState
-    let playbackFullscreenManager = PlaybackFullscreenManager()
-    var playbackPlayer: PlaybackPlayer? {
-        player
-    }
 
     var hasPlaybackSelection: Bool {
         currentPlaybackVideoPath != nil
@@ -63,27 +49,6 @@ final class AppCoordinator: ObservableObject {
 
     var currentPlaybackVideoPath: String? {
         library.selectedLibraryVideo?.videoPath ?? search.selectedSearchResult?.videoPath ?? excerpt.selectedExcerpt?.videoPath
-    }
-
-    var currentPlaybackSubtitlePath: String? {
-        playbackSubtitle?.subtitlePath
-            ?? library.selectedLibraryVideo?.subtitlePath
-            ?? search.selectedSearchResult?.subtitlePath
-            ?? excerpt.selectedExcerpt?.subtitlePath
-    }
-
-    var currentPlaybackSubtitleFileID: Int64? {
-        playbackSubtitle?.subtitleFileID
-            ?? library.selectedLibraryVideo?.subtitleFileID
-            ?? search.selectedSearchResult?.subtitleFileID
-            ?? excerpt.selectedExcerpt?.subtitleFileID
-    }
-
-    var currentPlaybackSubtitleFormat: SubtitleFormat? {
-        playbackSubtitle?.format
-            ?? library.selectedLibraryVideo?.subtitleFormat
-            ?? search.selectedSearchResult?.subtitleFormat
-            ?? excerpt.selectedExcerpt?.subtitleFormat
     }
 
     var currentPlaybackTitle: String {
@@ -103,7 +68,7 @@ final class AppCoordinator: ObservableObject {
         videoName: String,
         knownDisplayTitles: [String?]
     ) -> String {
-        let storedDisplayTitle = resolvedStoredPlaybackDisplayTitle(
+        let storedDisplayTitle = playback.resolvedStoredPlaybackDisplayTitle(
             forVideoPath: videoPath
         )
         return ([storedDisplayTitle] + knownDisplayTitles)
@@ -303,18 +268,7 @@ final class AppCoordinator: ObservableObject {
         }
     }
 
-    var isPlaybackFullscreenToggleDisabled: Bool {
-        currentPlaybackVideoPath == nil
-            || workbenchLayout.isVideoSizeTransitionInProgress
-            || playbackFullscreenManager.isTransitioning
-    }
-
     let userDefaults: UserDefaults
-    var player: PlaybackPlayer?
-    var playbackSubtitleFocusInitialLoadTask: Task<Void, Never>?
-    var playbackSubtitleFocusCompleteLoadTask: Task<Void, Never>?
-    var videoSizeTransitionTask: Task<Void, Never>?
-    var windowFrameBeforeUserZoom: NSRect?
     var activePlaybackSource: ActivePlaybackSource = .none {
         didSet {
             if activePlaybackSource != .search {
@@ -329,56 +283,9 @@ final class AppCoordinator: ObservableObject {
     /// A database change came while the Playback Overlay or the Command Panel
     /// was open, and the playlist keeps what they showed until both close.
     var playbackAwaitsLibraryReconcile = false
-    /// The subtitle playing when it is not the one the opened item names: the
-    /// video's default subtitle after a Library open, or the subtitle picked
-    /// in the More menu. Every open sets or clears it; Repeat leaves it.
-    var playbackSubtitle: VideoSubtitle?
-    var currentCueAutoStopReached = false
-    var cuePlaybackGeneration = 0
-    var activeCueAutoPauseBoundary: PlaybackAutoStopBoundary?
-    var cueAutoPauseArmed = false
-    var activePlaylistCueSettings: PlaylistCueEffectiveSettings?
-    var activePlaylistCuePosition: PlaybackPlaylistPosition?
     var libraryPlaybackCompletedMilestoneVideoPath: String?
     var libraryPlaybackFinishMetadata: SubtitlePlaybackFinishMetadata?
     var pendingLibraryPlaybackHistoryPresentationVideoPaths: Set<String> = []
-    var autoSwitchCueSequenceTask: Task<Void, Never>?
-    var autoSwitchCueSequenceGeneration = 0
-    struct CachedVideoPlaybackMetadata {
-        var codec: String?
-        var defaultAudioTrackIndex: Int
-        var expectedVideoSize: CGSize?
-        var hasLoadedCodecAndAudioTrack = false
-        var storedDisplayTitle: String?
-        var hasLoadedStoredDisplayTitle = false
-    }
-
-    struct PrecheckedPlaybackMediaAvailability: Sendable {
-        var videoMediaPath: String?
-        var videoExists: Bool?
-        var subtitleMediaPath: String?
-        var isSubtitleReadable: Bool?
-
-        func videoExistence(forMediaPath mediaPath: String) -> Bool? {
-            guard videoMediaPath == mediaPath else {
-                return nil
-            }
-            return videoExists
-        }
-
-        func subtitleReadability(forMediaPath mediaPath: String) -> Bool? {
-            guard subtitleMediaPath == mediaPath else {
-                return nil
-            }
-            return isSubtitleReadable
-        }
-    }
-
-    var playbackOpenTask: Task<Void, Never>?
-    var playbackOpenGeneration: UInt = 0
-    var precheckedPlaybackMediaAvailability: PrecheckedPlaybackMediaAvailability?
-    var cachedVideoPlaybackMetadataByMediaPath: [String: CachedVideoPlaybackMetadata] = [:]
-    var cachedVideoPlaybackMetadataRevision: UInt64 = 0
     var pendingURLSchemeDirectPlayIntent: URLSchemeDirectPlayIntent?
     var pendingURLSchemeCuePlaybackIntent: URLSchemeCuePlaybackIntent?
     var urlSchemeCueLookupTask: Task<Void, Never>?
@@ -408,17 +315,7 @@ final class AppCoordinator: ObservableObject {
             ftpClient: ftpClient,
             nfsClient: nfsClient
         )
-        playbackSubtitleRenderCacheReader = PlaybackSubtitleRenderCacheReader(
-            databaseURL: resolvedDatabaseURL
-        )
 
-        userDefaults.register(defaults: [
-            "workbenchSidebarVisible": true,
-            Self.playbackVolumeKey: 100.0,
-            Self.playbackLastNonzeroVolumeKey: 100.0,
-            Self.playbackSpeedKey: 1.0,
-            Self.playbackSubtitlesVisibleKey: true
-        ])
         let workbenchLayout = WorkbenchLayoutState(userDefaults: userDefaults)
         self.workbenchLayout = workbenchLayout
         settings = SettingsStore(userDefaults: userDefaults)
@@ -428,6 +325,7 @@ final class AppCoordinator: ObservableObject {
         cueContent = cueContentStore
         playback = PlaybackStore(
             userDefaults: userDefaults,
+            databaseURL: resolvedDatabaseURL,
             interfaceLayers: interfaceLayers,
             toast: toast
         )
@@ -497,7 +395,6 @@ final class AppCoordinator: ObservableObject {
         search.updateSearchFacetFilter(settings.searchFacetFilter)
         search.updateSearchSortOrder(settings.searchSortOrder)
         _ = search.updateFolderScope(indexing.selectedFolders)
-        self.playbackSubtitleDatabase = openedPlaybackSubtitleDatabase
         self.cueContentDatabase = openedCueContentDatabase
         library = LibraryStore(
             userDefaults: userDefaults,
@@ -605,6 +502,7 @@ final class AppCoordinator: ObservableObject {
                 tasks?.enqueueRename(request, oldPaths: oldPaths, newPaths: newPaths)
             }
         )
+        settings.accessibility = workbenchAccessibility
         settings.onCategorySwitchCleanup = { [weak workbenchAccessibility] in
             workbenchAccessibility?.unfocusAllTextInputs(in: .settings)
         }
@@ -676,8 +574,146 @@ final class AppCoordinator: ObservableObject {
                 )
             }
         )
+        playback.configure(
+            libraryDatabase: openedLibraryDatabase,
+            playbackSubtitleDatabase: openedPlaybackSubtitleDatabase,
+            settings: settings,
+            workbenchLayout: workbenchLayout,
+            workbenchAccessibility: workbenchAccessibility,
+            activeMediaStateProvider: { [weak self] in
+                guard let self else {
+                    return PlaybackActiveMediaState()
+                }
+                let fallbackItem = self.library.selectedLibraryVideo.map {
+                    (
+                        videoPath: $0.videoPath,
+                        subtitlePath: $0.subtitlePath,
+                        subtitleFileID: $0.subtitleFileID,
+                        subtitleFormat: $0.subtitleFormat
+                    )
+                } ?? self.search.selectedSearchResult.map {
+                    (
+                        videoPath: $0.videoPath,
+                        subtitlePath: $0.subtitlePath,
+                        subtitleFileID: $0.subtitleFileID,
+                        subtitleFormat: $0.subtitleFormat
+                    )
+                } ?? self.excerpt.selectedExcerpt.map {
+                    (
+                        videoPath: $0.videoPath,
+                        subtitlePath: $0.subtitlePath,
+                        subtitleFileID: $0.subtitleFileID,
+                        subtitleFormat: $0.subtitleFormat
+                    )
+                }
+                return PlaybackActiveMediaState(
+                    activeSource: self.activePlaybackSource,
+                    videoPath: fallbackItem?.videoPath,
+                    subtitlePath: fallbackItem?.subtitlePath,
+                    subtitleFileID: fallbackItem?.subtitleFileID,
+                    subtitleFormat: fallbackItem?.subtitleFormat,
+                    itemLeftLibrary: self.currentPlaybackItemLeftLibrary
+                )
+            },
+            indexedCueDataRevisionProvider: { [weak search] in
+                search?.indexedCueDataRevision ?? 0
+            },
+            isPlaybackSubtitleInLibraryProvider: { [weak self] source in
+                self?.isPlaybackSubtitleInLibrary(source) ?? false
+            },
+            isCueInLibraryProvider: { [weak self] cueID in
+                self?.isCueInLibrary(cueID) ?? false
+            },
+            saveDestinationsProvider: { [weak excerpt] in
+                excerpt?.saveDestinations ?? []
+            },
+            isBlockingDialogActiveProvider: { [weak self] in
+                self?.activeDialogAccessibilityID() != nil
+            },
+            commandPanelRecentVideosProvider: { [weak library] heldPage in
+                library?.commandPanelRecentVideos(heldPage: heldPage) ?? []
+            },
+            commandPanelRecentExcerptsProvider: { [weak excerpt] heldPage in
+                excerpt?.commandPanelRecentExcerpts(heldPage: heldPage) ?? []
+            },
+            isCommandPanelRecentVideosLoadingProvider: { [weak library, weak indexing] heldPage in
+                library?.isCommandPanelRecentVideosLoading(
+                    heldPage: heldPage,
+                    hasSelectedFolders: !(indexing?.selectedFolders.isEmpty ?? true)
+                ) ?? false
+            },
+            isCommandPanelRecentExcerptsLoadingProvider: { [weak excerpt] heldPage in
+                excerpt?.isCommandPanelRecentExcerptsLoading(heldPage: heldPage) ?? false
+            }
+        )
         playback.onPlaylistSourceDidChange = { [weak self] in
             self?.search.reclaimUnusedCueContent()
+        }
+        playback.onPlaybackTimeUpdated = { [weak self] currentTime, duration in
+            self?.handlePlaybackTimeUpdated(currentTime: currentTime, duration: duration)
+        }
+        playback.onPlaybackFinishedNaturally = { [weak self] in
+            self?.handlePlaybackFinishedNaturally()
+        }
+        playback.onAutoSwitchNextSearchResult = { [weak self] in
+            self?.openAdjacentSearchResult(.next)
+        }
+        playback.onAutoSwitchNextExcerpt = { [weak self] in
+            self?.openNextExcerpt()
+        }
+        playback.onResumePlayback = { [weak self] in
+            self?.resumePlayback()
+        }
+        playback.onStopLibraryPlaybackHistoryTracking = { [weak self] in
+            self?.stopLibraryPlaybackHistoryTracking()
+        }
+        playback.onMarkCurrentItemLeftLibrary = { [weak self] in
+            self?.currentPlaybackItemLeftLibrary = true
+        }
+        playback.onStopPlaybackForItemNotInLibrary = { [weak self] in
+            self?.stopPlaybackForItemNotInLibrary()
+        }
+        playback.onSynchronizeCommandPanelSearchResults = { [weak self] in
+            self?.synchronizePlaybackCommandPanelSearchResults()
+        }
+        playback.onOpenCommandPanelSelectedItem = { [weak self] in
+            self?.openSelectedPlaybackCommandPanelItem() ?? false
+        }
+        playback.onReturnCommandPanelToRoot = { [weak self] in
+            self?.returnPlaybackCommandPanelToRoot() ?? false
+        }
+        playback.onRequestCommandPanelSearchAction = { [weak self] action in
+            self?.requestPlaybackCommandPanelSearchAction(action) ?? false
+        }
+        playback.onPresentCommandPanel = { [weak self] in
+            self?.presentPlaybackCommandPanel() ?? false
+        }
+        playback.onOpenPlaybackSubtitleFocusFromUser = { [weak self] in
+            self?.openPlaybackSubtitleFocusFromUser() ?? false
+        }
+        playback.onRequestPlaybackSubtitleFocusAction = { [weak self] action in
+            self?.requestPlaybackSubtitleFocusAction(action) ?? false
+        }
+        playback.onRequestPlaybackLibraryPrimaryAction = { [weak self] in
+            self?.requestPlaybackLibraryPrimaryAction() ?? false
+        }
+        playback.onGoPrevious = { [weak self] in
+            self?.goPrevious()
+        }
+        playback.onGoNext = { [weak self] in
+            self?.goNext()
+        }
+        playback.onTogglePlaybackFromUser = { [weak self] in
+            self?.togglePlaybackFromUser()
+        }
+        playback.onHandlePlaybackKeyDown = { [weak self] keyCode, modifierFlagsRawValue, isRepeat, textInputState, shortcuts in
+            self?.handlePlaybackKeyDown(
+                keyCode: keyCode,
+                modifierFlagsRawValue: modifierFlagsRawValue,
+                isRepeat: isRepeat,
+                textInputState: textInputState,
+                shortcuts: shortcuts
+            ) ?? false
         }
         tasks.configureAnkiExport(
             settings: settings,
@@ -701,7 +737,7 @@ final class AppCoordinator: ObservableObject {
         }
 
         if let initialError {
-            let errorText = Self.errorMessage(for: initialError)
+            let errorText = appErrorMessage(for: initialError)
             AppLogger.shared.error(
                 .database,
                 "Database initialization failed",
@@ -758,7 +794,7 @@ final class AppCoordinator: ObservableObject {
 
         Publishers.MergeMany([
             interfaceLayers.objectWillChange.eraseToAnyPublisher(),
-            settingsInterfaceLayers.objectWillChange.eraseToAnyPublisher(),
+            settings.interfaceLayers.objectWillChange.eraseToAnyPublisher(),
             workbenchLayout.objectWillChange.eraseToAnyPublisher(),
             workbenchLayout.route.objectWillChange.eraseToAnyPublisher(),
             settings.objectWillChange.eraseToAnyPublisher(),
@@ -859,13 +895,13 @@ final class AppCoordinator: ObservableObject {
                     "Decode mode setting changed",
                     details: "mode=\(mode.rawValue)"
                 )
-                self?.player?.decodeMode = mode
+                self?.playback.player?.decodeMode = mode
             }
             .store(in: &settingsCancellables)
 
         settings.$srtSubtitleStyle
             .sink { [weak self] style in
-                self?.player?.srtSubtitleStyle = style
+                self?.playback.player?.srtSubtitleStyle = style
                 self?.playback.srtSubtitleStyle = style
             }
             .store(in: &settingsCancellables)
@@ -898,22 +934,6 @@ final class AppCoordinator: ObservableObject {
     func performUserInitiatedAppCommand(_ action: () -> Void) {
         workbenchLayout.clearSearchFocus()
         action()
-    }
-
-    func beginTitlebarZoomTransitionFromUser(window: NSWindow) -> Bool {
-        let targetFrame: NSRect
-        if window.isZoomed, let windowFrameBeforeUserZoom {
-            targetFrame = windowFrameBeforeUserZoom
-            self.windowFrameBeforeUserZoom = nil
-        } else {
-            windowFrameBeforeUserZoom = window.frame
-            targetFrame = window.screen?.visibleFrame ?? window.frame
-        }
-
-        return beginVideoSizeTransition(duration: Self.animationResizeDuration(
-            for: window,
-            targetFrame: targetFrame
-        ))
     }
 
     /// A Sidebar item opens its section's first level. On its own section it
@@ -1196,10 +1216,6 @@ final class AppCoordinator: ObservableObject {
         )
     }
 
-    nonisolated static func errorMessage(for error: Error) -> String {
-        appErrorMessage(for: error)
-    }
-
     // MARK: - No-Folder Onboarding & File Empty State
 
     func goToFileFromNoFolderOnboarding() {
@@ -1212,7 +1228,7 @@ final class AppCoordinator: ObservableObject {
         workbenchLayout.clearSearchFocus()
         stopPlayback()
         navigateWorkbench(to: .file, trigger: "command_panel_go_to_file")
-        reconcilePlaybackAccessibilityFocus()
+        playback.reconcileAccessibilityFocus()
         reconcileWorkbenchAccessibilityFocus()
     }
 
@@ -1276,7 +1292,7 @@ final class AppCoordinator: ObservableObject {
     /// Synchronizes cross-module paths after an in-place rename without
     /// rebuilding the full library search index.
     private func applyCompletedRename(_ plan: LibraryRenamePlan) {
-        invalidateCachedVideoPlaybackMetadata()
+        playback.invalidateCachedVideoPlaybackMetadata()
         if case .folder = plan.request, let step = plan.steps.first {
             indexing.replaceFolderPathPrefix(step.oldPath, with: step.newPath)
             _ = search.updateFolderScope(indexing.selectedFolders)

@@ -37,7 +37,7 @@ func aHeldPlaylistKeepsItsItemsRenumberedAndNoLongerFollowsTheStores() {
 @Test
 func previousAndNextFromASearchResultTheLibraryDroppedGoToTheFirstResultStillInIt() async throws {
     try await withLibraryChangeApp { app, database in
-        app.ensurePlayerInitialized()
+        app.playback.ensurePlayerInitialized()
         for name in ["A", "B", "C"] {
             try indexLibraryChangeVideo(name, in: database)
         }
@@ -105,7 +105,7 @@ func previousAndNextFromASearchResultTheLibraryDroppedGoToTheFirstResultStillInI
 @Test
 func aPlaylistShownThroughADatabaseChangeDropsWhatLeftOnlyOnceTheOverlayCloses() async throws {
     try await withLibraryChangeApp { app, database in
-        app.ensurePlayerInitialized()
+        app.playback.ensurePlayerInitialized()
         for name in ["A", "B"] {
             try indexLibraryChangeVideo(name, in: database)
         }
@@ -162,7 +162,7 @@ func aPlaylistShownThroughADatabaseChangeDropsWhatLeftOnlyOnceTheOverlayCloses()
 @Test
 func nextFromATombstonedExcerptGoesToTheFirstExcerptStillInTheLibrary() async throws {
     try await withLibraryChangeApp { app, database in
-        app.ensurePlayerInitialized()
+        app.playback.ensurePlayerInitialized()
         let excerptDatabase = try ExcerptDatabase(path: database.path)
         _ = try excerptDatabase.createExcerptList(name: "Default")
         var excerpts: [Excerpt] = []
@@ -226,7 +226,7 @@ func nextFromATombstonedExcerptGoesToTheFirstExcerptStillInTheLibrary() async th
 @Test
 func nextFromALibraryVideoTheLibraryDroppedGoesToTheFirstVideoOfItsFolder() async throws {
     try await withLibraryChangeApp { app, database in
-        app.ensurePlayerInitialized()
+        app.playback.ensurePlayerInitialized()
         for name in ["A", "B"] {
             try indexLibraryChangeVideo(name, in: database)
         }
@@ -292,7 +292,7 @@ func nextFromALibraryVideoTheLibraryDroppedGoesToTheFirstVideoOfItsFolder() asyn
 @Test
 func theOverlayOpensOnASubtitleTheLibraryDroppedAndStillOffersThePlaylist() async throws {
     try await withLibraryChangeApp { app, database in
-        app.ensurePlayerInitialized()
+        app.playback.ensurePlayerInitialized()
         let results = try playLibraryChangeSearch(["A", "B"], selecting: 0, app: app, database: database)
         app.playback.playbackStatus = .paused
 
@@ -318,7 +318,7 @@ func theOverlayOpensOnASubtitleTheLibraryDroppedAndStillOffersThePlaylist() asyn
         #expect(session.playlistWindow?.item(at: 0)?.identity == .search(results[1].entryID))
         #expect(session.selectModule(.current))
         #expect(session.selectModule(.playlist))
-        app.invalidatePlaybackSubtitleFocusForSourceReplacement()
+        app.playback.invalidatePlaybackSubtitleFocusForSourceReplacement()
     }
 }
 
@@ -326,7 +326,7 @@ func theOverlayOpensOnASubtitleTheLibraryDroppedAndStillOffersThePlaylist() asyn
 @Test
 func anOpenOverlayKeepsItsPlaylistAndRefusesWhatLeftTheLibrary() async throws {
     try await withLibraryChangeApp { app, database in
-        app.ensurePlayerInitialized()
+        app.playback.ensurePlayerInitialized()
         let results = try playLibraryChangeSearch(["A", "B"], selecting: 0, app: app, database: database)
         let session = try #require(app.playback.beginSubtitleFocusSession(
             openSnapshot: PlaybackSubtitleFocusOpenSnapshot(
@@ -396,7 +396,7 @@ func anOpenOverlayKeepsItsPlaylistAndRefusesWhatLeftTheLibrary() async throws {
 @Test
 func openingInvalidSearchResultEntersPlaybackWithStoppedPlayerAndNotInLibraryError() async throws {
     try await withLibraryChangeApp { app, database in
-        app.ensurePlayerInitialized()
+        app.playback.ensurePlayerInitialized()
         let results = try playLibraryChangeSearch(["A", "B"], selecting: 0, app: app, database: database)
         // B leaves the library
         _ = try database.publishLibraryIndex(
@@ -459,7 +459,7 @@ func aHeldLibraryPlaylistKeepsTheFolderItShowed() async throws {
 @Test
 func libraryOverlayOpenedAfterFolderLeavesDatabaseShowsPlaylistEmptyHintAndDoesNotHang() async throws {
     try await withLibraryChangeApp { app, database in
-        app.ensurePlayerInitialized()
+        app.playback.ensurePlayerInitialized()
         try indexLibraryChangeVideo("A", in: database)
         try LibraryDatabase(path: database.path)
             .refreshPresentationAfterIndexedContentChange()
@@ -500,7 +500,7 @@ func libraryOverlayOpenedAfterFolderLeavesDatabaseShowsPlaylistEmptyHintAndDoesN
         #expect(session.selectModule(.playlist))
         #expect(libraryStore.detailStatus != .loading)
 
-        app.invalidatePlaybackSubtitleFocusForSourceReplacement()
+        app.playback.invalidatePlaybackSubtitleFocusForSourceReplacement()
     }
 }
 
@@ -508,7 +508,7 @@ func libraryOverlayOpenedAfterFolderLeavesDatabaseShowsPlaylistEmptyHintAndDoesN
 @Test
 func anOpenCommandPanelPageKeepsWhatItListedUntilItIsLeft() async throws {
     try await withLibraryChangeApp { app, database in
-        app.ensurePlayerInitialized()
+        app.playback.ensurePlayerInitialized()
         _ = try playLibraryChangeSearch(["B"], selecting: 0, app: app, database: database)
         // A was never indexed: the library does not hold it.
         app.library.testRecentWatchingItems = [libraryChangeRecentVideo("A")]
@@ -541,7 +541,7 @@ func anOpenCommandPanelPageKeepsWhatItListedUntilItIsLeft() async throws {
 @Test
 func commandPanelSearchResultsKeepTheirRowsAndRefuseWhatLeftTheLibrary() async throws {
     try await withLibraryChangeApp { app, database in
-        app.ensurePlayerInitialized()
+        app.playback.ensurePlayerInitialized()
         let results = try playLibraryChangeSearch(["A", "B"], selecting: 0, app: app, database: database)
         #expect(app.presentPlaybackCommandPanelSearch(query: "placeholder", startsSearch: false))
         #expect(app.playback.commandPanelSearchWindow?.snapshot.totalCount == 2)
@@ -587,7 +587,7 @@ func commandPanelSearchResultsKeepTheirRowsAndRefuseWhatLeftTheLibrary() async t
 @Test
 func aRecentExcerptListWithNothingLeftInTheLibrarySaysSoAndStaysOpen() async throws {
     try await withLibraryChangeApp { app, database in
-        app.ensurePlayerInitialized()
+        app.playback.ensurePlayerInitialized()
         _ = try playLibraryChangeSearch(["A", "B"], selecting: 1, app: app, database: database)
         let excerptDatabase = try #require(app.excerpt.database)
         let list = try excerptDatabase.createExcerptList(name: "Favorites")
@@ -645,7 +645,7 @@ func aRecentExcerptListWithNothingLeftInTheLibrarySaysSoAndStaysOpen() async thr
 @Test
 func exitingPlaybackOfVideoThatLeftLibraryDoesNotSaveHistoryOrPolluteDatabase() async throws {
     try await withLibraryChangeApp { app, database in
-        app.ensurePlayerInitialized()
+        app.playback.ensurePlayerInitialized()
         try indexLibraryChangeVideo("A", in: database)
         try LibraryDatabase(path: database.path)
             .refreshPresentationAfterIndexedContentChange()
@@ -658,7 +658,7 @@ func exitingPlaybackOfVideoThatLeftLibraryDoesNotSaveHistoryOrPolluteDatabase() 
         app.activePlaybackSource = .library(videoPath: videoA.videoPath)
 
         let playbackViewModel = try #require(app.playback.playbackViewModel)
-        let player = try #require(app.player)
+        let player = try #require(app.playback.player)
         playbackViewModel.player(player, didUpdateTimePosition: 45.0)
         playbackViewModel.player(player, didUpdateDuration: 100.0)
         await Task.yield()

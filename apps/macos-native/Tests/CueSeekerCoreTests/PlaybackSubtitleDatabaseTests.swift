@@ -345,3 +345,35 @@ func cueTextSelectionReturnsPhysicallyBottommostCueAsSingleCue() throws {
     #expect(selection.cueEventIndex == 0)
     #expect(selection.cueDisplayOrder == 1)
 }
+
+@Test
+func playbackAutoStopBoundaryClampsAndResolvesAutoPauseTiming() {
+    #expect(
+        PlaybackAutoStopBoundary.resolve(
+            startMilliseconds: 1_000,
+            endMilliseconds: 2_500,
+            autoPauseEnabled: true
+        ) == PlaybackAutoStopBoundary(startMilliseconds: 1_000, endMilliseconds: 2_499)
+    )
+    #expect(
+        PlaybackAutoStopBoundary.resolve(
+            startMilliseconds: 1_500,
+            endMilliseconds: 1_200,
+            autoPauseEnabled: true
+        ) == PlaybackAutoStopBoundary(startMilliseconds: 1_500, endMilliseconds: 1_500)
+    )
+    #expect(
+        PlaybackAutoStopBoundary.resolve(
+            startMilliseconds: -250,
+            endMilliseconds: 400,
+            autoPauseEnabled: true
+        ) == PlaybackAutoStopBoundary(startMilliseconds: 0, endMilliseconds: 399)
+    )
+    #expect(
+        PlaybackAutoStopBoundary.resolve(
+            startMilliseconds: 1_000,
+            endMilliseconds: 2_500,
+            autoPauseEnabled: false
+        ) == nil
+    )
+}

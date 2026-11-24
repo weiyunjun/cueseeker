@@ -829,7 +829,7 @@ func playbackSourceReplacementReleasesCompleteSubtitleFocusCollection() async th
     ))
     #expect(session.retainedCueCount == 20)
 
-    app.invalidatePlaybackSubtitleFocusForSourceReplacement()
+    app.playback.invalidatePlaybackSubtitleFocusForSourceReplacement()
 
     #expect(app.playback.subtitleFocusSession == nil)
     #expect(session.state == .closed)

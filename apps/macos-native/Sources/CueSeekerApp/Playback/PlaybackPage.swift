@@ -20,7 +20,7 @@ struct PlaybackPageView: View {
                 PlaybackVideoStage(
                     playbackSurface: playbackSurface,
                     appState: appState,
-                    fullscreenManager: appState.playbackFullscreenManager,
+                    fullscreenManager: playback.playbackFullscreenManager,
                     chrome: playback.chromeVisibility,
                     isLayerOpen: isPlaybackModalActive,
                     onClose: onClose
@@ -43,13 +43,13 @@ struct PlaybackPageView: View {
                                 .requestPlaybackSubtitleFocusAction(action)
                         },
                         onCopySelectedText:
-                            appState.copyPlaybackSelectedText,
+                            playback.copyPlaybackSelectedText,
                         onSearchSelectedText:
                             appState.searchPlaybackSelectedText,
                         onOpenLibraryEpisode:
                             appState.openPlaybackLibraryEpisodeFromOverlay,
                         onReturn: {
-                            _ = appState.dismissPlaybackSubtitleFocusFromUser()
+                            _ = playback.dismissPlaybackSubtitleFocusFromUser()
                         }
                     )
                         .id(subtitleFocusSession.token.sessionGeneration)

@@ -46,7 +46,7 @@ struct ExcerptLifecycleAndInvalidItemsTests {
     @Test
     func openingInvalidExcerptShowsNotInLibraryErrorAndStopsPlayer() async throws {
         try await withExcerptTestApp { app, database in
-            app.ensurePlayerInitialized()
+            app.playback.ensurePlayerInitialized()
             try indexExcerptVideo("Episode1", in: database)
             let excerptDB = try #require(app.excerpt.database)
             let list = try excerptDB.createExcerptList(name: "Favorites", description: "")
@@ -80,7 +80,7 @@ struct ExcerptLifecycleAndInvalidItemsTests {
     @Test
     func openingInvalidExcerptWithTableScopeAndNonZeroOrdinalDoesNotCrash() async throws {
         try await withExcerptTestApp { app, database in
-            app.ensurePlayerInitialized()
+            app.playback.ensurePlayerInitialized()
             try indexExcerptVideo("Episode1", in: database)
             let excerptDB = try #require(app.excerpt.database)
             let list = try excerptDB.createExcerptList(name: "Favorites", description: "")
@@ -115,7 +115,7 @@ struct ExcerptLifecycleAndInvalidItemsTests {
             #expect(app.playback.playbackStatus == .loadFailed)
             #expect(app.playback.errorMessages[.notInLibrary] == "This item is no longer in the library")
             #expect(app.playback.isPlaybackSurfaceExpanded == true)
-            #expect(app.player != nil)
+            #expect(app.playback.player != nil)
             #expect(app.playback.playbackViewModel != nil)
             #expect(app.playback.playlistPosition == nil)
             #expect(app.playback.playlistSource != nil)
@@ -128,7 +128,7 @@ struct ExcerptLifecycleAndInvalidItemsTests {
     @Test
     func invalidExcerptKeepsPlaylistSourceAndAllowsNavigatingToSurvivingExcerpt() async throws {
         try await withExcerptTestApp { app, database in
-            app.ensurePlayerInitialized()
+            app.playback.ensurePlayerInitialized()
             try indexExcerptVideo("Episode1", in: database)
             try indexExcerptVideo("Episode2", in: database)
             let excerptDB = try #require(app.excerpt.database)
@@ -357,7 +357,7 @@ struct ExcerptLifecycleAndInvalidItemsTests {
     @Test
     func openingExcerptListPlaybackInterceptsEmptyAndAllUnavailableListsWithoutUpdatingRecentPlayedAt() async throws {
         try await withExcerptTestApp { app, database in
-            app.ensurePlayerInitialized()
+            app.playback.ensurePlayerInitialized()
             try indexExcerptVideo("Episode1", in: database)
             let excerptDB = try #require(app.excerpt.database)
             let emptyList = try excerptDB.createExcerptList(

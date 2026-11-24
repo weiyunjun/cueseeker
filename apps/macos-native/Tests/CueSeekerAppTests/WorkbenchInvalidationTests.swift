@@ -183,16 +183,16 @@ struct WorkbenchInvalidationTests {
                 .appendingPathComponent("PlaybackTransitionReady-\(UUID().uuidString)")
             app.indexing.selectedFolders = [folderURL]
 
-            #expect(app.isPlaybackCommandPanelPageReadyForPresentation(.root))
-            #expect(app.isPlaybackCommandPanelPageReadyForPresentation(.searchResults))
-            #expect(!app.isPlaybackCommandPanelPageReadyForPresentation(.recentVideos))
-            #expect(!app.isPlaybackCommandPanelPageReadyForPresentation(.recentExcerpts))
+            #expect(app.playback.isPlaybackCommandPanelPageReadyForPresentation(.root))
+            #expect(app.playback.isPlaybackCommandPanelPageReadyForPresentation(.searchResults))
+            #expect(!app.playback.isPlaybackCommandPanelPageReadyForPresentation(.recentVideos))
+            #expect(!app.playback.isPlaybackCommandPanelPageReadyForPresentation(.recentExcerpts))
 
             await app.preparePlaybackCommandPanelPageForPresentation(.recentVideos)
-            #expect(app.isPlaybackCommandPanelPageReadyForPresentation(.recentVideos))
+            #expect(app.playback.isPlaybackCommandPanelPageReadyForPresentation(.recentVideos))
 
             await app.preparePlaybackCommandPanelPageForPresentation(.recentExcerpts)
-            #expect(app.isPlaybackCommandPanelPageReadyForPresentation(.recentExcerpts))
+            #expect(app.playback.isPlaybackCommandPanelPageReadyForPresentation(.recentExcerpts))
 
             let librarySession = app.makePlaybackLibrarySessionStore(
                 folderPath: folderURL.path,

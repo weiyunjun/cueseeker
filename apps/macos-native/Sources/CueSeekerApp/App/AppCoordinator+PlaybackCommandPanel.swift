@@ -3,28 +3,8 @@ import CueSeekerCore
 import CueSeekerPlayback
 import Foundation
 
-extension PlaybackCommandPanelPage {
-    var diagnosticLabel: String {
-        switch self {
-        case .root:
-            return "command_panel_root"
-        case .searchResults:
-            return "command_panel_search_results"
-        case .recentVideos:
-            return "command_panel_recent_videos"
-        case .recentExcerpts:
-            return "command_panel_recent_excerpts"
-        }
-    }
-}
-
 @MainActor
 extension AppCoordinator {
-    func copyPlaybackSelectedText(_ text: String) {
-        let copied = CueClipboard.copy(text, to: .general)
-        toast.show(PlaybackToastRequest.selectedTextCopy(copied: copied))
-    }
-
     func searchPlaybackSelectedText(_ text: String) {
         _ = presentPlaybackCommandPanelSearch(
             query: text,
@@ -55,7 +35,7 @@ extension AppCoordinator {
         presentation.page = .root
         presentation.query = SearchInputNormalizer.singleLine(search.searchQuery)
         presentation.selectedOrdinal = 0
-        presentation.currentCueText = resolveCurrentCueTextForCommandPanel()
+        presentation.currentCueText = playback.resolveCurrentCueTextForCommandPanel()
         playback.presentCommandPanel(presentation)
         AppLogger.shared.info(
             .playback,
@@ -238,222 +218,12 @@ extension AppCoordinator {
 
         presentation.page = page
         presentation.selectedOrdinal =
-            playbackCommandPanelItemCount(for: page) > 0 ? 0 : nil
+            playback.playbackCommandPanelItemCount(for: page) > 0 ? 0 : nil
         playback.presentCommandPanel(presentation)
-        synchronizeCommandPanelRecentCardSelection(resetsSelection: true)
+        playback.synchronizeCommandPanelRecentCardSelection(resetsSelection: true)
         preparePlaybackKeyboardFocus()
         DebugInteractionLatencyProbe.markNavigationSyncPrepFinished(domain: "command_panel")
         return true
-    }
-
-    @discardableResult
-    func movePlaybackCommandPanelSelection(_ offset: Int) -> Bool {
-        guard var presentation = playback.commandPanelPresentation else {
-            return false
-        }
-        let itemCount = playbackCommandPanelItemCount(for: presentation.page)
-        guard itemCount > 0 else {
-            presentation.selectedOrdinal = nil
-            playback.presentCommandPanel(presentation)
-            return true
-        }
-
-        if presentation.page == .searchResults {
-            let current = playback.commandPanelSearchWindow?
-                .selectedOrdinal ?? 0
-            let target = min(max(0, current + offset), itemCount - 1)
-            return playback.restoreCommandPanelSearchSelection(at: target)
-        }
-
-        PointerHoverScrollState.shared.noteSelectionMovedByKeyboardOrController()
-        let current = presentation.selectedOrdinal ?? 0
-        let target = min(max(0, current + offset), itemCount - 1)
-        presentation.selectedOrdinal = target
-        playback.presentCommandPanel(presentation)
-        if presentation.page.showsRecentCardGrid {
-            synchronizeCommandPanelRecentCardSelection()
-            let itemIDs = playback.commandPanelRecentCardSelection.orderedItemIDs
-            if itemIDs.indices.contains(target) {
-                playback.commandPanelRecentCardSelection.selectItem(
-                    itemIDs[target],
-                    scrollsIntoView: target != current
-                )
-            }
-        }
-        return true
-    }
-
-    /// Moves the Command Panel selection onto the pointer. Nothing scrolls: the
-    /// item is already under the cursor.
-    func selectPlaybackCommandPanelItem(at ordinal: Int) {
-        guard var presentation = playback.commandPanelPresentation,
-              presentation.selectedOrdinal != ordinal,
-              ordinal >= 0,
-              ordinal < playbackCommandPanelItemCount(for: presentation.page)
-        else {
-            return
-        }
-        presentation.selectedOrdinal = ordinal
-        playback.presentCommandPanel(presentation)
-        if presentation.page.showsRecentCardGrid {
-            synchronizeCommandPanelRecentCardSelection()
-        }
-    }
-
-    @discardableResult
-    func movePlaybackCommandPanelRecentCardSelection(
-        _ direction: PlaybackMediaSelectionDirection
-    ) -> Bool {
-        guard var presentation = playback.commandPanelPresentation,
-              presentation.page.showsRecentCardGrid
-        else {
-            return false
-        }
-        synchronizeCommandPanelRecentCardSelection()
-        let itemIDs = playback.commandPanelRecentCardSelection.orderedItemIDs
-        guard !itemIDs.isEmpty,
-              playback.commandPanelRecentCardSelection.selectedItemID != nil
-        else {
-            synchronizePlaybackCommandPanelSelection()
-            return true
-        }
-        guard playback.commandPanelRecentCardSelection.move(direction),
-              let selectedID = playback.commandPanelRecentCardSelection.selectedItemID,
-              let targetOrdinal = itemIDs.firstIndex(of: selectedID)
-        else {
-            return true
-        }
-        presentation.selectedOrdinal = targetOrdinal
-        playback.presentCommandPanel(presentation)
-        return true
-    }
-
-    func selectPlaybackCommandPanelRootOptionFromAccessibility(_ ordinal: Int) {
-        PointerHoverScrollState.shared.noteSelectionMovedByKeyboardOrController()
-        selectPlaybackCommandPanelItem(at: ordinal)
-    }
-
-    @discardableResult
-    func moveCommandPanelRootSelectionFromAccessibility(_ offset: Int) -> Bool {
-        guard playback.commandPanelPresentation?.page == .root else {
-            return false
-        }
-        _ = movePlaybackCommandPanelSelection(offset)
-        if let ordinal = playback.commandPanelPresentation?.selectedOrdinal {
-            workbenchAccessibility.setScopedFocus(
-                AccessibilityNodeID.commandPanelRootOption(ordinal),
-                in: .commandPanel(.root)
-            )
-        }
-        return true
-    }
-
-    func selectPlaybackCommandPanelRecentCardFromAccessibility(_ cardID: String) {
-        guard var presentation = playback.commandPanelPresentation,
-              presentation.page.showsRecentCardGrid
-        else {
-            return
-        }
-        synchronizeCommandPanelRecentCardSelection()
-        let itemIDs = playback.commandPanelRecentCardSelection.orderedItemIDs
-        guard let ordinal = itemIDs.firstIndex(of: cardID),
-              playback.commandPanelRecentCardSelection.selectFromAccessibility(cardID)
-        else {
-            return
-        }
-        if presentation.selectedOrdinal != ordinal {
-            presentation.selectedOrdinal = ordinal
-            playback.presentCommandPanel(presentation)
-        }
-    }
-
-    func playbackCommandPanelRecentCardItemIDs(
-        for page: PlaybackCommandPanelPage
-    ) -> [String] {
-        playbackCommandPanelRecentCardGrid(for: page).itemIDs
-    }
-
-    private func playbackCommandPanelRecentCardGrid(
-        for page: PlaybackCommandPanelPage
-    ) -> (itemIDs: [String], sectionItemCounts: [Int]) {
-        switch page {
-        case .recentVideos:
-            let items = library.commandPanelRecentVideos(
-                heldPage: playback.commandPanelHeldPage
-            )
-            return (
-                itemIDs: items.map(\.id),
-                sectionItemCounts: RecentTimeSection.group(
-                    items,
-                    timestamp: \.updatedAt
-                ).map(\.items.count)
-            )
-        case .recentExcerpts:
-            let summaries = excerpt.commandPanelRecentExcerpts(
-                heldPage: playback.commandPanelHeldPage
-            )
-            return (
-                itemIDs: summaries.map { String($0.id) },
-                sectionItemCounts: RecentTimeSection.group(
-                    summaries,
-                    timestamp: \.list.recentPlayedAt
-                ).map(\.items.count)
-            )
-        case .root, .searchResults:
-            return (itemIDs: [], sectionItemCounts: [])
-        }
-    }
-
-    func synchronizeCommandPanelRecentCardSelection(
-        resetsSelection: Bool = false
-    ) {
-        guard let presentation = playback.commandPanelPresentation,
-              presentation.page.showsRecentCardGrid
-        else {
-            playback.commandPanelRecentCardSelection.reset()
-            return
-        }
-        let grid = playbackCommandPanelRecentCardGrid(for: presentation.page)
-        let preferredID: String? = if !resetsSelection,
-                                      let ordinal = presentation.selectedOrdinal,
-                                      grid.itemIDs.indices.contains(ordinal) {
-            grid.itemIDs[ordinal]
-        } else {
-            nil
-        }
-        playback.commandPanelRecentCardSelection.replaceItems(
-            orderedItemIDs: grid.itemIDs,
-            availableItemIDs: Set(grid.itemIDs),
-            resetsSelection: resetsSelection,
-            preferredSelectionID: preferredID,
-            sectionItemCounts: grid.sectionItemCounts
-        )
-        if !resetsSelection,
-           let preferredID,
-           playback.commandPanelRecentCardSelection.selectedItemID != preferredID {
-            playback.commandPanelRecentCardSelection.selectItem(
-                preferredID,
-                scrollsIntoView: false
-            )
-        }
-    }
-
-    func synchronizePlaybackCommandPanelSelection() {
-        guard var presentation = playback.commandPanelPresentation else {
-            return
-        }
-        if presentation.page == .searchResults {
-            synchronizePlaybackCommandPanelSearchResults()
-            return
-        }
-        let itemCount = playbackCommandPanelItemCount(for: presentation.page)
-        presentation.selectedOrdinal = itemCount > 0
-            ? min(max(0, presentation.selectedOrdinal ?? 0), itemCount - 1)
-            : nil
-        playback.presentCommandPanel(presentation)
-        if presentation.page.showsRecentCardGrid {
-            synchronizeCommandPanelRecentCardSelection()
-        }
     }
 
     @discardableResult
@@ -471,7 +241,7 @@ extension AppCoordinator {
                     startsSearch: true
                 )
             case .copyCurrentCue:
-                return copyPlaybackCommandPanelCurrentCue()
+                return playback.copyPlaybackCommandPanelCurrentCue()
             case .recentVideos:
                 return presentPlaybackCommandPanelPage(.recentVideos)
             case .recentExcerpts:
@@ -545,17 +315,6 @@ extension AppCoordinator {
     }
 
     @discardableResult
-    func commitPlaybackCommandPanelSearchReelSelection(
-        _ commit: PlaybackVirtualReelSelectionCommit
-    ) -> Bool {
-        guard playback.commandPanelPresentation?.page == .searchResults
-        else {
-            return false
-        }
-        return playback.commitCommandPanelSearchSelection(commit)
-    }
-
-    @discardableResult
     func requestPlaybackCommandPanelSearchAction(
         _ action: PlaybackSubtitleFocusAction,
         ordinal requestedOrdinal: Int? = nil
@@ -574,7 +333,7 @@ extension AppCoordinator {
             return false
         }
 
-        if executeSharedPlaybackCueAction(
+        if playback.executeSharedPlaybackCueAction(
             action,
             surface: .commandPanel,
             cueText: result.content,
@@ -588,7 +347,7 @@ extension AppCoordinator {
             showPlaybackItemNotInLibrary()
             return true
         }
-        guard dismissPlaybackCommandPanelForAction() else {
+        guard playback.dismissPlaybackCommandPanelForAction() else {
             return false
         }
         playback.clearError(on: .notInLibrary)
@@ -618,7 +377,7 @@ extension AppCoordinator {
             showPlaybackItemNotInLibrary()
             return true
         }
-        guard dismissPlaybackCommandPanelForAction() else {
+        guard playback.dismissPlaybackCommandPanelForAction() else {
             return false
         }
         playback.clearError(on: .notInLibrary)
@@ -654,7 +413,7 @@ extension AppCoordinator {
             toast.show(PlaybackToastRequest.noAvailableExcerpts)
             return true
         case .resolved(let target, let navigationScopeIDs, let resolvedOrdinal):
-            guard dismissPlaybackCommandPanelForAction() else {
+            guard playback.dismissPlaybackCommandPanelForAction() else {
                 return false
             }
             playback.clearError(on: .notInLibrary)
@@ -693,108 +452,6 @@ extension AppCoordinator {
     }
 
     @discardableResult
-    func copyPlaybackCommandPanelCurrentCue() -> Bool {
-        guard let presentation = playback.commandPanelPresentation,
-              presentation.page == .root,
-              let cueText = presentation.currentCueText,
-              !cueText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        else {
-            return false
-        }
-        let copied = CueClipboard.copy(cueText, to: .general)
-        toast.show(PlaybackToastRequest.subtitleCopy(copied: copied))
-        return true
-    }
-
-    @discardableResult
-    func dismissPlaybackCommandPanelFromUser() -> Bool {
-        let startedAt = DebugInteractionLatencyProbe.now()
-        guard let presentation = playback.dismissCommandPanel() else {
-            return false
-        }
-        if presentation.resumesPlaybackOnDismiss,
-           playback.subtitleFocusSession == nil {
-            resumePlayback()
-        }
-        DebugInteractionLatencyProbe.completeImmediateNavigation(
-            domain: "command_panel",
-            from: presentation.page.diagnosticLabel,
-            to: "closed",
-            trigger: "command_panel_dismiss",
-            startedAt: startedAt
-        )
-        return true
-    }
-
-    private func dismissPlaybackCommandPanelForAction() -> Bool {
-        DebugInteractionLatencyProbe.cancelPendingNavigation(domain: "command_panel")
-        guard playback.dismissCommandPanel() != nil else {
-            return false
-        }
-        return true
-    }
-
-    func playbackCommandPanelItemCount(
-        for page: PlaybackCommandPanelPage
-    ) -> Int {
-        switch page {
-        case .root:
-            return playback.commandPanelPresentation?.rootOptions.count ?? 0
-        case .searchResults:
-            return playback.commandPanelSearchWindow?.snapshot.totalCount ?? 0
-        case .recentVideos:
-            return library.commandPanelRecentVideos(
-                heldPage: playback.commandPanelHeldPage
-            ).count
-        case .recentExcerpts:
-            return excerpt.commandPanelRecentExcerpts(
-                heldPage: playback.commandPanelHeldPage
-            ).count
-        }
-    }
-
-    func isPlaybackCommandPanelPageReadyForPresentation(
-        _ page: PlaybackCommandPanelPage
-    ) -> Bool {
-        let heldPage = playback.commandPanelHeldPage
-        switch page {
-        case .root, .searchResults:
-            return true
-        case .recentVideos:
-            if case .recentVideos(let heldItems) = heldPage {
-                return LibraryCoverImagePipeline.areCoversReady(
-                    for: firstScreenCommandPanelRecentVideoCoverKeys(from: heldItems)
-                )
-            }
-            guard !library.isCommandPanelRecentVideosLoading(
-                heldPage: heldPage,
-                hasSelectedFolders: !indexing.selectedFolders.isEmpty
-            ) else {
-                return false
-            }
-            return LibraryCoverImagePipeline.areCoversReady(
-                for: firstScreenCommandPanelRecentVideoCoverKeys(
-                    from: library.commandPanelRecentVideos(heldPage: heldPage)
-                )
-            )
-        case .recentExcerpts:
-            if case .recentExcerpts(let heldSummaries) = heldPage {
-                return LibraryCoverImagePipeline.areCoversReady(
-                    for: firstScreenCommandPanelRecentExcerptCoverKeys(from: heldSummaries)
-                )
-            }
-            guard !excerpt.isCommandPanelRecentExcerptsLoading(heldPage: heldPage) else {
-                return false
-            }
-            return LibraryCoverImagePipeline.areCoversReady(
-                for: firstScreenCommandPanelRecentExcerptCoverKeys(
-                    from: excerpt.commandPanelRecentExcerpts(heldPage: heldPage)
-                )
-            )
-        }
-    }
-
-    @discardableResult
     func preparePlaybackCommandPanelPageForPresentation(
         _ page: PlaybackCommandPanelPage
     ) async -> (dataReadyAt: UInt64, coverStats: LibraryCoverPrewarmStats) {
@@ -816,12 +473,12 @@ extension AppCoordinator {
                     return (DebugInteractionLatencyProbe.now(), .zero)
                 }
                 if playback.commandPanelPresentation?.page == .recentVideos {
-                    synchronizePlaybackCommandPanelSelection()
+                    playback.synchronizePlaybackCommandPanelSelection()
                 }
             }
             let dataReadyAt = DebugInteractionLatencyProbe.now()
             let stats = await LibraryCoverImagePipeline.shared.prewarm(
-                keys: firstScreenCommandPanelRecentVideoCoverKeys(
+                keys: playback.firstScreenCommandPanelRecentVideoCoverKeys(
                     from: library.commandPanelRecentVideos(heldPage: heldPage)
                 )
             )
@@ -837,71 +494,17 @@ extension AppCoordinator {
                     return (DebugInteractionLatencyProbe.now(), .zero)
                 }
                 if playback.commandPanelPresentation?.page == .recentExcerpts {
-                    synchronizePlaybackCommandPanelSelection()
+                    playback.synchronizePlaybackCommandPanelSelection()
                 }
             }
             let dataReadyAt = DebugInteractionLatencyProbe.now()
             let stats = await LibraryCoverImagePipeline.shared.prewarm(
-                keys: firstScreenCommandPanelRecentExcerptCoverKeys(
+                keys: playback.firstScreenCommandPanelRecentExcerptCoverKeys(
                     from: excerpt.commandPanelRecentExcerpts(heldPage: heldPage)
                 )
             )
             return (dataReadyAt, stats)
         }
-    }
-
-    func cachedCommandPanelCoverStats(
-        for page: PlaybackCommandPanelPage
-    ) -> LibraryCoverPrewarmStats {
-        let heldPage = playback.commandPanelHeldPage
-        let keys: [LibraryCoverImageKey]
-        switch page {
-        case .root, .searchResults:
-            return .zero
-        case .recentVideos:
-            keys = firstScreenCommandPanelRecentVideoCoverKeys(
-                from: library.commandPanelRecentVideos(heldPage: heldPage)
-            )
-        case .recentExcerpts:
-            keys = firstScreenCommandPanelRecentExcerptCoverKeys(
-                from: excerpt.commandPanelRecentExcerpts(heldPage: heldPage)
-            )
-        }
-        return LibraryCoverImagePipeline.cachedPrewarmStats(for: keys)
-    }
-
-    private func firstScreenCommandPanelRecentVideoCoverKeys(
-        from items: [RecentLibraryWatchingPresentation]
-    ) -> [LibraryCoverImageKey] {
-        let orderedItems = RecentTimeSection.group(
-            items,
-            timestamp: \.updatedAt
-        ).flatMap(\.items)
-        return LibraryCoverImagePipeline.boundedUniqueKeys(
-            from: orderedItems.compactMap {
-                LibraryCoverImageKey.current(
-                    path: $0.coverPath,
-                    revision: $0.coverRevision
-                )
-            }
-        )
-    }
-
-    private func firstScreenCommandPanelRecentExcerptCoverKeys(
-        from summaries: [ExcerptListSummary]
-    ) -> [LibraryCoverImageKey] {
-        let orderedItems = RecentTimeSection.group(
-            summaries,
-            timestamp: \.list.recentPlayedAt
-        ).flatMap(\.items)
-        return LibraryCoverImagePipeline.boundedUniqueKeys(
-            from: orderedItems.compactMap { summary in
-                guard let path = summary.list.coverPath, !path.isEmpty else {
-                    return nil
-                }
-                return LibraryCoverImageKey(path: path, revision: path)
-            }
-        )
     }
 
     private func preparePlaybackCommandPanelPresentation() -> Bool {
@@ -921,76 +524,9 @@ extension AppCoordinator {
                 selectedOrdinal: 0,
                 resumesPlaybackOnDismiss:
                     playback.subtitleFocusSession == nil && wasPlaying,
-                currentCueText: resolveCurrentCueTextForCommandPanel()
+                currentCueText: playback.resolveCurrentCueTextForCommandPanel()
             )
         )
         return true
-    }
-
-    private func resolveCurrentCueTextForCommandPanel() -> String? {
-        let rawText: String?
-        if let session = playback.subtitleFocusSession {
-            if session.selectedModule == .playlist && session.libraryStore != nil {
-                rawText = resolveDefaultPlaybackCueTextForCommandPanel(
-                    source: session.openSnapshot.source,
-                    timestampMilliseconds: session.openSnapshot.timestampMilliseconds
-                )
-            } else if let focusedText = session.focusedCueTextForCommandPanel {
-                rawText = focusedText
-            } else if session.selectedModule == .current, session.state == .opening {
-                rawText = resolveDefaultPlaybackCueTextForCommandPanel(
-                    source: session.openSnapshot.source,
-                    timestampMilliseconds: session.openSnapshot.timestampMilliseconds
-                )
-            } else {
-                rawText = nil
-            }
-        } else if !currentPlaybackItemLeftLibrary,
-                  let playbackViewModel = playback.playbackViewModel,
-                  let videoPath = currentPlaybackVideoPath,
-                  let subtitlePath = currentPlaybackSubtitlePath,
-                  let subtitleFileID = currentPlaybackSubtitleFileID,
-                  let subtitleFormat = currentPlaybackSubtitleFormat,
-                  playbackViewModel.currentTime.isFinite {
-            let source = SubtitleFocusSourceIdentity(
-                subtitleFileID: subtitleFileID,
-                videoPath: URL.fromMediaPath(videoPath).mediaPath,
-                subtitlePath: URL.fromMediaPath(subtitlePath).mediaPath,
-                subtitleFormat: subtitleFormat
-            )
-            let timestampMilliseconds = PlaybackSeekTimestampAlignment.playbackMilliseconds(
-                atSeconds: playbackViewModel.currentTime
-            )
-            rawText = resolveDefaultPlaybackCueTextForCommandPanel(
-                source: source,
-                timestampMilliseconds: timestampMilliseconds
-            )
-        } else {
-            rawText = nil
-        }
-        guard let rawText,
-              !rawText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        else {
-            return nil
-        }
-        return rawText
-    }
-
-    private func resolveDefaultPlaybackCueTextForCommandPanel(
-        source: SubtitleFocusSourceIdentity,
-        timestampMilliseconds: Int
-    ) -> String? {
-        guard let subtitleFileID = source.subtitleFileID,
-              let playbackSubtitleDatabase,
-              isPlaybackSubtitleInLibrary(source),
-              let text = try? playbackSubtitleDatabase.subtitleFocusDefaultCueText(
-                  forSubtitleFileID: subtitleFileID,
-                  atMilliseconds: timestampMilliseconds
-              ),
-              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        else {
-            return nil
-        }
-        return text
     }
 }

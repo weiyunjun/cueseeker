@@ -138,7 +138,7 @@ func playbackMultiModuleStopCancelsSessionWorkButPreservesFeatureStores() async 
         availableModules: PlaybackOverlayModule.allCases,
         libraryStore: libraryStore
     ))
-    app.startPlaybackSubtitleFocusInitialLoad(
+    app.playback.startPlaybackSubtitleFocusInitialLoad(
         for: session,
         initialSnapshotLoader: { subtitleFileID, _ in
             await probe.suspend(.current, subtitleFileID: subtitleFileID)
@@ -157,7 +157,7 @@ func playbackMultiModuleStopCancelsSessionWorkButPreservesFeatureStores() async 
         probe.cancelled == [.current]
     }
 
-    #expect(app.playbackSubtitleFocusCompleteLoadTask == nil)
+    #expect(app.playback.playbackSubtitleFocusCompleteLoadTask == nil)
 
     #expect(app.playback.subtitleFocusSession == nil)
     #expect(!session.isActive)

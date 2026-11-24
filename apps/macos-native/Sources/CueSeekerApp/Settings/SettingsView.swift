@@ -47,7 +47,6 @@ enum SettingsCategory: String, CaseIterable, Identifiable, Hashable {
 }
 
 struct SettingsView: View {
-    @EnvironmentObject private var appState: AppCoordinator
     @EnvironmentObject private var settingsStore: SettingsStore
     // Observed so the category titles are re-read when the language changes.
     @EnvironmentObject private var localization: AppLocalizationStore
@@ -59,7 +58,7 @@ struct SettingsView: View {
     }
 
     private var activeInterfaceLayers: InterfaceLayerRegistry {
-        environmentInterfaceLayers ?? appState.settingsInterfaceLayers
+        environmentInterfaceLayers ?? settingsStore.interfaceLayers
     }
 
     var body: some View {

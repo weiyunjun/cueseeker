@@ -208,7 +208,7 @@ func recentExcerptPlaybackRefreshesCommandPanelBeforeKeyboardNavigation() async 
     #expect(app.presentPlaybackCommandPanel())
     #expect(app.presentPlaybackCommandPanelPage(.recentExcerpts))
     #expect(app.playback.commandPanelPresentation?.selectedOrdinal == 0)
-    #expect(app.movePlaybackCommandPanelSelection(1))
+    #expect(app.playback.movePlaybackCommandPanelSelection(1))
     #expect(app.playback.commandPanelPresentation?.selectedOrdinal == 1)
 
     app.excerpt.listOverviewTask?.cancel()

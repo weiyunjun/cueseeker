@@ -85,7 +85,7 @@ extension AppCoordinator {
         playback.clearPlaylistSource()
         activePlaybackSource = .library(videoPath: video.videoPath)
         let targetSubtitle = indexing.selectedFolders.contains(where: { MediaFolderPathMatching.path(video.videoPath, isUnder: $0) })
-            ? defaultPlaybackSubtitle(forVideoPath: video.videoPath)
+            ? playback.defaultPlaybackSubtitle(forVideoPath: video.videoPath)
             : nil
         let itemInLibrary = targetSubtitle != nil
         currentPlaybackItemLeftLibrary = !itemInLibrary
@@ -162,9 +162,9 @@ extension AppCoordinator {
         resolvedStartMilliseconds: Int? = nil,
         didPrepareTransition: Bool = false
     ) -> Bool {
-        ensurePlayerInitialized()
-        let rawCodec = resolvedOpenVideoPlaybackMetadata(forVideoPath: video.videoPath).codec
-        let targetDecodeMode = prepareDecodeModeForPlayback(
+        playback.ensurePlayerInitialized()
+        let rawCodec = playback.resolvedOpenVideoPlaybackMetadata(forVideoPath: video.videoPath).codec
+        let targetDecodeMode = playback.prepareDecodeModeForPlayback(
             videoPath: video.videoPath,
             codec: rawCodec
         )
@@ -175,16 +175,16 @@ extension AppCoordinator {
             "Playback requested",
             details: "source=library video=\"\(videoName)\" codec=\(codec) setting_mode=\(settings.playbackDecodeMode.rawValue) target_mode=\(targetDecodeMode.rawValue)"
         )
-        clearCueAutoStopPlayback()
+        playback.clearCueAutoStopPlayback()
         stopLibraryPlaybackHistoryTracking()
         activePlaybackSource = .library(videoPath: video.videoPath)
-        playbackSubtitle = resolvedSubtitle ?? defaultPlaybackSubtitle(forVideoPath: video.videoPath)
+        playback.playbackSubtitle = resolvedSubtitle ?? playback.defaultPlaybackSubtitle(forVideoPath: video.videoPath)
         playback.playbackStatus = .opening
         playback.clearError(on: .video)
         playback.clearError(on: .notInLibrary)
         let startMilliseconds = resolvedStartMilliseconds ?? library.libraryResumePositionMilliseconds(for: video)
         if !didPrepareTransition {
-            preparePlaybackTransition(
+            playback.preparePlaybackTransition(
                 forVideoPath: video.videoPath,
                 startMilliseconds: startMilliseconds,
                 subtitleCues: [],
@@ -194,14 +194,14 @@ extension AppCoordinator {
 
         do {
             let videoURL = URL.fromMediaPath(video.videoPath)
-            let openMetadata = resolvedOpenVideoPlaybackMetadata(forVideoPath: video.videoPath)
+            let openMetadata = playback.resolvedOpenVideoPlaybackMetadata(forVideoPath: video.videoPath)
             let request = try PlaybackRequest(
                 videoURL: videoURL,
                 startMilliseconds: startMilliseconds,
-                subtitleSource: loadablePlaybackSubtitleSource(
-                    playbackSubtitleSource(
-                        forSubtitleFile: URL.fromMediaPath(playbackSubtitle?.subtitlePath ?? video.subtitlePath),
-                        format: playbackSubtitle?.format ?? video.subtitleFormat,
+                subtitleSource: playback.loadablePlaybackSubtitleSource(
+                    playback.playbackSubtitleSource(
+                        forSubtitleFile: URL.fromMediaPath(playback.playbackSubtitle?.subtitlePath ?? video.subtitlePath),
+                        format: playback.playbackSubtitle?.format ?? video.subtitleFormat,
                         videoPath: video.videoPath,
                         startingAtMilliseconds: startMilliseconds,
                         fallbackEndMilliseconds: startMilliseconds
@@ -209,17 +209,17 @@ extension AppCoordinator {
                 ),
                 audioTrackIndex: openMetadata.defaultAudioTrackIndex,
                 expectedVideoSize: openMetadata.expectedVideoSize,
-                precheckedVideoFileExists: precheckedPlaybackMediaAvailability?.videoExistence(
+                precheckedVideoFileExists: playback.precheckedPlaybackMediaAvailability?.videoExistence(
                     forMediaPath: videoURL.mediaPath
                 )
             )
 
-            guard let player else {
+            guard let player = playback.player else {
                 throw PlaybackError.playbackPlayerUnavailable
             }
 
             let generation: UInt
-            if canSeekInOpenVideo(for: request) {
+            if playback.canSeekInOpenVideo(for: request) {
                 generation = try player.seek(
                     toMilliseconds: request.startMilliseconds,
                     subtitleSource: request.subtitleSource
@@ -232,7 +232,7 @@ extension AppCoordinator {
             startLibraryPlaybackHistoryTracking(videoPath: video.videoPath)
             return true
         } catch {
-            handlePlaybackOpenFailure(error, videoPath: video.videoPath)
+            playback.handlePlaybackOpenFailure(error, videoPath: video.videoPath)
             // Still the Library's video, so its neighbours and the Library
             // Playlist stay reachable.
             activePlaybackSource = .library(videoPath: video.videoPath)
@@ -483,7 +483,7 @@ extension AppCoordinator {
             )
         }
         let videoFile = URL.fromMediaPath(videoPath)
-        libraryPlaybackFinishMetadata = try? playbackSubtitleDatabase?
+        libraryPlaybackFinishMetadata = try? playback.playbackSubtitleDatabase?
             .playbackFinishMetadata(forVideoFile: videoFile)
         libraryPlaybackCompletedMilestoneVideoPath = nil
         library.libraryPlaybackHistoryTask?.cancel()

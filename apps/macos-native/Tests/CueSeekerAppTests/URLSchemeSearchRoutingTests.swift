@@ -50,7 +50,7 @@ func urlSchemeSearchOpensCommandPanelResultsForActivePlayback() throws {
         id: 1,
         content: "existing playback"
     )
-    fixture.app.ensurePlayerInitialized()
+    fixture.app.playback.ensurePlayerInitialized()
     fixture.app.search.selectResult(playingResult)
     fixture.app.activePlaybackSource = .search
     fixture.app.playback.isPlaybackSurfaceExpanded = true

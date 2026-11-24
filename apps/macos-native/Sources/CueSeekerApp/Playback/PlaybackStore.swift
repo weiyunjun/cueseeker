@@ -1,3 +1,4 @@
+import AppKit
 import Combine
 import CoreGraphics
 import CueSeekerCore
@@ -15,6 +16,19 @@ enum PlaybackCommandPanelPage: Equatable {
     /// keys and report where their cards sit; the other pages are lists.
     var showsRecentCardGrid: Bool {
         self == .recentVideos || self == .recentExcerpts
+    }
+
+    var diagnosticLabel: String {
+        switch self {
+        case .root:
+            return "command_panel_root"
+        case .searchResults:
+            return "command_panel_search_results"
+        case .recentVideos:
+            return "command_panel_recent_videos"
+        case .recentExcerpts:
+            return "command_panel_recent_excerpts"
+        }
     }
 }
 
@@ -172,8 +186,59 @@ final class PlaybackRouteVisibilityStore: ObservableObject {
     }
 }
 
+typealias PlaybackSubtitleFocusInitialSnapshotLoader = @MainActor @Sendable (
+    _ subtitleFileID: Int64,
+    _ timestampMilliseconds: Int
+) async throws -> SubtitleFocusSnapshot?
+
+struct PlaybackActiveMediaState {
+    var activeSource: ActivePlaybackSource = .none
+    var videoPath: String?
+    var subtitlePath: String?
+    var subtitleFileID: Int64?
+    var subtitleFormat: SubtitleFormat?
+    var itemLeftLibrary: Bool = false
+}
+
 @MainActor
 final class PlaybackStore: ObservableObject {
+    static let playbackVolumeKey = "playbackVolume"
+    static let playbackLastNonzeroVolumeKey = "playbackLastNonzeroVolume"
+    static let playbackSpeedKey = "playbackSpeed"
+    static let playbackSubtitlesVisibleKey = "playbackSubtitlesVisible"
+    static let assSubtitlePreparationCueLimit = 8
+    nonisolated static let playbackSubtitleWindowRadius = 80
+
+    struct CachedVideoPlaybackMetadata {
+        var codec: String?
+        var defaultAudioTrackIndex: Int
+        var expectedVideoSize: CGSize?
+        var hasLoadedCodecAndAudioTrack = false
+        var storedDisplayTitle: String?
+        var hasLoadedStoredDisplayTitle = false
+    }
+
+    struct PrecheckedPlaybackMediaAvailability: Sendable {
+        var videoMediaPath: String?
+        var videoExists: Bool?
+        var subtitleMediaPath: String?
+        var isSubtitleReadable: Bool?
+
+        func videoExistence(forMediaPath mediaPath: String) -> Bool? {
+            guard videoMediaPath == mediaPath else {
+                return nil
+            }
+            return videoExists
+        }
+
+        func subtitleReadability(forMediaPath mediaPath: String) -> Bool? {
+            guard subtitleMediaPath == mediaPath else {
+                return nil
+            }
+            return isSubtitleReadable
+        }
+    }
+
     let timeline = PlaybackTimelineInteractionStore()
     let pointerVisibility = PlaybackPointerVisibilityStore()
     let chromeVisibility = PlaybackChromeVisibilityModel()
@@ -184,6 +249,69 @@ final class PlaybackStore: ObservableObject {
     /// the speed menu there instead of keeping coverage flags of its own.
     let interfaceLayers: InterfaceLayerRegistry
     let toast: ToastCenter
+    let userDefaults: UserDefaults
+    let playbackFullscreenManager = PlaybackFullscreenManager()
+    let playbackSubtitleRenderCacheReader: PlaybackSubtitleRenderCacheReader?
+    var databaseURL: URL?
+
+    weak var libraryDatabase: LibraryDatabase?
+    var playbackSubtitleDatabase: PlaybackSubtitleDatabase?
+    weak var settings: SettingsStore?
+    weak var workbenchLayout: WorkbenchLayoutState?
+    weak var workbenchAccessibility: WorkbenchAccessibilityCoordinator?
+
+    var activeMediaStateProvider: () -> PlaybackActiveMediaState = { PlaybackActiveMediaState() }
+    var indexedCueDataRevisionProvider: () -> UInt64 = { 0 }
+    var isPlaybackSubtitleInLibraryProvider: (SubtitleFocusSourceIdentity) -> Bool = { _ in false }
+    var isCueInLibraryProvider: (Int64) -> Bool = { _ in false }
+    var saveDestinationsProvider: () -> [SubtitleTableRowActionDestination] = { [] }
+    var isBlockingDialogActiveProvider: () -> Bool = { false }
+    var commandPanelRecentVideosProvider: (PlaybackCommandPanelHeldPage?) -> [RecentLibraryWatchingPresentation] = { _ in [] }
+    var commandPanelRecentExcerptsProvider: (PlaybackCommandPanelHeldPage?) -> [ExcerptListSummary] = { _ in [] }
+    var isCommandPanelRecentVideosLoadingProvider: (PlaybackCommandPanelHeldPage?) -> Bool = { _ in false }
+    var isCommandPanelRecentExcerptsLoadingProvider: (PlaybackCommandPanelHeldPage?) -> Bool = { _ in false }
+
+    var onPlaybackTimeUpdated: ((Double, Double) -> Void)?
+    var onPlaybackFinishedNaturally: (() -> Void)?
+    var onAutoSwitchNextSearchResult: (() -> Void)?
+    var onAutoSwitchNextExcerpt: (() -> Void)?
+    var onResumePlayback: (() -> Void)?
+    var onStopLibraryPlaybackHistoryTracking: (() -> Void)?
+    var onMarkCurrentItemLeftLibrary: (() -> Void)?
+    var onStopPlaybackForItemNotInLibrary: (() -> Void)?
+    var onSynchronizeCommandPanelSearchResults: (() -> Void)?
+    var onOpenCommandPanelSelectedItem: (() -> Bool)?
+    var onReturnCommandPanelToRoot: (() -> Bool)?
+    var onRequestCommandPanelSearchAction: ((PlaybackSubtitleFocusAction) -> Bool)?
+    var onPresentCommandPanel: (() -> Bool)?
+    var onOpenPlaybackSubtitleFocusFromUser: (() -> Bool)?
+    var onRequestPlaybackSubtitleFocusAction: ((PlaybackSubtitleFocusAction) -> Bool)?
+    var onRequestPlaybackLibraryPrimaryAction: (() -> Bool)?
+    var onGoPrevious: (() -> Void)?
+    var onGoNext: (() -> Void)?
+    var onTogglePlaybackFromUser: (() -> Void)?
+    var onHandlePlaybackKeyDown: ((UInt16, UInt, Bool, PlaybackKeyboardTextInputState, PlaybackShortcutKeymap?) -> Bool)?
+
+    var player: PlaybackPlayer?
+    var playbackPlayer: PlaybackPlayer? {
+        player
+    }
+    var playbackSubtitle: VideoSubtitle?
+    var playbackSubtitleFocusInitialLoadTask: Task<Void, Never>?
+    var playbackSubtitleFocusCompleteLoadTask: Task<Void, Never>?
+    var playbackOpenTask: Task<Void, Never>?
+    var playbackOpenGeneration: UInt = 0
+    var precheckedPlaybackMediaAvailability: PrecheckedPlaybackMediaAvailability?
+    var cachedVideoPlaybackMetadataByMediaPath: [String: CachedVideoPlaybackMetadata] = [:]
+    var cachedVideoPlaybackMetadataRevision: UInt64 = 0
+    var currentCueAutoStopReached = false
+    var cuePlaybackGeneration = 0
+    var activeCueAutoPauseBoundary: PlaybackAutoStopBoundary?
+    var cueAutoPauseArmed = false
+    var activePlaylistCueSettings: PlaylistCueEffectiveSettings?
+    var activePlaylistCuePosition: PlaybackPlaylistPosition?
+    var autoSwitchCueSequenceTask: Task<Void, Never>?
+    var autoSwitchCueSequenceGeneration = 0
 
     @Published private(set) var subtitleFocusSession: PlaybackSubtitleFocusSessionStore? {
         didSet {
@@ -361,12 +489,24 @@ final class PlaybackStore: ObservableObject {
 
     @MainActor
     init(
-        userDefaults _: UserDefaults,
+        userDefaults: UserDefaults,
+        databaseURL: URL? = nil,
         interfaceLayers: InterfaceLayerRegistry? = nil,
         toast: ToastCenter? = nil
     ) {
+        self.userDefaults = userDefaults
+        self.databaseURL = databaseURL
+        self.playbackSubtitleRenderCacheReader = databaseURL.map {
+            PlaybackSubtitleRenderCacheReader(databaseURL: $0)
+        }
         self.interfaceLayers = interfaceLayers ?? InterfaceLayerRegistry()
         self.toast = toast ?? ToastCenter()
+        userDefaults.register(defaults: [
+            Self.playbackVolumeKey: 100.0,
+            Self.playbackLastNonzeroVolumeKey: 100.0,
+            Self.playbackSpeedKey: 1.0,
+            Self.playbackSubtitlesVisibleKey: true
+        ])
         languageChangeCancellable = NotificationCenter.default
             .publisher(for: .cueSeekerAppLanguageChanged)
             .sink { [weak self] _ in

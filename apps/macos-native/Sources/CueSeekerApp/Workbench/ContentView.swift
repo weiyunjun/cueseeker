@@ -11,7 +11,7 @@ struct ContentView: View {
     var body: some View {
         ContentRootView(
             appState: appState,
-            fullscreenManager: appState.playbackFullscreenManager,
+            fullscreenManager: appState.playback.playbackFullscreenManager,
             playbackRouteVisibility: appState.playback.routeVisibility
         )
     }
@@ -709,7 +709,7 @@ private struct TitlebarCommandBridge: View {
                     return
                 }
 
-                _ = appState.beginTitlebarZoomTransitionFromUser(window: window)
+                _ = appState.workbenchLayout.beginTitlebarZoomTransitionFromUser(window: window)
             }
     }
 }

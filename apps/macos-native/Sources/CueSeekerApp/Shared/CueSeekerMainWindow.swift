@@ -363,7 +363,7 @@ class CueSeekerWindow: NSWindow {
             MainActor.assumeIsolated { TooltipCenter.shared.dismissFromUserInteraction() }
         }
         if flags == .command, event.charactersIgnoringModifiers?.lowercased() == "a" || event.keyCode == 0 {
-            guard MainActor.assumeIsolated({ AppCoordinator.isEditableTextInputFocused(in: self) }) else { return false }
+            guard MainActor.assumeIsolated({ Self.isEditableTextInputFocused(in: self) }) else { return false }
         }
         if flags == .command, event.charactersIgnoringModifiers?.lowercased() == "c" || event.keyCode == 8,
            MainActor.assumeIsolated({ Self.copyActiveSelection(in: self) })
@@ -391,7 +391,7 @@ class CueSeekerWindow: NSWindow {
     @MainActor
     static func canCopyActiveSelection(in window: NSWindow?) -> Bool {
         guard let window,
-              !AppCoordinator.isEditableTextInputFocused(in: window)
+              !Self.isEditableTextInputFocused(in: window)
         else {
             return false
         }
@@ -406,7 +406,7 @@ class CueSeekerWindow: NSWindow {
         to pasteboard: NSPasteboard = .general
     ) -> Bool {
         guard let window,
-              !AppCoordinator.isEditableTextInputFocused(in: window)
+              !Self.isEditableTextInputFocused(in: window)
         else {
             return false
         }
@@ -864,6 +864,102 @@ class CueSeekerWindow: NSWindow {
         in _: CueSeekerWindow
     ) -> Bool {
         allowsFirstResponderDuringMenuModality(responder)
+    }
+
+    @MainActor
+    static func dropCoveredFirstResponderIfNeeded() {
+        // If a covered view somehow holds first responder, drop the orphaned focus
+        // so covered fields cannot receive keystrokes.
+        let activeWindow = NSApplication.shared.keyWindow
+            ?? NSApplication.shared.windows.first { $0 is CueSeekerMainWindow }
+        if let window = activeWindow as? CueSeekerMainWindow,
+           let view = window.firstResponder as? NSView,
+           window.isWorkbenchCovered(),
+           !window.isUncovered(view) {
+            _ = window.makeFirstResponder(nil)
+        }
+    }
+
+    @MainActor
+    static func isEditableTextInputFocused(in window: NSWindow? = nil) -> Bool {
+        let activeWindow = window
+            ?? activeKeyWindow
+            ?? NSApplication.shared.windows.first { $0 is CueSeekerMainWindow }
+        guard let firstResponder = activeWindow?.firstResponder else {
+            return false
+        }
+
+        if let mainWindow = activeWindow as? CueSeekerMainWindow,
+           mainWindow.isBehindDialog(firstResponder) {
+            return false
+        }
+
+        if let view = firstResponder as? NSView {
+            if let mainWindow = view.window as? CueSeekerMainWindow,
+               mainWindow.isWorkbenchCovered(),
+               !mainWindow.isUncovered(view) {
+                return false
+            }
+        }
+
+        if let textView = firstResponder as? NSTextView {
+            return textView.isEditable
+        }
+
+        if let textField = firstResponder as? NSTextField {
+            return textField.isEditable
+        }
+
+        if let view = firstResponder as? NSView {
+            return view.ancestorOrSelfContainsEditableTextInput
+        }
+
+        return false
+    }
+
+    @MainActor
+    static func canCopyTextSelection(in window: NSWindow? = nil) -> Bool {
+        if let targetWindow = window ?? activeKeyWindow {
+            return canCopyActiveSelection(in: targetWindow)
+        }
+        return false
+    }
+
+    @MainActor
+    static func hasMarkedTextInFocusedEditor(in window: NSWindow? = nil) -> Bool {
+        let activeWindow = window
+            ?? activeKeyWindow
+            ?? NSApplication.shared.windows.first { $0 is CueSeekerMainWindow }
+        if let cueWindow = activeWindow as? CueSeekerWindow {
+            return cueWindow.hasUncoveredMarkedText()
+        }
+        return (activeWindow?.firstResponder as? NSTextView)?.hasMarkedText() ?? false
+    }
+}
+
+private extension NSView {
+    var ancestorOrSelfContainsEditableTextInput: Bool {
+        if let textView = self as? NSTextView {
+            return textView.isEditable
+        }
+
+        if let textField = self as? NSTextField {
+            return textField.isEditable
+        }
+
+        var ancestor = superview
+        while let current = ancestor {
+            if let textView = current as? NSTextView {
+                return textView.isEditable
+            }
+
+            if let textField = current as? NSTextField {
+                return textField.isEditable
+            }
+            ancestor = current.superview
+        }
+
+        return false
     }
 }
 

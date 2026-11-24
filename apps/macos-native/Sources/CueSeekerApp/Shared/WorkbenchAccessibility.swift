@@ -1177,6 +1177,64 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
                || (targetWindow as? CueSeekerWindow)?.hasPendingEditableFocusSnapshot == true
         { _ = targetWindow.makeFirstResponder(nil) }
     }
+
+    func handleScopedKeyDown(
+        _ event: NSEvent,
+        scope: AccessibilityScope,
+        in window: NSWindow?,
+        hasMarkedText: Bool,
+        swallowsUnfocusedReturn: Bool = false,
+        includesWindowTextFocusCheck: Bool = false,
+        onSecondaryExit: () -> Bool
+    ) -> (handled: Bool?, wasActive: Bool, isFocusedTextInput: Bool) {
+        if AccessibilityKeyDownTooltipDecision.isBareNonRepeatEscape(event) {
+            _ = reconcileScopedFocus(for: scope, in: scope.windowDomain)
+        }
+        let wasActive = focusedNodeID(in: scope) != nil
+        let isFocusedTextInput = isFocusedNodeTextInput(in: scope)
+            || (includesWindowTextFocusCheck && (
+                isAnyTextInputFocused(in: scope.windowDomain)
+                    || CueSeekerWindow.isEditableTextInputFocused(in: window)
+            ))
+        let handled = Self.handleAccessibilityKeyDown(
+            keyCode: event.keyCode,
+            modifierFlags: event.modifierFlags,
+            isRepeat: event.isARepeat,
+            hasMarkedText: hasMarkedText,
+            isActive: wasActive,
+            isFocusedTextInput: isFocusedTextInput,
+            swallowsUnfocusedReturn: swallowsUnfocusedReturn,
+            moveFocus: { moveScopedFocus(forward: $0, in: scope) },
+            clearFocusRing: { clearScopedFocus(in: scope.windowDomain, keepTextInputFocus: true) },
+            onSecondaryExit: onSecondaryExit,
+            onActivateFocused: { activateFocusedNode(in: scope) }
+        )
+        return (handled: handled, wasActive: wasActive, isFocusedTextInput: isFocusedTextInput)
+    }
+
+    @discardableResult
+    func handleScopedControllerButton(
+        _ button: ControllerButton,
+        isRepeat: Bool,
+        scope: AccessibilityScope,
+        window: NSWindow?,
+        onSecondaryExit: () -> Bool
+    ) -> Bool {
+        let hasMarkedText = CueSeekerWindow.hasMarkedTextInFocusedEditor(in: window)
+        if !hasMarkedText {
+            _ = reconcileScopedFocus(for: scope, in: scope.windowDomain)
+        }
+        return Self.handleAccessibilityControllerButton(
+            button,
+            isRepeat: isRepeat,
+            hasMarkedText: hasMarkedText,
+            isActive: focusedNodeID(in: scope) != nil,
+            moveFocus: { moveScopedFocus(forward: $0, in: scope) },
+            clearFocusRing: { clearScopedFocus(in: scope.windowDomain, keepTextInputFocus: true) },
+            onSecondaryExit: onSecondaryExit,
+            onActivateFocused: { activateFocusedNode(in: scope) }
+        ) ?? false
+    }
 }
 
 private struct WorkbenchAccessibilityCoordinatorKey: EnvironmentKey { static let defaultValue: WorkbenchAccessibilityCoordinator? = nil }

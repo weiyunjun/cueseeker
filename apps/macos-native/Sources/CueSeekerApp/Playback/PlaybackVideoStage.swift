@@ -208,7 +208,7 @@ struct PlaybackVideoStage: View {
                 chrome.setLayerOpen(isSameWindowLayerOpen)
                 playback.pointerVisibility.setVisible(chrome.isPointerVisible)
                 AppWindowControls.place(.playback(isVisible: areWindowControlsVisible))
-                appState.playbackPageDidAppear()
+                playback.playbackPageDidAppear()
             }
             .onChange(of: playback.playbackStatus) { status in
                 // The subtitle and More menus list the open video's tracks;
@@ -353,7 +353,7 @@ struct PlaybackVideoStage: View {
                 },
                 onActivate: { position in
                     guard menu.selectablePositions.contains(position) else { return }
-                    appState.selectPlaybackSubtitleMenuItem(position)
+                    playback.selectPlaybackSubtitleMenuItem(position)
                     playback.closeSubtitleMenu()
                 },
                 onDismiss: {
@@ -396,7 +396,7 @@ struct PlaybackVideoStage: View {
                 PlaybackMoreSubmenu(rawValue: position)
             },
             onActivateSubmenu: { _, index in
-                appState.selectPlaybackAudioTrack(index)
+                playback.selectPlaybackAudioTrack(index)
                 playback.closeMoreMenu()
             },
             resolveSubmenuLayout: { parentMenuFrame, triggerFrame, visibleRect, _, submenuHighlight in
@@ -441,7 +441,7 @@ struct PlaybackVideoStage: View {
                 highlight: highlight,
                 onSelect: { position in
                     dismiss()
-                    appState.selectPlaybackSubtitleMenuItem(position)
+                    playback.selectPlaybackSubtitleMenuItem(position)
                 }
             )
 
@@ -471,7 +471,7 @@ struct PlaybackVideoStage: View {
                 highlight: highlight,
                 onSelect: { index in
                     dismiss()
-                    appState.selectPlaybackAudioTrack(index)
+                    playback.selectPlaybackAudioTrack(index)
                 }
             )
         }

@@ -65,7 +65,7 @@ extension AppCoordinator {
         if deleted {
             playback.removeHeldCommandPanelExcerptList(id: id)
             if playback.commandPanelPresentation?.page == .recentExcerpts {
-                synchronizePlaybackCommandPanelSelection()
+                playback.synchronizePlaybackCommandPanelSelection()
             }
         }
         return deleted

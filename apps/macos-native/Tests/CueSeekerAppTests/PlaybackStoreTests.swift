@@ -187,7 +187,7 @@ func appCoordinatorSubtitleAvailabilityAndErrorBannerDistinguishReadableCachedRe
     let missingSubtitleURL = tempDir.appendingPathComponent("MissingEpisode01.ass")
 
     // 1. Missing local subtitle immediately shows top-left subtitle error banner and returns nil.
-    let missingResolved = app.loadablePlaybackSubtitleSource(
+    let missingResolved = app.playback.loadablePlaybackSubtitleSource(
         PlaybackSubtitleSource(url: missingSubtitleURL, format: .ass, matchedVideoURL: videoURL)
     )
     #expect(missingResolved == nil)
@@ -197,22 +197,22 @@ func appCoordinatorSubtitleAvailabilityAndErrorBannerDistinguishReadableCachedRe
     _ = try WebDAVSubtitleCache.shared.storeSubtitleData(Data("[Script Info]\n".utf8), for: remoteCachedURL)
     #expect(WebDAVSubtitleCache.shared.ensureSubtitleAvailable(for: remoteCachedURL))
     let cachedRemoteSource = PlaybackSubtitleSource(url: remoteCachedURL, format: .ass, matchedVideoURL: videoURL)
-    let remoteResolved = app.loadablePlaybackSubtitleSource(cachedRemoteSource)
+    let remoteResolved = app.playback.loadablePlaybackSubtitleSource(cachedRemoteSource)
     #expect(remoteResolved?.url == remoteCachedURL)
     #expect(app.playback.errorMessages[.subtitle] == nil)
 
     // 3. Renderer source-load failure shows error only when URL matches currentPlaybackSubtitlePath (stale failures ignored).
     let activePath = tempDir.appendingPathComponent("ActiveCorrupt.ass").path
     let staleURL = tempDir.appendingPathComponent("StaleReplaced.ass")
-    app.playbackSubtitle = VideoSubtitle(
+    app.playback.playbackSubtitle = VideoSubtitle(
         subtitleFileID: 1,
         subtitlePath: activePath,
         format: .ass
     )
-    app.handleSubtitleSourceLoadFailure(staleURL)
+    app.playback.handleSubtitleSourceLoadFailure(staleURL)
     #expect(app.playback.errorMessages[.subtitle] == nil)
 
-    app.handleSubtitleSourceLoadFailure(URL(fileURLWithPath: activePath))
+    app.playback.handleSubtitleSourceLoadFailure(URL(fileURLWithPath: activePath))
     #expect(app.playback.errorMessages[.subtitle]?.contains(activePath) == true)
 }
 
@@ -287,12 +287,12 @@ func appCoordinatorReusesSingleSubtitleRenderCacheReaderAcrossEpisodesAndResolve
     renderContainer.frame = CGRect(x: 0, y: 0, width: 640, height: 360)
 
     for pair in episodePairs {
-        let openMetadata = app.resolvedOpenVideoPlaybackMetadata(forVideoPath: pair.videoURL.path)
+        let openMetadata = app.playback.resolvedOpenVideoPlaybackMetadata(forVideoPath: pair.videoURL.path)
         #expect(openMetadata.codec == pair.codec)
         #expect(openMetadata.expectedVideoSize == CGSize(width: pair.width, height: pair.height))
 
         let source = try #require(
-            app.playbackSubtitleSource(
+            app.playback.playbackSubtitleSource(
                 forSubtitleFile: pair.subtitleURL,
                 format: .ass,
                 videoPath: pair.videoURL.path,
@@ -302,8 +302,9 @@ func appCoordinatorReusesSingleSubtitleRenderCacheReaderAcrossEpisodesAndResolve
         )
         let provider = try #require(source.renderCacheProvider)
         let reader = try #require(provider as? PlaybackSubtitleRenderCacheReader)
-        #expect(provider.cacheScopeID == app.playbackSubtitleRenderCacheReader.cacheScopeID)
-        #expect(reader.cacheScopeID == app.playbackSubtitleRenderCacheReader.cacheScopeID)
+        let expectedReader = try #require(app.playback.playbackSubtitleRenderCacheReader)
+        #expect(provider.cacheScopeID == expectedReader.cacheScopeID)
+        #expect(reader.cacheScopeID == expectedReader.cacheScopeID)
 
         _ = renderContainer.commitSubtitlePresentation(
             source: source,

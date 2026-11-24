@@ -42,7 +42,7 @@ extension AppCoordinator {
             source.currentItems(),
             current: currentPlaybackPlaylistIdentity
         )
-        realignCueAutoStopPosition()
+        playback.realignCueAutoStopPosition()
     }
 
     /// Once the change is in. Whether the item playing is still in the library
@@ -79,7 +79,7 @@ extension AppCoordinator {
                 keptItems,
                 current: currentPlaybackPlaylistIdentity
             )
-            realignCueAutoStopPosition()
+            playback.realignCueAutoStopPosition()
             if source.kind == .excerpt {
                 excerpt.playbackNavigationScopeIDs = keptItems.compactMap {
                     guard case .excerpt(let item) = $0.target else {
@@ -325,14 +325,5 @@ extension AppCoordinator {
             return .excerpt(selectedExcerpt.id)
         }
         return nil
-    }
-
-    /// The cue playing keeps its Auto Pause and Auto Switch when the playlist
-    /// moves it to another place, or drops it.
-    private func realignCueAutoStopPosition() {
-        guard activePlaylistCueSettings != nil else {
-            return
-        }
-        activePlaylistCuePosition = playback.playlistPosition
     }
 }

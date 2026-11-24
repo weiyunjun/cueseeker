@@ -208,6 +208,8 @@ final class SettingsStore: ObservableObject {
     @Published var activeSubtitleColorPopover: SettingsSubtitleCategory.ColorFieldID?
     let shortcutRecorder = PlaybackShortcutRecorder()
     var isShortcutRecording: Bool { shortcutRecorder.isRecording }
+    let interfaceLayers: InterfaceLayerRegistry
+    weak var accessibility: WorkbenchAccessibilityCoordinator?
     var onCategorySwitchCleanup: () -> Void = {}
     private var isMutatingSettingsCategoryFromHistoryNavigation = false
     private var releaseUpdateTask: Task<Void, Never>?
@@ -223,8 +225,12 @@ final class SettingsStore: ObservableObject {
 
     private let userDefaults: UserDefaults
 
-    init(userDefaults: UserDefaults) {
+    init(
+        userDefaults: UserDefaults,
+        interfaceLayers: InterfaceLayerRegistry? = nil
+    ) {
         self.userDefaults = userDefaults
+        self.interfaceLayers = interfaceLayers ?? InterfaceLayerRegistry()
         let hasStoredAutoPausePreference = userDefaults.object(
             forKey: Self.autoPauseAfterCueFinishesEnabledKey
         ) != nil
@@ -865,5 +871,147 @@ final class SettingsStore: ObservableObject {
             return match.title
         }
         return resolvedFamilyName(for: fontName) ?? fontName
+    }
+
+    // MARK: - Accessibility & Input Routing
+
+    var hasBlockingOpenMenu: Bool {
+        interfaceLayers.hasUncoveredOpenMenu && !interfaceLayers.menuGate.isOnlyUncoveredMenuColorPicker
+    }
+
+    var activeAccessibilityScope: AccessibilityScope? {
+        if confirmation.session != nil { return .dialog(.settingsConfirmation) }
+        if hasBlockingOpenMenu || isShortcutRecording { return nil }
+        return activeSubtitleColorPopover.map(AccessibilityScope.settingsColorPopover) ?? .settingsPage
+    }
+
+    func reconcileAccessibilityFocus() {
+        if confirmation.session != nil {
+            if activeSubtitleColorPopover != nil { activeSubtitleColorPopover = nil }
+            _ = accessibility?.reconcileScopedFocus(
+                for: hasBlockingOpenMenu ? nil : .dialog(.settingsConfirmation),
+                in: .settings
+            )
+            return
+        }
+        guard let scope = activeAccessibilityScope else {
+            _ = accessibility?.clearSettingsFocus(keepTextInputFocus: false)
+            if activeSubtitleColorPopover != nil { activeSubtitleColorPopover = nil }
+            return
+        }
+        _ = accessibility?.reconcileScopedFocus(for: scope, in: .settings)
+    }
+
+    private func dismissInputStateOnSecondaryExit(in targetWindow: NSWindow? = nil) -> Bool {
+        if activeSubtitleColorPopover != nil {
+            accessibility?.unfocusAllTextInputs(
+                in: .settings,
+                inWindow: targetWindow ?? interfaceLayers.window
+            )
+            activeSubtitleColorPopover = nil
+            return true
+        }
+        if let resolvedWindow = targetWindow ?? interfaceLayers.window,
+           resolvedWindow.styleMask.contains(.fullScreen)
+        {
+            resolvedWindow.toggleFullScreen(nil)
+            return true
+        }
+        return false
+    }
+
+    func handleWindowKeyDown(_ event: NSEvent) -> WindowKeyDownOutcome {
+        if shortcutRecorder.handleKey(event) { return .consumed() }
+        if interfaceLayers.menuGate.handleKeyDown(
+            keyCode: event.keyCode,
+            modifierFlags: event.modifierFlags,
+            isRepeat: event.isARepeat
+        ) {
+            return .consumed()
+        }
+        guard !hasBlockingOpenMenu else { return .unhandled }
+        let targetWindow = event.window ?? interfaceLayers.window
+
+        if confirmation.session != nil {
+            guard !interfaceLayers.hasUncoveredOpenMenu, let accessibility else { return .unhandled }
+            let result = accessibility.handleScopedKeyDown(
+                event,
+                scope: .dialog(.settingsConfirmation),
+                in: targetWindow,
+                hasMarkedText: false,
+                swallowsUnfocusedReturn: true,
+                onSecondaryExit: { [weak self] in
+                    self?.confirmation.session = nil
+                    return true
+                }
+            )
+            return AccessibilityKeyDownTooltipDecision.outcome(
+                for: event,
+                handled: result.handled ?? false,
+                wasAccessibilityActive: result.wasActive,
+                isAccessibilityActiveNow: accessibility.isSettingsDialogActive
+            )
+        }
+
+        guard let accessibility else { return .unhandled }
+        let scope = activeSubtitleColorPopover.map(AccessibilityScope.settingsColorPopover) ?? .settingsPage
+        let result = accessibility.handleScopedKeyDown(
+            event,
+            scope: scope,
+            in: targetWindow,
+            hasMarkedText: CueSeekerWindow.hasMarkedTextInFocusedEditor(in: targetWindow),
+            includesWindowTextFocusCheck: true,
+            onSecondaryExit: { [weak self] in
+                self?.dismissInputStateOnSecondaryExit(in: targetWindow) ?? false
+            }
+        )
+        if let handled = result.handled {
+            return AccessibilityKeyDownTooltipDecision.outcome(
+                for: event,
+                handled: handled,
+                wasAccessibilityActive: result.wasActive,
+                isAccessibilityActiveNow: accessibility.isSettingsActive
+            )
+        }
+        if activeSubtitleColorPopover != nil, !result.isFocusedTextInput,
+           !event.modifierFlags.intersection(.deviceIndependentFlagsMask).contains(.command)
+        {
+            return .consumed()
+        }
+        return .unhandled
+    }
+
+    @discardableResult
+    func handleControllerInput(_ input: ControllerInput) -> Bool {
+        guard !hasBlockingOpenMenu,
+              let accessibility,
+              case .button(let button, let isRepeat) = input
+        else {
+            return false
+        }
+        if confirmation.session != nil {
+            guard !interfaceLayers.hasUncoveredOpenMenu else { return false }
+            return accessibility.handleScopedControllerButton(
+                button,
+                isRepeat: isRepeat,
+                scope: .dialog(.settingsConfirmation),
+                window: interfaceLayers.window,
+                onSecondaryExit: { [weak self] in
+                    self?.confirmation.session = nil
+                    return true
+                }
+            )
+        }
+        guard !isShortcutRecording else { return false }
+        let scope = activeSubtitleColorPopover.map(AccessibilityScope.settingsColorPopover) ?? .settingsPage
+        return accessibility.handleScopedControllerButton(
+            button,
+            isRepeat: isRepeat,
+            scope: scope,
+            window: interfaceLayers.window,
+            onSecondaryExit: { [weak self] in
+                self?.dismissInputStateOnSecondaryExit(in: self?.interfaceLayers.window) ?? false
+            }
+        )
     }
 }

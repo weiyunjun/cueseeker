@@ -150,14 +150,14 @@ struct SettingsSubtitleColorTests {
         app.settings.selectedSettingsCategory = .subtitle
         app.settings.srtSubtitleStyle.borderType = .outline
 
-        #expect(app.activeSettingsAccessibilityScope == .settingsPage)
+        #expect(app.settings.activeAccessibilityScope == .settingsPage)
         app.workbenchAccessibility.setScopedFocus("settings.subtitle.italic", in: .settingsPage)
         #expect(app.settings.activeSubtitleColorPopover == nil)
 
         // Opening a color popover switches the active accessibility scope and exits stale page focus on reconcile.
         app.settings.activeSubtitleColorPopover = .textColor
-        #expect(app.activeSettingsAccessibilityScope == .settingsColorPopover(.textColor))
-        app.reconcileSettingsAccessibilityFocus()
+        #expect(app.settings.activeAccessibilityScope == .settingsColorPopover(.textColor))
+        app.settings.reconcileAccessibilityFocus()
         #expect(app.workbenchAccessibility.settingsFocus == nil)
 
         // Pure-logic snapshot inside the open color popover: 4x3 preset swatches followed by bottom hex input.
@@ -220,8 +220,8 @@ struct SettingsSubtitleColorTests {
             onDestructive: {},
             onCancel: {}
         )
-        #expect(app.activeSettingsAccessibilityScope == .dialog(.settingsConfirmation))
-        app.reconcileSettingsAccessibilityFocus()
+        #expect(app.settings.activeAccessibilityScope == .dialog(.settingsConfirmation))
+        app.settings.reconcileAccessibilityFocus()
         #expect(app.settings.activeSubtitleColorPopover == nil)
     }
 }

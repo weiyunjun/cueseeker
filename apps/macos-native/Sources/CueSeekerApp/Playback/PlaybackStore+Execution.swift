@@ -1,0 +1,1951 @@
+import AppKit
+import CoreGraphics
+import CueSeekerCore
+import CueSeekerPlayback
+import Foundation
+
+@MainActor
+extension PlaybackStore {
+    func configure(
+        libraryDatabase: LibraryDatabase?,
+        playbackSubtitleDatabase: PlaybackSubtitleDatabase?,
+        settings: SettingsStore,
+        workbenchLayout: WorkbenchLayoutState,
+        workbenchAccessibility: WorkbenchAccessibilityCoordinator,
+        activeMediaStateProvider: @escaping () -> PlaybackActiveMediaState,
+        indexedCueDataRevisionProvider: @escaping () -> UInt64,
+        isPlaybackSubtitleInLibraryProvider: @escaping (SubtitleFocusSourceIdentity) -> Bool,
+        isCueInLibraryProvider: @escaping (Int64) -> Bool,
+        saveDestinationsProvider: @escaping () -> [SubtitleTableRowActionDestination],
+        isBlockingDialogActiveProvider: @escaping () -> Bool,
+        commandPanelRecentVideosProvider: @escaping (PlaybackCommandPanelHeldPage?) -> [RecentLibraryWatchingPresentation],
+        commandPanelRecentExcerptsProvider: @escaping (PlaybackCommandPanelHeldPage?) -> [ExcerptListSummary],
+        isCommandPanelRecentVideosLoadingProvider: @escaping (PlaybackCommandPanelHeldPage?) -> Bool,
+        isCommandPanelRecentExcerptsLoadingProvider: @escaping (PlaybackCommandPanelHeldPage?) -> Bool
+    ) {
+        self.libraryDatabase = libraryDatabase
+        self.playbackSubtitleDatabase = playbackSubtitleDatabase
+        self.settings = settings
+        self.workbenchLayout = workbenchLayout
+        self.workbenchAccessibility = workbenchAccessibility
+        self.activeMediaStateProvider = activeMediaStateProvider
+        self.indexedCueDataRevisionProvider = indexedCueDataRevisionProvider
+        self.isPlaybackSubtitleInLibraryProvider = isPlaybackSubtitleInLibraryProvider
+        self.isCueInLibraryProvider = isCueInLibraryProvider
+        self.saveDestinationsProvider = saveDestinationsProvider
+        self.isBlockingDialogActiveProvider = isBlockingDialogActiveProvider
+        self.commandPanelRecentVideosProvider = commandPanelRecentVideosProvider
+        self.commandPanelRecentExcerptsProvider = commandPanelRecentExcerptsProvider
+        self.isCommandPanelRecentVideosLoadingProvider = isCommandPanelRecentVideosLoadingProvider
+        self.isCommandPanelRecentExcerptsLoadingProvider = isCommandPanelRecentExcerptsLoadingProvider
+    }
+
+    var hasPlaybackSelection: Bool {
+        currentPlaybackVideoPath != nil
+    }
+
+    var isPlaybackPageVisible: Bool {
+        hasPlaybackSelection && isPlaybackSurfaceExpanded
+    }
+
+    var currentPlaybackVideoPath: String? {
+        activeMediaStateProvider().videoPath
+    }
+
+    var currentPlaybackSubtitlePath: String? {
+        playbackSubtitle?.subtitlePath ?? activeMediaStateProvider().subtitlePath
+    }
+
+    var currentPlaybackSubtitleFileID: Int64? {
+        playbackSubtitle?.subtitleFileID ?? activeMediaStateProvider().subtitleFileID
+    }
+
+    var currentPlaybackSubtitleFormat: SubtitleFormat? {
+        playbackSubtitle?.format ?? activeMediaStateProvider().subtitleFormat
+    }
+
+    var isPlaybackFullscreenToggleDisabled: Bool {
+        currentPlaybackVideoPath == nil
+            || (workbenchLayout?.isVideoSizeTransitionInProgress ?? false)
+            || playbackFullscreenManager.isTransitioning
+    }
+
+    // MARK: - Open Metadata & Audio Track Menu
+
+    func invalidateCachedVideoPlaybackMetadata() {
+        cachedVideoPlaybackMetadataByMediaPath.removeAll(keepingCapacity: true)
+    }
+
+    private func synchronizeCachedVideoPlaybackMetadataRevision() {
+        let currentRevision = indexedCueDataRevisionProvider()
+        guard cachedVideoPlaybackMetadataRevision != currentRevision else {
+            return
+        }
+        cachedVideoPlaybackMetadataRevision = currentRevision
+        cachedVideoPlaybackMetadataByMediaPath.removeAll(keepingCapacity: true)
+    }
+
+    func resolvedOpenVideoPlaybackMetadata(
+        forVideoPath videoPath: String
+    ) -> (codec: String?, defaultAudioTrackIndex: Int, expectedVideoSize: CGSize?) {
+        let mediaPath = URL.fromMediaPath(videoPath).mediaPath
+        synchronizeCachedVideoPlaybackMetadataRevision()
+        if let cached = cachedVideoPlaybackMetadataByMediaPath[mediaPath],
+           cached.hasLoadedCodecAndAudioTrack {
+            return (cached.codec, cached.defaultAudioTrackIndex, cached.expectedVideoSize)
+        }
+        let openMetadata = libraryDatabase?.videoPlaybackOpenMetadata(forVideoPath: videoPath)
+        let codec = openMetadata?.codec
+        let expectedVideoSize: CGSize?
+        if let width = openMetadata?.videoWidth,
+           let height = openMetadata?.videoHeight,
+           width > 0,
+           height > 0 {
+            expectedVideoSize = CGSize(width: width, height: height)
+        } else {
+            expectedVideoSize = nil
+        }
+        let defaultAudioTrackIndex = recordedAudioTracks(forVideoPath: videoPath)?.defaultIndex ?? 0
+        if libraryDatabase != nil {
+            var entry = cachedVideoPlaybackMetadataByMediaPath[mediaPath]
+                ?? CachedVideoPlaybackMetadata(
+                    codec: codec,
+                    defaultAudioTrackIndex: defaultAudioTrackIndex,
+                    expectedVideoSize: expectedVideoSize
+                )
+            entry.codec = codec
+            entry.defaultAudioTrackIndex = defaultAudioTrackIndex
+            entry.expectedVideoSize = expectedVideoSize
+            entry.hasLoadedCodecAndAudioTrack = true
+            cachedVideoPlaybackMetadataByMediaPath[mediaPath] = entry
+        }
+        return (codec, defaultAudioTrackIndex, expectedVideoSize)
+    }
+
+    func resolvedStoredPlaybackDisplayTitle(
+        forVideoPath videoPath: String
+    ) -> String? {
+        let mediaPath = URL.fromMediaPath(videoPath).mediaPath
+        synchronizeCachedVideoPlaybackMetadataRevision()
+        if let cached = cachedVideoPlaybackMetadataByMediaPath[mediaPath],
+           cached.hasLoadedStoredDisplayTitle {
+            return cached.storedDisplayTitle
+        }
+        let storedDisplayTitle = (try? libraryDatabase?.displayTitle(
+            forVideoFile: URL.fromMediaPath(videoPath)
+        ))?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if libraryDatabase != nil {
+            var entry = cachedVideoPlaybackMetadataByMediaPath[mediaPath]
+                ?? CachedVideoPlaybackMetadata(
+                    codec: nil,
+                    defaultAudioTrackIndex: 0
+                )
+            entry.storedDisplayTitle = storedDisplayTitle
+            entry.hasLoadedStoredDisplayTitle = true
+            cachedVideoPlaybackMetadataByMediaPath[mediaPath] = entry
+        }
+        return storedDisplayTitle
+    }
+
+    /// The video's default audio track as set, counted from 0. The player
+    /// falls back to the first track when the file does not have it.
+    func defaultAudioTrackIndex(forVideoPath videoPath: String) -> Int {
+        resolvedOpenVideoPlaybackMetadata(forVideoPath: videoPath).defaultAudioTrackIndex
+    }
+
+    func canSeekInCurrentlyOpenVideo(forVideoPath videoPath: String) -> Bool {
+        guard playbackViewModel?.isOpeningNewVideo != true,
+              let player,
+              player.currentVideoURL?.mediaPath == URL.fromMediaPath(videoPath).mediaPath
+        else {
+            return false
+        }
+        let metadata = resolvedOpenVideoPlaybackMetadata(forVideoPath: videoPath)
+        let targetDecodeMode = resolveInitialDecodeMode(
+            forVideoPath: videoPath,
+            codec: metadata.codec
+        )
+        guard player.activeDecodeMode == targetDecodeMode else {
+            return false
+        }
+        return player.currentAudioTrackIndex.map { $0 == metadata.defaultAudioTrackIndex } ?? true
+    }
+
+    /// Whether opening an item can stay in the video already open and only
+    /// seek: it is the same video, already playing the audio track the item
+    /// opens on. Any other track reopens the video, so every item opened comes
+    /// back to the default audio track.
+    func canSeekInOpenVideo(for request: PlaybackRequest) -> Bool {
+        guard let player,
+              player.currentVideoURL?.mediaPath == request.videoURL.mediaPath
+        else {
+            return false
+        }
+        guard player.activeDecodeMode == player.decodeMode else {
+            AppLogger.shared.debug(
+                .playback,
+                "Reopening playback session due to decode mode mismatch",
+                details: "active=\(player.activeDecodeMode.rawValue) target=\(player.decodeMode.rawValue)"
+            )
+            return false
+        }
+        return player.currentAudioTrackIndex.map { $0 == request.audioTrackIndex } ?? true
+    }
+
+    func togglePlaybackMoreMenu() {
+        let startedAt = ProcessInfo.processInfo.systemUptime
+        guard moreMenu == nil else {
+            closeMoreMenu()
+            return
+        }
+        // The lists are the database's for the current video, which a video
+        // that failed to load still is; with nothing playing, the track it
+        // would open on stands as the current one.
+        guard let videoPath = currentPlaybackVideoPath else {
+            return
+        }
+        let recorded = recordedAudioTracks(forVideoPath: videoPath)
+        let tracks = recorded?.tracks ?? []
+        let currentIndex = player?.currentAudioTrackIndex
+            .flatMap { tracks.indices.contains($0) ? $0 : nil }
+            ?? recorded?.effectiveDefaultIndex ?? 0
+        DebugInteractionLatencyProbe.markMenuTriggerContext(
+            menuID: "player_more_menu",
+            trigger: "chrome_more_button",
+            startedAt: startedAt,
+            measureMs: 0
+        )
+        openMoreMenu(
+            PlaybackMoreMenu(
+                audioTracks: PlaybackMoreMenuList(
+                    names: tracks.enumerated().map { index, track in
+                        PlaybackAudioTrackName.name(for: track, at: index)
+                    },
+                    currentIndex: currentIndex,
+                    defaultIndex: recorded?.effectiveDefaultIndex ?? 0
+                )
+            )
+        )
+    }
+
+    /// Switches this playback's audio track. The track already playing is
+    /// left alone.
+    func selectPlaybackAudioTrack(_ index: Int) {
+        // A video that failed to load has no track to switch.
+        guard let player,
+              playbackStatus != .loadFailed,
+              player.currentAudioTrackIndex != index
+        else {
+            return
+        }
+        do {
+            try player.selectAudioTrack(at: index)
+            AppLogger.shared.info(
+                .playback,
+                "Audio track switched",
+                details: "video=\"\(player.currentVideoURL?.lastPathComponent ?? "none")\" track_index=\(index)"
+            )
+        } catch {
+            showPlaybackError(error)
+        }
+    }
+
+    private func recordedAudioTracks(forVideoPath videoPath: String) -> VideoAudioTracks? {
+        guard let database = libraryDatabase else {
+            return nil
+        }
+        do {
+            return try database.videoAudioTracks(
+                forVideoFile: URL.fromMediaPath(videoPath)
+            )
+        } catch {
+            AppLogger.shared.warn(
+                .database,
+                "Failed to load video audio tracks",
+                details: "error=\"\(error.localizedDescription)\""
+            )
+            return nil
+        }
+    }
+
+    // MARK: - Subtitles, Source Assembly & Decode Mode
+
+    /// The video's default subtitle as it takes effect, which a Library open
+    /// plays.
+    func defaultPlaybackSubtitle(forVideoPath videoPath: String) -> VideoSubtitle? {
+        recordedSubtitles(forVideoPath: videoPath)?.effectiveDefault
+    }
+
+    func togglePlaybackSubtitleMenu() {
+        let startedAt = ProcessInfo.processInfo.systemUptime
+        guard subtitleMenu == nil else {
+            closeSubtitleMenu()
+            return
+        }
+        guard let videoPath = currentPlaybackVideoPath else {
+            return
+        }
+        let recorded = recordedSubtitles(forVideoPath: videoPath)
+        let subtitles = recorded?.subtitles ?? []
+        let currentID = currentPlaybackSubtitleFileID
+        let defaultID = recorded?.effectiveDefault?.subtitleFileID
+        DebugInteractionLatencyProbe.markMenuTriggerContext(
+            menuID: "player_subtitle_menu",
+            trigger: "chrome_subtitle_button",
+            startedAt: startedAt,
+            measureMs: 0
+        )
+        openSubtitleMenu(
+            PlaybackSubtitleMenu(
+                records: subtitles,
+                subtitles: PlaybackMoreMenuList(
+                    names: subtitles.map { PlaybackSubtitleName.name(forSubtitlePath: $0.subtitlePath) },
+                    currentIndex: subtitles.firstIndex { $0.subtitleFileID == currentID } ?? 0,
+                    defaultIndex: subtitles.firstIndex { $0.subtitleFileID == defaultID } ?? 0
+                ),
+                areSubtitlesVisible: playbackViewModel?.areSubtitlesVisible ?? false
+            )
+        )
+    }
+
+    /// Handles a choice in the open Player Subtitle Menu using the snapshot
+    /// captured when the menu opened, without re-querying the database.
+    /// Choosing the already-checked row does nothing and shows no HUD.
+    func selectPlaybackSubtitleMenuItem(_ position: Int) {
+        guard let videoPath = currentPlaybackVideoPath,
+              let menu = subtitleMenu
+        else {
+            return
+        }
+        let wasVisible = playbackViewModel?.areSubtitlesVisible ?? false
+
+        switch menu.choice(at: position) {
+        case .off:
+            guard wasVisible else {
+                return
+            }
+            AppLogger.shared.info(
+                .playback,
+                "Subtitle visibility changed",
+                details: "video=\"\(URL.fromMediaPath(videoPath).lastPathComponent)\" visible=false"
+            )
+            playbackViewModel?.setSubtitlesVisible(false, showsFeedback: true)
+
+        case .subtitle(let index):
+            guard menu.records.indices.contains(index) else {
+                return
+            }
+            let subtitle = menu.records[index]
+            let isSameSubtitle = subtitle.subtitleFileID == currentPlaybackSubtitleFileID
+            if wasVisible {
+                guard !isSameSubtitle else {
+                    return
+                }
+                applyPlaybackSubtitle(subtitle, forVideoPath: videoPath)
+                playbackViewModel?.showSubtitleSwitchedFeedback()
+            } else if isSameSubtitle {
+                AppLogger.shared.info(
+                    .playback,
+                    "Subtitle visibility changed",
+                    details: "video=\"\(URL.fromMediaPath(videoPath).lastPathComponent)\" visible=true"
+                )
+                playbackViewModel?.setSubtitlesVisible(true, showsFeedback: true)
+            } else {
+                applyPlaybackSubtitle(subtitle, forVideoPath: videoPath)
+                playbackViewModel?.setSubtitlesVisible(true, showsFeedback: false)
+                playbackViewModel?.showSubtitleSwitchedFeedback()
+            }
+
+        case nil:
+            return
+        }
+    }
+
+    /// Switches this playback's subtitle where it stands: the time, playing or
+    /// paused, and the Playlist stay as they are. The subtitle already playing
+    /// is left alone. The subtitle loads on its own, so a video that failed to
+    /// load still switches it and the Playback Overlay follows.
+    private func applyPlaybackSubtitle(_ subtitle: VideoSubtitle, forVideoPath videoPath: String) {
+        guard subtitle.subtitleFileID != currentPlaybackSubtitleFileID else {
+            return
+        }
+        AppLogger.shared.info(
+            .playback,
+            "Subtitle track switched",
+            details: "video=\"\(URL.fromMediaPath(videoPath).lastPathComponent)\" subtitle=\"\(URL.fromMediaPath(subtitle.subtitlePath).lastPathComponent)\" format=\(subtitle.format.rawValue)"
+        )
+        let seconds = playbackViewModel?.currentTime ?? 0
+        let milliseconds = seconds.isFinite ? Int(max(0, seconds * 1_000).rounded(.down)) : 0
+        let source = loadablePlaybackSubtitleSource(
+            playbackSubtitleSource(
+                forSubtitleFile: URL.fromMediaPath(subtitle.subtitlePath),
+                format: subtitle.format,
+                videoPath: videoPath,
+                startingAtMilliseconds: milliseconds,
+                fallbackEndMilliseconds: milliseconds
+            )
+        )
+        if let player, playbackStatus != .loadFailed {
+            player.loadSubtitleSource(source)
+        }
+        playbackSubtitle = subtitle
+    }
+
+    private func recordedSubtitles(forVideoPath videoPath: String) -> VideoSubtitles? {
+        guard let database = libraryDatabase else {
+            return nil
+        }
+        do {
+            return try database.videoSubtitles(
+                forVideoFile: URL.fromMediaPath(videoPath)
+            )
+        } catch {
+            AppLogger.shared.warn(
+                .database,
+                "Failed to load video subtitles",
+                details: "error=\"\(error.localizedDescription)\""
+            )
+            return nil
+        }
+    }
+
+    func playbackSubtitleSource(
+        forSubtitleFile subtitleURL: URL,
+        format: SubtitleFormat,
+        videoPath: String,
+        startingAtMilliseconds startMilliseconds: Int,
+        fallbackEndMilliseconds: Int,
+        includesPreparationTimeWindow: Bool = true
+    ) -> PlaybackSubtitleSource? {
+        let playbackFormat: PlaybackSubtitleSourceFormat
+        switch format {
+        case .srt, .vtt:
+            playbackFormat = .srt
+        case .ass, .ssa:
+            playbackFormat = .ass
+        }
+
+        let videoURL = URL.fromMediaPath(videoPath)
+        let preparationTimeWindow = includesPreparationTimeWindow
+            ? playbackSubtitleTimeWindow(
+                forSubtitleFile: subtitleURL,
+                startingAtMilliseconds: startMilliseconds,
+                fallbackEndMilliseconds: fallbackEndMilliseconds
+            )
+            : PlaybackSubtitleTimeWindow(
+                startMilliseconds: startMilliseconds,
+                endMilliseconds: fallbackEndMilliseconds
+            )
+
+        return PlaybackSubtitleSource(
+            url: subtitleURL,
+            format: playbackFormat,
+            matchedVideoURL: videoURL,
+            initialTimestampMilliseconds: startMilliseconds,
+            preparationTimeWindow: preparationTimeWindow,
+            renderCacheProvider: playbackSubtitleRenderCacheReader
+        )
+    }
+
+    func playbackSubtitleTimeWindow(for result: SubtitleSearchResult) -> PlaybackSubtitleTimeWindow {
+        playbackSubtitleTimeWindow(
+            forSubtitleFile: URL.fromMediaPath(result.subtitlePath),
+            startingAtMilliseconds: result.startMilliseconds,
+            fallbackEndMilliseconds: result.endMilliseconds
+        )
+    }
+
+    func playbackSubtitleTimeWindow(
+        forSubtitleFile subtitleFile: URL,
+        startingAtMilliseconds startMilliseconds: Int,
+        fallbackEndMilliseconds: Int
+    ) -> PlaybackSubtitleTimeWindow {
+        let fallback = PlaybackSubtitleTimeWindow(
+            startMilliseconds: startMilliseconds,
+            endMilliseconds: fallbackEndMilliseconds
+        )
+
+        guard let playbackSubtitleDatabase else {
+            return fallback
+        }
+
+        do {
+            let timings = try playbackSubtitleDatabase.cueTimings(
+                forSubtitleFile: subtitleFile,
+                startingAtMilliseconds: startMilliseconds,
+                limit: Self.assSubtitlePreparationCueLimit
+            )
+
+            guard !timings.isEmpty else {
+                return fallback
+            }
+
+            let startMilliseconds = min(
+                fallback.startMilliseconds,
+                timings.map(\.startMilliseconds).min() ?? fallback.startMilliseconds
+            )
+            let endMilliseconds = max(
+                fallback.endMilliseconds,
+                timings.map(\.endMilliseconds).max() ?? fallback.endMilliseconds
+            )
+
+            return PlaybackSubtitleTimeWindow(
+                startMilliseconds: startMilliseconds,
+                endMilliseconds: endMilliseconds
+            )
+        } catch {
+            AppLogger.shared.warn(
+                .playback,
+                "Failed to load ASS subtitle preparation window",
+                details: "error=\"\(error.localizedDescription)\""
+            )
+            return fallback
+        }
+    }
+
+    /// Loads the subtitle as its own step, apart from the video: a file that
+    /// cannot be read is not shown, nothing stands in for it (the ASS segment
+    /// cache included), and it becomes the banner's subtitle line. Loading a
+    /// subtitle replaces the one before, so the old line goes first. See
+    /// `docs/human/requirements/20260921-Bug-Missing Files Treated As Missing
+    /// Database Records.md`.
+    func loadablePlaybackSubtitleSource(
+        _ source: PlaybackSubtitleSource?
+    ) -> PlaybackSubtitleSource? {
+        clearError(on: .subtitle)
+        guard let source else {
+            return nil
+        }
+        let isReadable: Bool
+        if let prechecked = precheckedPlaybackMediaAvailability?.subtitleReadability(forMediaPath: source.url.mediaPath) {
+            isReadable = prechecked
+        } else if source.url.isRemoteMediaURL {
+            isReadable = WebDAVSubtitleCache.shared.ensureSubtitleAvailable(for: source.url)
+        } else {
+            isReadable = FileManager.default.isReadableFile(atPath: source.url.path)
+        }
+        guard isReadable else {
+            showSubtitleLoadError(path: source.url.mediaPath)
+            return nil
+        }
+        return source
+    }
+
+    /// A subtitle the renderer could not read after all. A failure that arrives
+    /// once the subtitle has been replaced belongs to nothing on screen.
+    func handleSubtitleSourceLoadFailure(_ url: URL) {
+        let failedPath = url.mediaPath
+        guard let currentPath = currentPlaybackSubtitlePath,
+              URL.fromMediaPath(currentPath).mediaPath == failedPath
+        else {
+            return
+        }
+        showSubtitleLoadError(path: failedPath)
+    }
+
+    private func showSubtitleLoadError(path: String) {
+        let subtitleName = URL.fromMediaPath(path).lastPathComponent
+        AppLogger.shared.warn(
+            .playback,
+            "Subtitle load failed",
+            details: "subtitle=\"\(subtitleName)\""
+        )
+        showError(L("playback.error.subtitle_load_failed", path), on: .subtitle)
+    }
+
+    /// A player failure other than loading a file shows on the video line and
+    /// blocks nothing.
+    func showPlaybackError(_ error: Error) {
+        AppLogger.shared.error(
+            .playback,
+            "Playback error",
+            details: "error=\"\(appErrorMessage(for: error))\""
+        )
+        showError(
+            L("playback.error.playback_failed", appErrorMessage(for: error)),
+            on: .video
+        )
+    }
+
+    func resolveInitialDecodeMode(
+        forVideoPath videoPath: String,
+        codec preloadedCodec: String? = nil
+    ) -> PlaybackDecodeMode {
+        let configuredMode = settings?.playbackDecodeMode ?? .auto
+        guard configuredMode != .software else {
+            return .software
+        }
+
+        if let codec = preloadedCodec ?? resolvedOpenVideoPlaybackMetadata(forVideoPath: videoPath).codec,
+           !PlaybackHardwareCapabilities.isHardwareDecodeSupported(forCodec: codec) {
+            AppLogger.shared.warn(
+                .playback,
+                "Hardware decode unsupported for codec, routing to software decode",
+                details: "codec=\(codec) video=\"\(URL.fromMediaPath(videoPath).lastPathComponent)\""
+            )
+            return .software
+        }
+
+        return configuredMode
+    }
+
+    @discardableResult
+    func prepareDecodeModeForPlayback(
+        videoPath: String,
+        codec preloadedCodec: String? = nil
+    ) -> PlaybackDecodeMode {
+        let targetMode = resolveInitialDecodeMode(
+            forVideoPath: videoPath,
+            codec: preloadedCodec
+        )
+        player?.decodeMode = targetMode
+        return targetMode
+    }
+
+    /// Seeks the current playback to an absolute timestamp through the shared
+    /// playback command model. Used by the overlay-panel Subtitles rows. It
+    /// must not touch the native render/seek core; `PlaybackViewModel.seek`
+    /// already owns that dispatch.
+    func seekCurrentPlayback(toMilliseconds milliseconds: Int) {
+        guard let playbackViewModel else {
+            return
+        }
+
+        playbackViewModel.seek(to: Double(max(0, milliseconds)) / 1_000)
+    }
+
+    // MARK: - Cue Auto-Stop, Auto-Switch & Repeat
+
+    func cueAutoStopBoundary(
+        startMilliseconds: Int,
+        endMilliseconds: Int
+    ) -> PlaybackAutoStopBoundary? {
+        PlaybackAutoStopBoundary.resolve(
+            startMilliseconds: startMilliseconds,
+            endMilliseconds: endMilliseconds,
+            autoPauseEnabled: activePlaylistCueSettings?.autoPauseEnabled == true
+        )
+    }
+
+    func configureCueAutoStopBoundary(
+        startMilliseconds: Int,
+        endMilliseconds: Int
+    ) -> PlaybackAutoStopBoundary? {
+        let boundary = cueAutoStopBoundary(
+            startMilliseconds: startMilliseconds,
+            endMilliseconds: endMilliseconds
+        )
+        activateCueAutoStopBoundary(boundary)
+        return boundary
+    }
+
+    func handleCueAutoStopBoundaryReached(endMilliseconds: Int) {
+        guard cueAutoPauseArmed,
+              isCurrentCueAutoStopEnd(endMilliseconds),
+              playlistPosition == activePlaylistCuePosition,
+              activePlaylistCueSettings?.autoPauseEnabled == true
+        else {
+            return
+        }
+
+        cueAutoPauseArmed = false
+        currentCueAutoStopReached = true
+        playbackStatus = .paused
+        holdCurrentCueSubtitlePresentation(matchingEndMilliseconds: endMilliseconds)
+        playbackViewModel?.showAutoPauseFeedback()
+
+        guard activePlaylistCueSettings?.autoPauseEnabled == true,
+              activePlaylistCueSettings?.autoSwitchEnabled == true
+        else {
+            return
+        }
+
+        scheduleAutoSwitchCueSequence()
+    }
+
+    func beginCueAutoStopPlayback() {
+        cuePlaybackGeneration += 1
+        activeCueAutoPauseBoundary = nil
+        cueAutoPauseArmed = false
+        currentCueAutoStopReached = false
+        cancelAutoSwitchCueSequenceTask()
+        player?.setAutoPauseBoundary(nil)
+        if let settings {
+            activePlaylistCueSettings = PlaylistCueEffectiveSettings(
+                autoPauseEnabled: settings.autoPauseAfterCueFinishesEnabled,
+                autoSwitchEnabled: settings.autoSwitchToNextCuesInPlaylistEnabled,
+                autoSwitchGapMilliseconds: settings.autoSwitchCueSequenceGapMilliseconds
+            )
+        } else {
+            activePlaylistCueSettings = nil
+        }
+        activePlaylistCuePosition = playlistPosition
+    }
+
+    func clearCueAutoStopPlayback() {
+        cuePlaybackGeneration += 1
+        activeCueAutoPauseBoundary = nil
+        cueAutoPauseArmed = false
+        currentCueAutoStopReached = false
+        cancelAutoSwitchCueSequenceTask()
+        player?.setAutoPauseBoundary(nil)
+        activePlaylistCueSettings = nil
+        activePlaylistCuePosition = nil
+    }
+
+    /// The cue playing keeps its Auto Pause and Auto Switch when the playlist
+    /// moves it to another place, or drops it.
+    func realignCueAutoStopPosition() {
+        guard activePlaylistCueSettings != nil else {
+            return
+        }
+        activePlaylistCuePosition = playlistPosition
+    }
+
+    func cueRepeatStartMilliseconds(at currentTime: Double) -> Int? {
+        guard isPlaybackPageVisible,
+              currentTime.isFinite,
+              let playbackSubtitleDatabase
+        else {
+            return nil
+        }
+
+        let timestampMilliseconds = PlaybackSeekTimestampAlignment.playbackMilliseconds(
+            atSeconds: currentTime
+        )
+        if let subtitleFileID = currentPlaybackSubtitleFileID,
+           let timing = try? playbackSubtitleDatabase.subtitleFocusDefaultCueTiming(
+               forSubtitleFileID: subtitleFileID,
+               atMilliseconds: timestampMilliseconds
+           ) {
+            return timing.startMilliseconds
+        }
+        if let subtitlePath = currentPlaybackSubtitlePath,
+           let timing = try? playbackSubtitleDatabase.subtitleFocusDefaultCueTiming(
+               forSubtitleFile: URL.fromMediaPath(subtitlePath),
+               atMilliseconds: timestampMilliseconds
+           ) {
+            return timing.startMilliseconds
+        }
+        return nil
+    }
+
+    @discardableResult
+    func repeatCurrentPlaylistCue() -> Bool {
+        guard playbackStatus != .loadFailed,
+              !isTimelineScrubbing,
+              let viewModel = playbackViewModel,
+              !viewModel.isOpeningNewVideo,
+              let startMilliseconds = cueRepeatStartMilliseconds(
+                  at: viewModel.currentTime
+              ),
+              viewModel.playFromCue(
+                  at: Double(startMilliseconds) / 1_000,
+                  autoPauseBoundary: nil
+              )
+        else {
+            return false
+        }
+
+        playbackStatus = .playing
+        return true
+    }
+
+    func cancelAutoSwitchCueSequenceTask() {
+        autoSwitchCueSequenceGeneration += 1
+        autoSwitchCueSequenceTask?.cancel()
+        autoSwitchCueSequenceTask = nil
+    }
+
+    func activateCueAutoStopBoundary(_ boundary: PlaybackAutoStopBoundary?) {
+        activeCueAutoPauseBoundary = boundary
+        cueAutoPauseArmed = boundary != nil
+        player?.setAutoPauseBoundary(boundary)
+    }
+
+    func isCurrentCueAutoStopEnd(_ endMilliseconds: Int) -> Bool {
+        activeCueAutoPauseBoundary?.endMilliseconds == endMilliseconds
+    }
+
+    func handleCueAutoPauseSeekInteractionBegan() {
+        cancelAutoSwitchCueSequenceTask()
+        currentCueAutoStopReached = false
+        clearCueSubtitlePresentationHold()
+    }
+
+    func handleCueAutoPauseSeekCommitted(toMilliseconds milliseconds: Int) {
+        handleCueAutoPauseSeekInteractionBegan()
+        cueAutoPauseArmed = activePlaylistCueSettings?.autoPauseEnabled == true
+            && activeCueAutoPauseBoundary.map {
+                max(0, milliseconds) < $0.endMilliseconds
+            } == true
+    }
+
+    func clearCueSubtitlePresentationHold() {
+        playbackViewModel?.clearSubtitlePresentationHold()
+    }
+
+    func holdCurrentCueSubtitlePresentation(matchingEndMilliseconds endMilliseconds: Int) {
+        guard activeCueAutoPauseBoundary?.endMilliseconds == endMilliseconds else {
+            return
+        }
+
+        playbackViewModel?.holdSubtitlePresentation(
+            atMilliseconds: endMilliseconds
+        )
+    }
+
+    func scheduleAutoSwitchCueSequence() {
+        let generation = cuePlaybackGeneration
+        let source = activeMediaStateProvider().activeSource
+        let playlistPosition = activePlaylistCuePosition
+        guard let effectiveSettings = activePlaylistCueSettings else {
+            return
+        }
+        let gapMilliseconds = effectiveSettings.autoSwitchGapMilliseconds
+        guard currentCueAutoStopReached,
+              playbackStatus == .paused,
+              effectiveSettings.autoPauseEnabled,
+              effectiveSettings.autoSwitchEnabled,
+              self.playlistPosition == playlistPosition,
+              subtitleFocusSession == nil,
+              commandPanelPresentation == nil,
+              source == .search || source == .excerpt
+        else {
+            return
+        }
+
+        cancelAutoSwitchCueSequenceTask()
+        let autoSwitchGeneration = autoSwitchCueSequenceGeneration
+        autoSwitchCueSequenceTask = Task { [weak self] in
+            if gapMilliseconds > 0 {
+                try? await Task.sleep(nanoseconds: UInt64(gapMilliseconds) * 1_000_000)
+            }
+
+            guard !Task.isCancelled else {
+                return
+            }
+
+            await MainActor.run {
+                guard let self,
+                      self.cuePlaybackGeneration == generation,
+                      self.autoSwitchCueSequenceGeneration == autoSwitchGeneration,
+                      self.currentCueAutoStopReached,
+                      self.playbackStatus == .paused,
+                      self.playlistPosition == playlistPosition,
+                      self.subtitleFocusSession == nil,
+                      self.commandPanelPresentation == nil,
+                      self.activeMediaStateProvider().activeSource == source,
+                      self.activePlaylistCueSettings == effectiveSettings,
+                      effectiveSettings.autoPauseEnabled,
+                      effectiveSettings.autoSwitchEnabled
+                else {
+                    return
+                }
+
+                self.autoSwitchCueSequenceTask = nil
+                self.currentCueAutoStopReached = false
+                switch source {
+                case .search:
+                    self.onAutoSwitchNextSearchResult?()
+                case .excerpt:
+                    self.onAutoSwitchNextExcerpt?()
+                case .library, .none:
+                    break
+                }
+            }
+        }
+    }
+
+    // MARK: - Player Lifecycle, Persistence, Async Probe & Fullscreen
+
+    static func loadPlaybackVolume(from userDefaults: UserDefaults) -> Double {
+        clampedPlaybackVolume(
+            userDefaults.double(forKey: playbackVolumeKey),
+            fallback: 100
+        )
+    }
+
+    static func loadPlaybackLastNonzeroVolume(from userDefaults: UserDefaults) -> Double {
+        let volume = clampedPlaybackVolume(
+            userDefaults.double(forKey: playbackLastNonzeroVolumeKey),
+            fallback: 100
+        )
+
+        return volume > 0 ? volume : 100
+    }
+
+    static func loadPlaybackSpeed(from userDefaults: UserDefaults) -> Double {
+        let speed = userDefaults.double(forKey: playbackSpeedKey)
+        guard speed.isFinite else {
+            return 1.0
+        }
+
+        return min(
+            max(speed, PlaybackViewModel.minimumPlaybackSpeed),
+            PlaybackViewModel.maximumPlaybackSpeed
+        )
+    }
+
+    static func clampedPlaybackVolume(_ volume: Double, fallback: Double) -> Double {
+        guard volume.isFinite else {
+            return fallback
+        }
+
+        return min(max(volume, 0), 100)
+    }
+
+    func ensurePlayerInitialized() {
+        guard player == nil else { return }
+        let player = PlaybackPlayer()
+        if let settings {
+            player.decodeMode = settings.playbackDecodeMode
+            player.srtSubtitleStyle = settings.srtSubtitleStyle
+        }
+        self.player = player
+        playbackViewModel = PlaybackViewModel(
+            player: player,
+            initialVolume: Self.loadPlaybackVolume(from: userDefaults),
+            initialLastNonzeroVolume: Self.loadPlaybackLastNonzeroVolume(from: userDefaults),
+            initialPlaybackSpeed: Self.loadPlaybackSpeed(from: userDefaults),
+            initialSubtitlesVisible: userDefaults.bool(forKey: Self.playbackSubtitlesVisibleKey),
+            onVolumeChanged: { [weak self] volume in
+                self?.userDefaults.set(volume, forKey: Self.playbackVolumeKey)
+            },
+            onLastNonzeroVolumeChanged: { [weak self] volume in
+                self?.userDefaults.set(volume, forKey: Self.playbackLastNonzeroVolumeKey)
+            },
+            onPlaybackSpeedChanged: { [weak self] speed in
+                self?.userDefaults.set(speed, forKey: Self.playbackSpeedKey)
+            },
+            onSubtitlesVisibleChanged: { [weak self] isVisible in
+                self?.userDefaults.set(isVisible, forKey: Self.playbackSubtitlesVisibleKey)
+            },
+            onPlaybackTimeUpdated: { [weak self] currentTime, duration in
+                self?.onPlaybackTimeUpdated?(currentTime, duration)
+            },
+            onPlaybackFinished: { [weak self] in
+                self?.onPlaybackFinishedNaturally?()
+            },
+            onAutoStopBoundaryReached: { [weak self] endMilliseconds in
+                self?.handleCueAutoStopBoundaryReached(endMilliseconds: endMilliseconds)
+            },
+            onSeekInteractionBegan: { [weak self] in
+                self?.handleCueAutoPauseSeekInteractionBegan()
+            },
+            onSeekCommitted: { [weak self] milliseconds in
+                self?.handleCueAutoPauseSeekCommitted(toMilliseconds: milliseconds)
+            },
+            onPresentationCommitted: { [weak self] isPlaying in
+                guard let self, self.hasPlaybackSelection else {
+                    return
+                }
+                self.playbackStatus = isPlaying ? .playing : .paused
+            },
+            onSubtitleSourceLoadFailure: { [weak self] url in
+                self?.handleSubtitleSourceLoadFailure(url)
+            },
+            onVideoOpenFailure: { [weak self] url, error in
+                self?.handleAsyncPlaybackOpenFailure(url: url, error: error)
+            }
+        )
+    }
+
+    func preparePlaybackTransition(
+        forVideoPath videoPath: String,
+        startMilliseconds: Int,
+        subtitleCues: [PlaybackSubtitleCue]? = nil,
+        resetsLoadingTimer: Bool = true
+    ) {
+        let targetTime = Double(max(0, startMilliseconds)) / 1_000
+        if canSeekInCurrentlyOpenVideo(forVideoPath: videoPath) {
+            playbackViewModel?.preparePresentationTransition(
+                to: targetTime,
+                subtitleCues: subtitleCues,
+                resetsLoadingTimer: resetsLoadingTimer
+            )
+        } else {
+            playbackViewModel?.prepareNewVideoOpening(
+                to: targetTime,
+                subtitleCues: subtitleCues,
+                resetsLoadingTimer: resetsLoadingTimer
+            )
+        }
+    }
+
+    func cancelPendingPlaybackOpenTask() {
+        playbackOpenGeneration &+= 1
+        playbackOpenTask?.cancel()
+        playbackOpenTask = nil
+    }
+
+    func schedulePlaybackOpen(
+        videoPath: String,
+        subtitlePath: String?,
+        action: @escaping @MainActor () -> Void
+    ) {
+        cancelPendingPlaybackOpenTask()
+        let generation = playbackOpenGeneration
+        let videoURL = URL.fromMediaPath(videoPath)
+        let subtitleURL = subtitlePath.map(URL.fromMediaPath)
+        let hasRemoteMedia = videoURL.isRemoteMediaURL || (subtitleURL?.isRemoteMediaURL == true)
+        let isLibraryOpen: Bool
+        if case .library = activeMediaStateProvider().activeSource {
+            isLibraryOpen = true
+        } else {
+            isLibraryOpen = false
+        }
+        let canSeekOpenVideo = !isLibraryOpen && canSeekInCurrentlyOpenVideo(forVideoPath: videoPath)
+        let canReuseLoadedSubtitle = canSeekOpenVideo
+            && (subtitleURL.map { player?.currentSubtitleURL == $0.standardizedMediaURL } ?? true)
+        let needsVideoFileProbe = !canSeekOpenVideo && videoURL.isFileURL
+        let needsSubtitleFileProbe = !canReuseLoadedSubtitle && (subtitleURL?.isFileURL == true)
+        let needsBackgroundProbe = hasRemoteMedia || needsVideoFileProbe || needsSubtitleFileProbe
+
+        playbackOpenTask = Task { @MainActor [weak self] in
+            let precheckedAvailability: PrecheckedPlaybackMediaAvailability?
+            if needsBackgroundProbe {
+                if hasRemoteMedia {
+                    await withCheckedContinuation { continuation in
+                        DispatchQueue.main.async {
+                            continuation.resume()
+                        }
+                    }
+                    guard !Task.isCancelled,
+                          let self,
+                          self.playbackOpenGeneration == generation
+                    else {
+                        return
+                    }
+                }
+                let videoMediaPath = videoURL.mediaPath
+                let subtitleMediaPath = subtitleURL?.mediaPath
+                precheckedAvailability = await Task.detached(priority: .userInitiated) {
+                    var availability = PrecheckedPlaybackMediaAvailability(
+                        videoMediaPath: videoMediaPath,
+                        subtitleMediaPath: subtitleMediaPath
+                    )
+                    if let subtitleURL {
+                        if subtitleURL.isRemoteMediaURL {
+                            availability.isSubtitleReadable = WebDAVSubtitleCache.shared.ensureSubtitleAvailable(for: subtitleURL)
+                        } else if needsSubtitleFileProbe {
+                            availability.isSubtitleReadable = FileManager.default.isReadableFile(atPath: subtitleURL.path)
+                        }
+                    }
+                    if videoURL.isRemoteMediaURL {
+                        _ = RemoteMediaRouter.shared.resolvePlayableInput(for: videoURL)
+                    } else if needsVideoFileProbe {
+                        availability.videoExists = FileManager.default.fileExists(atPath: videoURL.path)
+                    }
+                    return availability
+                }.value
+            } else {
+                precheckedAvailability = nil
+                await Task.yield()
+            }
+            guard !Task.isCancelled,
+                  let self,
+                  self.playbackOpenGeneration == generation
+            else {
+                return
+            }
+            self.playbackOpenTask = nil
+            self.precheckedPlaybackMediaAvailability = precheckedAvailability
+            defer {
+                self.precheckedPlaybackMediaAvailability = nil
+            }
+            action()
+        }
+    }
+
+    func handleAsyncPlaybackOpenFailure(url: URL, error: Error) {
+        guard let currentPath = currentPlaybackVideoPath,
+              URL.fromMediaPath(currentPath).mediaPath == url.mediaPath
+        else {
+            return
+        }
+        handlePlaybackOpenFailure(
+            error,
+            videoPath: currentPath
+        )
+    }
+
+    /// A video that cannot be opened is still the current video: the title,
+    /// the Playback Overlay, the playlist and the neighbouring videos follow
+    /// the database as before. Only the player is emptied, so the previous
+    /// video does not play on, and every control stays usable with nothing to
+    /// act on. `cueStartMilliseconds` keeps Repeat available for a cue.
+    func handlePlaybackOpenFailure(
+        _ error: Error,
+        videoPath: String,
+        cueStartMilliseconds _: Int? = nil
+    ) {
+        let videoName = URL.fromMediaPath(videoPath).lastPathComponent
+        AppLogger.shared.error(
+            .playback,
+            "Playback open failed",
+            details: "video=\"\(videoName)\" error=\"\(appErrorMessage(for: error))\""
+        )
+        onStopLibraryPlaybackHistoryTracking?()
+        try? player?.stop()
+        playbackViewModel?.resetPresentationForStoppedPlayback()
+        playbackStatus = .loadFailed
+        showError(L("playback.error.video_load_failed", videoPath), on: .video)
+    }
+
+    func togglePlaybackFullscreenFromUser() {
+        guard let player, let playbackViewModel else {
+            return
+        }
+
+        guard workbenchLayout?.beginVideoSizeTransition() != false else {
+            return
+        }
+
+        let enteringFullscreen = !playbackFullscreenManager.isFullscreen
+        let started = playbackFullscreenManager.toggleFullscreen(
+            player: player,
+            onTransitionCompleted: { [weak self] in
+                self?.workbenchLayout?.endVideoSizeTransition()
+            }
+        )
+        if !started {
+            workbenchLayout?.endVideoSizeTransition()
+        } else {
+            playbackViewModel.showFullscreenFeedback(enteringFullscreen: enteringFullscreen)
+        }
+    }
+
+    func exitPlaybackFullscreenFromUser() {
+        guard playbackFullscreenManager.isFullscreen else {
+            return
+        }
+
+        guard workbenchLayout?.beginVideoSizeTransition() != false else {
+            return
+        }
+
+        let started = playbackFullscreenManager.exitFullscreen(
+            fromUser: true,
+            onTransitionCompleted: { [weak self] in
+                self?.workbenchLayout?.endVideoSizeTransition()
+            }
+        )
+        if !started {
+            workbenchLayout?.endVideoSizeTransition()
+        } else {
+            playbackViewModel?.showFullscreenFeedback(enteringFullscreen: false)
+        }
+    }
+
+    /// The window is entering a system fullscreen the page did not ask for —
+    /// the zoom button's tiling menu. On the playback page that is playback's
+    /// fullscreen from here on: same gate, same feedback, and F, Escape, the
+    /// player's button and the zoom button all mean "leave".
+    func windowWillEnterSystemFullscreen(_ window: NSWindow) {
+        guard isPlaybackPageVisible, playbackFullscreenManager.state == .windowed else {
+            return
+        }
+
+        let gated = workbenchLayout?.beginVideoSizeTransition() ?? false
+        let adopted = playbackFullscreenManager.adoptSystemFullscreen(
+            window: window,
+            entering: true,
+            onTransitionCompleted: gated ? { [weak self] in self?.workbenchLayout?.endVideoSizeTransition() } : nil
+        )
+        guard adopted else {
+            if gated {
+                workbenchLayout?.endVideoSizeTransition()
+            }
+            return
+        }
+        playbackViewModel?.showFullscreenFeedback(enteringFullscreen: true)
+    }
+
+    /// The playback page appeared in a window that is already fullscreen —
+    /// the Workbench entered it first. The page shows its fullscreen
+    /// presentation; the Workbench gets its fullscreen back when the page
+    /// closes.
+    func playbackPageDidAppear() {
+        guard let window = player?.renderView.window
+            ?? NSApplication.shared.keyWindow
+            ?? NSApplication.shared.mainWindow,
+              window.styleMask.contains(.fullScreen)
+        else {
+            return
+        }
+        playbackFullscreenManager.adoptSystemFullscreen(window: window, entering: false)
+    }
+
+    func minimizePlaybackWindowFromUser() {
+        // Minimize is windowed-only (the custom top bar is hidden in
+        // fullscreen, which has no minimize affordance), so just miniaturize
+        // the window to the Dock.
+        let window = player?.renderView.window
+            ?? NSApplication.shared.keyWindow
+            ?? NSApplication.shared.mainWindow
+        window?.miniaturize(nil)
+    }
+
+    // MARK: - Playback Overlay Subtitle Loading & Shared Cue Actions
+
+    @discardableResult
+    func dismissPlaybackSubtitleFocusFromUser() -> Bool {
+        let startedAt = DebugInteractionLatencyProbe.now()
+        guard let session = subtitleFocusSession else {
+            return false
+        }
+
+        cancelPlaybackSubtitleFocusCueLoadTasks()
+        guard let shouldResume = session.dismissByUser() else {
+            releaseSubtitleFocusSession(session)
+            return false
+        }
+        releaseSubtitleFocusSession(session)
+        AppLogger.shared.info(
+            .playback,
+            "Subtitle focus overlay closed",
+            fields: [("resumed", "\(shouldResume)")]
+        )
+
+        if shouldResume {
+            onResumePlayback?()
+        }
+        DebugInteractionLatencyProbe.completeImmediateNavigation(
+            domain: "playback_overlay",
+            from: "playback_overlay",
+            to: "closed",
+            trigger: "dismiss_playback_overlay",
+            startedAt: startedAt
+        )
+        return true
+    }
+
+    func invalidatePlaybackSubtitleFocusForSourceReplacement() {
+        cancelPlaybackSubtitleFocusCueLoadTasks()
+        DebugInteractionLatencyProbe.cancelPendingNavigation(domain: "playback_overlay")
+        guard let session = subtitleFocusSession else {
+            return
+        }
+
+        session.invalidateForSourceReplacement()
+        releaseSubtitleFocusSession(session)
+    }
+
+    @discardableResult
+    func executeSharedPlaybackCueAction(
+        _ action: PlaybackSubtitleFocusAction,
+        surface: PlaybackCueFooterSurface,
+        cueText: String,
+        cueID: Int64?,
+        actionContext: PlaybackSubtitleFocusActionContext?,
+        isTargetInLibrary: () -> Bool
+    ) -> Bool {
+        switch action {
+        case .excerpt:
+            // A cue already saved somewhere still opens the menu: the point of
+            // choosing a destination is that it can go to another list too.
+            // A cue the library no longer holds cannot be saved.
+            if excerptDestinationMenu?.surface != surface,
+               cueID != nil,
+               !isTargetInLibrary() {
+                toast.show(PlaybackToastRequest.cueNotInLibrary)
+            } else {
+                togglePlaybackExcerptDestinationMenu(
+                    surface: surface,
+                    context: actionContext
+                )
+            }
+            return true
+        case .copyCueText:
+            let copied = CueClipboard.copy(cueText, to: .general)
+            toast.show(PlaybackToastRequest.subtitleCopy(copied: copied))
+            return true
+        case .copyCueMarkdownLink:
+            if cueID != nil, !isTargetInLibrary() {
+                // A link to a cue the library no longer holds leads nowhere.
+                toast.show(PlaybackToastRequest.cueNotInLibrary)
+                return true
+            }
+            let copied = cueID.map {
+                CueClipboard.copyDeepLink(
+                    cueText: cueText,
+                    cueID: $0,
+                    to: .general
+                )
+            } ?? false
+            toast.show(
+                PlaybackToastRequest.subtitleMarkdownLinkCopy(copied: copied)
+            )
+            return true
+        case .playFromThisCue:
+            return false
+        }
+    }
+
+    /// Opens the destination menu the `Save to Excerpt` button hangs off, or
+    /// closes it when it is already up: the key and the button both toggle it.
+    func togglePlaybackExcerptDestinationMenu(
+        surface: PlaybackCueFooterSurface,
+        context: PlaybackSubtitleFocusActionContext?
+    ) {
+        guard excerptDestinationMenu?.surface != surface else {
+            closeExcerptDestinationMenu()
+            return
+        }
+        guard let context, !context.cue.text.isEmpty else {
+            toast.show(PlaybackToastRequest.noSubtitle)
+            return
+        }
+        openExcerptDestinationMenu(
+            PlaybackExcerptDestinationMenu(
+                surface: surface,
+                cueID: context.cue.id,
+                destinations: saveDestinationsProvider()
+            )
+        )
+    }
+
+    func startPlaybackSubtitleFocusInitialLoad(
+        for session: PlaybackSubtitleFocusSessionStore,
+        initialSnapshotLoader: PlaybackSubtitleFocusInitialSnapshotLoader? = nil
+    ) {
+        playbackSubtitleFocusInitialLoadTask?.cancel()
+        guard let subtitleFileID = session.openSnapshot.source.subtitleFileID,
+              let databaseURL
+        else {
+            finishPlaybackSubtitleFocusOpeningFailure(
+                session: session,
+                token: session.token,
+                error: nil
+            )
+            return
+        }
+        let timestampMilliseconds = session.openSnapshot.timestampMilliseconds
+        let token = session.token
+        let databaseReader = PlaybackSubtitleFocusDatabaseReader(
+            databaseURL: databaseURL
+        )
+        let loadInitialSnapshot = initialSnapshotLoader ?? { subtitleFileID, timestamp in
+            try await databaseReader.initialSnapshot(
+                subtitleFileID: subtitleFileID,
+                timestampMilliseconds: timestamp
+            )
+        }
+
+        playbackSubtitleFocusInitialLoadTask = Task { @MainActor [weak self, weak session] in
+            guard let self, let session else {
+                return
+            }
+
+            do {
+                let snapshot = try await loadInitialSnapshot(
+                    subtitleFileID,
+                    timestampMilliseconds
+                )
+                try Task.checkCancellation()
+                guard self.subtitleFocusSession === session else {
+                    return
+                }
+
+                self.playbackSubtitleFocusInitialLoadTask = nil
+                guard let snapshot,
+                      session.publishInitialSnapshot(snapshot, token: token)
+                else {
+                    self.finishPlaybackSubtitleFocusOpeningFailure(
+                        session: session,
+                        token: token,
+                        error: nil
+                    )
+                    return
+                }
+                AppLogger.shared.info(
+                    .playback,
+                    "Subtitle focus overlay opened",
+                    fields: [
+                        ("video", URL.fromMediaPath(session.openSnapshot.source.videoPath).lastPathComponent),
+                        ("total_cues", "\(snapshot.totalCount)"),
+                        ("selected_ordinal", "\(snapshot.selectedOrdinal)")
+                    ]
+                )
+                self.startPlaybackSubtitleFocusCompleteLoadIfNeeded(
+                    for: session,
+                    databaseReader: databaseReader
+                )
+            } catch is CancellationError {
+                return
+            } catch {
+                guard self.subtitleFocusSession === session else {
+                    return
+                }
+                self.playbackSubtitleFocusInitialLoadTask = nil
+                self.finishPlaybackSubtitleFocusOpeningFailure(
+                    session: session,
+                    token: token,
+                    error: error
+                )
+            }
+        }
+    }
+
+    private func startPlaybackSubtitleFocusCompleteLoadIfNeeded(
+        for session: PlaybackSubtitleFocusSessionStore,
+        databaseReader: PlaybackSubtitleFocusDatabaseReader
+    ) {
+        guard let totalCount = session.completeCueLoadTotalCount else {
+            return
+        }
+
+        playbackSubtitleFocusCompleteLoadTask?.cancel()
+        guard let subtitleFileID = session.openSnapshot.source.subtitleFileID else {
+            return
+        }
+        let token = session.token
+        playbackSubtitleFocusCompleteLoadTask = Task { @MainActor [weak self, weak session] in
+            guard let self, let session else {
+                return
+            }
+
+            do {
+                let batch = try await databaseReader.completeCueBatch(
+                    subtitleFileID: subtitleFileID,
+                    totalCount: totalCount
+                )
+                try Task.checkCancellation()
+                guard self.subtitleFocusSession === session else {
+                    return
+                }
+                self.playbackSubtitleFocusCompleteLoadTask = nil
+                _ = session.publishCompleteCueBatch(batch, token: token)
+            } catch is CancellationError {
+                return
+            } catch {
+                guard self.subtitleFocusSession === session else {
+                    return
+                }
+                self.playbackSubtitleFocusCompleteLoadTask = nil
+                AppLogger.shared.error(
+                    .playback,
+                    "Failed to load complete Playback Subtitle Focus cues",
+                    details: "error=\"\(error.localizedDescription)\""
+                )
+            }
+        }
+    }
+
+    private func finishPlaybackSubtitleFocusOpeningFailure(
+        session: PlaybackSubtitleFocusSessionStore,
+        token: PlaybackSubtitleFocusSessionToken,
+        error: Error?
+    ) {
+        guard subtitleFocusSession === session,
+              let shouldResume = session.failOpening(token: token)
+        else {
+            return
+        }
+
+        releaseSubtitleFocusSession(session)
+        if let error {
+            AppLogger.shared.error(
+                .playback,
+                "Failed to open Playback Subtitle Focus",
+                details: "error=\"\(error.localizedDescription)\""
+            )
+        }
+        if shouldResume {
+            onResumePlayback?()
+        }
+    }
+
+    func cancelPlaybackSubtitleFocusCueLoadTasks() {
+        playbackSubtitleFocusInitialLoadTask?.cancel()
+        playbackSubtitleFocusInitialLoadTask = nil
+        playbackSubtitleFocusCompleteLoadTask?.cancel()
+        playbackSubtitleFocusCompleteLoadTask = nil
+    }
+
+    // MARK: - Command Panel Single-Domain Helpers
+
+    func copyPlaybackSelectedText(_ text: String) {
+        let copied = CueClipboard.copy(text, to: .general)
+        toast.show(PlaybackToastRequest.selectedTextCopy(copied: copied))
+    }
+
+    func movePlaybackCommandPanelSelection(_ offset: Int) -> Bool {
+        guard var presentation = commandPanelPresentation else {
+            return false
+        }
+        let itemCount = playbackCommandPanelItemCount(for: presentation.page)
+        guard itemCount > 0 else {
+            presentation.selectedOrdinal = nil
+            presentCommandPanel(presentation)
+            return true
+        }
+
+        if presentation.page == .searchResults {
+            let current = commandPanelSearchWindow?
+                .selectedOrdinal ?? 0
+            let target = min(max(0, current + offset), itemCount - 1)
+            return restoreCommandPanelSearchSelection(at: target)
+        }
+
+        PointerHoverScrollState.shared.noteSelectionMovedByKeyboardOrController()
+        let current = presentation.selectedOrdinal ?? 0
+        let target = min(max(0, current + offset), itemCount - 1)
+        presentation.selectedOrdinal = target
+        presentCommandPanel(presentation)
+        if presentation.page.showsRecentCardGrid {
+            synchronizeCommandPanelRecentCardSelection()
+            let itemIDs = commandPanelRecentCardSelection.orderedItemIDs
+            if itemIDs.indices.contains(target) {
+                commandPanelRecentCardSelection.selectItem(
+                    itemIDs[target],
+                    scrollsIntoView: target != current
+                )
+            }
+        }
+        return true
+    }
+
+    /// Moves the Command Panel selection onto the pointer. Nothing scrolls: the
+    /// item is already under the cursor.
+    func selectPlaybackCommandPanelItem(at ordinal: Int) {
+        guard var presentation = commandPanelPresentation,
+              presentation.selectedOrdinal != ordinal,
+              ordinal >= 0,
+              ordinal < playbackCommandPanelItemCount(for: presentation.page)
+        else {
+            return
+        }
+        presentation.selectedOrdinal = ordinal
+        presentCommandPanel(presentation)
+        if presentation.page.showsRecentCardGrid {
+            synchronizeCommandPanelRecentCardSelection()
+        }
+    }
+
+    @discardableResult
+    func movePlaybackCommandPanelRecentCardSelection(
+        _ direction: PlaybackMediaSelectionDirection
+    ) -> Bool {
+        guard var presentation = commandPanelPresentation,
+              presentation.page.showsRecentCardGrid
+        else {
+            return false
+        }
+        synchronizeCommandPanelRecentCardSelection()
+        let itemIDs = commandPanelRecentCardSelection.orderedItemIDs
+        guard !itemIDs.isEmpty,
+              commandPanelRecentCardSelection.selectedItemID != nil
+        else {
+            synchronizePlaybackCommandPanelSelection()
+            return true
+        }
+        guard commandPanelRecentCardSelection.move(direction),
+              let selectedID = commandPanelRecentCardSelection.selectedItemID,
+              let targetOrdinal = itemIDs.firstIndex(of: selectedID)
+        else {
+            return true
+        }
+        presentation.selectedOrdinal = targetOrdinal
+        presentCommandPanel(presentation)
+        return true
+    }
+
+    func selectPlaybackCommandPanelRootOptionFromAccessibility(_ ordinal: Int) {
+        PointerHoverScrollState.shared.noteSelectionMovedByKeyboardOrController()
+        selectPlaybackCommandPanelItem(at: ordinal)
+    }
+
+    @discardableResult
+    func moveCommandPanelRootSelectionFromAccessibility(_ offset: Int) -> Bool {
+        guard commandPanelPresentation?.page == .root else {
+            return false
+        }
+        _ = movePlaybackCommandPanelSelection(offset)
+        if let ordinal = commandPanelPresentation?.selectedOrdinal {
+            workbenchAccessibility?.setScopedFocus(
+                AccessibilityNodeID.commandPanelRootOption(ordinal),
+                in: .commandPanel(.root)
+            )
+        }
+        return true
+    }
+
+    func selectPlaybackCommandPanelRecentCardFromAccessibility(_ cardID: String) {
+        guard var presentation = commandPanelPresentation,
+              presentation.page.showsRecentCardGrid
+        else {
+            return
+        }
+        synchronizeCommandPanelRecentCardSelection()
+        let itemIDs = commandPanelRecentCardSelection.orderedItemIDs
+        guard let ordinal = itemIDs.firstIndex(of: cardID),
+              commandPanelRecentCardSelection.selectFromAccessibility(cardID)
+        else {
+            return
+        }
+        if presentation.selectedOrdinal != ordinal {
+            presentation.selectedOrdinal = ordinal
+            presentCommandPanel(presentation)
+        }
+    }
+
+    func playbackCommandPanelRecentCardItemIDs(
+        for page: PlaybackCommandPanelPage
+    ) -> [String] {
+        playbackCommandPanelRecentCardGrid(for: page).itemIDs
+    }
+
+    private func playbackCommandPanelRecentCardGrid(
+        for page: PlaybackCommandPanelPage
+    ) -> (itemIDs: [String], sectionItemCounts: [Int]) {
+        switch page {
+        case .recentVideos:
+            let items = commandPanelRecentVideosProvider(commandPanelHeldPage)
+            return (
+                itemIDs: items.map(\.id),
+                sectionItemCounts: RecentTimeSection.group(
+                    items,
+                    timestamp: \.updatedAt
+                ).map(\.items.count)
+            )
+        case .recentExcerpts:
+            let summaries = commandPanelRecentExcerptsProvider(commandPanelHeldPage)
+            return (
+                itemIDs: summaries.map { String($0.id) },
+                sectionItemCounts: RecentTimeSection.group(
+                    summaries,
+                    timestamp: \.list.recentPlayedAt
+                ).map(\.items.count)
+            )
+        case .root, .searchResults:
+            return (itemIDs: [], sectionItemCounts: [])
+        }
+    }
+
+    func synchronizeCommandPanelRecentCardSelection(
+        resetsSelection: Bool = false
+    ) {
+        guard let presentation = commandPanelPresentation,
+              presentation.page.showsRecentCardGrid
+        else {
+            commandPanelRecentCardSelection.reset()
+            return
+        }
+        let grid = playbackCommandPanelRecentCardGrid(for: presentation.page)
+        let preferredID: String? = if !resetsSelection,
+                                      let ordinal = presentation.selectedOrdinal,
+                                      grid.itemIDs.indices.contains(ordinal) {
+            grid.itemIDs[ordinal]
+        } else {
+            nil
+        }
+        commandPanelRecentCardSelection.replaceItems(
+            orderedItemIDs: grid.itemIDs,
+            availableItemIDs: Set(grid.itemIDs),
+            resetsSelection: resetsSelection,
+            preferredSelectionID: preferredID,
+            sectionItemCounts: grid.sectionItemCounts
+        )
+        if !resetsSelection,
+           let preferredID,
+           commandPanelRecentCardSelection.selectedItemID != preferredID {
+            commandPanelRecentCardSelection.selectItem(
+                preferredID,
+                scrollsIntoView: false
+            )
+        }
+    }
+
+    func synchronizePlaybackCommandPanelSelection() {
+        guard var presentation = commandPanelPresentation else {
+            return
+        }
+        if presentation.page == .searchResults {
+            onSynchronizeCommandPanelSearchResults?()
+            return
+        }
+        let itemCount = playbackCommandPanelItemCount(for: presentation.page)
+        presentation.selectedOrdinal = itemCount > 0
+            ? min(max(0, presentation.selectedOrdinal ?? 0), itemCount - 1)
+            : nil
+        presentCommandPanel(presentation)
+        if presentation.page.showsRecentCardGrid {
+            synchronizeCommandPanelRecentCardSelection()
+        }
+    }
+
+    @discardableResult
+    func commitPlaybackCommandPanelSearchReelSelection(
+        _ commit: PlaybackVirtualReelSelectionCommit
+    ) -> Bool {
+        guard commandPanelPresentation?.page == .searchResults else {
+            return false
+        }
+        return commitCommandPanelSearchSelection(commit)
+    }
+
+    @discardableResult
+    func copyPlaybackCommandPanelCurrentCue() -> Bool {
+        guard let presentation = commandPanelPresentation,
+              presentation.page == .root,
+              let cueText = presentation.currentCueText,
+              !cueText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else {
+            return false
+        }
+        let copied = CueClipboard.copy(cueText, to: .general)
+        toast.show(PlaybackToastRequest.subtitleCopy(copied: copied))
+        return true
+    }
+
+    @discardableResult
+    func dismissPlaybackCommandPanelFromUser() -> Bool {
+        let startedAt = DebugInteractionLatencyProbe.now()
+        guard let presentation = dismissCommandPanel() else {
+            return false
+        }
+        if presentation.resumesPlaybackOnDismiss,
+           subtitleFocusSession == nil {
+            onResumePlayback?()
+        }
+        DebugInteractionLatencyProbe.completeImmediateNavigation(
+            domain: "command_panel",
+            from: presentation.page.diagnosticLabel,
+            to: "closed",
+            trigger: "command_panel_dismiss",
+            startedAt: startedAt
+        )
+        return true
+    }
+
+    @discardableResult
+    func dismissPlaybackCommandPanelForAction() -> Bool {
+        DebugInteractionLatencyProbe.cancelPendingNavigation(domain: "command_panel")
+        guard dismissCommandPanel() != nil else {
+            return false
+        }
+        return true
+    }
+
+    func playbackCommandPanelItemCount(
+        for page: PlaybackCommandPanelPage
+    ) -> Int {
+        switch page {
+        case .root:
+            return commandPanelPresentation?.rootOptions.count ?? 0
+        case .searchResults:
+            return commandPanelSearchWindow?.snapshot.totalCount ?? 0
+        case .recentVideos:
+            return commandPanelRecentVideosProvider(commandPanelHeldPage).count
+        case .recentExcerpts:
+            return commandPanelRecentExcerptsProvider(commandPanelHeldPage).count
+        }
+    }
+
+    func isPlaybackCommandPanelPageReadyForPresentation(
+        _ page: PlaybackCommandPanelPage
+    ) -> Bool {
+        let heldPage = commandPanelHeldPage
+        switch page {
+        case .root, .searchResults:
+            return true
+        case .recentVideos:
+            if case .recentVideos(let heldItems) = heldPage {
+                return LibraryCoverImagePipeline.areCoversReady(
+                    for: firstScreenCommandPanelRecentVideoCoverKeys(from: heldItems)
+                )
+            }
+            guard !isCommandPanelRecentVideosLoadingProvider(heldPage) else {
+                return false
+            }
+            return LibraryCoverImagePipeline.areCoversReady(
+                for: firstScreenCommandPanelRecentVideoCoverKeys(
+                    from: commandPanelRecentVideosProvider(heldPage)
+                )
+            )
+        case .recentExcerpts:
+            if case .recentExcerpts(let heldSummaries) = heldPage {
+                return LibraryCoverImagePipeline.areCoversReady(
+                    for: firstScreenCommandPanelRecentExcerptCoverKeys(from: heldSummaries)
+                )
+            }
+            guard !isCommandPanelRecentExcerptsLoadingProvider(heldPage) else {
+                return false
+            }
+            return LibraryCoverImagePipeline.areCoversReady(
+                for: firstScreenCommandPanelRecentExcerptCoverKeys(
+                    from: commandPanelRecentExcerptsProvider(heldPage)
+                )
+            )
+        }
+    }
+
+    func cachedCommandPanelCoverStats(
+        for page: PlaybackCommandPanelPage
+    ) -> LibraryCoverPrewarmStats {
+        let heldPage = commandPanelHeldPage
+        let keys: [LibraryCoverImageKey]
+        switch page {
+        case .root, .searchResults:
+            return .zero
+        case .recentVideos:
+            keys = firstScreenCommandPanelRecentVideoCoverKeys(
+                from: commandPanelRecentVideosProvider(heldPage)
+            )
+        case .recentExcerpts:
+            keys = firstScreenCommandPanelRecentExcerptCoverKeys(
+                from: commandPanelRecentExcerptsProvider(heldPage)
+            )
+        }
+        return LibraryCoverImagePipeline.cachedPrewarmStats(for: keys)
+    }
+
+    func firstScreenCommandPanelRecentVideoCoverKeys(
+        from items: [RecentLibraryWatchingPresentation]
+    ) -> [LibraryCoverImageKey] {
+        let orderedItems = RecentTimeSection.group(
+            items,
+            timestamp: \.updatedAt
+        ).flatMap(\.items)
+        return LibraryCoverImagePipeline.boundedUniqueKeys(
+            from: orderedItems.compactMap {
+                LibraryCoverImageKey.current(
+                    path: $0.coverPath,
+                    revision: $0.coverRevision
+                )
+            }
+        )
+    }
+
+    func firstScreenCommandPanelRecentExcerptCoverKeys(
+        from summaries: [ExcerptListSummary]
+    ) -> [LibraryCoverImageKey] {
+        let orderedItems = RecentTimeSection.group(
+            summaries,
+            timestamp: \.list.recentPlayedAt
+        ).flatMap(\.items)
+        return LibraryCoverImagePipeline.boundedUniqueKeys(
+            from: orderedItems.compactMap { summary in
+                guard let path = summary.list.coverPath, !path.isEmpty else {
+                    return nil
+                }
+                return LibraryCoverImageKey(path: path, revision: path)
+            }
+        )
+    }
+
+    func resolveCurrentCueTextForCommandPanel() -> String? {
+        let rawText: String?
+        if let session = subtitleFocusSession {
+            if session.selectedModule == .playlist && session.libraryStore != nil {
+                rawText = resolveDefaultPlaybackCueTextForCommandPanel(
+                    source: session.openSnapshot.source,
+                    timestampMilliseconds: session.openSnapshot.timestampMilliseconds
+                )
+            } else if let focusedText = session.focusedCueTextForCommandPanel {
+                rawText = focusedText
+            } else if session.selectedModule == .current, session.state == .opening {
+                rawText = resolveDefaultPlaybackCueTextForCommandPanel(
+                    source: session.openSnapshot.source,
+                    timestampMilliseconds: session.openSnapshot.timestampMilliseconds
+                )
+            } else {
+                rawText = nil
+            }
+        } else if !activeMediaStateProvider().itemLeftLibrary,
+                  let playbackViewModel,
+                  let videoPath = currentPlaybackVideoPath,
+                  let subtitlePath = currentPlaybackSubtitlePath,
+                  let subtitleFileID = currentPlaybackSubtitleFileID,
+                  let subtitleFormat = currentPlaybackSubtitleFormat,
+                  playbackViewModel.currentTime.isFinite {
+            let source = SubtitleFocusSourceIdentity(
+                subtitleFileID: subtitleFileID,
+                videoPath: URL.fromMediaPath(videoPath).mediaPath,
+                subtitlePath: URL.fromMediaPath(subtitlePath).mediaPath,
+                subtitleFormat: subtitleFormat
+            )
+            let timestampMilliseconds = PlaybackSeekTimestampAlignment.playbackMilliseconds(
+                atSeconds: playbackViewModel.currentTime
+            )
+            rawText = resolveDefaultPlaybackCueTextForCommandPanel(
+                source: source,
+                timestampMilliseconds: timestampMilliseconds
+            )
+        } else {
+            rawText = nil
+        }
+        guard let rawText,
+              !rawText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else {
+            return nil
+        }
+        return rawText
+    }
+
+    private func resolveDefaultPlaybackCueTextForCommandPanel(
+        source: SubtitleFocusSourceIdentity,
+        timestampMilliseconds: Int
+    ) -> String? {
+        guard let subtitleFileID = source.subtitleFileID,
+              let playbackSubtitleDatabase,
+              isPlaybackSubtitleInLibraryProvider(source),
+              let text = try? playbackSubtitleDatabase.subtitleFocusDefaultCueText(
+                  forSubtitleFileID: subtitleFileID,
+                  atMilliseconds: timestampMilliseconds
+              ),
+              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else {
+            return nil
+        }
+        return text
+    }
+}
+
+private actor PlaybackSubtitleFocusDatabaseReader {
+    private let databaseURL: URL
+    private var playbackDatabase: PlaybackSubtitleDatabase?
+
+    init(databaseURL: URL) {
+        self.databaseURL = databaseURL
+    }
+
+    func initialSnapshot(
+        subtitleFileID: Int64,
+        timestampMilliseconds: Int
+    ) throws -> SubtitleFocusSnapshot? {
+        try Task.checkCancellation()
+        let snapshot = try resolvedPlaybackDatabase().subtitleFocusInitialSnapshot(
+            forSubtitleFileID: subtitleFileID,
+            atMilliseconds: timestampMilliseconds
+        )
+        try Task.checkCancellation()
+        return snapshot
+    }
+
+    func completeCueBatch(
+        subtitleFileID: Int64,
+        totalCount: Int
+    ) throws -> SubtitleFocusCueBatch {
+        try Task.checkCancellation()
+        let batch = try resolvedPlaybackDatabase().subtitleFocusCueBatch(
+            forSubtitleFileID: subtitleFileID,
+            totalCount: totalCount,
+            startingAtOrdinal: 0,
+            limit: totalCount
+        )
+        try Task.checkCancellation()
+        return batch
+    }
+
+    private func resolvedPlaybackDatabase() throws -> PlaybackSubtitleDatabase {
+        if let playbackDatabase {
+            return playbackDatabase
+        }
+        let database = try PlaybackSubtitleDatabase(path: databaseURL)
+        playbackDatabase = database
+        return database
+    }
+}

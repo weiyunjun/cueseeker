@@ -231,7 +231,7 @@ struct WorkbenchWorkspaceView: View {
 
     private var playbackSurface: some View {
         PlaybackView(
-            player: appState.playbackPlayer,
+            player: appState.playback.playbackPlayer,
             viewModel: playbackRouteVisibility.playbackViewModel
         )
     }

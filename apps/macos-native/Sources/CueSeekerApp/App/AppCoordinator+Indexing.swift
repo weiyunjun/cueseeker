@@ -163,9 +163,9 @@ extension AppCoordinator {
                    !search.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     refreshCurrentSearch(clearExistingResults: true)
                 }
-                synchronizePlaybackCommandPanelSelection()
+                playback.synchronizePlaybackCommandPanelSelection()
                 reconcileWorkbenchAccessibilityFocus()
-                reconcilePlaybackAccessibilityFocus()
+                playback.reconcileAccessibilityFocus()
             } else if hasPublishedChanges {
                 holdActiveWorkbenchRouteBeforeContentMutation()
                 // The pages refreshed when the index published, before the folder
@@ -220,12 +220,7 @@ extension AppCoordinator {
 
         indexing.removedFolderNotice = nil
         indexing.folderRemovalStatus = .removing(folder)
-        indexing.databaseStorageStatsTask?.cancel()
-        indexing.databaseStorageStatsTask = nil
-        if case .loadingStats = indexing.databaseMaintenanceStatus {
-            indexing.databaseMaintenanceStatus = .idle
-        }
-        library.cancelDatabaseReadTasksBeforeIndexing()
+        indexing.prepareForAutomaticDatabaseCompaction()
         let prefixes = MediaFolderPathMatching.folderPathPrefixes(for: folder)
         if let currentPath = currentPlaybackVideoPath,
            MediaFolderPathMatching.pathMatchesPrefixes(currentPath, prefixes: prefixes) {
@@ -259,7 +254,7 @@ extension AppCoordinator {
             )
             let message = L(
                 "status.folder_index_removal_failed",
-                Self.errorMessage(for: error)
+                appErrorMessage(for: error)
             )
             startupError = message
             indexing.operationNotice = .removalFailed(
@@ -375,7 +370,7 @@ extension AppCoordinator {
     }
 
     private func refreshLibraryAfterAuxiliaryDataMutation() {
-        invalidateCachedVideoPlaybackMetadata()
+        playback.invalidateCachedVideoPlaybackMetadata()
         holdActiveWorkbenchRouteBeforeContentMutation()
         library.refreshLibrary()
         library.refreshRecentWatching()

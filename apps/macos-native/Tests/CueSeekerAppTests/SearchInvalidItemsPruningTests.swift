@@ -9,7 +9,7 @@ struct SearchInvalidItemsPruningTests {
     @Test
     func searchPrunesInvalidItemsUponEnteringPlayback() async throws {
         try await withPruningTestApp { app, database in
-            app.ensurePlayerInitialized()
+            app.playback.ensurePlayerInitialized()
             for name in ["A", "B", "C"] {
                 try indexPruningVideo(name, in: database)
             }
@@ -56,7 +56,7 @@ struct SearchInvalidItemsPruningTests {
     @Test
     func searchPrunesSynchronouslyWhenTaskFinishesDuringPlayback() async throws {
         try await withPruningTestApp { app, database in
-            app.ensurePlayerInitialized()
+            app.playback.ensurePlayerInitialized()
             for name in ["A", "B", "C"] {
                 try indexPruningVideo(name, in: database)
             }
@@ -285,7 +285,7 @@ struct SearchInvalidItemsPruningTests {
     @Test
     func invalidSearchResultShowsErrorBannerAndNavigatesToSurvivingResultClearingError() async throws {
         try await withPruningTestApp { app, database in
-            app.ensurePlayerInitialized()
+            app.playback.ensurePlayerInitialized()
             for name in ["A", "B", "C"] {
                 try indexPruningVideo(name, in: database)
             }
@@ -330,7 +330,7 @@ struct SearchInvalidItemsPruningTests {
     @Test
     func openingInvalidSearchResultWithEmptyPlaylistShowsErrorBannerAndNoAvailableResultsFeedback() async throws {
         try await withPruningTestApp { app, database in
-            app.ensurePlayerInitialized()
+            app.playback.ensurePlayerInitialized()
             try indexPruningVideo("A", in: database)
             let results = try SearchDatabase(path: database.path).searchPage("placeholder", limit: 100).results
 
@@ -367,7 +367,7 @@ struct SearchInvalidItemsPruningTests {
     @Test
     func commandPanelPlaybackDismissesErrorBanner() async throws {
         try await withPruningTestApp { app, database in
-            app.ensurePlayerInitialized()
+            app.playback.ensurePlayerInitialized()
             for name in ["A", "B"] {
                 try indexPruningVideo(name, in: database)
             }

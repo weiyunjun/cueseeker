@@ -1,5 +1,49 @@
 import Foundation
 
+public struct PlaybackAutoStopBoundary: Equatable, Sendable {
+    public let startMilliseconds: Int
+    public let endMilliseconds: Int
+
+    public init(startMilliseconds: Int, endMilliseconds: Int) {
+        let startMilliseconds = max(0, startMilliseconds)
+        self.startMilliseconds = startMilliseconds
+        self.endMilliseconds = max(startMilliseconds, endMilliseconds)
+    }
+
+    public static func cueAutoPauseTimestampMilliseconds(
+        startMilliseconds: Int,
+        endMilliseconds: Int
+    ) -> Int {
+        let boundary = PlaybackAutoStopBoundary(
+            startMilliseconds: startMilliseconds,
+            endMilliseconds: endMilliseconds
+        )
+        guard boundary.endMilliseconds > boundary.startMilliseconds else {
+            return boundary.startMilliseconds
+        }
+
+        return max(boundary.startMilliseconds, boundary.endMilliseconds - 1)
+    }
+
+    public static func resolve(
+        startMilliseconds: Int,
+        endMilliseconds: Int,
+        autoPauseEnabled: Bool
+    ) -> PlaybackAutoStopBoundary? {
+        guard autoPauseEnabled else {
+            return nil
+        }
+
+        return PlaybackAutoStopBoundary(
+            startMilliseconds: startMilliseconds,
+            endMilliseconds: cueAutoPauseTimestampMilliseconds(
+                startMilliseconds: startMilliseconds,
+                endMilliseconds: endMilliseconds
+            )
+        )
+    }
+}
+
 public struct SubtitleCueTiming: Equatable, Sendable {
     public let startMilliseconds: Int
     public let endMilliseconds: Int

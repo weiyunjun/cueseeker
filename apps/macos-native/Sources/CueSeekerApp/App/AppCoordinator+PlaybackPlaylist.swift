@@ -30,7 +30,7 @@ extension AppCoordinator {
         _ boundary: PlaybackPlaylistSourceBoundary?
     ) {
         guard let boundary else {
-            clearCueAutoStopPlayback()
+            playback.clearCueAutoStopPlayback()
             return
         }
         // The item playing left the library and so the playlist; it plays on
@@ -38,7 +38,7 @@ extension AppCoordinator {
         guard playback.validatePlaylistPosition()
                 || currentPlaybackItemLeftLibrary
         else {
-            clearCueAutoStopPlayback()
+            playback.clearCueAutoStopPlayback()
             return
         }
         guard let context = activePlaybackSearchPlaylistContext,

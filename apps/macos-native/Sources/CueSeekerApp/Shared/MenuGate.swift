@@ -248,6 +248,39 @@ final class MenuGate {
         dispatchMenuKey(keyCode, isRepeat: isRepeat)
     }
 
+    @discardableResult
+    func routeControllerInput(_ input: ControllerInput) -> Bool {
+        guard hasBlockingOpenMenu else {
+            return false
+        }
+        switch input {
+        case .direction(let direction, _, let isRepeat):
+            let keyCode: UInt16 = switch direction {
+            case .up: 126
+            case .down: 125
+            case .left: 123
+            case .right: 124
+            }
+            _ = routeControllerKey(keyCode, isRepeat: isRepeat)
+            return true
+
+        case .button(let button, let isRepeat):
+            switch button {
+            case .rightShoulder:
+                _ = routeControllerKey(Self.tabKeyCode, isRepeat: isRepeat)
+            case .leftShoulder:
+                _ = routeControllerKey(Self.shiftTabKeyCode, isRepeat: isRepeat)
+            case .south:
+                _ = routeControllerKey(36, isRepeat: isRepeat)
+            case .east:
+                _ = routeControllerKey(53, isRepeat: isRepeat)
+            default:
+                break
+            }
+            return true
+        }
+    }
+
     func routeWindowEvent(
         _ event: NSEvent,
         in window: NSWindow,
