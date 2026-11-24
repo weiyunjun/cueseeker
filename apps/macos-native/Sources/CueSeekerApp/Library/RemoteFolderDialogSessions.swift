@@ -537,15 +537,24 @@ final class NFSFolderDialogSession: RemoteFolderDialogSession<NFSRootConfig> {
 
 @MainActor
 extension LibraryDialogCenter {
+    private var isRemoteFolderOperationBlocked: Bool {
+        (coordinator?.tasks.hasLibraryTask ?? false)
+            || (coordinator?.indexing.databaseMaintenanceStatus.isCompacting ?? false)
+    }
+
+    private var selectedFolders: [URL] {
+        coordinator?.indexing.selectedFolders ?? []
+    }
+
     func openRemoteFolderDialog(for protocolKind: RemoteMediaProtocol) {
         let startedAt = DebugInteractionLatencyProbe.now()
-        guard !isRemoteFolderOperationBlocked() else {
+        guard !isRemoteFolderOperationBlocked else {
             return
         }
         let session = Self.makeRemoteFolderDialogSession(for: protocolKind)
-        session.existingRootFolders = selectedFoldersProvider()
+        session.existingRootFolders = selectedFolders
         remoteFolderSession = session
-        onRemoteDialogVisibilityDidChange(true)
+        coordinator?.syncDialogVisibilityAccessibilityFocus(isOpen: true)
         DebugInteractionLatencyProbe.beginDialogOpen(
             dialogID: Self.remoteDialogProbeID(for: session),
             trigger: "open_remote_dialog",
@@ -557,7 +566,7 @@ extension LibraryDialogCenter {
     func closeRemoteFolderDialog() {
         remoteFolderSession?.cancelValidation()
         remoteFolderSession = nil
-        onRemoteDialogVisibilityDidChange(false)
+        coordinator?.syncDialogVisibilityAccessibilityFocus(isOpen: false)
     }
 
     func confirmRemoteFolderDialog(_ session: RemoteFolderDialogSessionBase) {
@@ -596,7 +605,7 @@ extension LibraryDialogCenter {
             return
         }
 
-        session.existingRootFolders = selectedFoldersProvider()
+        session.existingRootFolders = selectedFolders
         let targetNode = RemoteFolderBreadcrumbNode(
             url: item.url,
             title: item.name
@@ -626,7 +635,7 @@ extension LibraryDialogCenter {
             return
         }
 
-        session.existingRootFolders = selectedFoldersProvider()
+        session.existingRootFolders = selectedFolders
         if targetIndex < session.breadcrumbNodes.count - 1 {
             PointerHoverScrollState.shared.suppressHoverUntilMouseMoves()
         }
@@ -680,7 +689,7 @@ extension LibraryDialogCenter {
         guard remoteFolderSession?.id == session.id,
               session.step == .connection,
               !session.isSubmitting,
-              !isRemoteFolderOperationBlocked()
+              !isRemoteFolderOperationBlocked
         else {
             return
         }
@@ -688,7 +697,10 @@ extension LibraryDialogCenter {
             if let invalidNodeID = Self.remoteDialogValidationTextInputNodeID(
                 forValidationMessageKey: session.validationMessageKey
             ) {
-                onFocusTextInput(invalidNodeID, session.accessibilityDialogID)
+                coordinator?.workbenchAccessibility.focusTextInput(
+                    nodeID: invalidNodeID,
+                    in: .dialog(session.accessibilityDialogID)
+                )
             }
             return
         }
@@ -709,7 +721,7 @@ extension LibraryDialogCenter {
                 }
                 session.isSubmitting = false
                 session.validationTask = nil
-                session.existingRootFolders = self.selectedFoldersProvider()
+                session.existingRootFolders = self.selectedFolders
                 session.applyConnectedResult(connected)
                 DebugInteractionLatencyProbe.recordDialogInternalTransition(
                     dialogID: Self.remoteDialogProbeID(for: session),
@@ -833,7 +845,7 @@ extension LibraryDialogCenter {
         guard remoteFolderSession?.id == session.id,
               session.canAddInBrowser,
               session.hasBaseConfig,
-              !isRemoteFolderOperationBlocked()
+              !isRemoteFolderOperationBlocked
         else {
             return
         }
@@ -846,7 +858,7 @@ extension LibraryDialogCenter {
         session.saveScopedConfigs(for: targetFolders, using: remoteRouter)
         session.cancelValidation()
         remoteFolderSession = nil
-        onRemoteDialogVisibilityDidChange(false)
-        onAddRemoteFolders(targetFolders)
+        coordinator?.syncDialogVisibilityAccessibilityFocus(isOpen: false)
+        coordinator?.addFolders(targetFolders)
     }
 }

@@ -24,7 +24,7 @@ extension PlaybackStore {
     // MARK: - Playback Accessibility Scope
 
     var activeAccessibilityScope: AccessibilityScope? {
-        guard !isBlockingDialogActiveProvider(),
+        guard coordinator?.activeDialogAccessibilityID() == nil,
               !interfaceLayers.hasOpenDialog,
               !interfaceLayers.hasUncoveredOpenMenu,
               !isSpeedMenuOpen,
@@ -90,7 +90,7 @@ extension PlaybackStore {
         textActionHandler: (PlaybackControllerTextAction) -> Bool
     ) -> Bool {
         guard isPlaybackPageVisible || playbackFullscreenManager.isFullscreen,
-              !isBlockingDialogActiveProvider(),
+              coordinator?.activeDialogAccessibilityID() == nil,
               !interfaceLayers.hasOpenDialog
         else {
             return false
@@ -110,12 +110,12 @@ extension PlaybackStore {
         ) -> Bool {
             // The controller presses the default keys, whatever the keyboard
             // has been rebound to.
-            let handled = onHandlePlaybackKeyDown?(
-                keyCode,
-                0,
-                isRepeat,
-                resolvedTextInputState,
-                .defaults
+            let handled = coordinator?.handlePlaybackKeyDown(
+                keyCode: keyCode,
+                modifierFlagsRawValue: 0,
+                isRepeat: isRepeat,
+                textInputState: resolvedTextInputState,
+                shortcuts: .defaults
             ) ?? false
             if handled {
                 return true
@@ -519,7 +519,7 @@ extension PlaybackStore {
             onSecondaryExit: {
                 commandPanel.page == .root
                     ? dismissPlaybackCommandPanelFromUser()
-                    : (onReturnCommandPanelToRoot?() ?? false)
+                    : (coordinator?.returnPlaybackCommandPanelToRoot() ?? false)
             }
         ) {
             return handled
@@ -549,7 +549,7 @@ extension PlaybackStore {
 
             if let cueShortcutAction {
                 if commandPanel.page == .searchResults, !isRepeat {
-                    _ = onRequestCommandPanelSearchAction?(cueShortcutAction)
+                    _ = coordinator?.requestPlaybackCommandPanelSearchAction(cueShortcutAction)
                     reconcileAccessibilityFocus()
                 }
                 return true
@@ -596,7 +596,7 @@ extension PlaybackStore {
                 return true
             case 36, 76:
                 if !isRepeat {
-                    _ = onOpenCommandPanelSelectedItem?()
+                    _ = coordinator?.openSelectedPlaybackCommandPanelItem()
                 }
                 return true
             default:
@@ -605,7 +605,7 @@ extension PlaybackStore {
         }
         if let cueShortcutAction {
             if commandPanel.page == .searchResults, !isRepeat {
-                _ = onRequestCommandPanelSearchAction?(cueShortcutAction)
+                _ = coordinator?.requestPlaybackCommandPanelSearchAction(cueShortcutAction)
             }
             return true
         }
@@ -631,7 +631,7 @@ extension PlaybackStore {
             }
         case 36, 76:
             if !isRepeat {
-                _ = onOpenCommandPanelSelectedItem?()
+                _ = coordinator?.openSelectedPlaybackCommandPanelItem()
             }
         default:
             break
@@ -698,7 +698,7 @@ extension PlaybackStore {
                 _ = subtitleFocusSession.requestMediaSelectionNavigation(.down)
             case 36, 76:
                 if !isRepeat {
-                    _ = onRequestPlaybackLibraryPrimaryAction?()
+                    _ = coordinator?.requestPlaybackLibraryPrimaryAction()
                 }
             default:
                 break
@@ -715,7 +715,7 @@ extension PlaybackStore {
                 return true
             }
             if subtitleFocusSession.selectedModule?.usesSharedCueShortcuts == true {
-                _ = onRequestPlaybackSubtitleFocusAction?(cueShortcutAction)
+                _ = coordinator?.requestPlaybackSubtitleFocusAction(cueShortcutAction)
                 reconcileAccessibilityFocus()
             }
             return true
@@ -741,7 +741,7 @@ extension PlaybackStore {
                 return true
             }
             if subtitleFocusSession.selectedModule?.usesSharedCueShortcuts == true {
-                _ = onRequestPlaybackSubtitleFocusAction?(.playFromThisCue)
+                _ = coordinator?.requestPlaybackSubtitleFocusAction(.playFromThisCue)
             }
             return true
         case 49:
@@ -791,10 +791,10 @@ extension PlaybackStore {
 
         switch playbackShortcut {
         case .previous:
-            onGoPrevious?()
+            coordinator?.goPrevious()
             return true
         case .next:
-            onGoNext?()
+            coordinator?.goNext()
             return true
         case .toggleSubtitles:
             viewModel.toggleSubtitles()
@@ -811,13 +811,13 @@ extension PlaybackStore {
             togglePlaybackFullscreenFromUser()
             return true
         case .playPause:
-            onTogglePlaybackFromUser?()
+            coordinator?.togglePlaybackFromUser()
             return true
         case .openPlaybackOverlay:
             guard !isRepeat else {
                 return true
             }
-            return onOpenPlaybackSubtitleFocusFromUser?() ?? false
+            return coordinator?.openPlaybackSubtitleFocusFromUser() ?? false
         case .seekBackward:
             viewModel.seekRelative(by: -5)
             return true

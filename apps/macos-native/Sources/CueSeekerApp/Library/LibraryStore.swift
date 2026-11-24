@@ -112,31 +112,8 @@ final class LibraryDialogCenter: ObservableObject {
     @Published var fileDetailSession: FileDetailDialogSession?
     @Published var remoteFolderSession: RemoteFolderDialogSessionBase?
 
+    weak var coordinator: AppCoordinator?
     var remoteRouter = RemoteMediaRouter()
-    var isRemoteFolderOperationBlocked: () -> Bool = { false }
-    var selectedFoldersProvider: () -> [URL] = { [] }
-    var onRemoteDialogVisibilityDidChange: (_ isOpen: Bool) -> Void = { _ in }
-    var onFocusTextInput: (_ nodeID: String, _ dialogID: WorkbenchDialogAccessibilityID) -> Void = { _, _ in }
-    var onAddRemoteFolders: ([URL]) -> Void = { _ in }
-    var onEnqueueRename: ((_ request: LibraryRenameRequest, _ oldPaths: [String], _ newPaths: [String]) -> Void)?
-
-    func configure(
-        remoteRouter: RemoteMediaRouter,
-        isRemoteFolderOperationBlocked: @escaping () -> Bool,
-        selectedFoldersProvider: @escaping () -> [URL],
-        onRemoteDialogVisibilityDidChange: @escaping (_ isOpen: Bool) -> Void,
-        onFocusTextInput: @escaping (_ nodeID: String, _ dialogID: WorkbenchDialogAccessibilityID) -> Void,
-        onAddRemoteFolders: @escaping ([URL]) -> Void,
-        onEnqueueRename: @escaping (_ request: LibraryRenameRequest, _ oldPaths: [String], _ newPaths: [String]) -> Void
-    ) {
-        self.remoteRouter = remoteRouter
-        self.isRemoteFolderOperationBlocked = isRemoteFolderOperationBlocked
-        self.selectedFoldersProvider = selectedFoldersProvider
-        self.onRemoteDialogVisibilityDidChange = onRemoteDialogVisibilityDidChange
-        self.onFocusTextInput = onFocusTextInput
-        self.onAddRemoteFolders = onAddRemoteFolders
-        self.onEnqueueRename = onEnqueueRename
-    }
 
     func requestFolderRename(_ folder: IndexedContentFolder) {
         renameSession = LibraryRenameSession(folder: folder)
@@ -161,10 +138,17 @@ final class LibraryDialogCenter: ObservableObject {
             return
         }
         guard session.validate() else {
-            onFocusTextInput(AccessibilityNodeID.renameNewName, .rename)
+            coordinator?.workbenchAccessibility.focusTextInput(
+                nodeID: AccessibilityNodeID.renameNewName,
+                in: .dialog(.rename)
+            )
             return
         }
-        onEnqueueRename?(session.request, session.oldPaths, session.newPaths)
+        coordinator?.tasks.enqueueRename(
+            session.request,
+            oldPaths: session.oldPaths,
+            newPaths: session.newPaths
+        )
         renameSession = nil
     }
 
@@ -202,13 +186,9 @@ final class LibraryStore: ObservableObject {
     var libraryCoverSaveTask: Task<Void, Never>?
     var libraryPlaybackHistoryTask: Task<Void, Never>?
 
-    var selectedFoldersProvider: () -> [URL] = { [] }
+    weak var coordinator: AppCoordinator?
     weak var routeState: WorkbenchRouteState?
     weak var toast: ToastCenter?
-    var isIndexingBusyProvider: () -> Bool = { false }
-    var onWatchStateChanged: () -> Void = {}
-    var onWillPresentFileDetailDialog: () -> Void = {}
-    var onDidUpdateFileDetailDialog: (_ isOpen: Bool) -> Void = { _ in }
 
     init(
         userDefaults: UserDefaults? = nil,

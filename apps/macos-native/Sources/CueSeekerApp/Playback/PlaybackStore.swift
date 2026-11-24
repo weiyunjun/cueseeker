@@ -191,15 +191,6 @@ typealias PlaybackSubtitleFocusInitialSnapshotLoader = @MainActor @Sendable (
     _ timestampMilliseconds: Int
 ) async throws -> SubtitleFocusSnapshot?
 
-struct PlaybackActiveMediaState {
-    var activeSource: ActivePlaybackSource = .none
-    var videoPath: String?
-    var subtitlePath: String?
-    var subtitleFileID: Int64?
-    var subtitleFormat: SubtitleFormat?
-    var itemLeftLibrary: Bool = false
-}
-
 @MainActor
 final class PlaybackStore: ObservableObject {
     static let playbackVolumeKey = "playbackVolume"
@@ -254,43 +245,12 @@ final class PlaybackStore: ObservableObject {
     let playbackSubtitleRenderCacheReader: PlaybackSubtitleRenderCacheReader?
     var databaseURL: URL?
 
+    weak var coordinator: AppCoordinator?
     weak var libraryDatabase: LibraryDatabase?
     var playbackSubtitleDatabase: PlaybackSubtitleDatabase?
     weak var settings: SettingsStore?
     weak var workbenchLayout: WorkbenchLayoutState?
     weak var workbenchAccessibility: WorkbenchAccessibilityCoordinator?
-
-    var activeMediaStateProvider: () -> PlaybackActiveMediaState = { PlaybackActiveMediaState() }
-    var indexedCueDataRevisionProvider: () -> UInt64 = { 0 }
-    var isPlaybackSubtitleInLibraryProvider: (SubtitleFocusSourceIdentity) -> Bool = { _ in false }
-    var isCueInLibraryProvider: (Int64) -> Bool = { _ in false }
-    var saveDestinationsProvider: () -> [SubtitleTableRowActionDestination] = { [] }
-    var isBlockingDialogActiveProvider: () -> Bool = { false }
-    var commandPanelRecentVideosProvider: (PlaybackCommandPanelHeldPage?) -> [RecentLibraryWatchingPresentation] = { _ in [] }
-    var commandPanelRecentExcerptsProvider: (PlaybackCommandPanelHeldPage?) -> [ExcerptListSummary] = { _ in [] }
-    var isCommandPanelRecentVideosLoadingProvider: (PlaybackCommandPanelHeldPage?) -> Bool = { _ in false }
-    var isCommandPanelRecentExcerptsLoadingProvider: (PlaybackCommandPanelHeldPage?) -> Bool = { _ in false }
-
-    var onPlaybackTimeUpdated: ((Double, Double) -> Void)?
-    var onPlaybackFinishedNaturally: (() -> Void)?
-    var onAutoSwitchNextSearchResult: (() -> Void)?
-    var onAutoSwitchNextExcerpt: (() -> Void)?
-    var onResumePlayback: (() -> Void)?
-    var onStopLibraryPlaybackHistoryTracking: (() -> Void)?
-    var onMarkCurrentItemLeftLibrary: (() -> Void)?
-    var onStopPlaybackForItemNotInLibrary: (() -> Void)?
-    var onSynchronizeCommandPanelSearchResults: (() -> Void)?
-    var onOpenCommandPanelSelectedItem: (() -> Bool)?
-    var onReturnCommandPanelToRoot: (() -> Bool)?
-    var onRequestCommandPanelSearchAction: ((PlaybackSubtitleFocusAction) -> Bool)?
-    var onPresentCommandPanel: (() -> Bool)?
-    var onOpenPlaybackSubtitleFocusFromUser: (() -> Bool)?
-    var onRequestPlaybackSubtitleFocusAction: ((PlaybackSubtitleFocusAction) -> Bool)?
-    var onRequestPlaybackLibraryPrimaryAction: (() -> Bool)?
-    var onGoPrevious: (() -> Void)?
-    var onGoNext: (() -> Void)?
-    var onTogglePlaybackFromUser: (() -> Void)?
-    var onHandlePlaybackKeyDown: ((UInt16, UInt, Bool, PlaybackKeyboardTextInputState, PlaybackShortcutKeymap?) -> Bool)?
 
     var player: PlaybackPlayer?
     var playbackPlayer: PlaybackPlayer? {
@@ -365,7 +325,6 @@ final class PlaybackStore: ObservableObject {
     private var commandPanelSearchPreviewItems: [PlaybackCueResultItem] = []
     let commandPanelRecentCardSelection = PlaybackMediaSelectionStore()
     @Published private(set) var playlistSource: PlaybackPlaylistSource?
-    var onPlaylistSourceDidChange: (() -> Void)?
     private(set) var playbackSearchPlaylistOrdinal: Int?
     private(set) var playlistPosition: PlaybackPlaylistPosition?
     @Published var playbackStatus: PlaybackStatus = .idle
@@ -802,7 +761,7 @@ final class PlaybackStore: ObservableObject {
         if let playbackSearchSelectedOrdinal {
             _ = setPlaylistPosition(at: playbackSearchSelectedOrdinal)
         }
-        onPlaylistSourceDidChange?()
+        coordinator?.search.reclaimUnusedCueContent()
     }
 
     @discardableResult
@@ -891,7 +850,7 @@ final class PlaybackStore: ObservableObject {
         playlistSource?.invalidate()
         playlistSource = nil
         if hadSource {
-            onPlaylistSourceDidChange?()
+            coordinator?.search.reclaimUnusedCueContent()
         }
     }
 

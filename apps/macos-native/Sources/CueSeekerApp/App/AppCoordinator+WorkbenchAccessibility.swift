@@ -77,6 +77,16 @@ extension AppCoordinator {
         _ = workbenchAccessibility.reconcileScopedFocus(for: scope, in: .mainDialog)
     }
 
+    func syncDialogVisibilityAccessibilityFocus(isOpen: Bool) {
+        if isOpen {
+            reconcileWorkbenchAccessibilityFocus()
+            reconcileDialogAccessibilityFocus()
+        } else {
+            reconcileDialogAccessibilityFocus()
+            reconcileWorkbenchAccessibilityFocus()
+        }
+    }
+
     func reconcileWorkbenchAccessibilityFocus() {
         guard workbenchAccessibility.isWorkbenchActive else {
             return

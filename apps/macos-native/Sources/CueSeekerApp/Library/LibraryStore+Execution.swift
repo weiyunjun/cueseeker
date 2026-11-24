@@ -5,6 +5,10 @@ import CueSeekerPlayback
 
 @MainActor
 extension LibraryStore {
+    private var selectedFolders: [URL] {
+        coordinator?.indexing.selectedFolders ?? []
+    }
+
     func beginChangingLibraryCover(
         target: LibraryUserCoverTarget,
         currentCoverPath: String?,
@@ -179,7 +183,7 @@ extension LibraryStore {
         }
         libraryTask?.cancel()
 
-        let folders = selectedFoldersProvider()
+        let folders = selectedFolders
         guard !folders.isEmpty else {
             applyLibraryPresentation([])
             libraryStatus = .idle
@@ -223,7 +227,7 @@ extension LibraryStore {
     }
 
     func hydrateLibraryAsync() {
-        let folders = selectedFoldersProvider()
+        let folders = selectedFolders
         guard !folders.isEmpty else {
             if libraryStatus != .idle
                 || !libraryVideos.isEmpty
@@ -267,7 +271,7 @@ extension LibraryStore {
 
     func hydrateRecentWatchingAsync() {
         ensureLibraryDisplayRenditionsAsync()
-        if selectedFoldersProvider().isEmpty {
+        if selectedFolders.isEmpty {
             if recentWatchingStatus != .idle || !recentWatchingItems.isEmpty {
                 refreshRecentWatching(force: true)
             }
@@ -284,7 +288,7 @@ extension LibraryStore {
 
     func hydrateTestRecentWatchingAsync() {
         ensureLibraryDisplayRenditionsAsync()
-        if selectedFoldersProvider().isEmpty {
+        if selectedFolders.isEmpty {
             if testRecentWatchingStatus != .idle || !testRecentWatchingItems.isEmpty {
                 refreshTestRecentWatching()
             }
@@ -301,7 +305,7 @@ extension LibraryStore {
 
     func hydrateCompleteLibraryAsync() {
         ensureLibraryDisplayRenditionsAsync()
-        if selectedFoldersProvider().isEmpty {
+        if selectedFolders.isEmpty {
             if completeLibraryStatus != .idle
                 || !completeLibraryFolderSummaries.isEmpty
             {
@@ -319,10 +323,15 @@ extension LibraryStore {
     }
 
     func ensureLibraryDisplayRenditionsAsync() {
-        let folders = selectedFoldersProvider()
+        let folders = selectedFolders
+        let isIndexingBusy = coordinator.map {
+            $0.indexing.indexingStatus.isIndexing
+                || $0.indexing.folderRemovalStatus.isRemoving
+                || $0.indexing.databaseMaintenanceStatus.isCompacting
+        } ?? false
         guard !folders.isEmpty,
               let database = libraryCoverDatabase,
-              !isIndexingBusyProvider()
+              !isIndexingBusy
         else {
             return
         }
@@ -423,7 +432,7 @@ extension LibraryStore {
         }
         recentWatchingTask?.cancel()
 
-        let folders = selectedFoldersProvider()
+        let folders = selectedFolders
         guard !folders.isEmpty else {
             applyRecentWatching([])
             recentWatchingStatus = .idle
@@ -468,7 +477,7 @@ extension LibraryStore {
     func refreshTestRecentWatching(preservesExistingSnapshot: Bool = false) {
         testRecentWatchingTask?.cancel()
 
-        let folders = selectedFoldersProvider()
+        let folders = selectedFolders
         guard !folders.isEmpty else {
             applyTestRecentWatching([])
             testRecentWatchingStatus = .idle
@@ -538,7 +547,7 @@ extension LibraryStore {
         }
         completeLibraryTask?.cancel()
 
-        let folders = selectedFoldersProvider()
+        let folders = selectedFolders
         guard !folders.isEmpty else {
             applyCompleteLibrary([])
             completeLibraryStatus = .idle
@@ -875,7 +884,7 @@ extension LibraryStore {
             refreshLoadedTestRecentWatching(force: true, preservesExistingSnapshot: true)
         }
         if immediateUpdate.didChangeWatchState {
-            onWatchStateChanged()
+            coordinator?.excerpt.refreshForLibraryWatchStateChange()
         }
     }
 
@@ -927,7 +936,7 @@ extension LibraryStore {
             )
         }
 
-        let selectedFolders = selectedFoldersProvider()
+        let selectedFolders = selectedFolders
         let selectedPrefixes = selectedFolders.flatMap { MediaFolderPathMatching.folderPathPrefixes(for: $0) }
         var didChangeWatchState = previousWatchStatesByVideoPath.count < affectedVideoPaths.count
         var updatedDetailsByFolderPath: [String: CompleteLibraryFolderDetailPresentation] = [:]
@@ -1588,9 +1597,9 @@ extension LibraryStore {
         dialogID: String,
         startedAt: UInt64
     ) {
-        onWillPresentFileDetailDialog()
+        coordinator?.interfaceLayers.setOpen(.dialog, true)
         fileDetailSession = session
-        onDidUpdateFileDetailDialog(true)
+        coordinator?.syncDialogVisibilityAccessibilityFocus(isOpen: true)
         DebugInteractionLatencyProbe.beginDialogOpen(
             dialogID: dialogID,
             trigger: "get_info",
@@ -1601,7 +1610,7 @@ extension LibraryStore {
 
     func closeFileDetailDialog() {
         fileDetailSession = nil
-        onDidUpdateFileDetailDialog(false)
+        coordinator?.syncDialogVisibilityAccessibilityFocus(isOpen: false)
     }
 
     /// Refreshes the four library presentations immediately after a rename

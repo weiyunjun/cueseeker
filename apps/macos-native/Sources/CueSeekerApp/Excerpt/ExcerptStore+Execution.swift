@@ -95,7 +95,7 @@ extension ExcerptStore {
                 searchText: tableSearchQuery(forListID: listID),
                 facetFilter: facetFilter,
                 includeDistribution: false,
-                normalizeFacetFilter: normalizeFacetFilter,
+                normalizeFacetFilter: resolvedFacetFilter,
                 cueContentProvider: { [cueContentStore] cueID in
                     cueContentsByID[cueID] ?? cueContentStore.content(for: cueID)
                 }
@@ -146,12 +146,12 @@ extension ExcerptStore {
         if let pendingTransfer {
             switch pendingTransfer.target {
             case .excerpt(let item):
-                guard item.isValid, validExcerptIDsInLibrary([item.id]).contains(item.id) else {
+                guard item.isValid, (coordinator?.excerptIDsInLibrary(among: [item.id]) ?? []).contains(item.id) else {
                     toast?.show(TableToastRequest.cueNotInLibrary(count: 1))
                     return
                 }
             case .excerpts(let items):
-                let validIDs = validExcerptIDsInLibrary(items.map(\.id))
+                let validIDs = coordinator?.excerptIDsInLibrary(among: items.map(\.id)) ?? []
                 guard items.contains(where: { $0.isValid && validIDs.contains($0.id) }) else {
                     toast?.show(TableToastRequest.cueNotInLibrary(count: max(1, items.count)))
                     return
@@ -159,7 +159,7 @@ extension ExcerptStore {
             case .cue:
                 break
             case .cues(let cueIDs):
-                let validIDs = validCueIDsInLibrary(cueIDs)
+                let validIDs = coordinator?.cueIDsInLibrary(among: cueIDs) ?? []
                 guard !validIDs.isEmpty else {
                     toast?.show(TableToastRequest.cueNotInLibrary(count: max(1, cueIDs.count)))
                     return
@@ -318,11 +318,17 @@ extension ExcerptStore {
         }
         validateExcerptListEditor(session)
         if session.nameValidationMessage != nil {
-            onFocusListEditorTextInput("excerptEditor.name")
+            coordinator?.workbenchAccessibility.focusTextInput(
+                nodeID: "excerptEditor.name",
+                in: .dialog(.excerptListEditor)
+            )
             return
         }
         if session.descriptionValidationMessage != nil {
-            onFocusListEditorTextInput("excerptEditor.description")
+            coordinator?.workbenchAccessibility.focusTextInput(
+                nodeID: "excerptEditor.description",
+                in: .dialog(.excerptListEditor)
+            )
             return
         }
         guard let database, let databaseURL else {
@@ -704,7 +710,7 @@ extension ExcerptStore {
         markTableRowsStale()
         reloadListOverview()
         reloadTableRows()
-        onRefreshRecentWatching()
+        coordinator?.library.refreshRecentWatching()
     }
 
     func refreshForLibraryWatchStateChange() {
@@ -713,11 +719,15 @@ extension ExcerptStore {
         reloadTableRows()
     }
 
+    private func resolvedFacetFilter(_ filter: CueFacetFilter) -> CueFacetFilter {
+        coordinator?.search.normalizedFacetFilter(filter) ?? filter
+    }
+
     func applyCompletedRename(
         _ steps: [LibraryRenameStep],
         normalizeFacetFilter overrideNormalizer: ((CueFacetFilter) -> CueFacetFilter)? = nil
     ) {
-        let normalizer = overrideNormalizer ?? normalizeFacetFilter
+        let normalizer = overrideNormalizer ?? resolvedFacetFilter
         let rewrittenFilter = normalizer(
             tableFacetFilter.rewritingFolderPaths(steps)
         )
@@ -867,7 +877,7 @@ extension ExcerptStore {
             searchText: searchText,
             facetFilter: facetFilter,
             includeDistribution: includeDistribution,
-            normalizeFacetFilter: normalizeFacetFilter,
+            normalizeFacetFilter: resolvedFacetFilter,
             cueContentProvider: { [cueContentStore] cueID in
                 cueContentStore.content(for: cueID)
             }
@@ -1015,7 +1025,7 @@ extension ExcerptStore {
             },
             cueContentRevision: cueContentStore.revision
         )
-        onProjectionApplied()
+        coordinator?.refreshExcerptPlaybackPlaylistSource()
     }
 
     func excerptTableRequestMatches(
@@ -1045,7 +1055,12 @@ extension ExcerptStore {
         case .toast:
             toast?.show(request)
         case .playbackFeedback:
-            onReportPlaybackExcerptSaveToast(request)
+            coordinator?.playback.playbackViewModel?.showExcerptSaveFeedback(
+                message: request.message,
+                icon: request.icon,
+                iconWeight: request.iconWeight,
+                durationMilliseconds: UInt64(request.duration * 1_000)
+            )
         }
     }
 
@@ -1058,7 +1073,7 @@ extension ExcerptStore {
                 toast?.show(TableToastRequest.cueNotInLibrary(count: count))
             }
         case .playbackFeedback:
-            onReportPlaybackCueNotInLibrary()
+            coordinator?.playback.playbackViewModel?.showNotInLibraryFeedback()
         }
     }
 
@@ -1118,7 +1133,7 @@ extension ExcerptStore {
         listName: String,
         report: ExcerptSaveReport
     ) -> Bool {
-        if !isCueInLibrary(cueID) {
+        if coordinator?.isCueInLibrary(cueID) != true {
             reportExcerptCueNotInLibrary(count: 1, report: report)
             return false
         }
@@ -1229,7 +1244,7 @@ extension ExcerptStore {
         listName: String,
         report: ExcerptSaveReport = .toast
     ) -> Bool {
-        let inLibrarySet = validCueIDsInLibrary(cueIDs)
+        let inLibrarySet = coordinator?.cueIDsInLibrary(among: cueIDs) ?? []
         var seenCueIDs = Set<Int64>()
         let validCueIDs = cueIDs.filter {
             inLibrarySet.contains($0) && seenCueIDs.insert($0).inserted
@@ -1347,7 +1362,7 @@ extension ExcerptStore {
         toListID destinationListID: Int64,
         listName: String
     ) -> Bool {
-        guard item.isValid, validExcerptIDsInLibrary([item.id]).contains(item.id) else {
+        guard item.isValid, (coordinator?.excerptIDsInLibrary(among: [item.id]) ?? []).contains(item.id) else {
             toast?.show(TableToastRequest.cueNotInLibrary)
             return false
         }
@@ -1458,7 +1473,7 @@ extension ExcerptStore {
         toListID destinationListID: Int64,
         listName: String
     ) -> Bool {
-        let inLibrarySet = validExcerptIDsInLibrary(items.map(\.id))
+        let inLibrarySet = coordinator?.excerptIDsInLibrary(among: items.map(\.id)) ?? []
         var seenIDs = Set<Int64>()
         let validItems = items.filter {
             $0.isValid && inLibrarySet.contains($0.id) && seenIDs.insert($0.id).inserted
@@ -1592,7 +1607,7 @@ extension ExcerptStore {
         toListID destinationListID: Int64,
         listName: String
     ) -> Bool {
-        guard item.isValid, validExcerptIDsInLibrary([item.id]).contains(item.id) else {
+        guard item.isValid, (coordinator?.excerptIDsInLibrary(among: [item.id]) ?? []).contains(item.id) else {
             toast?.show(TableToastRequest.cueNotInLibrary)
             return false
         }
@@ -1690,7 +1705,7 @@ extension ExcerptStore {
         toListID destinationListID: Int64,
         listName: String
     ) -> Bool {
-        let inLibrarySet = validExcerptIDsInLibrary(items.map(\.id))
+        let inLibrarySet = coordinator?.excerptIDsInLibrary(among: items.map(\.id)) ?? []
         var seenIDs = Set<Int64>()
         let validItems = items.filter {
             $0.isValid && inLibrarySet.contains($0.id) && seenIDs.insert($0.id).inserted
@@ -1821,7 +1836,7 @@ extension ExcerptStore {
             return false
         }
         guard let database, let databaseURL else {
-            onPlaybackExcerptFeedback(.unavailable)
+            coordinator?.playback.playbackViewModel?.showExcerptFeedback(.unavailable)
             return false
         }
 
@@ -1844,7 +1859,7 @@ extension ExcerptStore {
         } else if !needsReloadAfterIndexedContentMutation {
             reloadListOverview()
         }
-        onPlaybackExcerptFeedback(.removed)
+        coordinator?.playback.playbackViewModel?.showExcerptFeedback(.removed)
         AppLogger.shared.info(
             .excerpt,
             uniqueItems.count == 1 ? "Excerpt removed from list" : "Excerpts removed from list",
@@ -1877,7 +1892,7 @@ extension ExcerptStore {
                     fields: [("count", "\(itemIDs.count)"), ("error", error.localizedDescription)]
                 )
                 guard let self else { return }
-                self.onPlaybackExcerptFeedback(.unavailable)
+                self.coordinator?.playback.playbackViewModel?.showExcerptFeedback(.unavailable)
                 self.reloadListOverview()
                 self.reloadTableRows()
             }
@@ -1897,7 +1912,16 @@ extension ExcerptStore {
             playbackNavigationSnapshot = nil
             didClearSelectedExcerpt = true
         }
-        onExcerptsRemovedFromActivePlaybackList(didClearSelectedExcerpt)
+        if let coordinator {
+            if didClearSelectedExcerpt {
+                coordinator.clearPlaybackChromeSnapshot()
+            } else if let selectedExcerpt {
+                _ = coordinator.refreshExcerptPlaybackNavigationSnapshot(for: selectedExcerpt)
+                coordinator.refreshPlaybackChromeSnapshot(
+                    displayTitle: coordinator.playback.chromeSnapshot.displayTitle
+                )
+            }
+        }
     }
 
     private func resolvedRelationsByID(

@@ -6,38 +6,20 @@ import Foundation
 
 @MainActor
 extension PlaybackStore {
-    func configure(
-        libraryDatabase: LibraryDatabase?,
-        playbackSubtitleDatabase: PlaybackSubtitleDatabase?,
-        settings: SettingsStore,
-        workbenchLayout: WorkbenchLayoutState,
-        workbenchAccessibility: WorkbenchAccessibilityCoordinator,
-        activeMediaStateProvider: @escaping () -> PlaybackActiveMediaState,
-        indexedCueDataRevisionProvider: @escaping () -> UInt64,
-        isPlaybackSubtitleInLibraryProvider: @escaping (SubtitleFocusSourceIdentity) -> Bool,
-        isCueInLibraryProvider: @escaping (Int64) -> Bool,
-        saveDestinationsProvider: @escaping () -> [SubtitleTableRowActionDestination],
-        isBlockingDialogActiveProvider: @escaping () -> Bool,
-        commandPanelRecentVideosProvider: @escaping (PlaybackCommandPanelHeldPage?) -> [RecentLibraryWatchingPresentation],
-        commandPanelRecentExcerptsProvider: @escaping (PlaybackCommandPanelHeldPage?) -> [ExcerptListSummary],
-        isCommandPanelRecentVideosLoadingProvider: @escaping (PlaybackCommandPanelHeldPage?) -> Bool,
-        isCommandPanelRecentExcerptsLoadingProvider: @escaping (PlaybackCommandPanelHeldPage?) -> Bool
-    ) {
-        self.libraryDatabase = libraryDatabase
-        self.playbackSubtitleDatabase = playbackSubtitleDatabase
-        self.settings = settings
-        self.workbenchLayout = workbenchLayout
-        self.workbenchAccessibility = workbenchAccessibility
-        self.activeMediaStateProvider = activeMediaStateProvider
-        self.indexedCueDataRevisionProvider = indexedCueDataRevisionProvider
-        self.isPlaybackSubtitleInLibraryProvider = isPlaybackSubtitleInLibraryProvider
-        self.isCueInLibraryProvider = isCueInLibraryProvider
-        self.saveDestinationsProvider = saveDestinationsProvider
-        self.isBlockingDialogActiveProvider = isBlockingDialogActiveProvider
-        self.commandPanelRecentVideosProvider = commandPanelRecentVideosProvider
-        self.commandPanelRecentExcerptsProvider = commandPanelRecentExcerptsProvider
-        self.isCommandPanelRecentVideosLoadingProvider = isCommandPanelRecentVideosLoadingProvider
-        self.isCommandPanelRecentExcerptsLoadingProvider = isCommandPanelRecentExcerptsLoadingProvider
+    private var fallbackPlaybackItemInfo: (subtitlePath: String, subtitleFileID: Int64?, subtitleFormat: SubtitleFormat)? {
+        guard let coordinator else {
+            return nil
+        }
+        if let item = coordinator.library.selectedLibraryVideo {
+            return (item.subtitlePath, item.subtitleFileID, item.subtitleFormat)
+        }
+        if let item = coordinator.search.selectedSearchResult {
+            return (item.subtitlePath, item.subtitleFileID, item.subtitleFormat)
+        }
+        if let item = coordinator.excerpt.selectedExcerpt {
+            return (item.subtitlePath, item.subtitleFileID, item.subtitleFormat)
+        }
+        return nil
     }
 
     var hasPlaybackSelection: Bool {
@@ -49,19 +31,19 @@ extension PlaybackStore {
     }
 
     var currentPlaybackVideoPath: String? {
-        activeMediaStateProvider().videoPath
+        coordinator?.currentPlaybackVideoPath
     }
 
     var currentPlaybackSubtitlePath: String? {
-        playbackSubtitle?.subtitlePath ?? activeMediaStateProvider().subtitlePath
+        playbackSubtitle?.subtitlePath ?? fallbackPlaybackItemInfo?.subtitlePath
     }
 
     var currentPlaybackSubtitleFileID: Int64? {
-        playbackSubtitle?.subtitleFileID ?? activeMediaStateProvider().subtitleFileID
+        playbackSubtitle?.subtitleFileID ?? fallbackPlaybackItemInfo?.subtitleFileID
     }
 
     var currentPlaybackSubtitleFormat: SubtitleFormat? {
-        playbackSubtitle?.format ?? activeMediaStateProvider().subtitleFormat
+        playbackSubtitle?.format ?? fallbackPlaybackItemInfo?.subtitleFormat
     }
 
     var isPlaybackFullscreenToggleDisabled: Bool {
@@ -77,7 +59,7 @@ extension PlaybackStore {
     }
 
     private func synchronizeCachedVideoPlaybackMetadataRevision() {
-        let currentRevision = indexedCueDataRevisionProvider()
+        let currentRevision = coordinator?.search.indexedCueDataRevision ?? 0
         guard cachedVideoPlaybackMetadataRevision != currentRevision else {
             return
         }
@@ -797,7 +779,7 @@ extension PlaybackStore {
 
     func scheduleAutoSwitchCueSequence() {
         let generation = cuePlaybackGeneration
-        let source = activeMediaStateProvider().activeSource
+        let source = coordinator?.activePlaybackSource ?? .none
         let playlistPosition = activePlaylistCuePosition
         guard let effectiveSettings = activePlaylistCueSettings else {
             return
@@ -835,7 +817,7 @@ extension PlaybackStore {
                       self.playlistPosition == playlistPosition,
                       self.subtitleFocusSession == nil,
                       self.commandPanelPresentation == nil,
-                      self.activeMediaStateProvider().activeSource == source,
+                      (self.coordinator?.activePlaybackSource ?? .none) == source,
                       self.activePlaylistCueSettings == effectiveSettings,
                       effectiveSettings.autoPauseEnabled,
                       effectiveSettings.autoSwitchEnabled
@@ -847,9 +829,9 @@ extension PlaybackStore {
                 self.currentCueAutoStopReached = false
                 switch source {
                 case .search:
-                    self.onAutoSwitchNextSearchResult?()
+                    self.coordinator?.openAdjacentSearchResult(.next)
                 case .excerpt:
-                    self.onAutoSwitchNextExcerpt?()
+                    self.coordinator?.openNextExcerpt()
                 case .library, .none:
                     break
                 }
@@ -922,10 +904,10 @@ extension PlaybackStore {
                 self?.userDefaults.set(isVisible, forKey: Self.playbackSubtitlesVisibleKey)
             },
             onPlaybackTimeUpdated: { [weak self] currentTime, duration in
-                self?.onPlaybackTimeUpdated?(currentTime, duration)
+                self?.coordinator?.handlePlaybackTimeUpdated(currentTime: currentTime, duration: duration)
             },
             onPlaybackFinished: { [weak self] in
-                self?.onPlaybackFinishedNaturally?()
+                self?.coordinator?.handlePlaybackFinishedNaturally()
             },
             onAutoStopBoundaryReached: { [weak self] endMilliseconds in
                 self?.handleCueAutoStopBoundaryReached(endMilliseconds: endMilliseconds)
@@ -990,7 +972,7 @@ extension PlaybackStore {
         let subtitleURL = subtitlePath.map(URL.fromMediaPath)
         let hasRemoteMedia = videoURL.isRemoteMediaURL || (subtitleURL?.isRemoteMediaURL == true)
         let isLibraryOpen: Bool
-        if case .library = activeMediaStateProvider().activeSource {
+        if case .library = coordinator?.activePlaybackSource ?? .none {
             isLibraryOpen = true
         } else {
             isLibraryOpen = false
@@ -1086,7 +1068,7 @@ extension PlaybackStore {
             "Playback open failed",
             details: "video=\"\(videoName)\" error=\"\(appErrorMessage(for: error))\""
         )
-        onStopLibraryPlaybackHistoryTracking?()
+        coordinator?.stopLibraryPlaybackHistoryTracking()
         try? player?.stop()
         playbackViewModel?.resetPresentationForStoppedPlayback()
         playbackStatus = .loadFailed
@@ -1209,7 +1191,7 @@ extension PlaybackStore {
         )
 
         if shouldResume {
-            onResumePlayback?()
+            coordinator?.resumePlayback()
         }
         DebugInteractionLatencyProbe.completeImmediateNavigation(
             domain: "playback_overlay",
@@ -1301,7 +1283,7 @@ extension PlaybackStore {
             PlaybackExcerptDestinationMenu(
                 surface: surface,
                 cueID: context.cue.id,
-                destinations: saveDestinationsProvider()
+                destinations: coordinator?.excerpt.saveDestinations ?? []
             )
         )
     }
@@ -1453,7 +1435,7 @@ extension PlaybackStore {
             )
         }
         if shouldResume {
-            onResumePlayback?()
+            coordinator?.resumePlayback()
         }
     }
 
@@ -1602,7 +1584,7 @@ extension PlaybackStore {
     ) -> (itemIDs: [String], sectionItemCounts: [Int]) {
         switch page {
         case .recentVideos:
-            let items = commandPanelRecentVideosProvider(commandPanelHeldPage)
+            let items = coordinator?.library.commandPanelRecentVideos(heldPage: commandPanelHeldPage) ?? []
             return (
                 itemIDs: items.map(\.id),
                 sectionItemCounts: RecentTimeSection.group(
@@ -1611,7 +1593,7 @@ extension PlaybackStore {
                 ).map(\.items.count)
             )
         case .recentExcerpts:
-            let summaries = commandPanelRecentExcerptsProvider(commandPanelHeldPage)
+            let summaries = coordinator?.excerpt.commandPanelRecentExcerpts(heldPage: commandPanelHeldPage) ?? []
             return (
                 itemIDs: summaries.map { String($0.id) },
                 sectionItemCounts: RecentTimeSection.group(
@@ -1663,7 +1645,7 @@ extension PlaybackStore {
             return
         }
         if presentation.page == .searchResults {
-            onSynchronizeCommandPanelSearchResults?()
+            coordinator?.synchronizePlaybackCommandPanelSearchResults()
             return
         }
         let itemCount = playbackCommandPanelItemCount(for: presentation.page)
@@ -1708,7 +1690,7 @@ extension PlaybackStore {
         }
         if presentation.resumesPlaybackOnDismiss,
            subtitleFocusSession == nil {
-            onResumePlayback?()
+            coordinator?.resumePlayback()
         }
         DebugInteractionLatencyProbe.completeImmediateNavigation(
             domain: "command_panel",
@@ -1738,9 +1720,9 @@ extension PlaybackStore {
         case .searchResults:
             return commandPanelSearchWindow?.snapshot.totalCount ?? 0
         case .recentVideos:
-            return commandPanelRecentVideosProvider(commandPanelHeldPage).count
+            return coordinator?.library.commandPanelRecentVideos(heldPage: commandPanelHeldPage).count ?? 0
         case .recentExcerpts:
-            return commandPanelRecentExcerptsProvider(commandPanelHeldPage).count
+            return coordinator?.excerpt.commandPanelRecentExcerpts(heldPage: commandPanelHeldPage).count ?? 0
         }
     }
 
@@ -1757,12 +1739,15 @@ extension PlaybackStore {
                     for: firstScreenCommandPanelRecentVideoCoverKeys(from: heldItems)
                 )
             }
-            guard !isCommandPanelRecentVideosLoadingProvider(heldPage) else {
+            guard !(coordinator?.library.isCommandPanelRecentVideosLoading(
+                heldPage: heldPage,
+                hasSelectedFolders: !(coordinator?.indexing.selectedFolders.isEmpty ?? true)
+            ) ?? false) else {
                 return false
             }
             return LibraryCoverImagePipeline.areCoversReady(
                 for: firstScreenCommandPanelRecentVideoCoverKeys(
-                    from: commandPanelRecentVideosProvider(heldPage)
+                    from: coordinator?.library.commandPanelRecentVideos(heldPage: heldPage) ?? []
                 )
             )
         case .recentExcerpts:
@@ -1771,12 +1756,12 @@ extension PlaybackStore {
                     for: firstScreenCommandPanelRecentExcerptCoverKeys(from: heldSummaries)
                 )
             }
-            guard !isCommandPanelRecentExcerptsLoadingProvider(heldPage) else {
+            guard !(coordinator?.excerpt.isCommandPanelRecentExcerptsLoading(heldPage: heldPage) ?? false) else {
                 return false
             }
             return LibraryCoverImagePipeline.areCoversReady(
                 for: firstScreenCommandPanelRecentExcerptCoverKeys(
-                    from: commandPanelRecentExcerptsProvider(heldPage)
+                    from: coordinator?.excerpt.commandPanelRecentExcerpts(heldPage: heldPage) ?? []
                 )
             )
         }
@@ -1792,11 +1777,11 @@ extension PlaybackStore {
             return .zero
         case .recentVideos:
             keys = firstScreenCommandPanelRecentVideoCoverKeys(
-                from: commandPanelRecentVideosProvider(heldPage)
+                from: coordinator?.library.commandPanelRecentVideos(heldPage: heldPage) ?? []
             )
         case .recentExcerpts:
             keys = firstScreenCommandPanelRecentExcerptCoverKeys(
-                from: commandPanelRecentExcerptsProvider(heldPage)
+                from: coordinator?.excerpt.commandPanelRecentExcerpts(heldPage: heldPage) ?? []
             )
         }
         return LibraryCoverImagePipeline.cachedPrewarmStats(for: keys)
@@ -1854,7 +1839,7 @@ extension PlaybackStore {
             } else {
                 rawText = nil
             }
-        } else if !activeMediaStateProvider().itemLeftLibrary,
+        } else if coordinator?.currentPlaybackItemLeftLibrary != true,
                   let playbackViewModel,
                   let videoPath = currentPlaybackVideoPath,
                   let subtitlePath = currentPlaybackSubtitlePath,
@@ -1891,7 +1876,7 @@ extension PlaybackStore {
     ) -> String? {
         guard let subtitleFileID = source.subtitleFileID,
               let playbackSubtitleDatabase,
-              isPlaybackSubtitleInLibraryProvider(source),
+              coordinator?.isPlaybackSubtitleInLibrary(source) == true,
               let text = try? playbackSubtitleDatabase.subtitleFocusDefaultCueText(
                   forSubtitleFileID: subtitleFileID,
                   atMilliseconds: timestampMilliseconds

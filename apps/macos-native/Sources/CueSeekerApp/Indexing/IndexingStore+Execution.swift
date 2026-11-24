@@ -239,7 +239,7 @@ extension IndexingStore {
             try renamer.perform(plan)
         }.value
         await MainActor.run {
-            store.onRenameCompleted?(plan)
+            store.coordinator?.applyCompletedRename(plan)
         }
     }
 
@@ -284,7 +284,8 @@ extension IndexingStore {
                 libraryDatabase: libraryDatabase,
                 coverDatabase: coverDatabase,
                 coverDirectory: store.libraryCoverDirectory,
-                displayRenditionCommitToken: store.beginDisplayRenditionGeneration(),
+                displayRenditionCommitToken: store.coordinator?.library.libraryDisplayRenditionCommitGate.beginGeneration()
+                    ?? LibraryCoverDisplayRenditionCommitGate().beginGeneration(),
                 remoteRouter: store.remoteRouter
             )
         }
@@ -414,7 +415,11 @@ extension IndexingStore {
         guard let aggregateResult else {
             return
         }
-        onFinishIndexRun(aggregateResult, folders, refreshedAuxiliaryData)
+        coordinator?.applyCompletedIndexRun(
+            aggregateResult,
+            folders: folders,
+            refreshedAuxiliaryData: refreshedAuxiliaryData
+        )
     }
 
     /// Takes back what the Add Folder tasks the previous launch left
@@ -496,7 +501,7 @@ extension IndexingStore {
         if case .loadingStats = databaseMaintenanceStatus {
             databaseMaintenanceStatus = .idle
         }
-        onPrepareAutomaticCompaction?()
+        coordinator?.library.cancelDatabaseReadTasksBeforeIndexing()
     }
 
     func refreshDatabaseStorageStats() {

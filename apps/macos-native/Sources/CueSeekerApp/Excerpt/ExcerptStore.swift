@@ -30,49 +30,9 @@ final class ExcerptStore: ObservableObject {
     var mutationTask: Task<Void, Never>?
     var playbackNavigationScopeIDs: [Int64]?
     var playbackNavigationSnapshot: (currentID: Int64, previousID: Int64?, nextID: Int64?)?
+    weak var coordinator: AppCoordinator?
     weak var settings: SettingsStore?
     weak var toast: ToastCenter?
-    var normalizeFacetFilter: @MainActor (CueFacetFilter) -> CueFacetFilter = { $0 }
-    var onProjectionApplied: @MainActor () -> Void = {}
-    var onRefreshRecentWatching: () -> Void = {}
-    var isCueInLibrary: (Int64) -> Bool = { _ in false }
-    var validCueIDsInLibrary: ([Int64]) -> Set<Int64> = { _ in [] }
-    var validExcerptIDsInLibrary: ([Int64]) -> Set<Int64> = { _ in [] }
-    var onReportPlaybackExcerptSaveToast: (ToastRequest) -> Void = { _ in }
-    var onReportPlaybackCueNotInLibrary: () -> Void = {}
-    var onPlaybackExcerptFeedback: (ExcerptFeedbackState) -> Void = { _ in }
-    var onExcerptsRemovedFromActivePlaybackList: (_ didClearSelectedExcerpt: Bool) -> Void = { _ in }
-    var onFocusListEditorTextInput: (_ nodeID: String) -> Void = { _ in }
-
-    func configure(
-        settings: SettingsStore,
-        toast: ToastCenter,
-        normalizeFacetFilter: @escaping @MainActor (CueFacetFilter) -> CueFacetFilter,
-        onProjectionApplied: @escaping @MainActor () -> Void,
-        onRefreshRecentWatching: @escaping () -> Void,
-        isCueInLibrary: @escaping (Int64) -> Bool,
-        validCueIDsInLibrary: @escaping ([Int64]) -> Set<Int64>,
-        validExcerptIDsInLibrary: @escaping ([Int64]) -> Set<Int64>,
-        onReportPlaybackExcerptSaveToast: @escaping (ToastRequest) -> Void,
-        onReportPlaybackCueNotInLibrary: @escaping () -> Void,
-        onPlaybackExcerptFeedback: @escaping (ExcerptFeedbackState) -> Void,
-        onExcerptsRemovedFromActivePlaybackList: @escaping (_ didClearSelectedExcerpt: Bool) -> Void,
-        onFocusListEditorTextInput: @escaping (_ nodeID: String) -> Void
-    ) {
-        self.settings = settings
-        self.toast = toast
-        self.normalizeFacetFilter = normalizeFacetFilter
-        self.onProjectionApplied = onProjectionApplied
-        self.onRefreshRecentWatching = onRefreshRecentWatching
-        self.isCueInLibrary = isCueInLibrary
-        self.validCueIDsInLibrary = validCueIDsInLibrary
-        self.validExcerptIDsInLibrary = validExcerptIDsInLibrary
-        self.onReportPlaybackExcerptSaveToast = onReportPlaybackExcerptSaveToast
-        self.onReportPlaybackCueNotInLibrary = onReportPlaybackCueNotInLibrary
-        self.onPlaybackExcerptFeedback = onPlaybackExcerptFeedback
-        self.onExcerptsRemovedFromActivePlaybackList = onExcerptsRemovedFromActivePlaybackList
-        self.onFocusListEditorTextInput = onFocusListEditorTextInput
-    }
     @Published private(set) var listOverview = ExcerptListOverview(
         lists: [],
         uniqueCueCount: 0

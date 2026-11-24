@@ -423,85 +423,22 @@ final class AppCoordinator: ObservableObject {
         )
         self.taskRecordDatabase = openedTaskRecordDatabase
         self.tasks = TaskQueueStore(database: openedTaskRecordDatabase)
+        indexing.coordinator = self
         indexing.indexingDatabase = openedDatabase
         indexing.libraryDatabase = openedLibraryDatabase
         indexing.libraryCoverDatabase = openedLibraryCoverDatabase
         indexing.libraryCoverDirectory = resolvedLibraryCoverDirectory
-        indexing.beginDisplayRenditionGeneration = { [weak library] in
-            library?.libraryDisplayRenditionCommitGate.beginGeneration()
-                ?? LibraryCoverDisplayRenditionCommitGate().beginGeneration()
-        }
         indexing.databaseURL = resolvedDatabaseURL
         indexing.remoteRouter = remoteRouter
         indexing.tasks = tasks
         indexing.toast = toast
-        indexing.onRenameCompleted = { [weak self] plan in
-            self?.applyCompletedRename(plan)
-        }
-        indexing.onPrepareAutomaticCompaction = { [weak library] in
-            library?.cancelDatabaseReadTasksBeforeIndexing()
-        }
-        indexing.onFinishIndexRun = { [weak self] aggregateResult, folders, refreshedAuxiliaryData in
-            self?.applyCompletedIndexRun(
-                aggregateResult,
-                folders: folders,
-                refreshedAuxiliaryData: refreshedAuxiliaryData
-            )
-        }
-        library.selectedFoldersProvider = { [indexing] in
-            indexing.selectedFolders
-        }
+
+        library.coordinator = self
         library.routeState = workbenchLayout.route
         library.toast = toast
-        library.isIndexingBusyProvider = { [indexing] in
-            indexing.indexingStatus.isIndexing
-                || indexing.folderRemovalStatus.isRemoving
-                || indexing.databaseMaintenanceStatus.isCompacting
-        }
-        library.onWatchStateChanged = { [weak excerpt] in
-            excerpt?.refreshForLibraryWatchStateChange()
-        }
-        library.onWillPresentFileDetailDialog = { [weak self] in
-            self?.interfaceLayers.setOpen(.dialog, true)
-        }
-        library.onDidUpdateFileDetailDialog = { [weak self] isOpen in
-            guard let self else { return }
-            if isOpen {
-                self.reconcileWorkbenchAccessibilityFocus()
-                self.reconcileDialogAccessibilityFocus()
-            } else {
-                self.reconcileDialogAccessibilityFocus()
-                self.reconcileWorkbenchAccessibilityFocus()
-            }
-        }
-        library.dialogs.configure(
-            remoteRouter: remoteRouter,
-            isRemoteFolderOperationBlocked: { [weak tasks = self.tasks, weak indexing] in
-                (tasks?.hasLibraryTask ?? false) || (indexing?.databaseMaintenanceStatus.isCompacting ?? false)
-            },
-            selectedFoldersProvider: { [weak indexing] in
-                indexing?.selectedFolders ?? []
-            },
-            onRemoteDialogVisibilityDidChange: { [weak self] isOpen in
-                guard let self else { return }
-                if isOpen {
-                    self.reconcileWorkbenchAccessibilityFocus()
-                    self.reconcileDialogAccessibilityFocus()
-                } else {
-                    self.reconcileDialogAccessibilityFocus()
-                    self.reconcileWorkbenchAccessibilityFocus()
-                }
-            },
-            onFocusTextInput: { [weak workbenchAccessibility] nodeID, dialogID in
-                workbenchAccessibility?.focusTextInput(nodeID: nodeID, in: .dialog(dialogID))
-            },
-            onAddRemoteFolders: { [weak self] folders in
-                self?.addFolders(folders)
-            },
-            onEnqueueRename: { [weak tasks = self.tasks] request, oldPaths, newPaths in
-                tasks?.enqueueRename(request, oldPaths: oldPaths, newPaths: newPaths)
-            }
-        )
+        library.dialogs.coordinator = self
+        library.dialogs.remoteRouter = remoteRouter
+
         settings.accessibility = workbenchAccessibility
         settings.onCategorySwitchCleanup = { [weak workbenchAccessibility] in
             workbenchAccessibility?.unfocusAllTextInputs(in: .settings)
@@ -521,200 +458,17 @@ final class AppCoordinator: ObservableObject {
                 debounce: false
             )
         }
-        excerpt.configure(
-            settings: settings,
-            toast: toast,
-            normalizeFacetFilter: { [weak search] filter in
-                search?.normalizedFacetFilter(filter) ?? filter
-            },
-            onProjectionApplied: { [weak self] in
-                self?.refreshExcerptPlaybackPlaylistSource()
-            },
-            onRefreshRecentWatching: { [weak library] in
-                library?.refreshRecentWatching()
-            },
-            isCueInLibrary: { [weak self] id in
-                self?.isCueInLibrary(id) == true
-            },
-            validCueIDsInLibrary: { [weak self] ids in
-                self?.cueIDsInLibrary(among: ids) ?? []
-            },
-            validExcerptIDsInLibrary: { [weak self] ids in
-                self?.excerptIDsInLibrary(among: ids) ?? []
-            },
-            onReportPlaybackExcerptSaveToast: { [weak playback] request in
-                playback?.playbackViewModel?.showExcerptSaveFeedback(
-                    message: request.message,
-                    icon: request.icon,
-                    iconWeight: request.iconWeight,
-                    durationMilliseconds: UInt64(request.duration * 1_000)
-                )
-            },
-            onReportPlaybackCueNotInLibrary: { [weak playback] in
-                playback?.playbackViewModel?.showNotInLibraryFeedback()
-            },
-            onPlaybackExcerptFeedback: { [weak playback] state in
-                playback?.playbackViewModel?.showExcerptFeedback(state)
-            },
-            onExcerptsRemovedFromActivePlaybackList: { [weak self] didClearSelectedExcerpt in
-                guard let self else { return }
-                if didClearSelectedExcerpt {
-                    self.clearPlaybackChromeSnapshot()
-                } else if let selectedExcerpt = self.excerpt.selectedExcerpt {
-                    _ = self.refreshExcerptPlaybackNavigationSnapshot(for: selectedExcerpt)
-                    self.refreshPlaybackChromeSnapshot(
-                        displayTitle: self.playback.chromeSnapshot.displayTitle
-                    )
-                }
-            },
-            onFocusListEditorTextInput: { [weak workbenchAccessibility] nodeID in
-                workbenchAccessibility?.focusTextInput(
-                    nodeID: nodeID,
-                    in: .dialog(.excerptListEditor)
-                )
-            }
-        )
-        playback.configure(
-            libraryDatabase: openedLibraryDatabase,
-            playbackSubtitleDatabase: openedPlaybackSubtitleDatabase,
-            settings: settings,
-            workbenchLayout: workbenchLayout,
-            workbenchAccessibility: workbenchAccessibility,
-            activeMediaStateProvider: { [weak self] in
-                guard let self else {
-                    return PlaybackActiveMediaState()
-                }
-                let fallbackItem = self.library.selectedLibraryVideo.map {
-                    (
-                        videoPath: $0.videoPath,
-                        subtitlePath: $0.subtitlePath,
-                        subtitleFileID: $0.subtitleFileID,
-                        subtitleFormat: $0.subtitleFormat
-                    )
-                } ?? self.search.selectedSearchResult.map {
-                    (
-                        videoPath: $0.videoPath,
-                        subtitlePath: $0.subtitlePath,
-                        subtitleFileID: $0.subtitleFileID,
-                        subtitleFormat: $0.subtitleFormat
-                    )
-                } ?? self.excerpt.selectedExcerpt.map {
-                    (
-                        videoPath: $0.videoPath,
-                        subtitlePath: $0.subtitlePath,
-                        subtitleFileID: $0.subtitleFileID,
-                        subtitleFormat: $0.subtitleFormat
-                    )
-                }
-                return PlaybackActiveMediaState(
-                    activeSource: self.activePlaybackSource,
-                    videoPath: fallbackItem?.videoPath,
-                    subtitlePath: fallbackItem?.subtitlePath,
-                    subtitleFileID: fallbackItem?.subtitleFileID,
-                    subtitleFormat: fallbackItem?.subtitleFormat,
-                    itemLeftLibrary: self.currentPlaybackItemLeftLibrary
-                )
-            },
-            indexedCueDataRevisionProvider: { [weak search] in
-                search?.indexedCueDataRevision ?? 0
-            },
-            isPlaybackSubtitleInLibraryProvider: { [weak self] source in
-                self?.isPlaybackSubtitleInLibrary(source) ?? false
-            },
-            isCueInLibraryProvider: { [weak self] cueID in
-                self?.isCueInLibrary(cueID) ?? false
-            },
-            saveDestinationsProvider: { [weak excerpt] in
-                excerpt?.saveDestinations ?? []
-            },
-            isBlockingDialogActiveProvider: { [weak self] in
-                self?.activeDialogAccessibilityID() != nil
-            },
-            commandPanelRecentVideosProvider: { [weak library] heldPage in
-                library?.commandPanelRecentVideos(heldPage: heldPage) ?? []
-            },
-            commandPanelRecentExcerptsProvider: { [weak excerpt] heldPage in
-                excerpt?.commandPanelRecentExcerpts(heldPage: heldPage) ?? []
-            },
-            isCommandPanelRecentVideosLoadingProvider: { [weak library, weak indexing] heldPage in
-                library?.isCommandPanelRecentVideosLoading(
-                    heldPage: heldPage,
-                    hasSelectedFolders: !(indexing?.selectedFolders.isEmpty ?? true)
-                ) ?? false
-            },
-            isCommandPanelRecentExcerptsLoadingProvider: { [weak excerpt] heldPage in
-                excerpt?.isCommandPanelRecentExcerptsLoading(heldPage: heldPage) ?? false
-            }
-        )
-        playback.onPlaylistSourceDidChange = { [weak self] in
-            self?.search.reclaimUnusedCueContent()
-        }
-        playback.onPlaybackTimeUpdated = { [weak self] currentTime, duration in
-            self?.handlePlaybackTimeUpdated(currentTime: currentTime, duration: duration)
-        }
-        playback.onPlaybackFinishedNaturally = { [weak self] in
-            self?.handlePlaybackFinishedNaturally()
-        }
-        playback.onAutoSwitchNextSearchResult = { [weak self] in
-            self?.openAdjacentSearchResult(.next)
-        }
-        playback.onAutoSwitchNextExcerpt = { [weak self] in
-            self?.openNextExcerpt()
-        }
-        playback.onResumePlayback = { [weak self] in
-            self?.resumePlayback()
-        }
-        playback.onStopLibraryPlaybackHistoryTracking = { [weak self] in
-            self?.stopLibraryPlaybackHistoryTracking()
-        }
-        playback.onMarkCurrentItemLeftLibrary = { [weak self] in
-            self?.currentPlaybackItemLeftLibrary = true
-        }
-        playback.onStopPlaybackForItemNotInLibrary = { [weak self] in
-            self?.stopPlaybackForItemNotInLibrary()
-        }
-        playback.onSynchronizeCommandPanelSearchResults = { [weak self] in
-            self?.synchronizePlaybackCommandPanelSearchResults()
-        }
-        playback.onOpenCommandPanelSelectedItem = { [weak self] in
-            self?.openSelectedPlaybackCommandPanelItem() ?? false
-        }
-        playback.onReturnCommandPanelToRoot = { [weak self] in
-            self?.returnPlaybackCommandPanelToRoot() ?? false
-        }
-        playback.onRequestCommandPanelSearchAction = { [weak self] action in
-            self?.requestPlaybackCommandPanelSearchAction(action) ?? false
-        }
-        playback.onPresentCommandPanel = { [weak self] in
-            self?.presentPlaybackCommandPanel() ?? false
-        }
-        playback.onOpenPlaybackSubtitleFocusFromUser = { [weak self] in
-            self?.openPlaybackSubtitleFocusFromUser() ?? false
-        }
-        playback.onRequestPlaybackSubtitleFocusAction = { [weak self] action in
-            self?.requestPlaybackSubtitleFocusAction(action) ?? false
-        }
-        playback.onRequestPlaybackLibraryPrimaryAction = { [weak self] in
-            self?.requestPlaybackLibraryPrimaryAction() ?? false
-        }
-        playback.onGoPrevious = { [weak self] in
-            self?.goPrevious()
-        }
-        playback.onGoNext = { [weak self] in
-            self?.goNext()
-        }
-        playback.onTogglePlaybackFromUser = { [weak self] in
-            self?.togglePlaybackFromUser()
-        }
-        playback.onHandlePlaybackKeyDown = { [weak self] keyCode, modifierFlagsRawValue, isRepeat, textInputState, shortcuts in
-            self?.handlePlaybackKeyDown(
-                keyCode: keyCode,
-                modifierFlagsRawValue: modifierFlagsRawValue,
-                isRepeat: isRepeat,
-                textInputState: textInputState,
-                shortcuts: shortcuts
-            ) ?? false
-        }
+
+        excerpt.coordinator = self
+        excerpt.settings = settings
+        excerpt.toast = toast
+
+        playback.coordinator = self
+        playback.libraryDatabase = openedLibraryDatabase
+        playback.playbackSubtitleDatabase = openedPlaybackSubtitleDatabase
+        playback.settings = settings
+        playback.workbenchLayout = workbenchLayout
+        playback.workbenchAccessibility = workbenchAccessibility
         tasks.configureAnkiExport(
             settings: settings,
             libraryDatabase: openedLibraryDatabase,
@@ -1291,7 +1045,7 @@ final class AppCoordinator: ObservableObject {
 
     /// Synchronizes cross-module paths after an in-place rename without
     /// rebuilding the full library search index.
-    private func applyCompletedRename(_ plan: LibraryRenamePlan) {
+    func applyCompletedRename(_ plan: LibraryRenamePlan) {
         playback.invalidateCachedVideoPlaybackMetadata()
         if case .folder = plan.request, let step = plan.steps.first {
             indexing.replaceFolderPathPrefix(step.oldPath, with: step.newPath)
