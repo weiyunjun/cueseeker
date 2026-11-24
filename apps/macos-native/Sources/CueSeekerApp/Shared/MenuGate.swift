@@ -250,7 +250,9 @@ final class MenuGate {
 
     @discardableResult
     func routeControllerInput(_ input: ControllerInput) -> Bool {
-        guard hasBlockingOpenMenu else {
+        guard hasBlockingOpenMenu,
+              !interfaceLayers.isSizeTransitionInProgress()
+        else {
             return false
         }
         switch input {

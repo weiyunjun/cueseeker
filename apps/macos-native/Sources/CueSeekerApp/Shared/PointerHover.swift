@@ -34,6 +34,7 @@ final class PointerHoverScrollState {
 
     private(set) var isScrolling = false
     private(set) var isSuppressedByKeyboardOrController = false
+    private(set) var isDiscreteSizeTransitionActive = false
     private var wakeOriginScreenLocation: CGPoint?
     private var scrollWakeOriginScreenLocation: CGPoint?
     private(set) var pointerMoveGeneration: UInt64 = 0
@@ -111,6 +112,18 @@ final class PointerHoverScrollState {
     var isAwaitingWorkbenchTransitionPresentation: Bool {
         isWorkbenchTransitionTrackingActive
             && pendingWorkbenchTransitionRevision != completedWorkbenchTransitionRevision
+    }
+
+    func setDiscreteSizeTransitionActive(_ isActive: Bool) {
+        guard isDiscreteSizeTransitionActive != isActive else {
+            return
+        }
+        isDiscreteSizeTransitionActive = isActive
+        if isActive {
+            suppressHoverUntilMouseMoves(clearsFrozenHover: true)
+        } else if isSuppressedByKeyboardOrController {
+            wakeOriginScreenLocation = NSEvent.mouseLocation
+        }
     }
 
     func setWorkbenchTransitionTrackingActive(_ isActive: Bool) {
@@ -210,7 +223,7 @@ final class PointerHoverScrollState {
         atScreenLocation screenLocation: CGPoint? = nil,
         deferWindowEvaluation: Bool = false
     ) -> Bool {
-        if isAwaitingWorkbenchTransitionPresentation {
+        if isAwaitingWorkbenchTransitionPresentation || isDiscreteSizeTransitionActive {
             if let screenLocation {
                 wakeOriginScreenLocation = screenLocation
             }
@@ -299,6 +312,7 @@ final class PointerHoverScrollState {
         if isHoverSuppressed {
             guard !isScrolling,
                   !isAwaitingWorkbenchTransitionPresentation,
+                  !isDiscreteSizeTransitionActive,
                   let origin = wakeOriginScreenLocation,
                   PointerDisplacementGate.hasMovedAtLeastWakeThreshold(from: origin, to: screenLocation)
             else { return }

@@ -257,7 +257,6 @@ struct AppTopbarLayout<
 >: View {
     let isDockedSidebarVisible: Bool
     let isAppFullscreen: Bool
-    let onDoubleClickZoom: (NSWindow) -> Bool
     let content: Content
     /// The trailing function region. It holds what belongs to the App rather
     /// than to the page below, so it is the same in every workbench page.
@@ -268,7 +267,6 @@ struct AppTopbarLayout<
     init(
         isDockedSidebarVisible: Bool,
         isAppFullscreen: Bool,
-        onDoubleClickZoom: @escaping (NSWindow) -> Bool,
         @ViewBuilder content: () -> Content,
         @ViewBuilder trailingContent: () -> TrailingContent,
         @ViewBuilder centerContent: () -> CenterContent,
@@ -276,7 +274,6 @@ struct AppTopbarLayout<
     ) {
         self.isDockedSidebarVisible = isDockedSidebarVisible
         self.isAppFullscreen = isAppFullscreen
-        self.onDoubleClickZoom = onDoubleClickZoom
         self.content = content()
         self.trailingContent = trailingContent()
         self.centerContent = centerContent()
@@ -294,8 +291,7 @@ struct AppTopbarLayout<
 
     private var topbarBand: some View {
         TitlebarBackgroundView(
-            backgroundColor: WorkbenchRedesignColors.NS.appTopbarBg,
-            onDoubleClickZoom: onDoubleClickZoom
+            backgroundColor: WorkbenchRedesignColors.NS.appTopbarBg
         )
         .overlay {
             functionRegion

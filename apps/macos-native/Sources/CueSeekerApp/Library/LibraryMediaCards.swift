@@ -41,7 +41,7 @@ struct RecentWatchingGrid: View {
                 ) {
                     RecentSectionTitleView(title: entry.section.localizedTitle)
 
-                    LibraryOverviewGrid(items: entry.items, itemTitle: \.folderTitle) { item in
+                    LibraryOverviewGrid(items: entry.items) { item in
                         LibraryVideoCard(
                             content: LibraryVideoCardContent(item),
                             highlight: highlight,
@@ -83,7 +83,6 @@ where Item.ID == String {
     @ObservedObject var highlight: CardHighlightModel
     let itemFrameCoordinateSpace: String?
     let onItemFramesChange: ([String: CGRect]) -> Void
-    let itemTitle: (Item) -> String
     let content: (Item) -> LibraryVideoCardContent
     let onOpen: (Item) -> Void
 
@@ -98,7 +97,7 @@ where Item.ID == String {
     private func grid(
         openContextMenu: @escaping ([LibraryCardContextMenuItem], CGPoint, String) -> Void
     ) -> some View {
-        LibraryOverviewGrid(items: items, itemTitle: itemTitle) { item in
+        LibraryOverviewGrid(items: items) { item in
             LibraryVideoCard(
                 content: content(item),
                 highlight: highlight,
@@ -208,7 +207,6 @@ private struct LibraryVideoCard: View {
     @Environment(\.interfaceLayerContext) private var layerContext
     @Environment(\.libraryCardContextMenuToggleAnchor) private var toggleAnchorMenu
     @Environment(\.libraryCardContextMenuAnchorOwner) private var anchorMenuOwnerID
-    @Environment(\.mediaCardRowTitleHeight) private var rowTitleHeight
     let content: LibraryVideoCardContent
     @ObservedObject var highlight: CardHighlightModel
     let isSelected: Bool
@@ -252,14 +250,7 @@ private struct LibraryVideoCard: View {
             VStack(alignment: .leading, spacing: WorkbenchLibraryMetrics.recentCardGap) {
                 cover
 
-                Text(content.folderTitle)
-                    .font(.system(size: WorkbenchLibraryMetrics.titleSize, weight: .semibold))
-                    .foregroundStyle(WorkbenchRedesignColors.textPrimary)
-                    .lineLimit(2)
-                    .truncationMode(.tail)
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, minHeight: rowTitleHeight, alignment: .topLeading)
-                    .allowsHitTesting(false)
+                LibraryMediaCardTitleSlot(title: content.folderTitle)
 
                 HStack(spacing: WorkbenchControlMetrics.redesignSpacing2) {
                     Text(episodeLabel)
@@ -364,7 +355,7 @@ struct CompleteLibraryFolderGrid: View {
     private func grid(
         openContextMenu: @escaping ([LibraryCardContextMenuItem], CGPoint, String) -> Void
     ) -> some View {
-        LibraryOverviewGrid(items: folders, itemTitle: \.folderTitle) { folder in
+        LibraryOverviewGrid(items: folders) { folder in
             LibraryFolderCard(
                 folder: folder,
                 highlight: highlight,
@@ -554,7 +545,6 @@ struct CompleteLibraryEpisodeGrid: View {
                     highlight: highlight,
                     itemFrameCoordinateSpace: itemFrameCoordinateSpace,
                     onItemFramesChange: onItemFramesChange,
-                    itemTitle: { _ in folderTitle },
                     content: {
                         LibraryVideoCardContent(
                             folderTitle: folderTitle,

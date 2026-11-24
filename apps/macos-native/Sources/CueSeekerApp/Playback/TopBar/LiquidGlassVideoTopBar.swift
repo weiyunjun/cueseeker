@@ -12,17 +12,10 @@ struct LiquidGlassVideoTopBar: View {
     var body: some View {
         // Transparent standard-titlebar base: empty-area drag moves the window
         // and double-click performs the system AppleActionOnDoubleClick (zoom
-        // via the serialized titlebar-zoom path, or minimize).
+        // or minimize).
         TitlebarBackgroundView(
             backgroundColor: Color.clear,
-            allowsHitTesting: isPlayerUIVisible,
-            onDoubleClickZoom: { window in
-                NotificationCenter.default.post(
-                    name: .topbarTitlebarZoomRequested,
-                    object: window
-                )
-                return true
-            }
+            allowsHitTesting: isPlayerUIVisible
         )
         .overlay {
             LinearGradient(

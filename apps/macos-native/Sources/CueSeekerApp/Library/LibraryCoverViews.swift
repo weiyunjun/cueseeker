@@ -65,8 +65,33 @@ struct LibraryCoverMoreButton: View {
     }
 }
 
+extension View {
+    func libraryCoverMoreOverlay(
+        isVisible: Bool,
+        isOpen: Bool,
+        accessibilityNodeID: String? = nil,
+        anchor: MenuAnchorHandle?,
+        onHoverChange: @escaping (Bool) -> Void = { _ in },
+        onAccessibilityActivate: (() -> Void)? = nil,
+        action: (() -> Void)?
+    ) -> some View {
+        overlay(alignment: .bottomTrailing) {
+            if let anchor, let action {
+                LibraryCoverMoreButton(
+                    isVisible: isVisible,
+                    isOpen: isOpen,
+                    accessibilityNodeID: accessibilityNodeID,
+                    anchor: anchor,
+                    onHoverChange: onHoverChange,
+                    onAccessibilityActivate: onAccessibilityActivate,
+                    action: action
+                )
+            }
+        }
+    }
+}
+
 struct LibraryCoverWithProgress: View {
-    @Environment(\.mediaCardCoverSize) private var environmentCoverSize
     let coverPath: String?
     let coverRevision: String?
     let positionMilliseconds: Int
@@ -80,81 +105,44 @@ struct LibraryCoverWithProgress: View {
     var onAccessibilityActivateMoreMenu: (() -> Void)? = nil
 
     private var presentation: LibraryCoverProgressPresentation {
-        LibraryCoverProgressPresentation(
-            positionMilliseconds: positionMilliseconds,
-            duration: duration
-        )
-    }
-
-    private var progressFraction: Double? {
-        presentation.progressFraction
+        LibraryCoverProgressPresentation(positionMilliseconds: positionMilliseconds, duration: duration)
     }
 
     var body: some View {
         LibraryCoverFrame {
-            ZStack(alignment: .bottomLeading) {
-                LibraryCachedCoverImage(
-                    coverPath: coverPath,
-                    coverRevision: coverRevision,
-                    placeholderIcon: .video
-                ) {
-                    if let progressFraction {
-                        progressTrack(progressFraction: progressFraction)
+            LibraryCachedCoverImage(coverPath: coverPath, coverRevision: coverRevision, placeholderIcon: .video) {
+                if let progressFraction = presentation.progressFraction {
+                    LibraryCoverProgressBarLayout(progressFraction: progressFraction, height: WorkbenchLibraryMetrics.progressBarHeight) {
+                        Rectangle().fill(WorkbenchRedesignColors.libraryProgressTrack)
+                        Rectangle().fill(WorkbenchRedesignColors.libraryProgressFill)
                     }
-
-                    LibraryCoverBadge(text: timeBadgeText)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                 }
-                .allowsHitTesting(false)
-
-                if let moreMenuAnchor, let onToggleMoreMenu {
-                    LibraryCoverMoreButton(
-                        isVisible: showsMoreButton,
-                        isOpen: isMoreMenuOpen,
-                        accessibilityNodeID: moreButtonNodeID,
-                        anchor: moreMenuAnchor,
-                        onHoverChange: onMoreHoverChange,
-                        onAccessibilityActivate: onAccessibilityActivateMoreMenu,
-                        action: onToggleMoreMenu
-                    )
-                }
+                LibraryCoverBadge(text: presentation.timeBadgeText)
             }
+            .allowsHitTesting(false)
         }
+        .libraryCoverMoreOverlay(
+            isVisible: showsMoreButton, isOpen: isMoreMenuOpen, accessibilityNodeID: moreButtonNodeID,
+            anchor: moreMenuAnchor, onHoverChange: onMoreHoverChange,
+            onAccessibilityActivate: onAccessibilityActivateMoreMenu, action: onToggleMoreMenu
+        )
+    }
+}
+
+private struct LibraryCoverProgressBarLayout: Layout {
+    let progressFraction: Double
+    let height: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews _: Subviews, cache _: inout ()) -> CGSize {
+        CGSize(width: proposal.width.flatMap { $0.isFinite ? max(0, $0) : nil } ?? 0, height: height)
     }
 
-    @ViewBuilder
-    private func progressTrack(progressFraction: Double) -> some View {
-        if let environmentCoverSize, environmentCoverSize.width > 0 {
-            ZStack(alignment: .leading) {
-                Rectangle()
-                    .fill(WorkbenchRedesignColors.libraryProgressTrack)
-
-                Rectangle()
-                    .fill(WorkbenchRedesignColors.libraryProgressFill)
-                    .frame(width: environmentCoverSize.width * progressFraction)
-            }
-            .frame(
-                width: environmentCoverSize.width,
-                height: WorkbenchLibraryMetrics.progressBarHeight
-            )
-            .frame(maxHeight: .infinity, alignment: .bottom)
-        } else {
-            GeometryReader { proxy in
-                ZStack(alignment: .leading) {
-                    Rectangle()
-                        .fill(WorkbenchRedesignColors.libraryProgressTrack)
-
-                    Rectangle()
-                        .fill(WorkbenchRedesignColors.libraryProgressFill)
-                        .frame(width: proxy.size.width * progressFraction)
-                }
-            }
-            .frame(height: WorkbenchLibraryMetrics.progressBarHeight)
-            .frame(maxHeight: .infinity, alignment: .bottom)
+    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
+        let clamped = min(max(progressFraction, 0), 1)
+        for (index, subview) in subviews.enumerated() {
+            subview.place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(width: index == 0 ? bounds.width : bounds.width * clamped, height: bounds.height))
         }
-    }
-
-    private var timeBadgeText: String {
-        presentation.timeBadgeText
     }
 }
 
@@ -229,29 +217,16 @@ struct LibraryCoverWithBadge: View {
 
     var body: some View {
         LibraryCoverFrame {
-            ZStack(alignment: .bottomLeading) {
-                LibraryCachedCoverImage(
-                    coverPath: coverPath,
-                    coverRevision: coverRevision,
-                    placeholderIcon: .folder
-                ) {
-                    LibraryCoverBadge(text: badgeText)
-                }
-                .allowsHitTesting(false)
-
-                if let moreMenuAnchor, let onToggleMoreMenu {
-                    LibraryCoverMoreButton(
-                        isVisible: showsMoreButton,
-                        isOpen: isMoreMenuOpen,
-                        accessibilityNodeID: moreButtonNodeID,
-                        anchor: moreMenuAnchor,
-                        onHoverChange: onMoreHoverChange,
-                        onAccessibilityActivate: onAccessibilityActivateMoreMenu,
-                        action: onToggleMoreMenu
-                    )
-                }
+            LibraryCachedCoverImage(coverPath: coverPath, coverRevision: coverRevision, placeholderIcon: .folder) {
+                LibraryCoverBadge(text: badgeText)
             }
+            .allowsHitTesting(false)
         }
+        .libraryCoverMoreOverlay(
+            isVisible: showsMoreButton, isOpen: isMoreMenuOpen, accessibilityNodeID: moreButtonNodeID,
+            anchor: moreMenuAnchor, onHoverChange: onMoreHoverChange,
+            onAccessibilityActivate: onAccessibilityActivateMoreMenu, action: onToggleMoreMenu
+        )
     }
 }
 

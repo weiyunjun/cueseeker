@@ -152,6 +152,9 @@ struct LibraryCardContextMenuHost<Content: View>: View {
         anchorPoint windowPoint: CGPoint,
         ownerID: String
     ) {
+        guard interfaceLayers?.isSizeTransitionInProgress() != true else {
+            return
+        }
         activeMenu = WorkbenchCardMenuPresentation(
             ownerID: ownerID,
             anchor: .windowPoint(windowPoint),
@@ -164,6 +167,9 @@ struct LibraryCardContextMenuHost<Content: View>: View {
         anchor: MenuAnchorHandle,
         ownerID: String
     ) {
+        guard interfaceLayers?.isSizeTransitionInProgress() != true else {
+            return
+        }
         if activeMenu?.ownerID == ownerID, activeMenu?.isButtonAnchored == true {
             activeMenu = nil
             return

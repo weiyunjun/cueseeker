@@ -23,7 +23,6 @@ struct TopbarAppEntries: View {
     var commandPanelNodeID: String? = nil
     var taskNodeID: String? = nil
     var settingsNodeID: String? = nil
-    var isAccessibilityEnabled: Bool = true
 
     var body: some View {
         HStack(spacing: WorkbenchControlMetrics.redesignSpacing1) {
@@ -36,8 +35,7 @@ struct TopbarAppEntries: View {
                     pressedBackground: pressedBackground,
                     openBackground: openBackground,
                     isPlayerChrome: isPlayerChrome,
-                    accessibilityNodeID: commandPanelNodeID,
-                    isAccessibilityEnabled: isAccessibilityEnabled
+                    accessibilityNodeID: commandPanelNodeID
                 ) {
                     appState.performUserInitiatedAppCommand {
                         _ = appState.presentPlaybackCommandPanel()
@@ -58,8 +56,7 @@ struct TopbarAppEntries: View {
                 countPressedBackground: countPressedBackground,
                 countTextColor: countTextColor,
                 isPlayerChrome: isPlayerChrome,
-                accessibilityNodeID: taskNodeID,
-                isAccessibilityEnabled: isAccessibilityEnabled
+                accessibilityNodeID: taskNodeID
             ) {
                 appState.performUserInitiatedAppCommand {
                     appState.tasks.openPanel()
@@ -75,8 +72,7 @@ struct TopbarAppEntries: View {
                 pressedBackground: pressedBackground,
                 openBackground: openBackground,
                 isPlayerChrome: isPlayerChrome,
-                accessibilityNodeID: settingsNodeID,
-                isAccessibilityEnabled: isAccessibilityEnabled
+                accessibilityNodeID: settingsNodeID
             ) {
                 appState.performUserInitiatedAppCommand {
                     NotificationCenter.default.post(name: .cueSeekerShowSettings, object: nil)
@@ -96,7 +92,6 @@ struct CommandPanelEntryButton: View {
     var openBackground: Color? = nil
     var isPlayerChrome: Bool = false
     var accessibilityNodeID: String? = nil
-    var isAccessibilityEnabled: Bool = true
     let onOpen: () -> Void
     private let localizationRevision = AppLocalizationRevisionStore.shared.revision
     @ObservedObject private var localizationObserver = AppLocalizationRevisionStore.shared
@@ -113,7 +108,6 @@ struct CommandPanelEntryButton: View {
             iconColor: iconColor,
             openIconColor: openIconColor,
             accessibilityNodeID: accessibilityNodeID,
-            isAccessibilityEnabled: isAccessibilityEnabled,
             action: onOpen
         )
         .workbenchTooltip(
@@ -139,7 +133,6 @@ struct SettingsEntryButton: View {
     var openBackground: Color? = nil
     var isPlayerChrome: Bool = false
     var accessibilityNodeID: String? = nil
-    var isAccessibilityEnabled: Bool = true
     let onOpen: () -> Void
     private let localizationRevision = AppLocalizationRevisionStore.shared.revision
     @ObservedObject private var localizationObserver = AppLocalizationRevisionStore.shared
@@ -156,7 +149,6 @@ struct SettingsEntryButton: View {
             iconColor: iconColor,
             openIconColor: openIconColor,
             accessibilityNodeID: accessibilityNodeID,
-            isAccessibilityEnabled: isAccessibilityEnabled,
             action: onOpen
         )
         .workbenchTooltip(

@@ -14,12 +14,12 @@ private struct WorkbenchMediaGridViewportWidthKey: EnvironmentKey {
     static let defaultValue: CGFloat? = nil
 }
 
-private struct MediaCardCoverSizeKey: EnvironmentKey {
-    static let defaultValue: CGSize? = nil
+private struct WorkbenchDiscreteSizeTransitionKey: EnvironmentKey {
+    static let defaultValue: DiscreteSizeTransition? = nil
 }
 
-private struct MediaCardRowTitleHeightKey: EnvironmentKey {
-    static let defaultValue: CGFloat? = nil
+private struct IsSizeTransitionFrozenKey: EnvironmentKey {
+    static let defaultValue = false
 }
 
 private struct IsLibraryCoverDecodeActiveKey: EnvironmentKey {
@@ -49,14 +49,14 @@ extension EnvironmentValues {
         set { self[WorkbenchMediaGridViewportWidthKey.self] = newValue }
     }
 
-    var mediaCardCoverSize: CGSize? {
-        get { self[MediaCardCoverSizeKey.self] }
-        set { self[MediaCardCoverSizeKey.self] = newValue }
+    var workbenchDiscreteSizeTransition: DiscreteSizeTransition? {
+        get { self[WorkbenchDiscreteSizeTransitionKey.self] }
+        set { self[WorkbenchDiscreteSizeTransitionKey.self] = newValue }
     }
 
-    var mediaCardRowTitleHeight: CGFloat? {
-        get { self[MediaCardRowTitleHeightKey.self] }
-        set { self[MediaCardRowTitleHeightKey.self] = newValue }
+    var isSizeTransitionFrozen: Bool {
+        get { self[IsSizeTransitionFrozenKey.self] }
+        set { self[IsSizeTransitionFrozenKey.self] = newValue }
     }
 
     var isLibraryCoverDecodeActive: Bool {
@@ -351,264 +351,275 @@ struct LibraryOverviewLayout<Content: View>: View {
     }
 }
 
-enum LibraryMediaCardTitleLayout {
-    static let defaultFont: NSFont = .systemFont(
-        ofSize: WorkbenchControlMetrics.redesignFontSizeLibraryTitle,
-        weight: .semibold
-    )
-
-    static func titleHeight(
-        for title: String,
-        contentWidth: CGFloat,
-        font: NSFont = defaultFont,
-        maximumNumberOfLines: Int = 2
-    ) -> CGFloat {
-        maxTitleHeight(
-            for: [title],
-            contentWidth: contentWidth,
-            font: font,
-            maximumNumberOfLines: maximumNumberOfLines
-        ) ?? ceil(NSLayoutManager().defaultLineHeight(for: font))
-    }
-
-    static func maxTitleHeight(
-        for titles: [String],
-        contentWidth: CGFloat,
-        font: NSFont = defaultFont,
-        maximumNumberOfLines: Int = 2
-    ) -> CGFloat? {
-        guard contentWidth.isFinite, contentWidth > 0, !titles.isEmpty else {
-            return nil
-        }
-
-        let layoutManager = NSLayoutManager()
-        let singleLineFloor = ceil(layoutManager.defaultLineHeight(for: font))
-        let textStorage = NSTextStorage()
-        let textContainer = NSTextContainer(
-            size: CGSize(width: contentWidth, height: .greatestFiniteMagnitude)
-        )
-        let clampedLineLimit = max(1, maximumNumberOfLines)
-        textContainer.lineFragmentPadding = 0
-        textContainer.maximumNumberOfLines = clampedLineLimit
-        textContainer.lineBreakMode = .byTruncatingTail
-        layoutManager.usesFontLeading = true
-        layoutManager.addTextContainer(textContainer)
-        textStorage.addLayoutManager(layoutManager)
-
-        let paragraphStyle = NSMutableParagraphStyle()
-        paragraphStyle.alignment = .left
-        paragraphStyle.lineBreakMode = .byWordWrapping
-        paragraphStyle.tighteningFactorForTruncation = 0
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: font,
-            .paragraphStyle: paragraphStyle,
-        ]
-
-        var cachedHeightsByTitle: [String: CGFloat] = [:]
-        var maxHeight: CGFloat = singleLineFloor
-        for title in titles {
-            if let cached = cachedHeightsByTitle[title] {
-                maxHeight = max(maxHeight, cached)
-                continue
-            }
-            let measuredHeight: CGFloat
-            if title.isEmpty {
-                measuredHeight = singleLineFloor
-            } else {
-                textStorage.setAttributedString(
-                    NSAttributedString(string: title, attributes: attributes)
-                )
-                layoutManager.ensureLayout(for: textContainer)
-                measuredHeight = max(
-                    singleLineFloor,
-                    ceil(layoutManager.usedRect(for: textContainer).height)
-                )
-            }
-            cachedHeightsByTitle[title] = measuredHeight
-            maxHeight = max(maxHeight, measuredHeight)
-        }
-        return maxHeight
-    }
+enum LibraryMediaCardGridSurface: Equatable {
+    case workbench, playbackOverlay, commandPanel
 }
 
-struct LibraryOverviewGrid<Data: RandomAccessCollection, ItemContent: View>: View
-where Data.Element: Identifiable {
-    @Environment(\.interfaceLayerContext) private var layerContext
-    @Environment(\.isWorkbenchSidebarVisible) private var isWorkbenchSidebarVisible
-    @Environment(\.mediaCardGridContainerWidth) private var environmentContainerWidth
-    @State private var measuredContainerWidth: CGFloat = 0
-    @State private var activeCoverRowRange: ClosedRange<Int>?
-    private let items: [Data.Element]
-    private let itemTitle: ((Data.Element) -> String)?
-    private let content: (Data.Element) -> ItemContent
-
-    init(
-        items: Data,
-        itemTitle: ((Data.Element) -> String)? = nil,
-        @ViewBuilder content: @escaping (Data.Element) -> ItemContent
-    ) {
-        self.items = Array(items)
-        self.itemTitle = itemTitle
-        self.content = content
+struct LibraryMediaCardGridLayout: Layout {
+    struct SlotPlan: Equatable {
+        let slots: [CGRect]
+        let totalSize: CGSize
+        let columnCount: Int
     }
 
-    static func columnCount(
-        containerWidth: CGFloat,
-        minimumItemWidth: CGFloat = WorkbenchControlMetrics.redesignLibraryRecentCardMinWidth,
-        itemGap: CGFloat = WorkbenchControlMetrics.redesignLibraryRecentGridGap,
-        maxColumns: Int = WorkbenchControlMetrics.redesignLibraryRecentGridMaxColumnsWithoutSidebar
-    ) -> Int {
-        WorkbenchControlMetrics.mediaCardGridColumnCount(
-            containerWidth: containerWidth,
-            minimumItemWidth: minimumItemWidth,
-            itemGap: itemGap,
-            maxColumns: maxColumns
-        )
+    struct EndpointMetrics: Equatable {
+        let startGridWidth, endGridWidth: CGFloat
+        let startMaxColumns, endMaxColumns: Int
     }
 
-    private var maxColumns: Int {
-        layerContext.layer == .workbenchPage && isWorkbenchSidebarVisible
+    fileprivate struct SteadyCacheKey: Equatable {
+        let width: CGFloat
+        let maxColumns: Int
+        let itemIDs: [AnyHashable]
+        let localizationRevision: Int
+    }
+
+    fileprivate struct TransitionCacheKey: Equatable {
+        let transition: DiscreteSizeTransition
+        let surface: LibraryMediaCardGridSurface
+        let itemIDs: [AnyHashable]
+        let localizationRevision: Int
+    }
+
+    final class Cache {
+        fileprivate var steady: (key: SteadyCacheKey, items: [Any], plan: SlotPlan)?
+        fileprivate var transition: (key: TransitionCacheKey, endpoints: EndpointMetrics, startPlan: SlotPlan, endPlan: SlotPlan)?
+    }
+
+    let items: [Any]
+    let itemIDs: [AnyHashable]
+    let surface: LibraryMediaCardGridSurface
+    let isWorkbenchDockedSidebarVisible: Bool
+    let fallbackContainerWidth: CGFloat?
+    let discreteTransition: DiscreteSizeTransition?
+    let localizationRevision: Int
+
+    private var steadyMaxColumns: Int {
+        surface == .workbench && isWorkbenchDockedSidebarVisible
             ? WorkbenchControlMetrics.redesignLibraryRecentGridMaxColumnsWithSidebar
             : WorkbenchControlMetrics.redesignLibraryRecentGridMaxColumnsWithoutSidebar
     }
 
-    private var effectiveWidth: CGFloat {
-        environmentContainerWidth ?? measuredContainerWidth
+    func makeCache(subviews _: Subviews) -> Cache { Cache() }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
+        let width = proposal.width.flatMap { $0.isFinite ? max(0, $0) : nil } ?? fallbackContainerWidth ?? 0
+        guard let discreteTransition else {
+            return resolvedSteadyPlan(width: width, subviews: subviews, cache: &cache).totalSize
+        }
+        let state = resolvedTransitionState(width: width, transition: discreteTransition, subviews: subviews, cache: &cache)
+        let h = state.startPlan.totalSize.height + (state.endPlan.totalSize.height - state.startPlan.totalSize.height) * state.progress
+        return CGSize(width: width, height: max(0, h))
     }
 
-    private var resolvedColumnCount: Int {
-        guard effectiveWidth > 0 else {
-            return maxColumns
+    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
+        let slots: [CGRect]
+        if let discreteTransition {
+            let state = resolvedTransitionState(width: bounds.width, transition: discreteTransition, subviews: subviews, cache: &cache)
+            slots = Self.interpolateSlots(startSlots: state.startPlan.slots, endSlots: state.endPlan.slots, progress: state.progress)
+        } else {
+            slots = resolvedSteadyPlan(width: bounds.width, subviews: subviews, cache: &cache).slots
         }
-        return Self.columnCount(
-            containerWidth: effectiveWidth,
+        for (index, subview) in subviews.enumerated() where index < slots.count {
+            let slot = slots[index]
+            subview.place(at: CGPoint(x: bounds.minX + slot.minX, y: bounds.minY + slot.minY), anchor: .topLeading, proposal: ProposedViewSize(slot.size))
+        }
+    }
+
+    private func measurePlan(width: CGFloat, maxColumns: Int, subviews: Subviews) -> SlotPlan {
+        Self.resolveSlots(containerWidth: width, itemCount: subviews.count, maxColumns: maxColumns) { index, cardWidth in
+            subviews[index].sizeThatFits(ProposedViewSize(width: cardWidth, height: nil)).height
+        }
+    }
+
+    private func resolvedSteadyPlan(width: CGFloat, subviews: Subviews, cache: inout Cache) -> SlotPlan {
+        cache.transition = nil
+        let key = SteadyCacheKey(width: width, maxColumns: steadyMaxColumns, itemIDs: itemIDs, localizationRevision: localizationRevision)
+        if let steady = cache.steady, steady.key == key, steady.plan.slots.count == subviews.count, Self.itemsMatch(steady.items, items) {
+            return steady.plan
+        }
+        let measured = measurePlan(width: width, maxColumns: steadyMaxColumns, subviews: subviews)
+        cache.steady = (key, items, measured)
+        return measured
+    }
+
+    private func resolvedTransitionState(
+        width: CGFloat, transition: DiscreteSizeTransition, subviews: Subviews, cache: inout Cache
+    ) -> (startPlan: SlotPlan, endPlan: SlotPlan, progress: CGFloat) {
+        let key = TransitionCacheKey(transition: transition, surface: surface, itemIDs: itemIDs, localizationRevision: localizationRevision)
+        let entry: (key: TransitionCacheKey, endpoints: EndpointMetrics, startPlan: SlotPlan, endPlan: SlotPlan)
+        if let cached = cache.transition, cached.key == key, cached.startPlan.slots.count == subviews.count, cached.endPlan.slots.count == subviews.count {
+            entry = cached
+        } else {
+            let endpoints = Self.endpointMetrics(for: transition, surface: surface)
+            let startPlan = measurePlan(width: endpoints.startGridWidth, maxColumns: endpoints.startMaxColumns, subviews: subviews)
+            let endPlan = measurePlan(width: endpoints.endGridWidth, maxColumns: endpoints.endMaxColumns, subviews: subviews)
+            cache.steady = nil
+            entry = (key, endpoints, startPlan, endPlan)
+            cache.transition = entry
+        }
+        let progress = Self.transitionProgress(
+            containerWidth: width, transition: transition, surface: surface,
+            currentDockedSidebarVisible: isWorkbenchDockedSidebarVisible,
+            startGridWidth: entry.endpoints.startGridWidth, endGridWidth: entry.endpoints.endGridWidth
+        )
+        return (entry.startPlan, entry.endPlan, progress)
+    }
+
+    private static func itemsMatch(_ lhs: [Any], _ rhs: [Any]) -> Bool {
+        guard lhs.count == rhs.count else { return false }
+        func equalIfEquatable<T: Equatable>(_ a: T, _ b: Any) -> Bool { (b as? T) == a }
+        return zip(lhs, rhs).allSatisfy { l, r in
+            (l as? any Equatable).map { equalIfEquatable($0, r) } ?? false
+        }
+    }
+
+    static func commandPanelGridWidth(windowWidth: CGFloat) -> CGFloat {
+        let panelWidth = min(WorkbenchControlMetrics.redesignCommandPanelMaxWidth, max(0, windowWidth - WorkbenchControlMetrics.redesignCommandPanelViewportInset * 2))
+        return max(0, panelWidth - WorkbenchControlMetrics.redesignSpacing5 * 2)
+    }
+
+    static func gridColumnCount(containerWidth: CGFloat, maxColumns: Int) -> Int {
+        guard containerWidth > 0 else { return max(1, maxColumns) }
+        return WorkbenchControlMetrics.mediaCardGridColumnCount(
+            containerWidth: containerWidth,
+            minimumItemWidth: WorkbenchControlMetrics.redesignLibraryRecentCardMinWidth,
+            itemGap: WorkbenchControlMetrics.redesignLibraryRecentGridGap,
             maxColumns: maxColumns
         )
     }
 
-    private var cardWidth: CGFloat? {
-        guard effectiveWidth > 0 else {
-            return nil
-        }
-        let gap = WorkbenchControlMetrics.redesignLibraryRecentGridGap
-        let totalGap = CGFloat(max(0, resolvedColumnCount - 1)) * gap
-        return max(
-            0,
-            (effectiveWidth - totalGap) / CGFloat(max(1, resolvedColumnCount))
-        )
-    }
-
-    private var coverSize: CGSize? {
-        guard let cardWidth else {
-            return nil
-        }
-        let coverWidth = max(
-            0,
-            cardWidth - WorkbenchControlMetrics.redesignLibraryMediaCardHoverPadding * 2
-        )
-        let coverHeight = coverWidth / WorkbenchControlMetrics.redesignLibraryCoverAspectRatio
-        guard coverWidth > 0 && coverHeight > 0 else {
-            return nil
-        }
-        return CGSize(width: coverWidth, height: coverHeight)
-    }
-
-    private var rows: [[Data.Element]] {
-        let count = max(1, resolvedColumnCount)
-        guard !items.isEmpty else {
-            return []
-        }
-        return stride(from: 0, to: items.count, by: count).map { start in
-            Array(items[start..<min(start + count, items.count)])
+    static func endpointMetrics(for transition: DiscreteSizeTransition, surface: LibraryMediaCardGridSurface) -> EndpointMetrics {
+        let withSidebar = WorkbenchControlMetrics.redesignLibraryRecentGridMaxColumnsWithSidebar
+        let withoutSidebar = WorkbenchControlMetrics.redesignLibraryRecentGridMaxColumnsWithoutSidebar
+        switch surface {
+        case .workbench:
+            let startW = max(0, transition.startWindowWidth - (transition.startDockedSidebarVisible ? AppShellLayout.sidebarWidth : 0))
+            let endW = max(0, transition.endWindowWidth - (transition.endDockedSidebarVisible ? AppShellLayout.sidebarWidth : 0))
+            return EndpointMetrics(
+                startGridWidth: WorkbenchControlMetrics.workbenchMediaCardGridWidth(viewportWidth: startW),
+                endGridWidth: WorkbenchControlMetrics.workbenchMediaCardGridWidth(viewportWidth: endW),
+                startMaxColumns: transition.startDockedSidebarVisible ? withSidebar : withoutSidebar,
+                endMaxColumns: transition.endDockedSidebarVisible ? withSidebar : withoutSidebar
+            )
+        case .playbackOverlay:
+            let inset = PlaybackSubtitleFocusMetrics.contentInset * 2
+            return EndpointMetrics(startGridWidth: max(0, transition.startWindowWidth - inset), endGridWidth: max(0, transition.endWindowWidth - inset), startMaxColumns: withoutSidebar, endMaxColumns: withoutSidebar)
+        case .commandPanel:
+            return EndpointMetrics(startGridWidth: commandPanelGridWidth(windowWidth: transition.startWindowWidth), endGridWidth: commandPanelGridWidth(windowWidth: transition.endWindowWidth), startMaxColumns: withoutSidebar, endMaxColumns: withoutSidebar)
         }
     }
 
-    private var initialPrewarmRowCount: Int {
-        let columns = max(1, resolvedColumnCount)
-        let limit = LibraryCoverImagePipeline.firstScreenPrewarmLimit
-        return max(1, (limit + columns - 1) / columns)
+    static func transitionProgress(
+        containerWidth: CGFloat, transition: DiscreteSizeTransition, surface: LibraryMediaCardGridSurface,
+        currentDockedSidebarVisible: Bool, startGridWidth: CGFloat, endGridWidth: CGFloat
+    ) -> CGFloat {
+        if transition.kind == .windowZoom, surface == .workbench, abs(transition.endWindowWidth - transition.startWindowWidth) > 0.5 {
+            let padding = WorkbenchControlMetrics.redesignWorkbenchMediaCardGridHorizontalPadding + WorkbenchControlMetrics.redesignWorkbenchMediaCardGridTrailingPadding
+            let inferredWindowWidth = containerWidth + padding + (currentDockedSidebarVisible ? AppShellLayout.sidebarWidth : 0)
+            return min(max((inferredWindowWidth - transition.startWindowWidth) / (transition.endWindowWidth - transition.startWindowWidth), 0), 1)
+        }
+        let delta = endGridWidth - startGridWidth
+        guard abs(delta) > 0.5 else { return 1 }
+        return min(max((containerWidth - startGridWidth) / delta, 0), 1)
     }
 
-    private func isRowCoverDecodeActive(_ rowIndex: Int) -> Bool {
-        guard items.count > LibraryCoverImagePipeline.firstScreenPrewarmLimit else {
-            return true
+    static func resolveSlots(
+        containerWidth: CGFloat, itemCount: Int,
+        minimumItemWidth: CGFloat = WorkbenchControlMetrics.redesignLibraryRecentCardMinWidth,
+        gap: CGFloat = WorkbenchControlMetrics.redesignLibraryRecentGridGap,
+        maxColumns: Int = WorkbenchControlMetrics.redesignLibraryRecentGridMaxColumnsWithoutSidebar,
+        itemHeight: (_ index: Int, _ cardWidth: CGFloat) -> CGFloat
+    ) -> SlotPlan {
+        let width = max(0, containerWidth)
+        let columns = width > 0 ? WorkbenchControlMetrics.mediaCardGridColumnCount(containerWidth: width, minimumItemWidth: minimumItemWidth, itemGap: gap, maxColumns: maxColumns) : max(1, maxColumns)
+        guard itemCount > 0 else { return SlotPlan(slots: [], totalSize: CGSize(width: width, height: 0), columnCount: columns) }
+        let cardWidth = max(0, (width - CGFloat(max(0, columns - 1)) * gap) / CGFloat(max(1, columns)))
+        var slots: [CGRect] = []; slots.reserveCapacity(itemCount)
+        var y: CGFloat = 0
+        for rowStart in stride(from: 0, to: itemCount, by: columns) {
+            let rowEnd = min(rowStart + columns, itemCount)
+            let rowHeight = (rowStart..<rowEnd).reduce(CGFloat(0)) { max($0, max(0, itemHeight($1, cardWidth))) }
+            for (col, _) in (rowStart..<rowEnd).enumerated() {
+                slots.append(CGRect(x: CGFloat(col) * (cardWidth + gap), y: y, width: cardWidth, height: rowHeight))
+            }
+            y += rowHeight + (rowEnd < itemCount ? gap : 0)
         }
-        if let activeCoverRowRange {
-            return activeCoverRowRange.contains(rowIndex)
+        return SlotPlan(slots: slots, totalSize: CGSize(width: width, height: y), columnCount: columns)
+    }
+
+    static func interpolateSlots(startSlots: [CGRect], endSlots: [CGRect], progress: CGFloat) -> [CGRect] {
+        let p = min(max(progress, 0), 1)
+        return zip(startSlots, endSlots).map { s, e in
+            CGRect(x: s.minX + (e.minX - s.minX) * p, y: s.minY + (e.minY - s.minY) * p, width: s.width + (e.width - s.width) * p, height: s.height + (e.height - s.height) * p)
         }
-        return rowIndex < initialPrewarmRowCount
+    }
+}
+
+struct LibraryOverviewGrid<Data: RandomAccessCollection, ItemContent: View>: View where Data.Element: Identifiable {
+    @Environment(\.interfaceLayerContext) private var layerContext
+    @Environment(\.isWorkbenchSidebarVisible) private var isWorkbenchSidebarVisible
+    @Environment(\.mediaCardGridContainerWidth) private var environmentContainerWidth
+    @Environment(\.workbenchDiscreteSizeTransition) private var discreteSizeTransition
+    @State private var activeCoverRowRange: ClosedRange<Int>?
+    private let items: [Data.Element]
+    private let content: (Data.Element) -> ItemContent
+
+    init(items: Data, @ViewBuilder content: @escaping (Data.Element) -> ItemContent) {
+        self.items = Array(items)
+        self.content = content
+    }
+
+    private var gridSurface: LibraryMediaCardGridSurface {
+        switch layerContext.layer {
+        case .playbackOverlay: .playbackOverlay
+        case .commandPanel: .commandPanel
+        default: .workbench
+        }
+    }
+
+    private var isWorkbenchDockedSidebarVisible: Bool { gridSurface == .workbench && isWorkbenchSidebarVisible }
+    private var maxColumns: Int {
+        isWorkbenchDockedSidebarVisible ? WorkbenchControlMetrics.redesignLibraryRecentGridMaxColumnsWithSidebar : WorkbenchControlMetrics.redesignLibraryRecentGridMaxColumnsWithoutSidebar
+    }
+    private var steadyColumnCount: Int { LibraryMediaCardGridLayout.gridColumnCount(containerWidth: environmentContainerWidth ?? 0, maxColumns: maxColumns) }
+    private func initialPrewarmRowCount(for columns: Int) -> Int { max(1, (LibraryCoverImagePipeline.firstScreenPrewarmLimit + max(1, columns) - 1) / max(1, columns)) }
+    private func isRowDecodeActive(_ row: Int, columns: Int) -> Bool { activeCoverRowRange?.contains(row) ?? (row < initialPrewarmRowCount(for: columns)) }
+
+    private var activeEndpointColumns: (start: Int, end: Int) {
+        guard let discreteSizeTransition else { let c = steadyColumnCount; return (c, c) }
+        let e = LibraryMediaCardGridLayout.endpointMetrics(for: discreteSizeTransition, surface: gridSurface)
+        return (LibraryMediaCardGridLayout.gridColumnCount(containerWidth: e.startGridWidth, maxColumns: e.startMaxColumns),
+                LibraryMediaCardGridLayout.gridColumnCount(containerWidth: e.endGridWidth, maxColumns: e.endMaxColumns))
+    }
+
+    private func isItemCoverDecodeActive(at index: Int) -> Bool {
+        guard items.count > LibraryCoverImagePipeline.firstScreenPrewarmLimit else { return true }
+        let cols = activeEndpointColumns
+        return isRowDecodeActive(index / cols.start, columns: cols.start)
+            || (cols.end != cols.start && isRowDecodeActive(index / cols.end, columns: cols.end))
     }
 
     var body: some View {
-        let currentRows = rows
-        VStack(
-            alignment: .leading,
-            spacing: WorkbenchControlMetrics.redesignLibraryRecentGridGap
+        let endCols = activeEndpointColumns.end
+        LibraryMediaCardGridLayout(
+            items: items.map { $0 as Any }, itemIDs: items.map { AnyHashable($0.id) },
+            surface: gridSurface, isWorkbenchDockedSidebarVisible: isWorkbenchDockedSidebarVisible,
+            fallbackContainerWidth: environmentContainerWidth, discreteTransition: discreteSizeTransition,
+            localizationRevision: AppLocalizationRevisionStore.shared.revision
         ) {
-            ForEach(Array(currentRows.enumerated()), id: \.offset) { rowIndex, rowItems in
-                let rowTitleHeight: CGFloat? = {
-                    guard let itemTitle, let coverWidth = coverSize?.width, coverWidth > 0 else {
-                        return nil
-                    }
-                    return LibraryMediaCardTitleLayout.maxTitleHeight(
-                        for: rowItems.map(itemTitle),
-                        contentWidth: coverWidth
-                    )
-                }()
-                HStack(
-                    alignment: .top,
-                    spacing: WorkbenchControlMetrics.redesignLibraryRecentGridGap
-                ) {
-                    if let cardWidth {
-                        ForEach(rowItems) { item in
-                            content(item)
-                                .frame(width: cardWidth, alignment: .topLeading)
-                        }
-                    } else {
-                        ForEach(rowItems) { item in
-                            content(item)
-                                .frame(maxWidth: .infinity, alignment: .topLeading)
-                        }
-                        if rowItems.count < resolvedColumnCount {
-                            ForEach(0..<(resolvedColumnCount - rowItems.count), id: \.self) { _ in
-                                Color.clear
-                                    .frame(maxWidth: .infinity, maxHeight: 0)
-                                    .accessibilityHidden(true)
-                            }
-                        }
-                    }
-                }
-                .environment(\.mediaCardRowTitleHeight, rowTitleHeight)
-                .environment(
-                    \.isLibraryCoverDecodeActive,
-                    isRowCoverDecodeActive(rowIndex)
-                )
+            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                content(item).environment(\.isLibraryCoverDecodeActive, isItemCoverDecodeActive(at: index))
             }
         }
-        .environment(\.mediaCardCoverSize, coverSize)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background {
-            if environmentContainerWidth == nil {
-                GeometryReader { proxy in
-                    Color.clear
-                        .onAppear {
-                            measuredContainerWidth = proxy.size.width
-                        }
-                        .onChange(of: proxy.size.width) { width in
-                            measuredContainerWidth = width
-                        }
-                }
-            }
-        }
         .background {
             if items.count > LibraryCoverImagePipeline.firstScreenPrewarmLimit {
                 LibraryGridViewportObserver(
-                    rowCount: currentRows.count,
-                    initialRowCount: initialPrewarmRowCount
+                    rowCount: (items.count + endCols - 1) / endCols,
+                    initialRowCount: initialPrewarmRowCount(for: steadyColumnCount)
                 ) { newRange in
-                    if activeCoverRowRange != newRange {
-                        activeCoverRowRange = newRange
-                    }
+                    if activeCoverRowRange != newRange { activeCoverRowRange = newRange }
                 }
             }
         }
@@ -722,7 +733,7 @@ struct LibraryGridViewportObserver: NSViewRepresentable {
 
         @objc
         private func clipViewBoundsDidChange(_ notification: Notification) {
-            reportVisibleRowsIfNeeded()
+            reportVisibleRowsIfNeeded(synchronously: true)
         }
 
         static func clampedRowIndex(
@@ -736,7 +747,7 @@ struct LibraryGridViewportObserver: NSViewRepresentable {
             return Int(clamped)
         }
 
-        private func reportVisibleRowsIfNeeded() {
+        private func reportVisibleRowsIfNeeded(synchronously: Bool = false) {
             guard
                 superview != nil,
                 window != nil,
@@ -798,11 +809,15 @@ struct LibraryGridViewportObserver: NSViewRepresentable {
                 return
             }
             lastReportedRange = range
-            DispatchQueue.main.async { [weak self] in
-                guard let self, self.lastReportedRange == range else {
-                    return
+            if synchronously {
+                onVisibleRowRangeChange?(range)
+            } else {
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.lastReportedRange == range else {
+                        return
+                    }
+                    self.onVisibleRowRangeChange?(range)
                 }
-                self.onVisibleRowRangeChange?(range)
             }
         }
     }
@@ -825,41 +840,39 @@ struct LibraryDefaultCoverPlaceholderView: View {
 }
 
 struct LibraryCoverFrame<Content: View>: View {
-    @Environment(\.mediaCardCoverSize) private var environmentCoverSize
     private let content: Content
 
-    init(@ViewBuilder content: () -> Content) {
-        self.content = content()
-    }
+    init(@ViewBuilder content: () -> Content) { self.content = content() }
 
     var body: some View {
-        Group {
-            if let environmentCoverSize,
-               environmentCoverSize.width > 0,
-               environmentCoverSize.height > 0 {
-                content
-                    .frame(
-                        width: environmentCoverSize.width,
-                        height: environmentCoverSize.height
-                    )
-            } else {
-                Color.clear
-                    .aspectRatio(
-                        WorkbenchControlMetrics.redesignLibraryCoverAspectRatio,
-                        contentMode: .fit
-                    )
-                    .overlay {
-                        content
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    }
-            }
+        LibraryCoverAspectLayout(aspectRatio: WorkbenchControlMetrics.redesignLibraryCoverAspectRatio) {
+            content
         }
-        .clipShape(
-            RoundedRectangle(
-                cornerRadius: WorkbenchControlMetrics.redesignLibraryCoverRadius,
-                style: .continuous
-            )
-        )
+        .clipShape(RoundedRectangle(cornerRadius: WorkbenchControlMetrics.redesignLibraryCoverRadius, style: .continuous))
+    }
+}
+
+private struct LibraryCoverAspectLayout: Layout {
+    let aspectRatio: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
+        let ratio = aspectRatio > 0 ? aspectRatio : (16.0 / 9.0)
+        switch (proposal.width.flatMap { $0.isFinite ? max(0, $0) : nil }, proposal.height.flatMap { $0.isFinite ? max(0, $0) : nil }) {
+        case let (w?, h?):
+            return w / ratio <= h ? CGSize(width: w, height: w / ratio) : CGSize(width: h * ratio, height: h)
+        case let (w?, nil):
+            return CGSize(width: w, height: w / ratio)
+        case let (nil, h?):
+            return CGSize(width: h * ratio, height: h)
+        case (nil, nil):
+            let w = max(0, subviews.first?.sizeThatFits(.unspecified).width ?? 0)
+            return CGSize(width: w, height: w / ratio)
+        }
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
+        let prop = ProposedViewSize(bounds.size)
+        subviews.forEach { $0.place(at: bounds.origin, anchor: .topLeading, proposal: prop) }
     }
 }
 
@@ -939,82 +952,73 @@ struct LibraryCoverChooser<Content: View>: View {
 }
 
 struct LibraryCoverImageFillLayout: Equatable {
-    enum VerticalAlignment {
-        case top
-        case center
-    }
+    enum VerticalAlignment { case top, center }
+    let renderedSize, offset: CGSize
 
-    let renderedSize: CGSize
-    let offset: CGSize
-
-    static func resolve(
-        sourceSize: CGSize,
-        containerSize: CGSize,
-        verticalAlignment: VerticalAlignment = .top
-    ) -> LibraryCoverImageFillLayout {
-        let scale = max(
-            containerSize.width / sourceSize.width,
-            containerSize.height / sourceSize.height
-        )
-        let renderedSize = CGSize(
-            width: sourceSize.width * scale,
-            height: sourceSize.height * scale
-        )
+    static func resolve(sourceSize: CGSize, containerSize: CGSize, verticalAlignment: VerticalAlignment = .top) -> LibraryCoverImageFillLayout {
+        guard sourceSize.width > 0, sourceSize.height > 0, containerSize.width > 0, containerSize.height > 0 else {
+            return LibraryCoverImageFillLayout(renderedSize: .zero, offset: .zero)
+        }
+        let scale = max(containerSize.width / sourceSize.width, containerSize.height / sourceSize.height)
+        let renderedSize = CGSize(width: sourceSize.width * scale, height: sourceSize.height * scale)
         return LibraryCoverImageFillLayout(
             renderedSize: renderedSize,
             offset: CGSize(
                 width: (containerSize.width - renderedSize.width) / 2,
-                height: verticalAlignment == .center
-                    ? (containerSize.height - renderedSize.height) / 2
-                    : 0
+                height: verticalAlignment == .center ? (containerSize.height - renderedSize.height) / 2 : 0
             )
         )
     }
 }
 
 struct LibraryCoverFillImage: View {
-    @Environment(\.mediaCardCoverSize) private var environmentCoverSize
     let image: CGImage
     var verticalAlignment: LibraryCoverImageFillLayout.VerticalAlignment = .top
 
     var body: some View {
-        if let environmentCoverSize,
-           environmentCoverSize.width > 0,
-           environmentCoverSize.height > 0 {
-            renderedImage(containerSize: environmentCoverSize)
-                .frame(
-                    width: environmentCoverSize.width,
-                    height: environmentCoverSize.height,
-                    alignment: .topLeading
-                )
-        } else {
-            GeometryReader { proxy in
-                renderedImage(containerSize: proxy.size)
-            }
+        LibraryCoverFillImageLayout(sourceSize: CGSize(width: image.width, height: image.height), verticalAlignment: verticalAlignment) {
+            Image(decorative: image, scale: 1).resizable()
         }
+        .clipped()
+    }
+}
+
+private struct LibraryCoverFillImageLayout: Layout {
+    let sourceSize: CGSize
+    let verticalAlignment: LibraryCoverImageFillLayout.VerticalAlignment
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews _: Subviews, cache _: inout ()) -> CGSize {
+        CGSize(width: proposal.width.flatMap { $0.isFinite ? max(0, $0) : nil } ?? 0, height: proposal.height.flatMap { $0.isFinite ? max(0, $0) : nil } ?? 0)
     }
 
-    private func renderedImage(containerSize: CGSize) -> some View {
-        let layout = LibraryCoverImageFillLayout.resolve(
-            sourceSize: CGSize(
-                width: image.width,
-                height: image.height
-            ),
-            containerSize: containerSize,
-            verticalAlignment: verticalAlignment
-        )
-        return Image(decorative: image, scale: 1)
-            .resizable()
-            .frame(
-                width: layout.renderedSize.width,
-                height: layout.renderedSize.height
-            )
-            .offset(layout.offset)
+    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
+        let layout = LibraryCoverImageFillLayout.resolve(sourceSize: sourceSize, containerSize: bounds.size, verticalAlignment: verticalAlignment)
+        let origin = CGPoint(x: bounds.minX + layout.offset.width, y: bounds.minY + layout.offset.height)
+        let prop = ProposedViewSize(layout.renderedSize)
+        subviews.forEach { $0.place(at: origin, anchor: .topLeading, proposal: prop) }
+    }
+}
+
+struct LibraryMediaCardTitleSlot: View {
+    let title: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title)
+                .font(.system(size: WorkbenchControlMetrics.redesignFontSizeLibraryTitle, weight: .semibold))
+                .foregroundStyle(WorkbenchRedesignColors.textPrimary)
+                .lineLimit(2)
+                .truncationMode(.tail)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .allowsHitTesting(false)
+            Spacer(minLength: 0)
+        }
     }
 }
 
 struct LibraryOverviewCardContent<Cover: View>: View {
-    @Environment(\.mediaCardRowTitleHeight) private var rowTitleHeight
     let title: String
     let description: String?
     private let cover: Cover
@@ -1036,17 +1040,7 @@ struct LibraryOverviewCardContent<Cover: View>: View {
         ) {
             cover
 
-            Text(title)
-                .font(.system(
-                    size: WorkbenchControlMetrics.redesignFontSizeLibraryTitle,
-                    weight: .semibold
-                ))
-                .foregroundStyle(WorkbenchRedesignColors.textPrimary)
-                .lineLimit(2)
-                .truncationMode(.tail)
-                .multilineTextAlignment(.leading)
-                .frame(maxWidth: .infinity, minHeight: rowTitleHeight, alignment: .topLeading)
-                .allowsHitTesting(false)
+            LibraryMediaCardTitleSlot(title: title)
 
             if let description {
                 Text(description.isEmpty ? "\u{00A0}" : description)
@@ -1065,6 +1059,8 @@ struct LibraryOverviewCardContent<Cover: View>: View {
 }
 
 struct LibraryOverviewCardSurface<Content: View>: View {
+    @Environment(\.interfaceLayerContext) private var layerContext
+    @Environment(\.workbenchDiscreteSizeTransition) private var discreteSizeTransition
     var isSelected = false
     var isHovered = false
     var isEnabled = true
@@ -1103,6 +1099,9 @@ struct LibraryOverviewCardSurface<Content: View>: View {
         }
         if isHovered {
             return WorkbenchRedesignColors.libraryMediaCardHoverBg
+        }
+        if discreteSizeTransition != nil, layerContext.layer == .workbenchPage {
+            return WorkbenchRedesignColors.bgSurface
         }
         return .clear
     }
@@ -1186,14 +1185,10 @@ private struct WorkbenchMediaGridAccessibilityModifier: ViewModifier {
         let maxColumns = isWorkbench && isWorkbenchSidebarVisible
             ? WorkbenchControlMetrics.redesignLibraryRecentGridMaxColumnsWithSidebar
             : WorkbenchControlMetrics.redesignLibraryRecentGridMaxColumnsWithoutSidebar
-        let columnCount = containerWidth.flatMap { $0 > 0 ? $0 : nil }.map {
-            WorkbenchControlMetrics.mediaCardGridColumnCount(
-                containerWidth: $0,
-                minimumItemWidth: WorkbenchControlMetrics.redesignLibraryRecentCardMinWidth,
-                itemGap: WorkbenchControlMetrics.redesignLibraryRecentGridGap,
-                maxColumns: maxColumns
-            )
-        } ?? maxColumns
+        let columnCount = LibraryMediaCardGridLayout.gridColumnCount(
+            containerWidth: containerWidth ?? 0,
+            maxColumns: maxColumns
+        )
         let descriptor = WorkbenchMediaGridDescriptor(
             orderedCardIDs: orderedCardIDs,
             availableCardIDs: availableCardIDs,

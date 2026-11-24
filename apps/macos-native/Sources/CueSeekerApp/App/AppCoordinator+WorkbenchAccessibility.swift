@@ -189,6 +189,12 @@ extension AppCoordinator {
 
     func handleMainWindowKeyDown(_ event: NSEvent, in window: NSWindow) -> WindowKeyDownOutcome {
         CueSeekerWindow.dropCoveredFirstResponderIfNeeded()
+        if workbenchLayout.isVideoSizeTransitionInProgress {
+            if CueSeekerWindow.isEditableTextInputFocused(in: window) {
+                return .unhandled
+            }
+            return .consumed()
+        }
         if interfaceLayers.menuGate.handleKeyDown(
             keyCode: event.keyCode,
             modifierFlags: event.modifierFlags,
@@ -291,6 +297,10 @@ extension AppCoordinator {
 
         guard isMainWindowKey else {
             return false
+        }
+
+        if workbenchLayout.isVideoSizeTransitionInProgress {
+            return true
         }
 
         if interfaceLayers.hasUncoveredOpenMenu {

@@ -8,6 +8,7 @@ struct PlaybackCommandPanel: View {
     @EnvironmentObject private var pointerVisibility:
         PlaybackPointerVisibilityStore
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.isSizeTransitionFrozen) private var isSizeTransitionFrozen
     let appState: AppCoordinator
     @ObservedObject var playback: PlaybackStore
     let indexingStore: IndexingStore
@@ -34,14 +35,7 @@ struct PlaybackCommandPanel: View {
 
                 if playback.commandPanelPresentation != nil {
                     TitlebarBackgroundView(
-                        backgroundColor: Color.clear,
-                        onDoubleClickZoom: { window in
-                            NotificationCenter.default.post(
-                                name: .topbarTitlebarZoomRequested,
-                                object: window
-                            )
-                            return true
-                        }
+                        backgroundColor: Color.clear
                     )
                     .frame(height: WorkbenchControlMetrics.redesignAppTopbarHeight)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -85,6 +79,7 @@ struct PlaybackCommandPanel: View {
                 for: presentedPage,
                 presentation: presentation
             )
+            .allowsHitTesting(!isSizeTransitionFrozen)
         }
         .frame(
             width: min(

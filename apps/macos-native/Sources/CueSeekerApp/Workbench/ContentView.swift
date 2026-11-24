@@ -1,10 +1,6 @@
 import AppKit
 import SwiftUI
 
-extension Notification.Name {
-    static let topbarTitlebarZoomRequested = Notification.Name("CueSeekerTopbarTitlebarZoomRequested")
-}
-
 struct ContentView: View {
     @EnvironmentObject private var appState: AppCoordinator
 
@@ -23,7 +19,6 @@ private struct ContentRootView: View {
     @ObservedObject var playbackRouteVisibility: PlaybackRouteVisibilityStore
     @EnvironmentObject private var settingsStore: SettingsStore
     @EnvironmentObject private var layoutState: WorkbenchLayoutState
-    @State private var isCompactWindow = false
 
     private var hidesWorkbenchChrome: Bool {
         fullscreenManager.isFullscreen
@@ -31,6 +26,7 @@ private struct ContentRootView: View {
     }
 
     var body: some View {
+        let isCompactWindow = layoutState.isCompactWindow
         let isWorkbenchDockedSidebarVisible = !isCompactWindow
             && layoutState.isSidebarVisible
         let isDockedSidebarVisible = !hidesWorkbenchChrome
@@ -97,35 +93,8 @@ private struct ContentRootView: View {
             TooltipOverlayView(surface: .main)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .zIndex(AppShellLayout.tooltipLayerZIndex)
-
-            TitlebarCommandBridge()
-                .frame(width: 0, height: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background {
-            GeometryReader { geometry in
-                let hasValidWidth = geometry.size.width > 0
-                let compact = hasValidWidth
-                    ? AppShellLayout.isCompactWindow(width: geometry.size.width)
-                    : isCompactWindow
-                Color.clear
-                    .onAppear {
-                        guard hasValidWidth else { return }
-                        isCompactWindow = compact
-                        if compact, !hidesWorkbenchChrome {
-                            _ = layoutState.collapseSidebarForCompactWindowIfNeeded(isCompactWindow: true)
-                        }
-                    }
-                    .onChange(of: compact) { nextCompact in
-                        isCompactWindow = nextCompact
-                        if nextCompact, !hidesWorkbenchChrome {
-                            _ = layoutState.collapseSidebarForCompactWindowIfNeeded(isCompactWindow: true)
-                        }
-                    }
-            }
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-        }
         .modifier(
             InterfaceLayerCoverageBridge(layers: appState.interfaceLayers)
         )
@@ -133,11 +102,23 @@ private struct ContentRootView: View {
         .environmentObject(appState.workbenchAccessibility)
         .environmentObject(settingsStore.playbackShortcuts)
         .environment(\.isAppFullscreen, layoutState.isAppFullscreen)
+        .environment(\.workbenchDiscreteSizeTransition, layoutState.discreteSizeTransition)
+        .environment(\.isSizeTransitionFrozen, layoutState.isVideoSizeTransitionInProgress)
         // The playback page must not decide the Sidebar's state. While
         // it is up the width is not tested at all, and the return to
         // the Workbench tests the width that is in effect by then.
         .onChange(of: hidesWorkbenchChrome) { hidesChrome in
-            if !hidesChrome, isCompactWindow {
+            guard !hidesChrome else {
+                return
+            }
+            let currentWindow = appState.interfaceLayers.window
+                ?? NSApplication.shared.windows.first { $0 is CueSeekerMainWindow }
+            if let currentWindow {
+                _ = layoutState.syncCompactWindow(
+                    width: currentWindow.frame.width,
+                    collapsesSidebar: true
+                )
+            } else if isCompactWindow {
                 _ = layoutState.collapseSidebarForCompactWindowIfNeeded(
                     isCompactWindow: true
                 )
@@ -505,11 +486,7 @@ struct AppTopBar: View {
     var body: some View {
         AppTopbarLayout(
             isDockedSidebarVisible: isDockedSidebarVisible,
-            isAppFullscreen: layoutState.isAppFullscreen,
-            onDoubleClickZoom: { window in
-                NotificationCenter.default.post(name: .topbarTitlebarZoomRequested, object: window)
-                return true
-            }
+            isAppFullscreen: layoutState.isAppFullscreen
         ) {
             HStack(spacing: WorkbenchControlMetrics.redesignAppTopbarContentAfterToggleGap) {
                 // Back and Forward are one pair, closer to each other than
@@ -531,8 +508,7 @@ struct AppTopBar: View {
                 countHoverBackground: WorkbenchRedesignColors.overlaySurfaceKeycapHoverBg,
                 countPressedBackground: WorkbenchRedesignColors.overlaySurfaceKeycapPressedBg,
                 taskNodeID: "workbench.topbar.tasks",
-                settingsNodeID: "workbench.topbar.settings",
-                isAccessibilityEnabled: !layoutState.isVideoSizeTransitionInProgress
+                settingsNodeID: "workbench.topbar.settings"
             )
         } centerContent: {
             if routeState.currentRoute == .recent {
@@ -552,8 +528,7 @@ struct AppTopBar: View {
                     value: $0,
                     label: $0.shortLabel,
                     accessibilityIdentifier: "recent-segment-\($0.rawValue)",
-                    accessibilityNodeID: "workbench.topbar.recent.\($0.rawValue)",
-                    isEnabled: !layoutState.isVideoSizeTransitionInProgress
+                    accessibilityNodeID: "workbench.topbar.recent.\($0.rawValue)"
                 )
             },
             selection: routeState.selectedRecentSection
@@ -566,7 +541,6 @@ struct AppTopBar: View {
         WorkbenchIconButton(
             icon: .caretLeft,
             surface: .overlaySurface,
-            isFrozen: layoutState.isVideoSizeTransitionInProgress,
             accessibilityNodeID: "workbench.topbar.back",
             action: {
                 appState.performUserInitiatedAppCommand {
@@ -608,7 +582,6 @@ struct AppTopBar: View {
         WorkbenchIconButton(
             icon: .caretRight,
             surface: .overlaySurface,
-            isFrozen: layoutState.isVideoSizeTransitionInProgress,
             accessibilityNodeID: "workbench.topbar.forward",
             action: {
                 appState.performUserInitiatedAppCommand {
@@ -631,7 +604,6 @@ struct AppTopBar: View {
         WorkbenchIconButton(
             icon: .sidebarSimple,
             surface: .overlaySurface,
-            isFrozen: layoutState.isVideoSizeTransitionInProgress,
             boxSize: AppShellLayout.sidebarToggleSize,
             accessibilityNodeID: "workbench.topbar.sidebarToggle",
             action: {
@@ -687,77 +659,26 @@ private struct WindowOcclusionRegionProbe: NSViewRepresentable {
     }
 }
 
-private struct TitlebarCommandBridge: View {
-    @EnvironmentObject private var appState: AppCoordinator
-
-    var body: some View {
-        Color.clear
-            .onReceive(NotificationCenter.default.publisher(for: .topbarTitlebarZoomRequested)) { notification in
-                guard let window = notification.object as? NSWindow else {
-                    return
-                }
-
-                _ = appState.workbenchLayout.beginTitlebarZoomTransitionFromUser(window: window)
-            }
-    }
-}
-
 private struct AppSidebar: View {
     @EnvironmentObject private var appState: AppCoordinator
-    @EnvironmentObject private var layoutState: WorkbenchLayoutState
     @EnvironmentObject private var routeState: WorkbenchRouteState
     // Observed so the labels below are re-read when the language changes.
     @EnvironmentObject private var localization: AppLocalizationStore
 
+    private static let navigationModes: [WorkbenchPanelMode] = [
+        .search, .recentWatching, .testLibrary, .file, .excerpt,
+    ]
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            AppSidebarNavigationItem(
-                mode: .search,
-                isSelected: routeState.panelMode == .search,
-                isEnabled: !layoutState.isVideoSizeTransitionInProgress
-            ) {
-                appState.performUserInitiatedAppCommand {
-                    appState.activateWorkbenchPanelMode(.search)
-                }
-            }
-
-            AppSidebarNavigationItem(
-                mode: .recentWatching,
-                isSelected: routeState.panelMode == .recentWatching,
-                isEnabled: !layoutState.isVideoSizeTransitionInProgress
-            ) {
-                appState.performUserInitiatedAppCommand {
-                    appState.activateWorkbenchPanelMode(.recentWatching)
-                }
-            }
-
-            AppSidebarNavigationItem(
-                mode: .testLibrary,
-                isSelected: routeState.panelMode == .testLibrary,
-                isEnabled: !layoutState.isVideoSizeTransitionInProgress
-            ) {
-                appState.performUserInitiatedAppCommand {
-                    appState.activateWorkbenchPanelMode(.testLibrary)
-                }
-            }
-
-            AppSidebarNavigationItem(
-                mode: .file,
-                isSelected: routeState.panelMode == .file,
-                isEnabled: !layoutState.isVideoSizeTransitionInProgress
-            ) {
-                appState.performUserInitiatedAppCommand {
-                    appState.activateWorkbenchPanelMode(.file)
-                }
-            }
-
-            AppSidebarNavigationItem(
-                mode: .excerpt,
-                isSelected: routeState.panelMode == .excerpt,
-                isEnabled: !layoutState.isVideoSizeTransitionInProgress
-            ) {
-                appState.performUserInitiatedAppCommand {
-                    appState.activateWorkbenchPanelMode(.excerpt)
+            ForEach(Self.navigationModes, id: \.self) { mode in
+                AppSidebarNavigationItem(
+                    mode: mode,
+                    isSelected: routeState.panelMode == mode
+                ) {
+                    appState.performUserInitiatedAppCommand {
+                        appState.activateWorkbenchPanelMode(mode)
+                    }
                 }
             }
         }
@@ -776,16 +697,19 @@ private struct AppSidebar: View {
 }
 
 private struct AppSidebarNavigationItem: View {
+    @Environment(\.isSizeTransitionFrozen) private var isFrozen
     let mode: WorkbenchPanelMode
     let isSelected: Bool
-    let isEnabled: Bool
     let onSelect: () -> Void
     private let localizationRevision = AppLocalizationRevisionStore.shared.revision
     @ObservedObject private var localizationObserver = AppLocalizationRevisionStore.shared
 
     var body: some View {
         let _ = (localizationRevision, localizationObserver.revision)
-        Button(action: onSelect) {
+        Button(action: {
+            guard !isFrozen else { return }
+            onSelect()
+        }) {
             AppSidebarItemLabel(
                 icon: mode.icon,
                 label: mode.sidebarLabel,
@@ -806,14 +730,15 @@ private struct AppSidebarNavigationItem: View {
         )
         .workbenchControlAccessibility(
             nodeID: "workbench.sidebar.\(mode.rawValue)",
-            isEnabled: isEnabled,
+            isEnabled: !isFrozen,
             cornerRadius: WorkbenchControlMetrics.redesignAppSidebarItemRadius,
             onActivate: {
+                guard !isFrozen else { return false }
                 onSelect()
                 return true
             }
         )
-        .disabled(!isEnabled)
+        .allowsHitTesting(!isFrozen)
         .focusable(false)
         .accessibilityLabel(mode.sidebarLabel)
     }

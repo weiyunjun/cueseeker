@@ -10,6 +10,7 @@ struct WorkbenchLibraryView: View {
     @EnvironmentObject private var indexing: IndexingStore
     @EnvironmentObject private var routeState: WorkbenchRouteState
     @EnvironmentObject private var library: LibraryStore
+    @Environment(\.workbenchDiscreteSizeTransition) private var discreteSizeTransition
     private let presentedFolderPath: String?
     private let usesPresentedFolderPath: Bool
     /// The folder list and one folder's detail are two interfaces sharing this
@@ -265,7 +266,10 @@ struct WorkbenchLibraryView: View {
             let episodesEmptyMinHeight = max(
                 0,
                 pageEmptyMinHeight
-                    - CoverSummaryCardLayout.height(forCardWidth: contentWidth)
+                    - CoverSummaryCardLayout.height(
+                        forCardWidth: contentWidth,
+                        discreteTransition: discreteSizeTransition
+                    )
                     - WorkbenchControlMetrics.redesignCoverSummaryToolbarGap
             )
             VStack(

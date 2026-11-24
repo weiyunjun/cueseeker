@@ -350,6 +350,19 @@ final class WorkbenchRouteState: ObservableObject {
     }
 }
 
+struct DiscreteSizeTransition: Equatable {
+    enum Kind: Equatable { case windowZoom, sidebarToggle }
+    let kind: Kind
+    let startWindowWidth, endWindowWidth: CGFloat
+    let startDockedSidebarVisible, endDockedSidebarVisible: Bool
+
+    var workbenchPageEndContentWidth: CGFloat {
+        let viewport = max(0, endWindowWidth - (endDockedSidebarVisible ? AppShellLayout.sidebarWidth : 0))
+        let pageWidth = max(viewport, AppShellLayout.pageContentMinimumWidth)
+        return max(0, pageWidth - WorkbenchControlMetrics.redesignWorkbenchPageHorizontalPadding - WorkbenchControlMetrics.redesignWorkbenchPageTrailingPadding)
+    }
+}
+
 @MainActor
 final class WorkbenchLayoutState: ObservableObject {
     private static let panelModeKey = "workbenchPanelMode"
@@ -362,7 +375,9 @@ final class WorkbenchLayoutState: ObservableObject {
             }
         }
     }
+    @Published var isCompactWindow = false
     @Published fileprivate(set) var isVideoSizeTransitionInProgress = false
+    @Published fileprivate(set) var discreteSizeTransition: DiscreteSizeTransition?
     @Published var isAppFullscreen = false
     /// Whether the Settings window is open, so the topbar's Settings button can
     /// stay lit for as long as it is. It follows the window's open and closed
@@ -372,7 +387,6 @@ final class WorkbenchLayoutState: ObservableObject {
 
     private let userDefaults: UserDefaults
     private var videoSizeTransitionTask: Task<Void, Never>?
-    private var windowFrameBeforeUserZoom: NSRect?
 
     init(userDefaults: UserDefaults) {
         self.userDefaults = userDefaults
@@ -560,31 +574,39 @@ final class WorkbenchLayoutState: ObservableObject {
         }
     }
 
-    func beginTitlebarZoomTransitionFromUser(window: NSWindow) -> Bool {
-        let targetFrame: NSRect
-        if window.isZoomed, let windowFrameBeforeUserZoom {
-            targetFrame = windowFrameBeforeUserZoom
-            self.windowFrameBeforeUserZoom = nil
-        } else {
-            windowFrameBeforeUserZoom = window.frame
-            targetFrame = window.screen?.visibleFrame ?? window.frame
-        }
-
-        return beginVideoSizeTransition(duration: Self.animationResizeDuration(
-            for: window,
-            targetFrame: targetFrame
-        ))
+    @discardableResult
+    func syncCompactWindow(width: CGFloat, collapsesSidebar: Bool) -> Bool {
+        let nextCompact = width > 0 ? AppShellLayout.isCompactWindow(width: width) : isCompactWindow
+        if isCompactWindow != nextCompact { isCompactWindow = nextCompact }
+        return (collapsesSidebar && nextCompact) ? collapseSidebarForCompactWindowIfNeeded(isCompactWindow: true) : false
     }
 
-    func beginVideoSizeTransition(durationNanoseconds: UInt64) -> Bool {
-        beginVideoSizeTransition(duration: TimeInterval(durationNanoseconds) / 1_000_000_000)
+    @discardableResult
+    func beginDiscreteZoomTransition(
+        startWindowWidth: CGFloat, endWindowWidth: CGFloat, hidesWorkbenchChrome: Bool, duration: TimeInterval? = nil
+    ) -> Bool {
+        let startDocked = !AppShellLayout.isCompactWindow(width: startWindowWidth) && isSidebarVisible
+        let endCompact = AppShellLayout.isCompactWindow(width: endWindowWidth)
+        let endSidebarVisible = (!hidesWorkbenchChrome && endCompact && isSidebarVisible) ? false : isSidebarVisible
+        guard beginVideoSizeTransition() else { return false }
+        discreteSizeTransition = DiscreteSizeTransition(
+            kind: .windowZoom, startWindowWidth: startWindowWidth, endWindowWidth: endWindowWidth,
+            startDockedSidebarVisible: startDocked, endDockedSidebarVisible: !endCompact && endSidebarVisible
+        )
+        _ = syncCompactWindow(width: endWindowWidth, collapsesSidebar: !hidesWorkbenchChrome)
+        if let duration { completeVideoSizeTransition(after: duration) }
+        return true
     }
 
-    func beginVideoSizeTransition(duration: TimeInterval) -> Bool {
-        guard beginVideoSizeTransition() else {
-            return false
-        }
-
+    @discardableResult
+    func beginDiscreteSidebarToggleTransition(windowWidth: CGFloat, duration: TimeInterval = AppShellLayout.sidePanelAnimationDuration) -> Bool {
+        let compact = windowWidth > 0 ? AppShellLayout.isCompactWindow(width: windowWidth) : isCompactWindow
+        guard beginVideoSizeTransition() else { return false }
+        if isCompactWindow != compact { isCompactWindow = compact }
+        discreteSizeTransition = DiscreteSizeTransition(
+            kind: .sidebarToggle, startWindowWidth: windowWidth, endWindowWidth: windowWidth,
+            startDockedSidebarVisible: !compact && isSidebarVisible, endDockedSidebarVisible: !compact && !isSidebarVisible
+        )
         completeVideoSizeTransition(after: duration)
         return true
     }
@@ -595,7 +617,9 @@ final class WorkbenchLayoutState: ObservableObject {
         }
 
         videoSizeTransitionTask?.cancel()
+        videoSizeTransitionTask = nil
         isVideoSizeTransitionInProgress = true
+        PointerHoverScrollState.shared.setDiscreteSizeTransitionActive(true)
         return true
     }
 
@@ -606,6 +630,7 @@ final class WorkbenchLayoutState: ObservableObject {
             return
         }
 
+        videoSizeTransitionTask?.cancel()
         videoSizeTransitionTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(duration * 1_000_000_000))
             guard !Task.isCancelled else {
@@ -619,15 +644,11 @@ final class WorkbenchLayoutState: ObservableObject {
     }
 
     func endVideoSizeTransition() {
-        isVideoSizeTransitionInProgress = false
+        videoSizeTransitionTask?.cancel()
         videoSizeTransitionTask = nil
-    }
-
-    static func animationResizeDuration(
-        for window: NSWindow,
-        targetFrame: NSRect
-    ) -> TimeInterval {
-        max(0, window.animationResizeTime(targetFrame))
+        discreteSizeTransition = nil
+        isVideoSizeTransitionInProgress = false
+        PointerHoverScrollState.shared.setDiscreteSizeTransitionActive(false)
     }
 
     func clearSearchFocus() {

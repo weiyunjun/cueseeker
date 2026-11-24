@@ -373,6 +373,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         window.onPerformKeyEquivalent = { [appState, weak window] event in
             MainActor.assumeIsolated { window.map { appState.handleMainWindowCommandKeyEquivalent(event, in: $0) } ?? false }
         }
+        window.workbenchLayout = appState.workbenchLayout
+        window.isWorkbenchChromeHidden = { [weak self] in
+            MainActor.assumeIsolated { self?.isWorkbenchChromeHidden ?? false }
+        }
 
         window.title = L("app.name")
         window.titleVisibility = .hidden
@@ -400,6 +404,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if let screen = window.screen ?? NSScreen.main {
             window.setFrame(screen.visibleFrame, display: true)
         }
+        _ = appState.workbenchLayout.syncCompactWindow(
+            width: window.frame.width,
+            collapsesSidebar: true
+        )
 
         self.window = window
         if showImmediately {
@@ -646,6 +654,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     func windowDidFailToExitFullScreen(_ window: NSWindow) {
         appState.playback.playbackFullscreenManager.windowDidFailToExitFullScreen(window)
         AppWindowControls.windowDidEnterFullScreen()
+    }
+
+    private var isWorkbenchChromeHidden: Bool {
+        appState.playback.playbackFullscreenManager.isFullscreen || appState.playback.isPlaybackPageVisible
+    }
+
+    func windowShouldZoom(_ window: NSWindow, toFrame newFrame: NSRect) -> Bool {
+        guard window === self.window else { return true }
+        if let cueWindow = window as? CueSeekerWindow, cueWindow.isHandlingZoomTransition { return true }
+        guard !appState.workbenchLayout.isVideoSizeTransitionInProgress else { return false }
+        _ = appState.workbenchLayout.beginDiscreteZoomTransition(
+            startWindowWidth: window.frame.width, endWindowWidth: newFrame.width,
+            hidesWorkbenchChrome: isWorkbenchChromeHidden, duration: max(0, window.animationResizeTime(newFrame))
+        )
+        return true
+    }
+
+    func windowDidResize(_ notification: Notification) {
+        guard let resizedWindow = notification.object as? NSWindow, resizedWindow === window,
+              !isWorkbenchChromeHidden, !appState.workbenchLayout.isVideoSizeTransitionInProgress
+        else { return }
+        _ = appState.workbenchLayout.syncCompactWindow(width: resizedWindow.frame.width, collapsesSidebar: true)
     }
     
     private func configureMainMenu() {

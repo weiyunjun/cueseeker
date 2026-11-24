@@ -702,22 +702,33 @@ struct WorkbenchIconButton: View {
     var action: (() -> Void)? = nil
 
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.isSizeTransitionFrozen) private var isSizeTransitionFrozen
     @State private var isHovered = false
     @State private var isPressed = false
     @State private var isAccessibilityFocused = false
 
+    private var effectiveFrozen: Bool {
+        isFrozen || isSizeTransitionFrozen
+    }
+
     var body: some View {
         Group {
             if let action {
-                Button(action: action) {
+                Button(action: {
+                    guard !effectiveFrozen else { return }
+                    action()
+                }) {
                     label
                 }
                 .buttonStyle(PressableButtonStyle(isPressed: $isPressed, isHovered: $isHovered))
-                .disabled(isFrozen)
                 .focusable(false)
                 .onPointerHover { hovered in
-                    isHovered = hovered
-                    onHoverChange?(hovered)
+                    let effectiveHovered = effectiveFrozen ? false : hovered
+                    isHovered = effectiveHovered
+                    onHoverChange?(effectiveHovered)
+                }
+                .onChange(of: effectiveFrozen) { frozen in
+                    if frozen { isHovered = false; isPressed = false; onHoverChange?(false) }
                 }
                 .onChange(of: isPressed) { pressed in
                     onPressChange?(pressed)
@@ -732,7 +743,7 @@ struct WorkbenchIconButton: View {
                 }
                 .cueSeekerInteractiveControl()
                 .opacity(showsRevealButton ? 1 : 0)
-                .allowsHitTesting(showsRevealButton || isPressed)
+                .allowsHitTesting(!effectiveFrozen && (showsRevealButton || isPressed))
             } else {
                 label
             }
@@ -774,7 +785,7 @@ struct WorkbenchIconButton: View {
             nodeID: accessibilityNodeID,
             section: section,
             group: group,
-            isEnabled: isAccessibilityEnabled && isEnabled && !isFrozen,
+            isEnabled: isAccessibilityEnabled && isEnabled && !effectiveFrozen,
             cornerRadius: cornerRadius,
             isPlayerChrome: effectiveIsPlayerChrome,
             onAccessibilityFocusChange: { focused in
@@ -782,6 +793,7 @@ struct WorkbenchIconButton: View {
                 onAccessibilityFocusChange?(focused)
             },
             onActivate: {
+                guard !effectiveFrozen else { return false }
                 if let onAccessibilityActivateResult {
                     return onAccessibilityActivateResult()
                 }

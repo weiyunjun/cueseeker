@@ -79,14 +79,7 @@ struct WorkbenchDialogLayer<Dialogs: View>: View {
                     // the veil covering the page below. Keeping it separate avoids
                     // tearing down or fading the band during scrim transitions.
                     TitlebarBackgroundView(
-                        backgroundColor: Color.clear,
-                        onDoubleClickZoom: { window in
-                            NotificationCenter.default.post(
-                                name: .topbarTitlebarZoomRequested,
-                                object: window
-                            )
-                            return true
-                        }
+                        backgroundColor: Color.clear
                     )
                     .frame(height: topBandHeight)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)

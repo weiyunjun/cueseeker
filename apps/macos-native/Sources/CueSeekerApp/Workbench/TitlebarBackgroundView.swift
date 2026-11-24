@@ -4,26 +4,21 @@ import AppKit
 struct TitlebarBackgroundView: NSViewRepresentable {
     var backgroundColor: NSColor
     var allowsHitTesting: Bool = true
-    var onDoubleClickZoom: (NSWindow) -> Bool = { _ in true }
 
     init(
         backgroundColor: Color,
-        allowsHitTesting: Bool = true,
-        onDoubleClickZoom: @escaping (NSWindow) -> Bool = { _ in true }
+        allowsHitTesting: Bool = true
     ) {
         self.backgroundColor = NSColor(backgroundColor)
         self.allowsHitTesting = allowsHitTesting
-        self.onDoubleClickZoom = onDoubleClickZoom
     }
 
     init(
         backgroundColor: NSColor,
-        allowsHitTesting: Bool = true,
-        onDoubleClickZoom: @escaping (NSWindow) -> Bool = { _ in true }
+        allowsHitTesting: Bool = true
     ) {
         self.backgroundColor = backgroundColor
         self.allowsHitTesting = allowsHitTesting
-        self.onDoubleClickZoom = onDoubleClickZoom
     }
 
     func makeNSView(context: Context) -> DraggableNSView {
@@ -31,20 +26,17 @@ struct TitlebarBackgroundView: NSViewRepresentable {
         view.wantsLayer = true
         view.backgroundColor = backgroundColor
         view.allowsHitTesting = allowsHitTesting
-        view.onDoubleClickZoom = onDoubleClickZoom
         return view
     }
 
     func updateNSView(_ nsView: DraggableNSView, context: Context) {
         nsView.backgroundColor = backgroundColor
         nsView.allowsHitTesting = allowsHitTesting
-        nsView.onDoubleClickZoom = onDoubleClickZoom
     }
 }
 
 final class DraggableNSView: NSView {
     var allowsHitTesting = true
-    var onDoubleClickZoom: ((NSWindow) -> Bool)?
     var backgroundColor: NSColor = .clear {
         didSet {
             updateBackgroundColor()
@@ -71,13 +63,13 @@ final class DraggableNSView: NSView {
             let action = UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") ?? "Maximize"
             
             if action == "Maximize" {
-                guard let window else {
+                guard let window,
+                      window.styleMask.contains(.resizable),
+                      window.standardWindowButton(.zoomButton)?.isEnabled == true
+                else {
                     return
                 }
-                guard onDoubleClickZoom?(window) ?? true else {
-                    return
-                }
-                window.performZoom(nil)
+                window.zoom(nil)
             } else if action == "Minimize" {
                 self.window?.miniaturize(nil)
             }

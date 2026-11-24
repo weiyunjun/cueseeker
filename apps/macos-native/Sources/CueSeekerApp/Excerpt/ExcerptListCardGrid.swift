@@ -83,7 +83,7 @@ struct ExcerptListCardGrid: View {
         summaries: [ExcerptListSummary],
         openContextMenu: @escaping ([LibraryCardContextMenuItem], CGPoint, String) -> Void
     ) -> some View {
-        LibraryOverviewGrid(items: summaries, itemTitle: \.list.name) { summary in
+        LibraryOverviewGrid(items: summaries) { summary in
             let cardID = String(summary.id)
             ExcerptListCard(
                 summary: summary,
@@ -188,34 +188,23 @@ private struct ExcerptListCard: View {
 
     private var cover: some View {
         LibraryCoverFrame {
-            ZStack(alignment: .bottomLeading) {
-                ExcerptListCoverView(coverPath: summary.list.coverPath) {
-                    LibraryCoverBadge(
-                        text: summary.cueCount == 1
-                            ? L("excerpt.cue_count.one")
-                            : L("excerpt.cue_count.other", summary.cueCount)
-                    )
-                }
-                .allowsHitTesting(false)
-
-                LibraryCoverMoreButton(
-                    isVisible: isMoreButtonVisible,
-                    isOpen: isMoreMenuOpen,
-                    accessibilityNodeID: AccessibilityNodeID.workbenchMediaCardMore(cardID),
-                    anchor: moreMenuAnchor,
-                    onHoverChange: { isButtonHovered in
-                        highlight.noteActionButtonHover(isButtonHovered, id: cardID)
-                    },
-                    onAccessibilityActivate: {
-                        toggleAnchorMenu?(contextMenuItems, moreMenuAnchor, cardID)
-                    },
-                    action: {
-                        highlight.notePress(id: cardID)
-                        toggleAnchorMenu?(contextMenuItems, moreMenuAnchor, cardID)
-                    }
+            ExcerptListCoverView(coverPath: summary.list.coverPath) {
+                LibraryCoverBadge(
+                    text: summary.cueCount == 1
+                        ? L("excerpt.cue_count.one")
+                        : L("excerpt.cue_count.other", summary.cueCount)
                 )
             }
+            .allowsHitTesting(false)
         }
+        .libraryCoverMoreOverlay(
+            isVisible: isMoreButtonVisible, isOpen: isMoreMenuOpen,
+            accessibilityNodeID: AccessibilityNodeID.workbenchMediaCardMore(cardID),
+            anchor: moreMenuAnchor,
+            onHoverChange: { highlight.noteActionButtonHover($0, id: cardID) },
+            onAccessibilityActivate: { toggleAnchorMenu?(contextMenuItems, moreMenuAnchor, cardID) },
+            action: { highlight.notePress(id: cardID); toggleAnchorMenu?(contextMenuItems, moreMenuAnchor, cardID) }
+        )
     }
 
     private var contextMenuItems: [LibraryCardContextMenuItem] {

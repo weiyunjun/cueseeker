@@ -89,6 +89,47 @@ class CueSeekerWindow: NSWindow {
     var onPerformKeyEquivalent: ((NSEvent) -> Bool)?
     /// Notifies listeners (e.g. Player UI idle-hide) of pointer drag movement across window dispatch and nested tracking loops.
     var onPointerDragged: (() -> Void)?
+    weak var workbenchLayout: WorkbenchLayoutState?
+    var isWorkbenchChromeHidden: () -> Bool = { false }
+    private(set) var isHandlingZoomTransition = false
+
+    override func performZoom(_ sender: Any?) {
+        guard !isHandlingZoomTransition, MainActor.assumeIsolated({ workbenchLayout?.isVideoSizeTransitionInProgress != true }) else { return }
+        super.performZoom(sender)
+    }
+
+    override func zoom(_ sender: Any?) {
+        guard !isHandlingZoomTransition, MainActor.assumeIsolated({ workbenchLayout?.isVideoSizeTransitionInProgress != true }) else { return }
+        isHandlingZoomTransition = true
+        defer { isHandlingZoomTransition = false }
+        super.zoom(sender)
+    }
+
+    override func setFrame(_ frameRect: NSRect, display flag: Bool, animate animateFlag: Bool) {
+        guard isHandlingZoomTransition else {
+            super.setFrame(frameRect, display: flag, animate: animateFlag)
+            return
+        }
+        let duration = animateFlag ? animationResizeTime(frameRect) : 0
+        let started = MainActor.assumeIsolated {
+            guard let layout = workbenchLayout,
+                  layout.beginDiscreteZoomTransition(startWindowWidth: frame.width, endWindowWidth: frameRect.width, hidesWorkbenchChrome: isWorkbenchChromeHidden())
+            else { return false }
+            contentView?.layoutSubtreeIfNeeded()
+            return true
+        }
+        super.setFrame(frameRect, display: flag, animate: animateFlag)
+        guard started else { return }
+        let settled = abs(frame.width - frameRect.width) <= 0.5 && abs(frame.height - frameRect.height) <= 0.5
+        MainActor.assumeIsolated {
+            if settled {
+                workbenchLayout?.endVideoSizeTransition()
+                if !isWorkbenchChromeHidden() { _ = workbenchLayout?.syncCompactWindow(width: frame.width, collapsesSidebar: true) }
+            } else {
+                workbenchLayout?.completeVideoSizeTransition(after: duration)
+            }
+        }
+    }
 
     override init(
         contentRect: NSRect,
@@ -592,6 +633,10 @@ class CueSeekerWindow: NSWindow {
             if case .consumed(let clearsAccessibility) = menuOutcome {
                 beginWindowPress(for: event, consumedByDismiss: true)
                 if clearsAccessibility { onMouseDownClearAccessibility?() }
+                return false
+            }
+            if MainActor.assumeIsolated({ workbenchLayout?.isVideoSizeTransitionInProgress == true }) {
+                beginWindowPress(for: event, consumedByDismiss: true)
                 return false
             }
             onMouseDownClearAccessibility?()

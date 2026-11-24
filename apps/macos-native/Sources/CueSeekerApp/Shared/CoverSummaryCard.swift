@@ -81,13 +81,23 @@ struct CoverSummaryCardLayout: Equatable {
 
     /// Card height for a given available width. Callers that own the page scroll
     /// geometry resolve the header height through this instead of a constant.
-    static func height(forCardWidth width: CGFloat) -> CGFloat {
-        resolve(containerWidth: width).cardHeight
+    static func height(
+        forCardWidth width: CGFloat,
+        discreteTransition: DiscreteSizeTransition? = nil
+    ) -> CGFloat {
+        resolve(
+            containerWidth: width,
+            discreteTransition: discreteTransition
+        ).cardHeight
     }
 
-    static func resolve(containerWidth: CGFloat) -> CoverSummaryCardLayout {
+    static func resolve(
+        containerWidth: CGFloat,
+        discreteTransition: DiscreteSizeTransition? = nil
+    ) -> CoverSummaryCardLayout {
         let width = max(0, containerWidth)
-        return width >= WorkbenchControlMetrics.redesignCoverSummarySplitMinimumWidth
+        let formWidth = discreteTransition?.workbenchPageEndContentWidth ?? width
+        return formWidth >= WorkbenchControlMetrics.redesignCoverSummarySplitMinimumWidth
             ? splitLayout(width: width)
             : backdropLayout(width: width)
     }
@@ -247,6 +257,7 @@ struct CoverSummaryCard<Cover: View>: View {
 
     @Environment(\.workbenchAccessibility) private var workbenchAccessibility
     @Environment(\.interfaceLayerContext) private var interfaceLayerContext
+    @Environment(\.workbenchDiscreteSizeTransition) private var discreteSizeTransition
     @State private var isDescriptionPopoverOpen = false
     @State private var isSecondaryMetadataHovered = false
     @State private var secondaryLineOffsetY: CGFloat = 68
@@ -280,10 +291,11 @@ struct CoverSummaryCard<Cover: View>: View {
 
     var body: some View {
         let _ = languageRevision
-        CoverSummaryCardSizingLayout {
+        CoverSummaryCardSizingLayout(discreteTransition: discreteSizeTransition) {
             GeometryReader { proxy in
                 let layout = CoverSummaryCardLayout.resolve(
-                    containerWidth: proxy.size.width
+                    containerWidth: proxy.size.width,
+                    discreteTransition: discreteSizeTransition
                 )
                 let descriptionPopoverBinding = Binding<CoverSummaryDescriptionPopoverItem?>(
                     get: {
@@ -322,9 +334,9 @@ struct CoverSummaryCard<Cover: View>: View {
                                 layout.form == .backdrop
                             )
 
-                        if layout.form == .backdrop {
-                            coverScrim(endLocation: layout.scrimEndLocation)
-                        }
+                        coverScrim(endLocation: layout.scrimEndLocation)
+                            .opacity(layout.form == .backdrop ? 1 : 0)
+                            .transaction { $0.animation = nil }
                     }
                     .frame(
                         width: layout.coverFrame.width,
@@ -552,88 +564,51 @@ struct CoverSummaryCard<Cover: View>: View {
         }
     }
 
-    @ViewBuilder
-    private func primaryActionButton(for form: CoverSummaryCardForm) -> some View {
-        switch form {
-        case .split:
-            WorkbenchPrimaryButton(
-                title: actionKind.title,
-                icon: .play,
-                iconWeight: .fill,
-                accessibilityNodeID: "workbench.coverSummary.primary",
-                action: action
-            )
-            .disabled(!isActionEnabled)
-            .workbenchTooltip(
-                scenarioID: "disabled.cover_summary.no_playable_content",
-                isActive: !isActionEnabled,
-                label: L("tooltip.disabled.cover_summary.no_playable_content")
-            )
-        case .backdrop:
-            WorkbenchButton(
-                title: actionKind.title,
-                icon: .play,
-                iconWeight: .fill,
-                variant: .coverSummary,
-                accessibilityNodeID: "workbench.coverSummary.primary",
-                action: action
-            )
-            .disabled(!isActionEnabled)
-            .workbenchTooltip(
-                scenarioID: "disabled.cover_summary.no_playable_content",
-                isActive: !isActionEnabled,
-                label: L("tooltip.disabled.cover_summary.no_playable_content")
-            )
-        }
+    private func buttonVariant(for form: CoverSummaryCardForm) -> WorkbenchButton.Variant {
+        form == .backdrop ? .coverSummary : .neutral
     }
 
-    @ViewBuilder
+    private func primaryActionButton(for form: CoverSummaryCardForm) -> some View {
+        WorkbenchButton(
+            title: actionKind.title,
+            icon: .play,
+            iconWeight: .fill,
+            variant: form == .backdrop ? .coverSummary : .primary,
+            accessibilityNodeID: "workbench.coverSummary.primary",
+            action: action
+        )
+        .disabled(!isActionEnabled)
+        .workbenchTooltip(
+            scenarioID: "disabled.cover_summary.no_playable_content",
+            isActive: !isActionEnabled,
+            label: L("tooltip.disabled.cover_summary.no_playable_content")
+        )
+    }
+
     private func secondaryActionButton(
         _ secondaryAction: CoverSummarySecondaryAction,
         for form: CoverSummaryCardForm
     ) -> some View {
-        switch form {
-        case .split:
-            WorkbenchButton(
-                title: secondaryAction.title,
-                icon: secondaryAction.icon,
-                accessibilityNodeID: "workbench.coverSummary.secondary",
-                action: secondaryAction.action
-            )
-        case .backdrop:
-            WorkbenchButton(
-                title: secondaryAction.title,
-                icon: secondaryAction.icon,
-                variant: .coverSummary,
-                accessibilityNodeID: "workbench.coverSummary.secondary",
-                action: secondaryAction.action
-            )
-        }
+        WorkbenchButton(
+            title: secondaryAction.title,
+            icon: secondaryAction.icon,
+            variant: buttonVariant(for: form),
+            accessibilityNodeID: "workbench.coverSummary.secondary",
+            action: secondaryAction.action
+        )
     }
 
     private func moreMenuButton(
         action: @escaping () -> Void,
         for form: CoverSummaryCardForm
     ) -> some View {
-        ZStack {
-            switch form {
-            case .split:
-                WorkbenchButton(
-                    icon: .dotsThree,
-                    isOpen: isMoreMenuOpen,
-                    accessibilityNodeID: "workbench.coverSummary.more",
-                    action: action
-                )
-            case .backdrop:
-                WorkbenchButton(
-                    icon: .dotsThree,
-                    variant: .coverSummary,
-                    isOpen: isMoreMenuOpen,
-                    accessibilityNodeID: "workbench.coverSummary.more",
-                    action: action
-                )
-            }
-        }
+        WorkbenchButton(
+            icon: .dotsThree,
+            variant: buttonVariant(for: form),
+            isOpen: isMoreMenuOpen,
+            accessibilityNodeID: "workbench.coverSummary.more",
+            action: action
+        )
         .background {
             if let moreMenuAnchor {
                 MenuAnchorProbe(handle: moreMenuAnchor)
@@ -954,6 +929,8 @@ private struct CoverSummaryDescriptionDetailPopover: View {
 /// Gives the card a height derived from the width it is offered, so the two
 /// forms can differ in height without the page guessing which one applies.
 private struct CoverSummaryCardSizingLayout: Layout {
+    let discreteTransition: DiscreteSizeTransition?
+
     func sizeThatFits(
         proposal: ProposedViewSize,
         subviews: Subviews,
@@ -962,7 +939,10 @@ private struct CoverSummaryCardSizingLayout: Layout {
         let width = proposal.width ?? 0
         return CGSize(
             width: width,
-            height: CoverSummaryCardLayout.height(forCardWidth: width)
+            height: CoverSummaryCardLayout.height(
+                forCardWidth: width,
+                discreteTransition: discreteTransition
+            )
         )
     }
 

@@ -43,6 +43,7 @@ private struct WorkbenchExcerptTableContent: View {
     @EnvironmentObject private var filterDialog: CueFacetFilterDialogCenter
     @Environment(\.libraryCardContextMenuToggleAnchor) private var toggleContextMenuAnchor
     @Environment(\.libraryCardContextMenuOwner) private var contextMenuOwnerID
+    @Environment(\.workbenchDiscreteSizeTransition) private var discreteSizeTransition
     @ObservedObject var rowStore: TableSandboxRowModelStore
     @State private var appliedShowCueGroup: Bool?
     @State private var tableScrollResetToken = 0
@@ -414,9 +415,12 @@ private struct WorkbenchExcerptTableContent: View {
                     )
             ),
             pinnedHeader: pinnedContent,
-            scrollableHeaderHeight: { contentWidth in
+            scrollableHeaderHeight: { [weak appState] contentWidth in
                 WorkbenchControlMetrics.redesignCoverSummaryDetailTopPadding
-                    + CoverSummaryCardLayout.height(forCardWidth: contentWidth)
+                    + CoverSummaryCardLayout.height(
+                        forCardWidth: contentWidth,
+                        discreteTransition: appState?.workbenchLayout.discreteSizeTransition
+                    )
                     + scrollableBottomPadding
             },
             pinnedHeaderHeight: pinnedHeaderHeight,
@@ -473,7 +477,10 @@ private struct WorkbenchExcerptTableContent: View {
                 selectionActions: selectedSummaryActions ?? []
             )
             let topChromeHeight = WorkbenchControlMetrics.redesignCoverSummaryDetailTopPadding
-                + CoverSummaryCardLayout.height(forCardWidth: contentWidth)
+                + CoverSummaryCardLayout.height(
+                    forCardWidth: contentWidth,
+                    discreteTransition: discreteSizeTransition ?? appState.workbenchLayout.discreteSizeTransition
+                )
                 + WorkbenchControlMetrics.redesignCoverSummaryToolbarGap
                 + toolbarHeight
 
