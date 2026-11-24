@@ -45,8 +45,8 @@ run_file_test() {
 echo "=== Running engineering documentation language verification tests ==="
 
 # Valid direct-file cases
-run_file_test "Allow pure English implementation record with macOS symbols and en/em dashes" \
-    "# 2026-11-15 Sample Implementation Record
+run_file_test "Allow pure English engineering document with macOS symbols and en/em dashes" \
+    "# Engineering Rule Sample
 
 ## Summary
 
@@ -69,32 +69,32 @@ ja: 大丈夫
     0
 
 # Invalid direct-file cases
-run_file_test "Reject Chinese heading in implementation record" \
-    "# HDR 元数据索引工程实现记录
+run_file_test "Reject Chinese heading in engineering document" \
+    "# 架构规范说明
 
 - Updated metadata probing." \
     1
 
 run_file_test "Reject bare Chinese prose in bullet item" \
-    "# Sample Record
+    "# Engineering Sample
 
-- 对应需求单: \`docs/human/requirements/20261115-Feature-Sample.md\`" \
+- 对应规则: \`docs/engineering/04_architecture_rules.md\`" \
     1
 
 run_file_test "Reject full-width punctuation in English prose" \
-    "# Sample Record
+    "# Engineering Sample
 
-- Related Requirement：\`docs/human/requirements/20261115-Feature-Sample.md\`" \
+- Related Rule：\`docs/engineering/04_architecture_rules.md\`" \
     1
 
 run_file_test "Reject bare Chinese between English contraction apostrophes" \
-    "# Sample Record
+    "# Engineering Sample
 
 - CueSeeker's UI 全部文件夹 isn't allowed without backticks or quotes." \
     1
 
 run_file_test "Reject Chinese curly quotes wrapping bare Chinese text" \
-    "# Sample Record
+    "# Engineering Sample
 
 - Localized badge as “杜比视界” without ASCII quotes or backticks." \
     1
@@ -106,8 +106,8 @@ git -C "$MOCK_REPO" config user.name "Test User"
 git -C "$MOCK_REPO" config user.email "test@example.com"
 mkdir -p "$MOCK_REPO/docs/human/requirements" "$MOCK_REPO/docs/engineering/records" "$MOCK_REPO/Apps"
 
-# Historical unstaged/unmodified Chinese record already in HEAD must not block unrelated commits
-printf "# 历史中文实现记录\n\n- 旧内容保持不动。\n" \
+# Historical unstaged/unmodified record already in HEAD must not block unrelated commits
+printf "# 历史中文实现记录\n\n- 旧内容保持原样冻结。\n" \
     > "$MOCK_REPO/docs/engineering/records/2026-08-20-legacy-record.md"
 printf "# Changelog\n\n## Unreleased\n" > "$MOCK_REPO/docs/changelog.md"
 git -C "$MOCK_REPO" add .
@@ -117,20 +117,20 @@ git -C "$MOCK_REPO" commit -q -m "initial baseline"
 (cd "$MOCK_REPO" && "$VERIFY_SCRIPT" --install > /dev/null)
 
 # 1. Staged Chinese requirement under docs/human/ must pass while legacy record stays untouched
-printf "# 版本\n\nmain\n\n# 需求描述\n\n1. 允许人类需求单使用中文。\n" \
+printf "# 版本\n\nmain\n\n# 关联设计\n\n- 无\n\n# 需求描述\n\n1. 允许人类需求单使用中文。\n\n# 验收标准\n\n1. 正常通过。\n" \
     > "$MOCK_REPO/docs/human/requirements/20261115-Feature-Human Doc.md"
 git -C "$MOCK_REPO" add "docs/human/requirements/20261115-Feature-Human Doc.md"
 assert_exit "Ignore staged Chinese files under docs/human/ and untouched historical records" \
     0 env CUESEEKER_REPO_ROOT="$MOCK_REPO" "$VERIFY_SCRIPT"
 
-# 2. Staged Chinese implementation record under docs/engineering/records/ must be blocked
-printf "# 新建中文实现记录\n\n- 修改摘要。\n" \
-    > "$MOCK_REPO/docs/engineering/records/20261115-bad-record.md"
-git -C "$MOCK_REPO" add "docs/engineering/records/20261115-bad-record.md"
-assert_exit "Block staged Chinese implementation record under docs/engineering/records/" \
+# 2. Staged new implementation record under retired docs/engineering/records/ must be blocked (even in English)
+printf "# 2026-11-24 New Record\n\n- Retired directory must reject new records.\n" \
+    > "$MOCK_REPO/docs/engineering/records/20261124-new-record.md"
+git -C "$MOCK_REPO" add "docs/engineering/records/20261124-new-record.md"
+assert_exit "Block newly staged implementation record under retired docs/engineering/records/" \
     1 env CUESEEKER_REPO_ROOT="$MOCK_REPO" "$VERIFY_SCRIPT"
-git -C "$MOCK_REPO" reset -q HEAD "docs/engineering/records/20261115-bad-record.md"
-rm -f "$MOCK_REPO/docs/engineering/records/20261115-bad-record.md"
+git -C "$MOCK_REPO" reset -q HEAD "docs/engineering/records/20261124-new-record.md"
+rm -f "$MOCK_REPO/docs/engineering/records/20261124-new-record.md"
 
 # 3. Staged bare Chinese in docs/changelog.md must be blocked
 printf "\n- Added Excerpt (摘录 in Chinese).\n" >> "$MOCK_REPO/docs/changelog.md"
@@ -138,13 +138,13 @@ git -C "$MOCK_REPO" add "docs/changelog.md"
 assert_exit "Block staged bare Chinese in docs/changelog.md" \
     1 env CUESEEKER_REPO_ROOT="$MOCK_REPO" "$VERIFY_SCRIPT"
 
-# 4. Staged English record + backticked UI copy in docs/changelog.md must pass
+# 4. Staged English engineering doc + backticked UI copy in docs/changelog.md must pass
 printf "# Changelog\n\n## Unreleased\n\n- Added Excerpt (\`摘录\` in Chinese).\n" \
     > "$MOCK_REPO/docs/changelog.md"
-printf "# 2026-11-15 Valid Record\n\n- Verified \`全部文件夹\` copy.\n" \
-    > "$MOCK_REPO/docs/engineering/records/20261115-good-record.md"
-git -C "$MOCK_REPO" add "docs/changelog.md" "docs/engineering/records/20261115-good-record.md"
-assert_exit "Allow staged English record and backtick-wrapped UI copy in docs/changelog.md" \
+printf "# Architecture Note\n\n- Verified \`全部文件夹\` copy.\n" \
+    > "$MOCK_REPO/docs/engineering/04_architecture_rules.md"
+git -C "$MOCK_REPO" add "docs/changelog.md" "docs/engineering/04_architecture_rules.md"
+assert_exit "Allow staged English engineering rule doc and backtick-wrapped UI copy in docs/changelog.md" \
     0 env CUESEEKER_REPO_ROOT="$MOCK_REPO" "$VERIFY_SCRIPT"
 
 echo "=== Test Results: $pass_count passed, $fail_count failed ==="

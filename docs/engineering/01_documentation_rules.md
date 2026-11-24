@@ -1,64 +1,23 @@
 # Documentation Rules
 
-Status: Draft
+Status: Active
 
 ## 1. Purpose
 
-This document defines documentation rules for CueSeeker.
+This document is the single canonical source for CueSeeker's documentation structure, four-layer collaboration hierarchy, language rules, requirement validation, `docs/human/` write permissions, legacy records freeze, and changelog policy.
 
-It expands the documentation governance rules from `docs/engineering/00_project_governance.md` and should be followed before implementation relies on product or engineering decisions.
+## 2. Four-Layer Collaboration Information Hierarchy
 
-## 2. Documentation Principles
+To prevent context bloat, instruction dilution, and cross-file drift, project rules and task instructions are partitioned across four non-overlapping carriers. Never copy long blocks verbatim from one layer into another:
 
-Project documentation must make decisions explicit before they become implementation assumptions.
+| Layer | Version Control | Canonical Role & Non-Duplication Boundary |
+| --- | --- | --- |
+| **1. Standing Authority** (`docs/human/design/`, `docs/engineering/`, global agent config) | Tracked in Git (except machine-global agent config) | Long-lived product truth, UI/component/layout specs, and standing engineering rules. Define each rule once in its canonical file and cross-reference elsewhere. |
+| **2. Temporary Living Plan** (created on demand for multi-step coupled work; omitted for small standalone tasks) | **Outside Git** | Ephemeral cross-step ledger holding shared phase guardrails, cross-step non-overlap contracts, current baseline 7-character Git short hash, and `<= 3`-line (`<= 150`-char) completed summaries (delete completed to-do contracts immediately to prevent bloat). Mandatory read-only context for `Execution` sessions when present. |
+| **3. Requirement Document** (`docs/human/requirements/`) | Tracked in Git | Concise per-task change delta, explicit out-of-scope / anti-regression boundaries, compact state tables (prefer tables whenever 3+ states or regions interact), and minimal observable acceptance checks. Reference `docs/human/design/` instead of restating unchanged behavior. |
+| **4. Execution Session Prompt** (ephemeral cross-session handoff) | **Outside Git** | Required reading paths plus task-specific guidance unsuitable for open-source requirements and not already stated in a Temporary Living Plan — specifically the four execution anchors defined in `docs/engineering/02_git_workflow.md` Section 7.2. |
 
-Principles:
-
-- Documentation comes before major implementation when project-specific
-  meaning, workflow, constraints, or ambiguity must be settled.
-- Stable product meaning and accepted workflows belong primarily in
-  human-owned design documents under `docs/human/design/`.
-- Every new change request requires a human-owned requirement document under
-  `docs/human/requirements/`; when stable design already exists, the
-  requirement should reference it and record only the requested delta.
-- Stable engineering behavior belongs in engineering documents under
-  `docs/engineering/`.
-- Changelog entries record milestone-level progress.
-- AI-maintained documentation outside `docs/human/` must be written in English.
-
-## 3. Documentation Language
-
-AI-maintained documentation files outside `docs/human/` must be written in
-English. Chinese headings, section titles, and narrative prose are forbidden
-even when the covering requirement and chat discussion are in Chinese.
-
-This applies to:
-
-- Engineering documents (`docs/engineering/`).
-- Implementation records (`docs/engineering/records/`).
-- Changelog entries (`docs/changelog.md`).
-- Release notes.
-
-Human-owned documents under `docs/human/` may use the human owner's chosen
-language. The AI must not edit them.
-
-Chinese or other CJK text may appear only when it is part of:
-
-- A literal UI string being discussed.
-- User-facing copy that must remain in Chinese.
-- An external title or quoted source.
-- A necessary query or input example where translation would change meaning.
-
-Any such literal non-English string must be enclosed in a fenced code block,
-inline backticks (`` `...` ``), or ASCII quotes (`"..."` or `'...'`), and must
-never be written bare in headings or prose. Local pre-commit validation is
-enforced on staged `docs/engineering/` and `docs/changelog.md` files via
-`.git/hooks/pre-commit` delegating to `scripts/verify_engineering_doc_lang.sh`
-(tested by `scripts/test_verify_engineering_doc_lang.sh`).
-
-## 4. Documentation Structure
-
-The active documentation structure is:
+## 3. Documentation Structure & Authority
 
 ```text
 docs/
@@ -71,182 +30,53 @@ docs/
       workbench/
       playback/
   engineering/
-    records/
+    00_project_governance.md ... 10_url_scheme.md
+    records/          (frozen legacy archive; no new or modified files)
   changelog.md
 ```
 
-Rules:
+- **`docs/human/design/`**: Authoritative source for stabilized post-acceptance product meaning, workflows, UI rules, tokens, components (`C-xx`), and layouts (`L-xx`). `Design Index.md` routes across `ui/`, `data/`, `workbench/`, and `playback/`. For any UI task, read `docs/human/design/ui/UI Index.md`, `UI Design Rules.md`, and `UI Interaction Rules.md` first, then load only the specific component/layout/token files involved.
+- **`docs/human/requirements/`**: Historical and current change requests. Every repository change outside `docs/human/` requires its own committed requirement document.
+- **`docs/engineering/`**: Standing engineering, architecture, database, testing, packaging, and workflow constraints.
+- **`docs/engineering/records/` (Retired & Frozen)**: Product design documents, requirement documents, and requirement-linked Git commits provide complete design and implementation traceability. Creating or modifying files under `docs/engineering/records/` is abolished (enforced by `scripts/verify_engineering_doc_lang.sh`). Existing committed files remain untouched as legacy archive and are never a rule source.
+- **`docs/changelog.md`**: Milestone-level and user-visible project progress.
 
-- `docs/human/design/` is the primary human-owned source for stable product
-  meaning, accepted workflows, UI design rules, component/layout specifications,
-  and design decisions. `docs/human/design/Design Index.md` is the root routing
-  index across the four domains (`ui/`, `data/`, `workbench/`, `playback/`),
-  and `docs/human/design/ui/UI Index.md` indexes all UI components (`C-xx`) and
-  layouts (`L-xx`).
-- `docs/human/requirements/` records each new change or implementation request.
-- `docs/engineering/` records stable engineering rules.
-- `docs/engineering/records/` records AI implementation process notes for
-  accepted work outside `docs/human/`.
-- `docs/changelog.md` records milestone-level progress.
+## 4. Documentation Language
 
-### 4.1 Human-Owned Design and Requirements
+All AI-maintained repository documentation outside `docs/human/` (`docs/engineering/*.md`, `docs/changelog.md`, and release notes) must be written in English:
 
-Human-owned design documents exist to align requirements, make workflows
-explicit, and remove ambiguity that could cause incompatible implementation.
+- Bare Chinese/CJK headings, section titles,prose, and full-width punctuation are forbidden even when chat discussions and requirements are in Chinese.
+- Literal non-English UI strings, external titles, or search query examples may appear only when wrapped in fenced code blocks, inline backticks (`` `...` ``), or ASCII quotes (`"..."` or `'...'`).
+- Enforced on staged changes via `.git/hooks/pre-commit` running `scripts/verify_engineering_doc_lang.sh` (tested by `scripts/test_verify_engineering_doc_lang.sh`).
 
-Rules:
+Documents under `docs/human/` use the owner's chosen language (Chinese by default).
 
-- A new change request must have its own committed requirement document even
-  when the requested behavior is already described in `docs/human/design/`.
-- Name requirement documents using `YYYYMMDD-<Category>-<English Title>.md`
-  (choosing `<Category>` from existing conventions such as `Feature`, `Bug`,
-  `UI`, `Performance`, `Engineering`, or `Docs`).
-- The requirement should cite the relevant design document or section, remain
-  concise, and cover only the requested delta, execution scope, and acceptance
-  criteria; never embed engineering rules, implementation plans, code symbols,
-  or machine-local paths inside requirement documents.
-- Design documents under `docs/human/design/` record stabilized post-acceptance
-  product meaning, UI, and interaction rules rather than acting as engineering
-  implementation guides. Pure performance optimizations or internal refactors
-  that preserve all documented behavior require no `docs/human/design/` edits
-  (state that explicitly during post-acceptance review); when updates are
-  needed, propose minimal product-level wording excluding engineering details.
-- Design documents should record project-specific outcomes, decisions,
-  constraints, workflows, edge cases, and unresolved ambiguity.
-- Commonplace implementation details with a clear, broadly accepted practice
-  need documentation only when CueSeeker has a specific constraint, deviation,
-  risk, or acceptance condition.
-- Documentation depth should be proportional to decision risk and ambiguity.
-  Do not turn stable design into an implementation tutorial or paper when a
-  shorter statement can guide implementation and review.
-- Iterative implementation and verification are valid ways to discover detail.
-  When they change accepted product meaning or workflow, the human-owned design
-  and current requirement must be updated before dependent work continues.
-- When working on UI tasks, the AI should use `docs/human/design/ui/UI Index.md`
-  to read `UI Design Rules.md` and `UI Interaction Rules.md` first, and then
-  load only the relevant component (`C-xx`), layout (`L-xx`), or token files on
-  demand.
+## 5. Role-Scoped `docs/human/` Write Rules
 
-## 5. Engineering Documents
+Human ownership of `docs/human/` is enforced by mandatory pre-display and explicit per-turn owner approval, split by session role:
 
-Engineering documents define how the product is built, tested, changed, and released.
+1. **`Plan` and `Review` Sessions (Conditional Write After Explicit Approval)**:
+   - **Requirements (`docs/human/requirements/`)**: Must first display the complete requirement in chat using two separate fenced code blocks — first a `text` block containing only the bare filename `YYYYMMDD-<Category>-<English Title>.md`, and second a `markdown` block containing the full requirement body. Only after the user explicitly approves creating or updating the requirement in a subsequent message may the `Plan` session write that exact verbatim content to disk and create a standalone `docs:` commit.
+   - **Design Specifications (`docs/human/design/`)**: Pure refactors or performance optimizations that preserve documented product and UI behavior require **no** `docs/human/design/` edits (state this explicitly after acceptance). When accepted product or UI rules change, wait until user acceptance is complete, then display each proposed minimal product-level edit in chat (target file/section and standalone before/after labels outside code blocks, with verbatim before-text and verbatim after-text in separate fenced code blocks). Only after the user explicitly approves applying those edits may the `Plan` / `Review` session edit the target file(s) with the exact approved text and create a standalone `docs:` commit.
+2. **Independent `Execution` Sessions (Strictly Read-Only)**:
+   - Coding `Execution` sessions must **never** create, edit, overwrite, rename, or delete any file under `docs/human/` under any circumstances. If a required requirement file is missing or uncommitted, check `git status`: standalone-commit an already-saved requirement file if authorized by the prompt, or stop immediately and report the blocker.
 
-The formal engineering document set is:
+## 6. Requirement Document Format & Pre-Commit Validation
 
-```text
-docs/engineering/
-  00_project_governance.md
-  01_documentation_rules.md
-  02_git_workflow.md
-  03_repository_structure.md
-  04_architecture_rules.md
-  05_database_rules.md
-  06_testing_rules.md
-  07_release_rules.md
-  08_end_to_end_testing.md
-  records/
-```
+Every newly staged or modified file under `docs/human/requirements/` is validated automatically by `.git/hooks/pre-commit` delegating to `scripts/verify_requirement_doc.sh` (tested by `scripts/test_verify_requirement_doc.sh`; historical committed requirements remain untouched):
 
-Rules:
+1. **Filename**: Must live directly under `docs/human/requirements/` and match `YYYYMMDD-<Category>-<English Title>.md`, where `YYYYMMDD` is a valid calendar date, `<Category>` is one of `Feature`, `Bug`, `UI`, `Performance`, `Engineering`, or `Docs`, and `<English Title>` uses printable ASCII letters, digits, single spaces, or hyphens.
+2. **Exact Section Skeleton**: Must contain these four level-1 headings in exact order, each with a non-empty body and no leading content before `# 版本`:
+   - `# 版本` (target branch, e.g., `main`)
+   - `# 关联设计` (existing `docs/human/design/...md` paths, or explicit `无` / `None` when no product/UI design applies)
+   - `# 需求描述` (concise delta, explicit non-overlap / anti-regression boundaries, and compact tables when 3+ states/regions cross; do not copy unchanged `docs/human/design/` sections)
+   - `# 验收标准` (concise observable UI/behavioral verification steps without repeating `# 需求描述` prose verbatim)
+3. **Design Path Integrity**: Every `docs/human/design/...md` path cited in `# 关联设计` must exist in the repository.
+4. **Forbidden Leakage**: Requirement bodies must never contain machine-local paths (`/Users/`, `/Volumes/`, `file://`, `~/`, `$HOME`), build/test/Git CLI commands (`swift build`, `swift test`, `git commit`, etc.), engineering doc or agent config paths (`docs/engineering/`, `GEMINI.md`), external library internal symbol references, or application source paths and code file suffixes (`apps/macos-native`, `Sources/`, `Tests/`, `.swift`, `.rs`, `.h`, `.c`, `.m`, `.sh`, `.py`).
 
-- `00_project_governance.md` is the top-level governance document.
-- Detailed rules should live in the dedicated engineering document for that topic.
-- When detailed rules and the governance summary disagree, the disagreement must be resolved before implementation depends on either rule.
-- Engineering documents should define constraints and process, not implementation code.
-- `docs/engineering/records/` is not a rule source. It records how an
-  accepted change was carried out, what was verified, and whether the result
-  matched the expected outcome.
+## 7. Changelog Policy
 
-## 6. Implementation Records
+`docs/changelog.md` records milestone outcomes and meaningful user-visible or architectural changes under `Unreleased` until tagged for release:
 
-Use an implementation record when the AI carries out an accepted change outside
-`docs/human/`.
-
-Naming format:
-
-```text
-docs/engineering/records/YYYY-MM-DD-topic-name.md
-```
-
-Recommended sections:
-
-```text
-Requirement
-Scope
-Steps
-Verification
-Outcome
-Follow-ups
-```
-
-Rules:
-
-- Each AI-performed change outside `docs/human/` must create or update one
-  implementation record written in English (wrapping any literal non-English UI
-  copy or query examples in backticks or ASCII quotes per Section 3).
-- The record must cite the current human-owned requirement and any human-owned
-  design document it references.
-- The record should state each meaningful step, what was changed, what was
-  checked, and whether the result matched the expected outcome.
-- Implementation records do not replace human-owned requirements, design or
-  engineering documents, Git history, tests, or changelog entries.
-- Implementation records must not be created under `docs/human/`.
-
-## 7. Changelog
-
-`docs/changelog.md` records milestone-level progress and user-visible project changes.
-
-Rules:
-
-- The changelog does not replace Git history.
-- Git records concrete file changes.
-- The changelog records meaningful progress and milestone outcomes.
-- Each completed milestone must update the changelog.
-- Update the changelog when a milestone is completed, paused, resumed, renamed, or its acceptance status changes.
-- Update the changelog when a change affects user-visible behavior, core workflows, product scope, or documented acceptance criteria.
-- Update the changelog when an architecture decision, engineering process rule, release rule, database schema rule, sandboxing rule, or other stable project rule is accepted or materially changed.
-- Update the changelog when preparing a formal release, tagged milestone, or release candidate.
-- Update the changelog when a group of small commits has accumulated into meaningful product or engineering progress.
-- Do not add changelog entries for formatting-only edits, wording cleanup that does not change meaning, internal refactors with no behavior or rule impact, test-only maintenance, or transient work in progress.
-- Changelog entries should summarize outcomes, not implementation details or individual commits.
-- Changelog entries belong in `Unreleased` until a formal release section exists.
-
-## 8. Change Process
-
-Every new change outside `docs/human/` must be covered by its own committed
-human-owned requirement before it is made. Stable design documents provide the
-authoritative behavior and workflow context but do not replace the requirement
-for the current change.
-
-Small documentation changes may directly update stable documents when their
-current human-owned requirement is already committed.
-
-Examples:
-
-- Text refinements.
-- Minor clarification.
-- Formatting cleanup.
-- Acceptance criteria clarification.
-
-Required flow for changes:
-
-```text
-Create the current human-owned requirement and reference or update design
-Commit the human-owned requirement and any required design update
-Align stable engineering conclusions into engineering docs when required
-Implement
-Verify
-Update the implementation record
-Evaluate changelog trigger and update when required
-Commit changes as a single-line Conventional Commit ending with (docs/human/requirements/<requirement>.md)
-```
-
-## 9. Review Rule
-
-Documentation that defines process, product scope, data structure, playback behavior, architecture, testing, or release behavior must be reviewed before implementation depends on it.
-
-Rules:
-
-- Draft documents may guide discussion.
-- Draft documents are not final project rules until accepted.
-- If implementation must diverge from documentation, update the documentation first.
+- **Update when**: A milestone completes or changes status; user-visible workflows, product scope, or documented acceptance rules materially change; a major architecture, schema, sandboxing, or release rule is adopted; or preparing a release tag.
+- **Skip when**: Internal refactors, code/doc slimming with unchanged product behavior, pure formatting/wording cleanup, test-only maintenance, or transient work in progress.
