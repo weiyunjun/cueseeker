@@ -852,21 +852,22 @@ struct LibraryCoverFrame<Content: View>: View {
     }
 }
 
-private struct LibraryCoverAspectLayout: Layout {
+struct LibraryCoverAspectLayout: Layout {
     let aspectRatio: CGFloat
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
+    static func resolvedSize(
+        proposal: ProposedViewSize,
+        aspectRatio: CGFloat = WorkbenchControlMetrics.redesignLibraryCoverAspectRatio,
+        fallbackWidth: () -> CGFloat = { 0 }
+    ) -> CGSize {
         let ratio = aspectRatio > 0 ? aspectRatio : (16.0 / 9.0)
-        switch (proposal.width.flatMap { $0.isFinite ? max(0, $0) : nil }, proposal.height.flatMap { $0.isFinite ? max(0, $0) : nil }) {
-        case let (w?, h?):
-            return w / ratio <= h ? CGSize(width: w, height: w / ratio) : CGSize(width: h * ratio, height: h)
-        case let (w?, nil):
-            return CGSize(width: w, height: w / ratio)
-        case let (nil, h?):
-            return CGSize(width: h * ratio, height: h)
-        case (nil, nil):
-            let w = max(0, subviews.first?.sizeThatFits(.unspecified).width ?? 0)
-            return CGSize(width: w, height: w / ratio)
+        let width = proposal.width.map { $0.isFinite ? max(0, $0) : 0 } ?? max(0, fallbackWidth())
+        return CGSize(width: width, height: width / ratio)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
+        Self.resolvedSize(proposal: proposal, aspectRatio: aspectRatio) {
+            subviews.first?.sizeThatFits(.unspecified).width ?? 0
         }
     }
 
@@ -1051,6 +1052,7 @@ struct LibraryOverviewCardContent<Cover: View>: View {
                     .foregroundStyle(WorkbenchRedesignColors.textMuted)
                     .lineLimit(1)
                     .truncationMode(.tail)
+                    .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .allowsHitTesting(false)
             }

@@ -260,6 +260,7 @@ private struct LibraryVideoCard: View {
 
                     WatchStatusBadge(status: content.watchStatus)
                 }
+                .fixedSize(horizontal: false, vertical: true)
                 .allowsHitTesting(false)
             }
         }
