@@ -421,8 +421,7 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
     }
 
     private func isPointerOverWindow(_ window: NSWindow) -> Bool {
-        window.windowNumber <= 0
-            || PointerHoverSession.topmostWindowNumber() == window.windowNumber
+        window.windowNumber <= 0 || PointerHoverSession.isTopmostWindowOwner(window)
     }
 
     /// A real pointer movement, from the window's event: the hover goes to

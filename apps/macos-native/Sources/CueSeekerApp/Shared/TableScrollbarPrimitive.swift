@@ -461,7 +461,7 @@ class TableScrollbarOverlayView: NSView {
             hoveredAxis = nil
             return
         }
-        guard !PointerHoverScrollState.shared.isWindowInLiveResize(window) else {
+        guard !window.inLiveResize else {
             return
         }
         guard !checkingWindowPressSession

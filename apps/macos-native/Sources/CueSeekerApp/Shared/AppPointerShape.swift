@@ -98,7 +98,7 @@ enum AppPointerShape {
         }
 
         func reevaluate(at explicitPoint: CGPoint? = nil, isExposedOwner: Bool? = nil) {
-            guard let window, !PointerHoverScrollState.shared.isWindowInLiveResize(window) else { return }
+            guard let window, !window.inLiveResize else { return }
             let hasDrag = AppPointerShape.hasActiveTextDrag(in: window)
             if !hasDrag {
                 if AppCursorVisibility.isCursorHidden || PointerHoverScrollState.shared.isScrolling {
@@ -224,15 +224,12 @@ enum AppPointerShape {
     private static func followPointerOwnership() {
         defer { PointerHoverSession.invalidateTopmostWindowCache() }
         PointerHoverSession.syncActiveHoverWindowRectsIfNeeded()
-        let windows = (NSApp?.windows ?? []).compactMap { $0 as? CueSeekerWindow }.filter {
-            !PointerHoverScrollState.shared.isWindowInLiveResize($0)
-        }
-        guard !windows.isEmpty else { return }
-        let serverTopWindowNumber = PointerHoverSession.topmostWindowNumber()
         let isAppActive = NSApp?.isActive == true
-        for window in windows {
+        for case let window as CueSeekerWindow in NSApp?.windows ?? [] where !window.inLiveResize {
             let controller = window.pointerController
-            let isExposedOwner = controller.isExposedOwner(serverTopWindowNumber: serverTopWindowNumber)
+            let isExposedOwner = controller.isExposedOwner(
+                serverTopWindowNumber: PointerHoverSession.topmostWindowNumber()
+            )
             if !isExposedOwner {
                 if !PointerHoverSession.hasActivePress(in: window) && !PointerHoverScrollState.shared.isScrolling {
                     PointerHoverSession.evaluateWindowIfNeededForExit(window)

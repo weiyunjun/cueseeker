@@ -139,8 +139,7 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
 
     override func mouseEntered(with event: NSEvent) {
         super.mouseEntered(with: event)
-        guard let window,
-              !PointerHoverScrollState.shared.isWindowInLiveResize(window),
+        guard window != nil,
               !PointerHoverScrollState.shared.isHoverSuppressed
         else {
             return
@@ -150,10 +149,9 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
 
     override func mouseExited(with event: NSEvent) {
         super.mouseExited(with: event)
-        if let window, PointerHoverScrollState.shared.isWindowInLiveResize(window) {
-            return
-        }
-        guard !PointerHoverScrollState.shared.isHoverSuppressed else {
+        guard window?.inLiveResize != true,
+              !PointerHoverScrollState.shared.isHoverSuppressed
+        else {
             return
         }
         if let window,
@@ -167,8 +165,7 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
 
     override func mouseMoved(with event: NSEvent) {
         super.mouseMoved(with: event)
-        guard let window,
-              !PointerHoverScrollState.shared.isWindowInLiveResize(window),
+        guard window != nil,
               !PointerHoverScrollState.shared.isHoverSuppressed
         else {
             return
@@ -219,9 +216,7 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
     }
 
     func refreshHoverFromWindow() {
-        if let window, PointerHoverScrollState.shared.isWindowInLiveResize(window) {
-            return
-        }
+        guard window?.inLiveResize != true else { return }
         guard !AppCursorVisibility.isCursorHidden,
               !PointerHoverScrollState.shared.isHoverSuppressed,
               let window,
@@ -234,9 +229,7 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
     }
 
     private func updateHoverState(windowLocation: CGPoint? = nil) {
-        if windowLocation == nil,
-           PointerHoverScrollState.shared.isWindowInLiveResize(window)
-        {
+        guard window?.inLiveResize != true else {
             return
         }
         guard (window != nil || windowLocation != nil),

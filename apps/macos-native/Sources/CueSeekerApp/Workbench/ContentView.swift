@@ -23,7 +23,7 @@ private struct ContentRootView: View {
     @ObservedObject var playbackRouteVisibility: PlaybackRouteVisibilityStore
     @EnvironmentObject private var settingsStore: SettingsStore
     @EnvironmentObject private var layoutState: WorkbenchLayoutState
-    @State private var resolvedCompactWindow: Bool?
+    @State private var isCompactWindow = false
 
     private var hidesWorkbenchChrome: Bool {
         fullscreenManager.isFullscreen
@@ -31,7 +31,6 @@ private struct ContentRootView: View {
     }
 
     var body: some View {
-        let isCompactWindow = resolvedCompactWindow ?? false
         let isWorkbenchDockedSidebarVisible = !isCompactWindow
             && layoutState.isSidebarVisible
         let isDockedSidebarVisible = !hidesWorkbenchChrome
@@ -104,9 +103,28 @@ private struct ContentRootView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background {
-            WindowCompactBreakpointReader(
-                onCompactChange: handleCompactWindowChange
-            )
+            GeometryReader { geometry in
+                let hasValidWidth = geometry.size.width > 0
+                let compact = hasValidWidth
+                    ? AppShellLayout.isCompactWindow(width: geometry.size.width)
+                    : isCompactWindow
+                Color.clear
+                    .onAppear {
+                        guard hasValidWidth else { return }
+                        isCompactWindow = compact
+                        if compact, !hidesWorkbenchChrome {
+                            _ = layoutState.collapseSidebarForCompactWindowIfNeeded(isCompactWindow: true)
+                        }
+                    }
+                    .onChange(of: compact) { nextCompact in
+                        isCompactWindow = nextCompact
+                        if nextCompact, !hidesWorkbenchChrome {
+                            _ = layoutState.collapseSidebarForCompactWindowIfNeeded(isCompactWindow: true)
+                        }
+                    }
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
         }
         .modifier(
             InterfaceLayerCoverageBridge(layers: appState.interfaceLayers)
@@ -119,7 +137,7 @@ private struct ContentRootView: View {
         // it is up the width is not tested at all, and the return to
         // the Workbench tests the width that is in effect by then.
         .onChange(of: hidesWorkbenchChrome) { hidesChrome in
-            if !hidesChrome, resolvedCompactWindow == true {
+            if !hidesChrome, isCompactWindow {
                 _ = layoutState.collapseSidebarForCompactWindowIfNeeded(
                     isCompactWindow: true
                 )
@@ -175,29 +193,6 @@ private struct ContentRootView: View {
         .opacity(hidesWorkbenchChrome ? 0 : 1)
         .allowsHitTesting(!hidesWorkbenchChrome && isVisible)
         .accessibilityHidden(hidesWorkbenchChrome || !isVisible)
-    }
-
-    private func handleCompactWindowChange(_ isCompact: Bool) {
-        guard resolvedCompactWindow != isCompact else { return }
-        resolvedCompactWindow = isCompact
-        if isCompact, !hidesWorkbenchChrome {
-            _ = layoutState.collapseSidebarForCompactWindowIfNeeded(isCompactWindow: true)
-        }
-    }
-}
-
-private struct WindowCompactBreakpointReader: View {
-    let onCompactChange: (Bool) -> Void
-
-    var body: some View {
-        GeometryReader { geometry in
-            let isCompact = AppShellLayout.resolvedCompactWindowState(width: geometry.size.width)
-            Color.clear
-                .onAppear { isCompact.map(onCompactChange) }
-                .onChange(of: isCompact) { $0.map(onCompactChange) }
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
     }
 }
 
@@ -887,11 +882,6 @@ enum AppShellLayout {
 
     static func isCompactWindow(width: CGFloat) -> Bool {
         width < sidebarAutoCollapseWindowWidth
-    }
-
-    static func resolvedCompactWindowState(width: CGFloat) -> Bool? {
-        guard width > 0 else { return nil }
-        return isCompactWindow(width: width)
     }
 
     static let modeControlsOuterPadding = WorkbenchControlMetrics.redesignSpacing3

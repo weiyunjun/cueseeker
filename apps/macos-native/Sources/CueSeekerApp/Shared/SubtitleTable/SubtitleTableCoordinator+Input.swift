@@ -703,7 +703,7 @@ extension SubtitleTableView.Coordinator {
               !AppCursorVisibility.isCursorHidden,
               !PointerHoverScrollState.shared.isHoverSuppressed,
               let window = documentView?.window,
-              !PointerHoverScrollState.shared.isWindowInLiveResize(window)
+              !window.inLiveResize
         else {
             return
         }
@@ -732,12 +732,7 @@ extension SubtitleTableView.Coordinator {
     }
 
     func handleMouseHover(windowPoint: CGPoint) {
-        if let window = documentView?.window,
-           PointerHoverScrollState.shared.isWindowInLiveResize(window)
-        {
-            return
-        }
-        if isPointerFrozen {
+        guard documentView?.window?.inLiveResize != true, !isPointerFrozen else {
             return
         }
         if isPointOccluded(windowPoint) {
@@ -788,7 +783,7 @@ extension SubtitleTableView.Coordinator {
     func clearHoverUnlessPointerInside(windowPoint: CGPoint) {
         if let documentView {
             if let window = documentView.window {
-                if PointerHoverScrollState.shared.isWindowInLiveResize(window) {
+                if window.inLiveResize {
                     return
                 }
                 if window.windowNumber > 0,
