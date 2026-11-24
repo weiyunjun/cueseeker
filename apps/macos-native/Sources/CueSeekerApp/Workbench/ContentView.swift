@@ -738,7 +738,6 @@ private struct AppSidebarNavigationItem: View {
                 return true
             }
         )
-        .allowsHitTesting(!isFrozen)
         .focusable(false)
         .accessibilityLabel(mode.sidebarLabel)
     }

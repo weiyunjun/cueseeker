@@ -402,6 +402,8 @@ struct LibraryMediaCardGridLayout: Layout {
 
     func makeCache(subviews _: Subviews) -> Cache { Cache() }
 
+    func updateCache(_ cache: inout Cache, subviews _: Subviews) {}
+
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
         let width = proposal.width.flatMap { $0.isFinite ? max(0, $0) : nil } ?? fallbackContainerWidth ?? 0
         guard let discreteTransition else {

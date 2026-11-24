@@ -714,13 +714,21 @@ struct WorkbenchIconButton: View {
     var body: some View {
         Group {
             if let action {
+                let pressedBinding = Binding(
+                    get: { isPressed },
+                    set: { isPressed = effectiveFrozen ? false : $0 }
+                )
+                let hoveredBinding = Binding(
+                    get: { isHovered },
+                    set: { isHovered = effectiveFrozen ? false : $0 }
+                )
                 Button(action: {
                     guard !effectiveFrozen else { return }
                     action()
                 }) {
                     label
                 }
-                .buttonStyle(PressableButtonStyle(isPressed: $isPressed, isHovered: $isHovered))
+                .buttonStyle(PressableButtonStyle(isPressed: pressedBinding, isHovered: hoveredBinding))
                 .focusable(false)
                 .onPointerHover { hovered in
                     let effectiveHovered = effectiveFrozen ? false : hovered
@@ -743,7 +751,7 @@ struct WorkbenchIconButton: View {
                 }
                 .cueSeekerInteractiveControl()
                 .opacity(showsRevealButton ? 1 : 0)
-                .allowsHitTesting(!effectiveFrozen && (showsRevealButton || isPressed))
+                .allowsHitTesting(showsRevealButton || isPressed)
             } else {
                 label
             }

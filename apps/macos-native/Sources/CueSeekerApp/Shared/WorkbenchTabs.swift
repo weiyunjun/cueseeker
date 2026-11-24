@@ -72,7 +72,6 @@ struct WorkbenchTabs<Value: Hashable>: View {
                 .cueSeekerInteractiveControl()
             }
         }
-        .allowsHitTesting(!isSizeTransitionFrozen)
         .animation(PlaybackOverlayMetrics.tabSelectionAnimation, value: selection)
         .overlayPreferenceValue(WorkbenchTabBoundsKey<Value>.self) { anchors in
             GeometryReader { proxy in
