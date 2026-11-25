@@ -461,9 +461,10 @@ enum LibraryMediaCardGridLayout {
                 entry = (key, endpoints, startPlan, endPlan)
                 cache.transition = entry
             }
+            let delta = entry.endpoints.endGridWidth - entry.endpoints.startGridWidth
             let progress = LibraryMediaCardGridLayout.transitionProgress(
                 containerWidth: width,
-                windowSize: liveWindowSize?(),
+                windowSize: abs(delta) > 0.5 ? nil : liveWindowSize?(),
                 transition: transition,
                 startGridWidth: entry.endpoints.startGridWidth,
                 endGridWidth: entry.endpoints.endGridWidth
@@ -515,9 +516,6 @@ enum LibraryMediaCardGridLayout {
         startGridWidth: CGFloat,
         endGridWidth: CGFloat
     ) -> CGFloat {
-        if transition.kind == .windowZoom, let windowSize {
-            return transition.progress(for: windowSize)
-        }
         let delta = endGridWidth - startGridWidth
         guard abs(delta) > 0.5 else {
             return windowSize.map { transition.progress(for: $0) } ?? 1

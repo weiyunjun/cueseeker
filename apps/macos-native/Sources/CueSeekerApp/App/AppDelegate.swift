@@ -397,6 +397,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         // taken later would not reach a layout that never changes again.
         AppWindowControls.attach(to: window)
         let hostingView = CueSeekerHostingView(rootView: contentView)
+        hostingView.sizingOptions = []
         // The window controls' band is not a safe area to the pages: every
         // page lays itself out from the window's top edge with the band's
         // token. Left as a safe area, SwiftUI drops any subtree that lies
@@ -579,7 +580,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         settingsWindow.isReleasedWhenClosed = false
         settingsWindow.acceptsMouseMovedEvents = true
         settingsWindow.delegate = self
-        settingsWindow.contentView = CueSeekerHostingView(rootView: contentView)
+        let hostingView = CueSeekerHostingView(rootView: contentView)
+        hostingView.sizingOptions = []
+        settingsWindow.contentView = hostingView
         settingsWindow.center()
         refreshSettledWindowSizeSnapshot(for: settingsWindow)
         self.settingsWindow = settingsWindow
@@ -640,6 +643,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
     }
 
+    private func recordUntiledSizeIfNeeded(for targetWindow: NSWindow, into entry: inout ManagedWindowResizeState) {
+        let frame = targetWindow.frame
+        if #available(macOS 15.0, *) {
+            let refSize = targetWindow.cascadingReferenceFrame.size
+            if refSize.width > 0, refSize.height > 0,
+               abs(refSize.width - frame.width) > 6 || abs(refSize.height - frame.height) > 6
+            {
+                entry.lastUntiledSize = refSize
+                return
+            }
+        }
+        let screen = targetWindow.screen ?? NSScreen.main
+        let isTiled = screen.map {
+            WindowTilingEndpointMatcher.isTiledSize(
+                frame.size,
+                visibleFrame: $0.visibleFrame,
+                screenFrame: $0.frame,
+                minSize: targetWindow.minSize,
+                margin: WindowTilingEndpointMatcher.tiledWindowMargin()
+            )
+        } ?? false
+        if !isTiled { entry.lastUntiledSize = frame.size }
+    }
+
     private func refreshSettledWindowSizeSnapshot(for targetWindow: NSWindow) {
         let frame = targetWindow.frame
         guard frame.width > 0, frame.height > 0 else { return }
@@ -647,25 +674,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         var entry = windowResizeStates[id] ?? ManagedWindowResizeState(settledFrame: frame)
         entry.settledFrame = frame
         if !targetWindow.styleMask.contains(.fullScreen), !entry.isFullscreenTransitioning {
-            let visibleFrame = (targetWindow.screen ?? NSScreen.main)?.visibleFrame
-            let isTiled = visibleFrame.map {
-                WindowTilingEndpointMatcher.isTiledSize(frame.size, visibleFrame: $0, minSize: targetWindow.minSize, margin: WindowTilingEndpointMatcher.tiledWindowMargin())
-            } ?? false
-            if !isTiled { entry.lastUntiledSize = frame.size }
+            recordUntiledSizeIfNeeded(for: targetWindow, into: &entry)
         }
         windowResizeStates[id] = entry
-    }
-
-    private func untiledCandidateSizes(for targetWindow: NSWindow) -> [CGSize] {
-        var sizes: [CGSize] = []
-        if #available(macOS 15.0, *) {
-            let refSize = targetWindow.cascadingReferenceFrame.size
-            if refSize.width > 0, refSize.height > 0 { sizes.append(refSize) }
-        }
-        if let lastUntiled = windowResizeStates[ObjectIdentifier(targetWindow)]?.lastUntiledSize {
-            sizes.append(lastUntiled)
-        }
-        return sizes
     }
 
     private func beginManagedWindowTransition(
@@ -691,7 +702,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             var entry = windowResizeStates[id] ?? ManagedWindowResizeState(settledFrame: CGRect(origin: targetWindow.frame.origin, size: startSize))
             entry.activeTilingTargetSize = endSize
             windowResizeStates[id] = entry
-            scheduleResizeSilenceSettle(for: targetWindow, endsManagedTransition: true)
+            if !(targetWindow.inLiveResize && (NSEvent.pressedMouseButtons & 1) != 0) {
+                scheduleResizeSilenceSettle(for: targetWindow, endsManagedTransition: true)
+            }
         }
         return true
     }
@@ -830,6 +843,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         appState.playback.playbackFullscreenManager.isFullscreen || appState.playback.isPlaybackPageVisible
     }
 
+    func windowWillStartLiveResize(_ notification: Notification) {
+        guard let resizedWindow = notification.object as? NSWindow,
+              resizedWindow === window || resizedWindow === settingsWindow,
+              !isWindowTransitionFrozen(resizedWindow),
+              !resizedWindow.styleMask.contains(.fullScreen),
+              resizedWindow.frame.width > 0, resizedWindow.frame.height > 0
+        else { return }
+        let id = ObjectIdentifier(resizedWindow)
+        var entry = windowResizeStates[id] ?? ManagedWindowResizeState(settledFrame: resizedWindow.frame)
+        guard !entry.isFullscreenTransitioning, entry.activeTilingTargetSize == nil else { return }
+        recordUntiledSizeIfNeeded(for: resizedWindow, into: &entry)
+        windowResizeStates[id] = entry
+    }
+
     func windowDidMove(_ notification: Notification) {
         guard let movedWindow = notification.object as? NSWindow,
               movedWindow === window || movedWindow === settingsWindow,
@@ -849,11 +876,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         guard let resizedWindow = notification.object as? NSWindow,
               resizedWindow === window || resizedWindow === settingsWindow
         else { return }
-        let isPrimaryMouseDown = (NSEvent.pressedMouseButtons & 1) != 0
-        if !isPrimaryMouseDown { (resizedWindow as? CueSeekerWindow)?.isTitlebarDragActive = false }
+        if (NSEvent.pressedMouseButtons & 1) == 0 {
+            (resizedWindow as? CueSeekerWindow)?.isTitlebarDragActive = false
+        }
         let id = ObjectIdentifier(resizedWindow)
         if windowResizeStates[id]?.activeTilingTargetSize != nil {
-            if !isPrimaryMouseDown { endManagedWindowTransition(resizedWindow, finalSize: resizedWindow.frame.size) }
+            endManagedWindowTransition(resizedWindow, finalSize: resizedWindow.frame.size)
             return
         }
         windowResizeStates[id]?.settleTask?.cancel()
@@ -874,11 +902,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
         if let targetSize = windowResizeStates[id]?.activeTilingTargetSize {
             let startSize = windowResizeStates[id]?.settledFrame.size
-            let tol: CGFloat = (!resizedWindow.inLiveResize || isPrimaryMouseDown) ? 2.5 : 0.5
-            if WindowTilingEndpointMatcher.isAtTarget(resizedWindow.frame.size, start: startSize, target: targetSize, tolerance: tol) {
+            if WindowTilingEndpointMatcher.isAtTarget(resizedWindow.frame.size, start: startSize, target: targetSize) {
                 endManagedWindowTransition(resizedWindow, finalSize: resizedWindow.frame.size)
-            } else {
+            } else if !(resizedWindow.inLiveResize && isPrimaryMouseDown) {
                 scheduleResizeSilenceSettle(for: resizedWindow, endsManagedTransition: true)
+            } else {
+                windowResizeStates[id]?.settleTask?.cancel()
+                windowResizeStates[id]?.settleTask = nil
             }
             return
         }
@@ -914,15 +944,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
 
         if let entry = windowResizeStates[id],
-           let visibleFrame = (resizedWindow.screen ?? NSScreen.main)?.visibleFrame,
+           let screen = resizedWindow.screen ?? NSScreen.main,
            let endpoint = WindowTilingEndpointMatcher.matchEndpoint(
                startSize: entry.settledFrame.size,
                startFrame: entry.settledFrame,
                currentFrame: resizedWindow.frame,
-               visibleFrame: visibleFrame,
+               visibleFrame: screen.visibleFrame,
+               screenFrame: screen.frame,
                minSize: resizedWindow.minSize,
                margin: WindowTilingEndpointMatcher.tiledWindowMargin(),
-               untiledSizes: untiledCandidateSizes(for: resizedWindow),
+               untiledSizes: entry.lastUntiledSize.map { [$0] } ?? [],
                isTitlebarDragRestore: isPrimaryMouseDown && isTitlebarDragActive
            ),
            beginManagedWindowTransition(resizedWindow, startSize: entry.settledFrame.size, endSize: endpoint, isTilingDriven: true)
@@ -931,7 +962,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             return
         }
 
-        scheduleResizeSilenceSettle(for: resizedWindow, endsManagedTransition: false)
+        if !(resizedWindow.inLiveResize && isPrimaryMouseDown) {
+            scheduleResizeSilenceSettle(for: resizedWindow, endsManagedTransition: false)
+        }
     }
     
     private func configureMainMenu() {

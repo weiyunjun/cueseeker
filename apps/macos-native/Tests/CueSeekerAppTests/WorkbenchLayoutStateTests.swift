@@ -242,6 +242,21 @@ struct WorkbenchLayoutStateTests {
                 endSidebarVisible: true
             )
             #expect(abs(pureHeight.progress(for: CGSize(width: 880, height: 770)) - 0.5) < 0.001)
+
+            // Cross-breakpoint zoom with larger vertical delta keeps topbar (`height: 45`) and shell (`height: 1030`)
+            // docked fractions identical at the same pass width.
+            let tallShrink = DiscreteSizeTransition(
+                kind: .windowZoom,
+                startWindowSize: CGSize(width: 900, height: 1400),
+                endWindowSize: CGSize(width: 745, height: 660),
+                startCompactWindow: false,
+                endCompactWindow: true,
+                startSidebarVisible: true,
+                endSidebarVisible: false
+            )
+            let midWidth: CGFloat = 822.5
+            #expect(abs(tallShrink.dockedSidebarFraction(for: CGSize(width: midWidth, height: 1030)) - 0.5) < 0.001)
+            #expect(abs(tallShrink.dockedSidebarFraction(for: CGSize(width: midWidth, height: 45)) - 0.5) < 0.001)
         }
     }
 
@@ -351,6 +366,125 @@ struct WorkbenchLayoutStateTests {
             margin: 8,
             untiledSizes: [CGSize(width: 1100, height: 928)]
         ) == CGSize(width: 1100, height: 928))
+    }
+
+    @Test
+    func windowTilingEndpointMatcherCalibratesBareEdgeMarginsQuarterProportionsAndTitlebarDragRestore() {
+        let mainMin = CGSize(width: 600, height: 560)
+
+        // Bottom Dock + top menu bar, bare physical left/right screen edges (`7pt` outer, `4pt` center half-gap -> `745pt` halves, `1498pt` fill).
+        let laptopScreen = CGRect(x: 0, y: 0, width: 1512, height: 982)
+        let laptopVisible = CGRect(x: 0, y: 70, width: 1512, height: 874)
+        let laptopMetrics = WindowTilingEndpointMatcher.tiledMetrics(
+            visibleFrame: laptopVisible,
+            screenFrame: laptopScreen,
+            minSize: mainMin,
+            margin: 8
+        )
+        #expect(laptopMetrics.leftMargin == 7 && laptopMetrics.rightMargin == 7)
+        #expect(laptopMetrics.bottomMargin == 8 && laptopMetrics.topMargin == 8)
+        #expect(laptopMetrics.fullWidth == 1498)
+        #expect(laptopMetrics.leftHalfWidth == 745 && laptopMetrics.rightHalfWidth == 745)
+        #expect(laptopMetrics.fullHeight == 858)
+
+        // Left Dock (`64pt`) + top menu bar (`25pt`), bare right & bottom physical screen edges:
+        // left half (`8 + 4 = 12` inset) vs right half (`7 + 4 = 11` inset) and top vs bottom halves differ by `1pt`.
+        let leftDockScreen = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+        let leftDockVisible = CGRect(x: 64, y: 0, width: 1856, height: 1055)
+        let asymMetrics = WindowTilingEndpointMatcher.tiledMetrics(
+            visibleFrame: leftDockVisible,
+            screenFrame: leftDockScreen,
+            minSize: CGSize(width: 400, height: 300),
+            margin: 8
+        )
+        #expect(asymMetrics.leftMargin == 8 && asymMetrics.rightMargin == 7)
+        #expect(asymMetrics.bottomMargin == 7 && asymMetrics.topMargin == 8)
+        #expect(asymMetrics.fullWidth == 1841)
+        #expect(asymMetrics.leftHalfWidth == 916 && asymMetrics.rightHalfWidth == 917)
+        #expect(asymMetrics.fullHeight == 1040)
+        #expect(asymMetrics.topHalfHeight == 515 && asymMetrics.bottomHalfHeight == 516)
+
+        // First-frame direction distinguishes asymmetric Left Half (`916`) vs Right Half (`917`).
+        let centeredStart = CGRect(x: 500, y: 160, width: 1200, height: 760)
+        #expect(WindowTilingEndpointMatcher.matchEndpoint(
+            startSize: centeredStart.size,
+            startFrame: centeredStart,
+            currentFrame: CGRect(x: 476, y: 152, width: 1186, height: 774),
+            visibleFrame: leftDockVisible,
+            screenFrame: leftDockScreen,
+            minSize: mainMin,
+            margin: 8
+        ) == CGSize(width: 916, height: 1040))
+        #expect(WindowTilingEndpointMatcher.matchEndpoint(
+            startSize: centeredStart.size,
+            startFrame: centeredStart,
+            currentFrame: CGRect(x: 522, y: 152, width: 1186, height: 774),
+            visibleFrame: leftDockVisible,
+            screenFrame: leftDockScreen,
+            minSize: mainMin,
+            margin: 8
+        ) == CGSize(width: 917, height: 1040))
+
+        // Proportional height distance distinguishes Half vs Quarter tiles without requiring `stepDy < -1.5`:
+        // 1. Sub-pixel first-frame vertical shrink (`710 -> 709.4`, `stepDy = -0.6`) toward Top-Left Quarter (`1269 x 695`).
+        let desktopScreen = CGRect(x: 0, y: 0, width: 2560, height: 1440)
+        let desktopVisible = CGRect(x: 0, y: 0, width: 2560, height: 1415)
+        let nearQuarterStart = CGRect(x: 300, y: 520, width: 1600, height: 710)
+        #expect(WindowTilingEndpointMatcher.matchEndpoint(
+            startSize: nearQuarterStart.size,
+            startFrame: nearQuarterStart,
+            currentFrame: CGRect(x: 288, y: 528, width: 1586.8, height: 709.4),
+            visibleFrame: desktopVisible,
+            screenFrame: desktopScreen,
+            minSize: mainMin,
+            margin: 8
+        ) == CGSize(width: 1269, height: 695))
+        // 2. Window shorter than quarter height (`600 -> 696`, `stepDy > 0`) snapping to Bottom-Right Quarter (`1269 x 696`) vs Right Half (`1269 x 1400`).
+        let shortStart = CGRect(x: 900, y: 80, width: 1600, height: 600)
+        #expect(WindowTilingEndpointMatcher.matchEndpoint(
+            startSize: shortStart.size,
+            startFrame: shortStart,
+            currentFrame: CGRect(x: 915, y: 77, width: 1586.8, height: 603.8),
+            visibleFrame: desktopVisible,
+            screenFrame: desktopScreen,
+            minSize: mainMin,
+            margin: 8
+        ) == CGSize(width: 1269, height: 696))
+        #expect(WindowTilingEndpointMatcher.matchEndpoint(
+            startSize: shortStart.size,
+            startFrame: shortStart,
+            currentFrame: CGRect(x: 915, y: 77, width: 1586.8, height: 632.0),
+            visibleFrame: desktopVisible,
+            screenFrame: desktopScreen,
+            minSize: mainMin,
+            margin: 8
+        ) == CGSize(width: 1269, height: 1400))
+
+        // Passing through an unrelated `untiled` size (`780 x 858`) on Frame 1 while expanding from Left Half (`745 x 858`)
+        // to Fill (`1498 x 858`) does not self-lock `matchEndpoint` to nil.
+        #expect(WindowTilingEndpointMatcher.matchEndpoint(
+            startSize: CGSize(width: 745, height: 858),
+            startFrame: CGRect(x: 7, y: 78, width: 745, height: 858),
+            currentFrame: CGRect(x: 7, y: 78, width: 780, height: 858),
+            visibleFrame: laptopVisible,
+            screenFrame: laptopScreen,
+            minSize: mainMin,
+            margin: 8,
+            untiledSizes: [CGSize(width: 780, height: 858)]
+        ) == CGSize(width: 1498, height: 858))
+
+        // Titlebar drag-away restore matches saved untiled size even when width delta is tiny (`1498 -> 1496`) and height shrinks.
+        #expect(WindowTilingEndpointMatcher.matchEndpoint(
+            startSize: CGSize(width: 1498, height: 858),
+            startFrame: CGRect(x: 7, y: 78, width: 1498, height: 858),
+            currentFrame: CGRect(x: 12, y: 96, width: 1496, height: 842),
+            visibleFrame: laptopVisible,
+            screenFrame: laptopScreen,
+            minSize: mainMin,
+            margin: 8,
+            untiledSizes: [CGSize(width: 1496, height: 720)],
+            isTitlebarDragRestore: true
+        ) == CGSize(width: 1496, height: 720))
     }
 
     @Test

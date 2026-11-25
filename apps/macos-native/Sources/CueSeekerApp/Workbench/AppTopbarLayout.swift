@@ -108,7 +108,6 @@ struct WorkbenchAdaptiveHeaderBarLayout: Layout {
         let transition: DiscreteSizeTransition
         let collapsedLeadingInset: CGFloat
         let dockedLeadingInset: CGFloat
-        let liveWindowSize: () -> CGSize?
     }
 
     var regionLeadingEdge: CGFloat = 0
@@ -151,8 +150,7 @@ struct WorkbenchAdaptiveHeaderBarLayout: Layout {
         let resolvedRegionLeading: CGFloat
         let resolvedLeadingInset: CGFloat
         if let zoom = dockedZoom, zoom.transition.kind == .windowZoom {
-            let windowSize = zoom.liveWindowSize() ?? CGSize(width: bounds.width, height: zoom.transition.endWindowSize.height)
-            let f = zoom.transition.dockedSidebarFraction(for: windowSize)
+            let f = zoom.transition.dockedSidebarFraction(for: bounds.size)
             resolvedRegionLeading = AppShellLayout.sidebarWidth * f
             resolvedLeadingInset = zoom.collapsedLeadingInset + (zoom.dockedLeadingInset - zoom.collapsedLeadingInset) * f
         } else {
@@ -284,7 +282,6 @@ struct AppTopbarLayout<
     CenterContent: View
 >: View {
     @Environment(\.workbenchDiscreteSizeTransition) private var discreteSizeTransition
-    @Environment(\.interfaceLayers) private var interfaceLayers
     let isDockedSidebarVisible: Bool
     let isAppFullscreen: Bool
     let content: Content
@@ -339,8 +336,7 @@ struct AppTopbarLayout<
                 .init(
                     transition: $0,
                     collapsedLeadingInset: collapsedRowLeadingInset,
-                    dockedLeadingInset: WorkbenchControlMetrics.redesignSpacing6,
-                    liveWindowSize: { interfaceLayers?.window?.frame.size }
+                    dockedLeadingInset: WorkbenchControlMetrics.redesignSpacing6
                 )
             }
         ) {
