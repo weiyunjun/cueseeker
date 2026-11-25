@@ -89,38 +89,26 @@ class CueSeekerWindow: NSWindow {
     var onPerformKeyEquivalent: ((NSEvent) -> Bool)?
     /// Notifies listeners (e.g. Player UI idle-hide) of pointer drag movement across window dispatch and nested tracking loops.
     var onPointerDragged: (() -> Void)?
-    weak var workbenchLayout: WorkbenchLayoutState?
-    var isWorkbenchChromeHidden: () -> Bool = { false }
-    private var isHandlingZoomTransition = false
+    var isSizeTransitionFrozen: () -> Bool = { false }
+    var onBeginAnimatedFrameTransition: (_ startSize: CGSize, _ endSize: CGSize) -> Bool = { _, _ in false }
+    var onEndAnimatedFrameTransition: (_ finalSize: CGSize) -> Void = { _ in }
 
     override func zoom(_ sender: Any?) {
-        guard !isHandlingZoomTransition, MainActor.assumeIsolated({ workbenchLayout?.isVideoSizeTransitionInProgress != true }) else { return }
-        isHandlingZoomTransition = true
-        defer { isHandlingZoomTransition = false }
+        guard !MainActor.assumeIsolated({ isSizeTransitionFrozen() }) else { return }
         super.zoom(sender)
     }
 
     override func setFrame(_ frameRect: NSRect, display flag: Bool, animate animateFlag: Bool) {
-        guard isHandlingZoomTransition else {
+        guard animateFlag, isVisible, !isMiniaturized, !styleMask.contains(.fullScreen),
+              abs(frameRect.width - frame.width) > 0.5 || abs(frameRect.height - frame.height) > 0.5,
+              MainActor.assumeIsolated({ onBeginAnimatedFrameTransition(frame.size, frameRect.size) })
+        else {
             super.setFrame(frameRect, display: flag, animate: animateFlag)
             return
         }
-        isHandlingZoomTransition = false
-        let started = MainActor.assumeIsolated {
-            guard let layout = workbenchLayout,
-                  layout.beginDiscreteZoomTransition(startWindowWidth: frame.width, endWindowWidth: frameRect.width, hidesWorkbenchChrome: isWorkbenchChromeHidden())
-            else { return false }
-            contentView?.layoutSubtreeIfNeeded()
-            return true
-        }
+        MainActor.assumeIsolated { contentView?.layoutSubtreeIfNeeded() }
         super.setFrame(frameRect, display: flag, animate: animateFlag)
-        guard started else { return }
-        MainActor.assumeIsolated {
-            workbenchLayout?.endVideoSizeTransition()
-            if !isWorkbenchChromeHidden() {
-                _ = workbenchLayout?.syncCompactWindow(width: frame.width, collapsesSidebar: true)
-            }
-        }
+        MainActor.assumeIsolated { onEndAnimatedFrameTransition(frame.size) }
     }
 
     override init(
@@ -529,7 +517,7 @@ class CueSeekerWindow: NSWindow {
         guard !inLiveResize else { return }
         PointerHoverSession.evaluateWindow(self, atWindowPoint: windowPoint)
         AppPointerShape.pointerMoved(in: self, at: windowPoint)
-        if !PointerHoverScrollState.shared.isHoverSuppressed {
+        if !PointerHoverScrollState.shared.isHoverSuppressed(in: self) {
             TooltipCenter.shared.notePointerMoved()
         }
     }
@@ -571,7 +559,9 @@ class CueSeekerWindow: NSWindow {
             return !outcome.handled
         }
         if [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type) {
-            onPreDispatchMouseDown?(event)
+            if !isSizeTransitionFrozen() {
+                onPreDispatchMouseDown?(event)
+            }
             TooltipCenter.shared.dismissFromUserInteraction()
         }
         let pressState = PointerHoverSession.pressState(in: self)
@@ -607,6 +597,16 @@ class CueSeekerWindow: NSWindow {
             return true
 
         case .leftMouseDown:
+            if isSizeTransitionFrozen() {
+                let point = event.locationInWindow
+                let closeHit = standardWindowButton(.closeButton).map {
+                    $0.isEnabled && !$0.isHiddenOrHasHiddenAncestor && $0.convert($0.bounds, to: nil).contains(point)
+                } ?? false
+                let passthrough = (!isOccludedWorkbenchPoint(point) && isPointInsideFocusedTextInput(at: point))
+                    || closeHit || isWindowBorderOrTitlebarInteraction(at: point)
+                beginWindowPress(for: event, consumedByDismiss: !passthrough)
+                return passthrough
+            }
             if case .consumedByDismiss = menuOutcome {
                 beginWindowPress(for: event, consumedByDismiss: true)
                 TooltipCenter.shared.dismissFromUserInteraction()
@@ -627,7 +627,7 @@ class CueSeekerWindow: NSWindow {
                 if clearsAccessibility { onMouseDownClearAccessibility?() }
                 return false
             }
-            if MainActor.assumeIsolated({ workbenchLayout?.isVideoSizeTransitionInProgress == true }) {
+            if isSizeTransitionFrozen() {
                 beginWindowPress(for: event, consumedByDismiss: true)
                 return false
             }

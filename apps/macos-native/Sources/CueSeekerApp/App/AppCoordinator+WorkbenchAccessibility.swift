@@ -289,6 +289,9 @@ extension AppCoordinator {
         isSettingsWindowKey: Bool
     ) -> Bool {
         if isSettingsWindowKey {
+            if settings.isWindowSizeTransitionInProgress {
+                return true
+            }
             if settings.hasBlockingOpenMenu {
                 return settings.interfaceLayers.menuGate.routeControllerInput(input)
             }

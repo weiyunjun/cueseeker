@@ -607,7 +607,7 @@ struct WorkbenchCardRightClickMonitor: NSViewRepresentable {
         }
 
         static func dispatchRightMouseDown(_ event: NSEvent, in window: CueSeekerWindow) -> Bool {
-            guard window.workbenchLayout?.isVideoSizeTransitionInProgress != true else {
+            guard !window.isSizeTransitionFrozen() else {
                 return false
             }
             let windowPoint = event.locationInWindow

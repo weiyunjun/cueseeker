@@ -100,13 +100,12 @@ enum AppPointerShape {
         func reevaluate(at explicitPoint: CGPoint? = nil, isExposedOwner: Bool? = nil) {
             guard let window, !window.inLiveResize else { return }
             let hasDrag = AppPointerShape.hasActiveTextDrag(in: window)
+            let isSuppressed = PointerHoverScrollState.shared.isSuppressed(in: window)
             if !hasDrag {
                 if AppCursorVisibility.isCursorHidden || PointerHoverScrollState.shared.isScrolling {
                     return
                 }
-                if PointerHoverScrollState.shared.isSuppressedByKeyboardOrController
-                    && !window.preservesNativeIBeamDuringHoverSuppression
-                {
+                if isSuppressed && !window.preservesNativeIBeamDuringHoverSuppression {
                     set(model.reset())
                     return
                 }
@@ -131,7 +130,7 @@ enum AppPointerShape {
                 surfaceShape: surface,
                 isMenuOpen: menuOpen,
                 allowsMenuModalIBeam: allowsModalIBeam,
-                isHoverSuppressed: PointerHoverScrollState.shared.isSuppressedByKeyboardOrController,
+                isHoverSuppressed: isSuppressed,
                 preservesNativeIBeamDuringSuppression: window.preservesNativeIBeamDuringHoverSuppression,
                 hasActiveTextDrag: hasDrag
             ))

@@ -392,6 +392,7 @@ enum LibraryMediaCardGridLayout {
         let isWorkbenchDockedSidebarVisible: Bool
         let fallbackContainerWidth: CGFloat?
         let discreteTransition: DiscreteSizeTransition?
+        let liveWindowSize: (() -> CGSize?)?
         let localizationRevision: Int
 
         private var steadyMaxColumns: Int {
@@ -461,9 +462,11 @@ enum LibraryMediaCardGridLayout {
                 cache.transition = entry
             }
             let progress = LibraryMediaCardGridLayout.transitionProgress(
-                containerWidth: width, transition: transition, surface: surface,
-                currentDockedSidebarVisible: isWorkbenchDockedSidebarVisible,
-                startGridWidth: entry.endpoints.startGridWidth, endGridWidth: entry.endpoints.endGridWidth
+                containerWidth: width,
+                windowSize: liveWindowSize?(),
+                transition: transition,
+                startGridWidth: entry.endpoints.startGridWidth,
+                endGridWidth: entry.endpoints.endGridWidth
             )
             return (entry.startPlan, entry.endPlan, progress)
         }
@@ -506,16 +509,19 @@ enum LibraryMediaCardGridLayout {
     }
 
     static func transitionProgress(
-        containerWidth: CGFloat, transition: DiscreteSizeTransition, surface: LibraryMediaCardGridSurface,
-        currentDockedSidebarVisible: Bool, startGridWidth: CGFloat, endGridWidth: CGFloat
+        containerWidth: CGFloat,
+        windowSize: CGSize? = nil,
+        transition: DiscreteSizeTransition,
+        startGridWidth: CGFloat,
+        endGridWidth: CGFloat
     ) -> CGFloat {
-        if transition.kind == .windowZoom, surface == .workbench, abs(transition.endWindowWidth - transition.startWindowWidth) > 0.5 {
-            let padding = WorkbenchControlMetrics.redesignWorkbenchMediaCardGridHorizontalPadding + WorkbenchControlMetrics.redesignWorkbenchMediaCardGridTrailingPadding
-            let inferredWindowWidth = containerWidth + padding + (currentDockedSidebarVisible ? AppShellLayout.sidebarWidth : 0)
-            return min(max((inferredWindowWidth - transition.startWindowWidth) / (transition.endWindowWidth - transition.startWindowWidth), 0), 1)
+        if transition.kind == .windowZoom, let windowSize {
+            return transition.progress(for: windowSize)
         }
         let delta = endGridWidth - startGridWidth
-        guard abs(delta) > 0.5 else { return 1 }
+        guard abs(delta) > 0.5 else {
+            return windowSize.map { transition.progress(for: $0) } ?? 1
+        }
         return min(max((containerWidth - startGridWidth) / delta, 0), 1)
     }
 
@@ -552,6 +558,7 @@ enum LibraryMediaCardGridLayout {
 }
 
 struct LibraryOverviewGrid<Data: RandomAccessCollection, ItemContent: View>: View where Data.Element: Identifiable & Equatable {
+    @Environment(\.interfaceLayers) private var interfaceLayers
     @Environment(\.interfaceLayerContext) private var layerContext
     @Environment(\.isWorkbenchSidebarVisible) private var isWorkbenchSidebarVisible
     @Environment(\.mediaCardGridContainerWidth) private var environmentContainerWidth
@@ -603,6 +610,7 @@ struct LibraryOverviewGrid<Data: RandomAccessCollection, ItemContent: View>: Vie
             isWorkbenchDockedSidebarVisible: isWorkbenchDockedSidebarVisible,
             fallbackContainerWidth: environmentContainerWidth,
             discreteTransition: discreteSizeTransition,
+            liveWindowSize: { interfaceLayers?.window?.frame.size },
             localizationRevision: AppLocalizationRevisionStore.shared.revision
         ) {
             ForEach(Array(items.enumerated()), id: \.element.id) { index, item in

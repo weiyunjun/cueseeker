@@ -104,11 +104,25 @@ struct WorkbenchAdaptiveHeaderGeometry: Equatable {
 }
 
 struct WorkbenchAdaptiveHeaderBarLayout: Layout {
-    let leadingInset: CGFloat
+    struct DockedZoomContext {
+        let transition: DiscreteSizeTransition
+        let collapsedLeadingInset: CGFloat
+        let dockedLeadingInset: CGFloat
+        let liveWindowSize: () -> CGSize?
+    }
+
+    var regionLeadingEdge: CGFloat = 0
+    var leadingInset: CGFloat
     let trailingInset: CGFloat
     var minimumGap: CGFloat = WorkbenchControlMetrics.redesignSpacing3
     var keepsCenterOnMidline: Bool = false
     var centerMaxWidthCap: CGFloat? = nil
+    var dockedZoom: DockedZoomContext? = nil
+
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(regionLeadingEdge, leadingInset) }
+        set { regionLeadingEdge = newValue.first; leadingInset = newValue.second }
+    }
 
     func sizeThatFits(
         proposal: ProposedViewSize,
@@ -134,16 +148,30 @@ struct WorkbenchAdaptiveHeaderBarLayout: Layout {
             return
         }
 
+        let resolvedRegionLeading: CGFloat
+        let resolvedLeadingInset: CGFloat
+        if let zoom = dockedZoom, zoom.transition.kind == .windowZoom {
+            let windowSize = zoom.liveWindowSize() ?? CGSize(width: bounds.width, height: zoom.transition.endWindowSize.height)
+            let f = zoom.transition.dockedSidebarFraction(for: windowSize)
+            resolvedRegionLeading = AppShellLayout.sidebarWidth * f
+            resolvedLeadingInset = zoom.collapsedLeadingInset + (zoom.dockedLeadingInset - zoom.collapsedLeadingInset) * f
+        } else {
+            resolvedRegionLeading = max(0, regionLeadingEdge)
+            resolvedLeadingInset = leadingInset
+        }
+        let regionOriginX = bounds.minX + resolvedRegionLeading
+        let regionSize = CGSize(width: max(0, bounds.width - resolvedRegionLeading), height: bounds.height)
+
         let leadingNaturalSize = subviews[0].sizeThatFits(.unspecified)
         let centerNaturalSize = subviews[1].sizeThatFits(.unspecified)
         let trailingNaturalSize = subviews[2].sizeThatFits(.unspecified)
 
         let geometry = WorkbenchAdaptiveHeaderGeometry.resolve(
-            containerSize: bounds.size,
+            containerSize: regionSize,
             leadingNaturalSize: leadingNaturalSize,
             centerNaturalSize: centerNaturalSize,
             trailingNaturalSize: trailingNaturalSize,
-            leadingInset: leadingInset,
+            leadingInset: resolvedLeadingInset,
             trailingInset: trailingInset,
             minimumGap: minimumGap,
             keepsCenterOnMidline: keepsCenterOnMidline,
@@ -158,7 +186,7 @@ struct WorkbenchAdaptiveHeaderBarLayout: Layout {
         let leadingY = bounds.minY + (bounds.height - leadingFittedHeight) / 2
         subviews[0].place(
             at: CGPoint(
-                x: bounds.minX + geometry.leadingFrame.minX,
+                x: regionOriginX + geometry.leadingFrame.minX,
                 y: leadingY
             ),
             anchor: .topLeading,
@@ -170,7 +198,7 @@ struct WorkbenchAdaptiveHeaderBarLayout: Layout {
 
         subviews[1].place(
             at: CGPoint(
-                x: bounds.minX + geometry.centerFrame.minX,
+                x: regionOriginX + geometry.centerFrame.minX,
                 y: bounds.minY + geometry.centerFrame.minY
             ),
             anchor: .topLeading,
@@ -182,7 +210,7 @@ struct WorkbenchAdaptiveHeaderBarLayout: Layout {
 
         subviews[2].place(
             at: CGPoint(
-                x: bounds.minX + geometry.trailingFrame.minX,
+                x: regionOriginX + geometry.trailingFrame.minX,
                 y: bounds.minY + geometry.trailingFrame.minY
             ),
             anchor: .topLeading,
@@ -255,6 +283,8 @@ struct AppTopbarLayout<
     SidebarToggle: View,
     CenterContent: View
 >: View {
+    @Environment(\.workbenchDiscreteSizeTransition) private var discreteSizeTransition
+    @Environment(\.interfaceLayers) private var interfaceLayers
     let isDockedSidebarVisible: Bool
     let isAppFullscreen: Bool
     let content: Content
@@ -300,24 +330,25 @@ struct AppTopbarLayout<
     }
 
     private var functionRegion: some View {
-        GeometryReader { proxy in
-            let regionWidth = max(0, proxy.size.width - regionLeadingEdge)
-
-            WorkbenchAdaptiveHeaderBar(
-                leadingInset: rowLeadingInset,
-                trailingInset: WorkbenchControlMetrics.redesignAppTopbarContentTrailingPadding,
-                minimumGap: WorkbenchControlMetrics.redesignSpacing3
-            ) {
-                content
-            } center: {
-                centerContent
-            } trailing: {
-                trailingContent
+        WorkbenchAdaptiveHeaderBarLayout(
+            regionLeadingEdge: regionLeadingEdge,
+            leadingInset: rowLeadingInset,
+            trailingInset: WorkbenchControlMetrics.redesignAppTopbarContentTrailingPadding,
+            minimumGap: WorkbenchControlMetrics.redesignSpacing3,
+            dockedZoom: discreteSizeTransition.map {
+                .init(
+                    transition: $0,
+                    collapsedLeadingInset: collapsedRowLeadingInset,
+                    dockedLeadingInset: WorkbenchControlMetrics.redesignSpacing6,
+                    liveWindowSize: { interfaceLayers?.window?.frame.size }
+                )
             }
-            .frame(width: regionWidth, height: proxy.size.height, alignment: .leading)
-            .clipped()
-            .offset(x: regionLeadingEdge)
+        ) {
+            HStack(spacing: 0) { content }
+            HStack(spacing: 0) { centerContent }
+            HStack(spacing: 0) { trailingContent }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     }
 
     private var leadingControls: some View {
@@ -340,17 +371,17 @@ struct AppTopbarLayout<
         isDockedSidebarVisible ? AppShellLayout.sidebarWidth : 0
     }
 
-    private var rowLeadingInset: CGFloat {
-        if isDockedSidebarVisible {
-            return WorkbenchControlMetrics.redesignSpacing6
-        }
-
-        return max(
+    private var collapsedRowLeadingInset: CGFloat {
+        max(
             WorkbenchControlMetrics.redesignSpacing6,
             sidebarToggleHandleX
                 + AppShellLayout.sidebarToggleSize
                 + WorkbenchControlMetrics.redesignAppTopbarContentAfterToggleGap
         )
+    }
+
+    private var rowLeadingInset: CGFloat {
+        isDockedSidebarVisible ? WorkbenchControlMetrics.redesignSpacing6 : collapsedRowLeadingInset
     }
 
     private var sidebarToggleHandleX: CGFloat {

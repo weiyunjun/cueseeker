@@ -34,7 +34,9 @@ final class PointerHoverScrollState {
 
     private(set) var isScrolling = false
     private(set) var isSuppressedByKeyboardOrController = false
-    private(set) var isDiscreteSizeTransitionActive = false
+    private(set) var activeDiscreteTransitionSurfaces: Set<TooltipSurface> = []
+    private var transitionSuppressedSurfaces: Set<TooltipSurface> = []
+    private var transitionWakeOrigins: [TooltipSurface: CGPoint] = [:]
     private var wakeOriginScreenLocation: CGPoint?
     private var scrollWakeOriginScreenLocation: CGPoint?
     private(set) var pointerMoveGeneration: UInt64 = 0
@@ -101,9 +103,19 @@ final class PointerHoverScrollState {
         }
     }
 
-    var isHoverSuppressed: Bool {
-        isScrolling || isSuppressedByKeyboardOrController
+    var isHoverSuppressed: Bool { isScrolling || isSuppressedByKeyboardOrController }
+    var isDiscreteSizeTransitionActive: Bool { !activeDiscreteTransitionSurfaces.isEmpty }
+
+    func isTransitionHoverSuppressed(for surface: TooltipSurface) -> Bool {
+        activeDiscreteTransitionSurfaces.contains(surface) || transitionSuppressedSurfaces.contains(surface)
     }
+
+    func isSuppressed(in window: NSWindow?) -> Bool {
+        isSuppressedByKeyboardOrController
+            || ((window as? CueSeekerWindow)?.tooltipSurface).map(isTransitionHoverSuppressed(for:)) == true
+    }
+
+    func isHoverSuppressed(in window: NSWindow?) -> Bool { isScrolling || isSuppressed(in: window) }
 
     var isHoverBlocked: Bool {
         isHoverSuppressed || AppCursorVisibility.isCursorHidden
@@ -114,15 +126,28 @@ final class PointerHoverScrollState {
             && pendingWorkbenchTransitionRevision != completedWorkbenchTransitionRevision
     }
 
-    func setDiscreteSizeTransitionActive(_ isActive: Bool) {
-        guard isDiscreteSizeTransitionActive != isActive else {
-            return
-        }
-        isDiscreteSizeTransitionActive = isActive
+    func setDiscreteSizeTransitionActive(
+        _ isActive: Bool,
+        for surface: TooltipSurface = .main,
+        atScreenLocation screenLocation: CGPoint = NSEvent.mouseLocation
+    ) {
         if isActive {
-            suppressHoverUntilMouseMoves(clearsFrozenHover: true)
-        } else if isSuppressedByKeyboardOrController {
-            wakeOriginScreenLocation = NSEvent.mouseLocation
+            guard activeDiscreteTransitionSurfaces.insert(surface).inserted else { return }
+            transitionSuppressedSurfaces.insert(surface)
+            transitionWakeOrigins[surface] = screenLocation
+            PointerHoverSession.clearHoverForSurfaceTransition(surface)
+            if surface == .main {
+                CardHighlightModel.syncAllForPointerStateChange(clearsFrozenHover: true)
+            }
+            for case let cueWindow as CueSeekerWindow in NSApp?.windows ?? [] where cueWindow.tooltipSurface == surface {
+                cueWindow.pointerController.noteKeyboardOrControllerSuppressedHover()
+            }
+            TooltipCenter.shared.dismissIfSurfaceMatches(surface)
+        } else {
+            guard activeDiscreteTransitionSurfaces.remove(surface) != nil else { return }
+            if transitionSuppressedSurfaces.contains(surface) {
+                transitionWakeOrigins[surface] = screenLocation
+            }
         }
     }
 
@@ -202,6 +227,8 @@ final class PointerHoverScrollState {
 
     func clearSuppressionForOverlayClose(recalculate: Bool = true) {
         wakeOriginScreenLocation = nil
+        transitionSuppressedSurfaces.formIntersection(activeDiscreteTransitionSurfaces)
+        transitionWakeOrigins = transitionWakeOrigins.filter { activeDiscreteTransitionSurfaces.contains($0.key) }
         completedWorkbenchTransitionRevision = pendingWorkbenchTransitionRevision
         isSuppressedByKeyboardOrController = false
         let didUnsuppressMenus = MenuHighlightModel.clearInitialHoverCheckpoints()
@@ -223,7 +250,23 @@ final class PointerHoverScrollState {
         atScreenLocation screenLocation: CGPoint? = nil,
         deferWindowEvaluation: Bool = false
     ) -> Bool {
-        if isAwaitingWorkbenchTransitionPresentation || isDiscreteSizeTransitionActive {
+        var wokeTransitionSurfaces: Set<TooltipSurface> = []
+        for surface in transitionSuppressedSurfaces {
+            if activeDiscreteTransitionSurfaces.contains(surface) {
+                if let screenLocation { transitionWakeOrigins[surface] = screenLocation }
+            } else if let screenLocation, let origin = transitionWakeOrigins[surface],
+                      !PointerDisplacementGate.hasMovedAtLeastWakeThreshold(from: origin, to: screenLocation)
+            {
+                continue
+            } else {
+                wokeTransitionSurfaces.insert(surface)
+            }
+        }
+        if !wokeTransitionSurfaces.isEmpty {
+            transitionSuppressedSurfaces.subtract(wokeTransitionSurfaces)
+            wokeTransitionSurfaces.forEach { transitionWakeOrigins.removeValue(forKey: $0) }
+        }
+        if isAwaitingWorkbenchTransitionPresentation {
             if let screenLocation {
                 wakeOriginScreenLocation = screenLocation
             }
@@ -246,7 +289,7 @@ final class PointerHoverScrollState {
         scrollWakeOriginScreenLocation = nil
         pointerMoveGeneration &+= 1
 
-        let wasSuppressed = isSuppressedByKeyboardOrController
+        let wasSuppressed = isSuppressedByKeyboardOrController || !wokeTransitionSurfaces.isEmpty
         let wasScrolling = isScrolling
         debounceTask?.cancel()
         debounceTask = nil
@@ -309,11 +352,14 @@ final class PointerHoverScrollState {
         recheckCards: Bool = false
     ) {
         guard !AppCursorVisibility.isCursorHidden else { return }
-        if isHoverSuppressed {
+        if isHoverSuppressed(in: window) {
+            let surface = (window as? CueSeekerWindow)?.tooltipSurface
             guard !isScrolling,
                   !isAwaitingWorkbenchTransitionPresentation,
-                  !isDiscreteSizeTransitionActive,
-                  let origin = wakeOriginScreenLocation,
+                  surface.map({ !activeDiscreteTransitionSurfaces.contains($0) }) ?? !isDiscreteSizeTransitionActive
+            else { return }
+            let origin = wakeOriginScreenLocation ?? surface.flatMap { transitionWakeOrigins[$0] }
+            guard let origin,
                   PointerDisplacementGate.hasMovedAtLeastWakeThreshold(from: origin, to: screenLocation)
             else { return }
             _ = notePointerMoved(atScreenLocation: screenLocation)
@@ -869,7 +915,7 @@ final class PointerHoverSession: ObservableObject {
         guard !window.inLiveResize else { return }
         let isScrolling = scrollState.isScrolling
         let isCursorHidden = AppCursorVisibility.isCursorHidden
-        let isSuppressedByKeyboard = scrollState.isSuppressedByKeyboardOrController
+        let isSuppressedByKeyboard = scrollState.isSuppressed(in: window)
         let serverOwnsWindow = !forceOutside && (menuOnly || isTopmostWindowOwner(window, topWindowNumber: serverTopWindowNumber))
         let windowPoint = serverOwnsWindow ? (explicitWindowPoint ?? window.mouseLocationOutsideOfEventStream) : nil
         let effectiveForceOutside = !serverOwnsWindow || forceOutside
@@ -987,6 +1033,15 @@ final class PointerHoverSession: ObservableObject {
     static func broadcastClearHoverForInterfaceSwitch() {
         for session in liveSessions() {
             session.clearHoverForInterfaceSwitch()
+        }
+    }
+
+    static func clearHoverForSurfaceTransition(_ surface: TooltipSurface) {
+        for session in liveSessions() {
+            let sessionSurface = (session.probeView?.window as? CueSeekerWindow)?.tooltipSurface
+            if sessionSurface == surface || (sessionSurface == nil && surface == .main) {
+                session.clearHoverForInterfaceSwitch()
+            }
         }
     }
 
@@ -1182,7 +1237,7 @@ final class PointerHoverSession: ObservableObject {
         let scrollState = PointerHoverScrollState.shared
         let isScrolling = scrollState.isScrolling
         let isCursorHidden = AppCursorVisibility.isCursorHidden
-        let isSuppressedByKeyboard = scrollState.isSuppressedByKeyboardOrController
+        let isSuppressedByKeyboard = scrollState.isSuppressed(in: probeView?.window)
         guard !isFrozen, !isScrolling, !isCursorHidden, !isSuppressedByKeyboard else {
             applyGate(isScrolling: isScrolling, isCursorHidden: isCursorHidden, isSuppressedByKeyboard: isSuppressedByKeyboard)
             return

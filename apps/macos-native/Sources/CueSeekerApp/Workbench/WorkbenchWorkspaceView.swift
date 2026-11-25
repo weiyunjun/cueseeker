@@ -86,7 +86,6 @@ struct WorkbenchWorkspaceView: View {
     @EnvironmentObject private var appState: AppCoordinator
     @EnvironmentObject private var routeState: WorkbenchRouteState
     @ObservedObject var playbackRouteVisibility: PlaybackRouteVisibilityStore
-    var workbenchLeadingInset: CGFloat = 0
     var workbenchTopInset: CGFloat = 0
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isSizeTransitionFrozen) private var isSizeTransitionFrozen
@@ -121,7 +120,6 @@ struct WorkbenchWorkspaceView: View {
                 .environment(\.workbenchAccessibilitySection, 2)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .clipped()
-                .padding(.leading, workbenchLeadingInset)
                 .padding(.top, workbenchTopInset)
                 .allowsHitTesting(!showsPlaybackRoute && !isSizeTransitionFrozen)
                 .accessibilityHidden(showsPlaybackRoute)

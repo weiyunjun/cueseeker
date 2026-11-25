@@ -31,44 +31,83 @@ private struct ContentRootView: View {
             && layoutState.isSidebarVisible
         let isDockedSidebarVisible = !hidesWorkbenchChrome
             && isWorkbenchDockedSidebarVisible
-        let isOverlaySidebarVisible = !hidesWorkbenchChrome
-            && isCompactWindow
-            && layoutState.isSidebarVisible
-        let isSidebarContainerVisible = isWorkbenchDockedSidebarVisible
-            || isOverlaySidebarVisible
+        let showsOverlayChrome: Bool = {
+            guard !hidesWorkbenchChrome else { return false }
+            if let transition = layoutState.discreteSizeTransition {
+                return (transition.startCompactWindow && transition.startSidebarVisible)
+                    || (transition.endCompactWindow && transition.endSidebarVisible)
+            }
+            return isCompactWindow && layoutState.isSidebarVisible
+        }()
+        let isOcclusionProbeActive: Bool = {
+            guard !hidesWorkbenchChrome, isCompactWindow, layoutState.isSidebarVisible else { return false }
+            if let transition = layoutState.discreteSizeTransition {
+                return transition.endCompactWindow && transition.endSidebarVisible
+            }
+            return true
+        }()
 
         ZStack(alignment: .topLeading) {
             WorkbenchRedesignColors.bgCanvas
                 .ignoresSafeArea()
 
-            WorkbenchWorkspaceView(
-                playbackRouteVisibility: playbackRouteVisibility,
-                workbenchLeadingInset: isWorkbenchDockedSidebarVisible
-                    ? AppShellLayout.sidebarWidth
-                    : 0,
-                workbenchTopInset: AppShellLayout.topBarHeight
-            )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .environment(
-                \.isWorkbenchSidebarVisible,
-                isWorkbenchDockedSidebarVisible
-            )
-            .zIndex(hidesWorkbenchChrome ? 1 : 0)
-
-            sidebarContainer(
-                isVisible: isSidebarContainerVisible,
-                isOverlay: isOverlaySidebarVisible,
-                hidesWorkbenchChrome: hidesWorkbenchChrome
-            )
-
-            if !hidesWorkbenchChrome {
-                AppTopBar(
-                    isDockedSidebarVisible: isDockedSidebarVisible
+            WorkbenchShellLayout(
+                sidebarOpenFraction: layoutState.isSidebarVisible ? 1 : 0,
+                dockedSidebarFraction: isWorkbenchDockedSidebarVisible ? 1 : 0,
+                hidesWorkbenchChrome: hidesWorkbenchChrome,
+                discreteTransition: layoutState.discreteSizeTransition
+            ) {
+                WorkbenchWorkspaceView(
+                    playbackRouteVisibility: playbackRouteVisibility,
+                    workbenchTopInset: AppShellLayout.topBarHeight
                 )
-                .environment(\.workbenchAccessibilityScope, .workbench)
-                .environment(\.workbenchAccessibilitySection, 0)
-                .zIndex(AppShellLayout.topBarZIndex)
+                .environment(
+                    \.isWorkbenchSidebarVisible,
+                    isWorkbenchDockedSidebarVisible
+                )
+                .zIndex(hidesWorkbenchChrome ? 1 : 0)
+
+                WindowOcclusionRegionProbe(
+                    isActive: isOcclusionProbeActive,
+                    interfaceLayers: appState.interfaceLayers
+                )
+
+                AppSidebar()
+                    .environment(
+                        \.workbenchAccessibilityScope,
+                        (!hidesWorkbenchChrome && layoutState.isSidebarVisible) ? .workbench : nil
+                    )
+                    .environment(\.workbenchAccessibilitySection, 1)
+                    .overlay(alignment: .trailing) {
+                        if showsOverlayChrome {
+                            Rectangle()
+                                .fill(WorkbenchRedesignColors.borderMuted)
+                                .frame(width: AppShellLayout.sidebarBorderWidth)
+                                .allowsHitTesting(false)
+                        }
+                    }
+                    .background {
+                        if showsOverlayChrome {
+                            Color.clear
+                                .shadowToken(WorkbenchRedesignColors.shadowPopover, cornerRadius: 0)
+                        }
+                    }
+                    .interfaceSublayer(.overlaySidebar)
+                    .zIndex(hidesWorkbenchChrome ? 0 : AppShellLayout.sidebarZIndex)
+                    .opacity(hidesWorkbenchChrome ? 0 : 1)
+                    .allowsHitTesting(!hidesWorkbenchChrome && layoutState.isSidebarVisible)
+                    .accessibilityHidden(hidesWorkbenchChrome || !layoutState.isSidebarVisible)
+
+                if !hidesWorkbenchChrome {
+                    AppTopBar(
+                        isDockedSidebarVisible: isDockedSidebarVisible
+                    )
+                    .environment(\.workbenchAccessibilityScope, .workbench)
+                    .environment(\.workbenchAccessibilitySection, 0)
+                    .zIndex(AppShellLayout.topBarZIndex)
+                }
             }
+            .clipped()
 
             ContentDialogLayerHost(
                 appState: appState,
@@ -108,70 +147,72 @@ private struct ContentRootView: View {
         // it is up the width is not tested at all, and the return to
         // the Workbench tests the width that is in effect by then.
         .onChange(of: hidesWorkbenchChrome) { hidesChrome in
-            guard !hidesChrome else {
+            guard !hidesChrome, let currentWindow = appState.interfaceLayers.window else {
                 return
             }
-            if let currentWindow = appState.interfaceLayers.window {
-                _ = layoutState.syncCompactWindow(
-                    width: currentWindow.frame.width,
-                    collapsesSidebar: true
-                )
-            } else if isCompactWindow {
-                _ = layoutState.collapseSidebarForCompactWindowIfNeeded(
-                    isCompactWindow: true
-                )
-            }
+            _ = layoutState.syncCompactWindow(
+                width: currentWindow.frame.width,
+                collapsesSidebar: true
+            )
         }
         .ignoresSafeArea(.container, edges: .top)
         .frame(minWidth: AppShellLayout.minimumWindowWidth, minHeight: AppShellLayout.minimumWindowHeight)
     }
+}
 
-    @ViewBuilder
-    private func sidebarContainer(
-        isVisible: Bool,
-        isOverlay: Bool,
-        hidesWorkbenchChrome: Bool
-    ) -> some View {
-        ZStack(alignment: .topLeading) {
-            WindowOcclusionRegionProbe(
-                isActive: isOverlay,
-                interfaceLayers: appState.interfaceLayers
-            )
-            .frame(width: AppShellLayout.sidebarWidth)
-            .frame(maxHeight: .infinity)
+private struct WorkbenchShellLayout: Layout {
+    var sidebarOpenFraction: CGFloat
+    var dockedSidebarFraction: CGFloat
+    let hidesWorkbenchChrome: Bool
+    let discreteTransition: DiscreteSizeTransition?
 
-            if isVisible {
-                AppSidebar()
-                    .environment(\.workbenchAccessibilityScope, hidesWorkbenchChrome ? nil : .workbench)
-                    .environment(\.workbenchAccessibilitySection, 1)
-                    .overlay(alignment: .trailing) {
-                        if isOverlay {
-                            Rectangle()
-                                .fill(WorkbenchRedesignColors.borderMuted)
-                                .frame(width: AppShellLayout.sidebarBorderWidth)
-                                .allowsHitTesting(false)
-                        }
-                    }
-                    .compositingGroup()
-                    .background {
-                        if isOverlay {
-                            Color.clear
-                                .shadowToken(WorkbenchRedesignColors.shadowPopover, cornerRadius: 0)
-                        }
-                    }
-                    .interfaceSublayer(.overlaySidebar)
-                    .frame(width: AppShellLayout.sidebarWidth)
-                    .frame(maxHeight: .infinity, alignment: .topLeading)
-                    .transition(.move(edge: .leading))
-            }
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(sidebarOpenFraction, dockedSidebarFraction) }
+        set { sidebarOpenFraction = newValue.first; dockedSidebarFraction = newValue.second }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews _: Subviews, cache _: inout ()) -> CGSize {
+        CGSize(
+            width: proposal.width ?? AppShellLayout.defaultWindowWidth,
+            height: proposal.height ?? AppShellLayout.minimumWindowHeight
+        )
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
+        guard subviews.count >= 3 else { return }
+        let (openFrac, dockedFrac): (CGFloat, CGFloat) = if hidesWorkbenchChrome {
+            (0, 0)
+        } else if let transition = discreteTransition, transition.kind == .windowZoom {
+            (transition.sidebarOpenFraction(for: bounds.size), transition.dockedSidebarFraction(for: bounds.size))
+        } else {
+            (min(max(sidebarOpenFraction, 0), 1), min(max(dockedSidebarFraction, 0), 1))
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .clipped()
-        .padding(.top, AppShellLayout.topBarHeight)
-        .zIndex(hidesWorkbenchChrome ? 0 : AppShellLayout.sidebarZIndex)
-        .opacity(hidesWorkbenchChrome ? 0 : 1)
-        .allowsHitTesting(!hidesWorkbenchChrome && isVisible)
-        .accessibilityHidden(hidesWorkbenchChrome || !isVisible)
+
+        let workspaceLeading = hidesWorkbenchChrome ? 0 : AppShellLayout.sidebarWidth * dockedFrac
+        subviews[0].place(
+            at: CGPoint(x: bounds.minX + workspaceLeading, y: bounds.minY),
+            anchor: .topLeading,
+            proposal: ProposedViewSize(width: max(0, bounds.width - workspaceLeading), height: bounds.height)
+        )
+
+        let sidebarTop = bounds.minY + AppShellLayout.topBarHeight
+        let sidebarProposal = ProposedViewSize(
+            width: AppShellLayout.sidebarWidth,
+            height: max(0, bounds.height - AppShellLayout.topBarHeight)
+        )
+        subviews[1].place(at: CGPoint(x: bounds.minX, y: sidebarTop), anchor: .topLeading, proposal: sidebarProposal)
+        subviews[2].place(
+            at: CGPoint(x: bounds.minX - AppShellLayout.sidebarWidth * (1 - openFrac), y: sidebarTop),
+            anchor: .topLeading,
+            proposal: sidebarProposal
+        )
+        if subviews.count >= 4 {
+            subviews[3].place(
+                at: bounds.origin,
+                anchor: .topLeading,
+                proposal: ProposedViewSize(width: bounds.width, height: AppShellLayout.topBarHeight)
+            )
+        }
     }
 }
 

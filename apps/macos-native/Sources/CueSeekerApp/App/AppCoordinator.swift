@@ -921,9 +921,10 @@ final class AppCoordinator: ObservableObject {
     }
 
     func toggleWorkbenchSidebarVisibilityFromUser() {
-        let windowWidth = interfaceLayers.window?.frame.width ?? AppShellLayout.defaultWindowWidth
+        let windowSize = interfaceLayers.window?.frame.size
+            ?? CGSize(width: AppShellLayout.defaultWindowWidth, height: AppShellLayout.minimumWindowHeight)
         guard workbenchLayout.beginDiscreteSidebarToggleTransition(
-            windowWidth: windowWidth,
+            windowSize: windowSize,
             duration: AppShellLayout.sidePanelAnimationDuration
         ) else {
             return

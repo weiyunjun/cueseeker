@@ -206,6 +206,7 @@ final class SettingsStore: ObservableObject {
     @Published private(set) var settingsCategoryHistory: [SettingsCategory] = [.general]
     @Published private(set) var settingsCategoryHistoryIndex: Int = 0
     @Published var activeSubtitleColorPopover: SettingsSubtitleCategory.ColorFieldID?
+    @Published private(set) var isWindowSizeTransitionInProgress = false
     let shortcutRecorder = PlaybackShortcutRecorder()
     var isShortcutRecording: Bool { shortcutRecorder.isRecording }
     let interfaceLayers: InterfaceLayerRegistry
@@ -920,7 +921,28 @@ final class SettingsStore: ObservableObject {
         return false
     }
 
+    @discardableResult
+    func beginWindowSizeTransition() -> Bool {
+        guard !isWindowSizeTransitionInProgress else { return false }
+        isWindowSizeTransitionInProgress = true
+        PointerHoverScrollState.shared.setDiscreteSizeTransitionActive(true, for: .settings)
+        return true
+    }
+
+    func endWindowSizeTransition() {
+        guard isWindowSizeTransitionInProgress else { return }
+        isWindowSizeTransitionInProgress = false
+        PointerHoverScrollState.shared.setDiscreteSizeTransitionActive(false, for: .settings)
+    }
+
     func handleWindowKeyDown(_ event: NSEvent) -> WindowKeyDownOutcome {
+        let targetWindow = event.window ?? interfaceLayers.window
+        if isWindowSizeTransitionInProgress {
+            if CueSeekerWindow.isEditableTextInputFocused(in: targetWindow) {
+                return .unhandled
+            }
+            return .consumed()
+        }
         if shortcutRecorder.handleKey(event) { return .consumed() }
         if interfaceLayers.menuGate.handleKeyDown(
             keyCode: event.keyCode,
@@ -930,7 +952,6 @@ final class SettingsStore: ObservableObject {
             return .consumed()
         }
         guard !hasBlockingOpenMenu else { return .unhandled }
-        let targetWindow = event.window ?? interfaceLayers.window
 
         if confirmation.session != nil {
             guard !interfaceLayers.hasUncoveredOpenMenu, let accessibility else { return .unhandled }

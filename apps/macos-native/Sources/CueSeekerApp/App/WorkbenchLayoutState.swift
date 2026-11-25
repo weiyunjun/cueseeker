@@ -353,13 +353,118 @@ final class WorkbenchRouteState: ObservableObject {
 struct DiscreteSizeTransition: Equatable {
     enum Kind: Equatable { case windowZoom, sidebarToggle }
     let kind: Kind
-    let startWindowWidth, endWindowWidth: CGFloat
-    let startDockedSidebarVisible, endDockedSidebarVisible: Bool
+    let startWindowSize, endWindowSize: CGSize
+    let startCompactWindow, endCompactWindow: Bool
+    let startSidebarVisible, endSidebarVisible: Bool
+
+    var startWindowWidth: CGFloat { startWindowSize.width }
+    var endWindowWidth: CGFloat { endWindowSize.width }
+    var startDockedSidebarVisible: Bool { !startCompactWindow && startSidebarVisible }
+    var endDockedSidebarVisible: Bool { !endCompactWindow && endSidebarVisible }
 
     var workbenchPageEndContentWidth: CGFloat {
         let viewport = max(0, endWindowWidth - (endDockedSidebarVisible ? AppShellLayout.sidebarWidth : 0))
         let pageWidth = max(viewport, AppShellLayout.pageContentMinimumWidth)
         return max(0, pageWidth - WorkbenchControlMetrics.redesignWorkbenchPageHorizontalPadding - WorkbenchControlMetrics.redesignWorkbenchPageTrailingPadding)
+    }
+
+    func progress(for windowSize: CGSize) -> CGFloat {
+        let dw = endWindowSize.width - startWindowSize.width
+        let dh = endWindowSize.height - startWindowSize.height
+        if abs(dw) >= abs(dh) {
+            guard abs(dw) > 0.5 else { return 1 }
+            return min(max((windowSize.width - startWindowSize.width) / dw, 0), 1)
+        }
+        guard abs(dh) > 0.5 else { return 1 }
+        return min(max((windowSize.height - startWindowSize.height) / dh, 0), 1)
+    }
+
+    func sidebarOpenFraction(for windowSize: CGSize) -> CGFloat {
+        let s: CGFloat = startSidebarVisible ? 1 : 0, e: CGFloat = endSidebarVisible ? 1 : 0
+        return s + (e - s) * progress(for: windowSize)
+    }
+
+    func dockedSidebarFraction(for windowSize: CGSize) -> CGFloat {
+        let s: CGFloat = startDockedSidebarVisible ? 1 : 0, e: CGFloat = endDockedSidebarVisible ? 1 : 0
+        return s + (e - s) * progress(for: windowSize)
+    }
+}
+
+enum WindowTilingEndpointMatcher {
+    static func tiledWindowMargin(
+        windowManagerDefaults: UserDefaults? = UserDefaults(suiteName: "com.apple.WindowManager")
+    ) -> CGFloat {
+        ((windowManagerDefaults?.object(forKey: "EnableTiledWindowMargins") as? Bool) ?? true) ? 8 : 0
+    }
+
+    static func tiledCandidateSizes(visibleFrame: CGRect, minSize: CGSize, margin: CGFloat) -> [CGSize] {
+        let fullW = max(minSize.width, visibleFrame.width - margin * 2)
+        let halfW = max(minSize.width, floor((visibleFrame.width - margin * 3) / 2))
+        let fullH = max(minSize.height, visibleFrame.height - margin * 2)
+        let halfH = max(minSize.height, floor((visibleFrame.height - margin * 3) / 2))
+        return [
+            CGSize(width: fullW, height: fullH), CGSize(width: halfW, height: fullH),
+            CGSize(width: fullW, height: halfH), CGSize(width: halfW, height: halfH),
+        ]
+    }
+
+    static func isTiledSize(_ size: CGSize, visibleFrame: CGRect, minSize: CGSize, margin: CGFloat, tolerance: CGFloat = 6) -> Bool {
+        tiledCandidateSizes(visibleFrame: visibleFrame, minSize: minSize, margin: margin)
+            .contains { isAtTarget($0, target: size, tolerance: tolerance) }
+    }
+
+    static func isAtTarget(_ current: CGSize, target: CGSize, tolerance: CGFloat = 2.5) -> Bool {
+        abs(current.width - target.width) <= tolerance && abs(current.height - target.height) <= tolerance
+    }
+
+    static func matchEndpoint(
+        startSize: CGSize, currentFrame: CGRect, visibleFrame: CGRect,
+        minSize: CGSize, margin: CGFloat, untiledSizes: [CGSize] = []
+    ) -> CGSize? {
+        let currentSize = currentFrame.size
+        let stepDx = currentSize.width - startSize.width, stepDy = currentSize.height - startSize.height
+        let stepDist = hypot(stepDx, stepDy)
+        guard stepDist > 0.5 else { return nil }
+
+        var candidates = tiledCandidateSizes(visibleFrame: visibleFrame, minSize: minSize, margin: margin)
+            .map { (size: $0, isTiled: true) }
+        for raw in untiledSizes where raw.width > 0 && raw.height > 0 {
+            let clamped = CGSize(width: max(minSize.width, raw.width), height: max(minSize.height, raw.height))
+            if !candidates.contains(where: { isAtTarget($0.size, target: clamped) }) {
+                candidates.append((clamped, false))
+            }
+        }
+        guard !candidates.contains(where: { isAtTarget(currentSize, target: $0.size) }) else { return nil }
+
+        let maxResidual = max(3.5, stepDist * 0.12)
+        typealias Match = (size: CGSize, isTiled: Bool, residual: CGFloat, totalDist: CGFloat)
+        var matches: [Match] = []
+        for c in candidates {
+            let totalDx = c.size.width - startSize.width, totalDy = c.size.height - startSize.height
+            let totalDistSq = totalDx * totalDx + totalDy * totalDy
+            let totalDist = sqrt(totalDistSq)
+            guard totalDist > 4,
+                  abs(totalDx) > 1.5 ? (stepDx * totalDx >= -0.5 && abs(stepDx) < abs(totalDx) - 1.5) : abs(stepDx) <= 2,
+                  abs(totalDy) > 1.5 ? (stepDy * totalDy >= -0.5 && abs(stepDy) < abs(totalDy) - 1.5) : abs(stepDy) <= 2
+            else { continue }
+            let p = (stepDx * totalDx + stepDy * totalDy) / totalDistSq
+            guard p > 0.002, p < 0.85 else { continue }
+            let residual = hypot(currentSize.width - (startSize.width + totalDx * p), currentSize.height - (startSize.height + totalDy * p))
+            if residual <= maxResidual { matches.append((c.size, c.isTiled, residual, totalDist)) }
+        }
+
+        guard let bestResidual = matches.map(\.residual).min() else { return nil }
+        let nearBest = matches.filter { $0.residual <= bestResidual + 2.5 }
+        let isEdgePinned = abs(currentFrame.minX - (visibleFrame.minX + margin)) <= 6
+            || abs(currentFrame.maxX - (visibleFrame.maxX - margin)) <= 6
+        let better: (Match, Match) -> Bool = {
+            abs($0.residual - $1.residual) > 0.5 ? $0.residual < $1.residual : $0.totalDist < $1.totalDist
+        }
+        if nearBest.contains(where: \.isTiled), nearBest.contains(where: { !$0.isTiled }),
+           let chosen = nearBest.filter({ $0.isTiled == isEdgePinned }).min(by: better) {
+            return chosen.size
+        }
+        return nearBest.min(by: better)?.size
     }
 }
 
@@ -387,6 +492,7 @@ final class WorkbenchLayoutState: ObservableObject {
 
     private let userDefaults: UserDefaults
     private var videoSizeTransitionTask: Task<Void, Never>?
+    private var lastWorkbenchCompactWindow: Bool?
 
     init(userDefaults: UserDefaults) {
         self.userDefaults = userDefaults
@@ -576,35 +682,64 @@ final class WorkbenchLayoutState: ObservableObject {
 
     @discardableResult
     func syncCompactWindow(width: CGFloat, collapsesSidebar: Bool) -> Bool {
-        let nextCompact = width > 0 ? AppShellLayout.isCompactWindow(width: width) : isCompactWindow
+        guard width > 0 else { return false }
+        let nextCompact = AppShellLayout.isCompactWindow(width: width)
         if isCompactWindow != nextCompact { isCompactWindow = nextCompact }
-        return (collapsesSidebar && nextCompact) ? collapseSidebarForCompactWindowIfNeeded(isCompactWindow: true) : false
+        guard collapsesSidebar else { return false }
+        let enteredCompact = (lastWorkbenchCompactWindow != true) && nextCompact
+        lastWorkbenchCompactWindow = nextCompact
+        return enteredCompact ? collapseSidebarForCompactWindowIfNeeded(isCompactWindow: true) : false
     }
 
     @discardableResult
     func beginDiscreteZoomTransition(
-        startWindowWidth: CGFloat, endWindowWidth: CGFloat, hidesWorkbenchChrome: Bool
+        startWindowSize: CGSize, endWindowSize: CGSize, hidesWorkbenchChrome: Bool
     ) -> Bool {
-        let startDocked = !AppShellLayout.isCompactWindow(width: startWindowWidth) && isSidebarVisible
-        let endCompact = AppShellLayout.isCompactWindow(width: endWindowWidth)
-        let endSidebarVisible = (!hidesWorkbenchChrome && endCompact && isSidebarVisible) ? false : isSidebarVisible
+        let startCompact = AppShellLayout.isCompactWindow(width: startWindowSize.width)
+        let endCompact = AppShellLayout.isCompactWindow(width: endWindowSize.width)
+        let collapsesSidebarAtEnd = !hidesWorkbenchChrome && !startCompact && endCompact && isSidebarVisible
+        let endSidebarVisible = collapsesSidebarAtEnd ? false : isSidebarVisible
         guard beginVideoSizeTransition() else { return false }
         discreteSizeTransition = DiscreteSizeTransition(
-            kind: .windowZoom, startWindowWidth: startWindowWidth, endWindowWidth: endWindowWidth,
-            startDockedSidebarVisible: startDocked, endDockedSidebarVisible: !endCompact && endSidebarVisible
+            kind: .windowZoom,
+            startWindowSize: startWindowSize,
+            endWindowSize: endWindowSize,
+            startCompactWindow: startCompact,
+            endCompactWindow: endCompact,
+            startSidebarVisible: isSidebarVisible,
+            endSidebarVisible: endSidebarVisible
         )
-        _ = syncCompactWindow(width: endWindowWidth, collapsesSidebar: !hidesWorkbenchChrome)
         return true
     }
 
+    func endDiscreteZoomTransition(finalWindowWidth: CGFloat, hidesWorkbenchChrome: Bool) {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            endVideoSizeTransition()
+            if !hidesWorkbenchChrome {
+                _ = syncCompactWindow(width: finalWindowWidth, collapsesSidebar: true)
+            }
+        }
+    }
+
     @discardableResult
-    func beginDiscreteSidebarToggleTransition(windowWidth: CGFloat, duration: TimeInterval = AppShellLayout.sidePanelAnimationDuration) -> Bool {
-        let compact = windowWidth > 0 ? AppShellLayout.isCompactWindow(width: windowWidth) : isCompactWindow
+    func beginDiscreteSidebarToggleTransition(
+        windowSize: CGSize,
+        duration: TimeInterval = AppShellLayout.sidePanelAnimationDuration
+    ) -> Bool {
+        let compact = windowSize.width > 0 ? AppShellLayout.isCompactWindow(width: windowSize.width) : isCompactWindow
         guard beginVideoSizeTransition() else { return false }
         if isCompactWindow != compact { isCompactWindow = compact }
+        lastWorkbenchCompactWindow = compact
         discreteSizeTransition = DiscreteSizeTransition(
-            kind: .sidebarToggle, startWindowWidth: windowWidth, endWindowWidth: windowWidth,
-            startDockedSidebarVisible: !compact && isSidebarVisible, endDockedSidebarVisible: !compact && !isSidebarVisible
+            kind: .sidebarToggle,
+            startWindowSize: windowSize,
+            endWindowSize: windowSize,
+            startCompactWindow: compact,
+            endCompactWindow: compact,
+            startSidebarVisible: isSidebarVisible,
+            endSidebarVisible: !isSidebarVisible
         )
         completeVideoSizeTransition(after: duration)
         return true
@@ -618,7 +753,7 @@ final class WorkbenchLayoutState: ObservableObject {
         videoSizeTransitionTask?.cancel()
         videoSizeTransitionTask = nil
         isVideoSizeTransitionInProgress = true
-        PointerHoverScrollState.shared.setDiscreteSizeTransitionActive(true)
+        PointerHoverScrollState.shared.setDiscreteSizeTransitionActive(true, for: .main)
         return true
     }
 
@@ -647,7 +782,7 @@ final class WorkbenchLayoutState: ObservableObject {
         videoSizeTransitionTask = nil
         discreteSizeTransition = nil
         isVideoSizeTransitionInProgress = false
-        PointerHoverScrollState.shared.setDiscreteSizeTransitionActive(false)
+        PointerHoverScrollState.shared.setDiscreteSizeTransitionActive(false, for: .main)
     }
 
     func clearSearchFocus() {
