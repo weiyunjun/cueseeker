@@ -1029,6 +1029,15 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
         return keep ? false : clearScopedFocus(in: domain, keepTextInputFocus: activeScope == current.scope)
     }
 
+    func clearWorkbenchSidebarFocusIfNeeded() {
+        guard let current = mainFocus,
+              current.scope == .workbench,
+              mountedNodes[.workbench]?[current.nodeID]?.section == 1
+                  || current.nodeID.hasPrefix("workbench.sidebar.")
+        else { return }
+        _ = clearMainFocus(keepTextInputFocus: true)
+    }
+
     func setScopedFocus(_ nodeID: String?, in scope: AccessibilityScope, forwardRevealHint: Bool = true) {
         guard let nodeID else { _ = clearScopedFocus(in: scope.windowDomain, keepTextInputFocus: true); return }
         let previous = currentScopedFocus(in: scope.windowDomain)
@@ -1452,39 +1461,41 @@ private struct WorkbenchAccessibilityNodeModifier: ViewModifier {
     @State private var isProbeFocused = false
 
     func body(content: Content) -> some View {
-        if let scope, let id, !id.isEmpty {
-            content
-                .background {
-                    AccessibilityProbeRepresentable(
-                        coordinator: coordinator, scope: scope, entryID: id,
-                        section: section ?? envSection, group: group ?? envGroup, subOrder: subOrder,
-                        kind: .node(
-                            isEnabled: isEnabledOverride ?? envIsEnabled, isTextInput: isTextInput,
-                            revealContainer: revealContainer,
-                            onVisualFocusChange: { focused in
-                                if isProbeFocused != focused { isProbeFocused = focused }
-                                onAccessibilityFocusChange?(focused)
-                            },
-                            onActivate: onActivate
+        let isActive = scope != nil && id?.isEmpty == false
+        content
+            .background {
+                Group {
+                    if let scope, let id, !id.isEmpty {
+                        AccessibilityProbeRepresentable(
+                            coordinator: coordinator, scope: scope, entryID: id,
+                            section: section ?? envSection, group: group ?? envGroup, subOrder: subOrder,
+                            kind: .node(
+                                isEnabled: isEnabledOverride ?? envIsEnabled, isTextInput: isTextInput,
+                                revealContainer: revealContainer,
+                                onVisualFocusChange: { focused in
+                                    if isProbeFocused != focused { isProbeFocused = focused }
+                                    onAccessibilityFocusChange?(focused)
+                                },
+                                onActivate: onActivate
+                            )
                         )
-                    )
-                }
-                .overlay {
-                    if isProbeFocused {
-                        WorkbenchAccessibilityFocusRingShape(cornerRadius: cornerRadius, isCircular: isCircular, isCapsule: isCapsule, isPlayerChrome: isPlayerChrome)
+                        .onAppear {
+                            guard let coordinator else { return }
+                            let focused = coordinator.isScopedNodeFocused(id, in: scope)
+                            if isProbeFocused != focused { isProbeFocused = focused }
+                            onAccessibilityFocusChange?(focused)
+                        }
+                        .onDisappear { if isProbeFocused { isProbeFocused = false; onAccessibilityFocusChange?(false) } }
                     }
                 }
-                .onAppear {
-                    if let coordinator {
-                        let focused = coordinator.isScopedNodeFocused(id, in: scope)
-                        if isProbeFocused != focused { isProbeFocused = focused }
-                        onAccessibilityFocusChange?(focused)
-                    }
+                .transaction { if !isActive { $0.animation = nil } }
+            }
+            .overlay {
+                if isActive, isProbeFocused {
+                    WorkbenchAccessibilityFocusRingShape(cornerRadius: cornerRadius, isCircular: isCircular, isCapsule: isCapsule, isPlayerChrome: isPlayerChrome)
                 }
-                .onDisappear { if isProbeFocused { isProbeFocused = false; onAccessibilityFocusChange?(false) } }
-        } else {
-            content
-        }
+            }
+            .onChange(of: isActive) { if !$0, isProbeFocused { isProbeFocused = false; onAccessibilityFocusChange?(false) } }
     }
 }
 

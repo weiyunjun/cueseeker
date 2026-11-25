@@ -289,19 +289,62 @@ struct WorkbenchLayoutStateTests {
             untiledSizes: [CGSize(width: 1000, height: 720)]
         ) == CGSize(width: 744, height: 928))
 
-        // Collinear disambiguation from Left Half `(744, 928)` when untiled is `(1100, 928)` vs Fill `(1496, 928)`:
+        // Full `visibleFrame` `(1512, 944)` dragged past bottom screen edge to right screen edge and released:
+        // height fluctuates upward or settles early while width shrinks slightly -> still locks onto Right Half `(744, 928)`.
+        let offscreenRightStart = CGRect(x: 340, y: -140, width: 1512, height: 944)
+        #expect(WindowTilingEndpointMatcher.matchEndpoint(
+            startSize: offscreenRightStart.size,
+            startFrame: offscreenRightStart,
+            currentFrame: CGRect(x: 348, y: -108, width: 1509, height: 948),
+            visibleFrame: visibleFrame,
+            minSize: mainMin,
+            margin: 8,
+            untiledSizes: [CGSize(width: 1180, height: 760)]
+        ) == CGSize(width: 744, height: 928))
+        #expect(WindowTilingEndpointMatcher.matchEndpoint(
+            startSize: offscreenRightStart.size,
+            startFrame: offscreenRightStart,
+            currentFrame: CGRect(x: 360, y: 8, width: 1508, height: 928),
+            visibleFrame: visibleFrame,
+            minSize: mainMin,
+            margin: 8,
+            untiledSizes: [CGSize(width: 1180, height: 760)]
+        ) == CGSize(width: 744, height: 928))
+
+        // Dominant-axis target arrival tolerates non-dominant vertical spring lag once width reaches Right Half.
+        #expect(WindowTilingEndpointMatcher.isAtTarget(
+            CGSize(width: 744, height: 936),
+            start: offscreenRightStart.size,
+            target: CGSize(width: 744, height: 928)
+        ))
+
+        // Holding titlebar while dragging away from Right Half `(744, 928)` locks directly onto untiled restoration size.
+        #expect(WindowTilingEndpointMatcher.matchEndpoint(
+            startSize: CGSize(width: 744, height: 928),
+            startFrame: CGRect(x: 760, y: 8, width: 744, height: 928),
+            currentFrame: CGRect(x: 688, y: 24, width: 752, height: 926),
+            visibleFrame: visibleFrame,
+            minSize: mainMin,
+            margin: 8,
+            untiledSizes: [CGSize(width: 1180, height: 760)],
+            isTitlebarDragRestore: true
+        ) == CGSize(width: 1180, height: 760))
+
+        // Edge disambiguation from Left Half `(744, 928)` when untiled is `(1100, 928)` vs Fill `(1496, 928)`:
         // 1. Pinned at `minX = 8` resolves to Fill `(1496, 928)`.
         #expect(WindowTilingEndpointMatcher.matchEndpoint(
             startSize: CGSize(width: 744, height: 928),
+            startFrame: CGRect(x: 8, y: 8, width: 744, height: 928),
             currentFrame: CGRect(x: 8, y: 8, width: 800, height: 928),
             visibleFrame: visibleFrame,
             minSize: mainMin,
             margin: 8,
             untiledSizes: [CGSize(width: 1100, height: 928)]
         ) == CGSize(width: 1496, height: 928))
-        // 2. Unpinned `minX = 96` (dragged away from screen edge) resolves to untiled `(1100, 928)`.
+        // 2. Unpinned `minX = 96` (Menu Return to Previous Size) resolves to untiled `(1100, 928)`.
         #expect(WindowTilingEndpointMatcher.matchEndpoint(
             startSize: CGSize(width: 744, height: 928),
+            startFrame: CGRect(x: 8, y: 8, width: 744, height: 928),
             currentFrame: CGRect(x: 96, y: 8, width: 800, height: 928),
             visibleFrame: visibleFrame,
             minSize: mainMin,

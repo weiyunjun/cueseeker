@@ -546,6 +546,15 @@ final class AppCoordinator: ObservableObject {
             }
             .store(in: &interfaceLayerCancellables)
 
+        workbenchLayout.$isSidebarVisible
+            .removeDuplicates()
+            .sink { [weak self] isVisible in
+                if !isVisible {
+                    self?.workbenchAccessibility.clearWorkbenchSidebarFocusIfNeeded()
+                }
+            }
+            .store(in: &interfaceLayerCancellables)
+
         Publishers.MergeMany([
             interfaceLayers.objectWillChange.eraseToAnyPublisher(),
             settings.interfaceLayers.objectWillChange.eraseToAnyPublisher(),

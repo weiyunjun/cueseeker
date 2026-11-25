@@ -622,7 +622,7 @@ struct LibraryOverviewGrid<Data: RandomAccessCollection, ItemContent: View>: Vie
             if items.count > LibraryCoverImagePipeline.firstScreenPrewarmLimit {
                 LibraryGridViewportObserver(
                     rowCount: (items.count + endCols - 1) / endCols,
-                    initialRowCount: initialPrewarmRowCount(for: steadyColumnCount)
+                    initialRowCount: initialPrewarmRowCount(for: endCols)
                 ) { newRange in
                     if activeCoverRowRange != newRange { activeCoverRowRange = newRange }
                 }
@@ -1253,17 +1253,16 @@ extension View {
 private struct WorkbenchMediaCardGridHostModifier: ViewModifier {
     @Environment(\.workbenchMediaGridViewportWidth) private var viewportWidth
     @Environment(\.mediaCardGridContainerWidth) private var environmentContainerWidth
+    @Environment(\.workbenchDiscreteSizeTransition) private var discreteSizeTransition
 
     func body(content: Content) -> some View {
         if let viewportWidth, environmentContainerWidth == nil {
+            let gridWidth = discreteSizeTransition.map {
+                LibraryMediaCardGridLayout.endpointMetrics(for: $0, surface: .workbench).endGridWidth
+            } ?? WorkbenchControlMetrics.workbenchMediaCardGridWidth(viewportWidth: viewportWidth)
             content
                 .workbenchMediaCardGridInlinePadding()
-                .environment(
-                    \.mediaCardGridContainerWidth,
-                    WorkbenchControlMetrics.workbenchMediaCardGridWidth(
-                        viewportWidth: viewportWidth
-                    )
-                )
+                .environment(\.mediaCardGridContainerWidth, gridWidth)
         } else {
             content
         }

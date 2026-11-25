@@ -410,61 +410,100 @@ enum WindowTilingEndpointMatcher {
 
     static func isTiledSize(_ size: CGSize, visibleFrame: CGRect, minSize: CGSize, margin: CGFloat, tolerance: CGFloat = 6) -> Bool {
         tiledCandidateSizes(visibleFrame: visibleFrame, minSize: minSize, margin: margin)
-            .contains { isAtTarget($0, target: size, tolerance: tolerance) }
+            .contains { abs($0.width - size.width) <= tolerance && abs($0.height - size.height) <= tolerance }
     }
 
-    static func isAtTarget(_ current: CGSize, target: CGSize, tolerance: CGFloat = 2.5) -> Bool {
-        abs(current.width - target.width) <= tolerance && abs(current.height - target.height) <= tolerance
+    static func isAtTarget(_ current: CGSize, start: CGSize? = nil, target: CGSize, tolerance: CGFloat = 2.5) -> Bool {
+        guard let start else {
+            return abs(current.width - target.width) <= tolerance && abs(current.height - target.height) <= tolerance
+        }
+        let dw = abs(target.width - start.width), dh = abs(target.height - start.height)
+        if dw >= dh, dw > 0.5 { return abs(current.width - target.width) <= tolerance }
+        if dh > 0.5 { return abs(current.height - target.height) <= tolerance }
+        return abs(current.width - target.width) <= tolerance && abs(current.height - target.height) <= tolerance
     }
 
     static func matchEndpoint(
-        startSize: CGSize, currentFrame: CGRect, visibleFrame: CGRect,
-        minSize: CGSize, margin: CGFloat, untiledSizes: [CGSize] = []
+        startSize: CGSize,
+        startFrame: CGRect? = nil,
+        currentFrame: CGRect,
+        visibleFrame: CGRect,
+        minSize: CGSize,
+        margin: CGFloat,
+        untiledSizes: [CGSize] = [],
+        isTitlebarDragRestore: Bool = false
     ) -> CGSize? {
         let currentSize = currentFrame.size
         let stepDx = currentSize.width - startSize.width, stepDy = currentSize.height - startSize.height
-        let stepDist = hypot(stepDx, stepDy)
-        guard stepDist > 0.5 else { return nil }
+        guard abs(stepDx) >= 1.5 || abs(stepDy) >= 1.5 else { return nil }
 
-        var candidates = tiledCandidateSizes(visibleFrame: visibleFrame, minSize: minSize, margin: margin)
-            .map { (size: $0, isTiled: true) }
+        let tiled = tiledCandidateSizes(visibleFrame: visibleFrame, minSize: minSize, margin: margin)
+        let fullW = tiled[0].width, halfW = tiled[1].width, fullH = tiled[0].height, halfH = tiled[2].height
+        var untiled: [CGSize] = []
         for raw in untiledSizes where raw.width > 0 && raw.height > 0 {
             let clamped = CGSize(width: max(minSize.width, raw.width), height: max(minSize.height, raw.height))
-            if !candidates.contains(where: { isAtTarget($0.size, target: clamped) }) {
-                candidates.append((clamped, false))
+            if !untiled.contains(where: { isAtTarget($0, target: clamped) }) { untiled.append(clamped) }
+        }
+        guard !(tiled + untiled).contains(where: {
+            (abs($0.width - startSize.width) > 4 || abs($0.height - startSize.height) > 4) && isAtTarget(currentSize, target: $0)
+        }) else { return nil }
+
+        if isTitlebarDragRestore {
+            return untiled.first { u in
+                guard abs(u.width - startSize.width) > 4 || abs(u.height - startSize.height) > 4 else { return false }
+                return abs(stepDx) >= 1.5
+                    ? (u.width - startSize.width) * stepDx > 0 && abs(u.width - startSize.width) > abs(stepDx) + 1.5
+                    : (u.height - startSize.height) * stepDy > 0 && abs(u.height - startSize.height) > abs(stepDy) + 1.5
             }
         }
-        guard !candidates.contains(where: { isAtTarget(currentSize, target: $0.size) }) else { return nil }
 
-        let maxResidual = max(3.5, stepDist * 0.12)
-        typealias Match = (size: CGSize, isTiled: Bool, residual: CGFloat, totalDist: CGFloat)
-        var matches: [Match] = []
-        for c in candidates {
-            let totalDx = c.size.width - startSize.width, totalDy = c.size.height - startSize.height
-            let totalDistSq = totalDx * totalDx + totalDy * totalDy
-            let totalDist = sqrt(totalDistSq)
-            guard totalDist > 4,
-                  abs(totalDx) > 1.5 ? (stepDx * totalDx >= -0.5 && abs(stepDx) < abs(totalDx) - 1.5) : abs(stepDx) <= 2,
-                  abs(totalDy) > 1.5 ? (stepDy * totalDy >= -0.5 && abs(stepDy) < abs(totalDy) - 1.5) : abs(stepDy) <= 2
-            else { continue }
-            let p = (stepDx * totalDx + stepDy * totalDy) / totalDistSq
-            guard p > 0.002, p < 0.85 else { continue }
-            let residual = hypot(currentSize.width - (startSize.width + totalDx * p), currentSize.height - (startSize.height + totalDy * p))
-            if residual <= maxResidual { matches.append((c.size, c.isTiled, residual, totalDist)) }
+        let leftEdge = visibleFrame.minX + margin, rightEdge = visibleFrame.maxX - margin
+        let isLeftPinned = abs(currentFrame.minX - leftEdge) <= 8
+        let isRightPinned = abs(currentFrame.maxX - rightEdge) <= 8
+        let ref = startFrame ?? CGRect(origin: currentFrame.origin, size: startSize)
+        let minDeltaX = max(4, abs(stepDx) + 1.5)
+
+        if abs(stepDx) >= 1.5 {
+            let untiledInDir = untiled.first { u in
+                !isTiledSize(u, visibleFrame: visibleFrame, minSize: minSize, margin: margin)
+                    && (u.width - startSize.width) * stepDx > 0 && abs(u.width - startSize.width) > minDeltaX
+            }
+            if stepDx < 0 {
+                let startedFillPinned = startFrame == nil
+                    ? abs(startSize.width - fullW) <= 6
+                    : (abs(ref.minX - leftEdge) <= 12 && abs(ref.maxX - rightEdge) <= 12)
+                if startedFillPinned, !isLeftPinned, !isRightPinned, let untiledInDir { return untiledInDir }
+                if halfW < startSize.width - minDeltaX {
+                    let useHalfH = halfH < fullH - 4 && stepDy < -1.5 && startSize.height > halfH + 4
+                        && abs(currentFrame.minY - (visibleFrame.minY + margin)) > 12
+                        && abs(currentFrame.maxY - (visibleFrame.maxY - margin)) > 12
+                    return CGSize(width: halfW, height: useHalfH ? halfH : fullH)
+                }
+                return (!isLeftPinned && !isRightPinned) ? untiledInDir : nil
+            } else {
+                let startedHalfPinned = abs(startSize.width - halfW) <= 6
+                    && (startFrame == nil || abs(ref.minX - leftEdge) <= 12 || abs(ref.maxX - rightEdge) <= 12)
+                if startedHalfPinned, !isLeftPinned, !isRightPinned, let untiledInDir { return untiledInDir }
+                if halfW > startSize.width + minDeltaX {
+                    let dMinX = currentFrame.minX - ref.minX, dMaxX = currentFrame.maxX - ref.maxX
+                    let expandsBothSides = (dMinX < -0.5 || isLeftPinned) && (dMaxX > 0.5 || isRightPinned)
+                    let snapsFull = expandsBothSides
+                        && (abs(ref.minX - leftEdge) <= 12 || dMaxX > max(12, abs(dMinX) * 3))
+                    if !snapsFull { return CGSize(width: halfW, height: fullH) }
+                }
+                return fullW > startSize.width + minDeltaX ? CGSize(width: fullW, height: fullH) : untiledInDir
+            }
         }
 
-        guard let bestResidual = matches.map(\.residual).min() else { return nil }
-        let nearBest = matches.filter { $0.residual <= bestResidual + 2.5 }
-        let isEdgePinned = abs(currentFrame.minX - (visibleFrame.minX + margin)) <= 6
-            || abs(currentFrame.maxX - (visibleFrame.maxX - margin)) <= 6
-        let better: (Match, Match) -> Bool = {
-            abs($0.residual - $1.residual) > 0.5 ? $0.residual < $1.residual : $0.totalDist < $1.totalDist
+        let minDeltaY = max(4, abs(stepDy) + 1.5)
+        let matchesHeight: (CGSize) -> Bool = {
+            abs($0.width - startSize.width) <= 6
+                && ($0.height - startSize.height) * stepDy > 0
+                && abs($0.height - startSize.height) > minDeltaY
         }
-        if nearBest.contains(where: \.isTiled), nearBest.contains(where: { !$0.isTiled }),
-           let chosen = nearBest.filter({ $0.isTiled == isEdgePinned }).min(by: better) {
-            return chosen.size
-        }
-        return nearBest.min(by: better)?.size
+        let primary = (isLeftPinned || isRightPinned) ? tiled : untiled
+        let secondary = (isLeftPinned || isRightPinned) ? untiled : tiled
+        return primary.first(where: matchesHeight) ?? secondary.first(where: matchesHeight)
     }
 }
 

@@ -90,6 +90,7 @@ class CueSeekerWindow: NSWindow {
     /// Notifies listeners (e.g. Player UI idle-hide) of pointer drag movement across window dispatch and nested tracking loops.
     var onPointerDragged: (() -> Void)?
     var isSizeTransitionFrozen: () -> Bool = { false }
+    var isTitlebarDragActive = false
     var onBeginAnimatedFrameTransition: (_ startSize: CGSize, _ endSize: CGSize) -> Bool = { _, _ in false }
     var onEndAnimatedFrameTransition: (_ finalSize: CGSize) -> Void = { _ in }
 
@@ -597,6 +598,7 @@ class CueSeekerWindow: NSWindow {
             return true
 
         case .leftMouseDown:
+            isTitlebarDragActive = false
             if isSizeTransitionFrozen() {
                 let point = event.locationInWindow
                 let closeHit = standardWindowButton(.closeButton).map {
@@ -686,6 +688,9 @@ class CueSeekerWindow: NSWindow {
 
     @MainActor
     private func handleSendEventPostDispatch(_ event: NSEvent) {
+        if isTitlebarDragActive, (NSEvent.pressedMouseButtons & 1) == 0, !isSizeTransitionFrozen() {
+            isTitlebarDragActive = false
+        }
         if event.isPressUpEvent {
             finishMouseButtonReleaseIfNeeded(releasingMask: event.pressedButtonBit)
         } else if event.type == .mouseMoved, PointerHoverSession.hasActivePress(in: self) {
