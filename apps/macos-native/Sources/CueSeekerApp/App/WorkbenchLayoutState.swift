@@ -379,21 +379,20 @@ struct DiscreteSizeTransition: Equatable {
         return min(max((windowSize.height - startWindowSize.height) / dh, 0), 1)
     }
 
-    private func horizontalProgress(for windowSize: CGSize) -> CGFloat {
+    private func fraction(from start: Bool, to end: Bool, for windowSize: CGSize) -> CGFloat {
+        let s: CGFloat = start ? 1 : 0, e: CGFloat = end ? 1 : 0
+        guard s != e else { return e }
         let dw = endWindowSize.width - startWindowSize.width
-        return abs(dw) > 0.5 ? min(max((windowSize.width - startWindowSize.width) / dw, 0), 1) : progress(for: windowSize)
+        let p = abs(dw) > 0.5 ? min(max((windowSize.width - startWindowSize.width) / dw, 0), 1) : progress(for: windowSize)
+        return s + (e - s) * p
     }
 
     func sidebarOpenFraction(for windowSize: CGSize) -> CGFloat {
-        let s: CGFloat = startSidebarVisible ? 1 : 0, e: CGFloat = endSidebarVisible ? 1 : 0
-        guard s != e else { return e }
-        return s + (e - s) * horizontalProgress(for: windowSize)
+        fraction(from: startSidebarVisible, to: endSidebarVisible, for: windowSize)
     }
 
     func dockedSidebarFraction(for windowSize: CGSize) -> CGFloat {
-        let s: CGFloat = startDockedSidebarVisible ? 1 : 0, e: CGFloat = endDockedSidebarVisible ? 1 : 0
-        guard s != e else { return e }
-        return s + (e - s) * horizontalProgress(for: windowSize)
+        fraction(from: startDockedSidebarVisible, to: endDockedSidebarVisible, for: windowSize)
     }
 }
 
@@ -402,19 +401,6 @@ enum WindowTilingEndpointMatcher {
         let leftMargin, rightMargin, bottomMargin, topMargin: CGFloat
         let fullWidth, leftHalfWidth, rightHalfWidth: CGFloat
         let fullHeight, topHalfHeight, bottomHalfHeight: CGFloat
-
-        func candidateSizes(preferRight: Bool = false, preferBottom: Bool = false) -> [CGSize] {
-            let heights = preferBottom ? [fullHeight, bottomHalfHeight, topHalfHeight] : [fullHeight, topHalfHeight, bottomHalfHeight]
-            let widths = preferRight ? [fullWidth, rightHalfWidth, leftHalfWidth] : [fullWidth, leftHalfWidth, rightHalfWidth]
-            var result: [CGSize] = []
-            for h in heights {
-                for w in widths {
-                    let size = CGSize(width: w, height: h)
-                    if !result.contains(size) { result.append(size) }
-                }
-            }
-            return result
-        }
     }
 
     static func tiledWindowMargin(
@@ -424,10 +410,7 @@ enum WindowTilingEndpointMatcher {
     }
 
     static func tiledMetrics(
-        visibleFrame: CGRect,
-        screenFrame: CGRect? = nil,
-        minSize: CGSize,
-        margin: CGFloat
+        visibleFrame: CGRect, screenFrame: CGRect? = nil, minSize: CGSize, margin: CGFloat
     ) -> TiledMetrics {
         let m = max(0, margin), bare = max(0, m - 1), halfGap = m / 2
         let leftMargin = (screenFrame.map { abs(visibleFrame.minX - $0.minX) <= 0.5 } == true) ? bare : m
@@ -435,10 +418,7 @@ enum WindowTilingEndpointMatcher {
         let bottomMargin = (screenFrame.map { abs(visibleFrame.minY - $0.minY) <= 0.5 } == true) ? bare : m
         let topMargin = (screenFrame.map { abs($0.maxY - visibleFrame.maxY) <= 0.5 } == true) ? bare : m
         return TiledMetrics(
-            leftMargin: leftMargin,
-            rightMargin: rightMargin,
-            bottomMargin: bottomMargin,
-            topMargin: topMargin,
+            leftMargin: leftMargin, rightMargin: rightMargin, bottomMargin: bottomMargin, topMargin: topMargin,
             fullWidth: max(minSize.width, visibleFrame.width - leftMargin - rightMargin),
             leftHalfWidth: max(minSize.width, floor(visibleFrame.width / 2 - leftMargin - halfGap)),
             rightHalfWidth: max(minSize.width, floor(visibleFrame.width / 2 - rightMargin - halfGap)),
@@ -449,21 +429,22 @@ enum WindowTilingEndpointMatcher {
     }
 
     static func tiledCandidateSizes(
-        visibleFrame: CGRect,
-        screenFrame: CGRect? = nil,
-        minSize: CGSize,
-        margin: CGFloat
+        visibleFrame: CGRect, screenFrame: CGRect? = nil, minSize: CGSize, margin: CGFloat
     ) -> [CGSize] {
-        tiledMetrics(visibleFrame: visibleFrame, screenFrame: screenFrame, minSize: minSize, margin: margin).candidateSizes()
+        let m = tiledMetrics(visibleFrame: visibleFrame, screenFrame: screenFrame, minSize: minSize, margin: margin)
+        var result: [CGSize] = []
+        for h in [m.fullHeight, m.topHalfHeight, m.bottomHalfHeight] {
+            for w in [m.fullWidth, m.leftHalfWidth, m.rightHalfWidth] {
+                let size = CGSize(width: w, height: h)
+                if !result.contains(size) { result.append(size) }
+            }
+        }
+        return result
     }
 
     static func isTiledSize(
-        _ size: CGSize,
-        visibleFrame: CGRect,
-        screenFrame: CGRect? = nil,
-        minSize: CGSize,
-        margin: CGFloat,
-        tolerance: CGFloat = 6
+        _ size: CGSize, visibleFrame: CGRect, screenFrame: CGRect? = nil,
+        minSize: CGSize, margin: CGFloat, tolerance: CGFloat = 6
     ) -> Bool {
         tiledCandidateSizes(visibleFrame: visibleFrame, screenFrame: screenFrame, minSize: minSize, margin: margin)
             .contains { abs($0.width - size.width) <= tolerance && abs($0.height - size.height) <= tolerance }
@@ -480,27 +461,21 @@ enum WindowTilingEndpointMatcher {
     }
 
     static func matchEndpoint(
-        startSize: CGSize,
-        startFrame: CGRect? = nil,
-        currentFrame: CGRect,
-        visibleFrame: CGRect,
-        screenFrame: CGRect? = nil,
-        minSize: CGSize,
-        margin: CGFloat,
-        untiledSizes: [CGSize] = [],
-        isTitlebarDragRestore: Bool = false
+        startSize: CGSize, startFrame: CGRect? = nil, currentFrame: CGRect,
+        visibleFrame: CGRect, screenFrame: CGRect? = nil,
+        minSize: CGSize, margin: CGFloat,
+        untiledSizes: [CGSize] = [], isTitlebarDragRestore: Bool = false
     ) -> CGSize? {
         let currentSize = currentFrame.size
         let stepDx = currentSize.width - startSize.width, stepDy = currentSize.height - startSize.height
         guard abs(stepDx) >= 1.5 || abs(stepDy) >= 1.5 else { return nil }
 
-        let metrics = tiledMetrics(visibleFrame: visibleFrame, screenFrame: screenFrame, minSize: minSize, margin: margin)
+        let m = tiledMetrics(visibleFrame: visibleFrame, screenFrame: screenFrame, minSize: minSize, margin: margin)
         var untiled: [CGSize] = []
         for raw in untiledSizes where raw.width > 0 && raw.height > 0 {
             let clamped = CGSize(width: max(minSize.width, raw.width), height: max(minSize.height, raw.height))
             if !untiled.contains(where: { isAtTarget($0, target: clamped) }) { untiled.append(clamped) }
         }
-
         func validated(_ candidate: CGSize?) -> CGSize? {
             guard let candidate,
                   abs(candidate.width - startSize.width) > 4 || abs(candidate.height - startSize.height) > 4,
@@ -508,187 +483,87 @@ enum WindowTilingEndpointMatcher {
             else { return nil }
             return candidate
         }
-
+        let matchesAxis: (CGFloat, CGFloat) -> Bool = { delta, step in
+            abs(step) >= 1.5 && delta * step > 0 && abs(delta) > max(4, abs(step) + 1.5)
+        }
         if isTitlebarDragRestore {
-            let match = untiled.first { u in
-                let matchesW = abs(stepDx) >= 1.5
-                    && (u.width - startSize.width) * stepDx > 0
-                    && abs(u.width - startSize.width) > abs(stepDx) + 1.5
-                let matchesH = abs(stepDy) >= 1.5
-                    && (u.height - startSize.height) * stepDy > 0
-                    && abs(u.height - startSize.height) > abs(stepDy) + 1.5
-                return matchesW || matchesH
-            }
-            return validated(match)
+            return validated(untiled.first {
+                matchesAxis($0.width - startSize.width, stepDx) || matchesAxis($0.height - startSize.height, stepDy)
+            })
         }
 
-        let leftEdge = visibleFrame.minX + metrics.leftMargin
-        let rightEdge = visibleFrame.maxX - metrics.rightMargin
-        let bottomEdge = visibleFrame.minY + metrics.bottomMargin
-        let topEdge = visibleFrame.maxY - metrics.topMargin
+        let leftEdge = visibleFrame.minX + m.leftMargin, rightEdge = visibleFrame.maxX - m.rightMargin
+        let bottomEdge = visibleFrame.minY + m.bottomMargin, topEdge = visibleFrame.maxY - m.topMargin
         let isLeftPinned = abs(currentFrame.minX - leftEdge) <= 8
         let isRightPinned = abs(currentFrame.maxX - rightEdge) <= 8
-        let isBottomPinned = abs(currentFrame.minY - bottomEdge) <= 8
-        let isTopPinned = abs(currentFrame.maxY - topEdge) <= 8
         let ref = startFrame ?? CGRect(origin: currentFrame.origin, size: startSize)
-        let isRightHalf = targetsUpperSide(
-            refMin: ref.minX, refMid: ref.midX, refMax: ref.maxX,
-            curMin: currentFrame.minX, curMid: currentFrame.midX, curMax: currentFrame.maxX,
-            visMin: visibleFrame.minX, visMid: visibleFrame.midX, visMax: visibleFrame.maxX,
-            isLowerPinned: isLeftPinned, isUpperPinned: isRightPinned
-        )
-        let isTopHalf = targetsUpperSide(
-            refMin: ref.minY, refMid: ref.midY, refMax: ref.maxY,
-            curMin: currentFrame.minY, curMid: currentFrame.midY, curMax: currentFrame.maxY,
-            visMin: visibleFrame.minY, visMid: visibleFrame.midY, visMax: visibleFrame.maxY,
-            isLowerPinned: isBottomPinned, isUpperPinned: isTopPinned
-        )
-        let targetHalfW = isRightHalf ? metrics.rightHalfWidth : metrics.leftHalfWidth
-        let targetHalfH = isTopHalf ? metrics.topHalfHeight : metrics.bottomHalfHeight
-
-        if abs(stepDx) >= 1.5 {
-            let minDeltaX = max(4, abs(stepDx) + 1.5)
-            let untiledInDir = untiled.first { u in
-                !isTiledSize(u, visibleFrame: visibleFrame, screenFrame: screenFrame, minSize: minSize, margin: margin)
-                    && (u.width - startSize.width) * stepDx > 0 && abs(u.width - startSize.width) > minDeltaX
-            }
-            func tiledWithHeight(forWidth targetW: CGFloat) -> CGSize {
-                let progressX = min(max((currentSize.width - startSize.width) / (targetW - startSize.width), 0), 1)
-                let useHalfH = resolvesQuarterHeight(
-                    startHeight: startSize.height,
-                    currentFrame: currentFrame,
-                    progressX: progressX,
-                    fullH: metrics.fullHeight,
-                    halfH: targetHalfH,
-                    bottomEdge: bottomEdge,
-                    topEdge: topEdge
-                )
-                return CGSize(width: targetW, height: useHalfH ? targetHalfH : metrics.fullHeight)
-            }
-
-            if stepDx < 0 {
-                let startedFillPinned = abs(startSize.width - metrics.fullWidth) <= 6
-                    && (startFrame == nil || (abs(ref.minX - leftEdge) <= 12 && abs(ref.maxX - rightEdge) <= 12))
-                if startedFillPinned, !isLeftPinned, !isRightPinned, let untiledInDir {
-                    return validated(untiledInDir)
-                }
-                if metrics.fullWidth < startSize.width - 4,
-                   currentSize.width >= metrics.fullWidth - 2.5,
-                   abs(currentFrame.minX - leftEdge) <= abs(ref.minX - leftEdge) + 1.5,
-                   abs(currentFrame.maxX - rightEdge) <= abs(ref.maxX - rightEdge) + 1.5
-                {
-                    func tileRect(minX: CGFloat, width: CGFloat) -> CGRect {
-                        let h = tiledWithHeight(forWidth: width).height
-                        let minY = (abs(h - metrics.fullHeight) <= 0.5 || isTopHalf) ? (topEdge - h) : bottomEdge
-                        return CGRect(x: minX, y: minY, width: width, height: h)
-                    }
-                    let fullProj = frameProjectionResidual(
-                        from: ref, to: currentFrame,
-                        target: tileRect(minX: leftEdge, width: metrics.fullWidth)
-                    )
-                    let leftHalfProj = frameProjectionResidual(
-                        from: ref, to: currentFrame,
-                        target: tileRect(minX: leftEdge, width: metrics.leftHalfWidth)
-                    )
-                    let rightHalfProj = frameProjectionResidual(
-                        from: ref, to: currentFrame,
-                        target: tileRect(minX: rightEdge - metrics.rightHalfWidth, width: metrics.rightHalfWidth)
-                    )
-                    if fullProj.progress > 0, fullProj.residual <= min(leftHalfProj.residual, rightHalfProj.residual) {
-                        return validated(tiledWithHeight(forWidth: metrics.fullWidth))
-                    }
-                }
-                if targetHalfW < startSize.width - minDeltaX {
-                    return validated(tiledWithHeight(forWidth: targetHalfW))
-                }
-                return (!isLeftPinned && !isRightPinned) ? validated(untiledInDir) : nil
-            } else {
-                let startedHalfPinned = (abs(startSize.width - metrics.leftHalfWidth) <= 6 || abs(startSize.width - metrics.rightHalfWidth) <= 6)
-                    && (startFrame == nil || abs(ref.minX - leftEdge) <= 12 || abs(ref.maxX - rightEdge) <= 12)
-                if startedHalfPinned, !isLeftPinned, !isRightPinned, let untiledInDir {
-                    return validated(untiledInDir)
-                }
-                if targetHalfW > startSize.width + minDeltaX {
-                    let dMinX = currentFrame.minX - ref.minX, dMaxX = currentFrame.maxX - ref.maxX
-                    let expandsBothSides = (dMinX < -0.5 || isLeftPinned) && (dMaxX > 0.5 || isRightPinned)
-                    let snapsFull = expandsBothSides
-                        && (abs(ref.minX - leftEdge) <= 12 || dMaxX > max(12, abs(dMinX) * 3))
-                    if !snapsFull { return validated(tiledWithHeight(forWidth: targetHalfW)) }
-                }
-                return metrics.fullWidth > startSize.width + minDeltaX
-                    ? validated(tiledWithHeight(forWidth: metrics.fullWidth))
-                    : validated(untiledInDir)
-            }
+        let nonTiledDirMatch = untiled.first { u in
+            !isTiledSize(u, visibleFrame: visibleFrame, screenFrame: screenFrame, minSize: minSize, margin: margin)
+                && (abs(stepDx) >= 1.5
+                    ? matchesAxis(u.width - startSize.width, stepDx)
+                    : (abs(u.width - startSize.width) <= 6 && matchesAxis(u.height - startSize.height, stepDy)))
+        }
+        let startedFill = abs(startSize.width - m.fullWidth) <= 6
+            && (startFrame == nil || (abs(ref.minX - leftEdge) <= 12 && abs(ref.maxX - rightEdge) <= 12))
+        let startedHalf = (abs(startSize.width - m.leftHalfWidth) <= 6 || abs(startSize.width - m.rightHalfWidth) <= 6)
+            && (startFrame == nil || abs(ref.minX - leftEdge) <= 12 || abs(ref.maxX - rightEdge) <= 12)
+        if (startedFill || startedHalf), !isLeftPinned, !isRightPinned, let nonTiledDirMatch {
+            return validated(nonTiledDirMatch)
         }
 
-        let minDeltaY = max(4, abs(stepDy) + 1.5)
-        let tiled = metrics.candidateSizes(preferRight: isRightHalf, preferBottom: !isTopHalf)
-        let matchesHeight: (CGSize) -> Bool = {
-            abs($0.width - startSize.width) <= 6
-                && ($0.height - startSize.height) * stepDy > 0
-                && abs($0.height - startSize.height) > minDeltaY
+        let isFullHeightPinned = abs(currentFrame.height - m.fullHeight) <= 1.5
+            && abs(currentFrame.minY - bottomEdge) <= 4 && abs(currentFrame.maxY - topEdge) <= 4
+        let xBands = [(leftEdge, m.fullWidth), (leftEdge, m.leftHalfWidth), (rightEdge - m.rightHalfWidth, m.rightHalfWidth)]
+        let yBands = [(topEdge - m.fullHeight, m.fullHeight), (topEdge - m.topHalfHeight, m.topHalfHeight), (bottomEdge, m.bottomHalfHeight)]
+        var best: (size: CGSize, residual: CGFloat)?
+        for (minY, h) in yBands {
+            if h < m.fullHeight - 4, isFullHeightPinned { continue }
+            for (minX, w) in xBands {
+                if abs(stepDx) >= 1.5 {
+                    guard (w - startSize.width) * stepDx > 0, abs(w - startSize.width) > 4 else { continue }
+                    if stepDx < 0 {
+                        guard currentSize.width >= w - 2.5 else { continue }
+                        if abs(w - m.fullWidth) <= 0.5 {
+                            guard abs(currentFrame.minX - leftEdge) <= abs(ref.minX - leftEdge) + 1.5,
+                                  abs(currentFrame.maxX - rightEdge) <= abs(ref.maxX - rightEdge) + 1.5
+                            else { continue }
+                        }
+                    } else {
+                        guard currentSize.width <= w + 2.5 else { continue }
+                    }
+                    if h < m.fullHeight - 4 {
+                        let px = min(max((currentSize.width - startSize.width) / (w - startSize.width), 0), 1)
+                        let expFullH = startSize.height + (m.fullHeight - startSize.height) * px
+                        let expHalfH = startSize.height + (h - startSize.height) * px
+                        guard abs(currentSize.height - expHalfH) + 0.5 < abs(currentSize.height - expFullH) else { continue }
+                    }
+                } else {
+                    guard abs(w - startSize.width) <= 6, (h - startSize.height) * stepDy > 0, abs(h - startSize.height) > 4,
+                          stepDy < 0 ? currentSize.height >= h - 2.5 : currentSize.height <= h + 2.5
+                    else { continue }
+                }
+                let proj = frameProjectionResidual(from: ref, to: currentFrame, target: CGRect(x: minX, y: minY, width: w, height: h))
+                guard proj.progress > 0 else { continue }
+                if best == nil || proj.residual < best!.residual { best = (CGSize(width: w, height: h), proj.residual) }
+            }
         }
-        let primary = (isLeftPinned || isRightPinned) ? tiled : untiled
-        let secondary = (isLeftPinned || isRightPinned) ? untiled : tiled
-        return validated(primary.first(where: matchesHeight) ?? secondary.first(where: matchesHeight))
+        if let best { return validated(best.size) }
+        return (!isLeftPinned && !isRightPinned) ? validated(nonTiledDirMatch) : nil
     }
 
     private static func frameProjectionResidual(
-        from ref: CGRect,
-        to current: CGRect,
-        target: CGRect
+        from ref: CGRect, to current: CGRect, target: CGRect
     ) -> (progress: CGFloat, residual: CGFloat) {
         let d1 = current.minX - ref.minX, d2 = current.maxX - ref.maxX
         let d3 = current.minY - ref.minY, d4 = current.maxY - ref.maxY
         let u1 = target.minX - ref.minX, u2 = target.maxX - ref.maxX
         let u3 = target.minY - ref.minY, u4 = target.maxY - ref.maxY
         let denom = u1 * u1 + u2 * u2 + u3 * u3 + u4 * u4
-        guard denom > 1e-6 else {
-            return (0, sqrt(d1 * d1 + d2 * d2 + d3 * d3 + d4 * d4))
-        }
+        guard denom > 1e-6 else { return (0, sqrt(d1 * d1 + d2 * d2 + d3 * d3 + d4 * d4)) }
         let rawT = (d1 * u1 + d2 * u2 + d3 * u3 + d4 * u4) / denom
-        let minT: CGFloat = denom > 10_000 ? 0.015 : 0
-        let t = min(max(rawT, minT), 1)
+        let t = min(max(rawT, denom > 10_000 ? 0.015 : 0), 1)
         let r1 = d1 - u1 * t, r2 = d2 - u2 * t, r3 = d3 - u3 * t, r4 = d4 - u4 * t
         return (rawT, sqrt(r1 * r1 + r2 * r2 + r3 * r3 + r4 * r4))
-    }
-
-    private static func targetsUpperSide(
-        refMin: CGFloat, refMid: CGFloat, refMax: CGFloat,
-        curMin: CGFloat, curMid: CGFloat, curMax: CGFloat,
-        visMin: CGFloat, visMid: CGFloat, visMax: CGFloat,
-        isLowerPinned: Bool, isUpperPinned: Bool
-    ) -> Bool {
-        if isLowerPinned != isUpperPinned { return isUpperPinned }
-        let dMin = curMin - refMin, dMax = curMax - refMax, dMid = curMid - refMid
-        if (dMin < -0.5 && dMax > 0.5) || (dMin > 0.5 && dMax < -0.5) {
-            return curMid > visMid
-        }
-        if abs(dMid) > 0.5 {
-            if refMid < visMin { return false }
-            if refMid > visMax { return true }
-            return dMid > 0
-        }
-        return curMid > visMid
-    }
-
-    private static func resolvesQuarterHeight(
-        startHeight: CGFloat,
-        currentFrame: CGRect,
-        progressX: CGFloat,
-        fullH: CGFloat,
-        halfH: CGFloat,
-        bottomEdge: CGFloat,
-        topEdge: CGFloat
-    ) -> Bool {
-        guard halfH < fullH - 4 else { return false }
-        let isAlreadyFullHeightPinned = abs(currentFrame.height - fullH) <= 1.5
-            && abs(currentFrame.minY - bottomEdge) <= 4
-            && abs(currentFrame.maxY - topEdge) <= 4
-        guard !isAlreadyFullHeightPinned else { return false }
-        let expectedFullH = startHeight + (fullH - startHeight) * progressX
-        let expectedHalfH = startHeight + (halfH - startHeight) * progressX
-        return abs(currentFrame.height - expectedHalfH) + 0.5 < abs(currentFrame.height - expectedFullH)
     }
 }
 
@@ -921,17 +796,12 @@ final class WorkbenchLayoutState: ObservableObject {
     ) -> Bool {
         let startCompact = AppShellLayout.isCompactWindow(width: startWindowSize.width)
         let endCompact = AppShellLayout.isCompactWindow(width: endWindowSize.width)
-        let collapsesSidebarAtEnd = !hidesWorkbenchChrome && !startCompact && endCompact && isSidebarVisible
-        let endSidebarVisible = collapsesSidebarAtEnd ? false : isSidebarVisible
+        let endSidebarVisible = (!hidesWorkbenchChrome && !startCompact && endCompact && isSidebarVisible) ? false : isSidebarVisible
         guard beginVideoSizeTransition() else { return false }
         discreteSizeTransition = DiscreteSizeTransition(
-            kind: .windowZoom,
-            startWindowSize: startWindowSize,
-            endWindowSize: endWindowSize,
-            startCompactWindow: startCompact,
-            endCompactWindow: endCompact,
-            startSidebarVisible: isSidebarVisible,
-            endSidebarVisible: endSidebarVisible
+            kind: .windowZoom, startWindowSize: startWindowSize, endWindowSize: endWindowSize,
+            startCompactWindow: startCompact, endCompactWindow: endCompact,
+            startSidebarVisible: isSidebarVisible, endSidebarVisible: endSidebarVisible
         )
         return true
     }
@@ -941,39 +811,29 @@ final class WorkbenchLayoutState: ObservableObject {
         transaction.disablesAnimations = true
         withTransaction(transaction) {
             endVideoSizeTransition()
-            if !hidesWorkbenchChrome {
-                _ = syncCompactWindow(width: finalWindowWidth, collapsesSidebar: true)
-            }
+            if !hidesWorkbenchChrome { _ = syncCompactWindow(width: finalWindowWidth, collapsesSidebar: true) }
         }
     }
 
     @discardableResult
     func beginDiscreteSidebarToggleTransition(
-        windowSize: CGSize,
-        duration: TimeInterval = AppShellLayout.sidePanelAnimationDuration
+        windowSize: CGSize, duration: TimeInterval = AppShellLayout.sidePanelAnimationDuration
     ) -> Bool {
         let compact = windowSize.width > 0 ? AppShellLayout.isCompactWindow(width: windowSize.width) : isCompactWindow
         guard beginVideoSizeTransition() else { return false }
         if isCompactWindow != compact { isCompactWindow = compact }
         lastWorkbenchCompactWindow = compact
         discreteSizeTransition = DiscreteSizeTransition(
-            kind: .sidebarToggle,
-            startWindowSize: windowSize,
-            endWindowSize: windowSize,
-            startCompactWindow: compact,
-            endCompactWindow: compact,
-            startSidebarVisible: isSidebarVisible,
-            endSidebarVisible: !isSidebarVisible
+            kind: .sidebarToggle, startWindowSize: windowSize, endWindowSize: windowSize,
+            startCompactWindow: compact, endCompactWindow: compact,
+            startSidebarVisible: isSidebarVisible, endSidebarVisible: !isSidebarVisible
         )
         completeVideoSizeTransition(after: duration)
         return true
     }
 
     func beginVideoSizeTransition() -> Bool {
-        guard !isVideoSizeTransitionInProgress else {
-            return false
-        }
-
+        guard !isVideoSizeTransitionInProgress else { return false }
         videoSizeTransitionTask?.cancel()
         videoSizeTransitionTask = nil
         isVideoSizeTransitionInProgress = true
@@ -983,21 +843,12 @@ final class WorkbenchLayoutState: ObservableObject {
 
     func completeVideoSizeTransition(after duration: TimeInterval?) {
         let duration = max(0, duration ?? 0)
-        guard duration > 0 else {
-            endVideoSizeTransition()
-            return
-        }
-
+        guard duration > 0 else { endVideoSizeTransition(); return }
         videoSizeTransitionTask?.cancel()
         videoSizeTransitionTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(duration * 1_000_000_000))
-            guard !Task.isCancelled else {
-                return
-            }
-
-            await MainActor.run {
-                self?.endVideoSizeTransition()
-            }
+            guard !Task.isCancelled else { return }
+            await MainActor.run { self?.endVideoSizeTransition() }
         }
     }
 
@@ -1010,10 +861,6 @@ final class WorkbenchLayoutState: ObservableObject {
     }
 
     func clearSearchFocus() {
-        guard route.isSearchFocused else {
-            return
-        }
-
-        route.isSearchFocused = false
+        if route.isSearchFocused { route.isSearchFocused = false }
     }
 }

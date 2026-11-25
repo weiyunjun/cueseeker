@@ -123,39 +123,21 @@ struct WorkbenchAdaptiveHeaderBarLayout: Layout {
         set { regionLeadingEdge = newValue.first; leadingInset = newValue.second }
     }
 
-    func sizeThatFits(
-        proposal: ProposedViewSize,
-        subviews: Subviews,
-        cache: inout ()
-    ) -> CGSize {
-        let naturalHeight = subviews.reduce(CGFloat.zero) { current, subview in
-            max(current, subview.sizeThatFits(.unspecified).height)
-        }
-        return CGSize(
-            width: proposal.width ?? 0,
-            height: proposal.height ?? naturalHeight
-        )
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
+        let naturalHeight = subviews.reduce(CGFloat.zero) { max($0, $1.sizeThatFits(.unspecified).height) }
+        return CGSize(width: proposal.width ?? 0, height: proposal.height ?? naturalHeight)
     }
 
-    func placeSubviews(
-        in bounds: CGRect,
-        proposal: ProposedViewSize,
-        subviews: Subviews,
-        cache: inout ()
-    ) {
-        guard subviews.count == 3 else {
-            return
-        }
+    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
+        guard subviews.count == 3 else { return }
 
-        let resolvedRegionLeading: CGFloat
-        let resolvedLeadingInset: CGFloat
-        if let zoom = dockedZoom, zoom.transition.kind == .windowZoom {
-            let f = zoom.transition.dockedSidebarFraction(for: bounds.size)
-            resolvedRegionLeading = AppShellLayout.sidebarWidth * f
-            resolvedLeadingInset = zoom.collapsedLeadingInset + (zoom.dockedLeadingInset - zoom.collapsedLeadingInset) * f
+        let (resolvedRegionLeading, resolvedLeadingInset): (CGFloat, CGFloat) =
+            if let zoom = dockedZoom, zoom.transition.kind == .windowZoom,
+               case let f = zoom.transition.dockedSidebarFraction(for: bounds.size)
+        {
+            (AppShellLayout.sidebarWidth * f, zoom.collapsedLeadingInset + (zoom.dockedLeadingInset - zoom.collapsedLeadingInset) * f)
         } else {
-            resolvedRegionLeading = max(0, regionLeadingEdge)
-            resolvedLeadingInset = leadingInset
+            (max(0, regionLeadingEdge), leadingInset)
         }
         let regionOriginX = bounds.minX + resolvedRegionLeading
         let regionSize = CGSize(width: max(0, bounds.width - resolvedRegionLeading), height: bounds.height)
@@ -163,59 +145,27 @@ struct WorkbenchAdaptiveHeaderBarLayout: Layout {
         let leadingNaturalSize = subviews[0].sizeThatFits(.unspecified)
         let centerNaturalSize = subviews[1].sizeThatFits(.unspecified)
         let trailingNaturalSize = subviews[2].sizeThatFits(.unspecified)
-
         let geometry = WorkbenchAdaptiveHeaderGeometry.resolve(
-            containerSize: regionSize,
-            leadingNaturalSize: leadingNaturalSize,
-            centerNaturalSize: centerNaturalSize,
-            trailingNaturalSize: trailingNaturalSize,
-            leadingInset: resolvedLeadingInset,
-            trailingInset: trailingInset,
-            minimumGap: minimumGap,
-            keepsCenterOnMidline: keepsCenterOnMidline,
-            centerMaxWidthCap: centerMaxWidthCap
+            containerSize: regionSize, leadingNaturalSize: leadingNaturalSize,
+            centerNaturalSize: centerNaturalSize, trailingNaturalSize: trailingNaturalSize,
+            leadingInset: resolvedLeadingInset, trailingInset: trailingInset,
+            minimumGap: minimumGap, keepsCenterOnMidline: keepsCenterOnMidline, centerMaxWidthCap: centerMaxWidthCap
         )
 
-        let leadingProposal = ProposedViewSize(
-            width: geometry.leadingFrame.width,
-            height: leadingNaturalSize.height
-        )
-        let leadingFittedHeight = subviews[0].sizeThatFits(leadingProposal).height
-        let leadingY = bounds.minY + (bounds.height - leadingFittedHeight) / 2
+        let leadingFittedHeight = subviews[0].sizeThatFits(
+            ProposedViewSize(width: geometry.leadingFrame.width, height: leadingNaturalSize.height)
+        ).height
         subviews[0].place(
-            at: CGPoint(
-                x: regionOriginX + geometry.leadingFrame.minX,
-                y: leadingY
-            ),
-            anchor: .topLeading,
-            proposal: ProposedViewSize(
-                width: geometry.leadingFrame.width,
-                height: leadingFittedHeight
-            )
+            at: CGPoint(x: regionOriginX + geometry.leadingFrame.minX, y: bounds.minY + (bounds.height - leadingFittedHeight) / 2),
+            anchor: .topLeading, proposal: ProposedViewSize(width: geometry.leadingFrame.width, height: leadingFittedHeight)
         )
-
         subviews[1].place(
-            at: CGPoint(
-                x: regionOriginX + geometry.centerFrame.minX,
-                y: bounds.minY + geometry.centerFrame.minY
-            ),
-            anchor: .topLeading,
-            proposal: ProposedViewSize(
-                width: geometry.centerFrame.width,
-                height: centerNaturalSize.height
-            )
+            at: CGPoint(x: regionOriginX + geometry.centerFrame.minX, y: bounds.minY + geometry.centerFrame.minY),
+            anchor: .topLeading, proposal: ProposedViewSize(width: geometry.centerFrame.width, height: centerNaturalSize.height)
         )
-
         subviews[2].place(
-            at: CGPoint(
-                x: regionOriginX + geometry.trailingFrame.minX,
-                y: bounds.minY + geometry.trailingFrame.minY
-            ),
-            anchor: .topLeading,
-            proposal: ProposedViewSize(
-                width: geometry.trailingFrame.width,
-                height: trailingNaturalSize.height
-            )
+            at: CGPoint(x: regionOriginX + geometry.trailingFrame.minX, y: bounds.minY + geometry.trailingFrame.minY),
+            anchor: .topLeading, proposal: ProposedViewSize(width: geometry.trailingFrame.width, height: trailingNaturalSize.height)
         )
     }
 }

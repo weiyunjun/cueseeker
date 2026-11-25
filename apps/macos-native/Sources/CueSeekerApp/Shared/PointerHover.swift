@@ -103,7 +103,7 @@ final class PointerHoverScrollState {
         }
     }
 
-    var isHoverSuppressed: Bool { isScrolling || isSuppressedByKeyboardOrController }
+    var isHoverSuppressed: Bool { isHoverSuppressed(in: nil) }
     var isDiscreteSizeTransitionActive: Bool { !activeDiscreteTransitionSurfaces.isEmpty }
 
     func isTransitionHoverSuppressed(for surface: TooltipSurface) -> Bool {
@@ -254,18 +254,14 @@ final class PointerHoverScrollState {
         for surface in transitionSuppressedSurfaces {
             if activeDiscreteTransitionSurfaces.contains(surface) {
                 if let screenLocation { transitionWakeOrigins[surface] = screenLocation }
-            } else if let screenLocation, let origin = transitionWakeOrigins[surface],
-                      !PointerDisplacementGate.hasMovedAtLeastWakeThreshold(from: origin, to: screenLocation)
-            {
-                continue
-            } else {
+            } else if screenLocation == nil || transitionWakeOrigins[surface].map({
+                PointerDisplacementGate.hasMovedAtLeastWakeThreshold(from: $0, to: screenLocation!)
+            }) != false {
                 wokeTransitionSurfaces.insert(surface)
+                transitionWakeOrigins.removeValue(forKey: surface)
             }
         }
-        if !wokeTransitionSurfaces.isEmpty {
-            transitionSuppressedSurfaces.subtract(wokeTransitionSurfaces)
-            wokeTransitionSurfaces.forEach { transitionWakeOrigins.removeValue(forKey: $0) }
-        }
+        transitionSuppressedSurfaces.subtract(wokeTransitionSurfaces)
         if isAwaitingWorkbenchTransitionPresentation {
             if let screenLocation {
                 wakeOriginScreenLocation = screenLocation
@@ -1037,11 +1033,8 @@ final class PointerHoverSession: ObservableObject {
     }
 
     static func clearHoverForSurfaceTransition(_ surface: TooltipSurface) {
-        for session in liveSessions() {
-            let sessionSurface = (session.probeView?.window as? CueSeekerWindow)?.tooltipSurface
-            if sessionSurface == surface || (sessionSurface == nil && surface == .main) {
-                session.clearHoverForInterfaceSwitch()
-            }
+        for session in liveSessions() where ((session.probeView?.window as? CueSeekerWindow)?.tooltipSurface ?? .main) == surface {
+            session.clearHoverForInterfaceSwitch()
         }
     }
 
