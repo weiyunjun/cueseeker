@@ -567,11 +567,28 @@ enum WindowTilingEndpointMatcher {
             }
 
             if stepDx < 0 {
-                let startedFillPinned = startFrame == nil
-                    ? abs(startSize.width - metrics.fullWidth) <= 6
-                    : (abs(ref.minX - leftEdge) <= 12 && abs(ref.maxX - rightEdge) <= 12)
+                let startedFillPinned = abs(startSize.width - metrics.fullWidth) <= 6
+                    && (startFrame == nil || (abs(ref.minX - leftEdge) <= 12 && abs(ref.maxX - rightEdge) <= 12))
                 if startedFillPinned, !isLeftPinned, !isRightPinned, let untiledInDir {
                     return validated(untiledInDir)
+                }
+                if metrics.fullWidth < startSize.width - 4, currentSize.width >= metrics.fullWidth - 2.5 {
+                    let dMinX = currentFrame.minX - ref.minX, dMaxX = currentFrame.maxX - ref.maxX
+                    let fullProj = intervalProjectionResidual(
+                        dMin: dMinX, dMax: dMaxX,
+                        uMin: leftEdge - ref.minX, uMax: rightEdge - ref.maxX
+                    )
+                    let leftHalfProj = intervalProjectionResidual(
+                        dMin: dMinX, dMax: dMaxX,
+                        uMin: leftEdge - ref.minX, uMax: leftEdge + metrics.leftHalfWidth - ref.maxX
+                    )
+                    let rightHalfProj = intervalProjectionResidual(
+                        dMin: dMinX, dMax: dMaxX,
+                        uMin: rightEdge - metrics.rightHalfWidth - ref.minX, uMax: rightEdge - ref.maxX
+                    )
+                    if fullProj.progress > 0, fullProj.residual < min(leftHalfProj.residual, rightHalfProj.residual) {
+                        return validated(tiledWithHeight(forWidth: metrics.fullWidth))
+                    }
                 }
                 if targetHalfW < startSize.width - minDeltaX {
                     return validated(tiledWithHeight(forWidth: targetHalfW))
@@ -606,6 +623,16 @@ enum WindowTilingEndpointMatcher {
         let primary = (isLeftPinned || isRightPinned) ? tiled : untiled
         let secondary = (isLeftPinned || isRightPinned) ? untiled : tiled
         return validated(primary.first(where: matchesHeight) ?? secondary.first(where: matchesHeight))
+    }
+
+    private static func intervalProjectionResidual(
+        dMin: CGFloat, dMax: CGFloat,
+        uMin: CGFloat, uMax: CGFloat
+    ) -> (progress: CGFloat, residual: CGFloat) {
+        let denom = uMin * uMin + uMax * uMax
+        guard denom > 1e-6 else { return (0, hypot(dMin, dMax)) }
+        let t = min(max((dMin * uMin + dMax * uMax) / denom, 0), 1)
+        return (t, hypot(dMin - uMin * t, dMax - uMax * t))
     }
 
     private static func targetsUpperSide(

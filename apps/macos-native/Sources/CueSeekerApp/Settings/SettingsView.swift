@@ -102,7 +102,8 @@ struct SettingsView: View {
         .ignoresSafeArea(.container, edges: .top)
         .frame(
             minWidth: WorkbenchControlMetrics.redesignSettingsWindowWidth,
-            minHeight: WorkbenchControlMetrics.redesignSettingsWindowMinimumHeight
+            minHeight: WorkbenchControlMetrics.redesignSettingsWindowMinimumHeight,
+            alignment: .topLeading
         )
         .background(WorkbenchRedesignColors.bgSurface)
     }

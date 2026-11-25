@@ -485,6 +485,57 @@ struct WorkbenchLayoutStateTests {
             untiledSizes: [CGSize(width: 1496, height: 720)],
             isTitlebarDragRestore: true
         ) == CGSize(width: 1496, height: 720))
+
+        // Untiled window spanning full `visibleFrame` (`1856 x 1055`, `15pt` wider than `Fill` `1841 x 1040` on Left-Dock screen)
+        // dragged upward into menu bar resolves to `Fill` (`1841 x 1040`) instead of falling through to a half-screen tile,
+        // across centered, horizontally-shifted-left, and horizontally-shifted-right drag origins.
+        let centeredVisibleStart = CGRect(x: 64, y: 32, width: 1856, height: 1055)
+        #expect(WindowTilingEndpointMatcher.matchEndpoint(
+            startSize: centeredVisibleStart.size,
+            startFrame: centeredVisibleStart,
+            currentFrame: CGRect(x: 65.6, y: 27.0, width: 1853.0, height: 1052.0),
+            visibleFrame: leftDockVisible,
+            screenFrame: leftDockScreen,
+            minSize: mainMin,
+            margin: 8,
+            untiledSizes: [centeredVisibleStart.size]
+        ) == CGSize(width: 1841, height: 1040))
+
+        let shiftedLeftVisibleStart = CGRect(x: -76, y: 32, width: 1856, height: 1055)
+        #expect(WindowTilingEndpointMatcher.matchEndpoint(
+            startSize: shiftedLeftVisibleStart.size,
+            startFrame: shiftedLeftVisibleStart,
+            currentFrame: CGRect(x: -46.4, y: 27.0, width: 1853.0, height: 1052.0),
+            visibleFrame: leftDockVisible,
+            screenFrame: leftDockScreen,
+            minSize: mainMin,
+            margin: 8,
+            untiledSizes: [centeredVisibleStart.size]
+        ) == CGSize(width: 1841, height: 1040))
+
+        let shiftedRightVisibleStart = CGRect(x: 224, y: 32, width: 1856, height: 1055)
+        #expect(WindowTilingEndpointMatcher.matchEndpoint(
+            startSize: shiftedRightVisibleStart.size,
+            startFrame: shiftedRightVisibleStart,
+            currentFrame: CGRect(x: 193.6, y: 27.0, width: 1853.0, height: 1052.0),
+            visibleFrame: leftDockVisible,
+            screenFrame: leftDockScreen,
+            minSize: mainMin,
+            margin: 8,
+            untiledSizes: [centeredVisibleStart.size]
+        ) == CGSize(width: 1841, height: 1040))
+
+        // When already within arrival tolerance of `Fill`, returns nil rather than falling through to a half-screen tile.
+        #expect(WindowTilingEndpointMatcher.matchEndpoint(
+            startSize: centeredVisibleStart.size,
+            startFrame: centeredVisibleStart,
+            currentFrame: CGRect(x: 71.2, y: 7.8, width: 1842.5, height: 1041.0),
+            visibleFrame: leftDockVisible,
+            screenFrame: leftDockScreen,
+            minSize: mainMin,
+            margin: 8,
+            untiledSizes: [centeredVisibleStart.size]
+        ) == nil)
     }
 
     @Test

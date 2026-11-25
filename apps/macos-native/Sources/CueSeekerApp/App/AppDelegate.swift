@@ -397,7 +397,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         // taken later would not reach a layout that never changes again.
         AppWindowControls.attach(to: window)
         let hostingView = CueSeekerHostingView(rootView: contentView)
-        hostingView.sizingOptions = []
         // The window controls' band is not a safe area to the pages: every
         // page lays itself out from the window's top edge with the band's
         // token. Left as a safe area, SwiftUI drops any subtree that lies
@@ -580,9 +579,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         settingsWindow.isReleasedWhenClosed = false
         settingsWindow.acceptsMouseMovedEvents = true
         settingsWindow.delegate = self
-        let hostingView = CueSeekerHostingView(rootView: contentView)
-        hostingView.sizingOptions = []
-        settingsWindow.contentView = hostingView
+        settingsWindow.contentView = CueSeekerHostingView(rootView: contentView)
         settingsWindow.center()
         refreshSettledWindowSizeSnapshot(for: settingsWindow)
         self.settingsWindow = settingsWindow
