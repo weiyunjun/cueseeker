@@ -899,7 +899,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
         if let targetSize = windowResizeStates[id]?.activeTilingTargetSize {
             let startSize = windowResizeStates[id]?.settledFrame.size
-            if WindowTilingEndpointMatcher.isAtTarget(resizedWindow.frame.size, start: startSize, target: targetSize) {
+            let tolerance: CGFloat = resizedWindow.inLiveResize ? 0.5 : 2.5
+            if WindowTilingEndpointMatcher.isAtTarget(
+                resizedWindow.frame.size,
+                start: startSize,
+                target: targetSize,
+                tolerance: tolerance
+            ) {
                 endManagedWindowTransition(resizedWindow, finalSize: resizedWindow.frame.size)
             } else if !(resizedWindow.inLiveResize && isPrimaryMouseDown) {
                 scheduleResizeSilenceSettle(for: resizedWindow, endsManagedTransition: true)

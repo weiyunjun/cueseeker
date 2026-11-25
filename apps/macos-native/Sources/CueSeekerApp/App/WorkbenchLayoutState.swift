@@ -572,21 +572,29 @@ enum WindowTilingEndpointMatcher {
                 if startedFillPinned, !isLeftPinned, !isRightPinned, let untiledInDir {
                     return validated(untiledInDir)
                 }
-                if metrics.fullWidth < startSize.width - 4, currentSize.width >= metrics.fullWidth - 2.5 {
-                    let dMinX = currentFrame.minX - ref.minX, dMaxX = currentFrame.maxX - ref.maxX
-                    let fullProj = intervalProjectionResidual(
-                        dMin: dMinX, dMax: dMaxX,
-                        uMin: leftEdge - ref.minX, uMax: rightEdge - ref.maxX
+                if metrics.fullWidth < startSize.width - 4,
+                   currentSize.width >= metrics.fullWidth - 2.5,
+                   abs(currentFrame.minX - leftEdge) <= abs(ref.minX - leftEdge) + 1.5,
+                   abs(currentFrame.maxX - rightEdge) <= abs(ref.maxX - rightEdge) + 1.5
+                {
+                    func tileRect(minX: CGFloat, width: CGFloat) -> CGRect {
+                        let h = tiledWithHeight(forWidth: width).height
+                        let minY = (abs(h - metrics.fullHeight) <= 0.5 || isTopHalf) ? (topEdge - h) : bottomEdge
+                        return CGRect(x: minX, y: minY, width: width, height: h)
+                    }
+                    let fullProj = frameProjectionResidual(
+                        from: ref, to: currentFrame,
+                        target: tileRect(minX: leftEdge, width: metrics.fullWidth)
                     )
-                    let leftHalfProj = intervalProjectionResidual(
-                        dMin: dMinX, dMax: dMaxX,
-                        uMin: leftEdge - ref.minX, uMax: leftEdge + metrics.leftHalfWidth - ref.maxX
+                    let leftHalfProj = frameProjectionResidual(
+                        from: ref, to: currentFrame,
+                        target: tileRect(minX: leftEdge, width: metrics.leftHalfWidth)
                     )
-                    let rightHalfProj = intervalProjectionResidual(
-                        dMin: dMinX, dMax: dMaxX,
-                        uMin: rightEdge - metrics.rightHalfWidth - ref.minX, uMax: rightEdge - ref.maxX
+                    let rightHalfProj = frameProjectionResidual(
+                        from: ref, to: currentFrame,
+                        target: tileRect(minX: rightEdge - metrics.rightHalfWidth, width: metrics.rightHalfWidth)
                     )
-                    if fullProj.progress > 0, fullProj.residual < min(leftHalfProj.residual, rightHalfProj.residual) {
+                    if fullProj.progress > 0, fullProj.residual <= min(leftHalfProj.residual, rightHalfProj.residual) {
                         return validated(tiledWithHeight(forWidth: metrics.fullWidth))
                     }
                 }
@@ -625,14 +633,24 @@ enum WindowTilingEndpointMatcher {
         return validated(primary.first(where: matchesHeight) ?? secondary.first(where: matchesHeight))
     }
 
-    private static func intervalProjectionResidual(
-        dMin: CGFloat, dMax: CGFloat,
-        uMin: CGFloat, uMax: CGFloat
+    private static func frameProjectionResidual(
+        from ref: CGRect,
+        to current: CGRect,
+        target: CGRect
     ) -> (progress: CGFloat, residual: CGFloat) {
-        let denom = uMin * uMin + uMax * uMax
-        guard denom > 1e-6 else { return (0, hypot(dMin, dMax)) }
-        let t = min(max((dMin * uMin + dMax * uMax) / denom, 0), 1)
-        return (t, hypot(dMin - uMin * t, dMax - uMax * t))
+        let d1 = current.minX - ref.minX, d2 = current.maxX - ref.maxX
+        let d3 = current.minY - ref.minY, d4 = current.maxY - ref.maxY
+        let u1 = target.minX - ref.minX, u2 = target.maxX - ref.maxX
+        let u3 = target.minY - ref.minY, u4 = target.maxY - ref.maxY
+        let denom = u1 * u1 + u2 * u2 + u3 * u3 + u4 * u4
+        guard denom > 1e-6 else {
+            return (0, sqrt(d1 * d1 + d2 * d2 + d3 * d3 + d4 * d4))
+        }
+        let rawT = (d1 * u1 + d2 * u2 + d3 * u3 + d4 * u4) / denom
+        let minT: CGFloat = denom > 10_000 ? 0.015 : 0
+        let t = min(max(rawT, minT), 1)
+        let r1 = d1 - u1 * t, r2 = d2 - u2 * t, r3 = d3 - u3 * t, r4 = d4 - u4 * t
+        return (rawT, sqrt(r1 * r1 + r2 * r2 + r3 * r3 + r4 * r4))
     }
 
     private static func targetsUpperSide(

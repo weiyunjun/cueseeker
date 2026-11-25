@@ -536,6 +536,65 @@ struct WorkbenchLayoutStateTests {
             margin: 8,
             untiledSizes: [centeredVisibleStart.size]
         ) == nil)
+
+        // Integer-rounded AppKit first frames (`(dMinX = 0, dMaxX = -2)`, `(dMinX = +2, dMaxX = 0)`, and in-place Menu Fill)
+        // on `1504x846` (Left Dock `62pt` -> `visibleFrame = (62, 0, 1442, 821)` -> `Fill = 1427x806`) and `1920x1080`
+        // (`Fill = 1841x1040`) consistently lock onto `Fill` instead of collapsing into a degenerate `0.2%`-progress half-tile.
+        let scaledScreen = CGRect(x: 0, y: 0, width: 1504, height: 846)
+        let scaledVisible = CGRect(x: 62, y: 0, width: 1442, height: 821)
+        let scaledDragUpStart = CGRect(x: 62, y: 18, width: 1442, height: 821)
+        let scaledInPlaceStart = CGRect(x: 62, y: 0, width: 1442, height: 821)
+        for (startRect, firstFrame) in [
+            (scaledDragUpStart, CGRect(x: 62, y: 16, width: 1440, height: 819)),
+            (scaledDragUpStart, CGRect(x: 64, y: 16, width: 1440, height: 819)),
+            (scaledInPlaceStart, CGRect(x: 62, y: 0, width: 1440, height: 821)),
+            (scaledInPlaceStart, CGRect(x: 64, y: 1, width: 1440, height: 819)),
+        ] {
+            #expect(WindowTilingEndpointMatcher.matchEndpoint(
+                startSize: startRect.size,
+                startFrame: startRect,
+                currentFrame: firstFrame,
+                visibleFrame: scaledVisible,
+                screenFrame: scaledScreen,
+                minSize: mainMin,
+                margin: 8,
+                untiledSizes: [scaledInPlaceStart.size]
+            ) == CGSize(width: 1427, height: 806))
+        }
+
+        // `1429x806` (5-column docked threshold `1428pt`) does NOT settle early against `1427x806` under `inLiveResize` `0.5pt` tolerance.
+        #expect(!WindowTilingEndpointMatcher.isAtTarget(
+            CGSize(width: 1429, height: 806),
+            start: scaledInPlaceStart.size,
+            target: CGSize(width: 1427, height: 806),
+            tolerance: 0.5
+        ))
+        #expect(WindowTilingEndpointMatcher.isAtTarget(
+            CGSize(width: 1427, height: 806),
+            start: scaledInPlaceStart.size,
+            target: CGSize(width: 1427, height: 806),
+            tolerance: 0.5
+        ))
+
+        let hdDragUpStart = CGRect(x: 64, y: 24, width: 1856, height: 1055)
+        let hdInPlaceStart = CGRect(x: 64, y: 0, width: 1856, height: 1055)
+        for (startRect, firstFrame) in [
+            (hdDragUpStart, CGRect(x: 64, y: 21, width: 1854, height: 1053)),
+            (hdDragUpStart, CGRect(x: 66, y: 21, width: 1854, height: 1053)),
+            (hdInPlaceStart, CGRect(x: 64, y: 0, width: 1854, height: 1055)),
+            (hdInPlaceStart, CGRect(x: 66, y: 1, width: 1854, height: 1053)),
+        ] {
+            #expect(WindowTilingEndpointMatcher.matchEndpoint(
+                startSize: startRect.size,
+                startFrame: startRect,
+                currentFrame: firstFrame,
+                visibleFrame: leftDockVisible,
+                screenFrame: leftDockScreen,
+                minSize: mainMin,
+                margin: 8,
+                untiledSizes: [hdInPlaceStart.size]
+            ) == CGSize(width: 1841, height: 1040))
+        }
     }
 
     @Test
