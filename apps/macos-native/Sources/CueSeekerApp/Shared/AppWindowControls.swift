@@ -53,7 +53,22 @@ enum AppWindowControls {
     /// inset; there is no token for it.
     private(set) static var clusterWidth: CGFloat = 0
 
+    private final class WeakHostWindow {
+        weak var value: NSWindow?
+        init(_ value: NSWindow) { self.value = value }
+    }
+
+    enum FullscreenChromePhase {
+        case willEnter
+        case didEnter
+        case willExit
+        case didExit
+        case didFailToEnter
+        case didFailToExit
+    }
+
     private static weak var window: NSWindow?
+    private static var fullscreenHostWindows: [ObjectIdentifier: WeakHostWindow] = [:]
     private static var placement: Placement = .workbench
     /// The system owns the titlebar in fullscreen; placements wait until it
     /// is handed back.
@@ -90,34 +105,77 @@ enum AppWindowControls {
         window?.standardWindowButton(.closeButton)?.isEnabled = isEnabled
     }
 
-    static func setNativeButtonsHidden(_ hidden: Bool, for targetWindow: NSWindow) {
-        for type in buttons {
-            targetWindow.standardWindowButton(type)?.isHidden = hidden
+    private static func titlebarContainerView(for targetWindow: NSWindow) -> NSView? {
+        guard let closeButton = targetWindow.standardWindowButton(.closeButton),
+              let container = closeButton.superview?.superview,
+              container !== targetWindow.contentView?.superview
+        else {
+            return nil
         }
+        return container
+    }
+
+    private static func resolvedFullscreenHostWindow(for targetWindow: NSWindow) -> NSWindow? {
+        let id = ObjectIdentifier(targetWindow)
+        if let host = targetWindow.standardWindowButton(.closeButton)?.window, host !== targetWindow {
+            fullscreenHostWindows[id] = WeakHostWindow(host)
+            return host
+        }
+        return fullscreenHostWindows[id]?.value
+    }
+
+    static func clearFullscreenHostWindow(for targetWindow: NSWindow) {
+        fullscreenHostWindows.removeValue(forKey: ObjectIdentifier(targetWindow))
     }
 
     // MARK: - Fullscreen
     //
-    // The buttons are hidden through both transitions, so neither animation
-    // draws them at the native corner. In fullscreen they are shown for the
-    // system's own titlebar; after the exit they take the page's place again.
+    // Both the buttons and their outer titlebar container are hidden through
+    // enter and exit transitions; during exit, each window's own auxiliary
+    // fullscreen host (`NSToolbarFullScreenWindow`) is also hidden and cleared
+    // so AppKit's menu-bar slide never flashes a light bar across the top edge.
 
-    static func windowWillEnterFullScreen() {
-        isSystemTitlebar = true
-        setNative(hidden: true)
-    }
+    static func applyFullscreenChrome(_ phase: FullscreenChromePhase, for targetWindow: NSWindow) {
+        let isHidden = (phase == .willEnter || phase == .willExit)
+        if targetWindow === window {
+            switch phase {
+            case .willEnter:
+                isSystemTitlebar = true
+                setNative(hidden: true)
+            case .didEnter, .didFailToExit:
+                setNative(hidden: false)
+            case .willExit:
+                setNative(hidden: true)
+            case .didExit, .didFailToEnter:
+                isSystemTitlebar = false
+                apply()
+            }
+        } else {
+            for type in buttons {
+                targetWindow.standardWindowButton(type)?.isHidden = isHidden
+            }
+        }
 
-    static func windowDidEnterFullScreen() {
-        setNative(hidden: false)
-    }
+        titlebarContainerView(for: targetWindow)?.isHidden = isHidden
 
-    static func windowWillExitFullScreen() {
-        setNative(hidden: true)
-    }
-
-    static func windowDidLeaveSystemTitlebar() {
-        isSystemTitlebar = false
-        apply()
+        switch phase {
+        case .willEnter:
+            break
+        case .willExit:
+            if let host = resolvedFullscreenHostWindow(for: targetWindow) {
+                host.alphaValue = 0
+                host.isOpaque = false
+                host.backgroundColor = .clear
+                host.contentView?.isHidden = true
+            }
+        case .didEnter, .didFailToExit:
+            if let host = resolvedFullscreenHostWindow(for: targetWindow) {
+                host.alphaValue = 1
+                host.contentView?.isHidden = false
+            }
+        case .didExit, .didFailToEnter:
+            fullscreenHostWindows.removeValue(forKey: ObjectIdentifier(targetWindow))
+        }
     }
 
     private static func apply() {

@@ -929,23 +929,18 @@ final class SettingsStore: ObservableObject {
         startWindowSize: CGSize,
         endWindowSize: CGSize
     ) -> Bool {
-        let transition = DiscreteSizeTransition(
-            kind: kind,
-            startWindowSize: startWindowSize,
-            endWindowSize: endWindowSize,
-            startCompactWindow: false,
-            endCompactWindow: false,
-            startSidebarVisible: true,
-            endSidebarVisible: true
+        transitionState.begin(
+            DiscreteSizeTransition(
+                kind: kind,
+                startWindowSize: startWindowSize,
+                endWindowSize: endWindowSize,
+                startCompactWindow: false,
+                endCompactWindow: false,
+                startSidebarVisible: true,
+                endSidebarVisible: true
+            ),
+            allowsReplaceFullscreen: kind == .fullscreen
         )
-        if kind == .fullscreen {
-            return transitionState.beginFullscreen(transition)
-        }
-        return transitionState.beginDiscrete(transition)
-    }
-
-    func updateFullscreenTransitionEndSize(_ endSize: CGSize) {
-        transitionState.updateFullscreenEndSize(endSize, hidesWorkbenchChrome: false)
     }
 
     func endDiscreteSizeTransition() {

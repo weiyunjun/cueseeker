@@ -1080,20 +1080,12 @@ extension PlaybackStore {
             return
         }
 
-        guard workbenchLayout?.beginFullscreenSizeTransitionPrearm() != false else {
+        guard workbenchLayout?.isVideoSizeTransitionInProgress != true else {
             return
         }
 
         let enteringFullscreen = !playbackFullscreenManager.isFullscreen
-        let started = playbackFullscreenManager.toggleFullscreen(
-            player: player,
-            onTransitionCompleted: { [weak self] in
-                self?.workbenchLayout?.endVideoSizeTransition()
-            }
-        )
-        if !started {
-            workbenchLayout?.endVideoSizeTransition()
-        } else {
+        if playbackFullscreenManager.toggleFullscreen(player: player) {
             playbackViewModel.showFullscreenFeedback(enteringFullscreen: enteringFullscreen)
         }
     }
@@ -1103,19 +1095,11 @@ extension PlaybackStore {
             return
         }
 
-        guard workbenchLayout?.beginFullscreenSizeTransitionPrearm() != false else {
+        guard workbenchLayout?.isVideoSizeTransitionInProgress != true else {
             return
         }
 
-        let started = playbackFullscreenManager.exitFullscreen(
-            fromUser: true,
-            onTransitionCompleted: { [weak self] in
-                self?.workbenchLayout?.endVideoSizeTransition()
-            }
-        )
-        if !started {
-            workbenchLayout?.endVideoSizeTransition()
-        } else {
+        if playbackFullscreenManager.exitFullscreen(fromUser: true) {
             playbackViewModel?.showFullscreenFeedback(enteringFullscreen: false)
         }
     }
@@ -1129,16 +1113,7 @@ extension PlaybackStore {
             return
         }
 
-        let gated = workbenchLayout?.beginFullscreenSizeTransitionPrearm() ?? false
-        let adopted = playbackFullscreenManager.adoptSystemFullscreen(
-            window: window,
-            entering: true,
-            onTransitionCompleted: gated ? { [weak self] in self?.workbenchLayout?.endVideoSizeTransition() } : nil
-        )
-        guard adopted else {
-            if gated {
-                workbenchLayout?.endVideoSizeTransition()
-            }
+        guard playbackFullscreenManager.adoptSystemFullscreen(window: window, entering: true) else {
             return
         }
         playbackViewModel?.showFullscreenFeedback(enteringFullscreen: true)

@@ -371,11 +371,6 @@ enum LibraryMediaCardGridLayout {
         let columnCount: Int
     }
 
-    struct EndpointMetrics: Equatable {
-        let startGridWidth, endGridWidth: CGFloat
-        let startMaxColumns, endMaxColumns: Int
-    }
-
     fileprivate struct ContentLayout<Item: Equatable>: Layout {
         struct SteadyCacheKey: Equatable {
             let width: CGFloat
@@ -393,7 +388,7 @@ enum LibraryMediaCardGridLayout {
 
         final class Cache {
             var steady: (key: SteadyCacheKey, plan: SlotPlan)?
-            var transition: (key: TransitionCacheKey, endpoints: EndpointMetrics, startPlan: SlotPlan, endPlan: SlotPlan)?
+            var transition: (key: TransitionCacheKey, endpoints: DiscreteSizeTransition.RegionEndpoints, startPlan: SlotPlan, endPlan: SlotPlan)?
         }
 
         let items: [Item]
@@ -459,40 +454,34 @@ enum LibraryMediaCardGridLayout {
             width: CGFloat, transition: DiscreteSizeTransition, subviews: Subviews, cache: inout Cache
         ) -> (startPlan: SlotPlan, endPlan: SlotPlan, progress: CGFloat) {
             let key = TransitionCacheKey(transition: transition, surface: surface, items: items, localizationRevision: localizationRevision)
-            let entry: (key: TransitionCacheKey, endpoints: EndpointMetrics, startPlan: SlotPlan, endPlan: SlotPlan)
+            let entry: (key: TransitionCacheKey, endpoints: DiscreteSizeTransition.RegionEndpoints, startPlan: SlotPlan, endPlan: SlotPlan)
             if let cached = cache.transition, cached.key == key, cached.startPlan.slots.count == subviews.count, cached.endPlan.slots.count == subviews.count {
                 entry = cached
             } else {
-                let endpoints = LibraryMediaCardGridLayout.endpointMetrics(for: transition, surface: surface)
-                let startPlan = measurePlan(width: endpoints.startGridWidth, maxColumns: endpoints.startMaxColumns, subviews: subviews)
-                let endPlan = measurePlan(width: endpoints.endGridWidth, maxColumns: endpoints.endMaxColumns, subviews: subviews)
+                let endpoints = transition.regionEndpoints(for: LibraryMediaCardGridLayout.region(for: surface))
+                let startPlan = measurePlan(width: endpoints.startWidth, maxColumns: endpoints.startMaxColumns, subviews: subviews)
+                let endPlan = measurePlan(width: endpoints.endWidth, maxColumns: endpoints.endMaxColumns, subviews: subviews)
                 cache.steady = nil
                 entry = (key, endpoints, startPlan, endPlan)
                 cache.transition = entry
             }
-            let delta = entry.endpoints.endGridWidth - entry.endpoints.startGridWidth
             let progress = LibraryMediaCardGridLayout.transitionProgress(
                 containerWidth: width,
-                windowSize: abs(delta) > 0.5 ? nil : liveWindowSize?(),
+                windowSize: entry.endpoints.hasEqualWidth ? liveWindowSize?() : nil,
                 transition: transition,
-                startGridWidth: entry.endpoints.startGridWidth,
-                endGridWidth: entry.endpoints.endGridWidth
+                startGridWidth: entry.endpoints.startWidth,
+                endGridWidth: entry.endpoints.endWidth
             )
             return (entry.startPlan, entry.endPlan, progress)
         }
     }
 
-    private static func region(for surface: LibraryMediaCardGridSurface) -> DiscreteSizeTransition.Region {
+    static func region(for surface: LibraryMediaCardGridSurface) -> DiscreteSizeTransition.Region {
         switch surface {
         case .workbench: return .workbenchMediaCardGrid
         case .playbackOverlay: return .playbackOverlayMediaCardGrid
         case .commandPanel: return .commandPanelContent
         }
-    }
-
-    static func commandPanelGridWidth(windowWidth: CGFloat) -> CGFloat {
-        let panelWidth = min(WorkbenchControlMetrics.redesignCommandPanelMaxWidth, max(0, windowWidth - WorkbenchControlMetrics.redesignCommandPanelViewportInset * 2))
-        return max(0, panelWidth - WorkbenchControlMetrics.redesignSpacing5 * 2)
     }
 
     static func gridColumnCount(containerWidth: CGFloat, maxColumns: Int) -> Int {
@@ -502,16 +491,6 @@ enum LibraryMediaCardGridLayout {
             minimumItemWidth: WorkbenchControlMetrics.redesignLibraryRecentCardMinWidth,
             itemGap: WorkbenchControlMetrics.redesignLibraryRecentGridGap,
             maxColumns: maxColumns
-        )
-    }
-
-    static func endpointMetrics(for transition: DiscreteSizeTransition, surface: LibraryMediaCardGridSurface) -> EndpointMetrics {
-        let endpoints = transition.regionEndpoints(for: region(for: surface))
-        return EndpointMetrics(
-            startGridWidth: endpoints.startWidth,
-            endGridWidth: endpoints.endWidth,
-            startMaxColumns: endpoints.startMaxColumns,
-            endMaxColumns: endpoints.endMaxColumns
         )
     }
 
@@ -594,9 +573,9 @@ struct LibraryOverviewGrid<Data: RandomAccessCollection, ItemContent: View>: Vie
 
     private var activeEndpointColumns: (start: Int, end: Int) {
         guard let discreteSizeTransition else { let c = steadyColumnCount; return (c, c) }
-        let e = LibraryMediaCardGridLayout.endpointMetrics(for: discreteSizeTransition, surface: gridSurface)
-        return (LibraryMediaCardGridLayout.gridColumnCount(containerWidth: e.startGridWidth, maxColumns: e.startMaxColumns),
-                LibraryMediaCardGridLayout.gridColumnCount(containerWidth: e.endGridWidth, maxColumns: e.endMaxColumns))
+        let e = discreteSizeTransition.regionEndpoints(for: LibraryMediaCardGridLayout.region(for: gridSurface))
+        return (LibraryMediaCardGridLayout.gridColumnCount(containerWidth: e.startWidth, maxColumns: e.startMaxColumns),
+                LibraryMediaCardGridLayout.gridColumnCount(containerWidth: e.endWidth, maxColumns: e.endMaxColumns))
     }
 
     private func isItemCoverDecodeActive(at index: Int, columns: (start: Int, end: Int)) -> Bool {

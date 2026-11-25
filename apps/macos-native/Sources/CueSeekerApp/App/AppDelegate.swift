@@ -798,11 +798,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     private func animateFullscreenWindow(_ targetWindow: NSWindow, entering: Bool, duration: TimeInterval) {
         let targetFrame = fullscreenTargetFrame(for: targetWindow, entering: entering)
-        if targetWindow === window {
-            appState.workbenchLayout.updateFullscreenTransitionEndSize(targetFrame.size, hidesWorkbenchChrome: isWorkbenchChromeHidden)
-        } else if targetWindow === settingsWindow {
-            appState.settings.updateFullscreenTransitionEndSize(targetFrame.size)
-        }
         targetWindow.contentView?.layoutSubtreeIfNeeded()
         NSAnimationContext.runAnimationGroup { context in
             context.duration = max(0, duration)
@@ -811,22 +806,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
     }
 
-    private func applyFullscreenWindowChrome(for targetWindow: NSWindow, inFullscreen: Bool, hidingTrafficLights: Bool) {
-        targetWindow.titleVisibility = inFullscreen ? .visible : .hidden
+    private func applyFullscreenWindowChrome(
+        for targetWindow: NSWindow,
+        inFullscreen: Bool,
+        phase: AppWindowControls.FullscreenChromePhase
+    ) {
+        AppWindowControls.applyFullscreenChrome(phase, for: targetWindow)
         if targetWindow === window {
             appState.workbenchLayout.isAppFullscreen = inFullscreen
-            switch (inFullscreen, hidingTrafficLights) {
-            case (true, true): AppWindowControls.windowWillEnterFullScreen()
-            case (false, true): AppWindowControls.windowWillExitFullScreen()
-            case (true, false): AppWindowControls.windowDidEnterFullScreen()
-            case (false, false): AppWindowControls.windowDidLeaveSystemTitlebar()
+            if phase != .willEnter, phase != .willExit {
+                AppWindowControls.setCloseEnabled(appState.confirmation.session == nil)
             }
-            if !hidingTrafficLights { AppWindowControls.setCloseEnabled(appState.confirmation.session == nil) }
-        } else if targetWindow === settingsWindow {
-            AppWindowControls.setNativeButtonsHidden(hidingTrafficLights, for: targetWindow)
-            if !hidingTrafficLights {
-                targetWindow.standardWindowButton(.closeButton)?.isEnabled = (appState.settings.confirmation.session == nil)
-            }
+        } else if targetWindow === settingsWindow, phase != .willEnter, phase != .willExit {
+            targetWindow.standardWindowButton(.closeButton)?.isEnabled = (appState.settings.confirmation.session == nil)
         }
     }
 
@@ -845,6 +837,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     func window(_ window: NSWindow, startCustomAnimationToExitFullScreenWithDuration duration: TimeInterval) {
         guard let targetWindow = managedWindow(from: window) else { return }
+        AppWindowControls.applyFullscreenChrome(.willExit, for: targetWindow)
         animateFullscreenWindow(targetWindow, entering: false, duration: duration)
     }
 
@@ -855,25 +848,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             appState.playback.windowWillEnterSystemFullscreen(targetWindow)
             appState.playback.playbackFullscreenManager.windowWillEnterFullScreen(notification)
         }
-        applyFullscreenWindowChrome(for: targetWindow, inFullscreen: true, hidingTrafficLights: true)
+        applyFullscreenWindowChrome(for: targetWindow, inFullscreen: true, phase: .willEnter)
     }
 
     func windowDidEnterFullScreen(_ notification: Notification) {
         guard let targetWindow = managedWindow(from: notification.object) else { return }
         endManagedWindowTransition(targetWindow, finalSize: targetWindow.frame.size)
         if targetWindow === window { appState.playback.playbackFullscreenManager.windowDidEnterFullScreen(notification) }
-        applyFullscreenWindowChrome(for: targetWindow, inFullscreen: true, hidingTrafficLights: false)
+        applyFullscreenWindowChrome(for: targetWindow, inFullscreen: true, phase: .didEnter)
     }
 
     func windowWillExitFullScreen(_ notification: Notification) {
         guard let targetWindow = managedWindow(from: notification.object) else { return }
         beginManagedFullscreenTransition(for: targetWindow, entering: false)
         if targetWindow === window { appState.playback.playbackFullscreenManager.windowWillExitFullScreen(notification) }
-        applyFullscreenWindowChrome(for: targetWindow, inFullscreen: false, hidingTrafficLights: true)
+        applyFullscreenWindowChrome(for: targetWindow, inFullscreen: false, phase: .willExit)
     }
 
     func windowWillClose(_ notification: Notification) {
         guard let closingWindow = managedWindow(from: notification.object) else { return }
+        AppWindowControls.clearFullscreenHostWindow(for: closingWindow)
         if closingWindow === settingsWindow {
             handleSettingsWindowWillClose(closingWindow)
             return
@@ -892,21 +886,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             appState.playback.playbackFullscreenManager.windowDidExitFullScreen(notification)
             syncMainCompactWindowIfVisible(targetWindow)
         }
-        applyFullscreenWindowChrome(for: targetWindow, inFullscreen: false, hidingTrafficLights: false)
+        applyFullscreenWindowChrome(for: targetWindow, inFullscreen: false, phase: .didExit)
     }
 
     func windowDidFailToEnterFullScreen(_ failedWindow: NSWindow) {
         guard let targetWindow = managedWindow(from: failedWindow) else { return }
         endManagedWindowTransition(targetWindow, finalSize: targetWindow.frame.size)
         if targetWindow === window { appState.playback.playbackFullscreenManager.windowDidFailToEnterFullScreen(targetWindow) }
-        applyFullscreenWindowChrome(for: targetWindow, inFullscreen: false, hidingTrafficLights: false)
+        applyFullscreenWindowChrome(for: targetWindow, inFullscreen: false, phase: .didFailToEnter)
     }
 
     func windowDidFailToExitFullScreen(_ failedWindow: NSWindow) {
         guard let targetWindow = managedWindow(from: failedWindow) else { return }
         endManagedWindowTransition(targetWindow, finalSize: targetWindow.frame.size)
         if targetWindow === window { appState.playback.playbackFullscreenManager.windowDidFailToExitFullScreen(targetWindow) }
-        applyFullscreenWindowChrome(for: targetWindow, inFullscreen: true, hidingTrafficLights: false)
+        applyFullscreenWindowChrome(for: targetWindow, inFullscreen: true, phase: .didFailToExit)
     }
 
     private var isWorkbenchChromeHidden: Bool {

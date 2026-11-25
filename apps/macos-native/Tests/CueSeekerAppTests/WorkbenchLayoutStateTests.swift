@@ -678,7 +678,6 @@ struct WorkbenchLayoutStateTests {
         #expect(reelCapped.hasEqualWidth)
         #expect(reelCapped.hasEqualEndpoints)
         #expect(reelCapped.narrowerWidth == 960)
-        #expect(abs(cappedTransition.progress(forRegionWidth: 960, region: .playbackOverlaySubtitleReel, windowSize: CGSize(width: 1270, height: 800)) - 0.5) < 0.001)
 
         let panelCapped = cappedTransition.regionEndpoints(for: .commandPanelContent)
         #expect(panelCapped.hasEqualWidth)
@@ -695,13 +694,21 @@ struct WorkbenchLayoutStateTests {
     }
 
     @Test
-    func windowSizeTransitionStateHandlesFullscreenPrearmUpgradeSettingsIsomorphismAndIdempotentEnd() {
+    func windowSizeTransitionStateHandlesFullscreenReplacementSettingsIsomorphismAndIdempotentEnd() {
         withTemporaryWorkbenchLayoutUserDefaults { userDefaults in
             let layoutState = WorkbenchLayoutState(userDefaults: userDefaults)
-            #expect(layoutState.beginFullscreenSizeTransitionPrearm())
+            #expect(layoutState.beginDiscreteSidebarToggleTransition(windowSize: CGSize(width: 1000, height: 640)))
             #expect(layoutState.isVideoSizeTransitionInProgress)
-            #expect(layoutState.discreteSizeTransition == nil)
 
+            // Non-fullscreen transitions cannot preempt an active non-fullscreen transition.
+            #expect(!layoutState.beginDiscreteZoomTransition(
+                kind: .windowZoom,
+                startWindowSize: CGSize(width: 1000, height: 640),
+                endWindowSize: CGSize(width: 1200, height: 700),
+                hidesWorkbenchChrome: false
+            ))
+
+            // System fullscreen replaces an in-flight sidebar/zoom transition and rejects duplicate fullscreen.
             #expect(layoutState.beginDiscreteZoomTransition(
                 kind: .fullscreen,
                 startWindowSize: CGSize(width: 1000, height: 640),
@@ -710,17 +717,12 @@ struct WorkbenchLayoutStateTests {
             ))
             #expect(layoutState.discreteSizeTransition?.kind == .fullscreen)
             #expect(layoutState.discreteSizeTransition?.endWindowSize == CGSize(width: 1440, height: 900))
-
-            // Duplicate fullscreen begin rejects once prearm is promoted.
             #expect(!layoutState.beginDiscreteZoomTransition(
                 kind: .fullscreen,
                 startWindowSize: CGSize(width: 1000, height: 640),
                 endWindowSize: CGSize(width: 1440, height: 900),
                 hidesWorkbenchChrome: false
             ))
-
-            layoutState.updateFullscreenTransitionEndSize(CGSize(width: 1512, height: 982), hidesWorkbenchChrome: true)
-            #expect(layoutState.discreteSizeTransition?.endWindowSize == CGSize(width: 1512, height: 982))
 
             layoutState.endVideoSizeTransition()
             layoutState.endVideoSizeTransition()

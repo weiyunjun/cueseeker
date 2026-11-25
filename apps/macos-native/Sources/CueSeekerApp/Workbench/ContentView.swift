@@ -848,7 +848,6 @@ enum AppShellLayout {
     /// and opens as a full-height overlay when toggled manually.
     static let sidebarAutoCollapseWindowWidth = pageContentMinimumWidth + sidebarWidth
     static let topBarHeight = WorkbenchControlMetrics.redesignWorkbenchTopbarHeight
-    static let sidePanelAnimationDuration = DiscreteSizeTransition.sidebarToggleDuration
     static let sidebarBorderWidth = WorkbenchControlMetrics.redesignBorderHairlineWidth
 
     static let sidebarZIndex: Double = 2

@@ -380,33 +380,18 @@ struct DiscreteSizeTransition: Equatable {
     static let tilingSettleSilenceNanoseconds: UInt64 = 200_000_000
 
     let kind: Kind
-    let startWindowSize: CGSize
-    var endWindowSize: CGSize
-    let startCompactWindow: Bool
-    var endCompactWindow: Bool
-    let startSidebarVisible: Bool
-    var endSidebarVisible: Bool
+    let startWindowSize, endWindowSize: CGSize
+    let startCompactWindow, endCompactWindow: Bool
+    let startSidebarVisible, endSidebarVisible: Bool
 
     var startWindowWidth: CGFloat { startWindowSize.width }
     var endWindowWidth: CGFloat { endWindowSize.width }
     var startDockedSidebarVisible: Bool { !startCompactWindow && startSidebarVisible }
     var endDockedSidebarVisible: Bool { !endCompactWindow && endSidebarVisible }
-    var workbenchPageEndContentWidth: CGFloat { regionEndpoints(for: .workbenchContent).endWidth }
-
-    mutating func updateEndWindowSize(_ endSize: CGSize, hidesWorkbenchChrome: Bool) {
-        guard endSize.width > 0, endSize.height > 0 else { return }
-        endWindowSize = endSize
-        endCompactWindow = AppShellLayout.isCompactWindow(width: endSize.width)
-        if kind != .sidebarToggle {
-            endSidebarVisible = (!hidesWorkbenchChrome && !startCompactWindow && endCompactWindow && startSidebarVisible)
-                ? false
-                : startSidebarVisible
-        }
-    }
 
     func regionEndpoints(for region: Region) -> RegionEndpoints {
-        let start = Self.regionMetrics(forWindowWidth: startWindowWidth, dockedSidebarVisible: startDockedSidebarVisible, region: region)
-        let end = Self.regionMetrics(forWindowWidth: endWindowWidth, dockedSidebarVisible: endDockedSidebarVisible, region: region)
+        let start = Self.regionMetrics(windowWidth: startWindowWidth, dockedSidebar: startDockedSidebarVisible, region: region)
+        let end = Self.regionMetrics(windowWidth: endWindowWidth, dockedSidebar: endDockedSidebarVisible, region: region)
         return RegionEndpoints(startWidth: start.width, endWidth: end.width, startMaxColumns: start.maxColumns, endMaxColumns: end.maxColumns)
     }
 
@@ -414,17 +399,10 @@ struct DiscreteSizeTransition: Equatable {
         max(0, regionEndpoints(for: region).narrowerWidth - max(0, reservedHorizontalWidth))
     }
 
-    func progress(forRegionWidth width: CGFloat, region: Region, windowSize: CGSize? = nil) -> CGFloat {
-        let endpoints = regionEndpoints(for: region)
-        let delta = endpoints.endWidth - endpoints.startWidth
-        guard abs(delta) > 0.5 else { return windowSize.map { progress(for: $0) } ?? 1 }
-        return min(max((width - endpoints.startWidth) / delta, 0), 1)
-    }
-
-    private static func regionMetrics(forWindowWidth windowWidth: CGFloat, dockedSidebarVisible: Bool, region: Region) -> (width: CGFloat, maxColumns: Int) {
+    private static func regionMetrics(windowWidth: CGFloat, dockedSidebar: Bool, region: Region) -> (width: CGFloat, maxColumns: Int) {
         let withoutSidebar = WorkbenchControlMetrics.redesignLibraryRecentGridMaxColumnsWithoutSidebar
         let withSidebar = WorkbenchControlMetrics.redesignLibraryRecentGridMaxColumnsWithSidebar
-        let workbenchViewport = max(0, windowWidth - (dockedSidebarVisible ? AppShellLayout.sidebarWidth : 0))
+        let workbenchViewport = max(0, windowWidth - (dockedSidebar ? AppShellLayout.sidebarWidth : 0))
         let overlayAvailable = max(0, windowWidth - PlaybackSubtitleFocusMetrics.contentInset * 2)
         let dialogAvailable = max(0, windowWidth - WorkbenchControlMetrics.redesignDialogWindowMargin * 2)
         switch region {
@@ -432,7 +410,7 @@ struct DiscreteSizeTransition: Equatable {
             let pageWidth = max(workbenchViewport, AppShellLayout.pageContentMinimumWidth)
             return (max(0, pageWidth - WorkbenchControlMetrics.redesignWorkbenchPageHorizontalPadding - WorkbenchControlMetrics.redesignWorkbenchPageTrailingPadding), 1)
         case .workbenchMediaCardGrid:
-            return (WorkbenchControlMetrics.workbenchMediaCardGridWidth(viewportWidth: workbenchViewport), dockedSidebarVisible ? withSidebar : withoutSidebar)
+            return (WorkbenchControlMetrics.workbenchMediaCardGridWidth(viewportWidth: workbenchViewport), dockedSidebar ? withSidebar : withoutSidebar)
         case .playbackOverlayContent:
             return (overlayAvailable, 1)
         case .playbackOverlaySubtitleReel:
@@ -487,47 +465,28 @@ struct DiscreteSizeTransition: Equatable {
 struct WindowSizeTransitionState {
     let surface: TooltipSurface
     private(set) var isTransitioning = false
-    private(set) var isFullscreenPrearmed = false
     private(set) var discreteTransition: DiscreteSizeTransition?
     private var completionTask: Task<Void, Never>?
     private var completionHandler: (@MainActor () -> Void)?
 
     init(surface: TooltipSurface) { self.surface = surface }
 
-    private mutating func startSession(
-        discrete: DiscreteSizeTransition?, prearmed: Bool, onCompleted: (@MainActor () -> Void)? = nil
+    @discardableResult
+    mutating func begin(
+        _ transition: DiscreteSizeTransition,
+        allowsReplaceFullscreen: Bool = false,
+        onCompleted: (@MainActor () -> Void)? = nil
     ) -> Bool {
+        if isTransitioning, !(allowsReplaceFullscreen && discreteTransition?.kind != .fullscreen) {
+            return false
+        }
         completionTask?.cancel()
         completionTask = nil
         completionHandler = onCompleted
         isTransitioning = true
-        isFullscreenPrearmed = prearmed
-        discreteTransition = discrete
+        discreteTransition = transition
         PointerHoverScrollState.shared.setDiscreteSizeTransitionActive(true, for: surface)
         return true
-    }
-
-    @discardableResult
-    mutating func beginDiscrete(_ transition: DiscreteSizeTransition, onCompleted: (@MainActor () -> Void)? = nil) -> Bool {
-        guard !isTransitioning else { return false }
-        return startSession(discrete: transition, prearmed: false, onCompleted: onCompleted)
-    }
-
-    @discardableResult
-    mutating func beginFullscreenPrearm() -> Bool {
-        guard !isTransitioning else { return false }
-        return startSession(discrete: nil, prearmed: true)
-    }
-
-    @discardableResult
-    mutating func beginFullscreen(_ transition: DiscreteSizeTransition) -> Bool {
-        guard !isTransitioning || isFullscreenPrearmed || discreteTransition?.kind != .fullscreen else { return false }
-        return startSession(discrete: transition, prearmed: false)
-    }
-
-    mutating func updateFullscreenEndSize(_ endSize: CGSize, hidesWorkbenchChrome: Bool) {
-        guard discreteTransition?.kind == .fullscreen else { return }
-        discreteTransition?.updateEndWindowSize(endSize, hidesWorkbenchChrome: hidesWorkbenchChrome)
     }
 
     mutating func scheduleCompletion(after duration: TimeInterval, onComplete: @escaping @MainActor () -> Void) {
@@ -545,13 +504,11 @@ struct WindowSizeTransitionState {
         completionTask?.cancel()
         completionTask = nil
         discreteTransition = nil
-        isFullscreenPrearmed = false
         let onComplete = completionHandler
         completionHandler = nil
-        if isTransitioning {
-            isTransitioning = false
-            PointerHoverScrollState.shared.setDiscreteSizeTransitionActive(false, for: surface)
-        }
+        guard isTransitioning else { return }
+        isTransitioning = false
+        PointerHoverScrollState.shared.setDiscreteSizeTransitionActive(false, for: surface)
         onComplete?()
     }
 }
@@ -962,23 +919,18 @@ final class WorkbenchLayoutState: ObservableObject {
         let endSidebarVisible = (!hidesWorkbenchChrome && !startCompact && endCompact && isSidebarVisible)
             ? false
             : isSidebarVisible
-        let transition = DiscreteSizeTransition(
-            kind: kind,
-            startWindowSize: startWindowSize,
-            endWindowSize: endWindowSize,
-            startCompactWindow: startCompact,
-            endCompactWindow: endCompact,
-            startSidebarVisible: isSidebarVisible,
-            endSidebarVisible: endSidebarVisible
+        return transitionState.begin(
+            DiscreteSizeTransition(
+                kind: kind,
+                startWindowSize: startWindowSize,
+                endWindowSize: endWindowSize,
+                startCompactWindow: startCompact,
+                endCompactWindow: endCompact,
+                startSidebarVisible: isSidebarVisible,
+                endSidebarVisible: endSidebarVisible
+            ),
+            allowsReplaceFullscreen: kind == .fullscreen
         )
-        if kind == .fullscreen {
-            return transitionState.beginFullscreen(transition)
-        }
-        return transitionState.beginDiscrete(transition)
-    }
-
-    func updateFullscreenTransitionEndSize(_ endSize: CGSize, hidesWorkbenchChrome: Bool) {
-        transitionState.updateFullscreenEndSize(endSize, hidesWorkbenchChrome: hidesWorkbenchChrome)
     }
 
     func endDiscreteZoomTransition(finalWindowWidth: CGFloat, hidesWorkbenchChrome: Bool) {
@@ -1006,17 +958,13 @@ final class WorkbenchLayoutState: ObservableObject {
             startSidebarVisible: isSidebarVisible,
             endSidebarVisible: !isSidebarVisible
         )
-        guard transitionState.beginDiscrete(transition, onCompleted: onCompleted) else { return false }
+        guard transitionState.begin(transition, onCompleted: onCompleted) else { return false }
         if isCompactWindow != compact { isCompactWindow = compact }
         lastWorkbenchCompactWindow = compact
         transitionState.scheduleCompletion(after: duration) { [weak self] in
             self?.endVideoSizeTransition()
         }
         return true
-    }
-
-    func beginFullscreenSizeTransitionPrearm() -> Bool {
-        transitionState.beginFullscreenPrearm()
     }
 
     func endVideoSizeTransition() {
