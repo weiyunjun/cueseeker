@@ -36,7 +36,7 @@
   - Docked：窗口宽度 ≥ `--min-width-workbench-page-content` + `--width-app-sidebar` 时位于顶栏正下方并与页面并排布局，展开与收起均以 `--duration-sidebar-motion` 从窗口左侧边缘纯水平滑入 / 滑出（不透明）。
   - Overlay：窗口宽度 < `--min-width-workbench-page-content` + `--width-app-sidebar` 时位于顶栏正下方并浮于页面之上（右侧 1px `--color-border-muted` 分隔线，阴影 `--shadow-popover`，覆盖区内屏蔽下层页面的指针视觉、选词、滚动条与右键触发交互），展开与收起采用与 `Docked` 一致的 `--duration-sidebar-motion` 纯水平滑入 / 滑出动效（不透明）；点击 Sidebar Toggle 时收起。
 - Collapsed
-  - Auto Collapse：窗口宽度 < `--min-width-workbench-page-content` + `--width-app-sidebar` 时自动收起，收起后不自动展开。只在 Workbench 可见时判定，从播放页返回时判定一次。
+  - Auto Collapse：仅在窗口宽度从 ≥ `--min-width-workbench-page-content` + `--width-app-sidebar` 缩窄跨入 `<` 该阈值的单次边沿（含启动初始即 `<` 该阈值，以及播放页期间从宽变窄后返回 Workbench 那一次）自动收起，收起后拉宽不自动展开；已在 `<` 该阈值下手动展开的 `Overlay` 边栏，在紧凑区间内调整窗口宽高或贴靠分屏保持展开不收起，拉宽越过阈值后保留展开态转为无阴影 `Docked` 并排。手动拖边框跨入时以 `--duration-sidebar-motion` 平滑滑出；指令式窗口缩放跨过该阈值时，`Sidebar` 与顶栏功能区、右侧页面共享当次窗口缩放的同一实时进度同步滑出或拉开（不提前消失，宽缩窄中途不显示 `Overlay` 分隔线与阴影）。
 
 ### L-01.2 App Topbar Layout
 
