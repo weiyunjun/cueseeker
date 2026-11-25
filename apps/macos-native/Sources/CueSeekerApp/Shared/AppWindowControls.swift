@@ -90,6 +90,12 @@ enum AppWindowControls {
         window?.standardWindowButton(.closeButton)?.isEnabled = isEnabled
     }
 
+    static func setNativeButtonsHidden(_ hidden: Bool, for targetWindow: NSWindow) {
+        for type in buttons {
+            targetWindow.standardWindowButton(type)?.isHidden = hidden
+        }
+    }
+
     // MARK: - Fullscreen
     //
     // The buttons are hidden through both transitions, so neither animation

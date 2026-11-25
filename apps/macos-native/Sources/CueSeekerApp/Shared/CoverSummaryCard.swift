@@ -96,7 +96,7 @@ struct CoverSummaryCardLayout: Equatable {
         discreteTransition: DiscreteSizeTransition? = nil
     ) -> CoverSummaryCardLayout {
         let width = max(0, containerWidth)
-        let formWidth = discreteTransition?.workbenchPageEndContentWidth ?? width
+        let formWidth = discreteTransition?.regionEndpoints(for: .workbenchContent).endWidth ?? width
         return formWidth >= WorkbenchControlMetrics.redesignCoverSummarySplitMinimumWidth
             ? splitLayout(width: width)
             : backdropLayout(width: width)

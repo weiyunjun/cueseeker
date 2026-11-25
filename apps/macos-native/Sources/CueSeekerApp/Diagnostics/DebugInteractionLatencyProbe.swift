@@ -90,6 +90,16 @@ enum DebugInteractionLatencyProbe {
         var asyncLoadMilliseconds: Double = 0
     }
 
+    private struct PendingSizeTransitionSession {
+        var trigger: String
+        var surface: String
+        let startSize: CGSize
+        let startedAt: UInt64
+        var lastFrameTimestamp: UInt64?
+        var frameCount: Int = 0
+        var maxFrameGapMilliseconds: Double = 0
+    }
+
     private final class State: @unchecked Sendable {
         let lock = NSLock()
         var pendingNavigationsByDomain: [String: PendingNavigationSession] = [:]
@@ -105,6 +115,7 @@ enum DebugInteractionLatencyProbe {
         var lastOpenedMenuIDByOwner: [String: String] = [:]
         var pendingDialogOpens: [String: PendingDialogOpenSession] = [:]
         var pendingDialogTransitions: [UUID: PendingDialogTransitionSession] = [:]
+        var pendingSizeTransitionsByWindow: [String: PendingSizeTransitionSession] = [:]
         var peakFootprintBytes: UInt64 = 0
         var runLoopObserver: CFRunLoopObserver?
         var lastActionName = "none"
@@ -243,6 +254,7 @@ enum DebugInteractionLatencyProbe {
         state.lastOpenedMenuIDByOwner.removeAll()
         state.pendingDialogOpens.removeAll()
         state.pendingDialogTransitions.removeAll()
+        state.pendingSizeTransitionsByWindow.removeAll()
         state.peakFootprintBytes = 0
         state.lastActionName = "none"
         state.lastActionStartedAt = nil
@@ -1105,6 +1117,70 @@ enum DebugInteractionLatencyProbe {
                 ("phase", phase),
                 ("last_action", lastAction),
                 ("last_action_age_ms", ageText)
+            ]
+        )
+    }
+
+    private static func formatWindowSize(_ size: CGSize) -> String {
+        "\(Int(round(max(0, size.width))))x\(Int(round(max(0, size.height))))"
+    }
+
+    static func hasActiveSizeTransition(window: String) -> Bool {
+        state.lock.lock()
+        defer { state.lock.unlock() }
+        return state.pendingSizeTransitionsByWindow[window] != nil
+    }
+
+    static func beginSizeTransition(
+        window: String, trigger: String, surface: String, startSize: CGSize, startedAt: UInt64 = now()
+    ) {
+        guard effectiveBuildConfiguration == .debug, isEnabled else { return }
+        breadcrumb("size_transition:\(window):\(trigger)")
+        let session = PendingSizeTransitionSession(trigger: trigger, surface: surface, startSize: startSize, startedAt: startedAt)
+        state.lock.lock()
+        state.pendingSizeTransitionsByWindow[window] = session
+        state.lock.unlock()
+    }
+
+    static func recordSizeTransitionFrame(window: String, at timestamp: UInt64 = now()) {
+        guard effectiveBuildConfiguration == .debug, isEnabled else { return }
+        state.lock.lock()
+        defer { state.lock.unlock() }
+        guard var session = state.pendingSizeTransitionsByWindow[window] else { return }
+        if let lastFrame = session.lastFrameTimestamp {
+            session.maxFrameGapMilliseconds = max(session.maxFrameGapMilliseconds, elapsedMilliseconds(since: lastFrame, now: timestamp))
+        }
+        session.lastFrameTimestamp = timestamp
+        session.frameCount += 1
+        state.pendingSizeTransitionsByWindow[window] = session
+    }
+
+    static func endSizeTransition(
+        window: String, endSize: CGSize, expectedTrigger: String? = nil, at finishedAt: UInt64 = now()
+    ) {
+        guard effectiveBuildConfiguration == .debug, isEnabled else { return }
+        state.lock.lock()
+        guard let session = state.pendingSizeTransitionsByWindow[window],
+              expectedTrigger == nil || session.trigger == expectedTrigger
+        else { state.lock.unlock(); return }
+        state.pendingSizeTransitionsByWindow.removeValue(forKey: window)
+        state.lock.unlock()
+
+        if session.trigger == "live_resize", session.frameCount == 0,
+           abs(endSize.width - session.startSize.width) <= 0.5,
+           abs(endSize.height - session.startSize.height) <= 0.5 {
+            return
+        }
+        emit(
+            level: .debug,
+            domain: .system,
+            message: "Window size transition completed",
+            fields: [
+                ("trigger", session.trigger), ("window", window), ("surface", session.surface),
+                ("from", formatWindowSize(session.startSize)), ("to", formatWindowSize(endSize)),
+                ("frames", "\(session.frameCount)"),
+                ("max_frame_gap_ms", formatMilliseconds(session.maxFrameGapMilliseconds)),
+                ("total_ms", formatMilliseconds(elapsedMilliseconds(since: session.startedAt, now: finishedAt)))
             ]
         )
     }

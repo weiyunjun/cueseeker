@@ -101,6 +101,7 @@ class CueSeekerWindow: NSWindow {
 
     override func setFrame(_ frameRect: NSRect, display flag: Bool, animate animateFlag: Bool) {
         guard animateFlag, isVisible, !isMiniaturized, !styleMask.contains(.fullScreen),
+              !MainActor.assumeIsolated({ isSizeTransitionFrozen() }),
               abs(frameRect.width - frame.width) > 0.5 || abs(frameRect.height - frame.height) > 0.5,
               MainActor.assumeIsolated({ onBeginAnimatedFrameTransition(frame.size, frameRect.size) })
         else {

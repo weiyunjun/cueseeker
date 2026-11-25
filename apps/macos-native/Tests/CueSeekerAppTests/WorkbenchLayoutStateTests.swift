@@ -629,6 +629,118 @@ struct WorkbenchLayoutStateTests {
         #expect(!state.isTransitionHoverSuppressed(for: .settings))
     }
 
+    @Test
+    func discreteSizeTransitionSupportsAllFourKindsAndUnifiedRegionEndpoints() {
+        #expect(!DiscreteSizeTransition.Kind.sidebarToggle.isWindowGeometryDriven)
+        #expect(DiscreteSizeTransition.Kind.windowZoom.isWindowGeometryDriven)
+        #expect(DiscreteSizeTransition.Kind.windowTiling.isWindowGeometryDriven)
+        #expect(DiscreteSizeTransition.Kind.fullscreen.isWindowGeometryDriven)
+
+        let compactZoom = DiscreteSizeTransition(
+            kind: .fullscreen,
+            startWindowSize: CGSize(width: 1000, height: 640),
+            endWindowSize: CGSize(width: 1440, height: 900),
+            startCompactWindow: false,
+            endCompactWindow: false,
+            startSidebarVisible: true,
+            endSidebarVisible: true
+        )
+        let workbenchGrid = compactZoom.regionEndpoints(for: .workbenchMediaCardGrid)
+        #expect(workbenchGrid.startMaxColumns == WorkbenchControlMetrics.redesignLibraryRecentGridMaxColumnsWithSidebar)
+        #expect(workbenchGrid.endMaxColumns == WorkbenchControlMetrics.redesignLibraryRecentGridMaxColumnsWithSidebar)
+        #expect(!workbenchGrid.hasEqualWidth)
+
+        let narrowToWideOverlay = DiscreteSizeTransition(
+            kind: .windowTiling,
+            startWindowSize: CGSize(width: 900, height: 700),
+            endWindowSize: CGSize(width: 1440, height: 900),
+            startCompactWindow: false,
+            endCompactWindow: false,
+            startSidebarVisible: true,
+            endSidebarVisible: true
+        )
+        let overlayReelGrow = narrowToWideOverlay.regionEndpoints(for: .playbackOverlaySubtitleReel)
+        #expect(overlayReelGrow.startWidth == 836)
+        #expect(overlayReelGrow.endWidth == PlaybackSubtitleFocusMetrics.contentMaxWidth)
+        #expect(overlayReelGrow.narrowerWidth == 836)
+        #expect(!overlayReelGrow.hasEqualWidth)
+
+        let cappedTransition = DiscreteSizeTransition(
+            kind: .fullscreen,
+            startWindowSize: CGSize(width: 1100, height: 700),
+            endWindowSize: CGSize(width: 1440, height: 900),
+            startCompactWindow: false,
+            endCompactWindow: false,
+            startSidebarVisible: true,
+            endSidebarVisible: true
+        )
+        let reelCapped = cappedTransition.regionEndpoints(for: .playbackOverlaySubtitleReel)
+        #expect(reelCapped.hasEqualWidth)
+        #expect(reelCapped.hasEqualEndpoints)
+        #expect(reelCapped.narrowerWidth == 960)
+        #expect(abs(cappedTransition.progress(forRegionWidth: 960, region: .playbackOverlaySubtitleReel, windowSize: CGSize(width: 1270, height: 800)) - 0.5) < 0.001)
+
+        let panelCapped = cappedTransition.regionEndpoints(for: .commandPanelContent)
+        #expect(panelCapped.hasEqualWidth)
+        #expect(panelCapped.startWidth == 680)
+
+        let dialogCapped = cappedTransition.regionEndpoints(for: .dialog(maxWidth: 720))
+        #expect(dialogCapped.hasEqualWidth)
+        #expect(dialogCapped.startWidth == 720)
+
+        let settingsEndpoints = cappedTransition.regionEndpoints(for: .settingsContent)
+        #expect(!settingsEndpoints.hasEqualWidth)
+        #expect(settingsEndpoints.startWidth == 1100 - WorkbenchControlMetrics.redesignSettingsSidebarWidth - WorkbenchControlMetrics.hairlineWidth - WorkbenchControlMetrics.redesignSpacing6 * 2 - WorkbenchControlMetrics.redesignWorkbenchPageScrollbarChannel)
+        #expect(cappedTransition.lockedWrappingWidth(for: .settingsContent, reservedHorizontalWidth: 20) == settingsEndpoints.narrowerWidth - 20)
+    }
+
+    @Test
+    func windowSizeTransitionStateHandlesFullscreenPrearmUpgradeSettingsIsomorphismAndIdempotentEnd() {
+        withTemporaryWorkbenchLayoutUserDefaults { userDefaults in
+            let layoutState = WorkbenchLayoutState(userDefaults: userDefaults)
+            #expect(layoutState.beginFullscreenSizeTransitionPrearm())
+            #expect(layoutState.isVideoSizeTransitionInProgress)
+            #expect(layoutState.discreteSizeTransition == nil)
+
+            #expect(layoutState.beginDiscreteZoomTransition(
+                kind: .fullscreen,
+                startWindowSize: CGSize(width: 1000, height: 640),
+                endWindowSize: CGSize(width: 1440, height: 900),
+                hidesWorkbenchChrome: false
+            ))
+            #expect(layoutState.discreteSizeTransition?.kind == .fullscreen)
+            #expect(layoutState.discreteSizeTransition?.endWindowSize == CGSize(width: 1440, height: 900))
+
+            // Duplicate fullscreen begin rejects once prearm is promoted.
+            #expect(!layoutState.beginDiscreteZoomTransition(
+                kind: .fullscreen,
+                startWindowSize: CGSize(width: 1000, height: 640),
+                endWindowSize: CGSize(width: 1440, height: 900),
+                hidesWorkbenchChrome: false
+            ))
+
+            layoutState.updateFullscreenTransitionEndSize(CGSize(width: 1512, height: 982), hidesWorkbenchChrome: true)
+            #expect(layoutState.discreteSizeTransition?.endWindowSize == CGSize(width: 1512, height: 982))
+
+            layoutState.endVideoSizeTransition()
+            layoutState.endVideoSizeTransition()
+            #expect(!layoutState.isVideoSizeTransitionInProgress)
+            #expect(layoutState.discreteSizeTransition == nil)
+
+            let settings = SettingsStore(userDefaults: userDefaults)
+            #expect(settings.beginDiscreteSizeTransition(
+                kind: .windowTiling,
+                startWindowSize: CGSize(width: 880, height: 640),
+                endWindowSize: CGSize(width: 1200, height: 900)
+            ))
+            #expect(settings.isWindowSizeTransitionInProgress)
+            #expect(settings.discreteSizeTransition?.kind == .windowTiling)
+            settings.endDiscreteSizeTransition()
+            #expect(!settings.isWindowSizeTransitionInProgress)
+            #expect(settings.discreteSizeTransition == nil)
+        }
+    }
+
     private func withTemporaryWorkbenchLayoutUserDefaults(_ body: (UserDefaults) -> Void) {
         let wasSuppressed = PointerHoverScrollState.shared.isSuppressedByKeyboardOrController
         let suiteName = "CueSeekerWorkbenchLayoutStateTests-\(UUID().uuidString)"

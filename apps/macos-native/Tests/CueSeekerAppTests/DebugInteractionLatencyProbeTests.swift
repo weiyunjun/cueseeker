@@ -418,6 +418,105 @@ final class DebugInteractionLatencyProbeTests: XCTestCase {
         XCTAssertEqual(events[1].fields["prep_and_measure_ms"], "4.00")
     }
 
+    func testWindowSizeTransitionSummaryRecordsFramesMaxGapPromotionAndReleaseSuppression() {
+        final class EventBox: @unchecked Sendable {
+            private let lock = NSLock()
+            var items: [DebugInteractionLatencyProbe.LoggedEvent] = []
+            func append(_ event: DebugInteractionLatencyProbe.LoggedEvent) {
+                lock.lock(); items.append(event); lock.unlock()
+            }
+            func clear() {
+                lock.lock(); items.removeAll(); lock.unlock()
+            }
+            var snapshot: [DebugInteractionLatencyProbe.LoggedEvent] {
+                lock.lock(); defer { lock.unlock() }; return items
+            }
+        }
+        let captured = EventBox()
+        DebugInteractionLatencyProbe.setEventObserver { event in
+            if event.message == "Window size transition completed" {
+                captured.append(event)
+            }
+        }
+
+        let t0 = DebugInteractionLatencyProbe.now()
+        DebugInteractionLatencyProbe.beginSizeTransition(
+            window: "main",
+            trigger: "fullscreen",
+            surface: "playback_overlay_current",
+            startSize: CGSize(width: 1000, height: 640),
+            startedAt: t0
+        )
+        XCTAssertTrue(DebugInteractionLatencyProbe.hasActiveSizeTransition(window: "main"))
+
+        DebugInteractionLatencyProbe.recordSizeTransitionFrame(window: "main", at: t0 + 4_000_000)
+        DebugInteractionLatencyProbe.recordSizeTransitionFrame(window: "main", at: t0 + 20_000_000)
+        DebugInteractionLatencyProbe.recordSizeTransitionFrame(window: "main", at: t0 + 28_000_000)
+        XCTAssertTrue(captured.snapshot.isEmpty)
+
+        DebugInteractionLatencyProbe.endSizeTransition(
+            window: "main",
+            endSize: CGSize(width: 1440, height: 900),
+            at: t0 + 50_000_000
+        )
+        XCTAssertFalse(DebugInteractionLatencyProbe.hasActiveSizeTransition(window: "main"))
+        let events = captured.snapshot
+        XCTAssertEqual(events.count, 1)
+        XCTAssertEqual(events[0].level, .debug)
+        XCTAssertEqual(events[0].domain, .system)
+        XCTAssertEqual(events[0].fields["trigger"], "fullscreen")
+        XCTAssertEqual(events[0].fields["window"], "main")
+        XCTAssertEqual(events[0].fields["surface"], "playback_overlay_current")
+        XCTAssertEqual(events[0].fields["from"], "1000x640")
+        XCTAssertEqual(events[0].fields["to"], "1440x900")
+        XCTAssertEqual(events[0].fields["frames"], "3")
+        XCTAssertEqual(events[0].fields["max_frame_gap_ms"], "16.00")
+        XCTAssertEqual(events[0].fields["total_ms"], "50.00")
+
+        // Mismatched expectedTrigger does not close promoted transition.
+        captured.clear()
+        DebugInteractionLatencyProbe.beginSizeTransition(
+            window: "main",
+            trigger: "window_tiling",
+            surface: "library",
+            startSize: CGSize(width: 1000, height: 640),
+            startedAt: t0 + 100_000_000
+        )
+        DebugInteractionLatencyProbe.endSizeTransition(
+            window: "main",
+            endSize: CGSize(width: 720, height: 900),
+            expectedTrigger: "live_resize",
+            at: t0 + 120_000_000
+        )
+        XCTAssertTrue(DebugInteractionLatencyProbe.hasActiveSizeTransition(window: "main"))
+        XCTAssertTrue(captured.snapshot.isEmpty)
+
+        DebugInteractionLatencyProbe.reset()
+        XCTAssertFalse(DebugInteractionLatencyProbe.hasActiveSizeTransition(window: "main"))
+
+        // Release configuration suppresses window size transition logs.
+        DebugInteractionLatencyProbe.setBuildConfigurationOverride(.release)
+        DebugInteractionLatencyProbe.setEventObserver { event in
+            if event.message == "Window size transition completed" {
+                captured.append(event)
+            }
+        }
+        DebugInteractionLatencyProbe.beginSizeTransition(
+            window: "settings",
+            trigger: "window_zoom",
+            surface: "settings_general",
+            startSize: CGSize(width: 880, height: 640),
+            startedAt: t0
+        )
+        XCTAssertFalse(DebugInteractionLatencyProbe.hasActiveSizeTransition(window: "settings"))
+        DebugInteractionLatencyProbe.endSizeTransition(
+            window: "settings",
+            endSize: CGSize(width: 1100, height: 800),
+            at: t0 + 40_000_000
+        )
+        XCTAssertTrue(captured.snapshot.isEmpty)
+    }
+
     private func assertMemoryAndCoverCacheTelemetryFields(
         in fields: [String: String]?,
         file: StaticString = #filePath,

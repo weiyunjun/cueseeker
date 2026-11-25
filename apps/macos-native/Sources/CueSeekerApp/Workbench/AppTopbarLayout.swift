@@ -132,7 +132,7 @@ struct WorkbenchAdaptiveHeaderBarLayout: Layout {
         guard subviews.count == 3 else { return }
 
         let (resolvedRegionLeading, resolvedLeadingInset): (CGFloat, CGFloat) =
-            if let zoom = dockedZoom, zoom.transition.kind == .windowZoom,
+            if let zoom = dockedZoom, zoom.transition.kind.isWindowGeometryDriven,
                case let f = zoom.transition.dockedSidebarFraction(for: bounds.size)
         {
             (AppShellLayout.sidebarWidth * f, zoom.collapsedLeadingInset + (zoom.dockedLeadingInset - zoom.collapsedLeadingInset) * f)

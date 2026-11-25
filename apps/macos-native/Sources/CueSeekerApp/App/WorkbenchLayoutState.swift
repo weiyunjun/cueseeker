@@ -351,21 +351,108 @@ final class WorkbenchRouteState: ObservableObject {
 }
 
 struct DiscreteSizeTransition: Equatable {
-    enum Kind: Equatable { case windowZoom, sidebarToggle }
+    enum Kind: String, Equatable {
+        case sidebarToggle = "sidebar_toggle"
+        case windowZoom = "window_zoom"
+        case windowTiling = "window_tiling"
+        case fullscreen = "fullscreen"
+
+        var isWindowGeometryDriven: Bool { self != .sidebarToggle }
+    }
+
+    enum Region: Equatable {
+        case workbenchContent, workbenchMediaCardGrid
+        case playbackOverlayContent, playbackOverlaySubtitleReel, playbackOverlayMediaCardGrid, playbackOverlayCollageColumn
+        case commandPanelContent, settingsContent, dialogAvailable, dialog(maxWidth: CGFloat)
+    }
+
+    struct RegionEndpoints: Equatable {
+        let startWidth, endWidth: CGFloat
+        let startMaxColumns, endMaxColumns: Int
+        var narrowerWidth: CGFloat { min(startWidth, endWidth) }
+        var hasEqualWidth: Bool { abs(endWidth - startWidth) <= 0.5 }
+        var hasEqualEndpoints: Bool { hasEqualWidth && startMaxColumns == endMaxColumns }
+    }
+
+    static let sidebarToggleDuration: TimeInterval = WorkbenchControlMetrics.redesignSidebarMotionDuration
+    static var sidebarToggleAnimation: Animation { .easeInOut(duration: sidebarToggleDuration) }
+    static let fullscreenTimingFunctionName: CAMediaTimingFunctionName = .easeInEaseOut
+    static let tilingSettleSilenceNanoseconds: UInt64 = 200_000_000
+
     let kind: Kind
-    let startWindowSize, endWindowSize: CGSize
-    let startCompactWindow, endCompactWindow: Bool
-    let startSidebarVisible, endSidebarVisible: Bool
+    let startWindowSize: CGSize
+    var endWindowSize: CGSize
+    let startCompactWindow: Bool
+    var endCompactWindow: Bool
+    let startSidebarVisible: Bool
+    var endSidebarVisible: Bool
 
     var startWindowWidth: CGFloat { startWindowSize.width }
     var endWindowWidth: CGFloat { endWindowSize.width }
     var startDockedSidebarVisible: Bool { !startCompactWindow && startSidebarVisible }
     var endDockedSidebarVisible: Bool { !endCompactWindow && endSidebarVisible }
+    var workbenchPageEndContentWidth: CGFloat { regionEndpoints(for: .workbenchContent).endWidth }
 
-    var workbenchPageEndContentWidth: CGFloat {
-        let viewport = max(0, endWindowWidth - (endDockedSidebarVisible ? AppShellLayout.sidebarWidth : 0))
-        let pageWidth = max(viewport, AppShellLayout.pageContentMinimumWidth)
-        return max(0, pageWidth - WorkbenchControlMetrics.redesignWorkbenchPageHorizontalPadding - WorkbenchControlMetrics.redesignWorkbenchPageTrailingPadding)
+    mutating func updateEndWindowSize(_ endSize: CGSize, hidesWorkbenchChrome: Bool) {
+        guard endSize.width > 0, endSize.height > 0 else { return }
+        endWindowSize = endSize
+        endCompactWindow = AppShellLayout.isCompactWindow(width: endSize.width)
+        if kind != .sidebarToggle {
+            endSidebarVisible = (!hidesWorkbenchChrome && !startCompactWindow && endCompactWindow && startSidebarVisible)
+                ? false
+                : startSidebarVisible
+        }
+    }
+
+    func regionEndpoints(for region: Region) -> RegionEndpoints {
+        let start = Self.regionMetrics(forWindowWidth: startWindowWidth, dockedSidebarVisible: startDockedSidebarVisible, region: region)
+        let end = Self.regionMetrics(forWindowWidth: endWindowWidth, dockedSidebarVisible: endDockedSidebarVisible, region: region)
+        return RegionEndpoints(startWidth: start.width, endWidth: end.width, startMaxColumns: start.maxColumns, endMaxColumns: end.maxColumns)
+    }
+
+    func lockedWrappingWidth(for region: Region, reservedHorizontalWidth: CGFloat = 0) -> CGFloat {
+        max(0, regionEndpoints(for: region).narrowerWidth - max(0, reservedHorizontalWidth))
+    }
+
+    func progress(forRegionWidth width: CGFloat, region: Region, windowSize: CGSize? = nil) -> CGFloat {
+        let endpoints = regionEndpoints(for: region)
+        let delta = endpoints.endWidth - endpoints.startWidth
+        guard abs(delta) > 0.5 else { return windowSize.map { progress(for: $0) } ?? 1 }
+        return min(max((width - endpoints.startWidth) / delta, 0), 1)
+    }
+
+    private static func regionMetrics(forWindowWidth windowWidth: CGFloat, dockedSidebarVisible: Bool, region: Region) -> (width: CGFloat, maxColumns: Int) {
+        let withoutSidebar = WorkbenchControlMetrics.redesignLibraryRecentGridMaxColumnsWithoutSidebar
+        let withSidebar = WorkbenchControlMetrics.redesignLibraryRecentGridMaxColumnsWithSidebar
+        let workbenchViewport = max(0, windowWidth - (dockedSidebarVisible ? AppShellLayout.sidebarWidth : 0))
+        let overlayAvailable = max(0, windowWidth - PlaybackSubtitleFocusMetrics.contentInset * 2)
+        let dialogAvailable = max(0, windowWidth - WorkbenchControlMetrics.redesignDialogWindowMargin * 2)
+        switch region {
+        case .workbenchContent:
+            let pageWidth = max(workbenchViewport, AppShellLayout.pageContentMinimumWidth)
+            return (max(0, pageWidth - WorkbenchControlMetrics.redesignWorkbenchPageHorizontalPadding - WorkbenchControlMetrics.redesignWorkbenchPageTrailingPadding), 1)
+        case .workbenchMediaCardGrid:
+            return (WorkbenchControlMetrics.workbenchMediaCardGridWidth(viewportWidth: workbenchViewport), dockedSidebarVisible ? withSidebar : withoutSidebar)
+        case .playbackOverlayContent:
+            return (overlayAvailable, 1)
+        case .playbackOverlaySubtitleReel:
+            return (min(PlaybackSubtitleFocusMetrics.contentMaxWidth, overlayAvailable), 1)
+        case .playbackOverlayMediaCardGrid:
+            return (overlayAvailable, withoutSidebar)
+        case .playbackOverlayCollageColumn:
+            return (max(0, windowWidth / 2), 1)
+        case .commandPanelContent:
+            let panelWidth = min(WorkbenchControlMetrics.redesignCommandPanelMaxWidth, max(0, windowWidth - WorkbenchControlMetrics.redesignCommandPanelViewportInset * 2))
+            return (max(0, panelWidth - WorkbenchControlMetrics.redesignSpacing5 * 2), withoutSidebar)
+        case .settingsContent:
+            let contentViewport = max(0, windowWidth - WorkbenchControlMetrics.redesignSettingsSidebarWidth - WorkbenchControlMetrics.hairlineWidth)
+            let trailingPadding = WorkbenchControlMetrics.redesignSpacing6 + WorkbenchControlMetrics.redesignWorkbenchPageScrollbarChannel
+            return (max(0, contentViewport - WorkbenchControlMetrics.redesignSpacing6 - trailingPadding), 1)
+        case .dialogAvailable:
+            return (dialogAvailable, 1)
+        case .dialog(let maxWidth):
+            return (min(max(0, maxWidth), dialogAvailable), 1)
+        }
     }
 
     func progress(for windowSize: CGSize) -> CGFloat {
@@ -393,6 +480,79 @@ struct DiscreteSizeTransition: Equatable {
 
     func dockedSidebarFraction(for windowSize: CGSize) -> CGFloat {
         fraction(from: startDockedSidebarVisible, to: endDockedSidebarVisible, for: windowSize)
+    }
+}
+
+@MainActor
+struct WindowSizeTransitionState {
+    let surface: TooltipSurface
+    private(set) var isTransitioning = false
+    private(set) var isFullscreenPrearmed = false
+    private(set) var discreteTransition: DiscreteSizeTransition?
+    private var completionTask: Task<Void, Never>?
+    private var completionHandler: (@MainActor () -> Void)?
+
+    init(surface: TooltipSurface) { self.surface = surface }
+
+    private mutating func startSession(
+        discrete: DiscreteSizeTransition?, prearmed: Bool, onCompleted: (@MainActor () -> Void)? = nil
+    ) -> Bool {
+        completionTask?.cancel()
+        completionTask = nil
+        completionHandler = onCompleted
+        isTransitioning = true
+        isFullscreenPrearmed = prearmed
+        discreteTransition = discrete
+        PointerHoverScrollState.shared.setDiscreteSizeTransitionActive(true, for: surface)
+        return true
+    }
+
+    @discardableResult
+    mutating func beginDiscrete(_ transition: DiscreteSizeTransition, onCompleted: (@MainActor () -> Void)? = nil) -> Bool {
+        guard !isTransitioning else { return false }
+        return startSession(discrete: transition, prearmed: false, onCompleted: onCompleted)
+    }
+
+    @discardableResult
+    mutating func beginFullscreenPrearm() -> Bool {
+        guard !isTransitioning else { return false }
+        return startSession(discrete: nil, prearmed: true)
+    }
+
+    @discardableResult
+    mutating func beginFullscreen(_ transition: DiscreteSizeTransition) -> Bool {
+        guard !isTransitioning || isFullscreenPrearmed || discreteTransition?.kind != .fullscreen else { return false }
+        return startSession(discrete: transition, prearmed: false)
+    }
+
+    mutating func updateFullscreenEndSize(_ endSize: CGSize, hidesWorkbenchChrome: Bool) {
+        guard discreteTransition?.kind == .fullscreen else { return }
+        discreteTransition?.updateEndWindowSize(endSize, hidesWorkbenchChrome: hidesWorkbenchChrome)
+    }
+
+    mutating func scheduleCompletion(after duration: TimeInterval, onComplete: @escaping @MainActor () -> Void) {
+        let duration = max(0, duration)
+        guard duration > 0 else { end(); return }
+        completionTask?.cancel()
+        completionTask = Task {
+            try? await Task.sleep(nanoseconds: UInt64(duration * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            await MainActor.run { onComplete() }
+        }
+    }
+
+    mutating func end() {
+        completionTask?.cancel()
+        completionTask = nil
+        discreteTransition = nil
+        isFullscreenPrearmed = false
+        let onComplete = completionHandler
+        completionHandler = nil
+        if isTransitioning {
+            isTransitioning = false
+            PointerHoverScrollState.shared.setDiscreteSizeTransitionActive(false, for: surface)
+        }
+        onComplete?()
     }
 }
 
@@ -580,8 +740,9 @@ final class WorkbenchLayoutState: ObservableObject {
         }
     }
     @Published var isCompactWindow = false
-    @Published fileprivate(set) var isVideoSizeTransitionInProgress = false
-    @Published fileprivate(set) var discreteSizeTransition: DiscreteSizeTransition?
+    @Published private var transitionState = WindowSizeTransitionState(surface: .main)
+    var isVideoSizeTransitionInProgress: Bool { transitionState.isTransitioning }
+    var discreteSizeTransition: DiscreteSizeTransition? { transitionState.discreteTransition }
     @Published var isAppFullscreen = false
     /// Whether the Settings window is open, so the topbar's Settings button can
     /// stay lit for as long as it is. It follows the window's open and closed
@@ -590,7 +751,6 @@ final class WorkbenchLayoutState: ObservableObject {
     let route: WorkbenchRouteState
 
     private let userDefaults: UserDefaults
-    private var videoSizeTransitionTask: Task<Void, Never>?
     private var lastWorkbenchCompactWindow: Bool?
 
     init(userDefaults: UserDefaults) {
@@ -792,18 +952,33 @@ final class WorkbenchLayoutState: ObservableObject {
 
     @discardableResult
     func beginDiscreteZoomTransition(
-        startWindowSize: CGSize, endWindowSize: CGSize, hidesWorkbenchChrome: Bool
+        kind: DiscreteSizeTransition.Kind = .windowZoom,
+        startWindowSize: CGSize,
+        endWindowSize: CGSize,
+        hidesWorkbenchChrome: Bool
     ) -> Bool {
         let startCompact = AppShellLayout.isCompactWindow(width: startWindowSize.width)
         let endCompact = AppShellLayout.isCompactWindow(width: endWindowSize.width)
-        let endSidebarVisible = (!hidesWorkbenchChrome && !startCompact && endCompact && isSidebarVisible) ? false : isSidebarVisible
-        guard beginVideoSizeTransition() else { return false }
-        discreteSizeTransition = DiscreteSizeTransition(
-            kind: .windowZoom, startWindowSize: startWindowSize, endWindowSize: endWindowSize,
-            startCompactWindow: startCompact, endCompactWindow: endCompact,
-            startSidebarVisible: isSidebarVisible, endSidebarVisible: endSidebarVisible
+        let endSidebarVisible = (!hidesWorkbenchChrome && !startCompact && endCompact && isSidebarVisible)
+            ? false
+            : isSidebarVisible
+        let transition = DiscreteSizeTransition(
+            kind: kind,
+            startWindowSize: startWindowSize,
+            endWindowSize: endWindowSize,
+            startCompactWindow: startCompact,
+            endCompactWindow: endCompact,
+            startSidebarVisible: isSidebarVisible,
+            endSidebarVisible: endSidebarVisible
         )
-        return true
+        if kind == .fullscreen {
+            return transitionState.beginFullscreen(transition)
+        }
+        return transitionState.beginDiscrete(transition)
+    }
+
+    func updateFullscreenTransitionEndSize(_ endSize: CGSize, hidesWorkbenchChrome: Bool) {
+        transitionState.updateFullscreenEndSize(endSize, hidesWorkbenchChrome: hidesWorkbenchChrome)
     }
 
     func endDiscreteZoomTransition(finalWindowWidth: CGFloat, hidesWorkbenchChrome: Bool) {
@@ -817,47 +992,35 @@ final class WorkbenchLayoutState: ObservableObject {
 
     @discardableResult
     func beginDiscreteSidebarToggleTransition(
-        windowSize: CGSize, duration: TimeInterval = AppShellLayout.sidePanelAnimationDuration
+        windowSize: CGSize,
+        duration: TimeInterval = DiscreteSizeTransition.sidebarToggleDuration,
+        onCompleted: (@MainActor () -> Void)? = nil
     ) -> Bool {
         let compact = windowSize.width > 0 ? AppShellLayout.isCompactWindow(width: windowSize.width) : isCompactWindow
-        guard beginVideoSizeTransition() else { return false }
+        let transition = DiscreteSizeTransition(
+            kind: .sidebarToggle,
+            startWindowSize: windowSize,
+            endWindowSize: windowSize,
+            startCompactWindow: compact,
+            endCompactWindow: compact,
+            startSidebarVisible: isSidebarVisible,
+            endSidebarVisible: !isSidebarVisible
+        )
+        guard transitionState.beginDiscrete(transition, onCompleted: onCompleted) else { return false }
         if isCompactWindow != compact { isCompactWindow = compact }
         lastWorkbenchCompactWindow = compact
-        discreteSizeTransition = DiscreteSizeTransition(
-            kind: .sidebarToggle, startWindowSize: windowSize, endWindowSize: windowSize,
-            startCompactWindow: compact, endCompactWindow: compact,
-            startSidebarVisible: isSidebarVisible, endSidebarVisible: !isSidebarVisible
-        )
-        completeVideoSizeTransition(after: duration)
-        return true
-    }
-
-    func beginVideoSizeTransition() -> Bool {
-        guard !isVideoSizeTransitionInProgress else { return false }
-        videoSizeTransitionTask?.cancel()
-        videoSizeTransitionTask = nil
-        isVideoSizeTransitionInProgress = true
-        PointerHoverScrollState.shared.setDiscreteSizeTransitionActive(true, for: .main)
-        return true
-    }
-
-    func completeVideoSizeTransition(after duration: TimeInterval?) {
-        let duration = max(0, duration ?? 0)
-        guard duration > 0 else { endVideoSizeTransition(); return }
-        videoSizeTransitionTask?.cancel()
-        videoSizeTransitionTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(duration * 1_000_000_000))
-            guard !Task.isCancelled else { return }
-            await MainActor.run { self?.endVideoSizeTransition() }
+        transitionState.scheduleCompletion(after: duration) { [weak self] in
+            self?.endVideoSizeTransition()
         }
+        return true
+    }
+
+    func beginFullscreenSizeTransitionPrearm() -> Bool {
+        transitionState.beginFullscreenPrearm()
     }
 
     func endVideoSizeTransition() {
-        videoSizeTransitionTask?.cancel()
-        videoSizeTransitionTask = nil
-        discreteSizeTransition = nil
-        isVideoSizeTransitionInProgress = false
-        PointerHoverScrollState.shared.setDiscreteSizeTransitionActive(false, for: .main)
+        transitionState.end()
     }
 
     func clearSearchFocus() {

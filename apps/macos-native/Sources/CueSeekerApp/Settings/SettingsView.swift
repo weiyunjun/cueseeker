@@ -97,6 +97,7 @@ struct SettingsView: View {
         .environmentObject(settingsStore.playbackShortcuts)
         .environment(\.workbenchAccessibility, workbenchAccessibility)
         .environment(\.workbenchAccessibilityScope, .settingsPage)
+        .environment(\.workbenchDiscreteSizeTransition, settingsStore.discreteSizeTransition)
         .environment(\.isSizeTransitionFrozen, settingsStore.isWindowSizeTransitionInProgress)
         .modifier(InterfaceLayerCoverageBridge(layers: activeInterfaceLayers))
         .ignoresSafeArea(.container, edges: .top)

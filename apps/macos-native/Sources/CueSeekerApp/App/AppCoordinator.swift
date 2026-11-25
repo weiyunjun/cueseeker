@@ -929,16 +929,39 @@ final class AppCoordinator: ObservableObject {
         }
     }
 
+    var currentWindowDiagnosticSurfaceLabel: String {
+        if playback.isPlaybackPageVisible || playback.playbackFullscreenManager.isFullscreen {
+            if let page = playback.commandPanelPresentation?.page {
+                return page.diagnosticLabel
+            }
+            if let focus = playback.subtitleFocusSession {
+                return focus.selectedModule.map { "playback_overlay_\($0.rawValue)" } ?? "playback_overlay"
+            }
+            return "playback_stage"
+        }
+        return currentWorkbenchDiagnosticLabel
+    }
+
     func toggleWorkbenchSidebarVisibilityFromUser() {
         let windowSize = interfaceLayers.window?.frame.size
             ?? CGSize(width: AppShellLayout.defaultWindowWidth, height: AppShellLayout.minimumWindowHeight)
+        let surface = currentWindowDiagnosticSurfaceLabel
         guard workbenchLayout.beginDiscreteSidebarToggleTransition(
             windowSize: windowSize,
-            duration: AppShellLayout.sidePanelAnimationDuration
+            duration: DiscreteSizeTransition.sidebarToggleDuration,
+            onCompleted: {
+                DebugInteractionLatencyProbe.endSizeTransition(window: "main", endSize: windowSize)
+            }
         ) else {
             return
         }
-        withAnimation(.easeInOut(duration: AppShellLayout.sidePanelAnimationDuration)) {
+        DebugInteractionLatencyProbe.beginSizeTransition(
+            window: "main",
+            trigger: DiscreteSizeTransition.Kind.sidebarToggle.rawValue,
+            surface: surface,
+            startSize: windowSize
+        )
+        withAnimation(DiscreteSizeTransition.sidebarToggleAnimation) {
             workbenchLayout.toggleSidebarVisibility()
         }
     }

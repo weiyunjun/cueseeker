@@ -1080,7 +1080,7 @@ extension PlaybackStore {
             return
         }
 
-        guard workbenchLayout?.beginVideoSizeTransition() != false else {
+        guard workbenchLayout?.beginFullscreenSizeTransitionPrearm() != false else {
             return
         }
 
@@ -1103,7 +1103,7 @@ extension PlaybackStore {
             return
         }
 
-        guard workbenchLayout?.beginVideoSizeTransition() != false else {
+        guard workbenchLayout?.beginFullscreenSizeTransitionPrearm() != false else {
             return
         }
 
@@ -1129,7 +1129,7 @@ extension PlaybackStore {
             return
         }
 
-        let gated = workbenchLayout?.beginVideoSizeTransition() ?? false
+        let gated = workbenchLayout?.beginFullscreenSizeTransitionPrearm() ?? false
         let adopted = playbackFullscreenManager.adoptSystemFullscreen(
             window: window,
             entering: true,

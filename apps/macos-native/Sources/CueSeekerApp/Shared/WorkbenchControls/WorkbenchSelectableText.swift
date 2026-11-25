@@ -46,6 +46,7 @@ struct WorkbenchSelectableText: View {
     @Environment(\.interfaceLayerContext) private var interfaceLayerContext
     @Environment(\.workbenchDialogID) private var dialogID
     @Environment(\.workbenchLazyItemID) private var lazyItemID
+    @Environment(\.transitionLockedWrappingWidth) private var transitionLockedWrappingWidth
 
     init(
         _ text: String,
@@ -130,7 +131,8 @@ struct WorkbenchSelectableText: View {
             lineHeight: resolvedLineHeight,
             truncationMode: truncationMode,
             truncatesTail: truncationMode == .tail,
-            isEffectivelySelectable: isEffectivelySelectable
+            isEffectivelySelectable: isEffectivelySelectable,
+            lockedWrappingWidth: lineLimit == 1 ? nil : transitionLockedWrappingWidth
         ) {
             Text(text)
                 .font(swiftUIFont)
@@ -219,6 +221,14 @@ private struct WorkbenchSelectableTextSizingLayout: Layout {
     let truncationMode: Text.TruncationMode
     let truncatesTail: Bool
     let isEffectivelySelectable: Bool
+    let lockedWrappingWidth: CGFloat?
+
+    private var activeLockedWrappingWidth: CGFloat? {
+        guard lineLimit != 1, let lockedWrappingWidth, lockedWrappingWidth.isFinite, lockedWrappingWidth > 0 else {
+            return nil
+        }
+        return lockedWrappingWidth
+    }
 
     func sizeThatFits(
         proposal: ProposedViewSize,
@@ -242,7 +252,11 @@ private struct WorkbenchSelectableTextSizingLayout: Layout {
             }
             return CGSize(width: resolvedWidth, height: resolvedHeight)
         }
-        let baseSize = subview.sizeThatFits(proposal)
+        let lockedWidth = activeLockedWrappingWidth
+        let effectiveProposal = lockedWidth.map {
+            ProposedViewSize(width: $0, height: proposal.height)
+        } ?? proposal
+        let baseSize = subview.sizeThatFits(effectiveProposal)
         guard let lineHeight, lineHeight > 0 else {
             return baseSize
         }
@@ -250,7 +264,9 @@ private struct WorkbenchSelectableTextSizingLayout: Layout {
             return CGSize(width: baseSize.width, height: lineHeight)
         }
         let targetWidth: CGFloat
-        if let proposedWidth = proposal.width, proposedWidth.isFinite, proposedWidth > 0 {
+        if let lockedWidth {
+            targetWidth = lockedWidth
+        } else if let proposedWidth = proposal.width, proposedWidth.isFinite, proposedWidth > 0 {
             targetWidth = proposedWidth
         } else {
             targetWidth = baseSize.width
@@ -275,10 +291,13 @@ private struct WorkbenchSelectableTextSizingLayout: Layout {
         subviews: Subviews,
         cache: inout ()
     ) {
+        let lockedSize = activeLockedWrappingWidth.map {
+            CGSize(width: min(bounds.width, $0), height: bounds.height)
+        } ?? bounds.size
         for subview in subviews {
             subview.place(
                 at: bounds.origin,
-                proposal: ProposedViewSize(bounds.size)
+                proposal: ProposedViewSize(lockedSize)
             )
         }
     }

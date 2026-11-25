@@ -122,6 +122,7 @@ extension AppCoordinator {
     ) -> Bool {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         guard flags.contains(.command),
+              !workbenchLayout.isVideoSizeTransitionInProgress,
               !interfaceLayers.hasOpenDialog,
               activeDialogAccessibilityID() == nil,
               isPlaybackPageVisible || playback.playbackFullscreenManager.isFullscreen,

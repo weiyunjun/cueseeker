@@ -22,6 +22,10 @@ private struct IsSizeTransitionFrozenKey: EnvironmentKey {
     static let defaultValue = false
 }
 
+private struct TransitionLockedWrappingWidthKey: EnvironmentKey {
+    static let defaultValue: CGFloat? = nil
+}
+
 private struct IsLibraryCoverDecodeActiveKey: EnvironmentKey {
     static let defaultValue = true
 }
@@ -57,6 +61,11 @@ extension EnvironmentValues {
     var isSizeTransitionFrozen: Bool {
         get { self[IsSizeTransitionFrozenKey.self] }
         set { self[IsSizeTransitionFrozenKey.self] = newValue }
+    }
+
+    var transitionLockedWrappingWidth: CGFloat? {
+        get { self[TransitionLockedWrappingWidthKey.self] }
+        set { self[TransitionLockedWrappingWidthKey.self] = newValue }
     }
 
     var isLibraryCoverDecodeActive: Bool {
@@ -473,6 +482,14 @@ enum LibraryMediaCardGridLayout {
         }
     }
 
+    private static func region(for surface: LibraryMediaCardGridSurface) -> DiscreteSizeTransition.Region {
+        switch surface {
+        case .workbench: return .workbenchMediaCardGrid
+        case .playbackOverlay: return .playbackOverlayMediaCardGrid
+        case .commandPanel: return .commandPanelContent
+        }
+    }
+
     static func commandPanelGridWidth(windowWidth: CGFloat) -> CGFloat {
         let panelWidth = min(WorkbenchControlMetrics.redesignCommandPanelMaxWidth, max(0, windowWidth - WorkbenchControlMetrics.redesignCommandPanelViewportInset * 2))
         return max(0, panelWidth - WorkbenchControlMetrics.redesignSpacing5 * 2)
@@ -489,24 +506,13 @@ enum LibraryMediaCardGridLayout {
     }
 
     static func endpointMetrics(for transition: DiscreteSizeTransition, surface: LibraryMediaCardGridSurface) -> EndpointMetrics {
-        let withSidebar = WorkbenchControlMetrics.redesignLibraryRecentGridMaxColumnsWithSidebar
-        let withoutSidebar = WorkbenchControlMetrics.redesignLibraryRecentGridMaxColumnsWithoutSidebar
-        switch surface {
-        case .workbench:
-            let startW = max(0, transition.startWindowWidth - (transition.startDockedSidebarVisible ? AppShellLayout.sidebarWidth : 0))
-            let endW = max(0, transition.endWindowWidth - (transition.endDockedSidebarVisible ? AppShellLayout.sidebarWidth : 0))
-            return EndpointMetrics(
-                startGridWidth: WorkbenchControlMetrics.workbenchMediaCardGridWidth(viewportWidth: startW),
-                endGridWidth: WorkbenchControlMetrics.workbenchMediaCardGridWidth(viewportWidth: endW),
-                startMaxColumns: transition.startDockedSidebarVisible ? withSidebar : withoutSidebar,
-                endMaxColumns: transition.endDockedSidebarVisible ? withSidebar : withoutSidebar
-            )
-        case .playbackOverlay:
-            let inset = PlaybackSubtitleFocusMetrics.contentInset * 2
-            return EndpointMetrics(startGridWidth: max(0, transition.startWindowWidth - inset), endGridWidth: max(0, transition.endWindowWidth - inset), startMaxColumns: withoutSidebar, endMaxColumns: withoutSidebar)
-        case .commandPanel:
-            return EndpointMetrics(startGridWidth: commandPanelGridWidth(windowWidth: transition.startWindowWidth), endGridWidth: commandPanelGridWidth(windowWidth: transition.endWindowWidth), startMaxColumns: withoutSidebar, endMaxColumns: withoutSidebar)
-        }
+        let endpoints = transition.regionEndpoints(for: region(for: surface))
+        return EndpointMetrics(
+            startGridWidth: endpoints.startWidth,
+            endGridWidth: endpoints.endWidth,
+            startMaxColumns: endpoints.startMaxColumns,
+            endMaxColumns: endpoints.endMaxColumns
+        )
     }
 
     static func transitionProgress(
@@ -1256,7 +1262,7 @@ private struct WorkbenchMediaCardGridHostModifier: ViewModifier {
     func body(content: Content) -> some View {
         if let viewportWidth, environmentContainerWidth == nil {
             let gridWidth = discreteSizeTransition.map {
-                LibraryMediaCardGridLayout.endpointMetrics(for: $0, surface: .workbench).endGridWidth
+                $0.regionEndpoints(for: .workbenchMediaCardGrid).endWidth
             } ?? WorkbenchControlMetrics.workbenchMediaCardGridWidth(viewportWidth: viewportWidth)
             content
                 .workbenchMediaCardGridInlinePadding()
@@ -1264,5 +1270,11 @@ private struct WorkbenchMediaCardGridHostModifier: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+extension View {
+    func workbenchTransitionLockedWidth(_ width: CGFloat?) -> some View {
+        environment(\.transitionLockedWrappingWidth, width)
     }
 }

@@ -206,7 +206,9 @@ final class SettingsStore: ObservableObject {
     @Published private(set) var settingsCategoryHistory: [SettingsCategory] = [.general]
     @Published private(set) var settingsCategoryHistoryIndex: Int = 0
     @Published var activeSubtitleColorPopover: SettingsSubtitleCategory.ColorFieldID?
-    @Published private(set) var isWindowSizeTransitionInProgress = false
+    @Published private var transitionState = WindowSizeTransitionState(surface: .settings)
+    var isWindowSizeTransitionInProgress: Bool { transitionState.isTransitioning }
+    var discreteSizeTransition: DiscreteSizeTransition? { transitionState.discreteTransition }
     let shortcutRecorder = PlaybackShortcutRecorder()
     var isShortcutRecording: Bool { shortcutRecorder.isRecording }
     let interfaceLayers: InterfaceLayerRegistry
@@ -922,17 +924,32 @@ final class SettingsStore: ObservableObject {
     }
 
     @discardableResult
-    func beginWindowSizeTransition() -> Bool {
-        guard !isWindowSizeTransitionInProgress else { return false }
-        isWindowSizeTransitionInProgress = true
-        PointerHoverScrollState.shared.setDiscreteSizeTransitionActive(true, for: .settings)
-        return true
+    func beginDiscreteSizeTransition(
+        kind: DiscreteSizeTransition.Kind,
+        startWindowSize: CGSize,
+        endWindowSize: CGSize
+    ) -> Bool {
+        let transition = DiscreteSizeTransition(
+            kind: kind,
+            startWindowSize: startWindowSize,
+            endWindowSize: endWindowSize,
+            startCompactWindow: false,
+            endCompactWindow: false,
+            startSidebarVisible: true,
+            endSidebarVisible: true
+        )
+        if kind == .fullscreen {
+            return transitionState.beginFullscreen(transition)
+        }
+        return transitionState.beginDiscrete(transition)
     }
 
-    func endWindowSizeTransition() {
-        guard isWindowSizeTransitionInProgress else { return }
-        isWindowSizeTransitionInProgress = false
-        PointerHoverScrollState.shared.setDiscreteSizeTransitionActive(false, for: .settings)
+    func updateFullscreenTransitionEndSize(_ endSize: CGSize) {
+        transitionState.updateFullscreenEndSize(endSize, hidesWorkbenchChrome: false)
+    }
+
+    func endDiscreteSizeTransition() {
+        transitionState.end()
     }
 
     func handleWindowKeyDown(_ event: NSEvent) -> WindowKeyDownOutcome {

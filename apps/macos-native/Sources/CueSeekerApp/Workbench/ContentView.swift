@@ -155,9 +155,12 @@ private struct WorkbenchShellLayout: Layout {
 
     func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
         guard subviews.count >= 3 else { return }
+        if discreteTransition?.kind == .sidebarToggle {
+            DebugInteractionLatencyProbe.recordSizeTransitionFrame(window: "main")
+        }
         let (openFrac, dockedFrac): (CGFloat, CGFloat) = if hidesWorkbenchChrome {
             (0, 0)
-        } else if let t = discreteTransition, t.kind == .windowZoom {
+        } else if let t = discreteTransition, t.kind.isWindowGeometryDriven {
             (t.sidebarOpenFraction(for: bounds.size), t.dockedSidebarFraction(for: bounds.size))
         } else {
             (min(max(sidebarOpenFraction, 0), 1), min(max(dockedSidebarFraction, 0), 1))
@@ -196,7 +199,7 @@ private struct WorkbenchSidebarOverlayChrome: View, Animatable {
     var body: some View {
         if hidesWorkbenchChrome {
             Color.clear
-        } else if let t = discreteTransition, t.kind == .windowZoom {
+        } else if let t = discreteTransition, t.kind.isWindowGeometryDriven {
             if t.startCompactWindow, t.startSidebarVisible, !t.endCompactWindow {
                 GeometryReader { proxy in
                     decoration(max(0, t.sidebarOpenFraction(for: proxy.size) - t.dockedSidebarFraction(for: proxy.size)))
@@ -845,7 +848,7 @@ enum AppShellLayout {
     /// and opens as a full-height overlay when toggled manually.
     static let sidebarAutoCollapseWindowWidth = pageContentMinimumWidth + sidebarWidth
     static let topBarHeight = WorkbenchControlMetrics.redesignWorkbenchTopbarHeight
-    static let sidePanelAnimationDuration = WorkbenchControlMetrics.redesignSidebarMotionDuration
+    static let sidePanelAnimationDuration = DiscreteSizeTransition.sidebarToggleDuration
     static let sidebarBorderWidth = WorkbenchControlMetrics.redesignBorderHairlineWidth
 
     static let sidebarZIndex: Double = 2
