@@ -959,7 +959,8 @@ final class AppCoordinator: ObservableObject {
             window: "main",
             trigger: DiscreteSizeTransition.Kind.sidebarToggle.rawValue,
             surface: surface,
-            startSize: windowSize
+            startSize: windowSize,
+            nsWindow: interfaceLayers.window
         )
         withAnimation(DiscreteSizeTransition.sidebarToggleAnimation) {
             workbenchLayout.toggleSidebarVisibility()

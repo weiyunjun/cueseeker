@@ -298,17 +298,23 @@ struct WorkbenchMediaGridDescriptor: Equatable {
     let orderedCardIDs: [String]
     let availableCardIDs: Set<String>
     let columnCount: Int
+    let maxColumns: Int?
     let sectionItemCounts: [Int]?
+    let slotIDs: [String]
 
-    init(orderedCardIDs: [String], availableCardIDs: Set<String>, columnCount: Int, sectionItemCounts: [Int]? = nil) {
+    init(
+        orderedCardIDs: [String],
+        availableCardIDs: Set<String>,
+        columnCount: Int,
+        maxColumns: Int? = nil,
+        sectionItemCounts: [Int]? = nil
+    ) {
         self.orderedCardIDs = orderedCardIDs
         self.availableCardIDs = availableCardIDs
         self.columnCount = max(1, columnCount)
+        self.maxColumns = maxColumns
         self.sectionItemCounts = sectionItemCounts
-    }
-
-    var slotIDs: [String] {
-        orderedCardIDs.flatMap { cardID in
+        self.slotIDs = orderedCardIDs.flatMap { cardID in
             availableCardIDs.contains(cardID)
                 ? [AccessibilityNodeID.workbenchMediaCard(cardID), AccessibilityNodeID.workbenchMediaCardMore(cardID)]
                 : [AccessibilityNodeID.workbenchMediaCard(cardID)]
@@ -323,12 +329,21 @@ struct WorkbenchMediaGridDescriptor: Equatable {
     }
 
     @MainActor
-    func targetCardNodeID(from nodeID: String, direction: PlaybackMediaSelectionDirection) -> String? {
+    func targetCardNodeID(
+        from nodeID: String,
+        direction: PlaybackMediaSelectionDirection,
+        liveContainerWidth: CGFloat? = nil
+    ) -> String? {
+        let resolvedColumns: Int = if let maxColumns, let liveContainerWidth, liveContainerWidth > 0 {
+            LibraryMediaCardGridLayout.gridColumnCount(containerWidth: liveContainerWidth, maxColumns: maxColumns)
+        } else {
+            columnCount
+        }
         guard let cardID = AccessibilityNodeID.workbenchMediaCardID(from: nodeID),
               let idx = orderedCardIDs.firstIndex(of: cardID),
               let next = PlaybackMediaSelectionStore.targetIndex(
                   from: idx, direction: direction, orderedItemIDs: orderedCardIDs,
-                  availableItemIDs: availableCardIDs, columnCount: columnCount, sectionItemCounts: sectionItemCounts
+                  availableItemIDs: availableCardIDs, columnCount: resolvedColumns, sectionItemCounts: sectionItemCounts
               )
         else { return nil }
         return AccessibilityNodeID.workbenchMediaCard(orderedCardIDs[next])
@@ -379,7 +394,8 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
     @MainActor
     fileprivate struct RegisteredNode {
         let ownerToken: ObjectIdentifier
-        weak var view: AccessibilityProbeView?
+        weak var view: NSView?
+        weak var revealView: NSView?
         var section: Int
         var group: Int
         var subOrder: Int
@@ -666,16 +682,23 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
 
     // MARK: - Window-Scoped Focus Mutations
 
+    private func mediaGridEntry(
+        containing nodeID: String,
+        in scope: AccessibilityScope
+    ) -> (descriptor: WorkbenchMediaGridDescriptor, view: NSView?)? {
+        for range in (ranges[scope] ?? [:]).values where range.source.contains(nodeID) {
+            if let descriptor = range.source.gridDescriptor {
+                return (descriptor, range.view)
+            }
+        }
+        return nil
+    }
+
     private func mediaGridDescriptor(
         containing nodeID: String,
         in scope: AccessibilityScope
     ) -> WorkbenchMediaGridDescriptor? {
-        for range in (ranges[scope] ?? [:]).values where range.source.contains(nodeID) {
-            if let descriptor = range.source.gridDescriptor {
-                return descriptor
-            }
-        }
-        return nil
+        mediaGridEntry(containing: nodeID, in: scope)?.descriptor
     }
 
     private func syncMainScopedTransition(
@@ -903,6 +926,37 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
         if isScopedNodeFocused(nodeID, in: scope) { scheduleReconcileScope(scope) }
     }
 
+    func registerExternalControlNode(
+        _ nodeID: String,
+        in scope: AccessibilityScope,
+        ownerToken: ObjectIdentifier,
+        view: NSView,
+        revealView: NSView? = nil,
+        section: Int,
+        group: Int,
+        subOrder: Int = 0,
+        isEnabled: Bool,
+        onVisualFocusChange: @escaping (Bool) -> Void,
+        onActivate: @escaping () -> Bool
+    ) {
+        registerMountedNode(nodeID, in: scope, node: .init(
+            ownerToken: ownerToken,
+            view: view,
+            revealView: revealView,
+            section: section,
+            group: group,
+            subOrder: subOrder,
+            isEnabled: isEnabled,
+            isTextInput: false,
+            onVisualFocusChange: onVisualFocusChange,
+            onActivate: onActivate
+        ))
+    }
+
+    func unregisterExternalControlNode(_ nodeID: String, in scope: AccessibilityScope, ownerToken: ObjectIdentifier) {
+        unregisterMountedNode(nodeID, in: scope, ownerToken: ownerToken)
+    }
+
     func registerRange(
         _ rangeID: String,
         in scope: AccessibilityScope,
@@ -1059,7 +1113,7 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
         }
         if let node {
             if previous != nextFocus { node.onVisualFocusChange(true) }
-            node.view?.revealNodeOrContainerInEnclosingScrollView()
+            (node.revealView ?? node.view)?.revealAccessibilityInEnclosingScrollView()
         } else if let range = ranges[scope]?.values.first(where: { $0.source.contains(nodeID) }) {
             range.reveal(nodeID, forwardRevealHint)
         }
@@ -1081,12 +1135,16 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
         in scope: AccessibilityScope = .workbench
     ) -> Bool {
         guard let currentID = focusedNodeID(in: scope),
-              let descriptor = mediaGridDescriptor(containing: currentID, in: scope)
+              let entry = mediaGridEntry(containing: currentID, in: scope)
         else {
             return false
         }
         PointerHoverScrollState.shared.noteSelectionMovedByKeyboardOrController()
-        if let nextCardNodeID = descriptor.targetCardNodeID(from: currentID, direction: direction) {
+        if let nextCardNodeID = entry.descriptor.targetCardNodeID(
+            from: currentID,
+            direction: direction,
+            liveContainerWidth: entry.view?.bounds.width
+        ) {
             setScopedFocus(
                 nextCardNodeID,
                 in: scope,
@@ -1307,7 +1365,7 @@ struct WorkbenchAccessibilityReader<Content: View>: View {
     }
 }
 
-private extension NSView {
+extension NSView {
     func revealAccessibilityInEnclosingScrollView() {
         var ancestor = superview
         while let current = ancestor {
@@ -1369,9 +1427,9 @@ fileprivate final class AccessibilityProbeView: NSView {
         if registeredScope != scope || registeredID != entryID || registeredAsRange != isRange { unregister() }
         registeredScope = scope; registeredID = entryID; registeredAsRange = isRange
         switch kind {
-        case .node(let isEnabled, let isTextInput, _, let onVisualFocusChange, let onActivate):
+        case .node(let isEnabled, let isTextInput, let revealBox, let onVisualFocusChange, let onActivate):
             coordinator.registerMountedNode(entryID, in: scope, node: .init(
-                ownerToken: ObjectIdentifier(self), view: self, section: section, group: group, subOrder: subOrder,
+                ownerToken: ObjectIdentifier(self), view: self, revealView: revealBox?.view, section: section, group: group, subOrder: subOrder,
                 isEnabled: isEnabled, isTextInput: isTextInput, onVisualFocusChange: onVisualFocusChange, onActivate: onActivate
             ))
         case .range(let source, let reveal, let onFocusChange):
@@ -1431,7 +1489,7 @@ private struct AccessibilityRevealContainerProbe: NSViewRepresentable {
     static func dismantleNSView(_ nsView: ContainerView, coordinator _: Void) { nsView.removeFromSuperview() }
 }
 
-private struct WorkbenchAccessibilityFocusRingShape: View {
+struct WorkbenchAccessibilityFocusRingShape: View {
     let cornerRadius: CGFloat, isCircular: Bool, isCapsule: Bool, isPlayerChrome: Bool
     var body: some View {
         let exp = WorkbenchControlMetrics.redesignFocusRingPathExpansion

@@ -41,34 +41,61 @@ struct WorkbenchLibraryView: View {
                 LibraryCardContextMenuHost(
                     interfaceID: folderPath
                 ) { _, toggleAnchorMenu, activeMenuOwnerID in
-                    GeometryReader { geometry in
+                    if let selectedFolder,
+                       let folderDetail,
+                       folderDetail.folderPath == selectedFolder.folderPath,
+                       !folderDetail.videos.isEmpty,
+                       (routeState.isHeld(.libraryFolder(folderPath: folderPath))
+                        || !library.isLibraryFolderMissing(folderPath, selectedFolders: indexing.selectedFolders))
+                    {
                         WorkbenchScrollView {
-                            folderPageContent(
-                                folderPath: folderPath,
-                                viewportSize: geometry.size,
+                            folderDetailStack(
+                                folder: selectedFolder,
+                                detail: folderDetail,
+                                episodesEmptyMinHeight: 0,
                                 toggleAnchorMenu: toggleAnchorMenu,
                                 activeMenuOwnerID: activeMenuOwnerID
                             )
-                                .padding(
-                                    .top,
-                                    WorkbenchControlMetrics.redesignCoverSummaryDetailTopPadding
+                            .padding(
+                                .top,
+                                WorkbenchControlMetrics.redesignCoverSummaryDetailTopPadding
+                            )
+                            .padding(
+                                .bottom,
+                                WorkbenchLibraryMetrics.pageBottomPadding
+                            )
+                            .frame(
+                                minWidth: AppShellLayout.pageContentMinimumWidth,
+                                maxWidth: .infinity,
+                                alignment: .topLeading
+                            )
+                        }
+                    } else {
+                        GeometryReader { geometry in
+                            WorkbenchScrollView {
+                                folderPageContent(
+                                    folderPath: folderPath,
+                                    viewportSize: geometry.size,
+                                    toggleAnchorMenu: toggleAnchorMenu,
+                                    activeMenuOwnerID: activeMenuOwnerID
                                 )
-                                .padding(
-                                    .bottom,
-                                    WorkbenchLibraryMetrics.pageBottomPadding
-                                )
-                                .environment(
-                                    \.workbenchMediaGridViewportWidth,
-                                    geometry.size.width
-                                )
-                                .frame(
-                                    width: geometry.size.width,
-                                    alignment: .topLeading
-                                )
-                                .frame(
-                                    minHeight: geometry.size.height,
-                                    alignment: .topLeading
-                                )
+                                    .padding(
+                                        .top,
+                                        WorkbenchControlMetrics.redesignCoverSummaryDetailTopPadding
+                                    )
+                                    .padding(
+                                        .bottom,
+                                        WorkbenchLibraryMetrics.pageBottomPadding
+                                    )
+                                    .frame(
+                                        width: geometry.size.width,
+                                        alignment: .topLeading
+                                    )
+                                    .frame(
+                                        minHeight: geometry.size.height,
+                                        alignment: .topLeading
+                                    )
+                            }
                         }
                     }
                 }
@@ -272,34 +299,13 @@ struct WorkbenchLibraryView: View {
                     )
                     - WorkbenchControlMetrics.redesignCoverSummaryToolbarGap
             )
-            VStack(
-                alignment: .leading,
-                spacing: WorkbenchControlMetrics.redesignCoverSummaryToolbarGap
-            ) {
-                folderCoverSummary(
-                    folder: folder,
-                    detail: folderDetail,
-                    toggleAnchorMenu: toggleAnchorMenu,
-                    activeMenuOwnerID: activeMenuOwnerID
-                )
-                    .environment(\.workbenchAccessibilityGroup, 0)
-                    .workbenchPageInlinePadding()
-
-                CompleteLibraryEpisodeGrid(
-                    folderTitle: folderDetail.folderTitle,
-                    videos: folderDetail.videos,
-                    highlight: highlight,
-                    emptyMinHeight: episodesEmptyMinHeight,
-                    onOpen: { video in
-                        library.prepareLibraryNavigationVideos(folderDetail.videos)
-                        appState.openLibraryVideo(
-                            video.libraryVideo,
-                            displayTitle: video.displayTitle
-                        )
-                    }
-                )
-                .environment(\.workbenchAccessibilityGroup, 1)
-            }
+            folderDetailStack(
+                folder: folder,
+                detail: folderDetail,
+                episodesEmptyMinHeight: episodesEmptyMinHeight,
+                toggleAnchorMenu: toggleAnchorMenu,
+                activeMenuOwnerID: activeMenuOwnerID
+            )
         } else if case .failed(let message) = folderDetailStatus {
             WorkbenchEmptyHint(icon: .videoQuestion, message: message)
                 .frame(minHeight: pageEmptyMinHeight)
@@ -307,6 +313,43 @@ struct WorkbenchLibraryView: View {
         } else {
             Color.clear
                 .frame(maxWidth: .infinity, minHeight: pageEmptyMinHeight)
+        }
+    }
+
+    private func folderDetailStack(
+        folder: CompleteLibraryFolderSummaryPresentation,
+        detail: CompleteLibraryFolderDetailPresentation,
+        episodesEmptyMinHeight: CGFloat,
+        toggleAnchorMenu: @escaping ([LibraryCardContextMenuItem], MenuAnchorHandle, String) -> Void,
+        activeMenuOwnerID: String?
+    ) -> some View {
+        VStack(
+            alignment: .leading,
+            spacing: WorkbenchControlMetrics.redesignCoverSummaryToolbarGap
+        ) {
+            folderCoverSummary(
+                folder: folder,
+                detail: detail,
+                toggleAnchorMenu: toggleAnchorMenu,
+                activeMenuOwnerID: activeMenuOwnerID
+            )
+                .environment(\.workbenchAccessibilityGroup, 0)
+                .workbenchPageInlinePadding()
+
+            CompleteLibraryEpisodeGrid(
+                folderTitle: detail.folderTitle,
+                videos: detail.videos,
+                highlight: highlight,
+                emptyMinHeight: episodesEmptyMinHeight,
+                onOpen: { video in
+                    library.prepareLibraryNavigationVideos(detail.videos)
+                    appState.openLibraryVideo(
+                        video.libraryVideo,
+                        displayTitle: video.displayTitle
+                    )
+                }
+            )
+            .environment(\.workbenchAccessibilityGroup, 1)
         }
     }
 

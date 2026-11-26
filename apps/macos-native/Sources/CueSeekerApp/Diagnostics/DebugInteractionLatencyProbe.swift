@@ -2,6 +2,7 @@ import AppKit
 import CueSeekerCore
 import Darwin
 import Foundation
+import QuartzCore
 
 struct LibraryCoverPrewarmStats: Equatable, Sendable {
     static let zero = LibraryCoverPrewarmStats(
@@ -98,6 +99,73 @@ enum DebugInteractionLatencyProbe {
         var lastFrameTimestamp: UInt64?
         var frameCount: Int = 0
         var maxFrameGapMilliseconds: Double = 0
+
+        var firstVSyncTimestamp: CFTimeInterval?
+        var lastVSyncTimestamp: CFTimeInterval?
+        var vSyncPeriodSeconds: CFTimeInterval = 0
+        var vSyncTicks: Int = 0
+        var vSyncMissedFrames: Int = 0
+        var vSyncMaxGapMilliseconds: Double = 0
+
+        var runLoopTurns: Int = 0
+        var runLoopBusyNs: UInt64 = 0
+        var runLoopMaxNs: UInt64 = 0
+
+        var caCommitNs: UInt64 = 0
+        var caCommitMaxNs: UInt64 = 0
+
+        var hostLayoutPasses: Int = 0
+        var hostLayoutNs: UInt64 = 0
+        var hostLayoutMaxNs: UInt64 = 0
+
+        var windowDisplayPasses: Int = 0
+        var windowDisplayNs: UInt64 = 0
+        var windowDisplayMaxNs: UInt64 = 0
+
+        var cardSubviewCount: Int = 0
+        var gridMeasures: Int = 0
+        var gridPlaces: Int = 0
+        var gridNs: UInt64 = 0
+    }
+
+    @MainActor
+    private final class SizeTransitionDisplayLinkDriver: NSObject {
+        let windowLabel: String
+        weak var window: NSWindow?
+        var displayLink: AnyObject?
+
+        init(windowLabel: String) {
+            self.windowLabel = windowLabel
+        }
+
+        func start(on window: NSWindow) {
+            stop()
+            self.window = window
+            if #available(macOS 14.0, *) {
+                let link = window.displayLink(target: self, selector: #selector(handleDisplayLink(_:)))
+                link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+                link.add(to: .main, forMode: .common)
+                link.isPaused = false
+                displayLink = link
+            }
+        }
+
+        func stop() {
+            if #available(macOS 14.0, *), let link = displayLink as? CADisplayLink {
+                link.invalidate()
+            }
+            displayLink = nil
+        }
+
+        @objc private func handleDisplayLink(_ sender: AnyObject) {
+            if #available(macOS 14.0, *), let link = sender as? CADisplayLink {
+                DebugInteractionLatencyProbe.recordSizeTransitionVSync(
+                    window: windowLabel,
+                    timestamp: link.timestamp,
+                    targetTimestamp: link.targetTimestamp
+                )
+            }
+        }
     }
 
     private final class State: @unchecked Sendable {
@@ -116,8 +184,14 @@ enum DebugInteractionLatencyProbe {
         var pendingDialogOpens: [String: PendingDialogOpenSession] = [:]
         var pendingDialogTransitions: [UUID: PendingDialogTransitionSession] = [:]
         var pendingSizeTransitionsByWindow: [String: PendingSizeTransitionSession] = [:]
+        var displayLinkDriversByWindow: [String: AnyObject] = [:]
+        var activeHostLayoutWindows: Set<String> = []
+        var activeWindowDisplayWindows: Set<String> = []
         var peakFootprintBytes: UInt64 = 0
         var runLoopObserver: CFRunLoopObserver?
+        var postCommitRunLoopObserver: CFRunLoopObserver?
+        var runLoopTurnWakeAt: UInt64?
+        var runLoopPreCommitAt: UInt64?
         var lastActionName = "none"
         var lastActionStartedAt: UInt64?
         var lastRunLoopActivity = "none"
@@ -308,6 +382,14 @@ enum DebugInteractionLatencyProbe {
             let prevStart = state.lastRunLoopActivityAt
             state.lastRunLoopActivity = activityName
             state.lastRunLoopActivityAt = timestamp
+            if activity == .entry || activity == .afterWaiting || (state.runLoopTurnWakeAt == nil && activity != .beforeWaiting && activity != .exit) {
+                if state.runLoopTurnWakeAt == nil {
+                    state.runLoopTurnWakeAt = timestamp
+                }
+            }
+            if activity == .beforeWaiting {
+                state.runLoopPreCommitAt = timestamp
+            }
             if let prevStart {
                 previous = (prevName, prevStart)
                 let actionName = state.lastActionName
@@ -345,15 +427,51 @@ enum DebugInteractionLatencyProbe {
             return
         }
 
+        let postCommitObserver = CFRunLoopObserverCreateWithHandler(
+            kCFAllocatorDefault,
+            CFRunLoopActivity.beforeWaiting.rawValue | CFRunLoopActivity.exit.rawValue,
+            true,
+            2_100_000
+        ) { _, _ in
+            let finishedAt = now()
+            state.lock.lock()
+            let wakeAt = state.runLoopTurnWakeAt
+            let preCommitAt = state.runLoopPreCommitAt
+            state.runLoopTurnWakeAt = nil
+            state.runLoopPreCommitAt = nil
+            if !state.pendingSizeTransitionsByWindow.isEmpty {
+                let busyNs = wakeAt.flatMap { finishedAt >= $0 ? finishedAt - $0 : nil } ?? 0
+                let caNs = preCommitAt.flatMap { finishedAt >= $0 ? finishedAt - $0 : nil } ?? 0
+                for key in Array(state.pendingSizeTransitionsByWindow.keys) {
+                    guard var session = state.pendingSizeTransitionsByWindow[key] else { continue }
+                    if busyNs > 0 {
+                        session.runLoopTurns += 1
+                        session.runLoopBusyNs &+= busyNs
+                        session.runLoopMaxNs = max(session.runLoopMaxNs, busyNs)
+                    }
+                    if caNs > 0 {
+                        session.caCommitNs &+= caNs
+                        session.caCommitMaxNs = max(session.caCommitMaxNs, caNs)
+                    }
+                    state.pendingSizeTransitionsByWindow[key] = session
+                }
+            }
+            state.lock.unlock()
+        }
+
         state.lock.lock()
         let shouldAdd = state.runLoopObserver == nil
         if shouldAdd {
             state.runLoopObserver = observer
+            state.postCommitRunLoopObserver = postCommitObserver
         }
         state.lock.unlock()
 
         if shouldAdd {
             CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+            if let postCommitObserver {
+                CFRunLoopAddObserver(CFRunLoopGetMain(), postCommitObserver, .commonModes)
+            }
         }
     }
 
@@ -1132,7 +1250,12 @@ enum DebugInteractionLatencyProbe {
     }
 
     static func beginSizeTransition(
-        window: String, trigger: String, surface: String, startSize: CGSize, startedAt: UInt64 = now()
+        window: String,
+        trigger: String,
+        surface: String,
+        startSize: CGSize,
+        nsWindow: NSWindow? = nil,
+        startedAt: UInt64 = now()
     ) {
         guard effectiveBuildConfiguration == .debug, isEnabled else { return }
         breadcrumb("size_transition:\(window):\(trigger)")
@@ -1140,6 +1263,108 @@ enum DebugInteractionLatencyProbe {
         state.lock.lock()
         state.pendingSizeTransitionsByWindow[window] = session
         state.lock.unlock()
+        if let nsWindow, Thread.isMainThread {
+            MainActor.assumeIsolated {
+                state.lock.lock()
+                let existing = state.displayLinkDriversByWindow[window] as? SizeTransitionDisplayLinkDriver
+                let driver = existing ?? SizeTransitionDisplayLinkDriver(windowLabel: window)
+                state.displayLinkDriversByWindow[window] = driver
+                state.lock.unlock()
+                driver.start(on: nsWindow)
+            }
+        }
+    }
+
+    static func recordSizeTransitionVSync(
+        window: String,
+        timestamp: CFTimeInterval,
+        targetTimestamp: CFTimeInterval
+    ) {
+        guard effectiveBuildConfiguration == .debug, isEnabled else { return }
+        state.lock.lock()
+        defer { state.lock.unlock() }
+        guard var session = state.pendingSizeTransitionsByWindow[window] else { return }
+        let period = max(0.004, targetTimestamp - timestamp)
+        if session.vSyncPeriodSeconds <= 0 || period < session.vSyncPeriodSeconds {
+            session.vSyncPeriodSeconds = period
+        }
+        if session.firstVSyncTimestamp == nil {
+            session.firstVSyncTimestamp = timestamp
+        }
+        if let prev = session.lastVSyncTimestamp, timestamp > prev {
+            let delta = timestamp - prev
+            let gapMs = delta * 1_000
+            session.vSyncMaxGapMilliseconds = max(session.vSyncMaxGapMilliseconds, gapMs)
+            let refPeriod = session.vSyncPeriodSeconds > 0 ? session.vSyncPeriodSeconds : period
+            let missed = max(0, Int((delta / refPeriod).rounded()) - 1)
+            session.vSyncMissedFrames += missed
+        }
+        session.lastVSyncTimestamp = timestamp
+        session.vSyncTicks += 1
+        state.pendingSizeTransitionsByWindow[window] = session
+    }
+
+    static func measureHostingLayout<T>(window: String, _ body: () -> T) -> T {
+        state.lock.lock()
+        let shouldMeasure = state.pendingSizeTransitionsByWindow[window] != nil
+            && state.activeHostLayoutWindows.insert(window).inserted
+        state.lock.unlock()
+        guard shouldMeasure else { return body() }
+        let start = now()
+        defer {
+            let elapsed = now() &- start
+            state.lock.lock()
+            state.activeHostLayoutWindows.remove(window)
+            if var session = state.pendingSizeTransitionsByWindow[window] {
+                session.hostLayoutPasses += 1
+                session.hostLayoutNs &+= elapsed
+                session.hostLayoutMaxNs = max(session.hostLayoutMaxNs, elapsed)
+                state.pendingSizeTransitionsByWindow[window] = session
+            }
+            state.lock.unlock()
+        }
+        return body()
+    }
+
+    static func measureWindowDisplay<T>(window: String, _ body: () -> T) -> T {
+        state.lock.lock()
+        let shouldMeasure = state.pendingSizeTransitionsByWindow[window] != nil
+            && state.activeWindowDisplayWindows.insert(window).inserted
+        state.lock.unlock()
+        guard shouldMeasure else { return body() }
+        let start = now()
+        defer {
+            let elapsed = now() &- start
+            state.lock.lock()
+            state.activeWindowDisplayWindows.remove(window)
+            if var session = state.pendingSizeTransitionsByWindow[window] {
+                session.windowDisplayPasses += 1
+                session.windowDisplayNs &+= elapsed
+                session.windowDisplayMaxNs = max(session.windowDisplayMaxNs, elapsed)
+                state.pendingSizeTransitionsByWindow[window] = session
+            }
+            state.lock.unlock()
+        }
+        return body()
+    }
+
+    static func recordCardGridPass(
+        window: String = "main",
+        subviewCount: Int,
+        isMeasure: Bool,
+        durationNs: UInt64
+    ) {
+        state.lock.lock()
+        defer { state.lock.unlock() }
+        guard var session = state.pendingSizeTransitionsByWindow[window] else { return }
+        session.cardSubviewCount = max(session.cardSubviewCount, subviewCount)
+        if isMeasure {
+            session.gridMeasures += 1
+        } else {
+            session.gridPlaces += 1
+        }
+        session.gridNs &+= durationNs
+        state.pendingSizeTransitionsByWindow[window] = session
     }
 
     static func recordSizeTransitionFrame(window: String, at timestamp: UInt64 = now()) {
@@ -1164,24 +1389,79 @@ enum DebugInteractionLatencyProbe {
               expectedTrigger == nil || session.trigger == expectedTrigger
         else { state.lock.unlock(); return }
         state.pendingSizeTransitionsByWindow.removeValue(forKey: window)
+        let driverBox = state.displayLinkDriversByWindow[window]
         state.lock.unlock()
+
+        var mountedNSViewCount = 0
+        if Thread.isMainThread {
+            MainActor.assumeIsolated {
+                if let driver = driverBox as? SizeTransitionDisplayLinkDriver {
+                    driver.stop()
+                    if let root = driver.window?.contentView {
+                        func countSubviews(_ v: NSView) -> Int {
+                            v.subviews.reduce(1) { $0 + countSubviews($1) }
+                        }
+                        mountedNSViewCount = countSubviews(root)
+                    }
+                }
+            }
+        }
 
         if session.trigger == "live_resize", session.frameCount == 0,
            abs(endSize.width - session.startSize.width) <= 0.5,
            abs(endSize.height - session.startSize.height) <= 0.5 {
             return
         }
+        let nsToMs: (UInt64) -> String = { formatMilliseconds(Double($0) / 1_000_000) }
+        var fields: [(String, String)] = [
+            ("trigger", session.trigger), ("window", window), ("surface", session.surface),
+            ("from", formatWindowSize(session.startSize)), ("to", formatWindowSize(endSize)),
+            ("frames", "\(session.frameCount)"),
+            ("max_frame_gap_ms", formatMilliseconds(session.maxFrameGapMilliseconds)),
+            ("total_ms", formatMilliseconds(elapsedMilliseconds(since: session.startedAt, now: finishedAt)))
+        ]
+        if session.vSyncTicks > 0 {
+            let hz = session.vSyncPeriodSeconds > 0 ? Int((1.0 / session.vSyncPeriodSeconds).rounded()) : 0
+            fields.append(("vsync_hz", "\(hz)"))
+            fields.append(("vsync_ticks", "\(session.vSyncTicks)"))
+            fields.append(("vsync_missed", "\(session.vSyncMissedFrames)"))
+            if let first = session.firstVSyncTimestamp, let last = session.lastVSyncTimestamp, last > first, session.vSyncTicks > 1 {
+                let fps = Double(session.vSyncTicks - 1) / (last - first)
+                fields.append(("vsync_fps", String(format: "%.1f", fps)))
+            }
+            fields.append(("vsync_max_gap_ms", formatMilliseconds(session.vSyncMaxGapMilliseconds)))
+        }
+        if session.runLoopTurns > 0 {
+            fields.append(("rl_turns", "\(session.runLoopTurns)"))
+            fields.append(("rl_busy_ms", nsToMs(session.runLoopBusyNs)))
+            fields.append(("rl_max_ms", nsToMs(session.runLoopMaxNs)))
+            fields.append(("ca_commit_ms", nsToMs(session.caCommitNs)))
+            fields.append(("ca_commit_max_ms", nsToMs(session.caCommitMaxNs)))
+        }
+        if session.hostLayoutPasses > 0 {
+            fields.append(("host_layouts", "\(session.hostLayoutPasses)"))
+            fields.append(("host_layout_ms", nsToMs(session.hostLayoutNs)))
+            fields.append(("host_layout_max_ms", nsToMs(session.hostLayoutMaxNs)))
+        }
+        if session.windowDisplayPasses > 0 {
+            fields.append(("win_displays", "\(session.windowDisplayPasses)"))
+            fields.append(("win_display_ms", nsToMs(session.windowDisplayNs)))
+            fields.append(("win_display_max_ms", nsToMs(session.windowDisplayMaxNs)))
+        }
+        if session.cardSubviewCount > 0 {
+            fields.append(("cards", "\(session.cardSubviewCount)"))
+            fields.append(("grid_measures", "\(session.gridMeasures)"))
+            fields.append(("grid_places", "\(session.gridPlaces)"))
+            fields.append(("grid_ms", nsToMs(session.gridNs)))
+        }
+        if mountedNSViewCount > 0 {
+            fields.append(("nsviews", "\(mountedNSViewCount)"))
+        }
         emit(
             level: .debug,
             domain: .system,
             message: "Window size transition completed",
-            fields: [
-                ("trigger", session.trigger), ("window", window), ("surface", session.surface),
-                ("from", formatWindowSize(session.startSize)), ("to", formatWindowSize(endSize)),
-                ("frames", "\(session.frameCount)"),
-                ("max_frame_gap_ms", formatMilliseconds(session.maxFrameGapMilliseconds)),
-                ("total_ms", formatMilliseconds(elapsedMilliseconds(since: session.startedAt, now: finishedAt)))
-            ]
+            fields: fields
         )
     }
 

@@ -33,6 +33,7 @@ struct LibraryCoverMoreButton: View {
     var accessibilityNodeID: String? = nil
     let anchor: MenuAnchorHandle
     var onHoverChange: (Bool) -> Void = { _ in }
+    var onPressChange: (Bool) -> Void = { _ in }
     var onAccessibilityActivate: (() -> Void)? = nil
     let action: () -> Void
 
@@ -51,6 +52,7 @@ struct LibraryCoverMoreButton: View {
                 isButtonHovered = hovered
                 onHoverChange(hovered && isVisible)
             },
+            onPressChange: onPressChange,
             onAccessibilityActivate: onAccessibilityActivate,
             action: action
         )
@@ -65,29 +67,67 @@ struct LibraryCoverMoreButton: View {
     }
 }
 
-extension View {
-    func libraryCoverMoreOverlay(
-        isVisible: Bool,
-        isOpen: Bool,
-        accessibilityNodeID: String? = nil,
-        anchor: MenuAnchorHandle?,
-        onHoverChange: @escaping (Bool) -> Void = { _ in },
-        onAccessibilityActivate: (() -> Void)? = nil,
-        action: (() -> Void)?
-    ) -> some View {
-        overlay(alignment: .bottomTrailing) {
-            if let anchor, let action {
+private struct LazyLibraryCoverMoreOverlayModifier: ViewModifier {
+    let isVisible: Bool
+    let isOpen: Bool
+    let isCardSelected: Bool
+    let accessibilityNodeID: String?
+    let anchor: MenuAnchorHandle?
+    let onHoverChange: (Bool) -> Void
+    let onAccessibilityActivate: (() -> Void)?
+    let action: (() -> Void)?
+
+    @State private var isPressLatched = false
+
+    func body(content: Content) -> some View {
+        let shouldMount = anchor != nil && action != nil && (isVisible || isOpen || isCardSelected || isPressLatched)
+        content.overlay(alignment: .bottomTrailing) {
+            if shouldMount, let anchor, let action {
                 LibraryCoverMoreButton(
                     isVisible: isVisible,
                     isOpen: isOpen,
                     accessibilityNodeID: accessibilityNodeID,
                     anchor: anchor,
                     onHoverChange: onHoverChange,
+                    onPressChange: { pressed in
+                        if pressed {
+                            isPressLatched = true
+                        } else if !PointerHoverSession.hasActivePrimaryButtonPress() {
+                            isPressLatched = false
+                        }
+                    },
                     onAccessibilityActivate: onAccessibilityActivate,
                     action: action
                 )
+                .onReceive(NotificationCenter.default.publisher(for: .cueSeekerMousePressEnded)) { _ in
+                    isPressLatched = false
+                }
             }
         }
+    }
+}
+
+extension View {
+    func libraryCoverMoreOverlay(
+        isVisible: Bool,
+        isOpen: Bool,
+        isCardSelected: Bool = false,
+        accessibilityNodeID: String? = nil,
+        anchor: MenuAnchorHandle?,
+        onHoverChange: @escaping (Bool) -> Void = { _ in },
+        onAccessibilityActivate: (() -> Void)? = nil,
+        action: (() -> Void)?
+    ) -> some View {
+        modifier(LazyLibraryCoverMoreOverlayModifier(
+            isVisible: isVisible,
+            isOpen: isOpen,
+            isCardSelected: isCardSelected,
+            accessibilityNodeID: accessibilityNodeID,
+            anchor: anchor,
+            onHoverChange: onHoverChange,
+            onAccessibilityActivate: onAccessibilityActivate,
+            action: action
+        ))
     }
 }
 
@@ -98,6 +138,7 @@ struct LibraryCoverWithProgress: View {
     let duration: Double?
     var showsMoreButton: Bool = false
     var isMoreMenuOpen: Bool = false
+    var isCardSelected: Bool = false
     var moreButtonNodeID: String? = nil
     var moreMenuAnchor: MenuAnchorHandle? = nil
     var onMoreHoverChange: (Bool) -> Void = { _ in }
@@ -109,7 +150,7 @@ struct LibraryCoverWithProgress: View {
     }
 
     var body: some View {
-        LibraryCoverFrame {
+        LibraryCoverFrame(clipsToCornerRadius: false) {
             LibraryCachedCoverImage(coverPath: coverPath, coverRevision: coverRevision, placeholderIcon: .video) {
                 if let progressFraction = presentation.progressFraction {
                     LibraryCoverProgressBarLayout(progressFraction: progressFraction, height: WorkbenchLibraryMetrics.progressBarHeight) {
@@ -117,13 +158,14 @@ struct LibraryCoverWithProgress: View {
                         Rectangle().fill(WorkbenchRedesignColors.libraryProgressFill)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                    .clipShape(RoundedRectangle(cornerRadius: WorkbenchControlMetrics.redesignLibraryCoverRadius, style: .continuous))
                 }
                 LibraryCoverBadge(text: presentation.timeBadgeText)
             }
             .allowsHitTesting(false)
         }
         .libraryCoverMoreOverlay(
-            isVisible: showsMoreButton, isOpen: isMoreMenuOpen, accessibilityNodeID: moreButtonNodeID,
+            isVisible: showsMoreButton, isOpen: isMoreMenuOpen, isCardSelected: isCardSelected, accessibilityNodeID: moreButtonNodeID,
             anchor: moreMenuAnchor, onHoverChange: onMoreHoverChange,
             onAccessibilityActivate: onAccessibilityActivateMoreMenu, action: onToggleMoreMenu
         )
@@ -209,6 +251,7 @@ struct LibraryCoverWithBadge: View {
     let badgeText: String
     var showsMoreButton: Bool = false
     var isMoreMenuOpen: Bool = false
+    var isCardSelected: Bool = false
     var moreButtonNodeID: String? = nil
     var moreMenuAnchor: MenuAnchorHandle? = nil
     var onMoreHoverChange: (Bool) -> Void = { _ in }
@@ -216,14 +259,14 @@ struct LibraryCoverWithBadge: View {
     var onAccessibilityActivateMoreMenu: (() -> Void)? = nil
 
     var body: some View {
-        LibraryCoverFrame {
+        LibraryCoverFrame(clipsToCornerRadius: false) {
             LibraryCachedCoverImage(coverPath: coverPath, coverRevision: coverRevision, placeholderIcon: .folder) {
                 LibraryCoverBadge(text: badgeText)
             }
             .allowsHitTesting(false)
         }
         .libraryCoverMoreOverlay(
-            isVisible: showsMoreButton, isOpen: isMoreMenuOpen, accessibilityNodeID: moreButtonNodeID,
+            isVisible: showsMoreButton, isOpen: isMoreMenuOpen, isCardSelected: isCardSelected, accessibilityNodeID: moreButtonNodeID,
             anchor: moreMenuAnchor, onHoverChange: onMoreHoverChange,
             onAccessibilityActivate: onAccessibilityActivateMoreMenu, action: onToggleMoreMenu
         )
@@ -319,7 +362,6 @@ struct LibraryCachedCoverImage<Overlay: View>: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .clipped()
         .task(id: LoadTaskTrigger(key: key, isActive: isCoverDecodeActive)) {
             await loadImage(for: key, isDecodeActive: isCoverDecodeActive)
         }

@@ -224,7 +224,7 @@ enum AppPointerShape {
         defer { PointerHoverSession.invalidateTopmostWindowCache() }
         PointerHoverSession.syncActiveHoverWindowRectsIfNeeded()
         let isAppActive = NSApp?.isActive == true
-        for case let window as CueSeekerWindow in NSApp?.windows ?? [] where !window.inLiveResize {
+        for case let window as CueSeekerWindow in NSApp?.windows ?? [] where !window.inLiveResize && !window.isSizeTransitionFrozen() {
             let controller = window.pointerController
             let isExposedOwner = controller.isExposedOwner(
                 serverTopWindowNumber: PointerHoverSession.topmostWindowNumber()
@@ -387,6 +387,17 @@ class CueSeekerHostingView<Content: View>: NSHostingView<Content> {
     private var windowTrackingArea: NSTrackingArea?
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func layout() {
+        if window?.contentView === self, let cueWindow = window as? CueSeekerWindow {
+            let label = cueWindow.tooltipSurface == .settings ? "settings" : "main"
+            DebugInteractionLatencyProbe.measureHostingLayout(window: label) {
+                super.layout()
+            }
+        } else {
+            super.layout()
+        }
+    }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()

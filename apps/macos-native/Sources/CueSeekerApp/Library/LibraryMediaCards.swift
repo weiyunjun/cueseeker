@@ -41,7 +41,12 @@ struct RecentWatchingGrid: View {
                 ) {
                     RecentSectionTitleView(title: entry.section.localizedTitle)
 
-                    LibraryOverviewGrid(items: entry.items) { item in
+                    LibraryOverviewGrid(
+                        items: entry.items,
+                        allowsRowWindowing: itemFrameCoordinateSpace == nil,
+                        pinnedCardID: highlight.selectedID,
+                        itemTitle: \.folderTitle
+                    ) { item in
                         LibraryVideoCard(
                             content: LibraryVideoCardContent(item),
                             highlight: highlight,
@@ -97,7 +102,12 @@ where Item.ID == String {
     private func grid(
         openContextMenu: @escaping ([LibraryCardContextMenuItem], CGPoint, String) -> Void
     ) -> some View {
-        LibraryOverviewGrid(items: items) { item in
+        LibraryOverviewGrid(
+            items: items,
+            allowsRowWindowing: itemFrameCoordinateSpace == nil,
+            pinnedCardID: highlight.selectedID,
+            itemTitle: { content($0).folderTitle }
+        ) { item in
             LibraryVideoCard(
                 content: content(item),
                 highlight: highlight,
@@ -231,10 +241,16 @@ private struct LibraryVideoCard: View {
 
     var body: some View {
         LibraryOverviewCardSurface(
-            isSelected: highlight.isSelected(cardID),
-            isHovered: highlight.isHovered(cardID),
+            isSelected: isSelected,
+            isHovered: isHovered,
             animatesHover: highlight.animatesHoverBackground,
             accessibilityNodeID: AccessibilityNodeID.workbenchMediaCard(cardID),
+            onHoverChange: { highlight.noteHover($0, id: cardID, showsHand: true) },
+            rightClickEnabled: true,
+            onRightClick: { point in
+                highlight.notePress(id: cardID)
+                openContextMenu(contextMenuItems, point, cardID)
+            },
             action: {
                 PointerHoverSession.resyncHoverForMenuRelay(
                     on: layerContext.layer,
@@ -264,17 +280,6 @@ private struct LibraryVideoCard: View {
                 .allowsHitTesting(false)
             }
         }
-        .workbenchAccessibilityRevealContainer()
-        .onPointerHover { highlight.noteHover($0, id: cardID, showsHand: true) }
-        .libraryCardContextMenuTrigger(
-            isEnabled: true,
-            ownerID: cardID,
-            items: { contextMenuItems },
-            openContextMenu: { items, point, ownerID in
-                highlight.notePress(id: cardID)
-                openContextMenu(items, point, ownerID)
-            }
-        )
         .accessibilityLabel(
             "\(content.folderTitle), \(episodeLabel), \(content.watchStatus.title)"
         )
@@ -288,6 +293,7 @@ private struct LibraryVideoCard: View {
             duration: content.duration,
             showsMoreButton: isMoreButtonVisible,
             isMoreMenuOpen: isMoreMenuOpen,
+            isCardSelected: isSelected,
             moreButtonNodeID: AccessibilityNodeID.workbenchMediaCardMore(cardID),
             moreMenuAnchor: moreMenuAnchor,
             onMoreHoverChange: { isButtonHovered in
@@ -356,7 +362,11 @@ struct CompleteLibraryFolderGrid: View {
     private func grid(
         openContextMenu: @escaping ([LibraryCardContextMenuItem], CGPoint, String) -> Void
     ) -> some View {
-        LibraryOverviewGrid(items: folders) { folder in
+        LibraryOverviewGrid(
+            items: folders,
+            pinnedCardID: highlight.selectedID,
+            itemTitle: \.folderTitle
+        ) { folder in
             LibraryFolderCard(
                 folder: folder,
                 highlight: highlight,
@@ -412,11 +422,17 @@ struct LibraryFolderCard: View {
 
     var body: some View {
         LibraryOverviewCardSurface(
-            isSelected: highlight.isSelected(cardID),
-            isHovered: highlight.isHovered(cardID),
+            isSelected: isSelected,
+            isHovered: isHovered,
             isEnabled: isAvailable,
             animatesHover: highlight.animatesHoverBackground,
             accessibilityNodeID: AccessibilityNodeID.workbenchMediaCard(cardID),
+            onHoverChange: { highlight.noteHover($0, id: cardID, showsHand: isAvailable) },
+            rightClickEnabled: isAvailable,
+            onRightClick: { point in
+                highlight.notePress(id: cardID)
+                openContextMenu(folderContextMenuItems, point, cardID)
+            },
             action: {
                 guard isAvailable else {
                     return
@@ -439,17 +455,6 @@ struct LibraryFolderCard: View {
                 cover
             }
         }
-        .workbenchAccessibilityRevealContainer()
-        .onPointerHover { highlight.noteHover($0, id: cardID, showsHand: isAvailable) }
-        .libraryCardContextMenuTrigger(
-            isEnabled: isAvailable,
-            ownerID: cardID,
-            items: { folderContextMenuItems },
-            openContextMenu: { items, point, ownerID in
-                highlight.notePress(id: cardID)
-                openContextMenu(items, point, ownerID)
-            }
-        )
         .accessibilityLabel(folder.folderTitle)
     }
 
@@ -460,6 +465,7 @@ struct LibraryFolderCard: View {
             badgeText: episodeCountText,
             showsMoreButton: isMoreButtonVisible,
             isMoreMenuOpen: isMoreMenuOpen,
+            isCardSelected: isAvailable && isSelected,
             moreButtonNodeID: isAvailable ? AccessibilityNodeID.workbenchMediaCardMore(cardID) : nil,
             moreMenuAnchor: moreMenuAnchor,
             onMoreHoverChange: { isButtonHovered in

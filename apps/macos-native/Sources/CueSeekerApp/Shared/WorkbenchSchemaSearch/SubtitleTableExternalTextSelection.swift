@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 @MainActor
-final class CueSeekerNativeDragRegionView: NSView {
+class CueSeekerNativeDragRegionView: NSView {
     private static let registeredRegions = NSHashTable<CueSeekerNativeDragRegionView>.weakObjects()
 
     var isActive = true

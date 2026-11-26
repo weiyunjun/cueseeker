@@ -951,7 +951,9 @@ final class PointerHoverSession: ObservableObject {
         activeHoverSessions = activeHoverSessions.filter { $0.value.value?.hasActiveHover == true }
         for box in activeHoverSessions.values {
             guard let session = box.value,
-                  session.probeView?.window?.inLiveResize != true,
+                  let window = session.probeView?.window,
+                  !window.inLiveResize,
+                  (window as? CueSeekerWindow)?.isSizeTransitionFrozen() != true,
                   session.currentVisibleWindowRect() != session.lastSyncedWindowRect
             else { continue }
             session.scheduleSyncIfNeeded()
@@ -1090,7 +1092,9 @@ final class PointerHoverSession: ObservableObject {
     }
 
     func scheduleSyncIfNeeded(detachedOnly: Bool = false) {
-        guard probeView?.window?.inLiveResize != true else { return }
+        if let window = probeView?.window {
+            guard !window.inLiveResize, (window as? CueSeekerWindow)?.isSizeTransitionFrozen() != true else { return }
+        }
         guard hasActiveHover || (!detachedOnly && !isFrozen && !PointerHoverScrollState.shared.isHoverBlocked) else {
             return
         }

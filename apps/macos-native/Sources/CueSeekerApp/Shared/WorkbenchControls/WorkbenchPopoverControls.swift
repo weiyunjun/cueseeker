@@ -556,7 +556,28 @@ struct WorkbenchCardMenuPresentation: Identifiable, Equatable {
     }
 }
 
+@MainActor
+protocol WorkbenchRightClickSurfaceView: NSView {
+    var rightClickRank: Int { get }
+    var rightClickInterfaceLayers: InterfaceLayerRegistry? { get }
+    var rightClickInterfaceLayer: InterfaceLayer? { get }
+    func rightClickHitLocalPoint(for event: NSEvent, in window: CueSeekerWindow, windowPoint: CGPoint) -> CGPoint?
+    func invokeRightClick(at windowPoint: CGPoint)
+}
+
 struct WorkbenchCardRightClickMonitor: NSViewRepresentable {
+    private static let registeredSurfaces = NSHashTable<NSView>.weakObjects()
+
+    @MainActor
+    static func registerSurface(_ view: any WorkbenchRightClickSurfaceView) {
+        registeredSurfaces.add(view)
+    }
+
+    @MainActor
+    static func unregisterSurface(_ view: NSView) {
+        registeredSurfaces.remove(view)
+    }
+
     let isEnabled: Bool
     var interfaceLayers: InterfaceLayerRegistry? = nil
     var layer: InterfaceLayer? = nil
@@ -578,21 +599,65 @@ struct WorkbenchCardRightClickMonitor: NSViewRepresentable {
     }
 
     static func dismantleNSView(_ nsView: MonitoringView, coordinator _: Void) {
-        MonitoringView.unregister(nsView)
+        unregisterSurface(nsView)
     }
 
     @MainActor
     static func dispatchRightMouseDown(_ event: NSEvent, in window: CueSeekerWindow) -> Bool {
-        MonitoringView.dispatchRightMouseDown(event, in: window)
+        guard !window.isSizeTransitionFrozen() else {
+            return false
+        }
+        let windowPoint = event.locationInWindow
+        var bestMatch: (view: any WorkbenchRightClickSurfaceView, localPoint: CGPoint, rank: Int)?
+        for object in registeredSurfaces.allObjects {
+            guard let view = object as? any WorkbenchRightClickSurfaceView,
+                  let localPoint = view.rightClickHitLocalPoint(
+                      for: event,
+                      in: window,
+                      windowPoint: windowPoint
+                  )
+            else {
+                continue
+            }
+            let rank = view.rightClickRank
+            if let current = bestMatch, rank <= current.rank {
+                continue
+            }
+            bestMatch = (view, localPoint, rank)
+        }
+        guard let bestMatch else {
+            return false
+        }
+        PointerHoverScrollState.shared.clearSuppressionForOverlayClose(recalculate: false)
+        if PointerHoverScrollState.shared.isScrolling {
+            PointerHoverScrollState.shared.settleScroll()
+        }
+        PointerHoverSession.resyncHoverForMenuRelay(
+            on: bestMatch.view.rightClickInterfaceLayer ?? .workbenchPage,
+            in: bestMatch.view.rightClickInterfaceLayers
+        )
+        bestMatch.view.invokeRightClick(at: bestMatch.view.convert(bestMatch.localPoint, to: nil))
+        return true
     }
 
-    final class MonitoringView: NSView {
-        private static let registeredViews = NSHashTable<MonitoringView>.weakObjects()
+    final class MonitoringView: NSView, WorkbenchRightClickSurfaceView {
         private var isEnabled = false
         private weak var interfaceLayers: InterfaceLayerRegistry?
         private var interfaceLayer: InterfaceLayer?
         private var interfaceSublayer: InterfaceSublayer?
         private var onRightClick: ((CGPoint) -> Void)?
+
+        var rightClickRank: Int { interfaceLayer?.rawValue ?? Int.min }
+        var rightClickInterfaceLayers: InterfaceLayerRegistry? { interfaceLayers }
+        var rightClickInterfaceLayer: InterfaceLayer? { interfaceLayer }
+
+        func rightClickHitLocalPoint(for event: NSEvent, in window: CueSeekerWindow, windowPoint: CGPoint) -> CGPoint? {
+            hitLocalPoint(for: event, in: window, windowPoint: windowPoint)
+        }
+
+        func invokeRightClick(at windowPoint: CGPoint) {
+            onRightClick?(windowPoint)
+        }
 
         override var isFlipped: Bool {
             true
@@ -600,45 +665,6 @@ struct WorkbenchCardRightClickMonitor: NSViewRepresentable {
 
         override func hitTest(_ point: NSPoint) -> NSView? {
             nil
-        }
-
-        static func unregister(_ view: MonitoringView) {
-            registeredViews.remove(view)
-        }
-
-        static func dispatchRightMouseDown(_ event: NSEvent, in window: CueSeekerWindow) -> Bool {
-            guard !window.isSizeTransitionFrozen() else {
-                return false
-            }
-            let windowPoint = event.locationInWindow
-            var bestMatch: (view: MonitoringView, localPoint: CGPoint, rank: Int)?
-            for view in registeredViews.allObjects {
-                guard let localPoint = view.hitLocalPoint(
-                    for: event,
-                    in: window,
-                    windowPoint: windowPoint
-                ) else {
-                    continue
-                }
-                let rank = view.interfaceLayer?.rawValue ?? Int.min
-                if let current = bestMatch, rank <= current.rank {
-                    continue
-                }
-                bestMatch = (view, localPoint, rank)
-            }
-            guard let bestMatch else {
-                return false
-            }
-            PointerHoverScrollState.shared.clearSuppressionForOverlayClose(recalculate: false)
-            if PointerHoverScrollState.shared.isScrolling {
-                PointerHoverScrollState.shared.settleScroll()
-            }
-            PointerHoverSession.resyncHoverForMenuRelay(
-                on: bestMatch.view.interfaceLayer ?? .workbenchPage,
-                in: bestMatch.view.interfaceLayers
-            )
-            bestMatch.view.onRightClick?(bestMatch.view.convert(bestMatch.localPoint, to: nil))
-            return true
         }
 
         func update(
@@ -663,9 +689,9 @@ struct WorkbenchCardRightClickMonitor: NSViewRepresentable {
 
         private func updateRegistration() {
             if isEnabled, window != nil {
-                Self.registeredViews.add(self)
+                WorkbenchCardRightClickMonitor.registerSurface(self)
             } else {
-                Self.registeredViews.remove(self)
+                WorkbenchCardRightClickMonitor.unregisterSurface(self)
             }
         }
 

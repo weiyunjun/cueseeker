@@ -83,7 +83,12 @@ struct ExcerptListCardGrid: View {
         summaries: [ExcerptListSummary],
         openContextMenu: @escaping ([LibraryCardContextMenuItem], CGPoint, String) -> Void
     ) -> some View {
-        LibraryOverviewGrid(items: summaries) { summary in
+        LibraryOverviewGrid(
+            items: summaries,
+            allowsRowWindowing: itemFrameCoordinateSpace == nil,
+            pinnedCardID: highlight.selectedID,
+            itemTitle: \.list.name
+        ) { summary in
             let cardID = String(summary.id)
             ExcerptListCard(
                 summary: summary,
@@ -149,10 +154,17 @@ private struct ExcerptListCard: View {
 
     var body: some View {
         LibraryOverviewCardSurface(
-            isSelected: highlight.isSelected(cardID),
-            isHovered: highlight.isHovered(cardID),
+            isSelected: isSelected,
+            isHovered: isHovered,
             animatesHover: highlight.animatesHoverBackground,
             accessibilityNodeID: AccessibilityNodeID.workbenchMediaCard(cardID),
+            showsHand: false,
+            onHoverChange: { highlight.noteHover($0, id: cardID) },
+            rightClickEnabled: true,
+            onRightClick: { point in
+                highlight.notePress(id: cardID)
+                openContextMenu(contextMenuItems, point, cardID)
+            },
             action: {
                 PointerHoverSession.resyncHoverForMenuRelay(
                     on: layerContext.layer,
@@ -172,22 +184,11 @@ private struct ExcerptListCard: View {
                 cover
             }
         }
-        .workbenchAccessibilityRevealContainer()
-        .onPointerHover { highlight.noteHover($0, id: cardID) }
-        .libraryCardContextMenuTrigger(
-            isEnabled: true,
-            ownerID: cardID,
-            items: { contextMenuItems },
-            openContextMenu: { items, point, ownerID in
-                highlight.notePress(id: cardID)
-                openContextMenu(items, point, ownerID)
-            }
-        )
         .accessibilityLabel(summary.list.name)
     }
 
     private var cover: some View {
-        LibraryCoverFrame {
+        LibraryCoverFrame(clipsToCornerRadius: false) {
             ExcerptListCoverView(coverPath: summary.list.coverPath) {
                 LibraryCoverBadge(
                     text: summary.cueCount == 1
@@ -198,7 +199,7 @@ private struct ExcerptListCard: View {
             .allowsHitTesting(false)
         }
         .libraryCoverMoreOverlay(
-            isVisible: isMoreButtonVisible, isOpen: isMoreMenuOpen,
+            isVisible: isMoreButtonVisible, isOpen: isMoreMenuOpen, isCardSelected: isSelected,
             accessibilityNodeID: AccessibilityNodeID.workbenchMediaCardMore(cardID),
             anchor: moreMenuAnchor,
             onHoverChange: { highlight.noteActionButtonHover($0, id: cardID) },

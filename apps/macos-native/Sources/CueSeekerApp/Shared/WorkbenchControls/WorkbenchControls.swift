@@ -705,6 +705,7 @@ struct WorkbenchIconButton: View {
     @Environment(\.isSizeTransitionFrozen) private var isSizeTransitionFrozen
     @State private var isHovered = false
     @State private var isPressed = false
+    @State private var isPressLatched = false
     @State private var isAccessibilityFocused = false
 
     private var effectiveFrozen: Bool {
@@ -736,14 +737,28 @@ struct WorkbenchIconButton: View {
                     onHoverChange?(effectiveHovered)
                 }
                 .onChange(of: effectiveFrozen) { frozen in
-                    if frozen { isHovered = false; isPressed = false; onHoverChange?(false) }
+                    if frozen { isHovered = false; isPressed = false; isPressLatched = false; onHoverChange?(false) }
                 }
                 .onChange(of: isPressed) { pressed in
+                    if pressed {
+                        isPressLatched = true
+                    } else if !PointerHoverSession.hasActivePrimaryButtonPress() {
+                        isPressLatched = false
+                    }
                     onPressChange?(pressed)
+                }
+                .background {
+                    if isPressLatched {
+                        Color.clear
+                            .onReceive(NotificationCenter.default.publisher(for: .cueSeekerMousePressEnded)) { _ in
+                                isPressLatched = false
+                            }
+                    }
                 }
                 .onDisappear {
                     isHovered = false
                     isAccessibilityFocused = false
+                    isPressLatched = false
                     if isPressed {
                         isPressed = false
                     }
@@ -751,7 +766,7 @@ struct WorkbenchIconButton: View {
                 }
                 .cueSeekerInteractiveControl()
                 .opacity(showsRevealButton ? 1 : 0)
-                .allowsHitTesting(showsRevealButton || isPressed)
+                .allowsHitTesting(showsRevealButton || isPressed || isPressLatched)
             } else {
                 label
             }
@@ -760,7 +775,7 @@ struct WorkbenchIconButton: View {
 
     private var showsRevealButton: Bool {
         guard let isRevealed else { return true }
-        return isRevealed || isOpen || isAccessibilityFocused
+        return isRevealed || isOpen || isAccessibilityFocused || isPressed
     }
 
     private var label: some View {

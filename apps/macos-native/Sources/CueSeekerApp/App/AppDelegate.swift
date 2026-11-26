@@ -716,7 +716,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         guard beginStoreSizeTransition(for: targetWindow, kind: kind, startSize: startSize, endSize: endSize) else { return false }
         DebugInteractionLatencyProbe.beginSizeTransition(
             window: diagnosticWindowLabel(for: targetWindow), trigger: kind.rawValue,
-            surface: diagnosticSurfaceLabel(for: targetWindow), startSize: startSize
+            surface: diagnosticSurfaceLabel(for: targetWindow), startSize: startSize,
+            nsWindow: targetWindow
         )
         if kind == .windowTiling {
             var entry = windowResizeStates[id] ?? ManagedWindowResizeState(settledFrame: CGRect(origin: targetWindow.frame.origin, size: startSize))
@@ -730,6 +731,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     private func endManagedWindowTransition(_ targetWindow: NSWindow, finalSize: CGSize) {
+        (targetWindow as? CueSeekerWindow)?.cancelFrameVSyncAnimation(snapToTarget: false, notifyCompletion: false)
         let id = ObjectIdentifier(targetWindow)
         windowResizeStates[id]?.cancelSettle()
         windowResizeStates[id]?.activeTilingTargetSize = nil
@@ -792,17 +794,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             window: diagnosticWindowLabel(for: targetWindow),
             trigger: DiscreteSizeTransition.Kind.fullscreen.rawValue,
             surface: diagnosticSurfaceLabel(for: targetWindow),
-            startSize: startSize
+            startSize: startSize,
+            nsWindow: targetWindow
         )
     }
 
     private func animateFullscreenWindow(_ targetWindow: NSWindow, entering: Bool, duration: TimeInterval) {
         let targetFrame = fullscreenTargetFrame(for: targetWindow, entering: entering)
-        targetWindow.contentView?.layoutSubtreeIfNeeded()
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = max(0, duration)
-            context.timingFunction = CAMediaTimingFunction(name: DiscreteSizeTransition.fullscreenTimingFunctionName)
-            targetWindow.animator().setFrame(targetFrame, display: true)
+        if let cueWindow = targetWindow as? CueSeekerWindow {
+            cueWindow.animateFrameVSync(to: targetFrame, duration: max(0, duration), display: true)
+        } else {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = max(0, duration)
+                context.timingFunction = CAMediaTimingFunction(name: DiscreteSizeTransition.fullscreenTimingFunctionName)
+                targetWindow.animator().setFrame(targetFrame, display: true)
+            }
         }
     }
 
@@ -853,6 +859,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     func windowDidEnterFullScreen(_ notification: Notification) {
         guard let targetWindow = managedWindow(from: notification.object) else { return }
+        (targetWindow as? CueSeekerWindow)?.cancelFrameVSyncAnimation(snapToTarget: true, notifyCompletion: false)
         endManagedWindowTransition(targetWindow, finalSize: targetWindow.frame.size)
         if targetWindow === window { appState.playback.playbackFullscreenManager.windowDidEnterFullScreen(notification) }
         applyFullscreenWindowChrome(for: targetWindow, inFullscreen: true, phase: .didEnter)
@@ -881,6 +888,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     func windowDidExitFullScreen(_ notification: Notification) {
         guard let targetWindow = managedWindow(from: notification.object) else { return }
+        (targetWindow as? CueSeekerWindow)?.cancelFrameVSyncAnimation(snapToTarget: true, notifyCompletion: false)
         endManagedWindowTransition(targetWindow, finalSize: targetWindow.frame.size)
         if targetWindow === window {
             appState.playback.playbackFullscreenManager.windowDidExitFullScreen(notification)
@@ -921,7 +929,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             window: diagnosticWindowLabel(for: resizedWindow),
             trigger: "live_resize",
             surface: diagnosticSurfaceLabel(for: resizedWindow),
-            startSize: resizedWindow.frame.size
+            startSize: resizedWindow.frame.size,
+            nsWindow: resizedWindow
         )
     }
 

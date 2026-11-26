@@ -20,51 +20,49 @@ struct WorkbenchRecentView: View {
         presentedSection ?? routeState.selectedRecentSection
     }
 
+    private var hasNonEmptyActiveCards: Bool {
+        switch activeSection {
+        case .videos: !library.testRecentWatchingItems.isEmpty
+        case .excerpts: !excerpt.recentListSummaries.isEmpty
+        }
+    }
+
     var body: some View {
         // The menu belongs to the page, not to one tab of it, so the page
         // hosts it.
         LibraryCardContextMenuHost(
             interfaceID: activeSection.rawValue
         ) { _ in
-        GeometryReader { geometry in
-            WorkbenchScrollView {
-                VStack(alignment: .leading, spacing: WorkbenchLibraryMetrics.sectionSpacing) {
-                    let emptyMinHeight = max(
-                        0,
-                        geometry.size.height
-                            - WorkbenchLibraryMetrics.pageTopPadding
-                            - WorkbenchLibraryMetrics.pageBottomPadding
-                    )
-                    switch activeSection {
-                    case .videos:
-                        recentVideosContent(
-                            status: library.testRecentWatchingStatus,
-                            items: library.testRecentWatchingItems,
-                            emptyMinHeight: emptyMinHeight
+            if hasNonEmptyActiveCards {
+                WorkbenchScrollView {
+                    activeSectionStack(emptyMinHeight: 0)
+                        .frame(
+                            minWidth: AppShellLayout.pageContentMinimumWidth,
+                            maxWidth: .infinity,
+                            alignment: .topLeading
                         )
-                    case .excerpts:
-                        recentExcerptsContent(
-                            excerpt.recentListSummaries,
-                            emptyMinHeight: emptyMinHeight
+                }
+            } else {
+                GeometryReader { geometry in
+                    WorkbenchScrollView {
+                        let emptyMinHeight = max(
+                            0,
+                            geometry.size.height
+                                - WorkbenchLibraryMetrics.pageTopPadding
+                                - WorkbenchLibraryMetrics.pageBottomPadding
                         )
+                        activeSectionStack(emptyMinHeight: emptyMinHeight)
+                            .frame(
+                                width: geometry.size.width,
+                                alignment: .topLeading
+                            )
+                            .frame(
+                                minHeight: geometry.size.height,
+                                alignment: .topLeading
+                            )
                     }
                 }
-                .padding(.top, WorkbenchLibraryMetrics.pageTopPadding)
-                .padding(.bottom, WorkbenchLibraryMetrics.pageBottomPadding)
-                .environment(
-                    \.workbenchMediaGridViewportWidth,
-                    geometry.size.width
-                )
-                .frame(
-                    width: geometry.size.width,
-                    alignment: .topLeading
-                )
-                .frame(
-                    minHeight: geometry.size.height,
-                    alignment: .topLeading
-                )
             }
-        }
         }
         .background(WorkbenchRedesignColors.bgSurface)
         .cardHighlightFreeze(highlight)
@@ -86,6 +84,26 @@ struct WorkbenchRecentView: View {
                 appState.refreshRecentOnReappearanceIfNeeded()
             }
         }
+    }
+
+    private func activeSectionStack(emptyMinHeight: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: WorkbenchLibraryMetrics.sectionSpacing) {
+            switch activeSection {
+            case .videos:
+                recentVideosContent(
+                    status: library.testRecentWatchingStatus,
+                    items: library.testRecentWatchingItems,
+                    emptyMinHeight: emptyMinHeight
+                )
+            case .excerpts:
+                recentExcerptsContent(
+                    excerpt.recentListSummaries,
+                    emptyMinHeight: emptyMinHeight
+                )
+            }
+        }
+        .padding(.top, WorkbenchLibraryMetrics.pageTopPadding)
+        .padding(.bottom, WorkbenchLibraryMetrics.pageBottomPadding)
     }
 
     @ViewBuilder
