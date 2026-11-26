@@ -768,7 +768,7 @@
 - Cover 保持原始比例，使用 Aspect Fill 与 Center Crop，Hover 时不显示封面编辑遮罩。
 - Backdrop Form 高度固定，最窄宽度下不裁剪，宽度越大上下裁剪越多。
 - 两种形态的 Content 高度相同，Title 与 Supporting Content 在上，Progress 与 Action Row 在左下角（无 Progress 时 Action Row 保持贴底对齐）。
-- 形态切换时组件高度只变化一次，不随宽度连续变化；手动拖拽时在跨过 Form Switch Width 当帧切换，双击顶栏/菜单缩放或宽窗口展开/收起 Sidebar 等指令式尺寸过渡跨越该阈值时，则在过渡首帧直接按终点可用宽度切换为目标形态并平滑过渡宽度。
+- 形态切换时组件高度只变化一次，不随宽度连续变化，在实时可用宽度跨过 Form Switch Width 当帧切换（手动拖拽与窗口/Sidebar 尺寸过渡规则一致）。
 - 禁止拉伸、补边、扩图、镜像、重绘或修改封面文件。
 - Content 位于左侧并保持左对齐。
 - Progress Track 与 Fill 使用 Capsule 圆角；Split Form 下 Track 为 `--color-border-control`、Fill 为 `--color-library-progress-fill`；Backdrop Form 下 Track 为 `--color-cover-summary-text`（`24%` 不透明度）、Fill 为 `--color-cover-summary-text`。
