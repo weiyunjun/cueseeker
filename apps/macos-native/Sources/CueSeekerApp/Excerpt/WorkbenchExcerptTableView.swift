@@ -9,6 +9,19 @@ private struct WorkbenchExcerptTableTextCopySource {
     let dataRevision: Int
 }
 
+private struct WorkbenchExcerptEmptyHintContainer: View {
+    @Environment(\.workbenchPageScrollbar) private var pageScrollbar
+    let icon: AppEmptyStateIcon
+    let message: String
+
+    var body: some View {
+        SchemaWorkbenchDetailEmptyHintLayout(pageScrollbar: pageScrollbar) {
+            WorkbenchEmptyHint(icon: icon, message: message)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+}
+
 struct WorkbenchExcerptTableView: View {
     // Observed so the copy below is re-read when the language changes.
     @EnvironmentObject private var localization: AppLocalizationStore
@@ -43,7 +56,6 @@ private struct WorkbenchExcerptTableContent: View {
     @EnvironmentObject private var filterDialog: CueFacetFilterDialogCenter
     @Environment(\.libraryCardContextMenuToggleAnchor) private var toggleContextMenuAnchor
     @Environment(\.libraryCardContextMenuOwner) private var contextMenuOwnerID
-    @Environment(\.workbenchDiscreteSizeTransition) private var discreteSizeTransition
     @ObservedObject var rowStore: TableSandboxRowModelStore
     @State private var appliedShowCueGroup: Bool?
     @State private var tableScrollResetToken = 0
@@ -69,7 +81,6 @@ private struct WorkbenchExcerptTableContent: View {
             columns: SchemaWorkbenchSearchDefaults.excerptColumns,
             searchPlaceholder: L("excerpt.table.search_placeholder"),
             summaryContent: currentCoverSummary,
-            hostsPageChromeInTable: true,
             tableSummary: tableSummary,
             searchResultCountText: exactSearchResultCountText,
             selectionActions: selectedSummaryActions,
@@ -77,6 +88,10 @@ private struct WorkbenchExcerptTableContent: View {
             canEnterSelectionMode: canEnterSelectionMode,
             onToggleSelectionMode: toggleSelectionMode,
             isFilterDialogOpen: isFilterDialogOpen,
+            filterSelectionCount: excerptFacetFilter.selectedOptionCount(
+                emptyDistribution: excerptStore.libraryFacetDistribution,
+                snapshot: excerptStore.residentFacetSnapshot
+            ),
             onOpenFilterDialog: openFilterDialog,
             sortOptions: ExcerptSortOrder.workbenchSortOptions,
             selectedSortOptionID: excerptStore.tableSortOrder.rawValue,
@@ -140,7 +155,7 @@ private struct WorkbenchExcerptTableContent: View {
                         onToast: { appState.toast.show($0) }
                     ),
                     showsHeader: showsTableHeader,
-                    pageChrome: excerptDetailPageChrome(for: currentCoverSummary)
+                    usesExternalPageChrome: currentCoverSummary != nil
                 )
 
                 if showsEmptyListHint {
@@ -352,99 +367,6 @@ private struct WorkbenchExcerptTableContent: View {
         )
     }
 
-    private func excerptDetailPageChrome(
-        for coverSummary: AnyView?
-    ) -> SubtitleTablePageChrome? {
-        guard let coverSummary else { return nil }
-        let actions = selectedSummaryActions ?? []
-        let pinnedTopPadding = WorkbenchControlMetrics.redesignWorkbenchPageTopPadding
-        let scrollableBottomPadding = max(
-            0,
-            WorkbenchControlMetrics.redesignCoverSummaryToolbarGap - pinnedTopPadding
-        )
-        let pinnedContent = AnyView(
-            VStack(spacing: 0) {
-                SchemaWorkbenchSearchToolbar(
-                    placeholder: L("excerpt.table.search_placeholder"),
-                    searchDraft: searchInputBinding,
-                    searchResultCountText: exactSearchResultCountText,
-                    selectedCountText: schemaWorkbenchSelectedCountText(
-                        selectedRowCount: tableSummary.selectedRowCount,
-                        selectableRowCount: tableSummary.selectableRowCount
-                    ),
-                    selectionActions: actions,
-                    selectionMenuController: selectionMenuController,
-                    isSelectionMode: isSelectionMode,
-                    isFilterDialogOpen: isFilterDialogOpen,
-                    filterSelectionCount: excerptFacetFilter.selectedOptionCount(
-                        emptyDistribution: excerptStore.libraryFacetDistribution,
-                        snapshot: excerptStore.residentFacetSnapshot
-                    ),
-                    canEnterSelectionMode: canEnterSelectionMode,
-                    sortTitle: excerptStore.tableSortOrder.title,
-                    isSortMenuOpen: isSortMenuOpen,
-                    sortButtonAnchor: sortButtonAnchor,
-                    onFilter: {
-                        isSortMenuOpen = false
-                        openFilterDialog()
-                    },
-                    onSort: {
-                        isSortMenuOpen.toggle()
-                    },
-                    onToggleSelectionMode: toggleSelectionMode
-                )
-                .padding(.top, pinnedTopPadding)
-                .padding(.bottom, SchemaWorkbenchStyle.toolbarBottomGap)
-            }
-            .background(WorkbenchRedesignColors.bgSurface)
-            .environmentObject(localization)
-            .environment(\.workbenchAccessibility, appState.workbenchAccessibility)
-        )
-
-        let inSelectionMode = isSelectionMode
-        return SubtitleTablePageChrome(
-            scrollableHeader: AnyView(
-                coverSummary
-                    .padding(
-                        .top,
-                        WorkbenchControlMetrics.redesignCoverSummaryDetailTopPadding
-                    )
-                    .padding(
-                        .bottom,
-                        scrollableBottomPadding
-                    )
-            ),
-            pinnedHeader: pinnedContent,
-            scrollableHeaderHeight: { [weak appState] contentWidth in
-                WorkbenchControlMetrics.redesignCoverSummaryDetailTopPadding
-                    + CoverSummaryCardLayout.height(
-                        forCardWidth: contentWidth,
-                        discreteTransition: appState?.workbenchLayout.discreteSizeTransition
-                    )
-                    + scrollableBottomPadding
-            },
-            pinnedHeaderHeight: pinnedHeaderHeight,
-            pinnedHeaderHeightForWidth: { contentWidth in
-                pinnedTopPadding
-                    + SchemaWorkbenchStyle.pinnedToolbarHeight(
-                        forWidth: contentWidth,
-                        isSelectionMode: inSelectionMode,
-                        selectionActions: actions
-                    )
-            },
-            leadingInset:
-                WorkbenchControlMetrics.redesignWorkbenchPageHorizontalPadding,
-            trailingInset:
-                WorkbenchControlMetrics.redesignWorkbenchPageTrailingPadding,
-            bottomInset: 0
-        )
-    }
-
-    private var pinnedHeaderHeight: CGFloat {
-        WorkbenchControlMetrics.redesignWorkbenchPageTopPadding
-            + SchemaWorkbenchStyle.pinnedToolbarHeight
-    }
-
     private var showsEmptyListHint: Bool {
         excerptStore.tableHasLoadedInitialPage && excerptStore.tableTotalSavedRowCount == 0
     }
@@ -459,40 +381,12 @@ private struct WorkbenchExcerptTableContent: View {
         !showsEmptyListHint && !showsEmptyResultsHint
     }
 
-    @ViewBuilder
     private func excerptEmptyHint(
         icon: AppEmptyStateIcon,
         message: String
     ) -> some View {
-        GeometryReader { geometry in
-            let contentWidth = max(
-                0,
-                geometry.size.width
-                    - WorkbenchControlMetrics.redesignWorkbenchPageHorizontalPadding
-                    - WorkbenchControlMetrics.redesignWorkbenchPageTrailingPadding
-            )
-            let toolbarHeight = SchemaWorkbenchStyle.pinnedToolbarHeight(
-                forWidth: contentWidth,
-                isSelectionMode: isSelectionMode,
-                selectionActions: selectedSummaryActions ?? []
-            )
-            let topChromeHeight = WorkbenchControlMetrics.redesignCoverSummaryDetailTopPadding
-                + CoverSummaryCardLayout.height(
-                    forCardWidth: contentWidth,
-                    discreteTransition: discreteSizeTransition ?? appState.workbenchLayout.discreteSizeTransition
-                )
-                + WorkbenchControlMetrics.redesignCoverSummaryToolbarGap
-                + toolbarHeight
-
-            VStack(spacing: 0) {
-                Spacer()
-                    .frame(height: topChromeHeight)
-                WorkbenchEmptyHint(icon: icon, message: message)
-                    .workbenchPageInlinePadding()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
+        WorkbenchExcerptEmptyHintContainer(icon: icon, message: message)
             .allowsHitTesting(false)
-        }
     }
 
     private var hasExactTableResult: Bool {

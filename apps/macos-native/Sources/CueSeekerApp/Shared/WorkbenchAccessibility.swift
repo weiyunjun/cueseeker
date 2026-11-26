@@ -193,12 +193,6 @@ struct AccessibilityGeometryItem: Equatable {
     let subOrder: Int
 }
 
-@MainActor
-protocol WorkbenchAccessibilityScrollableViewport: NSView {
-    func visibleAccessibilityRect(in descendant: NSView) -> CGRect
-    func revealAccessibilityDescendant(_ descendant: NSView)
-}
-
 enum SubtitleTableAccessibilitySlot: Equatable {
     case headerCheckbox
     case rowCheckbox(Int)
@@ -395,7 +389,7 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
     struct RegisteredNode {
         let ownerToken: ObjectIdentifier
         weak var view: NSView?
-        weak var revealView: NSView?
+        var revealBox: AccessibilityRevealContainerBox?
         var section: Int
         var group: Int
         var subOrder: Int
@@ -878,16 +872,20 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
         return clipped.width >= min(bounds.width, 8) * 0.5 && clipped.height >= min(bounds.height, 8) * 0.5
     }
 
-    static func isProbeVisibleInViewport(_ view: NSView) -> Bool {
+    static func isProbeVisibleInViewport(
+        _ view: NSView,
+        revealBox: AccessibilityRevealContainerBox? = nil
+    ) -> Bool {
         guard view.window != nil, !view.isHiddenOrHasHiddenAncestor, view.bounds.width > 0, view.bounds.height > 0 else { return false }
         var visible = view.bounds.intersection(view.visibleRect), ancestor = view.superview
         while let current = ancestor {
             if let sv = current as? NSScrollView {
                 visible = visible.intersection(view.convert(sv.contentView.bounds, from: sv.contentView))
-            } else if let customViewport = current as? any WorkbenchAccessibilityScrollableViewport {
-                visible = visible.intersection(customViewport.visibleAccessibilityRect(in: view))
             }
             ancestor = current.superview
+        }
+        if let customWindowRect = revealBox?.visibleWindowRect?() {
+            visible = visible.intersection(view.convert(customWindowRect, from: nil))
         }
         return isRectVisibleInViewport(bounds: view.bounds, visibleRect: visible)
     }
@@ -1082,7 +1080,11 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
         }
         if let node {
             if previous != nextFocus { node.onVisualFocusChange(true) }
-            (node.revealView ?? node.view)?.revealAccessibilityInEnclosingScrollView()
+            if let customReveal = node.revealBox?.reveal, let targetView = node.view {
+                customReveal(targetView)
+            } else {
+                (node.revealBox?.view ?? node.view)?.revealAccessibilityInEnclosingScrollView()
+            }
         } else if let range = ranges[scope]?.values.first(where: { $0.source.contains(nodeID) }) {
             range.reveal(nodeID, forwardRevealHint)
         }
@@ -1127,7 +1129,7 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
     func activateFocusedNode(in scope: AccessibilityScope) -> Bool {
         guard let nodeID = focusedNodeID(in: scope) else { return false }
         if let node = mountedNodes[scope]?[nodeID] {
-            guard let view = node.view, Self.isProbeVisibleInViewport(view), node.isEnabled else { return false }
+            guard let view = node.view, Self.isProbeVisibleInViewport(view, revealBox: node.revealBox), node.isEnabled else { return false }
             let key = ScopedTextInputKey(scope: scope, nodeID: nodeID)
             if node.isTextInput || textInputs[key] != nil { focusTextInput(key, isEnabled: node.isEnabled); return true }
             return node.onActivate()
@@ -1283,6 +1285,8 @@ private struct WorkbenchAccessibilityRevealContainerKey: EnvironmentKey { static
 @MainActor
 final class AccessibilityRevealContainerBox {
     weak var view: NSView?
+    var visibleWindowRect: (() -> CGRect?)?
+    var reveal: ((NSView) -> Void)?
 }
 
 extension EnvironmentValues {
@@ -1336,14 +1340,6 @@ struct WorkbenchAccessibilityReader<Content: View>: View {
 
 extension NSView {
     func revealAccessibilityInEnclosingScrollView() {
-        var ancestor = superview
-        while let current = ancestor {
-            if let viewport = current as? any WorkbenchAccessibilityScrollableViewport {
-                viewport.revealAccessibilityDescendant(self)
-                return
-            }
-            ancestor = current.superview
-        }
         guard window != nil, bounds.width > 0, bounds.height > 0,
               let scrollView = enclosingScrollView,
               let documentView = scrollView.documentView
@@ -1398,7 +1394,7 @@ fileprivate final class AccessibilityProbeView: NSView {
         switch kind {
         case .node(let isEnabled, let isTextInput, let revealBox, let onVisualFocusChange, let onActivate):
             coordinator.registerMountedNode(entryID, in: scope, node: .init(
-                ownerToken: ObjectIdentifier(self), view: self, revealView: revealBox?.view, section: section, group: group, subOrder: subOrder,
+                ownerToken: ObjectIdentifier(self), view: self, revealBox: revealBox, section: section, group: group, subOrder: subOrder,
                 isEnabled: isEnabled, isTextInput: isTextInput, onVisualFocusChange: onVisualFocusChange, onActivate: onActivate
             ))
         case .range(let source, let reveal, let onFocusChange):
@@ -1419,8 +1415,17 @@ fileprivate final class AccessibilityProbeView: NSView {
     }
 
     func revealNodeOrContainerInEnclosingScrollView() {
-        if case .node(_, _, let box, _, _) = kind, let container = box?.view { container.revealAccessibilityInEnclosingScrollView() }
-        else { revealAccessibilityInEnclosingScrollView() }
+        if case .node(_, _, let box, _, _) = kind {
+            if let customReveal = box?.reveal {
+                customReveal(self)
+                return
+            }
+            if let container = box?.view {
+                container.revealAccessibilityInEnclosingScrollView()
+                return
+            }
+        }
+        revealAccessibilityInEnclosingScrollView()
     }
 
     private func syncNodeFocusAfterAttach() {

@@ -8,6 +8,8 @@ class CueSeekerNativeDragRegionView: NSView {
     var isActive = true
     weak var interfaceLayers: InterfaceLayerRegistry?
     var layerContext = InterfaceLayerContext()
+    var pageChromeRole: WorkbenchPageChromeRole?
+    weak var pageScrollbar: WorkbenchPageScrollbar?
 
     static func containsActiveRegion(atWindowPoint point: CGPoint, in window: NSWindow) -> Bool {
         registeredRegions.allObjects.contains {
@@ -48,6 +50,13 @@ class CueSeekerNativeDragRegionView: NSView {
             return false
         }
 
+        if pageChromeRole == .scrollableSummary,
+           let viewportRect = pageScrollbar?.pageViewportWindowRect,
+           !viewportRect.contains(windowPoint)
+        {
+            return false
+        }
+
         let localPoint = convert(windowPoint, from: nil)
         guard bounds.contains(localPoint) else {
             return false
@@ -70,25 +79,8 @@ class CueSeekerNativeDragRegionView: NSView {
             guard !ancestor.isHidden, ancestor.alphaValue > 0.001 else {
                 return false
             }
-            if let clipViewport = ancestor.superview as? any WorkbenchSelectableTextClipViewport,
-               let index = clipViewport.subviews.firstIndex(of: ancestor)
-            {
-                for sibling in clipViewport.subviews[(index + 1)...] {
-                    guard clipViewport.isOpaqueTextOccluder(sibling),
-                          !sibling.isHidden,
-                          sibling.alphaValue > 0.001
-                    else {
-                        continue
-                    }
-                    let siblingPoint = sibling.convert(windowPoint, from: nil)
-                    if sibling.bounds.contains(siblingPoint) {
-                        return false
-                    }
-                }
-            }
             if ancestor is NSClipView
                 || ancestor is NSScrollView
-                || ancestor is any WorkbenchSelectableTextClipViewport
                 || ancestor === window.contentView
                 || ancestor.layer?.masksToBounds == true
             {
@@ -117,6 +109,8 @@ private struct CueSeekerNativeDragRegion: NSViewRepresentable {
     @Environment(\.interfaceLayers) private var interfaceLayers
     @Environment(\.interfaceLayerContext) private var layerContext
     @Environment(\.isPlayerUIVisible) private var isPlayerUIVisible
+    @Environment(\.workbenchPageChromeRole) private var pageChromeRole
+    @Environment(\.workbenchPageScrollbar) private var pageScrollbar
 
     private var effectivelyActive: Bool {
         isActive
@@ -144,6 +138,8 @@ private struct CueSeekerNativeDragRegion: NSViewRepresentable {
         view.isActive = effectivelyActive
         view.interfaceLayers = interfaceLayers
         view.layerContext = layerContext
+        view.pageChromeRole = pageChromeRole
+        view.pageScrollbar = pageScrollbar
     }
 }
 

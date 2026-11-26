@@ -572,7 +572,7 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         trailKey: FlowSortKey,
         excludingView: WorkbenchSelectableTextNSView? = nil,
         excludingScrollView: NSScrollView? = nil,
-        excludingHost: NSView? = nil
+        excludingPinnedToolbarIn: WorkbenchPageScrollbar? = nil
     ) {
         guard !invLow || !invHigh,
               let window = state.window,
@@ -587,7 +587,8 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
                   v.textLengthUTF16 > 0,
                   v !== excludingView,
                   excludingScrollView == nil || v.enclosingScrollView !== excludingScrollView,
-                  excludingHost == nil || !v.isDescendant(of: excludingHost!)
+                  excludingPinnedToolbarIn == nil
+                      || !(v.pageScrollbar === excludingPinnedToolbarIn && v.pageChromeRole == .pinnedToolbar)
             else { return nil }
             if state.canonicalSortKeys[ObjectIdentifier(v)] == nil { v.prepareLayoutForFlow() }
             return resolveSortKey(for: v, state: state, refHeight: refHeight).map { (v, $0) }
@@ -639,7 +640,7 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
                 innerMinY: .greatestFiniteMagnitude,
                 innerMinX: .greatestFiniteMagnitude
             )
-            let pinnedHost = tableCoordinator.isSelectionMode ? tableCoordinator.pinnedPageChromeHost : nil
+            let excludedScrollbar = tableCoordinator.isSelectionMode ? tableCoordinator.pageScrollbar : nil
             trimOrClearSelection(
                 in: state,
                 selection: &selection,
@@ -647,7 +648,7 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
                 invHigh: highIsTable,
                 leadKey: tableLead,
                 trailKey: tableTrail,
-                excludingHost: pinnedHost
+                excludingPinnedToolbarIn: excludedScrollbar
             )
         }
     }
@@ -1579,29 +1580,16 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
             guard !viewport.isNull, !viewport.isEmpty else { return nil }
             return (scrollView, viewport)
         }
-        var current = view.superview
-        while let ancestor = current {
-            if let clipViewport = ancestor as? any WorkbenchSelectableTextClipViewport,
-               let scrollView = clipViewport.textSelectionAssociatedScrollView
-            {
-                let viewport = clipViewport.convert(clipViewport.bounds, to: nil).standardized
-                guard !viewport.isNull, !viewport.isEmpty else { return nil }
-                return (scrollView, viewport)
-            }
-            current = ancestor.superview
-        }
-        return nil
-    }
-
-    private static func enclosingClipViewportChild(
-        for view: NSView
-    ) -> (viewport: any WorkbenchSelectableTextClipViewport, child: NSView)? {
-        var current = view.superview
-        while let ancestor = current {
-            if let clipViewport = ancestor.superview as? any WorkbenchSelectableTextClipViewport {
-                return (clipViewport, ancestor)
-            }
-            current = ancestor.superview
+        if let selectable = view as? WorkbenchSelectableTextNSView,
+           selectable.pageChromeRole != nil,
+           let pageScrollbar = selectable.pageScrollbar,
+           pageScrollbar.hasScrollableHeader,
+           let scrollView = pageScrollbar.attachedScrollView,
+           let viewport = pageScrollbar.pageViewportWindowRect,
+           !viewport.isNull,
+           !viewport.isEmpty
+        {
+            return (scrollView, viewport)
         }
         return nil
     }
@@ -1689,32 +1677,43 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
                 )
             )
         }
-        if let (clipViewport, child) = enclosingClipViewportChild(for: view) {
-            let vpRect = clipViewport.convert(clipViewport.bounds, to: nil).standardized
-            let lineRect = WorkbenchSelectableTextNSView.topDownRect(view.convert(localLineRects[0], to: child), in: child)
-            let boundsRect = WorkbenchSelectableTextNSView.topDownRect(view.convert(view.bounds, to: child), in: child)
-            let subRank: Int = {
-                if let pageViewport = clipViewport as? SubtitleTablePageChromeViewportView,
-                   let coord = pageViewport.coordinator
-                {
-                    if coord.scrollablePageChromeHost === child { return 0 }
-                    if coord.pinnedPageChromeHost === child { return 1 }
-                }
-                return 0
-            }()
+        if let role = view.pageChromeRole,
+           let pageScrollbar = view.pageScrollbar,
+           pageScrollbar.hasScrollableHeader,
+           let vpRect = pageScrollbar.pageViewportWindowRect
+        {
+            let pageTopY = refHeight - vpRect.maxY
+            let subRank: Int
+            let innerMinY: CGFloat
+            let innerMaxY: CGFloat
+            let containerToken: AnyObject
+            switch role {
+            case .scrollableSummary:
+                subRank = 0
+                let shiftY = pageScrollbar.visualSummaryShiftY
+                innerMinY = (firstVisualLine.minY - pageTopY) + shiftY
+                innerMaxY = (firstVisualLine.maxY - pageTopY) + shiftY
+                containerToken = pageScrollbar.summaryFlowContainerToken
+            case .pinnedToolbar:
+                subRank = 1
+                let toolbarTopY = pageTopY + pageScrollbar.pinnedToolbarOriginY
+                innerMinY = firstVisualLine.minY - toolbarTopY
+                innerMaxY = firstVisualLine.maxY - toolbarTopY
+                containerToken = pageScrollbar.toolbarFlowContainerToken
+            }
             let key = FlowSortKey(
-                containerTopY: refHeight - vpRect.maxY,
+                containerTopY: pageTopY,
                 containerSubRank: subRank,
-                innerMinY: lineRect.minY,
-                innerMinX: boundsRect.minX
+                innerMinY: innerMinY,
+                innerMinX: visualBounds.minX
             )
             return (
                 nil,
                 FlowNodeMetrics(
-                    containerID: ObjectIdentifier(child),
+                    containerID: ObjectIdentifier(containerToken),
                     sortKey: key,
-                    innerMaxY: lineRect.maxY,
-                    innerMaxX: boundsRect.maxX,
+                    innerMaxY: innerMaxY,
+                    innerMaxX: visualBounds.maxX,
                     isVisible: isVisible
                 )
             )
@@ -1900,8 +1899,9 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
             let isVisible = !visibleVisualLines.isEmpty
             if view.enclosingScrollView == nil {
                 let viewID = ObjectIdentifier(view)
-                let isClipViewportChild = Self.enclosingClipViewportChild(for: view) != nil
-                let isRetained = isClipViewportChild
+                let isScrollableDetailChrome = view.pageChromeRole != nil
+                    && view.pageScrollbar?.hasScrollableHeader == true
+                let isRetained = isScrollableDetailChrome
                     || (state?.highlightedViewRanges[viewID] != nil)
                     || activeSession?.anchor.start.mountedView === view
                     || activeSession?.anchor.end.mountedView === view

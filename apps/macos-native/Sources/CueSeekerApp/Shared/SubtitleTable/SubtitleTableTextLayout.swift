@@ -59,6 +59,40 @@ enum SubtitleTableTextRole {
 enum SubtitleTableText {
     static let tagFont = NSFont.systemFont(ofSize: 12, weight: .semibold)
     static let cellLineHeight = WorkbenchControlMetrics.redesignLineHeightTableCell
+    private static let cachedBodyParagraphStyle = fixedLineParagraphStyle(lineHeight: cellLineHeight)
+    private static let cachedHeaderLeftParagraphStyle = fixedLineParagraphStyle(
+        lineHeight: cellLineHeight,
+        lineBreakMode: .byTruncatingTail,
+        alignment: .left
+    )
+    private static let cachedHeaderCenterParagraphStyle = fixedLineParagraphStyle(
+        lineHeight: cellLineHeight,
+        lineBreakMode: .byTruncatingTail,
+        alignment: .center
+    )
+    private static let cachedIndexParagraphStyle: NSParagraphStyle = {
+        let style = NSMutableParagraphStyle()
+        style.alignment = .center
+        style.lineBreakMode = .byClipping
+        return style
+    }()
+    private static let cachedPrimaryBodyFont = NSFont.systemFont(
+        ofSize: WorkbenchControlMetrics.redesignFontSizeTable,
+        weight: .medium
+    )
+    private static let cachedSecondaryBodyFont = NSFont.systemFont(
+        ofSize: WorkbenchControlMetrics.redesignFontSizeTable,
+        weight: .regular
+    )
+    private static let cachedMetadataBodyFont = NSFont.monospacedDigitSystemFont(
+        ofSize: WorkbenchControlMetrics.redesignFontSizeTable,
+        weight: .regular
+    )
+    private static let redesignIndexFont = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+    private static let redesignHeaderFont = NSFont.systemFont(
+        ofSize: WorkbenchControlMetrics.redesignFontSizeTableHeader,
+        weight: .medium
+    )
 
     /// Builds a fixed line-box paragraph style with zero trailing line or paragraph spacing.
     static func fixedLineParagraphStyle(
@@ -77,7 +111,7 @@ enum SubtitleTableText {
     }
 
     static func bodyParagraphStyle() -> NSParagraphStyle {
-        fixedLineParagraphStyle(lineHeight: cellLineHeight)
+        cachedBodyParagraphStyle
     }
 
     static func body(
@@ -88,24 +122,17 @@ enum SubtitleTableText {
         let font = bodyFont(role: role)
         return NSAttributedString(string: text, attributes: [
             .font: font,
-            .paragraphStyle: bodyParagraphStyle(),
+            .paragraphStyle: cachedBodyParagraphStyle,
             .foregroundColor: foregroundColor ?? bodyColor(role: role),
         ])
     }
 
     static func index(_ number: Int) -> NSAttributedString {
-        let style = NSMutableParagraphStyle()
-        style.alignment = .center
-        style.lineBreakMode = .byClipping
-        return NSAttributedString(string: "\(number)", attributes: [
+        NSAttributedString(string: "\(number)", attributes: [
             .font: redesignIndexFont,
             .foregroundColor: WorkbenchRedesignColors.NS.textMuted,
-            .paragraphStyle: style,
+            .paragraphStyle: cachedIndexParagraphStyle,
         ])
-    }
-
-    private static var redesignIndexFont: NSFont {
-        NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular)
     }
 
     static func header(
@@ -116,41 +143,33 @@ enum SubtitleTableText {
         let color = isEnabled
             ? WorkbenchRedesignColors.NS.textSecondary
             : WorkbenchRedesignColors.NS.textDisabled
-        return NSAttributedString(string: text, attributes: [
-            .font: redesignHeaderFont,
-            .paragraphStyle: fixedLineParagraphStyle(
+        let paragraphStyle = switch alignment {
+        case .left:
+            cachedHeaderLeftParagraphStyle
+        case .center:
+            cachedHeaderCenterParagraphStyle
+        default:
+            fixedLineParagraphStyle(
                 lineHeight: cellLineHeight,
                 lineBreakMode: .byTruncatingTail,
                 alignment: alignment
-            ),
+            )
+        }
+        return NSAttributedString(string: text, attributes: [
+            .font: redesignHeaderFont,
+            .paragraphStyle: paragraphStyle,
             .foregroundColor: color,
         ])
-    }
-
-    private static var redesignHeaderFont: NSFont {
-        NSFont.systemFont(
-            ofSize: WorkbenchControlMetrics.redesignFontSizeTableHeader,
-            weight: .medium
-        )
     }
 
     private static func bodyFont(role: SubtitleTableTextRole) -> NSFont {
         switch role {
         case .primaryContent:
-            return NSFont.systemFont(
-                ofSize: WorkbenchControlMetrics.redesignFontSizeTable,
-                weight: .medium
-            )
+            return cachedPrimaryBodyFont
         case .secondaryContext:
-            return NSFont.systemFont(
-                ofSize: WorkbenchControlMetrics.redesignFontSizeTable,
-                weight: .regular
-            )
+            return cachedSecondaryBodyFont
         case .metadata:
-            return NSFont.monospacedDigitSystemFont(
-                ofSize: WorkbenchControlMetrics.redesignFontSizeTable,
-                weight: .regular
-            )
+            return cachedMetadataBodyFont
         }
     }
 
@@ -182,6 +201,9 @@ final class SubtitleTextLayout {
     private let layoutManager = NSLayoutManager()
     private let textContainer = NSTextContainer()
     private let defaultMaximumNumberOfLines: Int
+    private var lastAttributedString: NSAttributedString?
+    private var lastWidth: CGFloat = -1
+    private var lastMaxLines: Int = -1
 
     init(maximumNumberOfLines: Int = 0) {
         self.defaultMaximumNumberOfLines = maximumNumberOfLines
@@ -197,9 +219,21 @@ final class SubtitleTextLayout {
         width: CGFloat,
         maximumNumberOfLines: Int? = nil
     ) {
-        textContainer.maximumNumberOfLines = maximumNumberOfLines ?? defaultMaximumNumberOfLines
+        let resolvedMaxLines = maximumNumberOfLines ?? defaultMaximumNumberOfLines
+        let clampedWidth = max(0, width)
+        if let lastAttributedString,
+           abs(lastWidth - clampedWidth) < 0.001,
+           lastMaxLines == resolvedMaxLines,
+           (lastAttributedString === attributedString || lastAttributedString.isEqual(to: attributedString))
+        {
+            return
+        }
+        lastAttributedString = attributedString
+        lastWidth = clampedWidth
+        lastMaxLines = resolvedMaxLines
+        textContainer.maximumNumberOfLines = resolvedMaxLines
         textStorage.setAttributedString(attributedString)
-        textContainer.size = CGSize(width: max(0, width), height: .greatestFiniteMagnitude)
+        textContainer.size = CGSize(width: clampedWidth, height: .greatestFiniteMagnitude)
         layoutManager.ensureLayout(for: textContainer)
     }
 
@@ -500,7 +534,7 @@ final class SubtitleTextLayout {
     ) -> [CGRect] {
         let scale = max(1, backingScaleFactor)
         let lineThickness = max(1 / scale, thickness)
-        return visualLineMetrics().compactMap { line in
+        return visualLineMetrics(needsUnderlineOffset: true).compactMap { line in
             guard line.usedRect.width > 0 else { return nil }
             let baseline = origin.y
                 + line.lineFragmentRect.minY
@@ -536,8 +570,8 @@ final class SubtitleTextLayout {
         }
     }
 
-    private func visualLineMetrics() -> [VisualLineMetrics] {
-        let nsText = textStorage.string as NSString
+    private func visualLineMetrics(needsUnderlineOffset: Bool = false) -> [VisualLineMetrics] {
+        let nsText: NSString? = needsUnderlineOffset ? (textStorage.string as NSString) : nil
         return lineGlyphRanges().compactMap { glyphRange in
             guard glyphRange.length > 0 else { return nil }
             let lineFragmentRect = layoutManager.lineFragmentRect(
@@ -568,31 +602,33 @@ final class SubtitleTextLayout {
                 nil
             }
 
-            let clampedStart = min(max(0, charRange.location), nsText.length)
-            var clampedEnd = min(max(clampedStart, NSMaxRange(charRange)), nsText.length)
-            while clampedEnd > clampedStart {
-                let scalar = nsText.character(at: clampedEnd - 1)
-                if scalar == 0x0A || scalar == 0x0D {
-                    clampedEnd -= 1
-                } else {
-                    break
-                }
-            }
-            let trimmedRange = NSRange(location: clampedStart, length: clampedEnd - clampedStart)
             var maxUnderlineOffset: CGFloat?
-            if trimmedRange.length > 0 {
-                let ctLine = CTLineCreateWithAttributedString(
-                    textStorage.attributedSubstring(from: trimmedRange)
-                )
-                for case let run as CTRun in (CTLineGetGlyphRuns(ctLine) as NSArray) {
-                    let dict = CTRunGetAttributes(run) as NSDictionary
-                    if let runFont = (dict[kCTFontAttributeName] as? NSFont)
-                        ?? (dict[NSAttributedString.Key.font] as? NSFont)
-                    {
-                        maxUnderlineOffset = max(
-                            maxUnderlineOffset ?? -runFont.underlinePosition,
-                            -runFont.underlinePosition
-                        )
+            if let nsText {
+                let clampedStart = min(max(0, charRange.location), nsText.length)
+                var clampedEnd = min(max(clampedStart, NSMaxRange(charRange)), nsText.length)
+                while clampedEnd > clampedStart {
+                    let scalar = nsText.character(at: clampedEnd - 1)
+                    if scalar == 0x0A || scalar == 0x0D {
+                        clampedEnd -= 1
+                    } else {
+                        break
+                    }
+                }
+                let trimmedRange = NSRange(location: clampedStart, length: clampedEnd - clampedStart)
+                if trimmedRange.length > 0 {
+                    let ctLine = CTLineCreateWithAttributedString(
+                        textStorage.attributedSubstring(from: trimmedRange)
+                    )
+                    for case let run as CTRun in (CTLineGetGlyphRuns(ctLine) as NSArray) {
+                        let dict = CTRunGetAttributes(run) as NSDictionary
+                        if let runFont = (dict[kCTFontAttributeName] as? NSFont)
+                            ?? (dict[NSAttributedString.Key.font] as? NSFont)
+                        {
+                            maxUnderlineOffset = max(
+                                maxUnderlineOffset ?? -runFont.underlinePosition,
+                                -runFont.underlinePosition
+                            )
+                        }
                     }
                 }
             }

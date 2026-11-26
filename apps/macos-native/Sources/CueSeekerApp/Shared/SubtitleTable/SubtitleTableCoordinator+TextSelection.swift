@@ -137,7 +137,7 @@ extension SubtitleTableView.Coordinator {
         } else {
             nil
         }
-        return (containerRect, headerRect, bodyRect, pageChromeViewport != nil)
+        return (containerRect, headerRect, bodyRect, usesExternalPageChrome)
     }
 
     func didAutoScrollFromFlowCoordinator() {

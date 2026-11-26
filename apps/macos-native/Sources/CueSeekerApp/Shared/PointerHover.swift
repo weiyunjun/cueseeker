@@ -1053,6 +1053,7 @@ final class PointerHoverSession: ObservableObject {
     var action: ((Bool) -> Void)?
     var locationAction: ((CGPoint?) -> Void)?
     var windowHitRect: (() -> CGRect?)?
+    var viewportClipWindowRect: (() -> CGRect?)?
     var onDisappear: (() -> Void)?
     var onBoundsChanged: (() -> Void)?
     weak var probeView: NSView?
@@ -1346,12 +1347,20 @@ final class PointerHoverSession: ObservableObject {
         guard let probeView, probeView.window != nil, !probeView.isHiddenOrHasHiddenAncestor,
               probeView.bounds.width > 0, probeView.bounds.height > 0
         else { return nil }
+        var resolvedRect: CGRect
         if let windowHitRect {
             guard let rect = windowHitRect(), !rect.isNull, !rect.isEmpty else { return nil }
-            return rect.standardized
+            resolvedRect = rect.standardized
+        } else {
+            let visibleBounds = probeView.bounds.intersection(probeView.visibleRect)
+            guard !visibleBounds.isEmpty else { return nil }
+            resolvedRect = probeView.convert(visibleBounds, to: nil).standardized
         }
-        let visibleBounds = probeView.bounds.intersection(probeView.visibleRect)
-        return visibleBounds.isEmpty ? nil : probeView.convert(visibleBounds, to: nil).standardized
+        if let clipRect = viewportClipWindowRect?() {
+            resolvedRect = resolvedRect.intersection(clipRect)
+            guard !resolvedRect.isNull, !resolvedRect.isEmpty else { return nil }
+        }
+        return resolvedRect
     }
 
     func isWindowPointOccluded(_ explicitWindowPoint: CGPoint? = nil) -> Bool {
@@ -1457,6 +1466,8 @@ private struct PointerHoverModifier: ViewModifier {
     var onLocation: ((CGPoint?) -> Void)? = nil
     @Environment(\.interfaceLayers) private var interfaceLayers
     @Environment(\.interfaceLayerContext) private var layerContext
+    @Environment(\.workbenchPageChromeRole) private var pageChromeRole
+    @Environment(\.workbenchPageScrollbar) private var pageScrollbar
     @StateObject private var session = PointerHoverSession()
 
     private var observedLayerFreeze: Bool {
@@ -1472,6 +1483,13 @@ private struct PointerHoverModifier: ViewModifier {
             ignoresLayerFreeze: ignoresLayerFreeze,
             isTooltip: isTooltip
         )
+        if pageChromeRole == .scrollableSummary, let pageScrollbar {
+            session.viewportClipWindowRect = { [weak pageScrollbar] in
+                pageScrollbar?.pageViewportWindowRect
+            }
+        } else {
+            session.viewportClipWindowRect = nil
+        }
         if tracksLocation {
             session.locationAction = onLocation
         } else {

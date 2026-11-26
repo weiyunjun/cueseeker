@@ -81,26 +81,52 @@ struct CoverSummaryCardLayout: Equatable {
 
     /// Card height for a given available width. Callers that own the page scroll
     /// geometry resolve the header height through this instead of a constant.
-    static func height(
-        forCardWidth width: CGFloat,
-        discreteTransition: DiscreteSizeTransition? = nil
-    ) -> CGFloat {
-        resolve(
-            containerWidth: width,
-            discreteTransition: discreteTransition
-        ).cardHeight
+    static func height(forCardWidth width: CGFloat) -> CGFloat {
+        resolve(containerWidth: width).cardHeight
+    }
+
+    static func height(for form: CoverSummaryCardForm) -> CGFloat {
+        switch form {
+        case .split:
+            WorkbenchControlMetrics.redesignCoverSummarySplitCoverHeight
+        case .backdrop:
+            WorkbenchControlMetrics.redesignCoverSummaryBackdropHeight
+        }
+    }
+
+    static func resolve(containerWidth: CGFloat) -> CoverSummaryCardLayout {
+        let width = max(0, containerWidth)
+        return width >= WorkbenchControlMetrics.redesignCoverSummarySplitMinimumWidth
+            ? splitLayout(width: width)
+            : backdropLayout(width: width)
     }
 
     static func resolve(
         containerWidth: CGFloat,
-        discreteTransition: DiscreteSizeTransition? = nil
+        form: CoverSummaryCardForm
     ) -> CoverSummaryCardLayout {
         let width = max(0, containerWidth)
-        let formWidth = discreteTransition?.regionEndpoints(for: .workbenchContent).endWidth ?? width
-        return formWidth >= WorkbenchControlMetrics.redesignCoverSummarySplitMinimumWidth
+        return form == .split
             ? splitLayout(width: width)
             : backdropLayout(width: width)
     }
+
+    @MainActor
+    static let secondaryMetadataTopOffset: CGFloat = {
+        let host = NSHostingView(
+            rootView: Text("Ag")
+                .font(
+                    .system(
+                        size: WorkbenchControlMetrics.redesignFontSizeCoverSummaryTitle,
+                        weight: WorkbenchControlMetrics.redesignFontWeightCoverSummaryTitle
+                    )
+                )
+        )
+        return host.fittingSize.height
+            + WorkbenchControlMetrics.redesignCoverSummaryTitleMetaGap
+            + WorkbenchControlMetrics.redesignLineHeightCoverSummaryDescription
+            + WorkbenchControlMetrics.redesignCoverSummaryMetaLinesGap
+    }()
 
     private static func splitLayout(width: CGFloat) -> CoverSummaryCardLayout {
         let coverWidth = WorkbenchControlMetrics.redesignCoverSummarySplitCoverWidth
@@ -238,7 +264,119 @@ struct CoverSummaryDescriptionPopoverLayout: Equatable {
     }
 }
 
-private let coverSummaryContentColumnCoordinateSpace = "CoverSummaryCard.contentColumn"
+@MainActor
+private final class CoverSummaryResponsiveState: ObservableObject {
+    var latestWidth: CGFloat = 0
+    @Published private(set) var formOverride: CoverSummaryCardForm?
+    @Published private(set) var expandableOverride: Bool?
+    @Published private(set) var openPopoverWidth: CGFloat = 0
+    private var pendingPublish = false
+    private var stagedForm: CoverSummaryCardForm?
+    private var stagedExpandable: Bool?
+    private var stagedPopoverWidth: CGFloat = 0
+
+    static func isExpandable(
+        supportingContent: CoverSummarySupportingContent,
+        contentWidth: CGFloat
+    ) -> Bool {
+        guard case .metadata(_, let secondary, .expandableDescription(let fullText)) = supportingContent else {
+            return false
+        }
+        return CoverSummaryDescriptionPopoverLayout.isDescriptionExpandable(
+            singleLineText: secondary,
+            fullText: fullText,
+            availableWidth: contentWidth
+        )
+    }
+
+    func updateFromLayout(
+        width: CGFloat,
+        supportingContent: CoverSummarySupportingContent,
+        isPopoverOpen: Bool,
+        currentForm: CoverSummaryCardForm,
+        currentExpandable: Bool
+    ) {
+        guard width > 0 else { return }
+        latestWidth = width
+        let layout = CoverSummaryCardLayout.resolve(containerWidth: width)
+        let nextForm = layout.form
+        let nextExpandable = Self.isExpandable(
+            supportingContent: supportingContent,
+            contentWidth: layout.contentFrame.width
+        )
+        let formChanged = (formOverride ?? currentForm) != nextForm
+        let expandableChanged = (expandableOverride ?? currentExpandable) != nextExpandable
+        let popoverChanged = isPopoverOpen && abs(openPopoverWidth - width) > 0.5
+        guard formChanged || expandableChanged || popoverChanged else { return }
+
+        stagedForm = nextForm
+        stagedExpandable = nextExpandable
+        stagedPopoverWidth = isPopoverOpen ? width : openPopoverWidth
+        guard !pendingPublish else { return }
+        pendingPublish = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.pendingPublish = false
+            if let nextForm = self.stagedForm, self.formOverride != nextForm {
+                self.formOverride = nextForm
+            }
+            if let nextExpandable = self.stagedExpandable, self.expandableOverride != nextExpandable {
+                self.expandableOverride = nextExpandable
+            }
+            if abs(self.openPopoverWidth - self.stagedPopoverWidth) > 0.5 {
+                self.openPopoverWidth = self.stagedPopoverWidth
+            }
+        }
+    }
+}
+
+private struct CoverSummaryWidthProbe: NSViewRepresentable {
+    let state: CoverSummaryResponsiveState
+    let supportingContent: CoverSummarySupportingContent
+    let isPopoverOpen: Bool
+    let currentForm: CoverSummaryCardForm
+    let currentExpandable: Bool
+
+    func makeNSView(context _: Context) -> ProbeView {
+        let view = ProbeView()
+        apply(to: view)
+        return view
+    }
+
+    func updateNSView(_ nsView: ProbeView, context _: Context) {
+        apply(to: nsView)
+    }
+
+    private func apply(to view: ProbeView) {
+        view.onWidthChanged = { [weak state] width in
+            state?.updateFromLayout(
+                width: width,
+                supportingContent: supportingContent,
+                isPopoverOpen: isPopoverOpen,
+                currentForm: currentForm,
+                currentExpandable: currentExpandable
+            )
+        }
+        if view.bounds.width > 0 {
+            view.onWidthChanged?(view.bounds.width)
+        }
+    }
+
+    final class ProbeView: NSView {
+        var onWidthChanged: ((CGFloat) -> Void)?
+
+        override var isFlipped: Bool { true }
+        override func hitTest(_: NSPoint) -> NSView? { nil }
+
+        override func setFrameSize(_ newSize: NSSize) {
+            let oldWidth = frame.size.width
+            super.setFrameSize(newSize)
+            if abs(oldWidth - newSize.width) > 0.1 {
+                onWidthChanged?(newSize.width)
+            }
+        }
+    }
+}
 
 struct CoverSummaryCard<Cover: View>: View {
     let title: String
@@ -256,11 +394,12 @@ struct CoverSummaryCard<Cover: View>: View {
     private static var escapeKeyCode: UInt16 { 53 }
 
     @Environment(\.workbenchAccessibility) private var workbenchAccessibility
+    @Environment(\.interfaceLayers) private var interfaceLayers
     @Environment(\.interfaceLayerContext) private var interfaceLayerContext
-    @Environment(\.workbenchDiscreteSizeTransition) private var discreteSizeTransition
+    @Environment(\.isWorkbenchSidebarVisible) private var isWorkbenchSidebarVisible
+    @StateObject private var responsiveState = CoverSummaryResponsiveState()
     @State private var isDescriptionPopoverOpen = false
     @State private var isSecondaryMetadataHovered = false
-    @State private var secondaryLineOffsetY: CGFloat = 68
     @State private var languageRevision = 0
 
     init(
@@ -289,117 +428,140 @@ struct CoverSummaryCard<Cover: View>: View {
         self.cover = cover
     }
 
+    private var windowDerivedCardWidth: CGFloat {
+        guard let window = interfaceLayers?.window else {
+            return WorkbenchControlMetrics.redesignCoverSummarySplitMinimumWidth
+        }
+        let windowWidth = window.contentView?.bounds.width ?? window.frame.width
+        let sidebarWidth = isWorkbenchSidebarVisible ? AppShellLayout.sidebarWidth : 0
+        return max(
+            0,
+            windowWidth
+                - sidebarWidth
+                - WorkbenchControlMetrics.redesignWorkbenchPageHorizontalPadding
+                - WorkbenchControlMetrics.redesignWorkbenchPageTrailingPadding
+        )
+    }
+
+    private var fallbackCardWidth: CGFloat {
+        if responsiveState.latestWidth > 0 {
+            return responsiveState.latestWidth
+        }
+        return windowDerivedCardWidth
+    }
+
     var body: some View {
         let _ = languageRevision
-        CoverSummaryCardSizingLayout(discreteTransition: discreteSizeTransition) {
-            GeometryReader { proxy in
-                let layout = CoverSummaryCardLayout.resolve(
-                    containerWidth: proxy.size.width,
-                    discreteTransition: discreteSizeTransition
-                )
-                let descriptionPopoverBinding = Binding<CoverSummaryDescriptionPopoverItem?>(
-                    get: {
-                        guard isDescriptionPopoverOpen,
-                              let fullText = expandableDescriptionFullText
-                        else {
-                            return nil
-                        }
-                        return CoverSummaryDescriptionPopoverItem(
-                            fullText: fullText,
-                            form: layout.form,
-                            layout: CoverSummaryDescriptionPopoverLayout.resolve(
-                                contentFrame: layout.contentFrame,
-                                descriptionTopOffset: secondaryLineOffsetY,
-                                descriptionText: fullText
-                            )
-                        )
-                    },
-                    set: { next in
-                        if next == nil {
-                            isDescriptionPopoverOpen = false
-                        }
-                    }
-                )
-
-                ZStack(alignment: .topLeading) {
-                    // One cover instance serves both forms. Keeping it out of
-                    // any form branch preserves its view identity, so a width
-                    // change reuses the already decoded image instead of
-                    // rebuilding the cover and falling back to its placeholder
-                    // for a few frames.
-                    ZStack(alignment: .topLeading) {
-                        cover()
-                            .environment(
-                                \.hidesCoverPlaceholderIcon,
-                                layout.form == .backdrop
-                            )
-
-                        coverScrim(endLocation: layout.scrimEndLocation)
-                            .opacity(layout.form == .backdrop ? 1 : 0)
-                            .transaction { $0.animation = nil }
-                    }
-                    .frame(
-                        width: layout.coverFrame.width,
-                        height: layout.coverFrame.height
-                    )
-                    .clipShape(
-                        RoundedRectangle(
-                            cornerRadius: coverRadius(for: layout.form),
-                            style: .continuous
-                        )
-                    )
-                    .allowsHitTesting(false)
-
-                    contentColumn(
-                        form: layout.form,
-                        contentWidth: layout.contentFrame.width
-                    )
-                        .coordinateSpace(name: coverSummaryContentColumnCoordinateSpace)
-                        .frame(
-                            width: layout.contentFrame.width,
-                            height: layout.contentFrame.height,
-                            alignment: .topLeading
-                        )
-                        .offset(
-                            x: layout.contentFrame.minX,
-                            y: layout.contentFrame.minY
-                        )
+        let initialLayout = CoverSummaryCardLayout.resolve(containerWidth: fallbackCardWidth)
+        let resolvedForm = responsiveState.formOverride ?? initialLayout.form
+        let resolvedExpandable = responsiveState.expandableOverride
+            ?? CoverSummaryResponsiveState.isExpandable(
+                supportingContent: supportingContent,
+                contentWidth: initialLayout.contentFrame.width
+            )
+        let descriptionPopoverBinding = Binding<CoverSummaryDescriptionPopoverItem?>(
+            get: {
+                guard isDescriptionPopoverOpen,
+                      let fullText = expandableDescriptionFullText
+                else {
+                    return nil
                 }
-                .frame(
-                    width: proxy.size.width,
-                    height: layout.cardHeight,
-                    alignment: .topLeading
+                let activeWidth = responsiveState.openPopoverWidth > 0
+                    ? responsiveState.openPopoverWidth
+                    : fallbackCardWidth
+                let activeLayout = CoverSummaryCardLayout.resolve(containerWidth: activeWidth)
+                return CoverSummaryDescriptionPopoverItem(
+                    fullText: fullText,
+                    form: activeLayout.form,
+                    layout: CoverSummaryDescriptionPopoverLayout.resolve(
+                        contentFrame: activeLayout.contentFrame,
+                        descriptionTopOffset: CoverSummaryCardLayout.secondaryMetadataTopOffset,
+                        descriptionText: fullText
+                    )
                 )
-                .workbenchPopover(
-                    item: descriptionPopoverBinding,
-                    configuration: { popoverItem in
-                        WorkbenchPopoverConfiguration(
-                            anchor: .hostFrame(popoverItem.layout.frame),
-                            kind: .coverSummaryDescriptionPopover,
-                            handleKey: { keyCode, _, _, dismiss in
-                                if keyCode == Self.escapeKeyCode {
-                                    dismiss()
-                                    return true
-                                }
-                                return false
-                            }
-                        )
-                    },
-                    content: { popoverItem, _, _, _ in
-                        CoverSummaryDescriptionDetailPopover(
-                            fullText: popoverItem.fullText,
-                            form: popoverItem.form,
-                            textColor: supportingColor(for: popoverItem.form),
-                            layout: popoverItem.layout,
-                            interfaceLayerContext: interfaceLayerContext
-                        )
+            },
+            set: { next in
+                if next == nil {
+                    isDescriptionPopoverOpen = false
+                }
+            }
+        )
+
+        CoverSummaryCardSizingLayout(form: resolvedForm) {
+            // One cover instance serves both forms. Keeping it out of any form
+            // branch preserves its view identity, so a width change reuses the
+            // already decoded image instead of rebuilding the cover and falling
+            // back to its placeholder for a few frames.
+            ZStack(alignment: .topLeading) {
+                cover()
+                    .environment(
+                        \.hidesCoverPlaceholderIcon,
+                        resolvedForm == .backdrop
+                    )
+                    .environment(
+                        \.libraryCoverCornerRadius,
+                        coverRadius(for: resolvedForm)
+                    )
+
+                if resolvedForm == .backdrop {
+                    CoverSummaryBackdropScrim(
+                        cornerRadius: coverRadius(for: .backdrop)
+                    )
+                    .transaction { $0.animation = nil }
+                }
+            }
+            .allowsHitTesting(false)
+
+            contentColumn(
+                form: resolvedForm,
+                canExpandDescription: resolvedExpandable
+            )
+        }
+        .background(
+            CoverSummaryWidthProbe(
+                state: responsiveState,
+                supportingContent: supportingContent,
+                isPopoverOpen: isDescriptionPopoverOpen,
+                currentForm: resolvedForm,
+                currentExpandable: resolvedExpandable
+            )
+            .allowsHitTesting(false)
+        )
+        .workbenchPopover(
+            item: descriptionPopoverBinding,
+            configuration: { popoverItem in
+                WorkbenchPopoverConfiguration(
+                    anchor: .hostFrame(popoverItem.layout.frame),
+                    kind: .coverSummaryDescriptionPopover,
+                    handleKey: { keyCode, _, _, dismiss in
+                        if keyCode == Self.escapeKeyCode {
+                            dismiss()
+                            return true
+                        }
+                        return false
                     }
+                )
+            },
+            content: { popoverItem, _, _, _ in
+                CoverSummaryDescriptionDetailPopover(
+                    fullText: popoverItem.fullText,
+                    form: popoverItem.form,
+                    textColor: supportingColor(for: popoverItem.form),
+                    layout: popoverItem.layout,
+                    interfaceLayerContext: interfaceLayerContext
                 )
             }
-        }
+        )
         .frame(maxWidth: .infinity, alignment: .leading)
-        .onChange(of: supportingContent) { _ in
+        .onChange(of: supportingContent) { nextContent in
             isDescriptionPopoverOpen = false
+            responsiveState.updateFromLayout(
+                width: fallbackCardWidth,
+                supportingContent: nextContent,
+                isPopoverOpen: false,
+                currentForm: resolvedForm,
+                currentExpandable: resolvedExpandable
+            )
         }
         .onDisappear {
             isDescriptionPopoverOpen = false
@@ -427,56 +589,7 @@ struct CoverSummaryCard<Cover: View>: View {
         }
     }
 
-    private func coverScrim(endLocation: CGFloat) -> LinearGradient {
-        let baseEnd = WorkbenchControlMetrics
-            .redesignCoverSummaryScrimTransparentLocation
-        let locationScale = endLocation / baseEnd
-
-        return LinearGradient(
-            stops: [
-                .init(
-                    color: WorkbenchRedesignColors.coverSummaryScrim.opacity(
-                        WorkbenchControlMetrics.redesignCoverSummaryScrimLeadingOpacity
-                    ),
-                    location: WorkbenchControlMetrics
-                        .redesignCoverSummaryScrimLeadingLocation
-                ),
-                .init(
-                    color: WorkbenchRedesignColors.coverSummaryScrim.opacity(
-                        WorkbenchControlMetrics.redesignCoverSummaryScrimStrongOpacity
-                    ),
-                    location: WorkbenchControlMetrics
-                        .redesignCoverSummaryScrimStrongLocation * locationScale
-                ),
-                .init(
-                    color: WorkbenchRedesignColors.coverSummaryScrim.opacity(
-                        WorkbenchControlMetrics.redesignCoverSummaryScrimMiddleOpacity
-                    ),
-                    location: WorkbenchControlMetrics
-                        .redesignCoverSummaryScrimMiddleLocation * locationScale
-                ),
-                .init(
-                    color: WorkbenchRedesignColors.coverSummaryScrim.opacity(
-                        WorkbenchControlMetrics.redesignCoverSummaryScrimTrailingOpacity
-                    ),
-                    location: WorkbenchControlMetrics
-                        .redesignCoverSummaryScrimTrailingLocation * locationScale
-                ),
-                .init(
-                    color: WorkbenchRedesignColors.coverSummaryScrim.opacity(0),
-                    location: endLocation
-                ),
-                .init(
-                    color: WorkbenchRedesignColors.coverSummaryScrim.opacity(0),
-                    location: 1
-                ),
-            ],
-            startPoint: .leading,
-            endPoint: .trailing
-        )
-    }
-
-    private func contentColumn(form: CoverSummaryCardForm, contentWidth: CGFloat) -> some View {
+    private func contentColumn(form: CoverSummaryCardForm, canExpandDescription: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(
                 alignment: .leading,
@@ -493,7 +606,7 @@ struct CoverSummaryCard<Cover: View>: View {
 
                 supportingContentView(
                     color: supportingColor(for: form),
-                    contentWidth: contentWidth
+                    canExpandDescription: canExpandDescription
                 )
             }
 
@@ -655,7 +768,7 @@ struct CoverSummaryCard<Cover: View>: View {
     }
 
     @ViewBuilder
-    private func supportingContentView(color: Color, contentWidth: CGFloat) -> some View {
+    private func supportingContentView(color: Color, canExpandDescription: Bool) -> some View {
         switch supportingContent {
         case .description(let description):
             supportingText(description, color: color, lineLimit: 2)
@@ -669,7 +782,7 @@ struct CoverSummaryCard<Cover: View>: View {
                     secondary,
                     color: color,
                     interaction: secondaryInteraction,
-                    contentWidth: contentWidth
+                    canExpandDescription: canExpandDescription
                 )
             }
         }
@@ -680,7 +793,7 @@ struct CoverSummaryCard<Cover: View>: View {
         _ text: String,
         color: Color,
         interaction: CoverSummarySecondaryMetadataInteraction,
-        contentWidth: CGFloat
+        canExpandDescription: Bool
     ) -> some View {
         switch interaction {
         case .none:
@@ -708,12 +821,7 @@ struct CoverSummaryCard<Cover: View>: View {
             }
 
         case .expandableDescription(let fullText):
-            let canExpand = CoverSummaryDescriptionPopoverLayout.isDescriptionExpandable(
-                singleLineText: text,
-                fullText: fullText,
-                availableWidth: contentWidth
-            )
-            if canExpand {
+            if canExpandDescription {
                 WorkbenchSelectableText(
                     text,
                     fullCopyText: fullText,
@@ -735,6 +843,14 @@ struct CoverSummaryCard<Cover: View>: View {
                             measureMilliseconds: 0
                         )
                         isSecondaryMetadataHovered = false
+                        responsiveState.updateFromLayout(
+                            width: fallbackCardWidth,
+                            supportingContent: supportingContent,
+                            isPopoverOpen: true,
+                            currentForm: responsiveState.formOverride
+                                ?? CoverSummaryCardLayout.resolve(containerWidth: fallbackCardWidth).form,
+                            currentExpandable: true
+                        )
                         isDescriptionPopoverOpen = true
                     }
                 )
@@ -745,23 +861,6 @@ struct CoverSummaryCard<Cover: View>: View {
                 }
                 .onDisappear {
                     isSecondaryMetadataHovered = false
-                }
-                .background {
-                    GeometryReader { textGeo in
-                        Color.clear
-                            .onAppear {
-                                secondaryLineOffsetY = textGeo.frame(
-                                    in: .named(coverSummaryContentColumnCoordinateSpace)
-                                ).minY
-                            }
-                            .onChange(
-                                of: textGeo.frame(
-                                    in: .named(coverSummaryContentColumnCoordinateSpace)
-                                ).minY
-                            ) { newMinY in
-                                secondaryLineOffsetY = newMinY
-                            }
-                    }
                 }
             } else {
                 supportingText(text, color: color, lineLimit: 1)
@@ -926,36 +1025,131 @@ private struct CoverSummaryDescriptionDetailPopover: View {
     }
 }
 
-/// Gives the card a height derived from the width it is offered, so the two
-/// forms can differ in height without the page guessing which one applies.
+private struct CoverSummaryBackdropScrim: View {
+    let cornerRadius: CGFloat
+
+    var body: some View {
+        Canvas { context, size in
+            guard size.width > 0, size.height > 0 else { return }
+            let endLocation = CoverSummaryCardLayout.resolve(containerWidth: size.width).scrimEndLocation
+            let baseEnd = WorkbenchControlMetrics.redesignCoverSummaryScrimTransparentLocation
+            let locationScale = endLocation / baseEnd
+            let gradient = Gradient(stops: [
+                .init(
+                    color: WorkbenchRedesignColors.coverSummaryScrim.opacity(
+                        WorkbenchControlMetrics.redesignCoverSummaryScrimLeadingOpacity
+                    ),
+                    location: WorkbenchControlMetrics.redesignCoverSummaryScrimLeadingLocation
+                ),
+                .init(
+                    color: WorkbenchRedesignColors.coverSummaryScrim.opacity(
+                        WorkbenchControlMetrics.redesignCoverSummaryScrimStrongOpacity
+                    ),
+                    location: WorkbenchControlMetrics.redesignCoverSummaryScrimStrongLocation * locationScale
+                ),
+                .init(
+                    color: WorkbenchRedesignColors.coverSummaryScrim.opacity(
+                        WorkbenchControlMetrics.redesignCoverSummaryScrimMiddleOpacity
+                    ),
+                    location: WorkbenchControlMetrics.redesignCoverSummaryScrimMiddleLocation * locationScale
+                ),
+                .init(
+                    color: WorkbenchRedesignColors.coverSummaryScrim.opacity(
+                        WorkbenchControlMetrics.redesignCoverSummaryScrimTrailingOpacity
+                    ),
+                    location: WorkbenchControlMetrics.redesignCoverSummaryScrimTrailingLocation * locationScale
+                ),
+                .init(
+                    color: WorkbenchRedesignColors.coverSummaryScrim.opacity(0),
+                    location: endLocation
+                ),
+                .init(
+                    color: WorkbenchRedesignColors.coverSummaryScrim.opacity(0),
+                    location: 1
+                ),
+            ])
+            let roundedPath = RoundedRectangle(
+                cornerRadius: cornerRadius,
+                style: .continuous
+            ).path(in: CGRect(origin: .zero, size: size))
+            context.fill(
+                roundedPath,
+                with: .linearGradient(
+                    gradient,
+                    startPoint: .zero,
+                    endPoint: CGPoint(x: size.width, y: 0)
+                )
+            )
+        }
+    }
+}
+
+/// Gives the card a height derived from the active form and places the cover
+/// and content columns directly without a nested `GeometryReader`.
 private struct CoverSummaryCardSizingLayout: Layout {
-    let discreteTransition: DiscreteSizeTransition?
+    let form: CoverSummaryCardForm
 
     func sizeThatFits(
         proposal: ProposedViewSize,
-        subviews: Subviews,
-        cache: inout ()
+        subviews _: Subviews,
+        cache _: inout ()
     ) -> CGSize {
-        let width = proposal.width ?? 0
+        let width = max(0, proposal.width ?? 0)
         return CGSize(
             width: width,
-            height: CoverSummaryCardLayout.height(
-                forCardWidth: width,
-                discreteTransition: discreteTransition
-            )
+            height: CoverSummaryCardLayout.height(for: form)
         )
+    }
+
+    func explicitAlignment(
+        of _: HorizontalAlignment,
+        in _: CGRect,
+        proposal _: ProposedViewSize,
+        subviews _: Subviews,
+        cache _: inout ()
+    ) -> CGFloat? {
+        nil
+    }
+
+    func explicitAlignment(
+        of _: VerticalAlignment,
+        in _: CGRect,
+        proposal _: ProposedViewSize,
+        subviews _: Subviews,
+        cache _: inout ()
+    ) -> CGFloat? {
+        nil
     }
 
     func placeSubviews(
         in bounds: CGRect,
-        proposal: ProposedViewSize,
+        proposal _: ProposedViewSize,
         subviews: Subviews,
-        cache: inout ()
+        cache _: inout ()
     ) {
-        for subview in subviews {
-            subview.place(
-                at: bounds.origin,
-                proposal: ProposedViewSize(bounds.size)
+        guard bounds.width > 1 else { return }
+        let layout = CoverSummaryCardLayout.resolve(
+            containerWidth: bounds.width,
+            form: form
+        )
+        if subviews.indices.contains(0) {
+            subviews[0].place(
+                at: CGPoint(
+                    x: bounds.minX + layout.coverFrame.minX,
+                    y: bounds.minY + layout.coverFrame.minY
+                ),
+                anchor: .topLeading,
+                proposal: ProposedViewSize(layout.coverFrame.size)
+            )
+        }
+        if subviews.indices.contains(1) {
+            subviews[1].place(
+                at: CGPoint(
+                    x: bounds.minX + layout.contentFrame.minX,
+                    y: bounds.minY + layout.contentFrame.minY
+                ),
+                anchor: .topLeading,
+                proposal: ProposedViewSize(layout.contentFrame.size)
             )
         }
     }

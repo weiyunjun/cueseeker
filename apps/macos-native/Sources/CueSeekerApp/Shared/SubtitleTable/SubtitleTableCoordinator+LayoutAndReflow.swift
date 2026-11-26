@@ -732,50 +732,105 @@ extension SubtitleTableView.Coordinator {
             isResizingDocument = true
             defer { isResizingDocument = false }
 
+            if scrollView.contentView.bounds.size != scrollView.bounds.size {
+                scrollView.layoutSubtreeIfNeeded()
+            }
             rowHeightCache.configure(rowCount: rowCount, defaultHeight: currentRowHeight)
             let viewportWidth = max(scrollView.contentSize.width, scrollView.bounds.width)
+            let viewportHeight = max(scrollView.contentSize.height, scrollView.bounds.height)
             let width = tableContentWidth(viewportWidth: viewportWidth)
             let oldSize = documentView.frame.size
             let oldLayout = tableColumnLayout(contentWidth: max(1, oldSize.width), height: currentRowHeight)
             let newLayout = tableColumnLayout(contentWidth: width, height: currentRowHeight)
             let nextRowMeasurementLayoutKey = newLayout.rowMeasurementLayoutKey
-            let rowMeasurementLayoutChanged = lastRowMeasurementLayoutKey != nil &&
-                lastRowMeasurementLayoutKey != nextRowMeasurementLayoutKey
+            let currentRowsOriginY = rowsOriginY
+            let hadPreviousLayout = lastRowMeasurementLayoutKey != nil
+            let dataOrHeaderChanged = lastResizedRowCount != rowCount
+                || lastResizedRowsVersion != rowsVersion
+                || lastResizedShowsHeader != showsHeader
+            let rowMeasurementLayoutChanged = hadPreviousLayout
+                && lastRowMeasurementLayoutKey != nextRowMeasurementLayoutKey
+            let rowsOriginChanged = hadPreviousLayout
+                && abs(lastResizedRowsOriginY - currentRowsOriginY) > 0.01
+
+            if hadPreviousLayout,
+               !dataOrHeaderChanged,
+               !rowMeasurementLayoutChanged,
+               !rowsOriginChanged,
+               preservedAnchor == nil,
+               abs(oldSize.width - width) < 0.01
+            {
+                clampHorizontalScrollOffset(contentWidth: width)
+                let visibleRect = tableBodyVisibleRect(for: scrollView)
+                if rowCount > 0,
+                   visibleRect.height > lastResizedBodyVisibleHeight + 0.01,
+                   let range = measurementRowRange(in: visibleRect)
+                {
+                    var anyMeasuredHeightChanged = false
+                    for row in range {
+                        anyMeasuredHeightChanged = measureRow(row, documentWidth: width)
+                            || anyMeasuredHeightChanged
+                    }
+                    if anyMeasuredHeightChanged {
+                        documentView.setNeedsDisplay(visibleRect)
+                    }
+                    rowMeasurementCache.retain(rowIndices: range)
+                    if range != lastNotifiedVisibleRows, !isCoveredByHigherLayer {
+                        lastNotifiedVisibleRows = range
+                        onVisibleRowsChange(range)
+                    }
+                }
+                lastResizedBodyVisibleHeight = visibleRect.height
+                let nextHeight = pageScrollGeometry?.documentHeight(
+                    rowsHeight: rowHeightCache.totalHeight,
+                    viewportHeight: viewportHeight
+                ) ?? max(1, viewportHeight, rowHeightCache.totalHeight)
+                if abs(documentView.frame.height - nextHeight) > 0.01 {
+                    documentView.setFrameSize(CGSize(width: width, height: nextHeight))
+                }
+                pageScrollbar?.metricsDidChange()
+                refreshHeaderForHorizontalScrollIfNeeded()
+                outlineOverlayView?.syncOutlineFrame()
+                return
+            }
+
             let anchor = preservedAnchor ?? (rowMeasurementLayoutChanged ? captureDynamicScrollAnchor() : nil)
             if rowMeasurementLayoutChanged {
                 rowMeasurementCache.removeAll()
                 rowHeightCache.removeAll()
             }
             lastRowMeasurementLayoutKey = nextRowMeasurementLayoutKey
+            lastResizedRowsOriginY = currentRowsOriginY
+            lastResizedRowCount = rowCount
+            lastResizedRowsVersion = rowsVersion
+            lastResizedShowsHeader = showsHeader
 
             let nextSize = CGSize(
                 width: width,
                 height: pageScrollGeometry?.documentHeight(
                     rowsHeight: rowHeightCache.totalHeight,
-                    viewportHeight: scrollView.contentSize.height
-                ) ?? max(1, scrollView.contentSize.height, rowHeightCache.totalHeight)
+                    viewportHeight: viewportHeight
+                ) ?? max(1, viewportHeight, rowHeightCache.totalHeight)
             )
-            pageScrollbar?.setNeedsDisplay()
-            let sizeChanged = documentView.frame.size != nextSize
-            if sizeChanged {
+            if documentView.frame.size != nextSize {
                 documentView.setFrameSize(nextSize)
             }
             clampHorizontalScrollOffset(contentWidth: width)
             reflowVisibleRows(anchor: anchor)
-            pageScrollbar?.metricsDidChange()
+            lastResizedBodyVisibleHeight = tableBodyVisibleRect(for: scrollView).height
             if rowMeasurementLayoutChanged {
                 invalidateColumnLayoutChange(
                     oldLayout: oldLayout,
                     newLayout: newLayout
                 )
+                lastHeaderHorizontalOffset = scrollView.contentView.bounds.origin.x
                 headerView?.refreshHeaderHosts()
-                refreshHeaderForHorizontalScrollIfNeeded()
             } else if oldSize.width != nextSize.width {
                 refreshHeaderForHorizontalScrollIfNeeded(force: true)
             } else {
                 refreshHeaderForHorizontalScrollIfNeeded()
             }
-            outlineOverlayView?.needsDisplay = true
+            outlineOverlayView?.syncOutlineFrame()
             if (rowMeasurementLayoutChanged || oldSize.width != nextSize.width),
                hoveredCueStateRow != nil
             {
@@ -852,9 +907,9 @@ extension SubtitleTableView.Coordinator {
                 }
                 restoreDynamicScrollAnchor(resolvedAnchor)
             }
+            pageScrollbar?.syncDetailChromeScrollOffset(scrollView.contentView.bounds.minY)
             pageScrollbar?.metricsDidChange()
-            pageScrollbar?.setNeedsDisplay()
-            outlineOverlayView?.needsDisplay = true
+            outlineOverlayView?.syncOutlineFrame()
             documentView.setNeedsDisplay(documentView.visibleRect)
             if isMenuOpen {
                 repositionOpenMenu()
@@ -893,7 +948,7 @@ extension SubtitleTableView.Coordinator {
         scrollView.reflectScrolledClipView(scrollView.contentView)
         layoutPageChrome()
         invalidateVisibleDocument()
-        pageScrollbar?.setNeedsDisplay()
+        pageScrollbar?.metricsDidChange()
         notifyVisibleRowsChanged(force: true)
     }
 
@@ -916,7 +971,7 @@ extension SubtitleTableView.Coordinator {
         scrollView.reflectScrolledClipView(scrollView.contentView)
         layoutPageChrome()
         documentView.setNeedsDisplay(documentView.visibleRect)
-        pageScrollbar?.setNeedsDisplay()
+        pageScrollbar?.metricsDidChange()
         notifyVisibleRowsChanged(force: true)
     }
 
@@ -936,13 +991,11 @@ extension SubtitleTableView.Coordinator {
         guard force || lastHeaderHorizontalOffset != offset else { return }
         lastHeaderHorizontalOffset = offset
         headerView?.refreshHeaderFramesForHorizontalScroll()
-        headerView?.needsDisplay = true
     }
 
     @objc func scrollContentDidChange() {
         updateHoveredCueStateRow(nil)
         layoutPageChrome()
-        outlineOverlayView?.needsDisplay = true
         notifyVisibleRowsChanged()
         pageScrollbar?.metricsDidChange()
         refreshHeaderForHorizontalScrollIfNeeded()

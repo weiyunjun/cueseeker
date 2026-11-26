@@ -453,4 +453,21 @@ class CueSeekerHostingView<Content: View>: NSHostingView<Content> {
     override func cursorUpdate(with event: NSEvent) {
         AppPointerShape.restate(in: window)
     }
+
+    override func scrollWheel(with event: NSEvent) {
+        if window?.contentView === self,
+           let mainWindow = window as? CueSeekerMainWindow,
+           mainWindow.interfaceLayers?.menuGate.bansScrolling != true,
+           !mainWindow.isWorkbenchCovered(),
+           !mainWindow.isOccludedWorkbenchPoint(event.locationInWindow),
+           let scrollView = WorkbenchPageScrollbar.activeDetailScrollView(
+               in: mainWindow,
+               at: event.locationInWindow
+           )
+        {
+            scrollView.scrollWheel(with: event)
+            return
+        }
+        super.scrollWheel(with: event)
+    }
 }

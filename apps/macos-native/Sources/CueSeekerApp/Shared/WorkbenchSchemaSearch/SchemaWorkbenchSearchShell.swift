@@ -202,6 +202,7 @@ final class SchemaWorkbenchSelectionMenuController: ObservableObject {
 struct SchemaWorkbenchSearchShell<TableContent: View>: View {
     // Observed so the copy below is re-read when the language changes.
     @EnvironmentObject private var localization: AppLocalizationStore
+    @Environment(\.workbenchAccessibilitySection) private var accessibilitySection
 
     @Binding var searchDraft: String
 
@@ -209,7 +210,6 @@ struct SchemaWorkbenchSearchShell<TableContent: View>: View {
     let searchPlaceholder: String
     let autofocusSearchOnAppear: Bool
     let summaryContent: AnyView?
-    let hostsPageChromeInTable: Bool
     let tableSummary: SchemaWorkbenchTableSummary?
     let searchResultCountText: String?
     let selectionActions: [SchemaWorkbenchSelectionAction]?
@@ -234,6 +234,7 @@ struct SchemaWorkbenchSearchShell<TableContent: View>: View {
     @StateObject private var pageScrollbar = WorkbenchPageScrollbar()
     @StateObject private var internalSelectionMenuController = SchemaWorkbenchSelectionMenuController()
     @StateObject private var tableMenuController = SubtitleTableRowMenuHostController()
+    @State private var summaryRevealBox = AccessibilityRevealContainerBox()
 
     init(
         searchDraft: Binding<String>,
@@ -241,7 +242,6 @@ struct SchemaWorkbenchSearchShell<TableContent: View>: View {
         searchPlaceholder: String = L("table.search_placeholder"),
         autofocusSearchOnAppear: Bool = false,
         summaryContent: AnyView? = nil,
-        hostsPageChromeInTable: Bool = false,
         tableSummary: SchemaWorkbenchTableSummary? = nil,
         searchResultCountText: String? = nil,
         selectionActions: [SchemaWorkbenchSelectionAction]? = nil,
@@ -266,7 +266,6 @@ struct SchemaWorkbenchSearchShell<TableContent: View>: View {
         self.searchPlaceholder = searchPlaceholder
         self.autofocusSearchOnAppear = autofocusSearchOnAppear
         self.summaryContent = summaryContent
-        self.hostsPageChromeInTable = hostsPageChromeInTable
         self.tableSummary = tableSummary
         self.searchResultCountText = searchResultCountText
         self.selectionActions = selectionActions
@@ -291,7 +290,31 @@ struct SchemaWorkbenchSearchShell<TableContent: View>: View {
         externalSelectionMenuController ?? internalSelectionMenuController
     }
 
+    private func syncSummaryRevealBox() {
+        let scrollbar = pageScrollbar
+        summaryRevealBox.visibleWindowRect = { [weak scrollbar] in
+            scrollbar?.pageViewportWindowRect
+        }
+        summaryRevealBox.reveal = { [weak scrollbar] descendant in
+            guard let scrollbar,
+                  descendant.window != nil,
+                  let viewport = scrollbar.pageViewportWindowRect
+            else {
+                return
+            }
+            let descendantRect = descendant.convert(descendant.bounds, to: nil).standardized
+            let clipped = descendantRect.intersection(viewport)
+            if clipped.isNull
+                || clipped.height + 0.5 < descendantRect.height
+                || clipped.width + 0.5 < descendantRect.width
+            {
+                scrollbar.scrollToTop()
+            }
+        }
+    }
+
     var body: some View {
+        let _ = syncSummaryRevealBox()
         SchemaWorkbenchSortMenuHost(
             sortOptions: sortOptions,
             selectedSortOptionID: selectedSortOptionID,
@@ -303,139 +326,133 @@ struct SchemaWorkbenchSearchShell<TableContent: View>: View {
             externalSortButtonAnchor: externalSortButtonAnchor,
             externalIsSortMenuOpen: externalIsSortMenuOpen
         ) { sortMenu in
-            GeometryReader { geometry in
-                ZStack {
-                    pageBody(sortMenu: sortMenu)
-                        .frame(
-                            width: geometry.size.width,
-                            height: geometry.size.height,
-                            alignment: .topLeading
+            ZStack {
+                pageBody(sortMenu: sortMenu)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .overlay(alignment: .bottomLeading) {
+                        WorkbenchPageScrollbarOverlay(
+                            scrollbar: pageScrollbar,
+                            axis: .horizontal
                         )
-                        .overlay(alignment: .bottomLeading) {
-                            WorkbenchPageScrollbarOverlay(
-                                scrollbar: pageScrollbar,
-                                axis: .horizontal
-                            )
-                            .padding(
-                                .horizontal,
-                                SchemaWorkbenchStyle.pageHorizontalPadding
-                            )
-                        }
-
-                    WorkbenchPageScrollbarOverlay(
-                        scrollbar: pageScrollbar,
-                        axis: .vertical
-                    )
-                }
-                .frame(width: geometry.size.width, height: geometry.size.height)
-                .workbenchPopover(
-                    item: $tableMenuController.presentation,
-                    submenuState: tableMenuController.submenuState,
-                    configuration: { presentation in
-                        let coordinator = tableMenuController.coordinator
-                        let model = presentation.model
-                        let trigger: String = {
-                            if case .rowActionButton = coordinator?.activeMenuAnchor {
-                                return "button_anchor"
-                            }
-                            return "right_click"
-                        }()
-                        return WorkbenchPopoverConfiguration(
-                            anchor: .dynamicWindowRect(
-                                placement: { [weak coordinator] in coordinator?.menuAnchorWindowRect() },
-                                anchorControl: { [weak coordinator] in coordinator?.menuAnchorControlWindowRect() }
-                            ),
-                            kind: .tableRowMenu,
-                            gap: WorkbenchControlMetrics.redesignSpacing1,
-                            edgeInset: WorkbenchControlMetrics.redesignSpacing2,
-                            boundary: .viewport,
-                            selectablePositions: model.selectablePositions(
-                                disabledActions: presentation.disabledActions,
-                                canOpenFolder: presentation.canOpenFolder
-                            ),
-                            allPositions: model.allActionPositions,
-                            telemetry: ("table_row_menu", trigger),
-                            onDismiss: { [weak coordinator] in
-                                coordinator?.handleMenuDismissedFromHost()
-                            }
-                        )
-                    },
-                    submenuConfiguration: { presentation in
-                        let model = presentation.model
-                        let coordinator = tableMenuController.coordinator
-                        return WorkbenchPopoverSubmenuConfiguration<SubtitleTableRowAction>(
-                            selectablePositions: { _ in
-                                ExcerptDestinationMenu.selectablePositions(
-                                    destinationCount: presentation.destinations.count
-                                )
-                            },
-                            allPositions: { _ in nil },
-                            initiallySuppressed: true,
-                            submenuTriggerForPosition: { position in
-                                guard let action = model.action(at: position),
-                                      action.opensDestinationSubmenu
-                                else {
-                                    return nil
-                                }
-                                return action
-                            },
-                            onActivateParent: { position in
-                                guard let action = model.action(at: position) else { return }
-                                coordinator?.performRowMenuAction(action, target: presentation.target)
-                            },
-                            onActivateSubmenu: { openParent, position in
-                                let destinations = presentation.destinations
-                                if position == destinations.count {
-                                    coordinator?.performRowMenuCreateListAction(openParent, target: presentation.target)
-                                } else if destinations.indices.contains(position) {
-                                    coordinator?.performRowMenuDestinationAction(
-                                        openParent,
-                                        target: presentation.target,
-                                        destinationID: destinations[position].id
-                                    )
-                                }
-                            }
-                        )
-                    },
-                    content: { presentation, layout, highlight, dismiss in
-                        RowActionMenu(
-                            style: presentation.style,
-                            showsCueGroup: presentation.showsCueGroup,
-                            canOpenFolder: presentation.canOpenFolder,
-                            disabledActions: presentation.disabledActions,
-                            maximumHeight: layout.maximumHeight,
-                            submenuState: tableMenuController.submenuState,
-                            highlight: highlight,
-                            onAction: { action in
-                                dismiss()
-                                tableMenuController.coordinator?.performRowMenuAction(action, target: presentation.target)
-                            }
-                        )
-                    },
-                    submenuContent: { presentation, openParent, layout, _, submenuHighlight, dismiss in
-                        ExcerptDestinationMenu(
-                            destinations: presentation.destinations,
-                            highlight: submenuHighlight,
-                            maximumHeight: layout.maximumHeight,
-                            onSelect: { destination in
-                                dismiss()
-                                tableMenuController.coordinator?.performRowMenuDestinationAction(
-                                    openParent,
-                                    target: presentation.target,
-                                    destinationID: destination.id
-                                )
-                            },
-                            onCreateList: {
-                                dismiss()
-                                tableMenuController.coordinator?.performRowMenuCreateListAction(
-                                    openParent,
-                                    target: presentation.target
-                                )
-                            }
+                        .padding(
+                            .horizontal,
+                            SchemaWorkbenchStyle.pageHorizontalPadding
                         )
                     }
+
+                WorkbenchPageScrollbarOverlay(
+                    scrollbar: pageScrollbar,
+                    axis: .vertical
                 )
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .workbenchPopover(
+                item: $tableMenuController.presentation,
+                submenuState: tableMenuController.submenuState,
+                configuration: { presentation in
+                    let coordinator = tableMenuController.coordinator
+                    let model = presentation.model
+                    let trigger: String = {
+                        if case .rowActionButton = coordinator?.activeMenuAnchor {
+                            return "button_anchor"
+                        }
+                        return "right_click"
+                    }()
+                    return WorkbenchPopoverConfiguration(
+                        anchor: .dynamicWindowRect(
+                            placement: { [weak coordinator] in coordinator?.menuAnchorWindowRect() },
+                            anchorControl: { [weak coordinator] in coordinator?.menuAnchorControlWindowRect() }
+                        ),
+                        kind: .tableRowMenu,
+                        gap: WorkbenchControlMetrics.redesignSpacing1,
+                        edgeInset: WorkbenchControlMetrics.redesignSpacing2,
+                        boundary: .viewport,
+                        selectablePositions: model.selectablePositions(
+                            disabledActions: presentation.disabledActions,
+                            canOpenFolder: presentation.canOpenFolder
+                        ),
+                        allPositions: model.allActionPositions,
+                        telemetry: ("table_row_menu", trigger),
+                        onDismiss: { [weak coordinator] in
+                            coordinator?.handleMenuDismissedFromHost()
+                        }
+                    )
+                },
+                submenuConfiguration: { presentation in
+                    let model = presentation.model
+                    let coordinator = tableMenuController.coordinator
+                    return WorkbenchPopoverSubmenuConfiguration<SubtitleTableRowAction>(
+                        selectablePositions: { _ in
+                            ExcerptDestinationMenu.selectablePositions(
+                                destinationCount: presentation.destinations.count
+                            )
+                        },
+                        allPositions: { _ in nil },
+                        initiallySuppressed: true,
+                        submenuTriggerForPosition: { position in
+                            guard let action = model.action(at: position),
+                                  action.opensDestinationSubmenu
+                            else {
+                                return nil
+                            }
+                            return action
+                        },
+                        onActivateParent: { position in
+                            guard let action = model.action(at: position) else { return }
+                            coordinator?.performRowMenuAction(action, target: presentation.target)
+                        },
+                        onActivateSubmenu: { openParent, position in
+                            let destinations = presentation.destinations
+                            if position == destinations.count {
+                                coordinator?.performRowMenuCreateListAction(openParent, target: presentation.target)
+                            } else if destinations.indices.contains(position) {
+                                coordinator?.performRowMenuDestinationAction(
+                                    openParent,
+                                    target: presentation.target,
+                                    destinationID: destinations[position].id
+                                )
+                            }
+                        }
+                    )
+                },
+                content: { presentation, layout, highlight, dismiss in
+                    RowActionMenu(
+                        style: presentation.style,
+                        showsCueGroup: presentation.showsCueGroup,
+                        canOpenFolder: presentation.canOpenFolder,
+                        disabledActions: presentation.disabledActions,
+                        maximumHeight: layout.maximumHeight,
+                        submenuState: tableMenuController.submenuState,
+                        highlight: highlight,
+                        onAction: { action in
+                            dismiss()
+                            tableMenuController.coordinator?.performRowMenuAction(action, target: presentation.target)
+                        }
+                    )
+                },
+                submenuContent: { presentation, openParent, layout, _, submenuHighlight, dismiss in
+                    ExcerptDestinationMenu(
+                        destinations: presentation.destinations,
+                        highlight: submenuHighlight,
+                        maximumHeight: layout.maximumHeight,
+                        onSelect: { destination in
+                            dismiss()
+                            tableMenuController.coordinator?.performRowMenuDestinationAction(
+                                openParent,
+                                target: presentation.target,
+                                destinationID: destination.id
+                            )
+                        },
+                        onCreateList: {
+                            dismiss()
+                            tableMenuController.coordinator?.performRowMenuCreateListAction(
+                                openParent,
+                                target: presentation.target
+                            )
+                        }
+                    )
+                }
+            )
         }
         .environment(\.workbenchPageScrollbar, pageScrollbar)
         .environment(\.subtitleTableRowMenuController, tableMenuController)
@@ -446,43 +463,55 @@ struct SchemaWorkbenchSearchShell<TableContent: View>: View {
     private func pageBody(
         sortMenu: SchemaWorkbenchSortMenuTriggerContext
     ) -> some View {
-        ZStack {
-            Color.clear
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .allowsHitTesting(false)
+        if let summaryContent {
+            let pinnedTopPadding = WorkbenchControlMetrics.redesignWorkbenchPageTopPadding
+            let scrollableBottomPadding = max(
+                0,
+                WorkbenchControlMetrics.redesignCoverSummaryToolbarGap - pinnedTopPadding
+            )
+            SchemaWorkbenchDetailPageHost(
+                scrollState: pageScrollbar.detailChromeScrollState,
+                pageScrollbar: pageScrollbar,
+                summary: summaryContent
+                    .padding(.top, WorkbenchControlMetrics.redesignCoverSummaryDetailTopPadding)
+                    .padding(.bottom, scrollableBottomPadding)
+                    .environment(\.workbenchPageChromeRole, .scrollableSummary)
+                    .environment(\.workbenchAccessibilitySection, accessibilitySection)
+                    .environment(\.workbenchAccessibilityGroup, 0)
+                    .environment(\.workbenchAccessibilityRevealContainer, summaryRevealBox),
+                toolbar: searchToolbar(sortMenu: sortMenu)
+                    .padding(.top, pinnedTopPadding)
+                    .padding(.bottom, SchemaWorkbenchStyle.toolbarBottomGap)
+                    .background(WorkbenchRedesignColors.bgSurface)
+                    .environment(\.workbenchPageChromeRole, .pinnedToolbar)
+                    .environment(\.workbenchAccessibilitySection, accessibilitySection + 1)
+                    .environment(\.workbenchAccessibilityGroup, 0),
+                table: tableContent(columns)
+                    .environment(\.workbenchAccessibilitySection, accessibilitySection + 2)
+            )
+        } else {
+            VStack(spacing: 0) {
+                searchToolbar(sortMenu: sortMenu)
+                    .workbenchPageInlinePadding()
+                    .padding(
+                        .top,
+                        WorkbenchControlMetrics.redesignWorkbenchPageTopPadding
+                    )
+                    .padding(.bottom, SchemaWorkbenchStyle.toolbarBottomGap)
 
-            if summaryContent != nil, hostsPageChromeInTable {
                 tableContent(columns)
-                // The detail hosts its page chrome inside the table, so the
-                // table would otherwise run to the window edge and put the
-                // content a page margin lower than every other Workbench page.
-                .padding(
-                    .bottom,
-                    WorkbenchControlMetrics.redesignWorkbenchPageBottomPadding
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                VStack(spacing: 0) {
-                    searchToolbar(sortMenu: sortMenu)
-                        .workbenchPageInlinePadding()
-                        .padding(
-                            .top,
-                            WorkbenchControlMetrics.redesignWorkbenchPageTopPadding
-                        )
-                        .padding(.bottom, SchemaWorkbenchStyle.toolbarBottomGap)
-
-                    tableContent(columns)
-                        .workbenchPageInlinePadding()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .workbenchPageInlinePadding()
                     .padding(
                         .bottom,
                         WorkbenchControlMetrics.redesignWorkbenchPageBottomPadding
                     )
-                    .frame(maxHeight: .infinity)
-                }
             }
-
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .onAppear {
+                pageScrollbar.updateExternalChromeMetrics(nil)
+            }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var selectedCountText: String? {
@@ -522,6 +551,171 @@ struct SchemaWorkbenchSearchShell<TableContent: View>: View {
     }
 }
 
+private struct SchemaWorkbenchDetailPageHost<Summary: View, Toolbar: View, Table: View>: View {
+    @ObservedObject var scrollState: DetailChromeScrollState
+    let pageScrollbar: WorkbenchPageScrollbar
+    let summary: Summary
+    let toolbar: Toolbar
+    let table: Table
+
+    var body: some View {
+        let shiftY = scrollState.visualSummaryShiftY
+        let summaryHeight = pageScrollbar.externalChromeMetrics?.scrollableHeaderHeight ?? 0
+        let isSummaryFullyScrolledOff = summaryHeight > 0 && shiftY >= summaryHeight - 0.5
+        SchemaWorkbenchDetailPageLayout(
+            pageScrollbar: pageScrollbar,
+            fallbackScrollShiftY: shiftY
+        ) {
+            table
+            summary
+                .allowsHitTesting(!isSummaryFullyScrolledOff)
+            toolbar
+        }
+        .clipped()
+    }
+}
+
+private struct SchemaWorkbenchDetailPageLayout: Layout {
+    let pageScrollbar: WorkbenchPageScrollbar
+    let fallbackScrollShiftY: CGFloat
+
+    func sizeThatFits(
+        proposal: ProposedViewSize,
+        subviews _: Subviews,
+        cache _: inout ()
+    ) -> CGSize {
+        CGSize(
+            width: max(0, proposal.width ?? 0),
+            height: max(0, proposal.height ?? 0)
+        )
+    }
+
+    func explicitAlignment(
+        of _: HorizontalAlignment,
+        in _: CGRect,
+        proposal _: ProposedViewSize,
+        subviews _: Subviews,
+        cache _: inout ()
+    ) -> CGFloat? {
+        nil
+    }
+
+    func explicitAlignment(
+        of _: VerticalAlignment,
+        in _: CGRect,
+        proposal _: ProposedViewSize,
+        subviews _: Subviews,
+        cache _: inout ()
+    ) -> CGFloat? {
+        nil
+    }
+
+    func placeSubviews(
+        in bounds: CGRect,
+        proposal _: ProposedViewSize,
+        subviews: Subviews,
+        cache _: inout ()
+    ) {
+        guard subviews.count >= 3, bounds.width > 1, bounds.height > 1 else { return }
+        let leadingInset = WorkbenchControlMetrics.redesignWorkbenchPageHorizontalPadding
+        let trailingInset = WorkbenchControlMetrics.redesignWorkbenchPageTrailingPadding
+        let bottomPadding = WorkbenchControlMetrics.redesignWorkbenchPageBottomPadding
+        let contentWidth = max(0, bounds.width - leadingInset - trailingInset)
+        let contentX = bounds.minX + leadingInset
+
+        let summarySize = subviews[1].sizeThatFits(
+            ProposedViewSize(width: contentWidth, height: nil)
+        )
+        let toolbarSize = subviews[2].sizeThatFits(
+            ProposedViewSize(width: contentWidth, height: nil)
+        )
+        pageScrollbar.recordMeasuredExternalChromeMetrics(
+            SubtitleTableExternalChromeMetrics(
+                scrollableHeaderHeight: summarySize.height,
+                pinnedHeaderHeight: toolbarSize.height,
+                bottomInset: 0
+            )
+        )
+
+        let tableHeight = max(0, bounds.height - bottomPadding)
+        subviews[0].place(
+            at: CGPoint(x: contentX, y: bounds.minY),
+            anchor: .topLeading,
+            proposal: ProposedViewSize(width: contentWidth, height: tableHeight)
+        )
+
+        let liveScrollOffset = pageScrollbar.resolvedDetailScrollOffset(
+            fallback: fallbackScrollShiftY
+        )
+        let summaryShiftY = min(max(0, liveScrollOffset), summarySize.height)
+        let toolbarOriginY = max(0, summarySize.height - max(0, liveScrollOffset))
+
+        subviews[1].place(
+            at: CGPoint(x: contentX, y: bounds.minY - summaryShiftY),
+            anchor: .topLeading,
+            proposal: ProposedViewSize(width: contentWidth, height: summarySize.height)
+        )
+        subviews[2].place(
+            at: CGPoint(x: contentX, y: bounds.minY + toolbarOriginY),
+            anchor: .topLeading,
+            proposal: ProposedViewSize(width: contentWidth, height: toolbarSize.height)
+        )
+    }
+}
+
+struct SchemaWorkbenchDetailEmptyHintLayout: Layout {
+    let pageScrollbar: WorkbenchPageScrollbar?
+
+    func sizeThatFits(
+        proposal: ProposedViewSize,
+        subviews _: Subviews,
+        cache _: inout ()
+    ) -> CGSize {
+        CGSize(
+            width: max(0, proposal.width ?? 0),
+            height: max(0, proposal.height ?? 0)
+        )
+    }
+
+    func explicitAlignment(
+        of _: HorizontalAlignment,
+        in _: CGRect,
+        proposal _: ProposedViewSize,
+        subviews _: Subviews,
+        cache _: inout ()
+    ) -> CGFloat? {
+        nil
+    }
+
+    func explicitAlignment(
+        of _: VerticalAlignment,
+        in _: CGRect,
+        proposal _: ProposedViewSize,
+        subviews _: Subviews,
+        cache _: inout ()
+    ) -> CGFloat? {
+        nil
+    }
+
+    func placeSubviews(
+        in bounds: CGRect,
+        proposal _: ProposedViewSize,
+        subviews: Subviews,
+        cache _: inout ()
+    ) {
+        guard bounds.width > 1, bounds.height > 1 else { return }
+        let topInset = pageScrollbar?.measuredExternalChromeTopHeight ?? 0
+        let availableHeight = max(0, bounds.height - topInset)
+        for subview in subviews {
+            subview.place(
+                at: CGPoint(x: bounds.minX, y: bounds.minY + topInset),
+                anchor: .topLeading,
+                proposal: ProposedViewSize(width: bounds.width, height: availableHeight)
+            )
+        }
+    }
+}
+
 enum SchemaWorkbenchStyle {
     static let pageHorizontalPadding =
         WorkbenchControlMetrics.redesignWorkbenchPageHorizontalPadding
@@ -532,61 +726,6 @@ enum SchemaWorkbenchStyle {
     static let resultCountLeadingPadding: CGFloat = 0
     static let selectionSummaryLeadingPadding: CGFloat = 0
     static let selectionActionRowLeadingPadding: CGFloat = 0
-    static let pinnedToolbarHeight =
-        WorkbenchControlMetrics.redesignHeight * 2
-            + toolbarRowSpacing
-            + toolbarBottomGap
-
-    @MainActor
-    private static var cachedSelectionButtonWidths: [String: CGFloat] = [:]
-
-    @MainActor
-    static func selectionButtonWidth(for action: SchemaWorkbenchSelectionAction) -> CGFloat {
-        let key = "\(action.icon.rawValue)|\(action.title)"
-        if let cached = cachedSelectionButtonWidths[key] {
-            return cached
-        }
-        let host = NSHostingView(
-            rootView: WorkbenchButton(
-                title: action.title,
-                icon: action.icon,
-                action: {}
-            )
-        )
-        let width = ceil(host.fittingSize.width)
-        cachedSelectionButtonWidths[key] = width
-        return width
-    }
-
-    @MainActor
-    static func pinnedToolbarHeight(
-        forWidth width: CGFloat,
-        isSelectionMode: Bool,
-        selectionActions: [SchemaWorkbenchSelectionAction]
-    ) -> CGFloat {
-        guard isSelectionMode, !selectionActions.isEmpty, width > 0 else {
-            return pinnedToolbarHeight
-        }
-        let availableWidth = max(1, width - selectionActionRowLeadingPadding)
-        let horizontalSpacing = WorkbenchControlMetrics.redesignSpacing4
-        var lineCount = 1
-        var currentX: CGFloat = 0
-        for action in selectionActions {
-            let itemWidth = selectionButtonWidth(for: action)
-            if currentX > 0, currentX + itemWidth > availableWidth {
-                lineCount += 1
-                currentX = itemWidth + horizontalSpacing
-            } else {
-                currentX += itemWidth + horizontalSpacing
-            }
-        }
-        let actionRowsHeight = CGFloat(lineCount) * WorkbenchControlMetrics.redesignHeight
-            + CGFloat(max(0, lineCount - 1)) * toolbarRowSpacing
-        return WorkbenchControlMetrics.redesignHeight
-            + toolbarRowSpacing
-            + actionRowsHeight
-            + toolbarBottomGap
-    }
 }
 
 struct SchemaWorkbenchSearchToolbar: View {

@@ -362,7 +362,7 @@ extension SubtitleTableView.Coordinator {
         )
         workbenchAccessibility.registerRange(
             Self.virtualRangeID, in: scope, ownerToken: ObjectIdentifier(self),
-            view: container, section: pageChrome != nil ? accessibilityBaseSection + 2 : accessibilityBaseSection,
+            view: container, section: accessibilityBaseSection,
             source: .subtitleTable(source),
             reveal: { [weak self] nodeID, _ in
                 if let row = SubtitleTableAccessibilitySlot(nodeID: nodeID)?.tableRowIndex {
@@ -422,7 +422,7 @@ extension SubtitleTableView.Coordinator {
         scrollView.reflectScrolledClipView(scrollView.contentView)
         layoutPageChrome()
         documentView.setNeedsDisplay(documentView.visibleRect)
-        pageScrollbar?.setNeedsDisplay()
+        pageScrollbar?.metricsDidChange()
         notifyVisibleRowsChanged(force: true)
     }
 

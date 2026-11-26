@@ -101,7 +101,7 @@ struct SubtitleTableView: NSViewRepresentable {
     var loadRowsForTextCopy: SubtitleTableTextCopyRowLoader?
     var actions: Actions
     var showsHeader: Bool = true
-    var pageChrome: SubtitleTablePageChrome?
+    var usesExternalPageChrome: Bool = false
     @Environment(\.workbenchPageScrollbar) private var pageScrollbar
     @Environment(\.subtitleTableRowMenuController) private var rowMenuController
 
@@ -127,6 +127,7 @@ struct SubtitleTableView: NSViewRepresentable {
     func makeCoordinator() -> Coordinator {
         let coordinator = Coordinator(configuration: coordinatorConfiguration)
         coordinator.showsHeader = showsHeader
+        coordinator.usesExternalPageChrome = usesExternalPageChrome
         return coordinator
     }
 
@@ -138,14 +139,16 @@ struct SubtitleTableView: NSViewRepresentable {
         context.coordinator.workbenchAccessibility = workbenchAccessibility
         context.coordinator.accessibilityScope = accessibilityScope
         context.coordinator.accessibilityBaseSection = accessibilitySection
+        context.coordinator.usesExternalPageChrome = usesExternalPageChrome
         let container = SubtitleTableContainerView()
+        container.usesExternalPageChrome = usesExternalPageChrome
         let coordinator = context.coordinator
         container.onWindowChange = { [weak coordinator] in
             coordinator?.syncVirtualTableAccessibilityRange()
         }
 
         let header = SubtitleVirtualTableHeaderView()
-        header.translatesAutoresizingMaskIntoConstraints = false
+        header.translatesAutoresizingMaskIntoConstraints = usesExternalPageChrome
         header.coordinator = context.coordinator
 
         let scrollView = NSScrollView()
@@ -161,17 +164,6 @@ struct SubtitleTableView: NSViewRepresentable {
         scrollView.documentView = documentView
         scrollView.contentView.postsBoundsChangedNotifications = true
 
-        let pageChromeViewport: SubtitleTablePageChromeViewportView?
-        if pageChrome != nil {
-            let viewport = SubtitleTablePageChromeViewportView()
-            viewport.translatesAutoresizingMaskIntoConstraints = false
-            viewport.scrollView = scrollView
-            viewport.coordinator = context.coordinator
-            pageChromeViewport = viewport
-        } else {
-            pageChromeViewport = nil
-        }
-
         let outlineOverlay = SubtitleTableOutlineOverlayView()
         outlineOverlay.translatesAutoresizingMaskIntoConstraints = false
         outlineOverlay.coordinator = context.coordinator
@@ -182,7 +174,6 @@ struct SubtitleTableView: NSViewRepresentable {
             scrollView: scrollView,
             pageScrollbar: pageScrollbar,
             documentView: documentView,
-            pageChromeViewport: pageChromeViewport,
             outlineOverlay: outlineOverlay
         )
         context.coordinator.bindRowMenuController(rowMenuController)
@@ -198,12 +189,7 @@ struct SubtitleTableView: NSViewRepresentable {
         )
 
         container.addSubview(scrollView)
-        if let pageChromeViewport {
-            container.addSubview(pageChromeViewport)
-            pageChromeViewport.addSubview(header)
-        } else {
-            container.addSubview(header)
-        }
+        container.addSubview(header)
         container.addSubview(outlineOverlay)
 
         let headerHeightConstraint = header.heightAnchor.constraint(equalToConstant: context.coordinator.currentHeaderHeight)
@@ -218,23 +204,11 @@ struct SubtitleTableView: NSViewRepresentable {
             outlineOverlay.bottomAnchor.constraint(equalTo: container.bottomAnchor),
         ])
 
-        if let pageChrome, let pageChromeViewport {
-            header.translatesAutoresizingMaskIntoConstraints = true
+        if usesExternalPageChrome {
             NSLayoutConstraint.activate([
-                pageChromeViewport.topAnchor.constraint(equalTo: container.topAnchor),
-                pageChromeViewport.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-                pageChromeViewport.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-                pageChromeViewport.bottomAnchor.constraint(equalTo: container.bottomAnchor),
-
                 scrollView.topAnchor.constraint(equalTo: container.topAnchor),
-                scrollView.leadingAnchor.constraint(
-                    equalTo: container.leadingAnchor,
-                    constant: pageChrome.leadingInset
-                ),
-                scrollView.trailingAnchor.constraint(
-                    equalTo: container.trailingAnchor,
-                    constant: -pageChrome.trailingInset
-                ),
+                scrollView.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+                scrollView.trailingAnchor.constraint(equalTo: container.trailingAnchor),
                 scrollView.bottomAnchor.constraint(equalTo: container.bottomAnchor),
             ])
         } else {
@@ -251,8 +225,9 @@ struct SubtitleTableView: NSViewRepresentable {
             ])
         }
 
+        _ = pageScrollbar?.flushStagedExternalChromeMetrics(rebuildingTableLayout: false)
         context.coordinator.resizeDocument()
-        if pageChrome != nil {
+        if usesExternalPageChrome {
             context.coordinator.scrollToTop()
         }
         context.coordinator.refreshPageScrollPresentation()
@@ -260,10 +235,23 @@ struct SubtitleTableView: NSViewRepresentable {
         return container
     }
 
+    func sizeThatFits(
+        _ proposal: ProposedViewSize,
+        nsView _: SubtitleTableContainerView,
+        context _: Context
+    ) -> CGSize? {
+        let resolved = proposal.replacingUnspecifiedDimensions(by: .zero)
+        return CGSize(
+            width: max(0, resolved.width),
+            height: max(0, resolved.height)
+        )
+    }
+
     func updateNSView(_ nsView: SubtitleTableContainerView, context: Context) {
+        context.coordinator.usesExternalPageChrome = usesExternalPageChrome
+        nsView.usesExternalPageChrome = usesExternalPageChrome
         context.coordinator.bindPageScrollbar(pageScrollbar)
         context.coordinator.bindRowMenuController(rowMenuController)
-        context.coordinator.showsHeader = showsHeader
         context.coordinator.isEnabled = isEnabled
         context.coordinator.isCoveredByHigherLayer = isWorkbenchPageCovered
         context.coordinator.interfaceLayers = interfaceLayers
@@ -274,17 +262,17 @@ struct SubtitleTableView: NSViewRepresentable {
             || context.coordinator.accessibilityBaseSection != accessibilitySection
         context.coordinator.accessibilityScope = accessibilityScope
         context.coordinator.accessibilityBaseSection = accessibilitySection
-        context.coordinator.updatePageChrome(pageChrome)
         WorkbenchStaticTextSelectionCoordinator.shared.registerTableSelectionTarget(
             context.coordinator,
             hostView: nsView
         )
+        context.coordinator.showsHeader = showsHeader
         context.coordinator.update(
             configuration: coordinatorConfiguration,
             rowsUpdate: rowsUpdate
         )
+        context.coordinator.outlineOverlayView?.syncOutlineFrame()
         if accessibilityChanged {
-            context.coordinator.updatePageChromeHosts()
             context.coordinator.syncVirtualTableAccessibilityRange()
         }
     }
@@ -422,13 +410,14 @@ extension SubtitleTableView {
                 headerView?.isHidden = !showsHeader
                 headerHeightConstraint?.constant = currentHeaderHeight
                 container?.layoutSubtreeIfNeeded()
-                outlineOverlayView?.needsDisplay = true
-                if pageChrome != nil {
+                outlineOverlayView?.syncOutlineFrame()
+                if usesExternalPageChrome {
                     refreshPageScrollPresentation()
                 }
             }
         }
 
+        fileprivate(set) var usesExternalPageChrome = false
         fileprivate var headerHeightConstraint: NSLayoutConstraint?
 
         var currentHeaderHeight: CGFloat {
@@ -446,11 +435,7 @@ extension SubtitleTableView {
         private(set) var pageScrollbar: WorkbenchPageScrollbar?
         private(set) weak var rowMenuController: SubtitleTableRowMenuHostController?
         private(set) weak var documentView: SubtitleVirtualTableDocumentView?
-        private(set) weak var pageChromeViewport: SubtitleTablePageChromeViewportView?
         private(set) weak var outlineOverlayView: SubtitleTableOutlineOverlayView?
-        var pageChrome: SubtitleTablePageChrome?
-        var scrollablePageChromeHost: SubtitleTablePageChromeHostingView?
-        var pinnedPageChromeHost: SubtitleTablePageChromeHostingView?
         var isMenuOpen = false
         var activeMenuAnchor: ActiveMenuAnchor?
         var activeRowMenuRow: Int?
@@ -502,7 +487,6 @@ extension SubtitleTableView {
                 else {
                     return
                 }
-                updatePageChromeHosts()
                 if interfaceLayerContext.isCovered && !oldValue.isCovered {
                     cancelPendingTextInteraction()
                     WorkbenchStaticTextSelectionCoordinator.shared.cancelActiveDragIfNeeded(for: self)
@@ -529,6 +513,11 @@ extension SubtitleTableView {
         var rowMeasurementCache = SubtitleTableRowHeightCache()
         var rowHeightCache = SubtitleVirtualRowHeightCache()
         var lastRowMeasurementLayoutKey: SubtitleTableRowMeasurementLayoutKey?
+        var lastResizedBodyVisibleHeight: CGFloat = 0
+        var lastResizedRowsOriginY: CGFloat = 0
+        var lastResizedRowCount = -1
+        var lastResizedRowsVersion = -1
+        var lastResizedShowsHeader: Bool?
         var isApplyingDynamicReflow = false
         var isResizingDocument = false
         var hoveredRow: Int?
@@ -572,31 +561,28 @@ extension SubtitleTableView {
             scrollView: NSScrollView,
             pageScrollbar: WorkbenchPageScrollbar?,
             documentView: SubtitleVirtualTableDocumentView,
-            pageChromeViewport: SubtitleTablePageChromeViewportView? = nil,
             outlineOverlay: SubtitleTableOutlineOverlayView? = nil
         ) {
             self.container = container
             self.headerView = headerView
             self.scrollView = scrollView
             self.documentView = documentView
-            self.pageChromeViewport = pageChromeViewport
             self.outlineOverlayView = outlineOverlay
-            pageChromeViewport?.coordinator = self
             outlineOverlay?.coordinator = self
             headerView.coordinator = self
             headerView.isHidden = !showsHeader
             headerView.refreshHeaderHosts()
-            headerView.needsDisplay = true
             documentView.coordinator = self
             documentView.needsDisplay = true
             bindPageScrollbar(pageScrollbar)
             configureScrollbars()
-            updatePageChromeHosts()
 
             container.onLayout = { [weak self] in
-                self?.resizeDocument()
+                let preservedAnchor = self?.pageScrollbar?.flushStagedExternalChromeMetrics(
+                    rebuildingTableLayout: false
+                )
+                self?.resizeDocument(preserving: preservedAnchor)
                 self?.layoutPageChrome()
-                self?.outlineOverlayView?.needsDisplay = true
                 self?.repositionOpenMenu()
             }
             for (name, selector) in [
@@ -772,8 +758,12 @@ extension SubtitleTableView {
             if let scrollView {
                 self.pageScrollbar?.detach(scrollView: scrollView)
             }
+            if self.pageScrollbar?.tableCoordinator === self {
+                self.pageScrollbar?.tableCoordinator = nil
+            }
             self.pageScrollbar?.onDragStateChanged = nil
             self.pageScrollbar = pageScrollbar
+            pageScrollbar?.tableCoordinator = self
             pageScrollbar?.onDragStateChanged = { [weak self] isDragging in
                 guard let self, self.isScrollbarDragging != isDragging else { return }
                 self.isScrollbarDragging = isDragging

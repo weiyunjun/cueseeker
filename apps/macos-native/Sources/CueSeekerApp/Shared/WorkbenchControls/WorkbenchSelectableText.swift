@@ -370,17 +370,11 @@ private struct WorkbenchSelectableTextRepresentable: NSViewRepresentable {
             interfaceLayerContext: interfaceLayerContext,
             dialogID: dialogID,
             lazyItemID: lazyItemID,
-            lazyLineIndex: lazyLineIndex
+            lazyLineIndex: lazyLineIndex,
+            pageChromeRole: environment.workbenchPageChromeRole,
+            pageScrollbar: environment.workbenchPageScrollbar
         )
     }
-}
-
-/// Lightweight clipping viewport contract for scrollable chrome containers so
-/// static selectable text stays decoupled from concrete table/header view classes.
-@MainActor
-protocol WorkbenchSelectableTextClipViewport: NSView {
-    var textSelectionAssociatedScrollView: NSScrollView? { get }
-    func isOpaqueTextOccluder(_ subview: NSView) -> Bool
 }
 
 @MainActor
@@ -431,6 +425,8 @@ final class WorkbenchSelectableTextNSView:
     private(set) var dialogID: WorkbenchDialogAccessibilityID? = nil
     private(set) var lazyItemID: AnyHashable? = nil
     private(set) var lazyLineIndex: Int = 0
+    private(set) var pageChromeRole: WorkbenchPageChromeRole? = nil
+    private(set) weak var pageScrollbar: WorkbenchPageScrollbar? = nil
 
     private(set) var isTrackingMouse = false
     private var needsTextLayout = true
@@ -593,7 +589,9 @@ final class WorkbenchSelectableTextNSView:
         interfaceLayerContext: InterfaceLayerContext,
         dialogID: WorkbenchDialogAccessibilityID? = nil,
         lazyItemID: AnyHashable? = nil,
-        lazyLineIndex: Int = 0
+        lazyLineIndex: Int = 0,
+        pageChromeRole: WorkbenchPageChromeRole? = nil,
+        pageScrollbar: WorkbenchPageScrollbar? = nil
     ) {
         let resolvedBleed = max(0, verticalBleed)
         let textChanged = self.text != text || self.fullCopyText != fullCopyText
@@ -613,7 +611,10 @@ final class WorkbenchSelectableTextNSView:
             || self.interfaceLayerContext.isCovered != interfaceLayerContext.isCovered
             || self.interfaceLayerContext.isFrozen != interfaceLayerContext.isFrozen
             || self.dialogID != dialogID
-        let lazyChanged = self.lazyItemID != lazyItemID || self.lazyLineIndex != lazyLineIndex
+        let lazyChanged = self.lazyItemID != lazyItemID
+            || self.lazyLineIndex != lazyLineIndex
+            || self.pageChromeRole != pageChromeRole
+            || self.pageScrollbar !== pageScrollbar
         let tooltipChanged = self.truncationTooltipScenarioID != truncationTooltipScenarioID
             || self.truncationTooltipSurface != truncationTooltipSurface
             || self.isPlayerUIVisible != isPlayerUIVisible
@@ -642,6 +643,8 @@ final class WorkbenchSelectableTextNSView:
         self.dialogID = dialogID
         self.lazyItemID = lazyItemID
         self.lazyLineIndex = lazyLineIndex
+        self.pageChromeRole = pageChromeRole
+        self.pageScrollbar = pageScrollbar
 
         if textChanged {
             WorkbenchStaticTextSelectionCoordinator.shared.handleViewTextChanged(self)
@@ -776,7 +779,16 @@ final class WorkbenchSelectableTextNSView:
     override func hitTest(_ point: NSPoint) -> NSView? {
         let localPoint = superview.map { convert(point, from: $0) } ?? point
         guard layoutBounds.contains(localPoint) else { return nil }
-        if window != nil, isPointOccluded(superview?.convert(point, to: nil) ?? convert(localPoint, to: nil)) { return nil }
+        if window != nil {
+            let windowPoint = superview?.convert(point, to: nil) ?? convert(localPoint, to: nil)
+            if pageChromeRole == .scrollableSummary,
+               let pageViewport = pageScrollbar?.pageViewportWindowRect,
+               !pageViewport.contains(windowPoint)
+            {
+                return nil
+            }
+            if isPointOccluded(windowPoint) { return nil }
+        }
         return super.hitTest(point)
     }
 
@@ -820,25 +832,22 @@ final class WorkbenchSelectableTextNSView:
             return nil
         }
 
-        // Pass 1: intersect with window content bounds and all outer scroll/viewport clip containers first.
         var viewportRect = window.contentView.map {
             $0.convert($0.bounds, to: nil).standardized
         } ?? candidateWindowRect
-        var clipViewportChildren: [(viewport: any WorkbenchSelectableTextClipViewport, child: NSView)] = []
+        if pageChromeRole == .scrollableSummary,
+           let pageViewport = pageScrollbar?.pageViewportWindowRect
+        {
+            viewportRect = viewportRect.intersection(pageViewport)
+        }
         var current = superview
         while !viewportRect.isNull, !viewportRect.isEmpty, let ancestor = current {
             guard !ancestor.isHidden, ancestor.alphaValue > 0 else {
                 return nil
             }
-            if ancestor is NSClipView
-                || ancestor is NSScrollView
-                || ancestor is any WorkbenchSelectableTextClipViewport
-            {
+            if ancestor is NSClipView || ancestor is NSScrollView {
                 let ancestorRect = ancestor.convert(ancestor.bounds, to: nil).standardized
                 viewportRect = viewportRect.intersection(ancestorRect)
-            }
-            if let clipViewport = ancestor.superview as? any WorkbenchSelectableTextClipViewport {
-                clipViewportChildren.append((clipViewport, ancestor))
             }
             current = ancestor.superview
         }
@@ -851,61 +860,7 @@ final class WorkbenchSelectableTextNSView:
         guard !rect.isNull, !rect.isEmpty else {
             return nil
         }
-
-        // Pass 2: subtract upper intersecting opaque sibling bands inside clip viewports.
-        var yBands: [(minY: CGFloat, maxY: CGFloat)] = [(rect.minY, rect.maxY)]
-        for (clipViewport, child) in clipViewportChildren {
-            guard let myIndex = clipViewport.subviews.firstIndex(of: child) else {
-                continue
-            }
-            for sibling in clipViewport.subviews[(myIndex + 1)...] {
-                guard clipViewport.isOpaqueTextOccluder(sibling),
-                      !sibling.isHidden,
-                      sibling.alphaValue > 0
-                else {
-                    continue
-                }
-                let occluder = sibling.convert(sibling.bounds, to: nil)
-                    .standardized
-                    .intersection(viewportRect)
-                guard !occluder.isNull, !occluder.isEmpty else {
-                    continue
-                }
-                let horizontalOverlap = min(rect.maxX, occluder.maxX) - max(rect.minX, occluder.minX)
-                guard horizontalOverlap > 0.5 else {
-                    continue
-                }
-                var nextBands: [(minY: CGFloat, maxY: CGFloat)] = []
-                for band in yBands {
-                    if occluder.maxY <= band.minY || occluder.minY >= band.maxY {
-                        nextBands.append(band)
-                    } else {
-                        if occluder.minY > band.minY + 0.01 {
-                            nextBands.append((band.minY, occluder.minY))
-                        }
-                        if occluder.maxY + 0.01 < band.maxY {
-                            nextBands.append((occluder.maxY, band.maxY))
-                        }
-                    }
-                }
-                yBands = nextBands
-                if yBands.isEmpty {
-                    return nil
-                }
-            }
-        }
-
-        guard let bestBand = yBands.max(by: { ($0.maxY - $0.minY) < ($1.maxY - $1.minY) }),
-              bestBand.maxY - bestBand.minY > 0.01
-        else {
-            return nil
-        }
-        return CGRect(
-            x: rect.minX,
-            y: bestBand.minY,
-            width: rect.width,
-            height: bestBand.maxY - bestBand.minY
-        )
+        return rect
     }
 
     // MARK: - Mouse & Keyboard Handling

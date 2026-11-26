@@ -634,18 +634,24 @@ struct ExcerptLifecycleAndInvalidItemsTests {
         #expect(excerptActions.map(\.keyLabel) == ["A", "D", "T", "M", "C", "R"])
         #expect(excerptActions.last?.style == .destructive)
 
-        let wideHeight = SchemaWorkbenchStyle.pinnedToolbarHeight(
-            forWidth: 1_400,
-            isSelectionMode: true,
-            selectionActions: excerptActions
+        let itemSizes = Array(
+            repeating: CGSize(width: 140, height: WorkbenchControlMetrics.redesignHeight),
+            count: excerptActions.count
         )
-        let narrowHeight = SchemaWorkbenchStyle.pinnedToolbarHeight(
-            forWidth: 420,
-            isSelectionMode: true,
-            selectionActions: excerptActions
+        let wideFlow = WrappingFlowLayout.measure(
+            in: 1_400,
+            sizes: itemSizes,
+            horizontalSpacing: WorkbenchControlMetrics.redesignSpacing4,
+            verticalSpacing: SchemaWorkbenchStyle.toolbarRowSpacing
         )
-        #expect(wideHeight == SchemaWorkbenchStyle.pinnedToolbarHeight)
-        #expect(narrowHeight > wideHeight)
+        let narrowFlow = WrappingFlowLayout.measure(
+            in: 420,
+            sizes: itemSizes,
+            horizontalSpacing: WorkbenchControlMetrics.redesignSpacing4,
+            verticalSpacing: SchemaWorkbenchStyle.toolbarRowSpacing
+        )
+        #expect(wideFlow.height == WorkbenchControlMetrics.redesignHeight)
+        #expect(narrowFlow.height > wideFlow.height)
     }
 
     @Test

@@ -2,6 +2,46 @@ import Combine
 import Foundation
 import CueSeekerCore
 
+private final class SubtitleTableBoundedRowCache: @unchecked Sendable {
+    private let lock = NSLock()
+    private let capacity = 256
+    private var cachedVersion: Int?
+    private var entries: [Int: SubtitleTableRow] = [:]
+    private var ring: [Int] = []
+    private var cursor = 0
+
+    func get(index: Int, version: Int) -> SubtitleTableRow? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard cachedVersion == version else { return nil }
+        return entries[index]
+    }
+
+    func set(_ row: SubtitleTableRow, index: Int, version: Int) {
+        lock.lock()
+        defer { lock.unlock() }
+        if cachedVersion != version {
+            cachedVersion = version
+            entries.removeAll(keepingCapacity: true)
+            ring.removeAll(keepingCapacity: true)
+            cursor = 0
+        }
+        if entries[index] != nil {
+            entries[index] = row
+            return
+        }
+        if ring.count < capacity {
+            ring.append(index)
+        } else {
+            let evicted = ring[cursor]
+            entries.removeValue(forKey: evicted)
+            ring[cursor] = index
+            cursor = (cursor + 1) % capacity
+        }
+        entries[index] = row
+    }
+}
+
 struct TableSandboxRowsSnapshot {
     fileprivate var searchCueIDs: [Int64] = []
     fileprivate var searchCueIndexByEntryID: [Int: Int] = [:]
@@ -22,6 +62,7 @@ struct TableSandboxRowsSnapshot {
     let selectableRowCount: Int
     let hasSelectableRows: Bool
     private let displayIndexByRowIndex: [Int: Int]
+    private let rowCache = SubtitleTableBoundedRowCache()
 
     init(
         searchCueIDs: [Int64] = [],
@@ -119,6 +160,9 @@ struct TableSandboxRowsSnapshot {
 
     func row(at index: Int) -> SubtitleTableRow? {
         guard index >= 0 else { return nil }
+        if let cached = rowCache.get(index: index, version: version) {
+            return cached
+        }
         if excerptRelations.indices.contains(index) {
             let relation = excerptRelations[index]
             let resolvedExcerpt = resolvedExcerptsByID[relation.id]
@@ -129,6 +173,7 @@ struct TableSandboxRowsSnapshot {
                     resolvedExcerpt: resolvedExcerpt
                 )
                 row.displayIndex = displayIndex(forRow: index)
+                rowCache.set(row, index: index, version: version)
                 return row
             }
             guard let resolvedExcerpt else {
@@ -139,6 +184,7 @@ struct TableSandboxRowsSnapshot {
                 excerpt: resolvedExcerpt
             )
             row.displayIndex = nil
+            rowCache.set(row, index: index, version: version)
             return row
         }
         if searchCueIDs.indices.contains(index) {
@@ -153,6 +199,7 @@ struct TableSandboxRowsSnapshot {
                 )
             )
             row.displayIndex = displayIndex(forRow: index)
+            rowCache.set(row, index: index, version: version)
             return row
         }
         return nil

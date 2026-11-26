@@ -5,7 +5,6 @@ import SwiftUI
 final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
     weak var coordinator: SubtitleTableView.Coordinator?
 
-    private var indexHeaderHost: SubtitleTablePageChromeHostingView?
     private let textLayout = SubtitleTextLayout(maximumNumberOfLines: 1)
     private var lastHeaderLayout: SubtitleTableColumnLayout?
 
@@ -18,7 +17,6 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
     private var isHeaderHovered = false {
         didSet {
             guard isHeaderHovered != oldValue else { return }
-            refreshIndexHeaderHost()
             needsDisplay = true
         }
     }
@@ -46,6 +44,8 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
         // Columns shift left with the table's horizontal offset; without this
         // they would draw over the page padding and the vertical Scrollbar.
         wantsLayer = true
+        layerContentsRedrawPolicy = .onSetNeedsDisplay
+        layerContentsPlacement = .topLeft
         layer?.masksToBounds = true
     }
 
@@ -67,27 +67,32 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
         updateHoverState()
     }
 
-    /// In Select mode the header is one big select-all target, so everything
-    /// but the Checkbox itself routes here; the Checkbox keeps its own click,
-    /// hover and focus handling.
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        let hit = super.hitTest(point)
-        guard let hit,
-              coordinator?.acceptsSelectModeHeaderClick == true
-        else {
-            return hit
+    override func scrollWheel(with event: NSEvent) {
+        if coordinator?.usesExternalPageChrome == true {
+            guard coordinator?.effectiveInterfaceLayers?.menuGate.bansScrolling != true else {
+                return
+            }
+            coordinator?.scrollView?.scrollWheel(with: event)
+            return
         }
-        if let checkboxHost = indexHeaderHost,
-           !checkboxHost.isHidden,
-           hit === checkboxHost || hit.isDescendant(of: checkboxHost) {
-            return hit
-        }
-        return self
+        super.scrollWheel(with: event)
     }
 
     override func mouseDown(with event: NSEvent) {
         // The action belongs to the release, the same commitment every other
         // control in the App makes.
+        let localPoint = convert(event.locationInWindow, from: nil)
+        if coordinator?.isPointerFrozen != true,
+           coordinator?.isPointOccluded(event.locationInWindow) != true,
+           coordinator?.canToggleSelectionForRendering() == true,
+           let checkboxHit = interactiveCheckboxHitRectInHeader,
+           checkboxHit.contains(localPoint)
+        {
+            hasActiveIndexCheckboxPress = true
+            updateHoverState(windowLocation: event.locationInWindow)
+            needsDisplay = true
+            return
+        }
         if coordinator?.acceptsSelectModeHeaderClick == true {
             isSelectModeHeaderPressed = true
             updateHoverState(windowLocation: event.locationInWindow)
@@ -103,7 +108,7 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard isSelectModeHeaderPressed else {
+        guard hasActiveIndexCheckboxPress || isSelectModeHeaderPressed else {
             super.mouseDragged(with: event)
             return
         }
@@ -111,6 +116,20 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
     }
 
     override func mouseUp(with event: NSEvent) {
+        if hasActiveIndexCheckboxPress {
+            hasActiveIndexCheckboxPress = false
+            let localPoint = convert(event.locationInWindow, from: nil)
+            let checkboxHit = indexCheckboxHitRect(in: currentHeaderLayout())
+            let isInside = bounds.contains(localPoint)
+                && checkboxHit.contains(localPoint)
+                && coordinator?.isPointOccluded(event.locationInWindow) != true
+            if coordinator?.canToggleSelectionForRendering() == true, isInside {
+                coordinator?.toggleAllRowSelection()
+            }
+            refreshHoverFromWindow()
+            needsDisplay = true
+            return
+        }
         guard isSelectModeHeaderPressed else {
             super.mouseUp(with: event)
             return
@@ -190,29 +209,7 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
         if clearsHover, coordinator?.isPointerFrozen != true {
             isHeaderHovered = false
         }
-        refreshIndexHeaderHost()
-    }
-
-    private func handleIndexCheckboxPressChange(_ isPressed: Bool) {
-        if isPressed {
-            hasActiveIndexCheckboxPress = true
-            if coordinator?.isPointerFrozen != true,
-               coordinator?.isCoveredByHigherLayer != true,
-               !PointerHoverScrollState.shared.isHoverBlocked,
-               window.flatMap({ PointerHoverSession.pressState(in: $0)?.blocksAllHover }) != true
-            {
-                isHeaderHovered = true
-            }
-            return
-        }
-        guard hasActiveIndexCheckboxPress,
-              window.map({ PointerHoverSession.hasActivePrimaryButtonPress(in: $0) }) == true
-        else {
-            return
-        }
-        if coordinator?.isPointerFrozen != true {
-            isHeaderHovered = false
-        }
+        needsDisplay = true
     }
 
     func refreshHoverFromWindow() {
@@ -332,7 +329,17 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
         guard bounds.width > 0, bounds.height > 0 else { return }
         let layout = currentHeaderLayout()
         let isEnabled = coordinator?.isEnabled ?? true
-        if !showsSelectionHeaderCheckbox, layout.indexRect.intersects(dirtyRect) {
+        if showsSelectionHeaderCheckbox, let coordinator {
+            let checkboxRect = Self.indexCheckboxRect(in: layout)
+            if checkboxRect.insetBy(dx: -6, dy: -6).intersects(dirtyRect) {
+                WorkbenchCheckboxDrawing.draw(
+                    state: coordinator.selection.headerState,
+                    isEnabled: coordinator.canToggleSelectionForRendering(),
+                    in: checkboxRect,
+                    isFocused: coordinator.isHeaderCheckboxAccessibilityFocused
+                )
+            }
+        } else if !showsSelectionHeaderCheckbox, layout.indexRect.intersects(dirtyRect) {
             drawHeaderTitle(
                 "#",
                 in: layout.indexRect,
@@ -377,19 +384,22 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
 
     override func layout() {
         super.layout()
-        refreshHeaderHostsForLayoutChange()
+        let layout = currentHeaderLayout()
+        guard layout != lastHeaderLayout else { return }
+        lastHeaderLayout = layout
+        updateHoverState()
+        needsDisplay = true
     }
 
     func refreshHeaderHosts() {
-        let label = coordinator?.diagnosticWindowLabel ?? "main"
-        DebugInteractionLatencyProbe.measureTableChrome(window: label) {
-            updateHoverState()
-            syncIndexHeaderHostVisibility(for: currentHeaderLayout(), rebuildingContent: true)
-        }
+        updateHoverState()
+        lastHeaderLayout = currentHeaderLayout()
+        needsDisplay = true
     }
 
     func refreshHeaderFramesForHorizontalScroll() {
-        syncIndexHeaderHostVisibility(for: currentHeaderLayout(), rebuildingContent: false)
+        lastHeaderLayout = currentHeaderLayout()
+        needsDisplay = true
     }
 
     func invalidateHeaderTextSelection() {
@@ -425,12 +435,6 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
         return indexCheckboxHitRect(in: currentHeaderLayout())
     }
 
-    private func refreshHeaderHostsForLayoutChange() {
-        let layout = currentHeaderLayout()
-        guard layout != lastHeaderLayout else { return }
-        refreshHeaderHosts()
-    }
-
     private func currentHeaderLayout() -> SubtitleTableColumnLayout {
         let M = SubtitleTableMetrics.self
         return coordinator?.headerColumnLayoutForRendering(
@@ -445,74 +449,6 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
             showsLanguageColumn: false,
             cuesMinimumWidth: max(0, bounds.width - M.indexColumnWidth)
         )
-    }
-
-    private func refreshIndexHeaderHost(layout: SubtitleTableColumnLayout? = nil) {
-        syncIndexHeaderHostVisibility(for: layout ?? currentHeaderLayout(), rebuildingContent: true)
-    }
-
-    private func syncIndexHeaderHostVisibility(
-        for layout: SubtitleTableColumnLayout,
-        rebuildingContent: Bool
-    ) {
-        let checkboxRect = indexCheckboxHitRect(in: layout)
-        if hasActiveIndexCheckboxPress {
-            indexHeaderHost?.frame = checkboxRect
-            indexHeaderHost?.isHidden = false
-            indexHeaderHost?.alphaValue = showsSelectionHeaderCheckbox ? 1 : 0
-        } else if showsSelectionHeaderCheckbox {
-            if rebuildingContent {
-                updateSelectionHeaderHost(frame: checkboxRect)
-            } else {
-                indexHeaderHost?.frame = checkboxRect
-                indexHeaderHost?.alphaValue = 1
-                indexHeaderHost?.isHidden = false
-            }
-        } else {
-            indexHeaderHost?.alphaValue = 1
-            indexHeaderHost?.isHidden = true
-        }
-        needsDisplay = true
-        lastHeaderLayout = layout
-    }
-
-    private func updateSelectionHeaderHost(frame: CGRect) {
-        guard let coordinator else { return }
-        let checkboxView = WorkbenchCheckboxButton(
-            state: coordinator.selection.headerState,
-            isEnabled: coordinator.canToggleSelectionForRendering(),
-            isFocused: coordinator.isHeaderCheckboxAccessibilityFocused,
-            onPressChange: { [weak self] isPressed in
-                self?.handleIndexCheckboxPressChange(isPressed)
-            },
-            action: { [weak self] in
-                self?.coordinator?.toggleAllRowSelection()
-            }
-        )
-        let anyView = InterfaceLayerHosting.bridgedRootView(
-            AnyView(checkboxView),
-            layers: coordinator.interfaceLayers,
-            context: coordinator.interfaceLayerContext,
-            workbenchAccessibility: coordinator.workbenchAccessibility
-        )
-
-        if let host = indexHeaderHost {
-            host.coordinator = coordinator
-            host.rootView = anyView
-            host.frame = frame
-            host.alphaValue = 1
-            host.isHidden = false
-        } else {
-            let host = SubtitleTablePageChromeHostingView(rootView: anyView)
-            host.coordinator = coordinator
-            host.wantsLayer = true
-            host.layer?.masksToBounds = false
-            addSubview(host)
-            indexHeaderHost = host
-            host.frame = frame
-            host.alphaValue = 1
-            host.isHidden = false
-        }
     }
 
     override func viewDidChangeEffectiveAppearance() {

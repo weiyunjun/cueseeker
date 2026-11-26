@@ -78,7 +78,11 @@ extension EnvironmentValues {
 }
 
 struct WorkbenchOverviewActionBarLayout: Layout {
-    var transitionEndWidth: CGFloat? = nil
+    struct Cache {
+        var buttonSizes: [CGSize] = []
+        var statusSize: CGSize = .zero
+        var subviewCount = 0
+    }
 
     struct Resolution: Equatable {
         let searchFieldWidth: CGFloat
@@ -131,55 +135,61 @@ struct WorkbenchOverviewActionBarLayout: Layout {
         )
     }
 
+    func makeCache(subviews: Subviews) -> Cache {
+        var cache = Cache()
+        updateCache(&cache, subviews: subviews)
+        return cache
+    }
+
+    func updateCache(_ cache: inout Cache, subviews: Subviews) {
+        cache.subviewCount = subviews.count
+        guard subviews.count >= 2 else {
+            cache.buttonSizes = []
+            cache.statusSize = .zero
+            return
+        }
+        cache.buttonSizes = subviews.dropFirst().dropLast().map {
+            $0.sizeThatFits(.unspecified)
+        }
+        cache.statusSize = subviews.last?.sizeThatFits(.unspecified) ?? .zero
+    }
+
     func sizeThatFits(
         proposal: ProposedViewSize,
         subviews: Subviews,
-        cache _: inout ()
+        cache: inout Cache
     ) -> CGSize {
         guard !subviews.isEmpty else {
             return .zero
         }
-        let buttonSubviews = subviews.count >= 2
-            ? Array(subviews.dropFirst().dropLast())
-            : []
-        let statusSubview = subviews.count >= 2 ? subviews.last : nil
-        let buttonWidths = buttonSubviews.map {
-            $0.sizeThatFits(.unspecified).width
+        if cache.subviewCount != subviews.count {
+            updateCache(&cache, subviews: subviews)
         }
-        let statusSize = statusSubview?.sizeThatFits(.unspecified) ?? .zero
-        let liveSize = Self.resolve(
+        return Self.resolve(
             availableWidth: proposal.width ?? .infinity,
-            buttonWidths: buttonWidths,
-            statusSize: statusSize
+            buttonWidths: cache.buttonSizes.map(\.width),
+            statusSize: cache.statusSize
         ).totalSize
-        guard let transitionEndWidth else {
-            return liveSize
-        }
-        let endHeight = Self.resolve(
-            availableWidth: transitionEndWidth,
-            buttonWidths: buttonWidths,
-            statusSize: statusSize
-        ).totalSize.height
-        return CGSize(width: liveSize.width, height: endHeight)
     }
 
     func placeSubviews(
         in bounds: CGRect,
         proposal _: ProposedViewSize,
         subviews: Subviews,
-        cache _: inout ()
+        cache: inout Cache
     ) {
         guard !subviews.isEmpty else {
             return
+        }
+        if cache.subviewCount != subviews.count {
+            updateCache(&cache, subviews: subviews)
         }
         let buttonSubviews = subviews.count >= 2
             ? Array(subviews.dropFirst().dropLast())
             : []
         let statusSubview = subviews.count >= 2 ? subviews.last : nil
-        let buttonSizes = buttonSubviews.map {
-            $0.sizeThatFits(.unspecified)
-        }
-        let statusSize = statusSubview?.sizeThatFits(.unspecified) ?? .zero
+        let buttonSizes = cache.buttonSizes
+        let statusSize = cache.statusSize
         let resolution = Self.resolve(
             availableWidth: bounds.width,
             buttonWidths: buttonSizes.map(\.width),
@@ -263,7 +273,6 @@ struct WorkbenchOptionalViewportReader<Content: View>: View {
 
 struct LibraryOverviewLayout<Content: View>: View {
     @Environment(\.libraryCardContextMenuOpen) private var pageContextMenuOpen
-    @Environment(\.workbenchDiscreteSizeTransition) private var discreteSizeTransition
     let searchPlaceholder: String
     @Binding var searchText: String
     let sortOptions: [SchemaWorkbenchSortOption]
@@ -327,9 +336,7 @@ struct LibraryOverviewLayout<Content: View>: View {
                 )
                 WorkbenchScrollView {
                     VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing4) {
-                        WorkbenchOverviewActionBarLayout(
-                            transitionEndWidth: discreteSizeTransition?.regionEndpoints(for: .workbenchContent).endWidth
-                        ) {
+                        WorkbenchOverviewActionBarLayout {
                             WorkbenchSearchField(placeholder: searchPlaceholder, text: $searchText, autofocus: false)
 
                             WorkbenchButton(
@@ -379,14 +386,14 @@ private struct LibraryGridItemIndexLayoutKey: LayoutValueKey {
     static let defaultValue: Int = -1
 }
 
-@MainActor
 private enum MediaCardTitleWidthEstimator {
+    private static let lock = NSLock()
     private static let font = NSFont.systemFont(
         ofSize: WorkbenchControlMetrics.redesignFontSizeLibraryTitle,
         weight: .semibold
     )
-    private static let attributes: [NSAttributedString.Key: Any] = [.font: font]
-    private static var singleLineWidths: [String: CGFloat] = [:]
+    nonisolated(unsafe) private static let attributes: [NSAttributedString.Key: Any] = [.font: font]
+    nonisolated(unsafe) private static var singleLineWidths: [String: CGFloat] = [:]
     static let singleLineHeightDelta: CGFloat = ceil(font.ascender - font.descender + font.leading)
 
     enum LineClassification {
@@ -394,14 +401,19 @@ private enum MediaCardTitleWidthEstimator {
     }
 
     private static func cachedSingleLineWidth(for title: String) -> CGFloat {
+        lock.lock()
         if let cached = singleLineWidths[title] {
+            lock.unlock()
             return cached
         }
+        lock.unlock()
+        let measured = ceil((title as NSString).size(withAttributes: attributes).width)
+        lock.lock()
         if singleLineWidths.count >= 4_096 {
             singleLineWidths.removeAll(keepingCapacity: true)
         }
-        let measured = ceil((title as NSString).size(withAttributes: attributes).width)
         singleLineWidths[title] = measured
+        lock.unlock()
         return measured
     }
 
@@ -542,7 +554,7 @@ enum LibraryMediaCardGridLayout {
                         idx = fallbackIndex
                     }
                     guard idx >= 0, idx < itemCount else { continue }
-                    switch MainActor.assumeIsolated({ MediaCardTitleWidthEstimator.classify(itemTitles[idx], availableWidth: titleWidth) }) {
+                    switch MediaCardTitleWidthEstimator.classify(itemTitles[idx], availableWidth: titleWidth) {
                     case .singleLine:
                         if singleLineSampleHeight == nil {
                             singleLineSampleHeight = subview.sizeThatFits(proposal).height
@@ -559,7 +571,7 @@ enum LibraryMediaCardGridLayout {
                 if singleLineSampleHeight == nil, twoLineSampleHeight == nil {
                     singleLineSampleHeight = subviews[0].sizeThatFits(proposal).height
                 }
-                let lineDelta = MainActor.assumeIsolated { MediaCardTitleWidthEstimator.singleLineHeightDelta }
+                let lineDelta = MediaCardTitleWidthEstimator.singleLineHeightDelta
                 let resolvedSingleHeight = singleLineSampleHeight ?? max(0, (twoLineSampleHeight ?? 0) - lineDelta)
                 let resolvedTwoHeight = twoLineSampleHeight ?? (resolvedSingleHeight + lineDelta)
 
@@ -567,9 +579,7 @@ enum LibraryMediaCardGridLayout {
                     if let exact = boundaryHeights[index] {
                         return exact
                     }
-                    let isTwoLine = MainActor.assumeIsolated {
-                        MediaCardTitleWidthEstimator.estimatedIsTwoLine(itemTitles[index], availableWidth: titleWidth)
-                    }
+                    let isTwoLine = MediaCardTitleWidthEstimator.estimatedIsTwoLine(itemTitles[index], availableWidth: titleWidth)
                     return isTwoLine ? resolvedTwoHeight : resolvedSingleHeight
                 }
             } else if isWindowed {
@@ -1590,7 +1600,7 @@ final class WorkbenchCardInteractionProbeView: CueSeekerNativeDragRegionView {
             node: .init(
                 ownerToken: ObjectIdentifier(self),
                 view: self,
-                revealView: self,
+                revealBox: nil,
                 section: accessibilitySection,
                 group: accessibilityGroup,
                 subOrder: 0,

@@ -255,10 +255,7 @@ struct WorkbenchLibraryView: View {
                 return max(
                     0,
                     pageEmptyMinHeight
-                        - CoverSummaryCardLayout.height(
-                            forCardWidth: contentWidth,
-                            discreteTransition: discreteSizeTransition
-                        )
+                        - CoverSummaryCardLayout.height(forCardWidth: contentWidth)
                         - WorkbenchControlMetrics.redesignCoverSummaryToolbarGap
                 )
             }() : 0
