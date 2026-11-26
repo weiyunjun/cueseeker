@@ -35,10 +35,6 @@ private struct LibraryCoverCornerRadiusKey: EnvironmentKey {
     static let defaultValue: CGFloat = 0
 }
 
-private struct MediaCardTransitionLockedTitleWidthKey: EnvironmentKey {
-    static let defaultValue: CGFloat? = nil
-}
-
 extension EnvironmentValues {
     var isWorkbenchSidebarVisible: Bool {
         get { self[IsWorkbenchSidebarVisibleKey.self] }
@@ -78,11 +74,6 @@ extension EnvironmentValues {
     var libraryCoverCornerRadius: CGFloat {
         get { self[LibraryCoverCornerRadiusKey.self] }
         set { self[LibraryCoverCornerRadiusKey.self] = newValue }
-    }
-
-    var mediaCardTransitionLockedTitleWidth: CGFloat? {
-        get { self[MediaCardTransitionLockedTitleWidthKey.self] }
-        set { self[MediaCardTransitionLockedTitleWidthKey.self] = newValue }
     }
 }
 
@@ -242,6 +233,34 @@ struct WorkbenchOverviewActionBarLayout: Layout {
     }
 }
 
+struct WorkbenchOptionalViewportReader<Content: View>: View {
+    let isActive: Bool
+    @ViewBuilder let content: (CGSize) -> Content
+    @Environment(\.interfaceLayers) private var interfaceLayers
+    @Environment(\.isWorkbenchSidebarVisible) private var isWorkbenchSidebarVisible
+    @State private var measuredSize: CGSize = .zero
+
+    private var resolvedSize: CGSize {
+        guard isActive else { return .zero }
+        if measuredSize.width > 0, measuredSize.height > 0 { return measuredSize }
+        guard let window = interfaceLayers?.window else { return .zero }
+        let s = window.contentView?.bounds.size ?? window.frame.size
+        return CGSize(width: max(0, s.width - (isWorkbenchSidebarVisible ? AppShellLayout.sidebarWidth : 0)), height: max(0, s.height - AppShellLayout.topBarHeight))
+    }
+
+    var body: some View {
+        content(resolvedSize).background {
+            if isActive {
+                GeometryReader { proxy in
+                    Color.clear
+                        .onAppear { if measuredSize != proxy.size { measuredSize = proxy.size } }
+                        .onChange(of: proxy.size) { if measuredSize != $0 { measuredSize = $0 } }
+                }
+            }
+        }
+    }
+}
+
 struct LibraryOverviewLayout<Content: View>: View {
     @Environment(\.libraryCardContextMenuOpen) private var pageContextMenuOpen
     @Environment(\.workbenchDiscreteSizeTransition) private var discreteSizeTransition
@@ -283,9 +302,7 @@ struct LibraryOverviewLayout<Content: View>: View {
     var body: some View {
         Group {
             if pageContextMenuOpen == nil {
-                LibraryCardContextMenuHost { _ in
-                    layoutBody
-                }
+                LibraryCardContextMenuHost { _ in layoutBody }
             } else {
                 layoutBody
             }
@@ -299,106 +316,57 @@ struct LibraryOverviewLayout<Content: View>: View {
             selectedSortOptionID: selectedSortOptionID,
             onSelectSortOption: onSelectSortOption
         ) { sortMenu in
-            if let emptySearchMessage {
-                GeometryReader { geometry in
-                    let emptyMinHeight = max(
-                        0,
-                        geometry.size.height
-                            - WorkbenchControlMetrics.redesignWorkbenchPageTopPadding
-                            - WorkbenchControlMetrics.redesignWorkbenchPageBottomPadding
-                            - WorkbenchControlMetrics.redesignHeight
-                            - WorkbenchControlMetrics.redesignSpacing4
-                    )
-                    scrollBody(
-                        sortTitle: sortMenu.sortTitle,
-                        isSortMenuOpen: sortMenu.isSortMenuOpen,
-                        sortButtonAnchor: sortMenu.sortButtonAnchor,
-                        toggleSortMenu: sortMenu.toggleSortMenu,
-                        emptyMessage: emptySearchMessage,
-                        emptyMinHeight: emptyMinHeight
-                    )
-                }
-            } else {
-                scrollBody(
-                    sortTitle: sortMenu.sortTitle,
-                    isSortMenuOpen: sortMenu.isSortMenuOpen,
-                    sortButtonAnchor: sortMenu.sortButtonAnchor,
-                    toggleSortMenu: sortMenu.toggleSortMenu,
-                    emptyMessage: nil,
-                    emptyMinHeight: 0
+            WorkbenchOptionalViewportReader(isActive: emptySearchMessage != nil) { viewportSize in
+                let emptyMinHeight = emptySearchMessage == nil ? 0 : max(
+                    0,
+                    viewportSize.height
+                        - WorkbenchControlMetrics.redesignWorkbenchPageTopPadding
+                        - WorkbenchControlMetrics.redesignWorkbenchPageBottomPadding
+                        - WorkbenchControlMetrics.redesignHeight
+                        - WorkbenchControlMetrics.redesignSpacing4
                 )
-            }
-        }
-    }
+                WorkbenchScrollView {
+                    VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing4) {
+                        WorkbenchOverviewActionBarLayout(
+                            transitionEndWidth: discreteSizeTransition?.regionEndpoints(for: .workbenchContent).endWidth
+                        ) {
+                            WorkbenchSearchField(placeholder: searchPlaceholder, text: $searchText, autofocus: false)
 
-    private func scrollBody(
-        sortTitle: String,
-        isSortMenuOpen: Bool,
-        sortButtonAnchor: MenuAnchorHandle,
-        toggleSortMenu: @escaping () -> Void,
-        emptyMessage: String?,
-        emptyMinHeight: CGFloat
-    ) -> some View {
-        WorkbenchScrollView {
-            VStack(
-                alignment: .leading,
-                spacing: WorkbenchControlMetrics.redesignSpacing4
-            ) {
-                WorkbenchOverviewActionBarLayout(
-                    transitionEndWidth: discreteSizeTransition?.regionEndpoints(for: .workbenchContent).endWidth
-                ) {
-                    WorkbenchSearchField(
-                        placeholder: searchPlaceholder,
-                        text: $searchText,
-                        autofocus: false
-                    )
+                            WorkbenchButton(
+                                title: sortMenu.sortTitle,
+                                icon: .funnelSimple,
+                                isOpen: sortMenu.isSortMenuOpen,
+                                accessibilityNodeID: AccessibilityNodeID.workbenchToolbarSort,
+                                action: sortMenu.toggleSortMenu
+                            )
+                            .background(MenuAnchorProbe(handle: sortMenu.sortButtonAnchor))
 
-                    WorkbenchButton(
-                        title: sortTitle,
-                        icon: .funnelSimple,
-                        isOpen: isSortMenuOpen,
-                        accessibilityNodeID: AccessibilityNodeID.workbenchToolbarSort,
-                        action: toggleSortMenu
-                    )
-                    .background(MenuAnchorProbe(handle: sortButtonAnchor))
+                            if let actionTitle, let action {
+                                WorkbenchButton(
+                                    title: actionTitle,
+                                    icon: .plus,
+                                    accessibilityNodeID: AccessibilityNodeID.workbenchExcerptNewList,
+                                    action: action
+                                )
+                            }
 
-                    if let actionTitle, let action {
-                        WorkbenchButton(
-                            title: actionTitle,
-                            icon: .plus,
-                            accessibilityNodeID: AccessibilityNodeID.workbenchExcerptNewList,
-                            action: action
-                        )
+                            WorkbenchStatusIndicator(summaryText)
+                        }
+                        .workbenchPageInlinePadding()
+
+                        if let emptySearchMessage {
+                            WorkbenchEmptyHint(icon: .searchNoResults, message: emptySearchMessage)
+                                .frame(minHeight: emptyMinHeight)
+                                .workbenchPageInlinePadding()
+                        } else {
+                            content
+                        }
                     }
-
-                    WorkbenchStatusIndicator(summaryText)
-                }
-                .workbenchPageInlinePadding()
-
-                if let emptyMessage {
-                    WorkbenchEmptyHint(
-                        icon: .searchNoResults,
-                        message: emptyMessage
-                    )
-                    .frame(minHeight: emptyMinHeight)
-                    .workbenchPageInlinePadding()
-                } else {
-                    content
+                    .padding(.top, WorkbenchControlMetrics.redesignWorkbenchPageTopPadding)
+                    .padding(.bottom, WorkbenchControlMetrics.redesignWorkbenchPageBottomPadding)
+                    .frame(minWidth: AppShellLayout.pageContentMinimumWidth, maxWidth: .infinity, alignment: .topLeading)
                 }
             }
-            .padding(
-                .top,
-                WorkbenchControlMetrics.redesignWorkbenchPageTopPadding
-            )
-            .padding(
-                .bottom,
-                WorkbenchControlMetrics.redesignWorkbenchPageBottomPadding
-            )
-            .frame(
-                minWidth: AppShellLayout.pageContentMinimumWidth,
-                maxWidth: .infinity,
-                alignment: .topLeading
-            )
         }
     }
 }
@@ -422,25 +390,25 @@ private enum MediaCardTitleWidthEstimator {
     static let singleLineHeightDelta: CGFloat = ceil(font.ascender - font.descender + font.leading)
 
     enum LineClassification {
-        case singleLine
-        case twoLines
-        case boundary
+        case singleLine, twoLines, boundary
+    }
+
+    private static func cachedSingleLineWidth(for title: String) -> CGFloat {
+        if let cached = singleLineWidths[title] {
+            return cached
+        }
+        if singleLineWidths.count >= 4_096 {
+            singleLineWidths.removeAll(keepingCapacity: true)
+        }
+        let measured = ceil((title as NSString).size(withAttributes: attributes).width)
+        singleLineWidths[title] = measured
+        return measured
     }
 
     static func classify(_ title: String, availableWidth: CGFloat) -> LineClassification {
         guard availableWidth > 0 else { return .singleLine }
         if title.contains("\n") { return .boundary }
-        let width: CGFloat
-        if let cached = singleLineWidths[title] {
-            width = cached
-        } else {
-            if singleLineWidths.count > 4_096 {
-                singleLineWidths.removeAll(keepingCapacity: true)
-            }
-            let measured = ceil((title as NSString).size(withAttributes: attributes).width)
-            singleLineWidths[title] = measured
-            width = measured
-        }
+        let width = cachedSingleLineWidth(for: title)
         if width <= availableWidth - 4 { return .singleLine }
         if width >= availableWidth + 4 { return .twoLines }
         return .boundary
@@ -449,12 +417,7 @@ private enum MediaCardTitleWidthEstimator {
     static func estimatedIsTwoLine(_ title: String, availableWidth: CGFloat) -> Bool {
         guard availableWidth > 0 else { return false }
         if title.contains("\n") { return true }
-        let width = singleLineWidths[title] ?? {
-            let measured = ceil((title as NSString).size(withAttributes: attributes).width)
-            singleLineWidths[title] = measured
-            return measured
-        }()
-        return width > availableWidth
+        return cachedSingleLineWidth(for: title) > availableWidth
     }
 }
 
@@ -495,6 +458,7 @@ enum LibraryMediaCardGridLayout {
 
         let items: [Item]
         let itemTitles: [String]?
+        let isWindowed: Bool
         let surface: LibraryMediaCardGridSurface
         let isWorkbenchDockedSidebarVisible: Bool
         let fallbackContainerWidth: CGFloat?
@@ -531,12 +495,19 @@ enum LibraryMediaCardGridLayout {
             } else {
                 slots = resolvedSteadyPlan(width: bounds.width, subviews: subviews, cache: &cache).slots
             }
-            for (fallbackIndex, subview) in subviews.enumerated() {
-                let tagged = subview[LibraryGridItemIndexLayoutKey.self]
-                let itemIndex = tagged >= 0 ? tagged : fallbackIndex
-                guard itemIndex >= 0, itemIndex < slots.count else { continue }
-                let slot = slots[itemIndex]
-                subview.place(at: CGPoint(x: bounds.minX + slot.minX, y: bounds.minY + slot.minY), anchor: .topLeading, proposal: ProposedViewSize(slot.size))
+            if isWindowed {
+                for (fallbackIndex, subview) in subviews.enumerated() {
+                    let tagged = subview[LibraryGridItemIndexLayoutKey.self]
+                    let itemIndex = tagged >= 0 ? tagged : fallbackIndex
+                    guard itemIndex >= 0, itemIndex < slots.count else { continue }
+                    let slot = slots[itemIndex]
+                    subview.place(at: CGPoint(x: bounds.minX + slot.minX, y: bounds.minY + slot.minY), anchor: .topLeading, proposal: ProposedViewSize(slot.size))
+                }
+            } else {
+                for (index, subview) in subviews.enumerated() where index < slots.count {
+                    let slot = slots[index]
+                    subview.place(at: CGPoint(x: bounds.minX + slot.minX, y: bounds.minY + slot.minY), anchor: .topLeading, proposal: ProposedViewSize(slot.size))
+                }
             }
             DebugInteractionLatencyProbe.recordCardGridPass(subviewCount: subviews.count, isMeasure: false, durationNs: DebugInteractionLatencyProbe.now() &- start)
         }
@@ -550,26 +521,27 @@ enum LibraryMediaCardGridLayout {
                 return emptyPlan
             }
 
-            var subviewByIndex: [Int: LayoutSubview] = [:]
-            subviewByIndex.reserveCapacity(subviews.count)
-            for (fallbackIndex, subview) in subviews.enumerated() {
-                let tagged = subview[LibraryGridItemIndexLayoutKey.self]
-                subviewByIndex[tagged >= 0 ? tagged : fallbackIndex] = subview
-            }
+            let columns = LibraryMediaCardGridLayout.gridColumnCount(containerWidth: width, maxColumns: maxColumns)
+            let gap = WorkbenchControlMetrics.redesignLibraryRecentGridGap
+            let cardWidth = max(0, (max(0, width) - CGFloat(max(0, columns - 1)) * gap) / CGFloat(max(1, columns)))
+            let proposal = ProposedViewSize(width: cardWidth, height: nil)
 
             let plan: SlotPlan
             if let itemTitles, itemTitles.count == itemCount {
-                let columns = LibraryMediaCardGridLayout.gridColumnCount(containerWidth: width, maxColumns: maxColumns)
-                let gap = WorkbenchControlMetrics.redesignLibraryRecentGridGap
-                let cardWidth = max(0, (max(0, width) - CGFloat(max(0, columns - 1)) * gap) / CGFloat(max(1, columns)))
                 let titleWidth = max(0, cardWidth - WorkbenchControlMetrics.redesignLibraryMediaCardHoverPadding * 2)
-                let proposal = ProposedViewSize(width: cardWidth, height: nil)
-
                 var singleLineSampleHeight: CGFloat?
                 var twoLineSampleHeight: CGFloat?
                 var boundaryHeights: [Int: CGFloat] = [:]
 
-                for (idx, subview) in subviewByIndex where idx >= 0 && idx < itemCount {
+                for (fallbackIndex, subview) in subviews.enumerated() {
+                    let idx: Int
+                    if isWindowed {
+                        let tagged = subview[LibraryGridItemIndexLayoutKey.self]
+                        idx = tagged >= 0 ? tagged : fallbackIndex
+                    } else {
+                        idx = fallbackIndex
+                    }
+                    guard idx >= 0, idx < itemCount else { continue }
                     switch MainActor.assumeIsolated({ MediaCardTitleWidthEstimator.classify(itemTitles[idx], availableWidth: titleWidth) }) {
                     case .singleLine:
                         if singleLineSampleHeight == nil {
@@ -584,9 +556,8 @@ enum LibraryMediaCardGridLayout {
                     }
                 }
 
-                if singleLineSampleHeight == nil, twoLineSampleHeight == nil, let first = subviewByIndex.values.first {
-                    let h = first.sizeThatFits(proposal).height
-                    singleLineSampleHeight = h
+                if singleLineSampleHeight == nil, twoLineSampleHeight == nil {
+                    singleLineSampleHeight = subviews[0].sizeThatFits(proposal).height
                 }
                 let lineDelta = MainActor.assumeIsolated { MediaCardTitleWidthEstimator.singleLineHeightDelta }
                 let resolvedSingleHeight = singleLineSampleHeight ?? max(0, (twoLineSampleHeight ?? 0) - lineDelta)
@@ -601,15 +572,21 @@ enum LibraryMediaCardGridLayout {
                     }
                     return isTwoLine ? resolvedTwoHeight : resolvedSingleHeight
                 }
+            } else if isWindowed {
+                var subviewByIndex: [Int: LayoutSubview] = [:]
+                subviewByIndex.reserveCapacity(subviews.count)
+                for (fallbackIndex, subview) in subviews.enumerated() {
+                    let tagged = subview[LibraryGridItemIndexLayoutKey.self]
+                    subviewByIndex[tagged >= 0 ? tagged : fallbackIndex] = subview
+                }
+                let fallbackHeight = subviews[0].sizeThatFits(proposal).height
+                plan = LibraryMediaCardGridLayout.resolveSlots(containerWidth: width, itemCount: itemCount, maxColumns: maxColumns) { index, cw in
+                    subviewByIndex[index]?.sizeThatFits(ProposedViewSize(width: cw, height: nil)).height ?? fallbackHeight
+                }
             } else {
-                let fallbackHeight = subviews[0].sizeThatFits(
-                    ProposedViewSize(
-                        width: max(0, (max(0, width) - CGFloat(max(0, LibraryMediaCardGridLayout.gridColumnCount(containerWidth: width, maxColumns: maxColumns) - 1)) * WorkbenchControlMetrics.redesignLibraryRecentGridGap) / CGFloat(max(1, LibraryMediaCardGridLayout.gridColumnCount(containerWidth: width, maxColumns: maxColumns)))),
-                        height: nil
-                    )
-                ).height
-                plan = LibraryMediaCardGridLayout.resolveSlots(containerWidth: width, itemCount: itemCount, maxColumns: maxColumns) { index, cardWidth in
-                    subviewByIndex[index]?.sizeThatFits(ProposedViewSize(width: cardWidth, height: nil)).height ?? fallbackHeight
+                let fallbackHeight = subviews[0].sizeThatFits(proposal).height
+                plan = LibraryMediaCardGridLayout.resolveSlots(containerWidth: width, itemCount: itemCount, maxColumns: maxColumns) { index, cw in
+                    index < subviews.count ? subviews[index].sizeThatFits(ProposedViewSize(width: cw, height: nil)).height : fallbackHeight
                 }
             }
 
@@ -742,11 +719,6 @@ struct LibraryOverviewGrid<Data: RandomAccessCollection, ItemContent: View>: Vie
     private let pinnedCardID: String?
     private let itemTitles: [String]?
     private let content: (Data.Element) -> ItemContent
-
-    private struct IndexedItem {
-        let index: Int
-        let element: Data.Element
-    }
 
     init(
         items: Data,
@@ -885,46 +857,52 @@ struct LibraryOverviewGrid<Data: RandomAccessCollection, ItemContent: View>: Vie
         return stringID == pinnedCardID || stringID == anchorMenuOwnerID
     }
 
-    private func mountedEntries(endpoints: EndpointMetrics, ranges: (start: ClosedRange<Int>?, end: ClosedRange<Int>?)) -> [IndexedItem] {
-        guard allowsRowWindowing, gridSurface == .workbench, items.count > Self.rowWindowingItemThreshold else {
-            return items.enumerated().map { IndexedItem(index: $0.offset, element: $0.element) }
-        }
-        var result: [IndexedItem] = []
+    private var usesRowWindowing: Bool {
+        allowsRowWindowing && gridSurface == .workbench && items.count > Self.rowWindowingItemThreshold
+    }
+
+    private func windowedEntries(endpoints: EndpointMetrics, ranges: (start: ClosedRange<Int>?, end: ClosedRange<Int>?)) -> [(index: Int, element: Data.Element)] {
+        var result: [(index: Int, element: Data.Element)] = []
         result.reserveCapacity(min(items.count, 32))
-        for (index, item) in items.enumerated() {
-            if isIndexInActiveRows(index, endpoints: endpoints, ranges: ranges) || isPinnedItem(item) {
-                result.append(IndexedItem(index: index, element: item))
-            }
+        for (index, item) in items.enumerated() where isIndexInActiveRows(index, endpoints: endpoints, ranges: ranges) || isPinnedItem(item) {
+            result.append((index, item))
         }
-        if result.isEmpty, let first = items.first {
-            result.append(IndexedItem(index: 0, element: first))
-        }
+        if result.isEmpty, let first = items.first { result.append((0, first)) }
         return result
     }
 
     var body: some View {
-        let endpoints = activeEndpoints
-        let ranges = resolvedActiveRowRanges(for: endpoints)
-        let entries = mountedEntries(endpoints: endpoints, ranges: ranges)
+        let isWindowed = usesRowWindowing
         let tracksViewport = items.count > LibraryCoverImagePipeline.firstScreenPrewarmLimit
+        let endpoints: EndpointMetrics? = (isWindowed || tracksViewport) ? activeEndpoints : nil
+        let ranges: (start: ClosedRange<Int>?, end: ClosedRange<Int>?) = endpoints.map(resolvedActiveRowRanges(for:)) ?? (nil, nil)
+        let allRowsDecodeActive: Bool = {
+            guard tracksViewport, let endpoints, !items.isEmpty else { return true }
+            let lastRow = (items.count - 1) / max(1, endpoints.startCols)
+            return ranges.start.map { $0.lowerBound <= 0 && $0.upperBound >= lastRow } ?? false
+        }()
         LibraryMediaCardGridLayout.ContentLayout(
-            items: items,
-            itemTitles: itemTitles,
-            surface: gridSurface,
+            items: items, itemTitles: itemTitles, isWindowed: isWindowed, surface: gridSurface,
             isWorkbenchDockedSidebarVisible: isWorkbenchDockedSidebarVisible,
-            fallbackContainerWidth: environmentContainerWidth,
-            discreteTransition: discreteSizeTransition,
-            windowRef: .init(window: interfaceLayers?.window),
-            localizationRevision: AppLocalizationRevisionStore.shared.revision
+            fallbackContainerWidth: environmentContainerWidth, discreteTransition: discreteSizeTransition,
+            windowRef: .init(window: interfaceLayers?.window), localizationRevision: AppLocalizationRevisionStore.shared.revision
         ) {
-            ForEach(entries, id: \.element.id) { entry in
-                let decodeActive = !tracksViewport || isIndexInActiveRows(entry.index, endpoints: endpoints, ranges: ranges)
-                content(entry.element)
-                    .environment(\.isLibraryCoverDecodeActive, decodeActive)
-                    .layoutValue(key: LibraryGridItemIndexLayoutKey.self, value: entry.index)
+            if isWindowed, let endpoints {
+                ForEach(windowedEntries(endpoints: endpoints, ranges: ranges), id: \.element.id) { entry in
+                    content(entry.element)
+                        .environment(\.isLibraryCoverDecodeActive, allRowsDecodeActive || isIndexInActiveRows(entry.index, endpoints: endpoints, ranges: ranges))
+                        .layoutValue(key: LibraryGridItemIndexLayoutKey.self, value: entry.index)
+                }
+            } else if allRowsDecodeActive {
+                ForEach(items) { content($0) }
+            } else if let endpoints {
+                ForEach(items) { item in
+                    let active = items.firstIndex(where: { $0.id == item.id }).map { isIndexInActiveRows($0, endpoints: endpoints, ranges: ranges) } ?? true
+                    content(item).environment(\.isLibraryCoverDecodeActive, active)
+                }
             }
         }
-        .environment(\.mediaCardTransitionLockedTitleWidth, transitionLockedTitleWidth)
+        .workbenchTransitionLockedWidth(transitionLockedTitleWidth)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
             if tracksViewport {
@@ -1242,44 +1220,59 @@ struct LibraryCoverImageFillLayout: Equatable {
             )
         )
     }
+
+    static func normalizedContentsRect(
+        sourceSize: CGSize,
+        containerAspectRatio: CGFloat,
+        verticalAlignment: VerticalAlignment = .top,
+        isContentsFlipped: Bool = true
+    ) -> CGRect {
+        guard sourceSize.width > 0, sourceSize.height > 0,
+              containerAspectRatio.isFinite, containerAspectRatio > 0
+        else {
+            return CGRect(x: 0, y: 0, width: 1, height: 1)
+        }
+        let sourceAspect = sourceSize.width / sourceSize.height
+        if abs(sourceAspect - containerAspectRatio) <= 1e-5 {
+            return CGRect(x: 0, y: 0, width: 1, height: 1)
+        }
+        if sourceAspect > containerAspectRatio {
+            let width = min(1, max(0, containerAspectRatio / sourceAspect))
+            return CGRect(x: (1 - width) * 0.5, y: 0, width: width, height: 1)
+        }
+        let height = min(1, max(0, sourceAspect / containerAspectRatio))
+        let topY: CGFloat = verticalAlignment == .center ? (1 - height) * 0.5 : 0
+        let y = isContentsFlipped ? topY : (1 - topY - height)
+        return CGRect(x: 0, y: y, width: 1, height: height)
+    }
 }
 
-struct LibraryCoverFillImage: View {
-    @Environment(\.libraryCoverCornerRadius) private var cornerRadius
+struct LibraryCoverFillImage: NSViewRepresentable {
     let image: CGImage
     var verticalAlignment: LibraryCoverImageFillLayout.VerticalAlignment = .top
 
-    var body: some View {
-        LibraryNativeCoverImageView(
-            image: image,
-            verticalAlignment: verticalAlignment,
-            cornerRadius: cornerRadius
-        )
-    }
-}
-
-private struct LibraryNativeCoverImageView: NSViewRepresentable {
-    let image: CGImage
-    let verticalAlignment: LibraryCoverImageFillLayout.VerticalAlignment
-    let cornerRadius: CGFloat
-
-    func makeNSView(context _: Context) -> LibraryNativeCoverNSView {
+    func makeNSView(context: Context) -> LibraryNativeCoverNSView {
         let view = LibraryNativeCoverNSView()
-        view.apply(image: image, verticalAlignment: verticalAlignment, cornerRadius: cornerRadius)
+        view.apply(image: image, verticalAlignment: verticalAlignment, cornerRadius: context.environment.libraryCoverCornerRadius)
         return view
     }
 
-    func updateNSView(_ nsView: LibraryNativeCoverNSView, context _: Context) {
-        nsView.apply(image: image, verticalAlignment: verticalAlignment, cornerRadius: cornerRadius)
+    func updateNSView(_ nsView: LibraryNativeCoverNSView, context: Context) {
+        nsView.apply(image: image, verticalAlignment: verticalAlignment, cornerRadius: context.environment.libraryCoverCornerRadius)
     }
 }
 
 @MainActor
-private final class LibraryNativeCoverNSView: NSView {
-    private let imageLayer = CALayer()
+final class LibraryNativeCoverNSView: NSView {
+    private static let disabledLayerActions: [String: CAAction] = [
+        "bounds": NSNull(), "position": NSNull(), "frame": NSNull(),
+        "contents": NSNull(), "contentsRect": NSNull(), "contentsScale": NSNull(), "cornerRadius": NSNull(),
+    ]
+
     private var currentImage: CGImage?
     private var verticalAlignment: LibraryCoverImageFillLayout.VerticalAlignment = .top
     private var cornerRadius: CGFloat = 0
+    private var appliedContainerAspectRatio: CGFloat = 0
 
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -1289,118 +1282,85 @@ private final class LibraryNativeCoverNSView: NSView {
         super.init(frame: frameRect)
         wantsLayer = true
         layerContentsRedrawPolicy = .never
-        let disabledActions: [String: CAAction] = [
-            "bounds": NSNull(),
-            "position": NSNull(),
-            "frame": NSNull(),
-            "contents": NSNull(),
-            "contentsScale": NSNull(),
-            "cornerRadius": NSNull()
-        ]
-        layer?.masksToBounds = true
-        layer?.cornerCurve = .continuous
-        layer?.actions = disabledActions
-        imageLayer.contentsGravity = .resize
-        imageLayer.minificationFilter = .trilinear
-        imageLayer.magnificationFilter = .linear
-        imageLayer.actions = disabledActions
-        layer?.addSublayer(imageLayer)
+        if let rootLayer = layer {
+            rootLayer.masksToBounds = true
+            rootLayer.cornerCurve = .continuous
+            rootLayer.contentsGravity = .resize
+            rootLayer.minificationFilter = .trilinear
+            rootLayer.magnificationFilter = .linear
+            rootLayer.actions = Self.disabledLayerActions
+        }
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
 
-    func apply(
-        image: CGImage,
-        verticalAlignment: LibraryCoverImageFillLayout.VerticalAlignment,
-        cornerRadius: CGFloat
-    ) {
+    func apply(image: CGImage, verticalAlignment: LibraryCoverImageFillLayout.VerticalAlignment, cornerRadius: CGFloat) {
         let imageChanged = currentImage !== image
         let alignmentChanged = self.verticalAlignment != verticalAlignment
         let radiusChanged = self.cornerRadius != cornerRadius
         guard imageChanged || alignmentChanged || radiusChanged else { return }
-
         currentImage = image
         self.verticalAlignment = verticalAlignment
         self.cornerRadius = cornerRadius
-
+        if imageChanged || alignmentChanged { appliedContainerAspectRatio = 0 }
+        guard let rootLayer = layer else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        if radiusChanged {
-            layer?.cornerRadius = cornerRadius
-        }
-        if imageChanged {
-            imageLayer.contents = image
-        }
-        syncImageLayerFrame()
+        if radiusChanged { rootLayer.cornerRadius = cornerRadius }
+        if imageChanged { rootLayer.contents = image }
+        syncContentsRectIfNeeded(on: rootLayer)
         CATransaction.commit()
     }
 
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        syncBackingScale()
-    }
-
-    override func viewDidChangeBackingProperties() {
-        super.viewDidChangeBackingProperties()
-        syncBackingScale()
-    }
+    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); syncBackingScaleIfNeeded() }
+    override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); syncBackingScaleIfNeeded() }
 
     override func setFrameSize(_ newSize: NSSize) {
         let changed = frame.size != newSize
         super.setFrameSize(newSize)
-        if changed {
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            syncImageLayerFrame()
-            CATransaction.commit()
-        }
+        if changed { syncGeometryIfNeeded() }
     }
 
     override func layout() {
         super.layout()
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        if layer?.cornerRadius != cornerRadius {
-            layer?.cornerRadius = cornerRadius
-        }
-        syncImageLayerFrame()
-        CATransaction.commit()
+        syncGeometryIfNeeded()
     }
 
-    private func syncBackingScale() {
+    private func syncBackingScaleIfNeeded() {
+        guard let rootLayer = layer else { return }
         let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2.0
+        guard rootLayer.contentsScale != scale else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        layer?.contentsScale = scale
-        imageLayer.contentsScale = scale
+        rootLayer.contentsScale = scale
         CATransaction.commit()
     }
 
-    private func syncImageLayerFrame() {
-        guard let currentImage else {
-            imageLayer.frame = .zero
-            return
-        }
-        let fill = LibraryCoverImageFillLayout.resolve(
+    private func syncGeometryIfNeeded() {
+        guard let rootLayer = layer else { return }
+        let needsRadiusSync = rootLayer.cornerRadius != cornerRadius
+        let aspect: CGFloat? = (currentImage != nil && bounds.width > 0 && bounds.height > 0) ? (bounds.width / bounds.height) : nil
+        let needsCropSync = aspect.map { abs($0 - appliedContainerAspectRatio) > 1e-4 } ?? false
+        guard needsRadiusSync || needsCropSync else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if needsRadiusSync { rootLayer.cornerRadius = cornerRadius }
+        syncContentsRectIfNeeded(on: rootLayer)
+        CATransaction.commit()
+    }
+
+    private func syncContentsRectIfNeeded(on rootLayer: CALayer) {
+        guard let currentImage, bounds.width > 0, bounds.height > 0 else { return }
+        let aspect = bounds.width / bounds.height
+        guard abs(aspect - appliedContainerAspectRatio) > 1e-4 else { return }
+        appliedContainerAspectRatio = aspect
+        rootLayer.contentsRect = LibraryCoverImageFillLayout.normalizedContentsRect(
             sourceSize: CGSize(width: currentImage.width, height: currentImage.height),
-            containerSize: bounds.size,
-            verticalAlignment: verticalAlignment
+            containerAspectRatio: aspect,
+            verticalAlignment: verticalAlignment,
+            isContentsFlipped: rootLayer.contentsAreFlipped()
         )
-        let y: CGFloat = if layer?.isGeometryFlipped == true {
-            fill.offset.height
-        } else {
-            bounds.height - fill.offset.height - fill.renderedSize.height
-        }
-        let targetRect = CGRect(
-            x: fill.offset.width,
-            y: y,
-            width: fill.renderedSize.width,
-            height: fill.renderedSize.height
-        )
-        if imageLayer.frame != targetRect {
-            imageLayer.frame = targetRect
-        }
     }
 }
 
@@ -1430,7 +1390,7 @@ private struct MediaCardSlotTextPlacementLayout: Layout {
 }
 
 struct LibraryMediaCardTitleSlot: View {
-    @Environment(\.mediaCardTransitionLockedTitleWidth) private var lockedTitleWidth
+    @Environment(\.transitionLockedWrappingWidth) private var lockedTitleWidth
     let title: String
 
     var body: some View {
@@ -1449,7 +1409,7 @@ struct LibraryMediaCardTitleSlot: View {
 }
 
 struct LibraryOverviewCardContent<Cover: View>: View {
-    @Environment(\.mediaCardTransitionLockedTitleWidth) private var lockedTitleWidth
+    @Environment(\.transitionLockedWrappingWidth) private var lockedTitleWidth
     let title: String
     let description: String?
     private let cover: Cover
@@ -1493,7 +1453,34 @@ struct LibraryOverviewCardContent<Cover: View>: View {
 }
 
 @MainActor
-private final class LibraryCardInteractionProbeView: CueSeekerNativeDragRegionView, WorkbenchRightClickSurfaceView {
+final class WorkbenchCardInteractionProbeView: CueSeekerNativeDragRegionView {
+    private static let registeredRightClickProbes = NSHashTable<WorkbenchCardInteractionProbeView>.weakObjects()
+
+    static func dispatchRightMouseDown(_ event: NSEvent, in window: CueSeekerWindow) -> Bool {
+        guard !window.isSizeTransitionFrozen() else { return false }
+        let windowPoint = event.locationInWindow
+        var bestMatch: (view: WorkbenchCardInteractionProbeView, localPoint: CGPoint, rank: Int)?
+        for view in registeredRightClickProbes.allObjects {
+            guard let localPoint = view.rightClickHitLocalPoint(for: event, in: window, windowPoint: windowPoint) else {
+                continue
+            }
+            let rank = view.layerContext.layer.rawValue
+            if let current = bestMatch, rank <= current.rank { continue }
+            bestMatch = (view, localPoint, rank)
+        }
+        guard let bestMatch else { return false }
+        PointerHoverScrollState.shared.clearSuppressionForOverlayClose(recalculate: false)
+        if PointerHoverScrollState.shared.isScrolling {
+            PointerHoverScrollState.shared.settleScroll()
+        }
+        PointerHoverSession.resyncHoverForMenuRelay(
+            on: bestMatch.view.layerContext.layer,
+            in: bestMatch.view.interfaceLayers
+        )
+        bestMatch.view.onRightClick?(bestMatch.view.convert(bestMatch.localPoint, to: nil))
+        return true
+    }
+
     weak var hoverSession: PointerHoverSession?
     weak var revealBox: AccessibilityRevealContainerBox?
     weak var accessibilityCoordinator: WorkbenchAccessibilityCoordinator?
@@ -1511,11 +1498,8 @@ private final class LibraryCardInteractionProbeView: CueSeekerNativeDragRegionVi
     private var registeredNodeID: String?
 
     override var isFlipped: Bool { true }
-    var rightClickRank: Int { layerContext.layer.rawValue }
-    var rightClickInterfaceLayers: InterfaceLayerRegistry? { interfaceLayers }
-    var rightClickInterfaceLayer: InterfaceLayer? { layerContext.layer }
 
-    func rightClickHitLocalPoint(for event: NSEvent, in window: CueSeekerWindow, windowPoint: CGPoint) -> CGPoint? {
+    private func rightClickHitLocalPoint(for event: NSEvent, in window: CueSeekerWindow, windowPoint: CGPoint) -> CGPoint? {
         guard rightClickEnabled,
               self.window === window,
               event.window === window,
@@ -1536,10 +1520,6 @@ private final class LibraryCardInteractionProbeView: CueSeekerNativeDragRegionVi
         return localPoint
     }
 
-    func invokeRightClick(at windowPoint: CGPoint) {
-        onRightClick?(windowPoint)
-    }
-
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         hoverSession?.scheduleSyncIfNeeded(detachedOnly: window == nil)
@@ -1548,7 +1528,7 @@ private final class LibraryCardInteractionProbeView: CueSeekerNativeDragRegionVi
             syncAccessibilityRegistration()
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.window != nil, let coord = self.accessibilityCoordinator,
-                      let scope = self.accessibilityScope, let id = self.accessibilityNodeID
+                      let scope = self.accessibilityScope, let id = self.accessibilityNodeID, !id.isEmpty
                 else {
                     self?.onVisualFocusChange(false)
                     return
@@ -1586,9 +1566,9 @@ private final class LibraryCardInteractionProbeView: CueSeekerNativeDragRegionVi
 
     func syncRightClickRegistration() {
         if rightClickEnabled, window != nil {
-            WorkbenchCardRightClickMonitor.registerSurface(self)
+            Self.registeredRightClickProbes.add(self)
         } else {
-            WorkbenchCardRightClickMonitor.unregisterSurface(self)
+            Self.registeredRightClickProbes.remove(self)
         }
     }
 
@@ -1604,16 +1584,27 @@ private final class LibraryCardInteractionProbeView: CueSeekerNativeDragRegionVi
         }
         registeredScope = scope
         registeredNodeID = id
-        coord.registerExternalControlNode(
-            id, in: scope, ownerToken: ObjectIdentifier(self), view: self, revealView: self,
-            section: accessibilitySection, group: accessibilityGroup, isEnabled: accessibilityEnabled,
-            onVisualFocusChange: onVisualFocusChange, onActivate: onAccessibilityActivate
+        coord.registerMountedNode(
+            id,
+            in: scope,
+            node: .init(
+                ownerToken: ObjectIdentifier(self),
+                view: self,
+                revealView: self,
+                section: accessibilitySection,
+                group: accessibilityGroup,
+                subOrder: 0,
+                isEnabled: accessibilityEnabled,
+                isTextInput: false,
+                onVisualFocusChange: onVisualFocusChange,
+                onActivate: onAccessibilityActivate
+            )
         )
     }
 
     func unregisterAccessibility() {
         if let coord = accessibilityCoordinator, let oldScope = registeredScope, let oldID = registeredNodeID {
-            coord.unregisterExternalControlNode(oldID, in: oldScope, ownerToken: ObjectIdentifier(self))
+            coord.unregisterMountedNode(oldID, in: oldScope, ownerToken: ObjectIdentifier(self))
         }
         registeredScope = nil
         registeredNodeID = nil
@@ -1621,83 +1612,157 @@ private final class LibraryCardInteractionProbeView: CueSeekerNativeDragRegionVi
 
     func dismantle() {
         unregisterFromRegistry()
-        WorkbenchCardRightClickMonitor.unregisterSurface(self)
+        Self.registeredRightClickProbes.remove(self)
         unregisterAccessibility()
     }
 }
 
-private struct LibraryCardInteractionProbe: NSViewRepresentable {
+private struct WorkbenchCardInteractionProbe: NSViewRepresentable {
     let hoverSession: PointerHoverSession
     let revealBox: AccessibilityRevealContainerBox
-    let isDragRegionActive: Bool
-    let interfaceLayers: InterfaceLayerRegistry?
-    let layerContext: InterfaceLayerContext
-    let accessibilityCoordinator: WorkbenchAccessibilityCoordinator?
-    let accessibilityScope: AccessibilityScope?
+    let tracksDragRegion: Bool
     let accessibilityNodeID: String?
-    let accessibilitySection: Int
-    let accessibilityGroup: Int
     let accessibilityEnabled: Bool
     let onVisualFocusChange: (Bool) -> Void
     let onAccessibilityActivate: () -> Bool
     let rightClickEnabled: Bool
     let onRightClick: (CGPoint) -> Void
 
-    func makeNSView(context _: Context) -> LibraryCardInteractionProbeView {
-        let view = LibraryCardInteractionProbeView()
-        apply(to: view)
+    func makeNSView(context: Context) -> WorkbenchCardInteractionProbeView {
+        let view = WorkbenchCardInteractionProbeView()
+        apply(to: view, env: context.environment)
         return view
     }
 
-    func updateNSView(_ nsView: LibraryCardInteractionProbeView, context _: Context) {
-        apply(to: nsView)
+    func updateNSView(_ nsView: WorkbenchCardInteractionProbeView, context: Context) {
+        apply(to: nsView, env: context.environment)
     }
 
-    static func dismantleNSView(_ nsView: LibraryCardInteractionProbeView, coordinator _: Void) {
+    static func dismantleNSView(_ nsView: WorkbenchCardInteractionProbeView, coordinator _: Void) {
         nsView.dismantle()
     }
 
-    private func apply(to view: LibraryCardInteractionProbeView) {
+    private func apply(to view: WorkbenchCardInteractionProbeView, env: EnvironmentValues) {
+        let layers = env.interfaceLayers
+        let layerContext = env.interfaceLayerContext
         view.hoverSession = hoverSession
         hoverSession.probeView = view
         view.revealBox = revealBox
         revealBox.view = view
-        view.isActive = isDragRegionActive
-        view.interfaceLayers = interfaceLayers
+        view.isActive = tracksDragRegion && env.isPlayerUIVisible && !layerContext.isCovered && !layerContext.isFrozen && layers?.isCovered(layerContext.layer) != true
+        view.interfaceLayers = layers
         view.layerContext = layerContext
-        view.accessibilityCoordinator = accessibilityCoordinator
-        view.accessibilityScope = accessibilityScope
+        view.accessibilityCoordinator = env.workbenchAccessibility
+        view.accessibilityScope = env.resolvedWorkbenchAccessibilityScope
         view.accessibilityNodeID = accessibilityNodeID
-        view.accessibilitySection = accessibilitySection
-        view.accessibilityGroup = accessibilityGroup
+        view.accessibilitySection = env.workbenchAccessibilitySection
+        view.accessibilityGroup = env.workbenchAccessibilityGroup
         view.accessibilityEnabled = accessibilityEnabled
         view.onVisualFocusChange = onVisualFocusChange
         view.onAccessibilityActivate = onAccessibilityActivate
-        view.rightClickEnabled = rightClickEnabled
+        view.rightClickEnabled = rightClickEnabled && !layerContext.isCovered
         view.onRightClick = onRightClick
         view.syncRightClickRegistration()
-        if view.window != nil {
-            view.syncAccessibilityRegistration()
-        } else {
-            view.unregisterAccessibility()
-        }
+        if view.window != nil { view.syncAccessibilityRegistration() } else { view.unregisterAccessibility() }
+    }
+}
+
+private struct WorkbenchCardInteractionSurfaceModifier: ViewModifier {
+    let tracksDragRegion: Bool
+    let focusRingCornerRadius: CGFloat
+    let accessibilityNodeID: String?
+    let isAccessibilityEnabled: Bool
+    let onHoverChange: ((Bool) -> Void)?
+    let rightClickEnabled: Bool
+    let onRightClick: (CGPoint) -> Void
+    let onAccessibilityActivate: () -> Bool
+
+    @Environment(\.interfaceLayers) private var interfaceLayers
+    @Environment(\.interfaceLayerContext) private var layerContext
+    @Environment(\.workbenchAccessibility) private var accessibilityCoordinator
+    @Environment(\.resolvedWorkbenchAccessibilityScope) private var accessibilityScope
+    @StateObject private var hoverSession = PointerHoverSession()
+    @State private var revealBox = AccessibilityRevealContainerBox()
+    @State private var isProbeFocused = false
+
+    func body(content: Content) -> some View {
+        let isAccActive = accessibilityScope != nil && accessibilityNodeID?.isEmpty == false
+        let _ = {
+            hoverSession.configure(registry: interfaceLayers, layerContext: layerContext)
+            hoverSession.action = onHoverChange
+        }()
+        content
+            .environment(\.workbenchAccessibilityRevealContainer, revealBox)
+            .background(
+                WorkbenchCardInteractionProbe(
+                    hoverSession: hoverSession,
+                    revealBox: revealBox,
+                    tracksDragRegion: tracksDragRegion,
+                    accessibilityNodeID: accessibilityNodeID,
+                    accessibilityEnabled: isAccessibilityEnabled,
+                    onVisualFocusChange: { if isProbeFocused != $0 { isProbeFocused = $0 } },
+                    onAccessibilityActivate: onAccessibilityActivate,
+                    rightClickEnabled: rightClickEnabled,
+                    onRightClick: onRightClick
+                )
+            )
+            .overlay {
+                if isAccActive, isProbeFocused {
+                    WorkbenchAccessibilityFocusRingShape(
+                        cornerRadius: focusRingCornerRadius,
+                        isCircular: false,
+                        isCapsule: false,
+                        isPlayerChrome: false
+                    )
+                }
+            }
+            .syncPointerHoverSessionLifecycle(
+                hoverSession,
+                registry: interfaceLayers,
+                layerContext: layerContext,
+                observedFreeze: layerContext.isFrozen
+            )
+            .onAppear {
+                if let accessibilityCoordinator, let accessibilityScope, let accessibilityNodeID, !accessibilityNodeID.isEmpty {
+                    let focused = accessibilityCoordinator.isScopedNodeFocused(accessibilityNodeID, in: accessibilityScope)
+                    if isProbeFocused != focused { isProbeFocused = focused }
+                }
+            }
+            .onChange(of: isAccActive) { if !$0, isProbeFocused { isProbeFocused = false } }
+            .onDisappear { if isProbeFocused { isProbeFocused = false } }
+    }
+}
+
+extension View {
+    func workbenchCardInteractionSurface(
+        tracksDragRegion: Bool,
+        focusRingCornerRadius: CGFloat,
+        accessibilityNodeID: String?,
+        isAccessibilityEnabled: Bool = true,
+        onHoverChange: ((Bool) -> Void)?,
+        rightClickEnabled: Bool,
+        onRightClick: @escaping (CGPoint) -> Void,
+        onAccessibilityActivate: @escaping () -> Bool
+    ) -> some View {
+        modifier(WorkbenchCardInteractionSurfaceModifier(
+            tracksDragRegion: tracksDragRegion,
+            focusRingCornerRadius: focusRingCornerRadius,
+            accessibilityNodeID: accessibilityNodeID,
+            isAccessibilityEnabled: isAccessibilityEnabled,
+            onHoverChange: onHoverChange,
+            rightClickEnabled: rightClickEnabled,
+            onRightClick: onRightClick,
+            onAccessibilityActivate: onAccessibilityActivate
+        ))
     }
 }
 
 struct LibraryOverviewCardSurface<Content: View>: View {
-    @Environment(\.interfaceLayers) private var interfaceLayers
-    @Environment(\.interfaceLayerContext) private var layerContext
-    @Environment(\.isPlayerUIVisible) private var isPlayerUIVisible
-    @Environment(\.workbenchAccessibility) private var accessibilityCoordinator
-    @Environment(\.resolvedWorkbenchAccessibilityScope) private var accessibilityScope
-    @Environment(\.workbenchAccessibilitySection) private var accessibilitySection
-    @Environment(\.workbenchAccessibilityGroup) private var accessibilityGroup
     var isSelected = false
     var isHovered = false
     var isEnabled = true
     var animatesHover = true
     var accessibilityNodeID: String? = nil
-    var showsHand = false
     var onHoverChange: ((Bool) -> Void)? = nil
     var rightClickEnabled = false
     var onRightClick: ((CGPoint) -> Void)? = nil
@@ -1705,17 +1770,12 @@ struct LibraryOverviewCardSurface<Content: View>: View {
     var onAccessibilityActivate: (() -> Void)? = nil
     private let content: Content
 
-    @StateObject private var hoverSession = PointerHoverSession()
-    @State private var revealBox = AccessibilityRevealContainerBox()
-    @State private var isProbeFocused = false
-
     init(
         isSelected: Bool = false,
         isHovered: Bool = false,
         isEnabled: Bool = true,
         animatesHover: Bool = true,
         accessibilityNodeID: String? = nil,
-        showsHand: Bool = false,
         onHoverChange: ((Bool) -> Void)? = nil,
         rightClickEnabled: Bool = false,
         onRightClick: ((CGPoint) -> Void)? = nil,
@@ -1728,7 +1788,6 @@ struct LibraryOverviewCardSurface<Content: View>: View {
         self.isEnabled = isEnabled
         self.animatesHover = animatesHover
         self.accessibilityNodeID = accessibilityNodeID
-        self.showsHand = showsHand
         self.onHoverChange = onHoverChange
         self.rightClickEnabled = rightClickEnabled
         self.onRightClick = onRightClick
@@ -1738,51 +1797,18 @@ struct LibraryOverviewCardSurface<Content: View>: View {
     }
 
     private var backgroundFill: Color {
-        guard isEnabled else {
-            return .clear
-        }
-        if isSelected {
-            return WorkbenchRedesignColors.libraryMediaCardSelectedBg
-        }
-        if isHovered {
-            return WorkbenchRedesignColors.libraryMediaCardHoverBg
-        }
+        guard isEnabled else { return .clear }
+        if isSelected { return WorkbenchRedesignColors.libraryMediaCardSelectedBg }
+        if isHovered { return WorkbenchRedesignColors.libraryMediaCardHoverBg }
         return .clear
     }
 
     private var hoverAnimation: Animation? {
-        guard animatesHover else {
-            return nil
-        }
-        return .easeOut(
-            duration: WorkbenchControlMetrics.redesignLibraryCoverHoverDuration
-        )
-    }
-
-    private var effectiveIsFrozen: Bool {
-        interfaceLayers?.isFrozen(layerContext.layer) ?? layerContext.isFrozen
-    }
-
-    private func syncHoverSessionConfiguration() {
-        hoverSession.tracksLocation = false
-        hoverSession.showsHand = showsHand
-        hoverSession.isTooltip = false
-        hoverSession.ignoresLayerFreeze = false
-        hoverSession.registry = interfaceLayers
-        hoverSession.layer = layerContext.layer
-        hoverSession.sublayer = layerContext.sublayer
-        hoverSession.action = onHoverChange
+        animatesHover ? .easeOut(duration: WorkbenchControlMetrics.redesignLibraryCoverHoverDuration) : nil
     }
 
     var body: some View {
-        let isFrozen = effectiveIsFrozen
-        let isAccActive = accessibilityScope != nil && accessibilityNodeID?.isEmpty == false
-        let _ = {
-            syncHoverSessionConfiguration()
-            hoverSession.initializeIfNeeded(isFrozen: isFrozen)
-        }()
         content
-            .environment(\.workbenchAccessibilityRevealContainer, revealBox)
             .padding(WorkbenchControlMetrics.redesignLibraryMediaCardHoverPadding)
             .frame(maxWidth: .infinity, alignment: .topLeading)
             .background {
@@ -1798,70 +1824,26 @@ struct LibraryOverviewCardSurface<Content: View>: View {
                             .buttonStyle(StaticButtonStyle())
                             .focusable(false)
                     }
-
-                    LibraryCardInteractionProbe(
-                        hoverSession: hoverSession,
-                        revealBox: revealBox,
-                        isDragRegionActive: isPlayerUIVisible && !layerContext.isCovered && !layerContext.isFrozen && interfaceLayers?.isCovered(layerContext.layer) != true,
-                        interfaceLayers: interfaceLayers,
-                        layerContext: layerContext,
-                        accessibilityCoordinator: accessibilityCoordinator,
-                        accessibilityScope: accessibilityScope,
-                        accessibilityNodeID: accessibilityNodeID,
-                        accessibilitySection: accessibilitySection,
-                        accessibilityGroup: accessibilityGroup,
-                        accessibilityEnabled: isEnabled,
-                        onVisualFocusChange: { focused in
-                            if isProbeFocused != focused { isProbeFocused = focused }
-                        },
-                        onAccessibilityActivate: {
-                            guard isEnabled else { return false }
-                            if let onAccessibilityActivate { onAccessibilityActivate() } else { action() }
-                            return true
-                        },
-                        rightClickEnabled: rightClickEnabled && !layerContext.isCovered,
-                        onRightClick: { point in onRightClick?(point) }
-                    )
-                }
-            }
-            .overlay {
-                if isAccActive, isProbeFocused {
-                    WorkbenchAccessibilityFocusRingShape(
-                        cornerRadius: WorkbenchControlMetrics.redesignLibraryMediaCardHoverRadius,
-                        isCircular: false,
-                        isCapsule: false,
-                        isPlayerChrome: false
-                    )
                 }
             }
             .contentShape(Rectangle())
+            .workbenchCardInteractionSurface(
+                tracksDragRegion: true,
+                focusRingCornerRadius: WorkbenchControlMetrics.redesignLibraryMediaCardHoverRadius,
+                accessibilityNodeID: accessibilityNodeID,
+                isAccessibilityEnabled: isEnabled,
+                onHoverChange: onHoverChange,
+                rightClickEnabled: rightClickEnabled,
+                onRightClick: { onRightClick?($0) },
+                onAccessibilityActivate: {
+                    guard isEnabled else { return false }
+                    if let onAccessibilityActivate { onAccessibilityActivate() } else { action() }
+                    return true
+                }
+            )
             .opacity(isEnabled ? 1 : 0.55)
             .animation(nil, value: isSelected)
             .animation(hoverAnimation, value: isHovered)
-            .onAppear {
-                syncHoverSessionConfiguration()
-                hoverSession.setFrozen(effectiveIsFrozen)
-                hoverSession.syncActiveHoverTracking()
-                if let accessibilityCoordinator, let accessibilityScope, let accessibilityNodeID, !accessibilityNodeID.isEmpty {
-                    let focused = accessibilityCoordinator.isScopedNodeFocused(accessibilityNodeID, in: accessibilityScope)
-                    if isProbeFocused != focused { isProbeFocused = focused }
-                }
-            }
-            .onChange(of: layerContext.isFrozen) { frozen in
-                let resolved = hoverSession.registry?.isFrozen(hoverSession.layer) ?? frozen
-                hoverSession.setFrozen(resolved)
-            }
-            .onChange(of: showsHand) { newShowsHand in
-                hoverSession.showsHand = newShowsHand
-                AppPointerShape.reevaluate(in: hoverSession.probeView?.window)
-            }
-            .onChange(of: isAccActive) { active in
-                if !active, isProbeFocused { isProbeFocused = false }
-            }
-            .onDisappear {
-                if isProbeFocused { isProbeFocused = false }
-                hoverSession.handleViewDisappeared()
-            }
     }
 }
 

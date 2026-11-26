@@ -14,6 +14,7 @@ private final class WindowFrameVSyncAnimator: NSObject {
     private var completion: ((CGRect) -> Void)?
     private var startTimestamp: CFTimeInterval?
     private var displayLink: AnyObject?
+    private(set) var isUsingLegacyWindowAnimator = false
     private var isStopped = false
 
     init(
@@ -48,6 +49,7 @@ private final class WindowFrameVSyncAnimator: NSObject {
             link.add(to: .main, forMode: .common)
             displayLink = link
         } else {
+            isUsingLegacyWindowAnimator = true
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = duration
                 context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
@@ -66,6 +68,11 @@ private final class WindowFrameVSyncAnimator: NSObject {
             stop(snapToTarget: false, notifyCompletion: false)
             return
         }
+        DebugInteractionLatencyProbe.recordSizeTransitionVSync(
+            window: window.diagnosticWindowLabel,
+            timestamp: link.timestamp,
+            targetTimestamp: link.targetTimestamp
+        )
         let base = startTimestamp ?? link.timestamp
         startTimestamp = base
         let rawT = (link.targetTimestamp - base) / duration
@@ -246,15 +253,20 @@ class CueSeekerWindow: NSWindow {
         super.zoom(sender)
     }
 
+    fileprivate var diagnosticWindowLabel: String {
+        tooltipSurface == .settings ? "settings" : "main"
+    }
+
     override func displayIfNeeded() {
-        let label = tooltipSurface == .settings ? "settings" : "main"
-        DebugInteractionLatencyProbe.measureWindowDisplay(window: label) {
+        DebugInteractionLatencyProbe.measureWindowDisplay(window: diagnosticWindowLabel) {
             super.displayIfNeeded()
         }
     }
 
     override func setFrame(_ frameRect: NSRect, display flag: Bool, animate animateFlag: Bool) {
-        if !isApplyingVSyncFrameStep, frameVSyncAnimator != nil {
+        if !isApplyingVSyncFrameStep, let activeAnimator = frameVSyncAnimator,
+           !activeAnimator.isUsingLegacyWindowAnimator || animateFlag
+        {
             MainActor.assumeIsolated {
                 cancelFrameVSyncAnimation(snapToTarget: false, notifyCompletion: true)
             }
@@ -805,7 +817,7 @@ class CueSeekerWindow: NSWindow {
                 return false
             }
             if !PointerHoverSession.hasActivePress(in: self),
-               WorkbenchCardRightClickMonitor.dispatchRightMouseDown(event, in: self)
+               WorkbenchCardInteractionProbeView.dispatchRightMouseDown(event, in: self)
             {
                 return false
             }

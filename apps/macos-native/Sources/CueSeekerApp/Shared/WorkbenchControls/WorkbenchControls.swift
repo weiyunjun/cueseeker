@@ -737,31 +737,30 @@ struct WorkbenchIconButton: View {
                     onHoverChange?(effectiveHovered)
                 }
                 .onChange(of: effectiveFrozen) { frozen in
-                    if frozen { isHovered = false; isPressed = false; isPressLatched = false; onHoverChange?(false) }
+                    guard frozen else { return }
+                    let wasLatched = isPressed || isPressLatched
+                    isHovered = false; isPressed = false; isPressLatched = false
+                    onHoverChange?(false)
+                    if wasLatched { onPressChange?(false) }
                 }
                 .onChange(of: isPressed) { pressed in
-                    if pressed {
-                        isPressLatched = true
-                    } else if !PointerHoverSession.hasActivePrimaryButtonPress() {
-                        isPressLatched = false
+                    let nextLatched = pressed || (isPressLatched && PointerHoverSession.hasActivePrimaryButtonPress())
+                    if isPressLatched != nextLatched {
+                        isPressLatched = nextLatched
+                        onPressChange?(nextLatched)
                     }
-                    onPressChange?(pressed)
                 }
                 .background {
                     if isPressLatched {
                         Color.clear
                             .onReceive(NotificationCenter.default.publisher(for: .cueSeekerMousePressEnded)) { _ in
-                                isPressLatched = false
+                                isPressed = false
+                                if isPressLatched { isPressLatched = false; onPressChange?(false) }
                             }
                     }
                 }
                 .onDisappear {
-                    isHovered = false
-                    isAccessibilityFocused = false
-                    isPressLatched = false
-                    if isPressed {
-                        isPressed = false
-                    }
+                    isHovered = false; isAccessibilityFocused = false; isPressLatched = false; isPressed = false
                     onPressChange?(false)
                 }
                 .cueSeekerInteractiveControl()

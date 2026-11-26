@@ -18,8 +18,6 @@ struct WorkbenchBaselineRowCard<Content: View>: View {
     let onOpenContextMenu: (CGPoint) -> Void
     @ViewBuilder let content: () -> Content
 
-    @Environment(\.interfaceLayers) private var interfaceLayers
-    @Environment(\.interfaceLayerContext) private var layerContext
     @State private var moreMenuAnchor = MenuAnchorHandle()
     @State private var isHovered = false
     @State private var isPressed = false
@@ -39,19 +37,14 @@ struct WorkbenchBaselineRowCard<Content: View>: View {
     }
 
     var body: some View {
-        let shape = RoundedRectangle(
-            cornerRadius: rowCornerRadius,
-            style: .continuous
-        )
-        let allowsBodyHitTesting = (onTap == nil)
-
+        let shape = RoundedRectangle(cornerRadius: rowCornerRadius, style: .continuous)
         HStack(alignment: .top, spacing: WorkbenchControlMetrics.redesignSpacing4) {
             WorkbenchCardIcon(icon: icon)
                 .allowsHitTesting(false)
 
             content()
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .allowsHitTesting(allowsBodyHitTesting)
+                .allowsHitTesting(onTap == nil)
 
             Spacer(minLength: 0)
 
@@ -63,23 +56,18 @@ struct WorkbenchBaselineRowCard<Content: View>: View {
                     isRevealed: isHovered || isCardMenuOpen,
                     suppressesHoverHighlight: isCardMenuOpen && !isButtonMenuOpen,
                     accessibilityNodeID: moreAccessibilityNodeID,
-                    action: {
-                        onOpenButtonMenu(moreMenuAnchor)
-                    }
+                    action: { onOpenButtonMenu(moreMenuAnchor) }
                 )
                 .background(MenuAnchorProbe(handle: moreMenuAnchor))
 
                 if showsChevron {
-                    AppIconImage(
-                        .caretRight,
-                        size: WorkbenchControlMetrics.redesignCardChevronSize
-                    )
-                    .foregroundStyle(WorkbenchRedesignColors.textMuted)
-                    .frame(
-                        width: WorkbenchControlMetrics.redesignCardChevronSize,
-                        height: WorkbenchControlMetrics.redesignIconButtonSize
-                    )
-                    .allowsHitTesting(false)
+                    AppIconImage(.caretRight, size: WorkbenchControlMetrics.redesignCardChevronSize)
+                        .foregroundStyle(WorkbenchRedesignColors.textMuted)
+                        .frame(
+                            width: WorkbenchControlMetrics.redesignCardChevronSize,
+                            height: WorkbenchControlMetrics.redesignIconButtonSize
+                        )
+                        .allowsHitTesting(false)
                 }
             }
             .padding(.top, WorkbenchControlMetrics.redesignCardTrailingIconButtonTopOffset)
@@ -95,21 +83,9 @@ struct WorkbenchBaselineRowCard<Content: View>: View {
                 shape.fill(cardBackgroundColor)
 
                 if let onTap {
-                    Button(action: onTap) {
-                        Color.clear
-                            .contentShape(shape)
-                    }
-                    .buttonStyle(PressableButtonStyle(isPressed: $isPressed, isHovered: $isHovered))
-                    .focusable(false)
-                }
-
-                WorkbenchCardRightClickMonitor(
-                    isEnabled: isRightClickEnabled,
-                    interfaceLayers: interfaceLayers,
-                    layer: layerContext.layer,
-                    sublayer: layerContext.sublayer
-                ) { windowPoint in
-                    onOpenContextMenu(windowPoint)
+                    Button(action: onTap) { Color.clear.contentShape(shape) }
+                        .buttonStyle(PressableButtonStyle(isPressed: $isPressed, isHovered: $isHovered))
+                        .focusable(false)
                 }
             }
         }
@@ -121,17 +97,20 @@ struct WorkbenchBaselineRowCard<Content: View>: View {
                 )
                 .allowsHitTesting(false)
         )
-        .workbenchControlAccessibility(
-            nodeID: cardAccessibilityNodeID,
-            cornerRadius: rowCornerRadius,
-            onActivate: {
+        .contentShape(shape)
+        .workbenchCardInteractionSurface(
+            tracksDragRegion: onTap != nil,
+            focusRingCornerRadius: rowCornerRadius,
+            accessibilityNodeID: cardAccessibilityNodeID,
+            isAccessibilityEnabled: true,
+            onHoverChange: { isHovered = $0 },
+            rightClickEnabled: isRightClickEnabled,
+            onRightClick: onOpenContextMenu,
+            onAccessibilityActivate: {
                 guard let onTap else { return false }
                 onTap()
                 return true
             }
         )
-        .workbenchAccessibilityRevealContainer()
-        .contentShape(shape)
-        .onPointerHover { isHovered = $0 }
     }
 }

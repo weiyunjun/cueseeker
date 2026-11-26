@@ -41,61 +41,30 @@ struct WorkbenchLibraryView: View {
                 LibraryCardContextMenuHost(
                     interfaceID: folderPath
                 ) { _, toggleAnchorMenu, activeMenuOwnerID in
-                    if let selectedFolder,
-                       let folderDetail,
-                       folderDetail.folderPath == selectedFolder.folderPath,
-                       !folderDetail.videos.isEmpty,
-                       (routeState.isHeld(.libraryFolder(folderPath: folderPath))
-                        || !library.isLibraryFolderMissing(folderPath, selectedFolders: indexing.selectedFolders))
-                    {
+                    let hasFolderVideos = selectedFolder.flatMap { folder -> Bool? in
+                        guard let folderDetail,
+                              folderDetail.folderPath == folder.folderPath,
+                              !folderDetail.videos.isEmpty
+                        else { return nil }
+                        return routeState.isHeld(.libraryFolder(folderPath: folderPath))
+                            || !library.isLibraryFolderMissing(folderPath, selectedFolders: indexing.selectedFolders)
+                    } == true
+                    WorkbenchOptionalViewportReader(isActive: !hasFolderVideos) { viewportSize in
                         WorkbenchScrollView {
-                            folderDetailStack(
-                                folder: selectedFolder,
-                                detail: folderDetail,
-                                episodesEmptyMinHeight: 0,
+                            folderPageContent(
+                                folderPath: folderPath,
+                                viewportSize: viewportSize,
                                 toggleAnchorMenu: toggleAnchorMenu,
                                 activeMenuOwnerID: activeMenuOwnerID
                             )
-                            .padding(
-                                .top,
-                                WorkbenchControlMetrics.redesignCoverSummaryDetailTopPadding
-                            )
-                            .padding(
-                                .bottom,
-                                WorkbenchLibraryMetrics.pageBottomPadding
-                            )
+                            .padding(.top, WorkbenchControlMetrics.redesignCoverSummaryDetailTopPadding)
+                            .padding(.bottom, WorkbenchLibraryMetrics.pageBottomPadding)
                             .frame(
                                 minWidth: AppShellLayout.pageContentMinimumWidth,
                                 maxWidth: .infinity,
+                                minHeight: hasFolderVideos ? nil : viewportSize.height,
                                 alignment: .topLeading
                             )
-                        }
-                    } else {
-                        GeometryReader { geometry in
-                            WorkbenchScrollView {
-                                folderPageContent(
-                                    folderPath: folderPath,
-                                    viewportSize: geometry.size,
-                                    toggleAnchorMenu: toggleAnchorMenu,
-                                    activeMenuOwnerID: activeMenuOwnerID
-                                )
-                                    .padding(
-                                        .top,
-                                        WorkbenchControlMetrics.redesignCoverSummaryDetailTopPadding
-                                    )
-                                    .padding(
-                                        .bottom,
-                                        WorkbenchLibraryMetrics.pageBottomPadding
-                                    )
-                                    .frame(
-                                        width: geometry.size.width,
-                                        alignment: .topLeading
-                                    )
-                                    .frame(
-                                        minHeight: geometry.size.height,
-                                        alignment: .topLeading
-                                    )
-                            }
                         }
                     }
                 }
@@ -209,29 +178,21 @@ struct WorkbenchLibraryView: View {
     private func completeLibraryFullPageState<StateContent: View>(
         @ViewBuilder content: @escaping (CGFloat) -> StateContent
     ) -> some View {
-        GeometryReader { geometry in
+        WorkbenchOptionalViewportReader(isActive: true) { size in
             let emptyMinHeight = max(
                 0,
-                geometry.size.height
+                size.height
                     - WorkbenchControlMetrics.redesignWorkbenchPageTopPadding
                     - WorkbenchControlMetrics.redesignWorkbenchPageBottomPadding
             )
             WorkbenchScrollView {
                 content(emptyMinHeight)
-                    .padding(
-                        .top,
-                        WorkbenchControlMetrics.redesignWorkbenchPageTopPadding
-                    )
-                    .padding(
-                        .bottom,
-                        WorkbenchControlMetrics.redesignWorkbenchPageBottomPadding
-                    )
+                    .padding(.top, WorkbenchControlMetrics.redesignWorkbenchPageTopPadding)
+                    .padding(.bottom, WorkbenchControlMetrics.redesignWorkbenchPageBottomPadding)
                     .frame(
-                        width: geometry.size.width,
-                        alignment: .topLeading
-                    )
-                    .frame(
-                        minHeight: geometry.size.height,
+                        minWidth: AppShellLayout.pageContentMinimumWidth,
+                        maxWidth: .infinity,
+                        minHeight: size.height,
                         alignment: .topLeading
                     )
             }
@@ -284,21 +245,23 @@ struct WorkbenchLibraryView: View {
         activeMenuOwnerID: String?
     ) -> some View {
         if let folderDetail, folderDetail.folderPath == folder.folderPath {
-            let contentWidth = max(
-                0,
-                viewportSize.width
-                    - WorkbenchControlMetrics.redesignWorkbenchPageHorizontalPadding
-                    - WorkbenchControlMetrics.redesignWorkbenchPageTrailingPadding
-            )
-            let episodesEmptyMinHeight = max(
-                0,
-                pageEmptyMinHeight
-                    - CoverSummaryCardLayout.height(
-                        forCardWidth: contentWidth,
-                        discreteTransition: discreteSizeTransition
-                    )
-                    - WorkbenchControlMetrics.redesignCoverSummaryToolbarGap
-            )
+            let episodesEmptyMinHeight: CGFloat = folderDetail.videos.isEmpty ? {
+                let contentWidth = max(
+                    0,
+                    viewportSize.width
+                        - WorkbenchControlMetrics.redesignWorkbenchPageHorizontalPadding
+                        - WorkbenchControlMetrics.redesignWorkbenchPageTrailingPadding
+                )
+                return max(
+                    0,
+                    pageEmptyMinHeight
+                        - CoverSummaryCardLayout.height(
+                            forCardWidth: contentWidth,
+                            discreteTransition: discreteSizeTransition
+                        )
+                        - WorkbenchControlMetrics.redesignCoverSummaryToolbarGap
+                )
+            }() : 0
             folderDetailStack(
                 folder: folder,
                 detail: folderDetail,

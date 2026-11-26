@@ -1134,11 +1134,43 @@ final class PointerHoverSession: ObservableObject {
     }
 
     func initializeIfNeeded(isFrozen: Bool) {
-        guard !hasInitializedFreeze else {
-            return
-        }
+        guard !hasInitializedFreeze else { return }
         hasInitializedFreeze = true
         self.isFrozen = isFrozen
+    }
+
+    func configure(
+        registry: InterfaceLayerRegistry?,
+        layerContext: InterfaceLayerContext,
+        tracksLocation: Bool = false,
+        showsHand: Bool = false,
+        ignoresLayerFreeze: Bool = false,
+        isTooltip: Bool = false
+    ) {
+        let ignoresFreeze = !tracksLocation && ignoresLayerFreeze
+        self.tracksLocation = tracksLocation
+        self.showsHand = showsHand
+        self.isTooltip = isTooltip
+        self.ignoresLayerFreeze = ignoresFreeze
+        self.registry = registry
+        self.layer = layerContext.layer
+        self.sublayer = layerContext.sublayer
+        let frozen = ignoresFreeze
+            ? (registry?.isCovered(layerContext.layer) ?? layerContext.isCovered)
+            : (registry?.isFrozen(layerContext.layer) ?? layerContext.isFrozen)
+        initializeIfNeeded(isFrozen: frozen)
+    }
+
+    func syncOnAppear(registry: InterfaceLayerRegistry?, layerContext: InterfaceLayerContext) {
+        self.registry = registry
+        self.layer = layerContext.layer
+        self.sublayer = layerContext.sublayer
+        syncFreezeChange(fallback: ignoresLayerFreeze ? layerContext.isCovered : layerContext.isFrozen)
+        syncActiveHoverTracking()
+    }
+
+    func syncFreezeChange(fallback: Bool) {
+        setFrozen(ignoresLayerFreeze ? (registry?.isCovered(layer) ?? fallback) : (registry?.isFrozen(layer) ?? fallback))
     }
 
     func setFrozen(_ isFrozen: Bool) {
@@ -1403,6 +1435,19 @@ private struct PointerHoverProbe: NSViewRepresentable {
     }
 }
 
+extension View {
+    func syncPointerHoverSessionLifecycle(
+        _ session: PointerHoverSession,
+        registry: InterfaceLayerRegistry?,
+        layerContext: InterfaceLayerContext,
+        observedFreeze: Bool
+    ) -> some View {
+        onAppear { session.syncOnAppear(registry: registry, layerContext: layerContext) }
+            .onChange(of: observedFreeze) { session.syncFreezeChange(fallback: $0) }
+            .onDisappear { session.handleViewDisappeared() }
+    }
+}
+
 private struct PointerHoverModifier: ViewModifier {
     var tracksLocation = false
     var showsHand = false
@@ -1418,21 +1463,15 @@ private struct PointerHoverModifier: ViewModifier {
         !tracksLocation && ignoresLayerFreeze ? layerContext.isCovered : layerContext.isFrozen
     }
 
-    private var effectiveIsFrozen: Bool {
-        if !tracksLocation, ignoresLayerFreeze {
-            return interfaceLayers?.isCovered(layerContext.layer) ?? layerContext.isCovered
-        }
-        return interfaceLayers?.isFrozen(layerContext.layer) ?? layerContext.isFrozen
-    }
-
     private func syncSessionConfiguration() {
-        session.tracksLocation = tracksLocation
-        session.showsHand = showsHand
-        session.isTooltip = isTooltip
-        session.ignoresLayerFreeze = !tracksLocation && ignoresLayerFreeze
-        session.registry = interfaceLayers
-        session.layer = layerContext.layer
-        session.sublayer = layerContext.sublayer
+        session.configure(
+            registry: interfaceLayers,
+            layerContext: layerContext,
+            tracksLocation: tracksLocation,
+            showsHand: showsHand,
+            ignoresLayerFreeze: ignoresLayerFreeze,
+            isTooltip: isTooltip
+        )
         if tracksLocation {
             session.locationAction = onLocation
         } else {
@@ -1444,33 +1483,18 @@ private struct PointerHoverModifier: ViewModifier {
     }
 
     func body(content: Content) -> some View {
-        let isFrozen = effectiveIsFrozen
-        let _ = {
-            syncSessionConfiguration()
-            session.initializeIfNeeded(isFrozen: isFrozen)
-        }()
+        let _ = syncSessionConfiguration()
         content
             .background(PointerHoverProbe(session: session))
-            .onAppear {
-                syncSessionConfiguration()
-                session.setFrozen(effectiveIsFrozen)
-                session.syncActiveHoverTracking()
-            }
-            .onChange(of: observedLayerFreeze) { isFrozen in
-                // SwiftUI's single-argument onChange can invoke a closure from the
-                // previous render pass; read the live session state instead of
-                // re-writing session.action from a stale modifier snapshot.
-                let resolved = session.ignoresLayerFreeze
-                    ? (session.registry?.isCovered(session.layer) ?? isFrozen)
-                    : (session.registry?.isFrozen(session.layer) ?? isFrozen)
-                session.setFrozen(resolved)
-            }
+            .syncPointerHoverSessionLifecycle(
+                session,
+                registry: interfaceLayers,
+                layerContext: layerContext,
+                observedFreeze: observedLayerFreeze
+            )
             .onChange(of: showsHand) { newShowsHand in
                 session.showsHand = newShowsHand
                 AppPointerShape.reevaluate(in: session.probeView?.window)
-            }
-            .onDisappear {
-                session.handleViewDisappeared()
             }
     }
 }

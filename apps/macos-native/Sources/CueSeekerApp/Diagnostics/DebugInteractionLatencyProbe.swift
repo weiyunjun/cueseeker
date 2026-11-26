@@ -131,7 +131,6 @@ enum DebugInteractionLatencyProbe {
     @MainActor
     private final class SizeTransitionDisplayLinkDriver: NSObject {
         let windowLabel: String
-        weak var window: NSWindow?
         var displayLink: AnyObject?
 
         init(windowLabel: String) {
@@ -140,7 +139,6 @@ enum DebugInteractionLatencyProbe {
 
         func start(on window: NSWindow) {
             stop()
-            self.window = window
             if #available(macOS 14.0, *) {
                 let link = window.displayLink(target: self, selector: #selector(handleDisplayLink(_:)))
                 link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
@@ -337,6 +335,7 @@ enum DebugInteractionLatencyProbe {
         state.buildConfigurationOverride = nil
         state.eventObserver = nil
         state.lock.unlock()
+        syncPostCommitObserverRegistration()
     }
 
     static func breadcrumb(_ name: String) {
@@ -387,7 +386,7 @@ enum DebugInteractionLatencyProbe {
                     state.runLoopTurnWakeAt = timestamp
                 }
             }
-            if activity == .beforeWaiting {
+            if activity == .beforeWaiting, !state.pendingSizeTransitionsByWindow.isEmpty {
                 state.runLoopPreCommitAt = timestamp
             }
             if let prevStart {
@@ -469,9 +468,26 @@ enum DebugInteractionLatencyProbe {
 
         if shouldAdd {
             CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
-            if let postCommitObserver {
-                CFRunLoopAddObserver(CFRunLoopGetMain(), postCommitObserver, .commonModes)
-            }
+            syncPostCommitObserverRegistration()
+        }
+    }
+
+    private static func syncPostCommitObserverRegistration() {
+        state.lock.lock()
+        let observer = state.postCommitRunLoopObserver
+        let shouldAttach = !state.pendingSizeTransitionsByWindow.isEmpty
+        if !shouldAttach {
+            state.runLoopTurnWakeAt = nil
+            state.runLoopPreCommitAt = nil
+        }
+        state.lock.unlock()
+        guard let observer else { return }
+        let mainLoop = CFRunLoopGetMain()
+        let isAttached = CFRunLoopContainsObserver(mainLoop, observer, .commonModes)
+        if shouldAttach && !isAttached {
+            CFRunLoopAddObserver(mainLoop, observer, .commonModes)
+        } else if !shouldAttach && isAttached {
+            CFRunLoopRemoveObserver(mainLoop, observer, .commonModes)
         }
     }
 
@@ -1262,15 +1278,21 @@ enum DebugInteractionLatencyProbe {
         let session = PendingSizeTransitionSession(trigger: trigger, surface: surface, startSize: startSize, startedAt: startedAt)
         state.lock.lock()
         state.pendingSizeTransitionsByWindow[window] = session
+        let existingBox = state.displayLinkDriversByWindow[window]
         state.lock.unlock()
-        if let nsWindow, Thread.isMainThread {
+        syncPostCommitObserverRegistration()
+        if Thread.isMainThread {
             MainActor.assumeIsolated {
-                state.lock.lock()
-                let existing = state.displayLinkDriversByWindow[window] as? SizeTransitionDisplayLinkDriver
-                let driver = existing ?? SizeTransitionDisplayLinkDriver(windowLabel: window)
-                state.displayLinkDriversByWindow[window] = driver
-                state.lock.unlock()
-                driver.start(on: nsWindow)
+                if let nsWindow {
+                    let driver = (existingBox as? SizeTransitionDisplayLinkDriver)
+                        ?? SizeTransitionDisplayLinkDriver(windowLabel: window)
+                    state.lock.lock()
+                    state.displayLinkDriversByWindow[window] = driver
+                    state.lock.unlock()
+                    driver.start(on: nsWindow)
+                } else {
+                    (existingBox as? SizeTransitionDisplayLinkDriver)?.stop()
+                }
             }
         }
     }
@@ -1391,19 +1413,11 @@ enum DebugInteractionLatencyProbe {
         state.pendingSizeTransitionsByWindow.removeValue(forKey: window)
         let driverBox = state.displayLinkDriversByWindow[window]
         state.lock.unlock()
+        syncPostCommitObserverRegistration()
 
-        var mountedNSViewCount = 0
         if Thread.isMainThread {
             MainActor.assumeIsolated {
-                if let driver = driverBox as? SizeTransitionDisplayLinkDriver {
-                    driver.stop()
-                    if let root = driver.window?.contentView {
-                        func countSubviews(_ v: NSView) -> Int {
-                            v.subviews.reduce(1) { $0 + countSubviews($1) }
-                        }
-                        mountedNSViewCount = countSubviews(root)
-                    }
-                }
+                (driverBox as? SizeTransitionDisplayLinkDriver)?.stop()
             }
         }
 
@@ -1453,9 +1467,6 @@ enum DebugInteractionLatencyProbe {
             fields.append(("grid_measures", "\(session.gridMeasures)"))
             fields.append(("grid_places", "\(session.gridPlaces)"))
             fields.append(("grid_ms", nsToMs(session.gridNs)))
-        }
-        if mountedNSViewCount > 0 {
-            fields.append(("nsviews", "\(mountedNSViewCount)"))
         }
         emit(
             level: .debug,

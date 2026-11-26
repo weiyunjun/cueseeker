@@ -33,34 +33,22 @@ struct WorkbenchRecentView: View {
         LibraryCardContextMenuHost(
             interfaceID: activeSection.rawValue
         ) { _ in
-            if hasNonEmptyActiveCards {
+            let isEmptySection = !hasNonEmptyActiveCards
+            WorkbenchOptionalViewportReader(isActive: isEmptySection) { viewportSize in
+                let emptyMinHeight = isEmptySection ? max(
+                    0,
+                    viewportSize.height
+                        - WorkbenchLibraryMetrics.pageTopPadding
+                        - WorkbenchLibraryMetrics.pageBottomPadding
+                ) : 0
                 WorkbenchScrollView {
-                    activeSectionStack(emptyMinHeight: 0)
+                    activeSectionStack(emptyMinHeight: emptyMinHeight)
                         .frame(
                             minWidth: AppShellLayout.pageContentMinimumWidth,
                             maxWidth: .infinity,
+                            minHeight: isEmptySection ? viewportSize.height : nil,
                             alignment: .topLeading
                         )
-                }
-            } else {
-                GeometryReader { geometry in
-                    WorkbenchScrollView {
-                        let emptyMinHeight = max(
-                            0,
-                            geometry.size.height
-                                - WorkbenchLibraryMetrics.pageTopPadding
-                                - WorkbenchLibraryMetrics.pageBottomPadding
-                        )
-                        activeSectionStack(emptyMinHeight: emptyMinHeight)
-                            .frame(
-                                width: geometry.size.width,
-                                alignment: .topLeading
-                            )
-                            .frame(
-                                minHeight: geometry.size.height,
-                                alignment: .topLeading
-                            )
-                    }
                 }
             }
         }

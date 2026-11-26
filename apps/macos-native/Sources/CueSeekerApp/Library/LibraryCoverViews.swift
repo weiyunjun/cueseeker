@@ -77,10 +77,10 @@ private struct LazyLibraryCoverMoreOverlayModifier: ViewModifier {
     let onAccessibilityActivate: (() -> Void)?
     let action: (() -> Void)?
 
-    @State private var isPressLatched = false
+    @State private var isPressActive = false
 
     func body(content: Content) -> some View {
-        let shouldMount = anchor != nil && action != nil && (isVisible || isOpen || isCardSelected || isPressLatched)
+        let shouldMount = anchor != nil && action != nil && (isVisible || isOpen || isCardSelected || isPressActive)
         content.overlay(alignment: .bottomTrailing) {
             if shouldMount, let anchor, let action {
                 LibraryCoverMoreButton(
@@ -89,19 +89,10 @@ private struct LazyLibraryCoverMoreOverlayModifier: ViewModifier {
                     accessibilityNodeID: accessibilityNodeID,
                     anchor: anchor,
                     onHoverChange: onHoverChange,
-                    onPressChange: { pressed in
-                        if pressed {
-                            isPressLatched = true
-                        } else if !PointerHoverSession.hasActivePrimaryButtonPress() {
-                            isPressLatched = false
-                        }
-                    },
+                    onPressChange: { isPressActive = $0 },
                     onAccessibilityActivate: onAccessibilityActivate,
                     action: action
                 )
-                .onReceive(NotificationCenter.default.publisher(for: .cueSeekerMousePressEnded)) { _ in
-                    isPressLatched = false
-                }
             }
         }
     }

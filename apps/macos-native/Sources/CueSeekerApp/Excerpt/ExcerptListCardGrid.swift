@@ -158,7 +158,6 @@ private struct ExcerptListCard: View {
             isHovered: isHovered,
             animatesHover: highlight.animatesHoverBackground,
             accessibilityNodeID: AccessibilityNodeID.workbenchMediaCard(cardID),
-            showsHand: false,
             onHoverChange: { highlight.noteHover($0, id: cardID) },
             rightClickEnabled: true,
             onRightClick: { point in

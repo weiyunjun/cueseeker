@@ -392,7 +392,7 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
     var isTableInSelectionMode: Bool = false
 
     @MainActor
-    fileprivate struct RegisteredNode {
+    struct RegisteredNode {
         let ownerToken: ObjectIdentifier
         weak var view: NSView?
         weak var revealView: NSView?
@@ -915,46 +915,15 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
         return outermost
     }
 
-    fileprivate func registerMountedNode(_ nodeID: String, in scope: AccessibilityScope, node: RegisteredNode) {
+    func registerMountedNode(_ nodeID: String, in scope: AccessibilityScope, node: RegisteredNode) {
         mountedNodes[scope, default: [:]][nodeID] = node
     }
 
-    fileprivate func unregisterMountedNode(_ nodeID: String, in scope: AccessibilityScope, ownerToken: ObjectIdentifier) {
+    func unregisterMountedNode(_ nodeID: String, in scope: AccessibilityScope, ownerToken: ObjectIdentifier) {
         guard mountedNodes[scope]?[nodeID]?.ownerToken == ownerToken else { return }
         mountedNodes[scope]?.removeValue(forKey: nodeID)
         if mountedNodes[scope]?.isEmpty == true { mountedNodes.removeValue(forKey: scope) }
         if isScopedNodeFocused(nodeID, in: scope) { scheduleReconcileScope(scope) }
-    }
-
-    func registerExternalControlNode(
-        _ nodeID: String,
-        in scope: AccessibilityScope,
-        ownerToken: ObjectIdentifier,
-        view: NSView,
-        revealView: NSView? = nil,
-        section: Int,
-        group: Int,
-        subOrder: Int = 0,
-        isEnabled: Bool,
-        onVisualFocusChange: @escaping (Bool) -> Void,
-        onActivate: @escaping () -> Bool
-    ) {
-        registerMountedNode(nodeID, in: scope, node: .init(
-            ownerToken: ownerToken,
-            view: view,
-            revealView: revealView,
-            section: section,
-            group: group,
-            subOrder: subOrder,
-            isEnabled: isEnabled,
-            isTextInput: false,
-            onVisualFocusChange: onVisualFocusChange,
-            onActivate: onActivate
-        ))
-    }
-
-    func unregisterExternalControlNode(_ nodeID: String, in scope: AccessibilityScope, ownerToken: ObjectIdentifier) {
-        unregisterMountedNode(nodeID, in: scope, ownerToken: ownerToken)
     }
 
     func registerRange(
@@ -1481,14 +1450,6 @@ private struct AccessibilityProbeRepresentable: NSViewRepresentable {
     }
 }
 
-private struct AccessibilityRevealContainerProbe: NSViewRepresentable {
-    let box: AccessibilityRevealContainerBox
-    final class ContainerView: NSView { override func hitTest(_ point: NSPoint) -> NSView? { nil } }
-    func makeNSView(context _: Context) -> ContainerView { let v = ContainerView(); box.view = v; return v }
-    func updateNSView(_ nsView: ContainerView, context _: Context) { box.view = nsView }
-    static func dismantleNSView(_ nsView: ContainerView, coordinator _: Void) { nsView.removeFromSuperview() }
-}
-
 struct WorkbenchAccessibilityFocusRingShape: View {
     let cornerRadius: CGFloat, isCircular: Bool, isCapsule: Bool, isPlayerChrome: Bool
     var body: some View {
@@ -1581,13 +1542,6 @@ private struct WorkbenchAccessibilityRangeModifier: ViewModifier {
     }
 }
 
-private struct WorkbenchAccessibilityRevealContainerModifier: ViewModifier {
-    @State private var box = AccessibilityRevealContainerBox()
-    func body(content: Content) -> some View {
-        content.background(AccessibilityRevealContainerProbe(box: box)).environment(\.workbenchAccessibilityRevealContainer, box)
-    }
-}
-
 extension View {
     func workbenchAccessibilityNode(
         id: String, section: Int? = nil, group: Int? = nil, subOrder: Int = 0,
@@ -1632,10 +1586,6 @@ extension View {
             },
             onFocusChange: onFocusChange
         ))
-    }
-
-    func workbenchAccessibilityRevealContainer() -> some View {
-        modifier(WorkbenchAccessibilityRevealContainerModifier())
     }
 
     func workbenchControlAccessibility(
