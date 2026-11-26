@@ -293,35 +293,38 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        effectiveAppearance.performAsCurrentDrawingAppearance {
-            super.draw(dirtyRect)
+        let label = coordinator?.diagnosticWindowLabel ?? "main"
+        DebugInteractionLatencyProbe.measureTableDraw(window: label, isBodyPass: false) {
+            effectiveAppearance.performAsCurrentDrawingAppearance {
+                super.draw(dirtyRect)
 
-            NSGraphicsContext.saveGraphicsState()
-            let radius = WorkbenchControlMetrics.redesignCornerRadius
-            NSBezierPath(
-                roundedRect: CGRect(
-                    x: bounds.minX,
-                    y: bounds.minY,
-                    width: bounds.width,
-                    height: bounds.height + radius
-                ),
-                xRadius: radius,
-                yRadius: radius
-            ).addClip()
-            (isHeaderHovered
-                ? WorkbenchRedesignColors.NS.tableRowHover
-                : WorkbenchRedesignColors.NS.bgSurface
-            ).setFill()
-            dirtyRect.intersection(bounds).fill()
-            coordinator?.drawHeaderTextSelectionBackground(in: dirtyRect)
-            drawColumnTitles(in: dirtyRect)
-            WorkbenchRedesignColors.NS.borderDivider.setStroke()
-            let path = NSBezierPath()
-            path.move(to: NSPoint(x: bounds.minX, y: bounds.maxY - 0.5))
-            path.line(to: NSPoint(x: bounds.maxX, y: bounds.maxY - 0.5))
-            path.lineWidth = 1
-            path.stroke()
-            NSGraphicsContext.restoreGraphicsState()
+                NSGraphicsContext.saveGraphicsState()
+                let radius = WorkbenchControlMetrics.redesignCornerRadius
+                NSBezierPath(
+                    roundedRect: CGRect(
+                        x: bounds.minX,
+                        y: bounds.minY,
+                        width: bounds.width,
+                        height: bounds.height + radius
+                    ),
+                    xRadius: radius,
+                    yRadius: radius
+                ).addClip()
+                (isHeaderHovered
+                    ? WorkbenchRedesignColors.NS.tableRowHover
+                    : WorkbenchRedesignColors.NS.bgSurface
+                ).setFill()
+                dirtyRect.intersection(bounds).fill()
+                coordinator?.drawHeaderTextSelectionBackground(in: dirtyRect)
+                drawColumnTitles(in: dirtyRect)
+                WorkbenchRedesignColors.NS.borderDivider.setStroke()
+                let path = NSBezierPath()
+                path.move(to: NSPoint(x: bounds.minX, y: bounds.maxY - 0.5))
+                path.line(to: NSPoint(x: bounds.maxX, y: bounds.maxY - 0.5))
+                path.lineWidth = 1
+                path.stroke()
+                NSGraphicsContext.restoreGraphicsState()
+            }
         }
     }
 
@@ -378,8 +381,11 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
     }
 
     func refreshHeaderHosts() {
-        updateHoverState()
-        syncIndexHeaderHostVisibility(for: currentHeaderLayout(), rebuildingContent: true)
+        let label = coordinator?.diagnosticWindowLabel ?? "main"
+        DebugInteractionLatencyProbe.measureTableChrome(window: label) {
+            updateHoverState()
+            syncIndexHeaderHostVisibility(for: currentHeaderLayout(), rebuildingContent: true)
+        }
     }
 
     func refreshHeaderFramesForHorizontalScroll() {

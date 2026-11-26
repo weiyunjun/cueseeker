@@ -52,12 +52,15 @@ extension SubtitleTableView.Coordinator {
                 yRadius: radius
             ).addClip()
         }
+        var drawnRows = 0
         for row in range {
             let rowRect = rectForRow(row, width: documentView.bounds.width)
             guard rowRect.intersects(viewportDirtyRect) else { continue }
+            drawnRows += 1
             drawRowBackground(row: row, rect: rowRect)
             drawCellTexts(row: row, rowRect: rowRect)
         }
+        DebugInteractionLatencyProbe.recordTableRowsDrawn(window: diagnosticWindowLabel, count: drawnRows)
     }
 
     private func drawRowBackground(row: Int, rect: CGRect) {

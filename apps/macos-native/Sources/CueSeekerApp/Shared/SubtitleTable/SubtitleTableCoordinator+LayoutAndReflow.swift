@@ -8,6 +8,10 @@ extension SubtitleTableView.Coordinator {
         let primaryFirstLineScreenY: CGFloat
     }
 
+    var diagnosticWindowLabel: String {
+        (container?.window as? CueSeekerWindow)?.tooltipSurface == .settings ? "settings" : "main"
+    }
+
     // MARK: - Column Layout & Row Geometry
 
     func tableContentWidth(viewportWidth: CGFloat) -> CGFloat {
@@ -531,6 +535,7 @@ extension SubtitleTableView.Coordinator {
         documentWidth: CGFloat,
         effectiveCuesWidth: CGFloat
     ) -> SubtitleTableRowMeasurement {
+        DebugInteractionLatencyProbe.recordTableRowMeasurement(window: diagnosticWindowLabel)
         let layout = tableColumnLayout(contentWidth: documentWidth, height: currentRowHeight)
         var otherContentHeights = [SubtitleTableMetrics.checkboxSize]
 
@@ -723,57 +728,59 @@ extension SubtitleTableView.Coordinator {
 
     func resizeDocument(preserving preservedAnchor: DynamicScrollAnchor? = nil) {
         guard !isResizingDocument, let scrollView, let documentView else { return }
-        isResizingDocument = true
-        defer { isResizingDocument = false }
+        DebugInteractionLatencyProbe.measureTableReflow(window: diagnosticWindowLabel) {
+            isResizingDocument = true
+            defer { isResizingDocument = false }
 
-        rowHeightCache.configure(rowCount: rowCount, defaultHeight: currentRowHeight)
-        let viewportWidth = max(scrollView.contentSize.width, scrollView.bounds.width)
-        let width = tableContentWidth(viewportWidth: viewportWidth)
-        let oldSize = documentView.frame.size
-        let oldLayout = tableColumnLayout(contentWidth: max(1, oldSize.width), height: currentRowHeight)
-        let newLayout = tableColumnLayout(contentWidth: width, height: currentRowHeight)
-        let nextRowMeasurementLayoutKey = newLayout.rowMeasurementLayoutKey
-        let rowMeasurementLayoutChanged = lastRowMeasurementLayoutKey != nil &&
-            lastRowMeasurementLayoutKey != nextRowMeasurementLayoutKey
-        let anchor = preservedAnchor ?? (rowMeasurementLayoutChanged ? captureDynamicScrollAnchor() : nil)
-        if rowMeasurementLayoutChanged {
-            rowMeasurementCache.removeAll()
-            rowHeightCache.removeAll()
-        }
-        lastRowMeasurementLayoutKey = nextRowMeasurementLayoutKey
+            rowHeightCache.configure(rowCount: rowCount, defaultHeight: currentRowHeight)
+            let viewportWidth = max(scrollView.contentSize.width, scrollView.bounds.width)
+            let width = tableContentWidth(viewportWidth: viewportWidth)
+            let oldSize = documentView.frame.size
+            let oldLayout = tableColumnLayout(contentWidth: max(1, oldSize.width), height: currentRowHeight)
+            let newLayout = tableColumnLayout(contentWidth: width, height: currentRowHeight)
+            let nextRowMeasurementLayoutKey = newLayout.rowMeasurementLayoutKey
+            let rowMeasurementLayoutChanged = lastRowMeasurementLayoutKey != nil &&
+                lastRowMeasurementLayoutKey != nextRowMeasurementLayoutKey
+            let anchor = preservedAnchor ?? (rowMeasurementLayoutChanged ? captureDynamicScrollAnchor() : nil)
+            if rowMeasurementLayoutChanged {
+                rowMeasurementCache.removeAll()
+                rowHeightCache.removeAll()
+            }
+            lastRowMeasurementLayoutKey = nextRowMeasurementLayoutKey
 
-        let nextSize = CGSize(
-            width: width,
-            height: pageScrollGeometry?.documentHeight(
-                rowsHeight: rowHeightCache.totalHeight,
-                viewportHeight: scrollView.contentSize.height
-            ) ?? max(1, scrollView.contentSize.height, rowHeightCache.totalHeight)
-        )
-        pageScrollbar?.setNeedsDisplay()
-        let sizeChanged = documentView.frame.size != nextSize
-        if sizeChanged {
-            documentView.setFrameSize(nextSize)
-        }
-        clampHorizontalScrollOffset(contentWidth: width)
-        reflowVisibleRows(anchor: anchor)
-        pageScrollbar?.metricsDidChange()
-        if rowMeasurementLayoutChanged {
-            invalidateColumnLayoutChange(
-                oldLayout: oldLayout,
-                newLayout: newLayout
+            let nextSize = CGSize(
+                width: width,
+                height: pageScrollGeometry?.documentHeight(
+                    rowsHeight: rowHeightCache.totalHeight,
+                    viewportHeight: scrollView.contentSize.height
+                ) ?? max(1, scrollView.contentSize.height, rowHeightCache.totalHeight)
             )
-            headerView?.refreshHeaderHosts()
-            refreshHeaderForHorizontalScrollIfNeeded()
-        } else if oldSize.width != nextSize.width {
-            refreshHeaderForHorizontalScrollIfNeeded(force: true)
-        } else {
-            refreshHeaderForHorizontalScrollIfNeeded()
-        }
-        outlineOverlayView?.needsDisplay = true
-        if (rowMeasurementLayoutChanged || oldSize.width != nextSize.width),
-           hoveredCueStateRow != nil
-        {
-            reevaluateHoverFromCurrentPointer()
+            pageScrollbar?.setNeedsDisplay()
+            let sizeChanged = documentView.frame.size != nextSize
+            if sizeChanged {
+                documentView.setFrameSize(nextSize)
+            }
+            clampHorizontalScrollOffset(contentWidth: width)
+            reflowVisibleRows(anchor: anchor)
+            pageScrollbar?.metricsDidChange()
+            if rowMeasurementLayoutChanged {
+                invalidateColumnLayoutChange(
+                    oldLayout: oldLayout,
+                    newLayout: newLayout
+                )
+                headerView?.refreshHeaderHosts()
+                refreshHeaderForHorizontalScrollIfNeeded()
+            } else if oldSize.width != nextSize.width {
+                refreshHeaderForHorizontalScrollIfNeeded(force: true)
+            } else {
+                refreshHeaderForHorizontalScrollIfNeeded()
+            }
+            outlineOverlayView?.needsDisplay = true
+            if (rowMeasurementLayoutChanged || oldSize.width != nextSize.width),
+               hoveredCueStateRow != nil
+            {
+                reevaluateHoverFromCurrentPointer()
+            }
         }
     }
 
@@ -787,69 +794,71 @@ extension SubtitleTableView.Coordinator {
         else {
             return
         }
-        isApplyingDynamicReflow = true
-        defer { isApplyingDynamicReflow = false }
+        DebugInteractionLatencyProbe.measureTableReflow(window: diagnosticWindowLabel) {
+            isApplyingDynamicReflow = true
+            defer { isApplyingDynamicReflow = false }
 
-        let resolvedAnchor = anchor ?? captureDynamicScrollAnchor()
-        rowHeightCache.configure(rowCount: rowCount, defaultHeight: currentRowHeight)
-        if anchor == nil,
-           let measurementRange = measurementRowRange(
-                in: tableBodyVisibleRect(for: scrollView)
-           )
-        {
-            for row in measurementRange {
-                _ = measureRow(row, documentWidth: documentView.bounds.width)
+            let resolvedAnchor = anchor ?? captureDynamicScrollAnchor()
+            rowHeightCache.configure(rowCount: rowCount, defaultHeight: currentRowHeight)
+            if anchor == nil,
+               let measurementRange = measurementRowRange(
+                    in: tableBodyVisibleRect(for: scrollView)
+               )
+            {
+                for row in measurementRange {
+                    _ = measureRow(row, documentWidth: documentView.bounds.width)
+                }
             }
-        }
-        let requiredTargetRow = explicitTargetRow ?? resolvedAnchor?.row
-        if let requiredTargetRow,
-           requiredTargetRow >= 0,
-           requiredTargetRow < rowCount,
-           measurementRowRange(
-                in: tableBodyVisibleRect(for: scrollView)
-           )?.contains(requiredTargetRow) != true
-        {
-            _ = measureRow(requiredTargetRow, documentWidth: documentView.bounds.width)
-        }
+            let requiredTargetRow = explicitTargetRow ?? resolvedAnchor?.row
+            if let requiredTargetRow,
+               requiredTargetRow >= 0,
+               requiredTargetRow < rowCount,
+               measurementRowRange(
+                    in: tableBodyVisibleRect(for: scrollView)
+               )?.contains(requiredTargetRow) != true
+            {
+                _ = measureRow(requiredTargetRow, documentWidth: documentView.bounds.width)
+            }
 
-        let nextHeight = pageScrollGeometry?.documentHeight(
-            rowsHeight: rowHeightCache.totalHeight,
-            viewportHeight: scrollView.contentSize.height
-        ) ?? max(1, scrollView.contentSize.height, rowHeightCache.totalHeight)
-        if abs(documentView.frame.height - nextHeight) > 0.01 {
-            documentView.setFrameSize(CGSize(width: documentView.frame.width, height: nextHeight))
-        }
-        restoreDynamicScrollAnchor(resolvedAnchor)
-        var postRestoreHeightChanged = false
-        if let postRestoreRange = measurementRowRange(
-            in: tableBodyVisibleRect(for: scrollView)
-        ) {
-            for row in postRestoreRange {
-                postRestoreHeightChanged = measureRow(
-                    row,
-                    documentWidth: documentView.bounds.width
-                ) || postRestoreHeightChanged
-            }
-        }
-        if postRestoreHeightChanged {
-            let resolvedHeight = pageScrollGeometry?.documentHeight(
+            let nextHeight = pageScrollGeometry?.documentHeight(
                 rowsHeight: rowHeightCache.totalHeight,
                 viewportHeight: scrollView.contentSize.height
             ) ?? max(1, scrollView.contentSize.height, rowHeightCache.totalHeight)
-            if abs(documentView.frame.height - resolvedHeight) > 0.01 {
-                documentView.setFrameSize(CGSize(
-                    width: documentView.frame.width,
-                    height: resolvedHeight
-                ))
+            if abs(documentView.frame.height - nextHeight) > 0.01 {
+                documentView.setFrameSize(CGSize(width: documentView.frame.width, height: nextHeight))
             }
             restoreDynamicScrollAnchor(resolvedAnchor)
-        }
-        pageScrollbar?.metricsDidChange()
-        pageScrollbar?.setNeedsDisplay()
-        outlineOverlayView?.needsDisplay = true
-        documentView.setNeedsDisplay(documentView.visibleRect)
-        if isMenuOpen {
-            repositionOpenMenu()
+            var postRestoreHeightChanged = false
+            if let postRestoreRange = measurementRowRange(
+                in: tableBodyVisibleRect(for: scrollView)
+            ) {
+                for row in postRestoreRange {
+                    postRestoreHeightChanged = measureRow(
+                        row,
+                        documentWidth: documentView.bounds.width
+                    ) || postRestoreHeightChanged
+                }
+            }
+            if postRestoreHeightChanged {
+                let resolvedHeight = pageScrollGeometry?.documentHeight(
+                    rowsHeight: rowHeightCache.totalHeight,
+                    viewportHeight: scrollView.contentSize.height
+                ) ?? max(1, scrollView.contentSize.height, rowHeightCache.totalHeight)
+                if abs(documentView.frame.height - resolvedHeight) > 0.01 {
+                    documentView.setFrameSize(CGSize(
+                        width: documentView.frame.width,
+                        height: resolvedHeight
+                    ))
+                }
+                restoreDynamicScrollAnchor(resolvedAnchor)
+            }
+            pageScrollbar?.metricsDidChange()
+            pageScrollbar?.setNeedsDisplay()
+            outlineOverlayView?.needsDisplay = true
+            documentView.setNeedsDisplay(documentView.visibleRect)
+            if isMenuOpen {
+                repositionOpenMenu()
+            }
         }
     }
 

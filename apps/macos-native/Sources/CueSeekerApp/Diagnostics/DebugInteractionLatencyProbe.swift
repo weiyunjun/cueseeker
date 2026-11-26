@@ -126,6 +126,20 @@ enum DebugInteractionLatencyProbe {
         var gridMeasures: Int = 0
         var gridPlaces: Int = 0
         var gridNs: UInt64 = 0
+
+        var tableReflowPasses: Int = 0
+        var tableRowMeasures: Int = 0
+        var tableReflowNs: UInt64 = 0
+        var tableReflowMaxNs: UInt64 = 0
+
+        var tableDraws: Int = 0
+        var tableRowsDrawn: Int = 0
+        var tableDrawNs: UInt64 = 0
+        var tableDrawMaxNs: UInt64 = 0
+
+        var tableChromePasses: Int = 0
+        var tableChromeNs: UInt64 = 0
+        var tableChromeMaxNs: UInt64 = 0
     }
 
     @MainActor
@@ -185,6 +199,9 @@ enum DebugInteractionLatencyProbe {
         var displayLinkDriversByWindow: [String: AnyObject] = [:]
         var activeHostLayoutWindows: Set<String> = []
         var activeWindowDisplayWindows: Set<String> = []
+        var activeTableReflowWindows: Set<String> = []
+        var activeTableDrawWindows: Set<String> = []
+        var activeTableChromeWindows: Set<String> = []
         var peakFootprintBytes: UInt64 = 0
         var runLoopObserver: CFRunLoopObserver?
         var postCommitRunLoopObserver: CFRunLoopObserver?
@@ -388,6 +405,9 @@ enum DebugInteractionLatencyProbe {
             }
             if activity == .beforeWaiting, !state.pendingSizeTransitionsByWindow.isEmpty {
                 state.runLoopPreCommitAt = timestamp
+            } else if (activity == .beforeWaiting || activity == .exit), state.pendingSizeTransitionsByWindow.isEmpty {
+                state.runLoopTurnWakeAt = nil
+                state.runLoopPreCommitAt = nil
             }
             if let prevStart {
                 previous = (prevName, prevStart)
@@ -1277,6 +1297,10 @@ enum DebugInteractionLatencyProbe {
         breadcrumb("size_transition:\(window):\(trigger)")
         let session = PendingSizeTransitionSession(trigger: trigger, surface: surface, startSize: startSize, startedAt: startedAt)
         state.lock.lock()
+        if state.pendingSizeTransitionsByWindow.isEmpty {
+            state.runLoopTurnWakeAt = startedAt
+            state.runLoopPreCommitAt = nil
+        }
         state.pendingSizeTransitionsByWindow[window] = session
         let existingBox = state.displayLinkDriversByWindow[window]
         state.lock.unlock()
@@ -1306,6 +1330,9 @@ enum DebugInteractionLatencyProbe {
         state.lock.lock()
         defer { state.lock.unlock() }
         guard var session = state.pendingSizeTransitionsByWindow[window] else { return }
+        if let prev = session.lastVSyncTimestamp, timestamp <= prev + 0.0005 {
+            return
+        }
         let period = max(0.004, targetTimestamp - timestamp)
         if session.vSyncPeriodSeconds <= 0 || period < session.vSyncPeriodSeconds {
             session.vSyncPeriodSeconds = period
@@ -1389,6 +1416,93 @@ enum DebugInteractionLatencyProbe {
         state.pendingSizeTransitionsByWindow[window] = session
     }
 
+    static func measureTableReflow<T>(window: String = "main", _ body: () -> T) -> T {
+        state.lock.lock()
+        let shouldMeasure = state.pendingSizeTransitionsByWindow[window] != nil
+            && state.activeTableReflowWindows.insert(window).inserted
+        state.lock.unlock()
+        guard shouldMeasure else { return body() }
+        let start = now()
+        defer {
+            let elapsed = now() &- start
+            state.lock.lock()
+            state.activeTableReflowWindows.remove(window)
+            if var session = state.pendingSizeTransitionsByWindow[window] {
+                session.tableReflowPasses += 1
+                session.tableReflowNs &+= elapsed
+                session.tableReflowMaxNs = max(session.tableReflowMaxNs, elapsed)
+                state.pendingSizeTransitionsByWindow[window] = session
+            }
+            state.lock.unlock()
+        }
+        return body()
+    }
+
+    static func recordTableRowMeasurement(window: String = "main") {
+        state.lock.lock()
+        if var session = state.pendingSizeTransitionsByWindow[window] {
+            session.tableRowMeasures += 1
+            state.pendingSizeTransitionsByWindow[window] = session
+        }
+        state.lock.unlock()
+    }
+
+    static func measureTableDraw<T>(window: String = "main", isBodyPass: Bool, _ body: () -> T) -> T {
+        state.lock.lock()
+        let shouldMeasure = state.pendingSizeTransitionsByWindow[window] != nil
+            && state.activeTableDrawWindows.insert(window).inserted
+        state.lock.unlock()
+        guard shouldMeasure else { return body() }
+        let start = now()
+        defer {
+            let elapsed = now() &- start
+            state.lock.lock()
+            state.activeTableDrawWindows.remove(window)
+            if var session = state.pendingSizeTransitionsByWindow[window] {
+                if isBodyPass {
+                    session.tableDraws += 1
+                    session.tableDrawMaxNs = max(session.tableDrawMaxNs, elapsed)
+                }
+                session.tableDrawNs &+= elapsed
+                state.pendingSizeTransitionsByWindow[window] = session
+            }
+            state.lock.unlock()
+        }
+        return body()
+    }
+
+    static func recordTableRowsDrawn(window: String = "main", count: Int) {
+        guard count > 0 else { return }
+        state.lock.lock()
+        if var session = state.pendingSizeTransitionsByWindow[window] {
+            session.tableRowsDrawn += count
+            state.pendingSizeTransitionsByWindow[window] = session
+        }
+        state.lock.unlock()
+    }
+
+    static func measureTableChrome<T>(window: String = "main", _ body: () -> T) -> T {
+        state.lock.lock()
+        let shouldMeasure = state.pendingSizeTransitionsByWindow[window] != nil
+            && state.activeTableChromeWindows.insert(window).inserted
+        state.lock.unlock()
+        guard shouldMeasure else { return body() }
+        let start = now()
+        defer {
+            let elapsed = now() &- start
+            state.lock.lock()
+            state.activeTableChromeWindows.remove(window)
+            if var session = state.pendingSizeTransitionsByWindow[window] {
+                session.tableChromePasses += 1
+                session.tableChromeNs &+= elapsed
+                session.tableChromeMaxNs = max(session.tableChromeMaxNs, elapsed)
+                state.pendingSizeTransitionsByWindow[window] = session
+            }
+            state.lock.unlock()
+        }
+        return body()
+    }
+
     static func recordSizeTransitionFrame(window: String, at timestamp: UInt64 = now()) {
         guard effectiveBuildConfiguration == .debug, isEnabled else { return }
         state.lock.lock()
@@ -1467,6 +1581,23 @@ enum DebugInteractionLatencyProbe {
             fields.append(("grid_measures", "\(session.gridMeasures)"))
             fields.append(("grid_places", "\(session.gridPlaces)"))
             fields.append(("grid_ms", nsToMs(session.gridNs)))
+        }
+        if session.tableReflowPasses > 0 || session.tableRowMeasures > 0 {
+            fields.append(("table_reflows", "\(session.tableReflowPasses)"))
+            fields.append(("table_row_measures", "\(session.tableRowMeasures)"))
+            fields.append(("table_reflow_ms", nsToMs(session.tableReflowNs)))
+            fields.append(("table_reflow_max_ms", nsToMs(session.tableReflowMaxNs)))
+        }
+        if session.tableDraws > 0 || session.tableDrawNs > 0 {
+            fields.append(("table_draws", "\(session.tableDraws)"))
+            fields.append(("table_rows_drawn", "\(session.tableRowsDrawn)"))
+            fields.append(("table_draw_ms", nsToMs(session.tableDrawNs)))
+            fields.append(("table_draw_max_ms", nsToMs(session.tableDrawMaxNs)))
+        }
+        if session.tableChromePasses > 0 {
+            fields.append(("table_chrome_passes", "\(session.tableChromePasses)"))
+            fields.append(("table_chrome_ms", nsToMs(session.tableChromeNs)))
+            fields.append(("table_chrome_max_ms", nsToMs(session.tableChromeMaxNs)))
         }
         emit(
             level: .debug,

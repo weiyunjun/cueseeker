@@ -717,7 +717,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         DebugInteractionLatencyProbe.beginSizeTransition(
             window: diagnosticWindowLabel(for: targetWindow), trigger: kind.rawValue,
             surface: diagnosticSurfaceLabel(for: targetWindow), startSize: startSize,
-            nsWindow: kind == .windowTiling ? targetWindow : nil
+            nsWindow: targetWindow
         )
         if kind == .windowTiling {
             var entry = windowResizeStates[id] ?? ManagedWindowResizeState(settledFrame: CGRect(origin: targetWindow.frame.origin, size: startSize))
@@ -794,7 +794,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             window: diagnosticWindowLabel(for: targetWindow),
             trigger: DiscreteSizeTransition.Kind.fullscreen.rawValue,
             surface: diagnosticSurfaceLabel(for: targetWindow),
-            startSize: startSize
+            startSize: startSize,
+            nsWindow: targetWindow
         )
     }
 

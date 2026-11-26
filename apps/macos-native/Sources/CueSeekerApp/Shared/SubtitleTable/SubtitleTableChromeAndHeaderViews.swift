@@ -79,42 +79,45 @@ final class SubtitleTableOutlineOverlayView: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        effectiveAppearance.performAsCurrentDrawingAppearance {
-            super.draw(dirtyRect)
-            guard let outlineRect = coordinator?.tableOutlineFrameInContainer(),
-                  outlineRect.width > 1,
-                  outlineRect.height > 1
-            else {
-                return
-            }
-            let radius = WorkbenchControlMetrics.redesignCornerRadius
-            let borderWidth = WorkbenchControlMetrics.redesignControlBorderWidth
+        let label = coordinator?.diagnosticWindowLabel ?? "main"
+        DebugInteractionLatencyProbe.measureTableDraw(window: label, isBodyPass: false) {
+            effectiveAppearance.performAsCurrentDrawingAppearance {
+                super.draw(dirtyRect)
+                guard let outlineRect = coordinator?.tableOutlineFrameInContainer(),
+                      outlineRect.width > 1,
+                      outlineRect.height > 1
+                else {
+                    return
+                }
+                let radius = WorkbenchControlMetrics.redesignCornerRadius
+                let borderWidth = WorkbenchControlMetrics.redesignControlBorderWidth
 
-            let cornerMaskPath = NSBezierPath(rect: outlineRect)
-            cornerMaskPath.append(
-                NSBezierPath(
-                    roundedRect: outlineRect,
-                    xRadius: radius,
-                    yRadius: radius
+                let cornerMaskPath = NSBezierPath(rect: outlineRect)
+                cornerMaskPath.append(
+                    NSBezierPath(
+                        roundedRect: outlineRect,
+                        xRadius: radius,
+                        yRadius: radius
+                    )
                 )
-            )
-            cornerMaskPath.windingRule = .evenOdd
-            WorkbenchRedesignColors.NS.bgSurface.setFill()
-            cornerMaskPath.fill()
+                cornerMaskPath.windingRule = .evenOdd
+                WorkbenchRedesignColors.NS.bgSurface.setFill()
+                cornerMaskPath.fill()
 
-            let strokeRect = outlineRect.insetBy(
-                dx: borderWidth / 2,
-                dy: borderWidth / 2
-            )
-            let insetRadius = max(0, radius - borderWidth / 2)
-            let borderPath = NSBezierPath(
-                roundedRect: strokeRect,
-                xRadius: insetRadius,
-                yRadius: insetRadius
-            )
-            borderPath.lineWidth = borderWidth
-            WorkbenchRedesignColors.NS.borderControl.setStroke()
-            borderPath.stroke()
+                let strokeRect = outlineRect.insetBy(
+                    dx: borderWidth / 2,
+                    dy: borderWidth / 2
+                )
+                let insetRadius = max(0, radius - borderWidth / 2)
+                let borderPath = NSBezierPath(
+                    roundedRect: strokeRect,
+                    xRadius: insetRadius,
+                    yRadius: insetRadius
+                )
+                borderPath.lineWidth = borderWidth
+                WorkbenchRedesignColors.NS.borderControl.setStroke()
+                borderPath.stroke()
+            }
         }
     }
 }
@@ -247,8 +250,11 @@ final class SubtitleVirtualTableDocumentView: NSView, PointerShapeProviding {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        super.draw(dirtyRect)
-        coordinator?.drawRows(in: dirtyRect)
+        let label = coordinator?.diagnosticWindowLabel ?? "main"
+        DebugInteractionLatencyProbe.measureTableDraw(window: label, isBodyPass: true) {
+            super.draw(dirtyRect)
+            coordinator?.drawRows(in: dirtyRect)
+        }
     }
 
     override func viewDidChangeEffectiveAppearance() {
@@ -411,8 +417,11 @@ final class SubtitleTablePageChromeHostingView: CueSeekerHostingView<AnyView> {
     weak var coordinator: SubtitleTableView.Coordinator?
 
     override func layout() {
-        super.layout()
-        layer?.masksToBounds = false
+        let label = coordinator?.diagnosticWindowLabel ?? "main"
+        DebugInteractionLatencyProbe.measureTableChrome(window: label) {
+            super.layout()
+            layer?.masksToBounds = false
+        }
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
@@ -452,36 +461,38 @@ final class SubtitleTablePageChromeHostingView: CueSeekerHostingView<AnyView> {
 
 extension SubtitleTableView.Coordinator {
     func updatePageChrome(_ pageChrome: SubtitleTablePageChrome?) {
-        let previousPinnedHeaderHeight = pinnedHeaderHeight(for: self.pageChrome)
-        let nextPinnedHeaderHeight = pinnedHeaderHeight(for: pageChrome)
-        let geometryChanged = scrollableHeaderHeight(for: self.pageChrome)
-            != scrollableHeaderHeight(for: pageChrome)
-            || previousPinnedHeaderHeight != nextPinnedHeaderHeight
-            || self.pageChrome?.bottomInset != pageChrome?.bottomInset
-        self.pageChrome = pageChrome
-        updatePageChromeHosts()
-        if geometryChanged {
-            resizeDocument()
-            if let previousPinnedHeaderHeight,
-               let nextPinnedHeaderHeight,
-               let scrollView {
-                let offset = scrollView.contentView.bounds.minY
-                let pinThreshold = scrollableHeaderHeight(for: pageChrome) ?? 0
-                if offset >= pinThreshold {
-                    let delta = nextPinnedHeaderHeight - previousPinnedHeaderHeight
-                    let maximumY = max(
-                        0,
-                        (documentView?.bounds.height ?? 0)
-                            - scrollView.contentView.bounds.height
-                    )
-                    var origin = scrollView.contentView.bounds.origin
-                    origin.y = min(max(0, origin.y + delta), maximumY)
-                    scrollView.contentView.scroll(to: origin)
-                    scrollView.reflectScrolledClipView(scrollView.contentView)
+        DebugInteractionLatencyProbe.measureTableChrome(window: diagnosticWindowLabel) {
+            let previousPinnedHeaderHeight = pinnedHeaderHeight(for: self.pageChrome)
+            let nextPinnedHeaderHeight = pinnedHeaderHeight(for: pageChrome)
+            let geometryChanged = scrollableHeaderHeight(for: self.pageChrome)
+                != scrollableHeaderHeight(for: pageChrome)
+                || previousPinnedHeaderHeight != nextPinnedHeaderHeight
+                || self.pageChrome?.bottomInset != pageChrome?.bottomInset
+            self.pageChrome = pageChrome
+            updatePageChromeHosts()
+            if geometryChanged {
+                resizeDocument()
+                if let previousPinnedHeaderHeight,
+                   let nextPinnedHeaderHeight,
+                   let scrollView {
+                    let offset = scrollView.contentView.bounds.minY
+                    let pinThreshold = scrollableHeaderHeight(for: pageChrome) ?? 0
+                    if offset >= pinThreshold {
+                        let delta = nextPinnedHeaderHeight - previousPinnedHeaderHeight
+                        let maximumY = max(
+                            0,
+                            (documentView?.bounds.height ?? 0)
+                                - scrollView.contentView.bounds.height
+                        )
+                        var origin = scrollView.contentView.bounds.origin
+                        origin.y = min(max(0, origin.y + delta), maximumY)
+                        scrollView.contentView.scroll(to: origin)
+                        scrollView.reflectScrolledClipView(scrollView.contentView)
+                    }
                 }
             }
+            layoutPageChrome()
         }
-        layoutPageChrome()
     }
 
     /// Content width the page chrome is laid out in, after its own insets.
@@ -629,36 +640,37 @@ extension SubtitleTableView.Coordinator {
         else {
             return
         }
-
-        let scrollOffset = scrollView.contentView.bounds.minY
-        let inset = max(0, pageChrome.leadingInset)
-        let contentWidth = max(
-            0,
-            container.bounds.width - inset - max(0, pageChrome.trailingInset)
-        )
-        scrollablePageChromeHost.frame = CGRect(
-            x: inset,
-            y: geometry.scrollableHeaderOriginY(scrollOffset: scrollOffset),
-            width: contentWidth,
-            height: geometry.scrollableHeaderHeight
-        )
-        let pinnedOriginY = geometry.pinnedHeaderOriginY(
-            scrollOffset: scrollOffset
-        )
-        pinnedPageChromeHost.frame = CGRect(
-            x: inset,
-            y: pinnedOriginY,
-            width: contentWidth,
-            height: geometry.pinnedHeaderHeight
-        )
-        headerView.isHidden = !showsHeader
-        headerView.frame = CGRect(
-            x: inset,
-            y: pinnedOriginY + geometry.pinnedHeaderHeight,
-            width: contentWidth,
-            height: currentHeaderHeight
-        )
-        outlineOverlayView?.needsDisplay = true
+        DebugInteractionLatencyProbe.measureTableChrome(window: diagnosticWindowLabel) {
+            let scrollOffset = scrollView.contentView.bounds.minY
+            let inset = max(0, pageChrome.leadingInset)
+            let contentWidth = max(
+                0,
+                container.bounds.width - inset - max(0, pageChrome.trailingInset)
+            )
+            scrollablePageChromeHost.frame = CGRect(
+                x: inset,
+                y: geometry.scrollableHeaderOriginY(scrollOffset: scrollOffset),
+                width: contentWidth,
+                height: geometry.scrollableHeaderHeight
+            )
+            let pinnedOriginY = geometry.pinnedHeaderOriginY(
+                scrollOffset: scrollOffset
+            )
+            pinnedPageChromeHost.frame = CGRect(
+                x: inset,
+                y: pinnedOriginY,
+                width: contentWidth,
+                height: geometry.pinnedHeaderHeight
+            )
+            headerView.isHidden = !showsHeader
+            headerView.frame = CGRect(
+                x: inset,
+                y: pinnedOriginY + geometry.pinnedHeaderHeight,
+                width: contentWidth,
+                height: currentHeaderHeight
+            )
+            outlineOverlayView?.needsDisplay = true
+        }
     }
 
     func refreshPageScrollPresentation() {

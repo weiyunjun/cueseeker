@@ -453,9 +453,18 @@ final class DebugInteractionLatencyProbeTests: XCTestCase {
         DebugInteractionLatencyProbe.recordSizeTransitionFrame(window: "main", at: t0 + 20_000_000)
         DebugInteractionLatencyProbe.recordSizeTransitionFrame(window: "main", at: t0 + 28_000_000)
         DebugInteractionLatencyProbe.recordSizeTransitionVSync(window: "main", timestamp: 10.0, targetTimestamp: 10.0 + 1.0 / 120.0)
+        // Duplicate callback on the same VSync tick must be deduplicated.
+        DebugInteractionLatencyProbe.recordSizeTransitionVSync(window: "main", timestamp: 10.0, targetTimestamp: 10.0 + 1.0 / 120.0)
         DebugInteractionLatencyProbe.recordSizeTransitionVSync(window: "main", timestamp: 10.0 + 1.0 / 120.0, targetTimestamp: 10.0 + 2.0 / 120.0)
         DebugInteractionLatencyProbe.recordCardGridPass(window: "main", subviewCount: 40, isMeasure: true, durationNs: 500_000)
         DebugInteractionLatencyProbe.recordCardGridPass(window: "main", subviewCount: 40, isMeasure: false, durationNs: 300_000)
+        DebugInteractionLatencyProbe.measureTableReflow(window: "main") {
+            DebugInteractionLatencyProbe.recordTableRowMeasurement(window: "main")
+            DebugInteractionLatencyProbe.recordTableRowMeasurement(window: "main")
+        }
+        DebugInteractionLatencyProbe.measureTableDraw(window: "main", isBodyPass: true) {
+            DebugInteractionLatencyProbe.recordTableRowsDrawn(window: "main", count: 12)
+        }
         XCTAssertTrue(captured.snapshot.isEmpty)
 
         DebugInteractionLatencyProbe.endSizeTransition(
@@ -482,6 +491,11 @@ final class DebugInteractionLatencyProbeTests: XCTestCase {
         XCTAssertEqual(events[0].fields["cards"], "40")
         XCTAssertEqual(events[0].fields["grid_measures"], "1")
         XCTAssertEqual(events[0].fields["grid_places"], "1")
+        XCTAssertEqual(events[0].fields["table_reflows"], "1")
+        XCTAssertEqual(events[0].fields["table_row_measures"], "2")
+        XCTAssertEqual(events[0].fields["table_draws"], "1")
+        XCTAssertEqual(events[0].fields["table_rows_drawn"], "12")
+        XCTAssertNil(events[0].fields["table_chrome_passes"])
         XCTAssertNil(events[0].fields["nsviews"])
 
         // Mismatched expectedTrigger does not close promoted transition.
