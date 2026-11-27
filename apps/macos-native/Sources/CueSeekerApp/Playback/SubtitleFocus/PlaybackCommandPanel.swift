@@ -851,17 +851,11 @@ private struct PlaybackCommandPanelRecentCards<Grid: View>: View {
                     } else {
                         WorkbenchScrollView {
                             grid(selection.highlight)
-                                .mediaCardGridLayoutSync(ownerID: ObjectIdentifier(selection)) { columnCount, slots, orderedItemIDs in
-                                    selection.syncLayout(
-                                        columnCount: columnCount,
-                                        slots: slots,
-                                        orderedItemIDs: orderedItemIDs
-                                    )
-                                }
                                 .background(alignment: .topLeading) {
                                     PlaybackMediaScrollPositionBridge(
                                         selection: selection,
                                         restoresScrollOffset: false,
+                                        horizontalPadding: PlaybackCommandPanelMetrics.contentInset,
                                         topPadding: WorkbenchControlMetrics.redesignSpacing2,
                                         bottomPadding: WorkbenchControlMetrics.redesignSpacing2
                                     )

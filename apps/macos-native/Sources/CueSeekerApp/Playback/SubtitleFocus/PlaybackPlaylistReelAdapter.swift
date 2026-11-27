@@ -54,11 +54,6 @@ final class PlaybackCueResultReelAdapter {
 
     private var source: Source
     private let measurementCache: PlaybackCueResultMeasurementCache
-    private let layout = PlaybackCueResultLayout()
-    private let measurementCacheCapacity: Int
-    private var itemLayouts: [AnyHashable: PlaybackCueResultLayout] = [:]
-    private var itemLayoutAccess: [AnyHashable: UInt64] = [:]
-    private var itemLayoutAccessSequence: UInt64 = 0
     private var lastSelectionLayout: PlaybackCueResultLayout?
     private var presentationRevision: UInt64 = 0
     private var isActive = true
@@ -72,27 +67,17 @@ final class PlaybackCueResultReelAdapter {
     ) {
         source = .windowStore(windowStore)
         self.showsCueGroup = showsCueGroup
-        let resolvedCapacity = max(1, measurementCacheCapacity)
-        self.measurementCacheCapacity = resolvedCapacity
         measurementCache = PlaybackCueResultMeasurementCache(
-            capacity: resolvedCapacity
+            capacity: measurementCacheCapacity
         )
-        measurementCache.layoutProvider = { [weak self] itemID in
-            self?.cachedLayout(for: itemID)
-        }
     }
 
     init(measurementCacheCapacity: Int = 64) {
         source = .cueSlice(CueSliceState())
         showsCueGroup = false
-        let resolvedCapacity = max(1, measurementCacheCapacity)
-        self.measurementCacheCapacity = resolvedCapacity
         measurementCache = PlaybackCueResultMeasurementCache(
-            capacity: resolvedCapacity
+            capacity: measurementCacheCapacity
         )
-        measurementCache.layoutProvider = { [weak self] itemID in
-            self?.cachedLayout(for: itemID)
-        }
     }
 
     var snapshot: PlaybackVirtualReelSnapshot {
@@ -255,7 +240,11 @@ final class PlaybackCueResultReelAdapter {
         guard let result = cueResult(at: ordinal) else {
             return
         }
-        let itemLayout = cachedLayout(for: result.itemID)
+        let itemLayout = measurementCache.cachedLayout(
+            for: result,
+            showsCueGroup: showsCueGroup,
+            width: rect.width
+        )
         itemLayout.prepare(
             result: result,
             showsCueGroup: showsCueGroup,
@@ -282,7 +271,11 @@ final class PlaybackCueResultReelAdapter {
         guard let result = cueResult(at: ordinal) else {
             return nil
         }
-        let itemLayout = cachedLayout(for: result.itemID)
+        let itemLayout = measurementCache.cachedLayout(
+            for: result,
+            showsCueGroup: showsCueGroup,
+            width: rect.width
+        )
         lastSelectionLayout = itemLayout
         itemLayout.prepare(
             result: result,
@@ -304,17 +297,20 @@ final class PlaybackCueResultReelAdapter {
             return nil
         }
         return (
-            itemLayouts[result.itemID]
+            measurementCache.cachedLayout(forItemID: result.itemID)
                 ?? lastSelectionLayout
-                ?? layout
-        ).selectedText(forUTF16Range: range)
+        )?.selectedText(forUTF16Range: range)
     }
 
     func selectableTextRects(at ordinal: Int, in rect: CGRect) -> [CGRect] {
         guard let result = cueResult(at: ordinal) else {
             return []
         }
-        let itemLayout = cachedLayout(for: result.itemID)
+        let itemLayout = measurementCache.cachedLayout(
+            for: result,
+            showsCueGroup: showsCueGroup,
+            width: rect.width
+        )
         let plan = itemLayout.prepare(
             result: result,
             showsCueGroup: showsCueGroup,
@@ -328,8 +324,6 @@ final class PlaybackCueResultReelAdapter {
 
     func invalidateMeasurements() {
         measurementCache.removeAll()
-        itemLayouts.removeAll(keepingCapacity: true)
-        itemLayoutAccess.removeAll(keepingCapacity: true)
         lastSelectionLayout = nil
     }
 
@@ -359,27 +353,6 @@ final class PlaybackCueResultReelAdapter {
             return datasetID
         }
         return AnyHashable(uuid.uuidString)
-    }
-
-    private func cachedLayout(
-        for itemID: AnyHashable
-    ) -> PlaybackCueResultLayout {
-        itemLayoutAccessSequence &+= 1
-        if let existing = itemLayouts[itemID] {
-            itemLayoutAccess[itemID] = itemLayoutAccessSequence
-            return existing
-        }
-        let created = PlaybackCueResultLayout()
-        itemLayouts[itemID] = created
-        itemLayoutAccess[itemID] = itemLayoutAccessSequence
-        while itemLayouts.count > measurementCacheCapacity,
-              let oldestID = itemLayoutAccess.min(by: {
-                  $0.value < $1.value
-              })?.key {
-            itemLayouts.removeValue(forKey: oldestID)
-            itemLayoutAccess.removeValue(forKey: oldestID)
-        }
-        return created
     }
 }
 

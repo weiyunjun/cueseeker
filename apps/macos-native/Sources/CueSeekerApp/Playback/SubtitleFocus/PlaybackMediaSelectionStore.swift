@@ -33,10 +33,7 @@ final class PlaybackMediaSelectionStore: ObservableObject {
     private(set) var sectionItemCounts: [Int]?
     private(set) var scrollOffsetY: CGFloat = 0
     private(set) var columnCount = 1
-    private(set) var slots: [CGRect] = []
 
-    private var slotItemIDs: [String] = []
-    private var layoutReadyObserver: (id: ObjectIdentifier, handler: () -> Void)?
     private var scrollRequestSequence: UInt64 = 0
     private var handledScrollRequestSequence: UInt64 = 0
     private var isActive = true
@@ -84,10 +81,6 @@ final class PlaybackMediaSelectionStore: ObservableObject {
         self.availableItemIDs = normalizedAvailability
         self.sectionItemCounts = sectionItemCounts
 
-        if slotItemIDs != normalizedOrder {
-            slots = []
-            slotItemIDs = []
-        }
         if resetsSelection {
             select(
                 preferredSelectionID.flatMap {
@@ -109,51 +102,15 @@ final class PlaybackMediaSelectionStore: ObservableObject {
         }
     }
 
-    func syncLayout(
-        columnCount: Int,
-        slots: [CGRect],
-        orderedItemIDs: [String]? = nil
-    ) {
+    func updateColumnCount(_ columnCount: Int) {
         guard isActive else {
             return
         }
         let resolvedColumnCount = max(1, columnCount)
-        let resolvedItemIDs = orderedItemIDs ?? self.orderedItemIDs
-        guard self.columnCount != resolvedColumnCount
-                || self.slots != slots
-                || self.slotItemIDs != resolvedItemIDs
-        else {
+        guard self.columnCount != resolvedColumnCount else {
             return
         }
         self.columnCount = resolvedColumnCount
-        self.slots = slots
-        self.slotItemIDs = resolvedItemIDs
-        if pendingScrollRequest != nil {
-            layoutReadyObserver?.handler()
-        }
-    }
-
-    func slot(for itemID: String) -> CGRect? {
-        guard slotItemIDs.count == slots.count,
-              let index = slotItemIDs.firstIndex(of: itemID)
-        else {
-            return nil
-        }
-        return slots[index]
-    }
-
-    func setLayoutReadyObserver(id: ObjectIdentifier, handler: @escaping () -> Void) {
-        guard isActive else {
-            return
-        }
-        layoutReadyObserver = (id, handler)
-    }
-
-    func clearLayoutReadyObserver(id: ObjectIdentifier) {
-        guard layoutReadyObserver?.id == id else {
-            return
-        }
-        layoutReadyObserver = nil
     }
 
     @discardableResult
@@ -234,9 +191,6 @@ final class PlaybackMediaSelectionStore: ObservableObject {
         scrollRequest = nil
         handledScrollRequestSequence = 0
         columnCount = 1
-        slots = []
-        slotItemIDs = []
-        layoutReadyObserver = nil
     }
 
     func invalidate() {
@@ -351,7 +305,7 @@ final class PlaybackMediaSelectionStore: ObservableObject {
     }
 
     static func targetScrollOffsetY(
-        for slot: CGRect,
+        for itemFrame: CGRect,
         isFirstRow: Bool = false,
         currentOffsetY: CGFloat,
         viewportHeight: CGFloat,
@@ -363,18 +317,17 @@ final class PlaybackMediaSelectionStore: ObservableObject {
         }
         let resolvedTopPadding = max(0, topPadding)
         let resolvedBottomPadding = max(0, bottomPadding)
-        let frame = slot.offsetBy(dx: 0, dy: resolvedTopPadding)
         let visibleMinY = max(0, currentOffsetY)
         let visibleMaxY = visibleMinY + viewportHeight
 
-        if frame.minY < visibleMinY {
+        if itemFrame.minY < visibleMinY {
             if isFirstRow {
                 return 0
             }
-            return max(0, frame.minY - resolvedTopPadding)
+            return max(0, itemFrame.minY - resolvedTopPadding)
         }
-        if frame.maxY > visibleMaxY {
-            return max(0, frame.maxY + resolvedBottomPadding - viewportHeight)
+        if itemFrame.maxY > visibleMaxY {
+            return max(0, itemFrame.maxY + resolvedBottomPadding - viewportHeight)
         }
         return nil
     }

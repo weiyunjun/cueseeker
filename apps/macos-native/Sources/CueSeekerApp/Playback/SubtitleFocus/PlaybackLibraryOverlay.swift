@@ -99,17 +99,11 @@ private struct PlaybackLibraryEpisodeList: View {
                         _ = onOpenEpisode(video)
                     }
                 )
-                .mediaCardGridLayoutSync(ownerID: ObjectIdentifier(selection)) { columnCount, slots, orderedItemIDs in
-                    selection.syncLayout(
-                        columnCount: columnCount,
-                        slots: slots,
-                        orderedItemIDs: orderedItemIDs
-                    )
-                }
                 .background(alignment: .topLeading) {
                     PlaybackMediaScrollPositionBridge(
                         selection: selection,
                         restoresScrollOffset: true,
+                        horizontalPadding: PlaybackSubtitleFocusMetrics.contentInset,
                         topPadding: 0,
                         bottomPadding: PlaybackSubtitleFocusMetrics.contentInset
                     )

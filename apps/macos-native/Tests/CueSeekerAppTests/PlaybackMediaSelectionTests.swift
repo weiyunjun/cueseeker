@@ -13,18 +13,8 @@ struct PlaybackMediaSelectionTests {
             availableItemIDs: ["0", "2", "3", "4", "5"],
             resetsSelection: true
         )
-        let slots3Col = [
-            CGRect(x: 0, y: 0, width: 220, height: 156),
-            CGRect(x: 228, y: 0, width: 220, height: 156),
-            CGRect(x: 456, y: 0, width: 220, height: 156),
-            CGRect(x: 0, y: 164, width: 220, height: 156),
-            CGRect(x: 228, y: 164, width: 220, height: 156),
-            CGRect(x: 456, y: 164, width: 220, height: 156),
-        ]
-        selection.syncLayout(columnCount: 3, slots: slots3Col)
+        selection.updateColumnCount(3)
         #expect(selection.columnCount == 3)
-        #expect(selection.slots.count == 6)
-        #expect(selection.slot(for: "2") == slots3Col[2])
 
         #expect(selection.selectedItemID == "0")
         let initialRequest = try #require(selection.scrollRequest)
@@ -64,20 +54,11 @@ struct PlaybackMediaSelectionTests {
         #expect(selection.scrollOffsetY == 37.5)
 
         let requestBeforeResize = try #require(selection.scrollRequest)
-        let slots2Col = [
-            CGRect(x: 0, y: 0, width: 220, height: 156),
-            CGRect(x: 228, y: 0, width: 220, height: 156),
-            CGRect(x: 0, y: 164, width: 220, height: 156),
-            CGRect(x: 228, y: 164, width: 220, height: 156),
-            CGRect(x: 0, y: 328, width: 220, height: 156),
-            CGRect(x: 228, y: 328, width: 220, height: 156),
-        ]
-        selection.syncLayout(columnCount: 2, slots: slots2Col)
+        selection.updateColumnCount(2)
         #expect(selection.columnCount == 2)
-        #expect(selection.slot(for: "3") == slots2Col[3])
         #expect(selection.scrollRequest == requestBeforeResize)
 
-        selection.syncLayout(columnCount: 6, slots: slots2Col)
+        selection.updateColumnCount(6)
         #expect(selection.columnCount == 6)
     }
 
@@ -166,13 +147,13 @@ struct PlaybackMediaSelectionTests {
 
     @Test
     func playbackMediaSelectionTargetScrollOffsetYRespectsViewportAndFirstRow() {
-        let firstRowSlot = CGRect(x: 0, y: 20, width: 220, height: 156)
-        let middleSlot = CGRect(x: 0, y: 172, width: 220, height: 156)
-        let bottomSlot = CGRect(x: 0, y: 292, width: 220, height: 156)
+        let firstRowFrame = CGRect(x: 0, y: 28, width: 220, height: 156)
+        let middleFrame = CGRect(x: 0, y: 180, width: 220, height: 156)
+        let bottomFrame = CGRect(x: 0, y: 300, width: 220, height: 156)
 
         #expect(
             PlaybackMediaSelectionStore.targetScrollOffsetY(
-                for: middleSlot,
+                for: middleFrame,
                 isFirstRow: false,
                 currentOffsetY: 100,
                 viewportHeight: 300,
@@ -183,7 +164,7 @@ struct PlaybackMediaSelectionTests {
 
         #expect(
             PlaybackMediaSelectionStore.targetScrollOffsetY(
-                for: bottomSlot,
+                for: bottomFrame,
                 isFirstRow: false,
                 currentOffsetY: 100,
                 viewportHeight: 300,
@@ -194,7 +175,7 @@ struct PlaybackMediaSelectionTests {
 
         #expect(
             PlaybackMediaSelectionStore.targetScrollOffsetY(
-                for: middleSlot,
+                for: middleFrame,
                 isFirstRow: false,
                 currentOffsetY: 200,
                 viewportHeight: 300,
@@ -205,7 +186,7 @@ struct PlaybackMediaSelectionTests {
 
         #expect(
             PlaybackMediaSelectionStore.targetScrollOffsetY(
-                for: firstRowSlot,
+                for: firstRowFrame,
                 isFirstRow: true,
                 currentOffsetY: 120,
                 viewportHeight: 300,
@@ -219,17 +200,12 @@ struct PlaybackMediaSelectionTests {
     func playbackMediaSelectionStoresSectionCountsTracksFirstRowAndResetsCleanly() {
         let selection = PlaybackMediaSelectionStore()
         let orderedIDs = (0..<9).map(String.init)
+        selection.updateColumnCount(4)
         selection.replaceItems(
             orderedItemIDs: orderedIDs,
             availableItemIDs: Set(orderedIDs),
             resetsSelection: true,
             sectionItemCounts: [5, 4]
-        )
-        selection.syncLayout(
-            columnCount: 4,
-            slots: orderedIDs.indices.map {
-                CGRect(x: CGFloat($0 % 4) * 228, y: CGFloat($0 / 4) * 164, width: 220, height: 156)
-            }
         )
 
         #expect(selection.selectedItemID == "0")
@@ -257,29 +233,12 @@ struct PlaybackMediaSelectionTests {
         #expect(selection.orderedItemIDs.isEmpty)
         #expect(selection.sectionItemCounts == nil)
         #expect(selection.columnCount == 1)
-        #expect(selection.slots.isEmpty)
-        #expect(selection.slot(for: "0") == nil)
 
-        var layoutReadyNotifications = 0
-        let observerID = ObjectIdentifier(selection)
-        selection.setLayoutReadyObserver(id: observerID) {
-            layoutReadyNotifications += 1
-        }
         selection.replaceItems(
             orderedItemIDs: ["a", "b"],
             availableItemIDs: ["a", "b"],
             resetsSelection: true
         )
         #expect(selection.selectedItemID == "a")
-        #expect(selection.pendingScrollRequest?.itemID == "a")
-        selection.syncLayout(
-            columnCount: 2,
-            slots: [
-                CGRect(x: 0, y: 0, width: 220, height: 156),
-                CGRect(x: 228, y: 0, width: 220, height: 156),
-            ]
-        )
-        #expect(layoutReadyNotifications == 1)
-        #expect(selection.slot(for: "b") == CGRect(x: 228, y: 0, width: 220, height: 156))
     }
 }

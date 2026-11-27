@@ -568,22 +568,31 @@ final class PlaybackCueResultMeasurementCache {
         let showsCueGroup: Bool
         let hasMetadata: Bool
         let width: CGFloat
+
+        init(result: PlaybackCueResult, showsCueGroup: Bool, width: CGFloat) {
+            itemID = result.itemID
+            primaryCueIdentity = result.primaryCueIdentity
+            primaryCueText = result.primaryCueText
+            additionalCueTexts = result.additionalCueTexts
+            self.showsCueGroup = showsCueGroup
+            hasMetadata = result.metadata?.isEmpty == false
+            self.width = width
+        }
     }
 
     private struct Entry {
         let extent: PlaybackVirtualReelItemExtent
+        let layout: PlaybackCueResultLayout
         var lastAccess: UInt64
     }
 
     private let capacity: Int
-    private let layout: PlaybackCueResultLayout
-    var layoutProvider: ((AnyHashable) -> PlaybackCueResultLayout?)?
+    private let fallbackLayout = PlaybackCueResultLayout()
     private var entries: [Key: Entry] = [:]
     private var accessSequence: UInt64 = 0
 
     init(capacity: Int = 64) {
         self.capacity = max(1, capacity)
-        layout = PlaybackCueResultLayout()
     }
 
     func extent(
@@ -592,24 +601,13 @@ final class PlaybackCueResultMeasurementCache {
         width: CGFloat,
         viewportHeight: CGFloat
     ) -> PlaybackVirtualReelItemExtent {
-        accessSequence &+= 1
-        let key = Key(
-            itemID: result.itemID,
-            primaryCueIdentity: result.primaryCueIdentity,
-            primaryCueText: result.primaryCueText,
-            additionalCueTexts: result.additionalCueTexts,
-            showsCueGroup: showsCueGroup,
-            hasMetadata: result.metadata?.isEmpty == false,
-            width: width
-        )
+        let key = Key(result: result, showsCueGroup: showsCueGroup, width: width)
         let natural: PlaybackVirtualReelItemExtent
-        if var entry = entries[key] {
-            entry.lastAccess = accessSequence
-            entries[key] = entry
+        if let entry = touchedEntry(for: key) {
             natural = entry.extent
         } else {
-            let activeLayout = layoutProvider?(result.itemID) ?? layout
-            natural = activeLayout.prepare(
+            let itemLayout = PlaybackCueResultLayout()
+            natural = itemLayout.prepare(
                 result: result,
                 showsCueGroup: showsCueGroup,
                 isSelected: false,
@@ -617,10 +615,8 @@ final class PlaybackCueResultMeasurementCache {
                 width: width,
                 viewportHeight: .greatestFiniteMagnitude
             ).extent
-            entries[key] = Entry(
-                extent: natural,
-                lastAccess: accessSequence
-            )
+            accessSequence &+= 1
+            entries[key] = Entry(extent: natural, layout: itemLayout, lastAccess: accessSequence)
             evictIfNeeded()
         }
 
@@ -636,8 +632,28 @@ final class PlaybackCueResultMeasurementCache {
         )
     }
 
+    func cachedLayout(for result: PlaybackCueResult, showsCueGroup: Bool, width: CGFloat) -> PlaybackCueResultLayout {
+        let key = Key(result: result, showsCueGroup: showsCueGroup, width: width)
+        return touchedEntry(for: key)?.layout ?? cachedLayout(forItemID: result.itemID) ?? fallbackLayout
+    }
+
+    func cachedLayout(forItemID itemID: AnyHashable) -> PlaybackCueResultLayout? {
+        entries
+            .filter { $0.key.itemID == itemID }
+            .max { $0.value.lastAccess < $1.value.lastAccess }?
+            .value.layout
+    }
+
     func removeAll() {
         entries.removeAll(keepingCapacity: true)
+    }
+
+    private func touchedEntry(for key: Key) -> Entry? {
+        guard var entry = entries[key] else { return nil }
+        accessSequence &+= 1
+        entry.lastAccess = accessSequence
+        entries[key] = entry
+        return entry
     }
 
     private func evictIfNeeded() {

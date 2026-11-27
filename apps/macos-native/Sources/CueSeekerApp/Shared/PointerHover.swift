@@ -143,6 +143,11 @@ final class PointerHoverScrollState {
                 cueWindow.pointerController.noteKeyboardOrControllerSuppressedHover()
             }
             TooltipCenter.shared.dismissIfSurfaceMatches(surface)
+            NotificationCenter.default.post(
+                name: .cueSeekerHoverSuppressed,
+                object: nil,
+                userInfo: ["clearsFrozenHover": true]
+            )
         } else {
             guard activeDiscreteTransitionSurfaces.remove(surface) != nil else { return }
             if transitionSuppressedSurfaces.contains(surface) {

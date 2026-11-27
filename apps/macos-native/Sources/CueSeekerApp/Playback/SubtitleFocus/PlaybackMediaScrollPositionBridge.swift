@@ -9,17 +9,20 @@ import SwiftUI
 struct PlaybackMediaScrollPositionBridge: NSViewRepresentable {
     let selection: PlaybackMediaSelectionStore
     let restoresScrollOffset: Bool
+    let horizontalPadding: CGFloat
     let topPadding: CGFloat
     let bottomPadding: CGFloat
 
     init(
         selection: PlaybackMediaSelectionStore,
         restoresScrollOffset: Bool = true,
+        horizontalPadding: CGFloat = 0,
         topPadding: CGFloat = 0,
         bottomPadding: CGFloat = 0
     ) {
         self.selection = selection
         self.restoresScrollOffset = restoresScrollOffset
+        self.horizontalPadding = horizontalPadding
         self.topPadding = topPadding
         self.bottomPadding = bottomPadding
     }
@@ -32,6 +35,7 @@ struct PlaybackMediaScrollPositionBridge: NSViewRepresentable {
         Coordinator(
             selection: selection,
             restoresInitialOffset: restoresInitialOffset,
+            horizontalPadding: horizontalPadding,
             topPadding: topPadding,
             bottomPadding: bottomPadding
         )
@@ -49,6 +53,7 @@ struct PlaybackMediaScrollPositionBridge: NSViewRepresentable {
         context.coordinator.update(
             selection: selection,
             restoresInitialOffset: restoresInitialOffset,
+            horizontalPadding: horizontalPadding,
             topPadding: topPadding,
             bottomPadding: bottomPadding
         )
@@ -62,30 +67,35 @@ struct PlaybackMediaScrollPositionBridge: NSViewRepresentable {
 
     @MainActor
     final class Coordinator: NSObject {
+        private static let maxPendingScrollRetries = 8
+
         private weak var scrollView: NSScrollView?
         private weak var observedDocumentView: NSView?
         private weak var selection: PlaybackMediaSelectionStore?
+        private var horizontalPadding: CGFloat
         private var topPadding: CGFloat
         private var bottomPadding: CGFloat
         private var lastHandledRequestSequence: UInt64 = 0
         private var clampedRestorationWorkItem: DispatchWorkItem?
         private var pendingSelectionScrollWorkItem: DispatchWorkItem?
+        private var pendingScrollRetryState: (sequence: UInt64, count: Int) = (0, 0)
         private var didRestore = false
         private var suppressesInitialRestoration: Bool
 
         init(
             selection: PlaybackMediaSelectionStore,
             restoresInitialOffset: Bool,
+            horizontalPadding: CGFloat,
             topPadding: CGFloat,
             bottomPadding: CGFloat
         ) {
             self.selection = selection
+            self.horizontalPadding = horizontalPadding
             self.topPadding = topPadding
             self.bottomPadding = bottomPadding
             suppressesInitialRestoration = !restoresInitialOffset
             didRestore = suppressesInitialRestoration
             super.init()
-            bindLayoutReadyObserver(to: selection)
         }
 
         deinit {
@@ -97,14 +107,12 @@ struct PlaybackMediaScrollPositionBridge: NSViewRepresentable {
         func update(
             selection: PlaybackMediaSelectionStore,
             restoresInitialOffset: Bool,
+            horizontalPadding: CGFloat,
             topPadding: CGFloat,
             bottomPadding: CGFloat
         ) {
-            if self.selection !== selection {
-                self.selection?.clearLayoutReadyObserver(id: ObjectIdentifier(self))
-                self.selection = selection
-                bindLayoutReadyObserver(to: selection)
-            }
+            self.selection = selection
+            self.horizontalPadding = horizontalPadding
             self.topPadding = topPadding
             self.bottomPadding = bottomPadding
             if !restoresInitialOffset, !suppressesInitialRestoration {
@@ -113,23 +121,18 @@ struct PlaybackMediaScrollPositionBridge: NSViewRepresentable {
                 clampedRestorationWorkItem = nil
                 didRestore = true
             }
+            synchronizeColumnCount()
+            pendingScrollRetryState = (0, 0)
             performPendingSelectionScrollIfNeeded()
         }
 
-        private func bindLayoutReadyObserver(to selection: PlaybackMediaSelectionStore) {
-            selection.setLayoutReadyObserver(id: ObjectIdentifier(self)) { [weak self] in
-                self?.schedulePendingSelectionScrollIfNeeded()
-            }
-        }
-
-        private func schedulePendingSelectionScrollIfNeeded() {
-            guard pendingSelectionScrollWorkItem == nil else {
-                return
-            }
+        private func schedulePendingSelectionScrollIfNeeded(for sequence: UInt64) {
+            guard pendingSelectionScrollWorkItem == nil else { return }
+            let retryCount = pendingScrollRetryState.sequence == sequence ? pendingScrollRetryState.count + 1 : 1
+            guard retryCount <= Self.maxPendingScrollRetries else { return }
+            pendingScrollRetryState = (sequence, retryCount)
             let workItem = DispatchWorkItem { [weak self] in
-                guard let self else {
-                    return
-                }
+                guard let self else { return }
                 self.pendingSelectionScrollWorkItem = nil
                 self.performPendingSelectionScrollIfNeeded()
             }
@@ -163,6 +166,7 @@ struct PlaybackMediaScrollPositionBridge: NSViewRepresentable {
                     object: clipView
                 )
             }
+            synchronizeColumnCount()
             refreshDocumentViewObservationIfNeeded()
             tryRestoreInitialOffsetIfNeeded()
             performPendingSelectionScrollIfNeeded()
@@ -173,29 +177,43 @@ struct PlaybackMediaScrollPositionBridge: NSViewRepresentable {
             clampedRestorationWorkItem = nil
             pendingSelectionScrollWorkItem?.cancel()
             pendingSelectionScrollWorkItem = nil
-            selection?.clearLayoutReadyObserver(id: ObjectIdentifier(self))
             selection = nil
             stopObserving()
+        }
+
+        private func synchronizeColumnCount() {
+            guard let selection, let clipView = scrollView?.contentView, clipView.bounds.width > 0 else { return }
+            let containerWidth = max(0, clipView.bounds.width - horizontalPadding * 2)
+            guard containerWidth > 0 else { return }
+            selection.updateColumnCount(
+                LibraryMediaCardGridLayout.gridColumnCount(
+                    containerWidth: containerWidth,
+                    maxColumns: WorkbenchControlMetrics.redesignLibraryRecentGridMaxColumnsWithoutSidebar
+                )
+            )
         }
 
         private func performPendingSelectionScrollIfNeeded() {
             guard let selection,
                   let request = selection.pendingScrollRequest,
                   request.sequence > lastHandledRequestSequence,
-                  let scrollView
+                  let scrollView,
+                  let documentView = scrollView.documentView,
+                  selection.orderedItemIDs.contains(request.itemID)
             else {
                 return
             }
             let clipView = scrollView.contentView
             let viewportHeight = clipView.bounds.height
+            documentView.layoutSubtreeIfNeeded()
             guard viewportHeight > 0,
-                  let slot = selection.slot(for: request.itemID)
+                  let itemFrame = Self.mediaCardFrame(for: request.itemID, in: documentView)
             else {
+                schedulePendingSelectionScrollIfNeeded(for: request.sequence)
                 return
             }
-            scrollView.documentView?.layoutSubtreeIfNeeded()
             if let targetOffsetY = PlaybackMediaSelectionStore.targetScrollOffsetY(
-                for: slot,
+                for: itemFrame,
                 isFirstRow: selection.isFirstRowSelection,
                 currentOffsetY: max(0, clipView.bounds.origin.y),
                 viewportHeight: viewportHeight,
@@ -214,8 +232,36 @@ struct PlaybackMediaScrollPositionBridge: NSViewRepresentable {
                     selection.recordScrollOffsetY(max(0, clipView.bounds.origin.y))
                 }
             }
+            pendingSelectionScrollWorkItem?.cancel()
+            pendingSelectionScrollWorkItem = nil
+            pendingScrollRetryState = (0, 0)
             lastHandledRequestSequence = request.sequence
             selection.markScrollRequestHandled(sequence: request.sequence)
+        }
+
+        private static func mediaCardFrame(for itemID: String, in documentView: NSView) -> CGRect? {
+            let targetNodeID = AccessibilityNodeID.workbenchMediaCard(itemID)
+            func findProbe(in root: NSView) -> WorkbenchCardInteractionProbeView? {
+                if let probe = root as? WorkbenchCardInteractionProbeView, probe.accessibilityNodeID == targetNodeID {
+                    return probe
+                }
+                for subview in root.subviews {
+                    if let match = findProbe(in: subview) { return match }
+                }
+                return nil
+            }
+            guard let targetProbe = findProbe(in: documentView),
+                  !targetProbe.isHiddenOrHasHiddenAncestor,
+                  targetProbe.bounds.height > 0,
+                  let range = WorkbenchScrollViewController.topDownVerticalRange(
+                      rectInDocument: documentView.convert(targetProbe.bounds, from: targetProbe),
+                      documentBounds: documentView.bounds,
+                      isDocumentFlipped: documentView.isFlipped
+                  )
+            else {
+                return nil
+            }
+            return CGRect(x: 0, y: range.minY, width: targetProbe.bounds.width, height: range.maxY - range.minY)
         }
 
         @objc
@@ -232,6 +278,8 @@ struct PlaybackMediaScrollPositionBridge: NSViewRepresentable {
                 }
                 return
             }
+            synchronizeColumnCount()
+            pendingScrollRetryState = (0, 0)
             tryRestoreInitialOffsetIfNeeded()
             performPendingSelectionScrollIfNeeded()
         }

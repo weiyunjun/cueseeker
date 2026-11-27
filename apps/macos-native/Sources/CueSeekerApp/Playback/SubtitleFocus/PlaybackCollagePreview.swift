@@ -41,7 +41,6 @@ struct PlaybackCollagePreviewPane: View {
 }
 
 struct PlaybackCollagePreviewImageScrollView: NSViewRepresentable {
-    @Environment(\.isSizeTransitionFrozen) private var isSizeTransitionFrozen
     let image: CGImage?
     let segments: [PlaybackCollagePreviewSegment]
     let isEmpty: Bool
@@ -62,11 +61,7 @@ struct PlaybackCollagePreviewImageScrollView: NSViewRepresentable {
     }
 
     private func configure(_ view: PlaybackCollagePreviewScrollContainerView) {
-        view.updateInteraction(
-            isEmpty: isEmpty,
-            isSizeTransitionFrozen: isSizeTransitionFrozen,
-            layerContext: layerContext
-        )
+        view.updateInteraction(isEmpty: isEmpty, layerContext: layerContext)
         view.onJumpToCue = onJumpToCue
         view.updateImage(image, segments: segments)
     }
@@ -100,14 +95,9 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
 
     private var layerContext = InterfaceLayerContext(layer: .playbackOverlay)
     private var isEmpty = false
-    private var isSwiftUISizeTransitionFrozen = false
-    private var isWindowSizeTransitionFrozen: Bool {
-        isSwiftUISizeTransitionFrozen
-            || (window as? CueSeekerWindow)?.isSizeTransitionFrozen() == true
-    }
     private var isInteractionEnabled: Bool {
         !isEmpty
-            && !isWindowSizeTransitionFrozen
+            && (window as? CueSeekerWindow)?.isSizeTransitionFrozen() != true
             && !((window as? CueSeekerWindow)?.interfaceLayers?.isFrozen(layerContext.layer) ?? layerContext.isFrozen)
     }
     var onJumpToCue: (Int) -> Void = { _ in }
@@ -167,13 +157,8 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
         }
     }
 
-    func updateInteraction(
-        isEmpty: Bool,
-        isSizeTransitionFrozen: Bool = false,
-        layerContext: InterfaceLayerContext
-    ) {
+    func updateInteraction(isEmpty: Bool, layerContext: InterfaceLayerContext) {
         self.isEmpty = isEmpty
-        self.isSwiftUISizeTransitionFrozen = isSizeTransitionFrozen
         self.layerContext = layerContext
         syncInteractionState(recomputeHoverIfEnabled: true)
     }
@@ -184,7 +169,7 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
         scrollbarView.isInteractionFrozen = !enabled
         if !enabled {
             pressedSegmentIndex = nil
-            if isWindowSizeTransitionFrozen || isEmpty {
+            if isEmpty || (window as? CueSeekerWindow)?.isSizeTransitionFrozen() == true {
                 setHoveredSegment(nil)
             }
         } else if recomputeHoverIfEnabled,
@@ -455,15 +440,7 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
     /// the strip under the pointer, or away when there is none.
     private func pointerMoved(toWindowPoint windowPoint: CGPoint) {
         lastPointerWindowPoint = windowPoint
-        guard window?.inLiveResize != true else {
-            return
-        }
-        if isWindowSizeTransitionFrozen {
-            pressedSegmentIndex = nil
-            setHoveredSegment(nil)
-            return
-        }
-        guard isInteractionEnabled else {
+        guard window?.inLiveResize != true, isInteractionEnabled else {
             return
         }
         guard let window else {
