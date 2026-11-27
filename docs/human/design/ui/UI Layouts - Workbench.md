@@ -780,7 +780,7 @@
 
 - Default
 - Empty List：列表无有效内容（含新建空列表、台词清空或列表内仅剩不可用台词），正文居中展示 Empty State（图标 `excerpt`）
-- Unknown：列表已删除，页面正文居中展示 Empty State（图标 `excerpt-question`），文案 `This page no longer exists.`
+- Unknown：在二级界面以外删除列表后返回该页（如进入播放页后在 `Command Panel -> Recent Excerpt Lists` 删除列表再退出播放页，或通过顶栏历史导航回到已删除列表），页面正文居中展示 Empty State（图标 `excerpt-question`），文案 `This list is no longer in the library.`（再次点击顶栏后退返回 `Excerpt` 一级界面）
 
 ### L-05.4 Search / Excerpt Toolbar Layout
 
