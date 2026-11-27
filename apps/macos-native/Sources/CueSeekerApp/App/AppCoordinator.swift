@@ -950,7 +950,7 @@ final class AppCoordinator: ObservableObject {
         var transaction = Transaction()
         transaction.disablesAnimations = true
         let started = withTransaction(transaction) {
-            guard workbenchLayout.beginDiscreteSidebarToggleTransition(
+            workbenchLayout.beginDiscreteSidebarToggleTransition(
                 windowSize: windowSize,
                 duration: DiscreteSizeTransition.sidebarToggleDuration,
                 nsWindow: window,
@@ -958,11 +958,7 @@ final class AppCoordinator: ObservableObject {
                     let finalSize = self?.interfaceLayers.window?.frame.size ?? windowSize
                     DebugInteractionLatencyProbe.endSizeTransition(window: "main", endSize: finalSize)
                 }
-            ) else {
-                return false
-            }
-            workbenchLayout.toggleSidebarVisibility()
-            return true
+            )
         }
         guard started else {
             return

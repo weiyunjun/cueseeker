@@ -22,14 +22,6 @@ struct TaskPanel: View {
 
     @State private var activeMenu: WorkbenchCardMenuPresentation?
 
-    private var isCurrentTabEmpty: Bool {
-        switch tasks.selectedTab {
-        case .current: tasks.current.isEmpty
-        case .completed: tasks.completed.isEmpty
-        case .incomplete: tasks.incomplete.isEmpty
-        }
-    }
-
     var body: some View {
         let _ = localization.language
         WorkbenchDialogContainer(
@@ -49,27 +41,8 @@ struct TaskPanel: View {
                 // The list reaches the dialog's sides and bottom: the scrollbar
                 // runs in the inset, and the last card ends one inset above the
                 // bottom edge.
-                WorkbenchOptionalViewportReader(
-                    isActive: isCurrentTabEmpty,
-                    fallbackSize: CGSize(
-                        width: WorkbenchControlMetrics.redesignDialogWidthXLarge,
-                        height: WorkbenchControlMetrics.redesignTaskPanelHeight - 76
-                    )
-                ) { viewportSize in
-                    ScrollViewReader { scrollProxy in
-                        WorkbenchScrollView(lazyTextItems: tabLazyTextItems) {
-                            tabContent(
-                                viewportHeight: viewportSize.height,
-                                scrollProxy: scrollProxy
-                            )
-                            .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
-                            .padding(.bottom, WorkbenchControlMetrics.redesignDialogInset)
-                            .frame(maxWidth: .infinity, alignment: .topLeading)
-                        }
-                        .id(tasks.selectedTab)
-                    }
-                }
-                .workbenchPopover(
+                tabContent
+                    .workbenchPopover(
                         item: $activeMenu,
                         owner: .dialog,
                         menuGate: appState.interfaceLayers.menuGate,
@@ -153,74 +126,62 @@ struct TaskPanel: View {
     }
 
     @ViewBuilder
-    private func tabContent(
-        viewportHeight: CGFloat,
-        scrollProxy: ScrollViewProxy
-    ) -> some View {
+    private var tabContent: some View {
         let isRightClickEnabled = confirmation.session == nil && tasks.detailTaskID == nil
         switch tasks.selectedTab {
         case .current:
-            cardList(isEmpty: tasks.current.isEmpty, emptyMessage: L("task.empty.current"), viewportHeight: viewportHeight, scrollProxy: scrollProxy) {
-                ForEach(tasks.current) { entry in
-                    let cardID = "current-\(entry.id)"
-                    let items = currentMenuItems(for: entry)
-                    TaskCurrentCard(
-                        cardID: cardID,
-                        entry: entry,
-                        isCardMenuOpen: activeMenu?.ownerID == cardID,
-                        isButtonMenuOpen: activeMenu?.ownerID == cardID && activeMenu?.isButtonAnchored == true,
-                        isRightClickEnabled: isRightClickEnabled,
-                        onOpenButtonMenu: { anchor in
-                            toggleMenu(for: cardID, anchor: anchor, items: items)
-                        },
-                        onOpenContextMenu: { windowPoint in
-                            openContextMenu(for: cardID, at: windowPoint, items: items)
-                        }
-                    )
-                    .id(cardID)
-                    .workbenchLazyItemID(cardID)
+            if tasks.current.isEmpty {
+                emptyTabView(message: L("task.empty.current"))
+            } else {
+                scrollableCardList {
+                    ForEach(tasks.current) { entry in
+                        let cardID = "current-\(entry.id)"
+                        let items = currentMenuItems(for: entry)
+                        TaskCurrentCard(
+                            cardID: cardID,
+                            entry: entry,
+                            isCardMenuOpen: activeMenu?.ownerID == cardID,
+                            isButtonMenuOpen: activeMenu?.ownerID == cardID && activeMenu?.isButtonAnchored == true,
+                            isRightClickEnabled: isRightClickEnabled,
+                            onOpenButtonMenu: { anchor in
+                                toggleMenu(for: cardID, anchor: anchor, items: items)
+                            },
+                            onOpenContextMenu: { windowPoint in
+                                openContextMenu(for: cardID, at: windowPoint, items: items)
+                            }
+                        )
+                        .id(cardID)
+                        .workbenchLazyItemID(cardID)
+                    }
                 }
             }
         case .completed, .incomplete:
             let records = tasks.selectedTab == .completed ? tasks.completed : tasks.incomplete
             let emptyKey = tasks.selectedTab == .completed ? "task.empty.completed" : "task.empty.incomplete"
-            historyTabContent(
-                records: records,
-                emptyMessage: L(emptyKey),
-                isRightClickEnabled: isRightClickEnabled,
-                viewportHeight: viewportHeight,
-                scrollProxy: scrollProxy
-            )
-        }
-    }
-
-    @ViewBuilder
-    private func historyTabContent(
-        records: [TaskRecord],
-        emptyMessage: String,
-        isRightClickEnabled: Bool,
-        viewportHeight: CGFloat,
-        scrollProxy: ScrollViewProxy
-    ) -> some View {
-        cardList(isEmpty: records.isEmpty, emptyMessage: emptyMessage, viewportHeight: viewportHeight, scrollProxy: scrollProxy) {
-            ForEach(records) { record in
-                let cardID = "history-\(record.id)"
-                let items = historyMenuItems(for: record)
-                TaskHistoryCard(
-                    cardID: cardID,
-                    record: record,
-                    isCardMenuOpen: activeMenu?.ownerID == cardID,
-                    isButtonMenuOpen: activeMenu?.ownerID == cardID && activeMenu?.isButtonAnchored == true,
-                    isRightClickEnabled: isRightClickEnabled,
-                    onOpenButtonMenu: { anchor in
-                        toggleMenu(for: cardID, anchor: anchor, items: items)
-                    },
-                    onOpenContextMenu: { windowPoint in
-                        openContextMenu(for: cardID, at: windowPoint, items: items)
+            if records.isEmpty {
+                emptyTabView(message: L(emptyKey))
+            } else {
+                scrollableCardList {
+                    ForEach(records) { record in
+                        let cardID = "history-\(record.id)"
+                        let items = historyMenuItems(for: record)
+                        TaskHistoryCard(
+                            cardID: cardID,
+                            record: record,
+                            isCardMenuOpen: activeMenu?.ownerID == cardID,
+                            isButtonMenuOpen: activeMenu?.ownerID == cardID && activeMenu?.isButtonAnchored == true,
+                            isRightClickEnabled: isRightClickEnabled,
+                            onOpenButtonMenu: { anchor in
+                                toggleMenu(for: cardID, anchor: anchor, items: items)
+                            },
+                            onOpenContextMenu: { windowPoint in
+                                openContextMenu(for: cardID, at: windowPoint, items: items)
+                            }
+                        )
+                        .id(cardID)
+                        .workbenchLazyItemID(cardID)
                     }
-                )
-                .id(cardID)
-                .workbenchLazyItemID(cardID)
+                }
             }
         }
     }
@@ -380,35 +341,35 @@ struct TaskPanel: View {
         )
     }
 
-    @ViewBuilder
-    private func cardList<Content: View>(
-        isEmpty: Bool,
-        emptyMessage: String,
-        viewportHeight: CGFloat,
-        scrollProxy: ScrollViewProxy,
+    private func emptyTabView(message: String) -> some View {
+        WorkbenchEmptyHint(icon: .taskTray, message: message)
+            .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
+            .padding(.bottom, WorkbenchControlMetrics.redesignDialogInset)
+    }
+
+    private func scrollableCardList<Content: View>(
         @ViewBuilder content: () -> Content
     ) -> some View {
-        if isEmpty {
-            WorkbenchEmptyHint(icon: .taskTray, message: emptyMessage)
-                .frame(
-                    minHeight: max(
-                        WorkbenchControlMetrics.redesignTaskPanelHeight / 2,
-                        viewportHeight - WorkbenchControlMetrics.redesignDialogInset
-                    )
-                )
-        } else {
-            LazyVStack(spacing: WorkbenchControlMetrics.redesignSpacing3) {
-                content()
-            }
-            .workbenchAccessibilityFocusRange(
-                id: "taskPanel.cards",
-                slots: currentTabSlotIDs,
-                reveal: { nodeID, forward in
-                    if let cardID = AccessibilityNodeID.taskCardID(from: nodeID) {
-                        scrollProxy.scrollTo(cardID, anchor: forward ? .bottom : .top)
-                    }
+        let rows = content()
+        return ScrollViewReader { scrollProxy in
+            WorkbenchScrollView(lazyTextItems: tabLazyTextItems) {
+                LazyVStack(spacing: WorkbenchControlMetrics.redesignSpacing3) {
+                    rows
                 }
-            )
+                .workbenchAccessibilityFocusRange(
+                    id: "taskPanel.cards",
+                    slots: currentTabSlotIDs,
+                    reveal: { nodeID, forward in
+                        if let cardID = AccessibilityNodeID.taskCardID(from: nodeID) {
+                            scrollProxy.scrollTo(cardID, anchor: forward ? .bottom : .top)
+                        }
+                    }
+                )
+                .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
+                .padding(.bottom, WorkbenchControlMetrics.redesignDialogInset)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+            }
+            .id(tasks.selectedTab)
         }
     }
 }

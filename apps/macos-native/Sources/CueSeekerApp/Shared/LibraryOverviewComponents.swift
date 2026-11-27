@@ -236,7 +236,6 @@ struct WorkbenchOverviewActionBarLayout: Layout {
 
 struct WorkbenchOptionalViewportReader<Content: View>: View {
     let isActive: Bool
-    var fallbackSize: CGSize? = nil
     @ViewBuilder let content: (CGSize) -> Content
     @Environment(\.interfaceLayers) private var interfaceLayers
     @Environment(\.isWorkbenchSidebarVisible) private var isWorkbenchSidebarVisible
@@ -245,7 +244,6 @@ struct WorkbenchOptionalViewportReader<Content: View>: View {
     private var resolvedSize: CGSize {
         guard isActive else { return .zero }
         if measuredSize.width > 0, measuredSize.height > 0 { return measuredSize }
-        if let fallbackSize { return fallbackSize }
         guard let window = interfaceLayers?.window else { return .zero }
         let s = window.contentView?.bounds.size ?? window.frame.size
         return CGSize(width: max(0, s.width - (isWorkbenchSidebarVisible ? AppShellLayout.sidebarWidth : 0)), height: max(0, s.height - AppShellLayout.topBarHeight))

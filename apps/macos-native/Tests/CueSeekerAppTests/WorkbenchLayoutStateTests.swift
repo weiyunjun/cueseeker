@@ -740,10 +740,10 @@ struct WorkbenchLayoutStateTests {
 
             // Cancelling sidebar motion (e.g. hiding chrome or preempting with fullscreen) settles immediately.
             #expect(layoutState.beginDiscreteSidebarToggleTransition(windowSize: CGSize(width: 720, height: 640)))
-            layoutState.toggleSidebarVisibility()
+            #expect(!layoutState.isSidebarVisible)
+            #expect(layoutState.isVideoSizeTransitionInProgress)
             layoutState.cancelSidebarMotionIfNeeded()
             #expect(!layoutState.isVideoSizeTransitionInProgress)
-            #expect(!layoutState.sidebarMotion.isAnimating)
             #expect(layoutState.sidebarMotion.openFraction == 0)
             #expect(layoutState.sidebarMotion.dockedFraction == 0)
         }

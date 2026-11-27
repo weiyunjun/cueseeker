@@ -25,42 +25,24 @@ struct WorkbenchFileView: View {
         fileViewportHost {
             switch routeState.currentRoute {
             case .fileFolder(let rootPath):
-                let partition = FileFolderGroupingResolver.level2Partition(
-                    folders: library.fileSubfolders(for: rootPath),
-                    objects: library.fileObjects(for: rootPath),
-                    rootPath: rootPath
-                )
-                let isEmptyState = (!routeState.isHeld(.fileFolder(rootPath: rootPath))
-                    && indexing.isRootFolderMissing(rootPath))
-                    || (partition.subfolders.isEmpty && partition.directEpisodeGroups.isEmpty)
-                fileScrollSurface(
-                    id: rootPath,
-                    isEmptyState: isEmptyState,
-                    lazyTextItems: Self.episodeGroupLazyTextItems(for: partition.directEpisodeGroups)
-                ) { emptyMinHeight in
+                fileHeaderSurface {
                     subfolderContent(
                         rootPath: rootPath,
-                        partition: partition,
-                        emptyMinHeight: emptyMinHeight
+                        partition: FileFolderGroupingResolver.level2Partition(
+                            folders: library.fileSubfolders(for: rootPath),
+                            objects: library.fileObjects(for: rootPath),
+                            rootPath: rootPath
+                        )
                     )
                 }
             case .fileFiles(let rootPath, let folderPath):
-                let episodeGroups = FileFolderGroupingResolver.displayableEpisodeGroups(
-                    from: library.fileObjects(for: folderPath)
-                )
-                let isEmptyState = (!routeState.isHeld(.fileFiles(rootPath: rootPath, folderPath: folderPath))
-                    && indexing.isRootFolderMissing(rootPath))
-                    || episodeGroups.isEmpty
-                fileScrollSurface(
-                    id: "\(rootPath)/\(folderPath)",
-                    isEmptyState: isEmptyState,
-                    lazyTextItems: Self.episodeGroupLazyTextItems(for: episodeGroups)
-                ) { emptyMinHeight in
+                fileHeaderSurface {
                     filesContent(
                         rootPath: rootPath,
                         folderPath: folderPath,
-                        episodeGroups: episodeGroups,
-                        emptyMinHeight: emptyMinHeight
+                        episodeGroups: FileFolderGroupingResolver.displayableEpisodeGroups(
+                            from: library.fileObjects(for: folderPath)
+                        )
                     )
                 }
             default:
@@ -129,11 +111,8 @@ struct WorkbenchFileView: View {
             )
     }
 
-    private func fileScrollSurface<Content: View>(
-        id: AnyHashable,
-        isEmptyState: Bool = false,
-        lazyTextItems: [WorkbenchLazyTextItem]? = nil,
-        @ViewBuilder content: @escaping (CGFloat) -> Content
+    private func fileHeaderSurface<Content: View>(
+        @ViewBuilder content: () -> Content
     ) -> some View {
         let topFocusClearance = WorkbenchControlMetrics.redesignSpacing1
         let hasSecondaryHeaderRow = !breadcrumbNodes.isEmpty || !indexing.selectedFolders.isEmpty
@@ -159,27 +138,35 @@ struct WorkbenchFileView: View {
             .workbenchPageInlinePadding()
             .padding(.top, WorkbenchControlMetrics.redesignWorkbenchPageTopPadding)
 
-            WorkbenchOptionalViewportReader(isActive: isEmptyState) { viewportSize in
-                let emptyMinHeight = isEmptyState
-                    ? max(
-                        0,
-                        viewportSize.height
-                            - topFocusClearance
-                            - WorkbenchControlMetrics.redesignWorkbenchPageBottomPadding
-                    )
-                    : 0
-                WorkbenchScrollView([.vertical], lazyTextItems: lazyTextItems) {
-                    content(emptyMinHeight)
-                        .padding(.top, topFocusClearance)
-                        .workbenchPageInlinePadding()
-                        .padding(.bottom, WorkbenchControlMetrics.redesignWorkbenchPageBottomPadding)
-                        .frame(maxWidth: .infinity, alignment: .topLeading)
-                }
-                .id(id)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            content()
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private func fileScrollList<Content: View>(
+        id: AnyHashable,
+        lazyTextItems: [WorkbenchLazyTextItem]? = nil,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        WorkbenchScrollView([.vertical], lazyTextItems: lazyTextItems) {
+            content()
+                .padding(.top, WorkbenchControlMetrics.redesignSpacing1)
+                .workbenchPageInlinePadding()
+                .padding(.bottom, WorkbenchControlMetrics.redesignWorkbenchPageBottomPadding)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+        }
+        .id(id)
+    }
+
+    private func fileEmptyState<Content: View>(
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        content()
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+            .padding(.top, WorkbenchControlMetrics.redesignSpacing1)
+            .workbenchPageInlinePadding()
+            .padding(.bottom, WorkbenchControlMetrics.redesignWorkbenchPageBottomPadding)
     }
 
     private func toggleMenu(for cardID: String, anchor: MenuAnchorHandle, items: [WorkbenchCardMenuItem]) {
@@ -212,8 +199,10 @@ struct WorkbenchFileView: View {
         if folders.isEmpty {
             fileZeroFolderEmptyStateView
         } else {
-            fileScrollSurface(id: "root") { _ in
-                folderRegion
+            fileHeaderSurface {
+                fileScrollList(id: "root") {
+                    folderRegion
+                }
             }
         }
     }
@@ -458,8 +447,7 @@ struct WorkbenchFileView: View {
     @ViewBuilder
     private func subfolderContent(
         rootPath: String,
-        partition: (subfolders: [IndexedContentFolder], directEpisodeGroups: [IndexedContentObject]),
-        emptyMinHeight: CGFloat
+        partition: (subfolders: [IndexedContentFolder], directEpisodeGroups: [IndexedContentObject])
     ) -> some View {
         let subfolderStatus = library.fileSubfolderStatus(for: rootPath)
         let directObjectStatus = library.fileObjectStatus(for: rootPath)
@@ -472,95 +460,101 @@ struct WorkbenchFileView: View {
         Group {
             if !routeState.isHeld(.fileFolder(rootPath: rootPath)),
                indexing.isRootFolderMissing(rootPath) {
-                WorkbenchEmptyHint(
-                    icon: .folderQuestion,
-                    message: L("library.folder.not_found")
-                )
-                .frame(minHeight: emptyMinHeight)
-            } else if partition.subfolders.isEmpty && partition.directEpisodeGroups.isEmpty {
-                if isLoading {
-                    WorkbenchSpinner()
-                        .frame(maxWidth: .infinity, minHeight: emptyMinHeight, alignment: .center)
-                } else {
+                fileEmptyState {
                     WorkbenchEmptyHint(
-                        icon: .folder,
-                        message: L("file.empty_folder_items")
+                        icon: .folderQuestion,
+                        message: L("library.folder.not_found")
                     )
-                    .frame(minHeight: emptyMinHeight)
+                }
+            } else if partition.subfolders.isEmpty && partition.directEpisodeGroups.isEmpty {
+                fileEmptyState {
+                    if isLoading {
+                        WorkbenchSpinner()
+                    } else {
+                        WorkbenchEmptyHint(
+                            icon: .folder,
+                            message: L("file.empty_folder_items")
+                        )
+                    }
                 }
             } else {
-                VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing6) {
-                    if !partition.subfolders.isEmpty {
-                        let subfolderSlots = partition.subfolders.flatMap {
-                            [AccessibilityNodeID.workbenchFileCard($0.folderPath), AccessibilityNodeID.workbenchFileCardMore($0.folderPath)]
-                        }
-                        LazyVStack(spacing: WorkbenchControlMetrics.redesignSpacing3) {
-                            ForEach(partition.subfolders) { folder in
-                                let title = URL.fromMediaPath(folder.folderPath).lastPathComponent
-                                let items = [
-                                    WorkbenchCardMenuItem(
-                                        title: L("file_detail.get_info"),
-                                        icon: .info,
-                                        isEnabled: true,
-                                        isDestructive: false,
-                                        action: {
-                                            library.requestSubfolderDetail(for: folder.folderPath)
-                                        }
-                                    ),
-                                    WorkbenchCardMenuItem(
-                                        title: L("file.menu.rename_folder"),
-                                        icon: .pencilSimple,
-                                        isEnabled: !isFolderOperationBlocked,
-                                        isDestructive: false,
-                                        action: {
-                                            library.dialogs.requestFolderRename(folder)
+                fileScrollList(
+                    id: rootPath,
+                    lazyTextItems: Self.episodeGroupLazyTextItems(for: partition.directEpisodeGroups)
+                ) {
+                    VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing6) {
+                        if !partition.subfolders.isEmpty {
+                            let subfolderSlots = partition.subfolders.flatMap {
+                                [AccessibilityNodeID.workbenchFileCard($0.folderPath), AccessibilityNodeID.workbenchFileCardMore($0.folderPath)]
+                            }
+                            LazyVStack(spacing: WorkbenchControlMetrics.redesignSpacing3) {
+                                ForEach(partition.subfolders) { folder in
+                                    let title = URL.fromMediaPath(folder.folderPath).lastPathComponent
+                                    let items = [
+                                        WorkbenchCardMenuItem(
+                                            title: L("file_detail.get_info"),
+                                            icon: .info,
+                                            isEnabled: true,
+                                            isDestructive: false,
+                                            action: {
+                                                library.requestSubfolderDetail(for: folder.folderPath)
+                                            }
+                                        ),
+                                        WorkbenchCardMenuItem(
+                                            title: L("file.menu.rename_folder"),
+                                            icon: .pencilSimple,
+                                            isEnabled: !isFolderOperationBlocked,
+                                            isDestructive: false,
+                                            action: {
+                                                library.dialogs.requestFolderRename(folder)
+                                            }
+                                        )
+                                    ]
+
+                                    WorkbenchFileCard(
+                                        cardID: folder.folderPath,
+                                        icon: FileFolderGroupingResolver.folderIcon(forFolderPath: folder.folderPath),
+                                        title: title,
+                                        subtitle: FileFolderGroupingResolver.subfolderSubtitle(for: folder.folderPath),
+                                        showsChevron: true,
+                                        onTap: {
+                                            library.hydrateFileObjectsAsync(folderPath: folder.folderPath)
+                                            appState.navigateWorkbench(
+                                                to: .fileFiles(rootPath: rootPath, folderPath: folder.folderPath),
+                                                trigger: "file_card_open"
+                                            )
+                                        },
+                                        menuItems: items,
+                                        isCardMenuOpen: activeMenu?.ownerID == folder.folderPath,
+                                        isButtonMenuOpen: activeMenu?.ownerID == folder.folderPath && activeMenu?.isButtonAnchored == true,
+                                        onOpenButtonMenu: { anchor in
+                                            toggleMenu(for: folder.folderPath, anchor: anchor, items: items)
+                                        },
+                                        onOpenContextMenu: { windowPoint in
+                                            openContextMenu(for: folder.folderPath, at: windowPoint, items: items)
                                         }
                                     )
-                                ]
-
-                                WorkbenchFileCard(
-                                    cardID: folder.folderPath,
-                                    icon: FileFolderGroupingResolver.folderIcon(forFolderPath: folder.folderPath),
-                                    title: title,
-                                    subtitle: FileFolderGroupingResolver.subfolderSubtitle(for: folder.folderPath),
-                                    showsChevron: true,
-                                    onTap: {
-                                        library.hydrateFileObjectsAsync(folderPath: folder.folderPath)
-                                        appState.navigateWorkbench(
-                                            to: .fileFiles(rootPath: rootPath, folderPath: folder.folderPath),
-                                            trigger: "file_card_open"
-                                        )
-                                    },
-                                    menuItems: items,
-                                    isCardMenuOpen: activeMenu?.ownerID == folder.folderPath,
-                                    isButtonMenuOpen: activeMenu?.ownerID == folder.folderPath && activeMenu?.isButtonAnchored == true,
-                                    onOpenButtonMenu: { anchor in
-                                        toggleMenu(for: folder.folderPath, anchor: anchor, items: items)
-                                    },
-                                    onOpenContextMenu: { windowPoint in
-                                        openContextMenu(for: folder.folderPath, at: windowPoint, items: items)
-                                    }
-                                )
-                                .id(folder.folderPath)
+                                    .id(folder.folderPath)
+                                }
                             }
+                            .frame(maxWidth: .infinity, alignment: .topLeading)
+                            .workbenchAccessibilityFocusRange(
+                                id: "workbench.file.subfolders",
+                                group: 0,
+                                source: .slots(subfolderSlots),
+                                revealItemID: AccessibilityNodeID.workbenchFileItemPath(from:)
+                            )
                         }
-                        .frame(maxWidth: .infinity, alignment: .topLeading)
-                        .workbenchAccessibilityFocusRange(
-                            id: "workbench.file.subfolders",
-                            group: 0,
-                            source: .slots(subfolderSlots),
-                            revealItemID: AccessibilityNodeID.workbenchFileItemPath(from:)
-                        )
-                    }
 
-                    if !partition.directEpisodeGroups.isEmpty {
-                        episodeGroupsList(
-                            objects: partition.directEpisodeGroups,
-                            folderPath: rootPath
-                        )
+                        if !partition.directEpisodeGroups.isEmpty {
+                            episodeGroupsList(
+                                objects: partition.directEpisodeGroups,
+                                folderPath: rootPath
+                            )
+                        }
                     }
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
                 }
-                .frame(maxWidth: .infinity, alignment: .topLeading)
             }
         }
         .task(id: "\(rootPath)|\(library.fileTreeRevision)") {
@@ -574,35 +568,40 @@ struct WorkbenchFileView: View {
     private func filesContent(
         rootPath: String,
         folderPath: String,
-        episodeGroups: [IndexedContentObject],
-        emptyMinHeight: CGFloat
+        episodeGroups: [IndexedContentObject]
     ) -> some View {
         let status = library.fileObjectStatus(for: folderPath)
 
         Group {
             if !routeState.isHeld(.fileFiles(rootPath: rootPath, folderPath: folderPath)),
                indexing.isRootFolderMissing(rootPath) {
-                WorkbenchEmptyHint(
-                    icon: .folderQuestion,
-                    message: L("library.folder.not_found")
-                )
-                .frame(minHeight: emptyMinHeight)
-            } else if episodeGroups.isEmpty {
-                if case .loading = status {
-                    WorkbenchSpinner()
-                        .frame(maxWidth: .infinity, minHeight: emptyMinHeight, alignment: .center)
-                } else {
+                fileEmptyState {
                     WorkbenchEmptyHint(
                         icon: .folderQuestion,
-                        message: L("file.empty_folder_items")
+                        message: L("library.folder.not_found")
                     )
-                    .frame(minHeight: emptyMinHeight)
+                }
+            } else if episodeGroups.isEmpty {
+                fileEmptyState {
+                    if case .loading = status {
+                        WorkbenchSpinner()
+                    } else {
+                        WorkbenchEmptyHint(
+                            icon: .folderQuestion,
+                            message: L("file.empty_folder_items")
+                        )
+                    }
                 }
             } else {
-                episodeGroupsList(
-                    objects: episodeGroups,
-                    folderPath: folderPath
-                )
+                fileScrollList(
+                    id: "\(rootPath)/\(folderPath)",
+                    lazyTextItems: Self.episodeGroupLazyTextItems(for: episodeGroups)
+                ) {
+                    episodeGroupsList(
+                        objects: episodeGroups,
+                        folderPath: folderPath
+                    )
+                }
             }
         }
         .task(id: "\(folderPath)|\(library.fileTreeRevision)") {

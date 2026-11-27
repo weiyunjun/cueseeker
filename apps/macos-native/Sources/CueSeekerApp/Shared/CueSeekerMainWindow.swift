@@ -4,8 +4,6 @@ import CueSeekerCore
 
 @MainActor
 private final class WindowFrameVSyncAnimator: NSObject {
-    private static let easeInEaseOut = UnitBezier(x1: 0.42, y1: 0.0, x2: 0.58, y2: 1.0)
-
     private weak var window: CueSeekerWindow?
     let startFrame: CGRect
     let targetFrame: CGRect
@@ -80,7 +78,7 @@ private final class WindowFrameVSyncAnimator: NSObject {
             stop(snapToTarget: true, notifyCompletion: true)
             return
         }
-        let progress = CGFloat(Self.easeInEaseOut.value(at: min(max(rawT, 0), 1)))
+        let progress = CGFloat(UnitBezier.easeInEaseOut.value(at: min(max(rawT, 0), 1)))
         let scale = max(1.0, window.backingScaleFactor)
         func snap(_ value: CGFloat) -> CGFloat { (value * scale).rounded() / scale }
         let stepFrame = CGRect(

@@ -142,19 +142,7 @@ private struct WorkbenchShellMotionHost<Content: View>: View {
     @ObservedObject var sidebarMotion: WorkbenchSidebarMotionState
     let hidesWorkbenchChrome: Bool
     let discreteTransition: DiscreteSizeTransition?
-    let content: Content
-
-    init(
-        sidebarMotion: WorkbenchSidebarMotionState,
-        hidesWorkbenchChrome: Bool,
-        discreteTransition: DiscreteSizeTransition?,
-        @ViewBuilder content: () -> Content
-    ) {
-        self.sidebarMotion = sidebarMotion
-        self.hidesWorkbenchChrome = hidesWorkbenchChrome
-        self.discreteTransition = discreteTransition
-        self.content = content()
-    }
+    @ViewBuilder let content: () -> Content
 
     var body: some View {
         WorkbenchShellLayout(
@@ -163,7 +151,7 @@ private struct WorkbenchShellMotionHost<Content: View>: View {
             hidesWorkbenchChrome: hidesWorkbenchChrome,
             discreteTransition: discreteTransition
         ) {
-            content
+            content()
         }
     }
 }

@@ -658,20 +658,16 @@ enum WindowTilingEndpointMatcher {
 
 @MainActor
 final class WorkbenchSidebarMotionState: NSObject, ObservableObject {
-    private static let easeInEaseOut = UnitBezier(x1: 0.42, y1: 0.0, x2: 0.58, y2: 1.0)
-
     @Published private(set) var openFraction: CGFloat
     @Published private(set) var dockedFraction: CGFloat
 
-    private(set) var isAnimating = false
     private var startOpenFraction: CGFloat = 0
     private var startDockedFraction: CGFloat = 0
-    private(set) var targetOpenFraction: CGFloat = 0
-    private(set) var targetDockedFraction: CGFloat = 0
+    private var targetOpenFraction: CGFloat = 0
+    private var targetDockedFraction: CGFloat = 0
     private var duration: TimeInterval = 0
     private var startTimestamp: CFTimeInterval?
     private var displayLink: AnyObject?
-    private var fallbackTimer: Timer?
     private var completion: (@MainActor () -> Void)?
 
     init(openFraction: CGFloat, dockedFraction: CGFloat) {
@@ -697,7 +693,7 @@ final class WorkbenchSidebarMotionState: NSObject, ObservableObject {
         if rawT >= 1.0 {
             return (targetOpen, targetDocked, true)
         }
-        let progress = CGFloat(easeInEaseOut.value(at: rawT))
+        let progress = CGFloat(UnitBezier.easeInEaseOut.value(at: rawT))
         return (
             startOpen + (targetOpen - startOpen) * progress,
             startDocked + (targetDocked - startDocked) * progress,
@@ -708,7 +704,6 @@ final class WorkbenchSidebarMotionState: NSObject, ObservableObject {
     func snap(open: CGFloat, docked: CGFloat) {
         invalidateDriver()
         completion = nil
-        isAnimating = false
         startTimestamp = nil
         targetOpenFraction = open
         targetDockedFraction = docked
@@ -738,44 +733,32 @@ final class WorkbenchSidebarMotionState: NSObject, ObservableObject {
             return
         }
 
-        isAnimating = true
-        self.completion = completion
         if #available(macOS 14.0, *) {
+            self.completion = completion
             let link = window.displayLink(target: self, selector: #selector(handleDisplayLink(_:)))
             link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
             link.add(to: .main, forMode: .common)
             displayLink = link
         } else {
-            let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated {
-                    let now = CACurrentMediaTime()
-                    self?.step(timestamp: now, targetTimestamp: now + 1.0 / 60.0)
-                }
-            }
-            RunLoop.main.add(timer, forMode: .common)
-            fallbackTimer = timer
+            snap(open: toOpen, docked: toDocked)
+            completion?()
         }
     }
 
     @available(macOS 14.0, *)
     @objc private func handleDisplayLink(_ sender: AnyObject) {
-        guard let link = sender as? CADisplayLink else { return }
-        step(timestamp: link.timestamp, targetTimestamp: link.targetTimestamp)
-    }
-
-    private func step(timestamp: CFTimeInterval, targetTimestamp: CFTimeInterval) {
-        guard isAnimating else {
+        guard displayLink != nil, let link = sender as? CADisplayLink else {
             invalidateDriver()
             return
         }
-        let base = startTimestamp ?? timestamp
+        let base = startTimestamp ?? link.timestamp
         startTimestamp = base
         let result = Self.interpolatedFractions(
             startOpen: startOpenFraction,
             startDocked: startDockedFraction,
             targetOpen: targetOpenFraction,
             targetDocked: targetDockedFraction,
-            elapsed: targetTimestamp - base,
+            elapsed: link.targetTimestamp - base,
             duration: duration
         )
         if result.isFinished {
@@ -801,8 +784,6 @@ final class WorkbenchSidebarMotionState: NSObject, ObservableObject {
             link.invalidate()
         }
         displayLink = nil
-        fallbackTimer?.invalidate()
-        fallbackTimer = nil
     }
 }
 
@@ -961,22 +942,12 @@ final class WorkbenchLayoutState: ObservableObject {
 
         isSidebarVisible = isVisible
         userDefaults.set(isVisible, forKey: Self.isSidebarVisibleKey)
-        syncSidebarMotionIfIdle()
+        let steady = steadySidebarFractions
+        sidebarMotion.snap(open: steady.open, docked: steady.docked)
     }
 
     private var steadySidebarFractions: (open: CGFloat, docked: CGFloat) {
         (isSidebarVisible ? 1 : 0, (!isCompactWindow && isSidebarVisible) ? 1 : 0)
-    }
-
-    private func syncSidebarMotionIfIdle() {
-        let steady = steadySidebarFractions
-        if sidebarMotion.isAnimating {
-            if sidebarMotion.targetOpenFraction != steady.open || sidebarMotion.targetDockedFraction != steady.docked {
-                sidebarMotion.snap(open: steady.open, docked: steady.docked)
-            }
-        } else {
-            sidebarMotion.snap(open: steady.open, docked: steady.docked)
-        }
     }
 
     @discardableResult
@@ -1045,25 +1016,36 @@ final class WorkbenchLayoutState: ObservableObject {
     ) -> Bool {
         guard width > 0 else { return false }
         let nextCompact = AppShellLayout.isCompactWindow(width: width)
-        if isCompactWindow != nextCompact { isCompactWindow = nextCompact }
+        let compactChanged = isCompactWindow != nextCompact
+        if compactChanged { isCompactWindow = nextCompact }
         guard collapsesSidebar else {
-            syncSidebarMotionIfIdle()
+            if compactChanged {
+                let steady = steadySidebarFractions
+                sidebarMotion.snap(open: steady.open, docked: steady.docked)
+            }
             return false
         }
         let enteredCompact = (lastWorkbenchCompactWindow != true) && nextCompact
         lastWorkbenchCompactWindow = nextCompact
         let shouldCollapse = enteredCompact && isSidebarVisible
-        if shouldCollapse, let window {
-            sidebarMotion.animate(
-                toOpen: 0,
-                toDocked: 0,
-                duration: DiscreteSizeTransition.sidebarToggleDuration,
-                window: window
-            )
+        if shouldCollapse {
+            isSidebarVisible = false
+            userDefaults.set(false, forKey: Self.isSidebarVisibleKey)
+            if let window {
+                sidebarMotion.animate(
+                    toOpen: 0,
+                    toDocked: 0,
+                    duration: DiscreteSizeTransition.sidebarToggleDuration,
+                    window: window
+                )
+            } else {
+                sidebarMotion.snap(open: 0, docked: 0)
+            }
+        } else if compactChanged {
+            let steady = steadySidebarFractions
+            sidebarMotion.snap(open: steady.open, docked: steady.docked)
         }
-        let collapsed = shouldCollapse ? collapseSidebarForCompactWindowIfNeeded(isCompactWindow: true) : false
-        syncSidebarMotionIfIdle()
-        return collapsed
+        return shouldCollapse
     }
 
     @discardableResult
@@ -1113,30 +1095,36 @@ final class WorkbenchLayoutState: ObservableObject {
         nsWindow: NSWindow? = nil,
         onCompleted: (@MainActor () -> Void)? = nil
     ) -> Bool {
+        guard !transitionState.isTransitioning else { return false }
         let compact = windowSize.width > 0 ? AppShellLayout.isCompactWindow(width: windowSize.width) : isCompactWindow
-        let targetSidebarVisible = !isSidebarVisible
+        let previousSidebarVisible = isSidebarVisible
+        let nextSidebarVisible = !previousSidebarVisible
         let transition = DiscreteSizeTransition(
             kind: .sidebarToggle,
             startWindowSize: windowSize,
             endWindowSize: windowSize,
             startCompactWindow: compact,
             endCompactWindow: compact,
-            startSidebarVisible: isSidebarVisible,
-            endSidebarVisible: targetSidebarVisible
+            startSidebarVisible: previousSidebarVisible,
+            endSidebarVisible: nextSidebarVisible
         )
-        guard transitionState.begin(transition, onCompleted: onCompleted) else { return false }
         if isCompactWindow != compact { isCompactWindow = compact }
         lastWorkbenchCompactWindow = compact
+        isSidebarVisible = nextSidebarVisible
+        userDefaults.set(nextSidebarVisible, forKey: Self.isSidebarVisibleKey)
+        guard transitionState.begin(transition, onCompleted: onCompleted) else { return false }
+        let steady = steadySidebarFractions
         if let nsWindow {
             sidebarMotion.animate(
-                toOpen: targetSidebarVisible ? 1 : 0,
-                toDocked: (!compact && targetSidebarVisible) ? 1 : 0,
+                toOpen: steady.open,
+                toDocked: steady.docked,
                 duration: duration,
                 window: nsWindow
             ) { [weak self] in
                 self?.endVideoSizeTransition()
             }
         } else {
+            sidebarMotion.snap(open: steady.open, docked: steady.docked)
             transitionState.scheduleCompletion(after: duration) { [weak self] in
                 self?.endVideoSizeTransition()
             }

@@ -30,8 +30,6 @@ struct WorkbenchDialogLayer<Dialogs: View>: View {
     @Environment(\.interfaceLayers) private var interfaceLayers
     @State private var previousDialogIDs: [AnyHashable] = []
     @State private var measuredLayerSize: CGSize = .zero
-    @State private var isExitTransitionActive = false
-    @State private var exitTransitionTask: Task<Void, Never>?
 
     init(
         baseDialogIDs: [AnyHashable] = [],
@@ -58,11 +56,17 @@ struct WorkbenchDialogLayer<Dialogs: View>: View {
         )
     }
 
-    private func resolvedLayerSize(for needsMeasurement: Bool) -> CGSize {
-        guard needsMeasurement else { return .zero }
+    private func resolvedLayerSize(hasOpenDialogs: Bool) -> CGSize {
+        if hasOpenDialogs && previousDialogIDs.isEmpty,
+           let windowSize = interfaceLayers?.window?.contentView?.bounds.size
+               ?? interfaceLayers?.window?.frame.size,
+           windowSize.width > 0, windowSize.height > 0 {
+            return windowSize
+        }
         if measuredLayerSize.width > 0, measuredLayerSize.height > 0 {
             return measuredLayerSize
         }
+        guard hasOpenDialogs else { return .zero }
         return interfaceLayers?.window?.contentView?.bounds.size
             ?? interfaceLayers?.window?.frame.size
             ?? .zero
@@ -71,9 +75,8 @@ struct WorkbenchDialogLayer<Dialogs: View>: View {
     var body: some View {
         let allDialogIDs = baseDialogIDs + stackedDialogIDs
         let hasOpenDialogs = !allDialogIDs.isEmpty
-        let needsLayerSize = hasOpenDialogs || !previousDialogIDs.isEmpty || isExitTransitionActive
-        let layerSize = resolvedLayerSize(for: needsLayerSize)
-        let availableSize = needsLayerSize
+        let layerSize = resolvedLayerSize(hasOpenDialogs: hasOpenDialogs)
+        let availableSize = layerSize.width > 0 && layerSize.height > 0
             ? CGSize(
                 width: max(0, layerSize.width - 2 * WorkbenchControlMetrics.redesignDialogWindowMargin),
                 height: max(0, layerSize.height - 2 * WorkbenchControlMetrics.redesignDialogWindowMargin)
@@ -119,7 +122,7 @@ struct WorkbenchDialogLayer<Dialogs: View>: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background {
-            if needsLayerSize {
+            if hasOpenDialogs {
                 GeometryReader { proxy in
                     Color.clear
                         .onAppear {
@@ -144,31 +147,9 @@ struct WorkbenchDialogLayer<Dialogs: View>: View {
             interfaceLayers?.setOpen(.dialog, !baseDialogIDs.isEmpty)
             interfaceLayers?.setOpen(.stackedDialog, !stackedDialogIDs.isEmpty)
         }
-        .onDisappear {
-            exitTransitionTask?.cancel()
-            exitTransitionTask = nil
-        }
         .onChange(of: allDialogIDs) { newDialogIDs in
             let oldDialogIDs = previousDialogIDs
             previousDialogIDs = newDialogIDs
-            if !newDialogIDs.isEmpty {
-                exitTransitionTask?.cancel()
-                exitTransitionTask = nil
-                isExitTransitionActive = false
-            } else if !oldDialogIDs.isEmpty {
-                exitTransitionTask?.cancel()
-                isExitTransitionActive = true
-                let settleDuration = reduceMotion
-                    ? WorkbenchDialogMotion.reduceMotionDuration
-                    : WorkbenchDialogMotion.duration
-                exitTransitionTask = Task { @MainActor in
-                    try? await Task.sleep(nanoseconds: UInt64((settleDuration + 0.05) * 1_000_000_000))
-                    guard !Task.isCancelled else { return }
-                    isExitTransitionActive = false
-                    measuredLayerSize = .zero
-                    exitTransitionTask = nil
-                }
-            }
             let replacedTopSameLayer = !oldDialogIDs.isEmpty
                 && newDialogIDs.count == oldDialogIDs.count
                 && newDialogIDs.last != oldDialogIDs.last
@@ -478,13 +459,13 @@ enum WorkbenchDialogMotion {
     /// --easing-dialog-enter
     static let enterEasing = UnitBezier(x1: 0.4, y1: 0.2, x2: 0.58, y2: 1)
     /// --easing-dialog-exit
-    static let exitEasing = UnitBezier(x1: 0.42, y1: 0, x2: 0.58, y2: 1)
+    static let exitEasing = UnitBezier.easeInEaseOut
     /// --easing-dialog-fade-in
     static let fadeInEasing = UnitBezier(x1: 0, y1: 0, x2: 0.58, y2: 1)
     /// --easing-dialog-fade-out
-    static let fadeOutEasing = UnitBezier(x1: 0.42, y1: 0, x2: 0.58, y2: 1)
+    static let fadeOutEasing = UnitBezier.easeInEaseOut
     /// --easing-dialog-scrim
-    static let scrimEasing = UnitBezier(x1: 0.42, y1: 0, x2: 0.58, y2: 1)
+    static let scrimEasing = UnitBezier.easeInEaseOut
     /// Alias for callers referencing the primary dialog enter curve.
     static let easing = enterEasing
 
@@ -540,6 +521,8 @@ enum WorkbenchDialogMotion {
 
 /// A CSS `cubic-bezier` timing curve.
 struct UnitBezier: Equatable {
+    static let easeInEaseOut = UnitBezier(x1: 0.42, y1: 0, x2: 0.58, y2: 1)
+
     let x1: Double
     let y1: Double
     let x2: Double
