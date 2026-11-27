@@ -1839,6 +1839,7 @@ public final class PlaybackRenderContainerView: NSView {
 
     init() {
         super.init(frame: .zero)
+        autoresizesSubviews = false
         wantsLayer = true
         layer?.backgroundColor = NSColor.black.cgColor
     }
@@ -1856,7 +1857,8 @@ public final class PlaybackRenderContainerView: NSView {
         attachedView?.removeFromSuperview()
         attachedView = view
         view.removeFromSuperview()
-        view.autoresizingMask = [.width, .height]
+        view.autoresizingMask = []
+        syncChildFrameIfNonEmpty(view)
         addSubview(view)
         ensureSubtitleOverlaysStayAboveAttachedView()
         needsLayout = true
@@ -1865,7 +1867,12 @@ public final class PlaybackRenderContainerView: NSView {
     public override func layout() {
         super.layout()
 
-        synchronizeAttachedRenderFrames()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        syncChildFrameForLayout(attachedView)
+        syncChildFrameForLayout(sourceFaithfulASSOverlayView)
+        syncChildFrameForLayout(srtSubtitleOverlayView)
+        CATransaction.commit()
     }
 
     fileprivate func prepareStagedSubtitlePresentation(
@@ -2431,7 +2438,9 @@ public final class PlaybackRenderContainerView: NSView {
     private func ensureSourceFaithfulASSOverlayView() {
         let isNewOverlay = (sourceFaithfulASSOverlayView == nil)
         if isNewOverlay {
-            let newOverlay = SourceFaithfulASSSubtitleOverlayView(frame: bounds)
+            let newOverlay = SourceFaithfulASSSubtitleOverlayView(
+                frame: bounds.isEmpty ? .zero : bounds
+            )
             newOverlay.onRenderingFailure = { [weak self] message in
                 self?.assRenderingFailureHandler?(message)
             }
@@ -2452,21 +2461,22 @@ public final class PlaybackRenderContainerView: NSView {
         }
 
         if sourceFaithfulASSOverlayView.superview !== self {
-            sourceFaithfulASSOverlayView.autoresizingMask = [.width, .height]
+            sourceFaithfulASSOverlayView.autoresizingMask = []
             addSubview(sourceFaithfulASSOverlayView)
         }
-
-        sourceFaithfulASSOverlayView.frame = bounds
-
+        syncChildFrameIfNonEmpty(sourceFaithfulASSOverlayView)
         if let attachedView {
             addSubview(sourceFaithfulASSOverlayView, positioned: .above, relativeTo: attachedView)
         }
+        needsLayout = true
     }
 
     private func ensureSRTSubtitleOverlayView() {
         let isNewOverlay = (srtSubtitleOverlayView == nil)
         if isNewOverlay {
-            let newOverlay = SRTSubtitleOverlayView(frame: bounds)
+            let newOverlay = SRTSubtitleOverlayView(
+                frame: bounds.isEmpty ? .zero : bounds
+            )
             newOverlay.onRenderingFailure = { [weak self] message in
                 self?.assRenderingFailureHandler?(message)
             }
@@ -2484,13 +2494,14 @@ public final class PlaybackRenderContainerView: NSView {
         guard let srtSubtitleOverlayView else { return }
         srtSubtitleOverlayView.style = currentSRTSubtitleStyle
         if srtSubtitleOverlayView.superview !== self {
-            srtSubtitleOverlayView.autoresizingMask = [.width, .height]
+            srtSubtitleOverlayView.autoresizingMask = []
             addSubview(srtSubtitleOverlayView)
         }
-        srtSubtitleOverlayView.frame = bounds
+        syncChildFrameIfNonEmpty(srtSubtitleOverlayView)
         if let attachedView {
             addSubview(srtSubtitleOverlayView, positioned: .above, relativeTo: attachedView)
         }
+        needsLayout = true
     }
 
     private func applyASSSubtitleSource() {
@@ -2518,24 +2529,15 @@ public final class PlaybackRenderContainerView: NSView {
         }
     }
 
-    private func synchronizeAttachedRenderFrames() {
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        if let attachedView {
-            attachedView.frame = bounds
-            attachedView.needsLayout = true
-            attachedView.layoutSubtreeIfNeeded()
-        }
-        if let sourceFaithfulASSOverlayView {
-            sourceFaithfulASSOverlayView.frame = bounds
-            sourceFaithfulASSOverlayView.needsLayout = true
-            sourceFaithfulASSOverlayView.layoutSubtreeIfNeeded()
-        }
-        if let srtSubtitleOverlayView {
-            srtSubtitleOverlayView.frame = bounds
-            srtSubtitleOverlayView.needsLayout = true
-            srtSubtitleOverlayView.layoutSubtreeIfNeeded()
-        }
-        CATransaction.commit()
+    private func syncChildFrameIfNonEmpty(_ child: NSView) {
+        guard !bounds.isEmpty, child.frame != bounds else { return }
+        child.frame = bounds
+        child.needsLayout = true
+    }
+
+    private func syncChildFrameForLayout(_ child: NSView?) {
+        guard let child, child.frame != bounds else { return }
+        child.frame = bounds
+        child.needsLayout = true
     }
 }

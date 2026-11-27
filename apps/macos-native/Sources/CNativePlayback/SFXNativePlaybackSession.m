@@ -70,9 +70,14 @@ static BOOL SFXIsRunningInUnitTestProcess(void) {
     _requestedAudioTrackIndex = audioTrackIndex;
     _audioTrackIndex = -1;
     _videoOrientation = SFXVideoOrientationUp;
-    _decodeQueue = dispatch_queue_create("CueSeeker.NativePlayback.Decode", DISPATCH_QUEUE_SERIAL);
+    dispatch_queue_attr_t interactiveSerialAttr = dispatch_queue_attr_make_with_qos_class(
+        DISPATCH_QUEUE_SERIAL,
+        QOS_CLASS_USER_INTERACTIVE,
+        0
+    );
+    _decodeQueue = dispatch_queue_create("CueSeeker.NativePlayback.Decode", interactiveSerialAttr);
     _demuxQueue = dispatch_queue_create("CueSeeker.NativePlayback.Demux", DISPATCH_QUEUE_SERIAL);
-    _audioDecodeQueue = dispatch_queue_create("CueSeeker.NativePlayback.AudioDecode", DISPATCH_QUEUE_SERIAL);
+    _audioDecodeQueue = dispatch_queue_create("CueSeeker.NativePlayback.AudioDecode", interactiveSerialAttr);
     _starvationQueue = dispatch_queue_create("CueSeeker.NativePlayback.Starvation", DISPATCH_QUEUE_SERIAL);
     _displaySubmissionLock = [[NSLock alloc] init];
     _pendingDisplayPresentationTime = kCMTimeInvalid;

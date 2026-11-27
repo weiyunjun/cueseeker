@@ -4,6 +4,7 @@ import AppKit
 struct TitlebarBackgroundView: NSViewRepresentable {
     var backgroundColor: NSColor
     var allowsHitTesting: Bool = true
+    @Environment(\.isSizeTransitionFrozen) private var isSizeTransitionFrozen
 
     init(
         backgroundColor: Color,
@@ -26,17 +27,20 @@ struct TitlebarBackgroundView: NSViewRepresentable {
         view.wantsLayer = true
         view.backgroundColor = backgroundColor
         view.allowsHitTesting = allowsHitTesting
+        view.isFrozen = isSizeTransitionFrozen
         return view
     }
 
     func updateNSView(_ nsView: DraggableNSView, context: Context) {
         nsView.backgroundColor = backgroundColor
         nsView.allowsHitTesting = allowsHitTesting
+        nsView.isFrozen = isSizeTransitionFrozen
     }
 }
 
 final class DraggableNSView: NSView {
     var allowsHitTesting = true
+    var isFrozen = false
     var backgroundColor: NSColor = .clear {
         didSet {
             updateBackgroundColor()
@@ -57,6 +61,11 @@ final class DraggableNSView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        guard !isFrozen,
+              (window as? CueSeekerWindow)?.isSizeTransitionFrozen() != true
+        else {
+            return
+        }
         if event.clickCount == 2 {
             // Respect user's System Settings for double clicking the title bar.
             // Values are typically "Maximize", "Minimize", or missing (defaults to Zoom/Maximize).

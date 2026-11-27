@@ -725,7 +725,6 @@ final class SourceFaithfulASSSubtitleOverlayView: NSView {
             "sublayers": NSNull()
         ]
         layer?.addSublayer(subtitleContainerLayer)
-        postsFrameChangedNotifications = true
     }
 
     @available(*, unavailable)
@@ -773,14 +772,6 @@ final class SourceFaithfulASSSubtitleOverlayView: NSView {
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         nil
-    }
-
-    override func setFrameSize(_ newSize: NSSize) {
-        let previousSize = frame.size
-        super.setFrameSize(newSize)
-        if source?.format == .srt, previousSize != newSize {
-            reloadRendererIfPossible()
-        }
     }
 
     override func layout() {

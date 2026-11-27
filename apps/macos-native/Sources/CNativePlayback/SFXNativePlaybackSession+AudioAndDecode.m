@@ -2160,7 +2160,7 @@ automaticRecycleMilliseconds:(NSInteger)automaticRecycleMilliseconds {
 
     BOOL streamIsHDR = SFXPixelBufferIsHDR(sourceBuffer);
     double renderMs = 0.0;
-    if (self.isPaused && !atomic_load(&_cancelled)) {
+    if (streamIsHDR && self.isPaused && !atomic_load(&_cancelled)) {
         [_packetQueueCondition lock];
         NSUInteger presentationGeneration = _presentationGeneration;
         [_packetQueueCondition unlock];

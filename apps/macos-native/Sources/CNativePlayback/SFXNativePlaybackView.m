@@ -56,7 +56,7 @@
 
 - (void)viewDidMoveToWindow {
     [super viewDidMoveToWindow];
-    [self refreshDisplayEDRStateNotifyingChange:YES];
+    [self refreshDisplayEDRStateNotifyingChange:(self.window != nil)];
 }
 
 - (void)viewDidChangeBackingProperties {
@@ -87,10 +87,14 @@
     void (^handler)(BOOL, CGFloat) = nil;
 
     @synchronized (self) {
-        if (_isDisplayHDRActive != displaySupportsHDR || fabs(_displayEDRHeadroom - maxEDR) > 0.05) {
+        BOOL displayHDRChanged = (_isDisplayHDRActive != displaySupportsHDR);
+        BOOL edrHeadroomChanged = fabs(_displayEDRHeadroom - maxEDR) > 0.05;
+        if (displayHDRChanged || edrHeadroomChanged) {
             _isDisplayHDRActive = displaySupportsHDR;
             _displayEDRHeadroom = maxEDR;
-            stateChanged = YES;
+            if (displayHDRChanged || (_isStreamHDR && displaySupportsHDR && edrHeadroomChanged)) {
+                stateChanged = YES;
+            }
         }
         wantsEDR = (_isDisplayHDRActive && _isStreamHDR);
         handler = [_displayHDRStateDidChangeHandler copy];
@@ -205,14 +209,23 @@
     CGPoint center = CGPointMake(NSMidX(viewBounds), NSMidY(viewBounds));
     CGAffineTransform transform = SFXLayerAffineTransformForVideoOrientation(orientation);
 
+    if (CGRectEqualToRect(_displayLayer.bounds, layerBounds)
+        && CGPointEqualToPoint(_displayLayer.position, center)
+        && CGAffineTransformEqualToTransform(_displayLayer.affineTransform, transform)) {
+        return;
+    }
+
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
-    _displayLayer.affineTransform = CGAffineTransformIdentity;
-    _displayLayer.bounds = layerBounds;
-    _displayLayer.position = center;
-    _displayLayer.affineTransform = transform;
-    [_displayLayer setNeedsLayout];
-    [_displayLayer layoutIfNeeded];
+    if (!CGAffineTransformEqualToTransform(_displayLayer.affineTransform, transform)) {
+        _displayLayer.affineTransform = CGAffineTransformIdentity;
+        _displayLayer.bounds = layerBounds;
+        _displayLayer.position = center;
+        _displayLayer.affineTransform = transform;
+    } else {
+        _displayLayer.bounds = layerBounds;
+        _displayLayer.position = center;
+    }
     [CATransaction commit];
     if (SFXIsDebugTelemetryEnabled()) {
         atomic_fetch_add_explicit(&_diagLayoutCount, 1, memory_order_relaxed);

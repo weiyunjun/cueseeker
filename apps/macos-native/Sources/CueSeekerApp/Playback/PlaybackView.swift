@@ -8,33 +8,11 @@ struct PlaybackView: View {
     let viewModel: PlaybackViewModel?
 
     var body: some View {
-        if let player, let viewModel {
-            PlaybackVideoView(
-                player: player,
-                viewModel: viewModel
-            )
+        if let player, viewModel != nil {
+            PlaybackRenderViewWrapper(player: player)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             Color.black
-        }
-    }
-}
-
-struct PlaybackVideoView: View {
-    let player: PlaybackPlayer
-    let viewModel: PlaybackViewModel
-
-    var body: some View {
-        ZStack {
-            // S5.2: the dedicated full-window video page (ADR-0013) makes the
-            // 69861f2 fullscreen render-sync band-aid unnecessary; the render
-            // host is laid out by normal AppKit layout passes. No fullscreen
-            // state is threaded into the render wrapper.
-            PlaybackRenderViewWrapper(player: player)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-            // The feedback HUD is hosted by PlaybackPageView above the centered
-            // overlay panel (doc 12 §11/§13.4, doc 11 §6); it is intentionally
-            // not in this render-surface ZStack so the panel cannot occlude it.
         }
     }
 }
@@ -43,13 +21,20 @@ struct PlaybackRenderViewWrapper: NSViewRepresentable {
     let player: PlaybackPlayer
 
     func makeNSView(context: Context) -> NSView {
-        return PlaybackRenderHostView(player: player)
+        PlaybackRenderHostView(player: player)
     }
 
-    // S5.2: no fullscreen-transition resync. The singleton render host stays
-    // in the one window hierarchy and is laid out by normal AppKit layout
-    // passes (ADR-0013 structural resolution); the 69861f2 band-aid is removed.
     func updateNSView(_ nsView: NSView, context: Context) {
+    }
+
+    func sizeThatFits(
+        _ proposal: ProposedViewSize,
+        nsView: NSView,
+        context: Context
+    ) -> CGSize? {
+        let width = (proposal.width?.isFinite == true) ? max(0, proposal.width!) : 0
+        let height = (proposal.height?.isFinite == true) ? max(0, proposal.height!) : 0
+        return CGSize(width: width, height: height)
     }
 }
 
@@ -59,6 +44,7 @@ private final class PlaybackRenderHostView: NSView {
     init(player: PlaybackPlayer) {
         self.renderView = player.renderView
         super.init(frame: .zero)
+        autoresizesSubviews = false
         wantsLayer = true
         layer?.backgroundColor = NSColor.black.cgColor
         attachRenderView()
@@ -84,7 +70,14 @@ private final class PlaybackRenderHostView: NSView {
     override func layout() {
         super.layout()
 
-        synchronizeRenderViewFrame()
+        guard renderView.superview === self, renderView.frame != bounds else {
+            return
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        renderView.frame = bounds
+        renderView.needsLayout = true
+        CATransaction.commit()
     }
 
     private func attachRenderView() {
@@ -93,22 +86,12 @@ private final class PlaybackRenderHostView: NSView {
         }
 
         renderView.removeFromSuperview()
+        renderView.autoresizingMask = []
         addSubview(renderView)
-        renderView.frame = bounds
-        renderView.needsLayout = true
-        renderView.layoutSubtreeIfNeeded()
-    }
-
-    private func synchronizeRenderViewFrame() {
-        guard renderView.superview === self else {
-            return
+        if !bounds.isEmpty, renderView.frame != bounds {
+            renderView.frame = bounds
+            renderView.needsLayout = true
         }
-
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        renderView.frame = bounds
-        renderView.needsLayout = true
-        renderView.layoutSubtreeIfNeeded()
-        CATransaction.commit()
+        needsLayout = true
     }
 }

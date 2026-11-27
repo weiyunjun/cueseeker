@@ -7,6 +7,7 @@ import SwiftUI
 struct PlaybackCueQueueControlBar: View {
     // Observed so labels and tooltips update immediately when language changes.
     @EnvironmentObject private var localization: AppLocalizationStore
+    @Environment(\.isSizeTransitionFrozen) private var isSizeTransitionFrozen
     @ObservedObject var settings: SettingsStore
 
     var body: some View {
@@ -61,6 +62,7 @@ struct PlaybackCueQueueControlBar: View {
         }
         .padding(PlaybackChromeMetrics.cueQueueBarPadding)
         .frame(height: PlaybackChromeMetrics.cueQueueBarHeight)
+        .allowsHitTesting(!isSizeTransitionFrozen)
         .background(
             RoundedRectangle(
                 cornerRadius: PlaybackChromeMetrics.cueQueueBarRadius,

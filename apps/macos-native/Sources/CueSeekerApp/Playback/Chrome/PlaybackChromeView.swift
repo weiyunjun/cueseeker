@@ -66,9 +66,11 @@ struct PlaybackChromeBottomGradient: View {
 struct PlaybackChromeView: View {
     // Observed so the copy below is re-read when the language changes.
     @EnvironmentObject private var localization: AppLocalizationStore
+    @Environment(\.isPlayerUIVisible) private var isPlayerUIVisible
+    @Environment(\.isSizeTransitionFrozen) private var isSizeTransitionFrozen
     @ObservedObject var playback: PlaybackStore
-    @ObservedObject var viewModel: PlaybackViewModel
-    @ObservedObject var timeline: PlaybackTimelineInteractionStore
+    let viewModel: PlaybackViewModel
+    let timeline: PlaybackTimelineInteractionStore
     let controls: PlaybackChromeControls
     var showsBackgroundGradient: Bool = true
     var subtitleButtonAnchor = MenuAnchorHandle()
@@ -115,6 +117,7 @@ struct PlaybackChromeView: View {
             .padding(.bottom, PlaybackChromeMetrics.chromeBottomPadding)
             .environment(\.workbenchAccessibilitySection, 2)
         }
+        .allowsHitTesting(!isSizeTransitionFrozen)
         .background(
             Color.clear
                 .contentShape(Rectangle())
@@ -130,17 +133,23 @@ struct PlaybackChromeView: View {
         )
     }
 
+    @ViewBuilder
     private var scrubberRow: some View {
-        GeometryReader { rowGeometry in
-            PlaybackProgressScrubberRow(
-                viewModel: viewModel,
-                timeline: timeline,
-                windowWidth: rowGeometry.size.width
-            )
-            .padding(.horizontal, PlaybackChromeMetrics.progressRowHorizontalPadding)
-            .coordinateSpace(name: PlaybackProgressScrubber.windowCoordinateSpaceName)
+        if isPlayerUIVisible {
+            GeometryReader { rowGeometry in
+                PlaybackProgressScrubberRow(
+                    viewModel: viewModel,
+                    timeline: timeline,
+                    windowWidth: rowGeometry.size.width
+                )
+                .padding(.horizontal, PlaybackChromeMetrics.progressRowHorizontalPadding)
+                .coordinateSpace(name: PlaybackProgressScrubber.windowCoordinateSpaceName)
+            }
+            .frame(height: PlaybackChromeMetrics.progressHitAreaHeight)
+        } else {
+            Color.clear
+                .frame(height: PlaybackChromeMetrics.progressHitAreaHeight)
         }
-        .frame(height: PlaybackChromeMetrics.progressHitAreaHeight)
     }
 
     private var previousTooltipLabel: String {
@@ -170,11 +179,6 @@ struct PlaybackChromeView: View {
             PlaybackPlayPauseChromeButton(
                 viewModel: viewModel,
                 action: controls.togglePlayPause
-            )
-            .workbenchTooltip(
-                scenarioID: "player.control.play_pause",
-                label: viewModel.isPlaying ? L("playback.pause") : L("playback.play"),
-                shortcut: .action(.playPause)
             )
 
             PlaybackChromeIconButton(
@@ -311,12 +315,18 @@ private struct PlaybackPlayPauseChromeButton: View {
 
     var body: some View {
         let _ = (localizationRevision, localizationObserver.revision)
+        let label = viewModel.isPlaying ? L("playback.pause") : L("playback.play")
         PlaybackChromeIconButton(
             icon: viewModel.isPlaying ? .pause : .play,
             iconWeight: .fill,
             accessibilityNodeID: AccessibilityNodeID.playerPlayPause,
-            accessibilityLabel: viewModel.isPlaying ? L("playback.pause") : L("playback.play"),
+            accessibilityLabel: label,
             action: action
+        )
+        .workbenchTooltip(
+            scenarioID: "player.control.play_pause",
+            label: label,
+            shortcut: .action(.playPause)
         )
     }
 }

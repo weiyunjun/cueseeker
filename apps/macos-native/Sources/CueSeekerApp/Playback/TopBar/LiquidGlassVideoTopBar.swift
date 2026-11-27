@@ -8,6 +8,7 @@ struct LiquidGlassVideoTopBar: View {
     let title: String
     let onReturn: () -> Void
     @Environment(\.isPlayerUIVisible) private var isPlayerUIVisible
+    @Environment(\.isSizeTransitionFrozen) private var isSizeTransitionFrozen
 
     var body: some View {
         // Transparent standard-titlebar base: empty-area drag moves the window
@@ -81,6 +82,7 @@ struct LiquidGlassVideoTopBar: View {
                 .environment(\.workbenchAccessibilityGroup, 1)
             }
             .environment(\.workbenchAccessibilitySection, 0)
+            .allowsHitTesting(!isSizeTransitionFrozen)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

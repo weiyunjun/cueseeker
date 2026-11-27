@@ -82,12 +82,66 @@ private struct WorkbenchSurfacePreparationTrigger: Equatable {
     let transitionRevision: UInt64
 }
 
+private struct WorkbenchCoveredFreezeLayout: Layout {
+    let isFrozen: Bool
+
+    struct Cache {
+        var frozenSize: CGSize?
+    }
+
+    func makeCache(subviews: Subviews) -> Cache {
+        Cache()
+    }
+
+    private static func sanitized(_ dimension: CGFloat?) -> CGFloat {
+        guard let dimension, dimension.isFinite else { return 0 }
+        return max(0, dimension)
+    }
+
+    func sizeThatFits(
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache: inout Cache
+    ) -> CGSize {
+        CGSize(
+            width: Self.sanitized(proposal.width),
+            height: Self.sanitized(proposal.height)
+        )
+    }
+
+    func placeSubviews(
+        in bounds: CGRect,
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache: inout Cache
+    ) {
+        guard let subview = subviews.first else { return }
+        let liveSize = CGSize(
+            width: Self.sanitized(bounds.width),
+            height: Self.sanitized(bounds.height)
+        )
+        let targetSize: CGSize
+        if isFrozen, let cached = cache.frozenSize {
+            targetSize = cached
+        } else {
+            targetSize = liveSize
+            if liveSize.width > 0, liveSize.height > 0 {
+                cache.frozenSize = liveSize
+            }
+        }
+        subview.place(
+            at: bounds.origin,
+            anchor: .topLeading,
+            proposal: ProposedViewSize(targetSize)
+        )
+    }
+}
+
 struct WorkbenchWorkspaceView: View {
     @EnvironmentObject private var appState: AppCoordinator
     @EnvironmentObject private var routeState: WorkbenchRouteState
     @ObservedObject var playbackRouteVisibility: PlaybackRouteVisibilityStore
     var workbenchTopInset: CGFloat = 0
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isSizeTransitionFrozen) private var isSizeTransitionFrozen
     @State private var transitionTracker = SurfacePresentationTransitionTracker<WorkbenchPresentedSurface>()
     @State private var asyncPreparedRevision: UInt64 = 0
@@ -115,14 +169,26 @@ struct WorkbenchWorkspaceView: View {
         let showsPlaybackRoute = playbackRouteVisibility.isPlaybackPageVisible
 
         ZStack(alignment: .topLeading) {
-            mainContent
-                .environment(\.workbenchAccessibilityScope, showsPlaybackRoute ? nil : .workbench)
-                .environment(\.workbenchAccessibilitySection, 2)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .clipped()
-                .padding(.top, workbenchTopInset)
-                .allowsHitTesting(!showsPlaybackRoute && !isSizeTransitionFrozen)
-                .accessibilityHidden(showsPlaybackRoute)
+            WorkbenchCoveredFreezeLayout(isFrozen: showsPlaybackRoute) {
+                mainContent
+                    .environment(\.workbenchAccessibilityScope, showsPlaybackRoute ? nil : .workbench)
+                    .environment(\.workbenchAccessibilitySection, 2)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .clipped()
+                    .padding(.top, workbenchTopInset)
+            }
+            .transformEnvironment(\.workbenchDiscreteSizeTransition) { transition in
+                if showsPlaybackRoute {
+                    transition = nil
+                }
+            }
+            .transformEnvironment(\.isSizeTransitionFrozen) { isFrozen in
+                if showsPlaybackRoute {
+                    isFrozen = false
+                }
+            }
+            .allowsHitTesting(!showsPlaybackRoute && !isSizeTransitionFrozen)
+            .accessibilityHidden(showsPlaybackRoute)
 
             if showsPlaybackRoute {
                 PlaybackPageView(

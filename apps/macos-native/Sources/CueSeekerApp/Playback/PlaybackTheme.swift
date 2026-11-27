@@ -508,9 +508,6 @@ enum PlaybackOverlayMetrics {
 }
 
 enum PlaybackChromeMetrics {
-    static let horizontalInset: CGFloat = 0
-    static let bottomInset: CGFloat = 0
-
     /// --height-player-bottom-control-bar: 90px
     static let height: CGFloat = 90
     /// --height-player-bottom-controls-row: 44px
@@ -669,39 +666,6 @@ enum PlaybackChromeMetrics {
     /// `progressTopPadding` above it belongs to the playback stage tap area.
     static let bottomControlRegionHeight: CGFloat =
         progressHitAreaHeight + bottomControlsRowHeight + chromeBottomPadding
-
-    /// Vertical center of the Cue Queue Control Bar in top-left stage coordinates.
-    static func cueQueueBarCenterY(stageHeight: CGFloat) -> CGFloat {
-        let bottomY = max(
-            cueQueueBarHeight,
-            stageHeight - bottomInset - bottomControlRegionHeight - cueQueueBarBottomGap
-        )
-        return bottomY - cueQueueBarHeight / 2
-    }
-
-    /// The playback stage region where a single click toggles play/pause.
-    /// When Player UI is visible, spans from the bottom of the 45px top bar
-    /// to the top of the 18px progress scrubber hit area (`height - 74px`).
-    /// When Player UI is hidden, spans the full window (`100% × 100%`).
-    static func stageTapInteractiveRect(
-        stageSize: CGSize,
-        isPlayerUIVisible: Bool
-    ) -> CGRect {
-        let width = max(0, stageSize.width)
-        let height = max(0, stageSize.height)
-        guard isPlayerUIVisible else {
-            return CGRect(x: 0, y: 0, width: width, height: height)
-        }
-        let topInset = WorkbenchControlMetrics.redesignAppTopbarHeight
-        let bottomInset = bottomControlRegionHeight
-        let interactiveStageHeight = max(0, height - topInset - bottomInset)
-        return CGRect(
-            x: 0,
-            y: min(topInset, height),
-            width: width,
-            height: interactiveStageHeight
-        )
-    }
 
     /// Where the return button starts in the player and Playback Overlay top
     /// bars: after the window controls, or at the bar's own padding once the
