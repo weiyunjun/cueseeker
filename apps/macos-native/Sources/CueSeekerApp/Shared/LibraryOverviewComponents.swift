@@ -522,6 +522,7 @@ enum LibraryMediaCardGridLayout {
         let discreteTransition: DiscreteSizeTransition?
         let windowRef: WeakWindowRef
         let localizationRevision: Int
+        var isDiagnosticsActive = true
 
         private var steadyMaxColumns: Int {
             surface == .workbench && isWorkbenchDockedSidebarVisible
@@ -574,7 +575,9 @@ enum LibraryMediaCardGridLayout {
                 let slot = slots[itemIndex]
                 subview.place(at: CGPoint(x: bounds.minX + slot.minX, y: bounds.minY + slot.minY), anchor: .topLeading, proposal: ProposedViewSize(slot.size))
             }
-            DebugInteractionLatencyProbe.recordCardGridPass(subviewCount: cardOrdinal, isMeasure: false, durationNs: DebugInteractionLatencyProbe.now() &- start)
+            if isDiagnosticsActive {
+                DebugInteractionLatencyProbe.recordCardGridPass(subviewCount: cardOrdinal, isMeasure: false, durationNs: DebugInteractionLatencyProbe.now() &- start)
+            }
         }
 
         private func measurePlan(width: CGFloat, maxColumns: Int, subviews: Subviews) -> SlotPlan {
@@ -596,7 +599,9 @@ enum LibraryMediaCardGridLayout {
             }
             guard itemCount > 0, !cardSubviews.isEmpty else {
                 let emptyPlan = LibraryMediaCardGridLayout.resolveSlots(containerWidth: width, itemCount: 0, maxColumns: maxColumns) { _, _ in 0 }
-                DebugInteractionLatencyProbe.recordCardGridPass(subviewCount: cardSubviews.count, isMeasure: true, durationNs: DebugInteractionLatencyProbe.now() &- start)
+                if isDiagnosticsActive {
+                    DebugInteractionLatencyProbe.recordCardGridPass(subviewCount: cardSubviews.count, isMeasure: true, durationNs: DebugInteractionLatencyProbe.now() &- start)
+                }
                 return emptyPlan
             }
 
@@ -665,7 +670,9 @@ enum LibraryMediaCardGridLayout {
                 }
             }
 
-            DebugInteractionLatencyProbe.recordCardGridPass(subviewCount: cardSubviews.count, isMeasure: true, durationNs: DebugInteractionLatencyProbe.now() &- start)
+            if isDiagnosticsActive {
+                DebugInteractionLatencyProbe.recordCardGridPass(subviewCount: cardSubviews.count, isMeasure: true, durationNs: DebugInteractionLatencyProbe.now() &- start)
+            }
             return plan
         }
 
@@ -1030,11 +1037,13 @@ struct LibraryOverviewGrid<Data: RandomAccessCollection, ItemContent: View>: Vie
             return resolved
         }()
         let allRowsDecodeActive = !tracksViewport || items.isEmpty || (activeRange.map { $0.lowerBound <= 0 && $0.upperBound >= items.count - 1 } ?? false)
+        let isDiagnosticsActive = !layerContext.isCovered && interfaceLayers?.isCovered(layerContext.layer) != true
         LibraryMediaCardGridLayout.ContentLayout(
             items: items, sections: sections, itemTitles: itemTitles, isWindowed: isWindowed, surface: gridSurface,
             isWorkbenchDockedSidebarVisible: isWorkbenchDockedSidebarVisible,
             fallbackContainerWidth: environmentContainerWidth, discreteTransition: discreteSizeTransition,
-            windowRef: .init(window: interfaceLayers?.window), localizationRevision: AppLocalizationRevisionStore.shared.revision
+            windowRef: .init(window: interfaceLayers?.window), localizationRevision: AppLocalizationRevisionStore.shared.revision,
+            isDiagnosticsActive: isDiagnosticsActive
         ) {
             ForEach(Array(sections.enumerated()), id: \.element.id) { entry in
                 RecentSectionTitleView(title: entry.element.title)

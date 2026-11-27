@@ -465,6 +465,12 @@ final class DebugInteractionLatencyProbeTests: XCTestCase {
         DebugInteractionLatencyProbe.measureTableDraw(window: "main", isBodyPass: true) {
             DebugInteractionLatencyProbe.recordTableRowsDrawn(window: "main", count: 12)
         }
+        // Outside an active reel layout/draw pass (e.g. an occluded reel), text measurements are ignored.
+        DebugInteractionLatencyProbe.recordReelTextMeasurement(window: "main")
+        DebugInteractionLatencyProbe.measureReelLayout(window: "main") {
+            DebugInteractionLatencyProbe.recordReelTextMeasurement(window: "main")
+        }
+        DebugInteractionLatencyProbe.measureReelDraw(window: "main") { 7 }
         XCTAssertTrue(captured.snapshot.isEmpty)
 
         DebugInteractionLatencyProbe.endSizeTransition(
@@ -495,6 +501,10 @@ final class DebugInteractionLatencyProbeTests: XCTestCase {
         XCTAssertEqual(events[0].fields["table_row_measures"], "2")
         XCTAssertEqual(events[0].fields["table_draws"], "1")
         XCTAssertEqual(events[0].fields["table_rows_drawn"], "12")
+        XCTAssertEqual(events[0].fields["reel_layouts"], "1")
+        XCTAssertEqual(events[0].fields["reel_text_measures"], "1")
+        XCTAssertEqual(events[0].fields["reel_draws"], "1")
+        XCTAssertEqual(events[0].fields["reel_cues_drawn"], "7")
         XCTAssertNil(events[0].fields["table_chrome_passes"])
         XCTAssertNil(events[0].fields["nsviews"])
 

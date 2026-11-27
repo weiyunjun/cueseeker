@@ -154,6 +154,7 @@ final class PlaybackVisualLineStackLayout {
             return plan
         }
 
+        DebugInteractionLatencyProbe.recordReelTextMeasurement()
         let (attributedText, characterRanges) = Self.attributedText(
             for: resolvedSegments
         )

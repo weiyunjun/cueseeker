@@ -117,6 +117,11 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
         documentView.onDismissSelectedTextActions = { [weak self] in
             self?.dismissSelectedTextActions()
         }
+        documentView.isDiagnosticsActive = { [weak self] in
+            guard let self, self.window != nil else { return false }
+            let layers = self.interfaceLayers ?? (self.window as? CueSeekerWindow)?.interfaceLayers
+            return layers?.isCovered(self.menuOwner) != true
+        }
 
         scrollbarView.appearanceMode = .inherited
         scrollbarView.presentationProvider = { [weak self] in self?.scrollbarMetrics.presentation }
@@ -356,6 +361,7 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
         lastHandledKeyboardToken = nil
         lastHandledKeyboardSequence = 0
         isInteractionEnabled = false
+        documentView.isDiagnosticsActive = { false }
         documentView.invalidate()
         scrollView.documentView = nil
     }

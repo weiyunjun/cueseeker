@@ -935,7 +935,7 @@ final class AppCoordinator: ObservableObject {
                 return page.diagnosticLabel
             }
             if let focus = playback.subtitleFocusSession {
-                return focus.selectedModule.map { "playback_overlay_\($0.rawValue)" } ?? "playback_overlay"
+                return focus.selectedModule.map { focus.diagnosticLabel(for: $0) } ?? "playback_overlay"
             }
             return "playback_stage"
         }

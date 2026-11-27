@@ -37,6 +37,7 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
     /// cue.
     var onPresentSelectedTextActions: (String, Int, CGPoint) -> Void = { _, _, _ in }
     var onDismissSelectedTextActions: () -> Void = {}
+    var isDiagnosticsActive: () -> Bool = { false }
 
     private var layout = PlaybackVirtualReelLayout(
         viewportSize: .zero,
@@ -104,22 +105,32 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
         guard !visibleDirtyRect.isNull, !visibleDirtyRect.isEmpty else {
             return
         }
-        for connectorRect in cueTimelineConnectorRects where connectorRect.intersects(visibleDirtyRect) {
-            PlaybackCueTimelineLayout.drawConnector(in: connectorRect)
+        let drawVisibleRows = {
+            for connectorRect in self.cueTimelineConnectorRects where connectorRect.intersects(visibleDirtyRect) {
+                PlaybackCueTimelineLayout.drawConnector(in: connectorRect)
+            }
+            var drawnCount = 0
+            for placement in self.placements where placement.rect.intersects(visibleDirtyRect) {
+                drawnCount += 1
+                let isChecked = self.isCollageCueChecked(at: placement.ordinal)
+                let canToggle = !self.isEditingCollage || isChecked || self.collageCanSelectAnotherCue
+                let selectionProgress = self.cueSelectionProgress(at: placement.ordinal)
+                let selectedTextRange = self.textSelection?.ordinal == placement.ordinal ? self.textSelection?.range : nil
+                self.drawRowDirectly(
+                    placement: placement,
+                    isSelected: placement.ordinal == self.selectedOrdinal,
+                    selectionProgress: selectionProgress,
+                    isEnabled: canToggle,
+                    isChecked: isChecked,
+                    selectedTextRange: selectedTextRange
+                )
+            }
+            return drawnCount
         }
-        for placement in placements where placement.rect.intersects(visibleDirtyRect) {
-            let isChecked = isCollageCueChecked(at: placement.ordinal)
-            let canToggle = !isEditingCollage || isChecked || collageCanSelectAnotherCue
-            let selectionProgress = cueSelectionProgress(at: placement.ordinal)
-            let selectedTextRange = textSelection?.ordinal == placement.ordinal ? textSelection?.range : nil
-            drawRowDirectly(
-                placement: placement,
-                isSelected: placement.ordinal == selectedOrdinal,
-                selectionProgress: selectionProgress,
-                isEnabled: canToggle,
-                isChecked: isChecked,
-                selectedTextRange: selectedTextRange
-            )
+        if isDiagnosticsActive() {
+            DebugInteractionLatencyProbe.measureReelDraw(drawVisibleRows)
+        } else {
+            _ = drawVisibleRows()
         }
     }
 
@@ -279,9 +290,22 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
     private func resolveLocalPlacementsIfNeeded() {
         guard !layout.loadedOrdinalRange.isEmpty,
               layout.viewportSize.width > 0,
-              layout.viewportSize.height > 0,
-              let lowerMeasurement = measurement(at: layout.lowerOrdinal, layout: layout)
+              layout.viewportSize.height > 0
         else {
+            placements = []
+            return
+        }
+        if isDiagnosticsActive() {
+            DebugInteractionLatencyProbe.measureReelLayout {
+                resolveLoadedPlacements()
+            }
+        } else {
+            resolveLoadedPlacements()
+        }
+    }
+
+    private func resolveLoadedPlacements() {
+        guard let lowerMeasurement = measurement(at: layout.lowerOrdinal, layout: layout) else {
             placements = []
             return
         }

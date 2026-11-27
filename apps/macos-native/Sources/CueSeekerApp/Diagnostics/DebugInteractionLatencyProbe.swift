@@ -140,6 +140,16 @@ enum DebugInteractionLatencyProbe {
         var tableChromePasses: Int = 0
         var tableChromeNs: UInt64 = 0
         var tableChromeMaxNs: UInt64 = 0
+
+        var reelLayoutPasses: Int = 0
+        var reelTextMeasures: Int = 0
+        var reelLayoutNs: UInt64 = 0
+        var reelLayoutMaxNs: UInt64 = 0
+
+        var reelDraws: Int = 0
+        var reelCuesDrawn: Int = 0
+        var reelDrawNs: UInt64 = 0
+        var reelDrawMaxNs: UInt64 = 0
     }
 
     @MainActor
@@ -202,6 +212,8 @@ enum DebugInteractionLatencyProbe {
         var activeTableReflowWindows: Set<String> = []
         var activeTableDrawWindows: Set<String> = []
         var activeTableChromeWindows: Set<String> = []
+        var activeReelLayoutWindows: Set<String> = []
+        var activeReelDrawWindows: Set<String> = []
         var peakFootprintBytes: UInt64 = 0
         var runLoopObserver: CFRunLoopObserver?
         var postCommitRunLoopObserver: CFRunLoopObserver?
@@ -1503,6 +1515,66 @@ enum DebugInteractionLatencyProbe {
         return body()
     }
 
+    static func measureReelLayout<T>(window: String = "main", _ body: () -> T) -> T {
+        state.lock.lock()
+        let shouldMeasure = state.pendingSizeTransitionsByWindow[window] != nil
+            && state.activeReelLayoutWindows.insert(window).inserted
+        state.lock.unlock()
+        guard shouldMeasure else { return body() }
+        let start = now()
+        defer {
+            let elapsed = now() &- start
+            state.lock.lock()
+            state.activeReelLayoutWindows.remove(window)
+            if var session = state.pendingSizeTransitionsByWindow[window] {
+                session.reelLayoutPasses += 1
+                session.reelLayoutNs &+= elapsed
+                session.reelLayoutMaxNs = max(session.reelLayoutMaxNs, elapsed)
+                state.pendingSizeTransitionsByWindow[window] = session
+            }
+            state.lock.unlock()
+        }
+        return body()
+    }
+
+    static func recordReelTextMeasurement(window: String = "main") {
+        state.lock.lock()
+        if (state.activeReelLayoutWindows.contains(window) || state.activeReelDrawWindows.contains(window)),
+           var session = state.pendingSizeTransitionsByWindow[window]
+        {
+            session.reelTextMeasures += 1
+            state.pendingSizeTransitionsByWindow[window] = session
+        }
+        state.lock.unlock()
+    }
+
+    static func measureReelDraw(window: String = "main", _ body: () -> Int) {
+        state.lock.lock()
+        let shouldMeasure = state.pendingSizeTransitionsByWindow[window] != nil
+            && state.activeReelDrawWindows.insert(window).inserted
+        state.lock.unlock()
+        guard shouldMeasure else {
+            _ = body()
+            return
+        }
+        let start = now()
+        var drawnCount = 0
+        defer {
+            let elapsed = now() &- start
+            state.lock.lock()
+            state.activeReelDrawWindows.remove(window)
+            if var session = state.pendingSizeTransitionsByWindow[window] {
+                session.reelDraws += 1
+                session.reelCuesDrawn += max(0, drawnCount)
+                session.reelDrawNs &+= elapsed
+                session.reelDrawMaxNs = max(session.reelDrawMaxNs, elapsed)
+                state.pendingSizeTransitionsByWindow[window] = session
+            }
+            state.lock.unlock()
+        }
+        drawnCount = body()
+    }
+
     static func recordSizeTransitionFrame(window: String, at timestamp: UInt64 = now()) {
         guard effectiveBuildConfiguration == .debug, isEnabled else { return }
         state.lock.lock()
@@ -1598,6 +1670,18 @@ enum DebugInteractionLatencyProbe {
             fields.append(("table_chrome_passes", "\(session.tableChromePasses)"))
             fields.append(("table_chrome_ms", nsToMs(session.tableChromeNs)))
             fields.append(("table_chrome_max_ms", nsToMs(session.tableChromeMaxNs)))
+        }
+        if session.reelLayoutPasses > 0 || session.reelTextMeasures > 0 {
+            fields.append(("reel_layouts", "\(session.reelLayoutPasses)"))
+            fields.append(("reel_text_measures", "\(session.reelTextMeasures)"))
+            fields.append(("reel_layout_ms", nsToMs(session.reelLayoutNs)))
+            fields.append(("reel_layout_max_ms", nsToMs(session.reelLayoutMaxNs)))
+        }
+        if session.reelDraws > 0 || session.reelDrawNs > 0 {
+            fields.append(("reel_draws", "\(session.reelDraws)"))
+            fields.append(("reel_cues_drawn", "\(session.reelCuesDrawn)"))
+            fields.append(("reel_draw_ms", nsToMs(session.reelDrawNs)))
+            fields.append(("reel_draw_max_ms", nsToMs(session.reelDrawMaxNs)))
         }
         emit(
             level: .debug,
