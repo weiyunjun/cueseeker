@@ -979,6 +979,7 @@ struct ExcerptLifecycleAndInvalidItemsTests {
                 )
             }
 
+            app.navigateWorkbench(to: .excerpt)
             app.excerpt.reloadListOverview()
             await app.excerpt.listOverviewTask?.value
             app.openExcerptList(id: sourceList.id)
@@ -987,14 +988,18 @@ struct ExcerptLifecycleAndInvalidItemsTests {
 
             let summary = try #require(app.excerpt.activeListSummary)
             app.openExcerptListPlayback(summary)
+            #expect(app.isPlaybackPageVisible)
             let queueCueIDs = [cue1.entryID, cue2.entryID, cue3.entryID]
             #expect(app.playback.playlistSource?.activeExcerptCueIDs == queueCueIDs)
 
             // Delete the source Excerpt List while playing (as in Command Panel -> Recent Excerpt Lists).
+            app.workbenchLayout.route.heldWorkbenchRoute = .excerptList(id: sourceList.id)
             #expect(app.deleteExcerptList(id: sourceList.id))
             await app.excerpt.listSaveTask?.value
             #expect(try excerptDB.excerptList(id: sourceList.id) == nil)
-            #expect(app.workbenchLayout.currentRoute == .excerpt)
+            #expect(app.workbenchLayout.currentRoute == .excerptList(id: sourceList.id))
+            #expect(!app.workbenchLayout.route.isHeld(.excerptList(id: sourceList.id)))
+            #expect(app.excerpt.isExcerptListMissing(sourceList.id))
 
             // Search reclamation must retain all active Excerpt queue cues in CueContentStore.
             app.search.reclaimUnusedCueContent()
@@ -1031,6 +1036,14 @@ struct ExcerptLifecycleAndInvalidItemsTests {
             app.excerpt.recordRecentExcerptPlayback(listID: sourceList.id, cueID: cue2.entryID)
             #expect(try excerptDB.excerptList(id: sourceList.id) == nil)
             #expect(!app.excerpt.recentListSummaries.contains(where: { $0.id == sourceList.id }))
+
+            // Exiting Playback reveals the invalid Excerpt List page; topbar Back returns to Excerpt overview.
+            app.stopPlayback()
+            #expect(!app.isPlaybackPageVisible)
+            #expect(app.workbenchLayout.currentRoute == .excerptList(id: sourceList.id))
+            #expect(app.isWorkbenchSurfaceReadyForPresentation(.excerptList(id: sourceList.id)))
+            app.goBackInWorkbench()
+            #expect(app.workbenchLayout.currentRoute == .excerpt)
         }
     }
 }

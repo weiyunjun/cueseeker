@@ -45,7 +45,12 @@ extension AppCoordinator {
         guard excerpt.database != nil else {
             return false
         }
-        if workbenchLayout.selectedExcerptListID == id {
+        if workbenchLayout.route.heldWorkbenchRoute == .excerptList(id: id) {
+            workbenchLayout.route.heldWorkbenchRoute = nil
+        }
+        if !isPlaybackPageVisible,
+           !playback.playbackFullscreenManager.isFullscreen,
+           workbenchLayout.selectedExcerptListID == id {
             // The page being looked at is gone: going back to the overview
             // is a step of its own, like any other page change.
             navigateWorkbench(to: .excerpt)

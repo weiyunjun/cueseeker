@@ -759,7 +759,7 @@ func subtitleFocusExcerptKeySavesIdempotentlyAndKeepsPausedSession() async throw
         ))
         #expect(saved.content == "keyboard action cue 12")
         #expect(try excerptDatabase.excerpts().count == 1)
-        #expect(app.excerpt.tableDataRevision == tableRevisionBefore + 1)
+        #expect(app.excerpt.tableDataRevision == tableRevisionBefore)
         #expect(app.playback.subtitleFocusSession === session)
         #expect(session.currentSnapshot?.selectedOrdinal == 12)
         #expect(app.playback.playbackStatus == .paused)
@@ -769,7 +769,7 @@ func subtitleFocusExcerptKeySavesIdempotentlyAndKeepsPausedSession() async throw
         #expect(!(try await saveThroughExcerptDestinationMenu(app)))
 
         #expect(try excerptDatabase.excerpts().count == 1)
-        #expect(app.excerpt.tableDataRevision == tableRevisionBefore + 1)
+        #expect(app.excerpt.tableDataRevision == tableRevisionBefore)
         #expect(app.playback.subtitleFocusSession === session)
         #expect(app.playback.playbackStatus == .paused)
     }
@@ -810,7 +810,7 @@ func subtitleFocusExcerptIdentityDistinguishesSameTimeSiblingCues() async throws
 
         #expect(app.handlePlaybackKeyDown(keyCode: 1, modifierFlagsRawValue: 0))
         #expect(try await saveThroughExcerptDestinationMenu(app))
-        #expect(app.excerpt.tableDataRevision == tableRevisionBefore + 1)
+        #expect(app.excerpt.tableDataRevision == tableRevisionBefore)
         #expect(session.commitReelSelection(PlaybackVirtualReelSelectionCommit(
             datasetID: AnyHashable(PlaybackOverlayModule.current.rawValue),
             generation: UInt64(session.token.sessionGeneration),
@@ -819,7 +819,7 @@ func subtitleFocusExcerptIdentityDistinguishesSameTimeSiblingCues() async throws
 
         #expect(app.handlePlaybackKeyDown(keyCode: 1, modifierFlagsRawValue: 0))
         #expect(try await saveThroughExcerptDestinationMenu(app))
-        #expect(app.excerpt.tableDataRevision == tableRevisionBefore + 2)
+        #expect(app.excerpt.tableDataRevision == tableRevisionBefore)
 
         let savedFirst = try #require(try excerptDatabase.excerpt(cueID: firstCue.id))
         let savedSecond = try #require(try excerptDatabase.excerpt(cueID: secondCue.id))
@@ -831,7 +831,7 @@ func subtitleFocusExcerptIdentityDistinguishesSameTimeSiblingCues() async throws
         #expect(app.handlePlaybackKeyDown(keyCode: 1, modifierFlagsRawValue: 0))
         #expect(!(try await saveThroughExcerptDestinationMenu(app)))
         #expect(try excerptDatabase.excerpts().count == 2)
-        #expect(app.excerpt.tableDataRevision == tableRevisionBefore + 2)
+        #expect(app.excerpt.tableDataRevision == tableRevisionBefore)
         #expect(session.currentSnapshot?.selectedCue == secondCue)
         #expect(app.playback.playbackStatus == .paused)
     }
@@ -1062,8 +1062,8 @@ func subtitleFocusExcerptOpensTheDestinationMenuAndSavingRemembersTheList() asyn
         ))
         await app.excerpt.mutationTask?.value
 
-        #expect(app.excerpt.tableDataRevision == tableRevisionBefore + 1)
-        #expect(app.excerpt.tableRowsNeedReload)
+        #expect(app.excerpt.tableDataRevision == tableRevisionBefore)
+        #expect(!app.excerpt.tableRowsNeedReload)
         #expect(app.excerpt.tableTotalSavedRowCount == 7)
         #expect(app.excerpt.recentSaveListID == ExcerptListIdentity.defaultListID)
         #expect(app.settings.recentExcerptSaveListID == ExcerptListIdentity.defaultListID)

@@ -477,25 +477,18 @@ extension ExcerptStore {
         }
         settings?.removeExcerptListSettings(forListID: id)
         if activeListID == id {
-            let nextListID = listOverview.lists.first(where: { $0.id != id })?.id
-            setActiveListID(nextListID)
-            if let nextListID, let settings {
-                updateTableFacetFilter(
-                    settings.excerptFacetFilter(forListID: nextListID)
-                )
-                updateTableSortOrder(
-                    settings.excerptSortOrder(forListID: nextListID)
-                )
-            } else {
-                updateTableFacetFilter(CueFacetFilter())
-                updateTableSortOrder(.earliestDateAdded)
-            }
+            setActiveListID(nil)
+            updateTableFacetFilter(CueFacetFilter())
+            updateTableSortOrder(.earliestDateAdded)
         }
         let currentUniqueCount = listOverview.uniqueCueCount
         let deletedSummary = listOverview.lists.first(where: { $0.id == id })
         let removedCueCount = deletedSummary?.cueCount ?? 0
         let estimatedUniqueCount = max(0, currentUniqueCount - removedCueCount)
         removeListSummary(id: id, uniqueCueCount: estimatedUniqueCount)
+        if !hasLoadedListOverview {
+            reloadListOverview()
+        }
         AppLogger.shared.info(
             .excerpt,
             "Excerpt list deleted",
