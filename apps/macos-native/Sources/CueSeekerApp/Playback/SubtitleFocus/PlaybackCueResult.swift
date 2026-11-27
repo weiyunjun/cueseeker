@@ -577,6 +577,7 @@ final class PlaybackCueResultMeasurementCache {
 
     private let capacity: Int
     private let layout: PlaybackCueResultLayout
+    var layoutProvider: ((AnyHashable) -> PlaybackCueResultLayout?)?
     private var entries: [Key: Entry] = [:]
     private var accessSequence: UInt64 = 0
 
@@ -607,7 +608,8 @@ final class PlaybackCueResultMeasurementCache {
             entries[key] = entry
             natural = entry.extent
         } else {
-            natural = layout.prepare(
+            let activeLayout = layoutProvider?(result.itemID) ?? layout
+            natural = activeLayout.prepare(
                 result: result,
                 showsCueGroup: showsCueGroup,
                 isSelected: false,

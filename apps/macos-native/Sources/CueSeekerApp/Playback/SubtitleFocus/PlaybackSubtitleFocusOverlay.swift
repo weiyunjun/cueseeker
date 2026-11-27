@@ -300,12 +300,6 @@ struct PlaybackOverlay: View {
 
 }
 
-enum PlaybackCollageEditorLayout {
-    static func columnWidth(totalWidth: CGFloat) -> CGFloat {
-        max(0, totalWidth / 2)
-    }
-}
-
 private struct PlaybackCollageEditor<SubtitleContent: View>: View {
     @EnvironmentObject private var localization: AppLocalizationStore
     let plan: SubtitleCollageSelectionPlan
@@ -316,7 +310,6 @@ private struct PlaybackCollageEditor<SubtitleContent: View>: View {
     let onSelect: () -> Void
     let onJumpToCue: (Int) -> Void
     let subtitleContent: SubtitleContent
-    @State private var footerHeight = PlaybackCueFooterMetrics.minimumHeight
 
     init(
         plan: SubtitleCollageSelectionPlan,
@@ -339,61 +332,42 @@ private struct PlaybackCollageEditor<SubtitleContent: View>: View {
     }
 
     var body: some View {
-        GeometryReader { geometry in
-            let columnWidth = PlaybackCollageEditorLayout.columnWidth(
-                totalWidth: geometry.size.width
-            )
-            let contentHeight = max(0, geometry.size.height - footerHeight)
-            ZStack(alignment: .top) {
-                HStack(spacing: 0) {
-                    PlaybackCollagePreviewPane(
-                        store: previewStore,
-                        isEmpty: plan.selectedCueCount == 0,
-                        onJumpToCue: onJumpToCue
-                    )
-                    .frame(width: columnWidth, height: contentHeight)
-                    // On the Overlay's layer, like the top bar: the preview asks
-                    // whether it is frozen from where it actually is.
-                    .interfaceLayer(.playbackOverlay)
-                    .cueSeekerInteractiveControl(isActive: plan.selectedCueCount > 0)
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                PlaybackCollagePreviewPane(
+                    store: previewStore,
+                    isEmpty: plan.selectedCueCount == 0,
+                    onJumpToCue: onJumpToCue
+                )
+                .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
+                // On the Overlay's layer, like the top bar: the preview asks
+                // whether it is frozen from where it actually is.
+                .interfaceLayer(.playbackOverlay)
+                .cueSeekerInteractiveControl(isActive: plan.selectedCueCount > 0)
+                .zIndex(1)
 
-                    subtitleContent
-                        .frame(width: columnWidth, height: contentHeight)
-                        .cueSeekerInteractiveControl()
-                }
-                .frame(
-                    width: geometry.size.width,
-                    height: contentHeight,
-                    alignment: .leading
-                )
+                subtitleContent
+                    .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
+                    .cueSeekerInteractiveControl()
             }
-            .frame(
-                width: geometry.size.width,
-                height: geometry.size.height,
-                alignment: .top
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            PlaybackCueFooter(
+                surface: .playbackOverlay,
+                status: PlaybackCueFooterStatus.collageCues(
+                    selectedCount: plan.selectedCueCount,
+                    totalCount: totalCueCount
+                ),
+                actions: PlaybackCueFooterAction.collageActions(
+                    onCopy: onCopy,
+                    onExport: onExport,
+                    onSelect: onSelect
+                )
             )
-            .overlay(alignment: .bottom) {
-                PlaybackCueFooter(
-                    surface: .playbackOverlay,
-                    status: PlaybackCueFooterStatus.collageCues(
-                        selectedCount: plan.selectedCueCount,
-                        totalCount: totalCueCount
-                    ),
-                    actions: PlaybackCueFooterAction.collageActions(
-                        onCopy: onCopy,
-                        onExport: onExport,
-                        onSelect: onSelect
-                    )
-                )
-                .padding(
-                    .horizontal,
-                    PlaybackSubtitleFocusMetrics.contentInset
-                )
-                .frame(width: geometry.size.width)
-                .onPreferenceChange(PlaybackCueFooterHeightKey.self) {
-                    footerHeight = $0
-                }
-            }
+            .padding(
+                .horizontal,
+                PlaybackSubtitleFocusMetrics.contentInset
+            )
         }
     }
 }
@@ -560,66 +534,50 @@ private struct PlaybackCueReelOverlay: View {
     @State private var deferredActionTask: Task<Void, Never>?
 
     var body: some View {
-        GeometryReader { geometry in
-            let viewportSize = geometry.size
-            let reelViewportHeight = max(
-                0,
-                viewportSize.height - PlaybackSubtitleFocusMetrics.contentInset * 2
-            )
-            let blocksInteraction = session.pendingKeyboardAction != nil
-                || session.activeKeyboardAction != nil
-                || session.keyboardNavigationRequest != nil
+        let blocksInteraction = session.pendingKeyboardAction != nil
+            || session.activeKeyboardAction != nil
+            || session.keyboardNavigationRequest != nil
 
-            ZStack(alignment: .top) {
-                PlaybackTheme.subtitleFocusOverlayBackground
-                    .allowsHitTesting(false)
-
-                PlaybackSubtitleFocusReelRepresentable(
-                    source: source,
-                    selectedOrdinal: selectedOrdinal,
-                    keyboardNavigationRequest: session.keyboardNavigationRequest,
-                    reducesMotion: reduceMotion,
-                    isInteractionEnabled: !blocksInteraction,
-                    cancelsWheelMotion: session.keyboardNavigationRequest != nil,
-                    collageSelectedCueIDs: collageSelectionPlan.map {
-                        Set($0.selectedCues.map(\.id))
-                    },
-                    collageCanSelectAnotherCue: collageSelectionPlan?
-                        .canSelectAnotherCue ?? true,
-                    onCommitSelection: commitReelSelection,
-                    onToggleCollageCueSelection: {
-                        _ = session.toggleCollageCueSelection(at: $0)
-                    },
-                    onCopySelectedText: onCopySelectedText,
-                    onSearchSelectedText: onSearchSelectedText,
-                    allowsNativeWheelInput: session.allowsNativeWheelInput,
-                    allowsNativeScrollbarInput: session.allowsNativeScrollbarInput,
-                    onScrollbarDraggingChanged: { isDragging in
-                        session.noteScrollbarDragging(isDragging, module: module)
-                        if !isDragging {
-                            scheduleDeferredActionIfReady()
-                        }
-                    },
-                    onMotionChanged: { isActive in
-                        session.noteCueReelMotion(isActive, module: module)
-                        if !isActive {
-                            scheduleDeferredActionIfReady()
-                        }
-                    },
-                    interfaceLayers: interfaceLayers,
-                    menuOwner: .playbackOverlay
-                )
-                .frame(
-                    width: viewportSize.width,
-                    height: reelViewportHeight,
-                    alignment: .top
-                )
-                .offset(y: PlaybackSubtitleFocusMetrics.contentInset)
-            }
-            .frame(width: viewportSize.width, height: viewportSize.height)
-            .clipped()
-            .contentShape(Rectangle())
-        }
+        PlaybackSubtitleFocusReelRepresentable(
+            source: source,
+            selectedOrdinal: selectedOrdinal,
+            keyboardNavigationRequest: session.keyboardNavigationRequest,
+            reducesMotion: reduceMotion,
+            isInteractionEnabled: !blocksInteraction,
+            cancelsWheelMotion: session.keyboardNavigationRequest != nil,
+            collageSelectedCueIDs: collageSelectionPlan.map {
+                Set($0.selectedCues.map(\.id))
+            },
+            collageCanSelectAnotherCue: collageSelectionPlan?
+                .canSelectAnotherCue ?? true,
+            onCommitSelection: commitReelSelection,
+            onToggleCollageCueSelection: {
+                _ = session.toggleCollageCueSelection(at: $0)
+            },
+            onCopySelectedText: onCopySelectedText,
+            onSearchSelectedText: onSearchSelectedText,
+            allowsNativeWheelInput: session.allowsNativeWheelInput,
+            allowsNativeScrollbarInput: session.allowsNativeScrollbarInput,
+            onScrollbarDraggingChanged: { isDragging in
+                session.noteScrollbarDragging(isDragging, module: module)
+                if !isDragging {
+                    scheduleDeferredActionIfReady()
+                }
+            },
+            onMotionChanged: { isActive in
+                session.noteCueReelMotion(isActive, module: module)
+                if !isActive {
+                    scheduleDeferredActionIfReady()
+                }
+            },
+            interfaceLayers: interfaceLayers,
+            menuOwner: .playbackOverlay
+        )
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.vertical, PlaybackSubtitleFocusMetrics.contentInset)
+        .background(PlaybackTheme.subtitleFocusOverlayBackground)
+        .clipped()
+        .contentShape(Rectangle())
         .onDisappear {
             deferredActionTask?.cancel()
             deferredActionTask = nil

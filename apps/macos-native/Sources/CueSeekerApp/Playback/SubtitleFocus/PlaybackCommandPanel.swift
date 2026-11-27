@@ -29,44 +29,38 @@ struct PlaybackCommandPanel: View {
     }
 
     var body: some View {
-        GeometryReader { geometry in
-            ZStack {
-                WorkbenchRedesignColors.commandPanelScrim
+        ZStack {
+            WorkbenchRedesignColors.commandPanelScrim
 
-                if playback.commandPanelPresentation != nil {
-                    TitlebarBackgroundView(
-                        backgroundColor: Color.clear
-                    )
-                    .frame(height: WorkbenchControlMetrics.redesignAppTopbarHeight)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                }
-
-                if let presentation = playback.commandPanelPresentation {
-                    panelOverlay(
-                        geometry: geometry,
-                        presentation: presentation
-                    )
-                }
-            }
-            .frame(width: geometry.size.width, height: geometry.size.height)
-            .contentShape(Rectangle())
-            .onAppear {
-                schedulePagePreparationIfNeeded(
-                    for: playback.commandPanelPresentation?.page
+            if playback.commandPanelPresentation != nil {
+                TitlebarBackgroundView(
+                    backgroundColor: Color.clear
                 )
+                .frame(height: WorkbenchControlMetrics.redesignAppTopbarHeight)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }
-            .onChange(of: playback.commandPanelPresentation?.page) { newPage in
-                schedulePagePreparationIfNeeded(for: newPage)
+
+            if let presentation = playback.commandPanelPresentation {
+                panelOverlay(presentation: presentation)
             }
-            .onDisappear {
-                transitionTracker.reset()
-            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .contentShape(Rectangle())
+        .onAppear {
+            schedulePagePreparationIfNeeded(
+                for: playback.commandPanelPresentation?.page
+            )
+        }
+        .onChange(of: playback.commandPanelPresentation?.page) { newPage in
+            schedulePagePreparationIfNeeded(for: newPage)
+        }
+        .onDisappear {
+            transitionTracker.reset()
         }
     }
 
     @ViewBuilder
     private func panelOverlay(
-        geometry: GeometryProxy,
         presentation: PlaybackCommandPanelPresentation
     ) -> some View {
         let presentedPage = activePage(for: presentation)
@@ -79,25 +73,12 @@ struct PlaybackCommandPanel: View {
                 for: presentedPage,
                 presentation: presentation
             )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .allowsHitTesting(!isSizeTransitionFrozen)
         }
         .frame(
-            width: min(
-                PlaybackCommandPanelMetrics.maximumWidth,
-                max(
-                    0,
-                    geometry.size.width
-                        - PlaybackCommandPanelMetrics.outerInset * 2
-                )
-            ),
-            height: min(
-                PlaybackCommandPanelMetrics.maximumHeight,
-                max(
-                    0,
-                    geometry.size.height
-                        - PlaybackCommandPanelMetrics.outerInset * 2
-                )
-            )
+            maxWidth: PlaybackCommandPanelMetrics.maximumWidth,
+            maxHeight: PlaybackCommandPanelMetrics.maximumHeight
         )
         // The panel reuses grids written for the workbench page.
         // They must answer for this layer, not for the page the
@@ -138,6 +119,7 @@ struct PlaybackCommandPanel: View {
             cornerRadius: PlaybackCommandPanelMetrics.cornerRadius
         )
         .playbackExcerptDestinationPopover(surface: .commandPanel)
+        .padding(PlaybackCommandPanelMetrics.outerInset)
     }
 
     @ViewBuilder
@@ -678,13 +660,12 @@ private struct PlaybackCommandPanelSearchResults: View {
                     )
                 }
 
-                GeometryReader { geometry in
+                Group {
                     if let windowStore {
                         PlaybackCommandPanelSearchReel(
                             windowStore: windowStore,
                             isSearching: searchStore.isSearching,
                             showsCueGroup: cueGroupPresentation.isEnabled,
-                            viewportSize: geometry.size,
                             keyboardNavigationRequest: keyboardNavigationRequest,
                             reducesMotion: reduceMotion,
                             onCommitSelection: onCommitSelection,
@@ -697,8 +678,11 @@ private struct PlaybackCommandPanelSearchResults: View {
                             message: L("table.search_no_results")
                         )
                         .padding(.horizontal, PlaybackCommandPanelMetrics.contentInset)
+                    } else {
+                        Color.clear
                     }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
 
                 PlaybackCueFooter(
                     surface: .commandPanel,
@@ -772,7 +756,6 @@ private struct PlaybackCommandPanelSearchReel: View {
     @Environment(\.interfaceLayerContext) private var layerContext
     let isSearching: Bool
     let showsCueGroup: Bool
-    let viewportSize: CGSize
     let keyboardNavigationRequest: PlaybackSubtitleFocusKeyboardNavigationRequest?
     let reducesMotion: Bool
     let onCommitSelection: (PlaybackVirtualReelSelectionCommit) -> Bool
@@ -780,12 +763,6 @@ private struct PlaybackCommandPanelSearchReel: View {
     let onSearchSelectedText: (String) -> Void
 
     var body: some View {
-        let contentInset = PlaybackSubtitleFocusMetrics.contentInset
-        let reelViewportHeight = max(
-            0,
-            viewportSize.height - contentInset * 2
-        )
-
         if windowStore.snapshot.totalCount == 0 {
             if !isSearching {
                 WorkbenchEmptyHint(
@@ -793,6 +770,9 @@ private struct PlaybackCommandPanelSearchReel: View {
                     message: L("table.search_no_results")
                 )
                 .padding(.horizontal, PlaybackCommandPanelMetrics.contentInset)
+            } else {
+                Color.clear
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         } else {
             PlaybackSubtitleFocusReelRepresentable(
@@ -813,12 +793,9 @@ private struct PlaybackCommandPanelSearchReel: View {
                 menuOwner: .commandPanel
             )
             .id("command-search:\(windowStore.reelDatasetID ?? "empty")")
-            .frame(
-                width: viewportSize.width,
-                height: reelViewportHeight,
-                alignment: .top
-            )
-            .offset(y: contentInset)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.vertical, PlaybackSubtitleFocusMetrics.contentInset)
+            .clipped()
         }
     }
 }
@@ -843,14 +820,7 @@ private struct PlaybackCommandPanelRecentCards<Grid: View>: View {
     let onBack: () -> Bool
     let onSynchronize: () -> Void
     let onOpenSelectedItem: () -> Void
-    @ViewBuilder let grid: (
-        _ highlight: CardHighlightModel,
-        _ coordinateSpaceName: String,
-        _ onItemFramesChange: @escaping ([String: CGRect]) -> Void
-    ) -> Grid
-
-    private let coordinateSpaceName =
-        "playback-command-panel-recent-cards-scroll"
+    @ViewBuilder let grid: (_ highlight: CardHighlightModel) -> Grid
 
     var body: some View {
         let _ = selection.highlight.syncSelectedDuringRender(selection.selectedItemID)
@@ -862,37 +832,32 @@ private struct PlaybackCommandPanelRecentCards<Grid: View>: View {
                     onBack: onBack
                 )
 
-                GeometryReader { geometry in
-                    let gridWidth = max(
-                        0,
-                        geometry.size.width
-                            - PlaybackCommandPanelMetrics.contentInset * 2
-                    )
-                    Group {
-                        if itemIDs.isEmpty {
-                            if isLoading {
-                                Color.clear
-                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            } else {
-                                WorkbenchEmptyHint(
-                                    icon: emptyIcon,
-                                    message: emptyMessage,
-                                    actionTitle: emptyActionTitle,
-                                    actionIcon: emptyActionIcon,
-                                    actionNodeID: emptyActionNodeID,
-                                    action: onEmptyAction
-                                )
-                                .padding(.horizontal, PlaybackCommandPanelMetrics.contentInset)
-                            }
+                Group {
+                    if itemIDs.isEmpty {
+                        if isLoading {
+                            Color.clear
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
                         } else {
-                            WorkbenchScrollView {
-                                grid(selection.highlight, coordinateSpaceName) { frames in
-                                    selection.recordVisibleFrames(
-                                        frames,
-                                        viewportHeight: geometry.size.height
+                            WorkbenchEmptyHint(
+                                icon: emptyIcon,
+                                message: emptyMessage,
+                                actionTitle: emptyActionTitle,
+                                actionIcon: emptyActionIcon,
+                                actionNodeID: emptyActionNodeID,
+                                action: onEmptyAction
+                            )
+                            .padding(.horizontal, PlaybackCommandPanelMetrics.contentInset)
+                        }
+                    } else {
+                        WorkbenchScrollView {
+                            grid(selection.highlight)
+                                .mediaCardGridLayoutSync(ownerID: ObjectIdentifier(selection)) { columnCount, slots, orderedItemIDs in
+                                    selection.syncLayout(
+                                        columnCount: columnCount,
+                                        slots: slots,
+                                        orderedItemIDs: orderedItemIDs
                                     )
                                 }
-                                .environment(\.mediaCardGridContainerWidth, gridWidth)
                                 .background(alignment: .topLeading) {
                                     PlaybackMediaScrollPositionBridge(
                                         selection: selection,
@@ -910,17 +875,10 @@ private struct PlaybackCommandPanelRecentCards<Grid: View>: View {
                                     .vertical,
                                     WorkbenchControlMetrics.redesignSpacing2
                                 )
-                                .coordinateSpace(name: coordinateSpaceName)
-                            }
                         }
                     }
-                    .onAppear {
-                        selection.updateAdaptiveGrid(containerWidth: gridWidth)
-                    }
-                    .onChange(of: gridWidth) { newGridWidth in
-                        selection.updateAdaptiveGrid(containerWidth: newGridWidth)
-                    }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
 
                 PlaybackCommandPanelFooter(
                     status: isLoading && itemIDs.isEmpty ? nil : footerStatus,
@@ -981,12 +939,10 @@ private struct PlaybackCommandPanelRecentVideos: View {
             onBack: onBack,
             onSynchronize: onSynchronize,
             onOpenSelectedItem: onOpenSelectedItem
-        ) { highlight, coordinateSpaceName, onItemFramesChange in
+        ) { highlight in
             RecentWatchingGrid(
                 items: items,
-                highlight: highlight,
-                itemFrameCoordinateSpace: coordinateSpaceName,
-                onItemFramesChange: onItemFramesChange
+                highlight: highlight
             ) { item in
                 if let ordinal = items.firstIndex(where: { $0.id == item.id }) {
                     onOpen(ordinal)
@@ -1036,13 +992,11 @@ private struct PlaybackCommandPanelRecentExcerpts: View {
             onBack: onBack,
             onSynchronize: onSynchronize,
             onOpenSelectedItem: onOpenSelectedItem
-        ) { highlight, coordinateSpaceName, onItemFramesChange in
+        ) { highlight in
             ExcerptListCardGrid(
                 summaries: summaries,
                 highlight: highlight,
-                groupsByRecentSection: true,
-                itemFrameCoordinateSpace: coordinateSpaceName,
-                onItemFramesChange: onItemFramesChange
+                groupsByRecentSection: true
             ) { summary in
                 if let ordinal = summaries.firstIndex(where: {
                     $0.id == summary.id

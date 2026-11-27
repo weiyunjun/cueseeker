@@ -256,67 +256,46 @@ private struct ContentToastLayerHost: View {
 
     var body: some View {
         Group {
-            switch activeSurface {
-            case .workbench:
-                ToastStackView(
-                    center: center,
-                    trailingPadding: WorkbenchControlMetrics.redesignSpacing6,
-                    bottomPadding: WorkbenchControlMetrics.redesignSpacing6
-                )
-            case .playbackOverlay:
-                ToastStackView(
-                    center: center,
-                    trailingPadding: WorkbenchControlMetrics.redesignSpacing8,
-                    bottomPadding: center.cueFooterHeight(for: .playbackOverlay)
-                        + WorkbenchControlMetrics.redesignSpacing3
-                )
-            case .commandPanel:
-                GeometryReader { geometry in
-                    let paddings = commandPanelPaddings(for: geometry.size)
-                    ToastStackView(
-                        center: center,
-                        trailingPadding: paddings.trailing,
-                        bottomPadding: paddings.bottom
-                    )
-                    .frame(width: geometry.size.width, height: geometry.size.height)
-                }
-            case nil:
+            if center.renderedItems.isEmpty {
                 Color.clear
                     .allowsHitTesting(false)
+            } else {
+                switch activeSurface {
+                case .workbench:
+                    ToastStackView(
+                        center: center,
+                        trailingPadding: WorkbenchControlMetrics.redesignSpacing6,
+                        bottomPadding: WorkbenchControlMetrics.redesignSpacing6
+                    )
+                case .playbackOverlay:
+                    ToastStackView(
+                        center: center,
+                        trailingPadding: WorkbenchControlMetrics.redesignSpacing8,
+                        bottomPadding: center.cueFooterHeight(for: .playbackOverlay)
+                            + WorkbenchControlMetrics.redesignSpacing3
+                    )
+                case .commandPanel:
+                    ToastStackView(
+                        center: center,
+                        trailingPadding: WorkbenchControlMetrics.redesignSpacing5,
+                        bottomPadding: center.cueFooterHeight(for: .commandPanel)
+                            + WorkbenchControlMetrics.redesignSpacing3
+                    )
+                    .frame(
+                        maxWidth: WorkbenchControlMetrics.redesignCommandPanelMaxWidth,
+                        maxHeight: WorkbenchControlMetrics.redesignCommandPanelMaxHeight
+                    )
+                    .padding(WorkbenchControlMetrics.redesignCommandPanelViewportInset)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                case nil:
+                    Color.clear
+                        .allowsHitTesting(false)
+                }
             }
         }
         .onChange(of: activeSurface) { _ in
             center.dismissAll()
         }
-    }
-
-    private func commandPanelPaddings(
-        for windowSize: CGSize
-    ) -> (trailing: CGFloat, bottom: CGFloat) {
-        let panelWidth = min(
-            WorkbenchControlMetrics.redesignCommandPanelMaxWidth,
-            max(
-                0,
-                windowSize.width
-                    - WorkbenchControlMetrics.redesignCommandPanelViewportInset * 2
-            )
-        )
-        let panelHeight = min(
-            WorkbenchControlMetrics.redesignCommandPanelMaxHeight,
-            max(
-                0,
-                windowSize.height
-                    - WorkbenchControlMetrics.redesignCommandPanelViewportInset * 2
-            )
-        )
-        let panelHorizontalInset = max(0, (windowSize.width - panelWidth) / 2)
-        let panelVerticalInset = max(0, (windowSize.height - panelHeight) / 2)
-        return (
-            panelHorizontalInset + WorkbenchControlMetrics.redesignSpacing5,
-            panelVerticalInset
-                + center.cueFooterHeight(for: .commandPanel)
-                + WorkbenchControlMetrics.redesignSpacing3
-        )
     }
 }
 

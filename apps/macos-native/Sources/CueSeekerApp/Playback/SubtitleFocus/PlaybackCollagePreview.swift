@@ -41,6 +41,7 @@ struct PlaybackCollagePreviewPane: View {
 }
 
 struct PlaybackCollagePreviewImageScrollView: NSViewRepresentable {
+    @Environment(\.isSizeTransitionFrozen) private var isSizeTransitionFrozen
     let image: CGImage?
     let segments: [PlaybackCollagePreviewSegment]
     let isEmpty: Bool
@@ -61,7 +62,11 @@ struct PlaybackCollagePreviewImageScrollView: NSViewRepresentable {
     }
 
     private func configure(_ view: PlaybackCollagePreviewScrollContainerView) {
-        view.updateInteraction(isEmpty: isEmpty, layerContext: layerContext)
+        view.updateInteraction(
+            isEmpty: isEmpty,
+            isSizeTransitionFrozen: isSizeTransitionFrozen,
+            layerContext: layerContext
+        )
         view.onJumpToCue = onJumpToCue
         view.updateImage(image, segments: segments)
     }
@@ -95,8 +100,15 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
 
     private var layerContext = InterfaceLayerContext(layer: .playbackOverlay)
     private var isEmpty = false
+    private var isSwiftUISizeTransitionFrozen = false
+    private var isWindowSizeTransitionFrozen: Bool {
+        isSwiftUISizeTransitionFrozen
+            || (window as? CueSeekerWindow)?.isSizeTransitionFrozen() == true
+    }
     private var isInteractionEnabled: Bool {
-        !isEmpty && !((window as? CueSeekerWindow)?.interfaceLayers?.isFrozen(layerContext.layer) ?? layerContext.isFrozen)
+        !isEmpty
+            && !isWindowSizeTransitionFrozen
+            && !((window as? CueSeekerWindow)?.interfaceLayers?.isFrozen(layerContext.layer) ?? layerContext.isFrozen)
     }
     var onJumpToCue: (Int) -> Void = { _ in }
 
@@ -155,8 +167,13 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
         }
     }
 
-    func updateInteraction(isEmpty: Bool, layerContext: InterfaceLayerContext) {
+    func updateInteraction(
+        isEmpty: Bool,
+        isSizeTransitionFrozen: Bool = false,
+        layerContext: InterfaceLayerContext
+    ) {
         self.isEmpty = isEmpty
+        self.isSwiftUISizeTransitionFrozen = isSizeTransitionFrozen
         self.layerContext = layerContext
         syncInteractionState(recomputeHoverIfEnabled: true)
     }
@@ -167,10 +184,14 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
         scrollbarView.isInteractionFrozen = !enabled
         if !enabled {
             pressedSegmentIndex = nil
+            if isWindowSizeTransitionFrozen || isEmpty {
+                setHoveredSegment(nil)
+            }
         } else if recomputeHoverIfEnabled,
                   !wasEnabled,
                   let window,
-                  !PointerHoverScrollState.shared.isHoverSuppressed,
+                  !window.inLiveResize,
+                  !PointerHoverScrollState.shared.isHoverSuppressed(in: window),
                   !AppCursorVisibility.isCursorHidden
         {
             pointerMoved(toWindowPoint: window.mouseLocationOutsideOfEventStream)
@@ -225,11 +246,14 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
 
     override func mouseExited(with event: NSEvent) {
         super.mouseExited(with: event)
+        guard window?.inLiveResize != true else {
+            return
+        }
         if let window, !isPointerOverWindow(window) {
             clearHoverIfInteractive()
             return
         }
-        guard !PointerHoverScrollState.shared.isHoverSuppressed else {
+        guard !PointerHoverScrollState.shared.isHoverSuppressed(in: window) else {
             return
         }
         pointerMoved(toWindowPoint: event.locationInWindow)
@@ -287,7 +311,9 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
 
     override func mouseMoved(with event: NSEvent) {
         super.mouseMoved(with: event)
-        guard !PointerHoverScrollState.shared.isHoverSuppressed else {
+        guard window?.inLiveResize != true,
+              !PointerHoverScrollState.shared.isHoverSuppressed(in: window)
+        else {
             return
         }
         pointerMoved(toWindowPoint: event.locationInWindow)
@@ -331,7 +357,8 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
         let windowPoint = event.locationInWindow
         let isAccessible = !isPointOccluded(windowPoint) && isPointerOverWindow(window)
         let canEvaluateHover = isAccessible
-            && !PointerHoverScrollState.shared.isHoverSuppressed
+            && !window.inLiveResize
+            && !PointerHoverScrollState.shared.isHoverSuppressed(in: window)
             && !AppCursorVisibility.isCursorHidden
             && !PointerHoverSession.hasActiveExternalPress(in: window)
         let hitIndex = (isAccessible && !isPointOnScrollbar(windowPoint))
@@ -428,6 +455,14 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
     /// the strip under the pointer, or away when there is none.
     private func pointerMoved(toWindowPoint windowPoint: CGPoint) {
         lastPointerWindowPoint = windowPoint
+        guard window?.inLiveResize != true else {
+            return
+        }
+        if isWindowSizeTransitionFrozen {
+            pressedSegmentIndex = nil
+            setHoveredSegment(nil)
+            return
+        }
         guard isInteractionEnabled else {
             return
         }
@@ -462,13 +497,13 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
             return
         }
         syncInteractionState(recomputeHoverIfEnabled: false)
-        guard isInteractionEnabled else { return }
+        guard isInteractionEnabled, !window.inLiveResize else { return }
         if !isPointerOverWindow(window) {
             setHoveredSegment(nil)
             return
         }
         guard !AppCursorVisibility.isCursorHidden,
-              !PointerHoverScrollState.shared.isHoverSuppressed
+              !PointerHoverScrollState.shared.isHoverSuppressed(in: window)
         else {
             return
         }

@@ -8,8 +8,6 @@ struct RecentWatchingGrid: View {
     @Environment(\.libraryCardContextMenuOpen) private var pageContextMenuOpen
     let items: [RecentLibraryWatchingPresentation]
     @ObservedObject var highlight: CardHighlightModel
-    var itemFrameCoordinateSpace: String? = nil
-    var onItemFramesChange: ([String: CGRect]) -> Void = { _ in }
     let onOpen: (RecentLibraryWatchingPresentation) -> Void
 
     var body: some View {
@@ -35,7 +33,6 @@ struct RecentWatchingGrid: View {
         return LibraryOverviewGrid(
             items: orderedItems,
             sections: gridSections,
-            allowsRowWindowing: itemFrameCoordinateSpace == nil,
             pinnedCardID: highlight.selectedID,
             itemTitle: \.folderTitle
         ) { item in
@@ -48,7 +45,6 @@ struct RecentWatchingGrid: View {
                 openContextMenu: openContextMenu,
                 onOpen: { onOpen(item) }
             )
-            .libraryItemFrameReporter(id: item.id, in: itemFrameCoordinateSpace)
             .id(item.id)
         }
         .workbenchMediaGridAccessibility(
@@ -57,12 +53,6 @@ struct RecentWatchingGrid: View {
             orderedCardIDs: orderedItems.map(\.id),
             sectionItemCounts: gridSections.map(\.itemCount)
         )
-        .onPreferenceChange(LibraryItemFramePreferenceKey.self) { frames in
-            guard itemFrameCoordinateSpace != nil else {
-                return
-            }
-            onItemFramesChange(frames)
-        }
     }
 }
 
@@ -75,8 +65,6 @@ where Item.ID == String {
     @Environment(\.libraryCardContextMenuOpen) private var pageContextMenuOpen
     let items: [Item]
     @ObservedObject var highlight: CardHighlightModel
-    let itemFrameCoordinateSpace: String?
-    let onItemFramesChange: ([String: CGRect]) -> Void
     let content: (Item) -> LibraryVideoCardContent
     let onOpen: (Item) -> Void
 
@@ -93,7 +81,6 @@ where Item.ID == String {
     ) -> some View {
         LibraryOverviewGrid(
             items: items,
-            allowsRowWindowing: itemFrameCoordinateSpace == nil,
             pinnedCardID: highlight.selectedID,
             itemTitle: { content($0).folderTitle }
         ) { item in
@@ -106,7 +93,6 @@ where Item.ID == String {
                 openContextMenu: openContextMenu,
                 onOpen: { onOpen(item) }
             )
-            .libraryItemFrameReporter(id: item.id, in: itemFrameCoordinateSpace)
             .id(item.id)
         }
         .workbenchMediaGridAccessibility(
@@ -114,25 +100,6 @@ where Item.ID == String {
             highlight: highlight,
             orderedCardIDs: items.map(\.id)
         )
-        .onPreferenceChange(LibraryItemFramePreferenceKey.self) { frames in
-            guard itemFrameCoordinateSpace != nil else {
-                return
-            }
-            onItemFramesChange(frames)
-        }
-    }
-}
-
-/// Shared by the video card grid and the Excerpt card grid: both report where
-/// their cards sit so the Command Panel can walk them with the arrow keys.
-struct LibraryItemFramePreferenceKey: PreferenceKey {
-    static let defaultValue: [String: CGRect] = [:]
-
-    static func reduce(
-        value: inout [String: CGRect],
-        nextValue: () -> [String: CGRect]
-    ) {
-        value.merge(nextValue(), uniquingKeysWith: { _, newValue in newValue })
     }
 }
 
@@ -523,8 +490,6 @@ struct CompleteLibraryEpisodeGrid: View {
     let videos: [CompleteLibraryVideoPresentation]
     @ObservedObject var highlight: CardHighlightModel
     var emptyMinHeight: CGFloat = 0
-    var itemFrameCoordinateSpace: String? = nil
-    var onItemFramesChange: ([String: CGRect]) -> Void = { _ in }
     let onOpen: (CompleteLibraryVideoPresentation) -> Void
 
     var body: some View {
@@ -539,8 +504,6 @@ struct CompleteLibraryEpisodeGrid: View {
                 LibraryVideoCardGrid(
                     items: videos,
                     highlight: highlight,
-                    itemFrameCoordinateSpace: itemFrameCoordinateSpace,
-                    onItemFramesChange: onItemFramesChange,
                     content: {
                         LibraryVideoCardContent(
                             folderTitle: folderTitle,

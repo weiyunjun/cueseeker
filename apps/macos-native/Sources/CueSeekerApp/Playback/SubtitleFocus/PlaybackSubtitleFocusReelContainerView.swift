@@ -85,6 +85,7 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
     nonisolated(unsafe) private var eventMonitor: Any?
     private var isScrollbarDragging = false
     private var reportedMotionActive = false
+    private var lastScrollbarPresentation: TableScrollbarPresentation?
     private lazy var scrollAnimator: PlaybackSubtitleFocusReelPositionAnimator = {
         let animator = PlaybackSubtitleFocusReelPositionAnimator(
             onUpdate: { [weak self] position in self?.handleScrollAnimatorTick(position: position) },
@@ -151,8 +152,12 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
             fractionalOrdinal = CGFloat(selectedOrdinal)
         }
         lastViewportSize = nextViewportSize
-        scrollView.frame = bounds
-        scrollbarView.frame = bounds
+        if scrollView.frame != bounds {
+            scrollView.frame = bounds
+        }
+        if scrollbarView.frame != bounds {
+            scrollbarView.frame = bounds
+        }
         updateDocumentGeometry()
         if !isMotionActive {
             synchronizeFractionalOrdinalIfIdle()
@@ -350,6 +355,7 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
         isScrollbarDragging = false
         lastViewportSize = .zero
         reportedMotionActive = false
+        lastScrollbarPresentation = nil
         contentSnapshot = nil
         mountedContentAdapter = nil
         selectedOrdinal = nil
@@ -368,14 +374,17 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
 
     private func updateDocumentGeometry() {
         let layout = currentLayout
-        documentView.updateLocalLayout(layout)
-        if documentView.frame.size != layout.viewportSize {
+        let didUpdateLayout = documentView.updateLocalLayout(layout)
+        let frameChanged = documentView.frame.size != layout.viewportSize
+        if frameChanged {
             documentView.frame = CGRect(origin: .zero, size: layout.viewportSize)
         }
         if scrollView.contentView.bounds.origin != .zero {
             scrollView.contentView.scroll(to: .zero)
         }
-        repositionSelectedTextMenu()
+        if didUpdateLayout || frameChanged {
+            repositionSelectedTextMenu()
+        }
     }
 
     private func synchronizeFractionalOrdinalIfIdle() {
@@ -402,8 +411,16 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
     }
 
     private func updateScrollbarPresentation() {
-        scrollbarView.isPresented = scrollbarMetrics.presentation.vertical != nil
+        let nextPresentation = scrollbarMetrics.presentation
+        let nextPresented = nextPresentation.vertical != nil
         updateScrollbarInteractionAvailability()
+        guard scrollbarView.isPresented != nextPresented
+                || lastScrollbarPresentation != nextPresentation
+        else {
+            return
+        }
+        lastScrollbarPresentation = nextPresentation
+        scrollbarView.isPresented = nextPresented
         scrollbarView.scrollbarMetricsDidChange()
     }
 
@@ -530,14 +547,14 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
         let boundedPosition = boundedLoadedFractionalOrdinal(position)
         guard abs(fractionalOrdinal - boundedPosition) > 0.000_001 else {
             if refreshesScrollbar {
-                scrollbarView.scrollbarMetricsDidChange()
+                updateScrollbarPresentation()
             }
             return
         }
         fractionalOrdinal = boundedPosition
         updateDocumentGeometry()
         if refreshesScrollbar {
-            scrollbarView.scrollbarMetricsDidChange()
+            updateScrollbarPresentation()
         }
     }
 
@@ -557,7 +574,7 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
                 restoreSelectedSelection()
             }
             updateMotionGatingAndNotify()
-            scrollbarView.scrollbarMetricsDidChange()
+            updateScrollbarPresentation()
         }
     }
 

@@ -15,8 +15,6 @@ struct ExcerptListCardGrid: View {
     let summaries: [ExcerptListSummary]
     @ObservedObject var highlight: CardHighlightModel
     var groupsByRecentSection: Bool = false
-    var itemFrameCoordinateSpace: String? = nil
-    var onItemFramesChange: ([String: CGRect]) -> Void = { _ in }
     let onOpen: (ExcerptListSummary) -> Void
 
     private var sections: [(section: RecentTimeSection, items: [ExcerptListSummary])] {
@@ -46,7 +44,6 @@ struct ExcerptListCardGrid: View {
         return LibraryOverviewGrid(
             items: orderedSummaries,
             sections: gridSections,
-            allowsRowWindowing: itemFrameCoordinateSpace == nil,
             pinnedCardID: highlight.selectedID,
             itemTitle: \.list.name
         ) { summary in
@@ -61,7 +58,6 @@ struct ExcerptListCardGrid: View {
                 onDelete: { requestDeletion(of: summary) },
                 openContextMenu: openContextMenu
             )
-            .libraryItemFrameReporter(id: cardID, in: itemFrameCoordinateSpace)
             .id(cardID)
         }
         .workbenchMediaGridAccessibility(
@@ -70,12 +66,6 @@ struct ExcerptListCardGrid: View {
             orderedCardIDs: orderedSummaries.map { String($0.id) },
             sectionItemCounts: gridSections?.map(\.itemCount)
         )
-        .onPreferenceChange(LibraryItemFramePreferenceKey.self) { frames in
-            guard itemFrameCoordinateSpace != nil else {
-                return
-            }
-            onItemFramesChange(frames)
-        }
     }
 
     private func requestDeletion(of summary: ExcerptListSummary) {

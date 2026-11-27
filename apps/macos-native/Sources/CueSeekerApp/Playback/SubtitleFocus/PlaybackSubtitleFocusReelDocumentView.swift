@@ -249,21 +249,44 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
         }
     }
 
-    func updateLocalLayout(_ layout: PlaybackVirtualReelLayout) {
+    @discardableResult
+    func updateLocalLayout(_ layout: PlaybackVirtualReelLayout) -> Bool {
         guard self.layout != layout else {
-            return
+            return false
         }
-        let previousViewportSize = self.layout.viewportSize
-        if self.layout.contentWidth != layout.contentWidth {
+        let previousLayout = self.layout
+        if previousLayout.contentWidth != layout.contentWidth {
             clearTextSelection()
         }
         let previousPlacements = placements
         self.layout = layout
-        resolveLocalPlacementsIfNeeded()
+        if previousLayout.contentWidth == layout.contentWidth,
+           previousLayout.viewportSize.height == layout.viewportSize.height,
+           previousLayout.loadedOrdinalRange == layout.loadedOrdinalRange,
+           previousLayout.fractionalOrdinal == layout.fractionalOrdinal,
+           previousLayout.usesFullWidth == layout.usesFullWidth,
+           layout.viewportSize.width > 0,
+           !placements.isEmpty
+        {
+            let originX = (layout.viewportSize.width - layout.contentWidth) / 2
+            placements = placements.map { item in
+                var rect = item.rect
+                rect.origin.x = originX
+                return PlaybackVirtualReelItemPlacement(
+                    ordinal: item.ordinal,
+                    itemID: item.itemID,
+                    rect: rect,
+                    extent: item.extent
+                )
+            }
+        } else {
+            resolveLocalPlacementsIfNeeded()
+        }
         if placements != previousPlacements
-            || previousViewportSize != layout.viewportSize {
+            || previousLayout.viewportSize != layout.viewportSize {
             needsDisplay = true
         }
+        return true
     }
 
     func invalidate() {

@@ -7,8 +7,17 @@ private struct IsWorkbenchSidebarVisibleKey: EnvironmentKey {
     static let defaultValue = false
 }
 
-private struct MediaCardGridContainerWidthKey: EnvironmentKey {
-    static let defaultValue: CGFloat? = nil
+struct MediaCardGridLayoutSync: Equatable {
+    let ownerID: ObjectIdentifier
+    let onSteadyLayout: @MainActor (_ columnCount: Int, _ slots: [CGRect], _ orderedItemIDs: [String]) -> Void
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.ownerID == rhs.ownerID
+    }
+}
+
+private struct MediaCardGridLayoutSyncKey: EnvironmentKey {
+    static let defaultValue: MediaCardGridLayoutSync? = nil
 }
 
 private struct WorkbenchDiscreteSizeTransitionKey: EnvironmentKey {
@@ -41,9 +50,9 @@ extension EnvironmentValues {
         set { self[IsWorkbenchSidebarVisibleKey.self] = newValue }
     }
 
-    var mediaCardGridContainerWidth: CGFloat? {
-        get { self[MediaCardGridContainerWidthKey.self] }
-        set { self[MediaCardGridContainerWidthKey.self] = newValue }
+    var mediaCardGridLayoutSync: MediaCardGridLayoutSync? {
+        get { self[MediaCardGridLayoutSyncKey.self] }
+        set { self[MediaCardGridLayoutSyncKey.self] = newValue }
     }
 
     var workbenchDiscreteSizeTransition: DiscreteSizeTransition? {
@@ -515,6 +524,7 @@ enum LibraryMediaCardGridLayout {
         let items: [Item]
         let sections: [LibraryGridSection]
         let itemTitles: [String]?
+        let orderedItemIDs: [String]
         let isWindowed: Bool
         let surface: LibraryMediaCardGridSurface
         let isWorkbenchDockedSidebarVisible: Bool
@@ -522,6 +532,8 @@ enum LibraryMediaCardGridLayout {
         let discreteTransition: DiscreteSizeTransition?
         let windowRef: WeakWindowRef
         let localizationRevision: Int
+        let layoutSync: MediaCardGridLayoutSync?
+        let postLiveResizeSyncRevision: UInt64
         var isDiagnosticsActive = true
 
         private var steadyMaxColumns: Int {
@@ -541,7 +553,9 @@ enum LibraryMediaCardGridLayout {
                 return resolvedSteadyPlan(width: width, subviews: subviews, cache: &cache).totalSize
             }
             let state = resolvedTransitionState(width: width, transition: discreteTransition, subviews: subviews, cache: &cache)
-            let h = state.startPlan.totalSize.height + (state.endPlan.totalSize.height - state.startPlan.totalSize.height) * state.progress
+            let h = state.hasEqualEndpoints
+                ? state.startPlan.totalSize.height
+                : state.startPlan.totalSize.height + (state.endPlan.totalSize.height - state.startPlan.totalSize.height) * state.progress
             return CGSize(width: width, height: max(0, h))
         }
 
@@ -551,12 +565,22 @@ enum LibraryMediaCardGridLayout {
             let slots: [CGRect]
             if let discreteTransition {
                 let state = resolvedTransitionState(width: bounds.width, transition: discreteTransition, subviews: subviews, cache: &cache)
-                headerSlots = LibraryMediaCardGridLayout.interpolateSlots(startSlots: state.startPlan.headerSlots, endSlots: state.endPlan.headerSlots, progress: state.progress)
-                slots = LibraryMediaCardGridLayout.interpolateSlots(startSlots: state.startPlan.slots, endSlots: state.endPlan.slots, progress: state.progress)
+                if state.hasEqualEndpoints {
+                    headerSlots = state.startPlan.headerSlots
+                    slots = state.startPlan.slots
+                } else {
+                    headerSlots = LibraryMediaCardGridLayout.interpolateSlots(startSlots: state.startPlan.headerSlots, endSlots: state.endPlan.headerSlots, progress: state.progress)
+                    slots = LibraryMediaCardGridLayout.interpolateSlots(startSlots: state.startPlan.slots, endSlots: state.endPlan.slots, progress: state.progress)
+                }
             } else {
                 let plan = resolvedSteadyPlan(width: bounds.width, subviews: subviews, cache: &cache)
                 headerSlots = plan.headerSlots
                 slots = plan.slots
+                if let layoutSync, windowRef.window?.inLiveResize != true, Thread.isMainThread {
+                    MainActor.assumeIsolated {
+                        layoutSync.onSteadyLayout(plan.columnCount, plan.slots, orderedItemIDs)
+                    }
+                }
             }
             var cardOrdinal = 0
             for subview in subviews {
@@ -692,7 +716,7 @@ enum LibraryMediaCardGridLayout {
 
         private func resolvedTransitionState(
             width: CGFloat, transition: DiscreteSizeTransition, subviews: Subviews, cache: inout Cache
-        ) -> (startPlan: SlotPlan, endPlan: SlotPlan, progress: CGFloat) {
+        ) -> (startPlan: SlotPlan, endPlan: SlotPlan, progress: CGFloat, hasEqualEndpoints: Bool) {
             let hasCardSubview = subviews.count > sections.count
             let key = TransitionCacheKey(transition: transition, surface: surface, items: items, sections: sections, localizationRevision: localizationRevision)
             let entry: (key: TransitionCacheKey, endpoints: DiscreteSizeTransition.RegionEndpoints, startPlan: SlotPlan, endPlan: SlotPlan)
@@ -700,10 +724,33 @@ enum LibraryMediaCardGridLayout {
                 entry = cached
             } else {
                 let endpoints = transition.regionEndpoints(for: LibraryMediaCardGridLayout.region(for: surface))
-                let startPlan = measurePlan(width: endpoints.startWidth, maxColumns: endpoints.startMaxColumns, subviews: subviews)
-                let endPlan = measurePlan(width: endpoints.endWidth, maxColumns: endpoints.endMaxColumns, subviews: subviews)
-                cache.steady = nil
-                entry = (key, endpoints, startPlan, endPlan)
+                let steadyKey = SteadyCacheKey(
+                    width: endpoints.startWidth,
+                    maxColumns: endpoints.startMaxColumns,
+                    items: items,
+                    sections: sections,
+                    localizationRevision: localizationRevision
+                )
+                if endpoints.hasEqualEndpoints,
+                   let steady = cache.steady,
+                   steady.key == steadyKey,
+                   steady.plan.slots.count == items.count,
+                   steady.plan.headerSlots.count == sections.count,
+                   (hasCardSubview || items.isEmpty)
+                {
+                    entry = (key, endpoints, steady.plan, steady.plan)
+                } else {
+                    let startPlan = measurePlan(width: endpoints.startWidth, maxColumns: endpoints.startMaxColumns, subviews: subviews)
+                    let endPlan = endpoints.hasEqualEndpoints
+                        ? startPlan
+                        : measurePlan(width: endpoints.endWidth, maxColumns: endpoints.endMaxColumns, subviews: subviews)
+                    if !endpoints.hasEqualEndpoints {
+                        cache.steady = nil
+                    } else if hasCardSubview || items.isEmpty {
+                        cache.steady = (steadyKey, startPlan)
+                    }
+                    entry = (key, endpoints, startPlan, endPlan)
+                }
                 if hasCardSubview || items.isEmpty {
                     cache.transition = entry
                 }
@@ -715,7 +762,7 @@ enum LibraryMediaCardGridLayout {
                 startGridWidth: entry.endpoints.startWidth,
                 endGridWidth: entry.endpoints.endWidth
             )
-            return (entry.startPlan, entry.endPlan, progress)
+            return (entry.startPlan, entry.endPlan, progress, entry.endpoints.hasEqualEndpoints)
         }
     }
 
@@ -724,6 +771,26 @@ enum LibraryMediaCardGridLayout {
         case .workbench: return .workbenchMediaCardGrid
         case .playbackOverlay: return .playbackOverlayMediaCardGrid
         case .commandPanel: return .commandPanelContent
+        }
+    }
+
+    static func containerWidth(
+        windowWidth: CGFloat,
+        surface: LibraryMediaCardGridSurface,
+        isWorkbenchDockedSidebarVisible: Bool
+    ) -> CGFloat {
+        switch surface {
+        case .workbench:
+            let viewport = max(0, windowWidth - (isWorkbenchDockedSidebarVisible ? AppShellLayout.sidebarWidth : 0))
+            return WorkbenchControlMetrics.workbenchMediaCardGridWidth(viewportWidth: viewport)
+        case .playbackOverlay:
+            return max(0, windowWidth - PlaybackSubtitleFocusMetrics.contentInset * 2)
+        case .commandPanel:
+            let panelWidth = min(
+                WorkbenchControlMetrics.redesignCommandPanelMaxWidth,
+                max(0, windowWidth - WorkbenchControlMetrics.redesignCommandPanelViewportInset * 2)
+            )
+            return max(0, panelWidth - WorkbenchControlMetrics.redesignSpacing5 * 2)
         }
     }
 
@@ -819,14 +886,14 @@ struct LibraryOverviewGrid<Data: RandomAccessCollection, ItemContent: View>: Vie
     @Environment(\.interfaceLayers) private var interfaceLayers
     @Environment(\.interfaceLayerContext) private var layerContext
     @Environment(\.isWorkbenchSidebarVisible) private var isWorkbenchSidebarVisible
-    @Environment(\.mediaCardGridContainerWidth) private var environmentContainerWidth
+    @Environment(\.mediaCardGridLayoutSync) private var layoutSync
     @Environment(\.workbenchDiscreteSizeTransition) private var discreteSizeTransition
     @Environment(\.libraryCardContextMenuAnchorOwner) private var anchorMenuOwnerID
     @State private var viewportBand: LibraryGridViewportBand?
     @State private var residencyBox = ResidencyBox()
+    @State private var postLiveResizeSyncRevision: UInt64 = 0
     private let items: [Data.Element]
     private let sections: [LibraryGridSection]
-    private let allowsRowWindowing: Bool
     private let pinnedCardID: String?
     private let itemTitles: [String]?
     private let content: (Data.Element) -> ItemContent
@@ -834,7 +901,6 @@ struct LibraryOverviewGrid<Data: RandomAccessCollection, ItemContent: View>: Vie
     init(
         items: Data,
         sections: [LibraryGridSection]? = nil,
-        allowsRowWindowing: Bool = true,
         pinnedCardID: String? = nil,
         itemTitle: ((Data.Element) -> String)? = nil,
         @ViewBuilder content: @escaping (Data.Element) -> ItemContent
@@ -842,7 +908,6 @@ struct LibraryOverviewGrid<Data: RandomAccessCollection, ItemContent: View>: Vie
         let resolvedItems = Array(items)
         self.items = resolvedItems
         self.sections = sections ?? []
-        self.allowsRowWindowing = allowsRowWindowing
         self.pinnedCardID = pinnedCardID
         self.itemTitles = itemTitle.map { resolvedItems.map($0) }
         self.content = content
@@ -861,15 +926,12 @@ struct LibraryOverviewGrid<Data: RandomAccessCollection, ItemContent: View>: Vie
         isWorkbenchDockedSidebarVisible ? WorkbenchControlMetrics.redesignLibraryRecentGridMaxColumnsWithSidebar : WorkbenchControlMetrics.redesignLibraryRecentGridMaxColumnsWithoutSidebar
     }
     private var resolvedSteadyWidth: CGFloat {
-        if let environmentContainerWidth {
-            return environmentContainerWidth
-        }
-        if let windowWidth = interfaceLayers?.window?.frame.width {
-            return WorkbenchControlMetrics.workbenchMediaCardGridWidth(
-                viewportWidth: max(0, windowWidth - (isWorkbenchDockedSidebarVisible ? AppShellLayout.sidebarWidth : 0))
-            )
-        }
-        return 0
+        guard let windowWidth = interfaceLayers?.window?.frame.width else { return 0 }
+        return LibraryMediaCardGridLayout.containerWidth(
+            windowWidth: windowWidth,
+            surface: gridSurface,
+            isWorkbenchDockedSidebarVisible: isWorkbenchDockedSidebarVisible
+        )
     }
     private var steadyColumnCount: Int {
         LibraryMediaCardGridLayout.gridColumnCount(containerWidth: resolvedSteadyWidth, maxColumns: maxColumns)
@@ -906,6 +968,9 @@ struct LibraryOverviewGrid<Data: RandomAccessCollection, ItemContent: View>: Vie
     private var transitionLockedTitleWidth: CGFloat? {
         guard discreteSizeTransition != nil else { return nil }
         let endpoints = activeEndpoints
+        guard endpoints.startCols != endpoints.endCols || abs(endpoints.endWidth - endpoints.startWidth) > 0.5 else {
+            return nil
+        }
         let narrowerCard = min(
             cardWidth(containerWidth: endpoints.startWidth, columns: endpoints.startCols),
             cardWidth(containerWidth: endpoints.endWidth, columns: endpoints.endCols)
@@ -996,7 +1061,7 @@ struct LibraryOverviewGrid<Data: RandomAccessCollection, ItemContent: View>: Vie
     }
 
     private var usesRowWindowing: Bool {
-        allowsRowWindowing && gridSurface == .workbench && items.count > Self.rowWindowingItemThreshold
+        items.count > Self.rowWindowingItemThreshold
     }
 
     private func windowedEntries(activeRange: ClosedRange<Int>?) -> [(index: Int, element: Data.Element)] {
@@ -1038,11 +1103,13 @@ struct LibraryOverviewGrid<Data: RandomAccessCollection, ItemContent: View>: Vie
         }()
         let allRowsDecodeActive = !tracksViewport || items.isEmpty || (activeRange.map { $0.lowerBound <= 0 && $0.upperBound >= items.count - 1 } ?? false)
         let isDiagnosticsActive = !layerContext.isCovered && interfaceLayers?.isCovered(layerContext.layer) != true
+        let orderedItemIDs = layoutSync != nil ? items.map { String(describing: $0.id) } : []
         LibraryMediaCardGridLayout.ContentLayout(
-            items: items, sections: sections, itemTitles: itemTitles, isWindowed: isWindowed, surface: gridSurface,
+            items: items, sections: sections, itemTitles: itemTitles, orderedItemIDs: orderedItemIDs, isWindowed: isWindowed, surface: gridSurface,
             isWorkbenchDockedSidebarVisible: isWorkbenchDockedSidebarVisible,
-            fallbackContainerWidth: environmentContainerWidth, discreteTransition: discreteSizeTransition,
+            fallbackContainerWidth: resolvedSteadyWidth > 0 ? resolvedSteadyWidth : nil, discreteTransition: discreteSizeTransition,
             windowRef: .init(window: interfaceLayers?.window), localizationRevision: AppLocalizationRevisionStore.shared.revision,
+            layoutSync: layoutSync, postLiveResizeSyncRevision: postLiveResizeSyncRevision,
             isDiagnosticsActive: isDiagnosticsActive
         ) {
             ForEach(Array(sections.enumerated()), id: \.element.id) { entry in
@@ -1071,6 +1138,15 @@ struct LibraryOverviewGrid<Data: RandomAccessCollection, ItemContent: View>: Vie
                     if viewportBand != newBand { viewportBand = newBand }
                 }
             }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didEndLiveResizeNotification)) { notification in
+            guard layoutSync != nil,
+                  let window = interfaceLayers?.window,
+                  (notification.object as? NSWindow) === window
+            else {
+                return
+            }
+            postLiveResizeSyncRevision &+= 1
         }
     }
 }
@@ -2076,7 +2152,6 @@ private struct WorkbenchMediaGridAccessibilityModifier: ViewModifier {
     @Environment(\.workbenchAccessibility) private var workbenchAccessibility
     @Environment(\.resolvedWorkbenchAccessibilityScope) private var scope
     @Environment(\.isWorkbenchSidebarVisible) private var isWorkbenchSidebarVisible
-    @Environment(\.mediaCardGridContainerWidth) private var containerWidth
     @Environment(\.workbenchMediaAccessibilitySelectHandler) private var mediaSelectHandler
 
     func body(content: Content) -> some View {
@@ -2085,14 +2160,11 @@ private struct WorkbenchMediaGridAccessibilityModifier: ViewModifier {
         let maxColumns = isWorkbench && isWorkbenchSidebarVisible
             ? WorkbenchControlMetrics.redesignLibraryRecentGridMaxColumnsWithSidebar
             : WorkbenchControlMetrics.redesignLibraryRecentGridMaxColumnsWithoutSidebar
-        let columnCount = containerWidth.map {
-            LibraryMediaCardGridLayout.gridColumnCount(containerWidth: $0, maxColumns: maxColumns)
-        } ?? maxColumns
         let descriptor = WorkbenchMediaGridDescriptor(
             orderedCardIDs: orderedCardIDs,
             availableCardIDs: availableCardIDs,
-            columnCount: columnCount,
-            maxColumns: containerWidth == nil ? maxColumns : nil,
+            columnCount: maxColumns,
+            maxColumns: maxColumns,
             sectionItemCounts: sectionItemCounts
         )
         let source: AccessibilityRangeSource = scope != nil ? .grid(descriptor) : .slots([])
@@ -2128,14 +2200,11 @@ extension View {
         ))
     }
 
-    func libraryItemFrameReporter(id: String, in coordinateSpace: String?) -> some View {
-        background {
-            if let coordinateSpace {
-                GeometryReader { proxy in
-                    Color.clear.preference(key: LibraryItemFramePreferenceKey.self, value: [id: proxy.frame(in: .named(coordinateSpace))])
-                }
-            }
-        }
+    func mediaCardGridLayoutSync(
+        ownerID: ObjectIdentifier,
+        _ action: @escaping @MainActor (_ columnCount: Int, _ slots: [CGRect], _ orderedItemIDs: [String]) -> Void
+    ) -> some View {
+        environment(\.mediaCardGridLayoutSync, MediaCardGridLayoutSync(ownerID: ownerID, onSteadyLayout: action))
     }
 
     func workbenchMediaCardGridHost() -> some View {
@@ -2144,10 +2213,10 @@ extension View {
 }
 
 private struct WorkbenchMediaCardGridHostModifier: ViewModifier {
-    @Environment(\.mediaCardGridContainerWidth) private var environmentContainerWidth
+    @Environment(\.interfaceLayerContext) private var layerContext
 
     func body(content: Content) -> some View {
-        if environmentContainerWidth == nil {
+        if layerContext.layer == .workbenchPage {
             content.workbenchMediaCardGridInlinePadding()
         } else {
             content

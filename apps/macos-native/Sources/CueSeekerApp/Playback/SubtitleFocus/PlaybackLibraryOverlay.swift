@@ -76,8 +76,6 @@ private struct PlaybackLibraryEpisodeList: View {
     @ObservedObject private var library: LibraryStore
     let onOpenEpisode: (CompleteLibraryVideoPresentation) -> Bool
 
-    private let coordinateSpaceName = "playback-library-episodes-scroll"
-
     init(
         store: PlaybackLibrarySessionStore,
         selection: PlaybackMediaSelectionStore,
@@ -91,66 +89,35 @@ private struct PlaybackLibraryEpisodeList: View {
 
     var body: some View {
         let _ = selection.highlight.syncSelectedDuringRender(selection.selectedItemID)
-        GeometryReader { geometry in
-            WorkbenchScrollView {
-                content(viewportHeight: geometry.size.height)
-                    .environment(
-                        \.mediaCardGridContainerWidth,
-                        max(
-                            0,
-                            geometry.size.width
-                                - PlaybackSubtitleFocusMetrics.contentInset * 2
-                        )
-                    )
-                    .padding(.horizontal, PlaybackSubtitleFocusMetrics.contentInset)
-                    .padding(.bottom, PlaybackSubtitleFocusMetrics.contentInset)
-                    .frame(maxWidth: .infinity, alignment: .topLeading)
-                    .coordinateSpace(name: coordinateSpaceName)
-            }
-            .onAppear {
-                updateGridLayout(containerWidth: geometry.size.width)
-            }
-            .onChange(of: geometry.size.width) { width in
-                updateGridLayout(containerWidth: width)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func content(viewportHeight: CGFloat) -> some View {
-        contentBody(viewportHeight: viewportHeight)
-    }
-
-    @ViewBuilder
-    private func contentBody(viewportHeight: CGFloat) -> some View {
-        let emptyMinHeight = max(
-            0,
-            viewportHeight - PlaybackSubtitleFocusMetrics.contentInset
-        )
         if let detail = store.detail, !detail.videos.isEmpty {
-            CompleteLibraryEpisodeGrid(
-                folderTitle: detail.folderTitle,
-                videos: detail.videos,
-                highlight: selection.highlight,
-                itemFrameCoordinateSpace: coordinateSpaceName,
-                onItemFramesChange: { frames in
-                    selection.recordVisibleFrames(
-                        frames,
-                        viewportHeight: viewportHeight
-                    )
-                },
-                onOpen: { video in
-                    _ = onOpenEpisode(video)
-                }
-            )
-            .background(alignment: .topLeading) {
-                PlaybackMediaScrollPositionBridge(
-                    selection: selection,
-                    restoresScrollOffset: true,
-                    topPadding: 0,
-                    bottomPadding: PlaybackSubtitleFocusMetrics.contentInset
+            WorkbenchScrollView {
+                CompleteLibraryEpisodeGrid(
+                    folderTitle: detail.folderTitle,
+                    videos: detail.videos,
+                    highlight: selection.highlight,
+                    onOpen: { video in
+                        _ = onOpenEpisode(video)
+                    }
                 )
-                .frame(width: 0, height: 0)
+                .mediaCardGridLayoutSync(ownerID: ObjectIdentifier(selection)) { columnCount, slots, orderedItemIDs in
+                    selection.syncLayout(
+                        columnCount: columnCount,
+                        slots: slots,
+                        orderedItemIDs: orderedItemIDs
+                    )
+                }
+                .background(alignment: .topLeading) {
+                    PlaybackMediaScrollPositionBridge(
+                        selection: selection,
+                        restoresScrollOffset: true,
+                        topPadding: 0,
+                        bottomPadding: PlaybackSubtitleFocusMetrics.contentInset
+                    )
+                    .frame(width: 0, height: 0)
+                }
+                .padding(.horizontal, PlaybackSubtitleFocusMetrics.contentInset)
+                .padding(.bottom, PlaybackSubtitleFocusMetrics.contentInset)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
             }
         } else if store.isDetailResolved {
             // The folder kept no video the library still holds.
@@ -158,20 +125,10 @@ private struct PlaybackLibraryEpisodeList: View {
                 icon: .videoQuestion,
                 message: L("playback.playlist.left_library")
             )
-            .frame(minHeight: emptyMinHeight)
+            .padding(.horizontal, PlaybackSubtitleFocusMetrics.contentInset)
         } else {
             Color.clear
-                .frame(maxWidth: .infinity, minHeight: emptyMinHeight)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-    }
-
-    private func updateGridLayout(containerWidth: CGFloat) {
-        selection.updateAdaptiveGrid(
-            containerWidth: max(
-                0,
-                containerWidth
-                    - PlaybackSubtitleFocusMetrics.contentInset * 2
-            )
-        )
     }
 }

@@ -77,6 +77,9 @@ final class PlaybackCueResultReelAdapter {
         measurementCache = PlaybackCueResultMeasurementCache(
             capacity: resolvedCapacity
         )
+        measurementCache.layoutProvider = { [weak self] itemID in
+            self?.cachedLayout(for: itemID)
+        }
     }
 
     init(measurementCacheCapacity: Int = 64) {
@@ -87,6 +90,9 @@ final class PlaybackCueResultReelAdapter {
         measurementCache = PlaybackCueResultMeasurementCache(
             capacity: resolvedCapacity
         )
+        measurementCache.layoutProvider = { [weak self] itemID in
+            self?.cachedLayout(for: itemID)
+        }
     }
 
     var snapshot: PlaybackVirtualReelSnapshot {

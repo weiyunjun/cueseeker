@@ -410,18 +410,17 @@ struct DiscreteSizeTransition: Equatable {
             let pageWidth = max(workbenchViewport, AppShellLayout.pageContentMinimumWidth)
             return (max(0, pageWidth - WorkbenchControlMetrics.redesignWorkbenchPageHorizontalPadding - WorkbenchControlMetrics.redesignWorkbenchPageTrailingPadding), 1)
         case .workbenchMediaCardGrid:
-            return (WorkbenchControlMetrics.workbenchMediaCardGridWidth(viewportWidth: workbenchViewport), dockedSidebar ? withSidebar : withoutSidebar)
+            return (LibraryMediaCardGridLayout.containerWidth(windowWidth: windowWidth, surface: .workbench, isWorkbenchDockedSidebarVisible: dockedSidebar), dockedSidebar ? withSidebar : withoutSidebar)
         case .playbackOverlayContent:
             return (overlayAvailable, 1)
         case .playbackOverlaySubtitleReel:
             return (min(PlaybackSubtitleFocusMetrics.contentMaxWidth, overlayAvailable), 1)
         case .playbackOverlayMediaCardGrid:
-            return (overlayAvailable, withoutSidebar)
+            return (LibraryMediaCardGridLayout.containerWidth(windowWidth: windowWidth, surface: .playbackOverlay, isWorkbenchDockedSidebarVisible: false), withoutSidebar)
         case .playbackOverlayCollageColumn:
             return (max(0, windowWidth / 2), 1)
         case .commandPanelContent:
-            let panelWidth = min(WorkbenchControlMetrics.redesignCommandPanelMaxWidth, max(0, windowWidth - WorkbenchControlMetrics.redesignCommandPanelViewportInset * 2))
-            return (max(0, panelWidth - WorkbenchControlMetrics.redesignSpacing5 * 2), withoutSidebar)
+            return (LibraryMediaCardGridLayout.containerWidth(windowWidth: windowWidth, surface: .commandPanel, isWorkbenchDockedSidebarVisible: false), withoutSidebar)
         case .settingsContent:
             let contentViewport = max(0, windowWidth - WorkbenchControlMetrics.redesignSettingsSidebarWidth - WorkbenchControlMetrics.hairlineWidth)
             let trailingPadding = WorkbenchControlMetrics.redesignSpacing6 + WorkbenchControlMetrics.redesignWorkbenchPageScrollbarChannel
