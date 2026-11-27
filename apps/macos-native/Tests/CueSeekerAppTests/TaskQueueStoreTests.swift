@@ -1471,6 +1471,40 @@ func taskErrorDiagnosticLogTextUsesReadableEnglishWithoutRawJSON() {
     #expect(TaskErrorCodec.englishText(for: TaskErrorCodec.encoded(for: AnkiPackageExportError.processFailed("ffmpeg", 1))) == "ffmpeg exited with status 1.")
 }
 
+#if DEBUG
+@Test
+func debugTaskDelayIgnoresUnsetOrNonPositiveValuesAndHonorsPositiveAndCancelledWaits() async throws {
+    let nonWaitingEnvironments: [[String: String]] = [
+        [:],
+        ["CUESEEKER_DEBUG_TASK_DELAY_SECONDS": ""],
+        ["CUESEEKER_DEBUG_TASK_DELAY_SECONDS": "   "],
+        ["CUESEEKER_DEBUG_TASK_DELAY_SECONDS": "0"],
+        ["CUESEEKER_DEBUG_TASK_DELAY_SECONDS": "-3"],
+        ["CUESEEKER_DEBUG_TASK_DELAY_SECONDS": "abc"],
+        ["CUESEEKER_DEBUG_TASK_DELAY_SECONDS": "NaN"],
+        ["CUESEEKER_DEBUG_TASK_DELAY_SECONDS": "Infinity"],
+    ]
+    for env in nonWaitingEnvironments {
+        let start = ContinuousClock.now
+        try await TaskQueueStore.waitForDebugTaskDelay(environment: env)
+        #expect(ContinuousClock.now - start < .milliseconds(100))
+    }
 
+    let positiveStart = ContinuousClock.now
+    try await TaskQueueStore.waitForDebugTaskDelay(
+        environment: ["CUESEEKER_DEBUG_TASK_DELAY_SECONDS": " 0.05 "]
+    )
+    #expect(ContinuousClock.now - positiveStart >= .milliseconds(40))
 
+    let cancelledWait = Task {
+        try await TaskQueueStore.waitForDebugTaskDelay(
+            environment: ["CUESEEKER_DEBUG_TASK_DELAY_SECONDS": "15"]
+        )
+    }
+    cancelledWait.cancel()
+    await #expect(throws: CancellationError.self) {
+        try await cancelledWait.value
+    }
+}
+#endif
 

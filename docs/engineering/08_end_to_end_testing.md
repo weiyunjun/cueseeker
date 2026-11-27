@@ -4,7 +4,7 @@ Status: Active
 
 ## 1. Purpose & Execution Boundary
 
-This document defines the opt-in Debug in-app E2E controller contract (`--cueseeker-debug-e2e`) and the human log-handoff protocol for runtime-sensitive investigations.
+This document defines the opt-in Debug in-app E2E controller contract (`--cueseeker-debug-e2e`), the Debug task-start delay switch (`CUESEEKER_DEBUG_TASK_DELAY_SECONDS`) for manual edge-case acceptance, and the human log-handoff protocol for runtime-sensitive investigations.
 
 **Collaboration boundary**: By default, end-to-end UI and playback verification is performed by the human owner. Unless explicitly instructed by the user in the current turn, the AI must **never** launch GUI windows, invoke screen capture, or drive desktop/in-app E2E sessions autonomously. If a task genuinely requires extending automated E2E coverage, stop and point it out to the user first.
 
@@ -50,7 +50,17 @@ swift run CueSeeker --cueseeker-debug-e2e
 - **`keyPress`**: Posts a non-repeating key-down/key-up pair (`letters`, `digits`, `enter`, `escape`, `tab`, `space`, arrow keys; modifiers `command`, `option`, `control`, `shift`, `function`) to the active CueSeeker key window without posting system-wide events.
 - **`setWidth`**: Resizes the main window width within AppKit min/max bounds and returns effective `windowWidth`.
 
-## 3. Manual Log Handoff & Standing Runtime Checks
+## 3. Debug Task-Start Delay for Manual Edge-Case Acceptance (`CUESEEKER_DEBUG_TASK_DELAY_SECONDS`)
+
+Compiled exclusively in `DEBUG` builds and omitted from `Release` binaries, setting `CUESEEKER_DEBUG_TASK_DELAY_SECONDS` to a finite positive number of seconds holds every started `TaskQueueStore` task (`Add Folder`, `Index All`, `Index`, `Remove Folder`, `Export to Anki`, `Rename Files`, and `Rename Folder`) in `In Progress` before executing its work so concurrent UI interactions, cancellations, and route-invalidation edge cases can be verified manually:
+
+```bash
+cd apps/macos-native && CUESEEKER_DEBUG_TASK_DELAY_SECONDS=15 swift run CueSeeker
+```
+
+Unset, zero, negative, non-numeric, or non-finite values add zero delay. Cancelling a removable task during the delay aborts immediately without running the task body or repeating the delay during rollback, and pre-start refusals fail immediately without waiting.
+
+## 4. Manual Log Handoff & Standing Runtime Checks
 
 When user-run runtime log evidence is needed during debugging or performance validation:
 

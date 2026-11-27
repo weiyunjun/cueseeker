@@ -830,6 +830,17 @@ final class TaskQueueStore: ObservableObject {
             var failure: String?
             var itemCount: Int?
             do {
+                #if DEBUG
+                do {
+                    try await Self.waitForDebugTaskDelay()
+                } catch {
+                    if let entry = self?.current.first(where: { $0.id == id }),
+                       case .addFolder(let folder) = entry.work {
+                        self?.onCancelQueuedAddFolder?(folder)
+                    }
+                    throw error
+                }
+                #endif
                 itemCount = try await work()
             } catch {
                 failure = TaskErrorCodec.encoded(for: error)
@@ -837,6 +848,22 @@ final class TaskQueueStore: ObservableObject {
             self?.finishRunningTask(id: id, failure: failure, itemCount: itemCount)
         }
     }
+
+    #if DEBUG
+    /// Waits the seconds in `CUESEEKER_DEBUG_TASK_DELAY_SECONDS` once a task is
+    /// running so edge-case interactions can be accepted in the App without
+    /// touching Release builds or unstarted/refused tasks.
+    nonisolated static func waitForDebugTaskDelay(
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) async throws {
+        if let seconds = environment["CUESEEKER_DEBUG_TASK_DELAY_SECONDS"]
+            .flatMap({ Double($0.trimmingCharacters(in: .whitespacesAndNewlines)) }),
+           seconds.isFinite,
+           seconds > 0 {
+            try await Task.sleep(nanoseconds: UInt64(min(seconds, 86_400) * 1_000_000_000))
+        }
+    }
+    #endif
 
     /// Recorded on the next turn rather than here, so a refusal reaches the
     /// same path a task that failed at once would.

@@ -29,7 +29,7 @@ This document defines the canonical architecture, module ownership, frontend lay
 - Use the smallest change set, fewest types, and fewest states that satisfy the covering requirement.
 - Prohibitions on hardcoding and private special-case implementations require product and visual consistency with `docs/human/design/` (no undocumented magic numbers or ad-hoc interaction exceptions) — they do **not** justify building heavy generalized frameworks, manager layers, or redundant intermediate models. Prefer design tokens, native AppKit/SwiftUI defaults, and small shared functions.
 - Delete superseded files, adapters, forwarding wrappers, and dead branches in the **same commit** that replaces them. Permanent pass-through facades are forbidden.
-- Production code must never expose test-only properties, artificial delay switches, reset hooks, or probe counters.
+- Production code must never expose test-only properties, unit-test artificial delay switches, reset hooks, or probe counters (excluding the `#if DEBUG`-only `CUESEEKER_DEBUG_TASK_DELAY_SECONDS` manual-acceptance task delay documented in `docs/engineering/08_end_to_end_testing.md`, which is compiled out of Release builds).
 
 ## 3. Target Platform & Application Stack
 
