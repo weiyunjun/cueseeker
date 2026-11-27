@@ -509,23 +509,7 @@ struct FileDetailPairedMenuItemRow: View {
                 )
                 .fill(isHighlighted || isRowHovered ? WorkbenchRedesignColors.bgHover : Color.clear)
             )
-            .overlay(
-                Group {
-                    if isAccessibilityFocused {
-                        RoundedRectangle(
-                            cornerRadius: WorkbenchControlMetrics.redesignMenuItemRadius
-                                + WorkbenchControlMetrics.redesignFocusRingPathExpansion,
-                            style: .continuous
-                        )
-                        .stroke(
-                            WorkbenchRedesignColors.focusRing,
-                            lineWidth: WorkbenchControlMetrics.redesignFocusRingWidth
-                        )
-                        .padding(-WorkbenchControlMetrics.redesignFocusRingPathExpansion)
-                        .allowsHitTesting(false)
-                    }
-                }
-            )
+            .workbenchMenuItemFocusRing(isAccessibilityFocused)
             .contentShape(Rectangle())
             .onPointerHover(ignoresLayerFreeze: true) { inside in
                 onHoverChange?(inside)

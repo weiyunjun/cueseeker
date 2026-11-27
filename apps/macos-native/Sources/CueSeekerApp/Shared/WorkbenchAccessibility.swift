@@ -1455,25 +1455,50 @@ private struct AccessibilityProbeRepresentable: NSViewRepresentable {
     }
 }
 
+enum WorkbenchAccessibilityFocusRingStyle: Equatable {
+    case standard
+    case playerChrome
+    case coverAction
+}
+
 struct WorkbenchAccessibilityFocusRingShape: View {
-    let cornerRadius: CGFloat, isCircular: Bool, isCapsule: Bool, isPlayerChrome: Bool
+    let cornerRadius: CGFloat
+    var isCircular = false
+    var isCapsule = false
+    var style: WorkbenchAccessibilityFocusRingStyle = .standard
+
     var body: some View {
-        let exp = WorkbenchControlMetrics.redesignFocusRingPathExpansion
         let lw = WorkbenchControlMetrics.redesignFocusRingWidth
-        let color = isPlayerChrome ? PlaybackTheme.focusRing : WorkbenchRedesignColors.focusRing
-        Group {
-            if isCircular { Circle().stroke(color, lineWidth: lw) }
-            else if isCapsule { Capsule(style: .continuous).stroke(color, lineWidth: lw) }
-            else { RoundedRectangle(cornerRadius: cornerRadius + exp, style: .continuous).stroke(color, lineWidth: lw) }
+        switch style {
+        case .standard, .playerChrome:
+            let exp = WorkbenchControlMetrics.redesignFocusRingPathExpansion
+            let color = style == .playerChrome ? PlaybackTheme.focusRing : WorkbenchRedesignColors.focusRing
+            Group {
+                if isCircular { Circle().stroke(color, lineWidth: lw) }
+                else if isCapsule { Capsule(style: .continuous).stroke(color, lineWidth: lw) }
+                else { RoundedRectangle(cornerRadius: cornerRadius + exp, style: .continuous).stroke(color, lineWidth: lw) }
+            }
+            .padding(-exp)
+            .allowsHitTesting(false)
+        case .coverAction:
+            let backingWidth = WorkbenchControlMetrics.redesignControlBorderWidth
+            let outerOutset = lw + backingWidth
+            ZStack {
+                RoundedRectangle(cornerRadius: cornerRadius + outerOutset, style: .continuous)
+                    .strokeBorder(WorkbenchRedesignColors.libraryCoverActionFocusRingBacking, lineWidth: backingWidth)
+                    .padding(-outerOutset)
+                RoundedRectangle(cornerRadius: cornerRadius + lw, style: .continuous)
+                    .strokeBorder(WorkbenchRedesignColors.libraryCoverActionFocusRing, lineWidth: lw)
+                    .padding(-lw)
+            }
+            .allowsHitTesting(false)
         }
-        .padding(-exp)
-        .allowsHitTesting(false)
     }
 }
 
 private struct WorkbenchAccessibilityNodeModifier: ViewModifier {
     let id: String?, section: Int?, group: Int?, subOrder: Int, isEnabledOverride: Bool?, isTextInput: Bool
-    let cornerRadius: CGFloat, isCircular: Bool, isCapsule: Bool, isPlayerChrome: Bool
+    let cornerRadius: CGFloat, isCircular: Bool, isCapsule: Bool, style: WorkbenchAccessibilityFocusRingStyle
     let onAccessibilityFocusChange: ((Bool) -> Void)?, onActivate: () -> Bool
 
     @Environment(\.workbenchAccessibility) private var coordinator
@@ -1516,7 +1541,7 @@ private struct WorkbenchAccessibilityNodeModifier: ViewModifier {
             }
             .overlay {
                 if isActive, isProbeFocused {
-                    WorkbenchAccessibilityFocusRingShape(cornerRadius: cornerRadius, isCircular: isCircular, isCapsule: isCapsule, isPlayerChrome: isPlayerChrome)
+                    WorkbenchAccessibilityFocusRingShape(cornerRadius: cornerRadius, isCircular: isCircular, isCapsule: isCapsule, style: style)
                 }
             }
             .onChange(of: isActive) { if !$0, isProbeFocused { isProbeFocused = false; onAccessibilityFocusChange?(false) } }
@@ -1598,13 +1623,15 @@ extension View {
         isEnabled: Bool? = nil, isTextInput: Bool = false,
         cornerRadius: CGFloat = WorkbenchControlMetrics.redesignCornerRadius,
         isCircular: Bool = false, isCapsule: Bool = false, isPlayerChrome: Bool = false,
+        focusRingStyle: WorkbenchAccessibilityFocusRingStyle? = nil,
         onAccessibilityFocusChange: ((Bool) -> Void)? = nil,
         onActivate: @escaping () -> Bool = { false }
     ) -> some View {
         modifier(WorkbenchAccessibilityNodeModifier(
             id: nodeID, section: section, group: group, subOrder: subOrder, isEnabledOverride: isEnabled,
             isTextInput: isTextInput, cornerRadius: cornerRadius,
-            isCircular: isCircular, isCapsule: isCapsule, isPlayerChrome: isPlayerChrome,
+            isCircular: isCircular, isCapsule: isCapsule,
+            style: focusRingStyle ?? (isPlayerChrome ? .playerChrome : .standard),
             onAccessibilityFocusChange: onAccessibilityFocusChange, onActivate: onActivate
         ))
     }

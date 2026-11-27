@@ -8,6 +8,7 @@ struct WorkbenchSegmentedControl<Option: Hashable>: View {
     let accessibilityLabel: (Option) -> String
     var accessibilityIdentifier: ((Option) -> String)? = nil
     var accessibilityNodeID: ((Option) -> String)? = nil
+    @State private var focusedOption: Option?
     private let localizationRevision = AppLocalizationRevisionStore.shared.revision
     @ObservedObject private var localizationObserver = AppLocalizationRevisionStore.shared
 
@@ -67,6 +68,13 @@ struct WorkbenchSegmentedControl<Option: Hashable>: View {
         .workbenchControlAccessibility(
             nodeID: accessibilityNodeID?(option),
             cornerRadius: WorkbenchControlMetrics.redesignSegmentedControlSegmentRadius,
+            onAccessibilityFocusChange: { isFocused in
+                if isFocused {
+                    focusedOption = option
+                } else if focusedOption == option {
+                    focusedOption = nil
+                }
+            },
             onActivate: {
                 selection = option
                 return true
@@ -82,6 +90,7 @@ struct WorkbenchSegmentedControl<Option: Hashable>: View {
                 button
             }
         }
+        .zIndex(focusedOption == option ? 1 : 0)
     }
 }
 

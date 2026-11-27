@@ -191,7 +191,14 @@ enum WorkbenchRedesignColors {
 
         // Focus
         static let borderFocus = NSColor.controlAccentColor
-        static let focusRing = NSColor.controlAccent(lightAlpha: 0.22, darkAlpha: 0.30)
+        static let focusRing = NSColor.dynamic(
+            lightHex: "#18181B",
+            lightAlpha: 0.58,
+            darkHex: "#F4F4F5",
+            darkAlpha: 0.70
+        )
+        static let libraryCoverActionFocusRing = NSColor.hex("#FFFFFF", alpha: 0.86)
+        static let libraryCoverActionFocusRingBacking = NSColor.hex("#000000", alpha: 0.46)
 
         // Table Row
         static let tableRowHover = NSColor.dynamic(lightHex: "#F9FAFB", darkHex: "#26262B")
@@ -459,6 +466,8 @@ enum WorkbenchRedesignColors {
     // Focus
     static let borderFocus = Color.accentColor
     static let focusRing = Color(nsColor: NS.focusRing)
+    static let libraryCoverActionFocusRing = Color(nsColor: NS.libraryCoverActionFocusRing)
+    static let libraryCoverActionFocusRingBacking = Color(nsColor: NS.libraryCoverActionFocusRingBacking)
 
     // Table Row
     static let tableRowHover = Color(nsColor: NS.tableRowHover)

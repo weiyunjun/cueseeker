@@ -129,8 +129,8 @@ struct SettingsSubtitleColorTests {
         )
         #expect(SettingsSubtitleColorField.hexMatchesColor("FF9900", color: orange))
 
-        #expect(WorkbenchControlMetrics.redesignSettingsColorPresetSlotSize == 36)
-        #expect(SettingsSubtitleColorPresetsPopover.panelSize == CGSize(width: 260, height: 142))
+        #expect(WorkbenchControlMetrics.redesignSettingsColorPresetSlotSize == 34)
+        #expect(SettingsSubtitleColorPresetsPopover.panelSize == CGSize(width: 248, height: 138))
     }
 
     @Test

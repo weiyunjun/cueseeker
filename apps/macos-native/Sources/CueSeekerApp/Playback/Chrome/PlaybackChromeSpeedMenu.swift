@@ -102,23 +102,7 @@ struct PlaybackChromeMenuButtonStyle: ButtonStyle {
                 .fill(backgroundColor)
             )
             .cueSeekerInteractiveControl()
-            .overlay(
-                Group {
-                    if isAccessibilityFocused {
-                        RoundedRectangle(
-                            cornerRadius: WorkbenchControlMetrics.redesignMenuItemRadius
-                                + WorkbenchControlMetrics.redesignFocusRingPathExpansion,
-                            style: .continuous
-                        )
-                        .stroke(
-                            PlaybackTheme.focusRing,
-                            lineWidth: WorkbenchControlMetrics.redesignFocusRingWidth
-                        )
-                        .padding(-WorkbenchControlMetrics.redesignFocusRingPathExpansion)
-                        .allowsHitTesting(false)
-                    }
-                }
-            )
+            .workbenchMenuItemFocusRing(isAccessibilityFocused, surface: .playerChrome)
             .onPointerHover(ignoresLayerFreeze: true) { isHovered in
                 onHoverChange(suppressesInteraction ? false : isHovered)
             }

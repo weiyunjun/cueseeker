@@ -291,6 +291,7 @@ struct WorkbenchButton: View {
                     group: group,
                     isEnabled: isEnabled,
                     cornerRadius: WorkbenchControlMetrics.redesignCornerRadius,
+                    isPlayerChrome: variant == .coverSummary,
                     onAccessibilityFocusChange: onAccessibilityFocusChange,
                     onActivate: {
                         action()
@@ -809,7 +810,9 @@ struct WorkbenchIconButton: View {
             group: group,
             isEnabled: isAccessibilityEnabled && isEnabled && !effectiveFrozen,
             cornerRadius: cornerRadius,
-            isPlayerChrome: effectiveIsPlayerChrome,
+            focusRingStyle: surface == .coverOverlay
+                ? .coverAction
+                : (effectiveIsPlayerChrome ? .playerChrome : .standard),
             onAccessibilityFocusChange: { focused in
                 isAccessibilityFocused = focused
                 onAccessibilityFocusChange?(focused)

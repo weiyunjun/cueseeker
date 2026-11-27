@@ -563,22 +563,9 @@ private struct PlaybackChromeMenuItem: View {
             .focusable(false)
         } else {
             rowContent
-                .overlay(
-                    Group {
-                        if highlight.isAccessibilityFocused(position) {
-                            RoundedRectangle(
-                                cornerRadius: WorkbenchControlMetrics.redesignMenuItemRadius
-                                    + WorkbenchControlMetrics.redesignFocusRingPathExpansion,
-                                style: .continuous
-                            )
-                            .stroke(
-                                PlaybackTheme.focusRing,
-                                lineWidth: WorkbenchControlMetrics.redesignFocusRingWidth
-                            )
-                            .padding(-WorkbenchControlMetrics.redesignFocusRingPathExpansion)
-                            .allowsHitTesting(false)
-                        }
-                    }
+                .workbenchMenuItemFocusRing(
+                    highlight.isAccessibilityFocused(position),
+                    surface: .playerChrome
                 )
         }
     }

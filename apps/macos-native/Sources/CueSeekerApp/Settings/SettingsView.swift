@@ -226,7 +226,7 @@ struct SettingsView: View {
     }
 
     private var categoryList: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing1) {
             ForEach(SettingsCategory.allCases) { category in
                 let isSelected = selectedCategory == category
 

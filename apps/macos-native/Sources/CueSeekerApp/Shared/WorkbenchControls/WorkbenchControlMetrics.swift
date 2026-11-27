@@ -39,8 +39,8 @@ enum WorkbenchControlMetrics {
     static let redesignControlBorderWidth: CGFloat = 1
     /// --focus-ring-width: 2px
     static let redesignFocusRingWidth: CGFloat = 2
-    /// --focus-ring-offset: 2px
-    static let redesignFocusRingOffset: CGFloat = 2
+    /// --focus-ring-offset: 1px
+    static let redesignFocusRingOffset: CGFloat = 1
     /// Centerline expansion that preserves the documented edge-to-ring offset.
     static let redesignFocusRingPathExpansion: CGFloat =
         redesignFocusRingOffset + redesignFocusRingWidth / 2
@@ -416,7 +416,7 @@ enum WorkbenchControlMetrics {
     static let redesignSettingsColorPrefixGap: CGFloat = 2
     /// --columns-settings-color-preset: 6
     static let redesignSettingsColorPresetColumns: Int = 6
-    /// Derived preset color swatch slot side length: 28 + 2 * (2 + 2) = 36px.
+    /// Derived preset color swatch slot side length: 28 + 2 * (1 + 2) = 34px.
     static let redesignSettingsColorPresetSlotSize: CGFloat =
         redesignSettingsColorPresetSwatchSize
             + 2 * (redesignFocusRingOffset + redesignFocusRingWidth)

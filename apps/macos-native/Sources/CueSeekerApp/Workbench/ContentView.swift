@@ -708,7 +708,7 @@ private struct AppSidebar: View {
     ]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing1) {
             ForEach(Self.navigationModes, id: \.self) { mode in
                 AppSidebarNavigationItem(
                     mode: mode,

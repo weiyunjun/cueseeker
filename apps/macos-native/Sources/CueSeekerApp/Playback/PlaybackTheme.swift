@@ -232,9 +232,9 @@ public enum PlaybackTheme {
         Color.white.opacity(0.14)
     }
 
-    /// --color-focus-ring (Player Chrome fixed Dark variant Alpha 0.30)
+    /// --color-player-focus-ring: Light rgba(255,255,255,0.78); Dark rgba(255,255,255,0.78)
     public static var focusRing: Color {
-        Color.accentColor.opacity(0.30)
+        Color.white.opacity(0.78)
     }
 
     /// --color-player-text-primary

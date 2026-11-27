@@ -297,23 +297,7 @@ struct WorkbenchPopoverRow: View {
             )
             .fill(rowBackground)
         )
-        .overlay(
-            Group {
-                if isAccessibilityFocused {
-                    RoundedRectangle(
-                        cornerRadius: WorkbenchControlMetrics.redesignMenuItemRadius
-                            + WorkbenchControlMetrics.redesignFocusRingPathExpansion,
-                        style: .continuous
-                    )
-                    .stroke(
-                        WorkbenchRedesignColors.focusRing,
-                        lineWidth: WorkbenchControlMetrics.redesignFocusRingWidth
-                    )
-                    .padding(-WorkbenchControlMetrics.redesignFocusRingPathExpansion)
-                    .allowsHitTesting(false)
-                }
-            }
-        )
+        .workbenchMenuItemFocusRing(isAccessibilityFocused)
         .contentShape(Rectangle())
         .onPointerHover(ignoresLayerFreeze: true) { inside in
             onHoverChange?(inside)
@@ -389,6 +373,27 @@ struct WorkbenchMenuDivider: View {
 enum MenuSurface {
     case workbench
     case playerChrome
+}
+
+extension View {
+    func workbenchMenuItemFocusRing(
+        _ isFocused: Bool,
+        surface: MenuSurface = .workbench
+    ) -> some View {
+        overlay {
+            if isFocused {
+                RoundedRectangle(
+                    cornerRadius: WorkbenchControlMetrics.redesignMenuItemRadius,
+                    style: .continuous
+                )
+                .strokeBorder(
+                    surface == .playerChrome ? PlaybackTheme.focusRing : WorkbenchRedesignColors.focusRing,
+                    lineWidth: WorkbenchControlMetrics.redesignFocusRingWidth
+                )
+                .allowsHitTesting(false)
+            }
+        }
+    }
 }
 
 struct WorkbenchPopoverPanel<Content: View>: View {

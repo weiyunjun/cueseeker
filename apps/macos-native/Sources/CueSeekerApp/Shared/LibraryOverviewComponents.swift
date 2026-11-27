@@ -1959,12 +1959,7 @@ private struct WorkbenchCardInteractionSurfaceModifier: ViewModifier {
             )
             .overlay {
                 if isAccActive, isProbeFocused {
-                    WorkbenchAccessibilityFocusRingShape(
-                        cornerRadius: focusRingCornerRadius,
-                        isCircular: false,
-                        isCapsule: false,
-                        isPlayerChrome: false
-                    )
+                    WorkbenchAccessibilityFocusRingShape(cornerRadius: focusRingCornerRadius)
                 }
             }
             .syncPointerHoverSessionLifecycle(
