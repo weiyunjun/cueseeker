@@ -30,43 +30,38 @@ struct RecentWatchingGrid: View {
             items,
             timestamp: \.updatedAt
         )
-        return VStack(
-            alignment: .leading,
-            spacing: WorkbenchControlMetrics.redesignSpacing3
-        ) {
-            ForEach(sections, id: \.section) { entry in
-                VStack(
-                    alignment: .leading,
-                    spacing: WorkbenchControlMetrics.redesignSpacing3
-                ) {
-                    RecentSectionTitleView(title: entry.section.localizedTitle)
-
-                    LibraryOverviewGrid(
-                        items: entry.items,
-                        allowsRowWindowing: itemFrameCoordinateSpace == nil,
-                        pinnedCardID: highlight.selectedID,
-                        itemTitle: \.folderTitle
-                    ) { item in
-                        LibraryVideoCard(
-                            content: LibraryVideoCardContent(item),
-                            highlight: highlight,
-                            isSelected: highlight.isSelected(item.id),
-                            isHovered: highlight.isHovered(item.id),
-                            actions: .appState(appState),
-                            openContextMenu: openContextMenu,
-                            onOpen: { onOpen(item) }
-                        )
-                        .libraryItemFrameReporter(id: item.id, in: itemFrameCoordinateSpace)
-                        .id(item.id)
-                    }
-                }
-            }
+        let orderedItems = sections.flatMap(\.items)
+        let gridSections = sections.map {
+            LibraryGridSection(
+                id: $0.section.rawValue,
+                title: $0.section.localizedTitle,
+                itemCount: $0.items.count
+            )
+        }
+        return LibraryOverviewGrid(
+            items: orderedItems,
+            sections: gridSections,
+            allowsRowWindowing: itemFrameCoordinateSpace == nil,
+            pinnedCardID: highlight.selectedID,
+            itemTitle: \.folderTitle
+        ) { item in
+            LibraryVideoCard(
+                content: LibraryVideoCardContent(item),
+                highlight: highlight,
+                isSelected: highlight.isSelected(item.id),
+                isHovered: highlight.isHovered(item.id),
+                actions: .appState(appState),
+                openContextMenu: openContextMenu,
+                onOpen: { onOpen(item) }
+            )
+            .libraryItemFrameReporter(id: item.id, in: itemFrameCoordinateSpace)
+            .id(item.id)
         }
         .workbenchMediaGridAccessibility(
             rangeID: "workbench.recent.videos",
             highlight: highlight,
-            orderedCardIDs: sections.flatMap { $0.items.map(\.id) },
-            sectionItemCounts: sections.map { $0.items.count }
+            orderedCardIDs: orderedItems.map(\.id),
+            sectionItemCounts: gridSections.map(\.itemCount)
         )
         .onPreferenceChange(LibraryItemFramePreferenceKey.self) { frames in
             guard itemFrameCoordinateSpace != nil else {

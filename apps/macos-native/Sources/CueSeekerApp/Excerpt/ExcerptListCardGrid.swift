@@ -38,53 +38,20 @@ struct ExcerptListCardGrid: View {
         openContextMenu: @escaping ([LibraryCardContextMenuItem], CGPoint, String) -> Void
     ) -> some View {
         let grouped = groupsByRecentSection ? sections : []
-        let orderedCardIDs = groupsByRecentSection
-            ? grouped.flatMap { $0.items.map { String($0.id) } }
-            : summaries.map { String($0.id) }
-
-        return Group {
-            if groupsByRecentSection {
-                VStack(
-                    alignment: .leading,
-                    spacing: WorkbenchControlMetrics.redesignSpacing3
-                ) {
-                    ForEach(grouped, id: \.section) { group in
-                        VStack(
-                            alignment: .leading,
-                            spacing: WorkbenchControlMetrics.redesignSpacing3
-                        ) {
-                            RecentSectionTitleView(title: group.section.localizedTitle)
-                            sectionGrid(
-                                summaries: group.items,
-                                openContextMenu: openContextMenu
-                            )
-                        }
-                    }
-                }
-            } else {
-                sectionGrid(summaries: summaries, openContextMenu: openContextMenu)
+        let orderedSummaries = groupsByRecentSection ? grouped.flatMap(\.items) : summaries
+        let gridSections: [LibraryGridSection]? = groupsByRecentSection
+            ? grouped.map {
+                LibraryGridSection(
+                    id: $0.section.rawValue,
+                    title: $0.section.localizedTitle,
+                    itemCount: $0.items.count
+                )
             }
-        }
-        .workbenchMediaGridAccessibility(
-            rangeID: groupsByRecentSection ? "workbench.recent.excerpts" : "workbench.excerpt.lists",
-            highlight: highlight,
-            orderedCardIDs: orderedCardIDs,
-            sectionItemCounts: groupsByRecentSection ? grouped.map { $0.items.count } : nil
-        )
-        .onPreferenceChange(LibraryItemFramePreferenceKey.self) { frames in
-            guard itemFrameCoordinateSpace != nil else {
-                return
-            }
-            onItemFramesChange(frames)
-        }
-    }
+            : nil
 
-    private func sectionGrid(
-        summaries: [ExcerptListSummary],
-        openContextMenu: @escaping ([LibraryCardContextMenuItem], CGPoint, String) -> Void
-    ) -> some View {
-        LibraryOverviewGrid(
-            items: summaries,
+        return LibraryOverviewGrid(
+            items: orderedSummaries,
+            sections: gridSections,
             allowsRowWindowing: itemFrameCoordinateSpace == nil,
             pinnedCardID: highlight.selectedID,
             itemTitle: \.list.name
@@ -100,8 +67,20 @@ struct ExcerptListCardGrid: View {
                 onDelete: { requestDeletion(of: summary) },
                 openContextMenu: openContextMenu
             )
-            .libraryItemFrameReporter(id: String(summary.id), in: itemFrameCoordinateSpace)
-            .id(String(summary.id))
+            .libraryItemFrameReporter(id: cardID, in: itemFrameCoordinateSpace)
+            .id(cardID)
+        }
+        .workbenchMediaGridAccessibility(
+            rangeID: groupsByRecentSection ? "workbench.recent.excerpts" : "workbench.excerpt.lists",
+            highlight: highlight,
+            orderedCardIDs: orderedSummaries.map { String($0.id) },
+            sectionItemCounts: gridSections?.map(\.itemCount)
+        )
+        .onPreferenceChange(LibraryItemFramePreferenceKey.self) { frames in
+            guard itemFrameCoordinateSpace != nil else {
+                return
+            }
+            onItemFramesChange(frames)
         }
     }
 

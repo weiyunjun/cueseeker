@@ -142,15 +142,12 @@ struct LibraryCoverWithProgress: View {
 
     var body: some View {
         LibraryCoverFrame(clipsToCornerRadius: false) {
-            LibraryCachedCoverImage(coverPath: coverPath, coverRevision: coverRevision, placeholderIcon: .video) {
-                if let progressFraction = presentation.progressFraction {
-                    LibraryCoverProgressBarLayout(progressFraction: progressFraction, height: WorkbenchLibraryMetrics.progressBarHeight) {
-                        Rectangle().fill(WorkbenchRedesignColors.libraryProgressTrack)
-                        Rectangle().fill(WorkbenchRedesignColors.libraryProgressFill)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                    .clipShape(RoundedRectangle(cornerRadius: WorkbenchControlMetrics.redesignLibraryCoverRadius, style: .continuous))
-                }
+            LibraryCachedCoverImage(
+                coverPath: coverPath,
+                coverRevision: coverRevision,
+                placeholderIcon: .video,
+                progressFraction: presentation.progressFraction
+            ) {
                 LibraryCoverBadge(text: presentation.timeBadgeText)
             }
             .allowsHitTesting(false)
@@ -160,22 +157,6 @@ struct LibraryCoverWithProgress: View {
             anchor: moreMenuAnchor, onHoverChange: onMoreHoverChange,
             onAccessibilityActivate: onAccessibilityActivateMoreMenu, action: onToggleMoreMenu
         )
-    }
-}
-
-private struct LibraryCoverProgressBarLayout: Layout {
-    let progressFraction: Double
-    let height: CGFloat
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews _: Subviews, cache _: inout ()) -> CGSize {
-        CGSize(width: proposal.width.flatMap { $0.isFinite ? max(0, $0) : nil } ?? 0, height: height)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
-        let clamped = min(max(progressFraction, 0), 1)
-        for (index, subview) in subviews.enumerated() {
-            subview.place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(width: index == 0 ? bounds.width : bounds.width * clamped, height: bounds.height))
-        }
     }
 }
 
@@ -270,6 +251,7 @@ struct LibraryCachedCoverImage<Overlay: View>: View {
     let coverRevision: String?
     var imageVerticalAlignment: LibraryCoverImageFillLayout.VerticalAlignment = .top
     var placeholderIcon: AppCoverPlaceholderIcon = .video
+    var progressFraction: Double? = nil
     private let overlay: Overlay
 
     @State private var loadedImage: LoadedImage?
@@ -290,12 +272,14 @@ struct LibraryCachedCoverImage<Overlay: View>: View {
         coverPath: String?,
         coverRevision: String?,
         imageVerticalAlignment: LibraryCoverImageFillLayout.VerticalAlignment = .top,
-        placeholderIcon: AppCoverPlaceholderIcon = .video
+        placeholderIcon: AppCoverPlaceholderIcon = .video,
+        progressFraction: Double? = nil
     ) where Overlay == EmptyView {
         self.coverPath = coverPath
         self.coverRevision = coverRevision
         self.imageVerticalAlignment = imageVerticalAlignment
         self.placeholderIcon = placeholderIcon
+        self.progressFraction = progressFraction
         self.overlay = EmptyView()
     }
 
@@ -304,12 +288,14 @@ struct LibraryCachedCoverImage<Overlay: View>: View {
         coverRevision: String?,
         imageVerticalAlignment: LibraryCoverImageFillLayout.VerticalAlignment = .top,
         placeholderIcon: AppCoverPlaceholderIcon = .video,
+        progressFraction: Double? = nil,
         @ViewBuilder overlay: () -> Overlay
     ) {
         self.coverPath = coverPath
         self.coverRevision = coverRevision
         self.imageVerticalAlignment = imageVerticalAlignment
         self.placeholderIcon = placeholderIcon
+        self.progressFraction = progressFraction
         self.overlay = overlay()
     }
 
@@ -342,7 +328,8 @@ struct LibraryCachedCoverImage<Overlay: View>: View {
             if let currentImage {
                 LibraryCoverFillImage(
                     image: currentImage,
-                    verticalAlignment: imageVerticalAlignment
+                    verticalAlignment: imageVerticalAlignment,
+                    progressFraction: progressFraction
                 )
                 overlay
             } else if key != nil && !isDecodeFailed {
@@ -362,7 +349,10 @@ struct LibraryCachedCoverImage<Overlay: View>: View {
     }
 
     private var defaultCover: some View {
-        LibraryDefaultCoverPlaceholderView(icon: placeholderIcon)
+        LibraryDefaultCoverPlaceholderView(
+            icon: placeholderIcon,
+            progressFraction: progressFraction
+        )
     }
 
     @MainActor

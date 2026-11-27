@@ -26,7 +26,14 @@ struct WorkbenchTabs<Value: Hashable>: View {
 
     var body: some View {
         let _ = (localizationRevision, localizationObserver.revision)
-        HStack(spacing: PlaybackOverlayMetrics.tabGap) {
+        let selectedIndex = selection.flatMap { current in
+            items.firstIndex(where: { $0.value == current })
+        }
+        WorkbenchTabsLayout(
+            itemCount: items.count,
+            indicatorPosition: Double(selectedIndex ?? 0),
+            hasSelection: selectedIndex != nil
+        ) {
             ForEach(items) { item in
                 let isSelected = selection == item.value
                 Button {
@@ -60,10 +67,6 @@ struct WorkbenchTabs<Value: Hashable>: View {
                 }
                 .buttonStyle(StaticButtonStyle())
                 .focusable(false)
-                .anchorPreference(
-                    key: WorkbenchTabBoundsKey<Value>.self,
-                    value: .bounds
-                ) { [item.value: $0] }
                 .accessibilityLabel(item.label)
                 .accessibilityValue(
                     isSelected ? L("facet.selected") : L("facet.not_selected")
@@ -71,38 +74,85 @@ struct WorkbenchTabs<Value: Hashable>: View {
                 .accessibilityIdentifier(item.accessibilityIdentifier)
                 .cueSeekerInteractiveControl()
             }
+
+            if selectedIndex != nil {
+                Capsule()
+                    .fill(WorkbenchRedesignColors.textPrimary)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
         }
         .animation(PlaybackOverlayMetrics.tabSelectionAnimation, value: selection)
-        .overlayPreferenceValue(WorkbenchTabBoundsKey<Value>.self) { anchors in
-            GeometryReader { proxy in
-                if let selection, let anchor = anchors[selection] {
-                    let indicatorFrame = PlaybackOverlayMetrics.tabIndicatorFrame(
-                        for: proxy[anchor]
-                    )
-                    Capsule()
-                        .fill(WorkbenchRedesignColors.textPrimary)
-                        .frame(
-                            width: indicatorFrame.width,
-                            height: indicatorFrame.height
-                        )
-                        .offset(
-                            x: indicatorFrame.minX,
-                            y: indicatorFrame.minY
-                        )
-                        .animation(
-                            PlaybackOverlayMetrics.tabSelectionAnimation,
-                            value: selection
-                        )
-                }
-            }
-            .allowsHitTesting(false)
-        }
         .padding(
             .leading,
             isLeadingEdgeAligned
                 ? -PlaybackOverlayMetrics.tabHorizontalPadding
                 : 0
         )
+    }
+}
+
+struct WorkbenchTabsLayout: Layout, Animatable {
+    var itemCount: Int
+    var indicatorPosition: Double
+    var hasSelection: Bool
+
+    nonisolated var animatableData: Double {
+        get { indicatorPosition }
+        set { indicatorPosition = newValue }
+    }
+
+    static func resolveIndicatorFrame(tabRects: [CGRect], indicatorPosition: Double) -> CGRect {
+        guard !tabRects.isEmpty else { return .zero }
+        let clamped = min(max(indicatorPosition, 0), Double(tabRects.count - 1))
+        let low = Int(floor(clamped))
+        let high = min(tabRects.count - 1, low + 1)
+        let t = CGFloat(clamped - Double(low))
+        let start = PlaybackOverlayMetrics.tabIndicatorFrame(for: tabRects[low])
+        let end = PlaybackOverlayMetrics.tabIndicatorFrame(for: tabRects[high])
+        return CGRect(
+            x: start.minX + (end.minX - start.minX) * t,
+            y: start.minY + (end.minY - start.minY) * t,
+            width: start.width + (end.width - start.width) * t,
+            height: start.height + (end.height - start.height) * t
+        )
+    }
+
+    func makeCache(subviews: Subviews) -> [CGSize] {
+        subviews.prefix(min(max(0, itemCount), subviews.count)).map { $0.sizeThatFits(.unspecified) }
+    }
+
+    func updateCache(_ cache: inout [CGSize], subviews: Subviews) {
+        cache = makeCache(subviews: subviews)
+    }
+
+    func explicitAlignment(of _: HorizontalAlignment, in _: CGRect, proposal _: ProposedViewSize, subviews _: Subviews, cache _: inout [CGSize]) -> CGFloat? { nil }
+    func explicitAlignment(of _: VerticalAlignment, in _: CGRect, proposal _: ProposedViewSize, subviews _: Subviews, cache _: inout [CGSize]) -> CGFloat? { nil }
+
+    func sizeThatFits(proposal _: ProposedViewSize, subviews: Subviews, cache: inout [CGSize]) -> CGSize {
+        if cache.count != min(max(0, itemCount), subviews.count) { updateCache(&cache, subviews: subviews) }
+        guard !cache.isEmpty else { return .zero }
+        let width = cache.reduce(0) { $0 + $1.width } + CGFloat(max(0, cache.count - 1)) * PlaybackOverlayMetrics.tabGap
+        return CGSize(width: width, height: cache.reduce(0) { max($0, $1.height) })
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache: inout [CGSize]) {
+        let tabCount = min(max(0, itemCount), subviews.count)
+        if cache.count != tabCount { updateCache(&cache, subviews: subviews) }
+        var tabRects: [CGRect] = []
+        tabRects.reserveCapacity(tabCount)
+        var currentX = bounds.minX
+        for index in 0..<tabCount {
+            let size = cache[index]
+            let rect = CGRect(x: currentX, y: bounds.minY + (bounds.height - size.height) / 2, width: size.width, height: size.height)
+            subviews[index].place(at: rect.origin, anchor: .topLeading, proposal: ProposedViewSize(size))
+            tabRects.append(rect)
+            currentX += size.width + PlaybackOverlayMetrics.tabGap
+        }
+        if hasSelection, subviews.count > tabCount, !tabRects.isEmpty {
+            let frame = Self.resolveIndicatorFrame(tabRects: tabRects, indicatorPosition: indicatorPosition)
+            subviews[tabCount].place(at: frame.origin, anchor: .topLeading, proposal: ProposedViewSize(frame.size))
+        }
     }
 }
 
@@ -127,16 +177,5 @@ private struct WorkbenchTabLabel: View, Animatable {
                     progress: selectionProgress
                 ))
             )
-    }
-}
-
-private struct WorkbenchTabBoundsKey<Value: Hashable>: PreferenceKey {
-    static var defaultValue: [Value: Anchor<CGRect>] { [:] }
-
-    static func reduce(
-        value: inout [Value: Anchor<CGRect>],
-        nextValue: () -> [Value: Anchor<CGRect>]
-    ) {
-        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
     }
 }
