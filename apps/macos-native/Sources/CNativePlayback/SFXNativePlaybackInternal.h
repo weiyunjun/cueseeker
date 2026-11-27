@@ -278,6 +278,8 @@ NSData * _Nullable SFXCopyRGB24DataFromCGImage(
 - (void)updateForStreamHDRState:(BOOL)isHDRStream;
 - (void)updateDisplayLayerFrameWithLogName:(NSString *)logName;
 - (void)flush;
+- (void)resetDiagnosticLayoutCount;
+- (NSUInteger)diagnosticLayoutCount;
 @end
 
 @interface SFXNativePlaybackFrameSnapshot ()

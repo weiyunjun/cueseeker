@@ -721,6 +721,42 @@ public final class PlaybackPlayer: NSObject, @unchecked Sendable {
         }
     }
 
+    public struct SizeTransitionDiagnostics: Sendable {
+        public let isPlaying: Bool
+        public let videoFrames: Int
+        public let maxInterFrameGapMs: Double
+        public let displayLayerLayouts: Int
+        public let displayLayerFlushes: Int
+    }
+
+    public func beginDiagnosticSizeTransition() {
+        nativePlayer.beginDiagnosticSizeTransition()
+    }
+
+    public func consumeDiagnosticSizeTransition() -> SizeTransitionDiagnostics? {
+        var videoFrames: UInt = 0
+        var maxGapMs: Double = 0
+        var dlLayouts: UInt = 0
+        var dlFlushes: UInt = 0
+        var isPlaying = ObjCBool(false)
+        guard nativePlayer.consumeDiagnosticSizeTransition(
+            videoFrames: &videoFrames,
+            maxGapMs: &maxGapMs,
+            displayLayerLayouts: &dlLayouts,
+            displayLayerFlushes: &dlFlushes,
+            isPlaying: &isPlaying
+        ) else {
+            return nil
+        }
+        return SizeTransitionDiagnostics(
+            isPlaying: isPlaying.boolValue,
+            videoFrames: Int(videoFrames),
+            maxInterFrameGapMs: maxGapMs,
+            displayLayerLayouts: Int(dlLayouts),
+            displayLayerFlushes: Int(dlFlushes)
+        )
+    }
+
     public func stop() throws {
         subtitleWaitTimeoutTask?.cancel()
         subtitleWaitTimeoutTask = nil

@@ -575,6 +575,8 @@ enum LibraryMediaCardGridLayout {
             }
             if isDiagnosticsActive {
                 DebugInteractionLatencyProbe.recordCardGridPass(subviewCount: cardOrdinal, isMeasure: false, durationNs: DebugInteractionLatencyProbe.now() &- start)
+            } else {
+                DebugInteractionLatencyProbe.recordCoveredCardGridPass(subviewCount: cardOrdinal, isMeasure: false, durationNs: DebugInteractionLatencyProbe.now() &- start)
             }
         }
 
@@ -599,6 +601,8 @@ enum LibraryMediaCardGridLayout {
                 let emptyPlan = LibraryMediaCardGridLayout.resolveSlots(containerWidth: width, itemCount: 0, maxColumns: maxColumns) { _, _ in 0 }
                 if isDiagnosticsActive {
                     DebugInteractionLatencyProbe.recordCardGridPass(subviewCount: cardSubviews.count, isMeasure: true, durationNs: DebugInteractionLatencyProbe.now() &- start)
+                } else {
+                    DebugInteractionLatencyProbe.recordCoveredCardGridPass(subviewCount: cardSubviews.count, isMeasure: true, durationNs: DebugInteractionLatencyProbe.now() &- start)
                 }
                 return emptyPlan
             }
@@ -670,6 +674,8 @@ enum LibraryMediaCardGridLayout {
 
             if isDiagnosticsActive {
                 DebugInteractionLatencyProbe.recordCardGridPass(subviewCount: cardSubviews.count, isMeasure: true, durationNs: DebugInteractionLatencyProbe.now() &- start)
+            } else {
+                DebugInteractionLatencyProbe.recordCoveredCardGridPass(subviewCount: cardSubviews.count, isMeasure: true, durationNs: DebugInteractionLatencyProbe.now() &- start)
             }
             return plan
         }

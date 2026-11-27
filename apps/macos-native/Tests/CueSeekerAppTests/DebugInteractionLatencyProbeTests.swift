@@ -471,6 +471,15 @@ final class DebugInteractionLatencyProbeTests: XCTestCase {
             DebugInteractionLatencyProbe.recordReelTextMeasurement(window: "main")
         }
         DebugInteractionLatencyProbe.measureReelDraw(window: "main") { 7 }
+        DebugInteractionLatencyProbe.recordCoveredCardGridPass(window: "main", subviewCount: 30, isMeasure: false, durationNs: 250_000)
+        DebugInteractionLatencyProbe.recordPlaybackSizeTransition(
+            window: "main",
+            isPlaying: true,
+            videoFrames: 18,
+            maxInterFrameGapMs: 34.12,
+            displayLayerLayouts: 18,
+            displayLayerFlushes: 0
+        )
         XCTAssertTrue(captured.snapshot.isEmpty)
 
         DebugInteractionLatencyProbe.endSizeTransition(
@@ -505,6 +514,14 @@ final class DebugInteractionLatencyProbeTests: XCTestCase {
         XCTAssertEqual(events[0].fields["reel_text_measures"], "1")
         XCTAssertEqual(events[0].fields["reel_draws"], "1")
         XCTAssertEqual(events[0].fields["reel_cues_drawn"], "7")
+        XCTAssertEqual(events[0].fields["covered_cards"], "30")
+        XCTAssertEqual(events[0].fields["covered_grid_measures"], "0")
+        XCTAssertEqual(events[0].fields["covered_grid_places"], "1")
+        XCTAssertEqual(events[0].fields["video_playing"], "1")
+        XCTAssertEqual(events[0].fields["video_frames"], "18")
+        XCTAssertEqual(events[0].fields["video_max_gap_ms"], "34.12")
+        XCTAssertEqual(events[0].fields["dl_layouts"], "18")
+        XCTAssertEqual(events[0].fields["dl_flushes"], "0")
         XCTAssertNil(events[0].fields["table_chrome_passes"])
         XCTAssertNil(events[0].fields["nsviews"])
 

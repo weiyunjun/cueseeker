@@ -719,6 +719,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             surface: diagnosticSurfaceLabel(for: targetWindow), startSize: startSize,
             nsWindow: targetWindow
         )
+        beginPlaybackDiagnosticTransitionIfNeeded(for: targetWindow)
         if kind == .windowTiling {
             var entry = windowResizeStates[id] ?? ManagedWindowResizeState(settledFrame: CGRect(origin: targetWindow.frame.origin, size: startSize))
             entry.activeTilingTargetSize = endSize
@@ -730,6 +731,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return true
     }
 
+    private func beginPlaybackDiagnosticTransitionIfNeeded(for targetWindow: NSWindow) {
+        #if DEBUG
+        guard targetWindow === window, isWorkbenchChromeHidden,
+              DebugInteractionLatencyProbe.hasActiveSizeTransition(window: "main")
+        else { return }
+        appState.playback.player?.beginDiagnosticSizeTransition()
+        #endif
+    }
+
+    private func recordPlaybackDiagnosticTransitionEndIfNeeded(
+        for targetWindow: NSWindow,
+        expectedTrigger: String? = nil
+    ) {
+        #if DEBUG
+        let label = diagnosticWindowLabel(for: targetWindow)
+        guard targetWindow === window,
+              DebugInteractionLatencyProbe.hasActiveSizeTransition(window: label, expectedTrigger: expectedTrigger),
+              let summary = appState.playback.player?.consumeDiagnosticSizeTransition()
+        else { return }
+        DebugInteractionLatencyProbe.recordPlaybackSizeTransition(
+            window: label,
+            isPlaying: summary.isPlaying,
+            videoFrames: summary.videoFrames,
+            maxInterFrameGapMs: summary.maxInterFrameGapMs,
+            displayLayerLayouts: summary.displayLayerLayouts,
+            displayLayerFlushes: summary.displayLayerFlushes
+        )
+        #endif
+    }
+
     private func endManagedWindowTransition(_ targetWindow: NSWindow, finalSize: CGSize) {
         (targetWindow as? CueSeekerWindow)?.cancelFrameVSyncAnimation(snapToTarget: false, notifyCompletion: false)
         let id = ObjectIdentifier(targetWindow)
@@ -739,6 +770,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if (NSEvent.pressedMouseButtons & 1) == 0 {
             (targetWindow as? CueSeekerWindow)?.isTitlebarDragActive = false
         }
+        recordPlaybackDiagnosticTransitionEndIfNeeded(for: targetWindow)
         if targetWindow === window {
             appState.workbenchLayout.endDiscreteZoomTransition(finalWindowWidth: finalSize.width, hidesWorkbenchChrome: isWorkbenchChromeHidden)
         } else if targetWindow === settingsWindow {
@@ -797,6 +829,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             startSize: startSize,
             nsWindow: targetWindow
         )
+        beginPlaybackDiagnosticTransitionIfNeeded(for: targetWindow)
     }
 
     private func animateFullscreenWindow(_ targetWindow: NSWindow, entering: Bool, duration: TimeInterval) {
@@ -932,6 +965,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             startSize: resizedWindow.frame.size,
             nsWindow: resizedWindow
         )
+        beginPlaybackDiagnosticTransitionIfNeeded(for: resizedWindow)
     }
 
     func windowDidMove(_ notification: Notification) {
@@ -956,6 +990,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             endManagedWindowTransition(resizedWindow, finalSize: resizedWindow.frame.size)
             return
         }
+        recordPlaybackDiagnosticTransitionEndIfNeeded(for: resizedWindow, expectedTrigger: "live_resize")
         DebugInteractionLatencyProbe.endSizeTransition(
             window: diagnosticWindowLabel(for: resizedWindow),
             endSize: resizedWindow.frame.size,

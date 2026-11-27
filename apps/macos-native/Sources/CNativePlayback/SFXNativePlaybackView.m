@@ -3,6 +3,7 @@
 @implementation SFXNativePlaybackView {
     AVSampleBufferDisplayLayer *_displayLayer;
     NSUInteger _displayImageRemovalCount;
+    _Atomic NSUInteger _diagLayoutCount;
     SFXVideoOrientation _videoOrientation;
     BOOL _isStreamHDR;
     BOOL _isDisplayHDRActive;
@@ -213,7 +214,18 @@
     [_displayLayer setNeedsLayout];
     [_displayLayer layoutIfNeeded];
     [CATransaction commit];
+    if (SFXIsDebugTelemetryEnabled()) {
+        atomic_fetch_add_explicit(&_diagLayoutCount, 1, memory_order_relaxed);
+    }
     SFXLogIfSlow(logName, start, 8);
+}
+
+- (void)resetDiagnosticLayoutCount {
+    atomic_store_explicit(&_diagLayoutCount, 0, memory_order_relaxed);
+}
+
+- (NSUInteger)diagnosticLayoutCount {
+    return atomic_load_explicit(&_diagLayoutCount, memory_order_relaxed);
 }
 
 - (void)flush {

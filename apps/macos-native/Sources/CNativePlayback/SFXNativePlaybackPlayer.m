@@ -1,4 +1,5 @@
 #import "SFXNativePlaybackInternal.h"
+#include <os/lock.h>
 
 @implementation SFXNativePlaybackPlayer {
     SFXNativePlaybackView *_nativeView;
@@ -24,6 +25,13 @@
     NSUInteger _scrubPreviewGeneration;
     CVPixelBufferRef _latestSubmittedPixelBuffer;
     SFXNativePlaybackFrameSnapshot *_latestSubmittedVideoFrameSnapshot;
+    os_unfair_lock _diagLock;
+    atomic_bool _diagTransitionActive;
+    NSUInteger _diagStartImageRemovals;
+    NSUInteger _diagVideoFrames;
+    NSUInteger _diagEnqueueFlushes;
+    double _diagLastEnqueueHostSeconds;
+    double _diagMaxInterFrameGapMs;
 }
 
 + (BOOL)isHardwareDecodeSupportedForCodecName:(NSString *)codecName {
@@ -46,6 +54,8 @@
     _volume = 1.0;
     _playbackRate = 1.0;
     _decodeMode = SFXNativePlaybackDecodeModeAuto;
+    _diagLock = OS_UNFAIR_LOCK_INIT;
+    atomic_init(&_diagTransitionActive, false);
     _scrubPreviewQueue = dispatch_queue_create("CueSeeker.NativePlayback.ScrubPreview", DISPATCH_QUEUE_SERIAL);
     _thumbnailDecoder = [[SFXKeyframeThumbnailDecoder alloc] init];
     _nativeView = [[SFXNativePlaybackView alloc] initWithFrame:NSZeroRect];
@@ -341,6 +351,7 @@
         return NO;
     }
 
+    BOOL didFlush = NO;
     @synchronized (self) {
         if (_session != session
             || _currentPresentationGeneration != presentationGeneration) {
@@ -355,6 +366,7 @@
         if (flushBeforeEnqueue
             || displayLayer.status == AVQueuedSampleBufferRenderingStatusFailed) {
             [displayLayer flush];
+            didFlush = YES;
         }
         [displayLayer enqueueSampleBuffer:sampleBuffer];
         CVPixelBufferRef snapshotBuffer = session->_latestSourceVideoPixelBuffer != NULL
@@ -368,8 +380,27 @@
             _latestSubmittedPixelBuffer = snapshotBuffer;
             _latestSubmittedVideoFrameSnapshot = nil;
         }
-        return YES;
     }
+
+    if (atomic_load_explicit(&_diagTransitionActive, memory_order_relaxed)) {
+        CFTimeInterval nowHost = CACurrentMediaTime();
+        os_unfair_lock_lock(&_diagLock);
+        if (atomic_load_explicit(&_diagTransitionActive, memory_order_relaxed)) {
+            if (_diagLastEnqueueHostSeconds > 0.0) {
+                double gapMs = (nowHost - _diagLastEnqueueHostSeconds) * 1000.0;
+                if (gapMs > _diagMaxInterFrameGapMs) {
+                    _diagMaxInterFrameGapMs = gapMs;
+                }
+            }
+            _diagLastEnqueueHostSeconds = nowHost;
+            _diagVideoFrames += 1;
+            if (didFlush) {
+                _diagEnqueueFlushes += 1;
+            }
+        }
+        os_unfair_lock_unlock(&_diagLock);
+    }
+    return YES;
 }
 
 - (void)session:(SFXNativePlaybackSession *)session
@@ -925,6 +956,64 @@ allowAutomaticSoftwareRecycle:(BOOL)allowAutomaticSoftwareRecycle
       pauseAfterFirstFrame:session.isPaused || session.isFinished
  allowAutomaticSoftwareRecycle:!_didRecycleInitialSoftwareSession
                     error:error];
+}
+
+- (void)beginDiagnosticSizeTransition {
+    if (!SFXIsDebugTelemetryEnabled()) {
+        return;
+    }
+    [_nativeView resetDiagnosticLayoutCount];
+    NSUInteger startRemovals = _nativeView.displayImageRemovalCount;
+    os_unfair_lock_lock(&_diagLock);
+    _diagStartImageRemovals = startRemovals;
+    _diagVideoFrames = 0;
+    _diagEnqueueFlushes = 0;
+    _diagLastEnqueueHostSeconds = 0.0;
+    _diagMaxInterFrameGapMs = 0.0;
+    atomic_store_explicit(&_diagTransitionActive, true, memory_order_relaxed);
+    os_unfair_lock_unlock(&_diagLock);
+}
+
+- (BOOL)consumeDiagnosticSizeTransitionVideoFrames:(NSUInteger *)videoFramesOut
+                                          maxGapMs:(double *)maxGapMsOut
+                               displayLayerLayouts:(NSUInteger *)displayLayerLayoutsOut
+                               displayLayerFlushes:(NSUInteger *)displayLayerFlushesOut
+                                         isPlaying:(BOOL *)isPlayingOut {
+    if (!atomic_load_explicit(&_diagTransitionActive, memory_order_relaxed)) {
+        return NO;
+    }
+    NSUInteger dlLayouts = [_nativeView diagnosticLayoutCount];
+    NSUInteger curRemovals = _nativeView.displayImageRemovalCount;
+    BOOL wasActive = NO;
+    NSUInteger startRemovals = 0;
+    NSUInteger videoFrames = 0;
+    NSUInteger enqFlushes = 0;
+    double maxGapMs = 0.0;
+
+    os_unfair_lock_lock(&_diagLock);
+    wasActive = atomic_exchange_explicit(&_diagTransitionActive, false, memory_order_relaxed);
+    if (wasActive) {
+        startRemovals = _diagStartImageRemovals;
+        videoFrames = _diagVideoFrames;
+        enqFlushes = _diagEnqueueFlushes;
+        maxGapMs = _diagMaxInterFrameGapMs;
+    }
+    os_unfair_lock_unlock(&_diagLock);
+    if (!wasActive) {
+        return NO;
+    }
+
+    SFXNativePlaybackSession *session = nil;
+    @synchronized (self) {
+        session = _session;
+    }
+    NSUInteger removalsDelta = curRemovals >= startRemovals ? (curRemovals - startRemovals) : 0;
+    if (videoFramesOut) *videoFramesOut = videoFrames;
+    if (maxGapMsOut) *maxGapMsOut = maxGapMs;
+    if (displayLayerLayoutsOut) *displayLayerLayoutsOut = dlLayouts;
+    if (displayLayerFlushesOut) *displayLayerFlushesOut = enqFlushes + removalsDelta;
+    if (isPlayingOut) *isPlayingOut = (session != nil && session.isPlaying);
+    return YES;
 }
 
 - (void)stop {

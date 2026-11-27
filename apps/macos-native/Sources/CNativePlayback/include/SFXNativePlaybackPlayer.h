@@ -204,6 +204,13 @@ autoStopAtMilliseconds:(NSInteger)endMilliseconds
 - (void)invalidateTimelineThumbnailCache;
 - (BOOL)commitPreparedPresentationForGeneration:(NSUInteger)presentationGeneration
     NS_SWIFT_NAME(commitPreparedPresentation(forGeneration:));
+- (void)beginDiagnosticSizeTransition;
+- (BOOL)consumeDiagnosticSizeTransitionVideoFrames:(NSUInteger * _Nullable)videoFramesOut
+                                          maxGapMs:(double * _Nullable)maxGapMsOut
+                               displayLayerLayouts:(NSUInteger * _Nullable)displayLayerLayoutsOut
+                               displayLayerFlushes:(NSUInteger * _Nullable)displayLayerFlushesOut
+                                         isPlaying:(BOOL * _Nullable)isPlayingOut
+    NS_SWIFT_NAME(consumeDiagnosticSizeTransition(videoFrames:maxGapMs:displayLayerLayouts:displayLayerFlushes:isPlaying:));
 - (void)stop;
 
 @end

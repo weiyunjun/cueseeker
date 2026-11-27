@@ -150,6 +150,20 @@ enum DebugInteractionLatencyProbe {
         var reelCuesDrawn: Int = 0
         var reelDrawNs: UInt64 = 0
         var reelDrawMaxNs: UInt64 = 0
+
+        var coveredCardSubviewCount: Int = 0
+        var coveredGridMeasures: Int = 0
+        var coveredGridPlaces: Int = 0
+        var coveredGridNs: UInt64 = 0
+
+        struct PlaybackTransitionSummary: Sendable {
+            var isPlaying: Bool
+            var videoFrames: Int
+            var maxInterFrameGapMs: Double
+            var displayLayerLayouts: Int
+            var displayLayerFlushes: Int
+        }
+        var playbackSummary: PlaybackTransitionSummary?
     }
 
     @MainActor
@@ -1291,10 +1305,14 @@ enum DebugInteractionLatencyProbe {
         "\(Int(round(max(0, size.width))))x\(Int(round(max(0, size.height))))"
     }
 
-    static func hasActiveSizeTransition(window: String) -> Bool {
+    static func hasActiveSizeTransition(window: String, expectedTrigger: String? = nil) -> Bool {
         state.lock.lock()
         defer { state.lock.unlock() }
-        return state.pendingSizeTransitionsByWindow[window] != nil
+        guard let session = state.pendingSizeTransitionsByWindow[window] else { return false }
+        if let expectedTrigger, session.trigger != expectedTrigger {
+            return false
+        }
+        return true
     }
 
     static func beginSizeTransition(
@@ -1407,6 +1425,48 @@ enum DebugInteractionLatencyProbe {
             state.lock.unlock()
         }
         return body()
+    }
+
+    static func recordCoveredCardGridPass(
+        window: String = "main",
+        subviewCount: Int,
+        isMeasure: Bool,
+        durationNs: UInt64
+    ) {
+        guard effectiveBuildConfiguration == .debug, isEnabled else { return }
+        state.lock.lock()
+        defer { state.lock.unlock() }
+        guard var session = state.pendingSizeTransitionsByWindow[window] else { return }
+        session.coveredCardSubviewCount = max(session.coveredCardSubviewCount, subviewCount)
+        if isMeasure {
+            session.coveredGridMeasures += 1
+        } else {
+            session.coveredGridPlaces += 1
+        }
+        session.coveredGridNs &+= durationNs
+        state.pendingSizeTransitionsByWindow[window] = session
+    }
+
+    static func recordPlaybackSizeTransition(
+        window: String = "main",
+        isPlaying: Bool,
+        videoFrames: Int,
+        maxInterFrameGapMs: Double,
+        displayLayerLayouts: Int,
+        displayLayerFlushes: Int
+    ) {
+        guard effectiveBuildConfiguration == .debug, isEnabled else { return }
+        state.lock.lock()
+        defer { state.lock.unlock() }
+        guard var session = state.pendingSizeTransitionsByWindow[window] else { return }
+        session.playbackSummary = PendingSizeTransitionSession.PlaybackTransitionSummary(
+            isPlaying: isPlaying,
+            videoFrames: videoFrames,
+            maxInterFrameGapMs: maxInterFrameGapMs,
+            displayLayerLayouts: displayLayerLayouts,
+            displayLayerFlushes: displayLayerFlushes
+        )
+        state.pendingSizeTransitionsByWindow[window] = session
     }
 
     static func recordCardGridPass(
@@ -1682,6 +1742,21 @@ enum DebugInteractionLatencyProbe {
             fields.append(("reel_cues_drawn", "\(session.reelCuesDrawn)"))
             fields.append(("reel_draw_ms", nsToMs(session.reelDrawNs)))
             fields.append(("reel_draw_max_ms", nsToMs(session.reelDrawMaxNs)))
+        }
+        if session.playbackSummary != nil || session.coveredCardSubviewCount > 0
+            || session.coveredGridMeasures > 0 || session.coveredGridPlaces > 0
+        {
+            fields.append(("covered_cards", "\(session.coveredCardSubviewCount)"))
+            fields.append(("covered_grid_measures", "\(session.coveredGridMeasures)"))
+            fields.append(("covered_grid_places", "\(session.coveredGridPlaces)"))
+            fields.append(("covered_grid_ms", nsToMs(session.coveredGridNs)))
+        }
+        if let pb = session.playbackSummary {
+            fields.append(("video_playing", pb.isPlaying ? "1" : "0"))
+            fields.append(("video_frames", "\(pb.videoFrames)"))
+            fields.append(("video_max_gap_ms", formatMilliseconds(pb.maxInterFrameGapMs)))
+            fields.append(("dl_layouts", "\(pb.displayLayerLayouts)"))
+            fields.append(("dl_flushes", "\(pb.displayLayerFlushes)"))
         }
         emit(
             level: .debug,
