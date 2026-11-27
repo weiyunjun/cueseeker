@@ -80,21 +80,6 @@ extension AppCoordinator {
                 current: currentPlaybackPlaylistIdentity
             )
             playback.realignCueAutoStopPosition()
-            if source.kind == .excerpt {
-                excerpt.playbackNavigationScopeIDs = keptItems.compactMap {
-                    guard case .excerpt(let item) = $0.target else {
-                        return nil
-                    }
-                    return item.id
-                }
-                if !currentPlaybackItemLeftLibrary,
-                   let selectedExcerpt = excerpt.selectedExcerpt {
-                    _ = refreshExcerptPlaybackNavigationSnapshot(
-                        for: selectedExcerpt,
-                        preferredOrdinal: playback.playlistPosition?.ordinal
-                    )
-                }
-            }
         }
         if search.isPlaybackPruningActive || activePlaybackSource == .search {
             pruneInvalidSearchResultsFromLibrary()
@@ -169,14 +154,11 @@ extension AppCoordinator {
                 direction: direction,
                 hasResult: true
             )
-            guard case .excerpt(let scope) = source.origin else {
-                return
-            }
             openExcerpt(
                 target,
-                navigationScopeIDs: excerpt.playbackNavigationScopeIDs,
-                playlistScope: scope,
-                playlistSelectedOrdinal: item.ordinal
+                cueID: item.cueID,
+                playlistSelectedOrdinal: item.ordinal,
+                playlistSourceOverride: source
             )
         }
     }
@@ -237,9 +219,11 @@ extension AppCoordinator {
             return cueIDsInLibrary(among: [result.entryID])
                 .contains(result.entryID)
         }
-        if let selectedExcerpt = excerpt.selectedExcerpt {
-            return excerptIDsInLibrary(among: [selectedExcerpt.id])
-                .contains(selectedExcerpt.id)
+        if excerpt.selectedExcerpt != nil {
+            guard let cueID = excerpt.selectedPlaybackCueID else {
+                return false
+            }
+            return cueIDsInLibrary(among: [cueID]).contains(cueID)
         }
         return true
     }
@@ -248,25 +232,12 @@ extension AppCoordinator {
     func playlistItemsInLibrary(
         _ items: [PlaybackPlaylistItem]
     ) -> [PlaybackPlaylistItem] {
-        var cueIDs: [Int64] = []
-        var excerptIDs: [Int64] = []
-        for item in items {
-            switch item.target {
-            case .search(let result):
-                cueIDs.append(result.entryID)
-            case .excerpt(let target):
-                excerptIDs.append(target.id)
-            }
-        }
-        let liveCueIDs = cueIDsInLibrary(among: cueIDs)
-        let validExcerptIDs = excerptIDsInLibrary(among: excerptIDs)
+        let liveCueIDs = cueIDsInLibrary(among: items.compactMap(\.cueID))
         return items.filter { item in
-            switch item.target {
-            case .search(let result):
-                liveCueIDs.contains(result.entryID)
-            case .excerpt(let target):
-                validExcerptIDs.contains(target.id)
+            guard let cueID = item.cueID else {
+                return false
             }
+            return liveCueIDs.contains(cueID)
         }
     }
 
@@ -321,8 +292,9 @@ extension AppCoordinator {
         if let result = search.selectedSearchResult {
             return .search(result.entryID)
         }
-        if let selectedExcerpt = excerpt.selectedExcerpt {
-            return .excerpt(selectedExcerpt.id)
+        if excerpt.selectedExcerpt != nil,
+           let cueID = excerpt.selectedPlaybackCueID {
+            return .excerpt(cueID)
         }
         return nil
     }

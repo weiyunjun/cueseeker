@@ -419,11 +419,12 @@ func resurrectingVideoAndCueDoesNotAlterExistingFolderOrExcerptListResumeOrder()
             .cueLineRecords(forSubtitleFile: ep2.subtitle)
             .first
     )
-    _ = try excerptDatabase.createExcerptList(name: "Default")
+    let defaultList = try excerptDatabase.createExcerptList(name: "Default")
     _ = try excerptDatabase.upsertExcerpt(selection: excerptSelection(cue1))
     let saved2 = try excerptDatabase.upsertExcerpt(selection: excerptSelection(cue2))
     try excerptDatabase.recordRecentExcerptPlayback(
-        excerptID: saved2.id,
+        listID: defaultList.id,
+        cueID: cue2.id,
         playedAt: Date(timeIntervalSince1970: 1_700_000_200)
     )
     #expect(try excerptDatabase.recentExcerptListSummaries().first?.resumeExcerpt?.id == saved2.id)

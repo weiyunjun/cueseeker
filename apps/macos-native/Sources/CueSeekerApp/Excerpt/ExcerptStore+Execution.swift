@@ -3,7 +3,7 @@ import Foundation
 import CueSeekerCore
 
 enum ExcerptListPlaybackResolution {
-    case resolved(target: Excerpt, navigationScopeIDs: [Int64], ordinal: Int)
+    case resolved(target: Excerpt, cueID: Int64, cueIDs: [Int64], listID: Int64, ordinal: Int)
     case noAvailableExcerpts
 }
 
@@ -80,6 +80,7 @@ extension ExcerptStore {
                 return .noAvailableExcerpts
             }
             let snapshot = try database.excerptResidentSnapshot(listID: listID)
+            cueContentStore.install(snapshot.cueContents)
             let resolvedByID = Dictionary(
                 uniqueKeysWithValues: snapshot.resolvedExcerpts.map { ($0.id, $0) }
             )
@@ -100,32 +101,34 @@ extension ExcerptStore {
                     cueContentsByID[cueID] ?? cueContentStore.content(for: cueID)
                 }
             ).relations
-            let relationByID = Dictionary(
-                uniqueKeysWithValues: projectedRelations.map { ($0.id, $0) }
-            )
-            let navigationScopeIDs = projectedRelations.compactMap { relation -> Int64? in
-                guard resolvedByID[relation.id]?.isValid == true else {
-                    return nil
-                }
-                return relation.id
+            let playableRelations = projectedRelations.filter {
+                resolvedByID[$0.id]?.isValid == true
             }
-            guard !navigationScopeIDs.isEmpty else {
+            let cueIDs = playableRelations.map(\.cueID)
+            guard !cueIDs.isEmpty else {
                 return .noAvailableExcerpts
             }
-            let anchoredTargetID: Int64? = persistedList.recentCueID.flatMap { targetCueID in
-                navigationScopeIDs.first { id in
-                    relationByID[id]?.cueID == targetCueID
-                }
-            }
-            guard let targetID = anchoredTargetID ?? navigationScopeIDs.first,
-                  let target = resolvedByID[targetID],
-                  let ordinal = navigationScopeIDs.firstIndex(of: targetID)
-            else {
+            let ordinal = persistedList.recentCueID.flatMap {
+                cueIDs.firstIndex(of: $0)
+            } ?? 0
+            let targetRelation = playableRelations[ordinal]
+            let target: Excerpt
+            if let content = cueContentsByID[targetRelation.cueID]
+                ?? cueContentStore.content(for: targetRelation.cueID) {
+                target = Excerpt(
+                    cueContent: content,
+                    createdAt: targetRelation.createdAt
+                )
+            } else if let fallback = resolvedByID[targetRelation.id] {
+                target = fallback
+            } else {
                 return .noAvailableExcerpts
             }
             return .resolved(
                 target: target,
-                navigationScopeIDs: navigationScopeIDs,
+                cueID: targetRelation.cueID,
+                cueIDs: cueIDs,
+                listID: listID,
                 ordinal: ordinal
             )
         } catch {
@@ -685,8 +688,6 @@ extension ExcerptStore {
     func prepareForIndexedContentMutation(under folders: [URL]) {
         needsReloadAfterIndexedContentMutation = true
         pendingContentRemovalFolders.append(contentsOf: folders)
-        playbackNavigationScopeIDs = nil
-        playbackNavigationSnapshot = nil
     }
 
     func markReloadNeededAfterIndexedContentMutation() {
@@ -1025,7 +1026,6 @@ extension ExcerptStore {
             },
             cueContentRevision: cueContentStore.revision
         )
-        coordinator?.refreshExcerptPlaybackPlaylistSource()
     }
 
     func excerptTableRequestMatches(
@@ -1174,7 +1174,7 @@ extension ExcerptStore {
                 )
                 return false
             }
-            markTableRowsStale()
+            invalidateCachedResidentSnapshot(forListID: destinationListID)
             if !adjustListCueCounts(
                 [destinationListID: 1],
                 addedCueIDsByListID: [destinationListID: [cueID]]
@@ -1206,6 +1206,7 @@ extension ExcerptStore {
                         return (try db.uniqueExcerptCueCount(), try db.recentExcerptListSummaries())
                     }
                     guard let self, !self.needsReloadAfterIndexedContentMutation else { return }
+                    self.invalidateCachedResidentSnapshot(forListID: destinationListID)
                     _ = self.adjustListCueCounts([destinationListID: 0], uniqueCueCount: uniqueCueCount)
                     self.installRecentListSummaries(recentSummaries)
                 } catch {
@@ -1292,7 +1293,7 @@ extension ExcerptStore {
                 )
                 return false
             }
-            markTableRowsStale()
+            invalidateCachedResidentSnapshot(forListID: destinationListID)
             if !adjustListCueCounts(
                 [destinationListID: insertedCueIDs.count],
                 addedCueIDsByListID: [destinationListID: Set(insertedCueIDs)]
@@ -1325,6 +1326,7 @@ extension ExcerptStore {
                         return (try db.uniqueExcerptCueCount(), try db.recentExcerptListSummaries())
                     }
                     guard let self, !self.needsReloadAfterIndexedContentMutation else { return }
+                    self.invalidateCachedResidentSnapshot(forListID: destinationListID)
                     _ = self.adjustListCueCounts([destinationListID: 0], uniqueCueCount: uniqueCueCount)
                     self.installRecentListSummaries(recentSummaries)
                 } catch {
@@ -1404,7 +1406,7 @@ extension ExcerptStore {
 
         invalidateCachedResidentSnapshot(forListID: destinationListID)
         let sourceListID = activeListID
-        handleExcerptsRemovedFromCurrentList([item])
+        removeExcerptFromCurrentProjection(id: item.id)
         let didUpdateOverview = sourceListID.map { sourceID in
             let cueIDSet: Set<Int64> = relation.map { [$0.cueID] } ?? []
             return adjustListCueCounts(
@@ -1537,7 +1539,7 @@ extension ExcerptStore {
 
         invalidateCachedResidentSnapshot(forListID: destinationListID)
         let sourceListID = activeListID
-        handleExcerptsRemovedFromCurrentList(itemsToMove)
+        removeExcerptsFromCurrentProjection(ids: Set(itemsToMove.map(\.id)))
         let moveCount = itemsToMove.count
         let didUpdateOverview = sourceListID.map { sourceID in
             adjustListCueCounts(
@@ -1847,7 +1849,7 @@ extension ExcerptStore {
         let removedCueIDSet = Set(validItems.compactMap { relationByID[$0.id]?.cueID })
         let cueCountDelta = -validItems.count
 
-        handleExcerptsRemovedFromCurrentList(uniqueItems)
+        removeExcerptsFromCurrentProjection(ids: Set(uniqueItems.map(\.id)))
         if let sourceListID {
             let removedCueIDs: [Int64: Set<Int64>] = removedCueIDSet.isEmpty
                 ? [:]
@@ -1900,30 +1902,6 @@ extension ExcerptStore {
         return true
     }
 
-    private func handleExcerptsRemovedFromCurrentList(_ items: [Excerpt]) {
-        let removedIDs = Set(items.map(\.id))
-        guard !removedIDs.isEmpty else { return }
-        removeExcerptsFromCurrentProjection(ids: removedIDs)
-        removeExcerptsFromPlaybackNavigationScope(removedIDs)
-        var didClearSelectedExcerpt = false
-        if let selectedID = selectedExcerpt?.id,
-           removedIDs.contains(selectedID) {
-            selectedExcerpt = nil
-            playbackNavigationSnapshot = nil
-            didClearSelectedExcerpt = true
-        }
-        if let coordinator {
-            if didClearSelectedExcerpt {
-                coordinator.clearPlaybackChromeSnapshot()
-            } else if let selectedExcerpt {
-                _ = coordinator.refreshExcerptPlaybackNavigationSnapshot(for: selectedExcerpt)
-                coordinator.refreshPlaybackChromeSnapshot(
-                    displayTitle: coordinator.playback.chromeSnapshot.displayTitle
-                )
-            }
-        }
-    }
-
     private func resolvedRelationsByID(
         for excerptIDs: [Int64],
         database: ExcerptDatabase
@@ -1942,213 +1920,92 @@ extension ExcerptStore {
         return map
     }
 
-    func recordRecentExcerptPlayback(for item: Excerpt) {
-        guard let database, let databaseURL else {
+    func recordRecentExcerptPlayback(listID: Int64, cueID: Int64) {
+        guard let database, let databaseURL, !isExcerptListMissing(listID) else {
             return
         }
-        if let relation = try? database.excerptRelation(id: item.id),
-           let list = try? database.excerptList(id: relation.listID) {
-            let existingSummary = recentListSummaries.first(where: { $0.id == list.id })
-                ?? listOverview.lists.first(where: { $0.id == list.id })
-            let cueCount = existingSummary?.cueCount ?? 1
-            let playedList = ExcerptList(
-                id: list.id,
-                name: list.name,
-                description: list.description,
-                coverPath: list.coverPath,
-                createdAt: list.createdAt,
-                recentCueID: relation.cueID,
-                recentSortOrder: "created_at_desc",
-                recentPlayedAt: ISO8601DateFormatter().string(from: Date())
-            )
-            let resumePosition: Int = {
-                if residentListID == list.id {
-                    let playableIDs = residentRelations.compactMap { rel -> Int64? in
-                        residentExcerptsByID[rel.id]?.isValid == true ? rel.id : nil
-                    }
-                    if let idx = playableIDs.firstIndex(of: item.id) {
-                        return idx + 1
-                    }
+        if residentListID == listID,
+           residentDataRevision != nil,
+           !residentRelations.contains(where: {
+               $0.cueID == cueID && residentExcerptsByID[$0.id]?.isValid == true
+           }) {
+            return
+        }
+        let playedAt = Date()
+        guard let list = try? database.excerptList(id: listID),
+              let resolvedExcerpt = try? database.excerpt(cueID: cueID, listID: listID),
+              resolvedExcerpt.isValid
+        else {
+            return
+        }
+        try? database.recordRecentExcerptPlayback(
+            listID: listID,
+            cueID: cueID,
+            playedAt: playedAt
+        )
+        let existingSummary = recentListSummaries.first(where: { $0.id == list.id })
+            ?? listOverview.lists.first(where: { $0.id == list.id })
+        let cueCount = existingSummary?.cueCount ?? 1
+        let playedList = ExcerptList(
+            id: list.id,
+            name: list.name,
+            description: list.description,
+            coverPath: list.coverPath,
+            createdAt: list.createdAt,
+            recentCueID: cueID,
+            recentSortOrder: "created_at_desc",
+            recentPlayedAt: ISO8601DateFormatter().string(from: playedAt)
+        )
+        let resumePosition: Int = {
+            if residentListID == list.id, residentDataRevision != nil {
+                let playableCueIDs = residentRelations.compactMap { rel -> Int64? in
+                    residentExcerptsByID[rel.id]?.isValid == true ? rel.cueID : nil
                 }
-                if let relations = try? database.excerptRelations(listID: list.id),
-                   let idx = relations.firstIndex(where: { $0.id == item.id }) {
+                if let idx = playableCueIDs.firstIndex(of: cueID) {
                     return idx + 1
                 }
-                return existingSummary?.resumePosition ?? 1
-            }()
-            let newSummary = ExcerptListSummary(
-                list: playedList,
-                cueCount: cueCount,
-                resumeExcerpt: item,
-                resumePosition: resumePosition
-            )
-            var updated = recentListSummaries.filter { $0.id != list.id }
-            updated.insert(newSummary, at: 0)
-            installRecentListSummaries(updated)
-            syncOverviewListMetadata(from: updated)
-        }
-        let itemID = item.id
+            }
+            if let relations = try? database.excerptRelations(listID: list.id),
+               let idx = relations.firstIndex(where: { $0.cueID == cueID }) {
+                return idx + 1
+            }
+            return existingSummary?.resumePosition ?? 1
+        }()
+        let newSummary = ExcerptListSummary(
+            list: playedList,
+            cueCount: cueCount,
+            validCueIDs: existingSummary?.validCueIDs ?? [],
+            resumeExcerpt: resolvedExcerpt,
+            resumePosition: resumePosition
+        )
+        var updated = recentListSummaries.filter { $0.id != list.id }
+        updated.insert(newSummary, at: 0)
+        installRecentListSummaries(updated)
+        syncOverviewListMetadata(from: updated)
+
         Task { @MainActor [weak self] in
             do {
                 let summaries = try await Self.runCancellableDetached(priority: .utility) {
-                    let database = try ExcerptDatabase(path: databaseURL)
-                    try database.recordRecentExcerptPlayback(excerptID: itemID)
-                    return try database.recentExcerptListSummaries()
+                    try ExcerptDatabase(path: databaseURL, access: .readOnly)
+                        .recentExcerptListSummaries()
                 }
-                guard let self else { return }
+                guard let self, !self.needsReloadAfterIndexedContentMutation else { return }
+                let filteredSummaries = summaries.filter { !self.isExcerptListMissing($0.id) }
                 self.listOverviewTask?.cancel()
-                self.installRecentListSummaries(summaries)
-                self.syncOverviewListMetadata(from: summaries)
+                self.installRecentListSummaries(filteredSummaries)
+                self.syncOverviewListMetadata(from: filteredSummaries)
             } catch {
                 AppLogger.shared.warn(
                     .database,
                     "Failed to record recent Excerpt playback",
-                    fields: [("excerpt_id", "\(itemID)"), ("error", error.localizedDescription)]
+                    fields: [
+                        ("list_id", "\(listID)"),
+                        ("cue_id", "\(cueID)"),
+                        ("error", error.localizedDescription)
+                    ]
                 )
             }
         }
-    }
-
-    func excerpt(withID id: Int64) -> Excerpt? {
-        if let entryID = Int(exactly: id),
-           let tableItem = tableRowStore.snapshot.excerpt(entryID: entryID) {
-            return tableItem
-        }
-        if let relation = residentRelations.first(where: { $0.id == id }),
-           let content = cueContentStore.content(for: relation.cueID) {
-            return Excerpt(relation: relation, cueContent: content)
-        }
-        guard let database, let databaseURL else {
-            return nil
-        }
-
-        do {
-            guard let relation = try database.excerptRelation(id: id),
-                  let content = try CueContentDatabase(path: databaseURL).cueContents(
-                    forCueIDs: [relation.cueID]
-                  ).first
-            else {
-                return nil
-            }
-            cueContentStore.install([content])
-            return Excerpt(relation: relation, cueContent: content)
-        } catch {
-            AppLogger.shared.error(
-                .database,
-                "Failed to load scoped Excerpt",
-                fields: [("excerpt_id", "\(id)"), ("error", error.localizedDescription)]
-            )
-            return nil
-        }
-    }
-
-    // MARK: - Playback Navigation Scope & Snapshot
-
-    func refreshPlaybackNavigationSnapshot(
-        for selectedExcerpt: Excerpt,
-        preferredOrdinal: Int? = nil,
-        playlistSource: PlaybackPlaylistSource?
-    ) -> Int? {
-        let selectedID = selectedExcerpt.id
-        let validatedPreferredOrdinal: Int?
-        if let preferredOrdinal,
-           playlistSource?.itemIdentity(at: preferredOrdinal)
-            == .excerpt(selectedID) {
-            validatedPreferredOrdinal = preferredOrdinal
-        } else {
-            validatedPreferredOrdinal = nil
-        }
-
-        if let source = playlistSource,
-           case .excerpt(.table) = source.origin {
-            let scopeIDs = playbackNavigationScopeIDs
-                ?? playbackTableResultExcerptIDs
-            guard let scopeIDs,
-                  !scopeIDs.isEmpty,
-                  let index = (validatedPreferredOrdinal.flatMap { $0 < scopeIDs.count ? $0 : nil })
-                    ?? scopeIDs.firstIndex(of: selectedID)
-            else {
-                playbackNavigationSnapshot = (
-                    currentID: selectedID,
-                    previousID: nil,
-                    nextID: nil
-                )
-                return nil
-            }
-            playbackNavigationSnapshot = (
-                currentID: selectedID,
-                previousID: index > 0 && index - 1 < scopeIDs.count ? scopeIDs[index - 1] : nil,
-                nextID: index + 1 < scopeIDs.count
-                    ? scopeIDs[index + 1]
-                    : nil
-            )
-            return index
-        }
-
-        if let scopeIDs = playbackNavigationScopeIDs,
-           !scopeIDs.isEmpty,
-           let index = (validatedPreferredOrdinal.flatMap { $0 < scopeIDs.count ? $0 : nil })
-                ?? scopeIDs.firstIndex(of: selectedID) {
-            playbackNavigationSnapshot = (
-                currentID: selectedID,
-                previousID: index > 0 && index - 1 < scopeIDs.count ? scopeIDs[index - 1] : nil,
-                nextID: index + 1 < scopeIDs.count ? scopeIDs[index + 1] : nil
-            )
-            return index
-        }
-
-        let residentRelations = self.residentRelations.filter {
-            residentExcerptsByID[$0.id]?.isValid == true
-        }
-        let residentOrdinal = validatedPreferredOrdinal
-            ?? residentRelations.firstIndex(where: { $0.id == selectedID })
-
-        if let index = residentOrdinal {
-            playbackNavigationSnapshot = (
-                currentID: selectedID,
-                previousID: index > 0 ? residentRelations[index - 1].id : nil,
-                nextID: index + 1 < residentRelations.count
-                    ? residentRelations[index + 1].id
-                    : nil
-            )
-            return index
-        }
-
-        if let database {
-            do {
-                playbackNavigationSnapshot = (
-                    currentID: selectedID,
-                    previousID: try database.adjacentExcerpt(to: selectedExcerpt, direction: .previous)?.id,
-                    nextID: try database.adjacentExcerpt(to: selectedExcerpt, direction: .next)?.id
-                )
-                return nil
-            } catch {
-                AppLogger.shared.warn(
-                    .database,
-                    "Failed to load adjacent Excerpt",
-                    fields: [("excerpt_id", "\(selectedID)"), ("error", error.localizedDescription)]
-                )
-            }
-        }
-
-        playbackNavigationSnapshot = (
-            currentID: selectedID,
-            previousID: nil,
-            nextID: nil
-        )
-        return nil
-    }
-
-    func removeExcerptFromPlaybackNavigationScope(_ id: Int64) {
-        removeExcerptsFromPlaybackNavigationScope([id])
-    }
-
-    func removeExcerptsFromPlaybackNavigationScope(_ ids: Set<Int64>) {
-        guard !ids.isEmpty, var scopeIDs = playbackNavigationScopeIDs else {
-            return
-        }
-        scopeIDs.removeAll { ids.contains($0) }
-        playbackNavigationScopeIDs = scopeIDs.isEmpty ? nil : scopeIDs
     }
 
     nonisolated private static func runCancellableDetached<T: Sendable>(

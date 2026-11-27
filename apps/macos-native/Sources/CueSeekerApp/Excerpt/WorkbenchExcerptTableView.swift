@@ -215,8 +215,13 @@ private struct WorkbenchExcerptTableContent: View {
             excerptStore.setTableProjectionResponseActive(isActive)
             if isActive {
                 restoreExcerptFacetFilter()
-                resumeDeferredTableResponse()
+                resumeDeferredTableResponse(isResponseActive: true)
             }
+        }
+        .task(id: isTableResponseActive) {
+            guard isTableResponseActive else { return }
+            await Task.yield()
+            resumeDeferredTableResponse(isResponseActive: true)
         }
         .onDisappear {
             exitSelectionMode()
@@ -504,8 +509,8 @@ private struct WorkbenchExcerptTableContent: View {
                 == source.resultRowCount
     }
 
-    private func loadInitialRowsIfNeeded() {
-        guard allowsTableResponse else {
+    private func loadInitialRowsIfNeeded(isResponseActive: Bool? = nil) {
+        guard isResponseActive ?? allowsTableResponse else {
             if !excerptStore.tableHasLoadedInitialPage {
                 hasDeferredReloadWhileCovered = true
             }
@@ -589,8 +594,8 @@ private struct WorkbenchExcerptTableContent: View {
         excerptStore.updateSortOrder(sortOrder)
     }
 
-    private func reloadRows(resetScroll: Bool) {
-        guard allowsTableResponse else {
+    private func reloadRows(resetScroll: Bool, isResponseActive: Bool? = nil) {
+        guard isResponseActive ?? allowsTableResponse else {
             hasDeferredReloadWhileCovered = true
             return
         }
@@ -606,39 +611,30 @@ private struct WorkbenchExcerptTableContent: View {
         excerptStore.reloadTableRows()
     }
 
-    private func resumeDeferredTableResponse() {
-        guard allowsTableResponse else { return }
+    private func resumeDeferredTableResponse(isResponseActive: Bool? = nil) {
+        guard isResponseActive ?? allowsTableResponse else { return }
         if hasDeferredReloadWhileCovered {
             hasDeferredReloadWhileCovered = false
-            reloadRows(resetScroll: false)
+            reloadRows(resetScroll: false, isResponseActive: true)
         } else {
-            loadInitialRowsIfNeeded()
+            loadInitialRowsIfNeeded(isResponseActive: true)
         }
     }
 
     private func openExcerpt(_ row: SubtitleTableRow) {
-        guard let item = rowStore.snapshot.excerpt(entryID: row.id) else {
-            return
-        }
-        guard item.isValid,
-              let navigationScopeIDs = excerptStore.playbackTableResultExcerptIDs
+        guard let item = rowStore.snapshot.excerpt(entryID: row.id),
+              item.isValid,
+              let cueID = row.primaryCueID,
+              let navigationCueIDs = excerptStore.playbackTableResultCueIDs
         else {
             return
         }
-        let playlistScope = PlaybackPlaylistExcerptScope.table(
-            PlaybackPlaylistExcerptTableContext(
-                runID: excerptStore.tableResultSnapshotID,
-                searchText: excerptStore.tableSearchDraft,
-                totalCount: navigationScopeIDs.count
-            )
-        )
         appState.openExcerpt(
             item,
-            navigationScopeIDs: navigationScopeIDs,
-            playlistScope: playlistScope,
-            playlistSelectedOrdinal: navigationScopeIDs.firstIndex(
-                of: Int64(row.id)
-            ),
+            cueID: cueID,
+            navigationCueIDs: navigationCueIDs,
+            sourceListID: excerptStore.activeListID,
+            playlistSelectedOrdinal: navigationCueIDs.firstIndex(of: cueID),
             displayTitle: row.displayTitle
         )
     }

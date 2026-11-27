@@ -285,7 +285,10 @@ func searchPlaybackPlaylistTracksAndRetainsItsWorkbenchResultRun() throws {
         knownFileCount: 0,
         hasMore: false
     )
-    app.installSearchPlaybackPlaylistSource(seed: initialResults[1])
+    app.installSearchPlaybackPlaylistSource(
+        seed: initialResults[1],
+        isSeedInLibrary: true
+    )
     let source = try #require(app.playback.playlistSource)
     let window = try #require(source.makeSessionWindowStore())
     let logicalPosition = try #require(app.playback.playlistPosition)
@@ -391,7 +394,10 @@ func searchPlaybackPlaylistUsesTheFilteredResults() throws {
     )
     #expect(app.search.commitExactSearchPage(page, generation: generation))
 
-    app.installSearchPlaybackPlaylistSource(seed: results[59])
+    app.installSearchPlaybackPlaylistSource(
+        seed: results[59],
+        isSeedInLibrary: true
+    )
 
     let source = try #require(app.playback.playlistSource)
     let position = try #require(app.playback.playlistPosition)
@@ -420,47 +426,61 @@ func excerptPlaybackPlaylistReadsWorkbenchScopeOrderDirectly() throws {
         userDefaults: userDefaults,
         databaseURL: databaseURL
     )
-    app.excerpt.playbackNavigationScopeIDs = [9, 3, 7]
-    let relations = [9, 3, 7].map {
-        ExcerptRelation(
-            id: $0,
-            listID: ExcerptListIdentity.defaultListID,
-            cueID: $0,
-            createdAt: "2026-07-15T00:00:00Z"
-        )
-    }
-    let contents = [9, 3, 7].map(makePlaybackPlaylistCueContent)
-    app.cueContent.install(contents)
-    app.excerpt.installResidentSnapshot(
-        ExcerptResidentSnapshot(
-            relations: relations,
-            cueContents: contents
-        ),
-        dataRevision: app.excerpt.tableDataRevision
+    let indexingDatabase = try #require(app.indexingDatabase)
+    let subtitleFile = URL(fileURLWithPath: "/Media/PlaylistExcerptScope.srt")
+    try indexingDatabase.replaceEntries(
+        subtitleFile: subtitleFile,
+        videoFile: URL(fileURLWithPath: "/Media/PlaylistExcerptScope.mkv"),
+        entries: [1, 2, 3].map { index in
+            SubtitleEntry(
+                sequenceNumber: index,
+                startTimecode: "00:00:0\(index),000",
+                endTimecode: "00:00:0\(index),500",
+                startMilliseconds: index * 1_000,
+                endMilliseconds: index * 1_000 + 500,
+                text: "excerpt-\(index)"
+            )
+        }
     )
+    let playbackDatabase = try PlaybackSubtitleDatabase(path: databaseURL)
+    let c1 = try #require(try playbackDatabase.cueTextSelection(forSubtitleFile: subtitleFile, atMilliseconds: 1_200)?.cueLineID)
+    let c2 = try #require(try playbackDatabase.cueTextSelection(forSubtitleFile: subtitleFile, atMilliseconds: 2_200)?.cueLineID)
+    let c3 = try #require(try playbackDatabase.cueTextSelection(forSubtitleFile: subtitleFile, atMilliseconds: 3_200)?.cueLineID)
+    let orderedCueIDs = [c3, c1, c2]
+    let contents = try CueContentDatabase(path: databaseURL).cueContents(forCueIDs: orderedCueIDs)
+    app.cueContent.install(contents)
 
-    app.installExcerptPlaybackPlaylistSource()
+    app.installExcerptPlaybackPlaylistSource(
+        cueIDs: orderedCueIDs,
+        listID: ExcerptListIdentity.defaultListID
+    )
 
     let source = try #require(app.playback.playlistSource)
     let window = try #require(source.makeSessionWindowStore())
-    #expect(source.origin == .excerpt(scope: .explicitIDs([9, 3, 7])))
+    #expect(
+        source.origin
+            == .excerpt(scope: .cueIDs(orderedCueIDs, listID: ExcerptListIdentity.defaultListID))
+    )
+    #expect(source.activeExcerptCueIDs == orderedCueIDs)
     #expect(window.snapshot.loadedOrdinalRange == (0..<3))
     #expect(window.snapshot.isComplete)
-    #expect(window.item(at: 0)?.identity == .excerpt(9))
-    #expect(window.item(at: 1)?.identity == .excerpt(3))
-    #expect(window.item(at: 2)?.identity == .excerpt(7))
+    #expect(window.item(at: 0)?.identity == .excerpt(c3))
+    #expect(window.item(at: 1)?.identity == .excerpt(c1))
+    #expect(window.item(at: 2)?.identity == .excerpt(c2))
 
     app.openExcerpt(
-        Excerpt(relation: relations[1], cueContent: contents[1]),
-        navigationScopeIDs: [9, 3, 7],
-        playlistScope: .explicitIDs([9, 3, 7]),
+        Excerpt(cueContent: contents[1]),
+        cueID: c1,
+        navigationCueIDs: orderedCueIDs,
+        sourceListID: ExcerptListIdentity.defaultListID,
         playlistSelectedOrdinal: 1
     )
+    let reopenedSource = try #require(app.playback.playlistSource)
     let position = try #require(app.playback.playlistPosition)
-    #expect(position.datasetID == source.boundary.datasetID)
-    #expect(position.itemIdentity == .excerpt(3))
+    #expect(position.datasetID == reopenedSource.boundary.datasetID)
+    #expect(position.itemIdentity == .excerpt(c1))
     #expect(position.ordinal == 1)
-    let focusedWindow = try #require(source.makeSessionWindowStore(
+    let focusedWindow = try #require(reopenedSource.makeSessionWindowStore(
         initialPosition: position
     ))
     #expect(focusedWindow.selectedOrdinal == 1)

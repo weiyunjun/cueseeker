@@ -7,28 +7,8 @@ enum PlaybackPlaylistSourceKind: Hashable, Sendable {
     case excerpt
 }
 
-struct PlaybackPlaylistExcerptTableContext: Hashable, Sendable {
-    let runID: UUID
-    let searchText: String
-    let totalCount: Int
-
-    init(
-        runID: UUID = UUID(),
-        searchText: String,
-        totalCount: Int
-    ) {
-        self.runID = runID
-        self.searchText = searchText.trimmingCharacters(
-            in: .whitespacesAndNewlines
-        )
-        self.totalCount = max(0, totalCount)
-    }
-}
-
 enum PlaybackPlaylistExcerptScope: Hashable, Sendable {
-    case explicitIDs([Int64])
-    case databaseOrder
-    case table(PlaybackPlaylistExcerptTableContext)
+    case cueIDs([Int64], listID: Int64? = nil)
 }
 
 struct PlaybackSearchPromotion: Equatable, Sendable {
@@ -85,6 +65,15 @@ struct PlaybackPlaylistItem: Equatable, Sendable {
     let target: PlaybackPlaylistItemTarget
     let actionContext: PlaybackSubtitleFocusActionContext?
 
+    var cueID: Int64? {
+        switch primaryCueIdentity {
+        case .cue(let cueID):
+            cueID
+        case .legacyExcerpt:
+            actionContext?.cue.id
+        }
+    }
+
     var videoPath: String {
         switch target {
         case .search(let result):
@@ -140,6 +129,14 @@ struct PlaybackPlaylistItem: Equatable, Sendable {
                 endMilliseconds: searchResult.endMilliseconds,
                 content: searchResult.content
             )
+        )
+    }
+
+    init(excerptCueContent cueContent: CueContent, ordinal: Int) {
+        self.init(
+            excerpt: Excerpt(cueContent: cueContent),
+            cuePresentation: ExcerptCuePresentation(cueContent: cueContent),
+            ordinal: ordinal
         )
     }
 
@@ -329,6 +326,13 @@ final class PlaybackPlaylistSource: ObservableObject {
 
     var activeSearchCueIDs: [Int64] {
         guard isActive, !isHeld, case .search = origin else {
+            return []
+        }
+        return residentCueIDs
+    }
+
+    var activeExcerptCueIDs: [Int64] {
+        guard isActive, !isHeld, case .excerpt = origin else {
             return []
         }
         return residentCueIDs

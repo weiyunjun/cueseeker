@@ -155,6 +155,8 @@ func recentExcerptPlaybackClearsTargetAnchorOnRemovalAndMoveWithoutFallbackRebin
         forSubtitleFile: subtitleFile,
         atMilliseconds: 3_500
     ))
+    let olderCueID = try #require(olderSelection.cueLineID)
+    let newerCueID = try #require(newerSelection.cueLineID)
     let primaryList = try database.createExcerptList(
         name: "Primary",
         createdAt: Date(timeIntervalSince1970: 50)
@@ -172,7 +174,8 @@ func recentExcerptPlaybackClearsTargetAnchorOnRemovalAndMoveWithoutFallbackRebin
 
     let playedAt = Date(timeIntervalSince1970: 300)
     try database.recordRecentExcerptPlayback(
-        excerptID: older.id,
+        listID: primaryList.id,
+        cueID: olderCueID,
         playedAt: playedAt
     )
 
@@ -195,7 +198,8 @@ func recentExcerptPlaybackClearsTargetAnchorOnRemovalAndMoveWithoutFallbackRebin
     #expect(summary.resumePosition == nil)
 
     try database.recordRecentExcerptPlayback(
-        excerptID: newer.id,
+        listID: primaryList.id,
+        cueID: newerCueID,
         playedAt: playedAt
     )
     let destinationList = try database.createExcerptList(name: "Moved Target")
@@ -212,6 +216,97 @@ func recentExcerptPlaybackClearsTargetAnchorOnRemovalAndMoveWithoutFallbackRebin
     #expect(summariesAfterEmptied[0].resumePosition == nil)
     #expect(summariesAfterEmptied[0].list.recentPlayedAt == list.recentPlayedAt)
     #expect(summariesAfterEmptied[1].list.recentPlayedAt == nil)
+}
+
+@Test
+func recordRecentExcerptPlaybackByListAndCueSkipsDeletedListMissingMembershipAndInvalidCues() throws {
+    let databaseURL = temporaryDatabaseURL()
+    defer {
+        removeTemporaryDatabase(at: databaseURL)
+    }
+
+    let indexingDatabase = try IndexingDatabase(path: databaseURL)
+    try DatabaseBootstrap.prepare(at: databaseURL)
+    let database = try ExcerptDatabase(path: databaseURL)
+    let subtitleA = URL(fileURLWithPath: "/Media/Show/A.srt")
+    let subtitleB = URL(fileURLWithPath: "/Media/Show/B.srt")
+    try indexingDatabase.replaceEntries(
+        subtitleFile: subtitleA,
+        videoFile: URL(fileURLWithPath: "/Media/Show/A.mkv"),
+        entries: [
+            SubtitleEntry(
+                sequenceNumber: 1,
+                startTimecode: "00:00:01,000",
+                endTimecode: "00:00:02,000",
+                startMilliseconds: 1_000,
+                endMilliseconds: 2_000,
+                text: "Cue A"
+            )
+        ]
+    )
+    try indexingDatabase.replaceEntries(
+        subtitleFile: subtitleB,
+        videoFile: URL(fileURLWithPath: "/Media/Show/B.mkv"),
+        entries: [
+            SubtitleEntry(
+                sequenceNumber: 1,
+                startTimecode: "00:00:01,000",
+                endTimecode: "00:00:02,000",
+                startMilliseconds: 1_000,
+                endMilliseconds: 2_000,
+                text: "Cue B"
+            )
+        ]
+    )
+    let playbackDatabase = try PlaybackSubtitleDatabase(path: databaseURL)
+    let cueAID = try #require(
+        try playbackDatabase.cueTextSelection(forSubtitleFile: subtitleA, atMilliseconds: 1_500)?.cueLineID
+    )
+    let cueBID = try #require(
+        try playbackDatabase.cueTextSelection(forSubtitleFile: subtitleB, atMilliseconds: 1_500)?.cueLineID
+    )
+
+    let list = try database.createExcerptList(name: "Study")
+    _ = try database.upsertExcerpt(cueID: cueAID, listID: list.id)
+
+    let firstPlayedAt = Date(timeIntervalSince1970: 1_000)
+    try database.recordRecentExcerptPlayback(listID: list.id, cueID: cueAID, playedAt: firstPlayedAt)
+    let afterValidRecord = try #require(try database.excerptList(id: list.id))
+    #expect(afterValidRecord.recentCueID == cueAID)
+    #expect(afterValidRecord.recentPlayedAt == ISO8601DateFormatter().string(from: firstPlayedAt))
+
+    // Cue not saved in this list is silently skipped.
+    try database.recordRecentExcerptPlayback(
+        listID: list.id,
+        cueID: cueBID,
+        playedAt: Date(timeIntervalSince1970: 2_000)
+    )
+    let afterUnrelatedCue = try #require(try database.excerptList(id: list.id))
+    #expect(afterUnrelatedCue.recentCueID == cueAID)
+    #expect(afterUnrelatedCue.recentPlayedAt == afterValidRecord.recentPlayedAt)
+
+    // Cue in list whose media left library is silently skipped.
+    try indexingDatabase.replaceEntries(
+        subtitleFile: subtitleA,
+        videoFile: URL(fileURLWithPath: "/Media/Show/A.mkv"),
+        entries: []
+    )
+    try database.recordRecentExcerptPlayback(
+        listID: list.id,
+        cueID: cueAID,
+        playedAt: Date(timeIntervalSince1970: 3_000)
+    )
+    let afterInvalidCue = try #require(try database.excerptList(id: list.id))
+    #expect(afterInvalidCue.recentPlayedAt == afterValidRecord.recentPlayedAt)
+
+    // Deleted list is silently skipped without throwing or creating orphan rows.
+    _ = try database.deleteExcerptList(id: list.id)
+    try database.recordRecentExcerptPlayback(
+        listID: list.id,
+        cueID: cueAID,
+        playedAt: Date(timeIntervalSince1970: 4_000)
+    )
+    #expect(try database.excerptList(id: list.id) == nil)
 }
 
 @Test
@@ -348,7 +443,8 @@ func recentExcerptListSummariesIncludesNeverPlayedPlayableListsOrderedByCreatedA
     _ = try database.upsertExcerpt(selection: selection2, listID: secondList.id)
     let playedExcerpt = try database.upsertExcerpt(selection: selection1, listID: playedList.id)
     try database.recordRecentExcerptPlayback(
-        excerptID: playedExcerpt.id,
+        listID: playedList.id,
+        cueID: try #require(selection1.cueLineID),
         playedAt: Date(timeIntervalSince1970: 500)
     )
 
@@ -1501,9 +1597,13 @@ func playedExcerptListKeepsRecentPlayedTimestampAndDoesNotAutoRestoreCueAnchorOn
         name: "Played Then Invalid",
         createdAt: Date(timeIntervalSince1970: 200)
     )
-    let saved = try excerptDatabase.upsertExcerpt(selection: selection, listID: playedList.id)
+    _ = try excerptDatabase.upsertExcerpt(selection: selection, listID: playedList.id)
     let playedAt = Date(timeIntervalSince1970: 1_700_000_500)
-    try excerptDatabase.recordRecentExcerptPlayback(excerptID: saved.id, playedAt: playedAt)
+    try excerptDatabase.recordRecentExcerptPlayback(
+        listID: playedList.id,
+        cueID: try #require(selection.cueLineID),
+        playedAt: playedAt
+    )
     let expectedPlayedAtString = ISO8601DateFormatter().string(from: playedAt)
 
     try indexingDatabase.removeIndexedFolder(folder)

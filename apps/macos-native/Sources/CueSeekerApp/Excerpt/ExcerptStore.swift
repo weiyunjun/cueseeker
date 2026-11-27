@@ -28,8 +28,6 @@ final class ExcerptStore: ObservableObject {
     var listOverviewTask: Task<Void, Never>?
     var tableRowsTask: Task<Void, Never>?
     var mutationTask: Task<Void, Never>?
-    var playbackNavigationScopeIDs: [Int64]?
-    var playbackNavigationSnapshot: (currentID: Int64, previousID: Int64?, nextID: Int64?)?
     weak var coordinator: AppCoordinator?
     weak var settings: SettingsStore?
     weak var toast: ToastCenter?
@@ -69,7 +67,14 @@ final class ExcerptStore: ObservableObject {
         get { listEditorDialog.session }
         set { listEditorDialog.session = newValue }
     }
-    var selectedExcerpt: Excerpt?
+    var selectedExcerpt: Excerpt? {
+        didSet {
+            if selectedExcerpt == nil {
+                selectedPlaybackCueID = nil
+            }
+        }
+    }
+    var selectedPlaybackCueID: Int64?
     @Published var tableSearchDraft = ""
     @Published var tableTotalSavedRowCount = 0
     @Published var tableResultRowCount = 0
@@ -130,6 +135,10 @@ final class ExcerptStore: ObservableObject {
             }
             return tableRowStore.snapshot.excerpt(entryID: entryID)?.isValid == true
         }
+    }
+
+    var playbackTableResultCueIDs: [Int64]? {
+        playbackTableResultExcerptIDs?.compactMap { residentCueIDByExcerptID[$0] }
     }
 
     var activeListSummary: ExcerptListSummary? {
@@ -809,6 +818,9 @@ final class ExcerptStore: ObservableObject {
     func invalidateCachedResidentSnapshot(forListID listID: Int64) {
         residentSnapshotsByListID[listID] = nil
         residentDataRevisionsByListID[listID] = nil
+        if residentListID == listID {
+            residentDataRevision = nil
+        }
         if activeListID == listID {
             tableRowsNeedReload = true
             residentFacetSnapshot = nil
@@ -870,8 +882,15 @@ final class ExcerptStore: ObservableObject {
                 facetSnapshot: cached.facetSnapshot.rewritingFolderPaths(steps)
             )
         }
-        if let selected = selectedExcerpt,
-           let updated = residentExcerptsByID[selected.id] {
+        if let cueID = selectedPlaybackCueID,
+           let content = cueContentStore.content(for: cueID) {
+            selectedExcerpt = Excerpt(
+                cueContent: content,
+                createdAt: selectedExcerpt?.createdAt ?? ""
+            )
+            selectedPlaybackCueID = cueID
+        } else if let selected = selectedExcerpt,
+                  let updated = residentExcerptsByID[selected.id] {
             selectedExcerpt = updated
         }
     }

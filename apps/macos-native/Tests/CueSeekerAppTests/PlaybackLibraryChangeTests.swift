@@ -164,8 +164,9 @@ func nextFromATombstonedExcerptGoesToTheFirstExcerptStillInTheLibrary() async th
     try await withLibraryChangeApp { app, database in
         app.playback.ensurePlayerInitialized()
         let excerptDatabase = try ExcerptDatabase(path: database.path)
-        _ = try excerptDatabase.createExcerptList(name: "Default")
+        let defaultList = try excerptDatabase.createExcerptList(name: "Default")
         var excerpts: [Excerpt] = []
+        var cueIDs: [Int64] = []
         for name in ["A", "B", "C"] {
             try indexLibraryChangeVideo(name, in: database)
             let selection = try #require(
@@ -174,17 +175,19 @@ func nextFromATombstonedExcerptGoesToTheFirstExcerptStillInTheLibrary() async th
                     atMilliseconds: 1_500
                 )
             )
+            cueIDs.append(try #require(selection.cueLineID))
             excerpts.append(
                 try excerptDatabase.upsertExcerpt(
-                    selection: selection
+                    selection: selection,
+                    listID: defaultList.id
                 )
             )
         }
-        let excerptIDs = excerpts.map(\.id)
         app.openExcerpt(
             excerpts[1],
-            navigationScopeIDs: excerptIDs,
-            playlistScope: .explicitIDs(excerptIDs),
+            cueID: cueIDs[1],
+            navigationCueIDs: cueIDs,
+            sourceListID: defaultList.id,
             playlistSelectedOrdinal: 1
         )
         #expect(app.playback.playlistSource?.boundary.totalCount == 3)
@@ -196,11 +199,11 @@ func nextFromATombstonedExcerptGoesToTheFirstExcerptStillInTheLibrary() async th
         app.reconcilePlaybackAfterIndexedContentChange()
 
         #expect(app.currentPlaybackItemLeftLibrary)
-        #expect(app.excerpt.selectedExcerpt?.id == excerpts[1].id)
+        #expect(app.excerpt.selectedPlaybackCueID == cueIDs[1])
         #expect(app.playback.playlistSource?.boundary.totalCount == 1)
 
         app.goNext()
-        #expect(app.excerpt.selectedExcerpt?.id == excerpts[2].id)
+        #expect(app.excerpt.selectedPlaybackCueID == cueIDs[2])
         #expect(!app.currentPlaybackItemLeftLibrary)
         #expect(app.playback.playlistPosition?.ordinal == 0)
 
@@ -213,7 +216,7 @@ func nextFromATombstonedExcerptGoesToTheFirstExcerptStillInTheLibrary() async th
         #expect(app.playback.playlistSource?.boundary.totalCount == 0)
         #expect(!app.playback.chromeSnapshot.canGoNext)
         app.goNext()
-        #expect(app.excerpt.selectedExcerpt?.id == excerpts[2].id)
+        #expect(app.excerpt.selectedPlaybackCueID == cueIDs[2])
         #expect(
             app.playback.playbackViewModel?.feedback?.text
                 == "No Available Excerpts"
@@ -597,10 +600,14 @@ func aRecentExcerptListWithNothingLeftInTheLibrarySaysSoAndStaysOpen() async thr
                 atMilliseconds: 1_500
             )
         )
-        let saved = try excerptDatabase.upsertExcerpt(selection: selection, listID: list.id)
+        _ = try excerptDatabase.upsertExcerpt(selection: selection, listID: list.id)
         let pastPlayedAt = Date(timeIntervalSince1970: 1_700_000_000)
         let expectedPlayedAt = ISO8601DateFormatter().string(from: pastPlayedAt)
-        try excerptDatabase.recordRecentExcerptPlayback(excerptID: saved.id, playedAt: pastPlayedAt)
+        try excerptDatabase.recordRecentExcerptPlayback(
+            listID: list.id,
+            cueID: try #require(selection.cueLineID),
+            playedAt: pastPlayedAt
+        )
         app.excerpt.installRecentListSummaries(
             try excerptDatabase.recentExcerptListSummaries()
         )

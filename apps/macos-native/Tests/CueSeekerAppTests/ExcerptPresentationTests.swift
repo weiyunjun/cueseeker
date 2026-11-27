@@ -93,8 +93,10 @@ func excerptOverviewAndTableLoadingFollowTheSelectedList() async throws {
         content: "Second list cue",
         listID: secondList.id
     )
+    let secondCueID = try #require(try excerptDatabase.cueID(forExcerptID: secondItem.id))
     try excerptDatabase.recordRecentExcerptPlayback(
-        excerptID: secondItem.id,
+        listID: secondList.id,
+        cueID: secondCueID,
         playedAt: Date(timeIntervalSince1970: 300)
     )
 
@@ -196,10 +198,13 @@ func recentExcerptPlaybackRefreshesCommandPanelBeforeKeyboardNavigation() async 
         listID: secondList.id
     )
 
-    app.excerpt.recordRecentExcerptPlayback(for: firstItem)
+    let firstCueID = try #require(try excerptDatabase.cueID(forExcerptID: firstItem.id))
+    let secondCueID = try #require(try excerptDatabase.cueID(forExcerptID: secondItem.id))
+
+    app.excerpt.recordRecentExcerptPlayback(listID: firstList.id, cueID: firstCueID)
     #expect(app.excerpt.recentListSummaries.map(\.id) == [firstList.id])
 
-    app.excerpt.recordRecentExcerptPlayback(for: secondItem)
+    app.excerpt.recordRecentExcerptPlayback(listID: secondList.id, cueID: secondCueID)
     #expect(app.excerpt.recentListSummaries.map(\.id) == [secondList.id, firstList.id])
     #expect(app.excerpt.recentListSummaries.first?.resumeExcerpt?.id == secondItem.id)
 

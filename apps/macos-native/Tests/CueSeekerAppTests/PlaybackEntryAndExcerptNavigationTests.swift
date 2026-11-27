@@ -55,9 +55,13 @@ func playbackChromeSnapshotUsesEntryMetadataAcrossSources() async throws {
             createdAt: Date(timeIntervalSince1970: 1_900_000_000)
         )
 
+        let olderCueID = try #require(try app.excerpt.database?.cueID(forExcerptID: older.id))
+        let newerCueID = try #require(try app.excerpt.database?.cueID(forExcerptID: newer.id))
+
         app.openExcerpt(
             older,
-            navigationScopeIDs: [newer.id, older.id],
+            cueID: olderCueID,
+            navigationCueIDs: [newerCueID, olderCueID],
             displayTitle: "Excerpt Row Title"
         )
         #expect(app.playback.chromeSnapshot.displayTitle == "Media - 04")
@@ -135,6 +139,10 @@ func excerptPlaybackNavigationUsesDatabaseWhenStoreIsNotHydrated() async throws 
             createdAt: Date(timeIntervalSince1970: 1_900_000_000)
         )
 
+        let oldCueID = try #require(try app.excerpt.database?.cueID(forExcerptID: old.id))
+        let middleCueID = try #require(try app.excerpt.database?.cueID(forExcerptID: middle.id))
+        let newestCueID = try #require(try app.excerpt.database?.cueID(forExcerptID: newest.id))
+
         #expect(app.excerpt.residentRelations.isEmpty)
 
         app.openExcerpt(middle)
@@ -142,14 +150,15 @@ func excerptPlaybackNavigationUsesDatabaseWhenStoreIsNotHydrated() async throws 
         #expect(app.canOpenNextExcerpt)
 
         app.openPreviousExcerpt()
-        #expect(app.excerpt.selectedExcerpt?.id == old.id)
+        #expect(app.excerpt.selectedPlaybackCueID == oldCueID)
+        #expect(app.excerpt.selectedExcerpt?.content == old.content)
         #expect(!app.canOpenPreviousExcerpt)
 
         app.openNextExcerpt()
-        #expect(app.excerpt.selectedExcerpt?.id == middle.id)
+        #expect(app.excerpt.selectedPlaybackCueID == middleCueID)
 
         app.openNextExcerpt()
-        #expect(app.excerpt.selectedExcerpt?.id == newest.id)
+        #expect(app.excerpt.selectedPlaybackCueID == newestCueID)
         #expect(!app.canOpenNextExcerpt)
     }
 }
@@ -176,23 +185,27 @@ func excerptPlaybackNavigationUsesProvidedTableScope() async throws {
             startMilliseconds: 5_000,
             createdAt: Date(timeIntervalSince1970: 1_900_000_000)
         )
+        let outsideCueID = try #require(try app.excerpt.database?.cueID(forExcerptID: outsideScope.id))
+        let filteredMiddleCueID = try #require(try app.excerpt.database?.cueID(forExcerptID: filteredMiddle.id))
+        let filteredNewestCueID = try #require(try app.excerpt.database?.cueID(forExcerptID: filteredNewest.id))
 
         #expect(app.excerpt.residentRelations.isEmpty)
         app.openExcerpt(
             filteredMiddle,
-            navigationScopeIDs: [filteredNewest.id, filteredMiddle.id]
+            cueID: filteredMiddleCueID,
+            navigationCueIDs: [filteredNewestCueID, filteredMiddleCueID]
         )
         #expect(app.canOpenPreviousExcerpt)
         #expect(!app.canOpenNextExcerpt)
 
         app.openPreviousExcerpt()
-        #expect(app.excerpt.selectedExcerpt?.id == filteredNewest.id)
+        #expect(app.excerpt.selectedPlaybackCueID == filteredNewestCueID)
         #expect(!app.canOpenPreviousExcerpt)
 
         app.openNextExcerpt()
-        #expect(app.excerpt.selectedExcerpt?.id == filteredMiddle.id)
+        #expect(app.excerpt.selectedPlaybackCueID == filteredMiddleCueID)
         #expect(!app.canOpenNextExcerpt)
-        #expect(app.excerpt.selectedExcerpt?.id != outsideScope.id)
+        #expect(app.excerpt.selectedPlaybackCueID != outsideCueID)
     }
 }
 
@@ -212,10 +225,13 @@ func excerptPlaybackNavigationAvailabilityUsesCachedScope() async throws {
             startMilliseconds: 5_000,
             createdAt: Date(timeIntervalSince1970: 1_900_000_000)
         )
+        let filteredMiddleCueID = try #require(try app.excerpt.database?.cueID(forExcerptID: filteredMiddle.id))
+        let filteredNewestCueID = try #require(try app.excerpt.database?.cueID(forExcerptID: filteredNewest.id))
 
         app.openExcerpt(
             filteredMiddle,
-            navigationScopeIDs: [filteredNewest.id, filteredMiddle.id]
+            cueID: filteredMiddleCueID,
+            navigationCueIDs: [filteredNewestCueID, filteredMiddleCueID]
         )
         app.indexingDatabase = nil
 

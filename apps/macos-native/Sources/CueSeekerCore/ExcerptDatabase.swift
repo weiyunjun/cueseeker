@@ -373,24 +373,34 @@ public final class ExcerptDatabase: @unchecked Sendable {
     }
 
     public func recordRecentExcerptPlayback(
-        excerptID: Int64,
+        listID: Int64,
+        cueID: Int64,
         playedAt: Date = Date()
     ) throws {
-        guard let relation = try excerptRelation(id: excerptID) else {
-            return
-        }
         let statement = try database.prepare(
             """
             UPDATE excerpt_lists
             SET recent_cue_id = ?,
                 recent_sort_order = 'created_at_desc',
                 recent_played_at = ?
-            WHERE id = ?;
+            WHERE id = ?
+              AND EXISTS (
+                SELECT 1
+                FROM excerpts s
+                JOIN subtitle_cue_lines l ON l.id = s.cue_id
+                JOIN subtitle_files sf ON sf.id = l.subtitle_file_id
+                JOIN subtitle_video_matches m
+                  ON m.subtitle_file_id = sf.id AND m.is_active = 1
+                JOIN video_files vf ON vf.id = m.video_file_id
+                WHERE s.list_id = excerpt_lists.id
+                  AND s.cue_id = ?
+              );
             """
         )
-        try statement.bind(relation.cueID, at: 1)
+        try statement.bind(cueID, at: 1)
         try statement.bind(ISO8601DateFormatter().string(from: playedAt), at: 2)
-        try statement.bind(relation.listID, at: 3)
+        try statement.bind(listID, at: 3)
+        try statement.bind(cueID, at: 4)
         try statement.run()
     }
 
@@ -1129,41 +1139,6 @@ public final class ExcerptDatabase: @unchecked Sendable {
         try statement.bind(subtitleFile.path, at: 2)
         try statement.bind(max(0, startMilliseconds), at: 3)
         try statement.bind(max(startMilliseconds, endMilliseconds), at: 4)
-        return try statement.step() ? excerpt(from: statement) : nil
-    }
-
-    public func adjacentExcerpt(
-        to item: Excerpt,
-        direction: ExcerptNavigationDirection
-    ) throws -> Excerpt? {
-        guard let relation = try excerptRelation(id: item.id) else {
-            return nil
-        }
-        let orderingPredicate: String
-        let orderingClause: String
-        switch direction {
-        case .previous:
-            orderingPredicate = "(s.created_at < ? OR (s.created_at = ? AND s.id < ?))"
-            orderingClause = "ORDER BY s.created_at DESC, s.id DESC"
-        case .next:
-            orderingPredicate = "(s.created_at > ? OR (s.created_at = ? AND s.id > ?))"
-            orderingClause = "ORDER BY s.created_at ASC, s.id ASC"
-        }
-
-        let statement = try database.prepare(
-            """
-            \(Self.resolvedExcerptSelectSQL)
-            WHERE s.list_id = ?
-              AND \(orderingPredicate)
-              AND l.id IS NOT NULL
-            \(orderingClause)
-            LIMIT 1;
-            """
-        )
-        try statement.bind(relation.listID, at: 1)
-        try statement.bind(item.createdAt, at: 2)
-        try statement.bind(item.createdAt, at: 3)
-        try statement.bind(item.id, at: 4)
         return try statement.step() ? excerpt(from: statement) : nil
     }
 

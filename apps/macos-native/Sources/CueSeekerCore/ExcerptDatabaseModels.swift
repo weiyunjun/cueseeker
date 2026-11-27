@@ -431,9 +431,13 @@ public struct Excerpt: Equatable, Sendable, Identifiable {
         self.createdAt = createdAt
     }
 
-    public init(relation: ExcerptRelation, cueContent: CueContent) {
+    public init(
+        cueContent: CueContent,
+        id: Int64? = nil,
+        createdAt: String = ""
+    ) {
         self.init(
-            id: relation.id,
+            id: id ?? cueContent.cueID,
             subtitleFileID: cueContent.subtitleFileID,
             subtitlePath: cueContent.subtitlePath,
             subtitleFormat: cueContent.subtitleFormat,
@@ -452,6 +456,14 @@ public struct Excerpt: Equatable, Sendable, Identifiable {
                 separator: Self.cueGroupContentSeparator
             ),
             isValid: true,
+            createdAt: createdAt
+        )
+    }
+
+    public init(relation: ExcerptRelation, cueContent: CueContent) {
+        self.init(
+            cueContent: cueContent,
+            id: relation.id,
             createdAt: relation.createdAt
         )
     }
@@ -505,11 +517,6 @@ public struct ExcerptCuePresentation: Equatable, Sendable {
             languages: cueContent.languages
         )
     }
-}
-
-public enum ExcerptNavigationDirection: Equatable, Sendable {
-    case previous
-    case next
 }
 
 public enum ExcerptSortOrder: String, CaseIterable, Identifiable, Codable, Equatable, Sendable {

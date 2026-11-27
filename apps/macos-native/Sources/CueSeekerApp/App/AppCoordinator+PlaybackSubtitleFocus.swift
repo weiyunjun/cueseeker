@@ -318,18 +318,13 @@ extension AppCoordinator {
                 playlistSourceOverride: playlistSourceOverride
             )
         case .excerpt(let excerpt):
-            let playlistScope: PlaybackPlaylistExcerptScope?
-            if let source = playback.playlistSource,
-               case .excerpt(let scope) = source.origin {
-                playlistScope = scope
-            } else {
-                playlistScope = nil
-            }
             openExcerpt(
                 excerpt,
-                navigationScopeIDs: self.excerpt.playbackNavigationScopeIDs,
-                playlistScope: playlistScope,
-                playlistSelectedOrdinal: item.ordinal
+                cueID: item.cueID,
+                playlistSelectedOrdinal: item.ordinal,
+                playlistSourceOverride: playback.playlistSource?.kind == .excerpt
+                    ? playback.playlistSource
+                    : nil
             )
         }
     }

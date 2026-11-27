@@ -412,15 +412,18 @@ extension AppCoordinator {
         case .noAvailableExcerpts:
             toast.show(PlaybackToastRequest.noAvailableExcerpts)
             return true
-        case .resolved(let target, let navigationScopeIDs, let resolvedOrdinal):
+        case .resolved(let target, let cueID, let cueIDs, let listID, let resolvedOrdinal):
             guard playback.dismissPlaybackCommandPanelForAction() else {
                 return false
             }
             playback.clearError(on: .notInLibrary)
-            openResolvedExcerptListPlayback(
-                target: target,
-                navigationScopeIDs: navigationScopeIDs,
-                ordinal: resolvedOrdinal
+            openExcerpt(
+                target,
+                cueID: cueID,
+                navigationCueIDs: cueIDs,
+                sourceListID: listID,
+                playlistSelectedOrdinal: resolvedOrdinal,
+                displayTitle: target.displayTitle
             )
             return true
         }

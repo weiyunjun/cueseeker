@@ -329,6 +329,10 @@ extension AppCoordinator {
            !activeSearchCueIDs.isEmpty {
             retained.formUnion(activeSearchCueIDs)
         }
+        if let activeExcerptCueIDs = playback.playlistSource?.activeExcerptCueIDs,
+           !activeExcerptCueIDs.isEmpty {
+            retained.formUnion(activeExcerptCueIDs)
+        }
         return retained
     }
 

@@ -604,22 +604,6 @@ final class AppCoordinator: ObservableObject {
             }
             .store(in: &settingsCancellables)
 
-        playback.$playlistSource
-            .dropFirst()
-            .sink { [weak self] source in
-                guard let self else {
-                    return
-                }
-                guard let source,
-                      case .excerpt = source.origin
-                else {
-                    self.excerpt.playbackNavigationScopeIDs = nil
-                    self.excerpt.playbackNavigationSnapshot = nil
-                    return
-                }
-            }
-            .store(in: &settingsCancellables)
-
         // A playlist the Playback Overlay or the Command Panel kept showing
         // through a database change drops what left the library once both are
         // closed: on the next turn, after whatever closed them has opened its

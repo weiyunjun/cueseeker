@@ -94,19 +94,12 @@ struct ExcerptLifecycleAndInvalidItemsTests {
                 entries: []
             )
 
-            let scope = PlaybackPlaylistExcerptScope.table(
-                PlaybackPlaylistExcerptTableContext(
-                    runID: UUID(),
-                    searchText: "",
-                    totalCount: 1
-                )
-            )
-
             // Pass non-zero ordinal like a table click on an item that has left library
             app.openExcerpt(
                 saved,
-                navigationScopeIDs: [saved.id],
-                playlistScope: scope,
+                cueID: cue.entryID,
+                navigationCueIDs: [cue.entryID],
+                sourceListID: list.id,
                 playlistSelectedOrdinal: 1,
                 displayTitle: "Episode1"
             )
@@ -149,19 +142,12 @@ struct ExcerptLifecycleAndInvalidItemsTests {
                 entries: []
             )
 
-            let scope = PlaybackPlaylistExcerptScope.table(
-                PlaybackPlaylistExcerptTableContext(
-                    runID: app.excerpt.tableResultSnapshotID,
-                    searchText: "",
-                    totalCount: 2
-                )
-            )
-
             // Open invalid excerpt 1
             app.openExcerpt(
                 saved1,
-                navigationScopeIDs: [saved1.id, saved2.id],
-                playlistScope: scope,
+                cueID: cue1.entryID,
+                navigationCueIDs: [cue1.entryID, cue2.entryID],
+                sourceListID: list.id,
                 playlistSelectedOrdinal: 0,
                 displayTitle: "Episode1"
             )
@@ -170,14 +156,15 @@ struct ExcerptLifecycleAndInvalidItemsTests {
             #expect(app.playback.playbackStatus == .loadFailed)
             #expect(app.playback.playlistSource != nil)
             #expect(app.playback.playlistSource?.boundary.totalCount == 1)
-            #expect(app.playback.playlistSource?.item(at: 0)?.identity == .excerpt(saved2.id))
+            #expect(app.playback.playlistSource?.item(at: 0)?.identity == .excerpt(cue2.entryID))
             #expect(app.playback.errorMessages[.notInLibrary] == "This item is no longer in the library")
 
             // Navigate to next available excerpt (Episode2)
             app.goNext()
 
             #expect(app.currentPlaybackItemLeftLibrary == false)
-            #expect(app.excerpt.selectedExcerpt?.id == saved2.id)
+            #expect(app.excerpt.selectedPlaybackCueID == cue2.entryID)
+            #expect(app.excerpt.selectedExcerpt?.content == saved2.content)
             #expect(app.canGoPrevious == false)
             #expect(app.canGoNext == false)
             #expect(app.playback.errorMessages[.notInLibrary] == nil)
@@ -374,7 +361,11 @@ struct ExcerptLifecycleAndInvalidItemsTests {
             let saved = try excerptDB.upsertExcerpt(cueID: cue.entryID, listID: playedList.id)
             let pastPlayedAt = Date(timeIntervalSince1970: 1_700_000_000)
             let expectedPlayedAt = ISO8601DateFormatter().string(from: pastPlayedAt)
-            try excerptDB.recordRecentExcerptPlayback(excerptID: saved.id, playedAt: pastPlayedAt)
+            try excerptDB.recordRecentExcerptPlayback(
+                listID: playedList.id,
+                cueID: cue.entryID,
+                playedAt: pastPlayedAt
+            )
 
             app.openExcerptList(id: playedList.id)
             await app.excerpt.tableRowsTask?.value
@@ -720,7 +711,11 @@ struct ExcerptLifecycleAndInvalidItemsTests {
 
             // Record playback of savedB -> Resume #2 / 2
             let playedAt = Date(timeIntervalSince1970: 1_700_000_000)
-            try excerptDB.recordRecentExcerptPlayback(excerptID: savedB.id, playedAt: playedAt)
+            try excerptDB.recordRecentExcerptPlayback(
+                listID: list.id,
+                cueID: cueB.entryID,
+                playedAt: playedAt
+            )
             app.excerpt.reloadListOverview()
             await app.excerpt.listOverviewTask?.value
 
@@ -731,7 +726,7 @@ struct ExcerptLifecycleAndInvalidItemsTests {
             #expect(state.position == 2)
             #expect(state.totalCount == 2)
 
-            // Changing sort order to mostCharacters puts savedB first -> Resume #1 / 2 and scope [savedB, savedA]
+            // Changing sort order to mostCharacters puts savedB first -> Resume #1 / 2 and scope [cueB, cueA]
             app.settings.setExcerptSortOrder(.mostCharacters, forListID: list.id)
             app.excerpt.updateSortOrder(.mostCharacters)
             summary = try #require(app.excerpt.activeListSummary)
@@ -740,9 +735,11 @@ struct ExcerptLifecycleAndInvalidItemsTests {
             #expect(state.targetExcerpt?.id == savedB.id)
             #expect(state.position == 1)
             #expect(state.totalCount == 2)
-            if case .resolved(let target, let scopeIDs, let ordinal) = app.excerpt.resolveListPlayback(listID: list.id) {
-                #expect(target.id == savedB.id)
-                #expect(scopeIDs == [savedB.id, savedA.id])
+            if case .resolved(let target, let cueID, let cueIDs, let resolvedListID, let ordinal) = app.excerpt.resolveListPlayback(listID: list.id) {
+                #expect(target.content == savedB.content)
+                #expect(cueID == cueB.entryID)
+                #expect(cueIDs == [cueB.entryID, cueA.entryID])
+                #expect(resolvedListID == list.id)
                 #expect(ordinal == 0)
             } else {
                 Issue.record("Expected resolved playback for sorted Resume list")
@@ -759,9 +756,11 @@ struct ExcerptLifecycleAndInvalidItemsTests {
             #expect(state.position == 1)
             #expect(state.totalCount == 1)
             #expect(try excerptDB.excerptList(id: list.id)?.recentCueID == cueB.entryID)
-            if case .resolved(let target, let scopeIDs, let ordinal) = app.excerpt.resolveListPlayback(listID: list.id) {
-                #expect(target.id == savedA.id)
-                #expect(scopeIDs == [savedA.id])
+            if case .resolved(let target, let cueID, let cueIDs, let resolvedListID, let ordinal) = app.excerpt.resolveListPlayback(listID: list.id) {
+                #expect(target.content == savedA.content)
+                #expect(cueID == cueA.entryID)
+                #expect(cueIDs == [cueA.entryID])
+                #expect(resolvedListID == list.id)
                 #expect(ordinal == 0)
             } else {
                 Issue.record("Expected temporary fallback resolution to savedA")
@@ -834,7 +833,11 @@ struct ExcerptLifecycleAndInvalidItemsTests {
             )
             let playedAt = Date(timeIntervalSince1970: 1_700_000_000)
             let expectedPlayedAt = ISO8601DateFormatter().string(from: playedAt)
-            try excerptDB.recordRecentExcerptPlayback(excerptID: saved2.id, playedAt: playedAt)
+            try excerptDB.recordRecentExcerptPlayback(
+                listID: list.id,
+                cueID: cue2.entryID,
+                playedAt: playedAt
+            )
 
             app.excerpt.setActiveListID(list.id)
             app.excerpt.reloadTableRows()
@@ -863,6 +866,171 @@ struct ExcerptLifecycleAndInvalidItemsTests {
             let persisted = try #require(try excerptDB.excerptList(id: list.id))
             #expect(persisted.recentCueID == nil)
             #expect(persisted.recentPlayedAt == expectedPlayedAt)
+        }
+    }
+
+    @Test
+    func savingToSourceListDuringExcerptPlaybackKeepsQueueSnapshotFrozenRefreshesTableAfterCommitAndUpdatesOnReopen() async throws {
+        try await withExcerptTestApp { app, database in
+            app.playback.ensurePlayerInitialized()
+            for name in ["Episode1", "Episode2", "Episode3"] {
+                try indexExcerptVideo(name, in: database)
+            }
+            let excerptDB = try #require(app.excerpt.database)
+            let list = try excerptDB.createExcerptList(name: "QueueSnapshotList", description: "")
+            let searchDB = try SearchDatabase(path: database.path)
+            let cue1 = try #require(try searchDB.searchPage("Episode1", limit: 10).results.first)
+            let cue2 = try #require(try searchDB.searchPage("Episode2", limit: 10).results.first)
+            let cue3 = try #require(try searchDB.searchPage("Episode3", limit: 10).results.first)
+            _ = try excerptDB.upsertExcerpt(
+                cueID: cue1.entryID,
+                listID: list.id,
+                createdAt: Date(timeIntervalSince1970: 100)
+            )
+            _ = try excerptDB.upsertExcerpt(
+                cueID: cue2.entryID,
+                listID: list.id,
+                createdAt: Date(timeIntervalSince1970: 200)
+            )
+
+            app.excerpt.reloadListOverview()
+            await app.excerpt.listOverviewTask?.value
+            app.openExcerptList(id: list.id)
+            await app.excerpt.tableRowsTask?.value
+            #expect(app.excerpt.tableRowStore.snapshot.totalRowCount == 2)
+
+            let initialSummary = try #require(app.excerpt.activeListSummary)
+            app.openExcerptListPlayback(initialSummary)
+            let initialSource = try #require(app.playback.playlistSource)
+            #expect(initialSource.boundary.totalCount == 2)
+            #expect(initialSource.activeExcerptCueIDs == [cue1.entryID, cue2.entryID])
+            #expect(app.canOpenPreviousExcerpt == false)
+            #expect(app.canOpenNextExcerpt == true)
+
+            // Save cue3 to the same list while playing. Even if table reloads before mutationTask finishes,
+            // mutationTask completion invalidates the list snapshot and advances tableDataRevision again.
+            #expect(app.excerpt.saveExcerpt(
+                cueID: cue3.entryID,
+                toListID: list.id,
+                listName: list.name,
+                report: .playbackFeedback
+            ))
+            let revisionBeforeCommit = app.excerpt.tableDataRevision
+            await app.excerpt.mutationTask?.value
+            #expect(app.excerpt.tableDataRevision > revisionBeforeCommit)
+            #expect(app.excerpt.tableRowsNeedReload == true)
+
+            // Secondary table reload pulls all 3 cues and updates Cover Summary denominator,
+            // without mutating the active 2-cue playback queue.
+            app.excerpt.reloadTableRows()
+            await app.excerpt.tableRowsTask?.value
+            #expect(app.excerpt.tableRowStore.snapshot.totalRowCount == 3)
+            let updatedSummary = try #require(app.excerpt.activeListSummary)
+            let summaryState = app.excerpt.activeListCoverSummaryState(for: updatedSummary)
+            #expect(summaryState.totalCount == 3)
+
+            #expect(app.playback.playlistSource === initialSource)
+            #expect(initialSource.boundary.totalCount == 2)
+            app.openNextExcerpt()
+            #expect(app.excerpt.selectedPlaybackCueID == cue2.entryID)
+            #expect(app.canOpenNextExcerpt == false)
+            app.excerpt.recordRecentExcerptPlayback(listID: list.id, cueID: cue2.entryID)
+            #expect(app.excerpt.recentListSummaries.first?.list.recentCueID == cue2.entryID)
+
+            // Re-selecting the list in Command Panel -> Recent Excerpt Lists replaces the queue with all 3 cues.
+            app.playback.presentCommandPanel(
+                PlaybackCommandPanelPresentation(
+                    page: .recentExcerpts,
+                    query: "",
+                    selectedOrdinal: 0,
+                    resumesPlaybackOnDismiss: false
+                )
+            )
+            #expect(app.openPlaybackCommandPanelRecentExcerpt(at: 0))
+            let replacedSource = try #require(app.playback.playlistSource)
+            #expect(replacedSource !== initialSource)
+            #expect(replacedSource.boundary.totalCount == 3)
+            #expect(replacedSource.activeExcerptCueIDs == [cue1.entryID, cue2.entryID, cue3.entryID])
+            #expect(app.excerpt.selectedPlaybackCueID == cue2.entryID)
+            #expect(app.canOpenPreviousExcerpt == true)
+            #expect(app.canOpenNextExcerpt == true)
+        }
+    }
+
+    @Test
+    func deletingSourceExcerptListPreservesActivePlaybackQueueCueContentAndActionsWithoutWritingBackProgress() async throws {
+        try await withExcerptTestApp { app, database in
+            app.playback.ensurePlayerInitialized()
+            for name in ["Episode1", "Episode2", "Episode3"] {
+                try indexExcerptVideo(name, in: database)
+            }
+            let excerptDB = try #require(app.excerpt.database)
+            let sourceList = try excerptDB.createExcerptList(name: "ToBeDeleted", description: "")
+            let backupList = try excerptDB.createExcerptList(name: "BackupTarget", description: "")
+            let searchDB = try SearchDatabase(path: database.path)
+            let cue1 = try #require(try searchDB.searchPage("Episode1", limit: 10).results.first)
+            let cue2 = try #require(try searchDB.searchPage("Episode2", limit: 10).results.first)
+            let cue3 = try #require(try searchDB.searchPage("Episode3", limit: 10).results.first)
+            for (offset, cue) in [cue1, cue2, cue3].enumerated() {
+                _ = try excerptDB.upsertExcerpt(
+                    cueID: cue.entryID,
+                    listID: sourceList.id,
+                    createdAt: Date(timeIntervalSince1970: Double(100 + offset * 10))
+                )
+            }
+
+            app.excerpt.reloadListOverview()
+            await app.excerpt.listOverviewTask?.value
+            app.openExcerptList(id: sourceList.id)
+            await app.excerpt.tableRowsTask?.value
+            #expect(app.workbenchLayout.currentRoute == .excerptList(id: sourceList.id))
+
+            let summary = try #require(app.excerpt.activeListSummary)
+            app.openExcerptListPlayback(summary)
+            let queueCueIDs = [cue1.entryID, cue2.entryID, cue3.entryID]
+            #expect(app.playback.playlistSource?.activeExcerptCueIDs == queueCueIDs)
+
+            // Delete the source Excerpt List while playing (as in Command Panel -> Recent Excerpt Lists).
+            #expect(app.deleteExcerptList(id: sourceList.id))
+            await app.excerpt.listSaveTask?.value
+            #expect(try excerptDB.excerptList(id: sourceList.id) == nil)
+            #expect(app.workbenchLayout.currentRoute == .excerpt)
+
+            // Search reclamation must retain all active Excerpt queue cues in CueContentStore.
+            app.search.reclaimUnusedCueContent()
+            #expect(app.externalRetainedCueIDsForSearchReclamation().isSuperset(of: queueCueIDs))
+            for cueID in queueCueIDs {
+                #expect(app.cueContent.content(for: cueID) != nil)
+            }
+
+            // Playlist window still exposes all 3 cues with full action contexts (save to another list, copy, play).
+            let source = try #require(app.playback.playlistSource)
+            let window = try #require(source.makeSessionWindowStore(
+                initialPosition: app.playback.playlistPosition
+            ))
+            #expect(window.snapshot.totalCount == 3)
+            let thirdItem = try #require(window.item(at: 2))
+            #expect(thirdItem.cueID == cue3.entryID)
+            #expect(thirdItem.actionContext?.cue.id == cue3.entryID)
+            #expect(app.excerpt.saveExcerpt(
+                cueID: try #require(thirdItem.cueID),
+                toListID: backupList.id,
+                listName: backupList.name,
+                report: .playbackFeedback
+            ))
+            await app.excerpt.mutationTask?.value
+            #expect(try excerptDB.excerpt(cueID: cue3.entryID, listID: backupList.id) != nil)
+
+            // Previous / Next navigation works over the snapshot and skips progress write-back for the deleted list.
+            app.openNextExcerpt()
+            #expect(app.excerpt.selectedPlaybackCueID == cue2.entryID)
+            app.openNextExcerpt()
+            #expect(app.excerpt.selectedPlaybackCueID == cue3.entryID)
+            app.openPreviousExcerpt()
+            #expect(app.excerpt.selectedPlaybackCueID == cue2.entryID)
+            app.excerpt.recordRecentExcerptPlayback(listID: sourceList.id, cueID: cue2.entryID)
+            #expect(try excerptDB.excerptList(id: sourceList.id) == nil)
+            #expect(!app.excerpt.recentListSummaries.contains(where: { $0.id == sourceList.id }))
         }
     }
 }
