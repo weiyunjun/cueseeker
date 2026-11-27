@@ -349,10 +349,7 @@ struct LibraryCachedCoverImage<Overlay: View>: View {
     }
 
     private var defaultCover: some View {
-        LibraryDefaultCoverPlaceholderView(
-            icon: placeholderIcon,
-            progressFraction: progressFraction
-        )
+        LibraryDefaultCoverPlaceholderView(icon: placeholderIcon, progressFraction: progressFraction)
     }
 
     @MainActor

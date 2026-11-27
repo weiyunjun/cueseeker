@@ -31,8 +31,7 @@ struct WorkbenchTabs<Value: Hashable>: View {
         }
         WorkbenchTabsLayout(
             itemCount: items.count,
-            indicatorPosition: Double(selectedIndex ?? 0),
-            hasSelection: selectedIndex != nil
+            indicatorPosition: Double(selectedIndex ?? 0)
         ) {
             ForEach(items) { item in
                 let isSelected = selection == item.value
@@ -95,7 +94,6 @@ struct WorkbenchTabs<Value: Hashable>: View {
 struct WorkbenchTabsLayout: Layout, Animatable {
     var itemCount: Int
     var indicatorPosition: Double
-    var hasSelection: Bool
 
     nonisolated var animatableData: Double {
         get { indicatorPosition }
@@ -149,7 +147,7 @@ struct WorkbenchTabsLayout: Layout, Animatable {
             tabRects.append(rect)
             currentX += size.width + PlaybackOverlayMetrics.tabGap
         }
-        if hasSelection, subviews.count > tabCount, !tabRects.isEmpty {
+        if subviews.count > tabCount, !tabRects.isEmpty {
             let frame = Self.resolveIndicatorFrame(tabRects: tabRects, indicatorPosition: indicatorPosition)
             subviews[tabCount].place(at: frame.origin, anchor: .topLeading, proposal: ProposedViewSize(frame.size))
         }

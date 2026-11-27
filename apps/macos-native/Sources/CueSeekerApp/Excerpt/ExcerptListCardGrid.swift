@@ -40,13 +40,7 @@ struct ExcerptListCardGrid: View {
         let grouped = groupsByRecentSection ? sections : []
         let orderedSummaries = groupsByRecentSection ? grouped.flatMap(\.items) : summaries
         let gridSections: [LibraryGridSection]? = groupsByRecentSection
-            ? grouped.map {
-                LibraryGridSection(
-                    id: $0.section.rawValue,
-                    title: $0.section.localizedTitle,
-                    itemCount: $0.items.count
-                )
-            }
+            ? grouped.map { LibraryGridSection(id: $0.section.rawValue, title: $0.section.localizedTitle, itemCount: $0.items.count) }
             : nil
 
         return LibraryOverviewGrid(

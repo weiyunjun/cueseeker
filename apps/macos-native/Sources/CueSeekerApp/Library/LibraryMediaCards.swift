@@ -31,13 +31,7 @@ struct RecentWatchingGrid: View {
             timestamp: \.updatedAt
         )
         let orderedItems = sections.flatMap(\.items)
-        let gridSections = sections.map {
-            LibraryGridSection(
-                id: $0.section.rawValue,
-                title: $0.section.localizedTitle,
-                itemCount: $0.items.count
-            )
-        }
+        let gridSections = sections.map { LibraryGridSection(id: $0.section.rawValue, title: $0.section.localizedTitle, itemCount: $0.items.count) }
         return LibraryOverviewGrid(
             items: orderedItems,
             sections: gridSections,

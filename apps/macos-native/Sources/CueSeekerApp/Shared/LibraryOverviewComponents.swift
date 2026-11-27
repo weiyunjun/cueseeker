@@ -427,18 +427,6 @@ struct LibraryGridResidencyRange {
     }
 }
 
-private final class LibraryGridMetricsBox: Equatable {
-    var singleLineExtraHeight: CGFloat = 76
-    var twoLineExtraHeight: CGFloat = 93
-    var sectionHeaderHeight: CGFloat = 20
-    var lastItemIDs: [AnyHashable] = []
-    var residentRange: ClosedRange<Int>?
-
-    static func == (lhs: LibraryGridMetricsBox, rhs: LibraryGridMetricsBox) -> Bool {
-        lhs === rhs
-    }
-}
-
 private enum MediaCardTitleWidthEstimator {
     private static let lock = NSLock()
     private static let font = NSFont.systemFont(
@@ -534,7 +522,6 @@ enum LibraryMediaCardGridLayout {
         let discreteTransition: DiscreteSizeTransition?
         let windowRef: WeakWindowRef
         let localizationRevision: Int
-        let metricsBox: LibraryGridMetricsBox
 
         private var steadyMaxColumns: Int {
             surface == .workbench && isWorkbenchDockedSidebarVisible
@@ -580,13 +567,8 @@ enum LibraryMediaCardGridLayout {
                     }
                     continue
                 }
-                let itemIndex: Int
-                if isWindowed {
-                    let tagged = subview[LibraryGridItemIndexLayoutKey.self]
-                    itemIndex = tagged >= 0 ? tagged : cardOrdinal
-                } else {
-                    itemIndex = cardOrdinal
-                }
+                let tagged = isWindowed ? subview[LibraryGridItemIndexLayoutKey.self] : -1
+                let itemIndex = tagged >= 0 ? tagged : cardOrdinal
                 cardOrdinal += 1
                 guard itemIndex >= 0, itemIndex < slots.count else { continue }
                 let slot = slots[itemIndex]
@@ -619,16 +601,13 @@ enum LibraryMediaCardGridLayout {
             }
 
             let sectionSpecs: [(headerHeight: CGFloat, itemCount: Int)]? = sections.isEmpty ? nil : sections.enumerated().map { secIdx, sec in
-                let h = headerSubviews[secIdx]?.sizeThatFits(ProposedViewSize(width: width, height: nil)).height ?? metricsBox.sectionHeaderHeight
-                if h > 0 { metricsBox.sectionHeaderHeight = h }
-                return (h, sec.itemCount)
+                (headerSubviews[secIdx]?.sizeThatFits(ProposedViewSize(width: width, height: nil)).height ?? 20, sec.itemCount)
             }
 
             let columns = LibraryMediaCardGridLayout.gridColumnCount(containerWidth: width, maxColumns: maxColumns)
             let gap = WorkbenchControlMetrics.redesignLibraryRecentGridGap
             let cardWidth = max(0, (max(0, width) - CGFloat(max(0, columns - 1)) * gap) / CGFloat(max(1, columns)))
             let proposal = ProposedViewSize(width: cardWidth, height: nil)
-            let coverHeight = max(0, cardWidth - WorkbenchControlMetrics.redesignLibraryMediaCardHoverPadding * 2) / WorkbenchControlMetrics.redesignLibraryCoverAspectRatio
 
             let plan: SlotPlan
             if let itemTitles, itemTitles.count == itemCount {
@@ -658,10 +637,6 @@ enum LibraryMediaCardGridLayout {
                 let lineDelta = MediaCardTitleWidthEstimator.singleLineHeightDelta
                 let resolvedSingleHeight = singleLineSampleHeight ?? max(0, (twoLineSampleHeight ?? 0) - lineDelta)
                 let resolvedTwoHeight = twoLineSampleHeight ?? (resolvedSingleHeight + lineDelta)
-                if resolvedSingleHeight > coverHeight {
-                    metricsBox.singleLineExtraHeight = resolvedSingleHeight - coverHeight
-                    metricsBox.twoLineExtraHeight = max(metricsBox.singleLineExtraHeight, resolvedTwoHeight - coverHeight)
-                }
 
                 plan = LibraryMediaCardGridLayout.resolveSlots(
                     containerWidth: width,
@@ -680,10 +655,6 @@ enum LibraryMediaCardGridLayout {
                 subviewByIndex.reserveCapacity(cardSubviews.count)
                 for (idx, subview) in cardSubviews { subviewByIndex[idx] = subview }
                 let fallbackHeight = cardSubviews[0].subview.sizeThatFits(proposal).height
-                if fallbackHeight > coverHeight {
-                    metricsBox.singleLineExtraHeight = fallbackHeight - coverHeight
-                    metricsBox.twoLineExtraHeight = fallbackHeight - coverHeight + MediaCardTitleWidthEstimator.singleLineHeightDelta
-                }
                 plan = LibraryMediaCardGridLayout.resolveSlots(
                     containerWidth: width,
                     itemCount: itemCount,
@@ -700,14 +671,13 @@ enum LibraryMediaCardGridLayout {
 
         private func resolvedSteadyPlan(width: CGFloat, subviews: Subviews, cache: inout Cache) -> SlotPlan {
             cache.transition = nil
-            let expectedCardSubviews = items.isEmpty ? 0 : 1
             let hasCardSubview = subviews.count > sections.count
             let key = SteadyCacheKey(width: width, maxColumns: steadyMaxColumns, items: items, sections: sections, localizationRevision: localizationRevision)
-            if let steady = cache.steady, steady.key == key, steady.plan.slots.count == items.count, steady.plan.headerSlots.count == sections.count, (hasCardSubview || expectedCardSubviews == 0) {
+            if let steady = cache.steady, steady.key == key, steady.plan.slots.count == items.count, steady.plan.headerSlots.count == sections.count, (hasCardSubview || items.isEmpty) {
                 return steady.plan
             }
             let measured = measurePlan(width: width, maxColumns: steadyMaxColumns, subviews: subviews)
-            if hasCardSubview || expectedCardSubviews == 0 {
+            if hasCardSubview || items.isEmpty {
                 cache.steady = (key, measured)
             }
             return measured
@@ -835,6 +805,10 @@ struct LibraryGridViewportBand: Equatable {
 struct LibraryOverviewGrid<Data: RandomAccessCollection, ItemContent: View>: View where Data.Element: Identifiable & Equatable {
     private static var rowWindowingItemThreshold: Int { 64 }
 
+    private final class ResidencyBox {
+        var state: (itemCount: Int, firstID: Data.Element.ID, lastID: Data.Element.ID, range: ClosedRange<Int>)?
+    }
+
     @Environment(\.interfaceLayers) private var interfaceLayers
     @Environment(\.interfaceLayerContext) private var layerContext
     @Environment(\.isWorkbenchSidebarVisible) private var isWorkbenchSidebarVisible
@@ -842,7 +816,7 @@ struct LibraryOverviewGrid<Data: RandomAccessCollection, ItemContent: View>: Vie
     @Environment(\.workbenchDiscreteSizeTransition) private var discreteSizeTransition
     @Environment(\.libraryCardContextMenuAnchorOwner) private var anchorMenuOwnerID
     @State private var viewportBand: LibraryGridViewportBand?
-    @State private var metricsBox = LibraryGridMetricsBox()
+    @State private var residencyBox = ResidencyBox()
     private let items: [Data.Element]
     private let sections: [LibraryGridSection]
     private let allowsRowWindowing: Bool
@@ -941,40 +915,47 @@ struct LibraryOverviewGrid<Data: RandomAccessCollection, ItemContent: View>: Vie
             return 0...min(items.count - 1, prewarmCount - 1)
         }
         let cw = max(WorkbenchControlMetrics.redesignLibraryRecentCardMinWidth, cardWidth(containerWidth: containerWidth, columns: cols))
-        let innerWidth = max(0, cw - WorkbenchControlMetrics.redesignLibraryMediaCardHoverPadding * 2)
-        let coverHeight = innerWidth / WorkbenchControlMetrics.redesignLibraryCoverAspectRatio
-        let singleHeight = coverHeight + metricsBox.singleLineExtraHeight
-        let twoHeight = coverHeight + metricsBox.twoLineExtraHeight
-        let gap = WorkbenchControlMetrics.redesignLibraryRecentGridGap
-        let sectionGap = WorkbenchControlMetrics.redesignSpacing3
-        let sectionSpecs: [(headerHeight: CGFloat, itemCount: Int)]? = sections.isEmpty ? nil : sections.map { (metricsBox.sectionHeaderHeight, $0.itemCount) }
-        let plan = LibraryMediaCardGridLayout.resolveSlots(
-            containerWidth: max(containerWidth, cw * CGFloat(cols) + gap * CGFloat(cols - 1)),
-            itemCount: items.count,
-            gap: gap,
-            maxColumns: cols,
-            sectionHeaderHeights: sectionSpecs,
-            sectionGap: sectionGap
-        ) { idx, _ in
-            guard let itemTitles, idx < itemTitles.count else { return singleHeight }
-            return MediaCardTitleWidthEstimator.estimatedIsTwoLine(itemTitles[idx], availableWidth: innerWidth) ? twoHeight : singleHeight
+        let hoverPad = WorkbenchControlMetrics.redesignLibraryMediaCardHoverPadding * 2
+        let coverH = max(0, cw - hoverPad) / WorkbenchControlMetrics.redesignLibraryCoverAspectRatio
+        let lineH = MediaCardTitleWidthEstimator.singleLineHeightDelta
+        let minCardH = coverH + hoverPad + WorkbenchControlMetrics.redesignSpacing2 + lineH
+        let maxCardH = coverH + hoverPad + WorkbenchLibraryMetrics.recentCardGap * 2 + lineH * 2 + 22
+        let gap = WorkbenchControlMetrics.redesignLibraryRecentGridGap, sectionGap = WorkbenchControlMetrics.redesignSpacing3
+        let minStride = minCardH + gap, maxStride = maxCardH + gap
+        let counts = sections.isEmpty ? [items.count] : sections.map(\.itemCount)
+        var minTotalH: CGFloat = 0
+        if extraViewportHeight > 0 {
+            for (i, c) in counts.enumerated() {
+                if i > 0 { minTotalH += sectionGap }
+                if !sections.isEmpty { minTotalH += 19 + sectionGap }
+                let r = (max(0, c) + cols - 1) / cols
+                if r > 0 { minTotalH += CGFloat(r) * minCardH + CGFloat(r - 1) * gap }
+            }
         }
-        let totalHeight = plan.totalSize.height
-        let viewportHeight = max(0, band.maxY - max(0, band.minY)) + max(0, extraViewportHeight)
-        let clampedMinY = extraViewportHeight > 0 ? min(band.minY, max(0, totalHeight - viewportHeight)) : band.minY
-        let clampedMaxY = max(band.maxY + max(0, extraViewportHeight), clampedMinY + viewportHeight)
-        let buffer = max(140, singleHeight + gap) * 1.5
-        let minBuffered = clampedMinY - buffer
-        let maxBuffered = clampedMaxY + buffer
-        if maxBuffered < 0 || minBuffered > totalHeight { return nil }
-        var firstMatch: Int?
-        var lastMatch: Int?
-        for (idx, slot) in plan.slots.enumerated() where slot.maxY >= minBuffered && slot.minY <= maxBuffered {
-            if firstMatch == nil { firstMatch = idx }
-            lastMatch = idx
+        let vpH = max(0, band.maxY - max(0, band.minY)) + max(0, extraViewportHeight)
+        let clampedMinY = extraViewportHeight > 0 ? min(band.minY, max(0, minTotalH - vpH)) : band.minY
+        let buffer = max(140, maxStride) * 1.5
+        let minBuf = clampedMinY - buffer, maxBuf = max(band.maxY + max(0, extraViewportHeight), clampedMinY + vpH) + buffer
+        guard maxBuf >= 0 else { return nil }
+        var minY: CGFloat = 0, maxY: CGFloat = 0, cursor = 0, first: Int?, last: Int?
+        for (i, raw) in counts.enumerated() {
+            if i > 0 { minY += sectionGap; maxY += sectionGap }
+            if !sections.isEmpty { minY += 19 + sectionGap; maxY += 22 + sectionGap }
+            let count = min(max(0, raw), items.count - cursor), rows = (count + cols - 1) / cols
+            if rows > 0 {
+                if maxY + CGFloat(rows - 1) * maxStride + maxCardH >= minBuf && minY <= maxBuf {
+                    let maxRow = CGFloat(rows - 1)
+                    let r0 = Int(min(max(0, floor((minBuf - maxY - maxCardH) / maxStride)), maxRow))
+                    let r1 = Int(min(max(CGFloat(r0), floor((maxBuf - minY) / minStride)), maxRow))
+                    first = first ?? (cursor + r0 * cols)
+                    last = min(cursor + count - 1, cursor + (r1 + 1) * cols - 1)
+                }
+                minY += CGFloat(rows) * minCardH + CGFloat(rows - 1) * gap
+                maxY += CGFloat(rows) * maxCardH + CGFloat(rows - 1) * gap
+            }
+            cursor += count
         }
-        guard let firstMatch, let lastMatch else { return nil }
-        return firstMatch...lastMatch
+        return first.flatMap { f in last.map { f...$0 } }
     }
 
     private func resolvedRequiredItemRange(for endpoints: EndpointMetrics) -> ClosedRange<Int>? {
@@ -1027,18 +1008,25 @@ struct LibraryOverviewGrid<Data: RandomAccessCollection, ItemContent: View>: Vie
         let requiredRange = (isWindowed || tracksViewport) ? resolvedRequiredItemRange(for: activeEndpoints) : nil
         let activeRange: ClosedRange<Int>? = {
             guard isWindowed else { return requiredRange }
-            let currentIDs = items.map { AnyHashable($0.id) }
-            if metricsBox.lastItemIDs != currentIDs {
-                metricsBox.lastItemIDs = currentIDs
-                metricsBox.residentRange = nil
+            let previousRange: ClosedRange<Int>? = if let s = residencyBox.state,
+                let first = items.first?.id, let last = items.last?.id,
+                s.itemCount == items.count, s.firstID == first, s.lastID == last
+            {
+                s.range
+            } else {
+                nil
             }
             let resolved = LibraryGridResidencyRange.resolve(
-                previous: metricsBox.residentRange,
+                previous: previousRange,
                 required: requiredRange,
                 itemCount: items.count,
                 allowsReclamation: discreteSizeTransition == nil && interfaceLayers?.window?.inLiveResize != true
             )
-            metricsBox.residentRange = resolved
+            if let resolved, let first = items.first?.id, let last = items.last?.id {
+                residencyBox.state = (items.count, first, last, resolved)
+            } else {
+                residencyBox.state = nil
+            }
             return resolved
         }()
         let allRowsDecodeActive = !tracksViewport || items.isEmpty || (activeRange.map { $0.lowerBound <= 0 && $0.upperBound >= items.count - 1 } ?? false)
@@ -1046,8 +1034,7 @@ struct LibraryOverviewGrid<Data: RandomAccessCollection, ItemContent: View>: Vie
             items: items, sections: sections, itemTitles: itemTitles, isWindowed: isWindowed, surface: gridSurface,
             isWorkbenchDockedSidebarVisible: isWorkbenchDockedSidebarVisible,
             fallbackContainerWidth: environmentContainerWidth, discreteTransition: discreteSizeTransition,
-            windowRef: .init(window: interfaceLayers?.window), localizationRevision: AppLocalizationRevisionStore.shared.revision,
-            metricsBox: metricsBox
+            windowRef: .init(window: interfaceLayers?.window), localizationRevision: AppLocalizationRevisionStore.shared.revision
         ) {
             ForEach(Array(sections.enumerated()), id: \.element.id) { entry in
                 RecentSectionTitleView(title: entry.element.title)
@@ -1096,9 +1083,7 @@ struct LibraryGridViewportObserver: NSViewRepresentable {
         private static let quantizationStep: CGFloat = 64
         private var onViewportBandChange: ((LibraryGridViewportBand) -> Void)?
         private weak var observedClipView: NSClipView?
-        private weak var observedWindow: NSWindow?
         private var lastReportedBand: LibraryGridViewportBand?
-        private var lastClipOriginY: CGFloat?
 
         override var isFlipped: Bool {
             true
@@ -1140,25 +1125,6 @@ struct LibraryGridViewportObserver: NSViewRepresentable {
         }
 
         private func bindScrollObservationIfNeeded() {
-            let currentWindow = superview != nil ? window : nil
-            if currentWindow !== observedWindow {
-                if let observedWindow {
-                    NotificationCenter.default.removeObserver(
-                        self,
-                        name: NSWindow.didEndLiveResizeNotification,
-                        object: observedWindow
-                    )
-                }
-                observedWindow = currentWindow
-                if let currentWindow {
-                    NotificationCenter.default.addObserver(
-                        self,
-                        selector: #selector(windowDidEndLiveResize(_:)),
-                        name: NSWindow.didEndLiveResizeNotification,
-                        object: currentWindow
-                    )
-                }
-            }
             let clipView = (window != nil && superview != nil) ? enclosingScrollView?.contentView : nil
             guard clipView !== observedClipView else {
                 return
@@ -1171,7 +1137,6 @@ struct LibraryGridViewportObserver: NSViewRepresentable {
                 )
             }
             observedClipView = clipView
-            lastClipOriginY = clipView?.bounds.minY
             if let clipView {
                 clipView.postsBoundsChangedNotifications = true
                 NotificationCenter.default.addObserver(
@@ -1184,42 +1149,14 @@ struct LibraryGridViewportObserver: NSViewRepresentable {
         }
 
         @objc
-        private func windowDidEndLiveResize(_ notification: Notification) {
-            reportViewportBandIfNeeded(synchronously: true)
-        }
-
-        @objc
         private func clipViewBoundsDidChange(_ notification: Notification) {
-            let currentOriginY = observedClipView?.bounds.minY ?? 0
-            let didScrollVertically = lastClipOriginY.map { abs(currentOriginY - $0) >= 0.5 } ?? true
-            lastClipOriginY = currentOriginY
-            if !didScrollVertically {
-                if (window as? CueSeekerWindow)?.isSizeTransitionFrozen() == true {
-                    return
-                }
-                if window?.inLiveResize == true {
-                    reportViewportBandIfNeeded(synchronously: true, expandOnly: true)
-                    return
-                }
-            }
             reportViewportBandIfNeeded(synchronously: true)
         }
 
-        static func clampedRowIndex(
-            _ rawIndex: CGFloat,
-            maxRowIndex: Int
-        ) -> Int? {
-            guard rawIndex.isFinite, maxRowIndex >= 0 else {
-                return nil
-            }
-            let clamped = min(max(0, rawIndex), CGFloat(maxRowIndex))
-            return Int(clamped)
-        }
-
-        private func reportViewportBandIfNeeded(synchronously: Bool = false, expandOnly: Bool = false) {
+        private func reportViewportBandIfNeeded(synchronously: Bool = false) {
             guard
                 superview != nil,
-                let window,
+                window != nil,
                 let clipView = observedClipView,
                 bounds.height.isFinite,
                 bounds.height >= 1
@@ -1243,14 +1180,7 @@ struct LibraryGridViewportObserver: NSViewRepresentable {
             guard band != lastReportedBand else {
                 return
             }
-            if !synchronously, lastReportedBand != nil,
-               window.inLiveResize || (window as? CueSeekerWindow)?.isSizeTransitionFrozen() == true
-            {
-                return
-            }
-            if expandOnly, let previous = lastReportedBand,
-               band.minY >= previous.minY, band.maxY <= previous.maxY
-            {
+            if !synchronously, (window as? CueSeekerWindow)?.isSizeTransitionFrozen() == true {
                 return
             }
             lastReportedBand = band
@@ -1277,11 +1207,7 @@ struct LibraryDefaultCoverPlaceholderView: View {
     var body: some View {
         ZStack {
             if progressFraction != nil {
-                LibraryCoverFillImage(
-                    image: nil,
-                    showsPlaceholderBackground: true,
-                    progressFraction: progressFraction
-                )
+                LibraryCoverFillImage(image: nil, progressFraction: progressFraction)
             } else if coverCornerRadius > 0 {
                 RoundedRectangle(cornerRadius: coverCornerRadius, style: .continuous)
                     .fill(WorkbenchRedesignColors.libraryCoverPlaceholderBg)
@@ -1420,24 +1346,8 @@ struct LibraryCoverChooser<Content: View>: View {
     }
 }
 
-struct LibraryCoverImageFillLayout: Equatable {
+enum LibraryCoverImageFillLayout {
     enum VerticalAlignment { case top, center }
-    let renderedSize, offset: CGSize
-
-    static func resolve(sourceSize: CGSize, containerSize: CGSize, verticalAlignment: VerticalAlignment = .top) -> LibraryCoverImageFillLayout {
-        guard sourceSize.width > 0, sourceSize.height > 0, containerSize.width > 0, containerSize.height > 0 else {
-            return LibraryCoverImageFillLayout(renderedSize: .zero, offset: .zero)
-        }
-        let scale = max(containerSize.width / sourceSize.width, containerSize.height / sourceSize.height)
-        let renderedSize = CGSize(width: sourceSize.width * scale, height: sourceSize.height * scale)
-        return LibraryCoverImageFillLayout(
-            renderedSize: renderedSize,
-            offset: CGSize(
-                width: (containerSize.width - renderedSize.width) / 2,
-                height: verticalAlignment == .center ? (containerSize.height - renderedSize.height) / 2 : 0
-            )
-        )
-    }
 
     static func normalizedContentsRect(
         sourceSize: CGSize,
@@ -1468,29 +1378,16 @@ struct LibraryCoverImageFillLayout: Equatable {
 struct LibraryCoverFillImage: NSViewRepresentable {
     let image: CGImage?
     var verticalAlignment: LibraryCoverImageFillLayout.VerticalAlignment = .top
-    var showsPlaceholderBackground: Bool = false
     var progressFraction: Double? = nil
 
     func makeNSView(context: Context) -> LibraryNativeCoverNSView {
         let view = LibraryNativeCoverNSView()
-        view.apply(
-            image: image,
-            verticalAlignment: verticalAlignment,
-            showsPlaceholderBackground: showsPlaceholderBackground,
-            progressFraction: progressFraction,
-            cornerRadius: context.environment.libraryCoverCornerRadius
-        )
+        view.apply(image: image, verticalAlignment: verticalAlignment, progressFraction: progressFraction, cornerRadius: context.environment.libraryCoverCornerRadius)
         return view
     }
 
     func updateNSView(_ nsView: LibraryNativeCoverNSView, context: Context) {
-        nsView.apply(
-            image: image,
-            verticalAlignment: verticalAlignment,
-            showsPlaceholderBackground: showsPlaceholderBackground,
-            progressFraction: progressFraction,
-            cornerRadius: context.environment.libraryCoverCornerRadius
-        )
+        nsView.apply(image: image, verticalAlignment: verticalAlignment, progressFraction: progressFraction, cornerRadius: context.environment.libraryCoverCornerRadius)
     }
 }
 
@@ -1504,7 +1401,6 @@ final class LibraryNativeCoverNSView: NSView {
 
     private var currentImage: CGImage?
     private var verticalAlignment: LibraryCoverImageFillLayout.VerticalAlignment = .top
-    private var showsPlaceholderBackground = false
     private var progressFraction: Double?
     private var cornerRadius: CGFloat = 0
     private var appliedContainerAspectRatio: CGFloat = 0
@@ -1533,22 +1429,15 @@ final class LibraryNativeCoverNSView: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
 
-    func apply(
-        image: CGImage?,
-        verticalAlignment: LibraryCoverImageFillLayout.VerticalAlignment,
-        showsPlaceholderBackground: Bool = false,
-        progressFraction: Double? = nil,
-        cornerRadius: CGFloat
-    ) {
+    func apply(image: CGImage?, verticalAlignment: LibraryCoverImageFillLayout.VerticalAlignment, progressFraction: Double? = nil, cornerRadius: CGFloat) {
         let imageChanged = currentImage !== image
         let alignmentChanged = self.verticalAlignment != verticalAlignment
-        let placeholderChanged = self.showsPlaceholderBackground != showsPlaceholderBackground
+        let needsPlaceholderSync = (image == nil) != (layer?.backgroundColor != nil)
         let progressChanged = self.progressFraction != progressFraction
         let radiusChanged = self.cornerRadius != cornerRadius
-        guard imageChanged || alignmentChanged || placeholderChanged || progressChanged || radiusChanged else { return }
+        guard imageChanged || alignmentChanged || needsPlaceholderSync || progressChanged || radiusChanged else { return }
         currentImage = image
         self.verticalAlignment = verticalAlignment
-        self.showsPlaceholderBackground = showsPlaceholderBackground
         self.progressFraction = progressFraction
         self.cornerRadius = cornerRadius
         if imageChanged || alignmentChanged { appliedContainerAspectRatio = 0 }
@@ -1561,9 +1450,7 @@ final class LibraryNativeCoverNSView: NSView {
             rootLayer.contents = image
             if image == nil { rootLayer.contentsRect = CGRect(x: 0, y: 0, width: 1, height: 1) }
         }
-        if placeholderChanged || imageChanged {
-            syncPlaceholderColor(on: rootLayer)
-        }
+        if needsPlaceholderSync || imageChanged { syncPlaceholderColor(on: rootLayer) }
         syncContentsRectIfNeeded(on: rootLayer)
         syncProgressLayersIfNeeded(on: rootLayer, updateColors: progressTrackLayer == nil)
         CATransaction.commit()
@@ -1574,7 +1461,7 @@ final class LibraryNativeCoverNSView: NSView {
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
-        guard let rootLayer = layer, showsPlaceholderBackground || progressTrackLayer != nil else { return }
+        guard let rootLayer = layer, currentImage == nil || progressTrackLayer != nil else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         syncPlaceholderColor(on: rootLayer)
@@ -1604,7 +1491,7 @@ final class LibraryNativeCoverNSView: NSView {
     }
 
     private func syncPlaceholderColor(on rootLayer: CALayer) {
-        guard showsPlaceholderBackground, currentImage == nil else {
+        guard currentImage == nil else {
             if rootLayer.backgroundColor != nil { rootLayer.backgroundColor = nil }
             return
         }
@@ -1623,26 +1510,17 @@ final class LibraryNativeCoverNSView: NSView {
 
     private func syncProgressLayersIfNeeded(on rootLayer: CALayer, updateColors: Bool) {
         guard let fraction = progressFraction else {
-            if progressTrackLayer != nil || progressFillLayer != nil {
-                progressTrackLayer?.removeFromSuperlayer()
-                progressFillLayer?.removeFromSuperlayer()
-                progressTrackLayer = nil
-                progressFillLayer = nil
-                appliedProgressGeometry = nil
-            }
+            progressTrackLayer?.removeFromSuperlayer()
+            progressFillLayer?.removeFromSuperlayer()
+            progressTrackLayer = nil; progressFillLayer = nil; appliedProgressGeometry = nil
             return
         }
         if progressTrackLayer == nil || progressFillLayer == nil {
-            let newTrack = CALayer()
-            newTrack.actions = Self.disabledLayerActions
-            let newFill = CALayer()
-            newFill.actions = Self.disabledLayerActions
-            rootLayer.addSublayer(newTrack)
-            rootLayer.addSublayer(newFill)
-            progressTrackLayer = newTrack
-            progressFillLayer = newFill
-            syncProgressLayerColors()
-            appliedProgressGeometry = nil
+            let newTrack = CALayer(), newFill = CALayer()
+            newTrack.actions = Self.disabledLayerActions; newFill.actions = Self.disabledLayerActions
+            rootLayer.addSublayer(newTrack); rootLayer.addSublayer(newFill)
+            progressTrackLayer = newTrack; progressFillLayer = newFill
+            syncProgressLayerColors(); appliedProgressGeometry = nil
         } else if updateColors {
             syncProgressLayerColors()
         }
@@ -1650,12 +1528,10 @@ final class LibraryNativeCoverNSView: NSView {
         let size = bounds.size
         guard appliedProgressGeometry?.size != size || appliedProgressGeometry?.fraction != fraction else { return }
         appliedProgressGeometry = (size, fraction)
-        let barHeight = WorkbenchLibraryMetrics.progressBarHeight
-        let width = max(0, size.width)
-        let y = rootLayer.contentsAreFlipped() ? max(0, size.height - barHeight) : 0
-        let clamped = CGFloat(min(max(fraction, 0), 1))
-        track.frame = CGRect(x: 0, y: y, width: width, height: barHeight)
-        fill.frame = CGRect(x: 0, y: y, width: width * clamped, height: barHeight)
+        let barH = WorkbenchLibraryMetrics.progressBarHeight, width = max(0, size.width)
+        let y = rootLayer.contentsAreFlipped() ? max(0, size.height - barH) : 0
+        track.frame = CGRect(x: 0, y: y, width: width, height: barH)
+        fill.frame = CGRect(x: 0, y: y, width: width * CGFloat(min(max(fraction, 0), 1)), height: barH)
     }
 
     private func syncGeometryIfNeeded() {

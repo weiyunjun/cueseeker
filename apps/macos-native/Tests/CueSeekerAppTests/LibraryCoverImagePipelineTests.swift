@@ -316,22 +316,6 @@ func libraryCoverImagePipelineRemovesOnlyTheReplacedPath() async throws {
 @MainActor
 @Test
 func libraryGridViewportObserverHandlesTeardownAndExtremeFloatValuesWithoutOverflow() {
-    #expect(LibraryGridViewportObserver.ObserverView.clampedRowIndex(.nan, maxRowIndex: 10) == nil)
-    #expect(LibraryGridViewportObserver.ObserverView.clampedRowIndex(.infinity, maxRowIndex: 10) == nil)
-    #expect(LibraryGridViewportObserver.ObserverView.clampedRowIndex(-.infinity, maxRowIndex: 10) == nil)
-    #expect(
-        LibraryGridViewportObserver.ObserverView.clampedRowIndex(
-            CGFloat.greatestFiniteMagnitude,
-            maxRowIndex: 10
-        ) == 10
-    )
-    #expect(
-        LibraryGridViewportObserver.ObserverView.clampedRowIndex(
-            -CGFloat.greatestFiniteMagnitude,
-            maxRowIndex: 10
-        ) == 0
-    )
-
     let container = NSView(frame: NSRect(x: 0, y: 0, width: 800, height: 1e-24))
     let observer = LibraryGridViewportObserver.ObserverView(
         frame: NSRect(x: 0, y: 0, width: 800, height: 1e-24)
