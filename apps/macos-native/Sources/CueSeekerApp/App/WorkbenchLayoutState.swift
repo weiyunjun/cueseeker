@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import QuartzCore
 import SwiftUI
 import CueSeekerCore
 
@@ -361,21 +362,17 @@ struct DiscreteSizeTransition: Equatable {
     }
 
     enum Region: Equatable {
-        case workbenchContent, workbenchMediaCardGrid
-        case playbackOverlayContent, playbackOverlaySubtitleReel, playbackOverlayMediaCardGrid, playbackOverlayCollageColumn
-        case commandPanelContent, settingsContent, dialogAvailable, dialog(maxWidth: CGFloat)
+        case workbenchMediaCardGrid, playbackOverlayMediaCardGrid, commandPanelContent
     }
 
     struct RegionEndpoints: Equatable {
         let startWidth, endWidth: CGFloat
         let startMaxColumns, endMaxColumns: Int
-        var narrowerWidth: CGFloat { min(startWidth, endWidth) }
         var hasEqualWidth: Bool { abs(endWidth - startWidth) <= 0.5 }
         var hasEqualEndpoints: Bool { hasEqualWidth && startMaxColumns == endMaxColumns }
     }
 
     static let sidebarToggleDuration: TimeInterval = WorkbenchControlMetrics.redesignSidebarMotionDuration
-    static var sidebarToggleAnimation: Animation { .easeInOut(duration: sidebarToggleDuration) }
     static let fullscreenTimingFunctionName: CAMediaTimingFunctionName = .easeInEaseOut
     static let tilingSettleSilenceNanoseconds: UInt64 = 200_000_000
 
@@ -395,40 +392,16 @@ struct DiscreteSizeTransition: Equatable {
         return RegionEndpoints(startWidth: start.width, endWidth: end.width, startMaxColumns: start.maxColumns, endMaxColumns: end.maxColumns)
     }
 
-    func lockedWrappingWidth(for region: Region, reservedHorizontalWidth: CGFloat = 0) -> CGFloat {
-        max(0, regionEndpoints(for: region).narrowerWidth - max(0, reservedHorizontalWidth))
-    }
-
     private static func regionMetrics(windowWidth: CGFloat, dockedSidebar: Bool, region: Region) -> (width: CGFloat, maxColumns: Int) {
         let withoutSidebar = WorkbenchControlMetrics.redesignLibraryRecentGridMaxColumnsWithoutSidebar
         let withSidebar = WorkbenchControlMetrics.redesignLibraryRecentGridMaxColumnsWithSidebar
-        let workbenchViewport = max(0, windowWidth - (dockedSidebar ? AppShellLayout.sidebarWidth : 0))
-        let overlayAvailable = max(0, windowWidth - PlaybackSubtitleFocusMetrics.contentInset * 2)
-        let dialogAvailable = max(0, windowWidth - WorkbenchControlMetrics.redesignDialogWindowMargin * 2)
         switch region {
-        case .workbenchContent:
-            let pageWidth = max(workbenchViewport, AppShellLayout.pageContentMinimumWidth)
-            return (max(0, pageWidth - WorkbenchControlMetrics.redesignWorkbenchPageHorizontalPadding - WorkbenchControlMetrics.redesignWorkbenchPageTrailingPadding), 1)
         case .workbenchMediaCardGrid:
             return (LibraryMediaCardGridLayout.containerWidth(windowWidth: windowWidth, surface: .workbench, isWorkbenchDockedSidebarVisible: dockedSidebar), dockedSidebar ? withSidebar : withoutSidebar)
-        case .playbackOverlayContent:
-            return (overlayAvailable, 1)
-        case .playbackOverlaySubtitleReel:
-            return (min(PlaybackSubtitleFocusMetrics.contentMaxWidth, overlayAvailable), 1)
         case .playbackOverlayMediaCardGrid:
             return (LibraryMediaCardGridLayout.containerWidth(windowWidth: windowWidth, surface: .playbackOverlay, isWorkbenchDockedSidebarVisible: false), withoutSidebar)
-        case .playbackOverlayCollageColumn:
-            return (max(0, windowWidth / 2), 1)
         case .commandPanelContent:
             return (LibraryMediaCardGridLayout.containerWidth(windowWidth: windowWidth, surface: .commandPanel, isWorkbenchDockedSidebarVisible: false), withoutSidebar)
-        case .settingsContent:
-            let contentViewport = max(0, windowWidth - WorkbenchControlMetrics.redesignSettingsSidebarWidth - WorkbenchControlMetrics.hairlineWidth)
-            let trailingPadding = WorkbenchControlMetrics.redesignSpacing6 + WorkbenchControlMetrics.redesignWorkbenchPageScrollbarChannel
-            return (max(0, contentViewport - WorkbenchControlMetrics.redesignSpacing6 - trailingPadding), 1)
-        case .dialogAvailable:
-            return (dialogAvailable, 1)
-        case .dialog(let maxWidth):
-            return (min(max(0, maxWidth), dialogAvailable), 1)
         }
     }
 
@@ -684,6 +657,156 @@ enum WindowTilingEndpointMatcher {
 }
 
 @MainActor
+final class WorkbenchSidebarMotionState: NSObject, ObservableObject {
+    private static let easeInEaseOut = UnitBezier(x1: 0.42, y1: 0.0, x2: 0.58, y2: 1.0)
+
+    @Published private(set) var openFraction: CGFloat
+    @Published private(set) var dockedFraction: CGFloat
+
+    private(set) var isAnimating = false
+    private var startOpenFraction: CGFloat = 0
+    private var startDockedFraction: CGFloat = 0
+    private(set) var targetOpenFraction: CGFloat = 0
+    private(set) var targetDockedFraction: CGFloat = 0
+    private var duration: TimeInterval = 0
+    private var startTimestamp: CFTimeInterval?
+    private var displayLink: AnyObject?
+    private var fallbackTimer: Timer?
+    private var completion: (@MainActor () -> Void)?
+
+    init(openFraction: CGFloat, dockedFraction: CGFloat) {
+        self.openFraction = openFraction
+        self.dockedFraction = dockedFraction
+        self.targetOpenFraction = openFraction
+        self.targetDockedFraction = dockedFraction
+        super.init()
+    }
+
+    static func interpolatedFractions(
+        startOpen: CGFloat,
+        startDocked: CGFloat,
+        targetOpen: CGFloat,
+        targetDocked: CGFloat,
+        elapsed: TimeInterval,
+        duration: TimeInterval
+    ) -> (open: CGFloat, docked: CGFloat, isFinished: Bool) {
+        guard duration > 0.001 else {
+            return (targetOpen, targetDocked, true)
+        }
+        let rawT = max(0, elapsed) / duration
+        if rawT >= 1.0 {
+            return (targetOpen, targetDocked, true)
+        }
+        let progress = CGFloat(easeInEaseOut.value(at: rawT))
+        return (
+            startOpen + (targetOpen - startOpen) * progress,
+            startDocked + (targetDocked - startDocked) * progress,
+            false
+        )
+    }
+
+    func snap(open: CGFloat, docked: CGFloat) {
+        invalidateDriver()
+        completion = nil
+        isAnimating = false
+        startTimestamp = nil
+        targetOpenFraction = open
+        targetDockedFraction = docked
+        applyFractions(open, docked)
+    }
+
+    func animate(
+        toOpen: CGFloat,
+        toDocked: CGFloat,
+        duration: TimeInterval,
+        window: NSWindow?,
+        completion: (@MainActor () -> Void)? = nil
+    ) {
+        invalidateDriver()
+        self.completion = nil
+        startOpenFraction = openFraction
+        startDockedFraction = dockedFraction
+        targetOpenFraction = toOpen
+        targetDockedFraction = toDocked
+        self.duration = max(0, duration)
+        startTimestamp = nil
+
+        let hasDelta = abs(toOpen - openFraction) > 0.0001 || abs(toDocked - dockedFraction) > 0.0001
+        guard hasDelta, self.duration > 0.001, let window else {
+            snap(open: toOpen, docked: toDocked)
+            completion?()
+            return
+        }
+
+        isAnimating = true
+        self.completion = completion
+        if #available(macOS 14.0, *) {
+            let link = window.displayLink(target: self, selector: #selector(handleDisplayLink(_:)))
+            link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+            link.add(to: .main, forMode: .common)
+            displayLink = link
+        } else {
+            let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    let now = CACurrentMediaTime()
+                    self?.step(timestamp: now, targetTimestamp: now + 1.0 / 60.0)
+                }
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            fallbackTimer = timer
+        }
+    }
+
+    @available(macOS 14.0, *)
+    @objc private func handleDisplayLink(_ sender: AnyObject) {
+        guard let link = sender as? CADisplayLink else { return }
+        step(timestamp: link.timestamp, targetTimestamp: link.targetTimestamp)
+    }
+
+    private func step(timestamp: CFTimeInterval, targetTimestamp: CFTimeInterval) {
+        guard isAnimating else {
+            invalidateDriver()
+            return
+        }
+        let base = startTimestamp ?? timestamp
+        startTimestamp = base
+        let result = Self.interpolatedFractions(
+            startOpen: startOpenFraction,
+            startDocked: startDockedFraction,
+            targetOpen: targetOpenFraction,
+            targetDocked: targetDockedFraction,
+            elapsed: targetTimestamp - base,
+            duration: duration
+        )
+        if result.isFinished {
+            let finish = completion
+            snap(open: targetOpenFraction, docked: targetDockedFraction)
+            finish?()
+            return
+        }
+        applyFractions(result.open, result.docked)
+    }
+
+    private func applyFractions(_ open: CGFloat, _ docked: CGFloat) {
+        if abs(openFraction - open) > 0.0001 {
+            openFraction = open
+        }
+        if abs(dockedFraction - docked) > 0.0001 {
+            dockedFraction = docked
+        }
+    }
+
+    private func invalidateDriver() {
+        if #available(macOS 14.0, *), let link = displayLink as? CADisplayLink {
+            link.invalidate()
+        }
+        displayLink = nil
+        fallbackTimer?.invalidate()
+        fallbackTimer = nil
+    }
+}
+
+@MainActor
 final class WorkbenchLayoutState: ObservableObject {
     private static let panelModeKey = "workbenchPanelMode"
     private static let isSidebarVisibleKey = "workbenchSidebarVisible"
@@ -705,6 +828,7 @@ final class WorkbenchLayoutState: ObservableObject {
     /// edges, not its visibility, so minimising to the Dock keeps the button lit.
     @Published var isSettingsWindowOpen = false
     let route: WorkbenchRouteState
+    let sidebarMotion: WorkbenchSidebarMotionState
 
     private let userDefaults: UserDefaults
     private var lastWorkbenchCompactWindow: Bool?
@@ -723,7 +847,10 @@ final class WorkbenchLayoutState: ObservableObject {
             route = WorkbenchRouteState(panelMode: .file)
             userDefaults.set(WorkbenchPanelMode.file.rawValue, forKey: Self.panelModeKey)
         }
-        isSidebarVisible = userDefaults.object(forKey: Self.isSidebarVisibleKey) as? Bool ?? true
+        let initialSidebarVisible = userDefaults.object(forKey: Self.isSidebarVisibleKey) as? Bool ?? true
+        isSidebarVisible = initialSidebarVisible
+        let initialFraction: CGFloat = initialSidebarVisible ? 1 : 0
+        sidebarMotion = WorkbenchSidebarMotionState(openFraction: initialFraction, dockedFraction: initialFraction)
     }
 
     func resetInitialRouteToFile() {
@@ -824,8 +951,7 @@ final class WorkbenchLayoutState: ObservableObject {
     }
 
     func toggleSidebarVisibility() {
-        isSidebarVisible.toggle()
-        userDefaults.set(isSidebarVisible, forKey: Self.isSidebarVisibleKey)
+        setSidebarVisible(!isSidebarVisible)
     }
 
     func setSidebarVisible(_ isVisible: Bool) {
@@ -835,6 +961,22 @@ final class WorkbenchLayoutState: ObservableObject {
 
         isSidebarVisible = isVisible
         userDefaults.set(isVisible, forKey: Self.isSidebarVisibleKey)
+        syncSidebarMotionIfIdle()
+    }
+
+    private var steadySidebarFractions: (open: CGFloat, docked: CGFloat) {
+        (isSidebarVisible ? 1 : 0, (!isCompactWindow && isSidebarVisible) ? 1 : 0)
+    }
+
+    private func syncSidebarMotionIfIdle() {
+        let steady = steadySidebarFractions
+        if sidebarMotion.isAnimating {
+            if sidebarMotion.targetOpenFraction != steady.open || sidebarMotion.targetDockedFraction != steady.docked {
+                sidebarMotion.snap(open: steady.open, docked: steady.docked)
+            }
+        } else {
+            sidebarMotion.snap(open: steady.open, docked: steady.docked)
+        }
     }
 
     @discardableResult
@@ -896,14 +1038,32 @@ final class WorkbenchLayoutState: ObservableObject {
     }
 
     @discardableResult
-    func syncCompactWindow(width: CGFloat, collapsesSidebar: Bool) -> Bool {
+    func syncCompactWindow(
+        width: CGFloat,
+        collapsesSidebar: Bool,
+        animatingSidebarIn window: NSWindow? = nil
+    ) -> Bool {
         guard width > 0 else { return false }
         let nextCompact = AppShellLayout.isCompactWindow(width: width)
         if isCompactWindow != nextCompact { isCompactWindow = nextCompact }
-        guard collapsesSidebar else { return false }
+        guard collapsesSidebar else {
+            syncSidebarMotionIfIdle()
+            return false
+        }
         let enteredCompact = (lastWorkbenchCompactWindow != true) && nextCompact
         lastWorkbenchCompactWindow = nextCompact
-        return enteredCompact ? collapseSidebarForCompactWindowIfNeeded(isCompactWindow: true) : false
+        let shouldCollapse = enteredCompact && isSidebarVisible
+        if shouldCollapse, let window {
+            sidebarMotion.animate(
+                toOpen: 0,
+                toDocked: 0,
+                duration: DiscreteSizeTransition.sidebarToggleDuration,
+                window: window
+            )
+        }
+        let collapsed = shouldCollapse ? collapseSidebarForCompactWindowIfNeeded(isCompactWindow: true) : false
+        syncSidebarMotionIfIdle()
+        return collapsed
     }
 
     @discardableResult
@@ -918,7 +1078,7 @@ final class WorkbenchLayoutState: ObservableObject {
         let endSidebarVisible = (!hidesWorkbenchChrome && !startCompact && endCompact && isSidebarVisible)
             ? false
             : isSidebarVisible
-        return transitionState.begin(
+        let began = transitionState.begin(
             DiscreteSizeTransition(
                 kind: kind,
                 startWindowSize: startWindowSize,
@@ -930,6 +1090,11 @@ final class WorkbenchLayoutState: ObservableObject {
             ),
             allowsReplaceFullscreen: kind == .fullscreen
         )
+        if began {
+            let steady = steadySidebarFractions
+            sidebarMotion.snap(open: steady.open, docked: steady.docked)
+        }
+        return began
     }
 
     func endDiscreteZoomTransition(finalWindowWidth: CGFloat, hidesWorkbenchChrome: Bool) {
@@ -945,9 +1110,11 @@ final class WorkbenchLayoutState: ObservableObject {
     func beginDiscreteSidebarToggleTransition(
         windowSize: CGSize,
         duration: TimeInterval = DiscreteSizeTransition.sidebarToggleDuration,
+        nsWindow: NSWindow? = nil,
         onCompleted: (@MainActor () -> Void)? = nil
     ) -> Bool {
         let compact = windowSize.width > 0 ? AppShellLayout.isCompactWindow(width: windowSize.width) : isCompactWindow
+        let targetSidebarVisible = !isSidebarVisible
         let transition = DiscreteSizeTransition(
             kind: .sidebarToggle,
             startWindowSize: windowSize,
@@ -955,19 +1122,49 @@ final class WorkbenchLayoutState: ObservableObject {
             startCompactWindow: compact,
             endCompactWindow: compact,
             startSidebarVisible: isSidebarVisible,
-            endSidebarVisible: !isSidebarVisible
+            endSidebarVisible: targetSidebarVisible
         )
         guard transitionState.begin(transition, onCompleted: onCompleted) else { return false }
         if isCompactWindow != compact { isCompactWindow = compact }
         lastWorkbenchCompactWindow = compact
-        transitionState.scheduleCompletion(after: duration) { [weak self] in
-            self?.endVideoSizeTransition()
+        if let nsWindow {
+            sidebarMotion.animate(
+                toOpen: targetSidebarVisible ? 1 : 0,
+                toDocked: (!compact && targetSidebarVisible) ? 1 : 0,
+                duration: duration,
+                window: nsWindow
+            ) { [weak self] in
+                self?.endVideoSizeTransition()
+            }
+        } else {
+            transitionState.scheduleCompletion(after: duration) { [weak self] in
+                self?.endVideoSizeTransition()
+            }
         }
         return true
     }
 
+    func cancelSidebarMotionIfNeeded() {
+        if transitionState.discreteTransition?.kind == .sidebarToggle {
+            endVideoSizeTransition()
+            return
+        }
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            let steady = steadySidebarFractions
+            sidebarMotion.snap(open: steady.open, docked: steady.docked)
+        }
+    }
+
     func endVideoSizeTransition() {
-        transitionState.end()
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            transitionState.end()
+            let steady = steadySidebarFractions
+            sidebarMotion.snap(open: steady.open, docked: steady.docked)
+        }
     }
 
     func clearSearchFocus() {

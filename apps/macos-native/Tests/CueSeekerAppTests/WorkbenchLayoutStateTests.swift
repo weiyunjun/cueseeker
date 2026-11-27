@@ -650,7 +650,7 @@ struct WorkbenchLayoutStateTests {
         #expect(workbenchGrid.endMaxColumns == WorkbenchControlMetrics.redesignLibraryRecentGridMaxColumnsWithSidebar)
         #expect(!workbenchGrid.hasEqualWidth)
 
-        let narrowToWideOverlay = DiscreteSizeTransition(
+        let overlayGridGrow = DiscreteSizeTransition(
             kind: .windowTiling,
             startWindowSize: CGSize(width: 900, height: 700),
             endWindowSize: CGSize(width: 1440, height: 900),
@@ -658,12 +658,11 @@ struct WorkbenchLayoutStateTests {
             endCompactWindow: false,
             startSidebarVisible: true,
             endSidebarVisible: true
-        )
-        let overlayReelGrow = narrowToWideOverlay.regionEndpoints(for: .playbackOverlaySubtitleReel)
-        #expect(overlayReelGrow.startWidth == 836)
-        #expect(overlayReelGrow.endWidth == PlaybackSubtitleFocusMetrics.contentMaxWidth)
-        #expect(overlayReelGrow.narrowerWidth == 836)
-        #expect(!overlayReelGrow.hasEqualWidth)
+        ).regionEndpoints(for: .playbackOverlayMediaCardGrid)
+        #expect(overlayGridGrow.startWidth == 836)
+        #expect(overlayGridGrow.endWidth == 1376)
+        #expect(overlayGridGrow.startMaxColumns == WorkbenchControlMetrics.redesignLibraryRecentGridMaxColumnsWithoutSidebar)
+        #expect(!overlayGridGrow.hasEqualWidth)
 
         let cappedTransition = DiscreteSizeTransition(
             kind: .fullscreen,
@@ -674,23 +673,80 @@ struct WorkbenchLayoutStateTests {
             startSidebarVisible: true,
             endSidebarVisible: true
         )
-        let reelCapped = cappedTransition.regionEndpoints(for: .playbackOverlaySubtitleReel)
-        #expect(reelCapped.hasEqualWidth)
-        #expect(reelCapped.hasEqualEndpoints)
-        #expect(reelCapped.narrowerWidth == 960)
-
         let panelCapped = cappedTransition.regionEndpoints(for: .commandPanelContent)
         #expect(panelCapped.hasEqualWidth)
+        #expect(panelCapped.hasEqualEndpoints)
         #expect(panelCapped.startWidth == 680)
+    }
 
-        let dialogCapped = cappedTransition.regionEndpoints(for: .dialog(maxWidth: 720))
-        #expect(dialogCapped.hasEqualWidth)
-        #expect(dialogCapped.startWidth == 720)
+    @Test
+    func sidebarMotionStateProgressesAndConvergesWithLayoutChanges() {
+        let midDocked = WorkbenchSidebarMotionState.interpolatedFractions(
+            startOpen: 1,
+            startDocked: 1,
+            targetOpen: 0,
+            targetDocked: 0,
+            elapsed: DiscreteSizeTransition.sidebarToggleDuration / 2,
+            duration: DiscreteSizeTransition.sidebarToggleDuration
+        )
+        #expect(!midDocked.isFinished)
+        #expect(abs(midDocked.open - 0.5) < 0.001)
+        #expect(abs(midDocked.docked - 0.5) < 0.001)
 
-        let settingsEndpoints = cappedTransition.regionEndpoints(for: .settingsContent)
-        #expect(!settingsEndpoints.hasEqualWidth)
-        #expect(settingsEndpoints.startWidth == 1100 - WorkbenchControlMetrics.redesignSettingsSidebarWidth - WorkbenchControlMetrics.hairlineWidth - WorkbenchControlMetrics.redesignSpacing6 * 2 - WorkbenchControlMetrics.redesignWorkbenchPageScrollbarChannel)
-        #expect(cappedTransition.lockedWrappingWidth(for: .settingsContent, reservedHorizontalWidth: 20) == settingsEndpoints.narrowerWidth - 20)
+        let quarterOverlay = WorkbenchSidebarMotionState.interpolatedFractions(
+            startOpen: 0,
+            startDocked: 0,
+            targetOpen: 1,
+            targetDocked: 0,
+            elapsed: DiscreteSizeTransition.sidebarToggleDuration * 0.25,
+            duration: DiscreteSizeTransition.sidebarToggleDuration
+        )
+        #expect(!quarterOverlay.isFinished)
+        #expect(quarterOverlay.open > 0 && quarterOverlay.open < 0.25)
+        #expect(quarterOverlay.docked == 0)
+
+        let finished = WorkbenchSidebarMotionState.interpolatedFractions(
+            startOpen: 0,
+            startDocked: 0,
+            targetOpen: 1,
+            targetDocked: 1,
+            elapsed: DiscreteSizeTransition.sidebarToggleDuration,
+            duration: DiscreteSizeTransition.sidebarToggleDuration
+        )
+        #expect(finished.isFinished)
+        #expect(finished.open == 1 && finished.docked == 1)
+
+        withTemporaryWorkbenchLayoutUserDefaults { userDefaults in
+            let layoutState = WorkbenchLayoutState(userDefaults: userDefaults)
+            #expect(layoutState.sidebarMotion.openFraction == 1)
+            #expect(layoutState.sidebarMotion.dockedFraction == 1)
+
+            layoutState.toggleSidebarVisibility()
+            #expect(layoutState.sidebarMotion.openFraction == 0)
+            #expect(layoutState.sidebarMotion.dockedFraction == 0)
+
+            layoutState.toggleSidebarVisibility()
+            #expect(layoutState.sidebarMotion.openFraction == 1)
+            #expect(layoutState.sidebarMotion.dockedFraction == 1)
+
+            // Entering compact width auto-collapses both sidebar fractions; manual reopen in compact keeps docked at 0.
+            #expect(layoutState.syncCompactWindow(width: 720, collapsesSidebar: true))
+            #expect(layoutState.sidebarMotion.openFraction == 0)
+            #expect(layoutState.sidebarMotion.dockedFraction == 0)
+
+            layoutState.toggleSidebarVisibility()
+            #expect(layoutState.sidebarMotion.openFraction == 1)
+            #expect(layoutState.sidebarMotion.dockedFraction == 0)
+
+            // Cancelling sidebar motion (e.g. hiding chrome or preempting with fullscreen) settles immediately.
+            #expect(layoutState.beginDiscreteSidebarToggleTransition(windowSize: CGSize(width: 720, height: 640)))
+            layoutState.toggleSidebarVisibility()
+            layoutState.cancelSidebarMotionIfNeeded()
+            #expect(!layoutState.isVideoSizeTransitionInProgress)
+            #expect(!layoutState.sidebarMotion.isAnimating)
+            #expect(layoutState.sidebarMotion.openFraction == 0)
+            #expect(layoutState.sidebarMotion.dockedFraction == 0)
+        }
     }
 
     @Test

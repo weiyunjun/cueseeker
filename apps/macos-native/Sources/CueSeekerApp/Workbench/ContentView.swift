@@ -29,8 +29,6 @@ private struct ContentRootView: View {
         let isCompactWindow = layoutState.isCompactWindow
         let isSidebarShown = !hidesWorkbenchChrome && layoutState.isSidebarVisible
         let isWorkbenchDockedSidebarVisible = !isCompactWindow && layoutState.isSidebarVisible
-        let sidebarOpenFraction: CGFloat = layoutState.isSidebarVisible ? 1 : 0
-        let dockedSidebarFraction: CGFloat = isWorkbenchDockedSidebarVisible ? 1 : 0
         let isOcclusionProbeActive = isSidebarShown && isCompactWindow
             && (layoutState.discreteSizeTransition.map { $0.endCompactWindow && $0.endSidebarVisible } ?? true)
 
@@ -38,9 +36,8 @@ private struct ContentRootView: View {
             WorkbenchRedesignColors.bgCanvas
                 .ignoresSafeArea()
 
-            WorkbenchShellLayout(
-                sidebarOpenFraction: sidebarOpenFraction,
-                dockedSidebarFraction: dockedSidebarFraction,
+            WorkbenchShellMotionHost(
+                sidebarMotion: layoutState.sidebarMotion,
                 hidesWorkbenchChrome: hidesWorkbenchChrome,
                 discreteTransition: layoutState.discreteSizeTransition
             ) {
@@ -66,8 +63,7 @@ private struct ContentRootView: View {
                     .accessibilityHidden(!isSidebarShown)
 
                 WorkbenchSidebarOverlayChrome(
-                    sidebarOpenFraction: sidebarOpenFraction,
-                    dockedSidebarFraction: dockedSidebarFraction,
+                    sidebarMotion: layoutState.sidebarMotion,
                     hidesWorkbenchChrome: hidesWorkbenchChrome,
                     discreteTransition: layoutState.discreteSizeTransition
                 )
@@ -75,7 +71,7 @@ private struct ContentRootView: View {
                 .zIndex(hidesWorkbenchChrome ? 0 : AppShellLayout.sidebarZIndex + 0.1)
 
                 if !hidesWorkbenchChrome {
-                    AppTopBar(isDockedSidebarVisible: !hidesWorkbenchChrome && isWorkbenchDockedSidebarVisible)
+                    AppTopBar()
                         .environment(\.workbenchAccessibilityScope, .workbench)
                         .environment(\.workbenchAccessibilitySection, 0)
                         .zIndex(AppShellLayout.topBarZIndex)
@@ -121,7 +117,11 @@ private struct ContentRootView: View {
         // it is up the width is not tested at all, and the return to
         // the Workbench tests the width that is in effect by then.
         .onChange(of: hidesWorkbenchChrome) { hidesChrome in
-            guard !hidesChrome, let currentWindow = appState.interfaceLayers.window else {
+            if hidesChrome {
+                layoutState.cancelSidebarMotionIfNeeded()
+                return
+            }
+            guard let currentWindow = appState.interfaceLayers.window else {
                 return
             }
             _ = layoutState.syncCompactWindow(
@@ -138,16 +138,41 @@ private struct ContentRootView: View {
     }
 }
 
-private struct WorkbenchShellLayout: Layout {
-    var sidebarOpenFraction: CGFloat
-    var dockedSidebarFraction: CGFloat
+private struct WorkbenchShellMotionHost<Content: View>: View {
+    @ObservedObject var sidebarMotion: WorkbenchSidebarMotionState
     let hidesWorkbenchChrome: Bool
     let discreteTransition: DiscreteSizeTransition?
+    let content: Content
 
-    var animatableData: AnimatablePair<CGFloat, CGFloat> {
-        get { AnimatablePair(sidebarOpenFraction, dockedSidebarFraction) }
-        set { sidebarOpenFraction = newValue.first; dockedSidebarFraction = newValue.second }
+    init(
+        sidebarMotion: WorkbenchSidebarMotionState,
+        hidesWorkbenchChrome: Bool,
+        discreteTransition: DiscreteSizeTransition?,
+        @ViewBuilder content: () -> Content
+    ) {
+        self.sidebarMotion = sidebarMotion
+        self.hidesWorkbenchChrome = hidesWorkbenchChrome
+        self.discreteTransition = discreteTransition
+        self.content = content()
     }
+
+    var body: some View {
+        WorkbenchShellLayout(
+            sidebarOpenFraction: sidebarMotion.openFraction,
+            dockedSidebarFraction: sidebarMotion.dockedFraction,
+            hidesWorkbenchChrome: hidesWorkbenchChrome,
+            discreteTransition: discreteTransition
+        ) {
+            content
+        }
+    }
+}
+
+private struct WorkbenchShellLayout: Layout {
+    let sidebarOpenFraction: CGFloat
+    let dockedSidebarFraction: CGFloat
+    let hidesWorkbenchChrome: Bool
+    let discreteTransition: DiscreteSizeTransition?
 
     func sizeThatFits(proposal: ProposedViewSize, subviews _: Subviews, cache _: inout ()) -> CGSize {
         CGSize(width: proposal.width ?? AppShellLayout.defaultWindowWidth, height: proposal.height ?? AppShellLayout.minimumWindowHeight)
@@ -185,16 +210,10 @@ private struct WorkbenchShellLayout: Layout {
     }
 }
 
-private struct WorkbenchSidebarOverlayChrome: View, Animatable {
-    var sidebarOpenFraction: CGFloat
-    var dockedSidebarFraction: CGFloat
+private struct WorkbenchSidebarOverlayChrome: View {
+    @ObservedObject var sidebarMotion: WorkbenchSidebarMotionState
     let hidesWorkbenchChrome: Bool
     let discreteTransition: DiscreteSizeTransition?
-
-    var animatableData: AnimatablePair<CGFloat, CGFloat> {
-        get { AnimatablePair(sidebarOpenFraction, dockedSidebarFraction) }
-        set { sidebarOpenFraction = newValue.first; dockedSidebarFraction = newValue.second }
-    }
 
     var body: some View {
         if hidesWorkbenchChrome {
@@ -208,7 +227,7 @@ private struct WorkbenchSidebarOverlayChrome: View, Animatable {
                 decoration((t.startCompactWindow && t.startSidebarVisible) ? 1 : 0)
             }
         } else {
-            decoration(max(0, min(max(sidebarOpenFraction, 0), 1) - min(max(dockedSidebarFraction, 0), 1)))
+            decoration(max(0, min(max(sidebarMotion.openFraction, 0), 1) - min(max(sidebarMotion.dockedFraction, 0), 1)))
         }
     }
 
@@ -508,7 +527,6 @@ private struct ContentDialogLayerHost: View {
 }
 
 struct AppTopBar: View {
-    let isDockedSidebarVisible: Bool
     @EnvironmentObject private var appState: AppCoordinator
     @EnvironmentObject private var layoutState: WorkbenchLayoutState
     @EnvironmentObject private var routeState: WorkbenchRouteState
@@ -517,7 +535,7 @@ struct AppTopBar: View {
 
     var body: some View {
         AppTopbarLayout(
-            isDockedSidebarVisible: isDockedSidebarVisible,
+            sidebarMotion: layoutState.sidebarMotion,
             isAppFullscreen: layoutState.isAppFullscreen
         ) {
             HStack(spacing: WorkbenchControlMetrics.redesignAppTopbarContentAfterToggleGap) {

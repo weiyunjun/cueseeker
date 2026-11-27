@@ -118,11 +118,6 @@ struct WorkbenchAdaptiveHeaderBarLayout: Layout {
     var centerMaxWidthCap: CGFloat? = nil
     var dockedZoom: DockedZoomContext? = nil
 
-    var animatableData: AnimatablePair<CGFloat, CGFloat> {
-        get { AnimatablePair(regionLeadingEdge, leadingInset) }
-        set { regionLeadingEdge = newValue.first; leadingInset = newValue.second }
-    }
-
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
         let naturalHeight = subviews.reduce(CGFloat.zero) { max($0, $1.sizeThatFits(.unspecified).height) }
         return CGSize(width: proposal.width ?? 0, height: proposal.height ?? naturalHeight)
@@ -232,7 +227,7 @@ struct AppTopbarLayout<
     CenterContent: View
 >: View {
     @Environment(\.workbenchDiscreteSizeTransition) private var discreteSizeTransition
-    let isDockedSidebarVisible: Bool
+    @ObservedObject var sidebarMotion: WorkbenchSidebarMotionState
     let isAppFullscreen: Bool
     let content: Content
     /// The trailing function region. It holds what belongs to the App rather
@@ -242,14 +237,14 @@ struct AppTopbarLayout<
     let sidebarToggle: SidebarToggle
 
     init(
-        isDockedSidebarVisible: Bool,
+        sidebarMotion: WorkbenchSidebarMotionState,
         isAppFullscreen: Bool,
         @ViewBuilder content: () -> Content,
         @ViewBuilder trailingContent: () -> TrailingContent,
         @ViewBuilder centerContent: () -> CenterContent,
         @ViewBuilder sidebarToggle: () -> SidebarToggle
     ) {
-        self.isDockedSidebarVisible = isDockedSidebarVisible
+        self.sidebarMotion = sidebarMotion
         self.isAppFullscreen = isAppFullscreen
         self.content = content()
         self.trailingContent = trailingContent()
@@ -282,9 +277,10 @@ struct AppTopbarLayout<
             leadingInset: rowLeadingInset,
             trailingInset: WorkbenchControlMetrics.redesignAppTopbarContentTrailingPadding,
             minimumGap: WorkbenchControlMetrics.redesignSpacing3,
-            dockedZoom: discreteSizeTransition.map {
-                .init(
-                    transition: $0,
+            dockedZoom: discreteSizeTransition.flatMap { transition in
+                guard transition.kind.isWindowGeometryDriven else { return nil }
+                return .init(
+                    transition: transition,
                     collapsedLeadingInset: collapsedRowLeadingInset,
                     dockedLeadingInset: WorkbenchControlMetrics.redesignSpacing6
                 )
@@ -311,10 +307,14 @@ struct AppTopbarLayout<
             )
     }
 
+    private var dockedFraction: CGFloat {
+        min(max(sidebarMotion.dockedFraction, 0), 1)
+    }
+
     /// Where the function region starts: after the docked sidebar segment, or
     /// at the window's leading edge when the sidebar is collapsed or overlaid.
     private var regionLeadingEdge: CGFloat {
-        isDockedSidebarVisible ? AppShellLayout.sidebarWidth : 0
+        AppShellLayout.sidebarWidth * dockedFraction
     }
 
     private var collapsedRowLeadingInset: CGFloat {
@@ -327,7 +327,7 @@ struct AppTopbarLayout<
     }
 
     private var rowLeadingInset: CGFloat {
-        isDockedSidebarVisible ? WorkbenchControlMetrics.redesignSpacing6 : collapsedRowLeadingInset
+        collapsedRowLeadingInset + (WorkbenchControlMetrics.redesignSpacing6 - collapsedRowLeadingInset) * dockedFraction
     }
 
     private var sidebarToggleHandleX: CGFloat {

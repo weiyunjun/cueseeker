@@ -943,27 +943,38 @@ final class AppCoordinator: ObservableObject {
     }
 
     func toggleWorkbenchSidebarVisibilityFromUser() {
-        let windowSize = interfaceLayers.window?.frame.size
+        let window = interfaceLayers.window
+        let windowSize = window?.frame.size
             ?? CGSize(width: AppShellLayout.defaultWindowWidth, height: AppShellLayout.minimumWindowHeight)
         let surface = currentWindowDiagnosticSurfaceLabel
-        guard workbenchLayout.beginDiscreteSidebarToggleTransition(
-            windowSize: windowSize,
-            duration: DiscreteSizeTransition.sidebarToggleDuration,
-            onCompleted: {
-                DebugInteractionLatencyProbe.endSizeTransition(window: "main", endSize: windowSize)
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        let started = withTransaction(transaction) {
+            guard workbenchLayout.beginDiscreteSidebarToggleTransition(
+                windowSize: windowSize,
+                duration: DiscreteSizeTransition.sidebarToggleDuration,
+                nsWindow: window,
+                onCompleted: { [weak self] in
+                    let finalSize = self?.interfaceLayers.window?.frame.size ?? windowSize
+                    DebugInteractionLatencyProbe.endSizeTransition(window: "main", endSize: finalSize)
+                }
+            ) else {
+                return false
             }
-        ) else {
+            workbenchLayout.toggleSidebarVisibility()
+            return true
+        }
+        guard started else {
             return
         }
-        DebugInteractionLatencyProbe.beginSizeTransition(
-            window: "main",
-            trigger: DiscreteSizeTransition.Kind.sidebarToggle.rawValue,
-            surface: surface,
-            startSize: windowSize,
-            nsWindow: interfaceLayers.window
-        )
-        withAnimation(DiscreteSizeTransition.sidebarToggleAnimation) {
-            workbenchLayout.toggleSidebarVisibility()
+        if workbenchLayout.isVideoSizeTransitionInProgress {
+            DebugInteractionLatencyProbe.beginSizeTransition(
+                window: "main",
+                trigger: DiscreteSizeTransition.Kind.sidebarToggle.rawValue,
+                surface: surface,
+                startSize: windowSize,
+                nsWindow: window
+            )
         }
     }
 

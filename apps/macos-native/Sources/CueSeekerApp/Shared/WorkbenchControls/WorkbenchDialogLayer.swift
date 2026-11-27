@@ -29,6 +29,9 @@ struct WorkbenchDialogLayer<Dialogs: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.interfaceLayers) private var interfaceLayers
     @State private var previousDialogIDs: [AnyHashable] = []
+    @State private var measuredLayerSize: CGSize = .zero
+    @State private var isExitTransitionActive = false
+    @State private var exitTransitionTask: Task<Void, Never>?
 
     init(
         baseDialogIDs: [AnyHashable] = [],
@@ -55,58 +58,85 @@ struct WorkbenchDialogLayer<Dialogs: View>: View {
         )
     }
 
+    private func resolvedLayerSize(for needsMeasurement: Bool) -> CGSize {
+        guard needsMeasurement else { return .zero }
+        if measuredLayerSize.width > 0, measuredLayerSize.height > 0 {
+            return measuredLayerSize
+        }
+        return interfaceLayers?.window?.contentView?.bounds.size
+            ?? interfaceLayers?.window?.frame.size
+            ?? .zero
+    }
+
     var body: some View {
         let allDialogIDs = baseDialogIDs + stackedDialogIDs
         let hasOpenDialogs = !allDialogIDs.isEmpty
-
-        GeometryReader { proxy in
-            ZStack {
-                // Keep the scrim mounted across open/close transitions so toggling
-                // `hasOpenDialogs` always crossfades opacity smoothly, and keep it
-                // active underneath any stacked macOS file panel or alert.
-                WorkbenchRedesignColors.dialogScrim
-                    .opacity(hasOpenDialogs ? 1 : 0)
-                    .allowsHitTesting(hasOpenDialogs)
-                    .accessibilityHidden(true)
-                    .animation(
-                        WorkbenchDialogMotion.scrimAnimation(reducesMotion: reduceMotion),
-                        value: hasOpenDialogs
-                    )
-                    .zIndex(0)
-
-                if hasOpenDialogs {
-                    // Moving and zooming the window belong to the window, not to
-                    // the veil covering the page below. Keeping it separate avoids
-                    // tearing down or fading the band during scrim transitions.
-                    TitlebarBackgroundView(
-                        backgroundColor: Color.clear
-                    )
-                    .frame(height: topBandHeight)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                    .zIndex(0.5)
-                }
-
-                // Isolate the dialog stack animation from scrim transitions
-                // while preserving sibling `.zIndex(level)` ordering inside `dialogs()`.
-                ZStack {
-                    dialogs()
-                }
-                .animation(
-                    WorkbenchDialogMotion.dialogTransactionAnimation(reducesMotion: reduceMotion),
-                    value: allDialogIDs
-                )
-                .zIndex(1)
-            }
-            .frame(width: proxy.size.width, height: proxy.size.height)
-            .environment(\.workbenchDialogLayerSize, proxy.size)
-            .environment(
-                \.workbenchDialogAvailableSize,
-                CGSize(
-                    width: max(0, proxy.size.width - 2 * WorkbenchControlMetrics.redesignDialogWindowMargin),
-                    height: max(0, proxy.size.height - 2 * WorkbenchControlMetrics.redesignDialogWindowMargin)
-                )
+        let needsLayerSize = hasOpenDialogs || !previousDialogIDs.isEmpty || isExitTransitionActive
+        let layerSize = resolvedLayerSize(for: needsLayerSize)
+        let availableSize = needsLayerSize
+            ? CGSize(
+                width: max(0, layerSize.width - 2 * WorkbenchControlMetrics.redesignDialogWindowMargin),
+                height: max(0, layerSize.height - 2 * WorkbenchControlMetrics.redesignDialogWindowMargin)
             )
+            : WorkbenchDialogAvailableSizeKey.defaultValue
+
+        ZStack {
+            // Keep the scrim mounted across open/close transitions so toggling
+            // `hasOpenDialogs` always crossfades opacity smoothly, and keep it
+            // active underneath any stacked macOS file panel or alert.
+            WorkbenchRedesignColors.dialogScrim
+                .opacity(hasOpenDialogs ? 1 : 0)
+                .allowsHitTesting(hasOpenDialogs)
+                .accessibilityHidden(true)
+                .animation(
+                    WorkbenchDialogMotion.scrimAnimation(reducesMotion: reduceMotion),
+                    value: hasOpenDialogs
+                )
+                .zIndex(0)
+
+            if hasOpenDialogs {
+                // Moving and zooming the window belong to the window, not to
+                // the veil covering the page below. Keeping it separate avoids
+                // tearing down or fading the band during scrim transitions.
+                TitlebarBackgroundView(
+                    backgroundColor: Color.clear
+                )
+                .frame(height: topBandHeight)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .zIndex(0.5)
+            }
+
+            // Isolate the dialog stack animation from scrim transitions
+            // while preserving sibling `.zIndex(level)` ordering inside `dialogs()`.
+            ZStack {
+                dialogs()
+            }
+            .animation(
+                WorkbenchDialogMotion.dialogTransactionAnimation(reducesMotion: reduceMotion),
+                value: allDialogIDs
+            )
+            .zIndex(1)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            if needsLayerSize {
+                GeometryReader { proxy in
+                    Color.clear
+                        .onAppear {
+                            if measuredLayerSize != proxy.size {
+                                measuredLayerSize = proxy.size
+                            }
+                        }
+                        .onChange(of: proxy.size) { size in
+                            if measuredLayerSize != size {
+                                measuredLayerSize = size
+                            }
+                        }
+                }
+            }
+        }
+        .environment(\.workbenchDialogLayerSize, layerSize)
+        .environment(\.workbenchDialogAvailableSize, availableSize)
         // This is where the dialogs are drawn over the page, so this is where
         // `.dialog` and `.stackedDialog` are registered.
         .onAppear {
@@ -114,9 +144,31 @@ struct WorkbenchDialogLayer<Dialogs: View>: View {
             interfaceLayers?.setOpen(.dialog, !baseDialogIDs.isEmpty)
             interfaceLayers?.setOpen(.stackedDialog, !stackedDialogIDs.isEmpty)
         }
+        .onDisappear {
+            exitTransitionTask?.cancel()
+            exitTransitionTask = nil
+        }
         .onChange(of: allDialogIDs) { newDialogIDs in
             let oldDialogIDs = previousDialogIDs
             previousDialogIDs = newDialogIDs
+            if !newDialogIDs.isEmpty {
+                exitTransitionTask?.cancel()
+                exitTransitionTask = nil
+                isExitTransitionActive = false
+            } else if !oldDialogIDs.isEmpty {
+                exitTransitionTask?.cancel()
+                isExitTransitionActive = true
+                let settleDuration = reduceMotion
+                    ? WorkbenchDialogMotion.reduceMotionDuration
+                    : WorkbenchDialogMotion.duration
+                exitTransitionTask = Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: UInt64((settleDuration + 0.05) * 1_000_000_000))
+                    guard !Task.isCancelled else { return }
+                    isExitTransitionActive = false
+                    measuredLayerSize = .zero
+                    exitTransitionTask = nil
+                }
+            }
             let replacedTopSameLayer = !oldDialogIDs.isEmpty
                 && newDialogIDs.count == oldDialogIDs.count
                 && newDialogIDs.last != oldDialogIDs.last

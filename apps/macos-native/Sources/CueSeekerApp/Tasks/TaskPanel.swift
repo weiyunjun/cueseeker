@@ -22,6 +22,14 @@ struct TaskPanel: View {
 
     @State private var activeMenu: WorkbenchCardMenuPresentation?
 
+    private var isCurrentTabEmpty: Bool {
+        switch tasks.selectedTab {
+        case .current: tasks.current.isEmpty
+        case .completed: tasks.completed.isEmpty
+        case .incomplete: tasks.incomplete.isEmpty
+        }
+    }
+
     var body: some View {
         let _ = localization.language
         WorkbenchDialogContainer(
@@ -41,19 +49,27 @@ struct TaskPanel: View {
                 // The list reaches the dialog's sides and bottom: the scrollbar
                 // runs in the inset, and the last card ends one inset above the
                 // bottom edge.
-                GeometryReader { geometry in
+                WorkbenchOptionalViewportReader(
+                    isActive: isCurrentTabEmpty,
+                    fallbackSize: CGSize(
+                        width: WorkbenchControlMetrics.redesignDialogWidthXLarge,
+                        height: WorkbenchControlMetrics.redesignTaskPanelHeight - 76
+                    )
+                ) { viewportSize in
                     ScrollViewReader { scrollProxy in
                         WorkbenchScrollView(lazyTextItems: tabLazyTextItems) {
                             tabContent(
-                                viewportHeight: geometry.size.height,
+                                viewportHeight: viewportSize.height,
                                 scrollProxy: scrollProxy
                             )
                             .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
                             .padding(.bottom, WorkbenchControlMetrics.redesignDialogInset)
+                            .frame(maxWidth: .infinity, alignment: .topLeading)
                         }
                         .id(tasks.selectedTab)
                     }
-                    .workbenchPopover(
+                }
+                .workbenchPopover(
                         item: $activeMenu,
                         owner: .dialog,
                         menuGate: appState.interfaceLayers.menuGate,
@@ -87,7 +103,6 @@ struct TaskPanel: View {
                             )
                         }
                     )
-                }
             },
             headerCenter: {
                 WorkbenchTabs(

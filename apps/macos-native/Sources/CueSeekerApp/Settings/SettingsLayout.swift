@@ -15,25 +15,19 @@ struct SettingsPage<Content: View>: View {
     }
 
     var body: some View {
-        GeometryReader { proxy in
-            WorkbenchScrollView {
-                VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing6) {
-                    content
-                }
-                .padding(.top, WorkbenchControlMetrics.redesignSpacing1)
-                .padding(.leading, WorkbenchControlMetrics.redesignSpacing6)
-                .padding(
-                    .trailing,
-                    WorkbenchControlMetrics.redesignSpacing6
-                        + WorkbenchControlMetrics.redesignWorkbenchPageScrollbarChannel
-                )
-                .padding(.bottom, WorkbenchControlMetrics.redesignSpacing6)
-                .frame(
-                    maxWidth: .infinity,
-                    minHeight: proxy.size.height,
-                    alignment: .topLeading
-                )
+        WorkbenchScrollView {
+            VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing6) {
+                content
             }
+            .padding(.top, WorkbenchControlMetrics.redesignSpacing1)
+            .padding(.leading, WorkbenchControlMetrics.redesignSpacing6)
+            .padding(
+                .trailing,
+                WorkbenchControlMetrics.redesignSpacing6
+                    + WorkbenchControlMetrics.redesignWorkbenchPageScrollbarChannel
+            )
+            .padding(.bottom, WorkbenchControlMetrics.redesignSpacing6)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(WorkbenchRedesignColors.bgSurface)

@@ -1001,16 +1001,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if isLiveMouseDrag, !isTitlebarDragActive {
             windowResizeStates[id]?.cancelSettle()
             if resizedWindow === window, !isWorkbenchChromeHidden {
-                let width = resizedWindow.frame.width
-                let animates = !appState.workbenchLayout.isCompactWindow
-                    && AppShellLayout.isCompactWindow(width: width)
-                    && appState.workbenchLayout.isSidebarVisible
-                if animates {
-                    withAnimation(DiscreteSizeTransition.sidebarToggleAnimation) {
-                        _ = appState.workbenchLayout.syncCompactWindow(width: width, collapsesSidebar: true)
-                    }
-                } else {
-                    _ = appState.workbenchLayout.syncCompactWindow(width: width, collapsesSidebar: true)
+                var transaction = Transaction()
+                transaction.disablesAnimations = true
+                withTransaction(transaction) {
+                    _ = appState.workbenchLayout.syncCompactWindow(
+                        width: resizedWindow.frame.width,
+                        collapsesSidebar: true,
+                        animatingSidebarIn: resizedWindow
+                    )
                 }
             }
             return

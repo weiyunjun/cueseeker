@@ -30,8 +30,12 @@ struct WorkbenchFileView: View {
                     objects: library.fileObjects(for: rootPath),
                     rootPath: rootPath
                 )
+                let isEmptyState = (!routeState.isHeld(.fileFolder(rootPath: rootPath))
+                    && indexing.isRootFolderMissing(rootPath))
+                    || (partition.subfolders.isEmpty && partition.directEpisodeGroups.isEmpty)
                 fileScrollSurface(
                     id: rootPath,
+                    isEmptyState: isEmptyState,
                     lazyTextItems: Self.episodeGroupLazyTextItems(for: partition.directEpisodeGroups)
                 ) { emptyMinHeight in
                     subfolderContent(
@@ -44,8 +48,12 @@ struct WorkbenchFileView: View {
                 let episodeGroups = FileFolderGroupingResolver.displayableEpisodeGroups(
                     from: library.fileObjects(for: folderPath)
                 )
+                let isEmptyState = (!routeState.isHeld(.fileFiles(rootPath: rootPath, folderPath: folderPath))
+                    && indexing.isRootFolderMissing(rootPath))
+                    || episodeGroups.isEmpty
                 fileScrollSurface(
                     id: "\(rootPath)/\(folderPath)",
+                    isEmptyState: isEmptyState,
                     lazyTextItems: Self.episodeGroupLazyTextItems(for: episodeGroups)
                 ) { emptyMinHeight in
                     filesContent(
@@ -123,6 +131,7 @@ struct WorkbenchFileView: View {
 
     private func fileScrollSurface<Content: View>(
         id: AnyHashable,
+        isEmptyState: Bool = false,
         lazyTextItems: [WorkbenchLazyTextItem]? = nil,
         @ViewBuilder content: @escaping (CGFloat) -> Content
     ) -> some View {
@@ -150,19 +159,21 @@ struct WorkbenchFileView: View {
             .workbenchPageInlinePadding()
             .padding(.top, WorkbenchControlMetrics.redesignWorkbenchPageTopPadding)
 
-            GeometryReader { scrollGeometry in
-                let emptyMinHeight = max(
-                    0,
-                    scrollGeometry.size.height
-                        - topFocusClearance
-                        - WorkbenchControlMetrics.redesignWorkbenchPageBottomPadding
-                )
+            WorkbenchOptionalViewportReader(isActive: isEmptyState) { viewportSize in
+                let emptyMinHeight = isEmptyState
+                    ? max(
+                        0,
+                        viewportSize.height
+                            - topFocusClearance
+                            - WorkbenchControlMetrics.redesignWorkbenchPageBottomPadding
+                    )
+                    : 0
                 WorkbenchScrollView([.vertical], lazyTextItems: lazyTextItems) {
                     content(emptyMinHeight)
                         .padding(.top, topFocusClearance)
                         .workbenchPageInlinePadding()
                         .padding(.bottom, WorkbenchControlMetrics.redesignWorkbenchPageBottomPadding)
-                        .frame(width: scrollGeometry.size.width, alignment: .topLeading)
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
                 }
                 .id(id)
             }
@@ -201,8 +212,8 @@ struct WorkbenchFileView: View {
         if folders.isEmpty {
             fileZeroFolderEmptyStateView
         } else {
-            fileScrollSurface(id: "root") { emptyMinHeight in
-                rootContent(emptyMinHeight: emptyMinHeight)
+            fileScrollSurface(id: "root") { _ in
+                folderRegion
             }
         }
     }
@@ -249,10 +260,6 @@ struct WorkbenchFileView: View {
         }
         .workbenchPageInlinePadding()
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-    }
-
-    private func rootContent(emptyMinHeight: CGFloat) -> some View {
-        folderRegion(emptyMinHeight: emptyMinHeight)
     }
 
     /// Only one library task exists at a time, so every control that would
@@ -360,7 +367,7 @@ struct WorkbenchFileView: View {
     }
 
     @ViewBuilder
-    private func folderRegion(emptyMinHeight: CGFloat) -> some View {
+    private var folderRegion: some View {
         let folders = indexing.selectedFolders
 
         if !folders.isEmpty {
