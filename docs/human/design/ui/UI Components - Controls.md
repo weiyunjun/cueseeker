@@ -555,7 +555,7 @@
 - Pressed
   - Background：`--color-cover-summary-text` with `--opacity-cover-summary-button-bg-pressed`
 - Focused
-  - Ring Color：`--color-focus-ring`
+  - Ring Color：`--color-player-focus-ring`
   - Ring Width：`--focus-ring-width`
   - Ring Offset：`--focus-ring-offset`
 - Disabled
@@ -655,9 +655,9 @@
   - Background：Surface Hover
   - Icon Color：与 Default 保持一致
 - Focused
-  - Ring Color：`--color-focus-ring`
+  - Ring Color：`--color-focus-ring`；在 Player Chrome 上为 `--color-player-focus-ring`；在 `Cover` 上为 `--color-library-cover-action-focus-ring`（外侧紧贴 `1px` `--color-library-cover-action-focus-ring-backing` 暗衬圈）
   - Ring Width：`--focus-ring-width`
-  - Ring Offset：`--focus-ring-offset`
+  - Ring Offset：`--focus-ring-offset`；在 `Cover` 上为 `0px`
 - Disabled
   - Background：Transparent
   - Icon Color：`--color-text-disabled`；在 `--color-player-topbar-gradient-start` 上为 `--color-player-text-tertiary`
@@ -866,6 +866,9 @@
 - Selected（仅 Command Panel Root 选项使用）
   - Background：`--color-menu-item-selected-bg`
   - 与 Hover 同时落在该项时只显示 Selected 背景，不叠加
+- Focused（弹出菜单与二级菜单项）
+  - Inset Ring Color：`--color-focus-ring`；在 Player Chrome 上为 `--color-player-focus-ring`
+  - Inset Ring Width：`--focus-ring-width`（紧贴圆角内沿向内绘制，向外零扩张；Command Panel Root 选项仍使用标准外圈光圈）
 - Disabled
   - Label Color：`--color-text-disabled`；在 Player Chrome 上为 `--color-player-text-tertiary`
   - Icon Color：`--color-text-disabled`；在 Player Chrome 上为 `--color-player-text-tertiary`

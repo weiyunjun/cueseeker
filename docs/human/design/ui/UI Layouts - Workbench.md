@@ -28,7 +28,7 @@
 - Width：`--width-app-sidebar`
 - Padding Inline：`--padding-app-sidebar-x`
 - Padding Block：`--padding-app-sidebar-y`
-- Navigation Item Gap：`0px`
+- Navigation Item Gap：`--spacing-1`
 
 #### States
 
@@ -223,7 +223,7 @@
 
 - Padding Inline：`--padding-app-sidebar-x`
 - Padding Bottom：`--padding-app-sidebar-y`
-- Item Gap：`0px`
+- Item Gap：`--spacing-1`
 
 #### States
 

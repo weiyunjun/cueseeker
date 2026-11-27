@@ -86,11 +86,9 @@ Dark 下越上层越亮：Sidebar / 顶栏 < 页面 < 表格与设置卡片 < �
 ### Focus
 
 - `--color-border-focus`: macOS accent color
-- `--color-focus-ring`: macOS accent color with opacity
-  - Light Alpha: `0.22`
-  - Dark Alpha: `0.30`
+- `--color-focus-ring`: Light `rgba(24,24,27,0.58)`; Dark `rgba(244,244,245,0.70)`
 - `--focus-ring-width`: `2px`
-- `--focus-ring-offset`: `2px`
+- `--focus-ring-offset`: `1px`
 
 ### Control
 
@@ -175,6 +173,8 @@ Dark 下越上层越亮：Sidebar / 顶栏 < 页面 < 表格与设置卡片 < �
 - `--color-library-media-card-selected-bg`:
   - Light: macOS accent color with Alpha `0.16`
   - Dark: macOS accent color with Alpha `0.22`
+- `--color-library-cover-action-focus-ring`: Light `rgba(255,255,255,0.86)`; Dark `rgba(255,255,255,0.86)`
+- `--color-library-cover-action-focus-ring-backing`: Light `rgba(0,0,0,0.46)`; Dark `rgba(0,0,0,0.46)`
 
 ### Cover Summary
 
@@ -200,6 +200,7 @@ Dark 下越上层越亮：Sidebar / 顶栏 < 页面 < 表格与设置卡片 < �
 - `--color-player-scrollbar-thumb-default`: Light `rgba(255,255,255,0.24)`; Dark `rgba(255,255,255,0.24)`
 - `--color-player-scrollbar-thumb-interactive`: Light `rgba(255,255,255,0.38)`; Dark `rgba(255,255,255,0.38)`
 - `--color-player-keycap-bg`: Light `rgba(255,255,255,0.14)`; Dark `rgba(255,255,255,0.14)`
+- `--color-player-focus-ring`: Light `rgba(255,255,255,0.78)`; Dark `rgba(255,255,255,0.78)`
 - `--color-player-text-primary`: Light `rgba(255,255,255,0.94)`; Dark `rgba(255,255,255,0.94)`
 - `--color-player-text-secondary`: Light `rgba(255,255,255,0.62)`; Dark `rgba(255,255,255,0.62)`
 - `--color-player-text-tertiary`: Light `rgba(255,255,255,0.34)`; Dark `rgba(255,255,255,0.34)`
