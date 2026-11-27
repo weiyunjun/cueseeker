@@ -582,7 +582,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             width: WorkbenchControlMetrics.redesignSettingsWindowWidth,
             height: WorkbenchControlMetrics.redesignSettingsWindowMinimumHeight
         )
-        settingsWindow.isReleasedWhenClosed = false
         settingsWindow.acceptsMouseMovedEvents = true
         settingsWindow.delegate = self
         settingsWindow.contentView = CueSeekerHostingView(rootView: contentView)
@@ -600,9 +599,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         )
     }
 
-    private func handleSettingsWindowWillClose(_ closingWindow: NSWindow) {
+    private func handleSettingsWindowWillClose(_ closingWindow: NSWindow, restoresMainWindowFocus: Bool = true) {
         endManagedWindowTransition(closingWindow, finalSize: closingWindow.frame.size)
-        if pendingForegroundWindow === settingsWindow {
+        if pendingForegroundWindow === closingWindow {
             pendingForegroundWindow = nil
         }
         appState.workbenchLayout.isSettingsWindowOpen = false
@@ -611,7 +610,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             keepTextInputFocus: false
         )
         appState.settings.activeSubtitleColorPopover = nil
-        if NSApp.isActive,
+        if restoresMainWindowFocus,
+           NSApp.isActive,
            let window,
            window.isVisible,
            !window.isMiniaturized {
@@ -905,6 +905,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         applyFullscreenWindowChrome(for: targetWindow, inFullscreen: false, phase: .willExit)
     }
 
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        if sender === window { return !appState.isBlockingConfirmationPresented }
+        if sender === settingsWindow { return appState.settings.confirmation.session == nil }
+        return true
+    }
+
     func windowWillClose(_ notification: Notification) {
         guard let closingWindow = managedWindow(from: notification.object) else { return }
         AppWindowControls.clearFullscreenHostWindow(for: closingWindow)
@@ -913,10 +919,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             return
         }
         endManagedWindowTransition(closingWindow, finalSize: closingWindow.frame.size)
+        if pendingForegroundWindow === closingWindow { pendingForegroundWindow = nil }
         AppLogger.shared.info(.app, "Main window closing")
         appState.playback.playbackFullscreenManager.windowWillClose(notification)
         appState.saveCurrentLibraryPlaybackHistorySynchronously()
+        try? appState.playback.player?.stop()
         appState.playback.playbackFullscreenManager.exitFullscreen()
+        if !appState.isBlockingConfirmationPresented,
+           let settingsWindow,
+           appState.workbenchLayout.isSettingsWindowOpen || settingsWindow.isVisible
+               || settingsWindow.isMiniaturized || settingsWindow.styleMask.contains(.fullScreen)
+        {
+            let isSettingsFullscreen = settingsWindow.styleMask.contains(.fullScreen)
+                || windowResizeStates[ObjectIdentifier(settingsWindow)]?.isFullscreenTransitioning == true
+            AppWindowControls.clearFullscreenHostWindow(for: settingsWindow)
+            handleSettingsWindowWillClose(settingsWindow, restoresMainWindowFocus: false)
+            if !isSettingsFullscreen, !settingsWindow.isMiniaturized { settingsWindow.orderOut(nil) }
+            NSApp.terminate(nil)
+        }
     }
 
     func windowDidExitFullScreen(_ notification: Notification) {

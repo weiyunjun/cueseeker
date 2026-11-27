@@ -298,6 +298,7 @@ class CueSeekerWindow: NSWindow {
             backing: backingStoreType,
             defer: flag
         )
+        isReleasedWhenClosed = false
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(handleApplicationWillResignActive(_:)),
