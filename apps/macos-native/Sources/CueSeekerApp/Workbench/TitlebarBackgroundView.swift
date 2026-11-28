@@ -84,7 +84,6 @@ final class DraggableNSView: NSView {
             }
         } else {
             // For a single click/drag, initiate native window dragging.
-            (self.window as? CueSeekerWindow)?.isTitlebarDragActive = true
             self.window?.performDrag(with: event)
         }
     }

@@ -452,10 +452,6 @@ final class DebugInteractionLatencyProbeTests: XCTestCase {
         DebugInteractionLatencyProbe.recordSizeTransitionFrame(window: "main", at: t0 + 4_000_000)
         DebugInteractionLatencyProbe.recordSizeTransitionFrame(window: "main", at: t0 + 20_000_000)
         DebugInteractionLatencyProbe.recordSizeTransitionFrame(window: "main", at: t0 + 28_000_000)
-        DebugInteractionLatencyProbe.recordSizeTransitionVSync(window: "main", timestamp: 10.0, targetTimestamp: 10.0 + 1.0 / 120.0)
-        // Duplicate callback on the same VSync tick must be deduplicated.
-        DebugInteractionLatencyProbe.recordSizeTransitionVSync(window: "main", timestamp: 10.0, targetTimestamp: 10.0 + 1.0 / 120.0)
-        DebugInteractionLatencyProbe.recordSizeTransitionVSync(window: "main", timestamp: 10.0 + 1.0 / 120.0, targetTimestamp: 10.0 + 2.0 / 120.0)
         DebugInteractionLatencyProbe.recordCardGridPass(window: "main", subviewCount: 40, isMeasure: true, durationNs: 500_000)
         DebugInteractionLatencyProbe.recordCardGridPass(window: "main", subviewCount: 40, isMeasure: false, durationNs: 300_000)
         DebugInteractionLatencyProbe.measureTableReflow(window: "main") {
@@ -500,9 +496,6 @@ final class DebugInteractionLatencyProbeTests: XCTestCase {
         XCTAssertEqual(events[0].fields["frames"], "3")
         XCTAssertEqual(events[0].fields["max_frame_gap_ms"], "16.00")
         XCTAssertEqual(events[0].fields["total_ms"], "50.00")
-        XCTAssertEqual(events[0].fields["vsync_hz"], "120")
-        XCTAssertEqual(events[0].fields["vsync_ticks"], "2")
-        XCTAssertEqual(events[0].fields["vsync_missed"], "0")
         XCTAssertEqual(events[0].fields["cards"], "40")
         XCTAssertEqual(events[0].fields["grid_measures"], "1")
         XCTAssertEqual(events[0].fields["grid_places"], "1")
@@ -529,7 +522,7 @@ final class DebugInteractionLatencyProbeTests: XCTestCase {
         captured.clear()
         DebugInteractionLatencyProbe.beginSizeTransition(
             window: "main",
-            trigger: "window_tiling",
+            trigger: "window_zoom",
             surface: "library",
             startSize: CGSize(width: 1000, height: 640),
             startedAt: t0 + 100_000_000

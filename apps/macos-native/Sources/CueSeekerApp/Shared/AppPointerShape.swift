@@ -400,7 +400,13 @@ class CueSeekerHostingView<Content: View>: NSHostingView<Content> {
     }
 
     override func viewDidMoveToWindow() {
+        let preservedMinSize = sizingOptions.isEmpty ? window?.minSize : nil
         super.viewDidMoveToWindow()
+        if let window, let preservedMinSize,
+           preservedMinSize.width > 0 || preservedMinSize.height > 0
+        {
+            window.minSize = preservedMinSize
+        }
         _ = (window as? CueSeekerWindow)?.pointerController
         updateTrackingAreas()
     }

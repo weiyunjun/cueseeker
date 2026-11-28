@@ -101,18 +101,8 @@ enum AppWindowControls {
     /// dialog is a system sheet any more, so nothing else disables it; see
     /// `docs/human/requirements/20260911-UI-In-Window Dialogs And Only
     /// Confirmation Blocks Closing.md`.
-    static func setCloseEnabled(_ isEnabled: Bool) {
-        window?.standardWindowButton(.closeButton)?.isEnabled = isEnabled
-    }
-
-    private static func titlebarContainerView(for targetWindow: NSWindow) -> NSView? {
-        guard let closeButton = targetWindow.standardWindowButton(.closeButton),
-              let container = closeButton.superview?.superview,
-              container !== targetWindow.contentView?.superview
-        else {
-            return nil
-        }
-        return container
+    static func setCloseEnabled(_ isEnabled: Bool, for targetWindow: NSWindow? = nil) {
+        (targetWindow ?? window)?.standardWindowButton(.closeButton)?.isEnabled = isEnabled
     }
 
     private static func resolvedFullscreenHostWindow(for targetWindow: NSWindow) -> NSWindow? {
@@ -130,10 +120,9 @@ enum AppWindowControls {
 
     // MARK: - Fullscreen
     //
-    // Both the buttons and their outer titlebar container are hidden through
-    // enter and exit transitions; during exit, each window's own auxiliary
-    // fullscreen host (`NSToolbarFullScreenWindow`) is also hidden and cleared
-    // so AppKit's menu-bar slide never flashes a light bar across the top edge.
+    // Window buttons are hidden through enter and exit transitions; during exit,
+    // each window's own auxiliary fullscreen host (`NSToolbarFullScreenWindow`)
+    // is made transparent so AppKit's menu-bar slide never flashes a light bar.
 
     static func applyFullscreenChrome(_ phase: FullscreenChromePhase, for targetWindow: NSWindow) {
         let isHidden = (phase == .willEnter || phase == .willExit)
@@ -156,23 +145,13 @@ enum AppWindowControls {
             }
         }
 
-        titlebarContainerView(for: targetWindow)?.isHidden = isHidden
-
         switch phase {
         case .willEnter:
             break
         case .willExit:
-            if let host = resolvedFullscreenHostWindow(for: targetWindow) {
-                host.alphaValue = 0
-                host.isOpaque = false
-                host.backgroundColor = .clear
-                host.contentView?.isHidden = true
-            }
+            resolvedFullscreenHostWindow(for: targetWindow)?.alphaValue = 0
         case .didEnter, .didFailToExit:
-            if let host = resolvedFullscreenHostWindow(for: targetWindow) {
-                host.alphaValue = 1
-                host.contentView?.isHidden = false
-            }
+            resolvedFullscreenHostWindow(for: targetWindow)?.alphaValue = 1
         case .didExit, .didFailToEnter:
             fullscreenHostWindows.removeValue(forKey: ObjectIdentifier(targetWindow))
         }

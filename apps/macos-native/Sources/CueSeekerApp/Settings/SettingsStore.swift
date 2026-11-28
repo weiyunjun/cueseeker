@@ -208,7 +208,6 @@ final class SettingsStore: ObservableObject {
     @Published var activeSubtitleColorPopover: SettingsSubtitleCategory.ColorFieldID?
     @Published private var transitionState = WindowSizeTransitionState(surface: .settings)
     var isWindowSizeTransitionInProgress: Bool { transitionState.isTransitioning }
-    var discreteSizeTransition: DiscreteSizeTransition? { transitionState.discreteTransition }
     let shortcutRecorder = PlaybackShortcutRecorder()
     var isShortcutRecording: Bool { shortcutRecorder.isRecording }
     let interfaceLayers: InterfaceLayerRegistry

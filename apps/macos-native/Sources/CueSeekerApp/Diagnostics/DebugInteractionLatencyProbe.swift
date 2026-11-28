@@ -1,8 +1,7 @@
-import AppKit
+import CoreGraphics
 import CueSeekerCore
 import Darwin
 import Foundation
-import QuartzCore
 
 struct LibraryCoverPrewarmStats: Equatable, Sendable {
     static let zero = LibraryCoverPrewarmStats(
@@ -100,13 +99,6 @@ enum DebugInteractionLatencyProbe {
         var frameCount: Int = 0
         var maxFrameGapMilliseconds: Double = 0
 
-        var firstVSyncTimestamp: CFTimeInterval?
-        var lastVSyncTimestamp: CFTimeInterval?
-        var vSyncPeriodSeconds: CFTimeInterval = 0
-        var vSyncTicks: Int = 0
-        var vSyncMissedFrames: Int = 0
-        var vSyncMaxGapMilliseconds: Double = 0
-
         var runLoopTurns: Int = 0
         var runLoopBusyNs: UInt64 = 0
         var runLoopMaxNs: UInt64 = 0
@@ -166,44 +158,6 @@ enum DebugInteractionLatencyProbe {
         var playbackSummary: PlaybackTransitionSummary?
     }
 
-    @MainActor
-    private final class SizeTransitionDisplayLinkDriver: NSObject {
-        let windowLabel: String
-        var displayLink: AnyObject?
-
-        init(windowLabel: String) {
-            self.windowLabel = windowLabel
-        }
-
-        func start(on window: NSWindow) {
-            stop()
-            if #available(macOS 14.0, *) {
-                let link = window.displayLink(target: self, selector: #selector(handleDisplayLink(_:)))
-                link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
-                link.add(to: .main, forMode: .common)
-                link.isPaused = false
-                displayLink = link
-            }
-        }
-
-        func stop() {
-            if #available(macOS 14.0, *), let link = displayLink as? CADisplayLink {
-                link.invalidate()
-            }
-            displayLink = nil
-        }
-
-        @objc private func handleDisplayLink(_ sender: AnyObject) {
-            if #available(macOS 14.0, *), let link = sender as? CADisplayLink {
-                DebugInteractionLatencyProbe.recordSizeTransitionVSync(
-                    window: windowLabel,
-                    timestamp: link.timestamp,
-                    targetTimestamp: link.targetTimestamp
-                )
-            }
-        }
-    }
-
     private final class State: @unchecked Sendable {
         let lock = NSLock()
         var pendingNavigationsByDomain: [String: PendingNavigationSession] = [:]
@@ -220,7 +174,6 @@ enum DebugInteractionLatencyProbe {
         var pendingDialogOpens: [String: PendingDialogOpenSession] = [:]
         var pendingDialogTransitions: [UUID: PendingDialogTransitionSession] = [:]
         var pendingSizeTransitionsByWindow: [String: PendingSizeTransitionSession] = [:]
-        var displayLinkDriversByWindow: [String: AnyObject] = [:]
         var activeHostLayoutWindows: Set<String> = []
         var activeWindowDisplayWindows: Set<String> = []
         var activeTableReflowWindows: Set<String> = []
@@ -1320,7 +1273,6 @@ enum DebugInteractionLatencyProbe {
         trigger: String,
         surface: String,
         startSize: CGSize,
-        nsWindow: NSWindow? = nil,
         startedAt: UInt64 = now()
     ) {
         guard effectiveBuildConfiguration == .debug, isEnabled else { return }
@@ -1332,55 +1284,8 @@ enum DebugInteractionLatencyProbe {
             state.runLoopPreCommitAt = nil
         }
         state.pendingSizeTransitionsByWindow[window] = session
-        let existingBox = state.displayLinkDriversByWindow[window]
         state.lock.unlock()
         syncPostCommitObserverRegistration()
-        if Thread.isMainThread {
-            MainActor.assumeIsolated {
-                if let nsWindow {
-                    let driver = (existingBox as? SizeTransitionDisplayLinkDriver)
-                        ?? SizeTransitionDisplayLinkDriver(windowLabel: window)
-                    state.lock.lock()
-                    state.displayLinkDriversByWindow[window] = driver
-                    state.lock.unlock()
-                    driver.start(on: nsWindow)
-                } else {
-                    (existingBox as? SizeTransitionDisplayLinkDriver)?.stop()
-                }
-            }
-        }
-    }
-
-    static func recordSizeTransitionVSync(
-        window: String,
-        timestamp: CFTimeInterval,
-        targetTimestamp: CFTimeInterval
-    ) {
-        guard effectiveBuildConfiguration == .debug, isEnabled else { return }
-        state.lock.lock()
-        defer { state.lock.unlock() }
-        guard var session = state.pendingSizeTransitionsByWindow[window] else { return }
-        if let prev = session.lastVSyncTimestamp, timestamp <= prev + 0.0005 {
-            return
-        }
-        let period = max(0.004, targetTimestamp - timestamp)
-        if session.vSyncPeriodSeconds <= 0 || period < session.vSyncPeriodSeconds {
-            session.vSyncPeriodSeconds = period
-        }
-        if session.firstVSyncTimestamp == nil {
-            session.firstVSyncTimestamp = timestamp
-        }
-        if let prev = session.lastVSyncTimestamp, timestamp > prev {
-            let delta = timestamp - prev
-            let gapMs = delta * 1_000
-            session.vSyncMaxGapMilliseconds = max(session.vSyncMaxGapMilliseconds, gapMs)
-            let refPeriod = session.vSyncPeriodSeconds > 0 ? session.vSyncPeriodSeconds : period
-            let missed = max(0, Int((delta / refPeriod).rounded()) - 1)
-            session.vSyncMissedFrames += missed
-        }
-        session.lastVSyncTimestamp = timestamp
-        session.vSyncTicks += 1
-        state.pendingSizeTransitionsByWindow[window] = session
     }
 
     static func measureHostingLayout<T>(window: String, _ body: () -> T) -> T {
@@ -1657,15 +1562,8 @@ enum DebugInteractionLatencyProbe {
               expectedTrigger == nil || session.trigger == expectedTrigger
         else { state.lock.unlock(); return }
         state.pendingSizeTransitionsByWindow.removeValue(forKey: window)
-        let driverBox = state.displayLinkDriversByWindow[window]
         state.lock.unlock()
         syncPostCommitObserverRegistration()
-
-        if Thread.isMainThread {
-            MainActor.assumeIsolated {
-                (driverBox as? SizeTransitionDisplayLinkDriver)?.stop()
-            }
-        }
 
         if session.trigger == "live_resize", session.frameCount == 0,
            abs(endSize.width - session.startSize.width) <= 0.5,
@@ -1680,17 +1578,6 @@ enum DebugInteractionLatencyProbe {
             ("max_frame_gap_ms", formatMilliseconds(session.maxFrameGapMilliseconds)),
             ("total_ms", formatMilliseconds(elapsedMilliseconds(since: session.startedAt, now: finishedAt)))
         ]
-        if session.vSyncTicks > 0 {
-            let hz = session.vSyncPeriodSeconds > 0 ? Int((1.0 / session.vSyncPeriodSeconds).rounded()) : 0
-            fields.append(("vsync_hz", "\(hz)"))
-            fields.append(("vsync_ticks", "\(session.vSyncTicks)"))
-            fields.append(("vsync_missed", "\(session.vSyncMissedFrames)"))
-            if let first = session.firstVSyncTimestamp, let last = session.lastVSyncTimestamp, last > first, session.vSyncTicks > 1 {
-                let fps = Double(session.vSyncTicks - 1) / (last - first)
-                fields.append(("vsync_fps", String(format: "%.1f", fps)))
-            }
-            fields.append(("vsync_max_gap_ms", formatMilliseconds(session.vSyncMaxGapMilliseconds)))
-        }
         if session.runLoopTurns > 0 {
             fields.append(("rl_turns", "\(session.runLoopTurns)"))
             fields.append(("rl_busy_ms", nsToMs(session.runLoopBusyNs)))

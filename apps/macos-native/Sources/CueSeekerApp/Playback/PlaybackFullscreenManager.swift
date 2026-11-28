@@ -25,7 +25,6 @@ final class PlaybackFullscreenManager: ObservableObject {
     @Published private(set) var isVideoOnlyPresentationVisible = false
 
     private weak var fullscreenWindow: NSWindow?
-    private var transitionCompletion: (() -> Void)?
     private var didEnterSystemFullscreenForPlayback = false
 
     var isFullscreen: Bool {
@@ -37,31 +36,19 @@ final class PlaybackFullscreenManager: ObservableObject {
     }
 
     @discardableResult
-    func toggleFullscreen(
-        player: PlaybackPlayer,
-        onTransitionCompleted: (() -> Void)? = nil
-    ) -> Bool {
+    func toggleFullscreen(player: PlaybackPlayer) -> Bool {
         switch state {
         case .windowed:
-            return enterFullscreen(
-                player: player,
-                onTransitionCompleted: onTransitionCompleted
-            )
+            return enterFullscreen(player: player)
         case .activeFullscreen:
-            return exitFullscreen(
-                fromUser: true,
-                onTransitionCompleted: onTransitionCompleted
-            )
+            return exitFullscreen(fromUser: true)
         case .enteringSystemFullscreen, .exitingSystemFullscreen:
             return false
         }
     }
 
     @discardableResult
-    func enterFullscreen(
-        player: PlaybackPlayer,
-        onTransitionCompleted: (() -> Void)? = nil
-    ) -> Bool {
+    func enterFullscreen(player: PlaybackPlayer) -> Bool {
         guard state == .windowed, fullscreenWindow == nil else {
             return false
         }
@@ -74,7 +61,6 @@ final class PlaybackFullscreenManager: ObservableObject {
         }
 
         fullscreenWindow = window
-        transitionCompletion = onTransitionCompleted
         didEnterSystemFullscreenForPlayback = !window.styleMask.contains(.fullScreen)
         state = didEnterSystemFullscreenForPlayback
             ? .enteringSystemFullscreen
@@ -85,7 +71,6 @@ final class PlaybackFullscreenManager: ObservableObject {
 
         guard didEnterSystemFullscreenForPlayback else {
             activatePlaybackPresentation()
-            completeFullscreenTransition()
             return true
         }
 
@@ -102,11 +87,7 @@ final class PlaybackFullscreenManager: ObservableObject {
     /// fullscreen, the presentation starts now, and leaving the page keeps
     /// the window as the Workbench had it.
     @discardableResult
-    func adoptSystemFullscreen(
-        window: NSWindow,
-        entering: Bool,
-        onTransitionCompleted: (() -> Void)? = nil
-    ) -> Bool {
+    func adoptSystemFullscreen(window: NSWindow, entering: Bool) -> Bool {
         guard state == .windowed, fullscreenWindow == nil else {
             return false
         }
@@ -114,12 +95,10 @@ final class PlaybackFullscreenManager: ObservableObject {
         fullscreenWindow = window
         didEnterSystemFullscreenForPlayback = entering
         if entering {
-            transitionCompletion = onTransitionCompleted
             state = .enteringSystemFullscreen
         } else {
             state = .activeFullscreen
             activatePlaybackPresentation()
-            onTransitionCompleted?()
         }
         return true
     }
@@ -128,10 +107,7 @@ final class PlaybackFullscreenManager: ObservableObject {
     /// user leaves the window's fullscreen whoever entered it. Leaving the
     /// page instead undoes only a fullscreen that playback entered.
     @discardableResult
-    func exitFullscreen(
-        fromUser: Bool = false,
-        onTransitionCompleted: (() -> Void)? = nil
-    ) -> Bool {
+    func exitFullscreen(fromUser: Bool = false) -> Bool {
         guard state != .windowed || fullscreenWindow != nil else {
             return false
         }
@@ -146,14 +122,11 @@ final class PlaybackFullscreenManager: ObservableObject {
            window.styleMask.contains(.fullScreen),
            fromUser || didEnterSystemFullscreenForPlayback {
             state = .exitingSystemFullscreen
-            transitionCompletion = onTransitionCompleted
             window.toggleFullScreen(nil)
             return true
         }
 
         finishExitFullscreen()
-        completeFullscreenTransition()
-        onTransitionCompleted?()
         return true
     }
 
@@ -180,7 +153,6 @@ final class PlaybackFullscreenManager: ObservableObject {
         guard state == .enteringSystemFullscreen else { return }
 
         state = .activeFullscreen
-        completeFullscreenTransition()
     }
 
     func windowWillExitFullScreen(_ notification: Notification) {
@@ -195,7 +167,6 @@ final class PlaybackFullscreenManager: ObservableObject {
         guard state == .exitingSystemFullscreen else { return }
 
         finishExitFullscreen()
-        completeFullscreenTransition()
     }
 
     func windowDidFailToEnterFullScreen(_ window: NSWindow) {
@@ -207,7 +178,6 @@ final class PlaybackFullscreenManager: ObservableObject {
         }
 
         finishExitFullscreen()
-        completeFullscreenTransition()
     }
 
     func windowDidFailToExitFullScreen(_ window: NSWindow) {
@@ -219,28 +189,15 @@ final class PlaybackFullscreenManager: ObservableObject {
         }
 
         state = .activeFullscreen
-        completeFullscreenTransition()
     }
 
     func windowWillClose(_ notification: Notification) {
         guard notification.object as? NSWindow === fullscreenWindow else { return }
 
         finishExitFullscreen()
-        completeFullscreenTransition()
-    }
-
-    func windowDidResize(_ notification: Notification) {
-        guard notification.object as? NSWindow === fullscreenWindow else { return }
-    }
-
-    private func completeFullscreenTransition() {
-        let completion = transitionCompletion
-        transitionCompletion = nil
-        completion?()
     }
 
     private func activatePlaybackPresentation() {
         isVideoOnlyPresentationVisible = true
     }
-
 }

@@ -1,117 +1,5 @@
 import AppKit
-import QuartzCore
 import CueSeekerCore
-
-@MainActor
-private final class WindowFrameVSyncAnimator: NSObject {
-    private weak var window: CueSeekerWindow?
-    let startFrame: CGRect
-    let targetFrame: CGRect
-    private let duration: TimeInterval
-    private let display: Bool
-    private var completion: ((CGRect) -> Void)?
-    private var startTimestamp: CFTimeInterval?
-    private var displayLink: AnyObject?
-    private(set) var isUsingLegacyWindowAnimator = false
-    private var isStopped = false
-
-    init(
-        window: CueSeekerWindow,
-        startFrame: CGRect,
-        targetFrame: CGRect,
-        duration: TimeInterval,
-        display: Bool,
-        completion: ((CGRect) -> Void)?
-    ) {
-        self.window = window
-        self.startFrame = startFrame
-        self.targetFrame = targetFrame
-        self.duration = duration
-        self.display = display
-        self.completion = completion
-        super.init()
-    }
-
-    func start() {
-        guard let window else {
-            stop(snapToTarget: false, notifyCompletion: false)
-            return
-        }
-        guard duration > 0.001 else {
-            stop(snapToTarget: true, notifyCompletion: true)
-            return
-        }
-        if #available(macOS 14.0, *) {
-            let link = window.displayLink(target: self, selector: #selector(handleDisplayLink(_:)))
-            link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
-            link.add(to: .main, forMode: .common)
-            displayLink = link
-        } else {
-            isUsingLegacyWindowAnimator = true
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = duration
-                context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                window.animator().setFrame(targetFrame, display: display)
-            } completionHandler: { [weak self] in
-                MainActor.assumeIsolated {
-                    self?.stop(snapToTarget: true, notifyCompletion: true)
-                }
-            }
-        }
-    }
-
-    @available(macOS 14.0, *)
-    @objc private func handleDisplayLink(_ sender: AnyObject) {
-        guard !isStopped, let link = sender as? CADisplayLink, let window else {
-            stop(snapToTarget: false, notifyCompletion: false)
-            return
-        }
-        DebugInteractionLatencyProbe.recordSizeTransitionVSync(
-            window: window.diagnosticWindowLabel,
-            timestamp: link.timestamp,
-            targetTimestamp: link.targetTimestamp
-        )
-        let base = startTimestamp ?? link.timestamp
-        startTimestamp = base
-        let rawT = (link.targetTimestamp - base) / duration
-        if rawT >= 1.0 {
-            stop(snapToTarget: true, notifyCompletion: true)
-            return
-        }
-        let progress = CGFloat(UnitBezier.easeInEaseOut.value(at: min(max(rawT, 0), 1)))
-        let scale = max(1.0, window.backingScaleFactor)
-        func snap(_ value: CGFloat) -> CGFloat { (value * scale).rounded() / scale }
-        let stepFrame = CGRect(
-            x: snap(startFrame.origin.x + (targetFrame.origin.x - startFrame.origin.x) * progress),
-            y: snap(startFrame.origin.y + (targetFrame.origin.y - startFrame.origin.y) * progress),
-            width: snap(startFrame.width + (targetFrame.width - startFrame.width) * progress),
-            height: snap(startFrame.height + (targetFrame.height - startFrame.height) * progress)
-        )
-        if stepFrame != window.frame {
-            window.applyVSyncFrameStep(stepFrame, display: display)
-        }
-    }
-
-    func stop(snapToTarget: Bool, notifyCompletion: Bool) {
-        guard !isStopped else { return }
-        isStopped = true
-        if #available(macOS 14.0, *), let link = displayLink as? CADisplayLink {
-            link.invalidate()
-        }
-        displayLink = nil
-        let callback = completion
-        completion = nil
-        if let window {
-            if snapToTarget, window.frame != targetFrame {
-                window.applyVSyncFrameStep(targetFrame, display: display)
-            }
-            window.clearActiveVSyncAnimator(self)
-            if notifyCompletion {
-                callback?(window.frame)
-            }
-        }
-    }
-}
 
 struct WindowKeyDownOutcome: Equatable, Sendable {
     let handled: Bool
@@ -202,49 +90,8 @@ class CueSeekerWindow: NSWindow {
     /// Notifies listeners (e.g. Player UI idle-hide) of pointer drag movement across window dispatch and nested tracking loops.
     var onPointerDragged: (() -> Void)?
     var isSizeTransitionFrozen: () -> Bool = { false }
-    var isTitlebarDragActive = false
     var onBeginAnimatedFrameTransition: (_ startSize: CGSize, _ endSize: CGSize) -> Bool = { _, _ in false }
     var onEndAnimatedFrameTransition: (_ finalSize: CGSize) -> Void = { _ in }
-    private var frameVSyncAnimator: WindowFrameVSyncAnimator?
-    private var isApplyingVSyncFrameStep = false
-
-    @MainActor
-    func animateFrameVSync(
-        to targetFrame: CGRect,
-        duration: TimeInterval,
-        display: Bool = true,
-        completion: ((CGRect) -> Void)? = nil
-    ) {
-        frameVSyncAnimator?.stop(snapToTarget: false, notifyCompletion: false)
-        let animator = WindowFrameVSyncAnimator(
-            window: self,
-            startFrame: frame,
-            targetFrame: targetFrame,
-            duration: max(0, duration),
-            display: display,
-            completion: completion
-        )
-        frameVSyncAnimator = animator
-        animator.start()
-    }
-
-    @MainActor
-    func cancelFrameVSyncAnimation(snapToTarget: Bool, notifyCompletion: Bool) {
-        frameVSyncAnimator?.stop(snapToTarget: snapToTarget, notifyCompletion: notifyCompletion)
-    }
-
-    fileprivate func applyVSyncFrameStep(_ frameRect: CGRect, display flag: Bool) {
-        isApplyingVSyncFrameStep = true
-        defer { isApplyingVSyncFrameStep = false }
-        super.setFrame(frameRect, display: flag, animate: false)
-    }
-
-    @MainActor
-    fileprivate func clearActiveVSyncAnimator(_ animator: WindowFrameVSyncAnimator) {
-        if frameVSyncAnimator === animator {
-            frameVSyncAnimator = nil
-        }
-    }
 
     override func zoom(_ sender: Any?) {
         guard !MainActor.assumeIsolated({ isSizeTransitionFrozen() }) else { return }
@@ -262,13 +109,6 @@ class CueSeekerWindow: NSWindow {
     }
 
     override func setFrame(_ frameRect: NSRect, display flag: Bool, animate animateFlag: Bool) {
-        if !isApplyingVSyncFrameStep, let activeAnimator = frameVSyncAnimator,
-           !activeAnimator.isUsingLegacyWindowAnimator || animateFlag
-        {
-            MainActor.assumeIsolated {
-                cancelFrameVSyncAnimation(snapToTarget: false, notifyCompletion: true)
-            }
-        }
         guard animateFlag, isVisible, !isMiniaturized, !styleMask.contains(.fullScreen),
               !MainActor.assumeIsolated({ isSizeTransitionFrozen() }),
               abs(frameRect.width - frame.width) > 0.5 || abs(frameRect.height - frame.height) > 0.5,
@@ -277,12 +117,9 @@ class CueSeekerWindow: NSWindow {
             super.setFrame(frameRect, display: flag, animate: animateFlag)
             return
         }
-        let duration = min(0.28, max(0.18, super.animationResizeTime(frameRect)))
+        super.setFrame(frameRect, display: flag, animate: true)
         MainActor.assumeIsolated {
-            animateFrameVSync(to: frameRect, duration: duration, display: flag) { [weak self] _ in
-                guard let self else { return }
-                self.onEndAnimatedFrameTransition(self.frame.size)
-            }
+            onEndAnimatedFrameTransition(frame.size)
         }
     }
 
@@ -773,7 +610,6 @@ class CueSeekerWindow: NSWindow {
             return true
 
         case .leftMouseDown:
-            isTitlebarDragActive = false
             if isSizeTransitionFrozen() {
                 let point = event.locationInWindow
                 let closeHit = standardWindowButton(.closeButton).map {
@@ -863,9 +699,6 @@ class CueSeekerWindow: NSWindow {
 
     @MainActor
     private func handleSendEventPostDispatch(_ event: NSEvent) {
-        if isTitlebarDragActive, (NSEvent.pressedMouseButtons & 1) == 0, !isSizeTransitionFrozen() {
-            isTitlebarDragActive = false
-        }
         if event.isPressUpEvent {
             finishMouseButtonReleaseIfNeeded(releasingMask: event.pressedButtonBit)
         } else if event.type == .mouseMoved, PointerHoverSession.hasActivePress(in: self) {

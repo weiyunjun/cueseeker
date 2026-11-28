@@ -970,8 +970,7 @@ final class AppCoordinator: ObservableObject {
                 window: "main",
                 trigger: DiscreteSizeTransition.Kind.sidebarToggle.rawValue,
                 surface: surface,
-                startSize: windowSize,
-                nsWindow: window
+                startSize: windowSize
             )
         }
     }
