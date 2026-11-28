@@ -134,10 +134,15 @@ struct WorkbenchScrollView<Content: View>: View {
     private let ignoresLayerFreeze: Bool
     private let controller: WorkbenchScrollViewController?
     private let lazyTextItems: [WorkbenchLazyTextItem]?
+    private let externalBridge: WorkbenchScrollViewBridge?
     private let content: Content
     @Environment(\.interfaceLayerContext) private var layerContext
     @Environment(\.workbenchDialogID) private var dialogID
-    @StateObject private var bridge: WorkbenchScrollViewBridge
+    @StateObject private var ownedBridge: WorkbenchScrollViewBridge
+
+    private var activeBridge: WorkbenchScrollViewBridge {
+        externalBridge ?? ownedBridge
+    }
 
     private var isFrozen: Bool {
         ignoresLayerFreeze ? layerContext.isCovered : layerContext.isFrozen
@@ -150,6 +155,7 @@ struct WorkbenchScrollView<Content: View>: View {
         ignoresLayerFreeze: Bool = false,
         controller: WorkbenchScrollViewController? = nil,
         lazyTextItems: [WorkbenchLazyTextItem]? = nil,
+        bridge: WorkbenchScrollViewBridge? = nil,
         @ViewBuilder content: () -> Content
     ) {
         self.axes = axes
@@ -158,8 +164,9 @@ struct WorkbenchScrollView<Content: View>: View {
         self.ignoresLayerFreeze = ignoresLayerFreeze
         self.controller = controller
         self.lazyTextItems = lazyTextItems
+        self.externalBridge = bridge
         self.content = content()
-        _bridge = StateObject(wrappedValue: WorkbenchScrollViewBridge())
+        _ownedBridge = StateObject(wrappedValue: WorkbenchScrollViewBridge())
     }
 
     var body: some View {
@@ -169,7 +176,7 @@ struct WorkbenchScrollView<Content: View>: View {
                     .environment(\.workbenchScrollProxy, scrollProxy)
                     .background(alignment: .topLeading) {
                         WorkbenchScrollViewBindingRepresentable(
-                            axes: axes, bridge: bridge, controller: controller,
+                            axes: axes, bridge: activeBridge, controller: controller,
                             lazyTextItems: lazyTextItems, layerContext: layerContext, dialogID: dialogID
                         )
                         .frame(width: 0, height: 0)
@@ -178,12 +185,29 @@ struct WorkbenchScrollView<Content: View>: View {
         }
         .scrollDisabled(isFrozen)
         .overlay {
+            if externalBridge == nil {
+                WorkbenchScrollViewOverlayRepresentable(
+                    axes: axes,
+                    bridge: ownedBridge,
+                    scrollbarInset: scrollbarInset,
+                    scrollbarAppearanceMode: scrollbarAppearanceMode,
+                    ignoresLayerFreeze: ignoresLayerFreeze
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+    }
+}
+
+extension View {
+    func workbenchScrollbarOverlay(_ bridge: WorkbenchScrollViewBridge) -> some View {
+        overlay {
             WorkbenchScrollViewOverlayRepresentable(
-                axes: axes,
+                axes: .vertical,
                 bridge: bridge,
-                scrollbarInset: scrollbarInset,
-                scrollbarAppearanceMode: scrollbarAppearanceMode,
-                ignoresLayerFreeze: ignoresLayerFreeze
+                scrollbarInset: TableScrollbarPrimitiveMetrics.inset,
+                scrollbarAppearanceMode: .inherited,
+                ignoresLayerFreeze: false
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -334,6 +358,7 @@ private final class WorkbenchMenuRowAnchorView: NSView {
 
 @MainActor
 final class WorkbenchScrollViewBridge: NSObject, ObservableObject {
+    private static let activeBridges = NSHashTable<WorkbenchScrollViewBridge>.weakObjects()
     private static let bridgesByScrollView =
         NSMapTable<NSScrollView, WorkbenchScrollViewBridge>.weakToWeakObjects()
 
@@ -351,8 +376,39 @@ final class WorkbenchScrollViewBridge: NSObject, ObservableObject {
     private(set) var layerContext = InterfaceLayerContext()
     private(set) var dialogID: WorkbenchDialogAccessibilityID?
 
+    override init() {
+        super.init()
+        Self.activeBridges.add(self)
+    }
+
     static func bridge(for scrollView: NSScrollView) -> WorkbenchScrollViewBridge? {
         bridgesByScrollView.object(forKey: scrollView)
+    }
+
+    static func activeScrollView(
+        in window: CueSeekerWindow,
+        at windowPoint: CGPoint,
+        activeLayer: InterfaceLayer
+    ) -> NSScrollView? {
+        for bridge in activeBridges.allObjects {
+            guard bridge.layerContext.layer == activeLayer,
+                  let scrollView = bridge.scrollView,
+                  scrollView.window === window,
+                  !scrollView.isHiddenOrHasHiddenAncestor,
+                  let overlay = bridge.overlayView,
+                  overlay.window === window,
+                  !(overlay.superview?.isHiddenOrHasHiddenAncestor ?? true),
+                  overlay.bounds.width > 0,
+                  overlay.bounds.height > 0
+            else {
+                continue
+            }
+            let regionRect = overlay.convert(overlay.bounds, to: nil).standardized
+            if regionRect.contains(windowPoint) {
+                return scrollView
+            }
+        }
+        return nil
     }
 
     func lazyItemIndex(for id: AnyHashable) -> Int? { lazyItemIndexByID[id] }
@@ -395,6 +451,9 @@ final class WorkbenchScrollViewBridge: NSObject, ObservableObject {
         bindingView: WorkbenchScrollViewBindingView,
         from config: WorkbenchScrollViewBindingRepresentable
     ) {
+        if self.bindingView !== bindingView {
+            detachScrollView()
+        }
         self.axes = config.axes
         self.bindingView = bindingView
         self.controller = config.controller

@@ -865,6 +865,7 @@ private struct PlaybackCommandPanelRecentCards<Grid: View>: View {
                                     .vertical,
                                     WorkbenchControlMetrics.redesignSpacing2
                                 )
+                                .frame(maxWidth: .infinity, alignment: .topLeading)
                         }
                     }
                 }

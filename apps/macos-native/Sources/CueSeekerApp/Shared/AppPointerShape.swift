@@ -385,6 +385,7 @@ enum AppPointerShape {
 /// `.activeAlways` tracking area for exposed non-key hover and tooltip routing.
 class CueSeekerHostingView<Content: View>: NSHostingView<Content> {
     private var windowTrackingArea: NSTrackingArea?
+    private var isForwardingScrollWheel = false
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
@@ -455,18 +456,54 @@ class CueSeekerHostingView<Content: View>: NSHostingView<Content> {
     }
 
     override func scrollWheel(with event: NSEvent) {
-        if window?.contentView === self,
-           let mainWindow = window as? CueSeekerMainWindow,
-           mainWindow.interfaceLayers?.menuGate.bansScrolling != true,
-           !mainWindow.isWorkbenchCovered(),
-           !mainWindow.isOccludedWorkbenchPoint(event.locationInWindow),
-           let scrollView = WorkbenchPageScrollbar.activeDetailScrollView(
-               in: mainWindow,
-               at: event.locationInWindow
-           )
+        if !isForwardingScrollWheel,
+           window?.contentView === self,
+           let cueWindow = window as? CueSeekerWindow,
+           !cueWindow.isSizeTransitionFrozen(),
+           cueWindow.interfaceLayers?.menuGate.bansScrolling != true
         {
-            scrollView.scrollWheel(with: event)
-            return
+            let windowPoint = event.locationInWindow
+            let activeLayer = cueWindow.interfaceLayers?.openLayers.max() ?? .workbenchPage
+            let inDockedSidebar = activeLayer == .workbenchPage
+                && (cueWindow as? CueSeekerMainWindow).flatMap { main in
+                    main.contentView.map { cv in
+                        let frame = cv.convert(cv.bounds, to: nil).standardized
+                        return main.isWorkbenchDockedSidebarVisible(frame.width)
+                            && windowPoint.x - frame.minX < AppShellLayout.sidebarWidth
+                    }
+                } == true
+            if !inDockedSidebar && (activeLayer != .workbenchPage || !cueWindow.isOccludedWorkbenchPoint(windowPoint)) {
+                let targetScrollView: NSScrollView? = if activeLayer == .workbenchPage,
+                                                         let mainWindow = cueWindow as? CueSeekerMainWindow,
+                                                         let detailScroll = WorkbenchPageScrollbar.activeDetailScrollView(
+                                                             in: mainWindow,
+                                                             at: windowPoint
+                                                         ) {
+                    detailScroll
+                } else {
+                    WorkbenchScrollViewBridge.activeScrollView(
+                        in: cueWindow,
+                        at: windowPoint,
+                        activeLayer: activeLayer
+                    )
+                }
+                if let targetScrollView {
+                    let hitPoint = superview?.convert(windowPoint, from: nil) ?? windowPoint
+                    let alreadyHandled = hitTest(hitPoint).map { hitView in
+                        sequence(first: hitView, next: \.superview).contains {
+                            $0 === targetScrollView
+                                || $0 is TableScrollbarOverlayView
+                                || $0 is WorkbenchTextAreaContainerView
+                        }
+                    } ?? false
+                    if !alreadyHandled {
+                        isForwardingScrollWheel = true
+                        defer { isForwardingScrollWheel = false }
+                        targetScrollView.scrollWheel(with: event)
+                        return
+                    }
+                }
+            }
         }
         super.scrollWheel(with: event)
     }

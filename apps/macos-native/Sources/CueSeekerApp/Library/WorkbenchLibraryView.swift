@@ -17,6 +17,7 @@ struct WorkbenchLibraryView: View {
     @StateObject private var highlight = CardHighlightModel(
         keepsCurrentWhenPointerLeaves: false
     )
+    @StateObject private var detailScrollBridge = WorkbenchScrollViewBridge()
 
     @State private var folderSummaryMoreMenuAnchor = MenuAnchorHandle()
 
@@ -40,32 +41,18 @@ struct WorkbenchLibraryView: View {
                 LibraryCardContextMenuHost(
                     interfaceID: folderPath
                 ) { _, toggleAnchorMenu, activeMenuOwnerID in
-                    let hasFolderVideos = selectedFolder.flatMap { folder -> Bool? in
-                        guard let folderDetail,
-                              folderDetail.folderPath == folder.folderPath,
-                              !folderDetail.videos.isEmpty
-                        else { return nil }
-                        return routeState.isHeld(.libraryFolder(folderPath: folderPath))
-                            || !library.isLibraryFolderMissing(folderPath, selectedFolders: indexing.selectedFolders)
-                    } == true
-                    WorkbenchOptionalViewportReader(isActive: !hasFolderVideos) { viewportSize in
-                        WorkbenchScrollView {
-                            folderPageContent(
-                                folderPath: folderPath,
-                                viewportSize: viewportSize,
-                                toggleAnchorMenu: toggleAnchorMenu,
-                                activeMenuOwnerID: activeMenuOwnerID
-                            )
-                            .padding(.top, WorkbenchControlMetrics.redesignCoverSummaryDetailTopPadding)
-                            .padding(.bottom, WorkbenchLibraryMetrics.pageBottomPadding)
-                            .frame(
-                                minWidth: AppShellLayout.pageContentMinimumWidth,
-                                maxWidth: .infinity,
-                                minHeight: hasFolderVideos ? nil : viewportSize.height,
-                                alignment: .topLeading
-                            )
-                        }
-                    }
+                    folderPageContent(
+                        folderPath: folderPath,
+                        toggleAnchorMenu: toggleAnchorMenu,
+                        activeMenuOwnerID: activeMenuOwnerID
+                    )
+                    .frame(
+                        minWidth: AppShellLayout.pageContentMinimumWidth,
+                        maxWidth: .infinity,
+                        maxHeight: .infinity,
+                        alignment: .topLeading
+                    )
+                    .workbenchScrollbarOverlay(detailScrollBridge)
                 }
             } else {
                 completeLibraryOverview
@@ -203,113 +190,89 @@ struct WorkbenchLibraryView: View {
     @ViewBuilder
     private func folderPageContent(
         folderPath: String,
-        viewportSize: CGSize,
         toggleAnchorMenu: @escaping ([LibraryCardContextMenuItem], MenuAnchorHandle, String) -> Void,
         activeMenuOwnerID: String?
     ) -> some View {
-        let pageEmptyMinHeight = max(
-            0,
-            viewportSize.height
-                - WorkbenchControlMetrics.redesignCoverSummaryDetailTopPadding
-                - WorkbenchLibraryMetrics.pageBottomPadding
-        )
         if !routeState.isHeld(.libraryFolder(folderPath: folderPath)),
            library.isLibraryFolderMissing(folderPath, selectedFolders: indexing.selectedFolders) {
-            WorkbenchEmptyHint(
-                icon: .videoQuestion,
-                message: L("library.folder.not_found")
-            )
-            .frame(minHeight: pageEmptyMinHeight)
-            .workbenchPageInlinePadding()
-        } else if let selectedFolder {
-            folderDetailContent(
-                for: selectedFolder,
-                viewportSize: viewportSize,
-                pageEmptyMinHeight: pageEmptyMinHeight,
+            folderEmptyPage(message: L("library.folder.not_found"))
+        } else if let selectedFolder,
+                  let folderDetail,
+                  folderDetail.folderPath == selectedFolder.folderPath {
+            folderDetailStack(
+                folder: selectedFolder,
+                detail: folderDetail,
                 toggleAnchorMenu: toggleAnchorMenu,
                 activeMenuOwnerID: activeMenuOwnerID
             )
+        } else if selectedFolder != nil, case .failed(let message) = folderDetailStatus {
+            folderEmptyPage(message: message)
         } else {
             Color.clear
-                .frame(maxWidth: .infinity, minHeight: pageEmptyMinHeight)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
-    @ViewBuilder
-    private func folderDetailContent(
-        for folder: CompleteLibraryFolderSummaryPresentation,
-        viewportSize: CGSize,
-        pageEmptyMinHeight: CGFloat,
-        toggleAnchorMenu: @escaping ([LibraryCardContextMenuItem], MenuAnchorHandle, String) -> Void,
-        activeMenuOwnerID: String?
-    ) -> some View {
-        if let folderDetail, folderDetail.folderPath == folder.folderPath {
-            let episodesEmptyMinHeight: CGFloat = folderDetail.videos.isEmpty ? {
-                let contentWidth = max(
-                    0,
-                    viewportSize.width
-                        - WorkbenchControlMetrics.redesignWorkbenchPageHorizontalPadding
-                        - WorkbenchControlMetrics.redesignWorkbenchPageTrailingPadding
-                )
-                return max(
-                    0,
-                    pageEmptyMinHeight
-                        - CoverSummaryCardLayout.height(forCardWidth: contentWidth)
-                        - WorkbenchControlMetrics.redesignCoverSummaryToolbarGap
-                )
-            }() : 0
-            folderDetailStack(
-                folder: folder,
-                detail: folderDetail,
-                episodesEmptyMinHeight: episodesEmptyMinHeight,
-                toggleAnchorMenu: toggleAnchorMenu,
-                activeMenuOwnerID: activeMenuOwnerID
-            )
-        } else if case .failed(let message) = folderDetailStatus {
-            WorkbenchEmptyHint(icon: .videoQuestion, message: message)
-                .frame(minHeight: pageEmptyMinHeight)
-                .workbenchPageInlinePadding()
-        } else {
-            Color.clear
-                .frame(maxWidth: .infinity, minHeight: pageEmptyMinHeight)
-        }
+    private func folderEmptyPage(message: String) -> some View {
+        WorkbenchEmptyHint(icon: .videoQuestion, message: message)
+            .padding(.top, WorkbenchControlMetrics.redesignCoverSummaryDetailTopPadding)
+            .padding(.bottom, WorkbenchLibraryMetrics.pageBottomPadding)
+            .workbenchPageInlinePadding()
     }
 
     private func folderDetailStack(
         folder: CompleteLibraryFolderSummaryPresentation,
         detail: CompleteLibraryFolderDetailPresentation,
-        episodesEmptyMinHeight: CGFloat,
         toggleAnchorMenu: @escaping ([LibraryCardContextMenuItem], MenuAnchorHandle, String) -> Void,
         activeMenuOwnerID: String?
     ) -> some View {
-        VStack(
-            alignment: .leading,
-            spacing: WorkbenchControlMetrics.redesignCoverSummaryToolbarGap
-        ) {
+        let topFocusClearance = WorkbenchControlMetrics.redesignSpacing1
+
+        return VStack(alignment: .leading, spacing: 0) {
             folderCoverSummary(
                 folder: folder,
                 detail: detail,
                 toggleAnchorMenu: toggleAnchorMenu,
                 activeMenuOwnerID: activeMenuOwnerID
             )
-                .environment(\.workbenchAccessibilityGroup, 0)
-                .workbenchPageInlinePadding()
+            .environment(\.workbenchAccessibilityGroup, 0)
+            .workbenchPageInlinePadding()
+            .padding(.top, WorkbenchControlMetrics.redesignCoverSummaryDetailTopPadding)
+            .padding(.bottom, WorkbenchControlMetrics.redesignCoverSummaryToolbarGap - topFocusClearance)
+            .background(WorkbenchRedesignColors.bgSurface)
 
-            CompleteLibraryEpisodeGrid(
-                folderTitle: detail.folderTitle,
-                videos: detail.videos,
-                highlight: highlight,
-                emptyMinHeight: episodesEmptyMinHeight,
-                onOpen: { video in
-                    library.prepareLibraryNavigationVideos(detail.videos)
-                    appState.openLibraryVideo(
-                        video.libraryVideo,
-                        displayTitle: video.displayTitle
+            if detail.videos.isEmpty {
+                WorkbenchEmptyHint(icon: .video, message: L("library.episodes_empty"))
+                    .padding(.top, topFocusClearance)
+                    .padding(.bottom, WorkbenchLibraryMetrics.pageBottomPadding)
+                    .workbenchPageInlinePadding()
+            } else {
+                WorkbenchScrollView(bridge: detailScrollBridge) {
+                    CompleteLibraryEpisodeGrid(
+                        folderTitle: detail.folderTitle,
+                        videos: detail.videos,
+                        highlight: highlight,
+                        onOpen: { video in
+                            library.prepareLibraryNavigationVideos(detail.videos)
+                            appState.openLibraryVideo(
+                                video.libraryVideo,
+                                displayTitle: video.displayTitle
+                            )
+                        }
+                    )
+                    .environment(\.workbenchAccessibilityGroup, 1)
+                    .padding(.top, topFocusClearance)
+                    .padding(.bottom, WorkbenchLibraryMetrics.pageBottomPadding)
+                    .frame(
+                        minWidth: AppShellLayout.pageContentMinimumWidth,
+                        maxWidth: .infinity,
+                        alignment: .topLeading
                     )
                 }
-            )
-            .environment(\.workbenchAccessibilityGroup, 1)
+                .id(detail.folderPath)
+            }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
     private func folderCoverSummary(

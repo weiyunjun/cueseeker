@@ -67,17 +67,6 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
         updateHoverState()
     }
 
-    override func scrollWheel(with event: NSEvent) {
-        if coordinator?.usesExternalPageChrome == true {
-            guard coordinator?.effectiveInterfaceLayers?.menuGate.bansScrolling != true else {
-                return
-            }
-            coordinator?.scrollView?.scrollWheel(with: event)
-            return
-        }
-        super.scrollWheel(with: event)
-    }
-
     override func mouseDown(with event: NSEvent) {
         // The action belongs to the release, the same commitment every other
         // control in the App makes.

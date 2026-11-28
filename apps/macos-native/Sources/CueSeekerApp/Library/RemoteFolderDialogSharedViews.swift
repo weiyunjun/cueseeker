@@ -159,6 +159,7 @@ struct RemoteFolderDialogContainer<
     @ViewBuilder let connectionFields: () -> ConnectionFields
 
     @State private var languageRevision = 0
+    @StateObject private var browserScrollBridge = WorkbenchScrollViewBridge()
 
     var body: some View {
         let _ = languageRevision
@@ -222,6 +223,7 @@ struct RemoteFolderDialogContainer<
                 WorkbenchControlMetrics.redesignTaskPanelHeight,
                 wrapsInDefaultScrollView: false
             ),
+            externalScrollBridge: browserScrollBridge,
             onClose: onClose,
             content: {
                 browserContent
@@ -278,7 +280,7 @@ struct RemoteFolderDialogContainer<
                 return ids
             }
             ScrollViewReader { scrollProxy in
-                WorkbenchScrollView(lazyTextItems: lazyTextItems) {
+                WorkbenchScrollView(lazyTextItems: lazyTextItems, bridge: browserScrollBridge) {
                     LazyVStack(spacing: WorkbenchControlMetrics.redesignSpacing3) {
                         ForEach(session.items) { item in
                             WebDAVBrowserCard(

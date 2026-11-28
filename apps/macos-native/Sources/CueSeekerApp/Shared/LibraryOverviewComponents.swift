@@ -265,6 +265,7 @@ struct LibraryOverviewLayout<Content: View>: View {
     let action: (() -> Void)?
     let emptySearchMessage: String?
     private let content: Content
+    @StateObject private var scrollBridge = WorkbenchScrollViewBridge()
 
     init(
         searchPlaceholder: String = "",
@@ -302,60 +303,67 @@ struct LibraryOverviewLayout<Content: View>: View {
     }
 
     private var layoutBody: some View {
-        SchemaWorkbenchSortMenuHost(
+        let topFocusClearance = WorkbenchControlMetrics.redesignSpacing1
+
+        return SchemaWorkbenchSortMenuHost(
             sortOptions: sortOptions,
             selectedSortOptionID: selectedSortOptionID,
             onSelectSortOption: onSelectSortOption
         ) { sortMenu in
-            WorkbenchOptionalViewportReader(isActive: emptySearchMessage != nil) { viewportSize in
-                let emptyMinHeight = emptySearchMessage == nil ? 0 : max(
-                    0,
-                    viewportSize.height
-                        - WorkbenchControlMetrics.redesignWorkbenchPageTopPadding
-                        - WorkbenchControlMetrics.redesignWorkbenchPageBottomPadding
-                        - WorkbenchControlMetrics.redesignHeight
-                        - WorkbenchControlMetrics.redesignSpacing4
-                )
-                WorkbenchScrollView {
-                    VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing4) {
-                        WorkbenchOverviewActionBarLayout {
-                            WorkbenchSearchField(placeholder: searchPlaceholder, text: $searchText, autofocus: false)
+            VStack(alignment: .leading, spacing: 0) {
+                WorkbenchOverviewActionBarLayout {
+                    WorkbenchSearchField(placeholder: searchPlaceholder, text: $searchText, autofocus: false)
 
-                            WorkbenchButton(
-                                title: sortMenu.sortTitle,
-                                icon: .funnelSimple,
-                                isOpen: sortMenu.isSortMenuOpen,
-                                accessibilityNodeID: AccessibilityNodeID.workbenchToolbarSort,
-                                action: sortMenu.toggleSortMenu
-                            )
-                            .background(MenuAnchorProbe(handle: sortMenu.sortButtonAnchor))
+                    WorkbenchButton(
+                        title: sortMenu.sortTitle,
+                        icon: .funnelSimple,
+                        isOpen: sortMenu.isSortMenuOpen,
+                        accessibilityNodeID: AccessibilityNodeID.workbenchToolbarSort,
+                        action: sortMenu.toggleSortMenu
+                    )
+                    .background(MenuAnchorProbe(handle: sortMenu.sortButtonAnchor))
 
-                            if let actionTitle, let action {
-                                WorkbenchButton(
-                                    title: actionTitle,
-                                    icon: .plus,
-                                    accessibilityNodeID: AccessibilityNodeID.workbenchExcerptNewList,
-                                    action: action
-                                )
-                            }
-
-                            WorkbenchStatusIndicator(summaryText)
-                        }
-                        .workbenchPageInlinePadding()
-
-                        if let emptySearchMessage {
-                            WorkbenchEmptyHint(icon: .searchNoResults, message: emptySearchMessage)
-                                .frame(minHeight: emptyMinHeight)
-                                .workbenchPageInlinePadding()
-                        } else {
-                            content
-                        }
+                    if let actionTitle, let action {
+                        WorkbenchButton(
+                            title: actionTitle,
+                            icon: .plus,
+                            accessibilityNodeID: AccessibilityNodeID.workbenchExcerptNewList,
+                            action: action
+                        )
                     }
-                    .padding(.top, WorkbenchControlMetrics.redesignWorkbenchPageTopPadding)
-                    .padding(.bottom, WorkbenchControlMetrics.redesignWorkbenchPageBottomPadding)
-                    .frame(minWidth: AppShellLayout.pageContentMinimumWidth, maxWidth: .infinity, alignment: .topLeading)
+
+                    WorkbenchStatusIndicator(summaryText)
+                }
+                .workbenchPageInlinePadding()
+                .padding(.top, WorkbenchControlMetrics.redesignWorkbenchPageTopPadding)
+                .padding(.bottom, WorkbenchControlMetrics.redesignSpacing4 - topFocusClearance)
+                .background(WorkbenchRedesignColors.bgSurface)
+
+                if let emptySearchMessage {
+                    WorkbenchEmptyHint(icon: .searchNoResults, message: emptySearchMessage)
+                        .padding(.top, topFocusClearance)
+                        .workbenchPageInlinePadding()
+                        .padding(.bottom, WorkbenchControlMetrics.redesignWorkbenchPageBottomPadding)
+                } else {
+                    WorkbenchScrollView(bridge: scrollBridge) {
+                        content
+                            .padding(.top, topFocusClearance)
+                            .padding(.bottom, WorkbenchControlMetrics.redesignWorkbenchPageBottomPadding)
+                            .frame(
+                                minWidth: AppShellLayout.pageContentMinimumWidth,
+                                maxWidth: .infinity,
+                                alignment: .topLeading
+                            )
+                    }
                 }
             }
+            .frame(
+                minWidth: AppShellLayout.pageContentMinimumWidth,
+                maxWidth: .infinity,
+                maxHeight: .infinity,
+                alignment: .topLeading
+            )
+            .workbenchScrollbarOverlay(scrollBridge)
         }
     }
 }

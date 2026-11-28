@@ -661,11 +661,15 @@ class TableScrollbarOverlayView: NSView {
         super.mouseUp(with: event)
     }
 
+    private var isForwardingScrollWheel = false
+
     override func scrollWheel(with event: NSEvent) {
-        guard !isInteractionFrozen else {
+        guard !isInteractionFrozen, !isForwardingScrollWheel else {
             return
         }
         if let onScrollWheel {
+            isForwardingScrollWheel = true
+            defer { isForwardingScrollWheel = false }
             onScrollWheel(event)
         } else {
             super.scrollWheel(with: event)

@@ -26,6 +26,7 @@ struct WorkbenchDialogContainer<
     var layoutMode: LayoutMode = .staticContent
     var isCloseEnabled: Bool = true
     var closesOnEscape: Bool = false
+    var externalScrollBridge: WorkbenchScrollViewBridge? = nil
     let onClose: () -> Void
     let content: Content
     let footer: Footer
@@ -33,10 +34,15 @@ struct WorkbenchDialogContainer<
     let headerCenter: HeaderCenter
 
     @Environment(\.workbenchDialogAvailableSize) private var availableSize
+    @StateObject private var ownedSubheaderScrollBridge = WorkbenchScrollViewBridge()
 
     private let hasCenteredHeaderContent: Bool
     private let hasSubheader: Bool
     private let hasFooter: Bool
+
+    private var activeSubheaderScrollBridge: WorkbenchScrollViewBridge {
+        externalScrollBridge ?? ownedSubheaderScrollBridge
+    }
 
     init(
         title: String,
@@ -45,6 +51,7 @@ struct WorkbenchDialogContainer<
         layoutMode: LayoutMode = .staticContent,
         isCloseEnabled: Bool = true,
         closesOnEscape: Bool = false,
+        externalScrollBridge: WorkbenchScrollViewBridge? = nil,
         onClose: @escaping () -> Void,
         @ViewBuilder content: () -> Content,
         @ViewBuilder footer: () -> Footer = { EmptyView() },
@@ -57,6 +64,7 @@ struct WorkbenchDialogContainer<
         self.layoutMode = layoutMode
         self.isCloseEnabled = isCloseEnabled
         self.closesOnEscape = closesOnEscape
+        self.externalScrollBridge = externalScrollBridge
         self.onClose = onClose
         self.content = content()
         self.footer = footer()
@@ -110,15 +118,33 @@ struct WorkbenchDialogContainer<
                 - outerBottomPadding
 
             WorkbenchDialogColumn(
-                spacing: spacing - topAntiClipPadding,
+                spacing: hasSubheader ? spacing : spacing - topAntiClipPadding,
                 maxHeight: maxHeight
             ) {
-                headerAndSubheaderBlock
-                scrollableMiddle(
-                    controller: scrollController,
-                    contentID: scrollContentID,
-                    topAntiClipPadding: topAntiClipPadding
-                )
+                headerSection
+                    .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
+                if hasSubheader {
+                    VStack(alignment: .leading, spacing: spacing - topAntiClipPadding) {
+                        subheader
+                            .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .layoutPriority(1)
+                        scrollableMiddle(
+                            controller: scrollController,
+                            contentID: scrollContentID,
+                            topAntiClipPadding: topAntiClipPadding,
+                            bridge: activeSubheaderScrollBridge
+                        )
+                    }
+                    .workbenchScrollbarOverlay(activeSubheaderScrollBridge)
+                } else {
+                    scrollableMiddle(
+                        controller: scrollController,
+                        contentID: scrollContentID,
+                        topAntiClipPadding: topAntiClipPadding,
+                        bridge: nil
+                    )
+                }
                 if hasFooter {
                     footerBlock
                 }
@@ -134,15 +160,21 @@ struct WorkbenchDialogContainer<
                 }
 
                 if hasSubheader {
-                    subheader
-                        .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
-                }
-
-                if wrapsInDefaultScrollView {
-                    scrollableMiddle(controller: nil, contentID: nil, topAntiClipPadding: 0)
+                    VStack(spacing: spacing) {
+                        subheader
+                            .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
+                        fixedHeightMiddle(
+                            wrapsInDefaultScrollView: wrapsInDefaultScrollView,
+                            bridge: activeSubheaderScrollBridge
+                        )
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .workbenchScrollbarOverlay(activeSubheaderScrollBridge)
                 } else {
-                    content
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    fixedHeightMiddle(
+                        wrapsInDefaultScrollView: wrapsInDefaultScrollView,
+                        bridge: nil
+                    )
                 }
 
                 if hasFooter {
@@ -199,16 +231,20 @@ struct WorkbenchDialogContainer<
     }
 
     @ViewBuilder
-    private var headerAndSubheaderBlock: some View {
-        if hasSubheader {
-            VStack(alignment: .leading, spacing: spacing) {
-                headerSection
-                subheader
-            }
-            .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
+    private func fixedHeightMiddle(
+        wrapsInDefaultScrollView: Bool,
+        bridge: WorkbenchScrollViewBridge?
+    ) -> some View {
+        if wrapsInDefaultScrollView {
+            scrollableMiddle(
+                controller: nil,
+                contentID: nil,
+                topAntiClipPadding: 0,
+                bridge: bridge
+            )
         } else {
-            headerSection
-                .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
@@ -216,9 +252,10 @@ struct WorkbenchDialogContainer<
     private func scrollableMiddle(
         controller: WorkbenchScrollViewController?,
         contentID: AnyHashable?,
-        topAntiClipPadding: CGFloat
+        topAntiClipPadding: CGFloat,
+        bridge: WorkbenchScrollViewBridge?
     ) -> some View {
-        let baseScroll = WorkbenchScrollView(controller: controller) {
+        let baseScroll = WorkbenchScrollView(controller: controller, bridge: bridge) {
             content
                 .padding(.top, topAntiClipPadding)
                 .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)

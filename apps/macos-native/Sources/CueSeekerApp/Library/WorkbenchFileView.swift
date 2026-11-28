@@ -20,6 +20,7 @@ struct WorkbenchFileView: View {
     @State private var isChoosingFolder = false
     @State private var activeMenu: WorkbenchCardMenuPresentation?
     @State private var addFolderAnchor = MenuAnchorHandle()
+    @StateObject private var fileScrollBridge = WorkbenchScrollViewBridge()
 
     var body: some View {
         fileViewportHost {
@@ -72,6 +73,7 @@ struct WorkbenchFileView: View {
     ) -> some View {
         content()
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .workbenchScrollbarOverlay(fileScrollBridge)
             .workbenchPopover(
                 item: $activeMenu,
                 owner: .workbenchPage,
@@ -149,7 +151,7 @@ struct WorkbenchFileView: View {
         lazyTextItems: [WorkbenchLazyTextItem]? = nil,
         @ViewBuilder content: () -> Content
     ) -> some View {
-        WorkbenchScrollView([.vertical], lazyTextItems: lazyTextItems) {
+        WorkbenchScrollView([.vertical], lazyTextItems: lazyTextItems, bridge: fileScrollBridge) {
             content()
                 .padding(.top, WorkbenchControlMetrics.redesignSpacing1)
                 .workbenchPageInlinePadding()

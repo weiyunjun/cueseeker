@@ -153,6 +153,11 @@ final class WorkbenchTextAreaContainerView: NSView {
         updateScrollbarPresentation()
     }
 
+    override func scrollWheel(with event: NSEvent) {
+        guard !scrollbarView.hasVerticalOverflow else { return }
+        super.scrollWheel(with: event)
+    }
+
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         applyColors(isEnabled: textView.isEditable)

@@ -182,24 +182,29 @@ final class WorkbenchPageScrollbar: ObservableObject {
         at windowPoint: CGPoint
     ) -> NSScrollView? {
         for scrollbar in activeScrollbars.allObjects {
-            guard scrollbar.hasScrollableHeader,
-                  let scrollView = scrollbar.scrollView,
+            guard let scrollView = scrollbar.scrollView,
                   scrollView.window === window,
-                  !scrollView.isHiddenOrHasHiddenAncestor,
-                  let viewport = scrollbar.pageViewportWindowRect,
-                  viewport.contains(windowPoint)
+                  !scrollView.isHiddenOrHasHiddenAncestor
             else {
                 continue
             }
-            if let contentView = window.contentView {
-                let contentFrame = contentView.convert(contentView.bounds, to: nil).standardized
-                if window.isWorkbenchDockedSidebarVisible(contentFrame.width),
-                   windowPoint.x - contentFrame.minX < AppShellLayout.sidebarWidth
-                {
-                    continue
+            let regionRect: CGRect?
+            if let overlay = scrollbar.verticalOverlay,
+               overlay.window === window,
+               !(overlay.superview?.isHiddenOrHasHiddenAncestor ?? true),
+               overlay.bounds.width > 0,
+               overlay.bounds.height > 0 {
+                regionRect = overlay.convert(overlay.bounds, to: nil).standardized
+            } else {
+                let minY = window.contentView.map { $0.convert($0.bounds, to: nil).standardized.minY }
+                regionRect = scrollbar.pageViewportWindowRect.map { vp in
+                    let y = minY ?? vp.minY
+                    return CGRect(x: vp.minX, y: y, width: vp.width, height: max(0, vp.maxY - y))
                 }
             }
-            return scrollView
+            if regionRect?.contains(windowPoint) == true {
+                return scrollView
+            }
         }
         return nil
     }

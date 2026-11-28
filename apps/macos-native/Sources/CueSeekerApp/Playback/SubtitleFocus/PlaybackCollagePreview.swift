@@ -281,7 +281,7 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
         if let scrollbarHit = scrollbarView.hitTest(local) {
             return scrollbarHit
         }
-        return segmentIndex(atLocalPoint: local) != nil ? self : nil
+        return self
     }
 
     override func scrollWheel(with event: NSEvent) {

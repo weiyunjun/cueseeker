@@ -489,7 +489,6 @@ struct CompleteLibraryEpisodeGrid: View {
     let folderTitle: String
     let videos: [CompleteLibraryVideoPresentation]
     @ObservedObject var highlight: CardHighlightModel
-    var emptyMinHeight: CGFloat = 0
     let onOpen: (CompleteLibraryVideoPresentation) -> Void
 
     var body: some View {
@@ -499,7 +498,6 @@ struct CompleteLibraryEpisodeGrid: View {
                     icon: .video,
                     message: L("library.episodes_empty")
                 )
-                .frame(minHeight: emptyMinHeight)
             } else {
                 LibraryVideoCardGrid(
                     items: videos,

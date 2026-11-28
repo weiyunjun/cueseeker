@@ -650,17 +650,26 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
     private func installEventMonitorIfNeeded() {
         guard eventMonitor == nil else { return }
         eventMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
-            guard let self, let window = self.window, event.window === window else {
+            guard let self,
+                  let window = self.window,
+                  event.window === window,
+                  !self.isHiddenOrHasHiddenAncestor,
+                  (window as? CueSeekerWindow)?.isSizeTransitionFrozen() != true
+            else {
                 return event
             }
             let point = self.convert(event.locationInWindow, from: nil)
-            let isInside = self.bounds.contains(point)
+            let isInside = self.bounds
+                .insetBy(dx: 0, dy: -PlaybackSubtitleFocusMetrics.contentInset)
+                .contains(point)
             // An open menu hands the wheel to the menu gate, which bans
             // scrolling for the whole window and leaves the menu its own.
             if self.interfaceLayers?.menuGate.bansScrolling == true {
                 return event
             }
-            guard self.allowsNativeWheelInput() else {
+            guard self.allowsNativeWheelInput(),
+                  self.interfaceLayers?.isCovered(self.menuOwner) != true
+            else {
                 if self.isWheelMotionActive {
                     self.suspendWheelInputForSuppression()
                     return nil
