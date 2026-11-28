@@ -41,11 +41,13 @@ struct WorkbenchLibraryView: View {
                 LibraryCardContextMenuHost(
                     interfaceID: folderPath
                 ) { _, toggleAnchorMenu, activeMenuOwnerID in
-                    folderPageContent(
-                        folderPath: folderPath,
-                        toggleAnchorMenu: toggleAnchorMenu,
-                        activeMenuOwnerID: activeMenuOwnerID
-                    )
+                    ZStack(alignment: .topLeading) {
+                        folderPageContent(
+                            folderPath: folderPath,
+                            toggleAnchorMenu: toggleAnchorMenu,
+                            activeMenuOwnerID: activeMenuOwnerID
+                        )
+                    }
                     .frame(
                         minWidth: AppShellLayout.pageContentMinimumWidth,
                         maxWidth: .infinity,

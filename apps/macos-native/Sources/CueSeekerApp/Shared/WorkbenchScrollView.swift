@@ -225,11 +225,16 @@ private struct WorkbenchScrollViewBindingRepresentable: NSViewRepresentable {
 
     func makeNSView(context: Context) -> WorkbenchScrollViewBindingView {
         let view = WorkbenchScrollViewBindingView()
+        view.registrationGeneration = bridge.claimBindingGeneration()
         bridge.register(bindingView: view, from: self)
         return view
     }
 
     func updateNSView(_ nsView: WorkbenchScrollViewBindingView, context: Context) {
+        if nsView.bridge !== bridge {
+            nsView.bridge?.remove(bindingView: nsView)
+            nsView.registrationGeneration = bridge.claimBindingGeneration()
+        }
         bridge.register(bindingView: nsView, from: self)
     }
 
@@ -244,6 +249,11 @@ private struct WorkbenchScrollViewBindingRepresentable: NSViewRepresentable {
 
 @MainActor
 private struct WorkbenchScrollViewOverlayRepresentable: NSViewRepresentable {
+    final class Coordinator {
+        var generation: UInt64 = 0
+        weak var bridge: WorkbenchScrollViewBridge?
+    }
+
     let axes: Axis.Set
     let bridge: WorkbenchScrollViewBridge
     let scrollbarInset: CGFloat
@@ -257,12 +267,18 @@ private struct WorkbenchScrollViewOverlayRepresentable: NSViewRepresentable {
         ignoresLayerFreeze ? layerContext.isCovered : layerContext.isFrozen
     }
 
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
     func makeNSView(context: Context) -> TableScrollbarOverlayView {
         let view = TableScrollbarOverlayView()
+        context.coordinator.bridge = bridge
+        context.coordinator.generation = bridge.claimOverlayGeneration()
         view.isInteractionFrozen = isFrozen
         view.edgeInset = scrollbarInset
         view.appearanceMode = scrollbarAppearanceMode
-        bridge.register(overlayView: view, axes: axes)
+        bridge.register(overlayView: view, generation: context.coordinator.generation, axes: axes)
         return view
     }
 
@@ -270,16 +286,26 @@ private struct WorkbenchScrollViewOverlayRepresentable: NSViewRepresentable {
         _ nsView: TableScrollbarOverlayView,
         context: Context
     ) {
+        if context.coordinator.bridge !== bridge {
+            context.coordinator.bridge?.remove(overlayView: nsView)
+            context.coordinator.bridge = bridge
+            context.coordinator.generation = bridge.claimOverlayGeneration()
+        }
+        guard bridge.isCurrentOverlayGeneration(context.coordinator.generation) else {
+            return
+        }
         nsView.isInteractionFrozen = isFrozen
         nsView.edgeInset = scrollbarInset
         nsView.appearanceMode = scrollbarAppearanceMode
-        bridge.register(overlayView: nsView, axes: axes)
+        bridge.register(overlayView: nsView, generation: context.coordinator.generation, axes: axes)
     }
 
     static func dismantleNSView(
         _ nsView: TableScrollbarOverlayView,
-        coordinator: Void
+        coordinator: Coordinator
     ) {
+        coordinator.bridge?.remove(overlayView: nsView)
+        coordinator.bridge = nil
         nsView.presentationProvider = { nil }
         nsView.onDrag = { _ in }
         nsView.onScrollWheel = nil
@@ -290,6 +316,7 @@ private struct WorkbenchScrollViewOverlayRepresentable: NSViewRepresentable {
 @MainActor
 private final class WorkbenchScrollViewBindingView: NSView {
     weak var bridge: WorkbenchScrollViewBridge?
+    var registrationGeneration: UInt64 = 0
 
     override func viewDidMoveToSuperview() {
         super.viewDidMoveToSuperview()
@@ -375,6 +402,22 @@ final class WorkbenchScrollViewBridge: NSObject, ObservableObject {
     private var lazyItemIndexByID: [AnyHashable: Int] = [:]
     private(set) var layerContext = InterfaceLayerContext()
     private(set) var dialogID: WorkbenchDialogAccessibilityID?
+    private var currentBindingGeneration: UInt64 = 0
+    private var currentOverlayGeneration: UInt64 = 0
+
+    fileprivate func claimBindingGeneration() -> UInt64 {
+        currentBindingGeneration &+= 1
+        return currentBindingGeneration
+    }
+
+    fileprivate func claimOverlayGeneration() -> UInt64 {
+        currentOverlayGeneration &+= 1
+        return currentOverlayGeneration
+    }
+
+    fileprivate func isCurrentOverlayGeneration(_ generation: UInt64) -> Bool {
+        generation >= currentOverlayGeneration
+    }
 
     override init() {
         super.init()
@@ -451,6 +494,9 @@ final class WorkbenchScrollViewBridge: NSObject, ObservableObject {
         bindingView: WorkbenchScrollViewBindingView,
         from config: WorkbenchScrollViewBindingRepresentable
     ) {
+        guard bindingView.registrationGeneration >= currentBindingGeneration else {
+            return
+        }
         if self.bindingView !== bindingView {
             detachScrollView()
         }
@@ -472,10 +518,14 @@ final class WorkbenchScrollViewBridge: NSObject, ObservableObject {
         resolveScrollView(for: bindingView)
     }
 
-    func register(
+    fileprivate func register(
         overlayView: TableScrollbarOverlayView,
+        generation: UInt64,
         axes: Axis.Set
     ) {
+        guard generation >= currentOverlayGeneration else {
+            return
+        }
         self.axes = axes
         self.overlayView = overlayView
         overlayView.bindScrollView(
@@ -484,6 +534,11 @@ final class WorkbenchScrollViewBridge: NSObject, ObservableObject {
             afterDrag: { [weak self] in self?.updatePresentation() }
         )
         activateIfReady()
+    }
+
+    fileprivate func remove(overlayView: TableScrollbarOverlayView) {
+        guard self.overlayView === overlayView else { return }
+        self.overlayView = nil
     }
 
     fileprivate func remove(bindingView: WorkbenchScrollViewBindingView) {
@@ -523,12 +578,20 @@ final class WorkbenchScrollViewBridge: NSObject, ObservableObject {
     }
 
     private func startObserving(_ scrollView: NSScrollView) {
-        scrollView.contentView.postsBoundsChangedNotifications = true
+        let clipView = scrollView.contentView
+        clipView.postsBoundsChangedNotifications = true
+        clipView.postsFrameChangedNotifications = true
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(scrollGeometryDidChange(_:)),
             name: NSView.boundsDidChangeNotification,
-            object: scrollView.contentView
+            object: clipView
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(scrollGeometryDidChange(_:)),
+            name: NSView.frameDidChangeNotification,
+            object: clipView
         )
         observeDocumentView(scrollView.documentView)
     }

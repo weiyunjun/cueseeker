@@ -71,7 +71,9 @@ struct WorkbenchFileView: View {
     private func fileViewportHost<Content: View>(
         @ViewBuilder content: @escaping () -> Content
     ) -> some View {
-        content()
+        ZStack(alignment: .topLeading) {
+            content()
+        }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .workbenchScrollbarOverlay(fileScrollBridge)
             .workbenchPopover(
