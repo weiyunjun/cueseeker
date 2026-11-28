@@ -127,7 +127,7 @@
 
 #### Scrolling
 
-- Vertical Scrollbar：Page Viewport Trailing Edge
+- Vertical Scrollbar：Page Viewport Trailing Edge（从主窗口顶栏下沿贯通至窗口底边，页面顶部固定或吸顶区域不缩短滑轨）
 
 ### L-01.4 Toast Layout
 
@@ -470,7 +470,7 @@
 #### Layout
 
 - Page Layout：Workbench Titled Page Layout
-- Action Bar 保持 `--spacing-8` 边距，文件夹网格使用 `--padding-workbench-media-card-grid-inline`。
+- Action Bar（含折为两行时）在页面顶部固定置顶并以不透明页面底色遮挡下方滚入内容，保持 `--spacing-8` 水平边距；下方文件夹网格使用 `--padding-workbench-media-card-grid-inline` 并独立纵向滚动（保留首排卡片顶部无障碍外圈光环显示余量）。
 - Action Bar：左侧依次为搜索框（占位提示 `Search folders`，进入页面不自动聚焦，输入内容在 App 运行期间保留、清除或重启后清空，实时匹配文件夹名称）与排序按钮（图标为 `funnel-simple`，文字为当前选中的排序方式），右侧靠右对齐文件夹数量（`xx folders`，样式同 Workbench Status Indicator，随搜索结果实时变化）。
 - 搜索框宽度与换行规则：单行可用宽度足以容纳常规宽度 `--width-overview-search-field` 的搜索框、按钮与右侧统计文本时，搜索框保持 `--width-overview-search-field`，统计文本贴齐内容区右边缘；宽度不足时，统计文本自动换至第二行靠左显示（行间距 `--spacing-2`），第一行搜索框自适应拉宽占满按钮左侧全部剩余宽度（最小宽度下限为 `--min-width-overview-search-field`），使最右侧按钮贴齐内容区右边缘。
 - 排序菜单：Radio Menu，与排序按钮左边缘对齐，选项为默认排序、最晚入库、最早入库。
@@ -543,9 +543,8 @@
 
 #### Scrolling
 
-- Vertical Scroll Context：Single Page Viewport
-- Cover Summary：Scrollable
-- Episode Grid：Scrollable
+- Cover Summary：Pinned（保持不透明页面底色遮挡下方滚入内容；随宽度在 Split Form 与 Backdrop Form 间切换高度时，下方滚动区上沿同步跟随）
+- Episode Grid：Scrollable（独立纵向滚动，保留首排卡片顶部无障碍外圈光环显示余量）
 - Vertical Scrollbar：Page Viewport Trailing Edge
 
 #### States
@@ -687,7 +686,7 @@
 
 - Page Layout：Workbench Titled Page Layout
 - Action Bar 保持 `--spacing-8` 边距：左侧依次为搜索框（占位提示 `Search excerpt lists`，进入页面不自动聚焦，输入内容在 App 运行期间保留、清除或重启后清空，仅实时匹配摘录集名称）、排序按钮（图标为 `funnel-simple`，文字为当前选中的排序方式）与新建按钮（Neutral，带 `plus` 图标），右侧靠右对齐统计文本（`xx lists  yy cues`，样式同 Workbench Status Indicator，随搜索结果实时变化并跨匹配摘录集去重，其中 `yy cues` 与卡片封面徽章仅统计有效字幕）；卡片网格使用 `--padding-workbench-media-card-grid-inline`，使未 Hover 时的卡片封面左边缘与搜索框左边缘齐平。
-- 搜索框宽度与统计文本换行规则同 `L-04.1 Library Overview Layout`。
+- Action Bar 顶部固定置顶、下方卡片网格独立纵向滚动及搜索框宽度与统计文本换行规则同 `L-04.1 Library Overview Layout`。
 - 空状态：没有任何摘录集时隐藏 Action Bar（并清空残留搜索词）——若 `File` 同时无任何已入库文件夹，正文居中显示带 `Go to File` 按钮的 Empty State（图标 `folder-hint`，文案 `Add a folder to get started.`）；若已有已入库文件夹，正文居中显示带 `+ New List` 按钮的 Empty State（图标 `excerpt-hint`，文案 `Create an excerpt list to collect excerpts.`）。有摘录集但搜索无匹配结果时保留 Action Bar，下方居中显示 Empty State（图标 `search-no-results`）。
 
 #### Ordering
@@ -1056,7 +1055,7 @@
 #### Layout
 
 - Step 1 Width：`--width-dialog-medium`；Form Region 为左 Label（宽度 `--width-form-label`）、右输入框的双列水平布局；`Address` 必填（粘贴百分号编码链接时即时还原为可读字符；`WebDAV Folder`、`SMB Folder`、`FTP Folder` 与 `NFS Folder` 未带对应协议前缀时点击 `Connect` 自动补全 `http://`、`smb://`、`ftp://` 或 `nfs://` 解析，不修改输入框内容；`NFS Folder` 支持斜杠路径或 `主机:/导出路径` 写法并由后台自动连接标准 `2049` 端口），`SMB Folder` 与 `FTP Folder` 的 `Port` 必填且分别默认预填 `445` 与 `21`，`Username` 与 `Password` 选填（留空以匿名/访客方式访问），均无占位提示；仅最下方输入框下预留 1 行 Validation Message（左边缘与输入框内文本左对齐），成功加载初始目录列表前的任何报错均停留在 Step 1 显示红字。
-- Step 2 Width：`--width-dialog-x-large`，Height：`--height-task-panel`；Header、Breadcrumb 与 Footer 固定，中间列表垂直滚动，滚动条位于右侧 `--inset-dialog` 通道内。
+- Step 2 Width：`--width-dialog-x-large`，Height：`--height-task-panel`；Header、Breadcrumb 与 Footer 固定，中间列表垂直滚动，滚动条位于右侧 `--inset-dialog` 通道内（从 Header 下方跨过 Breadcrumb 贯通至 Footer 上方）。
 - Breadcrumb Navigation：以 Step 1 所填地址对应的目录名称或主机名称为起点（不展示或回退至更上层父目录）。
 - Browser Card List：仅展示文件夹（或 SMB 顶层共享文件夹、NFS 顶层导出目录）、受支持的视频与字幕文件（文件夹在上、文件在下，按名称排序）。文件夹行拆分为左侧文件夹主卡片与右侧独立的 `>` 进入按钮（间距 `--spacing-3`）：左侧主卡片复用 `L-04.6 File Card Layout` 单行形态（高度 `68px`、内边距 `--spacing-4`、图标底容器 `36×36px`、标题 `--font-size-body` Medium 单行尾部截断；已添加文件夹在主卡片内部右侧展示复用 `Watch Status Badge` `Finished` 样式的 `Added` / `已添加` / `已加入` 胶囊标签）；右侧 `>` 按钮与主卡片等高（圆角 `--radius-control`、边框 `--color-border-control`、水平内边距 `--padding-control-x`、居中 `caret-right` 图标 `--size-card-chevron`，右边缘与底部主按钮右边缘对齐）。文件卡片无右侧 `>` 按钮，右边框与上方文件夹主卡片右边框对齐。
 - 交互与选中态：文件卡片与已添加文件夹（或其子目录）主卡片本体不可点击选中，无 Hover 与 Pressed 效果。未添加文件夹主卡片支持单击切换同层级多选（未选中时默认背景 `--color-table-bg`、Hover `--color-row-hover`、Pressed `--color-file-folder-card-bg-pressed`、边框 `--color-border-control`；选中时复用 `Filter Chip` 选中态样式，背景 `--color-filter-chip-selected-bg`、Hover `--color-filter-chip-selected-bg-hover`、Pressed `--color-filter-chip-selected-bg-pressed`、边框 `--color-filter-chip-selected-content`）。所有文件夹（含未添加与已添加文件夹）右侧独立的 `>` 按钮均支持单击进入下一级子目录（默认背景 `--color-table-bg`、Hover `--color-row-hover`、Pressed `--color-file-folder-card-bg-pressed`；图标默认 `--color-text-muted`，Hover 与 Pressed 为 `--color-text-primary`）。进入子目录、点击面包屑跳转或点击 `Back` 返回 Step 1 时清空当前选中项；`Back` 返回 Step 1 时保留已输入的表单内容，仅关闭弹窗时清空。

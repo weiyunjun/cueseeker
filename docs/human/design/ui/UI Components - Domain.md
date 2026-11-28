@@ -603,7 +603,7 @@
 ##### Sizes
 
 - Width：`--width-dialog-small`、`--width-dialog-medium`、`--width-dialog-large`、`--width-dialog-x-large` 之一；超过窗口宽度减两侧 `--spacing-6` 时取该值
-- Height：Layout 未规定时随内容；超过窗口高度减上下 `--spacing-6` 时取该值，Header 与 Footer 不动，其间内容滚动，滚动条不遮挡内容
+- Height：Layout 未规定时随内容；超过窗口高度减上下 `--spacing-6` 时取该值，Header 与 Footer 不动，其间内容滚动；右侧纵向滚动条从 Header 下方贯通至 Footer 上方（无 Footer 时至弹窗底边，内容区顶部固定的子头部不缩短滑轨），且不遮挡内容
 - Visual Inset：`--inset-dialog`，四边相等
   - 量到看得见的边：文字的水平边取文本框边缘，文字的上边取 cap 顶；有边框或背景的控件取可见边缘；纯图标按钮取图标字形的墨迹边缘
   - 覆盖：标题与正文的左缘、正文的折行边界、最右侧按钮的右缘、最下方按钮的下缘、关闭按钮字形的右缘与顶缘
