@@ -387,10 +387,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         window.title = L("app.name")
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
+        window.titlebarSeparatorStyle = .none
         window.isMovableByWindowBackground = false
         window.acceptsMouseMovedEvents = true
         let minSize = NSSize(width: AppShellLayout.minimumWindowWidth, height: AppShellLayout.minimumWindowHeight)
         window.minSize = minSize
+        window.minFullScreenContentSize = minSize
         window.delegate = self
         window.center()
         // Measured and placed before the content view is hosted: the top bar
@@ -408,7 +410,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             hostingView.safeAreaRegions = []
         }
         window.contentView = hostingView
-        window.minSize = minSize
 
         if let screen = window.screen ?? NSScreen.main {
             window.setFrame(screen.visibleFrame, display: true)
@@ -572,17 +573,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         settingsWindow.title = L("settings.window.title")
         settingsWindow.titleVisibility = .hidden
         settingsWindow.titlebarAppearsTransparent = true
+        settingsWindow.titlebarSeparatorStyle = .none
         let minSize = NSSize(
             width: WorkbenchControlMetrics.redesignSettingsWindowWidth,
             height: WorkbenchControlMetrics.redesignSettingsWindowMinimumHeight
         )
         settingsWindow.minSize = minSize
+        settingsWindow.minFullScreenContentSize = minSize
         settingsWindow.acceptsMouseMovedEvents = true
         settingsWindow.delegate = self
         let hostingView = CueSeekerHostingView(rootView: contentView)
         hostingView.sizingOptions = []
         settingsWindow.contentView = hostingView
-        settingsWindow.minSize = minSize
         settingsWindow.center()
         refreshSettledWindowSizeSnapshot(for: settingsWindow)
         self.settingsWindow = settingsWindow
@@ -668,7 +670,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             )
         }
         return targetWindow === settingsWindow
-            ? appState.settings.beginDiscreteSizeTransition(kind: kind, startWindowSize: startSize, endWindowSize: endSize)
+            ? appState.settings.beginWindowSizeTransition(isFullscreen: kind == .fullscreen)
             : false
     }
 
@@ -735,7 +737,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if targetWindow === window {
             appState.workbenchLayout.endDiscreteZoomTransition(finalWindowWidth: finalSize.width, hidesWorkbenchChrome: isWorkbenchChromeHidden)
         } else if targetWindow === settingsWindow {
-            appState.settings.endDiscreteSizeTransition()
+            appState.settings.endWindowSizeTransition()
         }
         DebugInteractionLatencyProbe.endSizeTransition(window: diagnosticWindowLabel(for: targetWindow), endSize: finalSize)
         refreshSettledWindowSizeSnapshot(for: targetWindow)
@@ -882,12 +884,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     func windowDidExitFullScreen(_ notification: Notification) {
         guard let targetWindow = managedWindow(from: notification.object) else { return }
+        if let settledFrame = windowResizeStates[ObjectIdentifier(targetWindow)]?.settledFrame,
+           settledFrame.width > 0, settledFrame.height > 0,
+           !targetWindow.styleMask.contains(.fullScreen),
+           targetWindow.frame != settledFrame
+        {
+            targetWindow.setFrame(settledFrame, display: true)
+        }
         endManagedWindowTransition(targetWindow, finalSize: targetWindow.frame.size)
         if targetWindow === window {
             appState.playback.playbackFullscreenManager.windowDidExitFullScreen(notification)
             syncMainCompactWindowIfVisible(targetWindow)
         }
         applyFullscreenWindowChrome(for: targetWindow, inFullscreen: false, phase: .didExit)
+    }
+
+    func windowWillResize(_ sender: NSWindow, to frameSize: NSSize) -> NSSize {
+        guard !sender.styleMask.contains(.fullScreen),
+              windowResizeStates[ObjectIdentifier(sender)]?.isFullscreenTransitioning != true
+        else {
+            return frameSize
+        }
+        if sender === window {
+            return NSSize(
+                width: max(AppShellLayout.minimumWindowWidth, frameSize.width),
+                height: max(AppShellLayout.minimumWindowHeight, frameSize.height)
+            )
+        }
+        if sender === settingsWindow {
+            return NSSize(
+                width: max(WorkbenchControlMetrics.redesignSettingsWindowWidth, frameSize.width),
+                height: max(WorkbenchControlMetrics.redesignSettingsWindowMinimumHeight, frameSize.height)
+            )
+        }
+        return frameSize
     }
 
     func windowDidFailToEnterFullScreen(_ failedWindow: NSWindow) {

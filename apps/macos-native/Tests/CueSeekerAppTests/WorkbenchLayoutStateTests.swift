@@ -465,26 +465,16 @@ struct WorkbenchLayoutStateTests {
             #expect(layoutState.discreteSizeTransition == nil)
 
             let settings = SettingsStore(userDefaults: userDefaults)
-            #expect(settings.beginDiscreteSizeTransition(
-                kind: .windowZoom,
-                startWindowSize: CGSize(width: 880, height: 640),
-                endWindowSize: CGSize(width: 1200, height: 900)
-            ))
+            #expect(settings.beginWindowSizeTransition(isFullscreen: false))
             #expect(settings.isWindowSizeTransitionInProgress)
             #expect(PointerHoverScrollState.shared.isTransitionHoverSuppressed(for: .settings))
-            #expect(!settings.beginDiscreteSizeTransition(
-                kind: .windowZoom,
-                startWindowSize: CGSize(width: 1200, height: 900),
-                endWindowSize: CGSize(width: 880, height: 640)
-            ))
-            #expect(settings.beginDiscreteSizeTransition(
-                kind: .fullscreen,
-                startWindowSize: CGSize(width: 1200, height: 900),
-                endWindowSize: CGSize(width: 1440, height: 900)
-            ))
+            #expect(!settings.beginWindowSizeTransition(isFullscreen: false))
+            #expect(settings.beginWindowSizeTransition(isFullscreen: true))
+            #expect(!settings.beginWindowSizeTransition(isFullscreen: true))
+            #expect(!settings.beginWindowSizeTransition(isFullscreen: false))
             #expect(settings.isWindowSizeTransitionInProgress)
-            settings.endDiscreteSizeTransition()
-            settings.endDiscreteSizeTransition()
+            settings.endWindowSizeTransition()
+            settings.endWindowSizeTransition()
             #expect(!settings.isWindowSizeTransitionInProgress)
         }
     }
