@@ -60,6 +60,11 @@ extension AppCoordinator {
         }
         playbackAwaitsLibraryReconcile = true
         reconcilePlaybackPlaylistIfAwaiting()
+        if playbackAwaitsLibraryReconcile {
+            refreshPlaybackChromeSnapshot(
+                displayTitle: playback.chromeSnapshot.displayTitle
+            )
+        }
     }
 
     func reconcilePlaybackPlaylistIfAwaiting() {

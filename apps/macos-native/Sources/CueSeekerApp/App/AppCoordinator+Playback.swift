@@ -211,6 +211,7 @@ extension AppCoordinator {
             precheckedItemInLibrary = nil
         } else if let playbackSearchPromotion,
                   let source = playback.playlistSource,
+                  case .search = source.origin,
                   !search.hasMutatedSinceSearchSnapshot,
                   source.itemIdentity(at: playbackSearchPromotion.selectedOrdinal)
                       == .search(result.entryID) {

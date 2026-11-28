@@ -9,12 +9,33 @@ struct PlaybackCueQueueControlBar: View {
     @EnvironmentObject private var localization: AppLocalizationStore
     @Environment(\.isSizeTransitionFrozen) private var isSizeTransitionFrozen
     @ObservedObject var settings: SettingsStore
+    let progress: (numerator: String, denominator: String)
 
     var body: some View {
         let isAutoPauseEnabled = settings.autoPauseAfterCueFinishesEnabled
         let isAutoSwitchEnabled = settings.autoSwitchToNextCuesInPlaylistEnabled
 
         HStack(spacing: PlaybackChromeMetrics.cueQueueBarItemGap) {
+            (
+                Text(verbatim: progress.numerator)
+                    .foregroundColor(PlaybackTheme.textPrimary)
+                + Text(verbatim: "/\(progress.denominator)")
+                    .foregroundColor(PlaybackTheme.textSecondary)
+            )
+            .font(
+                .system(
+                    size: PlaybackChromeMetrics.timeFontSize,
+                    weight: .semibold,
+                    design: .monospaced
+                )
+            )
+            .monospacedDigit()
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+            .padding(.leading, PlaybackChromeMetrics.cueQueueProgressLeadingPadding)
+            .frame(height: PlaybackChromeMetrics.cueQueueControlHeight)
+            .allowsHitTesting(false)
+
             PlaybackCueQueueToggleButton(
                 label: L("playback.auto_pause"),
                 isOn: isAutoPauseEnabled,
@@ -141,42 +162,68 @@ private struct PlaybackCueQueueToggleButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     @State private var isHovered = false
 
+    private var shape: RoundedRectangle {
+        RoundedRectangle(
+            cornerRadius: PlaybackChromeMetrics.cueQueueControlRadius,
+            style: .continuous
+        )
+    }
+
     func makeBody(configuration: Configuration) -> some View {
+        let isPressed = configuration.isPressed
         configuration.label
-            .foregroundStyle(foregroundColor(isPressed: configuration.isPressed))
-            .background(
-                RoundedRectangle(
-                    cornerRadius: PlaybackChromeMetrics.cueQueueControlRadius,
-                    style: .continuous
+            .foregroundStyle(foregroundColor(isPressed: isPressed))
+            .background(shape.fill(backgroundColor(isPressed: isPressed)))
+            .overlay(
+                shape.strokeBorder(
+                    borderColor(isPressed: isPressed),
+                    lineWidth: WorkbenchControlMetrics.redesignControlBorderWidth
                 )
-                .fill(backgroundColor(isPressed: configuration.isPressed))
             )
             .cueSeekerInteractiveControl()
             .onPointerHover { isHovered = $0 }
-            .syncButtonPressHover(configuration.isPressed, isHovered: $isHovered)
+            .syncButtonPressHover(isPressed, isHovered: $isHovered)
     }
 
     private func foregroundColor(isPressed: Bool) -> Color {
         guard isEnabled else {
             return PlaybackTheme.textTertiary
         }
-        if isOn || isHovered || isPressed {
-            return PlaybackTheme.textPrimary
-        }
-        return PlaybackTheme.textSecondary
+        return (isOn || isHovered || isPressed)
+            ? PlaybackTheme.textPrimary
+            : PlaybackTheme.textSecondary
     }
 
     private func backgroundColor(isPressed: Bool) -> Color {
         guard isEnabled else {
             return Color.clear
         }
+        if isOn {
+            if isPressed {
+                return PlaybackTheme.cueToggleSelectedPressedBackground
+            }
+            return isHovered
+                ? PlaybackTheme.cueToggleSelectedHoverBackground
+                : PlaybackTheme.cueToggleSelectedBackground
+        }
         if isPressed {
-            return PlaybackTheme.controlPressedBackground
+            return PlaybackTheme.cueTogglePressedBackground
         }
-        if isHovered || isOn {
-            return PlaybackTheme.controlHoverBackground
+        return isHovered ? PlaybackTheme.cueToggleHoverBackground : Color.clear
+    }
+
+    private func borderColor(isPressed: Bool) -> Color {
+        guard isEnabled else {
+            return PlaybackTheme.cueToggleDisabledBorder
         }
-        return Color.clear
+        if isOn {
+            return (isHovered || isPressed)
+                ? PlaybackTheme.cueToggleSelectedHoverBorder
+                : PlaybackTheme.cueToggleSelectedBorder
+        }
+        return (isHovered || isPressed)
+            ? PlaybackTheme.cueToggleHoverBorder
+            : PlaybackTheme.cueToggleBorder
     }
 }
 

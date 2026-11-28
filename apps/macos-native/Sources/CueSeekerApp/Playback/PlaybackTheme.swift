@@ -198,6 +198,27 @@ public enum PlaybackTheme {
         Color.white.opacity(0.24)
     }
 
+    /// --color-player-cue-toggle-border: rgba(255,255,255,0.16)
+    public static let cueToggleBorder = Color.white.opacity(0.16)
+    /// --color-player-cue-toggle-border-hover: rgba(255,255,255,0.26)
+    public static let cueToggleHoverBorder = Color.white.opacity(0.26)
+    /// --color-player-cue-toggle-border-disabled: rgba(255,255,255,0.08)
+    public static let cueToggleDisabledBorder = Color.white.opacity(0.08)
+    /// --color-player-cue-toggle-bg-hover: rgba(255,255,255,0.10)
+    public static let cueToggleHoverBackground = Color.white.opacity(0.10)
+    /// --color-player-cue-toggle-bg-pressed: rgba(255,255,255,0.16)
+    public static let cueTogglePressedBackground = Color.white.opacity(0.16)
+    /// --color-player-cue-toggle-selected-bg: rgba(255,255,255,0.18)
+    public static let cueToggleSelectedBackground = Color.white.opacity(0.18)
+    /// --color-player-cue-toggle-selected-bg-hover: rgba(255,255,255,0.25)
+    public static let cueToggleSelectedHoverBackground = Color.white.opacity(0.25)
+    /// --color-player-cue-toggle-selected-bg-pressed: rgba(255,255,255,0.32)
+    public static let cueToggleSelectedPressedBackground = Color.white.opacity(0.32)
+    /// --color-player-cue-toggle-selected-border: rgba(255,255,255,0.74)
+    public static let cueToggleSelectedBorder = Color.white.opacity(0.74)
+    /// --color-player-cue-toggle-selected-border-hover: rgba(255,255,255,0.88)
+    public static let cueToggleSelectedHoverBorder = Color.white.opacity(0.88)
+
     /// --color-player-menu-bg
     public static var menuBackground: Color {
         Color.black.opacity(0.55)
@@ -638,18 +659,20 @@ enum PlaybackChromeMetrics {
     static let windowControlBorderWidth: CGFloat = 0.5
     static let windowControlZoomGlyphSize: CGFloat = windowControlGlyphSize - 2
 
-    /// --padding-player-cue-control-bar: 4px (--spacing-1)
-    static let cueQueueBarPadding = WorkbenchControlMetrics.redesignSpacing1
-    /// --gap-player-cue-control-bar: 4px (--spacing-1)
-    static let cueQueueBarItemGap = WorkbenchControlMetrics.redesignSpacing1
+    /// --padding-player-cue-control-bar: 6px
+    static let cueQueueBarPadding: CGFloat = 6
+    /// --padding-player-cue-progress-leading: 6px
+    static let cueQueueProgressLeadingPadding: CGFloat = 6
+    /// --spacing-3: 12px
+    static let cueQueueBarItemGap = WorkbenchControlMetrics.redesignSpacing3
     /// --radius-player-cue-control-bar: 10px
     static let cueQueueBarRadius: CGFloat = 10
     /// --height-player-cue-control: 28px
     static let cueQueueControlHeight: CGFloat = 28
-    /// --height-player-cue-control-bar: 36px
+    /// --height-player-cue-control-bar: 40px
     static let cueQueueBarHeight: CGFloat = cueQueueControlHeight + cueQueueBarPadding * 2
-    /// --radius-player-cue-control: 6px (cueQueueBarRadius - cueQueueBarPadding)
-    static let cueQueueControlRadius: CGFloat = cueQueueBarRadius - cueQueueBarPadding
+    /// --radius-player-cue-control: 6px
+    static let cueQueueControlRadius: CGFloat = 6
     /// --font-size-player-cue-toggle: 12px (--font-size-caption)
     static let cueQueueToggleFontSize = WorkbenchControlMetrics.redesignFontSizeCaption
     /// --padding-player-cue-toggle-x: 10px

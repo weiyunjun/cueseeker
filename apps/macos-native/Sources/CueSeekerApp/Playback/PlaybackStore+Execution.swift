@@ -636,8 +636,8 @@ extension PlaybackStore {
         holdCurrentCueSubtitlePresentation(matchingEndMilliseconds: endMilliseconds)
         playbackViewModel?.showAutoPauseFeedback()
 
-        guard activePlaylistCueSettings?.autoPauseEnabled == true,
-              activePlaylistCueSettings?.autoSwitchEnabled == true
+        guard activePlaylistCueSettings?.autoSwitchEnabled == true,
+              coordinator?.canGoNext == true
         else {
             return
         }
@@ -780,7 +780,6 @@ extension PlaybackStore {
     func scheduleAutoSwitchCueSequence() {
         let generation = cuePlaybackGeneration
         let source = coordinator?.activePlaybackSource ?? .none
-        let playlistPosition = activePlaylistCuePosition
         guard let effectiveSettings = activePlaylistCueSettings else {
             return
         }
@@ -789,10 +788,11 @@ extension PlaybackStore {
               playbackStatus == .paused,
               effectiveSettings.autoPauseEnabled,
               effectiveSettings.autoSwitchEnabled,
-              self.playlistPosition == playlistPosition,
+              playlistPosition == activePlaylistCuePosition,
               subtitleFocusSession == nil,
               commandPanelPresentation == nil,
-              source == .search || source == .excerpt
+              source == .search || source == .excerpt,
+              coordinator?.canGoNext == true
         else {
             return
         }
@@ -811,21 +811,25 @@ extension PlaybackStore {
             await MainActor.run {
                 guard let self,
                       self.cuePlaybackGeneration == generation,
-                      self.autoSwitchCueSequenceGeneration == autoSwitchGeneration,
-                      self.currentCueAutoStopReached,
+                      self.autoSwitchCueSequenceGeneration == autoSwitchGeneration
+                else {
+                    return
+                }
+                self.autoSwitchCueSequenceTask = nil
+                guard self.currentCueAutoStopReached,
                       self.playbackStatus == .paused,
-                      self.playlistPosition == playlistPosition,
+                      self.playlistPosition == self.activePlaylistCuePosition,
                       self.subtitleFocusSession == nil,
                       self.commandPanelPresentation == nil,
                       (self.coordinator?.activePlaybackSource ?? .none) == source,
                       self.activePlaylistCueSettings == effectiveSettings,
                       effectiveSettings.autoPauseEnabled,
-                      effectiveSettings.autoSwitchEnabled
+                      effectiveSettings.autoSwitchEnabled,
+                      self.coordinator?.canGoNext == true
                 else {
                     return
                 }
 
-                self.autoSwitchCueSequenceTask = nil
                 self.currentCueAutoStopReached = false
                 switch source {
                 case .search:

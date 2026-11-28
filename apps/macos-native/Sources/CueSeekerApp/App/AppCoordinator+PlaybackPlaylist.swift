@@ -33,25 +33,19 @@ extension AppCoordinator {
             playback.clearCueAutoStopPlayback()
             return
         }
+        guard playback.playlistSource?.boundary.datasetID == boundary.datasetID else {
+            return
+        }
         // The item playing left the library and so the playlist; it plays on
         // with its Auto Pause and Auto Switch.
-        guard playback.validatePlaylistPosition()
-                || currentPlaybackItemLeftLibrary
-        else {
+        if !playback.validatePlaylistPosition() && !currentPlaybackItemLeftLibrary {
             playback.clearCueAutoStopPlayback()
+        }
+        guard isCueQueuePlaybackActive else {
             return
         }
-        guard let context = activePlaybackSearchPlaylistContext,
-              playback.playlistSource?.boundary.datasetID == boundary.datasetID,
-              search.selectedSearchResult != nil
-        else {
-            return
-        }
-        let ordinal = context.selectedOrdinal
-        setPlaybackChromeSnapshot(
-            displayTitle: playback.chromeSnapshot.displayTitle,
-            canGoPrevious: ordinal > 0 && ordinal < boundary.totalCount,
-            canGoNext: ordinal + 1 < boundary.totalCount
+        refreshPlaybackChromeSnapshot(
+            displayTitle: playback.chromeSnapshot.displayTitle
         )
     }
 

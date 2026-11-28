@@ -79,8 +79,11 @@ struct PlaybackVideoStage: View {
                     .accessibilityHidden(true)
 
                 if chromeSnapshot.isCueQueuePlayback {
-                    PlaybackCueQueueControlBar(settings: appState.settings)
-                        .padding(.leading, PlaybackChromeMetrics.chromeHorizontalPadding)
+                    PlaybackCueQueueControlBar(
+                        settings: appState.settings,
+                        progress: chromeSnapshot.cueQueueProgress
+                    )
+                        .padding(.leading, WorkbenchControlMetrics.redesignSpacing5)
                         .padding(
                             .bottom,
                             PlaybackChromeMetrics.bottomControlRegionHeight

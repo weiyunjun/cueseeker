@@ -365,9 +365,8 @@ func cueAutoPauseSeekRearmsOnlyBeforeCurrentItemBoundary() async throws {
     try await withTemporarySegmentCompletionApp { app, _ in
         app.settings.autoSwitchToNextCuesInPlaylistEnabled = true
         app.settings.setAutoSwitchCueSequenceGapMilliseconds(10_000)
-        app.activePlaybackSource = .search
+        selectSegmentCompletionSearchQueue(app)
         app.playback.playbackStatus = .playing
-        app.search.selectResult(segmentCompletionSearchResult(entryID: 1))
         app.playback.beginCueAutoStopPlayback()
         app.playback.activateCueAutoStopBoundary(PlaybackAutoStopBoundary(
             startMilliseconds: 1_000,
@@ -406,9 +405,7 @@ func enteringOverlayCancelsPendingAutoSwitchWithoutClearingAutoPause() async thr
         app.playback.ensurePlayerInitialized()
         app.settings.autoSwitchToNextCuesInPlaylistEnabled = true
         app.settings.setAutoSwitchCueSequenceGapMilliseconds(10_000)
-        let result = segmentCompletionSearchResult(entryID: 1)
-        app.activePlaybackSource = .search
-        app.search.selectResult(result)
+        let (result, _) = selectSegmentCompletionSearchQueue(app)
         app.playback.playbackStatus = .playing
         app.playback.beginCueAutoStopPlayback()
         app.playback.activateCueAutoStopBoundary(PlaybackAutoStopBoundary(
@@ -436,9 +433,7 @@ func enteringCommandPanelCancelsPendingAutoSwitchDuringGap() async throws {
         app.playback.ensurePlayerInitialized()
         app.settings.autoSwitchToNextCuesInPlaylistEnabled = true
         app.settings.setAutoSwitchCueSequenceGapMilliseconds(10_000)
-        let result = segmentCompletionSearchResult(entryID: 1)
-        app.activePlaybackSource = .search
-        app.search.selectResult(result)
+        let (result, _) = selectSegmentCompletionSearchQueue(app)
         app.playback.isPlaybackSurfaceExpanded = true
         app.playback.playbackStatus = .playing
         app.playback.beginCueAutoStopPlayback()
@@ -539,8 +534,7 @@ func newPlaylistIndexReinitializesBehaviorsAfterSeekInterruption() async throws 
             endMilliseconds: try #require(nextBoundary?.endMilliseconds)
         )
         #expect(app.playback.playbackStatus == .paused)
-        #expect(app.playback.autoSwitchCueSequenceTask != nil)
-        app.playback.cancelAutoSwitchCueSequenceTask()
+        #expect(app.playback.autoSwitchCueSequenceTask == nil)
     }
 }
 
@@ -551,8 +545,7 @@ func stoppingPlaybackClearsPlaylistCueRuntimeState() async throws {
         app.playback.ensurePlayerInitialized()
         app.settings.autoSwitchToNextCuesInPlaylistEnabled = true
         app.settings.setAutoSwitchCueSequenceGapMilliseconds(10_000)
-        app.activePlaybackSource = .search
-        app.search.selectResult(segmentCompletionSearchResult(entryID: 1))
+        selectSegmentCompletionSearchQueue(app)
         app.playback.playbackStatus = .playing
         app.playback.beginCueAutoStopPlayback()
         app.playback.activateCueAutoStopBoundary(PlaybackAutoStopBoundary(
@@ -647,20 +640,8 @@ func appCoordinatorKeepsCurrentItemSettingsDuringAutoSwitchGap() async throws {
         app.playback.ensurePlayerInitialized()
         app.settings.autoSwitchToNextCuesInPlaylistEnabled = true
         app.settings.setAutoSwitchCueSequenceGapMilliseconds(10_000)
-        let result = SubtitleSearchResult(
-            entryID: 1,
-            subtitlePath: "/Media/Segment.srt",
-            subtitleFormat: .srt,
-            videoPath: "/Media/Segment.mkv",
-            videoName: "Segment",
-            startMilliseconds: 1_000,
-            endMilliseconds: 2_500,
-            content: "hello",
-            cueLines: ["hello"]
-        )
-        app.activePlaybackSource = .search
+        let (result, _) = selectSegmentCompletionSearchQueue(app)
         app.playback.playbackStatus = .playing
-        app.search.selectResult(result)
         app.playback.beginCueAutoStopPlayback()
         let boundary = app.playback.configureCueAutoStopBoundary(
             startMilliseconds: result.startMilliseconds,
@@ -812,7 +793,7 @@ func appCoordinatorKeepsStoppedExcerptSubtitleWithoutAutoSwitch() async throws {
 @Test
 func playlistCueSettingsSupportOnlyThreeValidCombinations() async throws {
     try await withTemporarySegmentCompletionApp { app, _ in
-        app.activePlaybackSource = .search
+        selectSegmentCompletionSearchQueue(app)
         app.settings.setAutoSwitchCueSequenceGapMilliseconds(10_000)
 
         for combination in [
@@ -861,9 +842,8 @@ func zeroGapAutoSwitchConsumesOnlyTheCompletedAutoStopEvent() async throws {
         app.settings.autoPauseAfterCueFinishesEnabled = true
         app.settings.autoSwitchToNextCuesInPlaylistEnabled = true
         app.settings.setAutoSwitchCueSequenceGapMilliseconds(0)
-        app.activePlaybackSource = .search
+        let (_, second) = selectSegmentCompletionSearchQueue(app)
         app.playback.playbackStatus = .playing
-        app.search.selectResult(segmentCompletionSearchResult(entryID: 1))
         app.playback.beginCueAutoStopPlayback()
         app.playback.activateCueAutoStopBoundary(PlaybackAutoStopBoundary(
             startMilliseconds: 1_000,
@@ -877,6 +857,8 @@ func zeroGapAutoSwitchConsumesOnlyTheCompletedAutoStopEvent() async throws {
 
         #expect(app.playback.autoSwitchCueSequenceTask == nil)
         #expect(!app.playback.currentCueAutoStopReached)
+        #expect(app.search.selectedSearchResult?.entryID == second.entryID)
+        app.playback.cancelPendingPlaybackOpenTask()
     }
 }
 
@@ -887,9 +869,8 @@ func manualResumeCancelsPendingCueAutoSwitch() async throws {
         app.settings.autoPauseAfterCueFinishesEnabled = true
         app.settings.autoSwitchToNextCuesInPlaylistEnabled = true
         app.settings.setAutoSwitchCueSequenceGapMilliseconds(10_000)
-        app.activePlaybackSource = .search
+        selectSegmentCompletionSearchQueue(app)
         app.playback.playbackStatus = .playing
-        app.search.selectResult(segmentCompletionSearchResult(entryID: 1))
         app.playback.beginCueAutoStopPlayback()
         app.playback.activateCueAutoStopBoundary(PlaybackAutoStopBoundary(
             startMilliseconds: 1_000,
@@ -913,10 +894,8 @@ func replacingCuePlaybackInvalidatesPendingCueAutoSwitch() async throws {
         app.settings.autoPauseAfterCueFinishesEnabled = true
         app.settings.autoSwitchToNextCuesInPlaylistEnabled = true
         app.settings.setAutoSwitchCueSequenceGapMilliseconds(20)
-        app.activePlaybackSource = .search
+        let (original, _) = selectSegmentCompletionSearchQueue(app)
         app.playback.playbackStatus = .playing
-        let original = segmentCompletionSearchResult(entryID: 1)
-        app.search.selectResult(original)
         app.playback.beginCueAutoStopPlayback()
         app.playback.activateCueAutoStopBoundary(PlaybackAutoStopBoundary(
             startMilliseconds: 1_000,
@@ -1433,6 +1412,315 @@ func chromeSnapshotReflectsCueQueuePlaybackOnlyForSearchAndExcerptAndStaysStable
         app.stopPlayback()
         #expect(!app.playback.chromeSnapshot.isCueQueuePlayback)
     }
+}
+
+@MainActor
+@Test
+func cueAutoPauseAndAutoSwitchStaySilentAtQueueEndAndEmptyQueueWhileAdvancingToRemainingValidCue() async throws {
+    try await withTemporarySegmentCompletionApp { app, database in
+        app.userDefaults.set(0.0, forKey: PlaybackStore.playbackVolumeKey)
+        app.playback.ensurePlayerInitialized()
+        app.settings.autoPauseAfterCueFinishesEnabled = true
+        app.settings.autoSwitchToNextCuesInPlaylistEnabled = true
+        app.settings.setAutoSwitchCueSequenceGapMilliseconds(0)
+
+        for name in ["A", "B"] {
+            try database.replaceEntries(
+                subtitleFile: URL(fileURLWithPath: "/Media/\(name).srt"),
+                videoFile: URL(fileURLWithPath: "/Media/\(name).mkv"),
+                entries: [
+                    SubtitleEntry(
+                        sequenceNumber: 1,
+                        startTimecode: "00:00:01,000",
+                        endTimecode: "00:00:02,500",
+                        startMilliseconds: 1_000,
+                        endMilliseconds: 2_500,
+                        text: "placeholder \(name)"
+                    )
+                ]
+            )
+        }
+        let results = try #require(app.search.database)
+            .searchPage("placeholder", limit: 10)
+            .results
+            .sorted { $0.videoPath < $1.videoPath }
+        #expect(results.count == 2)
+        app.search.replaceResultState(
+            results: results,
+            status: .completed,
+            totalCount: results.count,
+            fileSummaries: [],
+            countState: .exact,
+            knownResultCount: results.count,
+            knownFileCount: results.count,
+            hasMore: false
+        )
+
+        // 1. Search last item (2/2): Auto Pause fires, Auto Switch stays silent; manual Next still shows edge HUD.
+        app.openSearchResult(
+            results[1],
+            playbackSearchPromotion: PlaybackSearchPromotion(
+                query: "placeholder",
+                scopePaths: [],
+                selectedOrdinal: 1
+            )
+        )
+        app.playback.cancelPendingPlaybackOpenTask()
+        #expect(app.playback.chromeSnapshot.formattedCueQueueProgress == "2/2")
+        app.playback.playbackStatus = .playing
+        app.playback.beginCueAutoStopPlayback()
+        let lastSearchBoundary = try #require(app.playback.configureCueAutoStopBoundary(
+            startMilliseconds: results[1].startMilliseconds,
+            endMilliseconds: results[1].endMilliseconds
+        ))
+        app.playback.handleCueAutoStopBoundaryReached(
+            endMilliseconds: lastSearchBoundary.endMilliseconds
+        )
+        await Task.yield()
+
+        #expect(app.playback.playbackStatus == .paused)
+        #expect(app.playback.autoSwitchCueSequenceTask == nil)
+        #expect(app.playback.playbackViewModel?.feedback?.text == "Auto Pause")
+
+        app.goNext()
+        #expect(app.playback.playbackViewModel?.feedback?.text == "Already at Last Result")
+
+        // 2. Single-cue Deep Link (1/1): Auto Pause fires, Auto Switch stays silent; manual Next still shows edge HUD.
+        let deepLinkSource = app.makeCueDeepLinkPlaybackPlaylistSource(result: results[0])
+        app.openSearchResult(results[0], playlistSourceOverride: deepLinkSource)
+        app.playback.cancelPendingPlaybackOpenTask()
+        #expect(app.playback.chromeSnapshot.formattedCueQueueProgress == "1/1")
+        app.playback.playbackStatus = .playing
+        app.playback.beginCueAutoStopPlayback()
+        let deepLinkBoundary = try #require(app.playback.configureCueAutoStopBoundary(
+            startMilliseconds: results[0].startMilliseconds,
+            endMilliseconds: results[0].endMilliseconds
+        ))
+        app.playback.handleCueAutoStopBoundaryReached(
+            endMilliseconds: deepLinkBoundary.endMilliseconds
+        )
+        await Task.yield()
+
+        #expect(app.playback.playbackStatus == .paused)
+        #expect(app.playback.autoSwitchCueSequenceTask == nil)
+        #expect(app.playback.playbackViewModel?.feedback?.text == "Auto Pause")
+
+        app.goNext()
+        #expect(app.playback.playbackViewModel?.feedback?.text == "Already at Last Result")
+
+        // 3. Stale current cue with remaining valid item (-/1) still auto-switches to 1/1;
+        //    once all items leave library (-/-), Auto Switch stays silent while manual Next shows No Available Results.
+        app.openSearchResult(
+            results[0],
+            playbackSearchPromotion: PlaybackSearchPromotion(
+                query: "placeholder",
+                scopePaths: [],
+                selectedOrdinal: 0
+            )
+        )
+        app.playback.cancelPendingPlaybackOpenTask()
+        #expect(app.playback.chromeSnapshot.formattedCueQueueProgress == "1/2")
+        app.playback.playbackStatus = .playing
+        app.playback.beginCueAutoStopPlayback()
+        let staleCurrentBoundary = try #require(app.playback.configureCueAutoStopBoundary(
+            startMilliseconds: results[0].startMilliseconds,
+            endMilliseconds: results[0].endMilliseconds
+        ))
+
+        app.holdPlaybackBeforeIndexedContentChange()
+        try database.replaceEntries(
+            subtitleFile: URL(fileURLWithPath: "/Media/A.srt"),
+            videoFile: URL(fileURLWithPath: "/Media/A.mkv"),
+            entries: []
+        )
+        app.reconcilePlaybackAfterIndexedContentChange()
+        #expect(app.currentPlaybackItemLeftLibrary)
+        #expect(app.playback.chromeSnapshot.formattedCueQueueProgress == "-/1")
+
+        app.playback.handleCueAutoStopBoundaryReached(
+            endMilliseconds: staleCurrentBoundary.endMilliseconds
+        )
+        for _ in 0..<10 where app.playback.autoSwitchCueSequenceTask != nil {
+            await Task.yield()
+        }
+        app.playback.cancelPendingPlaybackOpenTask()
+        #expect(app.search.selectedSearchResult?.entryID == results[1].entryID)
+        #expect(!app.currentPlaybackItemLeftLibrary)
+        #expect(app.playback.chromeSnapshot.formattedCueQueueProgress == "1/1")
+
+        app.playback.playbackStatus = .playing
+        app.playback.beginCueAutoStopPlayback()
+        let emptyQueueBoundary = try #require(app.playback.configureCueAutoStopBoundary(
+            startMilliseconds: results[1].startMilliseconds,
+            endMilliseconds: results[1].endMilliseconds
+        ))
+        app.holdPlaybackBeforeIndexedContentChange()
+        try database.replaceEntries(
+            subtitleFile: URL(fileURLWithPath: "/Media/B.srt"),
+            videoFile: URL(fileURLWithPath: "/Media/B.mkv"),
+            entries: []
+        )
+        app.reconcilePlaybackAfterIndexedContentChange()
+        #expect(app.currentPlaybackItemLeftLibrary)
+        #expect(app.playback.chromeSnapshot.formattedCueQueueProgress == "-/-")
+
+        app.playback.handleCueAutoStopBoundaryReached(
+            endMilliseconds: emptyQueueBoundary.endMilliseconds
+        )
+        await Task.yield()
+
+        #expect(app.playback.playbackStatus == .paused)
+        #expect(app.playback.autoSwitchCueSequenceTask == nil)
+        #expect(app.playback.playbackViewModel?.feedback?.text == "Auto Pause")
+
+        app.goNext()
+        #expect(app.playback.playbackViewModel?.feedback?.text == "No Available Results")
+    }
+}
+
+@MainActor
+@Test
+func chromeSnapshotReflectsCueQueueProgressAcrossExcerptQueueAndUnformattedLargeCounts() async throws {
+    try await withTemporarySegmentCompletionApp { app, database in
+        app.userDefaults.set(0.0, forKey: PlaybackStore.playbackVolumeKey)
+        app.playback.ensurePlayerInitialized()
+        let largeSnapshot = PlaybackChromeSnapshot(
+            displayTitle: "Large Queue",
+            canGoPrevious: true,
+            canGoNext: true,
+            hasPlaybackSelection: true,
+            isCueQueuePlayback: true,
+            isVideoPlaylist: false,
+            cueQueueCurrentPosition: 1_234,
+            cueQueueTotalCount: 10_500
+        )
+        #expect(largeSnapshot.formattedCueQueueProgress == "1234/10500")
+
+        let excerptDatabase = try #require(app.excerpt.database)
+        let list = try excerptDatabase.createExcerptList(name: "Queue")
+        var excerpts: [Excerpt] = []
+        var cueIDs: [Int64] = []
+        for name in ["A", "B"] {
+            try database.replaceEntries(
+                subtitleFile: URL(fileURLWithPath: "/Media/\(name).srt"),
+                videoFile: URL(fileURLWithPath: "/Media/\(name).mkv"),
+                entries: [
+                    SubtitleEntry(
+                        sequenceNumber: 1,
+                        startTimecode: "00:00:01,000",
+                        endTimecode: "00:00:02,500",
+                        startMilliseconds: 1_000,
+                        endMilliseconds: 2_500,
+                        text: "excerpt \(name)"
+                    )
+                ]
+            )
+            let selection = try #require(
+                try app.playback.playbackSubtitleDatabase?.cueTextSelection(
+                    forSubtitleFile: URL(fileURLWithPath: "/Media/\(name).srt"),
+                    atMilliseconds: 1_500
+                )
+            )
+            cueIDs.append(try #require(selection.cueLineID))
+            excerpts.append(try excerptDatabase.upsertExcerpt(selection: selection, listID: list.id))
+        }
+
+        app.settings.autoPauseAfterCueFinishesEnabled = true
+        app.settings.autoSwitchToNextCuesInPlaylistEnabled = true
+        app.settings.setAutoSwitchCueSequenceGapMilliseconds(0)
+
+        app.openExcerpt(
+            excerpts[0],
+            cueID: cueIDs[0],
+            navigationCueIDs: cueIDs,
+            sourceListID: list.id,
+            playlistSelectedOrdinal: 0
+        )
+        app.playback.cancelPendingPlaybackOpenTask()
+        #expect(app.playback.chromeSnapshot.formattedCueQueueProgress == "1/2")
+
+        app.goNext()
+        app.playback.cancelPendingPlaybackOpenTask()
+        #expect(app.playback.chromeSnapshot.formattedCueQueueProgress == "2/2")
+
+        // Excerpt last item (2/2) Auto Switch stays silent.
+        app.playback.playbackStatus = .playing
+        app.playback.beginCueAutoStopPlayback()
+        let excerptLastBoundary = try #require(app.playback.configureCueAutoStopBoundary(
+            startMilliseconds: excerpts[1].startMilliseconds,
+            endMilliseconds: excerpts[1].endMilliseconds
+        ))
+        app.playback.handleCueAutoStopBoundaryReached(
+            endMilliseconds: excerptLastBoundary.endMilliseconds
+        )
+        await Task.yield()
+        #expect(app.playback.autoSwitchCueSequenceTask == nil)
+        #expect(app.playback.playbackViewModel?.feedback?.text == "Auto Pause")
+        app.goNext()
+        #expect(app.playback.playbackViewModel?.feedback?.text == "Already at Last Excerpt")
+
+        // Excerpt all items removed (-/-) Auto Switch stays silent while manual Next shows No Available Excerpts.
+        app.playback.playbackStatus = .playing
+        app.playback.beginCueAutoStopPlayback()
+        let excerptEmptyBoundary = try #require(app.playback.configureCueAutoStopBoundary(
+            startMilliseconds: excerpts[1].startMilliseconds,
+            endMilliseconds: excerpts[1].endMilliseconds
+        ))
+        app.holdPlaybackBeforeIndexedContentChange()
+        for name in ["A", "B"] {
+            try database.replaceEntries(
+                subtitleFile: URL(fileURLWithPath: "/Media/\(name).srt"),
+                videoFile: URL(fileURLWithPath: "/Media/\(name).mkv"),
+                entries: []
+            )
+        }
+        app.reconcilePlaybackAfterIndexedContentChange()
+        #expect(app.playback.chromeSnapshot.formattedCueQueueProgress == "-/-")
+
+        app.playback.handleCueAutoStopBoundaryReached(
+            endMilliseconds: excerptEmptyBoundary.endMilliseconds
+        )
+        await Task.yield()
+        #expect(app.playback.autoSwitchCueSequenceTask == nil)
+        #expect(app.playback.playbackViewModel?.feedback?.text == "Auto Pause")
+        app.goNext()
+        #expect(app.playback.playbackViewModel?.feedback?.text == "No Available Excerpts")
+    }
+}
+
+@MainActor
+@discardableResult
+private func selectSegmentCompletionSearchQueue(
+    _ app: AppCoordinator
+) -> (first: SubtitleSearchResult, second: SubtitleSearchResult) {
+    let first = segmentCompletionSearchResult(entryID: 1)
+    let second = SubtitleSearchResult(
+        entryID: 2,
+        subtitleFileID: 2,
+        subtitlePath: first.subtitlePath,
+        subtitleFormat: first.subtitleFormat,
+        videoPath: first.videoPath,
+        videoName: first.videoName,
+        startMilliseconds: 3_000,
+        endMilliseconds: 4_500,
+        content: "second",
+        cueLines: ["second"],
+        searchRank: 1
+    )
+    let items = [first, second]
+    let source = PlaybackPlaylistSource(
+        origin: .search(resultListGeneration: 1),
+        totalCount: items.count
+    ) { ordinal in
+        items.indices.contains(ordinal)
+            ? PlaybackPlaylistItem(searchResult: items[ordinal], ordinal: ordinal)
+            : nil
+    }
+    app.activePlaybackSource = .search
+    app.currentPlaybackItemLeftLibrary = false
+    app.playback.setPlaylistSource(source, playbackSearchSelectedOrdinal: 0)
+    app.search.selectResult(first)
+    return (first, second)
 }
 
 private func segmentCompletionSearchResult(entryID: Int64) -> SubtitleSearchResult {

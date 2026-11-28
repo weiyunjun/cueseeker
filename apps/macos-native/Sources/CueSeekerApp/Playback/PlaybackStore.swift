@@ -98,6 +98,22 @@ struct PlaybackChromeSnapshot: Equatable {
     let hasPlaybackSelection: Bool
     var isCueQueuePlayback: Bool = false
     var isVideoPlaylist: Bool = false
+    var cueQueueCurrentPosition: Int? = nil
+    var cueQueueTotalCount: Int = 0
+
+    var cueQueueProgress: (numerator: String, denominator: String) {
+        if let cueQueueCurrentPosition,
+           cueQueueCurrentPosition > 0,
+           cueQueueTotalCount >= cueQueueCurrentPosition {
+            return (String(cueQueueCurrentPosition), String(cueQueueTotalCount))
+        }
+        return ("-", cueQueueTotalCount > 0 ? String(cueQueueTotalCount) : "-")
+    }
+
+    var formattedCueQueueProgress: String {
+        let parts = cueQueueProgress
+        return "\(parts.numerator)/\(parts.denominator)"
+    }
 
     static var empty: PlaybackChromeSnapshot {
         PlaybackChromeSnapshot(
@@ -106,7 +122,9 @@ struct PlaybackChromeSnapshot: Equatable {
             canGoNext: false,
             hasPlaybackSelection: false,
             isCueQueuePlayback: false,
-            isVideoPlaylist: false
+            isVideoPlaylist: false,
+            cueQueueCurrentPosition: nil,
+            cueQueueTotalCount: 0
         )
     }
 }
@@ -772,7 +790,7 @@ final class PlaybackStore: ObservableObject {
         guard let source = playlistSource,
               source.itemIdentity(at: ordinal) == itemIdentity
         else {
-            playlistPosition = nil
+            clearPlaylistPosition()
             return false
         }
         playlistPosition = PlaybackPlaylistPosition(
@@ -780,23 +798,19 @@ final class PlaybackStore: ObservableObject {
             itemIdentity: itemIdentity,
             ordinal: ordinal
         )
+        if case .search = source.origin {
+            playbackSearchPlaylistOrdinal = ordinal
+        }
         return true
     }
 
     @discardableResult
     func setPlaylistPosition(at ordinal: Int) -> Bool {
-        guard let source = playlistSource,
-              let itemIdentity = source.itemIdentity(at: ordinal)
-        else {
-            playlistPosition = nil
+        guard let itemIdentity = playlistSource?.itemIdentity(at: ordinal) else {
+            clearPlaylistPosition()
             return false
         }
-        playlistPosition = PlaybackPlaylistPosition(
-            datasetID: source.boundary.datasetID,
-            itemIdentity: itemIdentity,
-            ordinal: ordinal
-        )
-        return true
+        return setPlaylistPosition(itemIdentity: itemIdentity, ordinal: ordinal)
     }
 
     @discardableResult
@@ -807,7 +821,7 @@ final class PlaybackStore: ObservableObject {
               source.itemIdentity(at: playlistPosition.ordinal)
                 == playlistPosition.itemIdentity
         else {
-            self.playlistPosition = nil
+            clearPlaylistPosition()
             return false
         }
         return true
@@ -815,6 +829,7 @@ final class PlaybackStore: ObservableObject {
 
     func clearPlaylistPosition() {
         playlistPosition = nil
+        playbackSearchPlaylistOrdinal = nil
     }
 
     /// Makes the playlist hold `items` and puts the position on `current`

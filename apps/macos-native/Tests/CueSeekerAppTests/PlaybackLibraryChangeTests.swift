@@ -65,6 +65,7 @@ func previousAndNextFromASearchResultTheLibraryDroppedGoToTheFirstResultStillInI
             )
         )
         #expect(app.playback.playlistSource?.boundary.totalCount == 3)
+        #expect(app.playback.chromeSnapshot.formattedCueQueueProgress == "2/3")
 
         // A and B leave the library; B plays on.
         app.holdPlaybackBeforeIndexedContentChange()
@@ -75,6 +76,7 @@ func previousAndNextFromASearchResultTheLibraryDroppedGoToTheFirstResultStillInI
         #expect(app.currentPlaybackItemLeftLibrary)
         #expect(app.search.selectedSearchResult?.entryID == results[1].entryID)
         #expect(app.playback.playlistSource?.boundary.totalCount == 1)
+        #expect(app.playback.chromeSnapshot.formattedCueQueueProgress == "-/1")
         #expect(app.playback.chromeSnapshot.canGoPrevious)
         #expect(app.playback.chromeSnapshot.canGoNext)
 
@@ -83,6 +85,7 @@ func previousAndNextFromASearchResultTheLibraryDroppedGoToTheFirstResultStillInI
         #expect(app.search.selectedSearchResult?.entryID == results[2].entryID)
         #expect(!app.currentPlaybackItemLeftLibrary)
         #expect(app.playback.playlistPosition?.ordinal == 0)
+        #expect(app.playback.chromeSnapshot.formattedCueQueueProgress == "1/1")
 
         // C leaves too: there is nowhere to go.
         app.holdPlaybackBeforeIndexedContentChange()
@@ -91,6 +94,7 @@ func previousAndNextFromASearchResultTheLibraryDroppedGoToTheFirstResultStillInI
 
         #expect(app.currentPlaybackItemLeftLibrary)
         #expect(app.playback.playlistSource?.boundary.totalCount == 0)
+        #expect(app.playback.chromeSnapshot.formattedCueQueueProgress == "-/-")
         #expect(!app.playback.chromeSnapshot.canGoNext)
         app.goNext()
         #expect(app.search.selectedSearchResult?.entryID == results[2].entryID)

@@ -115,14 +115,32 @@ final class AppCoordinator: ObservableObject {
         canGoPrevious: Bool,
         canGoNext: Bool
     ) {
+        let isCueQueue = isCueQueuePlaybackActive
+        let cueQueueTotalCount = isCueQueue
+            ? (playback.playlistSource?.boundary.totalCount ?? 0)
+            : 0
+        let cueQueueCurrentPosition: Int?
+        if isCueQueue,
+           !currentPlaybackItemLeftLibrary,
+           let source = playback.playlistSource,
+           let position = playback.playlistPosition,
+           position.datasetID == source.boundary.datasetID,
+           position.ordinal >= 0,
+           position.ordinal < source.boundary.totalCount {
+            cueQueueCurrentPosition = position.ordinal + 1
+        } else {
+            cueQueueCurrentPosition = nil
+        }
         playback.setChromeSnapshot(
             PlaybackChromeSnapshot(
                 displayTitle: displayTitle,
                 canGoPrevious: canGoPrevious,
                 canGoNext: canGoNext,
                 hasPlaybackSelection: currentPlaybackVideoPath != nil,
-                isCueQueuePlayback: isCueQueuePlaybackActive,
-                isVideoPlaylist: isLibraryPlaybackActive
+                isCueQueuePlayback: isCueQueue,
+                isVideoPlaylist: isLibraryPlaybackActive,
+                cueQueueCurrentPosition: cueQueueCurrentPosition,
+                cueQueueTotalCount: cueQueueTotalCount
             )
         )
     }
