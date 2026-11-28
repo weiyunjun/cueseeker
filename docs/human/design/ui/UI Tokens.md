@@ -213,6 +213,16 @@ Dark 下越上层越亮：Sidebar / 顶栏 < 页面 < 表格与设置卡片 < �
 - `--color-player-error-content`: Light `#FFFFFF`; Dark `#FFFFFF`
 - `--color-playback-feedback-spinner-track`: Light `rgba(255,255,255,0.24)`; Dark `rgba(255,255,255,0.24)`
 - `--color-playback-feedback-spinner-indicator`: Light `rgba(255,255,255,0.80)`; Dark `rgba(255,255,255,0.80)`
+- `--color-player-cue-toggle-border`: Light `rgba(255,255,255,0.16)`; Dark `rgba(255,255,255,0.16)`
+- `--color-player-cue-toggle-border-hover`: Light `rgba(255,255,255,0.26)`; Dark `rgba(255,255,255,0.26)`
+- `--color-player-cue-toggle-border-disabled`: Light `rgba(255,255,255,0.08)`; Dark `rgba(255,255,255,0.08)`
+- `--color-player-cue-toggle-bg-hover`: Light `rgba(255,255,255,0.10)`; Dark `rgba(255,255,255,0.10)`
+- `--color-player-cue-toggle-bg-pressed`: Light `rgba(255,255,255,0.16)`; Dark `rgba(255,255,255,0.16)`
+- `--color-player-cue-toggle-selected-bg`: Light `rgba(255,255,255,0.18)`; Dark `rgba(255,255,255,0.18)`
+- `--color-player-cue-toggle-selected-bg-hover`: Light `rgba(255,255,255,0.25)`; Dark `rgba(255,255,255,0.25)`
+- `--color-player-cue-toggle-selected-bg-pressed`: Light `rgba(255,255,255,0.32)`; Dark `rgba(255,255,255,0.32)`
+- `--color-player-cue-toggle-selected-border`: Light `rgba(255,255,255,0.74)`; Dark `rgba(255,255,255,0.74)`
+- `--color-player-cue-toggle-selected-border-hover`: Light `rgba(255,255,255,0.88)`; Dark `rgba(255,255,255,0.88)`
 
 ### Subtitle Focus
 
@@ -320,7 +330,7 @@ Dark 下越上层越亮：Sidebar / 顶栏 < 页面 < 表格与设置卡片 < �
 - `--height-player-progress-track-hover`: `6px`
 - `--height-player-progress-time-capsule`: `22px`
 - `--height-player-cue-control`: `28px`
-- `--height-player-cue-control-bar`: `--height-player-cue-control` 与两倍 `--spacing-1` 之和 (`36px`)
+- `--height-player-cue-control-bar`: `--height-player-cue-control` 与两倍 `--padding-player-cue-control-bar` 之和 (`40px`)
 - `--height-library-progress-bar`: `4px`
 - `--height-task-progress-bar`: `4px`
 - `--height-task-panel`: `500px`
@@ -500,6 +510,8 @@ Dark 下越上层越亮：Sidebar / 顶栏 < 页面 < 表格与设置卡片 < �
 - `--padding-player-speed-button-x`: `10px`
 - `--padding-player-volume-trailing`: `10px`
 - `--padding-player-progress-time-capsule-x`: `8px`
+- `--padding-player-cue-control-bar`: `6px`
+- `--padding-player-cue-progress-leading`: `6px`
 - `--padding-player-cue-toggle-x`: `10px`
 - `--padding-player-topbar-x`: `16px`
 - `--padding-player-error-x`: `12px`
@@ -540,7 +552,7 @@ Dark 下越上层越亮：Sidebar / 顶栏 < 页面 < 表格与设置卡片 < �
 - `--radius-toast`: `10px`
 - `--radius-player-error`: `10px`
 - `--radius-player-cue-control-bar`: `10px`
-- `--radius-player-cue-control`: `--radius-player-cue-control-bar` 减去 `--spacing-1` (`6px`)
+- `--radius-player-cue-control`: `6px`
 - `--radius-library-cover`: `8px`
 - `--radius-library-time-badge`: `4px`
 - `--radius-library-folder-card`: `8px`

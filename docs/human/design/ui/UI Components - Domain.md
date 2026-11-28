@@ -1104,8 +1104,11 @@
   - Background：`--color-player-menu-bg`
   - Border：None
   - Radius：`--radius-player-cue-control-bar`
+- Queue Progress
+  - 只读等宽数字（`<当前序号>/<有效队列总条数>`，连续阿拉伯数字无千分位逗号、斜杠两侧无空格；分子 `--color-player-text-primary`，`/` 与分母 `--color-player-text-secondary`），Font Size `--font-size-player-time`，Font Weight `600`，不接受点击、选词或聚焦
 - Toggle Button（`Auto Pause`、`Auto Switch`）
   - Radius：`--radius-player-cue-control`
+  - Border Width：`--border-width-control`（内描边）
   - Label：Font Size `--font-size-caption`，Font Weight `600`
 - Gap Stepper
   - Step Buttons（`minus`、`plus`）：Width / Height `--height-player-cue-control`，Radius `--radius-player-cue-control`，Icon Size `--size-player-cue-stepper-icon`
@@ -1114,9 +1117,10 @@
 ##### Sizes
 
 - Height：`--height-player-cue-control-bar`
-- Padding：`--spacing-1`
-- Item Gap：`--spacing-1`
+- Padding：`--padding-player-cue-control-bar`
+- Item Gap：`--spacing-3`
 - Control Height：`--height-player-cue-control`
+- Progress Leading Padding：`--padding-player-cue-progress-leading`
 - Toggle Padding Inline：`--padding-player-cue-toggle-x`
 - Gap Value Width：`--width-player-cue-gap-value`
 
@@ -1128,12 +1132,18 @@
 
 ##### States
 
+- Queue Progress（数据源与 `Playback Overlay -> Playlist` 台词队列一致）
+  - 当前台词位于有效队列中：`<1-based 当前序号>/<有效队列总条数>`（单条台词 Deep Link 有效时为 `1/1`）
+  - 当前台词已不在媒体库中，队列仍有有效项：`-/有效队列剩余条数`
+  - 当前台词已不在媒体库中，且队列有效条数为 `0`：`-/0`
 - Toggle Button
-  - Default（Off）：Background `Transparent`；Label `--color-player-text-secondary`
-  - Hover（Off）：Background `--color-player-control-bg-hover`；Label `--color-player-text-primary`
-  - Open（On，含 Hover）：Background `--color-player-control-bg-hover`；Label `--color-player-text-primary`
-  - Pressed：Background `--color-player-control-bg-pressed`；Label `--color-player-text-primary`
-  - Disabled：Background `Transparent`；Label `--color-player-text-tertiary`
+  - Default（Off）：Background `Transparent`；Border `--color-player-cue-toggle-border`；Label `--color-player-text-secondary`
+  - Hover（Off）：Background `--color-player-cue-toggle-bg-hover`；Border `--color-player-cue-toggle-border-hover`；Label `--color-player-text-primary`
+  - Pressed（Off）：Background `--color-player-cue-toggle-bg-pressed`；Border `--color-player-cue-toggle-border-hover`；Label `--color-player-text-primary`
+  - Selected（On）：Background `--color-player-cue-toggle-selected-bg`；Border `--color-player-cue-toggle-selected-border`；Label `--color-player-text-primary`
+  - Selected + Hover（On）：Background `--color-player-cue-toggle-selected-bg-hover`；Border `--color-player-cue-toggle-selected-border-hover`；Label `--color-player-text-primary`
+  - Selected + Pressed（On）：Background `--color-player-cue-toggle-selected-bg-pressed`；Border `--color-player-cue-toggle-selected-border-hover`；Label `--color-player-text-primary`
+  - Disabled：Background `Transparent`；Border `--color-player-cue-toggle-border-disabled`；Label `--color-player-text-tertiary`
 - Gap Stepper
   - Enabled：Value Label `--color-player-text-primary`；两侧按钮 Default `Transparent`、Hover `--color-player-control-bg-hover`、Pressed `--color-player-control-bg-pressed`，到达 `0 ms` 或 `10000 ms` 边界时对应按钮进入 `Disabled`（图标色 `--color-player-text-tertiary`）
   - Disabled（`Auto Switch` 关闭）：两侧按钮与中间 Value Label 均为 `--color-player-text-tertiary`

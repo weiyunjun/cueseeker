@@ -78,7 +78,7 @@
 - Progress Top Padding：`--padding-player-progress-top`
 - Left Control Gap：`--spacing-1`
 - Right Control Gap：`--spacing-1`
-- Cue Queue Control Bar Leading：`--padding-player-chrome-x`（与左侧播放按钮左缘对齐）
+- Cue Queue Control Bar Leading：`--spacing-5`（配合容器内边距 `--padding-player-cue-control-bar` 与首项左内边距 `--padding-player-cue-progress-leading`，使队列进度首字符与下方进度条左侧当前时间在 `32px` 处严格左对齐）
 - Cue Queue Control Bar Bottom to Progress Hit Area Gap：`--spacing-1`（位于 `Player Progress Time Capsule` 层级之下）
 
 #### Surface
@@ -135,7 +135,7 @@
 #### Timing
 
 - Duration：Playback Feedback / Duration
-- 列表中没有有效项时在播放器画面导航（上一个、下一个、Auto Switch、视频播完自动播放下一个）：由 Playback Feedback 呈现（持续 1 秒），文案按来源为 `No Available Results`、`No Available Excerpts`、`No Available Videos`
+- 列表中没有有效项时在播放器画面导航（上一个、下一个、视频播完自动播放下一个；台词队列 Auto Switch 无有效项时在自动暂停后静默停住，不弹出提示）：由 Playback Feedback 呈现（持续 1 秒），文案按来源为 `No Available Results`、`No Available Excerpts`、`No Available Videos`
 - 加载状态（Spinner + `Loading` 文案）：常规操作 HUD 优先级高于加载状态；无操作 HUD 时等待画面超过 `--delay-playback-loading-feedback` 仍未就绪则显示加载状态，有操作 HUD 时待操作 HUD 结束后再按 `--delay-playback-loading-feedback` 计时，超时仍未就绪才显示加载状态；画面就绪或加载失败时立即消失
 
 #### Components

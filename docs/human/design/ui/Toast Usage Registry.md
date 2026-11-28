@@ -445,7 +445,7 @@
 - Scenario ID：playback.hud.no_available_results
 - 出现位置：Player Top-Left
 - 动画：None
-- 说明：搜索播放列表中所有项目失效不可用时切集触发。
+- 说明：搜索播放列表中所有项目失效不可用时手动切集触发（Auto Switch 无可用项时静默保持暂停，不触发）。
 
 #### 无可用摘录
 - 英文：No Available Excerpts
@@ -454,7 +454,7 @@
 - 图标：warning
 - 持续时间：1秒（Player Top-Left）/ 3秒（Bottom Right Toast）
 - Scenario ID：playback.hud.no_available_excerpts
-- 出现位置：Player Top-Left（摘录播放列表切集无有效项时）/ Bottom Right（两处 Recent Excerpt Lists 或未刷新的 Excerpt 二级界面 Play / Resume 打开在当前搜索与筛选下无有效摘录的列表时）
+- 出现位置：Player Top-Left（摘录播放列表手动切集无有效项时；Auto Switch 无可用项时静默保持暂停，不触发）/ Bottom Right（两处 Recent Excerpt Lists 或未刷新的 Excerpt 二级界面 Play / Resume 打开在当前搜索与筛选下无有效摘录的列表时）
 - 动画：None（Player Top-Left）/ Default（Toast）
 
 #### 播放列表无可用视频
