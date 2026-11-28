@@ -1509,7 +1509,7 @@ func cueAutoPauseAndAutoSwitchStaySilentAtQueueEndAndEmptyQueueWhileAdvancingToR
         #expect(app.playback.playbackViewModel?.feedback?.text == "Already at Last Result")
 
         // 3. Stale current cue with remaining valid item (-/1) still auto-switches to 1/1;
-        //    once all items leave library (-/-), Auto Switch stays silent while manual Next shows No Available Results.
+        //    once all items leave library (-/0), Auto Switch stays silent while manual Next shows No Available Results.
         app.openSearchResult(
             results[0],
             playbackSearchPromotion: PlaybackSearchPromotion(
@@ -1562,7 +1562,7 @@ func cueAutoPauseAndAutoSwitchStaySilentAtQueueEndAndEmptyQueueWhileAdvancingToR
         )
         app.reconcilePlaybackAfterIndexedContentChange()
         #expect(app.currentPlaybackItemLeftLibrary)
-        #expect(app.playback.chromeSnapshot.formattedCueQueueProgress == "-/-")
+        #expect(app.playback.chromeSnapshot.formattedCueQueueProgress == "-/0")
 
         app.playback.handleCueAutoStopBoundaryReached(
             endMilliseconds: emptyQueueBoundary.endMilliseconds
@@ -1659,7 +1659,7 @@ func chromeSnapshotReflectsCueQueueProgressAcrossExcerptQueueAndUnformattedLarge
         app.goNext()
         #expect(app.playback.playbackViewModel?.feedback?.text == "Already at Last Excerpt")
 
-        // Excerpt all items removed (-/-) Auto Switch stays silent while manual Next shows No Available Excerpts.
+        // Excerpt all items removed (-/0) Auto Switch stays silent while manual Next shows No Available Excerpts.
         app.playback.playbackStatus = .playing
         app.playback.beginCueAutoStopPlayback()
         let excerptEmptyBoundary = try #require(app.playback.configureCueAutoStopBoundary(
@@ -1675,7 +1675,7 @@ func chromeSnapshotReflectsCueQueueProgressAcrossExcerptQueueAndUnformattedLarge
             )
         }
         app.reconcilePlaybackAfterIndexedContentChange()
-        #expect(app.playback.chromeSnapshot.formattedCueQueueProgress == "-/-")
+        #expect(app.playback.chromeSnapshot.formattedCueQueueProgress == "-/0")
 
         app.playback.handleCueAutoStopBoundaryReached(
             endMilliseconds: excerptEmptyBoundary.endMilliseconds

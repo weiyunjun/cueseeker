@@ -94,7 +94,7 @@ func previousAndNextFromASearchResultTheLibraryDroppedGoToTheFirstResultStillInI
 
         #expect(app.currentPlaybackItemLeftLibrary)
         #expect(app.playback.playlistSource?.boundary.totalCount == 0)
-        #expect(app.playback.chromeSnapshot.formattedCueQueueProgress == "-/-")
+        #expect(app.playback.chromeSnapshot.formattedCueQueueProgress == "-/0")
         #expect(!app.playback.chromeSnapshot.canGoNext)
         app.goNext()
         #expect(app.search.selectedSearchResult?.entryID == results[2].entryID)

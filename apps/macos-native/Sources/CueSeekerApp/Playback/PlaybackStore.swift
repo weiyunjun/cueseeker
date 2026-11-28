@@ -107,7 +107,7 @@ struct PlaybackChromeSnapshot: Equatable {
            cueQueueTotalCount >= cueQueueCurrentPosition {
             return (String(cueQueueCurrentPosition), String(cueQueueTotalCount))
         }
-        return ("-", cueQueueTotalCount > 0 ? String(cueQueueTotalCount) : "-")
+        return ("-", String(max(0, cueQueueTotalCount)))
     }
 
     var formattedCueQueueProgress: String {
