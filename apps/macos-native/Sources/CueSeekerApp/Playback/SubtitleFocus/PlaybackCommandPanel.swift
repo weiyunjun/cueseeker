@@ -8,7 +8,6 @@ struct PlaybackCommandPanel: View {
     @EnvironmentObject private var pointerVisibility:
         PlaybackPointerVisibilityStore
     @Environment(\.displayScale) private var displayScale
-    @Environment(\.isSizeTransitionFrozen) private var isSizeTransitionFrozen
     let appState: AppCoordinator
     @ObservedObject var playback: PlaybackStore
     let indexingStore: IndexingStore
@@ -68,14 +67,11 @@ struct PlaybackCommandPanel: View {
             cornerRadius: PlaybackCommandPanelMetrics.cornerRadius,
             style: .circular
         )
-        Group {
-            panelPageContent(
-                for: presentedPage,
-                presentation: presentation
-            )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .allowsHitTesting(!isSizeTransitionFrozen)
-        }
+        panelPageContent(
+            for: presentedPage,
+            presentation: presentation
+        )
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .frame(
             maxWidth: PlaybackCommandPanelMetrics.maximumWidth,
             maxHeight: PlaybackCommandPanelMetrics.maximumHeight

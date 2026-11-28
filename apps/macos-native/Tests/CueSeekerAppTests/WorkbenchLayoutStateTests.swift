@@ -293,6 +293,42 @@ struct WorkbenchLayoutStateTests {
     }
 
     @Test
+    func pointerHoverScrollStateClearsClosedSurfaceWithoutDisturbingOtherWindow() {
+        let state = PointerHoverScrollState.shared
+        state.clearTransitionHoverSuppression(for: .main)
+        state.clearTransitionHoverSuppression(for: .settings)
+        state.clearSuppressionForOverlayClose(recalculate: false)
+        defer {
+            state.clearTransitionHoverSuppression(for: .main)
+            state.clearTransitionHoverSuppression(for: .settings)
+            state.clearSuppressionForOverlayClose(recalculate: false)
+        }
+
+        let origin = CGPoint(x: 400, y: 400)
+        state.setDiscreteSizeTransitionActive(true, for: .main, atScreenLocation: origin)
+        state.setDiscreteSizeTransitionActive(true, for: .settings, atScreenLocation: origin)
+        state.setDiscreteSizeTransitionActive(false, for: .settings, atScreenLocation: origin)
+        #expect(state.isTransitionHoverSuppressed(for: .settings))
+        #expect(state.isTransitionHoverSuppressed(for: .main))
+
+        state.clearTransitionHoverSuppression(for: .settings)
+        #expect(!state.isTransitionHoverSuppressed(for: .settings))
+        #expect(!state.activeDiscreteTransitionSurfaces.contains(.settings))
+        #expect(state.isTransitionHoverSuppressed(for: .main))
+        #expect(state.activeDiscreteTransitionSurfaces.contains(.main))
+
+        state.setDiscreteSizeTransitionActive(true, for: .settings, atScreenLocation: origin)
+        #expect(state.activeDiscreteTransitionSurfaces.contains(.settings))
+        state.clearTransitionHoverSuppression(for: .settings)
+        #expect(!state.activeDiscreteTransitionSurfaces.contains(.settings))
+        #expect(!state.isTransitionHoverSuppressed(for: .settings))
+
+        state.clearTransitionHoverSuppression(for: .main)
+        #expect(!state.isDiscreteSizeTransitionActive)
+        #expect(!state.isTransitionHoverSuppressed(for: .main))
+    }
+
+    @Test
     func discreteSizeTransitionSupportsAllKindsAndUnifiedRegionEndpoints() {
         #expect(!DiscreteSizeTransition.Kind.sidebarToggle.isWindowGeometryDriven)
         #expect(DiscreteSizeTransition.Kind.windowZoom.isWindowGeometryDriven)
@@ -425,6 +461,83 @@ struct WorkbenchLayoutStateTests {
             #expect(!layoutState.isVideoSizeTransitionInProgress)
             #expect(layoutState.sidebarMotion.openFraction == 0)
             #expect(layoutState.sidebarMotion.dockedFraction == 0)
+        }
+    }
+
+    @Test
+    func sidebarMotionDefersCompletionToNextMainTurnAndIgnoresStaleGenerations() async {
+        let motion = WorkbenchSidebarMotionState(openFraction: 1, dockedFraction: 0)
+        let initialGeneration = motion.animationGeneration
+        var finishCount = 0
+
+        #expect(motion.beginAnimation(
+            toOpen: 0,
+            toDocked: 0,
+            duration: DiscreteSizeTransition.sidebarToggleDuration
+        ) {
+            finishCount += 1
+        })
+        #expect(motion.animationGeneration == initialGeneration + 1)
+
+        motion.advanceFrame(elapsed: DiscreteSizeTransition.sidebarToggleDuration * 0.5)
+        #expect(abs(motion.openFraction - 0.5) < 0.001)
+        #expect(finishCount == 0)
+
+        motion.advanceFrame(elapsed: DiscreteSizeTransition.sidebarToggleDuration)
+        #expect(abs(motion.openFraction - 0.5) < 0.001)
+        #expect(finishCount == 0)
+
+        await drainMainQueueTurn()
+        #expect(motion.openFraction == 0)
+        #expect(motion.dockedFraction == 0)
+        #expect(finishCount == 1)
+
+        var staleSnapCompleted = false
+        #expect(motion.beginAnimation(
+            toOpen: 1,
+            toDocked: 1,
+            duration: DiscreteSizeTransition.sidebarToggleDuration
+        ) {
+            staleSnapCompleted = true
+        })
+        motion.advanceFrame(elapsed: DiscreteSizeTransition.sidebarToggleDuration * 0.25)
+        motion.advanceFrame(elapsed: DiscreteSizeTransition.sidebarToggleDuration)
+        motion.snap(open: 0, docked: 0)
+        await drainMainQueueTurn()
+        #expect(!staleSnapCompleted)
+        #expect(motion.openFraction == 0)
+        #expect(motion.dockedFraction == 0)
+
+        var staleRestartCompleted = false
+        var activeRestartCompleted = false
+        #expect(motion.beginAnimation(
+            toOpen: 1,
+            toDocked: 0,
+            duration: DiscreteSizeTransition.sidebarToggleDuration
+        ) {
+            staleRestartCompleted = true
+        })
+        motion.advanceFrame(elapsed: DiscreteSizeTransition.sidebarToggleDuration)
+        #expect(motion.beginAnimation(
+            toOpen: 0.5,
+            toDocked: 0.5,
+            duration: DiscreteSizeTransition.sidebarToggleDuration
+        ) {
+            activeRestartCompleted = true
+        })
+        motion.advanceFrame(elapsed: DiscreteSizeTransition.sidebarToggleDuration * 0.5)
+        await drainMainQueueTurn()
+        #expect(!staleRestartCompleted)
+        #expect(!activeRestartCompleted)
+        #expect(abs(motion.openFraction - 0.25) < 0.001)
+        #expect(abs(motion.dockedFraction - 0.25) < 0.001)
+    }
+
+    private func drainMainQueueTurn() async {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.main.async {
+                continuation.resume()
+            }
         }
     }
 

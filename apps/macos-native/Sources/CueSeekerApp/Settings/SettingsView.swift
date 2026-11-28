@@ -97,7 +97,6 @@ struct SettingsView: View {
         .environmentObject(settingsStore.playbackShortcuts)
         .environment(\.workbenchAccessibility, workbenchAccessibility)
         .environment(\.workbenchAccessibilityScope, .settingsPage)
-        .environment(\.isSizeTransitionFrozen, settingsStore.isWindowSizeTransitionInProgress)
         .modifier(InterfaceLayerCoverageBridge(layers: activeInterfaceLayers))
         .ignoresSafeArea(.container, edges: .top)
         .background(WorkbenchRedesignColors.bgSurface)
@@ -226,7 +225,6 @@ struct SettingsView: View {
                 let isSelected = selectedCategory == category
 
                 Button {
-                    guard !settingsStore.isWindowSizeTransitionInProgress else { return }
                     selectCategory(category, trigger: "settings_sidebar_click")
                 } label: {
                     HStack(spacing: WorkbenchControlMetrics.redesignSpacing3) {
@@ -281,10 +279,9 @@ struct SettingsView: View {
                 .focusable(false)
                 .workbenchAccessibilityNode(
                     id: "settings.sidebar.\(category.rawValue)",
-                    isEnabled: !settingsStore.isWindowSizeTransitionInProgress,
+                    isEnabled: true,
                     cornerRadius: WorkbenchControlMetrics.redesignAppSidebarItemRadius,
                     onActivate: {
-                        guard !settingsStore.isWindowSizeTransitionInProgress else { return false }
                         selectCategory(category, trigger: "settings_sidebar_accessibility")
                         return true
                     }

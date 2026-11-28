@@ -82,7 +82,6 @@ struct PlaybackOverlay: View {
     let onSearchSelectedText: (String) -> Void
     let onOpenLibraryEpisode: (CompleteLibraryVideoPresentation) -> Bool
     let onReturn: () -> Void
-    @Environment(\.isSizeTransitionFrozen) private var isSizeTransitionFrozen
     @State private var moduleTransitionTracker = SurfacePresentationTransitionTracker<PlaybackOverlayModule>()
     @State private var asyncPreparedModuleRevision: UInt64 = 0
 
@@ -122,7 +121,6 @@ struct PlaybackOverlay: View {
 
                 moduleContent
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .allowsHitTesting(!isSizeTransitionFrozen)
             }
         }
         .interfaceLayer(.playbackOverlay)

@@ -601,6 +601,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     private func handleSettingsWindowWillClose(_ closingWindow: NSWindow, restoresMainWindowFocus: Bool = true) {
         endManagedWindowTransition(closingWindow, finalSize: closingWindow.frame.size)
+        PointerHoverScrollState.shared.clearTransitionHoverSuppression(for: .settings)
         if pendingForegroundWindow === closingWindow {
             pendingForegroundWindow = nil
         }
@@ -862,6 +863,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             return
         }
         endManagedWindowTransition(closingWindow, finalSize: closingWindow.frame.size)
+        PointerHoverScrollState.shared.clearTransitionHoverSuppression(for: .main)
         if pendingForegroundWindow === closingWindow { pendingForegroundWindow = nil }
         AppLogger.shared.info(.app, "Main window closing")
         appState.playback.playbackFullscreenManager.windowWillClose(notification)

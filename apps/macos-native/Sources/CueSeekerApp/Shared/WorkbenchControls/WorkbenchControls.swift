@@ -664,9 +664,8 @@ struct WorkbenchIconButton: View {
     /// the active state from hover. Surfaces like the player top bar can pass
     /// their own open icon color step if needed.
     var openIconColor: Color? = nil
-    /// Input is blocked while a window or video size transition runs. The
-    /// freeze is not a disabled state, so the button keeps the look it had
-    /// before the transition started and nothing about it changes on screen.
+    /// Blocks hover, press, and activation while an upper interface layer
+    /// freezes this control without switching its visual appearance to disabled.
     var isFrozen: Bool = false
     /// When non-nil, the button stays hidden until revealed by hover/focus/open,
     /// while keeping hit-testing alive across an in-flight drag-out press.
@@ -703,29 +702,24 @@ struct WorkbenchIconButton: View {
     var action: (() -> Void)? = nil
 
     @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.isSizeTransitionFrozen) private var isSizeTransitionFrozen
     @State private var isHovered = false
     @State private var isPressed = false
     @State private var isPressLatched = false
     @State private var isAccessibilityFocused = false
-
-    private var effectiveFrozen: Bool {
-        isFrozen || isSizeTransitionFrozen
-    }
 
     var body: some View {
         Group {
             if let action {
                 let pressedBinding = Binding(
                     get: { isPressed },
-                    set: { isPressed = effectiveFrozen ? false : $0 }
+                    set: { isPressed = isFrozen ? false : $0 }
                 )
                 let hoveredBinding = Binding(
                     get: { isHovered },
-                    set: { isHovered = effectiveFrozen ? false : $0 }
+                    set: { isHovered = isFrozen ? false : $0 }
                 )
                 Button(action: {
-                    guard !effectiveFrozen else { return }
+                    guard !isFrozen else { return }
                     action()
                 }) {
                     label
@@ -733,11 +727,11 @@ struct WorkbenchIconButton: View {
                 .buttonStyle(PressableButtonStyle(isPressed: pressedBinding, isHovered: hoveredBinding))
                 .focusable(false)
                 .onPointerHover { hovered in
-                    let effectiveHovered = effectiveFrozen ? false : hovered
+                    let effectiveHovered = isFrozen ? false : hovered
                     isHovered = effectiveHovered
                     onHoverChange?(effectiveHovered)
                 }
-                .onChange(of: effectiveFrozen) { frozen in
+                .onChange(of: isFrozen) { frozen in
                     guard frozen else { return }
                     let wasLatched = isPressed || isPressLatched
                     isHovered = false; isPressed = false; isPressLatched = false
@@ -808,7 +802,7 @@ struct WorkbenchIconButton: View {
             nodeID: accessibilityNodeID,
             section: section,
             group: group,
-            isEnabled: isAccessibilityEnabled && isEnabled && !effectiveFrozen,
+            isEnabled: isAccessibilityEnabled && isEnabled && !isFrozen,
             cornerRadius: cornerRadius,
             focusRingStyle: surface == .coverOverlay
                 ? .coverAction
@@ -818,7 +812,7 @@ struct WorkbenchIconButton: View {
                 onAccessibilityFocusChange?(focused)
             },
             onActivate: {
-                guard !effectiveFrozen else { return false }
+                guard !isFrozen else { return false }
                 if let onAccessibilityActivateResult {
                     return onAccessibilityActivateResult()
                 }

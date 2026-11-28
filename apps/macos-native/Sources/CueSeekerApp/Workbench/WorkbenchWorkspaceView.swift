@@ -142,7 +142,6 @@ struct WorkbenchWorkspaceView: View {
     @EnvironmentObject private var routeState: WorkbenchRouteState
     @ObservedObject var playbackRouteVisibility: PlaybackRouteVisibilityStore
     var workbenchTopInset: CGFloat = 0
-    @Environment(\.isSizeTransitionFrozen) private var isSizeTransitionFrozen
     @State private var transitionTracker = SurfacePresentationTransitionTracker<WorkbenchPresentedSurface>()
     @State private var asyncPreparedRevision: UInt64 = 0
 
@@ -182,12 +181,7 @@ struct WorkbenchWorkspaceView: View {
                     transition = nil
                 }
             }
-            .transformEnvironment(\.isSizeTransitionFrozen) { isFrozen in
-                if showsPlaybackRoute {
-                    isFrozen = false
-                }
-            }
-            .allowsHitTesting(!showsPlaybackRoute && !isSizeTransitionFrozen)
+            .allowsHitTesting(!showsPlaybackRoute)
             .accessibilityHidden(showsPlaybackRoute)
 
             if showsPlaybackRoute {

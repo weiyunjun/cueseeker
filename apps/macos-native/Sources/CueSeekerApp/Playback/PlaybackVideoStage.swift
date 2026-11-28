@@ -12,7 +12,6 @@ struct PlaybackVideoStage: View {
     @EnvironmentObject private var playback: PlaybackStore
     @EnvironmentObject private var layoutState: WorkbenchLayoutState
     @Environment(\.isDialogOpen) private var isDialogOpen
-    @Environment(\.isSizeTransitionFrozen) private var isSizeTransitionFrozen
     @ObservedObject private var localizationObserver = AppLocalizationRevisionStore.shared
     @StateObject private var moreSubmenuState = MenuSubmenuState<PlaybackMoreSubmenu>()
     @State private var subtitleButtonAnchor = MenuAnchorHandle()
@@ -38,7 +37,6 @@ struct PlaybackVideoStage: View {
                 .allowsHitTesting(false)
 
             Button {
-                guard !isSizeTransitionFrozen else { return }
                 appState.workbenchLayout.clearSearchFocus()
                 appState.togglePlaybackFromUser()
             } label: {
@@ -56,7 +54,6 @@ struct PlaybackVideoStage: View {
                 .bottom,
                 isPlayerUIVisible ? PlaybackChromeMetrics.bottomControlRegionHeight : 0
             )
-            .allowsHitTesting(!isSizeTransitionFrozen)
 
             LiquidGlassVideoTopBar(
                 title: chromeSnapshot.displayTitle,

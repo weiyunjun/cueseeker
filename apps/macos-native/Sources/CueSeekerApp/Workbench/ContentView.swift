@@ -112,7 +112,6 @@ private struct ContentRootView: View {
         .environmentObject(settingsStore.playbackShortcuts)
         .environment(\.isAppFullscreen, layoutState.isAppFullscreen)
         .environment(\.workbenchDiscreteSizeTransition, layoutState.discreteSizeTransition)
-        .environment(\.isSizeTransitionFrozen, layoutState.isVideoSizeTransitionInProgress)
         // The playback page must not decide the Sidebar's state. While
         // it is up the width is not tested at all, and the return to
         // the Workbench tests the width that is in effect by then.
@@ -730,7 +729,6 @@ private struct AppSidebar: View {
 }
 
 private struct AppSidebarNavigationItem: View {
-    @Environment(\.isSizeTransitionFrozen) private var isFrozen
     let mode: WorkbenchPanelMode
     let isSelected: Bool
     let onSelect: () -> Void
@@ -739,10 +737,7 @@ private struct AppSidebarNavigationItem: View {
 
     var body: some View {
         let _ = (localizationRevision, localizationObserver.revision)
-        Button(action: {
-            guard !isFrozen else { return }
-            onSelect()
-        }) {
+        Button(action: onSelect) {
             AppSidebarItemLabel(
                 icon: mode.icon,
                 label: mode.sidebarLabel,
@@ -763,10 +758,8 @@ private struct AppSidebarNavigationItem: View {
         )
         .workbenchControlAccessibility(
             nodeID: "workbench.sidebar.\(mode.rawValue)",
-            isEnabled: !isFrozen,
             cornerRadius: WorkbenchControlMetrics.redesignAppSidebarItemRadius,
             onActivate: {
-                guard !isFrozen else { return false }
                 onSelect()
                 return true
             }

@@ -11,10 +11,6 @@ private struct WorkbenchDiscreteSizeTransitionKey: EnvironmentKey {
     static let defaultValue: DiscreteSizeTransition? = nil
 }
 
-private struct IsSizeTransitionFrozenKey: EnvironmentKey {
-    static let defaultValue = false
-}
-
 private struct TransitionLockedWrappingWidthKey: EnvironmentKey {
     static let defaultValue: CGFloat? = nil
 }
@@ -40,11 +36,6 @@ extension EnvironmentValues {
     var workbenchDiscreteSizeTransition: DiscreteSizeTransition? {
         get { self[WorkbenchDiscreteSizeTransitionKey.self] }
         set { self[WorkbenchDiscreteSizeTransitionKey.self] = newValue }
-    }
-
-    var isSizeTransitionFrozen: Bool {
-        get { self[IsSizeTransitionFrozenKey.self] }
-        set { self[IsSizeTransitionFrozenKey.self] = newValue }
     }
 
     var transitionLockedWrappingWidth: CGFloat? {

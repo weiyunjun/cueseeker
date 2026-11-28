@@ -156,6 +156,12 @@ final class PointerHoverScrollState {
         }
     }
 
+    func clearTransitionHoverSuppression(for surface: TooltipSurface) {
+        activeDiscreteTransitionSurfaces.remove(surface)
+        transitionSuppressedSurfaces.remove(surface)
+        transitionWakeOrigins.removeValue(forKey: surface)
+    }
+
     func setWorkbenchTransitionTrackingActive(_ isActive: Bool) {
         isWorkbenchTransitionTrackingActive = isActive
         if !isActive {

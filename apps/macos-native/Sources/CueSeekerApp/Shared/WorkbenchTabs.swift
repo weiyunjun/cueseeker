@@ -20,7 +20,6 @@ struct WorkbenchTabs<Value: Hashable>: View {
     /// leaving it inset by the hit-area padding every tab carries.
     var isLeadingEdgeAligned = false
     let onSelect: (Value) -> Void
-    @Environment(\.isSizeTransitionFrozen) private var isSizeTransitionFrozen
     private let localizationRevision = AppLocalizationRevisionStore.shared.revision
     @ObservedObject private var localizationObserver = AppLocalizationRevisionStore.shared
 
@@ -36,7 +35,6 @@ struct WorkbenchTabs<Value: Hashable>: View {
             ForEach(items) { item in
                 let isSelected = selection == item.value
                 Button {
-                    guard !isSizeTransitionFrozen else { return }
                     onSelect(item.value)
                 } label: {
                     VStack(spacing: PlaybackOverlayMetrics.tabIndicatorGap) {
@@ -54,10 +52,9 @@ struct WorkbenchTabs<Value: Hashable>: View {
                     .padding(.horizontal, PlaybackOverlayMetrics.tabHorizontalPadding)
                     .workbenchControlAccessibility(
                         nodeID: item.accessibilityNodeID,
-                        isEnabled: item.isEnabled && !isSizeTransitionFrozen,
+                        isEnabled: item.isEnabled,
                         cornerRadius: WorkbenchControlMetrics.redesignFieldRadius,
                         onActivate: {
-                            guard !isSizeTransitionFrozen else { return false }
                             onSelect(item.value)
                             return true
                         }

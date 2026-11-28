@@ -616,7 +616,7 @@ class CueSeekerWindow: NSWindow {
                     $0.isEnabled && !$0.isHiddenOrHasHiddenAncestor && $0.convert($0.bounds, to: nil).contains(point)
                 } ?? false
                 let passthrough = (!isOccludedWorkbenchPoint(point) && isPointInsideFocusedTextInput(at: point))
-                    || closeHit || isWindowBorderOrTitlebarInteraction(at: point)
+                    || closeHit
                 beginWindowPress(for: event, consumedByDismiss: !passthrough)
                 return passthrough
             }
@@ -660,7 +660,7 @@ class CueSeekerWindow: NSWindow {
             return true
 
         case .otherMouseDown:
-            guard menuOutcome.shouldForward else {
+            guard menuOutcome.shouldForward, !isSizeTransitionFrozen() else {
                 beginWindowPress(for: event, consumedByDismiss: true)
                 return false
             }

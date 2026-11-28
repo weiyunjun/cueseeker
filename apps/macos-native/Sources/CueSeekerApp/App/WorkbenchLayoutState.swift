@@ -433,13 +433,10 @@ struct DiscreteSizeTransition: Equatable {
 
 @MainActor
 struct WindowSizeTransitionState {
-    let surface: TooltipSurface
     private(set) var isTransitioning = false
     private(set) var discreteTransition: DiscreteSizeTransition?
     private var completionTask: Task<Void, Never>?
     private var completionHandler: (@MainActor () -> Void)?
-
-    init(surface: TooltipSurface) { self.surface = surface }
 
     @discardableResult
     mutating func begin(
@@ -455,13 +452,13 @@ struct WindowSizeTransitionState {
         completionHandler = onCompleted
         isTransitioning = true
         discreteTransition = transition
-        PointerHoverScrollState.shared.setDiscreteSizeTransitionActive(true, for: surface)
+        PointerHoverScrollState.shared.setDiscreteSizeTransitionActive(true, for: .main)
         return true
     }
 
     mutating func scheduleCompletion(after duration: TimeInterval, onComplete: @escaping @MainActor () -> Void) {
         let duration = max(0, duration)
-        guard duration > 0 else { end(); return }
+        guard duration > 0 else { onComplete(); return }
         completionTask?.cancel()
         completionTask = Task {
             try? await Task.sleep(nanoseconds: UInt64(duration * 1_000_000_000))
@@ -478,7 +475,7 @@ struct WindowSizeTransitionState {
         completionHandler = nil
         guard isTransitioning else { return }
         isTransitioning = false
-        PointerHoverScrollState.shared.setDiscreteSizeTransitionActive(false, for: surface)
+        PointerHoverScrollState.shared.setDiscreteSizeTransitionActive(false, for: .main)
         onComplete?()
     }
 }
@@ -487,6 +484,7 @@ struct WindowSizeTransitionState {
 final class WorkbenchSidebarMotionState: NSObject, ObservableObject {
     @Published private(set) var openFraction: CGFloat
     @Published private(set) var dockedFraction: CGFloat
+    private(set) var animationGeneration: UInt64 = 0
 
     private var startOpenFraction: CGFloat = 0
     private var startDockedFraction: CGFloat = 0
@@ -513,13 +511,9 @@ final class WorkbenchSidebarMotionState: NSObject, ObservableObject {
         elapsed: TimeInterval,
         duration: TimeInterval
     ) -> (open: CGFloat, docked: CGFloat, isFinished: Bool) {
-        guard duration > 0.001 else {
-            return (targetOpen, targetDocked, true)
-        }
+        guard duration > 0.001 else { return (targetOpen, targetDocked, true) }
         let rawT = max(0, elapsed) / duration
-        if rawT >= 1.0 {
-            return (targetOpen, targetDocked, true)
-        }
+        guard rawT < 1.0 else { return (targetOpen, targetDocked, true) }
         let progress = CGFloat(UnitBezier.easeInEaseOut.value(at: rawT))
         return (
             startOpen + (targetOpen - startOpen) * progress,
@@ -529,12 +523,38 @@ final class WorkbenchSidebarMotionState: NSObject, ObservableObject {
     }
 
     func snap(open: CGFloat, docked: CGFloat) {
+        animationGeneration &+= 1
         invalidateDriver()
         completion = nil
         startTimestamp = nil
         targetOpenFraction = open
         targetDockedFraction = docked
         applyFractions(open, docked)
+    }
+
+    @discardableResult
+    func beginAnimation(
+        toOpen: CGFloat,
+        toDocked: CGFloat,
+        duration: TimeInterval,
+        completion: (@MainActor () -> Void)? = nil
+    ) -> Bool {
+        let clampedDuration = max(0, duration)
+        guard clampedDuration > 0.001, abs(toOpen - openFraction) > 0.0001 || abs(toDocked - dockedFraction) > 0.0001 else {
+            snap(open: toOpen, docked: toDocked)
+            completion?()
+            return false
+        }
+        animationGeneration &+= 1
+        invalidateDriver()
+        startOpenFraction = openFraction
+        startDockedFraction = dockedFraction
+        targetOpenFraction = toOpen
+        targetDockedFraction = toDocked
+        self.duration = clampedDuration
+        startTimestamp = nil
+        self.completion = completion
+        return true
     }
 
     func animate(
@@ -544,72 +564,50 @@ final class WorkbenchSidebarMotionState: NSObject, ObservableObject {
         window: NSWindow?,
         completion: (@MainActor () -> Void)? = nil
     ) {
-        invalidateDriver()
-        self.completion = nil
-        startOpenFraction = openFraction
-        startDockedFraction = dockedFraction
-        targetOpenFraction = toOpen
-        targetDockedFraction = toDocked
-        self.duration = max(0, duration)
-        startTimestamp = nil
-
-        let hasDelta = abs(toOpen - openFraction) > 0.0001 || abs(toDocked - dockedFraction) > 0.0001
-        guard hasDelta, self.duration > 0.001, let window else {
+        guard let window, #available(macOS 14.0, *) else {
             snap(open: toOpen, docked: toDocked)
             completion?()
             return
         }
+        guard beginAnimation(toOpen: toOpen, toDocked: toDocked, duration: duration, completion: completion) else { return }
+        let link = window.displayLink(target: self, selector: #selector(handleDisplayLink(_:)))
+        link.add(to: .main, forMode: .common)
+        displayLink = link
+    }
 
-        if #available(macOS 14.0, *) {
-            self.completion = completion
-            let link = window.displayLink(target: self, selector: #selector(handleDisplayLink(_:)))
-            link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
-            link.add(to: .main, forMode: .common)
-            displayLink = link
-        } else {
-            snap(open: toOpen, docked: toDocked)
-            completion?()
+    func advanceFrame(elapsed: TimeInterval) {
+        let result = Self.interpolatedFractions(
+            startOpen: startOpenFraction, startDocked: startDockedFraction,
+            targetOpen: targetOpenFraction, targetDocked: targetDockedFraction,
+            elapsed: elapsed, duration: duration
+        )
+        guard result.isFinished else { applyFractions(result.open, result.docked); return }
+        let (generation, targetOpen, targetDocked, finish) = (animationGeneration, targetOpenFraction, targetDockedFraction, completion)
+        invalidateDriver()
+        startTimestamp = nil
+        completion = nil
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.animationGeneration == generation else { return }
+            self.applyFractions(targetOpen, targetDocked)
+            finish?()
         }
     }
 
     @available(macOS 14.0, *)
     @objc private func handleDisplayLink(_ sender: AnyObject) {
-        guard displayLink != nil, let link = sender as? CADisplayLink else {
-            invalidateDriver()
-            return
-        }
+        guard displayLink != nil, let link = sender as? CADisplayLink else { invalidateDriver(); return }
         let base = startTimestamp ?? link.timestamp
         startTimestamp = base
-        let result = Self.interpolatedFractions(
-            startOpen: startOpenFraction,
-            startDocked: startDockedFraction,
-            targetOpen: targetOpenFraction,
-            targetDocked: targetDockedFraction,
-            elapsed: link.targetTimestamp - base,
-            duration: duration
-        )
-        if result.isFinished {
-            let finish = completion
-            snap(open: targetOpenFraction, docked: targetDockedFraction)
-            finish?()
-            return
-        }
-        applyFractions(result.open, result.docked)
+        advanceFrame(elapsed: link.targetTimestamp - base)
     }
 
     private func applyFractions(_ open: CGFloat, _ docked: CGFloat) {
-        if abs(openFraction - open) > 0.0001 {
-            openFraction = open
-        }
-        if abs(dockedFraction - docked) > 0.0001 {
-            dockedFraction = docked
-        }
+        if abs(openFraction - open) > 0.0001 { openFraction = open }
+        if abs(dockedFraction - docked) > 0.0001 { dockedFraction = docked }
     }
 
     private func invalidateDriver() {
-        if #available(macOS 14.0, *), let link = displayLink as? CADisplayLink {
-            link.invalidate()
-        }
+        if #available(macOS 14.0, *), let link = displayLink as? CADisplayLink { link.invalidate() }
         displayLink = nil
     }
 }
@@ -627,7 +625,7 @@ final class WorkbenchLayoutState: ObservableObject {
         }
     }
     @Published var isCompactWindow = false
-    @Published private var transitionState = WindowSizeTransitionState(surface: .main)
+    @Published private var transitionState = WindowSizeTransitionState()
     var isVideoSizeTransitionInProgress: Bool { transitionState.isTransitioning }
     var discreteSizeTransition: DiscreteSizeTransition? { transitionState.discreteTransition }
     @Published var isAppFullscreen = false

@@ -67,7 +67,6 @@ struct PlaybackChromeView: View {
     // Observed so the copy below is re-read when the language changes.
     @EnvironmentObject private var localization: AppLocalizationStore
     @Environment(\.isPlayerUIVisible) private var isPlayerUIVisible
-    @Environment(\.isSizeTransitionFrozen) private var isSizeTransitionFrozen
     @ObservedObject var playback: PlaybackStore
     let viewModel: PlaybackViewModel
     let timeline: PlaybackTimelineInteractionStore
@@ -117,7 +116,6 @@ struct PlaybackChromeView: View {
             .padding(.bottom, PlaybackChromeMetrics.chromeBottomPadding)
             .environment(\.workbenchAccessibilitySection, 2)
         }
-        .allowsHitTesting(!isSizeTransitionFrozen)
         .background(
             Color.clear
                 .contentShape(Rectangle())
