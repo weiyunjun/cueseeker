@@ -231,14 +231,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         guard let targetWindow else {
             return
         }
-        pendingForegroundWindow = targetWindow
-        if targetWindow.isMiniaturized {
-            targetWindow.deminiaturize(sender)
-        }
+        let isMiniaturized = targetWindow.isMiniaturized
+        pendingForegroundWindow = isMiniaturized ? nil : targetWindow
         NSRunningApplication.current.activate(
             options: [.activateAllWindows, .activateIgnoringOtherApps]
         )
         NSApp.activate(ignoringOtherApps: true)
+        if isMiniaturized {
+            targetWindow.deminiaturize(sender)
+            return
+        }
         targetWindow.makeKeyAndOrderFront(sender)
 
         DispatchQueue.main.async { [weak self, weak targetWindow] in
@@ -506,9 +508,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
         if let settingsWindow {
             refreshSettledWindowSizeSnapshot(for: settingsWindow)
-            // Ordering a window that sits in the Dock to the front draws it at
-            // its own place for a frame before the system notices it is still
-            // minimised, so the restore has to be asked for on its own.
             activateWindowForForeground(settingsWindow, sender: sender)
             DebugInteractionLatencyProbe.completeImmediateNavigation(
                 domain: "settings",
@@ -903,6 +902,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         beginManagedFullscreenTransition(for: targetWindow, entering: false)
         if targetWindow === window { appState.playback.playbackFullscreenManager.windowWillExitFullScreen(notification) }
         applyFullscreenWindowChrome(for: targetWindow, inFullscreen: false, phase: .willExit)
+    }
+
+    func windowDidDeminiaturize(_ notification: Notification) {
+        guard let restoredWindow = managedWindow(from: notification.object),
+              !NSApp.isActive || !restoredWindow.isKeyWindow
+        else { return }
+        activateWindowForForeground(restoredWindow)
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
