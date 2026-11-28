@@ -7,11 +7,12 @@ import SwiftUI
 /// preserves the exact pixel position across Playback module replacement.
 @MainActor
 struct PlaybackMediaScrollPositionBridge: NSViewRepresentable {
-    let selection: PlaybackMediaSelectionStore
+    @ObservedObject var selection: PlaybackMediaSelectionStore
     let restoresScrollOffset: Bool
     let horizontalPadding: CGFloat
     let topPadding: CGFloat
     let bottomPadding: CGFloat
+    private let scrollRequest: PlaybackMediaSelectionScrollRequest?
 
     init(
         selection: PlaybackMediaSelectionStore,
@@ -25,6 +26,7 @@ struct PlaybackMediaScrollPositionBridge: NSViewRepresentable {
         self.horizontalPadding = horizontalPadding
         self.topPadding = topPadding
         self.bottomPadding = bottomPadding
+        self.scrollRequest = selection.scrollRequest
     }
 
     private var restoresInitialOffset: Bool {
@@ -50,6 +52,7 @@ struct PlaybackMediaScrollPositionBridge: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: AttachmentView, context: Context) {
+        _ = (selection.scrollRequest, scrollRequest)
         context.coordinator.update(
             selection: selection,
             restoresInitialOffset: restoresInitialOffset,
