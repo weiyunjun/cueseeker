@@ -34,11 +34,26 @@ final class PlaybackMediaSelectionStore: ObservableObject {
     private(set) var scrollOffsetY: CGFloat = 0
     private(set) var columnCount = 1
 
+    private var scrollRequestObserver: (id: ObjectIdentifier, handler: () -> Void)?
     private var scrollRequestSequence: UInt64 = 0
     private var handledScrollRequestSequence: UInt64 = 0
     private var isActive = true
 
     init() {}
+
+    func setScrollRequestObserver(id: ObjectIdentifier, handler: @escaping () -> Void) {
+        guard isActive else {
+            return
+        }
+        scrollRequestObserver = (id, handler)
+    }
+
+    func clearScrollRequestObserver(id: ObjectIdentifier) {
+        guard scrollRequestObserver?.id == id else {
+            return
+        }
+        scrollRequestObserver = nil
+    }
 
     var isFirstRowSelection: Bool {
         guard let selectedItemID,
@@ -198,6 +213,7 @@ final class PlaybackMediaSelectionStore: ObservableObject {
             return
         }
         isActive = false
+        scrollRequestObserver = nil
         reset()
     }
 
@@ -215,6 +231,7 @@ final class PlaybackMediaSelectionStore: ObservableObject {
             sequence: scrollRequestSequence,
             itemID: itemID
         )
+        scrollRequestObserver?.handler()
     }
 
     static func targetIndex(

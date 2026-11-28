@@ -1101,7 +1101,7 @@ struct LibraryOverviewGrid<Data: RandomAccessCollection, ItemContent: View>: Vie
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
             if tracksViewport {
-                LibraryGridViewportObserver { newBand in
+                LibraryGridViewportObserver(currentBand: viewportBand) { newBand in
                     if viewportBand != newBand { viewportBand = newBand }
                 }
             }
@@ -1110,23 +1110,25 @@ struct LibraryOverviewGrid<Data: RandomAccessCollection, ItemContent: View>: Vie
 }
 
 struct LibraryGridViewportObserver: NSViewRepresentable {
+    var currentBand: LibraryGridViewportBand? = nil
     let onViewportBandChange: (LibraryGridViewportBand) -> Void
 
     func makeNSView(context _: Context) -> ObserverView {
         let view = ObserverView()
-        view.update(onViewportBandChange: onViewportBandChange)
+        view.update(currentBand: currentBand, onViewportBandChange: onViewportBandChange)
         return view
     }
 
     func updateNSView(_ nsView: ObserverView, context _: Context) {
-        nsView.update(onViewportBandChange: onViewportBandChange)
+        nsView.update(currentBand: currentBand, onViewportBandChange: onViewportBandChange)
     }
 
     final class ObserverView: NSView {
         private static let quantizationStep: CGFloat = 64
         private var onViewportBandChange: ((LibraryGridViewportBand) -> Void)?
         private weak var observedClipView: NSClipView?
-        private var lastReportedBand: LibraryGridViewportBand?
+        private var acceptedBand: LibraryGridViewportBand?
+        private var pendingAsyncBand: LibraryGridViewportBand?
 
         override var isFlipped: Bool {
             true
@@ -1140,7 +1142,11 @@ struct LibraryGridViewportObserver: NSViewRepresentable {
             NotificationCenter.default.removeObserver(self)
         }
 
-        func update(onViewportBandChange: @escaping (LibraryGridViewportBand) -> Void) {
+        func update(
+            currentBand: LibraryGridViewportBand? = nil,
+            onViewportBandChange: @escaping (LibraryGridViewportBand) -> Void
+        ) {
+            self.acceptedBand = currentBand
             self.onViewportBandChange = onViewportBandChange
             bindScrollObservationIfNeeded()
             reportViewportBandIfNeeded()
@@ -1158,6 +1164,15 @@ struct LibraryGridViewportObserver: NSViewRepresentable {
             bindScrollObservationIfNeeded()
             guard window != nil, superview != nil else { return }
             reportViewportBandIfNeeded()
+        }
+
+        override func setFrameSize(_ newSize: NSSize) {
+            let oldHeight = frame.size.height
+            super.setFrameSize(newSize)
+            if abs(newSize.height - oldHeight) >= 0.5, window != nil, superview != nil {
+                bindScrollObservationIfNeeded()
+                reportViewportBandIfNeeded()
+            }
         }
 
         override func layout() {
@@ -1220,22 +1235,29 @@ struct LibraryGridViewportObserver: NSViewRepresentable {
                 minY: floor(clipInSelf.minY / step) * step,
                 maxY: ceil(clipInSelf.maxY / step) * step
             )
-            guard band != lastReportedBand else {
+            guard band != acceptedBand else {
+                pendingAsyncBand = nil
                 return
             }
-            if !synchronously, (window as? CueSeekerWindow)?.isSizeTransitionFrozen() == true {
-                return
-            }
-            lastReportedBand = band
-            if synchronously {
+            if synchronously, (window as? CueSeekerWindow)?.isSizeTransitionFrozen() != true {
                 onViewportBandChange?(band)
-            } else {
-                DispatchQueue.main.async { [weak self] in
-                    guard let self, self.lastReportedBand == band else {
-                        return
-                    }
-                    self.onViewportBandChange?(band)
+            }
+            guard pendingAsyncBand != band else {
+                return
+            }
+            pendingAsyncBand = band
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.pendingAsyncBand == band else {
+                    return
                 }
+                self.pendingAsyncBand = nil
+                guard self.acceptedBand != band,
+                      (self.window as? CueSeekerWindow)?.isSizeTransitionFrozen() != true
+                else {
+                    return
+                }
+                self.acceptedBand = band
+                self.onViewportBandChange?(band)
             }
         }
     }

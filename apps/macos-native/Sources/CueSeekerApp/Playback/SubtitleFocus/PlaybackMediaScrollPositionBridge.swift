@@ -99,6 +99,7 @@ struct PlaybackMediaScrollPositionBridge: NSViewRepresentable {
             suppressesInitialRestoration = !restoresInitialOffset
             didRestore = suppressesInitialRestoration
             super.init()
+            bindScrollRequestObserver(to: selection)
         }
 
         deinit {
@@ -114,7 +115,11 @@ struct PlaybackMediaScrollPositionBridge: NSViewRepresentable {
             topPadding: CGFloat,
             bottomPadding: CGFloat
         ) {
-            self.selection = selection
+            if self.selection !== selection {
+                self.selection?.clearScrollRequestObserver(id: ObjectIdentifier(self))
+                self.selection = selection
+                bindScrollRequestObserver(to: selection)
+            }
             self.horizontalPadding = horizontalPadding
             self.topPadding = topPadding
             self.bottomPadding = bottomPadding
@@ -127,6 +132,15 @@ struct PlaybackMediaScrollPositionBridge: NSViewRepresentable {
             synchronizeColumnCount()
             pendingScrollRetryState = (0, 0)
             performPendingSelectionScrollIfNeeded()
+        }
+
+        private func bindScrollRequestObserver(to selection: PlaybackMediaSelectionStore) {
+            selection.setScrollRequestObserver(id: ObjectIdentifier(self)) { [weak self] in
+                guard let self else { return }
+                self.synchronizeColumnCount()
+                self.pendingScrollRetryState = (0, 0)
+                self.performPendingSelectionScrollIfNeeded()
+            }
         }
 
         private func schedulePendingSelectionScrollIfNeeded(for sequence: UInt64) {
@@ -180,6 +194,7 @@ struct PlaybackMediaScrollPositionBridge: NSViewRepresentable {
             clampedRestorationWorkItem = nil
             pendingSelectionScrollWorkItem?.cancel()
             pendingSelectionScrollWorkItem = nil
+            selection?.clearScrollRequestObserver(id: ObjectIdentifier(self))
             selection = nil
             stopObserving()
         }
