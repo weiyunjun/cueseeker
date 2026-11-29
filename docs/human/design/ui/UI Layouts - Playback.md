@@ -301,7 +301,7 @@
 | 所在界面 | Status | 动作 |
 | --- | --- | --- |
 | Playback Current | 字幕条数 | Save to Excerpt List `S`、Copy Cue Text `C`、Copy Deep Link `X`、Play `Return` |
-| Playback Collage | 已选字幕条数 / 字幕条数 | Copy Collage `P`、Export Collage `E`、Select `Return` |
+| Playback Collage | 已选字幕条数 / 字幕条数 | Copy Collage `P`、Export Collage `S`、Select `Return` |
 | Playback Playlist / Subtitle Playlist | 字幕条数 | Save to Excerpt List `S`、Copy Cue Text `C`、Copy Deep Link `X`、Play `Return` |
 | Playback Playlist / Video Playlist | 视频数 | Play `Return` |
 | Command Panel Root | None | Close `Esc`、Open `Return`（选中 Copy Current Cue 时为 Copy `Return`） |
@@ -312,7 +312,7 @@
 - Save to Excerpt List 打开 Excerpt Destination Submenu 选择目标列表，不直接保存；结果由当前界面右下角 Toast 呈现，成功时 Icon 为实心书签，失败或已存在时 Icon 为 warning
 - 对不在数据库中的项执行 Save to Excerpt List 或 Copy Deep Link 时拦截，由当前界面右下角 Toast 呈现（持续 3 秒），Icon 为 warning，文案 `Cue Not in Library`，面板保持打开；执行 Play 时关闭浮层，进入黑屏播放界面并由 Player Error Banner 报错；从 Playback Overlay 正常执行 Play 进入播放时不显示 `Play` Playback Feedback
 - 在 Command Panel 的 Recent Excerpt Lists 中打开在当前搜索与筛选下没有有效项的列表时拦截，由 Command Panel 右下角 Toast 呈现（持续 3 秒），Icon 为 warning，文案 `No Available Excerpts`，面板保持打开
-- `S`、`C`、`X`、`P`、`E` 为默认键位，Keycap 显示 Settings / Shortcuts 中的当前键位，修饰键（⌃、⌥、⇧、⌘）与主键各占一个 Keycap；快捷键已清空或冲突时不显示 Keycap
+- `S`、`C`、`X`、`P` 为默认键位，Keycap 显示 Settings / Shortcuts 中的当前键位，修饰键（⌃、⌥、⇧、⌘）与主键各占一个 Keycap；快捷键已清空或冲突时不显示 Keycap
 
 #### States
 
