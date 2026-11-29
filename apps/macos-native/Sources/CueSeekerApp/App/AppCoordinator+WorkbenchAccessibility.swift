@@ -100,20 +100,171 @@ extension AppCoordinator {
 
     // MARK: - Keyboard & Controller Routing
 
-    private func resignWorkbenchInputOrSelectionOnSecondaryExit(in targetWindow: NSWindow? = nil) -> Bool {
+    private func resignWorkbenchInputOrSelectionOnSecondaryExit() -> Bool {
         if workbenchAccessibility.isTableInSelectionMode,
            let exitSelect = workbenchAccessibility.onExitTableSelectionMode
         {
             exitSelect()
             return true
         }
-        if let resolvedWindow = targetWindow ?? interfaceLayers.window,
-           resolvedWindow.styleMask.contains(.fullScreen)
-        {
-            resolvedWindow.toggleFullScreen(nil)
-            return true
-        }
         return false
+    }
+
+    @discardableResult
+    func openTasksFromShortcut() -> Bool {
+        guard !tasks.isPanelOpen,
+              activeDialogAccessibilityID() == nil,
+              !interfaceLayers.hasOpenDialog,
+              !interfaceLayers.hasUncoveredOpenMenu
+        else {
+            return false
+        }
+        performUserInitiatedAppCommand {
+            tasks.openPanel()
+        }
+        _ = workbenchAccessibility.clearMainFocus(keepTextInputFocus: false)
+        workbenchAccessibility.unfocusAllTextInputs(in: .mainDialog)
+        playback.reconcileAccessibilityFocus()
+        return true
+    }
+
+    @discardableResult
+    func cycleWorkbenchRecentSection(forward: Bool) -> Bool {
+        guard workbenchLayout.currentRoute == .recent else {
+            return false
+        }
+        let sections = WorkbenchRecentSection.allCases
+        guard let currentIndex = sections.firstIndex(of: workbenchLayout.selectedRecentSection) else {
+            return false
+        }
+        let nextIndex = (currentIndex + (forward ? 1 : -1) + sections.count) % sections.count
+        workbenchLayout.selectRecentSection(sections[nextIndex])
+        reconcileWorkbenchAccessibilityFocus()
+        return true
+    }
+
+    @discardableResult
+    func cycleTaskPanelTab(forward: Bool) -> Bool {
+        guard activeDialogAccessibilityID() == .taskPanel else {
+            return false
+        }
+        let tabs = TaskQueueTab.allCases
+        guard let currentIndex = tabs.firstIndex(of: tasks.selectedTab) else {
+            return false
+        }
+        let nextIndex = (currentIndex + (forward ? 1 : -1) + tabs.count) % tabs.count
+        tasks.selectedTab = tabs[nextIndex]
+        reconcileDialogAccessibilityFocus()
+        return true
+    }
+
+    @discardableResult
+    func handleWorkbenchMouseSideNavigation(isForward: Bool, in window: NSWindow? = nil) -> Bool {
+        guard !workbenchLayout.isVideoSizeTransitionInProgress,
+              !interfaceLayers.hasUncoveredOpenMenu,
+              activeWorkbenchAccessibilityScope == .workbench
+        else {
+            return false
+        }
+        guard isForward ? workbenchLayout.route.canGoForward : workbenchLayout.route.canGoBack else {
+            return false
+        }
+        (window ?? interfaceLayers.window)?.makeFirstResponder(nil)
+        _ = workbenchAccessibility.clearMainFocus(keepTextInputFocus: false)
+        TooltipCenter.shared.dismissFromUserInteraction()
+        performUserInitiatedAppCommand {
+            if isForward {
+                goForwardInWorkbench()
+            } else {
+                goBackInWorkbench()
+            }
+        }
+        return true
+    }
+
+    private static func shortcutKey(
+        keyCode: UInt16,
+        modifierFlags: NSEvent.ModifierFlags
+    ) -> PlaybackShortcutKey {
+        let flags = modifierFlags.intersection(.deviceIndependentFlagsMask)
+        return PlaybackShortcutKey(
+            keyCode: keyCode,
+            command: flags.contains(.command),
+            option: flags.contains(.option),
+            control: flags.contains(.control),
+            shift: flags.contains(.shift)
+        )
+    }
+
+    private func handleTaskPanelShortcutKey(
+        keyCode: UInt16,
+        modifierFlags: NSEvent.ModifierFlags,
+        isRepeat: Bool
+    ) -> Bool {
+        let key = Self.shortcutKey(keyCode: keyCode, modifierFlags: modifierFlags)
+        guard let action = settings.playbackShortcuts.keymap.action(for: key, in: .taskPanel) else {
+            return false
+        }
+        if !isRepeat {
+            switch action {
+            case .previousTab:
+                _ = cycleTaskPanelTab(forward: false)
+            case .nextTab:
+                _ = cycleTaskPanelTab(forward: true)
+            default:
+                return false
+            }
+        }
+        return true
+    }
+
+    private func handleWorkbenchShortcutKey(
+        keyCode: UInt16,
+        modifierFlags: NSEvent.ModifierFlags,
+        isRepeat: Bool,
+        isEditableFocused: Bool,
+        window: NSWindow?
+    ) -> Bool {
+        let key = Self.shortcutKey(keyCode: keyCode, modifierFlags: modifierFlags)
+        if isEditableFocused, key.isReservedForFocusedTextInput {
+            return false
+        }
+        if key.command, !key.option, !key.control, !key.shift,
+           keyCode == 8,
+           CueSeekerWindow.canCopyTextSelection(in: window)
+        {
+            return false
+        }
+        let surface: PlaybackShortcutSurface = workbenchLayout.currentRoute == .recent
+            ? .workbenchRecent
+            : .workbench
+        guard let action = settings.playbackShortcuts.keymap.action(for: key, in: surface) else {
+            return false
+        }
+        switch action {
+        case .toggleSidebar:
+            if !isRepeat {
+                toggleWorkbenchSidebarVisibilityFromUser()
+            }
+            return true
+        case .openTasks:
+            if !isRepeat {
+                _ = openTasksFromShortcut()
+            }
+            return true
+        case .previousTab:
+            if !isRepeat {
+                _ = cycleWorkbenchRecentSection(forward: false)
+            }
+            return true
+        case .nextTab:
+            if !isRepeat {
+                _ = cycleWorkbenchRecentSection(forward: true)
+            }
+            return true
+        default:
+            return false
+        }
     }
 
     func handleMainWindowCommandKeyEquivalent(
@@ -123,10 +274,8 @@ extension AppCoordinator {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         guard flags.contains(.command),
               !workbenchLayout.isVideoSizeTransitionInProgress,
-              !interfaceLayers.hasOpenDialog,
-              activeDialogAccessibilityID() == nil,
-              isPlaybackPageVisible || playback.playbackFullscreenManager.isFullscreen,
-              !CueSeekerWindow.isEditableTextInputFocused(in: window)
+              !interfaceLayers.hasUncoveredOpenMenu,
+              !CueSeekerWindow.hasMarkedTextInFocusedEditor(in: window)
         else {
             return false
         }
@@ -138,10 +287,38 @@ extension AppCoordinator {
         ) else {
             return false
         }
-        return handlePlaybackKeyDown(
+        if let dialogID = activeDialogAccessibilityID() {
+            guard dialogID == .taskPanel else {
+                return false
+            }
+            return handleTaskPanelShortcutKey(
+                keyCode: event.keyCode,
+                modifierFlags: flags,
+                isRepeat: event.isARepeat
+            )
+        }
+        guard !interfaceLayers.hasOpenDialog else {
+            return false
+        }
+        if isPlaybackPageVisible || playback.playbackFullscreenManager.isFullscreen {
+            guard !CueSeekerWindow.isEditableTextInputFocused(in: window) else {
+                return false
+            }
+            return handlePlaybackKeyDown(
+                keyCode: event.keyCode,
+                modifierFlagsRawValue: flags.rawValue,
+                isRepeat: event.isARepeat,
+                window: window
+            )
+        }
+        guard activeWorkbenchAccessibilityScope == .workbench else {
+            return false
+        }
+        return handleWorkbenchShortcutKey(
             keyCode: event.keyCode,
-            modifierFlagsRawValue: flags.rawValue,
+            modifierFlags: flags,
             isRepeat: event.isARepeat,
+            isEditableFocused: CueSeekerWindow.isEditableTextInputFocused(in: window),
             window: window
         )
     }
@@ -179,11 +356,22 @@ extension AppCoordinator {
 
     @discardableResult
     func handleDialogControllerInput(_ input: ControllerInput) -> Bool {
-        guard !interfaceLayers.hasUncoveredOpenMenu, let scope = activeDialogAccessibilityScope,
+        guard !interfaceLayers.hasUncoveredOpenMenu,
+              let dialogID = activeDialogAccessibilityID(),
               case .button(let button, let isRepeat) = input
         else { return false }
+        if dialogID == .taskPanel, button == .leftTrigger || button == .rightTrigger {
+            guard !CueSeekerWindow.hasMarkedTextInFocusedEditor(in: interfaceLayers.window) else {
+                return false
+            }
+            if !isRepeat {
+                TooltipCenter.shared.dismissFromUserInteraction()
+                _ = cycleTaskPanelTab(forward: button == .rightTrigger)
+            }
+            return true
+        }
         return workbenchAccessibility.handleScopedControllerButton(
-            button, isRepeat: isRepeat, scope: scope, window: interfaceLayers.window,
+            button, isRepeat: isRepeat, scope: .dialog(dialogID), window: interfaceLayers.window,
             onSecondaryExit: closeTopmostDialogFromAccessibility
         )
     }
@@ -212,10 +400,24 @@ extension AppCoordinator {
                 hasMarkedText: false, swallowsUnfocusedReturn: dialogID == .confirmation,
                 onSecondaryExit: closeTopmostDialogFromAccessibility
             )
-            return AccessibilityKeyDownTooltipDecision.outcome(
-                for: event, handled: result.handled ?? false,
-                wasAccessibilityActive: result.wasActive, isAccessibilityActiveNow: workbenchAccessibility.isDialogActive
-            )
+            if let handled = result.handled {
+                return AccessibilityKeyDownTooltipDecision.outcome(
+                    for: event, handled: handled,
+                    wasAccessibilityActive: result.wasActive, isAccessibilityActiveNow: workbenchAccessibility.isDialogActive
+                )
+            }
+            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            if dialogID == .taskPanel,
+               !flags.contains(.command),
+               handleTaskPanelShortcutKey(
+                   keyCode: event.keyCode,
+                   modifierFlags: flags,
+                   isRepeat: event.isARepeat
+               )
+            {
+                return .consumed()
+            }
+            return .unhandled
         }
         if interfaceLayers.hasOpenDialog { return .unhandled }
 
@@ -250,7 +452,7 @@ extension AppCoordinator {
             in: window,
             hasMarkedText: CueSeekerWindow.hasMarkedTextInFocusedEditor(in: window),
             includesWindowTextFocusCheck: true,
-            onSecondaryExit: { resignWorkbenchInputOrSelectionOnSecondaryExit(in: window) }
+            onSecondaryExit: resignWorkbenchInputOrSelectionOnSecondaryExit
         )
         if let handled = result.handled {
             return AccessibilityKeyDownTooltipDecision.outcome(
@@ -265,14 +467,19 @@ extension AppCoordinator {
         let flags = event.modifierFlags
             .intersection(.deviceIndependentFlagsMask)
             .subtracting([.capsLock, .numericPad, .function])
-        guard flags.intersection([.command, .control, .option, .shift]).isEmpty else {
-            return .unhandled
-        }
-        if workbenchAccessibility.isTableInSelectionMode,
-           !CueSeekerWindow.isEditableTextInputFocused(in: window),
-           workbenchAccessibility.onPerformSelectionShortcutKeyCode?(event.keyCode, event.isARepeat) == true
+        if !flags.contains(.command),
+           handleWorkbenchShortcutKey(
+               keyCode: event.keyCode,
+               modifierFlags: flags,
+               isRepeat: event.isARepeat,
+               isEditableFocused: CueSeekerWindow.isEditableTextInputFocused(in: window),
+               window: window
+           )
         {
             return .consumed()
+        }
+        guard flags.intersection([.command, .control, .option, .shift]).isEmpty else {
+            return .unhandled
         }
         switch event.keyCode {
         case 123: return workbenchAccessibility.moveMediaGridFocus(.left, in: .workbench) ? .consumed() : .unhandled
@@ -341,12 +548,24 @@ extension AppCoordinator {
 
         switch input {
         case .button(let button, let isRepeat):
+            if button == .leftTrigger || button == .rightTrigger {
+                guard workbenchLayout.currentRoute == .recent,
+                      !CueSeekerWindow.hasMarkedTextInFocusedEditor(in: interfaceLayers.window)
+                else {
+                    return false
+                }
+                if !isRepeat {
+                    TooltipCenter.shared.dismissFromUserInteraction()
+                    _ = cycleWorkbenchRecentSection(forward: button == .rightTrigger)
+                }
+                return true
+            }
             return workbenchAccessibility.handleScopedControllerButton(
                 button,
                 isRepeat: isRepeat,
                 scope: .workbench,
                 window: interfaceLayers.window,
-                onSecondaryExit: { resignWorkbenchInputOrSelectionOnSecondaryExit(in: interfaceLayers.window) }
+                onSecondaryExit: resignWorkbenchInputOrSelectionOnSecondaryExit
             )
 
         case .direction(let direction, _, _):

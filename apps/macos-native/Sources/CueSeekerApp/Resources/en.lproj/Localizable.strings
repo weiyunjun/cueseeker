@@ -19,6 +19,9 @@
 "menu.edit.paste" = "Paste";
 "menu.edit.delete" = "Delete";
 "menu.edit.select_all" = "Select All";
+"menu.view" = "View";
+"menu.view.enter_full_screen" = "Enter Full Screen";
+"menu.view.exit_full_screen" = "Exit Full Screen";
 "menu.window" = "Window";
 "menu.window.minimize" = "Minimize";
 "menu.window.zoom" = "Zoom";
@@ -402,12 +405,17 @@
 "settings.play.auto_switch_gap" = "Auto Switch Gap";
 
 /* Settings: Shortcuts */
+"settings.shortcuts.section.general" = "General";
 "settings.shortcuts.section.playback" = "Playback";
 "settings.shortcuts.section.overlay" = "Playback Overlay & Command Panel";
 "settings.shortcuts.placeholder" = "Press a key";
 "settings.shortcuts.conflict" = "Conflicts with %@";
 "settings.shortcuts.quoted_name" = "“%@”";
 "settings.shortcuts.name_separator" = ", ";
+"settings.shortcuts.action.toggleSidebar" = "Toggle Sidebar";
+"settings.shortcuts.action.openTasks" = "Open Tasks";
+"settings.shortcuts.action.previousTab" = "Previous Tab";
+"settings.shortcuts.action.nextTab" = "Next Tab";
 "settings.shortcuts.action.openCommandPanel" = "Open Command Panel";
 "settings.shortcuts.action.playPause" = "Play / Pause";
 "settings.shortcuts.action.seekBackward" = "Seek Backward";

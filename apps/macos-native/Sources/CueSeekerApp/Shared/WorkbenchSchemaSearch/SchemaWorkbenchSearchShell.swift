@@ -796,7 +796,6 @@ struct SchemaWorkbenchSearchToolbar: View {
                 resolvedSelectionMenuController.dismiss()
                 accessibility?.isTableInSelectionMode = false
                 accessibility?.onExitTableSelectionMode = nil
-                accessibility?.onPerformSelectionShortcutKeyCode = nil
             }
         }
     }
@@ -804,15 +803,6 @@ struct SchemaWorkbenchSearchToolbar: View {
     private func syncAccessibilityCallbacks(_ accessibility: WorkbenchAccessibilityCoordinator?) {
         accessibility?.isTableInSelectionMode = isSelectionMode
         accessibility?.onExitTableSelectionMode = onToggleSelectionMode
-        accessibility?.onPerformSelectionShortcutKeyCode = { keyCode, isRepeat in
-            guard let action = selectionActions.first(where: { $0.keyCode == keyCode }) else {
-                return false
-            }
-            if !isRepeat {
-                triggerSelectionAction(action)
-            }
-            return true
-        }
     }
 
     private func triggerSelectionAction(_ action: SchemaWorkbenchSelectionAction) {
@@ -1202,15 +1192,12 @@ struct SchemaWorkbenchSortMenuHost<Content: View>: View {
                 initiallySuppressed: true,
                 telemetry: (menuID: "selection_destination_menu_\(actionID)", trigger: "selection_bar_button"),
                 handleKey: { keyCode, isRepeat, highlight, dismiss in
-                    guard let action,
-                          let destinationMenu = action.destinationMenu
-                    else {
+                    guard let destinationMenu = action?.destinationMenu else {
                         return false
                     }
                     return handleSelectionDestinationMenuKey(
                         keyCode,
                         isRepeat: isRepeat,
-                        action: action,
                         destinationMenu: destinationMenu,
                         highlight: highlight,
                         dismiss: dismiss
@@ -1283,18 +1270,11 @@ struct SchemaWorkbenchSortMenuHost<Content: View>: View {
     private func handleSelectionDestinationMenuKey(
         _ keyCode: UInt16,
         isRepeat: Bool,
-        action: SchemaWorkbenchSelectionAction,
         destinationMenu: SchemaWorkbenchSelectionDestinationMenu,
         highlight: MenuHighlightModel,
         dismiss: @escaping () -> Void
     ) -> Bool {
-        if keyCode == action.keyCode {
-            if !isRepeat {
-                dismiss()
-            }
-            return true
-        }
-        return highlight.handleStandardMenuKey(
+        highlight.handleStandardMenuKey(
             keyCode: keyCode,
             onActivate: {
                 guard !isRepeat,

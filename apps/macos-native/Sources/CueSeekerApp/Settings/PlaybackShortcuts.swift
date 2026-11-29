@@ -97,11 +97,34 @@ struct PlaybackShortcutKey: Codable, Hashable, Sendable {
         control: Bool,
         option: Bool
     ) -> Bool {
-        guard command, !control else {
+        guard command else {
             return false
+        }
+        if control {
+            return !option && Int(keyCode) == kVK_ANSI_F
         }
         switch Int(keyCode) {
         case kVK_ANSI_Q, kVK_ANSI_Comma, kVK_ANSI_W, kVK_ANSI_M, kVK_ANSI_H:
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// Whether a focused editable text input claims this key before Workbench
+    /// application shortcuts: bare/Shift keys and standard text editing combos
+    /// (`⌘A`, `⌘C`, `⌘V`, `⌘X`, `⌘Z`, `⇧⌘Z`).
+    var isReservedForFocusedTextInput: Bool {
+        guard command || control || option else {
+            return true
+        }
+        guard command, !control, !option else {
+            return false
+        }
+        switch Int(keyCode) {
+        case kVK_ANSI_A, kVK_ANSI_C, kVK_ANSI_V, kVK_ANSI_X:
+            return !shift
+        case kVK_ANSI_Z:
             return true
         default:
             return false
@@ -231,20 +254,44 @@ struct PlaybackShortcutKey: Codable, Hashable, Sendable {
     }
 }
 
-/// Where a shortcut answers. Two shortcuts may share a key only when they never
-/// answer in the same place.
+/// Visual groups shown in Settings / Shortcuts.
 enum PlaybackShortcutGroup: Sendable {
-    /// Open Command Panel, which answers on the video page and in the Playback
-    /// Overlay alike.
-    case global
+    /// General shortcuts shared across Workbench, Task Panel, and Playback surfaces.
+    case general
     /// The video page with nothing open over it.
     case playback
     /// The Playback Overlay and the Command Panel.
     case overlay
 }
 
+/// Mutually exclusive interactive surfaces where shortcuts can fire. Two
+/// shortcuts conflict if and only if their active surfaces overlap.
+struct PlaybackShortcutSurface: OptionSet, Hashable, Sendable {
+    let rawValue: UInt16
+
+    static let workbench = Self(rawValue: 1 << 0)
+    static let workbenchRecent = Self(rawValue: 1 << 1)
+    static let taskPanel = Self(rawValue: 1 << 2)
+    static let playbackStage = Self(rawValue: 1 << 3)
+    static let playbackOverlayCue = Self(rawValue: 1 << 4)
+    static let playbackOverlayVideoPlaylist = Self(rawValue: 1 << 5)
+    static let playbackOverlayCollage = Self(rawValue: 1 << 6)
+    static let commandPanelSearch = Self(rawValue: 1 << 7)
+
+    static let allWorkbench: Self = [.workbench, .workbenchRecent]
+    static let allPlaybackOverlay: Self = [
+        .playbackOverlayCue,
+        .playbackOverlayVideoPlaylist,
+        .playbackOverlayCollage,
+    ]
+}
+
 /// Every rebindable shortcut, in the order Settings lists them.
 enum PlaybackShortcutAction: String, CaseIterable, Identifiable, Sendable {
+    case toggleSidebar
+    case openTasks
+    case previousTab
+    case nextTab
     case openCommandPanel
     case playPause
     case seekBackward
@@ -274,8 +321,8 @@ enum PlaybackShortcutAction: String, CaseIterable, Identifiable, Sendable {
 
     var group: PlaybackShortcutGroup {
         switch self {
-        case .openCommandPanel:
-            .global
+        case .toggleSidebar, .openTasks, .previousTab, .nextTab, .openCommandPanel:
+            .general
         case .saveToExcerpt, .copyCueText, .copyDeepLink, .copyCollage, .exportCollage:
             .overlay
         default:
@@ -283,14 +330,38 @@ enum PlaybackShortcutAction: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// Whether the two shortcuts can answer in the same place, so a shared key
-    /// is a conflict.
-    func sharesPlace(with other: Self) -> Bool {
-        group == other.group || group == .global || other.group == .global
+    /// The exact topmost surfaces where this shortcut answers.
+    var surfaces: PlaybackShortcutSurface {
+        switch self {
+        case .toggleSidebar:
+            .allWorkbench
+        case .openTasks:
+            [.allWorkbench, .playbackStage, .allPlaybackOverlay]
+        case .previousTab, .nextTab:
+            [.workbenchRecent, .taskPanel, .allPlaybackOverlay]
+        case .openCommandPanel:
+            [.playbackStage, .allPlaybackOverlay, .commandPanelSearch]
+        case .playPause, .seekBackward, .seekForward, .volumeUp, .volumeDown,
+             .speedDown, .speedUp, .previous, .next, .toggleSubtitles,
+             .repeatCue, .copyScreenshot, .toggleFullscreen, .openPlaybackOverlay:
+            .playbackStage
+        case .saveToExcerpt, .copyCueText, .copyDeepLink:
+            [.playbackOverlayCue, .commandPanelSearch]
+        case .copyCollage, .exportCollage:
+            .playbackOverlayCollage
+        }
     }
 
     var defaultKey: PlaybackShortcutKey {
         switch self {
+        case .toggleSidebar:
+            PlaybackShortcutKey(keyCode: UInt16(kVK_ANSI_B), command: true)
+        case .openTasks:
+            PlaybackShortcutKey(keyCode: UInt16(kVK_ANSI_T))
+        case .previousTab:
+            PlaybackShortcutKey(keyCode: UInt16(kVK_ANSI_Q))
+        case .nextTab:
+            PlaybackShortcutKey(keyCode: UInt16(kVK_ANSI_E))
         case .openCommandPanel:
             PlaybackShortcutKey(keyCode: UInt16(kVK_ANSI_K))
         case .playPause:
@@ -330,7 +401,7 @@ enum PlaybackShortcutAction: String, CaseIterable, Identifiable, Sendable {
         case .copyCollage:
             PlaybackShortcutKey(keyCode: UInt16(kVK_ANSI_P))
         case .exportCollage:
-            PlaybackShortcutKey(keyCode: UInt16(kVK_ANSI_E))
+            PlaybackShortcutKey(keyCode: UInt16(kVK_ANSI_S))
         }
     }
 
@@ -414,14 +485,14 @@ struct PlaybackShortcutKeymap: Equatable, Sendable {
         overrides.removeValue(forKey: action)
     }
 
-    /// The shortcuts that share this one's key in a place where both answer.
+    /// The shortcuts that share this one's key in a surface where both answer.
     func conflicts(for action: PlaybackShortcutAction) -> [PlaybackShortcutAction] {
         guard let key = key(for: action) else {
             return []
         }
         return PlaybackShortcutAction.allCases.filter { other in
             other != action
-                && other.sharesPlace(with: action)
+                && !other.surfaces.isDisjoint(with: action.surfaces)
                 && self.key(for: other) == key
         }
     }
@@ -432,13 +503,13 @@ struct PlaybackShortcutKeymap: Equatable, Sendable {
         conflicts(for: action).isEmpty ? key(for: action) : nil
     }
 
-    /// The shortcut in `group` that a press of `key` runs.
+    /// The shortcut active on `surface` that a press of `key` runs.
     func action(
         for key: PlaybackShortcutKey,
-        in group: PlaybackShortcutGroup
+        in surface: PlaybackShortcutSurface
     ) -> PlaybackShortcutAction? {
         PlaybackShortcutAction.allCases.first { action in
-            action.group == group && effectiveKey(for: action) == key
+            !action.surfaces.isDisjoint(with: surface) && effectiveKey(for: action) == key
         }
     }
 }

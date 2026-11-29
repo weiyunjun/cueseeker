@@ -917,12 +917,6 @@ final class SettingsStore: ObservableObject {
             activeSubtitleColorPopover = nil
             return true
         }
-        if let resolvedWindow = targetWindow ?? interfaceLayers.window,
-           resolvedWindow.styleMask.contains(.fullScreen)
-        {
-            resolvedWindow.toggleFullScreen(nil)
-            return true
-        }
         return false
     }
 

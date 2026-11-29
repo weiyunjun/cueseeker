@@ -21,7 +21,7 @@ struct SettingsShortcutsCategory: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing6) {
-            group(L("settings.category.shortcuts"), .global)
+            group(L("settings.shortcuts.section.general"), .general)
             group(L("settings.shortcuts.section.playback"), .playback)
             group(L("settings.shortcuts.section.overlay"), .overlay)
         }

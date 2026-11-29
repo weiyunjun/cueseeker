@@ -128,36 +128,6 @@ func playbackOverlayEnterQueuesPlayWhileSpaceRemainsInactive() async throws {
 
 @MainActor
 @Test
-func playbackEscapeExitsNormalVideoFullscreenWithoutRepeating() {
-    var exitCount = 0
-    let exitFullscreen = {
-        exitCount += 1
-    }
-
-    #expect(PlaybackStore.handlePlaybackFullscreenEscape(
-        keyCode: 53,
-        isRepeat: false,
-        isFullscreen: true,
-        exitFullscreen: exitFullscreen
-    ))
-    #expect(exitCount == 1)
-    #expect(PlaybackStore.handlePlaybackFullscreenEscape(
-        keyCode: 53,
-        isRepeat: true,
-        isFullscreen: true,
-        exitFullscreen: exitFullscreen
-    ))
-    #expect(exitCount == 1)
-    #expect(!PlaybackStore.handlePlaybackFullscreenEscape(
-        keyCode: 53,
-        isRepeat: false,
-        isFullscreen: false,
-        exitFullscreen: exitFullscreen
-    ))
-}
-
-@MainActor
-@Test
 func playbackCommandPanelPersistsSearchQueryAndReusesValidSearchSnapshot() async throws {
     try await withKeyboardActionApp { app, _ in
         app.indexing.selectedFolders = [URL(fileURLWithPath: "/Media")]

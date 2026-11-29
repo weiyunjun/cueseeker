@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import CueSeekerCore
 
 struct WindowKeyDownOutcome: Equatable, Sendable {
@@ -408,6 +409,14 @@ class CueSeekerWindow: NSWindow {
         if event.keyCode == 53 && flags.intersection([.command, .control, .option]).isEmpty {
             return false
         }
+        // Block default ⌘. cancellation so it neither exits fullscreen nor triggers
+        // SwiftUI `.keyboardShortcut(.cancelAction)` (custom ⌘. bindings run above).
+        if flags == .command,
+           event.keyCode == UInt16(kVK_ANSI_Period) || event.charactersIgnoringModifiers == "."
+        {
+            MainActor.assumeIsolated { TooltipCenter.shared.dismissFromUserInteraction() }
+            return true
+        }
         if flags.contains(.command) {
             MainActor.assumeIsolated { TooltipCenter.shared.dismissFromUserInteraction() }
         }
@@ -422,6 +431,8 @@ class CueSeekerWindow: NSWindow {
         return super.performKeyEquivalent(with: event)
     }
 
+    override func cancelOperation(_ sender: Any?) {}
+
     @IBAction func copy(_ sender: Any?) {
         _ = MainActor.assumeIsolated {
             Self.copyActiveSelection(in: self)
@@ -432,6 +443,17 @@ class CueSeekerWindow: NSWindow {
         if menuItem.action == #selector(NSText.copy(_:)) {
             return MainActor.assumeIsolated {
                 Self.canCopyActiveSelection(in: self)
+            }
+        }
+        if menuItem.action == #selector(NSWindow.toggleFullScreen(_:)) {
+            let allowedBySuper = super.validateMenuItem(menuItem)
+            return MainActor.assumeIsolated {
+                menuItem.title = L(
+                    styleMask.contains(.fullScreen)
+                        ? "menu.view.exit_full_screen"
+                        : "menu.view.enter_full_screen"
+                )
+                return allowedBySuper && !isSizeTransitionFrozen()
             }
         }
         return super.validateMenuItem(menuItem)
@@ -694,6 +716,12 @@ class CueSeekerWindow: NSWindow {
                 beginWindowPress(for: event, consumedByDismiss: true)
                 return false
             }
+            if !PointerHoverSession.hasActivePress(in: self),
+               handleOtherMouseDown(event)
+            {
+                beginWindowPress(for: event, consumedByDismiss: true)
+                return false
+            }
             beginWindowPress(for: event)
             return true
 
@@ -786,6 +814,9 @@ class CueSeekerWindow: NSWindow {
 
     @MainActor
     func isOccludedWorkbenchPoint(_ windowPoint: CGPoint) -> Bool { false }
+
+    @MainActor
+    func handleOtherMouseDown(_ event: NSEvent) -> Bool { false }
 
     func cancelFocusedTextInputIfOutside(at windowPoint: NSPoint) {
         guard hasFocusedTextInput else {
@@ -1130,6 +1161,21 @@ final class CueSeekerMainWindow: CueSeekerWindow {
     /// playback page an entry is the page's, so it goes through the same gate
     /// as the player's own fullscreen button. Returns whether it did.
     var handlesFullscreenRequest: () -> Bool = { false }
+
+    /// Standard mouse side buttons (3 = Back, 4 = Forward) in the Workbench.
+    var onMouseSideNavigation: ((_ isForward: Bool) -> Bool)?
+
+    @MainActor
+    override func handleOtherMouseDown(_ event: NSEvent) -> Bool {
+        switch event.buttonNumber {
+        case 3:
+            return onMouseSideNavigation?(false) ?? false
+        case 4:
+            return onMouseSideNavigation?(true) ?? false
+        default:
+            return false
+        }
+    }
 
     /// A window already in fullscreen leaves it the system's way, whoever put
     /// it there — the tiling menu included. The gate decides entries only.

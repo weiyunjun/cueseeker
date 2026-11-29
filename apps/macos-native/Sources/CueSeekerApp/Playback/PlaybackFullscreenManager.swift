@@ -25,7 +25,6 @@ final class PlaybackFullscreenManager: ObservableObject {
     @Published private(set) var isVideoOnlyPresentationVisible = false
 
     private weak var fullscreenWindow: NSWindow?
-    private var didEnterSystemFullscreenForPlayback = false
 
     var isFullscreen: Bool {
         isVideoOnlyPresentationVisible
@@ -61,15 +60,15 @@ final class PlaybackFullscreenManager: ObservableObject {
         }
 
         fullscreenWindow = window
-        didEnterSystemFullscreenForPlayback = !window.styleMask.contains(.fullScreen)
-        state = didEnterSystemFullscreenForPlayback
+        let shouldEnterSystemFullscreen = !window.styleMask.contains(.fullScreen)
+        state = shouldEnterSystemFullscreen
             ? .enteringSystemFullscreen
             : .activeFullscreen
 
         window.makeKeyAndOrderFront(nil)
         NSApplication.shared.activate(ignoringOtherApps: true)
 
-        guard didEnterSystemFullscreenForPlayback else {
+        guard shouldEnterSystemFullscreen else {
             activatePlaybackPresentation()
             return true
         }
@@ -79,13 +78,9 @@ final class PlaybackFullscreenManager: ObservableObject {
     }
 
     /// A system fullscreen the manager did not start — the zoom button's
-    /// tiling menu, or a window that was fullscreen before the video opened.
-    /// Fullscreen means the window's fullscreen, whoever entered it, so the
-    /// page adopts it. `entering`: the transition has just begun and the
-    /// delegate's callbacks finish it like the manager's own; leaving the
-    /// page later leaves fullscreen too. Not entering: the window is already
-    /// fullscreen, the presentation starts now, and leaving the page keeps
-    /// the window as the Workbench had it.
+    /// tiling menu, View -> Enter Full Screen (⌃⌘F), or a window that was
+    /// fullscreen before the video opened. Fullscreen means the window's
+    /// fullscreen, whoever entered it, so the page adopts it.
     @discardableResult
     func adoptSystemFullscreen(window: NSWindow, entering: Bool) -> Bool {
         guard state == .windowed, fullscreenWindow == nil else {
@@ -93,7 +88,6 @@ final class PlaybackFullscreenManager: ObservableObject {
         }
 
         fullscreenWindow = window
-        didEnterSystemFullscreenForPlayback = entering
         if entering {
             state = .enteringSystemFullscreen
         } else {
@@ -103,9 +97,10 @@ final class PlaybackFullscreenManager: ObservableObject {
         return true
     }
 
-    /// `fromUser`: F, Escape, the player's button or the zoom button. The
-    /// user leaves the window's fullscreen whoever entered it. Leaving the
-    /// page instead undoes only a fullscreen that playback entered.
+    /// `fromUser`: F, the player's fullscreen button, or controller R3 leaves
+    /// the window's system fullscreen. Leaving the playback page (`fromUser: false`)
+    /// only clears playback fullscreen presentation and preserves the window's
+    /// current system fullscreen state.
     @discardableResult
     func exitFullscreen(fromUser: Bool = false) -> Bool {
         guard state != .windowed || fullscreenWindow != nil else {
@@ -116,11 +111,9 @@ final class PlaybackFullscreenManager: ObservableObject {
             return false
         }
 
-        let window = fullscreenWindow
-
-        if let window,
-           window.styleMask.contains(.fullScreen),
-           fromUser || didEnterSystemFullscreenForPlayback {
+        if fromUser,
+           let window = fullscreenWindow,
+           window.styleMask.contains(.fullScreen) {
             state = .exitingSystemFullscreen
             window.toggleFullScreen(nil)
             return true
@@ -137,7 +130,6 @@ final class PlaybackFullscreenManager: ObservableObject {
 
         isVideoOnlyPresentationVisible = false
         fullscreenWindow = nil
-        didEnterSystemFullscreenForPlayback = false
         state = .windowed
     }
 

@@ -377,10 +377,6 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
     /// selection mode via single-key secondary exit.
     var onExitTableSelectionMode: (() -> Void)?
 
-    /// Closure registered by `SchemaWorkbenchSearchToolbar` to handle unmodified
-    /// single-key selection shortcuts while batch selection mode is active.
-    var onPerformSelectionShortcutKeyCode: ((UInt16, Bool) -> Bool)?
-
     /// Whether the active Workbench table (`Search` or `Excerpt` Detail) is
     /// currently in batch selection mode (`Select Mode`).
     var isTableInSelectionMode: Bool = false

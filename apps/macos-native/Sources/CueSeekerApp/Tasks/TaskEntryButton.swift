@@ -46,7 +46,8 @@ struct TaskEntryButton: View {
         )
         .workbenchTooltip(
             scenarioID: "topbar.entry.tasks",
-            label: L("task.entry")
+            label: L("task.entry"),
+            shortcut: .action(.openTasks)
         )
         .accessibilityLabel(L("task.entry"))
         .accessibilityIdentifier("task-entry-button")

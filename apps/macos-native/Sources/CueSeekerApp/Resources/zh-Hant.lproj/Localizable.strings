@@ -19,6 +19,9 @@
 "menu.edit.paste" = "貼上";
 "menu.edit.delete" = "刪除";
 "menu.edit.select_all" = "全選";
+"menu.view" = "顯示方式";
+"menu.view.enter_full_screen" = "進入全螢幕";
+"menu.view.exit_full_screen" = "退出全螢幕";
 "menu.window" = "視窗";
 "menu.window.minimize" = "縮到最小";
 "menu.window.zoom" = "縮放";
@@ -402,12 +405,17 @@
 "settings.play.auto_switch_gap" = "自動切換間隔";
 
 /* Settings: Shortcuts */
+"settings.shortcuts.section.general" = "一般";
 "settings.shortcuts.section.playback" = "播放";
 "settings.shortcuts.section.overlay" = "播放覆蓋層與指令面板";
 "settings.shortcuts.placeholder" = "按下按鍵";
 "settings.shortcuts.conflict" = "與%@衝突";
 "settings.shortcuts.quoted_name" = "「%@」";
 "settings.shortcuts.name_separator" = "，";
+"settings.shortcuts.action.toggleSidebar" = "開關側邊欄";
+"settings.shortcuts.action.openTasks" = "開啟任務面板";
+"settings.shortcuts.action.previousTab" = "上一個標籤頁";
+"settings.shortcuts.action.nextTab" = "下一個標籤頁";
 "settings.shortcuts.action.openCommandPanel" = "開啟指令面板";
 "settings.shortcuts.action.playPause" = "播放 / 暫停";
 "settings.shortcuts.action.seekBackward" = "倒轉";

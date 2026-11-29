@@ -607,7 +607,6 @@ struct ExcerptLifecycleAndInvalidItemsTests {
             createListForSave: {}
         )
         #expect(searchActions.map(\.id) == ["anki", "copy-deep-links", "copy-table", "save-to-excerpt"])
-        #expect(searchActions.map(\.keyLabel) == ["A", "D", "T", "S"])
         #expect(searchActions.last?.destinationMenu != nil)
 
         let excerptActions = SchemaWorkbenchSelectionAction.excerptActions(
@@ -622,7 +621,6 @@ struct ExcerptLifecycleAndInvalidItemsTests {
             removeExcerpts: {}
         )
         #expect(excerptActions.map(\.id) == ["anki", "copy-deep-links", "copy-table", "move-to", "duplicate-to", "remove-excerpt"])
-        #expect(excerptActions.map(\.keyLabel) == ["A", "D", "T", "M", "C", "R"])
         #expect(excerptActions.last?.style == .destructive)
 
         let itemSizes = Array(

@@ -170,6 +170,20 @@ extension PlaybackStore {
             return handled
         }
 
+        if commandPanelPresentation == nil,
+           let session = subtitleFocusSession,
+           button == .leftTrigger || button == .rightTrigger
+        {
+            guard !resolvedTextInputState.hasMarkedText else {
+                return false
+            }
+            if !isRepeat {
+                TooltipCenter.shared.dismissFromUserInteraction()
+                cycleOverlayModule(session, forward: button == .rightTrigger)
+            }
+            return true
+        }
+
         if let session = subtitleFocusSession,
            session.selectedModule == .collage,
            let handled = handlePlaybackCollageControllerButton(
@@ -274,12 +288,24 @@ extension PlaybackStore {
         case .leftShoulder, .rightShoulder:
             return false
         case .leftTrigger:
+            guard !hasActiveOverlayOrCommandPanel else {
+                return false
+            }
             return keyboardEquivalent(0, isRepeat, nil)
         case .rightTrigger:
+            guard !hasActiveOverlayOrCommandPanel else {
+                return false
+            }
             return keyboardEquivalent(2, isRepeat, nil)
         case .leftThumbstick:
+            guard !hasActiveOverlayOrCommandPanel else {
+                return false
+            }
             return keyboardEquivalent(12, isRepeat, nil)
         case .rightThumbstick:
+            guard !hasActiveOverlayOrCommandPanel else {
+                return false
+            }
             return keyboardEquivalent(3, isRepeat, nil)
         }
     }
@@ -340,21 +366,6 @@ extension PlaybackStore {
     }
 
     // MARK: - Playback Keyboard Branches & Helpers
-
-    static func handlePlaybackFullscreenEscape(
-        keyCode: UInt16,
-        isRepeat: Bool,
-        isFullscreen: Bool,
-        exitFullscreen: () -> Void
-    ) -> Bool {
-        guard keyCode == 53, isFullscreen else {
-            return false
-        }
-        if !isRepeat {
-            exitFullscreen()
-        }
-        return true
-    }
 
     /// The cue action behind an Overlay shortcut, for the three the Playback
     /// Overlay and the Command Panel's search results share.
@@ -426,6 +437,16 @@ extension PlaybackStore {
         )
     }
 
+    private func cycleOverlayModule(
+        _ session: PlaybackSubtitleFocusSessionStore,
+        forward: Bool
+    ) {
+        let switched = forward ? session.selectNextModule() : session.selectPreviousModule()
+        if switched {
+            reconcileAccessibilityFocus()
+        }
+    }
+
     func handlePlaybackCollageKeyDown(
         _ subtitleFocusSession: PlaybackSubtitleFocusSessionStore,
         keyCode: UInt16,
@@ -446,9 +467,15 @@ extension PlaybackStore {
             return handled
         }
 
-        if let overlayShortcut = shortcuts.action(for: shortcutKey, in: .overlay) {
+        if let overlayShortcut = shortcuts.action(for: shortcutKey, in: .playbackOverlayCollage) {
             if !isRepeat {
                 switch overlayShortcut {
+                case .openTasks:
+                    _ = coordinator?.openTasksFromShortcut()
+                case .previousTab:
+                    cycleOverlayModule(subtitleFocusSession, forward: false)
+                case .nextTab:
+                    cycleOverlayModule(subtitleFocusSession, forward: true)
                 case .copyCollage:
                     _ = subtitleFocusSession.copyCurrentCollage()
                 case .exportCollage:
@@ -644,9 +671,8 @@ extension PlaybackStore {
         modifierFlags: NSEvent.ModifierFlags,
         isRepeat: Bool,
         textInputState: PlaybackKeyboardTextInputState,
-        shortcutKey _: PlaybackShortcutKey,
-        shortcuts _: PlaybackShortcutKeymap,
-        cueShortcutAction: PlaybackSubtitleFocusAction?
+        shortcutKey: PlaybackShortcutKey,
+        shortcuts: PlaybackShortcutKeymap
     ) -> Bool {
         if let handled = handlePlaybackAccessibilityKeyDown(
             keyCode: keyCode,
@@ -659,16 +685,51 @@ extension PlaybackStore {
             return handled
         }
 
-        let disallowedModifiers: NSEvent.ModifierFlags = [.command, .control, .option]
+        guard !textInputState.isEditableFocused else {
+            return false
+        }
 
         let usesMediaPlaylist =
             subtitleFocusSession.selectedModule == .playlist
             && subtitleFocusSession.libraryStore != nil
-        if usesMediaPlaylist {
-            guard !textInputState.isEditableFocused else {
-                return false
-            }
+        let overlaySurface: PlaybackShortcutSurface = usesMediaPlaylist
+            ? .playbackOverlayVideoPlaylist
+            : .playbackOverlayCue
 
+        if let overlayShortcut = shortcuts.action(for: shortcutKey, in: overlaySurface) {
+            switch overlayShortcut {
+            case .openTasks:
+                if !isRepeat {
+                    _ = coordinator?.openTasksFromShortcut()
+                }
+                return true
+            case .previousTab:
+                if !isRepeat {
+                    cycleOverlayModule(subtitleFocusSession, forward: false)
+                }
+                return true
+            case .nextTab:
+                if !isRepeat {
+                    cycleOverlayModule(subtitleFocusSession, forward: true)
+                }
+                return true
+            case .saveToExcerpt, .copyCueText, .copyDeepLink:
+                if !isRepeat,
+                   subtitleFocusSession.selectedModule?.usesSharedCueShortcuts == true,
+                   let cueAction = Self.cueAction(for: overlayShortcut)
+                {
+                    _ = coordinator?.requestPlaybackSubtitleFocusAction(cueAction)
+                    reconcileAccessibilityFocus()
+                }
+                return true
+            default:
+                break
+            }
+        }
+
+        let disallowedModifiers: NSEvent.ModifierFlags = [.command, .control, .option]
+
+        if usesMediaPlaylist {
             let mediaActionModifiers: NSEvent.ModifierFlags = [
                 .command,
                 .control,
@@ -701,21 +762,6 @@ extension PlaybackStore {
                 }
             default:
                 break
-            }
-            return true
-        }
-
-        guard !textInputState.isEditableFocused else {
-            return false
-        }
-
-        if let cueShortcutAction {
-            guard !isRepeat else {
-                return true
-            }
-            if subtitleFocusSession.selectedModule?.usesSharedCueShortcuts == true {
-                _ = coordinator?.requestPlaybackSubtitleFocusAction(cueShortcutAction)
-                reconcileAccessibilityFocus()
             }
             return true
         }
@@ -766,14 +812,7 @@ extension PlaybackStore {
             hasMarkedText: textInputState.hasMarkedText,
             scope: .playerStage,
             isFocusedTextInput: textInputState.isEditableFocused,
-            onSecondaryExit: {
-                Self.handlePlaybackFullscreenEscape(
-                    keyCode: 53,
-                    isRepeat: isRepeat,
-                    isFullscreen: playbackFullscreenManager.isFullscreen,
-                    exitFullscreen: exitPlaybackFullscreenFromUser
-                )
-            }
+            onSecondaryExit: { false }
         ) {
             return handled
         }
@@ -782,13 +821,18 @@ extension PlaybackStore {
             return false
         }
 
-        let playbackShortcut = shortcuts.action(for: shortcutKey, in: .playback)
+        let playbackShortcut = shortcuts.action(for: shortcutKey, in: .playbackStage)
 
         if isTimelineScrubbing {
             return playbackShortcut != nil
         }
 
         switch playbackShortcut {
+        case .openTasks:
+            if !isRepeat {
+                _ = coordinator?.openTasksFromShortcut()
+            }
+            return true
         case .previous:
             coordinator?.goPrevious()
             return true
@@ -835,7 +879,8 @@ extension PlaybackStore {
         case .speedUp:
             viewModel.adjustSpeed(by: 0.25)
             return true
-        case .openCommandPanel, .saveToExcerpt, .copyCueText, .copyDeepLink,
+        case .toggleSidebar, .previousTab, .nextTab, .openCommandPanel,
+             .saveToExcerpt, .copyCueText, .copyDeepLink,
              .copyCollage, .exportCollage, nil:
             return false
         }

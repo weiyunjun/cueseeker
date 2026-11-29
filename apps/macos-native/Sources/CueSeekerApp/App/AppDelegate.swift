@@ -28,6 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 #endif
 
     func applicationWillFinishLaunching(_ notification: Notification) {
+        NSWindow.allowsAutomaticWindowTabbing = false
         AppLogger.shared.performStartupMaintenance()
         NSAppleEventManager.shared().setEventHandler(
             self,
@@ -385,6 +386,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         window.onPerformKeyEquivalent = { [appState, weak window] event in
             MainActor.assumeIsolated { window.map { appState.handleMainWindowCommandKeyEquivalent(event, in: $0) } ?? false }
+        }
+        window.onMouseSideNavigation = { [appState, weak window] isForward in
+            MainActor.assumeIsolated {
+                appState.handleWorkbenchMouseSideNavigation(isForward: isForward, in: window)
+            }
         }
         bindWindowSizeTransitionCallbacks(to: window)
 
@@ -1062,6 +1068,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         editMenu.addItem(selectAllItem)
         editMenuItem.submenu = editMenu
         mainMenu.addItem(editMenuItem)
+
+        // View Menu
+        let viewMenuItem = NSMenuItem(
+            title: L("menu.view"),
+            action: nil,
+            keyEquivalent: ""
+        )
+        let viewMenu = NSMenu(title: L("menu.view"))
+        let fullScreenItem = NSMenuItem(
+            title: L("menu.view.enter_full_screen"),
+            action: #selector(NSWindow.toggleFullScreen(_:)),
+            keyEquivalent: "f"
+        )
+        fullScreenItem.keyEquivalentModifierMask = [.control, .command]
+        viewMenu.addItem(fullScreenItem)
+        viewMenuItem.submenu = viewMenu
+        mainMenu.addItem(viewMenuItem)
 
         // Window Menu
         let windowMenuItem = NSMenuItem(

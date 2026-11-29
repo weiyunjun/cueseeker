@@ -1096,24 +1096,8 @@ extension PlaybackStore {
         }
     }
 
-    func exitPlaybackFullscreenFromUser() {
-        guard playbackFullscreenManager.isFullscreen else {
-            return
-        }
-
-        guard workbenchLayout?.isVideoSizeTransitionInProgress != true else {
-            return
-        }
-
-        if playbackFullscreenManager.exitFullscreen(fromUser: true) {
-            playbackViewModel?.showFullscreenFeedback(enteringFullscreen: false)
-        }
-    }
-
     /// The window is entering a system fullscreen the page did not ask for —
-    /// the zoom button's tiling menu. On the playback page that is playback's
-    /// fullscreen from here on: same gate, same feedback, and F, Escape, the
-    /// player's button and the zoom button all mean "leave".
+    /// the zoom button's tiling menu or View -> Enter Full Screen (⌃⌘F).
     func windowWillEnterSystemFullscreen(_ window: NSWindow) {
         guard isPlaybackPageVisible, playbackFullscreenManager.state == .windowed else {
             return

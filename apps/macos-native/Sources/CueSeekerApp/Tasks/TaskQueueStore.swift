@@ -308,6 +308,7 @@ final class TaskQueueStore: ObservableObject {
         didSet {
             if selectedTab != oldValue {
                 PointerHoverScrollState.shared.suppressHoverUntilMouseMoves()
+                AppPointerShape.reevaluateAfterInterfaceChange()
             }
         }
     }

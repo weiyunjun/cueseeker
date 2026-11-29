@@ -7,9 +7,7 @@ struct SchemaWorkbenchSelectionDestinationMenu {
     let onCreateList: () -> Void
 }
 
-/// One action the Selection Action Overlay offers: what it says, the key that
-/// does the same thing, and the work itself. Clicking a button runs exactly
-/// what its key runs.
+/// One action the Selection Action Overlay offers.
 struct SchemaWorkbenchSelectionAction: Identifiable {
     enum Style: Equatable {
         case neutral
@@ -19,9 +17,6 @@ struct SchemaWorkbenchSelectionAction: Identifiable {
     let id: String
     let title: String
     let icon: AppIcon
-    /// What the keycap shows. Letters, never a symbol.
-    let keyLabel: String
-    let keyCode: UInt16
     let style: Style
     let destinationMenu: SchemaWorkbenchSelectionDestinationMenu?
     let perform: () -> Void
@@ -30,8 +25,6 @@ struct SchemaWorkbenchSelectionAction: Identifiable {
         id: String,
         title: String,
         icon: AppIcon,
-        keyLabel: String,
-        keyCode: UInt16,
         style: Style = .neutral,
         destinationMenu: SchemaWorkbenchSelectionDestinationMenu? = nil,
         perform: @escaping () -> Void = {}
@@ -39,8 +32,6 @@ struct SchemaWorkbenchSelectionAction: Identifiable {
         self.id = id
         self.title = title
         self.icon = icon
-        self.keyLabel = keyLabel
-        self.keyCode = keyCode
         self.style = style
         self.destinationMenu = destinationMenu
         self.perform = perform
@@ -54,36 +45,29 @@ struct SchemaWorkbenchSelectionAction: Identifiable {
         copyTable: @escaping () -> Void
     ) -> [Self] {
         [
-            // A, D, T.
             Self(
                 id: SchemaWorkbenchSelectionActionID.exportToAnki.rawValue,
                 title: L("table.toolbar.anki"),
                 icon: .export,
-                keyLabel: "A",
-                keyCode: 0,
                 perform: exportToAnki
             ),
             Self(
                 id: SchemaWorkbenchSelectionActionID.copyDeepLinks.rawValue,
                 title: L("table.toolbar.copy_deep_links"),
                 icon: .linkSimple,
-                keyLabel: "D",
-                keyCode: 2,
                 perform: copyDeepLinks
             ),
             Self(
                 id: SchemaWorkbenchSelectionActionID.copyTable.rawValue,
                 title: L("table.toolbar.copy_table"),
                 icon: .copy,
-                keyLabel: "T",
-                keyCode: 17,
                 perform: copyTable
             ),
         ]
     }
 
-    /// Search table batch actions: Export to Anki (A), Copy Deep Links (D),
-    /// Copy Table (T), and Save to Excerpt List (S).
+    /// Search table batch actions: Export to Anki, Copy Deep Links,
+    /// Copy Table, and Save to Excerpt List.
     static func searchActions(
         exportToAnki: @escaping () -> Void,
         copyDeepLinks: @escaping () -> Void,
@@ -101,8 +85,6 @@ struct SchemaWorkbenchSelectionAction: Identifiable {
                 id: SchemaWorkbenchSelectionActionID.saveToExcerpt.rawValue,
                 title: L("row_menu.save_to_excerpt"),
                 icon: .arrowRight,
-                keyLabel: "S",
-                keyCode: 1,
                 destinationMenu: SchemaWorkbenchSelectionDestinationMenu(
                     destinations: saveDestinations,
                     onSelect: saveToExcerptList,
@@ -112,8 +94,8 @@ struct SchemaWorkbenchSelectionAction: Identifiable {
         ]
     }
 
-    /// Excerpt table batch actions: Export to Anki (A), Copy Deep Links (D),
-    /// Copy Table (T), Move to ... (M), Duplicate to ... (C), and Remove Excerpt (R).
+    /// Excerpt table batch actions: Export to Anki, Copy Deep Links,
+    /// Copy Table, Move to, Duplicate to, and Remove Excerpt.
     static func excerptActions(
         exportToAnki: @escaping () -> Void,
         copyDeepLinks: @escaping () -> Void,
@@ -134,8 +116,6 @@ struct SchemaWorkbenchSelectionAction: Identifiable {
                 id: SchemaWorkbenchSelectionActionID.moveTo.rawValue,
                 title: L("row_menu.move_to"),
                 icon: .arrowRight,
-                keyLabel: "M",
-                keyCode: 46,
                 destinationMenu: SchemaWorkbenchSelectionDestinationMenu(
                     destinations: destinations,
                     onSelect: moveToExcerptList,
@@ -146,8 +126,6 @@ struct SchemaWorkbenchSelectionAction: Identifiable {
                 id: SchemaWorkbenchSelectionActionID.duplicateTo.rawValue,
                 title: L("row_menu.duplicate_to"),
                 icon: .arrowRight,
-                keyLabel: "C",
-                keyCode: 8,
                 destinationMenu: SchemaWorkbenchSelectionDestinationMenu(
                     destinations: destinations,
                     onSelect: duplicateToExcerptList,
@@ -158,8 +136,6 @@ struct SchemaWorkbenchSelectionAction: Identifiable {
                 id: SchemaWorkbenchSelectionActionID.removeExcerpt.rawValue,
                 title: L("row_menu.remove_excerpt"),
                 icon: .bookmarkSimple,
-                keyLabel: "R",
-                keyCode: 15,
                 style: .destructive,
                 perform: removeExcerpts
             ),
@@ -167,7 +143,7 @@ struct SchemaWorkbenchSelectionAction: Identifiable {
     }
 }
 
-/// Standard Neutral or Destructive button with a shortcut tooltip for a batch selection action.
+/// Standard Neutral or Destructive button for a batch selection action.
 struct SchemaWorkbenchSelectionActionButton: View {
     let action: SchemaWorkbenchSelectionAction
     var isOpen: Bool = false
@@ -182,12 +158,6 @@ struct SchemaWorkbenchSelectionActionButton: View {
                     MenuAnchorProbe(handle: anchor)
                 }
             }
-            .workbenchTooltip(
-                scenarioID: "toolbar.selection.\(action.id)",
-                isActive: !isOpen,
-                label: action.title,
-                shortcut: .fixed(action.keyLabel)
-            )
             .accessibilityIdentifier("workbench-selection-action-\(action.id)")
     }
 

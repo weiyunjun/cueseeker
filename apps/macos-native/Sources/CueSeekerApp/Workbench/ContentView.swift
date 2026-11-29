@@ -646,7 +646,8 @@ struct AppTopBar: View {
         )
         .workbenchTooltip(
             scenarioID: "topbar.sidebar.toggle",
-            label: sidebarToggleLabel
+            label: sidebarToggleLabel,
+            shortcut: .action(.toggleSidebar)
         )
         .accessibilityLabel(sidebarToggleLabel)
     }

@@ -51,12 +51,7 @@ extension AppCoordinator {
         guard currentPlaybackVideoPath != nil,
               let viewModel = playback.playbackViewModel
         else {
-            return PlaybackStore.handlePlaybackFullscreenEscape(
-                keyCode: keyCode,
-                isRepeat: isRepeat,
-                isFullscreen: playback.playbackFullscreenManager.isFullscreen,
-                exitFullscreen: playback.exitPlaybackFullscreenFromUser
-            )
+            return false
         }
 
         CueSeekerWindow.dropCoveredFirstResponderIfNeeded()
@@ -101,13 +96,6 @@ extension AppCoordinator {
             playback.reconcileAccessibilityFocus()
         }
 
-        // The cue action the press runs where the Playback Overlay and the
-        // Command Panel's search results offer Save to Excerpt, Copy Cue Text
-        // and Copy Deep Link.
-        let cueShortcutAction: PlaybackSubtitleFocusAction? = shortcuts
-            .action(for: shortcutKey, in: .overlay)
-            .flatMap(PlaybackStore.cueAction(for:))
-
         if let commandPanel = playback.commandPanelPresentation {
             if shortcuts.effectiveKey(for: .openCommandPanel) == shortcutKey,
                !textInputState.isEditableFocused,
@@ -121,6 +109,9 @@ extension AppCoordinator {
                 }
                 return true
             }
+            let cueShortcutAction: PlaybackSubtitleFocusAction? = shortcuts
+                .action(for: shortcutKey, in: .commandPanelSearch)
+                .flatMap(PlaybackStore.cueAction(for:))
             return playback.handlePlaybackCommandPanelKeyDown(
                 commandPanel,
                 keyCode: keyCode,
@@ -161,8 +152,7 @@ extension AppCoordinator {
                 isRepeat: isRepeat,
                 textInputState: textInputState,
                 shortcutKey: shortcutKey,
-                shortcuts: shortcuts,
-                cueShortcutAction: cueShortcutAction
+                shortcuts: shortcuts
             )
         }
 
