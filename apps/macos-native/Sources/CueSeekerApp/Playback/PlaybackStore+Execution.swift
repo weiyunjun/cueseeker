@@ -290,13 +290,15 @@ extension PlaybackStore {
         )
     }
 
-    /// Handles a choice in the open Player Subtitle Menu using the snapshot
-    /// captured when the menu opened, without re-querying the database.
+    /// Handles a choice in the Player Subtitle Menu using the snapshot
+    /// captured when the menu opened, without re-querying the database or
+    /// depending on the menu remaining open after popover dismissal.
     /// Choosing the already-checked row does nothing and shows no HUD.
-    func selectPlaybackSubtitleMenuItem(_ position: Int) {
-        guard let videoPath = currentPlaybackVideoPath,
-              let menu = subtitleMenu
-        else {
+    func selectPlaybackSubtitleMenuItem(
+        _ position: Int,
+        in menu: PlaybackSubtitleMenu
+    ) {
+        guard let videoPath = currentPlaybackVideoPath else {
             return
         }
         let wasVisible = playbackViewModel?.areSubtitlesVisible ?? false

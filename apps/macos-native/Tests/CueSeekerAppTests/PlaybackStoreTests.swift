@@ -319,3 +319,107 @@ func appCoordinatorReusesSingleSubtitleRenderCacheReaderAcrossEpisodesAndResolve
         #expect(renderContainer.currentASSSubtitleFrame()?.surface != nil)
     }
 }
+
+@MainActor
+@Test
+func playbackSubtitleMenuSelectionAppliesAfterMenuDismissal() throws {
+    let suiteName = "CueSeekerSubtitleMenuSelectionTests-\(UUID().uuidString)"
+    let userDefaults = try #require(UserDefaults.temporary(suiteName: suiteName))
+    let tempDir = FileManager.default.temporaryDirectory
+        .appendingPathComponent(suiteName, isDirectory: true)
+    try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+    let databaseURL = tempDir.appendingPathComponent("CueSeeker.sqlite")
+    defer {
+        userDefaults.removePersistentDomainAndPlist(forName: suiteName)
+        removeTemporaryDatabase(at: databaseURL)
+        try? FileManager.default.removeItem(at: tempDir)
+    }
+
+    let videoURL = tempDir.appendingPathComponent("Episode01.mkv")
+    let sub1URL = tempDir.appendingPathComponent("Episode01.sc.srt")
+    let sub2URL = tempDir.appendingPathComponent("Episode01.jp.srt")
+    let srtBody = Data("1\n00:00:00,500 --> 00:00:02,000\nHello\n".utf8)
+    try srtBody.write(to: sub1URL)
+    try srtBody.write(to: sub2URL)
+
+    let sub1 = VideoSubtitle(subtitleFileID: 101, subtitlePath: sub1URL.path, format: .srt)
+    let sub2 = VideoSubtitle(subtitleFileID: 102, subtitlePath: sub2URL.path, format: .srt)
+
+    let app = AppCoordinator(userDefaults: userDefaults, databaseURL: databaseURL)
+    let player = PlaybackPlayer()
+    player.setVolume(0)
+    let viewModel = PlaybackViewModel(player: player)
+    app.playback.playbackViewModel = viewModel
+    app.playback.playbackStatus = .paused
+    app.playback.playbackSubtitle = sub1
+    app.search.selectResult(SubtitleSearchResult(
+        entryID: 1,
+        subtitlePath: sub1URL.path,
+        subtitleFormat: .srt,
+        videoPath: videoURL.path,
+        videoName: "Episode01",
+        startMilliseconds: 500,
+        endMilliseconds: 2_000,
+        content: "Hello",
+        cueLines: ["Hello"]
+    ))
+
+    func openAndDismissMenu(currentIndex: Int, areVisible: Bool) -> PlaybackSubtitleMenu {
+        let menu = PlaybackSubtitleMenu(
+            records: [sub1, sub2],
+            subtitles: PlaybackMoreMenuList(
+                names: [".sc.srt", ".jp.srt"],
+                currentIndex: currentIndex,
+                defaultIndex: 0
+            ),
+            areSubtitlesVisible: areVisible
+        )
+        app.playback.openSubtitleMenu(menu)
+        app.playback.closeSubtitleMenu()
+        #expect(app.playback.subtitleMenu == nil)
+        return menu
+    }
+
+    // 1. Visible -> Off hides subtitles and shows Subtitles Off HUD even after menu dismissal.
+    let offMenu = openAndDismissMenu(currentIndex: 0, areVisible: true)
+    app.playback.selectPlaybackSubtitleMenuItem(offMenu.offPosition, in: offMenu)
+    #expect(!viewModel.areSubtitlesVisible)
+    #expect(viewModel.feedback?.text == L("playback.hud.subtitles_off"))
+
+    // 2. Hidden -> Off (already checked) is a no-op with no new HUD.
+    let feedbackBeforeNoOpOff = viewModel.feedback
+    let alreadyOffMenu = openAndDismissMenu(currentIndex: 0, areVisible: false)
+    app.playback.selectPlaybackSubtitleMenuItem(alreadyOffMenu.offPosition, in: alreadyOffMenu)
+    #expect(!viewModel.areSubtitlesVisible)
+    #expect(viewModel.feedback == feedbackBeforeNoOpOff)
+
+    // 3. Hidden -> Same subtitle restores visibility and shows Subtitles On HUD.
+    let restoreMenu = openAndDismissMenu(currentIndex: 0, areVisible: false)
+    app.playback.selectPlaybackSubtitleMenuItem(0, in: restoreMenu)
+    #expect(viewModel.areSubtitlesVisible)
+    #expect(app.playback.playbackSubtitle?.subtitleFileID == sub1.subtitleFileID)
+    #expect(viewModel.feedback?.text == L("playback.hud.subtitles_on"))
+
+    // 4. Visible -> Same subtitle (already checked) is a no-op with no new HUD.
+    let feedbackBeforeNoOpSame = viewModel.feedback
+    let sameVisibleMenu = openAndDismissMenu(currentIndex: 0, areVisible: true)
+    app.playback.selectPlaybackSubtitleMenuItem(0, in: sameVisibleMenu)
+    #expect(viewModel.areSubtitlesVisible)
+    #expect(app.playback.playbackSubtitle?.subtitleFileID == sub1.subtitleFileID)
+    #expect(viewModel.feedback == feedbackBeforeNoOpSame)
+
+    // 5. Visible -> Different subtitle switches track and shows Subtitle Switched HUD.
+    let switchVisibleMenu = openAndDismissMenu(currentIndex: 0, areVisible: true)
+    app.playback.selectPlaybackSubtitleMenuItem(1, in: switchVisibleMenu)
+    #expect(viewModel.areSubtitlesVisible)
+    #expect(app.playback.playbackSubtitle?.subtitleFileID == sub2.subtitleFileID)
+    #expect(viewModel.feedback?.text == L("playback.hud.subtitle_switched"))
+
+    // 6. Hidden -> Different subtitle switches track, enables subtitles, and shows Subtitle Switched HUD.
+    viewModel.setSubtitlesVisible(false, showsFeedback: false)
+    let switchHiddenMenu = openAndDismissMenu(currentIndex: 1, areVisible: false)
+    app.playback.selectPlaybackSubtitleMenuItem(0, in: switchHiddenMenu)
+    #expect(viewModel.areSubtitlesVisible)
+    #expect(app.playback.playbackSubtitle?.subtitleFileID == sub1.subtitleFileID)
+    #expect(viewModel.feedback?.text == L("playback.hud.subtitle_switched"))
+}

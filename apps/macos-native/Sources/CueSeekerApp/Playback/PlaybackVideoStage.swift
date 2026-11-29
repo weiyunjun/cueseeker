@@ -331,8 +331,7 @@ struct PlaybackVideoStage: View {
                 },
                 onActivate: { position in
                     guard menu.selectablePositions.contains(position) else { return }
-                    playback.selectPlaybackSubtitleMenuItem(position)
-                    playback.closeSubtitleMenu()
+                    playback.selectPlaybackSubtitleMenuItem(position, in: menu)
                 },
                 onDismiss: {
                     playback.closeSubtitleMenu()
@@ -419,7 +418,7 @@ struct PlaybackVideoStage: View {
                 highlight: highlight,
                 onSelect: { position in
                     dismiss()
-                    playback.selectPlaybackSubtitleMenuItem(position)
+                    playback.selectPlaybackSubtitleMenuItem(position, in: menu)
                 }
             )
 
