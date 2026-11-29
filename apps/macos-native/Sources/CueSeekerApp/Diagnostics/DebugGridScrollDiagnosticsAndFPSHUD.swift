@@ -125,6 +125,7 @@ struct DebugEffectiveFrameMeter: Sendable {
     private var busyTurns: [(startTs: UInt64, endTs: UInt64, durationMs: Double)] = []
     private var vsyncGeneration: UInt64 = 0
     private var lastVSyncWakeupAt: UInt64?
+    private var lastExpectedVSyncMs: Double?
     private var lastPresentedVSyncGen: UInt64?
     private var slotAnchorTs: UInt64?
     private var lastPresentedSlot: UInt64 = 0
@@ -141,7 +142,20 @@ struct DebugEffectiveFrameMeter: Sendable {
     var pauseGapThresholdNs: UInt64 { DebugFrameTimeTone.pauseGapThresholdNs(screenHz: screenHz) }
     var idleGapCount: Int { totalIdleGapCount }
 
-    mutating func clearVSyncTracking() { lastVSyncWakeupAt = nil }
+    mutating func clearVSyncTracking() { lastVSyncWakeupAt = nil; lastExpectedVSyncMs = nil }
+
+    mutating func reset() {
+        frames.removeAll(keepingCapacity: true)
+        vsyncTicks.removeAll(keepingCapacity: true)
+        busyTurns.removeAll(keepingCapacity: true)
+        vsyncGeneration = 0
+        lastVSyncWakeupAt = nil
+        lastExpectedVSyncMs = nil
+        lastPresentedVSyncGen = nil
+        slotAnchorTs = nil
+        lastPresentedSlot = 0
+        totalIdleGapCount = 0
+    }
 
     @discardableResult
     mutating func recordEffectiveFrame(
@@ -195,23 +209,31 @@ struct DebugEffectiveFrameMeter: Sendable {
         return FrameDecision(didCommitNewFrame: true, intervalMs: intervalMs, wasIdlePauseGap: false)
     }
 
-    /// Wall-clock main-thread VSync wakeup (never `targetTimestamp - timestamp`), ignored while idle.
-    mutating func recordVSyncWakeup(at ts: UInt64, prunesWindow: Bool = true) {
-        guard let lastTs = frames.last?.ts, ts >= lastTs else { lastVSyncWakeupAt = nil; return }
+    /// Wall-clock main-thread VSync wakeup (never `targetTimestamp - timestamp` as frame time);
+    /// `expectedIntervalMs` carries ProMotion's scheduled cadence so intentional power-saving
+    /// refresh drops are treated as healthy responses instead of false stalls.
+    mutating func recordVSyncWakeup(at ts: UInt64, expectedIntervalMs: Double? = nil, prunesWindow: Bool = true) {
+        guard let lastTs = frames.last?.ts, ts >= lastTs else { clearVSyncTracking(); return }
         vsyncGeneration &+= 1
-        let activeNow = (ts - lastTs) < Self.idleTimeoutNs, warnMs = warningThresholdMs
+        let activeNow = (ts - lastTs) < Self.idleTimeoutNs
+        let scheduledMs = expectedIntervalMs.flatMap { $0.isFinite && $0 > 0 ? max(vsyncPeriodMs, $0) : nil } ?? vsyncPeriodMs
+        let effectiveExpectedMs = max(scheduledMs, lastExpectedVSyncMs ?? vsyncPeriodMs)
+        let allowedMs = max(warningThresholdMs, effectiveExpectedMs * 1.35)
         if let prev = lastVSyncWakeupAt {
             guard ts >= prev else { return }
             let deltaMs = Double(ts - prev) / 1_000_000.0
             let activeBefore = prev >= lastTs && (prev - lastTs) < Self.idleTimeoutNs
-            if activeNow || (activeBefore && deltaMs > warnMs) {
-                vsyncTicks.append(VSyncTick(ts: ts, deltaMs: deltaMs, isOnTime: deltaMs <= warnMs))
+            let isOnTime = deltaMs <= allowedMs
+            if activeNow || (activeBefore && !isOnTime) {
+                vsyncTicks.append(VSyncTick(ts: ts, deltaMs: deltaMs, isOnTime: isOnTime))
                 lastVSyncWakeupAt = activeNow ? ts : nil
-            } else { lastVSyncWakeupAt = nil }
+                lastExpectedVSyncMs = activeNow ? scheduledMs : nil
+            } else { clearVSyncTracking() }
         } else if activeNow {
             let sinceMs = Double(ts - lastTs) / 1_000_000.0
-            vsyncTicks.append(VSyncTick(ts: ts, deltaMs: sinceMs, isOnTime: sinceMs <= warnMs))
+            vsyncTicks.append(VSyncTick(ts: ts, deltaMs: sinceMs, isOnTime: sinceMs <= allowedMs))
             lastVSyncWakeupAt = ts
+            lastExpectedVSyncMs = scheduledMs
         }
         if prunesWindow { prune(nowNs: ts) }
     }
@@ -274,9 +296,14 @@ struct DebugEffectiveFrameMeter: Sendable {
         var samples = frames.compactMap(\.intervalMs)
         if samples.isEmpty, !buildsMs.isEmpty {
             samples = buildsMs.map { max(vsyncPeriodMs, $0) }
-        } else if let last = frames.last, last.buildNs > 0 {
-            let tailMs = Double(last.buildNs) / 1_000_000.0
-            if tailMs > warningThresholdMs { samples.append(tailMs) }
+        } else {
+            for idx in frames.indices where frames[idx].buildNs > 0 {
+                let followedByInterval = (idx + 1 < frames.count) && frames[idx + 1].intervalMs != nil
+                if !followedByInterval {
+                    let buildMs = Double(frames[idx].buildNs) / 1_000_000.0
+                    if buildMs > warningThresholdMs { samples.append(buildMs) }
+                }
+            }
         }
         return (frames.count, DebugFrameIntervalMetrics.compute(from: samples, screenHz: screenHz), totalIdleGapCount, buildAvg, buildMax)
     }
@@ -287,11 +314,21 @@ struct DebugEffectiveFrameMeter: Sendable {
     }
 
     private func hasRealStallCovering(from startTs: UInt64, to endTs: UInt64, currentTurnElapsedNs: UInt64) -> Bool {
-        let warnMs = warningThresholdMs
-        if Double(currentTurnElapsedNs) / 1_000_000.0 > warnMs { return true }
-        if let lastBuildNs = frames.last?.buildNs, Double(lastBuildNs) / 1_000_000.0 > warnMs { return true }
-        return busyTurns.contains { $0.endTs > startTs && $0.startTs < endTs && $0.durationMs > warnMs }
-            || vsyncTicks.contains { $0.ts > startTs && $0.ts <= endTs && !$0.isOnTime }
+        guard endTs > startTs else { return false }
+        let gapNs = endTs - startTs
+        let requiredMs = max(warningThresholdMs, (Double(gapNs) / 1_000_000.0) * 0.6)
+        if Double(min(currentTurnElapsedNs, gapNs)) / 1_000_000.0 >= requiredMs { return true }
+        for turn in busyTurns where turn.endTs > startTs && turn.startTs < endTs {
+            let overlapNs = min(turn.endTs, endTs) - max(turn.startTs, startTs)
+            if Double(overlapNs) / 1_000_000.0 >= requiredMs { return true }
+        }
+        for tick in vsyncTicks where !tick.isOnTime && tick.ts > startTs && tick.ts <= endTs {
+            let deltaNs = UInt64((tick.deltaMs * 1_000_000.0).rounded())
+            let tickStart = tick.ts >= deltaNs ? (tick.ts - deltaNs) : 0
+            let overlapNs = min(tick.ts, endTs) - max(tickStart, startTs)
+            if Double(overlapNs) / 1_000_000.0 >= requiredMs { return true }
+        }
+        return false
     }
 
     private mutating func prune(nowNs: UInt64) {
@@ -643,10 +680,10 @@ enum DebugGridScrollDiagnostics {
         }
     }
 
-    static func recordHUDVSyncWakeup(at ts: UInt64) {
+    static func recordHUDVSyncWakeup(at ts: UInt64, expectedIntervalMs: Double? = nil) {
         withLock { s in
             guard var scroll = s.activeScroll else { return }
-            scroll.pacing.recordVSyncWakeup(at: ts, prunesWindow: false)
+            scroll.pacing.recordVSyncWakeup(at: ts, expectedIntervalMs: expectedIntervalMs, prunesWindow: false)
             s.activeScroll = scroll
         }
     }
@@ -896,15 +933,18 @@ final class DebugFPSHUDView: NSView {
         stopDisplayLink()
         refreshTimer?.invalidate()
         refreshTimer = nil
+        meter.reset()
         DebugGridScrollDiagnostics.setHUDActive(false)
     }
 
     @available(macOS 14.0, *)
-    @objc private func handleDisplayLink(_ _: AnyObject) {
+    @objc private func handleDisplayLink(_ sender: AnyObject) {
         guard displayLink != nil else { return }
         let nowNs = DebugInteractionLatencyProbe.now()
-        meter.recordVSyncWakeup(at: nowNs)
-        DebugGridScrollDiagnostics.recordHUDVSyncWakeup(at: nowNs)
+        let rawScheduledMs = (sender as? CADisplayLink).map { ($0.targetTimestamp - $0.timestamp) * 1_000.0 }
+        let expectedMs = rawScheduledMs.flatMap { $0.isFinite && $0 > 0 ? max(meter.vsyncPeriodMs, $0) : nil } ?? meter.vsyncPeriodMs
+        meter.recordVSyncWakeup(at: nowNs, expectedIntervalMs: expectedMs)
+        DebugGridScrollDiagnostics.recordHUDVSyncWakeup(at: nowNs, expectedIntervalMs: expectedMs)
         if meter.isIdle(at: nowNs) { stopDisplayLink() }
     }
 

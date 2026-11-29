@@ -305,5 +305,127 @@ final class DebugGridScrollDiagnosticsAndFPSHUDTests: XCTestCase {
         XCTAssertEqual(aftermathEvent?.fields["cover_decoded"], "1")
         XCTAssertEqual(aftermathEvent?.fields["rl_max_ms"], "41.20")
     }
+
+    func testMultiSecondIdleAfterSlowFrameNeverCountsMultiSecondGap() {
+        let t0: UInt64 = 1_000_000_000
+
+        // Even without explicit reset, a 24ms slow frame followed by 5s idle must hard-reset.
+        var meter = DebugEffectiveFrameMeter(screenHz: 120)
+        meter.recordEffectiveFrame(at: t0)
+        meter.recordMainThreadTurnBusy(durationNs: 24_000_000, finishedAt: t0 + 24_000_000)
+
+        let afterFiveSeconds = t0 + 5_000_000_000
+        let decision = meter.recordEffectiveFrame(at: afterFiveSeconds)
+        XCTAssertTrue(decision.didCommitNewFrame)
+        XCTAssertNil(decision.intervalMs)
+        XCTAssertFalse(decision.wasIdlePauseGap)
+        meter.recordMainThreadTurnBusy(durationNs: 2_000_000, finishedAt: afterFiveSeconds + 2_000_000)
+        let snap = meter.snapshot(at: afterFiveSeconds + 10_000_000)
+        XCTAssertTrue(snap.isActive)
+        XCTAssertEqual(snap.fpsText, "120")
+        XCTAssertEqual(snap.frameTimeText, "8.3ms")
+        XCTAssertEqual(snap.tone, .neutral)
+
+        // Explicit teardown reset clears transient state while preserving screenHz.
+        meter.reset()
+        XCTAssertEqual(meter.screenHz, 120)
+        XCTAssertEqual(meter.snapshot(at: afterFiveSeconds + 10_000_000), .idle)
+    }
+
+    func testReal35msStutterFollowedBy280msPauseCutsPauseAndPreserves35msPeak() {
+        let t0: UInt64 = 1_000_000_000
+        var meter = DebugEffectiveFrameMeter(screenHz: 120)
+
+        // Frame 1 takes 35ms (real critical stutter), then user pauses finger until +280ms.
+        meter.recordEffectiveFrame(at: t0)
+        meter.recordMainThreadTurnBusy(durationNs: 35_000_000, finishedAt: t0 + 35_000_000)
+        meter.recordVSyncWakeup(at: t0 + 35_000_000, expectedIntervalMs: 8.33) // delayed by the 35ms turn
+        for step in 1...5 {
+            meter.recordVSyncWakeup(at: t0 + 35_000_000 + UInt64(step) * 41_700_000, expectedIntervalMs: 41.7)
+        }
+
+        // Frame 2 at +280ms: 280ms pause must be cut into idle_gaps, while 35ms peak stays critical red.
+        let decision = meter.recordEffectiveFrame(at: t0 + 280_000_000)
+        XCTAssertTrue(decision.wasIdlePauseGap)
+        XCTAssertNil(decision.intervalMs)
+        XCTAssertEqual(meter.idleGapCount, 1)
+
+        meter.recordMainThreadTurnBusy(durationNs: 2_000_000, finishedAt: t0 + 282_000_000)
+        let snap = meter.snapshot(at: t0 + 285_000_000)
+        XCTAssertTrue(snap.isActive)
+        XCTAssertEqual(snap.frameTimeText, "35.0ms")
+        XCTAssertEqual(snap.tone, .critical)
+
+        // Session summary preserves both idleGaps == 1 and the 35ms stutter even with surrounding smooth frames.
+        var sessionMeter = DebugEffectiveFrameMeter(screenHz: 120, requiresOnTimeVSyncForPauseCut: false)
+        sessionMeter.recordEffectiveFrame(at: t0, prunesWindow: false)
+        sessionMeter.recordMainThreadTurnBusy(durationNs: 2_000_000, finishedAt: t0 + 2_000_000, prunesWindow: false)
+        sessionMeter.recordEffectiveFrame(at: t0 + 8_333_333, prunesWindow: false)
+        sessionMeter.recordMainThreadTurnBusy(durationNs: 35_000_000, finishedAt: t0 + 43_333_333, prunesWindow: false)
+        let pauseDecision = sessionMeter.recordEffectiveFrame(at: t0 + 288_333_333, prunesWindow: false)
+        XCTAssertTrue(pauseDecision.wasIdlePauseGap)
+        sessionMeter.recordMainThreadTurnBusy(durationNs: 2_000_000, finishedAt: t0 + 290_333_333, prunesWindow: false)
+        sessionMeter.recordEffectiveFrame(at: t0 + 296_666_666, prunesWindow: false)
+        sessionMeter.recordMainThreadTurnBusy(durationNs: 2_000_000, finishedAt: t0 + 298_666_666, prunesWindow: false)
+        let summary = sessionMeter.sessionSummary()
+        XCTAssertEqual(summary.idleGaps, 1)
+        XCTAssertEqual(summary.frameBuildMaxMs, 35.0, accuracy: 0.01)
+        XCTAssertEqual(summary.metrics.peakFrameMs, 35.0, accuracy: 0.01)
+        XCTAssertEqual(summary.metrics.droppedFrameCount, 1)
+    }
+
+    func testProMotionAdaptiveRefreshDropDoesNotFalseAlertWhileReal180msStallIsCaught() {
+        let t0: UInt64 = 1_000_000_000
+
+        // A. 120Hz ProMotion steps down to 24Hz (41.7ms) during a 126ms pause: healthy & neutral.
+        var meter24 = DebugEffectiveFrameMeter(screenHz: 120)
+        meter24.recordEffectiveFrame(at: t0)
+        meter24.recordMainThreadTurnBusy(durationNs: 2_000_000, finishedAt: t0 + 2_000_000)
+        meter24.recordVSyncWakeup(at: t0 + 41_700_000, expectedIntervalMs: 41.7)
+        meter24.recordVSyncWakeup(at: t0 + 83_400_000, expectedIntervalMs: 41.7)
+        meter24.recordVSyncWakeup(at: t0 + 125_100_000, expectedIntervalMs: 41.7)
+        let cut24 = meter24.recordEffectiveFrame(at: t0 + 126_000_000)
+        XCTAssertTrue(cut24.wasIdlePauseGap)
+        meter24.recordMainThreadTurnBusy(durationNs: 2_000_000, finishedAt: t0 + 128_000_000)
+        let snap24 = meter24.snapshot(at: t0 + 130_000_000)
+        XCTAssertEqual(snap24.fpsText, "120")
+        XCTAssertEqual(snap24.frameTimeText, "8.3ms")
+        XCTAssertEqual(snap24.tone, .neutral)
+
+        // B. 120Hz ProMotion steps down to 10Hz (100ms) during a 126ms pause: healthy & neutral.
+        var meter10 = DebugEffectiveFrameMeter(screenHz: 120)
+        meter10.recordEffectiveFrame(at: t0)
+        meter10.recordMainThreadTurnBusy(durationNs: 2_000_000, finishedAt: t0 + 2_000_000)
+        meter10.recordVSyncWakeup(at: t0 + 100_000_000, expectedIntervalMs: 100.0)
+        let cut10 = meter10.recordEffectiveFrame(at: t0 + 126_000_000)
+        XCTAssertTrue(cut10.wasIdlePauseGap)
+        meter10.recordMainThreadTurnBusy(durationNs: 2_000_000, finishedAt: t0 + 128_000_000)
+        let snap10 = meter10.snapshot(at: t0 + 130_000_000)
+        XCTAssertEqual(snap10.fpsText, "120")
+        XCTAssertEqual(snap10.frameTimeText, "8.3ms")
+        XCTAssertEqual(snap10.tone, .neutral)
+
+        // C. Real 180ms main-thread stall on 120Hz ProMotion must be captured and marked critical red.
+        var busyStall = DebugEffectiveFrameMeter(screenHz: 120)
+        busyStall.recordEffectiveFrame(at: t0)
+        busyStall.recordMainThreadTurnBusy(durationNs: 180_000_000, finishedAt: t0 + 180_000_000)
+        let busyDecision = busyStall.recordEffectiveFrame(at: t0 + 180_000_000)
+        XCTAssertFalse(busyDecision.wasIdlePauseGap)
+        XCTAssertEqual(busyDecision.intervalMs ?? 0, 180.0, accuracy: 0.1)
+        let busySnap = busyStall.snapshot(at: t0 + 185_000_000)
+        XCTAssertEqual(busySnap.frameTimeText, "180.0ms")
+        XCTAssertEqual(busySnap.tone, .critical)
+
+        // D. Real 180ms VSync stall far exceeding ProMotion's 41.7ms schedule must be captured & red.
+        var vsyncStall = DebugEffectiveFrameMeter(screenHz: 120)
+        vsyncStall.recordEffectiveFrame(at: t0)
+        vsyncStall.recordVSyncWakeup(at: t0 + 180_000_000, expectedIntervalMs: 41.7)
+        let vsyncDecision = vsyncStall.recordEffectiveFrame(at: t0 + 185_000_000)
+        XCTAssertFalse(vsyncDecision.wasIdlePauseGap)
+        XCTAssertEqual(vsyncDecision.intervalMs ?? 0, 185.0, accuracy: 0.1)
+        let vsyncSnap = vsyncStall.snapshot(at: t0 + 190_000_000)
+        XCTAssertEqual(vsyncSnap.frameTimeText, "185.0ms")
+        XCTAssertEqual(vsyncSnap.tone, .critical)
+    }
 }
 #endif
