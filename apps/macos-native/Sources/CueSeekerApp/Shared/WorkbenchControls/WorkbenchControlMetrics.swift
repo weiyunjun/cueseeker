@@ -37,6 +37,8 @@ enum WorkbenchControlMetrics {
     static let inlineClearIconSize: CGFloat = 16
     /// --border-width-control: 1px
     static let redesignControlBorderWidth: CGFloat = 1
+    /// --border-width-focus: 1.5px
+    static let redesignFocusBorderWidth: CGFloat = 1.5
     /// --focus-ring-width: 2px
     static let redesignFocusRingWidth: CGFloat = 2
     /// --focus-ring-offset: 1px

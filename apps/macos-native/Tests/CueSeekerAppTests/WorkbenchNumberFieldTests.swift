@@ -203,5 +203,6 @@ struct WorkbenchNumberFieldTests {
 
         #expect(try hexString(for: WorkbenchRedesignColors.NS.borderFocus, appearanceName: .aqua) == "#9CA3AF")
         #expect(try hexString(for: WorkbenchRedesignColors.NS.borderFocus, appearanceName: .darkAqua) == "#80808A")
+        #expect(WorkbenchControlMetrics.redesignFocusBorderWidth == 1.5)
     }
 }

@@ -207,7 +207,9 @@ struct WorkbenchSearchField: View {
             RoundedRectangle(cornerRadius: WorkbenchControlMetrics.redesignSearchRadius, style: .continuous)
                 .strokeBorder(
                     isNativeFocused ? WorkbenchRedesignColors.borderFocus : (isEnabled ? WorkbenchRedesignColors.borderControl : WorkbenchRedesignColors.borderDisabled),
-                    lineWidth: WorkbenchControlMetrics.redesignControlBorderWidth
+                    lineWidth: (isEnabled && isNativeFocused)
+                        ? WorkbenchControlMetrics.redesignFocusBorderWidth
+                        : WorkbenchControlMetrics.redesignControlBorderWidth
                 )
                 .allowsHitTesting(false)
         )

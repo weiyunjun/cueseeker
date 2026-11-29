@@ -227,7 +227,9 @@ struct PlaybackShortcutField: View {
                             )
                             .strokeBorder(
                                 borderColor,
-                                lineWidth: WorkbenchControlMetrics.redesignControlBorderWidth
+                                lineWidth: (isRecording && !hasError)
+                                    ? WorkbenchControlMetrics.redesignFocusBorderWidth
+                                    : WorkbenchControlMetrics.redesignControlBorderWidth
                             )
                         }
                     }

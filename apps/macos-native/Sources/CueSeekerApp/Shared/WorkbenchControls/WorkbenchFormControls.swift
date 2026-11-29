@@ -904,7 +904,9 @@ extension View {
                             ? WorkbenchRedesignColors.borderFocus
                             : WorkbenchRedesignColors.borderControl))
                     : WorkbenchRedesignColors.borderDisabled,
-                lineWidth: WorkbenchControlMetrics.redesignControlBorderWidth
+                lineWidth: (isEnabled && isFocused && !hasError)
+                    ? WorkbenchControlMetrics.redesignFocusBorderWidth
+                    : WorkbenchControlMetrics.redesignControlBorderWidth
             )
         )
     }
