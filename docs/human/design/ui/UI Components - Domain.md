@@ -1122,7 +1122,7 @@
 - Control Height：`--height-player-cue-control`
 - Progress Leading Padding：`--padding-player-cue-progress-leading`
 - Toggle Padding Inline：`--padding-player-cue-toggle-x`
-- Gap Value Width：`--width-player-cue-gap-value`
+- Gap Value Width：按等宽字体下最大位数（`10000`）+ 空格与 `ms` 的实测宽度加上左右各 `--spacing-1` 水平留白动态计算
 
 ##### Interaction
 
@@ -1145,8 +1145,8 @@
   - Selected + Pressed（On）：Background `--color-player-cue-toggle-selected-bg-pressed`；Border `--color-player-cue-toggle-selected-border-hover`；Label `--color-player-text-primary`
   - Disabled：Background `Transparent`；Border `--color-player-cue-toggle-border-disabled`；Label `--color-player-text-tertiary`
 - Gap Stepper
-  - Enabled：Value Label `--color-player-text-primary`；两侧按钮 Default `Transparent`、Hover `--color-player-control-bg-hover`、Pressed `--color-player-control-bg-pressed`，到达 `0 ms` 或 `10000 ms` 边界时对应按钮进入 `Disabled`（图标色 `--color-player-text-tertiary`）
-  - Disabled（`Auto Switch` 关闭）：两侧按钮与中间 Value Label 均为 `--color-player-text-tertiary`
+  - Enabled：Value Label 数字 `--color-player-text-primary`、`ms` 单位 `--color-player-text-secondary`（与左侧队列总条数同色）；两侧按钮 Default `Transparent`、Hover `--color-player-control-bg-hover`、Pressed `--color-player-control-bg-pressed`，到达 `0 ms` 或 `10000 ms` 边界时对应按钮进入 `Disabled`（图标色 `--color-player-text-tertiary`）
+  - Disabled（`Auto Switch` 关闭）：两侧按钮与中间 Value Label（数字与 `ms`）均为 `--color-player-text-tertiary`
 
 ## 2.13 Playback Content
 

@@ -85,7 +85,7 @@ Dark 下越上层越亮：Sidebar / 顶栏 < 页面 < 表格与设置卡片 < �
 
 ### Focus
 
-- `--color-border-focus`: macOS accent color
+- `--color-border-focus`: Light `#9CA3AF`; Dark `#80808A`
 - `--color-focus-ring`: Light `rgba(24,24,27,0.58)`; Dark `rgba(244,244,245,0.70)`
 - `--focus-ring-width`: `2px`
 - `--focus-ring-offset`: `1px`
@@ -391,7 +391,6 @@ Dark 下越上层越亮：Sidebar / 顶栏 < 页面 < 表格与设置卡片 < �
 - `--size-player-progress-thumb`: `12px`
 - `--width-player-progress-thumbnail`: `240px`
 - `--size-player-cue-stepper-icon`: `14px`
-- `--width-player-cue-gap-value`: `64px`
 - `--width-player-topbar-title-max`: `520px`
 - `--size-player-error-icon`: `16px`
 - `--size-playback-feedback-icon`: `23px`
@@ -430,7 +429,8 @@ Dark 下越上层越亮：Sidebar / 顶栏 < 页面 < 表格与设置卡片 < �
 - `--width-command-panel-max`: `720px`
 - `--width-form-label`: `96px`
 - `--width-shortcut-field`: `144px`
-- `--width-settings-number-field`: `114px`
+- `--size-number-stepper-button`: `24px`
+- `--size-number-stepper-icon`: `14px`
 - `--width-settings-window`: `880px`
 - `--width-settings-sidebar`: `184px`
 - `--width-settings-popup`: `180px`
@@ -440,6 +440,7 @@ Dark 下越上层越亮：Sidebar / 顶栏 < 页面 < 表格与设置卡片 < �
 - `--width-settings-color-swatch-selected-ring`: `1.5px`
 - `--size-about-app-icon`: `80px`
 - `--border-width-control`: `1px`
+- `--border-width-focus`: `1.5px`
 - `--size-anki-export-add-button`: `24px`
 - `--size-anki-export-add-icon`: `16px`
 - `--size-anki-export-drag-handle`: `12px`
@@ -489,6 +490,7 @@ Dark 下越上层越亮：Sidebar / 顶栏 < 页面 < 表格与设置卡片 < �
 - `--padding-control-x`: `14px`
 - `--padding-segmented-control`: `3px`
 - `--padding-field-x`: `10px`
+- `--padding-number-stepper`: `3px`
 - `--padding-menu`: `6px`
 - `--padding-menu-item`: `10px`
 - `--padding-header-trigger-x`: `12px`
@@ -534,6 +536,7 @@ Dark 下越上层越亮：Sidebar / 顶栏 < 页面 < 表格与设置卡片 < �
 
 - `--radius-control`: `8px`
 - `--radius-field`: `6px`
+- `--radius-number-stepper-button`: `4px`
 - `--radius-search`: `9999px`
 - `--radius-inline-clear-button`: `9999px`
 - `--radius-checkbox`: `9999px`

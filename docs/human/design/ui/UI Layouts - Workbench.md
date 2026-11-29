@@ -275,7 +275,7 @@
 #### Layout
 
 - Language：宽度 `--width-settings-popup` 的下拉触发器，展开 Menu / Dropdown Menu（菜单项为 Radio Menu Item，菜单宽度 `--width-settings-popup`）
-- Number Field 宽度：`--width-settings-number-field`
+- Number Field：按 `C-01.4 Number Field` 各设置项最大数字位数与单位动态算宽；`Play` 页 `Auto Switch Gap` 仅在 `Auto Switch` 开启时可用，关闭时整体进入 `Disabled`（悬停 1 秒显示禁用 Tooltip）
 
 ### L-02.4 Settings Shortcuts Layout
 
@@ -331,7 +331,7 @@
 
 #### Layout
 
-- Number Field 宽度：`--width-settings-number-field`
+- Number Field 宽度：按 `C-01.4 Number Field` 各设置项最大数字位数与单位动态算宽
 - Color Well 触发器宽度：`--width-settings-color-trigger`
 - Group `Border` 按当前 Type 动态显隐行：Outline 时显示 Type、Outline Color、Outline Width、Blur；Background Box 时显示 Type、Background Color、Background Opacity、Blur
 - Restore Defaults：位于最后一个 Card 下方，靠右；Leading Icon `arrow-counter-clockwise`；全部为默认值时 Disabled

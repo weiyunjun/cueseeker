@@ -10,11 +10,12 @@
 
 #### Focus Treatment
 
-- Indicator：Border Color Only
+- Indicator：Border Color & Width Only（`--color-border-focus`、`--border-width-focus` 向内描边）
+- Insertion Point：`--color-text-primary`（Disabled：`--color-text-disabled`）
 - Focus Ring：None
 - Focused Geometry：Same size, radius, padding, and layout as unfocused state
 - Single-line Text & Placeholder Position：Same in unfocused and focused states, including when content overflows
-- Error Priority：Danger Border overrides Focus Border
+- Error Priority：Danger Border（`--color-danger-text`、`--border-width-control`）overrides Focus Border
 
 #### Single-line Input Behavior
 
@@ -26,7 +27,7 @@
 
 #### Pointer
 
-- I-beam across the entire input container（except the Search Field clear button），clicking anywhere inside focuses the input
+- I-beam across the entire input container（except the Search Field clear button and Number Field `−` / `+` step buttons），clicking anywhere inside focuses the input
 
 ### C-01.1 Text Field
 
@@ -63,6 +64,7 @@
 - Empty
 - Focused
   - Border Color：`--color-border-focus`
+  - Border Width：`--border-width-focus`
 - Filled
 - Error
   - Border Color：`--color-danger-text`
@@ -94,7 +96,7 @@
   - Font Size：`--font-size-control`
   - Color：`--color-text-primary`
 - Insertion Point
-  - Color：`--color-border-focus`
+  - Color：`--color-text-primary`（Disabled：`--color-text-disabled`）
 - Placeholder
   - Color：`--color-text-placeholder`
 - Text Content Origin
@@ -117,6 +119,7 @@
 - Empty
 - Focused
   - Border Color：`--color-border-focus`
+  - Border Width：`--border-width-focus`
 - Filled
 - Error
   - Border Color：`--color-danger-text`
@@ -162,9 +165,11 @@
 - Empty
 - Focused Empty
   - Border Color：`--color-border-focus`
+  - Border Width：`--border-width-focus`
 - Filled
 - Focused Filled
   - Border Color：`--color-border-focus`
+  - Border Width：`--border-width-focus`
 - Disabled
   - Background：`--color-bg-disabled`
   - Border Color：`--color-border-disabled`
@@ -180,43 +185,59 @@
 - Container
   - Background：`--color-bg-control`
   - Border Color：`--color-border-control`
+  - Border Width：`--border-width-control`（Focused：`--border-width-focus`）
   - Radius：`--radius-field`
-- Numeric Input
+  - 内部无竖向分隔线
+- Step Buttons（左侧 `minus`、右侧 `plus`）
+  - Size：`--size-number-stepper-button`
+  - Icon Size：`--size-number-stepper-icon`
+  - Radius：`--radius-number-stepper-button`
+  - Pointer：默认箭头；可用态不展示悬停 Tooltip
+  - 步长：Play `Auto Switch Gap` 为 `100`；Subtitle 全部 10 处数字设置项为 `1`
+  - 点击交互：鼠标左键点击 `−` / `+` 时先提交并规范化当前草稿后按步长增减数值，同时取消中间输入框聚焦（未聚焦时点击仅改值，不拉起聚焦）
+- Numeric Input（固定宽度居中数字区）
   - Font Family：`--font-family-base`
   - Font Size：`--font-size-control`
   - Color：`--color-text-primary`
-  - Text Alignment：Trailing
+  - Text Alignment：Center（始终在除右侧固定单位外的固定空间内水平居中；无单位的 `Blur` 在左右 `−` / `+` 按钮之间居中；聚焦、清空、连续键入多位数与步进均不改变宽度、不抖动）
   - Digit Style：Monospaced
-  - Value Rule：Digits `0-9` only；输入或粘贴遇到换行符或 `.` 时在首个位置截断；超出上限时立即钳制为上限值，为空或低于下限时在失焦时恢复原值或钳制为下限值（Play `Auto Switch Gap`：`0 ~ 10000`；Subtitle `Size`：`1 ~ 200`；`Letter Spacing` / `Line Spacing`：`0 ~ 100`；`Margin X` / `Margin Y`：`0 ~ 500`；`Outline Width` / `Blur` / `Shadow Offset`：`0 ~ 50`；`Background Opacity` / `Shadow Opacity`：`0 ~ 100`）
-- Unit Label
+  - Placeholder：None（删空后不显示灰色占位数字；`Auto Switch Gap` 首次安装默认初始值仍为 `500 ms`）
+  - Value Rule：Digits `0-9` only；输入或粘贴遇到换行符或 `.` 时在首个位置截断；超出上限时立即钳制为上限值，为空或低于下限时在失焦时恢复原值或钳制为下限值；不响应键盘 `↑` / `↓` 增减数值（Play `Auto Switch Gap`：`0 ~ 10000`；Subtitle `Size`：`1 ~ 200`；`Letter Spacing` / `Line Spacing`：`0 ~ 100`；`Margin X` / `Margin Y`：`0 ~ 500`；`Outline Width` / `Blur` / `Shadow Offset`：`0 ~ 50`；`Background Opacity` / `Shadow Opacity`：`0 ~ 100`）
+- Unit Label（固定右侧单位）
   - Presence：Optional
-  - Placement：Inside Container
-  - Current Value：`ms`、`%`
-- Placeholder
-  - Color：`--color-text-placeholder`
-- Increment / Decrement / Spinner
-  - Presence：None
+  - Placement：固定于中间区域右侧，距右侧 `+` 按钮留白 `--spacing-2`（不随输入位数增减移动）
+  - Color：`--color-text-muted`
+  - Current Value：`ms`、`px`、`%`（`Blur` 无单位）
+- Middle Area Pointer：整个中间区域（含单位区，不含左右 `−` / `+` 按钮）显示 `I-beam` 指针，左键点击任意位置聚焦输入（点在数字区按点击位置落光标，点在单位区落至数字末尾）
 
 ##### Sizes
 
 - Height：`--height-field`
-- Padding Inline：`--padding-field-x`
-- Content Gap：`--spacing-2`
+- Outer Padding：`--padding-number-stepper`（含 `1px` 边框，框内四周留白 `2px`）
+- Width：按 `2 × --padding-number-stepper` + `2 × --size-number-stepper-button` + `2 × --spacing-2` + 最大数字位数等宽数字实测宽 + 可选（`--spacing-1` + 单位实测宽）动态计算固定总宽
 
 ##### States
 
-- Empty
+- Empty（无灰色占位数字）
 - Focused
   - Border Color：`--color-border-focus`
+  - Border Width：`--border-width-focus`
 - Filled
+- Step Buttons
+  - Default：Background `Transparent`；Icon Color `--color-text-secondary`
+  - Hover：Background `--color-bg-hover`
+  - Pressed：Background `--color-bg-pressed`
+  - Disabled（触及下限/上限或整个 Stepper 禁用）：Background `Transparent`；Icon Color `--color-text-disabled`（无 Hover / Pressed 底色）
 - Error
   - Border Color：`--color-danger-text`
+  - Border Width：`--border-width-control`
 - Focused Error
   - Border Color：`--color-danger-text`
-- Disabled
+  - Border Width：`--border-width-control`
+- Disabled（如 `Settings -> Play` 中 `Auto Switch` 关闭时的 `Auto Switch Gap`，进入禁用态时自动提交草稿并失焦，整框悬停 1 秒展示禁用 Tooltip）
   - Background：`--color-bg-disabled`
   - Border Color：`--color-border-disabled`
-  - Text Color：`--color-text-disabled`
+  - Text / Unit / Icon Color：`--color-text-disabled`
 
 ### C-01.5 Shortcut Field
 
@@ -264,7 +285,7 @@
 - Recording
   - Background：`--color-bg-control`
   - Border Color：`--color-border-focus`
-  - Border Width：`--border-width-control`
+  - Border Width：`--border-width-focus`
   - Keycap 换为 Placeholder 与 Inline Clear
 - Error
   - 触发：快捷键冲突；Recording 时按下排除或保留键静默忽略，不触发 Error
