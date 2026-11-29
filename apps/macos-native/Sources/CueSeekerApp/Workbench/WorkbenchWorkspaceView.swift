@@ -228,6 +228,9 @@ struct WorkbenchWorkspaceView: View {
         .onDisappear {
             PointerHoverScrollState.shared.setWorkbenchTransitionTrackingActive(false)
             transitionTracker.cancelPreparation()
+            #if DEBUG
+            DebugGridScrollDiagnostics.cancelWorkbenchNavigationTracking()
+            #endif
         }
         .onChange(of: showsPlaybackRoute) { isOpen in
             PointerHoverScrollState.shared.setWorkbenchTransitionTrackingActive(!isOpen)
@@ -265,18 +268,23 @@ struct WorkbenchWorkspaceView: View {
     @ViewBuilder
     private var mainContent: some View {
         if let surface = activeSurface {
-            switch surface {
-            case .excerptOverview, .excerptList:
-                workbenchExcerptSurface(selectedListID: surface.excerptListID)
-            case .recent(let section):
-                WorkbenchRecentView(presentedSection: section)
-            case .libraryRoot, .libraryFolder:
-                WorkbenchLibraryView(presentedFolderPath: surface.libraryFolderPath)
-            case .file:
-                WorkbenchFileView(tasks: appState.tasks)
-            case .search:
-                workbenchSearchSurface
+            Group {
+                switch surface {
+                case .excerptOverview, .excerptList:
+                    workbenchExcerptSurface(selectedListID: surface.excerptListID)
+                case .recent(let section):
+                    WorkbenchRecentView(presentedSection: section)
+                case .libraryRoot, .libraryFolder:
+                    WorkbenchLibraryView(presentedFolderPath: surface.libraryFolderPath)
+                case .file:
+                    WorkbenchFileView(tasks: appState.tasks)
+                case .search:
+                    workbenchSearchSurface
+                }
             }
+            #if DEBUG
+            .environment(\.workbenchDiagnosticSurfaceLabel, surface.diagnosticLabel)
+            #endif
         } else {
             WorkbenchRedesignColors.bgSurface
                 .ignoresSafeArea()

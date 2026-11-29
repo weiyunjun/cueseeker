@@ -27,6 +27,12 @@ private struct LibraryCoverCornerRadiusKey: EnvironmentKey {
     static let defaultValue: CGFloat = 0
 }
 
+#if DEBUG
+private struct WorkbenchDiagnosticSurfaceLabelKey: EnvironmentKey {
+    static let defaultValue: String? = nil
+}
+#endif
+
 extension EnvironmentValues {
     var isWorkbenchSidebarVisible: Bool {
         get { self[IsWorkbenchSidebarVisibleKey.self] }
@@ -57,6 +63,13 @@ extension EnvironmentValues {
         get { self[LibraryCoverCornerRadiusKey.self] }
         set { self[LibraryCoverCornerRadiusKey.self] = newValue }
     }
+
+    #if DEBUG
+    var workbenchDiagnosticSurfaceLabel: String? {
+        get { self[WorkbenchDiagnosticSurfaceLabelKey.self] }
+        set { self[WorkbenchDiagnosticSurfaceLabelKey.self] = newValue }
+    }
+    #endif
 }
 
 struct WorkbenchOverviewActionBarLayout: Layout {
@@ -1034,6 +1047,13 @@ final class LibraryGridScrollCoordinator: Equatable {
     private var settlingToken: UInt64 = 0
     private var needsScrollSync = false, pendingFallbackSync = false, needsPostTransitionBandReport = false
     private var isWindowFrozen: Bool { (observerView?.window as? CueSeekerWindow)?.isSizeTransitionFrozen() == true }
+    #if DEBUG
+    var debugSurfaceLabel = "workbench_grid"
+    var debugItemCount = 0
+    var debugIsWindowed = false
+    var debugIsWorkbenchDiagnosticsActive = false
+    var debugEvalTracker = DebugGridEvaluationTracker()
+    #endif
 
     nonisolated static func == (lhs: LibraryGridScrollCoordinator, rhs: LibraryGridScrollCoordinator) -> Bool { lhs === rhs }
 
@@ -1042,6 +1062,9 @@ final class LibraryGridScrollCoordinator: Equatable {
         self.itemIDs = itemIDs; self.sections = sections
         anchor = nil; steadyPlan = nil; transition = nil; lastSyncedSteady = nil; lastGeometry = nil; lastSyncedScrollOffset = nil
         settlingToken = 0; needsScrollSync = false; needsPostTransitionBandReport = false
+        #if DEBUG
+        debugEvalTracker.reset()
+        #endif
     }
 
     func recordSteadyLayout(plan: Grid.SlotPlan) {
@@ -1139,6 +1162,11 @@ final class LibraryGridScrollCoordinator: Equatable {
                 let aligned = Grid.pixelAlignedScrollOffset(target, maxOffset: maxOffset, backingScaleFactor: observerView.window?.backingScaleFactor ?? 2)
                 if abs(aligned - scrollView.scrollbarVerticalOffset()) > 0.25 {
                     isApplyingProgrammaticScroll = true
+                    #if DEBUG
+                    if debugIsWorkbenchDiagnosticsActive {
+                        DebugGridScrollDiagnostics.recordProgrammaticScrollWrite()
+                    }
+                    #endif
                     CATransaction.begin(); CATransaction.setDisableActions(true)
                     scrollView.setScrollbarVerticalOffset(aligned)
                     CATransaction.commit()
@@ -1165,6 +1193,11 @@ final class LibraryGridScrollCoordinator: Equatable {
         let offset = min(max(0, scrollView.scrollbarVerticalOffset()), max(0, docH - vpH))
         anchor = Grid.captureScrollAnchor(in: plan, scrollOffset: offset, viewportHeight: vpH, topInset: observerView.verticalInsets(in: documentView).top)
         lastSyncedScrollOffset = offset
+        #if DEBUG
+        if debugIsWorkbenchDiagnosticsActive {
+            DebugGridScrollDiagnostics.recordAnchorCapture()
+        }
+        #endif
     }
 
     private func scheduleFallbackSyncIfNeeded() {
@@ -1191,6 +1224,9 @@ struct LibraryOverviewGrid<Data: RandomAccessCollection, ItemContent: View>: Vie
     @Environment(\.isWorkbenchSidebarVisible) private var isWorkbenchSidebarVisible
     @Environment(\.workbenchDiscreteSizeTransition) private var discreteSizeTransition
     @Environment(\.libraryCardContextMenuAnchorOwner) private var anchorMenuOwnerID
+    #if DEBUG
+    @Environment(\.workbenchDiagnosticSurfaceLabel) private var diagnosticSurfaceLabel
+    #endif
     @State private var viewportBand: LibraryGridViewportBand?
     @State private var residencyBox = ResidencyBox()
     @State private var scrollCoordinator = LibraryGridScrollCoordinator()
@@ -1377,6 +1413,23 @@ struct LibraryOverviewGrid<Data: RandomAccessCollection, ItemContent: View>: Vie
         }()
         let allRowsDecodeActive = !tracksViewport || items.isEmpty || (activeRange.map { $0.lowerBound <= 0 && $0.upperBound >= items.count - 1 } ?? false)
         let isDiagnosticsActive = !layerContext.isCovered && interfaceLayers?.isCovered(layerContext.layer) != true
+        #if DEBUG
+        let isWorkbenchGridDiagnosticsActive = gridSurface == .workbench && isDiagnosticsActive
+        let _ = {
+            scrollCoordinator.debugSurfaceLabel = diagnosticSurfaceLabel ?? "workbench_grid"
+            scrollCoordinator.debugItemCount = items.count
+            scrollCoordinator.debugIsWindowed = isWindowed
+            scrollCoordinator.debugIsWorkbenchDiagnosticsActive = isWorkbenchGridDiagnosticsActive
+            if isWorkbenchGridDiagnosticsActive {
+                let delta = scrollCoordinator.debugEvalTracker.evaluate(
+                    activeRange: activeRange,
+                    allRowsDecodeActive: allRowsDecodeActive,
+                    isWindowed: isWindowed
+                )
+                DebugGridScrollDiagnostics.recordGridBodyEvaluation(delta)
+            }
+        }()
+        #endif
         LibraryMediaCardGridLayout.ContentLayout(
             items: items, sections: sections, itemTitles: itemTitles, isWindowed: isWindowed, surface: gridSurface,
             isWorkbenchDockedSidebarVisible: isWorkbenchDockedSidebarVisible,
@@ -1412,7 +1465,15 @@ struct LibraryOverviewGrid<Data: RandomAccessCollection, ItemContent: View>: Vie
                     tracksViewport: tracksViewport,
                     currentBand: viewportBand
                 ) { newBand in
-                    if viewportBand != newBand { viewportBand = newBand }
+                    if viewportBand != newBand {
+                        #if DEBUG
+                        if scrollCoordinator.debugIsWorkbenchDiagnosticsActive {
+                            scrollCoordinator.debugEvalTracker.noteViewportBandChanged()
+                            DebugGridScrollDiagnostics.recordViewportBandChange()
+                        }
+                        #endif
+                        viewportBand = newBand
+                    }
                 }
             }
         }
@@ -1447,6 +1508,9 @@ struct LibraryGridViewportObserver: NSViewRepresentable {
         private var lastClipFrameWidth: CGFloat?
         private var acceptedBand: LibraryGridViewportBand?
         private var pendingAsyncBand: LibraryGridViewportBand?
+        #if DEBUG
+        private var lastDebugScrollOffset: CGFloat?
+        #endif
 
         override var isFlipped: Bool { true }
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -1517,6 +1581,9 @@ struct LibraryGridViewportObserver: NSViewRepresentable {
                     center.removeObserver(self, name: NSView.frameDidChangeNotification, object: old)
                 }
                 observedClipView = clipView; lastClipFrameWidth = clipView?.bounds.width
+                #if DEBUG
+                lastDebugScrollOffset = scrollView?.scrollbarVerticalOffset()
+                #endif
                 if let clipView {
                     clipView.postsBoundsChangedNotifications = true; clipView.postsFrameChangedNotifications = true
                     center.addObserver(self, selector: #selector(clipViewBoundsDidChange(_:)), name: NSView.boundsDidChangeNotification, object: clipView)
@@ -1536,6 +1603,25 @@ struct LibraryGridViewportObserver: NSViewRepresentable {
         @objc private func clipViewBoundsDidChange(_ notification: Notification) {
             guard let clipView = observedClipView, let scrollView = clipView.enclosingScrollView, let docView = scrollView.documentView else { return }
             let isProgrammatic = coordinator?.isApplyingProgrammaticScroll == true
+            #if DEBUG
+            let currentOffset = scrollView.scrollbarVerticalOffset()
+            let offsetMoved = lastDebugScrollOffset.map { abs(currentOffset - $0) > 0.01 } ?? false
+            lastDebugScrollOffset = currentOffset
+            if offsetMoved,
+               !isProgrammatic,
+               let coordinator,
+               coordinator.debugIsWorkbenchDiagnosticsActive,
+               coordinator.activeTransition == nil,
+               (window as? CueSeekerWindow)?.isSizeTransitionFrozen() != true,
+               window?.inLiveResize != true
+            {
+                DebugGridScrollDiagnostics.recordGridScrollFrame(
+                    surface: coordinator.debugSurfaceLabel,
+                    itemCount: coordinator.debugItemCount,
+                    isWindowed: coordinator.debugIsWindowed
+                )
+            }
+            #endif
             if !isProgrammatic { coordinator?.handleClipBoundsChanged(in: scrollView, documentView: docView, observerView: self) }
             reportViewportBandIfNeeded(synchronously: !isProgrammatic)
         }
@@ -1761,14 +1847,26 @@ struct LibraryCoverFillImage: NSViewRepresentable {
     var progressFraction: Double? = nil
 
     func makeNSView(context: Context) -> LibraryNativeCoverNSView {
+        #if DEBUG
+        DebugGridScrollDiagnostics.recordCoverNativeViewMake()
+        #endif
         let view = LibraryNativeCoverNSView()
         view.apply(image: image, verticalAlignment: verticalAlignment, progressFraction: progressFraction, cornerRadius: context.environment.libraryCoverCornerRadius)
         return view
     }
 
     func updateNSView(_ nsView: LibraryNativeCoverNSView, context: Context) {
+        #if DEBUG
+        DebugGridScrollDiagnostics.recordCoverNativeViewUpdate()
+        #endif
         nsView.apply(image: image, verticalAlignment: verticalAlignment, progressFraction: progressFraction, cornerRadius: context.environment.libraryCoverCornerRadius)
     }
+
+    #if DEBUG
+    static func dismantleNSView(_ nsView: LibraryNativeCoverNSView, coordinator _: Void) {
+        DebugGridScrollDiagnostics.recordCoverNativeViewDismantle()
+    }
+    #endif
 }
 
 @MainActor
@@ -2208,16 +2306,25 @@ private struct WorkbenchCardInteractionProbe: NSViewRepresentable {
     let onRightClick: (CGPoint) -> Void
 
     func makeNSView(context: Context) -> WorkbenchCardInteractionProbeView {
+        #if DEBUG
+        DebugGridScrollDiagnostics.recordProbeNativeViewMake()
+        #endif
         let view = WorkbenchCardInteractionProbeView()
         apply(to: view, env: context.environment)
         return view
     }
 
     func updateNSView(_ nsView: WorkbenchCardInteractionProbeView, context: Context) {
+        #if DEBUG
+        DebugGridScrollDiagnostics.recordProbeNativeViewUpdate()
+        #endif
         apply(to: nsView, env: context.environment)
     }
 
     static func dismantleNSView(_ nsView: WorkbenchCardInteractionProbeView, coordinator _: Void) {
+        #if DEBUG
+        DebugGridScrollDiagnostics.recordProbeNativeViewDismantle()
+        #endif
         nsView.dismantle()
     }
 

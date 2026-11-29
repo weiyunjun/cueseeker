@@ -369,6 +369,9 @@ struct LibraryCachedCoverImage<Overlay: View>: View {
         }
 
         if LibraryCoverImagePipeline.shared.cachedImage(for: key) != nil {
+            #if DEBUG
+            DebugGridScrollDiagnostics.recordCoverCacheHit()
+            #endif
             if activeRequestID != nil {
                 activeRequestID = nil
             }
@@ -390,6 +393,9 @@ struct LibraryCachedCoverImage<Overlay: View>: View {
             loadFailed = false
         }
 
+        #if DEBUG
+        DebugGridScrollDiagnostics.recordCoverDecodeStart()
+        #endif
         do {
             let image = try await LibraryCoverImagePipeline.shared.image(for: key)
             try Task.checkCancellation()

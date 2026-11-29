@@ -424,6 +424,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if let screen = window.screen ?? NSScreen.main {
             window.setFrame(screen.visibleFrame, display: true)
         }
+        #if DEBUG
+        DebugFPSHUDView.attachIfRequested(to: window)
+        #endif
         _ = appState.workbenchLayout.syncCompactWindow(
             width: window.frame.width,
             collapsesSidebar: true

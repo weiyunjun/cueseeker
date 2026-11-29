@@ -331,6 +331,9 @@ enum DebugInteractionLatencyProbe {
         state.buildConfigurationOverride = nil
         state.eventObserver = nil
         state.lock.unlock()
+        #if DEBUG
+        DebugGridScrollDiagnostics.reset()
+        #endif
         syncPostCommitObserverRegistration()
     }
 
@@ -372,19 +375,25 @@ enum DebugInteractionLatencyProbe {
             let previous: (name: String, start: UInt64)?
             let lastActionDetails: (name: String, ageMilliseconds: Double?)
 
+            #if DEBUG
+            let collectsGridTelemetry = DebugGridScrollDiagnostics.needsMainThreadTelemetry
+            #else
+            let collectsGridTelemetry = false
+            #endif
             state.lock.lock()
             let prevName = state.lastRunLoopActivity
             let prevStart = state.lastRunLoopActivityAt
             state.lastRunLoopActivity = activityName
             state.lastRunLoopActivityAt = timestamp
+            let collectsTurnTiming = !state.pendingSizeTransitionsByWindow.isEmpty || collectsGridTelemetry
             if activity == .entry || activity == .afterWaiting || (state.runLoopTurnWakeAt == nil && activity != .beforeWaiting && activity != .exit) {
                 if state.runLoopTurnWakeAt == nil {
                     state.runLoopTurnWakeAt = timestamp
                 }
             }
-            if activity == .beforeWaiting, !state.pendingSizeTransitionsByWindow.isEmpty {
+            if activity == .beforeWaiting, collectsTurnTiming {
                 state.runLoopPreCommitAt = timestamp
-            } else if (activity == .beforeWaiting || activity == .exit), state.pendingSizeTransitionsByWindow.isEmpty {
+            } else if (activity == .beforeWaiting || activity == .exit), !collectsTurnTiming {
                 state.runLoopTurnWakeAt = nil
                 state.runLoopPreCommitAt = nil
             }
@@ -437,8 +446,8 @@ enum DebugInteractionLatencyProbe {
             let preCommitAt = state.runLoopPreCommitAt
             state.runLoopTurnWakeAt = nil
             state.runLoopPreCommitAt = nil
+            let busyNs = wakeAt.flatMap { finishedAt >= $0 ? finishedAt - $0 : nil } ?? 0
             if !state.pendingSizeTransitionsByWindow.isEmpty {
-                let busyNs = wakeAt.flatMap { finishedAt >= $0 ? finishedAt - $0 : nil } ?? 0
                 let caNs = preCommitAt.flatMap { finishedAt >= $0 ? finishedAt - $0 : nil } ?? 0
                 for key in Array(state.pendingSizeTransitionsByWindow.keys) {
                     guard var session = state.pendingSizeTransitionsByWindow[key] else { continue }
@@ -455,6 +464,11 @@ enum DebugInteractionLatencyProbe {
                 }
             }
             state.lock.unlock()
+            #if DEBUG
+            if busyNs > 0 {
+                DebugGridScrollDiagnostics.recordMainThreadTurnBusy(durationNs: busyNs)
+            }
+            #endif
         }
 
         state.lock.lock()
@@ -472,9 +486,14 @@ enum DebugInteractionLatencyProbe {
     }
 
     private static func syncPostCommitObserverRegistration() {
+        #if DEBUG
+        let needsGridTelemetry = DebugGridScrollDiagnostics.needsMainThreadTelemetry
+        #else
+        let needsGridTelemetry = false
+        #endif
         state.lock.lock()
         let observer = state.postCommitRunLoopObserver
-        let shouldAttach = !state.pendingSizeTransitionsByWindow.isEmpty
+        let shouldAttach = !state.pendingSizeTransitionsByWindow.isEmpty || needsGridTelemetry
         if !shouldAttach {
             state.runLoopTurnWakeAt = nil
             state.runLoopPreCommitAt = nil
@@ -489,6 +508,22 @@ enum DebugInteractionLatencyProbe {
             CFRunLoopRemoveObserver(mainLoop, observer, .commonModes)
         }
     }
+
+    #if DEBUG
+    static func syncDebugTelemetryObservers() {
+        syncPostCommitObserverRegistration()
+    }
+
+    static func emitDebugEvent(
+        level: AppLogLevel = .debug,
+        domain: AppLogCategory,
+        message: String,
+        fields: [(String, String)]
+    ) {
+        guard effectiveBuildConfiguration == .debug, isEnabled else { return }
+        emit(level: level, domain: domain, message: message, fields: fields)
+    }
+    #endif
 
     private static func runLoopActivityName(_ activity: CFRunLoopActivity) -> String {
         switch activity {
@@ -532,6 +567,12 @@ enum DebugInteractionLatencyProbe {
         state.lock.lock()
         state.pendingNavigationsByDomain[domain] = session
         state.lock.unlock()
+        #if DEBUG
+        if domain == "workbench" {
+            DebugGridScrollDiagnostics.flushActiveScrollSessionIfNeeded()
+            DebugGridScrollDiagnostics.beginWorkbenchNavigation()
+        }
+        #endif
     }
 
     static func markNavigationSyncPrepFinished(
@@ -566,6 +607,11 @@ enum DebugInteractionLatencyProbe {
         state.lock.lock()
         state.pendingNavigationsByDomain.removeValue(forKey: domain)
         state.lock.unlock()
+        #if DEBUG
+        if domain == "workbench" {
+            DebugGridScrollDiagnostics.cancelWorkbenchNavigationTracking()
+        }
+        #endif
     }
 
     static func recordNavigationPreparation(
@@ -615,6 +661,11 @@ enum DebugInteractionLatencyProbe {
         let sessionID = activeSession.id
         state.pendingNavigationsByDomain[domain] = activeSession
         state.lock.unlock()
+        #if DEBUG
+        if domain == "workbench" {
+            DebugGridScrollDiagnostics.ensureWorkbenchNavigationTracking()
+        }
+        #endif
 
         DispatchQueue.main.async {
             completeNavigationOnNextFrame(domain: domain, sessionID: sessionID)
@@ -667,6 +718,13 @@ enum DebugInteractionLatencyProbe {
                 ("first_frame_ms", formatMilliseconds(firstFrameMs)),
                 ("total_ms", formatMilliseconds(firstFrameMs))
             ]
+            #if DEBUG
+            if domain == "workbench", effectiveBuildConfiguration == .debug {
+                let firstFrameViews = DebugGridScrollDiagnostics.consumeWorkbenchNavigationFirstFrameViewCounts()
+                fields.append(("cover_make", "\(firstFrameViews.coverMake)"))
+                fields.append(("probe_make", "\(firstFrameViews.probeMake)"))
+            }
+            #endif
             fields.append(contentsOf: memoryTelemetryFields(startFootprintBytes: startFootprintBytes))
             emit(
                 domain: logDomain(forNavigationDomain: domain),
@@ -709,12 +767,27 @@ enum DebugInteractionLatencyProbe {
             ("first_frame_ms", formatMilliseconds(firstFrameMs)),
             ("total_ms", formatMilliseconds(firstFrameMs))
         ]
+        #if DEBUG
+        if domain == "workbench", effectiveBuildConfiguration == .debug {
+            let firstFrameViews = DebugGridScrollDiagnostics.consumeWorkbenchNavigationFirstFrameViewCounts()
+            fields.append(("cover_make", "\(firstFrameViews.coverMake)"))
+            fields.append(("probe_make", "\(firstFrameViews.probeMake)"))
+        }
+        #endif
         fields.append(contentsOf: memoryTelemetryFields(startFootprintBytes: session.startFootprintBytes))
         emit(
             domain: logDomain(forNavigationDomain: domain),
             message: navigationMessage(forNavigationDomain: domain),
             fields: fields
         )
+        #if DEBUG
+        if domain == "workbench", effectiveBuildConfiguration == .debug {
+            DebugGridScrollDiagnostics.startPostFirstFrameAftermathIfNeeded(
+                surface: session.toSurface,
+                startedAt: finishTime
+            )
+        }
+        #endif
     }
 
     private static func logDomain(forNavigationDomain domain: String) -> AppLogCategory {
@@ -1289,8 +1362,13 @@ enum DebugInteractionLatencyProbe {
     }
 
     static func measureHostingLayout<T>(window: String, _ body: () -> T) -> T {
+        #if DEBUG
+        let wantsGridHostLayout = window == "main" && DebugGridScrollDiagnostics.needsHostingLayoutMeasurement
+        #else
+        let wantsGridHostLayout = false
+        #endif
         state.lock.lock()
-        let shouldMeasure = state.pendingSizeTransitionsByWindow[window] != nil
+        let shouldMeasure = (state.pendingSizeTransitionsByWindow[window] != nil || wantsGridHostLayout)
             && state.activeHostLayoutWindows.insert(window).inserted
         state.lock.unlock()
         guard shouldMeasure else { return body() }
@@ -1306,6 +1384,11 @@ enum DebugInteractionLatencyProbe {
                 state.pendingSizeTransitionsByWindow[window] = session
             }
             state.lock.unlock()
+            #if DEBUG
+            if wantsGridHostLayout {
+                DebugGridScrollDiagnostics.recordMainHostLayout(durationNs: elapsed)
+            }
+            #endif
         }
         return body()
     }
@@ -1541,6 +1624,11 @@ enum DebugInteractionLatencyProbe {
     }
 
     static func recordSizeTransitionFrame(window: String, at timestamp: UInt64 = now()) {
+        #if DEBUG
+        if window == "main" {
+            DebugGridScrollDiagnostics.notifyEffectiveHUDFrame(at: timestamp)
+        }
+        #endif
         guard effectiveBuildConfiguration == .debug, isEnabled else { return }
         state.lock.lock()
         defer { state.lock.unlock() }
