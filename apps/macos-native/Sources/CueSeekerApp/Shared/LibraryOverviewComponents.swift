@@ -472,6 +472,12 @@ enum LibraryMediaCardGridLayout {
         let columnCount: Int
     }
 
+    struct ScrollAnchor: Equatable {
+        let itemIndex: Int
+        let topOffsetInViewport: CGFloat
+        let clippedTopFraction: CGFloat
+    }
+
     fileprivate struct WeakWindowRef: Equatable {
         weak var window: NSWindow?
 
@@ -512,6 +518,7 @@ enum LibraryMediaCardGridLayout {
         let discreteTransition: DiscreteSizeTransition?
         let windowRef: WeakWindowRef
         let localizationRevision: Int
+        let scrollCoordinator: LibraryGridScrollCoordinator
         var isDiagnosticsActive = true
 
         private var steadyMaxColumns: Int {
@@ -543,6 +550,16 @@ enum LibraryMediaCardGridLayout {
             let slots: [CGRect]
             if let discreteTransition {
                 let state = resolvedTransitionState(width: bounds.width, transition: discreteTransition, subviews: subviews, cache: &cache)
+                MainActor.assumeIsolated {
+                    scrollCoordinator.recordTransitionLayout(
+                        transition: discreteTransition,
+                        startPlan: state.startPlan,
+                        endPlan: state.endPlan,
+                        progress: state.progress,
+                        hasEqualEndpoints: state.hasEqualEndpoints,
+                        layoutWidth: bounds.width
+                    )
+                }
                 if state.hasEqualEndpoints {
                     headerSlots = state.startPlan.headerSlots
                     slots = state.startPlan.slots
@@ -552,6 +569,9 @@ enum LibraryMediaCardGridLayout {
                 }
             } else {
                 let plan = resolvedSteadyPlan(width: bounds.width, subviews: subviews, cache: &cache)
+                MainActor.assumeIsolated {
+                    scrollCoordinator.recordSteadyLayout(plan: plan)
+                }
                 headerSlots = plan.headerSlots
                 slots = plan.slots
             }
@@ -848,6 +868,361 @@ enum LibraryMediaCardGridLayout {
             CGRect(x: s.minX + (e.minX - s.minX) * p, y: s.minY + (e.minY - s.minY) * p, width: s.width + (e.width - s.width) * p, height: s.height + (e.height - s.height) * p)
         }
     }
+
+    static func captureScrollAnchor(
+        in plan: SlotPlan, scrollOffset: CGFloat, viewportHeight: CGFloat,
+        topInset: CGFloat = 0, tolerance: CGFloat = 0.5
+    ) -> ScrollAnchor? {
+        guard !plan.slots.isEmpty, viewportHeight > 0 else { return nil }
+        let visibleMinY = scrollOffset - topInset, visibleMaxY = visibleMinY + viewportHeight
+        var firstPartial: Int?, firstIntersecting: Int?, index = 0
+        while index < plan.slots.count {
+            let slot = plan.slots[index], rowMinY = slot.minY, rowMaxY = slot.maxY
+            if rowMinY >= visibleMinY - tolerance && rowMaxY <= visibleMaxY + tolerance {
+                return ScrollAnchor(itemIndex: index, topOffsetInViewport: max(0, rowMinY - visibleMinY), clippedTopFraction: 0)
+            }
+            if firstPartial == nil && rowMaxY > visibleMinY + tolerance && rowMinY < visibleMaxY - tolerance { firstPartial = index }
+            if firstIntersecting == nil && rowMaxY > visibleMinY && rowMinY < visibleMaxY { firstIntersecting = index }
+            index += 1
+            while index < plan.slots.count && abs(plan.slots[index].minY - rowMinY) <= 0.5 { index += 1 }
+        }
+        guard let fallback = firstPartial ?? firstIntersecting else { return nil }
+        let slot = plan.slots[fallback]
+        if slot.minY < visibleMinY {
+            let fraction = slot.height > 0 ? min(max((visibleMinY - slot.minY) / slot.height, 0), 1) : 0
+            return ScrollAnchor(itemIndex: fallback, topOffsetInViewport: 0, clippedTopFraction: fraction)
+        }
+        return ScrollAnchor(itemIndex: fallback, topOffsetInViewport: max(0, slot.minY - visibleMinY), clippedTopFraction: 0)
+    }
+
+    static func resolvedScrollOffset(
+        for anchor: ScrollAnchor, in plan: SlotPlan,
+        topInset: CGFloat = 0, bottomInset: CGFloat = 0, viewportHeight: CGFloat
+    ) -> CGFloat? {
+        guard anchor.itemIndex >= 0, anchor.itemIndex < plan.slots.count else { return nil }
+        let slot = plan.slots[anchor.itemIndex]
+        let ideal = topInset + slot.minY + anchor.clippedTopFraction * slot.height - anchor.topOffsetInViewport
+        let maxOffset = max(0, topInset + plan.totalSize.height + bottomInset - max(0, viewportHeight))
+        return min(max(0, ideal), maxOffset)
+    }
+
+    static func resolvedTransitionScrollOffset(
+        for anchor: ScrollAnchor, startPlan: SlotPlan, endPlan: SlotPlan, progress: CGFloat,
+        topInset: CGFloat = 0, bottomInset: CGFloat = 0,
+        startViewportHeight: CGFloat, currentViewportHeight: CGFloat, currentContentHeight: CGFloat? = nil
+    ) -> CGFloat? {
+        guard let startOffset = resolvedScrollOffset(for: anchor, in: startPlan, topInset: topInset, bottomInset: bottomInset, viewportHeight: startViewportHeight),
+              let endOffset = resolvedScrollOffset(for: anchor, in: endPlan, topInset: topInset, bottomInset: bottomInset, viewportHeight: currentViewportHeight)
+        else { return nil }
+        let p = min(max(progress, 0), 1)
+        let interpolated = startOffset + (endOffset - startOffset) * p
+        let contentH = currentContentHeight ?? (topInset + startPlan.totalSize.height + (endPlan.totalSize.height - startPlan.totalSize.height) * p + bottomInset)
+        return min(max(0, interpolated), max(0, contentH - max(0, currentViewportHeight)))
+    }
+
+    static func estimatedAnchorVisibleMinY(
+        anchor: ScrollAnchor, itemCount: Int, sectionItemCounts: [Int] = [], referencePlan: SlotPlan? = nil,
+        targetColumns: Int, targetContainerWidth: CGFloat,
+        topInset: CGFloat = 0, bottomInset: CGFloat = 0, viewportHeight: CGFloat
+    ) -> CGFloat? {
+        guard itemCount > 0, anchor.itemIndex >= 0, anchor.itemIndex < itemCount else { return nil }
+        if let referencePlan, referencePlan.slots.count == itemCount,
+           referencePlan.columnCount == targetColumns, abs(referencePlan.totalSize.width - targetContainerWidth) <= 0.5,
+           let exact = resolvedScrollOffset(for: anchor, in: referencePlan, topInset: topInset, bottomInset: bottomInset, viewportHeight: viewportHeight)
+        {
+            return exact - topInset
+        }
+        let cols = max(1, targetColumns), gap = WorkbenchControlMetrics.redesignLibraryRecentGridGap
+        let sectionGap = WorkbenchControlMetrics.redesignSpacing3, hoverPad = WorkbenchControlMetrics.redesignLibraryMediaCardHoverPadding * 2
+        let cardW = max(WorkbenchControlMetrics.redesignLibraryRecentCardMinWidth, (max(0, targetContainerWidth) - CGFloat(cols - 1) * gap) / CGFloat(cols))
+        let coverH = max(0, cardW - hoverPad) / WorkbenchControlMetrics.redesignLibraryCoverAspectRatio
+        let estCardH: CGFloat = if let ref = referencePlan, anchor.itemIndex < ref.slots.count {
+            coverH + max(0, ref.slots[anchor.itemIndex].height - max(0, ref.slots[anchor.itemIndex].width - hoverPad) / WorkbenchControlMetrics.redesignLibraryCoverAspectRatio)
+        } else {
+            coverH + hoverPad + WorkbenchControlMetrics.redesignSpacing2 + MediaCardTitleWidthEstimator.singleLineHeightDelta
+        }
+        let counts = sectionItemCounts.isEmpty ? [itemCount] : sectionItemCounts
+        var y: CGFloat = 0, anchorRowY: CGFloat?, remaining = anchor.itemIndex
+        for (i, raw) in counts.enumerated() {
+            if i > 0 { y += sectionGap }
+            if !sectionItemCounts.isEmpty { y += 20 + sectionGap }
+            let count = max(0, raw)
+            if anchorRowY == nil, remaining < count { anchorRowY = y + CGFloat(remaining / cols) * (estCardH + gap) }
+            remaining -= count
+            let rows = (count + cols - 1) / cols
+            if rows > 0 { y += CGFloat(rows) * estCardH + CGFloat(rows - 1) * gap }
+        }
+        guard let rowY = anchorRowY else { return nil }
+        let ideal = topInset + rowY + anchor.clippedTopFraction * estCardH - anchor.topOffsetInViewport
+        return min(max(0, ideal), max(0, topInset + y + bottomInset - max(0, viewportHeight))) - topInset
+    }
+
+    static func activeItemRange(
+        itemCount: Int, sectionItemCounts: [Int] = [], columns: Int, containerWidth: CGFloat,
+        viewportBand: LibraryGridViewportBand?, extraViewportHeight: CGFloat = 0, anchorOffsetHint: CGFloat? = nil
+    ) -> ClosedRange<Int>? {
+        guard itemCount > 0 else { return nil }
+        let cols = max(1, columns)
+        guard let band = viewportBand else {
+            let prewarmCount = max(LibraryCoverImagePipeline.firstScreenPrewarmLimit, ((LibraryCoverImagePipeline.firstScreenPrewarmLimit + cols - 1) / cols + 1) * cols)
+            return 0...min(itemCount - 1, prewarmCount - 1)
+        }
+        let gap = WorkbenchControlMetrics.redesignLibraryRecentGridGap, sectionGap = WorkbenchControlMetrics.redesignSpacing3
+        let cw = max(WorkbenchControlMetrics.redesignLibraryRecentCardMinWidth, (max(0, containerWidth) - CGFloat(cols - 1) * gap) / CGFloat(cols))
+        let hoverPad = WorkbenchControlMetrics.redesignLibraryMediaCardHoverPadding * 2
+        let coverH = max(0, cw - hoverPad) / WorkbenchControlMetrics.redesignLibraryCoverAspectRatio
+        let lineH = MediaCardTitleWidthEstimator.singleLineHeightDelta
+        let minCardH = coverH + hoverPad + WorkbenchControlMetrics.redesignSpacing2 + lineH
+        let maxCardH = coverH + hoverPad + WorkbenchLibraryMetrics.recentCardGap * 2 + lineH * 2 + 22
+        let minStride = minCardH + gap, maxStride = maxCardH + gap
+        let counts = sectionItemCounts.isEmpty ? [itemCount] : sectionItemCounts
+        var minTotalH: CGFloat = 0
+        if extraViewportHeight > 0 {
+            for (i, c) in counts.enumerated() {
+                if i > 0 { minTotalH += sectionGap }
+                if !sectionItemCounts.isEmpty { minTotalH += 19 + sectionGap }
+                let r = (max(0, c) + cols - 1) / cols
+                if r > 0 { minTotalH += CGFloat(r) * minCardH + CGFloat(r - 1) * gap }
+            }
+        }
+        let vpH = max(0, band.maxY - max(0, band.minY)) + max(0, extraViewportHeight)
+        let baseMinY = anchorOffsetHint.map { max(0, $0) } ?? band.minY
+        let baseMaxY = anchorOffsetHint != nil ? (baseMinY + vpH) : (band.maxY + max(0, extraViewportHeight))
+        let clampedMinY = extraViewportHeight > 0 ? min(baseMinY, max(0, minTotalH - vpH)) : baseMinY
+        let buffer = max(140, maxStride) * 1.5
+        let minBuf = clampedMinY - buffer, maxBuf = max(baseMaxY, clampedMinY + vpH) + buffer
+        guard maxBuf >= 0 else { return nil }
+        var minY: CGFloat = 0, maxY: CGFloat = 0, cursor = 0, first: Int?, last: Int?
+        for (i, raw) in counts.enumerated() {
+            if i > 0 { minY += sectionGap; maxY += sectionGap }
+            if !sectionItemCounts.isEmpty { minY += 19 + sectionGap; maxY += 22 + sectionGap }
+            let count = min(max(0, raw), itemCount - cursor), rows = (count + cols - 1) / cols
+            if rows > 0 {
+                if maxY + CGFloat(rows - 1) * maxStride + maxCardH >= minBuf && minY <= maxBuf {
+                    let maxRow = CGFloat(rows - 1)
+                    let r0 = Int(min(max(0, floor((minBuf - maxY - maxCardH) / maxStride)), maxRow))
+                    let r1 = Int(min(max(CGFloat(r0), floor((maxBuf - minY) / minStride)), maxRow))
+                    first = first ?? (cursor + r0 * cols)
+                    last = min(cursor + count - 1, cursor + (r1 + 1) * cols - 1)
+                }
+                minY += CGFloat(rows) * minCardH + CGFloat(rows - 1) * gap
+                maxY += CGFloat(rows) * maxCardH + CGFloat(rows - 1) * gap
+            }
+            cursor += count
+        }
+        return first.flatMap { f in last.map { f...$0 } }
+    }
+}
+
+@MainActor
+final class LibraryGridScrollCoordinator: Equatable {
+    private struct TransitionLayout {
+        let transition: DiscreteSizeTransition
+        let startPlan, endPlan: LibraryMediaCardGridLayout.SlotPlan
+        let progress, layoutWidth: CGFloat
+        let hasEqualEndpoints: Bool
+        let startViewportHeight: CGFloat?
+    }
+
+    private(set) var anchor: LibraryMediaCardGridLayout.ScrollAnchor?
+    private(set) var isApplyingProgrammaticScroll = false
+    var activeTransition: DiscreteSizeTransition? { transitionLayout?.transition }
+    weak var observerView: LibraryGridViewportObserver.ObserverView?
+
+    private var itemIDs: [AnyHashable] = [], sections: [LibraryGridSection] = []
+    private var steadyPlan: LibraryMediaCardGridLayout.SlotPlan?, transitionLayout: TransitionLayout?
+    private var layoutGeneration: UInt64 = 0, appliedLayoutGeneration: UInt64 = 0
+    private var lastSyncedWidth: CGFloat?, lastColumnCount: Int?
+    private var lastClipSize: CGSize?, lastDocSize: CGSize?, settledInsets: (top: CGFloat, bottom: CGFloat)?
+    private var isGeometrySettling = false, pendingFallbackSync = false, needsPostTransitionBandReport = false
+
+    nonisolated static func == (lhs: LibraryGridScrollCoordinator, rhs: LibraryGridScrollCoordinator) -> Bool { lhs === rhs }
+
+    func syncDataset(itemIDs: [AnyHashable], sections: [LibraryGridSection]) {
+        guard self.itemIDs != itemIDs || self.sections != sections else { return }
+        self.itemIDs = itemIDs; self.sections = sections
+        anchor = nil; steadyPlan = nil; transitionLayout = nil
+        lastSyncedWidth = nil; lastColumnCount = nil; lastClipSize = nil; lastDocSize = nil; settledInsets = nil
+        isGeometrySettling = false; needsPostTransitionBandReport = false; appliedLayoutGeneration = layoutGeneration
+    }
+
+    func recordSteadyLayout(plan: LibraryMediaCardGridLayout.SlotPlan) {
+        guard plan.totalSize.width > 0 else { return }
+        let prev = transitionLayout
+        transitionLayout = nil
+        steadyPlan = plan
+        let resized = lastSyncedWidth.map { abs(plan.totalSize.width - $0) > 0.5 } ?? false
+            || lastColumnCount.map { $0 != plan.columnCount } ?? false
+        if prev != nil { needsPostTransitionBandReport = true }
+        if prev?.hasEqualEndpoints == false || resized {
+            layoutGeneration &+= 1
+            scheduleFallbackSyncIfNeeded()
+        } else if lastSyncedWidth == nil || prev != nil {
+            lastSyncedWidth = plan.totalSize.width; lastColumnCount = plan.columnCount
+            scheduleFallbackSyncIfNeeded()
+        }
+    }
+
+    func recordTransitionLayout(
+        transition: DiscreteSizeTransition, startPlan: LibraryMediaCardGridLayout.SlotPlan,
+        endPlan: LibraryMediaCardGridLayout.SlotPlan, progress: CGFloat, hasEqualEndpoints: Bool, layoutWidth: CGFloat
+    ) {
+        guard layoutWidth > 0 else { return }
+        let isSame = transitionLayout?.transition == transition
+        if !isSame {
+            needsPostTransitionBandReport = false
+            if anchor == nil, let v = observerView, let sv = v.enclosingScrollView, let dv = sv.documentView {
+                anchor = captureAnchor(in: sv, documentView: dv, observerView: v, plan: startPlan)
+            }
+        }
+        let equalEndpoints = isSame ? (transitionLayout!.hasEqualEndpoints && hasEqualEndpoints) : hasEqualEndpoints
+        transitionLayout = TransitionLayout(
+            transition: transition, startPlan: startPlan, endPlan: endPlan, progress: progress, layoutWidth: layoutWidth,
+            hasEqualEndpoints: equalEndpoints, startViewportHeight: isSame ? transitionLayout?.startViewportHeight : observerView?.currentViewportHeight
+        )
+        guard !equalEndpoints else { return }
+        layoutGeneration &+= 1
+        scheduleFallbackSyncIfNeeded()
+    }
+
+    func estimatedVisibleMinY(
+        itemCount: Int, sectionItemCounts: [Int], targetColumns: Int, targetContainerWidth: CGFloat, extraViewportHeight: CGFloat = 0
+    ) -> CGFloat? {
+        guard let anchor else { return nil }
+        let ref = (transitionLayout?.endPlan).flatMap { $0.columnCount == targetColumns && abs($0.totalSize.width - targetContainerWidth) <= 0.5 ? $0 : nil } ?? steadyPlan
+        let insets = settledInsets ?? (0, 0)
+        return LibraryMediaCardGridLayout.estimatedAnchorVisibleMinY(
+            anchor: anchor, itemCount: itemCount, sectionItemCounts: sectionItemCounts, referencePlan: ref,
+            targetColumns: targetColumns, targetContainerWidth: targetContainerWidth,
+            topInset: insets.top, bottomInset: insets.bottom, viewportHeight: max(0, (observerView?.currentViewportHeight ?? 0) + max(0, extraViewportHeight))
+        )
+    }
+
+    func noteGeometryChanged(clipSize: CGSize?, documentSize: CGSize?, gridWidth: CGFloat?) {
+        let clipChanged = clipSize.flatMap { n in lastClipSize.map { abs($0.width - n.width) > 0.5 || abs($0.height - n.height) > 0.5 } } ?? false
+        let docWChanged = documentSize.flatMap { n in lastDocSize.map { abs($0.width - n.width) > 0.5 } } ?? false
+        let gridWChanged = gridWidth.flatMap { n in lastSyncedWidth.map { abs($0 - n) > 0.5 } } ?? false
+        if clipChanged || docWChanged || gridWChanged { markGeometrySettling() }
+    }
+
+    func handleClipBoundsChanged(in scrollView: NSScrollView, documentView: NSView, observerView: LibraryGridViewportObserver.ObserverView) {
+        guard !isApplyingProgrammaticScroll, transitionLayout == nil,
+              (observerView.window as? CueSeekerWindow)?.isSizeTransitionFrozen() != true,
+              observerView.window?.inLiveResize != true, appliedLayoutGeneration == layoutGeneration, !isGeometrySettling,
+              let plan = steadyPlan, observerView.bounds.width > 0, abs(plan.totalSize.width - observerView.bounds.width) <= 1.0
+        else { return }
+        let clipSize = scrollView.contentView.bounds.size, docSize = documentView.frame.size
+        guard clipSize.height > 0, docSize.height > 0 else { return }
+        if lastClipSize.map({ abs($0.width - clipSize.width) > 0.5 || abs($0.height - clipSize.height) > 0.5 }) == true
+            || lastSyncedWidth.map({ abs($0 - observerView.bounds.width) > 0.5 }) == true
+        { markGeometrySettling(); return }
+        if let ld = lastDocSize, abs(ld.width - docSize.width) > 0.5 || abs(ld.height - docSize.height) > 0.5 {
+            if abs(ld.width - docSize.width) > 0.5 { markGeometrySettling() }
+            return
+        }
+        anchor = captureAnchor(in: scrollView, documentView: documentView, observerView: observerView, plan: plan)
+        lastClipSize = clipSize; lastDocSize = docSize
+    }
+
+    func syncScrollIfNeeded(allowStaleFrameFallback: Bool = false, forceReapplyTransition: Bool = false) {
+        guard let observerView, observerView.window != nil, observerView.superview != nil,
+              observerView.bounds.width > 0, observerView.bounds.height > 0,
+              let scrollView = observerView.enclosingScrollView, let documentView = scrollView.documentView
+        else { return }
+        let clipSize = scrollView.contentView.bounds.size, docSize = documentView.frame.size
+        guard clipSize.height > 0, docSize.height > 0 else { return }
+
+        if anchor == nil, transitionLayout == nil, let plan = steadyPlan {
+            let matches = abs(observerView.bounds.width - plan.totalSize.width) <= 1.0 && abs(observerView.bounds.height - plan.totalSize.height) <= 1.0
+            guard allowStaleFrameFallback || matches else { return }
+            if matches { settledInsets = observerView.verticalInsets(in: documentView) }
+            anchor = captureAnchor(in: scrollView, documentView: documentView, observerView: observerView, plan: plan)
+            lastSyncedWidth = plan.totalSize.width; lastColumnCount = plan.columnCount
+            lastClipSize = clipSize; lastDocSize = docSize
+            flushPostTransitionBandIfNeeded(observerView)
+            return
+        }
+
+        let hasPendingLayout = appliedLayoutGeneration != layoutGeneration
+        guard hasPendingLayout || forceReapplyTransition || needsPostTransitionBandReport else {
+            lastClipSize = clipSize; lastDocSize = docSize
+            return
+        }
+        let expected: (width: CGFloat, height: CGFloat)? = if let t = transitionLayout {
+            (t.layoutWidth, max(0, t.hasEqualEndpoints ? t.startPlan.totalSize.height : t.startPlan.totalSize.height + (t.endPlan.totalSize.height - t.startPlan.totalSize.height) * min(max(t.progress, 0), 1)))
+        } else { steadyPlan.map { ($0.totalSize.width, $0.totalSize.height) } }
+        guard let expected else { return }
+
+        let observerMatches = abs(observerView.bounds.width - expected.width) <= 1.0 && abs(observerView.bounds.height - expected.height) <= 1.0
+        let documentMatches = settledInsets.map { docSize.height <= clipSize.height + 1.0 || abs(docSize.height - ($0.top + expected.height + $0.bottom)) <= 2.0 } ?? true
+        guard allowStaleFrameFallback || (observerMatches && documentMatches) else { return }
+
+        let liveInsets = observerView.verticalInsets(in: documentView)
+        let updatesInsets = observerMatches && (settledInsets == nil || documentMatches || allowStaleFrameFallback)
+        if updatesInsets { settledInsets = liveInsets }
+        let insets = updatesInsets ? liveInsets : (settledInsets ?? liveInsets)
+
+        if hasPendingLayout || forceReapplyTransition, let anchor {
+            let targetOffset: CGFloat? = if let t = transitionLayout {
+                t.hasEqualEndpoints ? nil : LibraryMediaCardGridLayout.resolvedTransitionScrollOffset(
+                    for: anchor, startPlan: t.startPlan, endPlan: t.endPlan, progress: t.progress,
+                    topInset: insets.top, bottomInset: insets.bottom,
+                    startViewportHeight: t.startViewportHeight ?? clipSize.height,
+                    currentViewportHeight: clipSize.height, currentContentHeight: docSize.height
+                )
+            } else {
+                steadyPlan.flatMap { LibraryMediaCardGridLayout.resolvedScrollOffset(for: anchor, in: $0, topInset: insets.top, bottomInset: insets.bottom, viewportHeight: clipSize.height) }
+            }
+            if let targetOffset, abs(targetOffset - scrollView.scrollbarVerticalOffset()) > 0.25 {
+                isApplyingProgrammaticScroll = true
+                CATransaction.begin(); CATransaction.setDisableActions(true)
+                scrollView.setScrollbarVerticalOffset(targetOffset)
+                CATransaction.commit()
+                isApplyingProgrammaticScroll = false
+            }
+        }
+
+        appliedLayoutGeneration = layoutGeneration
+        if transitionLayout == nil, let plan = steadyPlan { lastSyncedWidth = plan.totalSize.width; lastColumnCount = plan.columnCount }
+        lastClipSize = clipSize; lastDocSize = docSize
+        flushPostTransitionBandIfNeeded(observerView)
+    }
+
+    private func captureAnchor(
+        in scrollView: NSScrollView, documentView: NSView,
+        observerView: LibraryGridViewportObserver.ObserverView, plan: LibraryMediaCardGridLayout.SlotPlan
+    ) -> LibraryMediaCardGridLayout.ScrollAnchor? {
+        let vpH = scrollView.documentVisibleRect.height, docH = documentView.frame.height
+        guard vpH > 0, docH > 0 else { return nil }
+        return LibraryMediaCardGridLayout.captureScrollAnchor(
+            in: plan, scrollOffset: min(max(0, scrollView.scrollbarVerticalOffset()), max(0, docH - vpH)),
+            viewportHeight: vpH, topInset: observerView.verticalInsets(in: documentView).top
+        )
+    }
+
+    private func flushPostTransitionBandIfNeeded(_ observerView: LibraryGridViewportObserver.ObserverView) {
+        guard needsPostTransitionBandReport, transitionLayout == nil,
+              (observerView.window as? CueSeekerWindow)?.isSizeTransitionFrozen() != true
+        else { return }
+        needsPostTransitionBandReport = false
+        observerView.reportViewportBandIfNeeded(synchronously: false)
+    }
+
+    private func markGeometrySettling() {
+        guard !isGeometrySettling else { return }
+        isGeometrySettling = true
+        DispatchQueue.main.async { [weak self] in self?.isGeometrySettling = false }
+    }
+
+    private func scheduleFallbackSyncIfNeeded() {
+        guard !pendingFallbackSync else { return }
+        pendingFallbackSync = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.pendingFallbackSync = false
+            self.syncScrollIfNeeded(allowStaleFrameFallback: true)
+        }
+    }
 }
 
 struct LibraryGridViewportBand: Equatable {
@@ -869,6 +1244,7 @@ struct LibraryOverviewGrid<Data: RandomAccessCollection, ItemContent: View>: Vie
     @Environment(\.libraryCardContextMenuAnchorOwner) private var anchorMenuOwnerID
     @State private var viewportBand: LibraryGridViewportBand?
     @State private var residencyBox = ResidencyBox()
+    @State private var scrollCoordinator = LibraryGridScrollCoordinator()
     private let items: [Data.Element]
     private let sections: [LibraryGridSection]
     private let pinnedCardID: String?
@@ -956,55 +1332,14 @@ struct LibraryOverviewGrid<Data: RandomAccessCollection, ItemContent: View>: Vie
         return max(0, narrowerCard - WorkbenchControlMetrics.redesignLibraryMediaCardHoverPadding * 2)
     }
 
-    private func activeItemRange(columns: Int, containerWidth: CGFloat, extraViewportHeight: CGFloat = 0) -> ClosedRange<Int>? {
-        guard !items.isEmpty else { return nil }
-        let cols = max(1, columns)
-        guard let band = viewportBand else {
-            let prewarmCount = max(LibraryCoverImagePipeline.firstScreenPrewarmLimit, ((LibraryCoverImagePipeline.firstScreenPrewarmLimit + cols - 1) / cols + 1) * cols)
-            return 0...min(items.count - 1, prewarmCount - 1)
-        }
-        let cw = max(WorkbenchControlMetrics.redesignLibraryRecentCardMinWidth, cardWidth(containerWidth: containerWidth, columns: cols))
-        let hoverPad = WorkbenchControlMetrics.redesignLibraryMediaCardHoverPadding * 2
-        let coverH = max(0, cw - hoverPad) / WorkbenchControlMetrics.redesignLibraryCoverAspectRatio
-        let lineH = MediaCardTitleWidthEstimator.singleLineHeightDelta
-        let minCardH = coverH + hoverPad + WorkbenchControlMetrics.redesignSpacing2 + lineH
-        let maxCardH = coverH + hoverPad + WorkbenchLibraryMetrics.recentCardGap * 2 + lineH * 2 + 22
-        let gap = WorkbenchControlMetrics.redesignLibraryRecentGridGap, sectionGap = WorkbenchControlMetrics.redesignSpacing3
-        let minStride = minCardH + gap, maxStride = maxCardH + gap
-        let counts = sections.isEmpty ? [items.count] : sections.map(\.itemCount)
-        var minTotalH: CGFloat = 0
-        if extraViewportHeight > 0 {
-            for (i, c) in counts.enumerated() {
-                if i > 0 { minTotalH += sectionGap }
-                if !sections.isEmpty { minTotalH += 19 + sectionGap }
-                let r = (max(0, c) + cols - 1) / cols
-                if r > 0 { minTotalH += CGFloat(r) * minCardH + CGFloat(r - 1) * gap }
-            }
-        }
-        let vpH = max(0, band.maxY - max(0, band.minY)) + max(0, extraViewportHeight)
-        let clampedMinY = extraViewportHeight > 0 ? min(band.minY, max(0, minTotalH - vpH)) : band.minY
-        let buffer = max(140, maxStride) * 1.5
-        let minBuf = clampedMinY - buffer, maxBuf = max(band.maxY + max(0, extraViewportHeight), clampedMinY + vpH) + buffer
-        guard maxBuf >= 0 else { return nil }
-        var minY: CGFloat = 0, maxY: CGFloat = 0, cursor = 0, first: Int?, last: Int?
-        for (i, raw) in counts.enumerated() {
-            if i > 0 { minY += sectionGap; maxY += sectionGap }
-            if !sections.isEmpty { minY += 19 + sectionGap; maxY += 22 + sectionGap }
-            let count = min(max(0, raw), items.count - cursor), rows = (count + cols - 1) / cols
-            if rows > 0 {
-                if maxY + CGFloat(rows - 1) * maxStride + maxCardH >= minBuf && minY <= maxBuf {
-                    let maxRow = CGFloat(rows - 1)
-                    let r0 = Int(min(max(0, floor((minBuf - maxY - maxCardH) / maxStride)), maxRow))
-                    let r1 = Int(min(max(CGFloat(r0), floor((maxBuf - minY) / minStride)), maxRow))
-                    first = first ?? (cursor + r0 * cols)
-                    last = min(cursor + count - 1, cursor + (r1 + 1) * cols - 1)
-                }
-                minY += CGFloat(rows) * minCardH + CGFloat(rows - 1) * gap
-                maxY += CGFloat(rows) * maxCardH + CGFloat(rows - 1) * gap
-            }
-            cursor += count
-        }
-        return first.flatMap { f in last.map { f...$0 } }
+    private func activeItemRange(
+        columns: Int, containerWidth: CGFloat, extraViewportHeight: CGFloat = 0, anchorOffsetHint: CGFloat? = nil
+    ) -> ClosedRange<Int>? {
+        LibraryMediaCardGridLayout.activeItemRange(
+            itemCount: items.count, sectionItemCounts: sections.map(\.itemCount), columns: columns,
+            containerWidth: containerWidth, viewportBand: viewportBand,
+            extraViewportHeight: extraViewportHeight, anchorOffsetHint: anchorOffsetHint
+        )
     }
 
     private func resolvedRequiredItemRange(for endpoints: EndpointMetrics) -> ClosedRange<Int>? {
@@ -1013,10 +1348,15 @@ struct LibraryOverviewGrid<Data: RandomAccessCollection, ItemContent: View>: Vie
             guard let b else { return a }
             return min(a.lowerBound, b.lowerBound)...max(a.upperBound, b.upperBound)
         }
+        let sectionCounts = sections.map(\.itemCount)
         var combined = activeItemRange(columns: endpoints.startCols, containerWidth: endpoints.startWidth)
         let heightDelta = discreteSizeTransition.map { max(0, $0.endWindowSize.height - $0.startWindowSize.height) } ?? 0
         if endpoints.endCols != endpoints.startCols || heightDelta > 0 {
-            combined = merge(combined, activeItemRange(columns: endpoints.endCols, containerWidth: endpoints.endWidth, extraViewportHeight: heightDelta))
+            let endHint = scrollCoordinator.estimatedVisibleMinY(
+                itemCount: items.count, sectionItemCounts: sectionCounts,
+                targetColumns: endpoints.endCols, targetContainerWidth: endpoints.endWidth, extraViewportHeight: heightDelta
+            )
+            combined = merge(combined, activeItemRange(columns: endpoints.endCols, containerWidth: endpoints.endWidth, extraViewportHeight: heightDelta, anchorOffsetHint: endHint))
         }
         if discreteSizeTransition == nil, gridSurface == .workbench, isWorkbenchDockedSidebarVisible {
             let collapsedGridWidth = endpoints.startWidth + AppShellLayout.sidebarWidth
@@ -1025,7 +1365,11 @@ struct LibraryOverviewGrid<Data: RandomAccessCollection, ItemContent: View>: Vie
                 maxColumns: WorkbenchControlMetrics.redesignLibraryRecentGridMaxColumnsWithoutSidebar
             )
             if collapsedCols > endpoints.startCols {
-                combined = merge(combined, activeItemRange(columns: collapsedCols, containerWidth: collapsedGridWidth))
+                let collapsedHint = scrollCoordinator.estimatedVisibleMinY(
+                    itemCount: items.count, sectionItemCounts: sectionCounts,
+                    targetColumns: collapsedCols, targetContainerWidth: collapsedGridWidth
+                )
+                combined = merge(combined, activeItemRange(columns: collapsedCols, containerWidth: collapsedGridWidth, anchorOffsetHint: collapsedHint))
             }
         }
         return combined
@@ -1052,6 +1396,10 @@ struct LibraryOverviewGrid<Data: RandomAccessCollection, ItemContent: View>: Vie
     }
 
     var body: some View {
+        let _ = scrollCoordinator.syncDataset(
+            itemIDs: items.map { AnyHashable($0.id) },
+            sections: sections
+        )
         let isWindowed = usesRowWindowing
         let tracksViewport = items.count > LibraryCoverImagePipeline.firstScreenPrewarmLimit
         let requiredRange = (isWindowed || tracksViewport) ? resolvedRequiredItemRange(for: activeEndpoints) : nil
@@ -1085,6 +1433,7 @@ struct LibraryOverviewGrid<Data: RandomAccessCollection, ItemContent: View>: Vie
             isWorkbenchDockedSidebarVisible: isWorkbenchDockedSidebarVisible,
             fallbackContainerWidth: resolvedSteadyWidth > 0 ? resolvedSteadyWidth : nil, discreteTransition: discreteSizeTransition,
             windowRef: .init(window: interfaceLayers?.window), localizationRevision: AppLocalizationRevisionStore.shared.revision,
+            scrollCoordinator: scrollCoordinator,
             isDiagnosticsActive: isDiagnosticsActive
         ) {
             ForEach(Array(sections.enumerated()), id: \.element.id) { entry in
@@ -1108,8 +1457,12 @@ struct LibraryOverviewGrid<Data: RandomAccessCollection, ItemContent: View>: Vie
         .workbenchTransitionLockedWidth(transitionLockedTitleWidth)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
-            if tracksViewport {
-                LibraryGridViewportObserver(currentBand: viewportBand) { newBand in
+            if !items.isEmpty {
+                LibraryGridViewportObserver(
+                    coordinator: scrollCoordinator,
+                    tracksViewport: tracksViewport,
+                    currentBand: viewportBand
+                ) { newBand in
                     if viewportBand != newBand { viewportBand = newBand }
                 }
             }
@@ -1118,152 +1471,165 @@ struct LibraryOverviewGrid<Data: RandomAccessCollection, ItemContent: View>: Vie
 }
 
 struct LibraryGridViewportObserver: NSViewRepresentable {
+    let coordinator: LibraryGridScrollCoordinator
+    let tracksViewport: Bool
     var currentBand: LibraryGridViewportBand? = nil
     let onViewportBandChange: (LibraryGridViewportBand) -> Void
 
     func makeNSView(context _: Context) -> ObserverView {
         let view = ObserverView()
-        view.update(currentBand: currentBand, onViewportBandChange: onViewportBandChange)
+        view.update(coordinator: coordinator, tracksViewport: tracksViewport, currentBand: currentBand, onViewportBandChange: onViewportBandChange)
         return view
     }
 
     func updateNSView(_ nsView: ObserverView, context _: Context) {
-        nsView.update(currentBand: currentBand, onViewportBandChange: onViewportBandChange)
+        nsView.update(coordinator: coordinator, tracksViewport: tracksViewport, currentBand: currentBand, onViewportBandChange: onViewportBandChange)
     }
+
+    static func dismantleNSView(_ nsView: ObserverView, coordinator _: Void) { nsView.teardown() }
 
     final class ObserverView: NSView {
         private static let quantizationStep: CGFloat = 64
+        private weak var coordinator: LibraryGridScrollCoordinator?
+        private var tracksViewport = true
         private var onViewportBandChange: ((LibraryGridViewportBand) -> Void)?
         private weak var observedClipView: NSClipView?
+        private weak var observedDocumentView: NSView?
+        private var lastClipFrameWidth: CGFloat?
         private var acceptedBand: LibraryGridViewportBand?
         private var pendingAsyncBand: LibraryGridViewportBand?
 
-        override var isFlipped: Bool {
-            true
+        override var isFlipped: Bool { true }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        deinit { NotificationCenter.default.removeObserver(self) }
+
+        var currentViewportHeight: CGFloat { observedClipView?.bounds.height ?? enclosingScrollView?.documentVisibleRect.height ?? 0 }
+
+        func verticalInsets(in documentView: NSView) -> (top: CGFloat, bottom: CGFloat) {
+            let r = documentView.convert(bounds, from: self), d = documentView.bounds
+            return documentView.isFlipped
+                ? (max(0, r.minY - d.minY), max(0, d.maxY - r.maxY))
+                : (max(0, d.maxY - r.maxY), max(0, r.minY - d.minY))
         }
 
-        override func hitTest(_ point: NSPoint) -> NSView? {
-            nil
-        }
-
-        deinit {
+        func teardown() {
             NotificationCenter.default.removeObserver(self)
+            observedClipView = nil; observedDocumentView = nil
+            if coordinator?.observerView === self { coordinator?.observerView = nil }
+            coordinator = nil
         }
 
         func update(
+            coordinator: LibraryGridScrollCoordinator? = nil,
+            tracksViewport: Bool = true,
             currentBand: LibraryGridViewportBand? = nil,
             onViewportBandChange: @escaping (LibraryGridViewportBand) -> Void
         ) {
+            self.coordinator = coordinator; coordinator?.observerView = self
+            self.tracksViewport = tracksViewport
             self.acceptedBand = currentBand
             self.onViewportBandChange = onViewportBandChange
             bindScrollObservationIfNeeded()
-            reportViewportBandIfNeeded()
-        }
-
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            bindScrollObservationIfNeeded()
-            guard window != nil, superview != nil else { return }
-            reportViewportBandIfNeeded()
-        }
-
-        override func viewDidMoveToSuperview() {
-            super.viewDidMoveToSuperview()
-            bindScrollObservationIfNeeded()
-            guard window != nil, superview != nil else { return }
-            reportViewportBandIfNeeded()
-        }
-
-        override func setFrameSize(_ newSize: NSSize) {
-            let oldHeight = frame.size.height
-            super.setFrameSize(newSize)
-            if abs(newSize.height - oldHeight) >= 0.5, window != nil, superview != nil {
-                bindScrollObservationIfNeeded()
+            if coordinator?.activeTransition == nil, (window as? CueSeekerWindow)?.isSizeTransitionFrozen() != true {
+                coordinator?.syncScrollIfNeeded()
                 reportViewportBandIfNeeded()
             }
         }
 
-        override func layout() {
-            super.layout()
-            bindScrollObservationIfNeeded()
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow(); bindScrollObservationIfNeeded()
             guard window != nil, superview != nil else { return }
-            reportViewportBandIfNeeded()
+            coordinator?.syncScrollIfNeeded(); reportViewportBandIfNeeded()
+        }
+
+        override func viewDidMoveToSuperview() {
+            super.viewDidMoveToSuperview(); bindScrollObservationIfNeeded()
+            guard window != nil, superview != nil else { return }
+            coordinator?.syncScrollIfNeeded(); reportViewportBandIfNeeded()
+        }
+
+        override func setFrameSize(_ newSize: NSSize) {
+            let oldSize = frame.size
+            super.setFrameSize(newSize)
+            guard window != nil, superview != nil else { return }
+            bindScrollObservationIfNeeded()
+            if abs(newSize.width - oldSize.width) >= 0.5 || abs(newSize.height - oldSize.height) >= 0.5 {
+                coordinator?.noteGeometryChanged(clipSize: observedClipView?.bounds.size, documentSize: observedDocumentView?.frame.size, gridWidth: newSize.width)
+                coordinator?.syncScrollIfNeeded()
+            }
+            if abs(newSize.height - oldSize.height) >= 0.5 { reportViewportBandIfNeeded() }
+        }
+
+        override func layout() {
+            super.layout(); bindScrollObservationIfNeeded()
+            guard window != nil, superview != nil else { return }
+            coordinator?.syncScrollIfNeeded(); reportViewportBandIfNeeded()
         }
 
         private func bindScrollObservationIfNeeded() {
-            let clipView = (window != nil && superview != nil) ? enclosingScrollView?.contentView : nil
-            guard clipView !== observedClipView else {
-                return
+            let scrollView = (window != nil && superview != nil) ? enclosingScrollView : nil
+            let clipView = scrollView?.contentView, documentView = scrollView?.documentView
+            let center = NotificationCenter.default
+            if clipView !== observedClipView {
+                if let old = observedClipView {
+                    center.removeObserver(self, name: NSView.boundsDidChangeNotification, object: old)
+                    center.removeObserver(self, name: NSView.frameDidChangeNotification, object: old)
+                }
+                observedClipView = clipView; lastClipFrameWidth = clipView?.bounds.width
+                if let clipView {
+                    clipView.postsBoundsChangedNotifications = true; clipView.postsFrameChangedNotifications = true
+                    center.addObserver(self, selector: #selector(clipViewBoundsDidChange(_:)), name: NSView.boundsDidChangeNotification, object: clipView)
+                    center.addObserver(self, selector: #selector(clipViewFrameDidChange(_:)), name: NSView.frameDidChangeNotification, object: clipView)
+                }
             }
-            if let observedClipView {
-                NotificationCenter.default.removeObserver(
-                    self,
-                    name: NSView.boundsDidChangeNotification,
-                    object: observedClipView
-                )
-            }
-            observedClipView = clipView
-            if let clipView {
-                clipView.postsBoundsChangedNotifications = true
-                NotificationCenter.default.addObserver(
-                    self,
-                    selector: #selector(clipViewBoundsDidChange(_:)),
-                    name: NSView.boundsDidChangeNotification,
-                    object: clipView
-                )
+            if documentView !== observedDocumentView {
+                if let old = observedDocumentView { center.removeObserver(self, name: NSView.frameDidChangeNotification, object: old) }
+                observedDocumentView = documentView
+                if let documentView {
+                    documentView.postsFrameChangedNotifications = true
+                    center.addObserver(self, selector: #selector(documentViewFrameDidChange(_:)), name: NSView.frameDidChangeNotification, object: documentView)
+                }
             }
         }
 
-        @objc
-        private func clipViewBoundsDidChange(_ notification: Notification) {
-            reportViewportBandIfNeeded(synchronously: true)
+        @objc private func clipViewBoundsDidChange(_ notification: Notification) {
+            guard let clipView = observedClipView, let scrollView = clipView.enclosingScrollView, let docView = scrollView.documentView else { return }
+            let isProgrammatic = coordinator?.isApplyingProgrammaticScroll == true
+            if !isProgrammatic { coordinator?.handleClipBoundsChanged(in: scrollView, documentView: docView, observerView: self) }
+            reportViewportBandIfNeeded(synchronously: !isProgrammatic)
         }
 
-        private func reportViewportBandIfNeeded(synchronously: Bool = false) {
-            guard
-                superview != nil,
-                window != nil,
-                let clipView = observedClipView,
-                bounds.height.isFinite,
-                bounds.height >= 1
-            else {
-                return
-            }
+        @objc private func clipViewFrameDidChange(_ notification: Notification) {
+            guard let clipView = observedClipView else { return }
+            bindScrollObservationIfNeeded()
+            let clipSize = clipView.bounds.size
+            let widthChanged = lastClipFrameWidth.map { abs($0 - clipSize.width) > 0.5 } ?? false
+            lastClipFrameWidth = clipSize.width
+            coordinator?.noteGeometryChanged(clipSize: clipSize, documentSize: observedDocumentView?.frame.size, gridWidth: bounds.width)
+            if !widthChanged { coordinator?.syncScrollIfNeeded(forceReapplyTransition: coordinator?.activeTransition != nil) }
+            reportViewportBandIfNeeded()
+        }
+
+        @objc private func documentViewFrameDidChange(_ notification: Notification) {
+            coordinator?.noteGeometryChanged(clipSize: observedClipView?.bounds.size, documentSize: observedDocumentView?.frame.size, gridWidth: bounds.width)
+            coordinator?.syncScrollIfNeeded(); reportViewportBandIfNeeded()
+        }
+
+        func reportViewportBandIfNeeded(synchronously: Bool = false) {
+            guard tracksViewport, superview != nil, window != nil, let clipView = observedClipView,
+                  bounds.height.isFinite, bounds.height >= 1 else { return }
             let clipInSelf = convert(clipView.bounds, from: clipView)
-            guard
-                clipInSelf.minY.isFinite,
-                clipInSelf.maxY.isFinite,
-                clipInSelf.height.isFinite,
-                clipInSelf.height >= 1
-            else {
-                return
-            }
+            guard clipInSelf.minY.isFinite, clipInSelf.maxY.isFinite, clipInSelf.height.isFinite, clipInSelf.height >= 1 else { return }
             let step = Self.quantizationStep
-            let band = LibraryGridViewportBand(
-                minY: floor(clipInSelf.minY / step) * step,
-                maxY: ceil(clipInSelf.maxY / step) * step
-            )
-            guard band != acceptedBand else {
-                pendingAsyncBand = nil
-                return
-            }
-            if synchronously, (window as? CueSeekerWindow)?.isSizeTransitionFrozen() != true {
-                onViewportBandChange?(band)
-            }
-            guard pendingAsyncBand != band else {
-                return
-            }
+            let band = LibraryGridViewportBand(minY: floor(clipInSelf.minY / step) * step, maxY: ceil(clipInSelf.maxY / step) * step)
+            guard band != acceptedBand else { pendingAsyncBand = nil; return }
+            if synchronously, (window as? CueSeekerWindow)?.isSizeTransitionFrozen() != true { onViewportBandChange?(band) }
+            guard pendingAsyncBand != band else { return }
             pendingAsyncBand = band
             DispatchQueue.main.async { [weak self] in
-                guard let self, self.pendingAsyncBand == band else {
-                    return
-                }
+                guard let self, self.pendingAsyncBand == band else { return }
                 self.pendingAsyncBand = nil
-                guard self.acceptedBand != band,
-                      (self.window as? CueSeekerWindow)?.isSizeTransitionFrozen() != true
-                else {
-                    return
-                }
+                guard self.acceptedBand != band, (self.window as? CueSeekerWindow)?.isSizeTransitionFrozen() != true else { return }
                 self.acceptedBand = band
                 self.onViewportBandChange?(band)
             }

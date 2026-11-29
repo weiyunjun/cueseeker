@@ -7,6 +7,7 @@ import SwiftUI
 /// preserves the exact pixel position across Playback module replacement.
 @MainActor
 struct PlaybackMediaScrollPositionBridge: NSViewRepresentable {
+    @Environment(\.workbenchDiscreteSizeTransition) private var discreteSizeTransition
     @ObservedObject var selection: PlaybackMediaSelectionStore
     let restoresScrollOffset: Bool
     let horizontalPadding: CGFloat
@@ -52,7 +53,7 @@ struct PlaybackMediaScrollPositionBridge: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: AttachmentView, context: Context) {
-        _ = (selection.scrollRequest, scrollRequest)
+        _ = (selection.scrollRequest, scrollRequest, discreteSizeTransition)
         context.coordinator.update(
             selection: selection,
             restoresInitialOffset: restoresInitialOffset,
@@ -130,8 +131,15 @@ struct PlaybackMediaScrollPositionBridge: NSViewRepresentable {
                 didRestore = true
             }
             synchronizeColumnCount()
+            if !isSizeTransitionFrozen, didRestore, let scrollView, scrollView.documentView != nil {
+                selection.recordScrollOffsetY(max(0, scrollView.contentView.bounds.origin.y))
+            }
             pendingScrollRetryState = (0, 0)
             performPendingSelectionScrollIfNeeded()
+        }
+
+        private var isSizeTransitionFrozen: Bool {
+            (scrollView?.window as? CueSeekerWindow)?.isSizeTransitionFrozen() == true
         }
 
         private func bindScrollRequestObserver(to selection: PlaybackMediaSelectionStore) {
@@ -212,7 +220,8 @@ struct PlaybackMediaScrollPositionBridge: NSViewRepresentable {
         }
 
         private func performPendingSelectionScrollIfNeeded() {
-            guard let selection,
+            guard !isSizeTransitionFrozen,
+                  let selection,
                   let request = selection.pendingScrollRequest,
                   request.sequence > lastHandledRequestSequence,
                   let scrollView,
@@ -284,7 +293,7 @@ struct PlaybackMediaScrollPositionBridge: NSViewRepresentable {
 
         @objc
         private func scrollGeometryDidChange(_ notification: Notification) {
-            guard let scrollView else {
+            guard let scrollView, !isSizeTransitionFrozen else {
                 return
             }
             refreshDocumentViewObservationIfNeeded()
@@ -329,6 +338,7 @@ struct PlaybackMediaScrollPositionBridge: NSViewRepresentable {
 
         private func tryRestoreInitialOffsetIfNeeded() {
             guard !didRestore,
+                  !isSizeTransitionFrozen,
                   let selection,
                   let scrollView,
                   let documentView = scrollView.documentView

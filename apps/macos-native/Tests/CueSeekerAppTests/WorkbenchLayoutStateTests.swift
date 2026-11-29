@@ -592,6 +592,76 @@ struct WorkbenchLayoutStateTests {
         }
     }
 
+    @Test
+    func transitionBeginAndEndCommitStateBeforeObjectWillChangeAndInvokeOnCompletedAfterSettle() {
+        withTemporaryWorkbenchLayoutUserDefaults { userDefaults in
+            let layoutState = WorkbenchLayoutState(userDefaults: userDefaults)
+            var observedDuringNotify: [(isTransitioning: Bool, kind: DiscreteSizeTransition.Kind?)] = []
+            let cancellable = layoutState.objectWillChange.sink {
+                observedDuringNotify.append((
+                    layoutState.isVideoSizeTransitionInProgress,
+                    layoutState.discreteSizeTransition?.kind
+                ))
+            }
+
+            var completedSnapshot: (isTransitioning: Bool, kind: DiscreteSizeTransition.Kind?)?
+            #expect(layoutState.beginDiscreteSidebarToggleTransition(
+                windowSize: CGSize(width: 1100, height: 720),
+                duration: 1.0,
+                onCompleted: {
+                    completedSnapshot = (
+                        layoutState.isVideoSizeTransitionInProgress,
+                        layoutState.discreteSizeTransition?.kind
+                    )
+                }
+            ))
+            #expect(!observedDuringNotify.isEmpty)
+            #expect(observedDuringNotify.allSatisfy { $0.isTransitioning && $0.kind == .sidebarToggle })
+            #expect(completedSnapshot == nil)
+
+            // Rejected duplicate begin does not emit spurious objectWillChange.
+            let countBeforeRejectedBegin = observedDuringNotify.count
+            #expect(!layoutState.beginDiscreteZoomTransition(
+                kind: .windowZoom,
+                startWindowSize: CGSize(width: 1100, height: 720),
+                endWindowSize: CGSize(width: 1300, height: 800),
+                hidesWorkbenchChrome: false
+            ))
+            #expect(observedDuringNotify.count == countBeforeRejectedBegin)
+
+            observedDuringNotify.removeAll()
+            layoutState.endVideoSizeTransition()
+            #expect(observedDuringNotify.count == 1)
+            #expect(observedDuringNotify[0].isTransitioning == false)
+            #expect(observedDuringNotify[0].kind == nil)
+            #expect(completedSnapshot?.isTransitioning == false)
+            #expect(completedSnapshot?.kind == nil)
+
+            // Idempotent second end emits no redundant notification.
+            observedDuringNotify.removeAll()
+            layoutState.endVideoSizeTransition()
+            #expect(observedDuringNotify.isEmpty)
+
+            // Zoom begin & end also expose committed state synchronously inside objectWillChange.
+            #expect(layoutState.beginDiscreteZoomTransition(
+                kind: .windowZoom,
+                startWindowSize: CGSize(width: 1100, height: 720),
+                endWindowSize: CGSize(width: 1400, height: 900),
+                hidesWorkbenchChrome: false
+            ))
+            #expect(observedDuringNotify.count == 1)
+            #expect(observedDuringNotify[0].isTransitioning == true)
+            #expect(observedDuringNotify[0].kind == .windowZoom)
+
+            observedDuringNotify.removeAll()
+            layoutState.endDiscreteZoomTransition(finalWindowWidth: 1400, hidesWorkbenchChrome: false)
+            #expect(!observedDuringNotify.isEmpty)
+            #expect(observedDuringNotify.allSatisfy { !$0.isTransitioning && $0.kind == nil })
+
+            withExtendedLifetime(cancellable) {}
+        }
+    }
+
     private func withTemporaryWorkbenchLayoutUserDefaults(_ body: (UserDefaults) -> Void) {
         let wasSuppressed = PointerHoverScrollState.shared.isSuppressedByKeyboardOrController
         let suiteName = "CueSeekerWorkbenchLayoutStateTests-\(UUID().uuidString)"

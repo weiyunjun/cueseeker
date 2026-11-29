@@ -452,13 +452,12 @@ struct WindowSizeTransitionState {
         completionHandler = onCompleted
         isTransitioning = true
         discreteTransition = transition
-        PointerHoverScrollState.shared.setDiscreteSizeTransitionActive(true, for: .main)
         return true
     }
 
     mutating func scheduleCompletion(after duration: TimeInterval, onComplete: @escaping @MainActor () -> Void) {
         let duration = max(0, duration)
-        guard duration > 0 else { onComplete(); return }
+        guard duration > 0 else { return }
         completionTask?.cancel()
         completionTask = Task {
             try? await Task.sleep(nanoseconds: UInt64(duration * 1_000_000_000))
@@ -467,16 +466,16 @@ struct WindowSizeTransitionState {
         }
     }
 
-    mutating func end() {
+    mutating func end() -> (didEnd: Bool, onComplete: (@MainActor () -> Void)?) {
         completionTask?.cancel()
         completionTask = nil
+        let hadChange = isTransitioning || discreteTransition != nil
         discreteTransition = nil
         let onComplete = completionHandler
         completionHandler = nil
-        guard isTransitioning else { return }
+        guard hadChange else { return (false, nil) }
         isTransitioning = false
-        PointerHoverScrollState.shared.setDiscreteSizeTransitionActive(false, for: .main)
-        onComplete?()
+        return (true, onComplete)
     }
 }
 
@@ -625,7 +624,7 @@ final class WorkbenchLayoutState: ObservableObject {
         }
     }
     @Published var isCompactWindow = false
-    @Published private var transitionState = WindowSizeTransitionState()
+    private var transitionState = WindowSizeTransitionState()
     var isVideoSizeTransitionInProgress: Bool { transitionState.isTransitioning }
     var discreteSizeTransition: DiscreteSizeTransition? { transitionState.discreteTransition }
     @Published var isAppFullscreen = false
@@ -898,6 +897,8 @@ final class WorkbenchLayoutState: ObservableObject {
             allowsReplaceFullscreen: kind == .fullscreen
         )
         if began {
+            PointerHoverScrollState.shared.setDiscreteSizeTransitionActive(true, for: .main)
+            objectWillChange.send()
             let steady = steadySidebarFractions
             sidebarMotion.snap(open: steady.open, docked: steady.docked)
         }
@@ -905,12 +906,14 @@ final class WorkbenchLayoutState: ObservableObject {
     }
 
     func endDiscreteZoomTransition(finalWindowWidth: CGFloat, hidesWorkbenchChrome: Bool) {
+        var onComplete: (@MainActor () -> Void)?
         var transaction = Transaction()
         transaction.disablesAnimations = true
         withTransaction(transaction) {
-            endVideoSizeTransition()
+            onComplete = finishTransitionInCurrentTransaction()
             if !hidesWorkbenchChrome { _ = syncCompactWindow(width: finalWindowWidth, collapsesSidebar: true) }
         }
+        onComplete?()
     }
 
     @discardableResult
@@ -933,11 +936,13 @@ final class WorkbenchLayoutState: ObservableObject {
             startSidebarVisible: previousSidebarVisible,
             endSidebarVisible: nextSidebarVisible
         )
+        guard transitionState.begin(transition, onCompleted: onCompleted) else { return false }
         if isCompactWindow != compact { isCompactWindow = compact }
         lastWorkbenchCompactWindow = compact
         isSidebarVisible = nextSidebarVisible
         userDefaults.set(nextSidebarVisible, forKey: Self.isSidebarVisibleKey)
-        guard transitionState.begin(transition, onCompleted: onCompleted) else { return false }
+        PointerHoverScrollState.shared.setDiscreteSizeTransitionActive(true, for: .main)
+        objectWillChange.send()
         let steady = steadySidebarFractions
         if let nsWindow {
             sidebarMotion.animate(
@@ -950,8 +955,12 @@ final class WorkbenchLayoutState: ObservableObject {
             }
         } else {
             sidebarMotion.snap(open: steady.open, docked: steady.docked)
-            transitionState.scheduleCompletion(after: duration) { [weak self] in
-                self?.endVideoSizeTransition()
+            if duration > 0 {
+                transitionState.scheduleCompletion(after: duration) { [weak self] in
+                    self?.endVideoSizeTransition()
+                }
+            } else {
+                endVideoSizeTransition()
             }
         }
         return true
@@ -971,13 +980,24 @@ final class WorkbenchLayoutState: ObservableObject {
     }
 
     func endVideoSizeTransition() {
+        var onComplete: (@MainActor () -> Void)?
         var transaction = Transaction()
         transaction.disablesAnimations = true
         withTransaction(transaction) {
-            transitionState.end()
-            let steady = steadySidebarFractions
-            sidebarMotion.snap(open: steady.open, docked: steady.docked)
+            onComplete = finishTransitionInCurrentTransaction()
         }
+        onComplete?()
+    }
+
+    private func finishTransitionInCurrentTransaction() -> (@MainActor () -> Void)? {
+        let result = transitionState.end()
+        if result.didEnd {
+            PointerHoverScrollState.shared.setDiscreteSizeTransitionActive(false, for: .main)
+            objectWillChange.send()
+        }
+        let steady = steadySidebarFractions
+        sidebarMotion.snap(open: steady.open, docked: steady.docked)
+        return result.onComplete
     }
 
     func clearSearchFocus() {
