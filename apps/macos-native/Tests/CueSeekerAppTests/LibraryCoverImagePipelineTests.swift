@@ -320,14 +320,20 @@ func libraryGridViewportObserverHandlesTeardownAndExtremeFloatValuesWithoutOverf
     let observer = LibraryGridViewportObserver.ObserverView(
         frame: NSRect(x: 0, y: 0, width: 800, height: 1e-24)
     )
-    var reportedBands: [LibraryGridViewportBand] = []
-    observer.update { band in
-        reportedBands.append(band)
+    var reportedRanges: [ClosedRange<Int>] = []
+    observer.update(
+        config: LibraryGridViewportConfig(
+            datasetToken: 1, itemCount: 100, sectionItemCounts: [], isWindowed: true,
+            tracksViewport: true, isWorkbenchDockedSidebarVisible: false,
+            surface: .workbench, steadyContainerWidth: 800
+        )
+    ) { range in
+        reportedRanges.append(range)
     }
     container.addSubview(observer)
     observer.layout()
     observer.removeFromSuperview()
-    #expect(reportedBands.isEmpty)
+    #expect(reportedRanges.isEmpty)
 }
 
 @Test
