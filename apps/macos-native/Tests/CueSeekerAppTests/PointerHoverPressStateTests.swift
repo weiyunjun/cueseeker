@@ -508,7 +508,7 @@ struct PointerHoverPressStateTests {
             }
         }
 
-        parentHighlight.open(selectablePositions: [0, 1], allPositions: [0, 1])
+        parentHighlight.open(selectablePositions: [0, 1])
 
         var activatedParent: [Int] = []
         var activatedSubmenu: [(TestSubmenu, Int)] = []

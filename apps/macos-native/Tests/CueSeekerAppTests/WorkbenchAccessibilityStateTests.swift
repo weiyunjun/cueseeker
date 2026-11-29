@@ -74,7 +74,7 @@ struct WorkbenchAccessibilityStateTests {
         coordinator.registerTextInput(
             AccessibilityNodeID.renameNewName,
             in: scope,
-            setFocused: { isInputFocused = $0 },
+            setFocused: { focused, _ in isInputFocused = focused },
             isCurrentlyFocused: { isInputFocused }
         )
         coordinator.setScopedFocus(AccessibilityNodeID.renameNewName, in: scope)
@@ -391,7 +391,7 @@ struct WorkbenchAccessibilityStateTests {
         coordinator.registerTextInput(
             AccessibilityNodeID.commandPanelSearchField,
             in: rootScope,
-            setFocused: { isSearchFocused = $0 },
+            setFocused: { focused, _ in isSearchFocused = focused },
             isCurrentlyFocused: { isSearchFocused }
         )
 
@@ -579,6 +579,7 @@ struct WorkbenchAccessibilityStateTests {
             availableCardIDs: ["f1", "f3"],
             columnCount: 3
         )
+        #expect(!AccessibilityRangeSource.grid(libraryDescriptor).contains(AccessibilityNodeID.workbenchMediaCard("emptyFolder")))
         #expect(!AccessibilityRangeSource.grid(libraryDescriptor).contains(AccessibilityNodeID.workbenchMediaCardMore("emptyFolder")))
         #expect(libraryDescriptor.selectedCardID(for: AccessibilityNodeID.workbenchMediaCard("emptyFolder")) == nil)
         #expect(libraryDescriptor.targetCardNodeID(from: AccessibilityNodeID.workbenchMediaCard("f1"), direction: .right)
@@ -594,7 +595,7 @@ struct WorkbenchAccessibilityStateTests {
         coordinator.registerTextInput(
             AccessibilityNodeID.workbenchToolbarSearchField,
             in: .workbench,
-            setFocused: { isSearchFocused = $0 },
+            setFocused: { focused, _ in isSearchFocused = focused },
             isCurrentlyFocused: { isSearchFocused }
         )
         #expect(isSearchFocused)
@@ -608,10 +609,119 @@ struct WorkbenchAccessibilityStateTests {
         coordinator.registerTextInput(
             AccessibilityNodeID.workbenchToolbarSearchField,
             in: .workbench,
-            setFocused: { isSearchFocused = $0 },
+            setFocused: { focused, _ in isSearchFocused = focused },
             isCurrentlyFocused: { isSearchFocused }
         )
         #expect(!isSearchFocused)
         #expect(!coordinator.isTextInputActive(AccessibilityNodeID.workbenchToolbarSearchField, in: .workbench))
+    }
+
+    @Test
+    func menuHighlightMoveAccessibilitySkipsDisabledPositionsAndClearsCleanly() {
+        let highlight = MenuHighlightModel()
+        highlight.open(selectablePositions: [0, 2, 4])
+
+        #expect(highlight.moveAccessibility(forward: true))
+        #expect(highlight.accessibilityPosition == 0 && highlight.highlightedPosition == 0)
+
+        #expect(highlight.moveAccessibility(forward: true))
+        #expect(highlight.accessibilityPosition == 2 && highlight.highlightedPosition == 2)
+
+        #expect(highlight.moveAccessibility(forward: true))
+        #expect(highlight.accessibilityPosition == 4 && highlight.highlightedPosition == 4)
+
+        #expect(highlight.moveAccessibility(forward: true))
+        #expect(highlight.accessibilityPosition == 0 && highlight.highlightedPosition == 0)
+
+        #expect(highlight.moveAccessibility(forward: false))
+        #expect(highlight.accessibilityPosition == 4 && highlight.highlightedPosition == 4)
+
+        #expect(highlight.clearAccessibility())
+        #expect(highlight.accessibilityPosition == nil && highlight.highlightedPosition == 4)
+        #expect(!highlight.clearAccessibility())
+    }
+
+    @Test
+    func windowResizeEdgeCandidateMatchesResizableWindowedEdgesAndCornersOnly() {
+        let rect = CGRect(x: 0, y: 0, width: 1000, height: 700)
+        // Four 6pt edges and 14pt corners
+        #expect(CueSeekerWindow.isWindowResizeEdgeCandidate(at: CGPoint(x: 4, y: 350), contentRect: rect, isResizable: true, isFullScreen: false))
+        #expect(CueSeekerWindow.isWindowResizeEdgeCandidate(at: CGPoint(x: 996, y: 350), contentRect: rect, isResizable: true, isFullScreen: false))
+        #expect(CueSeekerWindow.isWindowResizeEdgeCandidate(at: CGPoint(x: 500, y: 5), contentRect: rect, isResizable: true, isFullScreen: false))
+        #expect(CueSeekerWindow.isWindowResizeEdgeCandidate(at: CGPoint(x: 500, y: 696), contentRect: rect, isResizable: true, isFullScreen: false))
+        #expect(CueSeekerWindow.isWindowResizeEdgeCandidate(at: CGPoint(x: 12, y: 12), contentRect: rect, isResizable: true, isFullScreen: false))
+        #expect(CueSeekerWindow.isWindowResizeEdgeCandidate(at: CGPoint(x: 988, y: 688), contentRect: rect, isResizable: true, isFullScreen: false))
+
+        // Interior points, non-resizable windows, and fullscreen windows are excluded
+        #expect(!CueSeekerWindow.isWindowResizeEdgeCandidate(at: CGPoint(x: 50, y: 350), contentRect: rect, isResizable: true, isFullScreen: false))
+        #expect(!CueSeekerWindow.isWindowResizeEdgeCandidate(at: CGPoint(x: 12, y: 350), contentRect: rect, isResizable: true, isFullScreen: false))
+        #expect(!CueSeekerWindow.isWindowResizeEdgeCandidate(at: CGPoint(x: 4, y: 350), contentRect: rect, isResizable: false, isFullScreen: false))
+        #expect(!CueSeekerWindow.isWindowResizeEdgeCandidate(at: CGPoint(x: 4, y: 350), contentRect: rect, isResizable: true, isFullScreen: true))
+    }
+
+    @Test
+    func textInputAccessibilitySelectsAllAndEscapeFocusReturnUsesCaretAtEnd() {
+        let coordinator = WorkbenchAccessibilityCoordinator()
+        var workbenchSearchFocused = true
+        var workbenchSearchEvents: [(focused: Bool, selectsAll: Bool)] = []
+        coordinator.registerTextInput(
+            AccessibilityNodeID.workbenchToolbarSearchField,
+            in: .workbench,
+            setFocused: { focused, selectsAll in
+                workbenchSearchFocused = focused
+                workbenchSearchEvents.append((focused, selectsAll))
+            },
+            isCurrentlyFocused: { workbenchSearchFocused }
+        )
+
+        // Landing accessibility focus on an already-focused text input still requests select-all
+        coordinator.setScopedFocus(AccessibilityNodeID.workbenchToolbarSearchField, in: .workbench)
+        #expect(workbenchSearchEvents.last?.focused == true && workbenchSearchEvents.last?.selectsAll == true)
+
+        // Moving to search Clear blurs the search box; Esc from Clear returns plain focus without select-all
+        coordinator.setScopedFocus(AccessibilityNodeID.workbenchToolbarSearchClear, in: .workbench)
+        #expect(!workbenchSearchFocused)
+        #expect(coordinator.exitAccessibilityFromUserEscape(in: .workbench))
+        #expect(coordinator.mainFocus == nil)
+        #expect(workbenchSearchFocused)
+        #expect(workbenchSearchEvents.last?.focused == true && workbenchSearchEvents.last?.selectsAll == false)
+
+        // Esc from another workbench node does not reclaim search focus
+        coordinator.setScopedFocus("workbench.sidebar.library", in: .workbench)
+        #expect(!workbenchSearchFocused)
+        #expect(coordinator.exitAccessibilityFromUserEscape(in: .workbench))
+        #expect(!workbenchSearchFocused)
+
+        // Command Panel Root returns plain end-caret focus to top search field from any root node
+        let rootScope = AccessibilityScope.commandPanel(.root)
+        var commandSearchFocused = true
+        var commandSearchEvents: [(focused: Bool, selectsAll: Bool)] = []
+        coordinator.registerTextInput(
+            AccessibilityNodeID.commandPanelSearchField,
+            in: rootScope,
+            setFocused: { focused, selectsAll in
+                commandSearchFocused = focused
+                commandSearchEvents.append((focused, selectsAll))
+            },
+            isCurrentlyFocused: { commandSearchFocused }
+        )
+
+        for nodeID in [
+            AccessibilityNodeID.commandPanelSearchField,
+            AccessibilityNodeID.commandPanelSearchClear,
+            AccessibilityNodeID.commandPanelRootOption(0),
+            AccessibilityNodeID.playbackFooterAction(surface: .commandPanel, actionID: .close),
+        ] {
+            coordinator.setScopedFocus(nodeID, in: rootScope)
+            if nodeID == AccessibilityNodeID.commandPanelSearchField {
+                #expect(commandSearchEvents.last?.focused == true && commandSearchEvents.last?.selectsAll == true)
+            } else {
+                #expect(!commandSearchFocused)
+            }
+            #expect(coordinator.exitAccessibilityFromUserEscape(in: rootScope))
+            #expect(coordinator.mainFocus == nil)
+            #expect(commandSearchFocused)
+            #expect(commandSearchEvents.last?.focused == true && commandSearchEvents.last?.selectsAll == false)
+        }
     }
 }

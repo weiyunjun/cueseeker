@@ -311,7 +311,7 @@ struct WorkbenchMediaGridDescriptor: Equatable {
         self.slotIDs = orderedCardIDs.flatMap { cardID in
             availableCardIDs.contains(cardID)
                 ? [AccessibilityNodeID.workbenchMediaCard(cardID), AccessibilityNodeID.workbenchMediaCardMore(cardID)]
-                : [AccessibilityNodeID.workbenchMediaCard(cardID)]
+                : []
         }
     }
 
@@ -415,7 +415,7 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
     private struct RegisteredTextInput {
         let ownerToken: ObjectIdentifier?
         let isEnabled: () -> Bool
-        let setFocused: (Bool) -> Void
+        let setFocused: (_ focused: Bool, _ selectsAll: Bool) -> Void
         let isCurrentlyFocused: () -> Bool
     }
 
@@ -915,6 +915,9 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
 
     func registerMountedNode(_ nodeID: String, in scope: AccessibilityScope, node: RegisteredNode) {
         mountedNodes[scope, default: [:]][nodeID] = node
+        if !node.isEnabled && isScopedNodeFocused(nodeID, in: scope) {
+            scheduleReconcileScope(scope)
+        }
     }
 
     func unregisterMountedNode(_ nodeID: String, in scope: AccessibilityScope, ownerToken: ObjectIdentifier) {
@@ -1016,7 +1019,9 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
                 activeRanges.append(range.source)
             }
         }
-        for (nodeID, node) in mountedNodes[scope] ?? [:] where !activeRanges.contains(where: { $0.contains(nodeID) }) {
+        for (nodeID, node) in mountedNodes[scope] ?? [:]
+            where node.isEnabled && !activeRanges.contains(where: { $0.contains(nodeID) })
+        {
             _ = appendGeometry(view: node.view, section: node.section, group: node.group, subOrder: node.subOrder, payload: .node(nodeID))
         }
         return Self.orderedBlocks(from: geometryItems)
@@ -1040,8 +1045,8 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
         guard let current = currentScopedFocus(in: domain) else { return false }
         let keep: Bool = {
             guard let activeScope, current.scope == activeScope else { return false }
-            if let node = mountedNodes[activeScope]?[current.nodeID], Self.isViewLiveInWindow(node.view) {
-                return true
+            if let node = mountedNodes[activeScope]?[current.nodeID] {
+                return Self.isViewLiveInWindow(node.view) && node.isEnabled
             }
             return (ranges[activeScope] ?? [:]).values.contains {
                 Self.isViewLiveInWindow($0.view) && $0.source.contains(current.nodeID)
@@ -1074,7 +1079,11 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
         }
         let node = mountedNodes[scope]?[nodeID]
         if (node?.isTextInput == true) || (textInputs[nextFocus] != nil) {
-            focusTextInput(nextFocus, isEnabled: node?.isEnabled ?? textInputs[nextFocus]?.isEnabled() ?? true)
+            focusTextInput(
+                nextFocus,
+                isEnabled: node?.isEnabled ?? textInputs[nextFocus]?.isEnabled() ?? true,
+                selectsAll: true
+            )
         } else {
             unfocusAllTextInputs(in: scope.windowDomain)
         }
@@ -1131,7 +1140,12 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
         if let node = mountedNodes[scope]?[nodeID] {
             guard let view = node.view, Self.isProbeVisibleInViewport(view, revealBox: node.revealBox), node.isEnabled else { return false }
             let key = ScopedTextInputKey(scope: scope, nodeID: nodeID)
-            if node.isTextInput || textInputs[key] != nil { focusTextInput(key, isEnabled: node.isEnabled); return true }
+            if node.isTextInput || textInputs[key] != nil {
+                if !isTextInputActive(nodeID, in: scope) {
+                    focusTextInput(key, isEnabled: node.isEnabled, selectsAll: true)
+                }
+                return true
+            }
             return node.onActivate()
         }
         for range in (ranges[scope] ?? [:]).values where range.source.contains(nodeID) {
@@ -1150,14 +1164,16 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
 
     func registerTextInput(
         _ nodeID: String, in scope: AccessibilityScope, ownerToken: ObjectIdentifier? = nil,
-        isEnabled: @escaping () -> Bool = { true }, setFocused: @escaping (Bool) -> Void, isCurrentlyFocused: @escaping () -> Bool
+        isEnabled: @escaping () -> Bool = { true },
+        setFocused: @escaping (_ focused: Bool, _ selectsAll: Bool) -> Void,
+        isCurrentlyFocused: @escaping () -> Bool
     ) {
         let key = ScopedTextInputKey(scope: scope, nodeID: nodeID)
         textInputs[key] = RegisteredTextInput(ownerToken: ownerToken, isEnabled: isEnabled, setFocused: setFocused, isCurrentlyFocused: isCurrentlyFocused)
         if let focusedID = focusedNodeID(in: scope), focusedID != nodeID {
             activeTextInputs.remove(key)
             if isCurrentlyFocused() {
-                setFocused(false)
+                setFocused(false, false)
             }
             return
         }
@@ -1191,22 +1207,43 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
             || textInputs.contains { $0.key.scope.windowDomain == domain && Self.matchesTextScope($0.key.scope, dialogOnly: dialogOnly) && $0.value.isCurrentlyFocused() }
     }
 
-    func focusTextInput(_ key: ScopedTextInputKey, isEnabled: Bool = true) {
+    func focusTextInput(_ key: ScopedTextInputKey, isEnabled: Bool = true, selectsAll: Bool = true) {
         guard isEnabled else { unfocusAllTextInputs(in: key.scope.windowDomain); return }
         unfocusAllTextInputs(in: key.scope.windowDomain, except: key)
         activeTextInputs.insert(key)
-        textInputs[key]?.setFocused(true)
+        textInputs[key]?.setFocused(true, selectsAll)
     }
 
-    func focusTextInput(nodeID: String, in scope: AccessibilityScope, isEnabled: Bool = true) {
-        focusTextInput(ScopedTextInputKey(scope: scope, nodeID: nodeID), isEnabled: isEnabled)
+    func focusTextInput(nodeID: String, in scope: AccessibilityScope, isEnabled: Bool = true, selectsAll: Bool = true) {
+        focusTextInput(ScopedTextInputKey(scope: scope, nodeID: nodeID), isEnabled: isEnabled, selectsAll: selectsAll)
+    }
+
+    @discardableResult
+    func exitAccessibilityFromUserEscape(in scope: AccessibilityScope) -> Bool {
+        let previousNodeID = focusedNodeID(in: scope)
+        let cleared = clearScopedFocus(in: scope.windowDomain, keepTextInputFocus: true)
+        guard cleared else { return false }
+        if scope == .workbench, previousNodeID == AccessibilityNodeID.workbenchToolbarSearchClear {
+            focusTextInput(
+                nodeID: AccessibilityNodeID.workbenchToolbarSearchField,
+                in: .workbench,
+                selectsAll: false
+            )
+        } else if scope == .commandPanel(.root) {
+            focusTextInput(
+                nodeID: AccessibilityNodeID.commandPanelSearchField,
+                in: .commandPanel(.root),
+                selectsAll: false
+            )
+        }
+        return true
     }
 
     func unfocusAllTextInputs(in domain: AccessibilityWindowDomain, dialogOnly: Bool = false, except keptKey: ScopedTextInputKey? = nil, inWindow explicitWindow: NSWindow? = nil) {
         for key in Set(activeTextInputs).union(textInputs.keys)
             where key.scope.windowDomain == domain && Self.matchesTextScope(key.scope, dialogOnly: dialogOnly) && key != keptKey
         {
-            activeTextInputs.remove(key); textInputs[key]?.setFocused(false)
+            activeTextInputs.remove(key); textInputs[key]?.setFocused(false, false)
         }
         guard !dialogOnly, keptKey == nil else { return }
         let targetWindow = explicitWindow ?? (domain == .mainDialog ? mainWindow : settingsWindow)
@@ -1243,7 +1280,7 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
             isFocusedTextInput: isFocusedTextInput,
             swallowsUnfocusedReturn: swallowsUnfocusedReturn,
             moveFocus: { moveScopedFocus(forward: $0, in: scope) },
-            clearFocusRing: { clearScopedFocus(in: scope.windowDomain, keepTextInputFocus: true) },
+            clearFocusRing: { exitAccessibilityFromUserEscape(in: scope) },
             onSecondaryExit: onSecondaryExit,
             onActivateFocused: { activateFocusedNode(in: scope) }
         )
@@ -1268,7 +1305,7 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
             hasMarkedText: hasMarkedText,
             isActive: focusedNodeID(in: scope) != nil,
             moveFocus: { moveScopedFocus(forward: $0, in: scope) },
-            clearFocusRing: { clearScopedFocus(in: scope.windowDomain, keepTextInputFocus: true) },
+            clearFocusRing: { exitAccessibilityFromUserEscape(in: scope) },
             onSecondaryExit: onSecondaryExit,
             onActivateFocused: { activateFocusedNode(in: scope) }
         ) ?? false
@@ -1519,7 +1556,7 @@ private struct WorkbenchAccessibilityNodeModifier: ViewModifier {
                             coordinator: coordinator, scope: scope, entryID: id,
                             section: section ?? envSection, group: group ?? envGroup, subOrder: subOrder,
                             kind: .node(
-                                isEnabled: isEnabledOverride ?? envIsEnabled, isTextInput: isTextInput,
+                                isEnabled: (isEnabledOverride ?? true) && envIsEnabled, isTextInput: isTextInput,
                                 revealContainer: revealContainer,
                                 onVisualFocusChange: { focused in
                                     if isProbeFocused != focused { isProbeFocused = focused }

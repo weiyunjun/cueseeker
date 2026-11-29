@@ -80,7 +80,10 @@ class CueSeekerWindow: NSWindow {
     var isFocusLocked: () -> Bool = { false }
     weak var interfaceLayers: InterfaceLayerRegistry?
     /// Clears any active keyboard/controller accessibility focus when the user clicks with the mouse.
-    var onMouseDownClearAccessibility: (() -> Void)?
+    /// `clickedInsideFocusedTextInput` is true when a content-area left press landed inside the currently focused text input.
+    var onMouseDownClearAccessibility: ((_ clickedInsideFocusedTextInput: Bool) -> Void)?
+    private var deferredLeftMouseDownClearPoint: NSPoint?
+    private var didStartLiveResizeDuringSendEvent = false
     /// Hook run on pre-dispatch mouse down before view delivery (e.g. ending Settings shortcut recording).
     var onPreDispatchMouseDown: ((NSEvent) -> Void)?
     /// Unified window-level keyDown router evaluated before AppKit view dispatch.
@@ -142,10 +145,22 @@ class CueSeekerWindow: NSWindow {
             name: NSApplication.willResignActiveNotification,
             object: nil
         )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleWillStartLiveResize(_:)),
+            name: NSWindow.willStartLiveResizeNotification,
+            object: self
+        )
     }
 
     deinit {
         NotificationCenter.default.removeObserver(self)
+    }
+
+    @objc private func handleWillStartLiveResize(_ notification: Notification) {
+        MainActor.assumeIsolated {
+            didStartLiveResizeDuringSendEvent = true
+        }
     }
 
     @objc private func handleApplicationWillResignActive(_ notification: Notification) {
@@ -610,6 +625,8 @@ class CueSeekerWindow: NSWindow {
             return true
 
         case .leftMouseDown:
+            deferredLeftMouseDownClearPoint = nil
+            didStartLiveResizeDuringSendEvent = false
             if isSizeTransitionFrozen() {
                 let point = event.locationInWindow
                 let closeHit = standardWindowButton(.closeButton).map {
@@ -620,31 +637,43 @@ class CueSeekerWindow: NSWindow {
                 beginWindowPress(for: event, consumedByDismiss: !passthrough)
                 return passthrough
             }
+            let point = event.locationInWindow
             if case .consumedByDismiss = menuOutcome {
                 beginWindowPress(for: event, consumedByDismiss: true)
                 TooltipCenter.shared.dismissFromUserInteraction()
-                AppPointerShape.pointerMoved(in: self, at: event.locationInWindow)
-            } else if case .passthrough(let menuDragKind) = menuOutcome {
+                AppPointerShape.pointerMoved(in: self, at: point)
+                cancelFocusedTextInputIfOutside(at: point)
+                onMouseDownClearAccessibility?(false)
+                return false
+            }
+            if case .passthrough(let menuDragKind) = menuOutcome {
                 beginWindowPress(for: event, menuDragKind: menuDragKind)
                 if menuDragKind == nil || menuDragKind == .descriptionPopover || menuDragKind == .colorPicker {
                     WorkbenchStaticTextSelectionCoordinator.shared.handleWindowLeftMouseDown(window: self, event: event)
                 }
+                let keepsAccessibility = menuDragKind == .menuScrollbar
+                    || isWindowBorderOrTitlebarInteraction(at: point)
+                    || isScrollbarHit(at: point)
+                if !keepsAccessibility {
+                    if isWindowResizeEdgeCandidate(at: point) {
+                        deferredLeftMouseDownClearPoint = point
+                    } else {
+                        clearInputAndAccessibilityForLeftMouseDown(at: point)
+                    }
+                }
+                return true
             }
-            cancelFocusedTextInputIfOutside(at: event.locationInWindow)
-            onMouseDownClearAccessibility?()
-            return menuOutcome.shouldForward
+            return false
 
         case .rightMouseDown:
-            if case .consumed(let clearsAccessibility) = menuOutcome {
+            if case .consumed = menuOutcome {
                 beginWindowPress(for: event, consumedByDismiss: true)
-                if clearsAccessibility { onMouseDownClearAccessibility?() }
                 return false
             }
             if isSizeTransitionFrozen() {
                 beginWindowPress(for: event, consumedByDismiss: true)
                 return false
             }
-            onMouseDownClearAccessibility?()
             if isOccludedWorkbenchPoint(event.locationInWindow)
                 || isPointInsideFocusedTextInput(at: event.locationInWindow)
             {
@@ -654,6 +683,7 @@ class CueSeekerWindow: NSWindow {
             if !PointerHoverSession.hasActivePress(in: self),
                WorkbenchCardInteractionProbeView.dispatchRightMouseDown(event, in: self)
             {
+                onMouseDownClearAccessibility?(false)
                 return false
             }
             beginWindowPress(for: event)
@@ -665,7 +695,6 @@ class CueSeekerWindow: NSWindow {
                 return false
             }
             beginWindowPress(for: event)
-            onMouseDownClearAccessibility?()
             return true
 
         case .leftMouseUp, .rightMouseUp, .otherMouseUp:
@@ -699,11 +728,29 @@ class CueSeekerWindow: NSWindow {
 
     @MainActor
     private func handleSendEventPostDispatch(_ event: NSEvent) {
+        if event.type == .leftMouseDown, let deferredPoint = deferredLeftMouseDownClearPoint {
+            deferredLeftMouseDownClearPoint = nil
+            let wasResizeEdge = didStartLiveResizeDuringSendEvent
+                || inLiveResize
+                || NSApp?.currentEvent?.type == .leftMouseUp
+            didStartLiveResizeDuringSendEvent = false
+            if !wasResizeEdge {
+                clearInputAndAccessibilityForLeftMouseDown(at: deferredPoint)
+            }
+        }
         if event.isPressUpEvent {
             finishMouseButtonReleaseIfNeeded(releasingMask: event.pressedButtonBit)
         } else if event.type == .mouseMoved, PointerHoverSession.hasActivePress(in: self) {
             finishMouseButtonReleaseIfNeeded()
         }
+    }
+
+    @MainActor
+    private func clearInputAndAccessibilityForLeftMouseDown(at point: NSPoint) {
+        let clickedInsideFocusedTextInput = !isOccludedWorkbenchPoint(point)
+            && isPointInsideFocusedTextInput(at: point)
+        cancelFocusedTextInputIfOutside(at: point)
+        onMouseDownClearAccessibility?(clickedInsideFocusedTextInput)
     }
 
     @MainActor
@@ -776,6 +823,47 @@ class CueSeekerWindow: NSWindow {
             height: dialogSize.height
         )
         return dialogRect.contains(windowPoint)
+    }
+
+    static func isWindowResizeEdgeCandidate(
+        at windowPoint: CGPoint,
+        contentRect: CGRect,
+        isResizable: Bool,
+        isFullScreen: Bool
+    ) -> Bool {
+        guard isResizable, !isFullScreen, contentRect.contains(windowPoint) else {
+            return false
+        }
+        let left = windowPoint.x - contentRect.minX
+        let right = contentRect.maxX - windowPoint.x
+        let bottom = windowPoint.y - contentRect.minY
+        let top = contentRect.maxY - windowPoint.y
+        let edgeBand: CGFloat = 6
+        let cornerBand: CGFloat = 14
+        let nearHorizontalEdge = left <= edgeBand || right <= edgeBand
+        let nearVerticalEdge = bottom <= edgeBand || top <= edgeBand
+        let nearCorner = (left <= cornerBand || right <= cornerBand)
+            && (bottom <= cornerBand || top <= cornerBand)
+        return nearHorizontalEdge || nearVerticalEdge || nearCorner
+    }
+
+    @MainActor
+    private func isWindowResizeEdgeCandidate(at windowPoint: NSPoint) -> Bool {
+        for buttonType: NSWindow.ButtonType in [.closeButton, .miniaturizeButton, .zoomButton] {
+            if let button = standardWindowButton(buttonType),
+               !button.isHiddenOrHasHiddenAncestor,
+               button.convert(button.bounds, to: nil).contains(windowPoint)
+            {
+                return false
+            }
+        }
+        guard let contentView else { return false }
+        return Self.isWindowResizeEdgeCandidate(
+            at: windowPoint,
+            contentRect: contentView.convert(contentView.bounds, to: nil),
+            isResizable: styleMask.contains(.resizable),
+            isFullScreen: styleMask.contains(.fullScreen)
+        )
     }
 
     @MainActor

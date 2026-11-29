@@ -320,18 +320,9 @@ extension ExcerptStore {
             return
         }
         validateExcerptListEditor(session)
-        if session.nameValidationMessage != nil {
-            coordinator?.workbenchAccessibility.focusTextInput(
-                nodeID: "excerptEditor.name",
-                in: .dialog(.excerptListEditor)
-            )
-            return
-        }
-        if session.descriptionValidationMessage != nil {
-            coordinator?.workbenchAccessibility.focusTextInput(
-                nodeID: "excerptEditor.description",
-                in: .dialog(.excerptListEditor)
-            )
+        guard session.nameValidationMessage == nil,
+              session.descriptionValidationMessage == nil
+        else {
             return
         }
         guard let database, let databaseURL else {

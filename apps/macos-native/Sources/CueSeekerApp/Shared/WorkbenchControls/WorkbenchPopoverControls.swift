@@ -704,7 +704,6 @@ struct WorkbenchPopoverConfiguration {
     var prefersTrailingAlignment: Bool = false
     var maximumHeight: CGFloat = MenuMetrics.maximumHeight
     var selectablePositions: [Int] = []
-    var allPositions: [Int]? = nil
     var initiallySuppressed: Bool = false
     var marksPlayerInteractiveRegion: Bool = false
     var telemetry: (menuID: String, trigger: String)? = nil
@@ -718,7 +717,6 @@ struct WorkbenchPopoverConfiguration {
 /// Declarative configuration for a single-level submenu attached to `.workbenchPopover`.
 struct WorkbenchPopoverSubmenuConfiguration<SubmenuParent: Hashable> {
     let selectablePositions: (SubmenuParent) -> [Int]
-    var allPositions: ((SubmenuParent) -> [Int]?)? = nil
     var initiallySuppressed: Bool = true
     let submenuTriggerForPosition: (_ position: Int) -> SubmenuParent?
     var onActivateParent: ((Int) -> Void)? = nil
@@ -1006,6 +1004,10 @@ private struct WorkbenchPopoverOverlay<Item: Identifiable & Equatable, SubmenuPa
                         dismiss: dismiss
                     )
                 },
+                clearAccessibility: {
+                    _ = active.highlight.clearAccessibility()
+                    _ = coordinator.submenuHighlight.clearAccessibility()
+                },
                 dismiss: { _ in dismiss() }
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1123,7 +1125,6 @@ private final class WorkbenchPopoverCoordinator<Item: Identifiable & Equatable, 
             let highlight = MenuHighlightModel()
             highlight.open(
                 selectablePositions: config.selectablePositions,
-                allPositions: config.allPositions,
                 initiallySuppressed: config.initiallySuppressed
             )
             submenuState?.onOpenParentChange = nil
@@ -1187,7 +1188,6 @@ private final class WorkbenchPopoverCoordinator<Item: Identifiable & Equatable, 
         }
         submenuHighlight.open(
             selectablePositions: submenuConfig.selectablePositions(openParent),
-            allPositions: submenuConfig.allPositions?(openParent),
             initiallySuppressed: submenuConfig.initiallySuppressed
         )
     }

@@ -215,18 +215,17 @@ final class WorkbenchTextAreaContainerView: NSView {
         window.makeFirstResponder(textView)
     }
 
-    func focusFromAccessibility() {
+    func focusFromAccessibility(selectsAll: Bool) {
         guard textView.isEditable else {
             return
         }
-        let wasFirst = isTextViewFirstResponder
         focusTextViewIfPossible()
-        if !wasFirst {
-            let length = (textView.string as NSString).length
-            let endRange = NSRange(location: length, length: 0)
-            textView.setSelectedRange(endRange)
-            textView.scrollRangeToVisible(endRange)
-        }
+        let length = (textView.string as NSString).length
+        let targetRange = selectsAll
+            ? NSRange(location: 0, length: length)
+            : NSRange(location: length, length: 0)
+        textView.setSelectedRange(targetRange)
+        textView.scrollRangeToVisible(targetRange)
         textView.needsDisplay = true
     }
 

@@ -670,21 +670,6 @@ extension LibraryDialogCenter {
         "remote_folder_\(String(describing: type(of: session)))"
     }
 
-    static func remoteDialogValidationTextInputNodeID(
-        forValidationMessageKey key: String?
-    ) -> String? {
-        guard let key else {
-            return nil
-        }
-        if key.hasSuffix(".invalid_address") {
-            return AccessibilityNodeID.remoteAddress
-        }
-        if key.hasSuffix(".invalid_port") {
-            return AccessibilityNodeID.remotePort
-        }
-        return nil
-    }
-
     private func connectRemoteFolderDialog(_ session: RemoteFolderDialogSessionBase) {
         guard remoteFolderSession?.id == session.id,
               session.step == .connection,
@@ -694,14 +679,6 @@ extension LibraryDialogCenter {
             return
         }
         guard let connect = session.makeConnector(using: remoteRouter) else {
-            if let invalidNodeID = Self.remoteDialogValidationTextInputNodeID(
-                forValidationMessageKey: session.validationMessageKey
-            ) {
-                coordinator?.workbenchAccessibility.focusTextInput(
-                    nodeID: invalidNodeID,
-                    in: .dialog(session.accessibilityDialogID)
-                )
-            }
             return
         }
 

@@ -171,8 +171,14 @@ struct WorkbenchSearchField: View {
                     subOrder: 1,
                     accessibilityNodeID: scopedClearNodeID,
                     onAccessibilityActivate: {
+                        if let accessibilityScope {
+                            _ = workbenchAccessibility?.clearScopedFocus(
+                                in: accessibilityScope.windowDomain,
+                                keepTextInputFocus: true
+                            )
+                        }
                         if let field = fieldRef.field as? WorkbenchNativeSingleLineTextField {
-                            field.clearTextWithoutFocus()
+                            field.clearTextAndFocus()
                         } else {
                             text = ""
                         }
@@ -212,7 +218,7 @@ struct WorkbenchSearchField: View {
             isTextInput: true,
             cornerRadius: WorkbenchControlMetrics.redesignSearchRadius,
             onActivate: {
-                fieldRef.field?.focusFromAccessibility()
+                fieldRef.field?.focusFromAccessibility(selectsAll: true)
                 return true
             }
         )

@@ -281,9 +281,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             backing: .buffered,
             defer: false
         )
-        window.onMouseDownClearAccessibility = { [appState, weak window] in
+        window.onMouseDownClearAccessibility = { [appState, weak window] clickedInsideFocusedTextInput in
             MainActor.assumeIsolated {
-                let isSearchFocused = appState.workbenchAccessibility.isTextInputActive(
+                let wasSearchFocused = appState.workbenchAccessibility.isTextInputActive(
                     AccessibilityNodeID.commandPanelSearchField,
                     in: .commandPanel(.root)
                 )
@@ -291,9 +291,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                     && appState.workbenchAccessibility.isPlaybackActive
                     && !appState.interfaceLayers.hasOpenDialog
                     && !appState.interfaceLayers.hasUncoveredOpenMenu
-                    && !isSearchFocused
+                    && !(wasSearchFocused && clickedInsideFocusedTextInput)
                 _ = appState.workbenchAccessibility.clearMainFocus(keepTextInputFocus: true)
-                MenuHighlightModel.broadcastMouseDown()
                 if shouldRestoreCommandPanelRootFocus {
                     DispatchQueue.main.async { [appState, weak window] in
                         MainActor.assumeIsolated {
@@ -302,17 +301,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                                   appState.playback.commandPanelPresentation?.page == .root,
                                   !appState.interfaceLayers.hasOpenDialog,
                                   !appState.interfaceLayers.hasUncoveredOpenMenu,
-                                  !appState.workbenchAccessibility.isPlaybackActive,
-                                  !appState.workbenchAccessibility.isTextInputActive(
-                                      AccessibilityNodeID.commandPanelSearchField,
-                                      in: .commandPanel(.root)
-                                  )
+                                  !appState.workbenchAccessibility.isPlaybackActive
                             else {
+                                return
+                            }
+                            if !wasSearchFocused,
+                               appState.workbenchAccessibility.isTextInputActive(
+                                   AccessibilityNodeID.commandPanelSearchField,
+                                   in: .commandPanel(.root)
+                               )
+                            {
                                 return
                             }
                             appState.workbenchAccessibility.focusTextInput(
                                 nodeID: AccessibilityNodeID.commandPanelSearchField,
-                                in: .commandPanel(.root)
+                                in: .commandPanel(.root),
+                                selectsAll: false
                             )
                         }
                     }
@@ -543,12 +547,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             backing: .buffered,
             defer: false
         )
-        settingsWindow.onMouseDownClearAccessibility = { [appState] in
+        settingsWindow.onMouseDownClearAccessibility = { [appState] _ in
             MainActor.assumeIsolated {
                 _ = appState.workbenchAccessibility.clearSettingsFocus(
                     keepTextInputFocus: true
                 )
-                MenuHighlightModel.broadcastMouseDown()
             }
         }
         settingsWindow.isFocusLocked = { [settingsInterfaceLayers] in

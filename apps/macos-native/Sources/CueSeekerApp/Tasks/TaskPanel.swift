@@ -54,7 +54,6 @@ struct TaskPanel: View {
                                 edgeInset: WorkbenchControlMetrics.redesignSpacing2,
                                 boundary: .viewport,
                                 selectablePositions: menu.items.indices.filter { menu.items[$0].isEnabled },
-                                allPositions: Array(menu.items.indices),
                                 telemetry: (
                                     menuID: menu.isButtonAnchored ? "task_card_button_menu" : "task_card_context_menu",
                                     trigger: menu.isButtonAnchored ? "button_anchor" : "right_click"

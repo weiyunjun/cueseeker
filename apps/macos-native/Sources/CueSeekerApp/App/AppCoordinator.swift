@@ -490,10 +490,7 @@ final class AppCoordinator: ObservableObject {
         tasks.configureAnkiExport(
             settings: settings,
             libraryDatabase: openedLibraryDatabase,
-            cueContentDatabase: openedCueContentDatabase,
-            focusTextInput: { [weak workbenchAccessibility] nodeID in
-                workbenchAccessibility?.focusTextInput(nodeID: nodeID, in: .dialog(.ankiExport))
-            }
+            cueContentDatabase: openedCueContentDatabase
         )
         tasks.runRename = { [weak indexing] request, onStage in
             try await IndexingStore.runRename(request, onStage: onStage, store: indexing)

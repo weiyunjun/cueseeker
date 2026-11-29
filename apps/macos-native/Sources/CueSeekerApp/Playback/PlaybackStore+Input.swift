@@ -415,8 +415,7 @@ extension PlaybackStore {
                 return workbenchAccessibility.moveScopedFocus(forward: forward, in: scope)
             },
             clearFocusRing: {
-                _ = workbenchAccessibility.clearMainFocus(keepTextInputFocus: true)
-                return true
+                workbenchAccessibility.exitAccessibilityFromUserEscape(in: scope)
             },
             onSecondaryExit: onSecondaryExit,
             onActivateFocused: {

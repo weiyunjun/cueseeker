@@ -138,10 +138,6 @@ final class LibraryDialogCenter: ObservableObject {
             return
         }
         guard session.validate() else {
-            coordinator?.workbenchAccessibility.focusTextInput(
-                nodeID: AccessibilityNodeID.renameNewName,
-                in: .dialog(.rename)
-            )
             return
         }
         coordinator?.tasks.enqueueRename(

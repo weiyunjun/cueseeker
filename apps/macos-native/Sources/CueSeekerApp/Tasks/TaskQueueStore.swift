@@ -343,7 +343,6 @@ final class TaskQueueStore: ObservableObject {
     var onCancelQueuedAddFolder: ((URL) -> Void)?
     var onCompleteFileStatusTask: ((Int64) -> Void)?
     private weak var ankiExportSettings: SettingsStore?
-    private var onFocusAnkiExportTextInput: ((_ nodeID: String) -> Void)?
     /// The running tasks by record id, at most one per category.
     private var runningTasks: [Int64: Task<Void, Never>] = [:]
     /// Tasks the reader removed while they were running. The running task ends
@@ -1241,11 +1240,9 @@ extension TaskQueueStore {
     func configureAnkiExport(
         settings: SettingsStore,
         libraryDatabase: LibraryDatabase?,
-        cueContentDatabase: CueContentDatabase?,
-        focusTextInput: @escaping (_ nodeID: String) -> Void
+        cueContentDatabase: CueContentDatabase?
     ) {
         ankiExportSettings = settings
-        onFocusAnkiExportTextInput = focusTextInput
         runExport = { items, options, destinationURL, onItemExported in
             let resolvedItems = AnkiPackageExporter.resolveDefaultAudioTracks(
                 in: items,
@@ -1368,11 +1365,6 @@ extension TaskQueueStore {
             return
         }
         guard session.validate() else {
-            if session.validationMessage != nil {
-                onFocusAnkiExportTextInput?(AccessibilityNodeID.ankiFileName)
-            } else if session.locationValidationMessage != nil {
-                onFocusAnkiExportTextInput?(AccessibilityNodeID.ankiLocation)
-            }
             return
         }
 

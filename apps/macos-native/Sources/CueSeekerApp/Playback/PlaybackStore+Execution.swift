@@ -1660,6 +1660,9 @@ extension PlaybackStore {
         }
         let copied = CueClipboard.copy(cueText, to: .general)
         toast.show(PlaybackToastRequest.subtitleCopy(copied: copied))
+        if workbenchAccessibility?.focusedPlaybackScope == .commandPanel(.root) {
+            _ = workbenchAccessibility?.exitAccessibilityFromUserEscape(in: .commandPanel(.root))
+        }
         return true
     }
 

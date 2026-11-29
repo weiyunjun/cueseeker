@@ -563,10 +563,6 @@ private struct PlaybackChromeMenuItem: View {
             .focusable(false)
         } else {
             rowContent
-                .workbenchMenuItemFocusRing(
-                    highlight.isAccessibilityFocused(position),
-                    surface: .playerChrome
-                )
         }
     }
 

@@ -124,9 +124,9 @@ extension WorkbenchAccessibilityCoordinator {
             in: scope,
             ownerToken: ObjectIdentifier(host),
             isEnabled: { isEnabled },
-            setFocused: { [weak host] focused in
+            setFocused: { [weak host] focused, selectsAll in
                 if focused {
-                    host?.focusFromAccessibility()
+                    host?.focusFromAccessibility(selectsAll: selectsAll)
                 } else {
                     host?.unfocusFromAccessibility()
                 }

@@ -371,7 +371,6 @@ struct SchemaWorkbenchSearchShell<TableContent: View>: View {
                             disabledActions: presentation.disabledActions,
                             canOpenFolder: presentation.canOpenFolder
                         ),
-                        allPositions: model.allActionPositions,
                         telemetry: ("table_row_menu", trigger),
                         onDismiss: { [weak coordinator] in
                             coordinator?.handleMenuDismissedFromHost()
@@ -387,7 +386,6 @@ struct SchemaWorkbenchSearchShell<TableContent: View>: View {
                                 destinationCount: presentation.destinations.count
                             )
                         },
-                        allPositions: { _ in nil },
                         initiallySuppressed: true,
                         submenuTriggerForPosition: { position in
                             guard let action = model.action(at: position),

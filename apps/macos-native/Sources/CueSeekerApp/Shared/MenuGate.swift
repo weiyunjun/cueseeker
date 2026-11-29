@@ -70,6 +70,9 @@ final class MenuGate {
         var notePointer: ((NSEvent) -> Void)?
         /// Returns whether the key was spent on the menu.
         let handleKey: (_ keyCode: UInt16, _ isRepeat: Bool) -> Bool
+        /// Clears accessibility focus on this menu surface when a non-scrollbar
+        /// left press or dismissing outside press occurs in its own window.
+        var clearAccessibility: (() -> Void)? = nil
         /// forwarding: the press closed the menu and travels on, so whatever
         /// it lands on can open its own menu in the same press.
         let dismiss: (_ forwarding: Bool) -> Void
@@ -116,7 +119,7 @@ final class MenuGate {
     enum WindowEventOutcome: Equatable {
         case passthrough(menuDragKind: PointerHoverPressState.MenuDragKind? = nil)
         case consumedByDismiss
-        case consumed(clearsAccessibility: Bool = false)
+        case consumed
 
         var shouldForward: Bool {
             if case .passthrough = self { return true }
@@ -290,7 +293,6 @@ final class MenuGate {
     ) -> WindowEventOutcome {
         guard !clients.isEmpty else { return .passthrough() }
         var shouldForward = true
-        var didBroadcastMouseDown = false
         for entry in clients {
             let client = entry.client
             let menuWindow = client.window() ?? window
@@ -300,30 +302,32 @@ final class MenuGate {
             switch event.type {
             case .scrollWheel:
                 // 菜单模态 6: non-scrollable menus and areas outside the menu swallow the wheel.
-                return (!client.isPointerOnMenu(event) || !client.kind.takesWheel) ? .consumed() : .passthrough()
+                return (!client.isPointerOnMenu(event) || !client.kind.takesWheel) ? .consumed : .passthrough()
 
             case .leftMouseDown, .rightMouseDown:
-                if !didBroadcastMouseDown {
-                    didBroadcastMouseDown = true
-                    MenuHighlightModel.broadcastMouseDown()
-                }
                 let hasSecondaryButtons = (pressedButtonsMask & ~1) != 0
                 switch MenuOutsidePress.decide(event, menuWindow: menuWindow, isPointerOnMenu: { client.isPointerOnMenu(event) }) {
                 case .leaveToOtherWindow:
                     continue
                 case .leaveToMenu:
+                    let isScrollbar = Self.isPointerOnMenuScrollbar(in: menuWindow, at: event.locationInWindow)
+                    if !isScrollbar {
+                        client.clearAccessibility?()
+                    }
                     guard !hasSecondaryButtons else { return .passthrough() }
                     let dragKind: PointerHoverPressState.MenuDragKind = switch client.kind {
                     case .coverSummaryDescriptionPopover: .descriptionPopover
                     case .colorPicker: .colorPicker
-                    default: Self.isPointerOnMenuScrollbar(in: menuWindow, at: event.locationInWindow) ? .menuScrollbar : .menuItem
+                    default: isScrollbar ? .menuScrollbar : .menuItem
                     }
                     return .passthrough(menuDragKind: dragKind)
                 case .consumeOnMenu:
-                    return .consumed(clearsAccessibility: client.kind == .colorPicker)
+                    return .consumed
                 case .dismissAndForward:
+                    client.clearAccessibility?()
                     client.dismiss(true)
                 case .dismissAndConsume:
+                    client.clearAccessibility?()
                     if client.isPointerOnAnchorControl?(event) == true {
                         return .passthrough(menuDragKind: hasSecondaryButtons ? nil : .anchorControl)
                     }
@@ -338,7 +342,7 @@ final class MenuGate {
                     isPointerOnAnchorControl: client.isPointerOnAnchorControl?(event) == true,
                     isTrackingActiveDrag: activeMenuDragKind != nil
                 ) {
-                    return .consumed()
+                    return .consumed
                 }
 
             case .leftMouseDragged, .rightMouseDragged, .otherMouseDragged,
@@ -372,7 +376,7 @@ final class MenuGate {
                 return .passthrough()
             }
         }
-        return shouldForward ? .passthrough() : .consumed()
+        return shouldForward ? .passthrough() : .consumed
     }
 
     private static func isPointerOnMenuScrollbar(
@@ -415,6 +419,7 @@ struct MenuGateClientView: NSViewRepresentable {
     var handleKey: (_ keyCode: UInt16, _ isRepeat: Bool) -> Bool = { _, _ in
         false
     }
+    var clearAccessibility: (() -> Void)? = nil
     let dismiss: (_ forwarding: Bool) -> Void
 
     func makeNSView(context _: Context) -> ClientView {
@@ -439,6 +444,7 @@ struct MenuGateClientView: NSViewRepresentable {
         private var anchorFrame: CGRect?
         private var notePointer: ((CGPoint) -> Void)?
         private var handleKey: (UInt16, Bool) -> Bool = { _, _ in false }
+        private var clearAccessibility: (() -> Void)?
         private var dismiss: (Bool) -> Void = { _ in }
 
         override var isFlipped: Bool {
@@ -470,6 +476,7 @@ struct MenuGateClientView: NSViewRepresentable {
             anchorFrame = representable.anchorFrame
             notePointer = representable.notePointer
             handleKey = representable.handleKey
+            clearAccessibility = representable.clearAccessibility
             dismiss = representable.dismiss
             guard session == nil, !isDismissed else {
                 return
@@ -506,6 +513,9 @@ struct MenuGateClientView: NSViewRepresentable {
                     },
                     handleKey: { [weak self] keyCode, isRepeat in
                         self?.handleKey(keyCode, isRepeat) ?? false
+                    },
+                    clearAccessibility: { [weak self] in
+                        self?.clearAccessibility?()
                     },
                     dismiss: { [weak self] forwarding in
                         self?.isDismissed = true

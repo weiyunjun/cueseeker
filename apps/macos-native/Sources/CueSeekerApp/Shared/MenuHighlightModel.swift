@@ -56,13 +56,6 @@ final class MenuHighlightModel: ObservableObject {
         }
     }
 
-    static func broadcastMouseDown() {
-        instances.removeAll { $0.value == nil }
-        for box in instances {
-            _ = box.value?.clearAccessibility()
-        }
-    }
-
     @Published private(set) var highlightedPosition: Int?
     @Published private(set) var accessibilityPosition: Int?
 
@@ -75,10 +68,7 @@ final class MenuHighlightModel: ObservableObject {
     }
 
     var activeTriggerPosition: Int? {
-        if let accessibilityPosition {
-            return selectablePositions.contains(accessibilityPosition) ? accessibilityPosition : nil
-        }
-        return highlightedPosition
+        accessibilityPosition ?? highlightedPosition
     }
 
     var revealPosition: Int? {
@@ -94,7 +84,6 @@ final class MenuHighlightModel: ObservableObject {
     @Published private(set) var keyboardMoveCount = 0
 
     private(set) var selectablePositions: [Int] = []
-    private(set) var allPositions: [Int] = []
     private(set) var isOpen = false
     private var isScrolling: Bool {
         PointerHoverScrollState.shared.isScrolling
@@ -127,11 +116,9 @@ final class MenuHighlightModel: ObservableObject {
     /// `accessibilityPosition == nil`).
     func open(
         selectablePositions: [Int],
-        allPositions: [Int]? = nil,
         initiallySuppressed: Bool = false
     ) {
         self.selectablePositions = selectablePositions
-        self.allPositions = allPositions ?? selectablePositions
         isOpen = true
         if initiallySuppressed, !PointerHoverScrollState.shared.isSuppressedByKeyboardOrController {
             initialHoverCheckpoint = PointerHoverScrollState.shared.capturePointerMoveCheckpoint()
@@ -147,7 +134,6 @@ final class MenuHighlightModel: ObservableObject {
     func close() {
         isOpen = false
         selectablePositions = []
-        allPositions = []
         highlightedPosition = nil
         accessibilityPosition = nil
         pinnedPosition = nil
@@ -172,20 +158,12 @@ final class MenuHighlightModel: ObservableObject {
             return true
         }
         let targetIndex: Int
-        if let current = highlightedPosition
+        if let current = (highlightedPosition ?? accessibilityPosition)
             .flatMap({ selectablePositions.firstIndex(of: $0) }) {
             targetIndex = min(
                 max(0, current + offset),
                 selectablePositions.count - 1
             )
-        } else if let accPos = accessibilityPosition {
-            if offset > 0 {
-                targetIndex = selectablePositions.firstIndex(where: { $0 > accPos })
-                    ?? (selectablePositions.count - 1)
-            } else {
-                targetIndex = selectablePositions.lastIndex(where: { $0 < accPos })
-                    ?? 0
-            }
         } else {
             targetIndex = offset < 0 ? (selectablePositions.count - 1) : 0
         }
@@ -199,35 +177,29 @@ final class MenuHighlightModel: ObservableObject {
     }
 
     /// Moves accessibility focus (`accessibilityPosition`) forward (`Tab` / `R1`)
-    /// or backward (`Shift + Tab` / `L1`) across `allPositions` (which includes
-    /// disabled menu items and skips dividers), wrapping around at both ends.
-    /// Enabled items also receive `highlightedPosition`; disabled items clear
-    /// `highlightedPosition` so they only show the outer focus ring.
+    /// or backward (`Shift + Tab` / `L1`) across `selectablePositions` (skipping
+    /// disabled menu items and dividers), wrapping around at both ends and keeping
+    /// `highlightedPosition` synchronized.
     @discardableResult
     func moveAccessibility(forward: Bool) -> Bool {
         PointerHoverScrollState.shared.noteSelectionMovedByKeyboardOrController()
-        let positions = allPositions.isEmpty ? selectablePositions : allPositions
-        guard !positions.isEmpty else {
+        guard !selectablePositions.isEmpty else {
             return false
         }
         let targetIndex: Int
         if let current = accessibilityPosition,
-           let currentIndex = positions.firstIndex(of: current) {
+           let currentIndex = selectablePositions.firstIndex(of: current) {
             if forward {
-                targetIndex = (currentIndex + 1) % positions.count
+                targetIndex = (currentIndex + 1) % selectablePositions.count
             } else {
-                targetIndex = (currentIndex - 1 + positions.count) % positions.count
+                targetIndex = (currentIndex - 1 + selectablePositions.count) % selectablePositions.count
             }
         } else {
-            targetIndex = forward ? 0 : (positions.count - 1)
+            targetIndex = forward ? 0 : (selectablePositions.count - 1)
         }
-        let nextPosition = positions[targetIndex]
+        let nextPosition = selectablePositions[targetIndex]
         accessibilityPosition = nextPosition
-        if selectablePositions.contains(nextPosition) {
-            highlightedPosition = nextPosition
-        } else {
-            highlightedPosition = nil
-        }
+        highlightedPosition = nextPosition
         keyboardMoveCount += 1
         return true
     }

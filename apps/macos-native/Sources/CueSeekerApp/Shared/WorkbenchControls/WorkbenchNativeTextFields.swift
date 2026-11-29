@@ -13,7 +13,7 @@ private enum WorkbenchTextFieldFontMetrics {
 protocol WorkbenchAccessibilityTextInputHost: AnyObject {
     var window: NSWindow? { get }
     var isAccessibilityTextInputFocused: Bool { get }
-    func focusFromAccessibility()
+    func focusFromAccessibility(selectsAll: Bool)
     func unfocusFromAccessibility()
 }
 
@@ -401,7 +401,7 @@ extension WorkbenchManagedSingleLineTextField {
     }
 
     @discardableResult
-    func performAccessibilityFocus(selectAllOnFocus: Bool) -> Bool {
+    func performAccessibilityFocus(selectsAll: Bool) -> Bool {
         guard isEnabled && isEditable else {
             return false
         }
@@ -409,20 +409,20 @@ extension WorkbenchManagedSingleLineTextField {
         willInteractFromUserInput()
         markIntentionalFocus()
         if !wasFocused {
+            let customCell = cell as? any WorkbenchSingleLineEditableCell
+            let previousSelectAll = customCell?.selectsAllOnEditSessionStart ?? false
+            customCell?.selectsAllOnEditSessionStart = selectsAll
             _ = window?.makeFirstResponder(self)
+            customCell?.selectsAllOnEditSessionStart = previousSelectAll
         }
         if let editor = currentEditor() as? NSTextView {
             applyTextStyle(to: editor)
             let length = (editor.string as NSString).length
-            if !wasFocused && selectAllOnFocus {
-                let allRange = NSRange(location: 0, length: length)
-                editor.setSelectedRange(allRange)
-                editor.scrollRangeToVisible(allRange)
-            } else {
-                let endRange = NSRange(location: length, length: 0)
-                editor.setSelectedRange(endRange)
-                editor.scrollRangeToVisible(endRange)
-            }
+            let targetRange = selectsAll
+                ? NSRange(location: 0, length: length)
+                : NSRange(location: length, length: 0)
+            editor.setSelectedRange(targetRange)
+            editor.scrollRangeToVisible(targetRange)
         }
         needsDisplay = true
         return !wasFocused
@@ -854,11 +854,9 @@ final class WorkbenchNativeSingleLineTextField: NSTextField, WorkbenchManagedSin
         needsScrollSelectionVisibleOnLayout = true
     }
 
-    func focusFromAccessibility() {
-        let didJustFocus = performAccessibilityFocus(
-            selectAllOnFocus: autofocusState != .inactive && selectsAllOnAutofocus
-        )
-        if didJustFocus && !selectsAllOnAutofocus {
+    func focusFromAccessibility(selectsAll: Bool) {
+        let didJustFocus = performAccessibilityFocus(selectsAll: selectsAll)
+        if didJustFocus && !selectsAll {
             needsScrollSelectionVisibleOnLayout = true
         }
     }
@@ -888,23 +886,13 @@ final class WorkbenchNativeSingleLineTextField: NSTextField, WorkbenchManagedSin
     }
 
     func clearTextAndFocus() {
-        clearText(focusingField: true)
-    }
-
-    func clearTextWithoutFocus() {
-        clearText(focusingField: false)
-    }
-
-    private func clearText(focusingField: Bool) {
         guard isEnabled && isEditable else {
             return
         }
-        if focusingField {
-            willInteractFromUserInput()
-            didAcceptIntentionalFocus = true
-            if !isCurrentlyFocused {
-                _ = window?.makeFirstResponder(self)
-            }
+        willInteractFromUserInput()
+        didAcceptIntentionalFocus = true
+        if !isCurrentlyFocused {
+            _ = window?.makeFirstResponder(self)
         }
         if let editor = currentEditor() as? NSTextView {
             if editor.hasMarkedText() {
@@ -1548,8 +1536,8 @@ final class WorkbenchNativeSecureTextField: NSSecureTextField, WorkbenchManagedS
         performTextDidEndEditing { super.textDidEndEditing(notification) }
     }
 
-    func focusFromAccessibility() {
-        performAccessibilityFocus(selectAllOnFocus: false)
+    func focusFromAccessibility(selectsAll: Bool) {
+        performAccessibilityFocus(selectsAll: selectsAll)
     }
 
     func unfocusFromAccessibility() {

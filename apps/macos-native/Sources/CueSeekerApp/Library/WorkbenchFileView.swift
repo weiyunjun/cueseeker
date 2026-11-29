@@ -89,7 +89,6 @@ struct WorkbenchFileView: View {
                         edgeInset: WorkbenchControlMetrics.redesignSpacing2,
                         boundary: isAddFolderMenu ? .dropdown() : .viewport,
                         selectablePositions: menu.items.indices.filter { menu.items[$0].isEnabled },
-                        allPositions: Array(menu.items.indices),
                         telemetry: (
                             menuID: isAddFolderMenu
                                 ? "file_add_folder_menu"

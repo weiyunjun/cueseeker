@@ -605,6 +605,7 @@ struct CoverSummaryCard<Cover: View>: View {
                 )
 
                 supportingContentView(
+                    form: form,
                     color: supportingColor(for: form),
                     canExpandDescription: canExpandDescription
                 )
@@ -768,7 +769,11 @@ struct CoverSummaryCard<Cover: View>: View {
     }
 
     @ViewBuilder
-    private func supportingContentView(color: Color, canExpandDescription: Bool) -> some View {
+    private func supportingContentView(
+        form: CoverSummaryCardForm,
+        color: Color,
+        canExpandDescription: Bool
+    ) -> some View {
         switch supportingContent {
         case .description(let description):
             supportingText(description, color: color, lineLimit: 2)
@@ -780,6 +785,7 @@ struct CoverSummaryCard<Cover: View>: View {
                 supportingText(primary, color: color, lineLimit: 1)
                 secondarySupportingText(
                     secondary,
+                    form: form,
                     color: color,
                     interaction: secondaryInteraction,
                     canExpandDescription: canExpandDescription
@@ -788,9 +794,32 @@ struct CoverSummaryCard<Cover: View>: View {
         }
     }
 
+    private func openDescriptionPopover(trigger: String) {
+        let startedAt = DebugInteractionLatencyProbe.now()
+        DebugInteractionLatencyProbe.markMenuTriggerContext(
+            menuID: "cover_summary_description_popover",
+            trigger: trigger,
+            kind: "popover",
+            startedAt: startedAt,
+            measureMilliseconds: 0
+        )
+        _ = workbenchAccessibility?.clearMainFocus(keepTextInputFocus: false)
+        isSecondaryMetadataHovered = false
+        responsiveState.updateFromLayout(
+            width: fallbackCardWidth,
+            supportingContent: supportingContent,
+            isPopoverOpen: true,
+            currentForm: responsiveState.formOverride
+                ?? CoverSummaryCardLayout.resolve(containerWidth: fallbackCardWidth).form,
+            currentExpandable: true
+        )
+        isDescriptionPopoverOpen = true
+    }
+
     @ViewBuilder
     private func secondarySupportingText(
         _ text: String,
+        form: CoverSummaryCardForm,
         color: Color,
         interaction: CoverSummarySecondaryMetadataInteraction,
         canExpandDescription: Bool
@@ -811,6 +840,15 @@ struct CoverSummaryCard<Cover: View>: View {
                 preferredPointerShape: .grab,
                 showsUnderline: isSecondaryMetadataHovered,
                 onTap: action
+            )
+            .workbenchControlAccessibility(
+                nodeID: "workbench.coverSummary.path",
+                cornerRadius: WorkbenchControlMetrics.redesignFieldRadius,
+                isPlayerChrome: form == .backdrop,
+                onActivate: {
+                    action()
+                    return true
+                }
             )
             .contentShape(Rectangle())
             .onPointerHover(showsHand: true) { isHovered in
@@ -834,24 +872,17 @@ struct CoverSummaryCard<Cover: View>: View {
                     preferredPointerShape: .grab,
                     showsUnderline: isSecondaryMetadataHovered && !isDescriptionPopoverOpen,
                     onTap: {
-                        let startedAt = DebugInteractionLatencyProbe.now()
-                        DebugInteractionLatencyProbe.markMenuTriggerContext(
-                            menuID: "cover_summary_description_popover",
-                            trigger: "description_click",
-                            kind: "popover",
-                            startedAt: startedAt,
-                            measureMilliseconds: 0
-                        )
-                        isSecondaryMetadataHovered = false
-                        responsiveState.updateFromLayout(
-                            width: fallbackCardWidth,
-                            supportingContent: supportingContent,
-                            isPopoverOpen: true,
-                            currentForm: responsiveState.formOverride
-                                ?? CoverSummaryCardLayout.resolve(containerWidth: fallbackCardWidth).form,
-                            currentExpandable: true
-                        )
-                        isDescriptionPopoverOpen = true
+                        openDescriptionPopover(trigger: "description_click")
+                    }
+                )
+                .workbenchControlAccessibility(
+                    nodeID: "workbench.coverSummary.description",
+                    isEnabled: !isDescriptionPopoverOpen,
+                    cornerRadius: WorkbenchControlMetrics.redesignFieldRadius,
+                    isPlayerChrome: form == .backdrop,
+                    onActivate: {
+                        openDescriptionPopover(trigger: "accessibility_activate")
+                        return true
                     }
                 )
                 .opacity(isDescriptionPopoverOpen ? 0 : 1)

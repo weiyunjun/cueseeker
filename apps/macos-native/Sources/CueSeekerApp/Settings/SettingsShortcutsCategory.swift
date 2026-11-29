@@ -79,6 +79,7 @@ struct SettingsShortcutsCategory: View {
                         key: keymap.key(for: action),
                         isRecording: isRecording,
                         hasError: message != nil,
+                        accessibilityNodeID: "settings.shortcuts.field.\(action.rawValue)",
                         onStart: { anchor in
                             recorder.start(
                                 action,
@@ -131,6 +132,7 @@ struct PlaybackShortcutField: View {
     let key: PlaybackShortcutKey?
     let isRecording: Bool
     let hasError: Bool
+    var accessibilityNodeID: String? = nil
     let onStart: (MenuAnchorHandle) -> Void
     let onClear: () -> Void
 
@@ -229,6 +231,14 @@ struct PlaybackShortcutField: View {
                             )
                         }
                     }
+                    .workbenchControlAccessibility(
+                        nodeID: accessibilityNodeID,
+                        cornerRadius: WorkbenchControlMetrics.redesignFieldRadius,
+                        onActivate: {
+                            onStart(anchor)
+                            return true
+                        }
+                    )
                     .contentShape(Rectangle())
             }
             .buttonStyle(PressableButtonStyle(isPressed: $isPressed, isHovered: $isHovered))

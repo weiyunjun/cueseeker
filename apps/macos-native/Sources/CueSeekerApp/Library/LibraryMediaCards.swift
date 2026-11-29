@@ -338,8 +338,7 @@ struct CompleteLibraryFolderGrid: View {
         .workbenchMediaGridAccessibility(
             rangeID: "workbench.library.folders",
             highlight: highlight,
-            orderedCardIDs: folders.map(\.id),
-            availableCardIDs: Set(folders.lazy.filter { $0.episodeCount > 0 }.map(\.id))
+            orderedCardIDs: folders.map(\.id)
         )
     }
 }
@@ -360,39 +359,31 @@ struct LibraryFolderCard: View {
 
     @State private var moreMenuAnchor = MenuAnchorHandle()
 
-    private var isAvailable: Bool {
-        folder.episodeCount > 0
-    }
-
     private var cardID: String {
         folder.id
     }
 
     private var isMoreMenuOpen: Bool {
-        isAvailable && anchorMenuOwnerID == cardID
+        anchorMenuOwnerID == cardID
     }
 
     private var isMoreButtonVisible: Bool {
-        isAvailable && (highlight.isPointerHovered(cardID) || isMoreMenuOpen)
+        highlight.isPointerHovered(cardID) || isMoreMenuOpen
     }
 
     var body: some View {
         LibraryOverviewCardSurface(
             isSelected: isSelected,
             isHovered: isHovered,
-            isEnabled: isAvailable,
             animatesHover: highlight.animatesHoverBackground,
             accessibilityNodeID: AccessibilityNodeID.workbenchMediaCard(cardID),
-            onHoverChange: { highlight.noteHover($0, id: cardID, showsHand: isAvailable) },
-            rightClickEnabled: isAvailable,
+            onHoverChange: { highlight.noteHover($0, id: cardID) },
+            rightClickEnabled: true,
             onRightClick: { point in
                 highlight.notePress(id: cardID)
                 openContextMenu(folderContextMenuItems, point, cardID)
             },
             action: {
-                guard isAvailable else {
-                    return
-                }
                 PointerHoverSession.resyncHoverForMenuRelay(
                     on: layerContext.layer,
                     in: interfaceLayers
@@ -401,9 +392,6 @@ struct LibraryFolderCard: View {
                 onOpen()
             },
             onAccessibilityActivate: {
-                guard isAvailable else {
-                    return
-                }
                 onOpen()
             }
         ) {
@@ -421,23 +409,17 @@ struct LibraryFolderCard: View {
             badgeText: episodeCountText,
             showsMoreButton: isMoreButtonVisible,
             isMoreMenuOpen: isMoreMenuOpen,
-            isCardSelected: isAvailable && isSelected,
-            moreButtonNodeID: isAvailable ? AccessibilityNodeID.workbenchMediaCardMore(cardID) : nil,
+            isCardSelected: isSelected,
+            moreButtonNodeID: AccessibilityNodeID.workbenchMediaCardMore(cardID),
             moreMenuAnchor: moreMenuAnchor,
             onMoreHoverChange: { isButtonHovered in
                 highlight.noteActionButtonHover(isButtonHovered, id: cardID)
             },
             onToggleMoreMenu: {
-                guard isAvailable else {
-                    return
-                }
                 highlight.notePress(id: cardID)
                 toggleAnchorMenu?(folderContextMenuItems, moreMenuAnchor, cardID)
             },
             onAccessibilityActivateMoreMenu: {
-                guard isAvailable else {
-                    return
-                }
                 toggleAnchorMenu?(folderContextMenuItems, moreMenuAnchor, cardID)
             }
         )
