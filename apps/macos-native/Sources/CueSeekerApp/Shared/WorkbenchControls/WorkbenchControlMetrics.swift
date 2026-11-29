@@ -398,8 +398,14 @@ enum WorkbenchControlMetrics {
     /// --height-settings-titlebar: 48px, the band the window controls and
     /// Settings right topbar sit in above the Settings sidebar and page
     static let redesignSettingsTitlebarHeight: CGFloat = 48
-    /// --width-settings-number-field: 114px
-    static let redesignSettingsNumberFieldWidth: CGFloat = 114
+    /// --size-number-stepper-button: 24px
+    static let redesignNumberStepperButtonSize: CGFloat = 24
+    /// --size-number-stepper-icon: 14px
+    static let redesignNumberStepperIconSize: CGFloat = 14
+    /// --padding-number-stepper: 3px
+    static let redesignNumberStepperPadding: CGFloat = 3
+    /// --radius-number-stepper-button: 4px
+    static let redesignNumberStepperButtonRadius: CGFloat = 4
     /// --width-settings-popup: 180px
     static let redesignSettingsPopupWidth: CGFloat = 180
     /// --width-settings-color-trigger: 52px

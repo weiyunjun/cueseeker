@@ -1,4 +1,5 @@
 @testable import CueSeekerApp
+import AppKit
 import Foundation
 import Testing
 
@@ -101,5 +102,139 @@ struct WorkbenchNumberFieldTests {
         #expect(sizeState.effectiveDraft(currentValue: sizeValue, isFocused: false) == "28")
         sizeState.syncExternalValue(sizeValue, isFocused: false)
         #expect(sizeState.draft == "28")
+    }
+
+    @Test
+    func stepperCommitsPendingDraftAndClampsAtBoundaries() {
+        #expect(WorkbenchNumberField.steppedValue(from: 500, delta: -100, minimum: 0, maximum: 10_000) == 400)
+        #expect(WorkbenchNumberField.steppedValue(from: 50, delta: -100, minimum: 0, maximum: 10_000) == 0)
+        #expect(WorkbenchNumberField.steppedValue(from: 0, delta: -100, minimum: 0, maximum: 10_000) == 0)
+        #expect(WorkbenchNumberField.steppedValue(from: 9_950, delta: 100, minimum: 0, maximum: 10_000) == 10_000)
+        #expect(WorkbenchNumberField.steppedValue(from: 10_000, delta: 100, minimum: 0, maximum: 10_000) == 10_000)
+        #expect(WorkbenchNumberField.steppedValue(from: 1, delta: -1, minimum: 1, maximum: 200) == 1)
+        #expect(WorkbenchNumberField.steppedValue(from: 200, delta: 1, minimum: 1, maximum: 200) == 200)
+
+        // Empty draft restores current value before stepping.
+        var emptyState = WorkbenchNumberField.DraftState(value: 28)
+        #expect(emptyState.applyEdit("", minimum: 1, maximum: 200) == nil)
+        #expect(emptyState.commitAndStep(currentValue: 28, delta: -1, minimum: 1, maximum: 200) == 27)
+        #expect(emptyState.draft == "27")
+
+        // Below-minimum draft clamps to minimum before stepping.
+        var belowMinIncrease = WorkbenchNumberField.DraftState(value: 28)
+        #expect(belowMinIncrease.applyEdit("0", minimum: 1, maximum: 200) == nil)
+        #expect(belowMinIncrease.commitAndStep(currentValue: 28, delta: 1, minimum: 1, maximum: 200) == 2)
+        #expect(belowMinIncrease.draft == "2")
+
+        var belowMinDecrease = WorkbenchNumberField.DraftState(value: 28)
+        #expect(belowMinDecrease.applyEdit("0", minimum: 1, maximum: 200) == nil)
+        #expect(belowMinDecrease.commitAndStep(currentValue: 28, delta: -1, minimum: 1, maximum: 200) == 1)
+        #expect(belowMinDecrease.draft == "1")
+
+        // Leading-zero draft normalizes and clamps when stepping across lower bound.
+        var leadingZeroState = WorkbenchNumberField.DraftState(value: 500)
+        let applied = leadingZeroState.applyEdit("050", minimum: 0, maximum: 10_000)
+        #expect(applied == 50)
+        #expect(leadingZeroState.commitAndStep(currentValue: 50, delta: -100, minimum: 0, maximum: 10_000) == 0)
+        #expect(leadingZeroState.draft == "0")
+    }
+
+    @Test
+    func settingsStepperDynamicWidthFollowsMaxDigitsAndUnitWithoutClipping() {
+        #expect(WorkbenchNumberField.maxDigitCount(minimum: 0, maximum: 50) == 2)
+        #expect(WorkbenchNumberField.maxDigitCount(minimum: 1, maximum: 200) == 3)
+        #expect(WorkbenchNumberField.maxDigitCount(minimum: 0, maximum: 10_000) == 5)
+
+        let blurWidth = WorkbenchNumberField.stepperTotalWidth(minimum: 0, maximum: 50, unit: nil)
+        let emptyUnitWidth = WorkbenchNumberField.stepperTotalWidth(minimum: 0, maximum: 50, unit: "")
+        let twoDigitPxWidth = WorkbenchNumberField.stepperTotalWidth(minimum: 0, maximum: 50, unit: "px")
+        let threeDigitPxWidth = WorkbenchNumberField.stepperTotalWidth(minimum: 1, maximum: 200, unit: "px")
+        let threeDigitPercentWidth = WorkbenchNumberField.stepperTotalWidth(minimum: 0, maximum: 100, unit: "%")
+        let fiveDigitMsWidth = WorkbenchNumberField.stepperTotalWidth(minimum: 0, maximum: 10_000, unit: "ms")
+
+        #expect(blurWidth == emptyUnitWidth)
+        #expect(blurWidth < twoDigitPxWidth)
+        #expect(twoDigitPxWidth < threeDigitPxWidth)
+        #expect(threeDigitPercentWidth < fiveDigitMsWidth)
+        #expect(threeDigitPxWidth < fiveDigitMsWidth)
+
+        let expectedFiveDigitMsWidth =
+            2 * WorkbenchControlMetrics.redesignNumberStepperPadding
+                + 2 * WorkbenchControlMetrics.redesignNumberStepperButtonSize
+                + 2 * WorkbenchControlMetrics.redesignSpacing2
+                + WorkbenchNumberField.measuredDigitsWidth(digitCount: 5)
+                + WorkbenchControlMetrics.redesignSpacing1
+                + WorkbenchNumberField.measuredUnitWidth("ms")
+        #expect(fiveDigitMsWidth == expectedFiveDigitMsWidth)
+
+        let emptyInputWidth = WorkbenchNumberField.numericInputWidth(
+            for: "",
+            minimum: 0,
+            maximum: 10_000
+        )
+        let oneDigitInputWidth = WorkbenchNumberField.numericInputWidth(
+            for: "5",
+            minimum: 0,
+            maximum: 10_000
+        )
+        let threeDigitInputWidth = WorkbenchNumberField.numericInputWidth(
+            for: "500",
+            minimum: 0,
+            maximum: 10_000
+        )
+        let fiveDigitInputWidth = WorkbenchNumberField.numericInputWidth(
+            for: "10000",
+            minimum: 0,
+            maximum: 10_000
+        )
+        let overflowLeadingZeroWidth = WorkbenchNumberField.numericInputWidth(
+            for: "0000000005",
+            minimum: 0,
+            maximum: 10_000
+        )
+
+        #expect(emptyInputWidth == WorkbenchNumberField.emptyCaretInputWidth)
+        #expect(emptyInputWidth < oneDigitInputWidth)
+        #expect(oneDigitInputWidth < threeDigitInputWidth)
+        #expect(threeDigitInputWidth < fiveDigitInputWidth)
+        #expect(fiveDigitInputWidth >= WorkbenchNumberField.measuredDigitsWidth(digitCount: 5) + 4)
+        #expect(overflowLeadingZeroWidth == fiveDigitInputWidth)
+    }
+
+    @Test
+    func playbackGapStepperDynamicWidthMeasuresMonospacedDigitsAndUnitWithHorizontalPadding() {
+        let widthTwoDigits = PlaybackChromeMetrics.cueQueueGapValueWidth(maximumMilliseconds: 50)
+        let widthThreeDigits = PlaybackChromeMetrics.cueQueueGapValueWidth(maximumMilliseconds: 500)
+        let widthFiveDigits = PlaybackChromeMetrics.cueQueueGapValueWidth(
+            maximumMilliseconds: SettingsStore.autoSwitchCueSequenceGapMaximumMilliseconds
+        )
+
+        #expect(widthTwoDigits < widthThreeDigits)
+        #expect(widthThreeDigits < widthFiveDigits)
+
+        let font = NSFont.monospacedSystemFont(
+            ofSize: PlaybackChromeMetrics.timeFontSize,
+            weight: .semibold
+        )
+        let expectedTextWidth = ceil(("10000 ms" as NSString).size(withAttributes: [.font: font]).width)
+        #expect(widthFiveDigits == expectedTextWidth + WorkbenchControlMetrics.redesignSpacing1 * 2)
+    }
+
+    @Test
+    func borderFocusTokenResolvesToNeutralZincInLightAndDarkAppearances() throws {
+        func hexString(for color: NSColor, appearanceName: NSAppearance.Name) throws -> String {
+            let appearance = try #require(NSAppearance(named: appearanceName))
+            var resolved = NSColor.clear
+            appearance.performAsCurrentDrawingAppearance {
+                resolved = color.usingColorSpace(.sRGB) ?? color
+            }
+            let r = Int((resolved.redComponent * 255).rounded())
+            let g = Int((resolved.greenComponent * 255).rounded())
+            let b = Int((resolved.blueComponent * 255).rounded())
+            return String(format: "#%02X%02X%02X", r, g, b)
+        }
+
+        #expect(try hexString(for: WorkbenchRedesignColors.NS.borderFocus, appearanceName: .aqua) == "#71717A")
+        #expect(try hexString(for: WorkbenchRedesignColors.NS.borderFocus, appearanceName: .darkAqua) == "#A1A1AA")
     }
 }

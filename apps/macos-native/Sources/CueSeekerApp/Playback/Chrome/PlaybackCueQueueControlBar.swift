@@ -269,27 +269,35 @@ private struct PlaybackCueQueueGapStepper: View {
                 label: canDecrease ? decreaseLabel : decreaseDisabledLabel
             )
 
-            Text(gapText)
-                .font(
-                    .system(
-                        size: PlaybackChromeMetrics.timeFontSize,
-                        weight: .semibold,
-                        design: .monospaced
+            (
+                Text(verbatim: "\(gapMilliseconds)")
+                    .foregroundColor(
+                        isEnabled ? PlaybackTheme.textPrimary : PlaybackTheme.textTertiary
                     )
+                + Text(verbatim: " ms")
+                    .foregroundColor(
+                        isEnabled ? PlaybackTheme.textSecondary : PlaybackTheme.textTertiary
+                    )
+            )
+            .font(
+                .system(
+                    size: PlaybackChromeMetrics.timeFontSize,
+                    weight: .semibold,
+                    design: .monospaced
                 )
-                .monospacedDigit()
-                .foregroundStyle(
-                    isEnabled ? PlaybackTheme.textPrimary : PlaybackTheme.textTertiary
-                )
-                .lineLimit(1)
-                .frame(
-                    width: PlaybackChromeMetrics.cueQueueGapValueWidth,
-                    height: PlaybackChromeMetrics.cueQueueControlHeight,
-                    alignment: .center
-                )
-                .allowsHitTesting(false)
-                .accessibilityLabel(L("settings.play.auto_switch_gap"))
-                .accessibilityValue(gapText)
+            )
+            .monospacedDigit()
+            .lineLimit(1)
+            .frame(
+                width: PlaybackChromeMetrics.cueQueueGapValueWidth(
+                    maximumMilliseconds: SettingsStore.autoSwitchCueSequenceGapMaximumMilliseconds
+                ),
+                height: PlaybackChromeMetrics.cueQueueControlHeight,
+                alignment: .center
+            )
+            .allowsHitTesting(false)
+            .accessibilityLabel(L("settings.play.auto_switch_gap"))
+            .accessibilityValue(gapText)
 
             PlaybackCueQueueStepperIconButton(
                 icon: .plus,

@@ -57,11 +57,18 @@ struct SettingsPlayCategory: View {
                     ),
                     minimum: SettingsStore.autoSwitchCueSequenceGapMinimumMilliseconds,
                     maximum: SettingsStore.autoSwitchCueSequenceGapMaximumMilliseconds,
-                    placeholder: "\(SettingsStore.autoSwitchCueSequenceGapDefaultMilliseconds)",
+                    step: SettingsStore.autoSwitchCueSequenceGapStepMilliseconds,
                     unit: "ms",
+                    accessibilityLabel: L("settings.play.auto_switch_gap"),
                     accessibilityNodeID: "settings.play.autoSwitchGap"
                 )
-                .frame(width: WorkbenchControlMetrics.redesignSettingsNumberFieldWidth)
+                .disabled(!settingsStore.autoSwitchToNextCuesInPlaylistEnabled)
+                .workbenchTooltip(
+                    scenarioID: "disabled.settings.play.auto_switch_gap",
+                    surface: .settings,
+                    isActive: !settingsStore.autoSwitchToNextCuesInPlaylistEnabled,
+                    label: L("tooltip.player.auto_switch_gap.disabled")
+                )
             }
         }
     }

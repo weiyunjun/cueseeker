@@ -344,13 +344,45 @@ struct WorkbenchNumberField: View {
                 lastSyncedValue = newValue
             }
         }
+
+        @discardableResult
+        mutating func commitAndStep(
+            currentValue: Int,
+            delta: Int,
+            minimum: Int,
+            maximum: Int
+        ) -> Int {
+            let lower = min(minimum, maximum)
+            let upper = max(minimum, maximum)
+            let baseValue = commit(
+                currentValue: currentValue,
+                minimum: lower,
+                maximum: upper
+            ) ?? min(max(currentValue, lower), upper)
+            let nextValue = WorkbenchNumberField.steppedValue(
+                from: baseValue,
+                delta: delta,
+                minimum: lower,
+                maximum: upper
+            )
+            draft = String(nextValue)
+            lastSyncedValue = nextValue
+            return nextValue
+        }
+    }
+
+    private static let textFieldSideInset: CGFloat = 2
+    static let emptyCaretInputWidth: CGFloat = 6
+    private static var effectiveUnitSpacing: CGFloat {
+        max(0, WorkbenchControlMetrics.redesignSpacing1 - textFieldSideInset)
     }
 
     @Binding var value: Int
     let minimum: Int
     let maximum: Int
-    var placeholder: String = ""
+    var step: Int = 1
     var unit: String? = nil
+    var accessibilityLabel: String = ""
     var accessibilityNodeID: String? = nil
 
     @State private var draftState: DraftState
@@ -364,15 +396,17 @@ struct WorkbenchNumberField: View {
         value: Binding<Int>,
         minimum: Int,
         maximum: Int,
-        placeholder: String = "",
+        step: Int = 1,
         unit: String? = nil,
+        accessibilityLabel: String = "",
         accessibilityNodeID: String? = nil
     ) {
         _value = value
         self.minimum = minimum
         self.maximum = maximum
-        self.placeholder = placeholder
+        self.step = max(1, step)
         self.unit = unit
+        self.accessibilityLabel = accessibilityLabel
         self.accessibilityNodeID = accessibilityNodeID
         _draftState = State(initialValue: DraftState(value: value.wrappedValue))
     }
@@ -398,73 +432,224 @@ struct WorkbenchNumberField: View {
         return digitsOnly
     }
 
+    static func steppedValue(
+        from currentValue: Int,
+        delta: Int,
+        minimum: Int,
+        maximum: Int
+    ) -> Int {
+        let lower = min(minimum, maximum)
+        let upper = max(minimum, maximum)
+        let clampedCurrent = min(max(currentValue, lower), upper)
+        let target: Int
+        if delta > 0 {
+            target = clampedCurrent > upper - delta ? upper : clampedCurrent + delta
+        } else if delta < 0 {
+            target = clampedCurrent < lower - delta ? lower : clampedCurrent + delta
+        } else {
+            target = clampedCurrent
+        }
+        return min(max(target, lower), upper)
+    }
+
+    static func maxDigitCount(minimum: Int, maximum: Int) -> Int {
+        max(String(abs(minimum)).count, String(abs(maximum)).count, 1)
+    }
+
+    static func measuredDigitsWidth(
+        digitCount: Int,
+        fontSize: CGFloat = WorkbenchControlMetrics.redesignFontSizeControl
+    ) -> CGFloat {
+        let count = max(0, digitCount)
+        guard count > 0 else { return 0 }
+        let font = NSFont.monospacedDigitSystemFont(ofSize: fontSize, weight: .regular)
+        let sample = String(repeating: "8", count: count)
+        return ceil((sample as NSString).size(withAttributes: [.font: font]).width)
+    }
+
+    static func measuredUnitWidth(
+        _ unit: String?,
+        fontSize: CGFloat = WorkbenchControlMetrics.redesignFontSizeControl
+    ) -> CGFloat {
+        guard let unit, !unit.isEmpty else { return 0 }
+        let font = NSFont.systemFont(ofSize: fontSize, weight: .regular)
+        return ceil((unit as NSString).size(withAttributes: [.font: font]).width)
+    }
+
+    static func stepperTotalWidth(
+        minimum: Int,
+        maximum: Int,
+        unit: String?
+    ) -> CGFloat {
+        let maxDigits = maxDigitCount(minimum: minimum, maximum: maximum)
+        let digitsWidth = measuredDigitsWidth(digitCount: maxDigits)
+        let unitWidth = measuredUnitWidth(unit)
+        let unitSectionWidth = unitWidth > 0
+            ? WorkbenchControlMetrics.redesignSpacing1 + unitWidth
+            : 0
+        return 2 * WorkbenchControlMetrics.redesignNumberStepperPadding
+            + 2 * WorkbenchControlMetrics.redesignNumberStepperButtonSize
+            + 2 * WorkbenchControlMetrics.redesignSpacing2
+            + digitsWidth
+            + unitSectionWidth
+    }
+
+    static func numericInputWidth(
+        for draft: String,
+        minimum: Int,
+        maximum: Int
+    ) -> CGFloat {
+        let maxInputWidth = max(
+            emptyCaretInputWidth,
+            measuredDigitsWidth(digitCount: maxDigitCount(minimum: minimum, maximum: maximum))
+                + textFieldSideInset * 2
+        )
+        guard !draft.isEmpty else {
+            return emptyCaretInputWidth
+        }
+        let digitFont = NSFont.monospacedDigitSystemFont(
+            ofSize: WorkbenchControlMetrics.redesignFontSizeControl,
+            weight: .regular
+        )
+        let measuredWidth = ceil((draft as NSString).size(withAttributes: [.font: digitFont]).width)
+        return min(max(emptyCaretInputWidth, measuredWidth + textFieldSideInset * 2), maxInputWidth)
+    }
+
+    private var normalizedUnit: String? {
+        unit.flatMap { $0.isEmpty ? nil : $0 }
+    }
+
     var body: some View {
-        HStack(spacing: WorkbenchControlMetrics.redesignSpacing2) {
-            WorkbenchSingleLineTextInput(
-                placeholder: placeholder,
-                text: Binding(
-                    get: { draftState.effectiveDraft(currentValue: value, isFocused: isFocused) },
-                    set: { newDraft in
-                        if let updatedValue = draftState.applyEdit(
-                            newDraft,
-                            minimum: minimum,
-                            maximum: maximum
-                        ), updatedValue != value {
-                            value = updatedValue
+        let currentDraft = draftState.effectiveDraft(currentValue: value, isFocused: isFocused)
+        let totalWidth = Self.stepperTotalWidth(
+            minimum: minimum,
+            maximum: maximum,
+            unit: normalizedUnit
+        )
+        let inputWidth = Self.numericInputWidth(
+            for: currentDraft,
+            minimum: minimum,
+            maximum: maximum
+        )
+        let decreaseEnabled = isEnabled && value > minimum
+        let increaseEnabled = isEnabled && value < maximum
+        let decreaseNodeID = accessibilityNodeID.map { "\($0).decrease" }
+        let increaseNodeID = accessibilityNodeID.map { "\($0).increase" }
+
+        HStack(spacing: 0) {
+            WorkbenchNumberStepperButton(
+                icon: .minus,
+                isEnabled: decreaseEnabled,
+                subOrder: 1,
+                accessibilityNodeID: decreaseNodeID
+            ) {
+                performStep(delta: -step)
+            }
+
+            HStack(spacing: Self.effectiveUnitSpacing) {
+                WorkbenchSingleLineTextInput(
+                    placeholder: "",
+                    text: Binding(
+                        get: { draftState.effectiveDraft(currentValue: value, isFocused: isFocused) },
+                        set: { newDraft in
+                            if let updatedValue = draftState.applyEdit(
+                                newDraft,
+                                minimum: minimum,
+                                maximum: maximum
+                            ), updatedValue != value {
+                                value = updatedValue
+                            }
                         }
-                    }
-                ),
-                placeholderColor: WorkbenchRedesignColors.textPlaceholder,
-                textColor: isEnabled
-                    ? WorkbenchRedesignColors.textPrimary
-                    : WorkbenchRedesignColors.textDisabled,
-                fontSize: WorkbenchControlMetrics.redesignFontSizeControl,
-                alignment: .right,
-                usesMonospacedDigits: true,
-                accessibilityLabel: placeholder,
-                normalizeDraft: { raw in
-                    Self.normalizeIntegerDraft(raw, maximum: maximum)
-                },
-                onFocusChange: {
-                    isFocused = $0
-                    workbenchAccessibility?.syncTextInputActive(
-                        accessibilityNodeID,
-                        in: accessibilityScope,
-                        isActive: $0
-                    )
-                },
-                onBindTextField: { field in
-                    fieldRef.field = field
-                    workbenchAccessibility?.bindTextInput(
-                        accessibilityNodeID,
-                        in: accessibilityScope,
-                        host: field,
-                        isEnabled: isEnabled
-                    ) { isFocused = $0 }
-                },
-                onEditingEnded: commitDraft,
-                onSubmit: nil
+                    ),
+                    placeholderColor: WorkbenchRedesignColors.textPlaceholder,
+                    textColor: isEnabled
+                        ? WorkbenchRedesignColors.textPrimary
+                        : WorkbenchRedesignColors.textDisabled,
+                    fontSize: WorkbenchControlMetrics.redesignFontSizeControl,
+                    alignment: .center,
+                    usesMonospacedDigits: true,
+                    accessibilityLabel: accessibilityLabel,
+                    normalizeDraft: { raw in
+                        Self.normalizeIntegerDraft(raw, maximum: maximum)
+                    },
+                    onFocusChange: {
+                        isFocused = $0
+                        workbenchAccessibility?.syncTextInputActive(
+                            accessibilityNodeID,
+                            in: accessibilityScope,
+                            isActive: $0
+                        )
+                    },
+                    onBindTextField: { field in
+                        fieldRef.field = field
+                        workbenchAccessibility?.bindTextInput(
+                            accessibilityNodeID,
+                            in: accessibilityScope,
+                            host: field,
+                            isEnabled: isEnabled
+                        ) { isFocused = $0 }
+                    },
+                    onEditingEnded: commitDraft,
+                    onSubmit: nil
+                )
+                .frame(width: inputWidth)
+
+                if let normalizedUnit {
+                    Text(normalizedUnit)
+                        .font(.system(
+                            size: WorkbenchControlMetrics.redesignFontSizeControl,
+                            weight: .regular
+                        ))
+                        .foregroundStyle(
+                            isEnabled
+                                ? WorkbenchRedesignColors.textMuted
+                                : WorkbenchRedesignColors.textDisabled
+                        )
+                        .lineLimit(1)
+                        .fixedSize()
+                        .padding(.trailing, Self.textFieldSideInset)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .overlay(
+                WorkbenchSingleLineContainerOverlay(
+                    fieldReference: fieldRef,
+                    isEnabled: isEnabled
+                )
             )
 
-            if let unit {
-                Text(unit)
-                    .font(.system(
-                        size: WorkbenchControlMetrics.redesignFontSizeControl,
-                        weight: .regular
-                    ))
-                    .foregroundStyle(
-                        isEnabled
-                            ? WorkbenchRedesignColors.textMuted
-                            : WorkbenchRedesignColors.textDisabled
-                    )
-                    .fixedSize()
+            WorkbenchNumberStepperButton(
+                icon: .plus,
+                isEnabled: increaseEnabled,
+                subOrder: 2,
+                accessibilityNodeID: increaseNodeID
+            ) {
+                performStep(delta: step)
             }
         }
-        .workbenchSingleLineFieldContainer(
-            fieldReference: fieldRef,
-            isFocused: isFocused,
+        .padding(.horizontal, WorkbenchControlMetrics.redesignNumberStepperPadding)
+        .frame(
+            width: totalWidth,
+            height: WorkbenchControlMetrics.redesignFieldHeight
+        )
+        .background(
+            Color.clear
+                .workbenchFormFieldChrome(
+                    isFocused: isFocused,
+                    isEnabled: isEnabled
+                )
+        )
+        .workbenchControlAccessibility(
+            nodeID: accessibilityNodeID,
+            subOrder: 0,
             isEnabled: isEnabled,
-            accessibilityNodeID: accessibilityNodeID
+            isTextInput: true,
+            cornerRadius: WorkbenchControlMetrics.redesignFieldRadius,
+            onActivate: {
+                fieldRef.field?.focusFromAccessibility(selectsAll: true)
+                return true
+            }
         )
         .onAppear {
             draftState.syncExternalValue(value, isFocused: isFocused)
@@ -485,6 +670,12 @@ struct WorkbenchNumberField: View {
                 draftState.syncExternalValue(value, isFocused: false)
             }
         }
+        .onChange(of: isEnabled) { enabled in
+            if !enabled {
+                commitDraft()
+                unfocusTextFieldIfNeeded()
+            }
+        }
     }
 
     private func commitDraft() {
@@ -495,6 +686,114 @@ struct WorkbenchNumberField: View {
         ), updatedValue != value {
             value = updatedValue
         }
+    }
+
+    private func performStep(delta: Int) {
+        guard isEnabled else {
+            return
+        }
+        unfocusTextFieldIfNeeded()
+        let nextValue = draftState.commitAndStep(
+            currentValue: value,
+            delta: delta,
+            minimum: minimum,
+            maximum: maximum
+        )
+        if nextValue != value {
+            value = nextValue
+        }
+    }
+
+    private func unfocusTextFieldIfNeeded() {
+        let wasFocused = isFocused || fieldRef.field?.isCurrentlyFocused == true
+        if let field = fieldRef.field, field.isCurrentlyFocused {
+            _ = field.window?.makeFirstResponder(nil)
+        }
+        if isFocused {
+            isFocused = false
+        }
+        if wasFocused {
+            workbenchAccessibility?.syncTextInputActive(
+                accessibilityNodeID,
+                in: accessibilityScope,
+                isActive: false
+            )
+        }
+    }
+}
+
+private struct WorkbenchNumberStepperButton: View {
+    let icon: AppIcon
+    let isEnabled: Bool
+    let subOrder: Int
+    let accessibilityNodeID: String?
+    let action: () -> Void
+
+    @State private var isHovered = false
+    @State private var isPressed = false
+
+    var body: some View {
+        Button(action: action) {
+            AppIconImage(
+                icon,
+                size: WorkbenchControlMetrics.redesignNumberStepperIconSize
+            )
+            .foregroundStyle(
+                isEnabled
+                    ? WorkbenchRedesignColors.textSecondary
+                    : WorkbenchRedesignColors.textDisabled
+            )
+            .frame(
+                width: WorkbenchControlMetrics.redesignNumberStepperButtonSize,
+                height: WorkbenchControlMetrics.redesignNumberStepperButtonSize
+            )
+            .background(
+                RoundedRectangle(
+                    cornerRadius: WorkbenchControlMetrics.redesignNumberStepperButtonRadius,
+                    style: .continuous
+                )
+                .fill(backgroundColor)
+            )
+            .workbenchControlAccessibility(
+                nodeID: accessibilityNodeID,
+                subOrder: subOrder,
+                isEnabled: isEnabled,
+                cornerRadius: WorkbenchControlMetrics.redesignNumberStepperButtonRadius,
+                onActivate: {
+                    guard isEnabled else { return false }
+                    action()
+                    return true
+                }
+            )
+            .contentShape(
+                RoundedRectangle(
+                    cornerRadius: WorkbenchControlMetrics.redesignNumberStepperButtonRadius,
+                    style: .continuous
+                )
+            )
+        }
+        .buttonStyle(PressableButtonStyle(isPressed: $isPressed, isHovered: $isHovered))
+        .disabled(!isEnabled)
+        .focusable(false)
+        .onPointerHover { isHovered = $0 }
+        .onChange(of: isEnabled) { enabled in
+            if !enabled {
+                isPressed = false
+            }
+        }
+    }
+
+    private var backgroundColor: Color {
+        guard isEnabled else {
+            return Color.clear
+        }
+        if isPressed {
+            return WorkbenchRedesignColors.bgPressed
+        }
+        if isHovered {
+            return WorkbenchRedesignColors.bgHover
+        }
+        return Color.clear
     }
 }
 

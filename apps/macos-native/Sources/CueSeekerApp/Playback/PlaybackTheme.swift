@@ -679,8 +679,18 @@ enum PlaybackChromeMetrics {
     static let cueQueueToggleHorizontalPadding: CGFloat = 10
     /// --size-player-cue-stepper-icon: 14px
     static let cueQueueStepperIconSize: CGFloat = 14
-    /// --width-player-cue-gap-value: 64px (fits "10000 ms" without jitter)
-    static let cueQueueGapValueWidth: CGFloat = 64
+    /// Dynamic width of C-12.7 Gap Stepper value label: measured max digits + " ms"
+    /// in monospaced time font plus --spacing-1 (4px) horizontal padding on each side.
+    static func cueQueueGapValueWidth(maximumMilliseconds: Int) -> CGFloat {
+        let maxDigits = max(String(abs(maximumMilliseconds)).count, 1)
+        let sample = String(repeating: "8", count: maxDigits) + " ms"
+        let font = NSFont.monospacedSystemFont(
+            ofSize: timeFontSize,
+            weight: .semibold
+        )
+        let textWidth = ceil((sample as NSString).size(withAttributes: [.font: font]).width)
+        return textWidth + WorkbenchControlMetrics.redesignSpacing1 * 2
+    }
     /// --gap-player-cue-control-bar-bottom: 4px (--spacing-1) above the 18px scrubber hit area
     static let cueQueueBarBottomGap = WorkbenchControlMetrics.redesignSpacing1
 

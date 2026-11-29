@@ -217,7 +217,7 @@ extension WorkbenchManagedSingleLineTextField {
         )
         let resolvedColor = textColor ?? .labelColor
         let resolvedInsertionColor = isEnabled
-            ? WorkbenchRedesignColors.NS.borderFocus
+            ? WorkbenchRedesignColors.NS.textPrimary
             : WorkbenchRedesignColors.NS.textDisabled
         let effectiveAlignment = resolveAndUpdateAlignment(for: editor.string)
         let paragraphStyle = NSMutableParagraphStyle()
@@ -767,7 +767,9 @@ final class WorkbenchNativeSingleLineTextField: NSTextField, WorkbenchManagedSin
     }
 
     func resolvedAlignment(for text: String) -> NSTextAlignment {
-        guard configuredAlignment == .right, bounds.width > 0 else {
+        guard (configuredAlignment == .right || configuredAlignment == .center),
+              bounds.width > 0
+        else {
             return configuredAlignment
         }
         let resolvedFont = font ?? .systemFont(
@@ -775,7 +777,7 @@ final class WorkbenchNativeSingleLineTextField: NSTextField, WorkbenchManagedSin
             weight: .regular
         )
         let textWidth = ceil((text as NSString).size(withAttributes: [.font: resolvedFont]).width) + 4.0
-        return textWidth > bounds.width ? .left : .right
+        return textWidth > bounds.width ? .left : configuredAlignment
     }
 
     func updateEffectiveAlignment(for text: String) {
@@ -961,6 +963,45 @@ final class WorkbenchNativeSingleLineTextField: NSTextField, WorkbenchManagedSin
         isEnabled && isEditable
     }
 
+    private func syncCenteredEditorViewportIfNeeded(_ editor: NSTextView) {
+        guard configuredAlignment == .center,
+              let clipView = editor.superview as? NSClipView
+        else {
+            return
+        }
+        let clipWidth = max(1, clipView.bounds.width)
+        if abs(editor.minSize.width - clipWidth) > 0.5 {
+            editor.minSize = NSSize(width: clipWidth, height: editor.minSize.height)
+        }
+        let resolvedFont = font ?? .systemFont(
+            ofSize: WorkbenchControlMetrics.redesignFontSizeControl,
+            weight: .regular
+        )
+        let contentWidth = ceil((editor.string as NSString).size(withAttributes: [.font: resolvedFont]).width) + 4.0
+        if !editor.hasMarkedText(), contentWidth <= clipWidth {
+            if abs(editor.frame.width - clipWidth) > 0.5 {
+                editor.setFrameSize(NSSize(width: clipWidth, height: editor.frame.height))
+            }
+            if let container = editor.textContainer,
+               container.containerSize.width < 100_000,
+               abs(container.containerSize.width - clipWidth) > 0.5
+            {
+                container.containerSize = NSSize(width: clipWidth, height: container.containerSize.height)
+            }
+            if abs(clipView.bounds.origin.x) > 0.5 {
+                clipView.scroll(to: NSPoint(x: 0, y: clipView.bounds.origin.y))
+            }
+        } else if let container = editor.textContainer,
+                  container.containerSize.width < 100_000,
+                  container.containerSize.width < contentWidth
+        {
+            container.containerSize = NSSize(
+                width: max(clipWidth, contentWidth),
+                height: container.containerSize.height
+            )
+        }
+    }
+
     override func setFrameSize(_ newSize: NSSize) {
         let widthChanged = abs(frame.size.width - newSize.width) > 0.01
         if widthChanged, isCurrentlyFocused {
@@ -970,6 +1011,7 @@ final class WorkbenchNativeSingleLineTextField: NSTextField, WorkbenchManagedSin
         if widthChanged,
            isCurrentlyFocused,
            let editor = currentEditor() as? NSTextView {
+            syncCenteredEditorViewportIfNeeded(editor)
             applyTextStyle(to: editor)
             editor.scrollRangeToVisible(editor.selectedRange())
         }
@@ -981,6 +1023,7 @@ final class WorkbenchNativeSingleLineTextField: NSTextField, WorkbenchManagedSin
         let activeText = (currentEditor() as? NSTextView)?.string ?? super.stringValue
         updateEffectiveAlignment(for: activeText)
         if let editor = currentEditor() as? NSTextView {
+            syncCenteredEditorViewportIfNeeded(editor)
             applyTextStyle(to: editor)
             if needsScrollSelectionVisibleOnLayout, isCurrentlyFocused {
                 needsScrollSelectionVisibleOnLayout = false
@@ -1115,6 +1158,9 @@ final class WorkbenchNativeSingleLineTextField: NSTextField, WorkbenchManagedSin
 
     override func textDidChange(_ notification: Notification) {
         performTextDidChange { super.textDidChange(notification) }
+        if let editor = currentEditor() as? NSTextView {
+            syncCenteredEditorViewportIfNeeded(editor)
+        }
     }
 
     override func textDidEndEditing(_ notification: Notification) {

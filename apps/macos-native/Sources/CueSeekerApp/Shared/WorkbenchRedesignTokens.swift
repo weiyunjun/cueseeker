@@ -190,7 +190,7 @@ enum WorkbenchRedesignColors {
         static let primaryButtonText = NSColor.dynamic(lightHex: "#FFFFFF", darkHex: "#FFFFFF")
 
         // Focus
-        static let borderFocus = NSColor.controlAccentColor
+        static let borderFocus = NSColor.dynamic(lightHex: "#71717A", darkHex: "#A1A1AA")
         static let focusRing = NSColor.dynamic(
             lightHex: "#18181B",
             lightAlpha: 0.58,
@@ -464,7 +464,7 @@ enum WorkbenchRedesignColors {
     static let primaryButtonText = Color(nsColor: NS.primaryButtonText)
 
     // Focus
-    static let borderFocus = Color.accentColor
+    static let borderFocus = Color(nsColor: NS.borderFocus)
     static let focusRing = Color(nsColor: NS.focusRing)
     static let libraryCoverActionFocusRing = Color(nsColor: NS.libraryCoverActionFocusRing)
     static let libraryCoverActionFocusRingBacking = Color(nsColor: NS.libraryCoverActionFocusRingBacking)

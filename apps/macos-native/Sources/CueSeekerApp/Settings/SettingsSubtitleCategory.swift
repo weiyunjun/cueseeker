@@ -109,7 +109,7 @@ struct SettingsSubtitleCategory: View {
                     .background(MenuAnchorProbe(handle: fontTriggerAnchor))
                 }
                 row(L("settings.subtitle.size")) {
-                    numberField(\.size, minimum: SRTSubtitleStyle.minimumSize, maximum: SettingsSubtitleBounds.sizeMaximum, fieldID: "subtitleSize")
+                    numberField(\.size, minimum: SRTSubtitleStyle.minimumSize, maximum: SettingsSubtitleBounds.sizeMaximum, unit: "px", fieldID: "subtitleSize", label: L("settings.subtitle.size"))
                 }
                 row(L("settings.subtitle.style")) {
                     HStack(spacing: WorkbenchControlMetrics.redesignSpacing6) {
@@ -121,10 +121,10 @@ struct SettingsSubtitleCategory: View {
                     colorTrigger(for: .textColor)
                 }
                 row(L("settings.subtitle.letter_spacing")) {
-                    numberField(\.letterSpacing, minimum: SettingsSubtitleBounds.spacingMinimum, maximum: SettingsSubtitleBounds.spacingMaximum, fieldID: "subtitleLetterSpacing")
+                    numberField(\.letterSpacing, minimum: SettingsSubtitleBounds.spacingMinimum, maximum: SettingsSubtitleBounds.spacingMaximum, unit: "px", fieldID: "subtitleLetterSpacing", label: L("settings.subtitle.letter_spacing"))
                 }
                 row(L("settings.subtitle.line_spacing")) {
-                    numberField(\.lineSpacing, minimum: SettingsSubtitleBounds.spacingMinimum, maximum: SettingsSubtitleBounds.spacingMaximum, fieldID: "subtitleLineSpacing")
+                    numberField(\.lineSpacing, minimum: SettingsSubtitleBounds.spacingMinimum, maximum: SettingsSubtitleBounds.spacingMaximum, unit: "px", fieldID: "subtitleLineSpacing", label: L("settings.subtitle.line_spacing"))
                 }
             }
 
@@ -133,13 +133,13 @@ struct SettingsSubtitleCategory: View {
                     segmentedControl(\.horizontalAlignment, nodeIDPrefix: "settings.subtitle.horizontal")
                 }
                 row(L("settings.subtitle.margin_x")) {
-                    numberField(\.marginX, minimum: SettingsSubtitleBounds.marginMinimum, maximum: SettingsSubtitleBounds.marginMaximum, fieldID: "subtitleMarginX")
+                    numberField(\.marginX, minimum: SettingsSubtitleBounds.marginMinimum, maximum: SettingsSubtitleBounds.marginMaximum, unit: "px", fieldID: "subtitleMarginX", label: L("settings.subtitle.margin_x"))
                 }
                 row(L("settings.subtitle.vertical")) {
                     segmentedControl(\.verticalAlignment, nodeIDPrefix: "settings.subtitle.vertical")
                 }
                 row(L("settings.subtitle.margin_y")) {
-                    numberField(\.marginY, minimum: SettingsSubtitleBounds.marginMinimum, maximum: SettingsSubtitleBounds.marginMaximum, fieldID: "subtitleMarginY")
+                    numberField(\.marginY, minimum: SettingsSubtitleBounds.marginMinimum, maximum: SettingsSubtitleBounds.marginMaximum, unit: "px", fieldID: "subtitleMarginY", label: L("settings.subtitle.margin_y"))
                 }
             }
 
@@ -152,18 +152,18 @@ struct SettingsSubtitleCategory: View {
                         colorTrigger(for: .outlineColor)
                     }
                     row(L("settings.subtitle.outline_width")) {
-                        numberField(\.outlineWidth, minimum: SettingsSubtitleBounds.effectMinimum, maximum: SettingsSubtitleBounds.effectMaximum, fieldID: "subtitleOutlineWidth")
+                        numberField(\.outlineWidth, minimum: SettingsSubtitleBounds.effectMinimum, maximum: SettingsSubtitleBounds.effectMaximum, unit: "px", fieldID: "subtitleOutlineWidth", label: L("settings.subtitle.outline_width"))
                     }
                 } else {
                     row(L("settings.subtitle.background_color")) {
                         colorTrigger(for: .backgroundColor)
                     }
                     row(L("settings.subtitle.background_opacity")) {
-                        opacityField(\.backgroundColor, fieldID: "subtitleBackgroundOpacity")
+                        opacityField(\.backgroundColor, fieldID: "subtitleBackgroundOpacity", label: L("settings.subtitle.background_opacity"))
                     }
                 }
                 row(L("settings.subtitle.blur")) {
-                    numberField(\.blur, minimum: SettingsSubtitleBounds.effectMinimum, maximum: SettingsSubtitleBounds.effectMaximum, fieldID: "subtitleBlur")
+                    numberField(\.blur, minimum: SettingsSubtitleBounds.effectMinimum, maximum: SettingsSubtitleBounds.effectMaximum, unit: nil, fieldID: "subtitleBlur", label: L("settings.subtitle.blur"))
                 }
             }
 
@@ -172,10 +172,10 @@ struct SettingsSubtitleCategory: View {
                     colorTrigger(for: .shadowColor)
                 }
                 row(L("settings.subtitle.shadow_opacity")) {
-                    opacityField(\.shadowColor, fieldID: "subtitleShadowOpacity")
+                    opacityField(\.shadowColor, fieldID: "subtitleShadowOpacity", label: L("settings.subtitle.shadow_opacity"))
                 }
                 row(L("settings.subtitle.shadow_offset")) {
-                    numberField(\.shadowOffset, minimum: SettingsSubtitleBounds.effectMinimum, maximum: SettingsSubtitleBounds.effectMaximum, fieldID: "subtitleShadowOffset")
+                    numberField(\.shadowOffset, minimum: SettingsSubtitleBounds.effectMinimum, maximum: SettingsSubtitleBounds.effectMaximum, unit: "px", fieldID: "subtitleShadowOffset", label: L("settings.subtitle.shadow_offset"))
                 }
             }
 
@@ -388,8 +388,9 @@ struct SettingsSubtitleCategory: View {
         _ keyPath: WritableKeyPath<SRTSubtitleStyle, Double>,
         minimum: Double,
         maximum: Double,
-        unit: String? = nil,
-        fieldID: String
+        unit: String?,
+        fieldID: String,
+        label: String
     ) -> some View {
         WorkbenchNumberField(
             value: Binding(
@@ -399,14 +400,15 @@ struct SettingsSubtitleCategory: View {
             minimum: Int(minimum.rounded()),
             maximum: Int(maximum.rounded()),
             unit: unit,
+            accessibilityLabel: label,
             accessibilityNodeID: "settings.subtitle.\(fieldID)"
         )
-        .frame(width: WorkbenchControlMetrics.redesignSettingsNumberFieldWidth)
     }
 
     private func opacityField(
         _ colorKeyPath: WritableKeyPath<SRTSubtitleStyle, SRTSubtitleStyle.Color>,
-        fieldID: String
+        fieldID: String,
+        label: String
     ) -> some View {
         WorkbenchNumberField(
             value: Binding(
@@ -424,9 +426,9 @@ struct SettingsSubtitleCategory: View {
             minimum: Int(SettingsSubtitleBounds.opacityMinimum.rounded()),
             maximum: Int(SettingsSubtitleBounds.opacityMaximum.rounded()),
             unit: "%",
+            accessibilityLabel: label,
             accessibilityNodeID: "settings.subtitle.\(fieldID)"
         )
-        .frame(width: WorkbenchControlMetrics.redesignSettingsNumberFieldWidth)
     }
 
     private func colorTrigger(for id: ColorFieldID) -> some View {
