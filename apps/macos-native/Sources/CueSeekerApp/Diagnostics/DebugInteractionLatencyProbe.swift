@@ -466,7 +466,7 @@ enum DebugInteractionLatencyProbe {
             state.lock.unlock()
             #if DEBUG
             if busyNs > 0 {
-                DebugGridScrollDiagnostics.recordMainThreadTurnBusy(durationNs: busyNs)
+                DebugGridScrollDiagnostics.recordMainThreadTurnBusy(durationNs: busyNs, finishedAt: finishedAt)
             }
             #endif
         }
@@ -512,6 +512,14 @@ enum DebugInteractionLatencyProbe {
     #if DEBUG
     static func syncDebugTelemetryObservers() {
         syncPostCommitObserverRegistration()
+    }
+
+    static func currentRunLoopTurnElapsedNs(at timestamp: UInt64 = now()) -> UInt64 {
+        state.lock.lock()
+        let wakeAt = state.runLoopTurnWakeAt
+        state.lock.unlock()
+        guard let wakeAt, timestamp >= wakeAt else { return 0 }
+        return timestamp - wakeAt
     }
 
     static func emitDebugEvent(
@@ -1626,7 +1634,7 @@ enum DebugInteractionLatencyProbe {
     static func recordSizeTransitionFrame(window: String, at timestamp: UInt64 = now()) {
         #if DEBUG
         if window == "main" {
-            DebugGridScrollDiagnostics.notifyEffectiveHUDFrame(at: timestamp)
+            DebugGridScrollDiagnostics.notifyEffectiveHUDFrame(at: timestamp, isContinuousTransition: true)
         }
         #endif
         guard effectiveBuildConfiguration == .debug, isEnabled else { return }

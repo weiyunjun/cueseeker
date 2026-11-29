@@ -111,7 +111,7 @@ class CueSeekerWindow: NSWindow {
         if self is CueSeekerMainWindow,
            inLiveResize || MainActor.assumeIsolated({ isSizeTransitionFrozen() })
         {
-            DebugGridScrollDiagnostics.notifyEffectiveHUDFrame()
+            DebugGridScrollDiagnostics.notifyEffectiveHUDFrame(isContinuousTransition: true)
         }
         #endif
         DebugInteractionLatencyProbe.measureWindowDisplay(window: diagnosticWindowLabel) {

@@ -99,6 +99,9 @@ private struct PlaybackLibraryEpisodeList: View {
                         _ = onOpenEpisode(video)
                     }
                 )
+                #if DEBUG
+                .environment(\.workbenchDiagnosticSurfaceLabel, "playback_overlay_episodes")
+                #endif
                 .background(alignment: .topLeading) {
                     PlaybackMediaScrollPositionBridge(
                         selection: selection,

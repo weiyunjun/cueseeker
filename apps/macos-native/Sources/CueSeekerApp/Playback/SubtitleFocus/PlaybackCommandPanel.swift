@@ -939,6 +939,9 @@ private struct PlaybackCommandPanelRecentVideos: View {
                     onOpen(ordinal)
                 }
             }
+            #if DEBUG
+            .environment(\.workbenchDiagnosticSurfaceLabel, "command_panel_recent_videos")
+            #endif
         }
     }
 }
@@ -995,6 +998,9 @@ private struct PlaybackCommandPanelRecentExcerpts: View {
                     onOpen(ordinal)
                 }
             }
+            #if DEBUG
+            .environment(\.workbenchDiagnosticSurfaceLabel, "command_panel_recent_excerpts")
+            #endif
         }
     }
 }

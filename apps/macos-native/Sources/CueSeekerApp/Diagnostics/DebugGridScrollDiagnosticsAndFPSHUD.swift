@@ -25,13 +25,18 @@ enum DebugFPSHUDLaunchConfig {
 enum DebugFrameTimeTone: Equatable, Sendable {
     case neutral, warning, critical
 
-    static let warningThresholdMs: Double = 16.7
+    static let baseWarningThresholdMs: Double = 16.7
     static let criticalThresholdMs: Double = 33.3
 
-    static func classify(frameTimeMs: Double?) -> DebugFrameTimeTone {
+    static func normalizedScreenHz(_ hz: Int) -> Int { max(1, hz) }
+    static func vsyncPeriodMs(screenHz: Int) -> Double { 1_000.0 / Double(normalizedScreenHz(screenHz)) }
+    static func warningThresholdMs(screenHz: Int = 120) -> Double { max(baseWarningThresholdMs, vsyncPeriodMs(screenHz: screenHz) * 1.25) }
+    static func pauseGapThresholdNs(screenHz: Int) -> UInt64 { UInt64((max(40.0, vsyncPeriodMs(screenHz: screenHz) * 2.5) * 1_000_000.0).rounded()) }
+
+    static func classify(frameTimeMs: Double?, screenHz: Int = 120) -> DebugFrameTimeTone {
         guard let frameTimeMs, frameTimeMs.isFinite else { return .neutral }
         if frameTimeMs > criticalThresholdMs { return .critical }
-        return frameTimeMs > warningThresholdMs ? .warning : .neutral
+        return frameTimeMs > warningThresholdMs(screenHz: screenHz) ? .warning : .neutral
     }
 }
 
@@ -59,83 +64,174 @@ struct DebugFrameIntervalMetrics: Equatable, Sendable {
     let peakFrameMs: Double
     let droppedFrameCount: Int
 
-    static func compute(from intervalsMs: [Double]) -> DebugFrameIntervalMetrics {
+    static func compute(from intervalsMs: [Double], screenHz: Int = 120) -> DebugFrameIntervalMetrics {
         let valid = intervalsMs.filter { $0.isFinite && $0 > 0 }
         let count = valid.count
         guard count > 0 else { return .empty }
         let totalMs = valid.reduce(0, +)
         guard totalMs > 0 else { return .empty }
+        let maxFPS = Double(DebugFrameTimeTone.normalizedScreenHz(screenHz))
+        let dropThreshold = DebugFrameTimeTone.warningThresholdMs(screenHz: screenHz)
         let sorted = valid.sorted()
         let p95Idx = min(count - 1, max(0, Int(ceil(Double(count) * 0.95)) - 1))
         let worstCount = max(1, Int(ceil(Double(count) * 0.01)))
         let worstAvgMs = sorted[(count - worstCount)..<count].reduce(0, +) / Double(worstCount)
         return DebugFrameIntervalMetrics(
-            effectiveFPS: (Double(count) * 1_000.0) / totalMs,
-            low1PctFPS: worstAvgMs > 0 ? 1_000.0 / worstAvgMs : 0,
+            effectiveFPS: min(maxFPS, (Double(count) * 1_000.0) / totalMs),
+            low1PctFPS: worstAvgMs > 0 ? min(maxFPS, 1_000.0 / worstAvgMs) : 0,
             avgFrameMs: totalMs / Double(count),
             p95FrameMs: sorted[p95Idx],
             peakFrameMs: sorted[count - 1],
-            droppedFrameCount: valid.reduce(into: 0) { if $1 > DebugFrameTimeTone.warningThresholdMs { $0 += 1 } }
+            droppedFrameCount: valid.reduce(into: 0) { if $1 > dropThreshold { $0 += 1 } }
         )
     }
 }
 
+/// Unified per-VSync-period frame pacing tracker shared by the HUD and scroll sessions.
+/// Coalesces multi-event drag/scroll input within a single screen refresh cycle into 1
+/// presented frame, sums main-thread build time per frame, separates healthy stepped-wheel
+/// input pauses from real main-thread/VSync stalls, and caps effective FPS at `screenHz`.
 struct DebugEffectiveFrameMeter: Sendable {
     static let fpsWindowNs: UInt64 = 500_000_000
     static let peakWindowNs: UInt64 = 1_000_000_000
     static let idleTimeoutNs: UInt64 = 350_000_000
-    static let minimumFrameIntervalNs: UInt64 = 2_000_000
 
-    private var frameIntervals: [(ts: UInt64, ms: Double)] = []
-    private var vsyncSpikes: [(ts: UInt64, ms: Double)] = []
-    private var lastEffectiveFrameAt: UInt64?
+    struct FrameDecision: Equatable, Sendable {
+        let didCommitNewFrame: Bool
+        let intervalMs: Double?
+        let wasIdlePauseGap: Bool
+    }
+
+    private struct PresentedFrame: Sendable {
+        let ts: UInt64
+        var lastMutationAt: UInt64
+        var buildNs: UInt64
+        var intervalMs: Double?
+    }
+
+    private struct VSyncTick: Sendable {
+        let ts: UInt64
+        let deltaMs: Double
+        let isOnTime: Bool
+    }
+
+    var screenHz: Int {
+        didSet { screenHz = DebugFrameTimeTone.normalizedScreenHz(screenHz) }
+    }
+    private let requiresOnTimeVSyncForPauseCut: Bool
+
+    private var frames: [PresentedFrame] = []
+    private var vsyncTicks: [VSyncTick] = []
+    private var busyTurns: [(startTs: UInt64, endTs: UInt64, durationMs: Double)] = []
+    private var vsyncGeneration: UInt64 = 0
     private var lastVSyncWakeupAt: UInt64?
-    private var lastVSyncSpike: (ts: UInt64, ns: UInt64)?
+    private var lastPresentedVSyncGen: UInt64?
+    private var slotAnchorTs: UInt64?
+    private var lastPresentedSlot: UInt64 = 0
+    private var totalIdleGapCount = 0
+
+    init(screenHz: Int = 60, requiresOnTimeVSyncForPauseCut: Bool = true) {
+        self.screenHz = DebugFrameTimeTone.normalizedScreenHz(screenHz)
+        self.requiresOnTimeVSyncForPauseCut = requiresOnTimeVSyncForPauseCut
+    }
+
+    var vsyncPeriodMs: Double { DebugFrameTimeTone.vsyncPeriodMs(screenHz: screenHz) }
+    var vsyncPeriodNs: UInt64 { UInt64((vsyncPeriodMs * 1_000_000.0).rounded()) }
+    var warningThresholdMs: Double { DebugFrameTimeTone.warningThresholdMs(screenHz: screenHz) }
+    var pauseGapThresholdNs: UInt64 { DebugFrameTimeTone.pauseGapThresholdNs(screenHz: screenHz) }
+    var idleGapCount: Int { totalIdleGapCount }
 
     mutating func clearVSyncTracking() { lastVSyncWakeupAt = nil }
 
-    mutating func recordEffectiveFrame(at ts: UInt64) {
-        if let last = lastEffectiveFrameAt {
-            guard ts >= last else { return }
-            let gap = ts - last
-            guard gap >= Self.minimumFrameIntervalNs else { return }
-            let bridgesStall = lastVSyncSpike.map { $0.ts >= last && $0.ts <= ts && $0.ns >= (gap * 7) / 10 } ?? false
-            if gap <= Self.idleTimeoutNs || bridgesStall {
-                frameIntervals.append((ts, Double(gap) / 1_000_000.0))
-            } else {
-                frameIntervals.removeAll(keepingCapacity: true)
-                vsyncSpikes.removeAll(keepingCapacity: true)
-            }
+    @discardableResult
+    mutating func recordEffectiveFrame(
+        at ts: UInt64, isContinuousTransition: Bool = false, currentTurnElapsedNs: UInt64 = 0, prunesWindow: Bool = true
+    ) -> FrameDecision {
+        defer { if prunesWindow { prune(nowNs: ts) } }
+        let periodNs = vsyncPeriodNs
+        guard let lastIdx = frames.indices.last else {
+            beginSegment(at: ts)
+            return FrameDecision(didCommitNewFrame: true, intervalMs: nil, wasIdlePauseGap: false)
         }
-        lastEffectiveFrameAt = ts
-        prune(nowNs: ts)
+        let lastTs = frames[lastIdx].ts
+        guard ts >= lastTs else { return FrameDecision(didCommitNewFrame: false, intervalMs: nil, wasIdlePauseGap: false) }
+        let gapNs = ts - lastTs
+
+        // 1. Coalesce multiple mutations within one screen VSync period into 1 presented frame.
+        let hasLiveVSync = lastVSyncWakeupAt.map { ts >= $0 && (ts - $0) <= pauseGapThresholdNs } ?? false
+        let anchor = slotAnchorTs ?? lastTs
+        let slot = ts >= anchor ? ((ts - anchor) + periodNs / 6) / periodNs : 0
+        let sameVSyncCycle = hasLiveVSync
+            ? (lastPresentedVSyncGen == vsyncGeneration && gapNs < periodNs)
+            : (slot <= lastPresentedSlot)
+        if sameVSyncCycle {
+            frames[lastIdx].lastMutationAt = ts
+            return FrameDecision(didCommitNewFrame: false, intervalMs: nil, wasIdlePauseGap: false)
+        }
+
+        // 2. Hard idle timeout starts a fresh burst unless a real stall bridged the gap.
+        let stalledAcrossGap = hasRealStallCovering(from: lastTs, to: ts, currentTurnElapsedNs: currentTurnElapsedNs)
+        if gapNs >= Self.idleTimeoutNs && !stalledAcrossGap {
+            if prunesWindow { frames.removeAll(keepingCapacity: true); vsyncTicks.removeAll(keepingCapacity: true); busyTurns.removeAll(keepingCapacity: true) }
+            beginSegment(at: ts)
+            return FrameDecision(didCommitNewFrame: true, intervalMs: nil, wasIdlePauseGap: false)
+        }
+
+        // 3. Cut healthy stepped-wheel input pause gaps; preserve real stalls and continuous transitions.
+        if !isContinuousTransition, gapNs > pauseGapThresholdNs,
+           !stalledAcrossGap,
+           (!requiresOnTimeVSyncForPauseCut || vsyncTicks.contains { $0.ts > lastTs && $0.ts < ts && $0.isOnTime })
+        {
+            totalIdleGapCount += 1
+            beginSegment(at: ts)
+            return FrameDecision(didCommitNewFrame: true, intervalMs: nil, wasIdlePauseGap: true)
+        }
+
+        // 4. Genuine new presented frame.
+        let rawGapMs = Double(gapNs) / 1_000_000.0
+        let intervalMs = rawGapMs < vsyncPeriodMs * 0.5 ? vsyncPeriodMs : rawGapMs
+        lastPresentedSlot = slot; lastPresentedVSyncGen = vsyncGeneration
+        frames.append(PresentedFrame(ts: ts, lastMutationAt: ts, buildNs: 0, intervalMs: intervalMs))
+        return FrameDecision(didCommitNewFrame: true, intervalMs: intervalMs, wasIdlePauseGap: false)
     }
 
-    /// Wall-clock main-thread VSync wakeup interval (never `targetTimestamp - timestamp`),
-    /// ignored while idle so background display links never fabricate full FPS.
-    mutating func recordVSyncWakeup(at ts: UInt64) {
-        guard let lastEff = lastEffectiveFrameAt, ts >= lastEff else { lastVSyncWakeupAt = nil; return }
-        guard let prev = lastVSyncWakeupAt else {
-            if ts - lastEff < Self.idleTimeoutNs { lastVSyncWakeupAt = ts }
-            return
+    /// Wall-clock main-thread VSync wakeup (never `targetTimestamp - timestamp`), ignored while idle.
+    mutating func recordVSyncWakeup(at ts: UInt64, prunesWindow: Bool = true) {
+        guard let lastTs = frames.last?.ts, ts >= lastTs else { lastVSyncWakeupAt = nil; return }
+        vsyncGeneration &+= 1
+        let activeNow = (ts - lastTs) < Self.idleTimeoutNs, warnMs = warningThresholdMs
+        if let prev = lastVSyncWakeupAt {
+            guard ts >= prev else { return }
+            let deltaMs = Double(ts - prev) / 1_000_000.0
+            let activeBefore = prev >= lastTs && (prev - lastTs) < Self.idleTimeoutNs
+            if activeNow || (activeBefore && deltaMs > warnMs) {
+                vsyncTicks.append(VSyncTick(ts: ts, deltaMs: deltaMs, isOnTime: deltaMs <= warnMs))
+                lastVSyncWakeupAt = activeNow ? ts : nil
+            } else { lastVSyncWakeupAt = nil }
+        } else if activeNow {
+            let sinceMs = Double(ts - lastTs) / 1_000_000.0
+            vsyncTicks.append(VSyncTick(ts: ts, deltaMs: sinceMs, isOnTime: sinceMs <= warnMs))
+            lastVSyncWakeupAt = ts
         }
-        guard ts >= prev else { return }
-        let deltaNs = ts - prev
-        let deltaMs = Double(deltaNs) / 1_000_000.0
-        let activeBefore = prev >= lastEff && (prev - lastEff) < Self.idleTimeoutNs
-        let activeNow = (ts - lastEff) < Self.idleTimeoutNs
-        if activeNow || (activeBefore && deltaMs > DebugFrameTimeTone.warningThresholdMs) {
-            vsyncSpikes.append((ts, deltaMs))
-            if deltaMs > DebugFrameTimeTone.warningThresholdMs { lastVSyncSpike = (ts, deltaNs) }
-            lastVSyncWakeupAt = activeNow ? ts : nil
-        } else {
-            lastVSyncWakeupAt = nil
+        if prunesWindow { prune(nowNs: ts) }
+    }
+
+    mutating func recordMainThreadTurnBusy(durationNs: UInt64, finishedAt ts: UInt64, prunesWindow: Bool = true) {
+        guard durationNs > 0 else { return }
+        let startTs = ts >= durationNs ? (ts - durationNs) : 0
+        busyTurns.append((startTs, ts, Double(durationNs) / 1_000_000.0))
+        if let lastIdx = frames.indices.last {
+            let lastMut = frames[lastIdx].lastMutationAt
+            let sameCycle = lastPresentedVSyncGen == nil || vsyncGeneration == lastPresentedVSyncGen
+            if (startTs <= lastMut && ts >= lastMut) || (sameCycle && startTs >= lastMut && (startTs - lastMut) <= vsyncPeriodNs) {
+                frames[lastIdx].buildNs &+= durationNs
+            }
         }
-        prune(nowNs: ts)
+        if prunesWindow { prune(nowNs: ts) }
     }
 
     func isIdle(at nowNs: UInt64) -> Bool {
-        guard let last = lastEffectiveFrameAt, nowNs >= last else { return true }
+        guard let last = frames.last?.ts, nowNs >= last else { return true }
         return (nowNs - last) >= Self.idleTimeoutNs
     }
 
@@ -143,30 +239,71 @@ struct DebugEffectiveFrameMeter: Sendable {
         prune(nowNs: nowNs)
         guard !isIdle(at: nowNs) else { return .idle }
         let fpsCutoff = nowNs >= Self.fpsWindowNs ? (nowNs - Self.fpsWindowNs) : 0
-        var sumMs = 0.0, count = 0, peakMs = 0.0
-        for s in frameIntervals {
-            if s.ms > peakMs { peakMs = s.ms }
-            if s.ts >= fpsCutoff { sumMs += s.ms; count += 1 }
+        let periodMs = vsyncPeriodMs, maxFPS = Double(screenHz)
+        var ivSum = 0.0, ivCount = 0, discSum = 0.0, discCount = 0, peakMs = 0.0
+        for f in frames {
+            let buildMs = Double(f.buildNs) / 1_000_000.0
+            if let iv = f.intervalMs {
+                peakMs = max(peakMs, max(iv, buildMs))
+                if f.ts >= fpsCutoff { ivSum += iv; ivCount += 1 }
+            } else if f.buildNs > 0 {
+                let eff = max(periodMs, buildMs)
+                peakMs = max(peakMs, eff)
+                if f.ts >= fpsCutoff { discSum += eff; discCount += 1 }
+            }
         }
-        guard count > 0, sumMs > 0 else { return .idle }
-        for s in vsyncSpikes where s.ms > peakMs { peakMs = s.ms }
-        let fps = (Double(count) * 1_000.0) / sumMs
+        let rawFPS: Double
+        if ivCount > 0, ivSum > 0 { rawFPS = (Double(ivCount) * 1_000.0) / ivSum }
+        else if discCount > 0, discSum > 0 { rawFPS = (Double(discCount) * 1_000.0) / discSum }
+        else { return .idle }
+        for tick in vsyncTicks where !tick.isOnTime { peakMs = max(peakMs, tick.deltaMs) }
+        for turn in busyTurns where turn.durationMs > warningThresholdMs { peakMs = max(peakMs, turn.durationMs) }
+        let fps = min(maxFPS, rawFPS)
         return DebugFPSHUDSnapshot(
             isActive: true, effectiveFPS: fps, peakFrameTimeMs: peakMs,
             fpsText: "\(max(1, Int(fps.rounded())))",
             frameTimeText: String(format: "%.1fms", peakMs),
-            tone: DebugFrameTimeTone.classify(frameTimeMs: peakMs)
+            tone: DebugFrameTimeTone.classify(frameTimeMs: peakMs, screenHz: screenHz)
         )
+    }
+
+    func sessionSummary() -> (effectiveFrames: Int, metrics: DebugFrameIntervalMetrics, idleGaps: Int, frameBuildAvgMs: Double, frameBuildMaxMs: Double) {
+        let buildsMs = frames.compactMap { $0.buildNs > 0 ? Double($0.buildNs) / 1_000_000.0 : nil }
+        let buildAvg = buildsMs.isEmpty ? 0 : buildsMs.reduce(0, +) / Double(buildsMs.count)
+        let buildMax = buildsMs.max() ?? 0
+        var samples = frames.compactMap(\.intervalMs)
+        if samples.isEmpty, !buildsMs.isEmpty {
+            samples = buildsMs.map { max(vsyncPeriodMs, $0) }
+        } else if let last = frames.last, last.buildNs > 0 {
+            let tailMs = Double(last.buildNs) / 1_000_000.0
+            if tailMs > warningThresholdMs { samples.append(tailMs) }
+        }
+        return (frames.count, DebugFrameIntervalMetrics.compute(from: samples, screenHz: screenHz), totalIdleGapCount, buildAvg, buildMax)
+    }
+
+    private mutating func beginSegment(at ts: UInt64) {
+        slotAnchorTs = ts; lastPresentedSlot = 0; lastPresentedVSyncGen = vsyncGeneration
+        frames.append(PresentedFrame(ts: ts, lastMutationAt: ts, buildNs: 0, intervalMs: nil))
+    }
+
+    private func hasRealStallCovering(from startTs: UInt64, to endTs: UInt64, currentTurnElapsedNs: UInt64) -> Bool {
+        let warnMs = warningThresholdMs
+        if Double(currentTurnElapsedNs) / 1_000_000.0 > warnMs { return true }
+        if let lastBuildNs = frames.last?.buildNs, Double(lastBuildNs) / 1_000_000.0 > warnMs { return true }
+        return busyTurns.contains { $0.endTs > startTs && $0.startTs < endTs && $0.durationMs > warnMs }
+            || vsyncTicks.contains { $0.ts > startTs && $0.ts <= endTs && !$0.isOnTime }
     }
 
     private mutating func prune(nowNs: UInt64) {
         let cutoff = nowNs >= Self.peakWindowNs ? (nowNs - Self.peakWindowNs) : 0
-        if let idx = frameIntervals.firstIndex(where: { $0.ts >= cutoff }) {
-            if idx > 0 { frameIntervals.removeFirst(idx) }
-        } else { frameIntervals.removeAll(keepingCapacity: true) }
-        if let idx = vsyncSpikes.firstIndex(where: { $0.ts >= cutoff }) {
-            if idx > 0 { vsyncSpikes.removeFirst(idx) }
-        } else { vsyncSpikes.removeAll(keepingCapacity: true) }
+        Self.dropPrefix(&frames) { $0.ts >= cutoff }
+        Self.dropPrefix(&vsyncTicks) { $0.ts >= cutoff }
+        Self.dropPrefix(&busyTurns) { $0.endTs >= cutoff }
+    }
+
+    private static func dropPrefix<T>(_ array: inout [T], keeping predicate: (T) -> Bool) {
+        if let idx = array.firstIndex(where: predicate) { if idx > 0 { array.removeFirst(idx) } }
+        else { array.removeAll(keepingCapacity: true) }
     }
 }
 
@@ -224,14 +361,13 @@ struct DebugGridEvaluationTracker: Sendable {
 enum DebugGridScrollDiagnostics {
     static let scrollSettleDelayNs: UInt64 = 300_000_000
     static let aftermathWindowDelayMs: Int = 1_000
-    private static let coverGridSurfaces: Set<String> = [
+    private static let workbenchCoverGridSurfaces: Set<String> = [
         "recent_videos", "recent_excerpts", "library_overview", "library_directory", "excerpt_overview"
     ]
 
     private struct ScrollSession {
         var surface: String, itemCount: Int, isWindowed: Bool, lastFrameAt: UInt64
-        var effectiveFrames = 1
-        var intervalsMs: [Double] = []
+        var pacing: DebugEffectiveFrameMeter
         var rlMaxNs: UInt64 = 0, hostLayouts = 0, hostLayoutMaxNs: UInt64 = 0
         var viewportChanges = 0, viewportNoops = 0, gridBodyEvals = 0, branchFlips = 0
         var windowAdds = 0, windowRemoves = 0
@@ -239,29 +375,33 @@ enum DebugGridScrollDiagnostics {
         var probeMake = 0, probeDismantle = 0, probeUpdate = 0
         var coverDecoded = 0, coverCacheHits = 0, anchorCaptures = 0, programmaticWrites = 0
 
-        init(surface: String, itemCount: Int, isWindowed: Bool, startedAt: UInt64) {
+        init(surface: String, screenHz: Int, itemCount: Int, isWindowed: Bool, startedAt: UInt64, currentTurnElapsedNs: UInt64) {
             self.surface = surface; self.itemCount = itemCount; self.isWindowed = isWindowed; self.lastFrameAt = startedAt
-            self.intervalsMs.reserveCapacity(128)
+            var meter = DebugEffectiveFrameMeter(screenHz: screenHz, requiresOnTimeVSyncForPauseCut: false)
+            meter.recordEffectiveFrame(at: startedAt, isContinuousTransition: false, currentTurnElapsedNs: currentTurnElapsedNs, prunesWindow: false)
+            self.pacing = meter
         }
 
-        mutating func recordFrame(at ts: UInt64, itemCount: Int, isWindowed: Bool) {
-            self.itemCount = itemCount; self.isWindowed = isWindowed
-            guard ts >= lastFrameAt else { return }
-            let delta = ts - lastFrameAt
-            guard delta >= DebugEffectiveFrameMeter.minimumFrameIntervalNs else { return }
-            effectiveFrames += 1; intervalsMs.append(Double(delta) / 1_000_000.0); lastFrameAt = ts
+        mutating func recordFrame(at ts: UInt64, screenHz: Int, itemCount: Int, isWindowed: Bool, currentTurnElapsedNs: UInt64) {
+            self.itemCount = itemCount; self.isWindowed = isWindowed; self.lastFrameAt = max(self.lastFrameAt, ts)
+            pacing.screenHz = screenHz
+            pacing.recordEffectiveFrame(at: ts, isContinuousTransition: false, currentTurnElapsedNs: currentTurnElapsedNs, prunesWindow: false)
         }
 
         func logFields() -> [(String, String)] {
-            let m = DebugFrameIntervalMetrics.compute(from: intervalsMs)
+            let s = pacing.sessionSummary()
+            let m = s.metrics
             let ms: (Double) -> String = DebugInteractionLatencyProbe.formatMilliseconds
             return [
-                ("surface", surface), ("item_count", "\(itemCount)"), ("windowed", isWindowed ? "1" : "0"),
-                ("effective_frames", "\(effectiveFrames)"),
+                ("surface", surface), ("screen_hz", "\(pacing.screenHz)"),
+                ("item_count", "\(itemCount)"), ("windowed", isWindowed ? "1" : "0"),
+                ("effective_frames", "\(s.effectiveFrames)"),
                 ("effective_fps", String(format: "%.1f", m.effectiveFPS)),
                 ("low_1pct_fps", String(format: "%.1f", m.low1PctFPS)),
                 ("avg_frame_ms", ms(m.avgFrameMs)), ("p95_frame_ms", ms(m.p95FrameMs)),
                 ("peak_frame_ms", ms(m.peakFrameMs)), ("dropped_frames", "\(m.droppedFrameCount)"),
+                ("idle_gaps", "\(s.idleGaps)"),
+                ("frame_build_avg_ms", ms(s.frameBuildAvgMs)), ("frame_build_max_ms", ms(s.frameBuildMaxMs)),
                 ("rl_max_ms", ms(Double(rlMaxNs) / 1_000_000.0)),
                 ("host_layouts", "\(hostLayouts)"), ("host_layout_max_ms", ms(Double(hostLayoutMaxNs) / 1_000_000.0)),
                 ("viewport_changes", "\(viewportChanges)"), ("viewport_noops", "\(viewportNoops)"),
@@ -305,7 +445,9 @@ enum DebugGridScrollDiagnostics {
         var activeAftermath: AftermathSession?
         var trackingNavFirstFrame = false
         var navCoverMakes = 0, navProbeMakes = 0
-        var hudFrameCallback: (@Sendable (UInt64) -> Void)?
+        var isHUDActive = false
+        var hudFrameCallback: (@Sendable (UInt64, Bool) -> Void)?
+        var hudTurnBusyCallback: (@Sendable (UInt64, UInt64) -> Void)?
     }
 
     private static let state = State()
@@ -315,21 +457,41 @@ enum DebugGridScrollDiagnostics {
         return body(state)
     }
 
-    static var needsMainThreadTelemetry: Bool { withLock { $0.activeScroll != nil || $0.activeAftermath != nil } }
+    static var needsMainThreadTelemetry: Bool {
+        withLock { $0.activeScroll != nil || $0.activeAftermath != nil || $0.isHUDActive }
+    }
     static var needsHostingLayoutMeasurement: Bool { withLock { $0.activeScroll != nil } }
 
     static func reset() {
         withLock { s in
             s.activeScroll = nil; s.scrollSettleScheduled = false; s.activeAftermath = nil
             s.trackingNavFirstFrame = false; s.navCoverMakes = 0; s.navProbeMakes = 0
+            s.isHUDActive = false
         }
         DebugInteractionLatencyProbe.syncDebugTelemetryObservers()
     }
 
-    static func setHUDFrameCallback(_ callback: (@Sendable (UInt64) -> Void)?) { withLock { $0.hudFrameCallback = callback } }
+    static func setHUDCallbacks(
+        onFrame: (@Sendable (UInt64, Bool) -> Void)?,
+        onTurnBusy: (@Sendable (UInt64, UInt64) -> Void)?
+    ) {
+        withLock { $0.hudFrameCallback = onFrame; $0.hudTurnBusyCallback = onTurnBusy }
+    }
 
-    static func notifyEffectiveHUDFrame(at ts: UInt64 = DebugInteractionLatencyProbe.now()) {
-        withLock { $0.hudFrameCallback }?(ts)
+    static func setHUDActive(_ active: Bool) {
+        let changed = withLock { s -> Bool in
+            guard s.isHUDActive != active else { return false }
+            s.isHUDActive = active
+            return true
+        }
+        if changed { DebugInteractionLatencyProbe.syncDebugTelemetryObservers() }
+    }
+
+    static func notifyEffectiveHUDFrame(
+        at ts: UInt64 = DebugInteractionLatencyProbe.now(),
+        isContinuousTransition: Bool = false
+    ) {
+        withLock { $0.hudFrameCallback }?(ts, isContinuousTransition)
     }
 
     static func beginWorkbenchNavigation() {
@@ -367,7 +529,7 @@ enum DebugGridScrollDiagnostics {
     }
 
     static func startPostFirstFrameAftermathIfNeeded(surface: String, startedAt: UInt64 = DebugInteractionLatencyProbe.now()) {
-        guard DebugInteractionLatencyProbe.isEnabled, coverGridSurfaces.contains(surface) else { return }
+        guard DebugInteractionLatencyProbe.isEnabled, workbenchCoverGridSurfaces.contains(surface) else { return }
         let id = UUID()
         withLock { $0.activeAftermath = AftermathSession(id: id, surface: surface, startedAt: startedAt) }
         DebugInteractionLatencyProbe.syncDebugTelemetryObservers()
@@ -387,22 +549,29 @@ enum DebugGridScrollDiagnostics {
         )
     }
 
-    static func recordGridScrollFrame(surface: String, itemCount: Int, isWindowed: Bool, at ts: UInt64 = DebugInteractionLatencyProbe.now()) {
-        notifyEffectiveHUDFrame(at: ts)
+    static func recordGridScrollFrame(
+        surface: String,
+        screenHz: Int = 60,
+        itemCount: Int,
+        isWindowed: Bool,
+        at ts: UInt64 = DebugInteractionLatencyProbe.now()
+    ) {
+        notifyEffectiveHUDFrame(at: ts, isContinuousTransition: false)
         guard DebugInteractionLatencyProbe.isEnabled else { return }
+        let turnElapsedNs = DebugInteractionLatencyProbe.currentRunLoopTurnElapsedNs(at: ts)
         let result = withLock { s -> (prevFields: [(String, String)]?, syncObservers: Bool, scheduleSettle: Bool) in
             var prev: [(String, String)]?
             var sync = false
             if var existing = s.activeScroll {
                 if existing.surface != surface {
                     prev = existing.logFields()
-                    s.activeScroll = ScrollSession(surface: surface, itemCount: itemCount, isWindowed: isWindowed, startedAt: ts)
+                    s.activeScroll = ScrollSession(surface: surface, screenHz: screenHz, itemCount: itemCount, isWindowed: isWindowed, startedAt: ts, currentTurnElapsedNs: turnElapsedNs)
                 } else {
-                    existing.recordFrame(at: ts, itemCount: itemCount, isWindowed: isWindowed)
+                    existing.recordFrame(at: ts, screenHz: screenHz, itemCount: itemCount, isWindowed: isWindowed, currentTurnElapsedNs: turnElapsedNs)
                     s.activeScroll = existing
                 }
             } else {
-                s.activeScroll = ScrollSession(surface: surface, itemCount: itemCount, isWindowed: isWindowed, startedAt: ts)
+                s.activeScroll = ScrollSession(surface: surface, screenHz: screenHz, itemCount: itemCount, isWindowed: isWindowed, startedAt: ts, currentTurnElapsedNs: turnElapsedNs)
                 sync = true
             }
             let schedule = !s.scrollSettleScheduled
@@ -474,12 +643,26 @@ enum DebugGridScrollDiagnostics {
         }
     }
 
-    static func recordMainThreadTurnBusy(durationNs: UInt64) {
-        guard durationNs > 0 else { return }
+    static func recordHUDVSyncWakeup(at ts: UInt64) {
         withLock { s in
-            if let cur = s.activeScroll?.rlMaxNs, durationNs > cur { s.activeScroll?.rlMaxNs = durationNs }
-            if let cur = s.activeAftermath?.rlMaxNs, durationNs > cur { s.activeAftermath?.rlMaxNs = durationNs }
+            guard var scroll = s.activeScroll else { return }
+            scroll.pacing.recordVSyncWakeup(at: ts, prunesWindow: false)
+            s.activeScroll = scroll
         }
+    }
+
+    static func recordMainThreadTurnBusy(durationNs: UInt64, finishedAt ts: UInt64 = DebugInteractionLatencyProbe.now()) {
+        guard durationNs > 0 else { return }
+        let hudCallback = withLock { s -> (@Sendable (UInt64, UInt64) -> Void)? in
+            if var scroll = s.activeScroll {
+                scroll.rlMaxNs = max(scroll.rlMaxNs, durationNs)
+                scroll.pacing.recordMainThreadTurnBusy(durationNs: durationNs, finishedAt: ts, prunesWindow: false)
+                s.activeScroll = scroll
+            }
+            if let cur = s.activeAftermath?.rlMaxNs, durationNs > cur { s.activeAftermath?.rlMaxNs = durationNs }
+            return s.isHUDActive ? s.hudTurnBusyCallback : nil
+        }
+        hudCallback?(durationNs, ts)
     }
 
     static func recordMainHostLayout(durationNs: UInt64) {
@@ -517,7 +700,7 @@ final class DebugFPSHUDView: NSView {
     private weak var hostWindow: NSWindow?
     private let fpsLayer = DebugFPSHUDView.makeTextLayer(font: .monospacedDigitSystemFont(ofSize: 10, weight: .semibold))
     private let frameTimeLayer = DebugFPSHUDView.makeTextLayer(font: .monospacedDigitSystemFont(ofSize: 8.5, weight: .medium))
-    private var meter = DebugEffectiveFrameMeter()
+    private var meter: DebugEffectiveFrameMeter
     private var lastRendered: (fps: String, ms: String, tone: DebugFrameTimeTone)?
     private var lastRenderAtNs: UInt64 = 0
     private var refreshTimer: Timer?
@@ -541,8 +724,15 @@ final class DebugFPSHUDView: NSView {
         return textLayer
     }
 
+    private static func resolvedScreenHz(for window: NSWindow?) -> Int {
+        DebugFrameTimeTone.normalizedScreenHz(
+            window?.screen?.maximumFramesPerSecond ?? NSScreen.main?.maximumFramesPerSecond ?? 60
+        )
+    }
+
     private init(hostWindow: NSWindow) {
         self.hostWindow = hostWindow
+        self.meter = DebugEffectiveFrameMeter(screenHz: Self.resolvedScreenHz(for: hostWindow))
         super.init(frame: NSRect(
             x: 0, y: 0,
             width: WorkbenchControlMetrics.redesignAppTopbarContentTrailingPadding,
@@ -568,12 +758,20 @@ final class DebugFPSHUDView: NSView {
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(handleFullscreenChanged(_:)), name: NSWindow.didEnterFullScreenNotification, object: hostWindow)
         center.addObserver(self, selector: #selector(handleFullscreenChanged(_:)), name: NSWindow.didExitFullScreenNotification, object: hostWindow)
+        center.addObserver(self, selector: #selector(handleScreenChanged(_:)), name: NSWindow.didChangeScreenNotification, object: hostWindow)
+        center.addObserver(self, selector: #selector(handleScreenChanged(_:)), name: NSWindow.didChangeScreenProfileNotification, object: hostWindow)
         center.addObserver(self, selector: #selector(handleWindowWillClose(_:)), name: NSWindow.willCloseNotification, object: hostWindow)
         center.addObserver(self, selector: #selector(handleClipBoundsChanged(_:)), name: NSView.boundsDidChangeNotification, object: nil)
-        DebugGridScrollDiagnostics.setHUDFrameCallback { [weak self] ts in
-            if Thread.isMainThread { MainActor.assumeIsolated { self?.handleEffectiveFrame(at: ts) } }
-            else { DispatchQueue.main.async { self?.handleEffectiveFrame(at: ts) } }
-        }
+        DebugGridScrollDiagnostics.setHUDCallbacks(
+            onFrame: { [weak self] ts, isContinuous in
+                if Thread.isMainThread { MainActor.assumeIsolated { self?.handleEffectiveFrame(at: ts, isContinuousTransition: isContinuous) } }
+                else { DispatchQueue.main.async { self?.handleEffectiveFrame(at: ts, isContinuousTransition: isContinuous) } }
+            },
+            onTurnBusy: { [weak self] durationNs, ts in
+                if Thread.isMainThread { MainActor.assumeIsolated { self?.handleMainThreadTurnBusy(durationNs: durationNs, finishedAt: ts) } }
+                else { DispatchQueue.main.async { self?.handleMainThreadTurnBusy(durationNs: durationNs, finishedAt: ts) } }
+            }
+        )
     }
 
     @available(*, unavailable)
@@ -598,10 +796,11 @@ final class DebugFPSHUDView: NSView {
         super.viewDidMoveToWindow()
         if window == nil {
             teardownDrivers()
-            DebugGridScrollDiagnostics.setHUDFrameCallback(nil)
+            DebugGridScrollDiagnostics.setHUDCallbacks(onFrame: nil, onTurnBusy: nil)
             NotificationCenter.default.removeObserver(self)
         } else {
             syncBackingScale()
+            syncScreenRefreshRate()
             syncFrameToTopRight()
         }
     }
@@ -619,14 +818,21 @@ final class DebugFPSHUDView: NSView {
         CATransaction.commit()
     }
 
+    private func syncScreenRefreshRate() {
+        meter.screenHz = Self.resolvedScreenHz(for: window ?? hostWindow)
+    }
+
+    @objc private func handleScreenChanged(_ _: Notification) { syncScreenRefreshRate() }
+
     @objc private func handleFullscreenChanged(_ _: Notification) {
         if let superview, superview.subviews.last !== self { superview.addSubview(self, positioned: .above, relativeTo: nil) }
+        syncScreenRefreshRate()
         syncFrameToTopRight()
     }
 
     @objc private func handleWindowWillClose(_ _: Notification) {
         teardownDrivers()
-        DebugGridScrollDiagnostics.setHUDFrameCallback(nil)
+        DebugGridScrollDiagnostics.setHUDCallbacks(onFrame: nil, onTurnBusy: nil)
     }
 
     @objc private func handleClipBoundsChanged(_ notification: Notification) {
@@ -644,11 +850,14 @@ final class DebugFPSHUDView: NSView {
         }
         guard abs(origin.x - prev.x) > 0.01 || abs(origin.y - prev.y) > 0.01 else { return }
         lastClipOrigins[id] = origin
-        handleEffectiveFrame(at: DebugInteractionLatencyProbe.now())
+        let isContinuous = hostWindow.inLiveResize || (hostWindow as? CueSeekerWindow)?.isSizeTransitionFrozen() == true
+        handleEffectiveFrame(at: DebugInteractionLatencyProbe.now(), isContinuousTransition: isContinuous)
     }
 
-    private func handleEffectiveFrame(at ts: UInt64) {
-        meter.recordEffectiveFrame(at: ts)
+    private func handleEffectiveFrame(at ts: UInt64, isContinuousTransition: Bool) {
+        let turnElapsed = DebugInteractionLatencyProbe.currentRunLoopTurnElapsedNs(at: ts)
+        meter.recordEffectiveFrame(at: ts, isContinuousTransition: isContinuousTransition, currentTurnElapsedNs: turnElapsed)
+        DebugGridScrollDiagnostics.setHUDActive(true)
         if refreshTimer == nil {
             let timer = Timer(timeInterval: Self.refreshIntervalSeconds, target: self, selector: #selector(handleRefreshTimer), userInfo: nil, repeats: true)
             timer.tolerance = 0.02
@@ -660,6 +869,15 @@ final class DebugFPSHUDView: NSView {
             link.add(to: .main, forMode: .common)
             displayLink = link
         }
+        renderIfThrottledWindowReady(at: ts)
+    }
+
+    private func handleMainThreadTurnBusy(durationNs: UInt64, finishedAt ts: UInt64) {
+        meter.recordMainThreadTurnBusy(durationNs: durationNs, finishedAt: ts)
+        renderIfThrottledWindowReady(at: ts)
+    }
+
+    private func renderIfThrottledWindowReady(at ts: UInt64) {
         if ts >= lastRenderAtNs, (ts - lastRenderAtNs) >= UInt64(Self.refreshIntervalSeconds * 1_000_000_000) {
             let snap = meter.snapshot(at: ts)
             if snap.isActive {
@@ -674,13 +892,19 @@ final class DebugFPSHUDView: NSView {
         displayLink = nil; meter.clearVSyncTracking()
     }
 
-    private func teardownDrivers() { stopDisplayLink(); refreshTimer?.invalidate(); refreshTimer = nil }
+    private func teardownDrivers() {
+        stopDisplayLink()
+        refreshTimer?.invalidate()
+        refreshTimer = nil
+        DebugGridScrollDiagnostics.setHUDActive(false)
+    }
 
     @available(macOS 14.0, *)
     @objc private func handleDisplayLink(_ _: AnyObject) {
         guard displayLink != nil else { return }
         let nowNs = DebugInteractionLatencyProbe.now()
         meter.recordVSyncWakeup(at: nowNs)
+        DebugGridScrollDiagnostics.recordHUDVSyncWakeup(at: nowNs)
         if meter.isIdle(at: nowNs) { stopDisplayLink() }
     }
 

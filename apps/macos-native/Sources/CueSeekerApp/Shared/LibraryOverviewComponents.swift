@@ -1051,7 +1051,7 @@ final class LibraryGridScrollCoordinator: Equatable {
     var debugSurfaceLabel = "workbench_grid"
     var debugItemCount = 0
     var debugIsWindowed = false
-    var debugIsWorkbenchDiagnosticsActive = false
+    var debugIsGridDiagnosticsActive = false
     var debugEvalTracker = DebugGridEvaluationTracker()
     #endif
 
@@ -1163,7 +1163,7 @@ final class LibraryGridScrollCoordinator: Equatable {
                 if abs(aligned - scrollView.scrollbarVerticalOffset()) > 0.25 {
                     isApplyingProgrammaticScroll = true
                     #if DEBUG
-                    if debugIsWorkbenchDiagnosticsActive {
+                    if debugIsGridDiagnosticsActive {
                         DebugGridScrollDiagnostics.recordProgrammaticScrollWrite()
                     }
                     #endif
@@ -1194,7 +1194,7 @@ final class LibraryGridScrollCoordinator: Equatable {
         anchor = Grid.captureScrollAnchor(in: plan, scrollOffset: offset, viewportHeight: vpH, topInset: observerView.verticalInsets(in: documentView).top)
         lastSyncedScrollOffset = offset
         #if DEBUG
-        if debugIsWorkbenchDiagnosticsActive {
+        if debugIsGridDiagnosticsActive {
             DebugGridScrollDiagnostics.recordAnchorCapture()
         }
         #endif
@@ -1414,13 +1414,17 @@ struct LibraryOverviewGrid<Data: RandomAccessCollection, ItemContent: View>: Vie
         let allRowsDecodeActive = !tracksViewport || items.isEmpty || (activeRange.map { $0.lowerBound <= 0 && $0.upperBound >= items.count - 1 } ?? false)
         let isDiagnosticsActive = !layerContext.isCovered && interfaceLayers?.isCovered(layerContext.layer) != true
         #if DEBUG
-        let isWorkbenchGridDiagnosticsActive = gridSurface == .workbench && isDiagnosticsActive
+        let fallbackSurfaceLabel: String = switch gridSurface {
+        case .workbench: "workbench_grid"
+        case .playbackOverlay: "playback_overlay_episodes"
+        case .commandPanel: "command_panel_grid"
+        }
         let _ = {
-            scrollCoordinator.debugSurfaceLabel = diagnosticSurfaceLabel ?? "workbench_grid"
+            scrollCoordinator.debugSurfaceLabel = diagnosticSurfaceLabel ?? fallbackSurfaceLabel
             scrollCoordinator.debugItemCount = items.count
             scrollCoordinator.debugIsWindowed = isWindowed
-            scrollCoordinator.debugIsWorkbenchDiagnosticsActive = isWorkbenchGridDiagnosticsActive
-            if isWorkbenchGridDiagnosticsActive {
+            scrollCoordinator.debugIsGridDiagnosticsActive = isDiagnosticsActive
+            if isDiagnosticsActive {
                 let delta = scrollCoordinator.debugEvalTracker.evaluate(
                     activeRange: activeRange,
                     allRowsDecodeActive: allRowsDecodeActive,
@@ -1467,7 +1471,7 @@ struct LibraryOverviewGrid<Data: RandomAccessCollection, ItemContent: View>: Vie
                 ) { newBand in
                     if viewportBand != newBand {
                         #if DEBUG
-                        if scrollCoordinator.debugIsWorkbenchDiagnosticsActive {
+                        if scrollCoordinator.debugIsGridDiagnosticsActive {
                             scrollCoordinator.debugEvalTracker.noteViewportBandChanged()
                             DebugGridScrollDiagnostics.recordViewportBandChange()
                         }
@@ -1610,13 +1614,15 @@ struct LibraryGridViewportObserver: NSViewRepresentable {
             if offsetMoved,
                !isProgrammatic,
                let coordinator,
-               coordinator.debugIsWorkbenchDiagnosticsActive,
+               coordinator.debugIsGridDiagnosticsActive,
                coordinator.activeTransition == nil,
                (window as? CueSeekerWindow)?.isSizeTransitionFrozen() != true,
                window?.inLiveResize != true
             {
+                let screenHz = window?.screen?.maximumFramesPerSecond ?? NSScreen.main?.maximumFramesPerSecond ?? 60
                 DebugGridScrollDiagnostics.recordGridScrollFrame(
                     surface: coordinator.debugSurfaceLabel,
+                    screenHz: screenHz,
                     itemCount: coordinator.debugItemCount,
                     isWindowed: coordinator.debugIsWindowed
                 )
