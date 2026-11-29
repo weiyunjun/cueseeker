@@ -166,39 +166,6 @@ struct WorkbenchNumberFieldTests {
                 + WorkbenchControlMetrics.redesignSpacing1
                 + WorkbenchNumberField.measuredUnitWidth("ms")
         #expect(fiveDigitMsWidth == expectedFiveDigitMsWidth)
-
-        let emptyInputWidth = WorkbenchNumberField.numericInputWidth(
-            for: "",
-            minimum: 0,
-            maximum: 10_000
-        )
-        let oneDigitInputWidth = WorkbenchNumberField.numericInputWidth(
-            for: "5",
-            minimum: 0,
-            maximum: 10_000
-        )
-        let threeDigitInputWidth = WorkbenchNumberField.numericInputWidth(
-            for: "500",
-            minimum: 0,
-            maximum: 10_000
-        )
-        let fiveDigitInputWidth = WorkbenchNumberField.numericInputWidth(
-            for: "10000",
-            minimum: 0,
-            maximum: 10_000
-        )
-        let overflowLeadingZeroWidth = WorkbenchNumberField.numericInputWidth(
-            for: "0000000005",
-            minimum: 0,
-            maximum: 10_000
-        )
-
-        #expect(emptyInputWidth == WorkbenchNumberField.emptyCaretInputWidth)
-        #expect(emptyInputWidth < oneDigitInputWidth)
-        #expect(oneDigitInputWidth < threeDigitInputWidth)
-        #expect(threeDigitInputWidth < fiveDigitInputWidth)
-        #expect(fiveDigitInputWidth >= WorkbenchNumberField.measuredDigitsWidth(digitCount: 5) + 4)
-        #expect(overflowLeadingZeroWidth == fiveDigitInputWidth)
     }
 
     @Test
@@ -221,7 +188,7 @@ struct WorkbenchNumberFieldTests {
     }
 
     @Test
-    func borderFocusTokenResolvesToNeutralZincInLightAndDarkAppearances() throws {
+    func borderFocusTokenResolvesToSoftNeutralGrayInLightAndDarkAppearances() throws {
         func hexString(for color: NSColor, appearanceName: NSAppearance.Name) throws -> String {
             let appearance = try #require(NSAppearance(named: appearanceName))
             var resolved = NSColor.clear
@@ -234,7 +201,7 @@ struct WorkbenchNumberFieldTests {
             return String(format: "#%02X%02X%02X", r, g, b)
         }
 
-        #expect(try hexString(for: WorkbenchRedesignColors.NS.borderFocus, appearanceName: .aqua) == "#71717A")
-        #expect(try hexString(for: WorkbenchRedesignColors.NS.borderFocus, appearanceName: .darkAqua) == "#A1A1AA")
+        #expect(try hexString(for: WorkbenchRedesignColors.NS.borderFocus, appearanceName: .aqua) == "#9CA3AF")
+        #expect(try hexString(for: WorkbenchRedesignColors.NS.borderFocus, appearanceName: .darkAqua) == "#80808A")
     }
 }

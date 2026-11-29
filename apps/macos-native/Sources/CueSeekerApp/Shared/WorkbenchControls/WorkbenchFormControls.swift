@@ -371,12 +371,6 @@ struct WorkbenchNumberField: View {
         }
     }
 
-    private static let textFieldSideInset: CGFloat = 2
-    static let emptyCaretInputWidth: CGFloat = 6
-    private static var effectiveUnitSpacing: CGFloat {
-        max(0, WorkbenchControlMetrics.redesignSpacing1 - textFieldSideInset)
-    }
-
     @Binding var value: Int
     let minimum: Int
     let maximum: Int
@@ -494,42 +488,15 @@ struct WorkbenchNumberField: View {
             + unitSectionWidth
     }
 
-    static func numericInputWidth(
-        for draft: String,
-        minimum: Int,
-        maximum: Int
-    ) -> CGFloat {
-        let maxInputWidth = max(
-            emptyCaretInputWidth,
-            measuredDigitsWidth(digitCount: maxDigitCount(minimum: minimum, maximum: maximum))
-                + textFieldSideInset * 2
-        )
-        guard !draft.isEmpty else {
-            return emptyCaretInputWidth
-        }
-        let digitFont = NSFont.monospacedDigitSystemFont(
-            ofSize: WorkbenchControlMetrics.redesignFontSizeControl,
-            weight: .regular
-        )
-        let measuredWidth = ceil((draft as NSString).size(withAttributes: [.font: digitFont]).width)
-        return min(max(emptyCaretInputWidth, measuredWidth + textFieldSideInset * 2), maxInputWidth)
-    }
-
     private var normalizedUnit: String? {
         unit.flatMap { $0.isEmpty ? nil : $0 }
     }
 
     var body: some View {
-        let currentDraft = draftState.effectiveDraft(currentValue: value, isFocused: isFocused)
         let totalWidth = Self.stepperTotalWidth(
             minimum: minimum,
             maximum: maximum,
             unit: normalizedUnit
-        )
-        let inputWidth = Self.numericInputWidth(
-            for: currentDraft,
-            minimum: minimum,
-            maximum: maximum
         )
         let decreaseEnabled = isEnabled && value > minimum
         let increaseEnabled = isEnabled && value < maximum
@@ -546,7 +513,7 @@ struct WorkbenchNumberField: View {
                 performStep(delta: -step)
             }
 
-            HStack(spacing: Self.effectiveUnitSpacing) {
+            HStack(spacing: 0) {
                 WorkbenchSingleLineTextInput(
                     placeholder: "",
                     text: Binding(
@@ -592,7 +559,7 @@ struct WorkbenchNumberField: View {
                     onEditingEnded: commitDraft,
                     onSubmit: nil
                 )
-                .frame(width: inputWidth)
+                .frame(maxWidth: .infinity)
 
                 if let normalizedUnit {
                     Text(normalizedUnit)
@@ -607,7 +574,7 @@ struct WorkbenchNumberField: View {
                         )
                         .lineLimit(1)
                         .fixedSize()
-                        .padding(.trailing, Self.textFieldSideInset)
+                        .padding(.trailing, WorkbenchControlMetrics.redesignSpacing2)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
