@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import CoreGraphics
 import Foundation
 import Testing
@@ -586,5 +587,181 @@ struct PointerHoverPressStateTests {
         #expect(activatedParent == [0])
         #expect(send(53))
         #expect(dismissCount == 1)
+    }
+
+    @MainActor
+    @Test
+    func cardHighlightIsolatesHoverNotificationsWithoutPublishingAndPreservesSelectPriority() {
+        PointerHoverScrollState.shared.settleScroll(recalculate: false)
+        PointerHoverScrollState.shared.clearSuppressionForOverlayClose(recalculate: false)
+        defer {
+            PointerHoverScrollState.shared.settleScroll(recalculate: false)
+            PointerHoverScrollState.shared.clearSuppressionForOverlayClose(recalculate: false)
+        }
+
+        let model = CardHighlightModel(keepsCurrentWhenPointerLeaves: true)
+        var objectWillChangeCount = 0
+        let willChangeCancellable = model.objectWillChange.sink {
+            objectWillChangeCount += 1
+        }
+        defer { willChangeCancellable.cancel() }
+
+        var events: [(String, Bool)] = []
+        let subA = model.subscribeHover(for: "a") { events.append(("a", $0)) }
+        let subB = model.subscribeHover(for: "b") { events.append(("b", $0)) }
+        let subC = model.subscribeHover(for: "c") { events.append(("c", $0)) }
+        defer {
+            subA.cancel()
+            subB.cancel()
+            subC.cancel()
+        }
+
+        // Hover enter, duplicate no-op, leave-then-enter switch, and clear target only affected IDs.
+        model.noteHover(true, id: "a")
+        #expect(events.count == 1 && events[0] == ("a", true))
+        #expect(objectWillChangeCount == 0)
+        #expect(model.isPointerHovered("a"))
+        #expect(model.isHovered("a"))
+
+        events.removeAll()
+        model.noteHover(true, id: "a")
+        #expect(events.isEmpty)
+        #expect(objectWillChangeCount == 0)
+
+        model.noteHover(true, id: "b")
+        #expect(events.count == 2 && events[0] == ("a", false) && events[1] == ("b", true))
+        #expect(objectWillChangeCount == 0)
+
+        events.removeAll()
+        model.noteHover(false, id: "b")
+        #expect(events.count == 1 && events[0] == ("b", false))
+        #expect(objectWillChangeCount == 0)
+
+        // Freeze holds displayed hover; notePress updates immediately; unfreeze syncs to latest raw hover.
+        events.removeAll()
+        model.noteHover(true, id: "a")
+        #expect(events.count == 1 && events[0] == ("a", true))
+        events.removeAll()
+
+        model.setFrozen(true)
+        model.noteHover(true, id: "b")
+        #expect(events.isEmpty)
+        #expect(model.hoveredID == "a")
+
+        model.notePress(id: "b")
+        #expect(events.count == 2 && events[0] == ("a", false) && events[1] == ("b", true))
+        #expect(objectWillChangeCount == 0)
+
+        events.removeAll()
+        model.noteHover(true, id: "c")
+        #expect(events.isEmpty)
+        model.setFrozen(false)
+        #expect(events.count == 2 && events[0] == ("b", false) && events[1] == ("c", true))
+        #expect(objectWillChangeCount == 0)
+
+        // Keyboard suppression clears hover via targeted notification without objectWillChange.
+        events.removeAll()
+        PointerHoverScrollState.shared.suppressHoverUntilMouseMoves()
+        #expect(events.count == 1 && events[0] == ("c", false))
+        #expect(objectWillChangeCount == 0)
+
+        events.removeAll()
+        model.noteHover(true, id: "a")
+        #expect(events.isEmpty)
+        PointerHoverScrollState.shared.clearSuppressionForOverlayClose(recalculate: false)
+        CardHighlightModel.syncAllForPointerStateChange()
+        #expect(events.count == 1 && events[0] == ("a", true))
+        #expect(objectWillChangeCount == 0)
+
+        // clearHoverOnDisappear notifies only the previously hovered card.
+        events.removeAll()
+        model.clearHoverOnDisappear()
+        #expect(events.count == 1 && events[0] == ("a", false))
+        #expect(objectWillChangeCount == 0)
+
+        // Select changes publish objectWillChange, never trigger hover callbacks, and override Hover visually.
+        events.removeAll()
+        model.noteHover(true, id: "a")
+        #expect(events.count == 1 && events[0] == ("a", true))
+        events.removeAll()
+
+        model.setSelected("a")
+        #expect(objectWillChangeCount == 1)
+        #expect(events.isEmpty)
+        #expect(model.isSelected("a"))
+        #expect(model.isPointerHovered("a"))
+        #expect(!model.isHovered("a"))
+
+        model.setSelected("a")
+        #expect(objectWillChangeCount == 1)
+
+        model.setSelected("b")
+        #expect(objectWillChangeCount == 2)
+        #expect(events.isEmpty)
+        #expect(model.isHovered("a"))
+        #expect(model.isSelected("b"))
+        #expect(!model.isHovered("b"))
+
+        // reset() notifies old hoveredID even when selectedID is non-nil and publishes once for selectedID.
+        model.reset()
+        #expect(objectWillChangeCount == 3)
+        #expect(events.count == 1 && events[0] == ("a", false))
+        #expect(model.selectedID == nil)
+        #expect(model.hoveredID == nil)
+
+        // reset() with only hover active notifies old hoveredID without publishing objectWillChange.
+        events.removeAll()
+        model.noteHover(true, id: "c")
+        events.removeAll()
+        model.reset()
+        #expect(objectWillChangeCount == 3)
+        #expect(events.count == 1 && events[0] == ("c", false))
+
+        // reset() when already empty is a strict no-op.
+        events.removeAll()
+        model.reset()
+        #expect(objectWillChangeCount == 3)
+        #expect(events.isEmpty)
+    }
+
+    @MainActor
+    @Test
+    func cardHighlightHoverSubscriptionsSupportMultipleSubscribersCancelAndDeinitCleanup() {
+        PointerHoverScrollState.shared.settleScroll(recalculate: false)
+        PointerHoverScrollState.shared.clearSuppressionForOverlayClose(recalculate: false)
+        defer {
+            PointerHoverScrollState.shared.settleScroll(recalculate: false)
+            PointerHoverScrollState.shared.clearSuppressionForOverlayClose(recalculate: false)
+        }
+
+        let model = CardHighlightModel()
+        var firstEvents: [Bool] = []
+        var secondEvents: [Bool] = []
+
+        var sub1: CardHighlightModel.HoverSubscription? = model.subscribeHover(for: "card-1") {
+            firstEvents.append($0)
+        }
+        var sub2: CardHighlightModel.HoverSubscription? = model.subscribeHover(for: "card-1") {
+            secondEvents.append($0)
+        }
+
+        #expect(sub1?.matches(model: model, cardID: "card-1") == true)
+        #expect(sub1?.matches(model: model, cardID: "card-2") == false)
+
+        model.noteHover(true, id: "card-1")
+        #expect(firstEvents == [true])
+        #expect(secondEvents == [true])
+
+        // Cancelling the first subscription leaves the second intact (overlapping view lifecycle).
+        sub1?.cancel()
+        sub1 = nil
+        model.noteHover(false, id: "card-1")
+        #expect(firstEvents == [true])
+        #expect(secondEvents == [true, false])
+
+        // Releasing the remaining subscription cleans up via deinit.
+        sub2 = nil
+        model.noteHover(true, id: "card-1")
+        #expect(secondEvents == [true, false])
     }
 }

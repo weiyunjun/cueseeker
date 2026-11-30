@@ -40,7 +40,6 @@ struct RecentWatchingGrid: View {
                 content: LibraryVideoCardContent(item),
                 highlight: highlight,
                 isSelected: highlight.isSelected(item.id),
-                isHovered: highlight.isHovered(item.id),
                 actions: .appState(appState),
                 openContextMenu: openContextMenu,
                 onOpen: { onOpen(item) }
@@ -88,7 +87,6 @@ where Item.ID == String {
                 content: content(item),
                 highlight: highlight,
                 isSelected: highlight.isSelected(item.id),
-                isHovered: highlight.isHovered(item.id),
                 actions: .appState(appState),
                 openContextMenu: openContextMenu,
                 onOpen: { onOpen(item) }
@@ -174,9 +172,8 @@ private struct LibraryVideoCard: View {
     @Environment(\.libraryCardContextMenuToggleAnchor) private var toggleAnchorMenu
     @Environment(\.libraryCardContextMenuAnchorOwner) private var anchorMenuOwnerID
     let content: LibraryVideoCardContent
-    @ObservedObject var highlight: CardHighlightModel
+    let highlight: CardHighlightModel
     let isSelected: Bool
-    let isHovered: Bool
     let actions: LibraryCardActionHandlers
     let openContextMenu: ([LibraryCardContextMenuItem], CGPoint, String) -> Void
     let onOpen: () -> Void
@@ -191,57 +188,55 @@ private struct LibraryVideoCard: View {
         anchorMenuOwnerID == cardID
     }
 
-    private var isMoreButtonVisible: Bool {
-        highlight.isPointerHovered(cardID) || isMoreMenuOpen
-    }
-
     var body: some View {
-        LibraryOverviewCardSurface(
-            isSelected: isSelected,
-            isHovered: isHovered,
-            animatesHover: highlight.animatesHoverBackground,
-            accessibilityNodeID: AccessibilityNodeID.workbenchMediaCard(cardID),
-            onHoverChange: { highlight.noteHover($0, id: cardID, showsHand: true) },
-            rightClickEnabled: true,
-            onRightClick: { point in
-                highlight.notePress(id: cardID)
-                openContextMenu(contextMenuItems, point, cardID)
-            },
-            action: {
-                PointerHoverSession.resyncHoverForMenuRelay(
-                    on: layerContext.layer,
-                    in: interfaceLayers
-                )
-                highlight.notePress(id: cardID)
-                onOpen()
-            },
-            onAccessibilityActivate: {
-                onOpen()
-            }
-        ) {
-            VStack(alignment: .leading, spacing: WorkbenchLibraryMetrics.recentCardGap) {
-                cover
-
-                LibraryMediaCardTitleSlot(title: content.folderTitle)
-
-                HStack(spacing: WorkbenchControlMetrics.redesignSpacing2) {
-                    Text(episodeLabel)
-                        .font(.system(size: WorkbenchLibraryMetrics.metaSize, weight: .medium))
-                        .foregroundStyle(WorkbenchRedesignColors.textMuted)
-                        .monospacedDigit()
-
-                    WatchStatusBadge(status: content.watchStatus)
+        CardPointerHoverScope(model: highlight, cardID: cardID) { isPointerHovered in
+            LibraryOverviewCardSurface(
+                isSelected: isSelected,
+                isHovered: isPointerHovered && !isSelected,
+                animatesHover: highlight.animatesHoverBackground,
+                accessibilityNodeID: AccessibilityNodeID.workbenchMediaCard(cardID),
+                onHoverChange: { highlight.noteHover($0, id: cardID, showsHand: true) },
+                rightClickEnabled: true,
+                onRightClick: { point in
+                    highlight.notePress(id: cardID)
+                    openContextMenu(contextMenuItems, point, cardID)
+                },
+                action: {
+                    PointerHoverSession.resyncHoverForMenuRelay(
+                        on: layerContext.layer,
+                        in: interfaceLayers
+                    )
+                    highlight.notePress(id: cardID)
+                    onOpen()
+                },
+                onAccessibilityActivate: {
+                    onOpen()
                 }
-                .fixedSize(horizontal: false, vertical: true)
-                .allowsHitTesting(false)
+            ) {
+                VStack(alignment: .leading, spacing: WorkbenchLibraryMetrics.recentCardGap) {
+                    cover(isMoreButtonVisible: isPointerHovered || isMoreMenuOpen)
+
+                    LibraryMediaCardTitleSlot(title: content.folderTitle)
+
+                    HStack(spacing: WorkbenchControlMetrics.redesignSpacing2) {
+                        Text(episodeLabel)
+                            .font(.system(size: WorkbenchLibraryMetrics.metaSize, weight: .medium))
+                            .foregroundStyle(WorkbenchRedesignColors.textMuted)
+                            .monospacedDigit()
+
+                        WatchStatusBadge(status: content.watchStatus)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .allowsHitTesting(false)
+                }
             }
+            .accessibilityLabel(
+                "\(content.folderTitle), \(episodeLabel), \(content.watchStatus.title)"
+            )
         }
-        .accessibilityLabel(
-            "\(content.folderTitle), \(episodeLabel), \(content.watchStatus.title)"
-        )
     }
 
-    private var cover: some View {
+    private func cover(isMoreButtonVisible: Bool) -> some View {
         LibraryCoverWithProgress(
             coverPath: content.coverPath,
             coverRevision: content.coverRevision,
@@ -327,7 +322,6 @@ struct CompleteLibraryFolderGrid: View {
                 folder: folder,
                 highlight: highlight,
                 isSelected: highlight.isSelected(folder.id),
-                isHovered: highlight.isHovered(folder.id),
                 actions: .appState(appState),
                 openContextMenu: openContextMenu
             ) {
@@ -350,9 +344,8 @@ struct LibraryFolderCard: View {
     @Environment(\.libraryCardContextMenuToggleAnchor) private var toggleAnchorMenu
     @Environment(\.libraryCardContextMenuAnchorOwner) private var anchorMenuOwnerID
     let folder: CompleteLibraryFolderSummaryPresentation
-    @ObservedObject var highlight: CardHighlightModel
+    let highlight: CardHighlightModel
     let isSelected: Bool
-    let isHovered: Bool
     let actions: LibraryCardActionHandlers
     let openContextMenu: ([LibraryCardContextMenuItem], CGPoint, String) -> Void
     let onOpen: () -> Void
@@ -367,42 +360,40 @@ struct LibraryFolderCard: View {
         anchorMenuOwnerID == cardID
     }
 
-    private var isMoreButtonVisible: Bool {
-        highlight.isPointerHovered(cardID) || isMoreMenuOpen
-    }
-
     var body: some View {
-        LibraryOverviewCardSurface(
-            isSelected: isSelected,
-            isHovered: isHovered,
-            animatesHover: highlight.animatesHoverBackground,
-            accessibilityNodeID: AccessibilityNodeID.workbenchMediaCard(cardID),
-            onHoverChange: { highlight.noteHover($0, id: cardID) },
-            rightClickEnabled: true,
-            onRightClick: { point in
-                highlight.notePress(id: cardID)
-                openContextMenu(folderContextMenuItems, point, cardID)
-            },
-            action: {
-                PointerHoverSession.resyncHoverForMenuRelay(
-                    on: layerContext.layer,
-                    in: interfaceLayers
-                )
-                highlight.notePress(id: cardID)
-                onOpen()
-            },
-            onAccessibilityActivate: {
-                onOpen()
+        CardPointerHoverScope(model: highlight, cardID: cardID) { isPointerHovered in
+            LibraryOverviewCardSurface(
+                isSelected: isSelected,
+                isHovered: isPointerHovered && !isSelected,
+                animatesHover: highlight.animatesHoverBackground,
+                accessibilityNodeID: AccessibilityNodeID.workbenchMediaCard(cardID),
+                onHoverChange: { highlight.noteHover($0, id: cardID) },
+                rightClickEnabled: true,
+                onRightClick: { point in
+                    highlight.notePress(id: cardID)
+                    openContextMenu(folderContextMenuItems, point, cardID)
+                },
+                action: {
+                    PointerHoverSession.resyncHoverForMenuRelay(
+                        on: layerContext.layer,
+                        in: interfaceLayers
+                    )
+                    highlight.notePress(id: cardID)
+                    onOpen()
+                },
+                onAccessibilityActivate: {
+                    onOpen()
+                }
+            ) {
+                LibraryOverviewCardContent(title: folder.folderTitle) {
+                    cover(isMoreButtonVisible: isPointerHovered || isMoreMenuOpen)
+                }
             }
-        ) {
-            LibraryOverviewCardContent(title: folder.folderTitle) {
-                cover
-            }
+            .accessibilityLabel(folder.folderTitle)
         }
-        .accessibilityLabel(folder.folderTitle)
     }
 
-    private var cover: some View {
+    private func cover(isMoreButtonVisible: Bool) -> some View {
         LibraryCoverWithBadge(
             coverPath: folder.coverPath,
             coverRevision: folder.coverRevision,
@@ -470,7 +461,7 @@ struct CompleteLibraryEpisodeGrid: View {
     @EnvironmentObject private var localization: AppLocalizationStore
     let folderTitle: String
     let videos: [CompleteLibraryVideoPresentation]
-    @ObservedObject var highlight: CardHighlightModel
+    let highlight: CardHighlightModel
     let onOpen: (CompleteLibraryVideoPresentation) -> Void
 
     var body: some View {

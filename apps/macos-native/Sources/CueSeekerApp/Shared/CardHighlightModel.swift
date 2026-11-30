@@ -89,8 +89,44 @@ final class CardHighlightModel: ObservableObject {
         }
     }
 
+    final class HoverSubscription {
+        nonisolated(unsafe) private weak var model: CardHighlightModel?
+        private let cardID: String
+        private let token: UInt64
+
+        fileprivate init(model: CardHighlightModel, cardID: String, token: UInt64) {
+            self.model = model
+            self.cardID = cardID
+            self.token = token
+        }
+
+        @MainActor
+        func matches(model: CardHighlightModel, cardID: String) -> Bool {
+            self.model === model && self.cardID == cardID
+        }
+
+        @MainActor
+        func cancel() {
+            guard let model else { return }
+            self.model = nil
+            model.unsubscribeHover(token: token, for: cardID)
+        }
+
+        deinit {
+            guard let model else { return }
+            let (cardID, token) = (cardID, token)
+            if Thread.isMainThread {
+                MainActor.assumeIsolated { model.unsubscribeHover(token: token, for: cardID) }
+            } else {
+                Task { @MainActor [weak model] in model?.unsubscribeHover(token: token, for: cardID) }
+            }
+        }
+    }
+
     private(set) var selectedID: String?
-    @Published private(set) var hoveredID: String?
+    private(set) var hoveredID: String?
+    private var hoverSubscribersByID: [String: [(token: UInt64, handler: (Bool) -> Void)]] = [:]
+    private var nextHoverSubscriberToken: UInt64 = 0
 
     weak var registry: InterfaceLayerRegistry?
     var layer: InterfaceLayer = .workbenchPage
@@ -150,11 +186,6 @@ final class CardHighlightModel: ObservableObject {
         hoveredID == id
     }
 
-    /// Whether `id` is either `Select`ed or `Hover`ed.
-    func isHighlighted(_ id: String) -> Bool {
-        selectedID == id || hoveredID == id
-    }
-
     /// Updates the `Select` state (`selectedID`) from the interface's default
     /// selection or keyboard / controller navigation.
     func setSelected(_ id: String?) {
@@ -175,16 +206,47 @@ final class CardHighlightModel: ObservableObject {
         selectedID = id
     }
 
+    /// Subscribes a single card ID to targeted pointer-hover transitions without
+    /// triggering grid-wide `objectWillChange` broadcasts.
+    func subscribeHover(for id: String, handler: @escaping (Bool) -> Void) -> HoverSubscription {
+        nextHoverSubscriberToken &+= 1
+        let token = nextHoverSubscriberToken
+        hoverSubscribersByID[id, default: []].append((token: token, handler: handler))
+        return HoverSubscription(model: self, cardID: id, token: token)
+    }
+
+    private func unsubscribeHover(token: UInt64, for id: String) {
+        guard var subscribers = hoverSubscribersByID[id] else { return }
+        subscribers.removeAll { $0.token == token }
+        if subscribers.isEmpty {
+            hoverSubscribersByID.removeValue(forKey: id)
+        } else {
+            hoverSubscribersByID[id] = subscribers
+        }
+    }
+
+    private func setHoveredID(_ next: String?) {
+        let previous = hoveredID
+        guard previous != next else { return }
+        hoveredID = next
+        if let previous, let subscribers = hoverSubscribersByID[previous] {
+            for subscriber in subscribers { subscriber.handler(false) }
+        }
+        if let next, let subscribers = hoverSubscribersByID[next] {
+            for subscriber in subscribers { subscriber.handler(true) }
+        }
+    }
+
     /// Resets both `Select` and `Hover` when switching between sub-interfaces
     /// hosted by the same view.
     func reset() {
-        if selectedID != nil && hoveredID == nil {
+        if selectedID != nil {
             objectWillChange.send()
+            selectedID = nil
         }
-        selectedID = nil
-        hoveredID = nil
         rawHoveredID = nil
         hoveredActionButtonCardID = nil
+        setHoveredID(nil)
     }
 
     /// Freezes or unfreezes `Hover` updates when a menu or covering layer opens
@@ -245,15 +307,13 @@ final class CardHighlightModel: ObservableObject {
         rawHoveredID = id
         rawHoveredShowsHand = true
         hoveredActionButtonCardID = nil
-        hoveredID = AppCursorVisibility.isCursorHidden ? nil : id
+        setHoveredID(AppCursorVisibility.isCursorHidden ? nil : id)
     }
 
     func clearHoverOnDisappear() {
         rawHoveredID = nil
         hoveredActionButtonCardID = nil
-        if hoveredID != nil {
-            hoveredID = nil
-        }
+        setHoveredID(nil)
     }
 
     private func noteSelectionMovedByKeyboardOrController(clearsFrozenHover: Bool = false) {
@@ -262,16 +322,12 @@ final class CardHighlightModel: ObservableObject {
         }
         rawHoveredID = nil
         hoveredActionButtonCardID = nil
-        if hoveredID != nil {
-            hoveredID = nil
-        }
+        setHoveredID(nil)
     }
 
     private func syncForPointerStateChange() {
         if AppCursorVisibility.isCursorHidden {
-            if hoveredID != nil {
-                hoveredID = nil
-            }
+            setHoveredID(nil)
             return
         }
         guard !isFrozen, !isScrolling, !isSuppressedByKeyboard else {
@@ -281,9 +337,62 @@ final class CardHighlightModel: ObservableObject {
     }
 
     private func syncHoveredID() {
-        let next = AppCursorVisibility.isCursorHidden ? nil : rawHoveredID
-        if hoveredID != next {
-            hoveredID = next
+        setHoveredID(AppCursorVisibility.isCursorHidden ? nil : rawHoveredID)
+    }
+}
+
+/// Subscribes a single cover card to pointer-hover transitions for `cardID`
+/// without invalidating its owning page, grid, or sibling cards.
+struct CardPointerHoverScope<Content: View>: View {
+    private final class SubscriptionBox {
+        var subscription: CardHighlightModel.HoverSubscription?
+    }
+
+    let model: CardHighlightModel
+    let cardID: String
+    @ViewBuilder let content: (_ isPointerHovered: Bool) -> Content
+
+    @State private var isPointerHovered: Bool
+    @State private var subscriptionBox = SubscriptionBox()
+
+    init(
+        model: CardHighlightModel,
+        cardID: String,
+        @ViewBuilder content: @escaping (_ isPointerHovered: Bool) -> Content
+    ) {
+        self.model = model
+        self.cardID = cardID
+        self.content = content
+        _isPointerHovered = State(initialValue: model.isPointerHovered(cardID))
+    }
+
+    private var effectiveIsPointerHovered: Bool {
+        if let subscription = subscriptionBox.subscription,
+           subscription.matches(model: model, cardID: cardID)
+        {
+            return isPointerHovered
+        }
+        return model.isPointerHovered(cardID)
+    }
+
+    var body: some View {
+        content(effectiveIsPointerHovered)
+            .onAppear { rebind() }
+            .onChange(of: cardID) { _ in rebind() }
+            .onChange(of: ObjectIdentifier(model)) { _ in rebind() }
+            .onDisappear {
+                subscriptionBox.subscription?.cancel()
+                subscriptionBox.subscription = nil
+            }
+    }
+
+    private func rebind() {
+        subscriptionBox.subscription?.cancel()
+        let current = model.isPointerHovered(cardID)
+        if isPointerHovered != current { isPointerHovered = current }
+        let hoveredBinding = $isPointerHovered
+        subscriptionBox.subscription = model.subscribeHover(for: cardID) { hovered in
+            if hoveredBinding.wrappedValue != hovered { hoveredBinding.wrappedValue = hovered }
         }
     }
 }

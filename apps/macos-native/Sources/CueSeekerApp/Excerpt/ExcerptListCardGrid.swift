@@ -52,7 +52,6 @@ struct ExcerptListCardGrid: View {
                 summary: summary,
                 highlight: highlight,
                 isSelected: highlight.isSelected(cardID),
-                isHovered: highlight.isHovered(cardID),
                 onOpen: { onOpen(summary) },
                 onEdit: { appState.excerpt.presentEditExcerptListEditor(summary.list) },
                 onDelete: { requestDeletion(of: summary) },
@@ -93,9 +92,8 @@ private struct ExcerptListCard: View {
     @Environment(\.libraryCardContextMenuToggleAnchor) private var toggleAnchorMenu
     @Environment(\.libraryCardContextMenuAnchorOwner) private var anchorMenuOwnerID
     let summary: ExcerptListSummary
-    @ObservedObject var highlight: CardHighlightModel
+    let highlight: CardHighlightModel
     let isSelected: Bool
-    let isHovered: Bool
     let onOpen: () -> Void
     let onEdit: () -> Void
     let onDelete: () -> Void
@@ -111,45 +109,43 @@ private struct ExcerptListCard: View {
         anchorMenuOwnerID == cardID
     }
 
-    private var isMoreButtonVisible: Bool {
-        highlight.isPointerHovered(cardID) || isMoreMenuOpen
-    }
-
     var body: some View {
-        LibraryOverviewCardSurface(
-            isSelected: isSelected,
-            isHovered: isHovered,
-            animatesHover: highlight.animatesHoverBackground,
-            accessibilityNodeID: AccessibilityNodeID.workbenchMediaCard(cardID),
-            onHoverChange: { highlight.noteHover($0, id: cardID) },
-            rightClickEnabled: true,
-            onRightClick: { point in
-                highlight.notePress(id: cardID)
-                openContextMenu(contextMenuItems, point, cardID)
-            },
-            action: {
-                PointerHoverSession.resyncHoverForMenuRelay(
-                    on: layerContext.layer,
-                    in: interfaceLayers
-                )
-                highlight.notePress(id: cardID)
-                onOpen()
-            },
-            onAccessibilityActivate: {
-                onOpen()
-            }
-        ) {
-            LibraryOverviewCardContent(
-                title: summary.list.name,
-                description: summary.list.description
+        CardPointerHoverScope(model: highlight, cardID: cardID) { isPointerHovered in
+            LibraryOverviewCardSurface(
+                isSelected: isSelected,
+                isHovered: isPointerHovered && !isSelected,
+                animatesHover: highlight.animatesHoverBackground,
+                accessibilityNodeID: AccessibilityNodeID.workbenchMediaCard(cardID),
+                onHoverChange: { highlight.noteHover($0, id: cardID) },
+                rightClickEnabled: true,
+                onRightClick: { point in
+                    highlight.notePress(id: cardID)
+                    openContextMenu(contextMenuItems, point, cardID)
+                },
+                action: {
+                    PointerHoverSession.resyncHoverForMenuRelay(
+                        on: layerContext.layer,
+                        in: interfaceLayers
+                    )
+                    highlight.notePress(id: cardID)
+                    onOpen()
+                },
+                onAccessibilityActivate: {
+                    onOpen()
+                }
             ) {
-                cover
+                LibraryOverviewCardContent(
+                    title: summary.list.name,
+                    description: summary.list.description
+                ) {
+                    cover(isMoreButtonVisible: isPointerHovered || isMoreMenuOpen)
+                }
             }
+            .accessibilityLabel(summary.list.name)
         }
-        .accessibilityLabel(summary.list.name)
     }
 
-    private var cover: some View {
+    private func cover(isMoreButtonVisible: Bool) -> some View {
         LibraryCoverFrame(clipsToCornerRadius: false) {
             ExcerptListCoverView(coverPath: summary.list.coverPath) {
                 LibraryCoverBadge(
