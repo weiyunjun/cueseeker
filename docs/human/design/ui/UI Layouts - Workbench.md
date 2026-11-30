@@ -33,7 +33,7 @@
 #### States
 
 - Expanded
-  - Docked：窗口宽度 ≥ `--min-width-workbench-page-content` + `--width-app-sidebar` 时位于顶栏正下方并与页面并排布局，展开与收起均以 `--duration-sidebar-motion` 从窗口左侧边缘纯水平滑入 / 滑出（不透明）。
+  - Docked：窗口宽度 ≥ `--min-width-workbench-page-content` + `--width-app-sidebar` 时位于顶栏正下方并与页面并排布局（右侧沿顶栏横线下方到底边绘制 `--border-width-control` 宽度、`--color-border-divider` 分隔线，收起时随边栏滑出、左缘不留残线），展开与收起均以 `--duration-sidebar-motion` 从窗口左侧边缘纯水平滑入 / 滑出（不透明）。
   - Overlay：窗口宽度 < `--min-width-workbench-page-content` + `--width-app-sidebar` 时位于顶栏正下方并浮于页面之上（右侧 1px `--color-border-muted` 分隔线，阴影 `--shadow-popover`，覆盖区内屏蔽下层页面的指针视觉、选词、滚动条与右键触发交互），展开与收起采用与 `Docked` 一致的 `--duration-sidebar-motion` 纯水平滑入 / 滑出动效（不透明）；点击 Sidebar Toggle 时收起。
 - Collapsed
   - Auto Collapse：仅在窗口宽度从 ≥ `--min-width-workbench-page-content` + `--width-app-sidebar` 缩窄跨入 `<` 该阈值的单次边沿（含启动初始即 `<` 该阈值，以及播放页期间从宽变窄后返回 Workbench 那一次）自动收起，收起后拉宽不自动展开；已在 `<` 该阈值下手动展开的 `Overlay` 边栏，在紧凑区间内调整窗口宽高或贴靠分屏保持展开不收起，拉宽越过阈值后保留展开态转为无阴影 `Docked` 并排。跟手缩放（手动拖边框或贴靠分屏/拖离恢复）跨过该阈值时以 `--duration-sidebar-motion` 平滑滑出或推开；指令式窗口缩放与进出系统全屏跨过该阈值时，`Sidebar` 与顶栏功能区、右侧页面共享当次窗口缩放的同一实时进度同步滑出或拉开（不提前消失，宽缩窄中途不显示 `Overlay` 分隔线与阴影）。
@@ -65,7 +65,8 @@
 
 #### Surface
 
-- Background：`--color-app-topbar-bg`（横跨整个窗口顶部的一体通栏，与 `--color-app-sidebar-bg` 同色，与下方页面内容区 `--color-bg-surface` 仅靠底色区分）
+- Background：`--color-bg-surface`（横跨整个窗口顶部的一体通栏，与内容区同色）
+- Bottom Divider：下沿贯通整窗的 `--border-width-control`（`1px`）`--color-border-divider` 分隔线（边栏展开、收起及全屏时均贯通）
 
 #### Sizes
 
@@ -122,12 +123,12 @@
 
 - Page Padding Inline：`--spacing-8`
 - Page Scrollbar Channel：`--width-page-scrollbar-channel`，位于 Trailing Padding 之外并恒定预留
-- Page Padding Top：`--spacing-3`
+- Page Padding Top：`--spacing-3`（无顶部固定栏的纯滚动页面如 `L-03.1 Recent` 将其作为滚动视口外的恒定顶部呼吸带，不滚动与滚动时裁切距顶栏横线一致为 `12px`，且呼吸带正常响应滚轮）
 - Page Padding Bottom：`--spacing-6`
 
 #### Scrolling
 
-- Vertical Scrollbar：Page Viewport Trailing Edge（从主窗口顶栏下沿贯通至窗口底边，页面顶部固定或吸顶区域不缩短滑轨）
+- Vertical Scrollbar：Page Viewport Trailing Edge（从主窗口顶栏下沿贯通至窗口底边，页面顶部固定、吸顶区域或恒定呼吸带均不缩短滑轨）
 
 ### L-01.4 Toast Layout
 
@@ -185,9 +186,9 @@
 
 #### Visual Rules
 
-- Sidebar Extends To Window Top
+- Sidebar Extends To Window Top（右侧贯通窗口全高绘制 `--border-width-control` 宽度、`--color-border-divider` 分隔线）
 - Category List 与 Category Content 都从 Titlebar Region 下方开始
-- Settings Topbar 固定于右侧顶部（背景 `--color-bg-surface`），内部垂直居中，空白区支持拖动窗口与双击缩放；分类切换历史在 App 运行期间保留
+- Settings Topbar 固定于右侧顶部（背景 `--color-bg-surface`，下沿绘制与右侧区域等宽的 `--border-width-control` 宽度 `--color-border-divider` 分隔线并与左侧边栏竖线相接），内部垂直居中，空白区支持拖动窗口与双击缩放；分类切换历史在 App 运行期间保留
 - Visible Window Title：None
 
 #### Sizes
@@ -265,7 +266,7 @@
 
 #### Spacing
 
-- Page Padding：Leading `--spacing-6`；Trailing `--spacing-6` 加 `--width-page-scrollbar-channel`；Top `--spacing-1`；Bottom `--spacing-6`
+- Page Padding：Leading `--spacing-6`；Trailing `--spacing-6` 加 `--width-page-scrollbar-channel`；Top `--spacing-3`（作为滚动视口外的恒定顶部呼吸带，垂直滚动条从右侧顶栏横线贯通至窗口底边，呼吸带正常响应滚轮）；Bottom `--spacing-6`
 - Group 之间：`--spacing-6`
 - Group Title 水平缩进：`--spacing-4`
 - Group Title 与 Card：`--spacing-2`

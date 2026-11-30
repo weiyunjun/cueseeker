@@ -213,7 +213,8 @@
 
 #### Sizes
 
-- Content Padding：`--spacing-8`
+- Content Padding Inline：`--spacing-8`
+- Scroll Viewport Vertical Inset：`--spacing-3`（各内容滚动视口在顶栏下沿线与底栏上沿线内侧恒定缩进 `12px` 呼吸带；垂直滚动条从顶栏横线贯通至底栏横线，呼吸带正常响应滚轮）
 
 #### States
 
@@ -251,7 +252,8 @@
 
 #### Surface
 
-- Background：`--color-playback-overlay-topbar-bg`
+- Background：`--color-subtitle-focus-overlay-bg`
+- Bottom Divider：下沿贯通整窗的 `--border-width-control`（`1px`）`--color-border-divider` 分隔线
 
 #### Sizes
 
@@ -293,6 +295,7 @@
 
 #### Layout
 
+- 上沿贯通容器左右绘制 `--border-width-control`（`1px`）`--color-border-divider` 分隔线（Playback Overlay 无底栏的整页空状态不绘制底线）
 - Status 靠左，动作按钮靠右
 - 一行放不下时动作按钮换行并右对齐，区域随之增高，内容不省略
 
@@ -361,7 +364,7 @@
 
 #### Structure / Video Playlist
 
-1. Library Episode Grid
+1. Library Episode Grid（滚动视口上下恒定缩进 `--spacing-3`，滚动内容内部上下各额外保留 `--spacing-1` 无障碍外圈光圈余量；垂直滚动条从顶栏横线贯通至底栏横线，呼吸带正常响应滚轮）
 
 #### Components
 
@@ -413,7 +416,8 @@
 #### Sizes
 
 - Region Width：1fr / 1fr
-- Region Padding：`--spacing-8`
+- Region Padding Inline：`--spacing-8`
+- Scroll Viewport Vertical Inset：`--spacing-3`（左右两栏滚动视口均在上下分界横线内侧恒定缩进 `12px` 且基准线齐平，双栏垂直滚动条均从顶栏横线贯通至底栏横线，呼吸带正常响应滚轮）
 
 #### Cue Timeline
 
@@ -431,7 +435,7 @@
 - Exporting
 - Group Hovered
   - 指针所在的截图组整体放大：Scale `--scale-collage-group-hover`，Duration `--duration-collage-group-hover`，easeOut
-  - 放大部分越过图片边缘与相邻组，不被裁切；其余画面不变
+  - 放大部分水平可越过图片边缘与相邻组、垂直可在上下 `--spacing-3` 呼吸带内自然展开且不越过上下分界横线；其余画面不变
 
 ## 3.9 Command Panel
 
@@ -521,9 +525,11 @@
 - Header Height：`--height-command-panel-header`
 - Header Item Gap：`--spacing-3`
 - Content Horizontal Padding：`--spacing-5`
+- Scroll Viewport Vertical Inset：`--spacing-3`（二级视图内容滚动视口在头部横线与底栏横线内侧恒定缩进 `12px` 呼吸带；垂直滚动条从头部横线贯通至底栏横线，呼吸带正常响应滚轮；`Recent Videos` 与 `Recent Excerpt Lists` 因顶部为时间分组标题仅在滚动内容底部额外保留 `--spacing-1` 无障碍外圈光圈余量）
 
 #### Layout
 
+- Header 下沿贯通弹窗左右绘制 `--border-width-control`（`1px`）`--color-border-divider` 分隔线（一级根视图顶部搜索框下方不绘制横线）
 - Header 内 Title 位于 Back Action 右侧左对齐，占满右侧按钮区（或右内边缘）之外的剩余宽度，单行超出时尾部截断
 
 #### Variants

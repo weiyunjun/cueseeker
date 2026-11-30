@@ -658,7 +658,7 @@
 | `--color-table-bg` / `--color-row-hover` / `--color-table-row-hover`（File、Task 卡片与表格行右侧 `dots-three`） | `--color-row-selected` | `--color-row-action-bg-pressed` |
 | `Cover`（封面右下角 `dots-three`，基底色同 `--color-library-time-badge-bg`） | `--opacity-library-cover-action-bg-hover` | `--opacity-library-cover-action-bg-pressed` |
 | `--color-bg-dialog` | `--color-bg-hover` | `--color-bg-pressed` |
-| `--color-app-topbar-bg` / `--color-playback-overlay-topbar-bg` / `--color-subtitle-focus-overlay-bg` | `--color-overlay-surface-shortcut-button-bg-hover` | `--color-overlay-surface-shortcut-button-bg-pressed` |
+| `--color-subtitle-focus-overlay-bg` | `--color-overlay-surface-shortcut-button-bg-hover` | `--color-overlay-surface-shortcut-button-bg-pressed` |
 | `--color-bg-popover` | `--color-popover-surface-shortcut-button-bg-hover` | `--color-popover-surface-shortcut-button-bg-pressed` |
 | `--color-player-topbar-gradient-start` | `--color-player-control-bg-hover` | `--color-player-control-bg-pressed` |
 

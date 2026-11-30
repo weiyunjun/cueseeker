@@ -104,7 +104,7 @@
 - Shape：1 位数为圆形，宽与高相等；2 位及以上为胶囊形，两端为正半圆
 - Size：`--size-control-icon`；在 Section Header 内为 `--size-task-count-badge-compact`
 - Padding Inline：1 位数为 0；2 位及以上为 `--spacing-2`，在 Section Header 内为 `--padding-task-count-badge-compact-x`
-- Background：在 `--color-app-topbar-bg` 与 `--color-playback-overlay-topbar-bg` 上随所属按钮状态三态联动（Default 为 `--color-overlay-surface-keycap-bg`，Hover / Open 为 `--color-overlay-surface-keycap-bg-hover`，Pressed 为 `--color-overlay-surface-keycap-bg-pressed`）；在 Player Chrome 上为 `--color-player-control-bg-hover`（按钮状态变化时不变）；其余页面与弹窗内（如 Filter 计数）为 `--color-badge-neutral-bg`（按钮状态变化时不变）
+- Background：在 Workbench 顶栏（`L-01.2`）与 Playback Overlay 顶栏（`L-08.2`）上随所属按钮状态三态联动（Default 为 `--color-overlay-surface-keycap-bg`，Hover / Open 为 `--color-overlay-surface-keycap-bg-hover`，Pressed 为 `--color-overlay-surface-keycap-bg-pressed`）；在 Player Chrome 上为 `--color-player-control-bg-hover`（按钮状态变化时不变）；其余页面与弹窗内（如 Filter 计数）为 `--color-badge-neutral-bg`（按钮状态变化时不变）
 - Font Family：`--font-family-base`
 - Font Size：`--font-size-task-count-badge`；在 Section Header 内为 `--font-size-caption`
 - Font Weight：`--font-weight-task-count-badge`
@@ -1268,10 +1268,16 @@
 ##### Sizes
 
 - Maximum Content Width：`--width-subtitle-focus-content-max`
+- Viewport Vertical Inset：`--spacing-3`（滚动视口在上下分界横线内侧恒定缩进 `12px` 呼吸带；垂直滚动条仍从顶栏横线贯通至底栏横线，呼吸带正常响应滚轮，顶/底栏不误触发）
 - Cue Gap：`--gap-subtitle-focus-cue`
 - Marker to Cue Gap：`--spacing-6`
 - Connector Width：`--width-playback-cue-timeline-connector`
 - Connector to Marker Gap：`--spacing-2`
+
+##### Edge Clamping
+
+- 首尾贴边不强制居中：选中项位于列表开头区域时，第 1 条顶部自然贴齐视口顶边（即顶栏横线下方 `--spacing-3`）起排，向下切换前几条时画面保持贴顶不动、仅高亮下移，直至目标字幕中心越过视口垂直中线后恢复居中跟滚；选中项位于列表末尾区域、末条底部到达视口底边（底栏横线上方 `--spacing-3`）时对称贴底停住；总内容不足一屏时整体从视口顶边起排且隐藏滚动条。
+- 两端连续选词：画布贴顶或贴底停住后，继续通过键盘、滚轮/触控板或拖拽滚动条滑动仍可平滑将焦点推进至第 1 条与最后 1 条并正常完成松手落焦与交互。
 
 ##### Motion
 
