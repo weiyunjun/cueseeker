@@ -62,7 +62,6 @@ struct TopbarAppEntries: View {
                     appState.tasks.openPanel()
                 }
             }
-            .playerInteractiveRegion()
 
             SettingsEntryButton(
                 layoutState: appState.workbenchLayout,

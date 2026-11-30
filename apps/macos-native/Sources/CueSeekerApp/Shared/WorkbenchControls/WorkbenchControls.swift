@@ -688,16 +688,6 @@ struct WorkbenchIconButton: View {
     /// in proportion to the smaller glyph; everything else keeps the shared one.
     var boxSize: CGFloat? = nil
     var cornerRadius: CGFloat = WorkbenchControlMetrics.redesignCornerRadius
-    /// The Task entry's or the Filter trigger's count, drawn beside the glyph
-    /// inside the button, so hover and Open cover it and a click on it is a
-    /// click on the button. At zero nothing is drawn and the box stays square.
-    var count: Int = 0
-    /// The count badge is filled with the accent color with white text for clear
-    /// contrast across surfaces. A disabled button greys the count with its glyph.
-    var countBackground: Color = WorkbenchRedesignColors.badgeNeutralBg
-    var countHoverBackground: Color? = nil
-    var countPressedBackground: Color? = nil
-    var countTextColor: Color = WorkbenchRedesignColors.textSecondary
     var section: Int? = nil
     var group: Int? = nil
     var accessibilityNodeID: String? = nil
@@ -781,32 +771,13 @@ struct WorkbenchIconButton: View {
     }
 
     private var label: some View {
-        Group {
-            if count > 0 {
-                HStack(spacing: WorkbenchControlMetrics.redesignTaskCountBadgeGap) {
-                    glyph
-                    TaskCountBadge(
-                        count: count,
-                        background: resolvedCountBackgroundColor,
-                        textColor: isEnabled
-                            ? countTextColor
-                            : (effectiveIsPlayerChrome ? PlaybackTheme.textTertiary : WorkbenchRedesignColors.textDisabled)
-                    )
-                }
-                // The count ends as far from the button's edge as the glyph
-                // sits from its top.
-                .padding(.horizontal, (boxLength - glyphLength) / 2)
-                .frame(height: boxLength)
-            } else {
-                glyph
-                    .frame(width: boxLength, height: boxLength)
-            }
-        }
-        .background(
-            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .fill(redesignBackgroundColor)
-        )
-        .workbenchControlAccessibility(
+        glyph
+            .frame(width: boxLength, height: boxLength)
+            .background(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(redesignBackgroundColor)
+            )
+            .workbenchControlAccessibility(
             nodeID: accessibilityNodeID,
             section: section,
             group: group,
@@ -894,19 +865,6 @@ struct WorkbenchIconButton: View {
             return effectiveHoverBackground
         }
         return effectiveDefaultBackground
-    }
-
-    private var resolvedCountBackgroundColor: Color {
-        guard isEnabled else {
-            return countBackground.opacity(0.35)
-        }
-        if isPressed {
-            return countPressedBackground ?? countBackground
-        }
-        if isOpen || isHovered {
-            return countHoverBackground ?? countBackground
-        }
-        return countBackground
     }
 }
 

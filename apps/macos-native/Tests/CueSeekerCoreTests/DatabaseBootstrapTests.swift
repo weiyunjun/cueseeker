@@ -13,8 +13,9 @@ func createsFreshDatabaseAtCurrentSchemaVersion() throws {
 
     #expect(result.didCreateSchema)
     #expect(try sqliteSchemaVersion(at: databaseURL) == DatabaseBootstrap.currentSchemaVersion)
-    #expect(try sqliteSchemaVersion(at: databaseURL) == 70)
+    #expect(try sqliteSchemaVersion(at: databaseURL) == 71)
     #expect(try sqliteColumnNames(in: "video_files", databaseURL: databaseURL).contains("hdr_metadata"))
+    #expect(try sqliteColumnNames(in: "task_records", databaseURL: databaseURL).contains("is_unread"))
     #expect(try sqliteIndexExists("idx_subtitle_cue_lines_subtitle_file", databaseURL: databaseURL))
     #expect(try !sqliteTableExists("ass_render_segments", databaseURL: databaseURL))
     #expect(try sqliteTableExists("ass_event_offset_indexes", databaseURL: databaseURL))
@@ -47,6 +48,59 @@ func currentSchemaValidationDoesNotMutateStoredData() throws {
     #expect(!result.didCreateSchema)
     #expect(try sqliteSchemaVersion(at: databaseURL) == DatabaseBootstrap.currentSchemaVersion)
     #expect(try sqliteRowCount(in: "search_paths", databaseURL: databaseURL) == 1)
+}
+
+@Test
+func migratesSchema70To71PreservingExistingTaskRecordsAsRead() throws {
+    let databaseURL = temporaryDatabaseURL()
+    defer {
+        removeTemporaryDatabase(at: databaseURL)
+    }
+
+    try executeDatabaseTestSQLite(
+        at: databaseURL,
+        """
+        CREATE TABLE task_records (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            kind TEXT NOT NULL,
+            file_name TEXT NOT NULL,
+            folder_path TEXT NOT NULL,
+            item_count INTEGER NOT NULL,
+            state TEXT NOT NULL,
+            error_message TEXT,
+            created_at TEXT NOT NULL,
+            state_changed_at TEXT NOT NULL,
+            old_paths TEXT,
+            new_paths TEXT,
+            started_at TEXT,
+            failed_count INTEGER NOT NULL DEFAULT 0
+        );
+        INSERT INTO task_records (
+            kind, file_name, folder_path, item_count, state, error_message,
+            created_at, state_changed_at, started_at, failed_count
+        ) VALUES
+            ('anki_export', 'LegacyDone.apkg', '/Exports', 12, 'completed', NULL,
+             '2026-11-20T10:00:00Z', '2026-11-20T10:01:00Z', '2026-11-20T10:00:05Z', 0),
+            ('index', 'Show', '', 0, 'incomplete', 'Interrupted',
+             '2026-11-20T11:00:00Z', '2026-11-20T11:02:00Z', '2026-11-20T11:00:10Z', 0);
+        PRAGMA user_version = 70;
+        """
+    )
+
+    let result = try DatabaseBootstrap.prepare(at: databaseURL)
+    #expect(!result.didCreateSchema)
+    #expect(try sqliteSchemaVersion(at: databaseURL) == 71)
+    #expect(try sqliteColumnNames(in: "task_records", databaseURL: databaseURL).contains("is_unread"))
+
+    let records = try TaskRecordDatabase(path: databaseURL).records()
+    #expect(records.count == 2)
+    #expect(records.map(\.fileName) == ["Show", "LegacyDone.apkg"])
+    #expect(records.allSatisfy { !$0.isUnread })
+
+    // Running prepare again on migrated v71 is a no-op.
+    let secondResult = try DatabaseBootstrap.prepare(at: databaseURL)
+    #expect(!secondResult.didCreateSchema)
+    #expect(try sqliteSchemaVersion(at: databaseURL) == 71)
 }
 
 @Test

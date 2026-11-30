@@ -20,7 +20,7 @@ public struct DatabaseBootstrapResult: Equatable, Sendable {
 }
 
 public enum DatabaseBootstrap {
-    public static let currentSchemaVersion = 70
+    public static let currentSchemaVersion = 71
 
     @discardableResult
     public static func prepare(at path: URL) throws -> DatabaseBootstrapResult {
@@ -48,6 +48,9 @@ extension DatabaseBootstrap {
                 "Database schema verified",
                 details: "schema_version=\(previousVersion)"
             )
+            return false
+        case 70:
+            try migrateSchema70To71(on: database)
             return false
         case 0:
             break
@@ -541,6 +544,30 @@ extension DatabaseBootstrap {
         return true
     }
 
+    private static func migrateSchema70To71(on database: SQLiteDatabase) throws {
+        try database.withImmediateTransaction {
+            var hasIsUnreadColumn = false
+            let columns = try database.prepare("PRAGMA table_info(task_records);")
+            while try columns.step() {
+                if columns.stringColumn(1) == "is_unread" {
+                    hasIsUnreadColumn = true
+                    break
+                }
+            }
+            if !hasIsUnreadColumn {
+                try database.execute(
+                    "ALTER TABLE task_records ADD COLUMN is_unread INTEGER NOT NULL DEFAULT 0;"
+                )
+            }
+            try database.execute("PRAGMA user_version = 71;")
+        }
+        AppLogger.shared.info(
+            .database,
+            "Database schema migrated",
+            details: "from=70 to=71"
+        )
+    }
+
     static let subtitleCueGroupsFTSTableSQL = """
         CREATE VIRTUAL TABLE IF NOT EXISTS subtitle_cue_groups_fts USING fts5(
             content,
@@ -565,7 +592,8 @@ extension DatabaseBootstrap {
             old_paths TEXT,
             new_paths TEXT,
             started_at TEXT,
-            failed_count INTEGER NOT NULL DEFAULT 0
+            failed_count INTEGER NOT NULL DEFAULT 0,
+            is_unread INTEGER NOT NULL DEFAULT 0
         );
         """
 

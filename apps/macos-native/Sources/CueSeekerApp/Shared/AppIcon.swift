@@ -31,7 +31,7 @@ enum AppIcon: String, CaseIterable, Sendable {
     case clock = "clock"
     case gear = "gear"
     case gearFine = "gear-fine"
-    case tray = "tray"
+    case taskList = "task-list"
     case list = "list"
     case listChecks = "list-checks"
     case folderPlus = "folder-plus"
@@ -935,7 +935,8 @@ enum AppEmptyStateIcon: String, CaseIterable, Sendable {
     case videoQuestion = "video-question"
     case excerptQuestion = "excerpt-question"
     case subtitleQuestion = "subtitle-question"
-    case taskTray = "task-tray"
+    case taskCheck = "task-check"
+    case taskCross = "task-cross"
 }
 
 enum AppEmptyStateIconMetrics {
@@ -986,8 +987,10 @@ struct AppEmptyStateIconView: View {
                 excerptQuestionIconView
             case .subtitleQuestion:
                 subtitleQuestionIconView
-            case .taskTray:
-                taskTrayIconView
+            case .taskCheck:
+                taskCheckIconView
+            case .taskCross:
+                taskCrossIconView
             }
         }
         .frame(width: size, height: size)
@@ -1177,20 +1180,25 @@ struct AppEmptyStateIconView: View {
         .compositingGroup()
     }
 
-    private var taskTrayIconView: some View {
-        ZStack {
-            AccentDuotoneTaskTrayBaseShape()
-                .fill(WorkbenchRedesignColors.emptyIconBase)
+    private var taskCheckIconView: some View {
+        let stroke = StrokeStyle(lineWidth: 11 * s, lineCap: .round, lineJoin: .round)
+        return ZStack {
+            EmptyStateTaskFrameShape()
+                .stroke(WorkbenchRedesignColors.accent, style: stroke)
 
-            AccentDuotoneTaskTrayDividerShape()
-                .stroke(
-                    WorkbenchRedesignColors.emptyIconForeground,
-                    style: StrokeStyle(
-                        lineWidth: 15 * s,
-                        lineCap: .round,
-                        lineJoin: .round
-                    )
-                )
+            EmptyStateTaskCheckShape()
+                .stroke(WorkbenchRedesignColors.accent, style: stroke)
+        }
+    }
+
+    private var taskCrossIconView: some View {
+        let stroke = StrokeStyle(lineWidth: 11 * s, lineCap: .round, lineJoin: .round)
+        return ZStack {
+            EmptyStateTaskFrameShape()
+                .stroke(WorkbenchRedesignColors.emptyIconForeground, style: stroke)
+
+            EmptyStateTaskCrossShape()
+                .stroke(WorkbenchRedesignColors.emptyIconForeground, style: stroke)
         }
     }
 
@@ -1407,20 +1415,20 @@ private struct AccentDuotoneExcerptBookmarkShape: Shape {
     }
 }
 
-private struct AccentDuotoneTaskTrayBaseShape: Shape {
+private struct EmptyStateTaskFrameShape: Shape {
     func path(in rect: CGRect) -> Path {
         let s = min(rect.width, rect.height) / 256.0
-        let trayRect = CGRect(
-            x: rect.minX + 28 * s,
-            y: rect.minY + 32 * s,
-            width: 200 * s,
-            height: 192 * s
+        let frameRect = CGRect(
+            x: rect.minX + 34 * s,
+            y: rect.minY + 34 * s,
+            width: 188 * s,
+            height: 188 * s
         )
-        return Path(roundedRect: trayRect, cornerRadius: 34 * s, style: .circular)
+        return Path(roundedRect: frameRect, cornerRadius: 30 * s, style: .circular)
     }
 }
 
-private struct AccentDuotoneTaskTrayDividerShape: Shape {
+private struct EmptyStateTaskCheckShape: Shape {
     func path(in rect: CGRect) -> Path {
         let s = min(rect.width, rect.height) / 256.0
         func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
@@ -1428,12 +1436,25 @@ private struct AccentDuotoneTaskTrayDividerShape: Shape {
         }
 
         var path = Path()
-        path.move(to: pt(36, 152))
-        path.addLine(to: pt(88, 152))
-        path.addLine(to: pt(104, 176))
-        path.addLine(to: pt(152, 176))
-        path.addLine(to: pt(168, 152))
-        path.addLine(to: pt(220, 152))
+        path.move(to: pt(84, 132))
+        path.addLine(to: pt(112, 160))
+        path.addLine(to: pt(172, 100))
+        return path
+    }
+}
+
+private struct EmptyStateTaskCrossShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let s = min(rect.width, rect.height) / 256.0
+        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: rect.minX + x * s, y: rect.minY + y * s)
+        }
+
+        var path = Path()
+        path.move(to: pt(92, 92))
+        path.addLine(to: pt(164, 164))
+        path.move(to: pt(164, 92))
+        path.addLine(to: pt(92, 164))
         return path
     }
 }

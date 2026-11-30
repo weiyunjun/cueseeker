@@ -1327,7 +1327,7 @@ func taskErrorsPersistAsPayloadsAndSwitchLanguagesDynamicallyAcrossReload() asyn
     let databaseURL = taskQueueTestDatabaseURL()
     defer { removeTemporaryDatabase(at: databaseURL) }
     try DatabaseBootstrap.prepare(at: databaseURL)
-    #expect(DatabaseBootstrap.currentSchemaVersion == 70)
+    #expect(DatabaseBootstrap.currentSchemaVersion == 71)
 
     let cases: [(name: String, error: Error, requiredArgs: [String])] = [
         ("AllFailed.apkg", AnkiPackageExportError.allCardsFailed, []),
@@ -1507,4 +1507,300 @@ func debugTaskDelayIgnoresUnsetOrNonPositiveValuesAndHonorsPositiveAndCancelledW
     }
 }
 #endif
+
+@Test
+func entryProgressStateResolvesDeterminateIndeterminateAndMixedConcurrencyRules() {
+    #expect(TaskEntryProgressState.resolve(runningSamples: []) == .idle)
+
+    // 0% determinate task renders empty frame immediately.
+    #expect(
+        TaskEntryProgressState.resolve(runningSamples: [
+            TaskRunningProgressSample(kind: .ankiExport, fraction: 0)
+        ]) == .determinate(0)
+    )
+
+    // Single determinate task.
+    #expect(
+        TaskEntryProgressState.resolve(runningSamples: [
+            TaskRunningProgressSample(kind: .index, fraction: 0.45)
+        ]) == .determinate(0.45)
+    )
+
+    // Two concurrent determinate tasks take their arithmetic mean.
+    #expect(
+        TaskEntryProgressState.resolve(runningSamples: [
+            TaskRunningProgressSample(kind: .ankiExport, fraction: 0.2),
+            TaskRunningProgressSample(kind: .addFolder, fraction: 0.8),
+        ]) == .determinate(0.5)
+    )
+
+    // Indeterminate-only tasks reciprocate.
+    for kind: TaskRecordKind in [.removeFolder, .renameFolder, .renameFiles] {
+        #expect(
+            TaskEntryProgressState.resolve(runningSamples: [
+                TaskRunningProgressSample(kind: kind, fraction: 0.5)
+            ]) == .indeterminate
+        )
+    }
+
+    // Mixed concurrent: ignore indeterminate while any determinate task is running.
+    #expect(
+        TaskEntryProgressState.resolve(runningSamples: [
+            TaskRunningProgressSample(kind: .ankiExport, fraction: 0.3),
+            TaskRunningProgressSample(kind: .removeFolder, fraction: 0),
+        ]) == .determinate(0.3)
+    )
+    #expect(
+        TaskEntryProgressState.resolve(runningSamples: [
+            TaskRunningProgressSample(kind: .ankiExport, fraction: 0.6),
+            TaskRunningProgressSample(kind: .renameFolder, fraction: 0.5),
+        ]) == .determinate(0.6)
+    )
+}
+
+@MainActor
+@Test
+func liveQueueEntryProgressIgnoresQueuedTasksAndTransitionsMixedToIndeterminate() async throws {
+    let (exportGateStream, exportGateContinuation) = AsyncStream<Void>.makeStream()
+    let (removeGateStream, removeGateContinuation) = AsyncStream<Void>.makeStream()
+    defer {
+        exportGateContinuation.finish()
+        removeGateContinuation.finish()
+    }
+
+    let (store, databaseURL) = try makeTaskQueueStore(
+        runExport: { _, _, _, onItemExported in
+            onItemExported(AnkiExportResult(succeededCount: 2, failedCount: 0))
+            for await _ in exportGateStream {
+                break
+            }
+        },
+        runRemoveFolder: { _ in
+            for await _ in removeGateStream {
+                break
+            }
+        }
+    )
+    defer { removeTemporaryDatabase(at: databaseURL) }
+
+    #expect(store.currentEntryProgressState() == .idle)
+
+    // Queue 2 exports (only first runs; second is queued and excluded) + 1 removeFolder (indeterminate).
+    store.enqueueAnkiExport(
+        items: exportItems(4),
+        options: AnkiExportOptions(),
+        destinationURL: URL(fileURLWithPath: "/Exports/First.apkg")
+    )
+    store.enqueueAnkiExport(
+        items: exportItems(4),
+        options: AnkiExportOptions(),
+        destinationURL: URL(fileURLWithPath: "/Exports/Second.apkg")
+    )
+    store.enqueueRemoveFolder(showRootFolder)
+
+    await waitUntil { store.current.first?.progress.exportedCount == 2 }
+    // Running export is at 50% (2/4), queued export at 0% is ignored, running removeFolder is ignored.
+    #expect(store.currentEntryProgressState() == .determinate(0.5))
+
+    // Remove the queued export so only the running export and running removeFolder remain.
+    if let queuedExport = store.current.first(where: { $0.record.fileName == "Second.apkg" }) {
+        store.removeCurrentTask(id: queuedExport.id)
+    }
+
+    // Finish the determinate export while removeFolder continues -> switches seamlessly to indeterminate.
+    exportGateContinuation.yield()
+    await waitUntil { store.current.count == 1 && store.current.first?.record.kind == .removeFolder }
+    #expect(store.current.count == 1)
+    #expect(store.currentEntryProgressState() == .indeterminate)
+
+    removeGateContinuation.yield()
+    await store.waitUntilIdle()
+    #expect(store.currentEntryProgressState() == .idle)
+}
+
+@MainActor
+@Test
+func unreadCountsPersistAcrossRestartFollowAutoLandingPriorityAndSkipViewedTab() async throws {
+    let databaseURL = taskQueueTestDatabaseURL()
+    defer { removeTemporaryDatabase(at: databaseURL) }
+    try DatabaseBootstrap.prepare(at: databaseURL)
+
+    let (holdGateStream, holdGateContinuation) = AsyncStream<Void>.makeStream()
+    defer { holdGateContinuation.finish() }
+
+    let store = TaskQueueStore(
+        database: try TaskRecordDatabase(path: databaseURL),
+        runExport: { _, _, url, _ in
+            if url.lastPathComponent == "Fail.apkg" {
+                throw AnkiPackageExportError.ffmpegNotFound
+            }
+            if url.lastPathComponent == "Hold.apkg" {
+                for await _ in holdGateStream {
+                    break
+                }
+            }
+        }
+    )
+
+    // Running/queued tasks do not count toward unread badge.
+    store.enqueueAnkiExport(
+        items: exportItems(1),
+        options: AnkiExportOptions(),
+        destinationURL: URL(fileURLWithPath: "/Exports/Hold.apkg")
+    )
+    #expect(store.remainingTaskCount == 1)
+    #expect(store.unreadTaskCount == 0)
+
+    // Manually cancelling a running task while panel is closed increments Incomplete unread.
+    store.removeCurrentTask(id: try #require(store.current.first?.id))
+    await store.waitUntilIdle()
+    #expect(store.unreadCompletedCount == 0)
+    #expect(store.unreadIncompleteCount == 1)
+    #expect(store.unreadTaskCount == 1)
+
+    // Normal completion increments Completed unread; failure increments Incomplete unread.
+    store.enqueueAnkiExport(
+        items: exportItems(1),
+        options: AnkiExportOptions(),
+        destinationURL: URL(fileURLWithPath: "/Exports/Done.apkg")
+    )
+    store.enqueueAnkiExport(
+        items: exportItems(1),
+        options: AnkiExportOptions(),
+        destinationURL: URL(fileURLWithPath: "/Exports/Fail.apkg")
+    )
+    await store.waitUntilIdle()
+    #expect(store.unreadCompletedCount == 1)
+    #expect(store.unreadIncompleteCount == 2)
+    #expect(store.unreadTaskCount == 3)
+
+    // Simulate a process crash leaving a running row in SQLite, then relaunch.
+    let crashDB = try TaskRecordDatabase(path: databaseURL)
+    let interrupted = try crashDB.insertQueuedTask(
+        kind: .ankiExport,
+        fileName: "Interrupted.apkg",
+        folderPath: "/Exports",
+        itemCount: 1
+    )
+    try crashDB.updateState(id: interrupted.id, to: .running)
+
+    let relaunched = TaskQueueStore(
+        database: try TaskRecordDatabase(path: databaseURL),
+        runExport: { _, _, _, _ in }
+    )
+    relaunched.loadPersistedRecords()
+    #expect(relaunched.unreadCompletedCount == 1)
+    #expect(relaunched.unreadIncompleteCount == 3)
+    #expect(relaunched.unreadTaskCount == 4)
+
+    // Priority: Completed > Incomplete when no current tasks exist.
+    relaunched.openPanel()
+    #expect(relaunched.selectedTab == .completed)
+    #expect(relaunched.unreadCompletedCount == 0)
+    #expect(relaunched.unreadIncompleteCount == 3)
+    #expect(relaunched.unreadTaskCount == 3)
+
+    // Completing a task while panel is open on Completed does NOT increment unread.
+    relaunched.enqueueAnkiExport(
+        items: exportItems(1),
+        options: AnkiExportOptions(),
+        destinationURL: URL(fileURLWithPath: "/Exports/ViewedDone.apkg")
+    )
+    await relaunched.waitUntilIdle()
+    #expect(relaunched.unreadCompletedCount == 0)
+    #expect(relaunched.unreadTaskCount == 3)
+
+    // Closing and reopening auto-lands on Incomplete and clears it to 0.
+    relaunched.closePanel()
+    relaunched.openPanel()
+    #expect(relaunched.selectedTab == .incomplete)
+    #expect(relaunched.unreadIncompleteCount == 0)
+    #expect(relaunched.unreadTaskCount == 0)
+
+    // Cleared state persists across another relaunch.
+    await relaunched.waitUntilIdle()
+    let thirdLaunch = TaskQueueStore(
+        database: try TaskRecordDatabase(path: databaseURL),
+        runExport: neverFinishingExport
+    )
+    thirdLaunch.loadPersistedRecords()
+    #expect(thirdLaunch.unreadTaskCount == 0)
+
+    // Current tasks take priority over unread Completed when opening the panel.
+    let (busyGateStream, busyGateContinuation) = AsyncStream<Void>.makeStream()
+    defer { busyGateContinuation.finish() }
+    let doneStore = TaskQueueStore(
+        database: try TaskRecordDatabase(path: databaseURL),
+        runExport: { _, _, url, _ in
+            if url.lastPathComponent == "Hold2.apkg" {
+                for await _ in busyGateStream {
+                    break
+                }
+            }
+        }
+    )
+    doneStore.enqueueAnkiExport(
+        items: exportItems(1),
+        options: AnkiExportOptions(),
+        destinationURL: URL(fileURLWithPath: "/Exports/UnreadWhileBusy.apkg")
+    )
+    await doneStore.waitUntilIdle()
+    #expect(doneStore.unreadCompletedCount == 1)
+    doneStore.enqueueAnkiExport(
+        items: exportItems(1),
+        options: AnkiExportOptions(),
+        destinationURL: URL(fileURLWithPath: "/Exports/Hold2.apkg")
+    )
+    doneStore.openPanel()
+    #expect(doneStore.selectedTab == .current)
+    #expect(doneStore.unreadCompletedCount == 1)
+
+    // Switching to Completed clears its unread badge immediately.
+    doneStore.selectedTab = .completed
+    #expect(doneStore.unreadCompletedCount == 0)
+    #expect(doneStore.unreadTaskCount == 0)
+
+    busyGateContinuation.yield()
+    await doneStore.waitUntilIdle()
+}
+
+@Test
+func workbenchTabsLayoutPreservesBadgeMinimumWidthsUnderNarrowProposals() {
+    let naturalWidths: [CGFloat] = [70, 127, 129]
+    let minimumWidths: [CGFloat] = [16, 51, 51]
+    let gap: CGFloat = 16
+
+    // Plenty of space keeps natural widths.
+    #expect(
+        WorkbenchTabsLayout.resolveTabWidths(
+            naturalWidths: naturalWidths,
+            minimumWidths: minimumWidths,
+            availableWidth: 420,
+            gap: gap
+        ) == naturalWidths
+    )
+
+    // Moderately narrow shrinks label portions proportionally while staying above badge minimums.
+    let narrowed = WorkbenchTabsLayout.resolveTabWidths(
+        naturalWidths: naturalWidths,
+        minimumWidths: minimumWidths,
+        availableWidth: 260,
+        gap: gap
+    )
+    let narrowedTotal = narrowed.reduce(0, +) + gap * 2
+    #expect(abs(narrowedTotal - 260) < 0.01)
+    for (width, minimum) in zip(narrowed, minimumWidths) {
+        #expect(width >= minimum)
+    }
+
+    // Extreme narrow width clamps strictly at badge-preserving minimums.
+    #expect(
+        WorkbenchTabsLayout.resolveTabWidths(
+            naturalWidths: naturalWidths,
+            minimumWidths: minimumWidths,
+            availableWidth: 100,
+            gap: gap
+        ) == minimumWidths
+    )
+}
 

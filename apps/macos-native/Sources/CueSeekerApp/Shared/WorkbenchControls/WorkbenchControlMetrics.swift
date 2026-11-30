@@ -508,6 +508,27 @@ enum WorkbenchControlMetrics {
     /// --spacing-2: horizontal gap between the icon and the Task Count Badge,
     /// unified with the Filter button.
     static let redesignTaskCountBadgeGap: CGFloat = redesignSpacing2
+    /// --width-task-entry-progress-bar: 19px
+    static let redesignTaskEntryProgressBarWidth: CGFloat = 19
+    /// --height-task-entry-progress-bar: 4.5px (includes 1px top and bottom borders)
+    static let redesignTaskEntryProgressBarHeight: CGFloat = 4.5
+    /// --height-task-entry-button-running: 35px (top locked to 32px button, extends 3px downward)
+    static let redesignTaskEntryButtonRunningHeight: CGFloat = 35
+    /// --gap-task-entry-icon-to-progress: 3.5px from visible bottom of the 21px task icon square
+    static let redesignTaskEntryIconToProgressGap: CGFloat = 3.5
+    /// --duration-task-entry-progress-indeterminate: 1.05s one-way ease-in-out slide
+    static let redesignTaskEntryProgressIndeterminateDuration: Double = 1.05
+    /// Indeterminate slider occupies 44% of the inner progress track width.
+    static let redesignTaskEntryProgressIndeterminateWidthFraction: CGFloat = 0.44
+    /// Top offset of the running task entry progress bar inside the button box,
+    /// derived from the 21px `task-list` icon's visible bottom ink edge (`y = 216/256` + half stroke)
+    /// plus `--gap-task-entry-icon-to-progress`.
+    static let redesignTaskEntryProgressTopOffset: CGFloat = {
+        let iconTopInset = (redesignIconButtonSize - redesignControlIconSize) / 2
+        let strokeWidth = AppIconLineWidth.bySize[redesignControlIconSize] ?? 1.35
+        let iconVisualBottom = iconTopInset + redesignControlIconSize * 216 / 256 + strokeWidth / 2
+        return iconVisualBottom + redesignTaskEntryIconToProgressGap
+    }()
     /// --height-task-panel: 500px
     static let redesignTaskPanelHeight: CGFloat = 500
     /// --height-filter-dialog: 600px

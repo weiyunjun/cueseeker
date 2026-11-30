@@ -39,6 +39,7 @@ public struct TaskRecord: Identifiable, Equatable, Sendable {
     /// export.
     public let oldPaths: [String]
     public let newPaths: [String]
+    public let isUnread: Bool
 
     public init(
         id: Int64,
@@ -53,7 +54,8 @@ public struct TaskRecord: Identifiable, Equatable, Sendable {
         startedAt: Date? = nil,
         stateChangedAt: Date,
         oldPaths: [String] = [],
-        newPaths: [String] = []
+        newPaths: [String] = [],
+        isUnread: Bool = false
     ) {
         self.id = id
         self.kind = kind
@@ -68,6 +70,7 @@ public struct TaskRecord: Identifiable, Equatable, Sendable {
         self.stateChangedAt = stateChangedAt
         self.oldPaths = oldPaths
         self.newPaths = newPaths
+        self.isUnread = isUnread
     }
 
     public var ankiSucceededCount: Int {
@@ -100,7 +103,8 @@ public struct TaskRecord: Identifiable, Equatable, Sendable {
             startedAt: startedAt,
             stateChangedAt: stateChangedAt,
             oldPaths: oldPaths,
-            newPaths: newPaths
+            newPaths: newPaths,
+            isUnread: isUnread
         )
     }
 
@@ -118,14 +122,16 @@ public struct TaskRecord: Identifiable, Equatable, Sendable {
             startedAt: startedAt,
             stateChangedAt: stateChangedAt,
             oldPaths: oldPaths,
-            newPaths: newPaths
+            newPaths: newPaths,
+            isUnread: isUnread
         )
     }
 
     public func withState(
         _ state: TaskRecordState,
         errorMessage: String?,
-        changedAt: Date
+        changedAt: Date,
+        isUnread: Bool? = nil
     ) -> TaskRecord {
         TaskRecord(
             id: id,
@@ -140,7 +146,27 @@ public struct TaskRecord: Identifiable, Equatable, Sendable {
             startedAt: state == .running ? (startedAt ?? changedAt) : startedAt,
             stateChangedAt: changedAt,
             oldPaths: oldPaths,
-            newPaths: newPaths
+            newPaths: newPaths,
+            isUnread: isUnread ?? self.isUnread
+        )
+    }
+
+    public func withUnread(_ isUnread: Bool) -> TaskRecord {
+        TaskRecord(
+            id: id,
+            kind: kind,
+            fileName: fileName,
+            folderPath: folderPath,
+            itemCount: itemCount,
+            failedCount: failedCount,
+            state: state,
+            errorMessage: errorMessage,
+            createdAt: createdAt,
+            startedAt: startedAt,
+            stateChangedAt: stateChangedAt,
+            oldPaths: oldPaths,
+            newPaths: newPaths,
+            isUnread: isUnread
         )
     }
 }
@@ -170,7 +196,8 @@ public final class TaskRecordDatabase: @unchecked Sendable {
                old_paths,
                new_paths,
                started_at,
-               failed_count
+               failed_count,
+               is_unread
         FROM task_records
         """
 
@@ -260,7 +287,8 @@ public final class TaskRecordDatabase: @unchecked Sendable {
         id: Int64,
         to state: TaskRecordState,
         errorMessage: String? = nil,
-        changedAt: Date = Date()
+        changedAt: Date = Date(),
+        isUnread: Bool? = nil
     ) throws {
         let statement = try database.prepare(
             """
@@ -272,7 +300,8 @@ public final class TaskRecordDatabase: @unchecked Sendable {
                 failed_count = CASE
                     WHEN ? = 'incomplete' AND kind = 'anki_export' THEN item_count
                     ELSE failed_count
-                END
+                END,
+                is_unread = COALESCE(?, is_unread)
             WHERE id = ?;
             """
         )
@@ -282,7 +311,8 @@ public final class TaskRecordDatabase: @unchecked Sendable {
         try statement.bind(changedTimestamp, at: 3)
         try statement.bind(state == .running ? changedTimestamp : nil, at: 4)
         try statement.bind(state.rawValue, at: 5)
-        try statement.bind(id, at: 6)
+        try statement.bind(isUnread.map { $0 ? 1 : 0 }, at: 6)
+        try statement.bind(id, at: 7)
         try statement.run()
     }
 
@@ -310,6 +340,20 @@ public final class TaskRecordDatabase: @unchecked Sendable {
         try statement.run()
     }
 
+    @discardableResult
+    public func markRecordsRead(in state: TaskRecordState) throws -> Int {
+        let statement = try database.prepare(
+            """
+            UPDATE task_records
+            SET is_unread = 0
+            WHERE state = ? AND is_unread != 0;
+            """
+        )
+        try statement.bind(state.rawValue, at: 1)
+        try statement.run()
+        return database.changesCount()
+    }
+
     /// Closes out what the previous launch left open. A row still marked
     /// running or queued belongs to a process that is gone, so it never
     /// finished; the queue does not resume across launches.
@@ -324,6 +368,7 @@ public final class TaskRecordDatabase: @unchecked Sendable {
             SET state = ?,
                 error_message = ?,
                 state_changed_at = ?,
+                is_unread = 1,
                 failed_count = CASE
                     WHEN kind = 'anki_export' THEN item_count
                     ELSE failed_count
@@ -361,7 +406,8 @@ public final class TaskRecordDatabase: @unchecked Sendable {
             startedAt: statement.nullableStringColumn(11).flatMap(date(from:)),
             stateChangedAt: date(from: statement.stringColumn(8)) ?? createdAt,
             oldPaths: paths(from: statement.nullableStringColumn(9)),
-            newPaths: paths(from: statement.nullableStringColumn(10))
+            newPaths: paths(from: statement.nullableStringColumn(10)),
+            isUnread: statement.intColumn(13) != 0
         )
     }
 

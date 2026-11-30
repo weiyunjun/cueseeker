@@ -9,6 +9,7 @@ struct WorkbenchAdaptiveHeaderGeometry: Equatable {
     static func resolve(
         containerSize: CGSize,
         leadingNaturalSize: CGSize,
+        leadingMinWidth: CGFloat = 0,
         centerNaturalSize: CGSize,
         trailingNaturalSize: CGSize,
         leadingInset: CGFloat,
@@ -63,15 +64,21 @@ struct WorkbenchAdaptiveHeaderGeometry: Equatable {
                 )
                 leadingMaxWidth = leadingNaturalWidth
             } else {
-                let idealCenterMinX = (containerWidth - centerWidth) / 2
+                let resolvedLeadingMinWidth = min(leadingNaturalWidth, max(0, leadingMinWidth))
+                let minCenterRegionMinX = resolvedLeadingMinWidth > 0
+                    ? resolvedLeadingInset + resolvedLeadingMinWidth + resolvedGap
+                    : resolvedLeadingInset
+                let availableCenterWidth = max(0, trailingMinX - resolvedGap - minCenterRegionMinX)
+                let resolvedCenterWidth = min(centerWidth, availableCenterWidth)
+                let idealCenterMinX = (containerWidth - resolvedCenterWidth) / 2
                 let minCenterMinX = resolvedLeadingInset + leadingNaturalWidth + resolvedGap
-                let maxCenterMinX = trailingMinX - resolvedGap - centerWidth
+                let maxCenterMinX = max(minCenterRegionMinX, trailingMinX - resolvedGap - resolvedCenterWidth)
                 let centerMinX = min(max(idealCenterMinX, minCenterMinX), maxCenterMinX)
                 let centerY = (containerHeight - centerNaturalSize.height) / 2
                 centerFrame = CGRect(
                     x: centerMinX,
                     y: centerY,
-                    width: centerWidth,
+                    width: resolvedCenterWidth,
                     height: centerNaturalSize.height
                 )
                 leadingMaxWidth = max(0, centerMinX - resolvedGap - resolvedLeadingInset)
@@ -138,10 +145,14 @@ struct WorkbenchAdaptiveHeaderBarLayout: Layout {
         let regionSize = CGSize(width: max(0, bounds.width - resolvedRegionLeading), height: bounds.height)
 
         let leadingNaturalSize = subviews[0].sizeThatFits(.unspecified)
+        let leadingMinWidth = subviews[0].sizeThatFits(
+            ProposedViewSize(width: 0, height: leadingNaturalSize.height)
+        ).width
         let centerNaturalSize = subviews[1].sizeThatFits(.unspecified)
         let trailingNaturalSize = subviews[2].sizeThatFits(.unspecified)
         let geometry = WorkbenchAdaptiveHeaderGeometry.resolve(
             containerSize: regionSize, leadingNaturalSize: leadingNaturalSize,
+            leadingMinWidth: leadingMinWidth,
             centerNaturalSize: centerNaturalSize, trailingNaturalSize: trailingNaturalSize,
             leadingInset: resolvedLeadingInset, trailingInset: trailingInset,
             minimumGap: minimumGap, keepsCenterOnMidline: keepsCenterOnMidline, centerMaxWidthCap: centerMaxWidthCap

@@ -251,6 +251,54 @@ extension TaskRecordKind {
             false
         }
     }
+
+    /// Whether the topbar task entry progress bar shows determinate fill for
+    /// this task kind (`Export to Anki`, `Index All`, `Index`, `Add Folder`)
+    /// rather than reciprocating indeterminate motion (`Remove Folder`,
+    /// `Rename Folder`, `Rename Files`).
+    var hasDeterminateEntryProgress: Bool {
+        switch self {
+        case .ankiExport, .index, .addFolder:
+            true
+        case .removeFolder, .renameFolder, .renameFiles:
+            false
+        }
+    }
+}
+
+struct TaskRunningProgressSample: Equatable {
+    let kind: TaskRecordKind
+    let fraction: Double
+}
+
+enum TaskEntryProgressState: Equatable {
+    case idle
+    case determinate(Double)
+    case indeterminate
+
+    var determinateFraction: Double? {
+        if case .determinate(let fraction) = self {
+            return fraction
+        }
+        return nil
+    }
+
+    static func resolve(runningSamples: [TaskRunningProgressSample]) -> TaskEntryProgressState {
+        guard !runningSamples.isEmpty else {
+            return .idle
+        }
+        var determinateSum = 0.0
+        var determinateCount = 0
+        for sample in runningSamples where sample.kind.hasDeterminateEntryProgress {
+            let clamped = sample.fraction.isFinite ? max(0, min(1, sample.fraction)) : 0
+            determinateSum += clamped
+            determinateCount += 1
+        }
+        if determinateCount > 0 {
+            return .determinate(determinateSum / Double(determinateCount))
+        }
+        return .indeterminate
+    }
 }
 
 /// One task in the Current tab: the durable record, the work it is holding,
@@ -303,12 +351,15 @@ final class TaskQueueStore: ObservableObject {
     @Published private(set) var completed: [TaskRecord] = []
     @Published private(set) var incomplete: [TaskRecord] = []
     @Published private(set) var isPanelOpen = false
-    /// Which tab the panel shows. Not persisted, and reset by every open.
+    /// Which tab the panel shows. Not persisted, and resolved on every open.
     @Published var selectedTab: TaskQueueTab = .current {
         didSet {
             if selectedTab != oldValue {
                 PointerHoverScrollState.shared.suppressHoverUntilMouseMoves()
                 AppPointerShape.reevaluateAfterInterfaceChange()
+            }
+            if isPanelOpen {
+                markTabReadIfNeeded(selectedTab)
             }
         }
     }
@@ -323,8 +374,61 @@ final class TaskQueueStore: ObservableObject {
     /// The most recently completed library task that produced a File page update timestamp.
     @Published private(set) var lastCompletedFileStatusTaskID: Int64?
 
-    /// Running plus queued — what the entry button's badge counts.
+    /// Running plus queued tasks currently in the queue.
     var remainingTaskCount: Int { current.count }
+
+    /// Entries currently executing (queued tasks excluded).
+    var runningEntries: [TaskQueueEntry] {
+        current.filter { $0.record.state == .running }
+    }
+
+    var unreadCompletedCount: Int {
+        completed.reduce(0) { $0 + ($1.isUnread ? 1 : 0) }
+    }
+
+    var unreadIncompleteCount: Int {
+        incomplete.reduce(0) { $0 + ($1.isUnread ? 1 : 0) }
+    }
+
+    /// Total unread finished tasks shown in the topbar task entry badge.
+    var unreadTaskCount: Int {
+        unreadCompletedCount + unreadIncompleteCount
+    }
+
+    func unreadCount(for tab: TaskQueueTab) -> Int {
+        switch tab {
+        case .current:
+            0
+        case .completed:
+            unreadCompletedCount
+        case .incomplete:
+            unreadIncompleteCount
+        }
+    }
+
+    func currentEntryProgressState() -> TaskEntryProgressState {
+        TaskEntryProgressState.resolve(
+            runningSamples: runningEntries.map {
+                TaskRunningProgressSample(
+                    kind: $0.record.kind,
+                    fraction: $0.record.runningProgressFraction(progress: $0.progress)
+                )
+            }
+        )
+    }
+
+    func preferredOpeningTab() -> TaskQueueTab {
+        if !current.isEmpty {
+            return .current
+        }
+        if unreadCompletedCount > 0 {
+            return .completed
+        }
+        if unreadIncompleteCount > 0 {
+            return .incomplete
+        }
+        return .current
+    }
 
     /// Whether an Index, Add Folder, Remove Folder or rename exists, which is
     /// when no other of them can be started.
@@ -680,13 +784,48 @@ final class TaskQueueStore: ObservableObject {
     // MARK: - Panel
 
     func openPanel() {
-        selectedTab = .current
+        let targetTab = preferredOpeningTab()
         isPanelOpen = true
+        if selectedTab != targetTab {
+            selectedTab = targetTab
+        } else {
+            markTabReadIfNeeded(targetTab)
+        }
     }
 
     func closePanel() {
         detailTaskID = nil
         isPanelOpen = false
+    }
+
+    private func markTabReadIfNeeded(_ tab: TaskQueueTab) {
+        switch tab {
+        case .current:
+            return
+        case .completed:
+            guard completed.contains(where: \.isUnread) else { return }
+            completed = completed.map { $0.isUnread ? $0.withUnread(false) : $0 }
+            markRecordsRead(in: .completed)
+        case .incomplete:
+            guard incomplete.contains(where: \.isUnread) else { return }
+            incomplete = incomplete.map { $0.isUnread ? $0.withUnread(false) : $0 }
+            markRecordsRead(in: .incomplete)
+        }
+    }
+
+    private func markRecordsRead(in state: TaskRecordState) {
+        let database = self.database
+        writeQueue.async {
+            do {
+                try database?.markRecordsRead(in: state)
+            } catch {
+                AppLogger.shared.error(
+                    .database,
+                    "Failed to mark task records read",
+                    details: "state=\(state.rawValue) error=\"\(error.localizedDescription)\""
+                )
+            }
+        }
     }
 
     func openTaskDetail(id: Int64) {
@@ -1001,10 +1140,13 @@ final class TaskQueueStore: ObservableObject {
 
         let changedAt = max(Date(), lastHistoryChangedAt.addingTimeInterval(0.001))
         lastHistoryChangedAt = changedAt
+        let targetTab: TaskQueueTab = state == .completed ? .completed : .incomplete
+        let isUnread = !(isPanelOpen && selectedTab == targetTab)
         let record = current[index].record.withState(
             state,
             errorMessage: errorMessage,
-            changedAt: changedAt
+            changedAt: changedAt,
+            isUnread: isUnread
         )
         current.remove(at: index)
 
@@ -1018,7 +1160,8 @@ final class TaskQueueStore: ObservableObject {
             id: id,
             state: state,
             errorMessage: errorMessage,
-            changedAt: changedAt
+            changedAt: changedAt,
+            isUnread: isUnread
         )
     }
 
@@ -1042,7 +1185,8 @@ final class TaskQueueStore: ObservableObject {
         id: Int64,
         state: TaskRecordState,
         errorMessage: String?,
-        changedAt: Date
+        changedAt: Date,
+        isUnread: Bool? = nil
     ) {
         let database = self.database
         writeQueue.async {
@@ -1051,7 +1195,8 @@ final class TaskQueueStore: ObservableObject {
                     id: id,
                     to: state,
                     errorMessage: errorMessage,
-                    changedAt: changedAt
+                    changedAt: changedAt,
+                    isUnread: isUnread
                 )
             } catch {
                 AppLogger.shared.error(

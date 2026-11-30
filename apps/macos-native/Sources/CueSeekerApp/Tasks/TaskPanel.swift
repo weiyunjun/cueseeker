@@ -82,6 +82,7 @@ struct TaskPanel: View {
                         .init(
                             value: $0,
                             label: $0.label,
+                            badgeCount: tasks.unreadCount(for: $0),
                             accessibilityIdentifier: "task-tab-\($0.rawValue)",
                             accessibilityNodeID: "task.panel.tab.\($0.rawValue)"
                         )
@@ -130,7 +131,7 @@ struct TaskPanel: View {
         switch tasks.selectedTab {
         case .current:
             if tasks.current.isEmpty {
-                emptyTabView(message: L("task.empty.current"))
+                emptyTabView(icon: .taskCheck, message: L("task.empty.current"))
             } else {
                 scrollableCardList {
                     ForEach(tasks.current) { entry in
@@ -158,7 +159,7 @@ struct TaskPanel: View {
             let records = tasks.selectedTab == .completed ? tasks.completed : tasks.incomplete
             let emptyKey = tasks.selectedTab == .completed ? "task.empty.completed" : "task.empty.incomplete"
             if records.isEmpty {
-                emptyTabView(message: L(emptyKey))
+                emptyTabView(icon: .taskCross, message: L(emptyKey))
             } else {
                 scrollableCardList {
                     ForEach(records) { record in
@@ -340,8 +341,8 @@ struct TaskPanel: View {
         )
     }
 
-    private func emptyTabView(message: String) -> some View {
-        WorkbenchEmptyHint(icon: .taskTray, message: message)
+    private func emptyTabView(icon: AppEmptyStateIcon, message: String) -> some View {
+        WorkbenchEmptyHint(icon: icon, message: message)
             .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
             .padding(.bottom, WorkbenchControlMetrics.redesignDialogInset)
     }

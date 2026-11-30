@@ -20,7 +20,7 @@ func migratedSchemaCarriesTheTaskRecordTable() throws {
         try sqliteColumnNames(in: "task_records", databaseURL: databaseURL) == [
             "id", "kind", "file_name", "folder_path", "item_count",
             "state", "error_message", "created_at", "state_changed_at",
-            "old_paths", "new_paths", "started_at", "failed_count"
+            "old_paths", "new_paths", "started_at", "failed_count", "is_unread"
         ]
     )
 }
@@ -359,4 +359,77 @@ func ankiExportRecordPersistsFailedCountAndDerivesSucceededAndFailedCounts() thr
     #expect(savedInterrupted.failedCount == 6)
     #expect(savedInterrupted.ankiSucceededCount == 0)
     #expect(savedInterrupted.ankiFailedCount == 6)
+}
+
+@Test
+func unreadFlagsPersistAcrossReopenAndClearPerHistoryState() throws {
+    let databaseURL = temporaryDatabaseURL()
+    defer { removeTemporaryDatabase(at: databaseURL) }
+    try DatabaseBootstrap.prepare(at: databaseURL)
+
+    let writer = try TaskRecordDatabase(path: databaseURL)
+    let readDone = try writer.insertQueuedTask(
+        kind: .ankiExport,
+        fileName: "ReadDone.apkg",
+        folderPath: "/Exports",
+        itemCount: 3,
+        createdAt: Date(timeIntervalSince1970: 10)
+    )
+    try writer.updateState(
+        id: readDone.id,
+        to: .completed,
+        changedAt: Date(timeIntervalSince1970: 11),
+        isUnread: false
+    )
+
+    let unreadDone = try writer.insertQueuedTask(
+        kind: .ankiExport,
+        fileName: "UnreadDone.apkg",
+        folderPath: "/Exports",
+        itemCount: 4,
+        createdAt: Date(timeIntervalSince1970: 12)
+    )
+    try writer.updateState(
+        id: unreadDone.id,
+        to: .completed,
+        changedAt: Date(timeIntervalSince1970: 13),
+        isUnread: true
+    )
+
+    let unfinished = try writer.insertQueuedTask(
+        kind: .index,
+        fileName: "Show",
+        folderPath: "",
+        itemCount: 0,
+        createdAt: Date(timeIntervalSince1970: 14)
+    )
+    try writer.updateState(
+        id: unfinished.id,
+        to: .running,
+        changedAt: Date(timeIntervalSince1970: 15)
+    )
+
+    let closedCount = try writer.markUnfinishedTasksIncomplete(
+        message: "Interrupted",
+        at: Date(timeIntervalSince1970: 20)
+    )
+    #expect(closedCount == 1)
+
+    let reopened = try TaskRecordDatabase(path: databaseURL)
+    let initialByID = Dictionary(uniqueKeysWithValues: try reopened.records().map { ($0.id, $0) })
+    #expect(initialByID[readDone.id]?.isUnread == false)
+    #expect(initialByID[unreadDone.id]?.isUnread == true)
+    #expect(initialByID[unfinished.id]?.state == .incomplete)
+    #expect(initialByID[unfinished.id]?.isUnread == true)
+
+    let clearedCompleted = try reopened.markRecordsRead(in: .completed)
+    #expect(clearedCompleted == 1)
+
+    let afterCompletedClear = Dictionary(uniqueKeysWithValues: try reopened.records().map { ($0.id, $0) })
+    #expect(afterCompletedClear[unreadDone.id]?.isUnread == false)
+    #expect(afterCompletedClear[unfinished.id]?.isUnread == true)
+
+    let clearedIncomplete = try reopened.markRecordsRead(in: .incomplete)
+    #expect(clearedIncomplete == 1)
+    #expect(try reopened.records().allSatisfy { !$0.isUnread })
 }

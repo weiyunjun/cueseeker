@@ -4,6 +4,7 @@ import Testing
 
 @Suite
 struct AppIconAssetTests {
+    @MainActor
     @Test
     func everyIconAssetExistsInAppResources() {
         for icon in AppIcon.allCases {
@@ -23,5 +24,13 @@ struct AppIconAssetTests {
                 "missing fill SVG asset for \(icon.rawValue)"
             )
         }
+
+        #expect(AppIcon.allCases.contains(.taskList))
+        #expect(!AppIcon.allCases.map(\.rawValue).contains("tray"))
+        #expect(Bundle.appResources.url(forResource: "task-list", withExtension: "svg") != nil)
+        #expect(AppIconStore.image(.taskList, size: WorkbenchControlMetrics.redesignControlIconSize) != nil)
+        #expect(AppEmptyStateIcon.allCases.contains(.taskCheck))
+        #expect(AppEmptyStateIcon.allCases.contains(.taskCross))
+        #expect(!AppEmptyStateIcon.allCases.map(\.rawValue).contains("task-tray"))
     }
 }

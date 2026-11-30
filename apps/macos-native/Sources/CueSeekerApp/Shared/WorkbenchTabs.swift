@@ -7,6 +7,7 @@ struct WorkbenchTabs<Value: Hashable>: View {
     struct Item: Identifiable {
         let value: Value
         let label: String
+        var badgeCount: Int = 0
         let accessibilityIdentifier: String
         var accessibilityNodeID: String? = nil
         var isEnabled: Bool = true
@@ -38,14 +39,31 @@ struct WorkbenchTabs<Value: Hashable>: View {
                     onSelect(item.value)
                 } label: {
                     VStack(spacing: PlaybackOverlayMetrics.tabIndicatorGap) {
-                        WorkbenchTabLabel(
-                            label: item.label,
-                            selectionProgress: isSelected ? 1 : 0
-                        )
+                        HStack(spacing: WorkbenchControlMetrics.redesignSpacing2) {
+                            DirectClipTextLayout {
+                                WorkbenchTabLabel(
+                                    label: item.label,
+                                    selectionProgress: isSelected ? 1 : 0
+                                )
+                            }
+                            .clipped()
+
+                            if item.badgeCount > 0 {
+                                TaskCountBadge(
+                                    count: item.badgeCount,
+                                    background: WorkbenchRedesignColors.badgeNeutralBg,
+                                    textColor: WorkbenchRedesignColors.textSecondary,
+                                    isCompact: true
+                                )
+                                .fixedSize()
+                                .layoutPriority(1)
+                            }
+                        }
+                        .frame(minHeight: WorkbenchControlMetrics.redesignTaskCountBadgeCompactHeight)
 
                         Color.clear
                             .frame(
-                                width: PlaybackOverlayMetrics.tabIndicatorWidth,
+                                width: 0,
                                 height: PlaybackOverlayMetrics.tabIndicatorHeight
                             )
                     }
@@ -89,12 +107,45 @@ struct WorkbenchTabs<Value: Hashable>: View {
 }
 
 struct WorkbenchTabsLayout: Layout, Animatable {
+    struct CachedTabMetrics {
+        let naturalSize: CGSize
+        let minimumWidth: CGFloat
+    }
+
     var itemCount: Int
     var indicatorPosition: Double
 
     nonisolated var animatableData: Double {
         get { indicatorPosition }
         set { indicatorPosition = newValue }
+    }
+
+    static func resolveTabWidths(
+        naturalWidths: [CGFloat],
+        minimumWidths: [CGFloat],
+        availableWidth: CGFloat?,
+        gap: CGFloat = PlaybackOverlayMetrics.tabGap
+    ) -> [CGFloat] {
+        guard !naturalWidths.isEmpty else { return [] }
+        let totalGap = CGFloat(max(0, naturalWidths.count - 1)) * gap
+        let naturalTotal = naturalWidths.reduce(0, +) + totalGap
+        guard let availableWidth, availableWidth < naturalTotal else {
+            return naturalWidths
+        }
+
+        let shrinkables = zip(naturalWidths, minimumWidths).map { max(0, $0 - $1) }
+        let totalShrinkable = shrinkables.reduce(0, +)
+        guard totalShrinkable > 0 else {
+            return minimumWidths
+        }
+
+        let neededShrink = min(totalShrinkable, max(0, naturalTotal - availableWidth))
+        if neededShrink >= totalShrinkable {
+            return minimumWidths
+        }
+        return zip(naturalWidths, shrinkables).map { natural, shrinkable in
+            natural - neededShrink * (shrinkable / totalShrinkable)
+        }
     }
 
     static func resolveIndicatorFrame(tabRects: [CGRect], indicatorPosition: Double) -> CGRect {
@@ -113,41 +164,107 @@ struct WorkbenchTabsLayout: Layout, Animatable {
         )
     }
 
-    func makeCache(subviews: Subviews) -> [CGSize] {
-        subviews.prefix(min(max(0, itemCount), subviews.count)).map { $0.sizeThatFits(.unspecified) }
+    func makeCache(subviews: Subviews) -> [CachedTabMetrics] {
+        subviews.prefix(min(max(0, itemCount), subviews.count)).map { subview in
+            let naturalSize = subview.sizeThatFits(.unspecified)
+            let minimumWidth = subview.sizeThatFits(
+                ProposedViewSize(width: 0, height: naturalSize.height)
+            ).width
+            return CachedTabMetrics(naturalSize: naturalSize, minimumWidth: minimumWidth)
+        }
     }
 
-    func updateCache(_ cache: inout [CGSize], subviews: Subviews) {
+    func updateCache(_ cache: inout [CachedTabMetrics], subviews: Subviews) {
         cache = makeCache(subviews: subviews)
     }
 
-    func explicitAlignment(of _: HorizontalAlignment, in _: CGRect, proposal _: ProposedViewSize, subviews _: Subviews, cache _: inout [CGSize]) -> CGFloat? { nil }
-    func explicitAlignment(of _: VerticalAlignment, in _: CGRect, proposal _: ProposedViewSize, subviews _: Subviews, cache _: inout [CGSize]) -> CGFloat? { nil }
+    func explicitAlignment(of _: HorizontalAlignment, in _: CGRect, proposal _: ProposedViewSize, subviews _: Subviews, cache _: inout [CachedTabMetrics]) -> CGFloat? { nil }
+    func explicitAlignment(of _: VerticalAlignment, in _: CGRect, proposal _: ProposedViewSize, subviews _: Subviews, cache _: inout [CachedTabMetrics]) -> CGFloat? { nil }
 
-    func sizeThatFits(proposal _: ProposedViewSize, subviews: Subviews, cache: inout [CGSize]) -> CGSize {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout [CachedTabMetrics]) -> CGSize {
         if cache.count != min(max(0, itemCount), subviews.count) { updateCache(&cache, subviews: subviews) }
         guard !cache.isEmpty else { return .zero }
-        let width = cache.reduce(0) { $0 + $1.width } + CGFloat(max(0, cache.count - 1)) * PlaybackOverlayMetrics.tabGap
-        return CGSize(width: width, height: cache.reduce(0) { max($0, $1.height) })
+        let resolvedWidths = Self.resolveTabWidths(
+            naturalWidths: cache.map(\.naturalSize.width),
+            minimumWidths: cache.map(\.minimumWidth),
+            availableWidth: proposal.width
+        )
+        let width = resolvedWidths.reduce(0, +) + CGFloat(max(0, resolvedWidths.count - 1)) * PlaybackOverlayMetrics.tabGap
+        return CGSize(width: width, height: cache.reduce(0) { max($0, $1.naturalSize.height) })
     }
 
-    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache: inout [CGSize]) {
+    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache: inout [CachedTabMetrics]) {
         let tabCount = min(max(0, itemCount), subviews.count)
         if cache.count != tabCount { updateCache(&cache, subviews: subviews) }
-        var tabRects: [CGRect] = []
-        tabRects.reserveCapacity(tabCount)
+        let resolvedWidths = Self.resolveTabWidths(
+            naturalWidths: cache.map(\.naturalSize.width),
+            minimumWidths: cache.map(\.minimumWidth),
+            availableWidth: bounds.width
+        )
+        var indicatorTargetRects: [CGRect] = []
+        indicatorTargetRects.reserveCapacity(tabCount)
         var currentX = bounds.minX
         for index in 0..<tabCount {
-            let size = cache[index]
-            let rect = CGRect(x: currentX, y: bounds.minY + (bounds.height - size.height) / 2, width: size.width, height: size.height)
-            subviews[index].place(at: rect.origin, anchor: .topLeading, proposal: ProposedViewSize(size))
-            tabRects.append(rect)
-            currentX += size.width + PlaybackOverlayMetrics.tabGap
+            let entry = cache[index]
+            let width = resolvedWidths[index]
+            let height = entry.naturalSize.height
+            let rect = CGRect(
+                x: currentX,
+                y: bounds.minY + (bounds.height - height) / 2,
+                width: width,
+                height: height
+            )
+            subviews[index].place(
+                at: rect.origin,
+                anchor: .topLeading,
+                proposal: ProposedViewSize(width: width, height: height)
+            )
+            let badgeTrailingExtent = max(0, entry.minimumWidth - PlaybackOverlayMetrics.tabHorizontalPadding * 2)
+            indicatorTargetRects.append(
+                CGRect(
+                    x: rect.minX,
+                    y: rect.minY,
+                    width: max(0, rect.width - badgeTrailingExtent),
+                    height: rect.height
+                )
+            )
+            currentX += width + PlaybackOverlayMetrics.tabGap
         }
-        if subviews.count > tabCount, !tabRects.isEmpty {
-            let frame = Self.resolveIndicatorFrame(tabRects: tabRects, indicatorPosition: indicatorPosition)
-            subviews[tabCount].place(at: frame.origin, anchor: .topLeading, proposal: ProposedViewSize(frame.size))
+        if subviews.count > tabCount, !indicatorTargetRects.isEmpty {
+            let frame = Self.resolveIndicatorFrame(
+                tabRects: indicatorTargetRects,
+                indicatorPosition: indicatorPosition
+            )
+            subviews[tabCount].place(
+                at: frame.origin,
+                anchor: .topLeading,
+                proposal: ProposedViewSize(frame.size)
+            )
         }
+    }
+}
+
+/// Hugs its child's natural width when space suffices and shrinks down to 0
+/// while keeping the child proposed at its full natural width so `.clipped()`
+/// performs direct right-edge clipping without `...` ellipsis.
+private struct DirectClipTextLayout: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
+        guard let subview = subviews.first else { return .zero }
+        let ideal = subview.sizeThatFits(.unspecified)
+        if let proposedWidth = proposal.width {
+            return CGSize(width: min(ideal.width, max(0, proposedWidth)), height: ideal.height)
+        }
+        return ideal
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
+        guard let subview = subviews.first else { return }
+        let ideal = subview.sizeThatFits(.unspecified)
+        subview.place(
+            at: CGPoint(x: bounds.minX, y: bounds.midY),
+            anchor: .leading,
+            proposal: ProposedViewSize(ideal)
+        )
     }
 }
 
