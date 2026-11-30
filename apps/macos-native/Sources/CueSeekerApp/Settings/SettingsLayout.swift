@@ -19,7 +19,7 @@ struct SettingsPage<Content: View>: View {
             VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing6) {
                 content
             }
-            .padding(.top, WorkbenchControlMetrics.redesignSpacing1)
+            .padding(.top, WorkbenchControlMetrics.redesignSpacing3)
             .padding(.leading, WorkbenchControlMetrics.redesignSpacing6)
             .padding(
                 .trailing,

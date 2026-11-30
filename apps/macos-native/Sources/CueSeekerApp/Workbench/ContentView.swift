@@ -534,8 +534,6 @@ struct AppTopBar: View {
             }
         } trailingContent: {
             TopbarAppEntries(
-                hoverBackground: WorkbenchRedesignColors.overlaySurfaceShortcutButtonHoverBg,
-                pressedBackground: WorkbenchRedesignColors.overlaySurfaceShortcutButtonPressedBg,
                 countBackground: WorkbenchRedesignColors.overlaySurfaceKeycapBg,
                 countHoverBackground: WorkbenchRedesignColors.overlaySurfaceKeycapHoverBg,
                 countPressedBackground: WorkbenchRedesignColors.overlaySurfaceKeycapPressedBg,
@@ -572,7 +570,6 @@ struct AppTopBar: View {
     private var backButton: some View {
         WorkbenchIconButton(
             icon: .caretLeft,
-            surface: .overlaySurface,
             accessibilityNodeID: "workbench.topbar.back",
             action: {
                 appState.performUserInitiatedAppCommand {
@@ -613,7 +610,6 @@ struct AppTopBar: View {
     private var forwardButton: some View {
         WorkbenchIconButton(
             icon: .caretRight,
-            surface: .overlaySurface,
             accessibilityNodeID: "workbench.topbar.forward",
             action: {
                 appState.performUserInitiatedAppCommand {
@@ -635,7 +631,6 @@ struct AppTopBar: View {
     private var sidebarToggle: some View {
         WorkbenchIconButton(
             icon: .sidebarSimple,
-            surface: .overlaySurface,
             boxSize: AppShellLayout.sidebarToggleSize,
             accessibilityNodeID: "workbench.topbar.sidebarToggle",
             action: {
@@ -720,6 +715,12 @@ private struct AppSidebar: View {
         .padding(.bottom, WorkbenchControlMetrics.redesignAppSidebarVerticalPadding)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(WorkbenchRedesignColors.appSidebarBg)
+        .overlay(alignment: .trailing) {
+            Rectangle()
+                .fill(WorkbenchRedesignColors.borderDivider)
+                .frame(width: WorkbenchControlMetrics.redesignControlBorderWidth)
+                .allowsHitTesting(false)
+        }
         // The Sidebar no longer lists the Excerpt lists, but this is still the
         // earliest place the overview is loaded, and the Excerpt table's
         // move-to-list destinations read it without loading it themselves.

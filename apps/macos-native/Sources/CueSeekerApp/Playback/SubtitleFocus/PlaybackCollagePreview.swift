@@ -70,6 +70,7 @@ struct PlaybackCollagePreviewImageScrollView: NSViewRepresentable {
 final class PlaybackCollagePreviewScrollContainerView: NSView {
     private static let hoverScale = WorkbenchControlMetrics.redesignCollageGroupHoverScale
     private static let hoverDuration = WorkbenchControlMetrics.redesignCollageGroupHoverDuration
+    private static let verticalContentPadding = WorkbenchControlMetrics.redesignSpacing6
 
     private let scrollView = NSScrollView()
     private let imageDocumentView = PlaybackCollagePreviewImageDocumentView()
@@ -257,7 +258,7 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
     override func layout() {
         super.layout()
         let inset = PlaybackSubtitleFocusMetrics.contentInset
-        let contentFrame = bounds.insetBy(dx: inset, dy: inset)
+        let contentFrame = bounds.insetBy(dx: inset, dy: 0)
         let normalizedFrame = CGRect(
             origin: contentFrame.origin,
             size: CGSize(width: max(0, contentFrame.width), height: max(0, contentFrame.height))
@@ -515,7 +516,7 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
             return nil
         }
         let scale = segmentScale
-        var top: CGFloat = 0
+        var top = imageView.frame.minY
         for (index, segment) in segments.enumerated() {
             let bottom = top + CGFloat(segment.height) * scale
             if point.y < bottom {
@@ -551,8 +552,8 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
         let scale = segmentScale
         let pixels = pixelRect(of: index)
         let documentRect = CGRect(
-            x: 0,
-            y: pixels.minY * scale,
+            x: imageView.frame.minX,
+            y: imageView.frame.minY + pixels.minY * scale,
             width: imageView.frame.width,
             height: pixels.height * scale
         )
@@ -565,11 +566,15 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
         return CGSize(width: rect.width * factor, height: rect.height * factor)
     }
 
-    /// Where the strip may draw: the viewport plus its own growth, so the
-    /// image's edges do not clip it, yet nothing scrolled out of view shows.
+    /// Where the strip may draw: horizontally expanded into the side inset so
+    /// the image's edges do not clip it, vertically bounded by this container
+    /// so enlarged strips never cross the topbar or footer dividers.
     private func spillRect(of index: Int) -> CGRect {
         let growth = growth(of: baseRect(of: index))
-        return scrollView.frame.insetBy(dx: -growth.width, dy: -growth.height)
+        let clamped = scrollView.frame
+            .insetBy(dx: -growth.width, dy: -growth.height)
+            .intersection(bounds)
+        return clamped.isNull ? .zero : clamped
     }
 
     /// The strip's rectangle once enlarged, as far as it may draw.
@@ -728,14 +733,20 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
             imageSize = .zero
         }
 
+        let verticalPadding = imageSize.height > 0 ? Self.verticalContentPadding : 0
+        let contentHeight = imageSize.height + verticalPadding * 2
+
         imageDocumentView.frame = CGRect(
             origin: .zero,
             size: CGSize(
                 width: viewportSize.width,
-                height: max(viewportSize.height, imageSize.height)
+                height: max(viewportSize.height, contentHeight)
             )
         )
-        imageView.frame = CGRect(origin: .zero, size: imageSize)
+        imageView.frame = CGRect(
+            origin: CGPoint(x: 0, y: verticalPadding),
+            size: imageSize
+        )
 
         let maximumOffset = max(
             0,
@@ -748,7 +759,7 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
         scrollView.reflectScrolledClipView(scrollView.contentView)
         positionStrips()
 
-        scrollbarView.isPresented = imageSize.height > viewportSize.height + 0.5
+        scrollbarView.isPresented = contentHeight > viewportSize.height + 0.5
         scrollbarView.scrollbarMetricsDidChange()
     }
 

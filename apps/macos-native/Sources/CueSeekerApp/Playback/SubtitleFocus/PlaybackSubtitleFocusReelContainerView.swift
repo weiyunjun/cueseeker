@@ -659,9 +659,7 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
                 return event
             }
             let point = self.convert(event.locationInWindow, from: nil)
-            let isInside = self.bounds
-                .insetBy(dx: 0, dy: -PlaybackSubtitleFocusMetrics.contentInset)
-                .contains(point)
+            let isInside = self.bounds.contains(point)
             // An open menu hands the wheel to the menu gate, which bans
             // scrolling for the whole window and leaves the menu its own.
             if self.interfaceLayers?.menuGate.bansScrolling == true {

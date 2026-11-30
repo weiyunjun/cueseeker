@@ -262,6 +262,7 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
         self.layout = layout
         if previousLayout.contentWidth == layout.contentWidth,
            previousLayout.viewportSize.height == layout.viewportSize.height,
+           previousLayout.totalCount == layout.totalCount,
            previousLayout.loadedOrdinalRange == layout.loadedOrdinalRange,
            previousLayout.fractionalOrdinal == layout.fractionalOrdinal,
            previousLayout.usesFullWidth == layout.usesFullWidth,
@@ -328,93 +329,10 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
     }
 
     private func resolveLoadedPlacements() {
-        guard let lowerMeasurement = measurement(at: layout.lowerOrdinal, layout: layout) else {
-            placements = []
-            return
-        }
-
-        let upperMeasurement = measurement(at: layout.upperOrdinal, layout: layout) ?? lowerMeasurement
-        let lowerTop = layout.lowerCueTop(
-            lowerResolvedHeight: lowerMeasurement.resolvedHeight,
-            upperResolvedHeight: upperMeasurement.resolvedHeight
+        placements = layout.resolvePlacements(
+            itemID: { contentAdapter?.itemID(at: $0) },
+            extent: { measurement(at: $0, layout: layout) }
         )
-        var resolved: [Int: PlaybackVirtualReelItemPlacement] = [:]
-        guard let lowerPlacement = placement(
-            ordinal: layout.lowerOrdinal,
-            top: lowerTop,
-            measurement: lowerMeasurement,
-            layout: layout
-        ) else {
-            placements = []
-            return
-        }
-        resolved[layout.lowerOrdinal] = lowerPlacement
-
-        if layout.upperOrdinal != layout.lowerOrdinal {
-            guard let upperPlacement = placement(
-                ordinal: layout.upperOrdinal,
-                top: lowerTop + lowerMeasurement.resolvedHeight + PlaybackSubtitleFocusMetrics.cueGap,
-                measurement: upperMeasurement,
-                layout: layout
-            ) else {
-                placements = []
-                return
-            }
-            resolved[layout.upperOrdinal] = upperPlacement
-        }
-
-        var nextTop = lowerTop
-        var outsideCount = 0
-        if layout.lowerOrdinal > layout.loadedOrdinalRange.lowerBound {
-            for ordinal in stride(from: layout.lowerOrdinal - 1, through: layout.loadedOrdinalRange.lowerBound, by: -1) {
-                guard let measurement = measurement(at: ordinal, layout: layout) else {
-                    placements = []
-                    return
-                }
-                let top = nextTop - PlaybackSubtitleFocusMetrics.cueGap - measurement.resolvedHeight
-                guard let item = placement(ordinal: ordinal, top: top, measurement: measurement, layout: layout) else {
-                    placements = []
-                    return
-                }
-                resolved[ordinal] = item
-                nextTop = top
-                if item.rect.maxY < 0 {
-                    outsideCount += 1
-                    if outsideCount >= PlaybackVirtualReelLayout.overscanItemCount {
-                        break
-                    }
-                }
-            }
-        }
-
-        let lastSeedOrdinal = layout.upperOrdinal
-        var nextBottom = resolved[lastSeedOrdinal]?.rect.maxY
-            ?? resolved[layout.lowerOrdinal]?.rect.maxY
-            ?? lowerTop
-        outsideCount = 0
-        if lastSeedOrdinal < layout.loadedOrdinalRange.upperBound - 1 {
-            for ordinal in (lastSeedOrdinal + 1)..<layout.loadedOrdinalRange.upperBound {
-                guard let measurement = measurement(at: ordinal, layout: layout) else {
-                    placements = []
-                    return
-                }
-                let top = nextBottom + PlaybackSubtitleFocusMetrics.cueGap
-                guard let item = placement(ordinal: ordinal, top: top, measurement: measurement, layout: layout) else {
-                    placements = []
-                    return
-                }
-                resolved[ordinal] = item
-                nextBottom = item.rect.maxY
-                if item.rect.minY > layout.viewportSize.height {
-                    outsideCount += 1
-                    if outsideCount >= PlaybackVirtualReelLayout.overscanItemCount {
-                        break
-                    }
-                }
-            }
-        }
-
-        placements = resolved.values.sorted { $0.ordinal < $1.ordinal }
     }
 
     func fractionalOrdinal(
@@ -501,13 +419,7 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
     }
 
     var visibleCueCenterCapacity: Int {
-        guard !placements.isEmpty else { return 1 }
-        let count = placements.reduce(into: 0) { result, placement in
-            if placement.rect.midY >= 0, placement.rect.midY <= layout.viewportSize.height {
-                result += 1
-            }
-        }
-        return max(1, count)
+        layout.visibleCueCapacity(for: placements)
     }
 
     // MARK: - Focus Color Transition State Machine
@@ -741,26 +653,6 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
             isSelected: ordinal == selectedOrdinal,
             contentWidth: cueContentWidth(for: layout.contentWidth),
             viewportHeight: layout.viewportSize.height
-        )
-    }
-
-    private func placement(
-        ordinal: Int,
-        top: CGFloat,
-        measurement: PlaybackVirtualReelItemExtent,
-        layout: PlaybackVirtualReelLayout
-    ) -> PlaybackVirtualReelItemPlacement? {
-        guard let itemID = contentAdapter?.itemID(at: ordinal) else { return nil }
-        return PlaybackVirtualReelItemPlacement(
-            ordinal: ordinal,
-            itemID: itemID,
-            rect: CGRect(
-                x: (layout.viewportSize.width - layout.contentWidth) / 2,
-                y: top,
-                width: layout.contentWidth,
-                height: measurement.resolvedHeight
-            ),
-            extent: measurement
         )
     }
 

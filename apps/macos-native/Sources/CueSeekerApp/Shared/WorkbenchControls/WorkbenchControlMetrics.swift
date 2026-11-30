@@ -2,8 +2,6 @@ import SwiftUI
 import AppKit
 
 enum WorkbenchControlMetrics {
-    static let hairlineWidth: CGFloat = 0.5
-
     // ==========================================
     // Redesign Tokens (对接新的 Token 规范)
     // ==========================================

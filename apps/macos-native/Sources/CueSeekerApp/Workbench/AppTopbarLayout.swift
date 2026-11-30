@@ -263,10 +263,16 @@ struct AppTopbarLayout<
 
     private var topbarBand: some View {
         TitlebarBackgroundView(
-            backgroundColor: WorkbenchRedesignColors.NS.appTopbarBg
+            backgroundColor: WorkbenchRedesignColors.NS.bgSurface
         )
         .overlay {
             functionRegion
+        }
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(WorkbenchRedesignColors.borderDivider)
+                .frame(height: WorkbenchControlMetrics.redesignControlBorderWidth)
+                .allowsHitTesting(false)
         }
         .frame(height: WorkbenchControlMetrics.redesignWorkbenchTopbarHeight)
     }

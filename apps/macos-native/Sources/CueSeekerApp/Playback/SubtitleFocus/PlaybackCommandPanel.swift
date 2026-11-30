@@ -572,6 +572,12 @@ private struct PlaybackCommandPanelSecondaryHeader<Trailing: View>: View {
         }
         .padding(.horizontal, PlaybackCommandPanelMetrics.contentInset)
         .frame(height: PlaybackCommandPanelMetrics.headerHeight)
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(WorkbenchRedesignColors.borderDivider)
+                .frame(height: WorkbenchControlMetrics.redesignControlBorderWidth)
+                .allowsHitTesting(false)
+        }
         .environment(\.workbenchAccessibilitySection, 0)
     }
 }
@@ -692,6 +698,13 @@ private struct PlaybackCommandPanelSearchResults: View {
                     .horizontal,
                     PlaybackCommandPanelMetrics.contentInset
                 )
+                .frame(maxWidth: .infinity)
+                .overlay(alignment: .top) {
+                    Rectangle()
+                        .fill(WorkbenchRedesignColors.borderDivider)
+                        .frame(height: WorkbenchControlMetrics.redesignControlBorderWidth)
+                        .allowsHitTesting(false)
+                }
             }
         }
         .onDisappear {
@@ -790,7 +803,6 @@ private struct PlaybackCommandPanelSearchReel: View {
             )
             .id("command-search:\(windowStore.reelDatasetID ?? "empty")")
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding(.vertical, PlaybackSubtitleFocusMetrics.contentInset)
             .clipped()
         }
     }
@@ -852,8 +864,8 @@ private struct PlaybackCommandPanelRecentCards<Grid: View>: View {
                                         selection: selection,
                                         restoresScrollOffset: false,
                                         horizontalPadding: PlaybackCommandPanelMetrics.contentInset,
-                                        topPadding: WorkbenchControlMetrics.redesignSpacing2,
-                                        bottomPadding: WorkbenchControlMetrics.redesignSpacing2
+                                        topPadding: WorkbenchControlMetrics.redesignSpacing3,
+                                        bottomPadding: WorkbenchControlMetrics.redesignSpacing3
                                     )
                                     .frame(width: 0, height: 0)
                                 }
@@ -863,7 +875,7 @@ private struct PlaybackCommandPanelRecentCards<Grid: View>: View {
                                 )
                                 .padding(
                                     .vertical,
-                                    WorkbenchControlMetrics.redesignSpacing2
+                                    WorkbenchControlMetrics.redesignSpacing3
                                 )
                                 .frame(maxWidth: .infinity, alignment: .topLeading)
                         }
@@ -1037,5 +1049,12 @@ private struct PlaybackCommandPanelFooter: View {
             actions: footerActions
         )
         .padding(.horizontal, PlaybackCommandPanelMetrics.contentInset)
+        .frame(maxWidth: .infinity)
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(WorkbenchRedesignColors.borderDivider)
+                .frame(height: WorkbenchControlMetrics.redesignControlBorderWidth)
+                .allowsHitTesting(false)
+        }
     }
 }

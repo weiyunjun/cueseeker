@@ -70,7 +70,7 @@ struct SettingsView: View {
 
                 Rectangle()
                     .fill(WorkbenchRedesignColors.borderDivider)
-                    .frame(width: WorkbenchControlMetrics.hairlineWidth)
+                    .frame(width: WorkbenchControlMetrics.redesignControlBorderWidth)
 
                 VStack(spacing: 0) {
                     settingsTopbar
@@ -137,6 +137,12 @@ struct SettingsView: View {
                     .trailing,
                     WorkbenchControlMetrics.redesignAppTopbarContentTrailingPadding
                 )
+            }
+            .overlay(alignment: .bottom) {
+                Rectangle()
+                    .fill(WorkbenchRedesignColors.borderDivider)
+                    .frame(height: WorkbenchControlMetrics.redesignControlBorderWidth)
+                    .allowsHitTesting(false)
             }
             .frame(height: WorkbenchControlMetrics.redesignSettingsTitlebarHeight)
     }

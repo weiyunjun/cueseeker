@@ -50,6 +50,7 @@ typealias PlaybackTextSelectionHit = (
 
 struct PlaybackVirtualReelLayout: Equatable {
     static let overscanItemCount = 4
+    static let edgeInset = WorkbenchControlMetrics.redesignSpacing6
 
     let viewportSize: CGSize
     let totalCount: Int
@@ -170,6 +171,226 @@ struct PlaybackVirtualReelLayout: Equatable {
                     insetWidth
                 )
         )
+    }
+
+    func edgeClampShift(
+        firstItemTop: CGFloat?,
+        lastItemBottom: CGFloat?
+    ) -> CGFloat {
+        guard viewportSize.height > 0 else {
+            return 0
+        }
+        let topEdge = Self.edgeInset
+        let bottomEdge = viewportSize.height - Self.edgeInset
+
+        if let firstItemTop,
+           let lastItemBottom,
+           (lastItemBottom - firstItemTop) + Self.edgeInset * 2 <= viewportSize.height
+        {
+            return topEdge - firstItemTop
+        }
+        if let firstItemTop, firstItemTop > topEdge {
+            return topEdge - firstItemTop
+        }
+        if let lastItemBottom, lastItemBottom < bottomEdge {
+            return bottomEdge - lastItemBottom
+        }
+        return 0
+    }
+
+    func resolvePlacements(
+        itemID: (Int) -> AnyHashable?,
+        extent: (Int) -> PlaybackVirtualReelItemExtent?
+    ) -> [PlaybackVirtualReelItemPlacement] {
+        guard !loadedOrdinalRange.isEmpty,
+              viewportSize.width > 0,
+              viewportSize.height > 0
+        else {
+            return []
+        }
+
+        let originX = (viewportSize.width - contentWidth) / 2
+        let itemWidth = contentWidth
+        let gap = PlaybackSubtitleFocusMetrics.cueGap
+
+        func makePlacement(
+            ordinal: Int,
+            top: CGFloat,
+            measurement: PlaybackVirtualReelItemExtent
+        ) -> PlaybackVirtualReelItemPlacement? {
+            guard let resolvedID = itemID(ordinal) else {
+                return nil
+            }
+            return PlaybackVirtualReelItemPlacement(
+                ordinal: ordinal,
+                itemID: resolvedID,
+                rect: CGRect(
+                    x: originX,
+                    y: top,
+                    width: itemWidth,
+                    height: measurement.resolvedHeight
+                ),
+                extent: measurement
+            )
+        }
+
+        guard let lowerMeasurement = extent(lowerOrdinal) else {
+            return []
+        }
+        let upperMeasurement = extent(upperOrdinal) ?? lowerMeasurement
+        let lowerTop = lowerCueTop(
+            lowerResolvedHeight: lowerMeasurement.resolvedHeight,
+            upperResolvedHeight: upperMeasurement.resolvedHeight
+        )
+
+        var resolved: [Int: PlaybackVirtualReelItemPlacement] = [:]
+        guard let lowerPlacement = makePlacement(
+            ordinal: lowerOrdinal,
+            top: lowerTop,
+            measurement: lowerMeasurement
+        ) else {
+            return []
+        }
+        resolved[lowerOrdinal] = lowerPlacement
+
+        if upperOrdinal != lowerOrdinal {
+            guard let upperPlacement = makePlacement(
+                ordinal: upperOrdinal,
+                top: lowerTop + lowerMeasurement.resolvedHeight + gap,
+                measurement: upperMeasurement
+            ) else {
+                return []
+            }
+            resolved[upperOrdinal] = upperPlacement
+        }
+
+        var topmostOrdinal = lowerOrdinal
+        var topmostY = lowerPlacement.rect.minY
+        var bottommostOrdinal = upperOrdinal
+        var bottommostY = (resolved[upperOrdinal] ?? lowerPlacement).rect.maxY
+
+        func prependOne() -> PlaybackVirtualReelItemPlacement? {
+            guard topmostOrdinal > loadedOrdinalRange.lowerBound else {
+                return nil
+            }
+            let ordinal = topmostOrdinal - 1
+            guard let measurement = extent(ordinal),
+                  let item = makePlacement(
+                      ordinal: ordinal,
+                      top: topmostY - gap - measurement.resolvedHeight,
+                      measurement: measurement
+                  )
+            else {
+                return nil
+            }
+            resolved[ordinal] = item
+            topmostOrdinal = ordinal
+            topmostY = item.rect.minY
+            return item
+        }
+
+        func appendOne() -> PlaybackVirtualReelItemPlacement? {
+            guard bottommostOrdinal < loadedOrdinalRange.upperBound - 1 else {
+                return nil
+            }
+            let ordinal = bottommostOrdinal + 1
+            guard let measurement = extent(ordinal),
+                  let item = makePlacement(
+                      ordinal: ordinal,
+                      top: bottommostY + gap,
+                      measurement: measurement
+                  )
+            else {
+                return nil
+            }
+            resolved[ordinal] = item
+            bottommostOrdinal = ordinal
+            bottommostY = item.rect.maxY
+            return item
+        }
+
+        let topEdge = Self.edgeInset
+        let bottomEdge = viewportSize.height - Self.edgeInset
+        let availableClampedHeight = max(0, viewportSize.height - Self.edgeInset * 2)
+        let hasFirstEnd = loadedOrdinalRange.lowerBound == 0
+        let hasLastEnd = totalCount > 0 && loadedOrdinalRange.upperBound == totalCount
+
+        // Phase 1: Walk far enough toward dataset ends to compute the exact edge-clamp shift.
+        if hasFirstEnd {
+            while topmostOrdinal > 0,
+                  topmostY > topEdge
+                  || (hasLastEnd && (bottommostY - topmostY) <= availableClampedHeight)
+            {
+                guard prependOne() != nil else { return [] }
+            }
+        }
+        if hasLastEnd {
+            while bottommostOrdinal < totalCount - 1,
+                  bottommostY < bottomEdge
+                  || (hasFirstEnd && (bottommostY - topmostY) <= availableClampedHeight)
+            {
+                guard appendOne() != nil else { return [] }
+            }
+        }
+
+        let shift = edgeClampShift(
+            firstItemTop: hasFirstEnd ? resolved[0]?.rect.minY : nil,
+            lastItemBottom: hasLastEnd ? resolved[totalCount - 1]?.rect.maxY : nil
+        )
+
+        // Phase 2: Fill the shifted viewport plus overscan beyond both edges.
+        var outsideTopCount = (topmostOrdinal..<lowerOrdinal).reduce(0) { count, ordinal in
+            count + ((resolved[ordinal]?.rect.maxY ?? 0) + shift < 0 ? 1 : 0)
+        }
+        while topmostOrdinal > loadedOrdinalRange.lowerBound,
+              outsideTopCount < Self.overscanItemCount
+        {
+            guard let item = prependOne() else { return [] }
+            if item.rect.maxY + shift < 0 {
+                outsideTopCount += 1
+            }
+        }
+
+        var outsideBottomCount = upperOrdinal < bottommostOrdinal
+            ? ((upperOrdinal + 1)...bottommostOrdinal).reduce(0) { count, ordinal in
+                count + ((resolved[ordinal]?.rect.minY ?? 0) + shift > viewportSize.height ? 1 : 0)
+            }
+            : 0
+        while bottommostOrdinal < loadedOrdinalRange.upperBound - 1,
+              outsideBottomCount < Self.overscanItemCount
+        {
+            guard let item = appendOne() else { return [] }
+            if item.rect.minY + shift > viewportSize.height {
+                outsideBottomCount += 1
+            }
+        }
+
+        return (topmostOrdinal...bottommostOrdinal).compactMap { ordinal in
+            guard let item = resolved[ordinal] else { return nil }
+            guard shift != 0 else { return item }
+            return PlaybackVirtualReelItemPlacement(
+                ordinal: item.ordinal,
+                itemID: item.itemID,
+                rect: item.rect.offsetBy(dx: 0, dy: shift),
+                extent: item.extent
+            )
+        }
+    }
+
+    func visibleCueCapacity(
+        for placements: [PlaybackVirtualReelItemPlacement]
+    ) -> Int {
+        guard !placements.isEmpty else {
+            return 1
+        }
+        let topEdge = Self.edgeInset - 0.5
+        let bottomEdge = viewportSize.height - Self.edgeInset + 0.5
+        let count = placements.reduce(into: 0) { result, placement in
+            if placement.rect.minY >= topEdge, placement.rect.maxY <= bottomEdge {
+                result += 1
+            }
+        }
+        return max(1, count)
     }
 }
 

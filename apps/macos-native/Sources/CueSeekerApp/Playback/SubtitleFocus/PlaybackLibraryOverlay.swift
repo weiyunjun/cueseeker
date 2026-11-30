@@ -53,6 +53,13 @@ struct PlaybackLibraryOverlay: View {
                     .horizontal,
                     PlaybackSubtitleFocusMetrics.contentInset
                 )
+                .frame(maxWidth: .infinity)
+                .overlay(alignment: .top) {
+                    Rectangle()
+                        .fill(WorkbenchRedesignColors.borderDivider)
+                        .frame(height: WorkbenchControlMetrics.redesignControlBorderWidth)
+                        .allowsHitTesting(false)
+                }
             }
         }
         // The overlay reuses the workbench episode grid; it must answer for
@@ -107,13 +114,13 @@ private struct PlaybackLibraryEpisodeList: View {
                         selection: selection,
                         restoresScrollOffset: true,
                         horizontalPadding: PlaybackSubtitleFocusMetrics.contentInset,
-                        topPadding: 0,
-                        bottomPadding: PlaybackSubtitleFocusMetrics.contentInset
+                        topPadding: WorkbenchControlMetrics.redesignSpacing3,
+                        bottomPadding: WorkbenchControlMetrics.redesignSpacing3
                     )
                     .frame(width: 0, height: 0)
                 }
                 .padding(.horizontal, PlaybackSubtitleFocusMetrics.contentInset)
-                .padding(.bottom, PlaybackSubtitleFocusMetrics.contentInset)
+                .padding(.vertical, WorkbenchControlMetrics.redesignSpacing3)
                 .frame(maxWidth: .infinity, alignment: .topLeading)
             }
         } else if store.isDetailResolved {

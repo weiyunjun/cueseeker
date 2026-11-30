@@ -34,16 +34,6 @@ public enum PlaybackTheme {
         dark: NSColor.hex("#161616")
     )
 
-    /// --color-playback-overlay-topbar-bg
-    public static var overlayTopbarBackground: Color {
-        Color(nsColor: overlayTopbarBackgroundNative)
-    }
-
-    static let overlayTopbarBackgroundNative = subtitleFocusDynamicColor(
-        light: NSColor.hex("#E8E9EC"),
-        dark: NSColor.hex("#0C0C0D")
-    )
-
     /// --color-subtitle-focus-cue-selected
     public static var subtitleFocusCueSelected: Color {
         Color(nsColor: subtitleFocusCueSelectedNative)

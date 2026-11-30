@@ -366,6 +366,13 @@ private struct PlaybackCollageEditor<SubtitleContent: View>: View {
                 .horizontal,
                 PlaybackSubtitleFocusMetrics.contentInset
             )
+            .frame(maxWidth: .infinity)
+            .overlay(alignment: .top) {
+                Rectangle()
+                    .fill(WorkbenchRedesignColors.borderDivider)
+                    .frame(height: WorkbenchControlMetrics.redesignControlBorderWidth)
+                    .allowsHitTesting(false)
+            }
         }
     }
 }
@@ -441,7 +448,13 @@ struct PlaybackOverlayTopBar: View {
             .environment(\.workbenchAccessibilitySection, 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(PlaybackTheme.overlayTopbarBackground)
+        .background(PlaybackTheme.subtitleFocusOverlayBackground)
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(WorkbenchRedesignColors.borderDivider)
+                .frame(height: WorkbenchControlMetrics.redesignControlBorderWidth)
+                .allowsHitTesting(false)
+        }
         // On the Overlay's layer, like the footer: read from the page
         // underneath, the bar's buttons would count as frozen for as long as
         // playback is open and never take a hover.
@@ -466,6 +479,12 @@ private struct PlaybackOverlayCueFooter: View {
         .frame(maxWidth: PlaybackSubtitleFocusMetrics.contentMaxWidth)
         .padding(.horizontal, PlaybackSubtitleFocusMetrics.contentInset)
         .frame(maxWidth: .infinity)
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(WorkbenchRedesignColors.borderDivider)
+                .frame(height: WorkbenchControlMetrics.redesignControlBorderWidth)
+                .allowsHitTesting(false)
+        }
     }
 }
 
@@ -572,7 +591,6 @@ private struct PlaybackCueReelOverlay: View {
             menuOwner: .playbackOverlay
         )
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(.vertical, PlaybackSubtitleFocusMetrics.contentInset)
         .background(PlaybackTheme.subtitleFocusOverlayBackground)
         .clipped()
         .contentShape(Rectangle())
