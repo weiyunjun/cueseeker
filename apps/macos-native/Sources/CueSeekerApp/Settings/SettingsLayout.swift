@@ -9,17 +9,17 @@ import SwiftUI
 /// the Scrollbar comes and goes.
 struct SettingsPage<Content: View>: View {
     private let content: Content
+    @StateObject private var scrollBridge = WorkbenchScrollViewBridge()
 
     init(@ViewBuilder content: () -> Content) {
         self.content = content()
     }
 
     var body: some View {
-        WorkbenchScrollView {
+        WorkbenchScrollView(bridge: scrollBridge) {
             VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing6) {
                 content
             }
-            .padding(.top, WorkbenchControlMetrics.redesignSpacing3)
             .padding(.leading, WorkbenchControlMetrics.redesignSpacing6)
             .padding(
                 .trailing,
@@ -29,7 +29,9 @@ struct SettingsPage<Content: View>: View {
             .padding(.bottom, WorkbenchControlMetrics.redesignSpacing6)
             .frame(maxWidth: .infinity, alignment: .topLeading)
         }
+        .padding(.top, WorkbenchControlMetrics.redesignSpacing3)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .workbenchScrollbarOverlay(scrollBridge)
         .background(WorkbenchRedesignColors.bgSurface)
     }
 }

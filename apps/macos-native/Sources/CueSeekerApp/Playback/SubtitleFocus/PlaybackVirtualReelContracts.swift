@@ -50,7 +50,7 @@ typealias PlaybackTextSelectionHit = (
 
 struct PlaybackVirtualReelLayout: Equatable {
     static let overscanItemCount = 4
-    static let edgeInset = WorkbenchControlMetrics.redesignSpacing6
+    static let edgeInset: CGFloat = 0
 
     let viewportSize: CGSize
     let totalCount: Int

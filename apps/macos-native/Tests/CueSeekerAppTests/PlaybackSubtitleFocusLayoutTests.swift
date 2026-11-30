@@ -277,7 +277,7 @@ struct PlaybackSubtitleFocusLayoutTests {
 
     @Test
     func virtualReelShortListAnchorsAtTopEdgeWithoutScrolling() throws {
-        let edgeInset = PlaybackVirtualReelLayout.edgeInset
+        #expect(PlaybackVirtualReelLayout.edgeInset == 0)
         let gap = PlaybackSubtitleFocusMetrics.cueGap
         let itemHeight: CGFloat = 64
         let viewport = CGSize(width: 800, height: 600)
@@ -294,9 +294,9 @@ struct PlaybackSubtitleFocusLayoutTests {
                 extent: { _ in Self.makeExtent(height: itemHeight) }
             )
             #expect(placements.map(\.ordinal) == [0, 1, 2])
-            #expect(placements[0].rect.minY == edgeInset)
-            #expect(placements[1].rect.minY == edgeInset + itemHeight + gap)
-            #expect(placements[2].rect.minY == edgeInset + (itemHeight + gap) * 2)
+            #expect(placements[0].rect.minY == 0)
+            #expect(placements[1].rect.minY == itemHeight + gap)
+            #expect(placements[2].rect.minY == (itemHeight + gap) * 2)
 
             let capacity = layout.visibleCueCapacity(for: placements)
             let scrollbar = PlaybackSubtitleFocusNativeScrollbarMetrics(
@@ -311,7 +311,6 @@ struct PlaybackSubtitleFocusLayoutTests {
 
     @Test
     func virtualReelLongListClampsBothEndsWithFullViewportAndOverscan() throws {
-        let edgeInset = PlaybackVirtualReelLayout.edgeInset
         let gap = PlaybackSubtitleFocusMetrics.cueGap
         let itemHeight: CGFloat = 60
         let stride = itemHeight + gap
@@ -335,14 +334,14 @@ struct PlaybackSubtitleFocusLayoutTests {
             return (layout, placements)
         }
 
-        // Top-clamped zone: ordinal 0..3 stay parked with item 0 at 24px and
+        // Top-clamped zone: ordinal 0..3 stay parked with item 0 at y == 0 and
         // downward placements cover the full viewport plus overscan.
         for ordinal in 0...3 {
             let (layout, placements) = resolve(at: CGFloat(ordinal))
             let first = try #require(placements.first)
             let last = try #require(placements.last)
             #expect(first.ordinal == 0)
-            #expect(first.rect.minY == edgeInset)
+            #expect(first.rect.minY == 0)
             #expect(last.rect.minY > viewport.height)
             let belowViewportCount = placements.filter { $0.rect.minY > viewport.height }.count
             #expect(belowViewportCount >= PlaybackVirtualReelLayout.overscanItemCount)
@@ -361,34 +360,32 @@ struct PlaybackSubtitleFocusLayoutTests {
         #expect(abs(focusedMid.rect.midY - viewport.height / 2) < 0.001)
 
         // Bottom-clamped zone: near-end ordinals stay parked with last item bottom at
-        // viewportHeight - 24 and upward placements cover the full viewport plus overscan.
+        // viewport.height and upward placements cover the full viewport plus overscan.
         for ordinal in (totalCount - 4)..<totalCount {
             let (_, placements) = resolve(at: CGFloat(ordinal))
             let first = try #require(placements.first)
             let last = try #require(placements.last)
             #expect(last.ordinal == totalCount - 1)
-            #expect(abs(last.rect.maxY - (viewport.height - edgeInset)) < 0.001)
+            #expect(abs(last.rect.maxY - viewport.height) < 0.001)
             #expect(first.rect.maxY < 0)
             let aboveViewportCount = placements.filter { $0.rect.maxY < 0 }.count
             #expect(aboveViewportCount >= PlaybackVirtualReelLayout.overscanItemCount)
         }
 
         // Continuity check at exact top-clamp release boundary.
-        // Item 0 top reaches 24 when focusCenter = 300 - (24 + itemHeight/2) = 246 -> ordinal = 246 / stride.
-        let releaseOrdinal = (viewport.height / 2 - edgeInset - itemHeight / 2) / stride
+        // Item 0 top reaches 0 when focusCenter = 300 - itemHeight/2 = 270 -> ordinal = 270 / stride.
+        let releaseOrdinal = (viewport.height / 2 - itemHeight / 2) / stride
         let (_, atRelease) = resolve(at: releaseOrdinal)
         let firstAtRelease = try #require(atRelease.first { $0.ordinal == 0 })
-        #expect(abs(firstAtRelease.rect.minY - edgeInset) < 0.001)
+        #expect(abs(firstAtRelease.rect.minY) < 0.001)
     }
 
     @Test
     func virtualReelEdgeClampBoundariesPartialWindowResizeAndOversizedCue() throws {
-        let edgeInset = PlaybackVirtualReelLayout.edgeInset
-
-        // Exact fit (5 * 104 + 4 * 8 = 552, plus 48px edge insets == viewportHeight).
+        // Exact fit (5 * 104 + 4 * 8 = 552 == viewportHeight).
         let exactFitHeight: CGFloat = 552
         let exactItemHeight: CGFloat = 104
-        let exactViewport = CGSize(width: 800, height: exactFitHeight + edgeInset * 2)
+        let exactViewport = CGSize(width: 800, height: exactFitHeight)
         let exactLayout = PlaybackVirtualReelLayout(
             viewportSize: exactViewport,
             totalCount: 5,
@@ -399,11 +396,11 @@ struct PlaybackSubtitleFocusLayoutTests {
             itemID: { AnyHashable($0) },
             extent: { _ in Self.makeExtent(height: exactItemHeight) }
         )
-        #expect(exactPlacements[0].rect.minY == edgeInset)
-        #expect(exactPlacements[4].rect.maxY == exactViewport.height - edgeInset)
+        #expect(exactPlacements[0].rect.minY == 0)
+        #expect(exactPlacements[4].rect.maxY == exactViewport.height)
         #expect(exactLayout.visibleCueCapacity(for: exactPlacements) == 5)
 
-        // Shrink viewport by 10px -> overflows, bottom item clamps at viewportHeight - 24.
+        // Shrink viewport by 10px -> overflows, bottom item clamps at viewport.height.
         let smallerViewport = CGSize(width: 800, height: exactViewport.height - 10)
         let overflowLayout = PlaybackVirtualReelLayout(
             viewportSize: smallerViewport,
@@ -415,8 +412,8 @@ struct PlaybackSubtitleFocusLayoutTests {
             itemID: { AnyHashable($0) },
             extent: { _ in Self.makeExtent(height: exactItemHeight) }
         )
-        #expect(abs(overflowPlacements[4].rect.maxY - (smallerViewport.height - edgeInset)) < 0.001)
-        #expect(abs(overflowPlacements[0].rect.minY - (edgeInset - 10)) < 0.001)
+        #expect(abs(overflowPlacements[4].rect.maxY - smallerViewport.height) < 0.001)
+        #expect(abs(overflowPlacements[0].rect.minY - (-10)) < 0.001)
         #expect(overflowLayout.visibleCueCapacity(for: overflowPlacements) < 5)
 
         // Partial loaded window away from both dataset ends must not falsely clamp.
@@ -433,7 +430,7 @@ struct PlaybackSubtitleFocusLayoutTests {
         let item20 = try #require(partialPlacements.first { $0.ordinal == 20 })
         #expect(abs(item20.rect.midY - 300) < 0.001)
 
-        // Single oversized cue fills viewport without being pushed off-bottom by edgeInset.
+        // Single oversized cue fills viewport without shifting off-bounds.
         let oversizedLayout = PlaybackVirtualReelLayout(
             viewportSize: CGSize(width: 800, height: 600),
             totalCount: 1,

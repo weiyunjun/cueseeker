@@ -81,6 +81,7 @@ private struct PlaybackLibraryEpisodeList: View {
     @ObservedObject var store: PlaybackLibrarySessionStore
     @ObservedObject var selection: PlaybackMediaSelectionStore
     @ObservedObject private var library: LibraryStore
+    @StateObject private var scrollBridge = WorkbenchScrollViewBridge()
     let onOpenEpisode: (CompleteLibraryVideoPresentation) -> Bool
 
     init(
@@ -97,7 +98,7 @@ private struct PlaybackLibraryEpisodeList: View {
     var body: some View {
         let _ = selection.highlight.syncSelectedDuringRender(selection.selectedItemID)
         if let detail = store.detail, !detail.videos.isEmpty {
-            WorkbenchScrollView {
+            WorkbenchScrollView(bridge: scrollBridge) {
                 CompleteLibraryEpisodeGrid(
                     folderTitle: detail.folderTitle,
                     videos: detail.videos,
@@ -114,15 +115,18 @@ private struct PlaybackLibraryEpisodeList: View {
                         selection: selection,
                         restoresScrollOffset: true,
                         horizontalPadding: PlaybackSubtitleFocusMetrics.contentInset,
-                        topPadding: WorkbenchControlMetrics.redesignSpacing3,
-                        bottomPadding: WorkbenchControlMetrics.redesignSpacing3
+                        topPadding: WorkbenchControlMetrics.redesignSpacing1,
+                        bottomPadding: WorkbenchControlMetrics.redesignSpacing1
                     )
                     .frame(width: 0, height: 0)
                 }
                 .padding(.horizontal, PlaybackSubtitleFocusMetrics.contentInset)
-                .padding(.vertical, WorkbenchControlMetrics.redesignSpacing3)
+                .padding(.vertical, WorkbenchControlMetrics.redesignSpacing1)
                 .frame(maxWidth: .infinity, alignment: .topLeading)
             }
+            .padding(.vertical, WorkbenchControlMetrics.redesignSpacing2)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .workbenchScrollbarOverlay(scrollBridge)
         } else if store.isDetailResolved {
             // The folder kept no video the library still holds.
             WorkbenchEmptyHint(

@@ -54,6 +54,8 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
     var interfaceLayers: InterfaceLayerRegistry?
     var menuOwner: InterfaceLayer = .playbackOverlay
 
+    private static let verticalViewportInset = WorkbenchControlMetrics.redesignSpacing6
+
     private let scrollView = PlaybackSubtitleFocusNativeScrollView()
     let documentView = PlaybackSubtitleFocusReelDocumentView()
     private let scrollbarView = PlaybackSubtitleFocusNativeScrollbarView()
@@ -152,8 +154,16 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
             fractionalOrdinal = CGFloat(selectedOrdinal)
         }
         lastViewportSize = nextViewportSize
-        if scrollView.frame != bounds {
-            scrollView.frame = bounds
+        let verticalInset = min(Self.verticalViewportInset, max(0, bounds.height / 2))
+        let scrollFrame = CGRect(
+            x: bounds.minX,
+            y: bounds.minY + verticalInset,
+            width: max(0, bounds.width),
+            height: max(0, bounds.height - verticalInset * 2)
+        )
+        if scrollView.frame != scrollFrame {
+            scrollView.frame = scrollFrame
+            scrollView.tile()
         }
         if scrollbarView.frame != bounds {
             scrollbarView.frame = bounds

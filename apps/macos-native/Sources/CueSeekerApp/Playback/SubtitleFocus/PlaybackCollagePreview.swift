@@ -258,14 +258,21 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
     override func layout() {
         super.layout()
         let inset = PlaybackSubtitleFocusMetrics.contentInset
-        let contentFrame = bounds.insetBy(dx: inset, dy: 0)
-        let normalizedFrame = CGRect(
-            origin: contentFrame.origin,
-            size: CGSize(width: max(0, contentFrame.width), height: max(0, contentFrame.height))
+        let verticalInset = min(Self.verticalContentPadding, max(0, bounds.height / 2))
+        let contentFrame = CGRect(
+            x: bounds.minX + inset,
+            y: bounds.minY + verticalInset,
+            width: max(0, bounds.width - inset * 2),
+            height: max(0, bounds.height - verticalInset * 2)
         )
-        scrollView.frame = normalizedFrame
+        scrollView.frame = contentFrame
         spillView.frame = bounds
-        scrollbarView.frame = normalizedFrame
+        scrollbarView.frame = CGRect(
+            x: contentFrame.minX,
+            y: bounds.minY,
+            width: contentFrame.width,
+            height: max(0, bounds.height)
+        )
         updateImageLayout()
     }
 
@@ -516,7 +523,7 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
             return nil
         }
         let scale = segmentScale
-        var top = imageView.frame.minY
+        var top: CGFloat = 0
         for (index, segment) in segments.enumerated() {
             let bottom = top + CGFloat(segment.height) * scale
             if point.y < bottom {
@@ -552,8 +559,8 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
         let scale = segmentScale
         let pixels = pixelRect(of: index)
         let documentRect = CGRect(
-            x: imageView.frame.minX,
-            y: imageView.frame.minY + pixels.minY * scale,
+            x: 0,
+            y: pixels.minY * scale,
             width: imageView.frame.width,
             height: pixels.height * scale
         )
@@ -733,20 +740,14 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
             imageSize = .zero
         }
 
-        let verticalPadding = imageSize.height > 0 ? Self.verticalContentPadding : 0
-        let contentHeight = imageSize.height + verticalPadding * 2
-
         imageDocumentView.frame = CGRect(
             origin: .zero,
             size: CGSize(
                 width: viewportSize.width,
-                height: max(viewportSize.height, contentHeight)
+                height: max(viewportSize.height, imageSize.height)
             )
         )
-        imageView.frame = CGRect(
-            origin: CGPoint(x: 0, y: verticalPadding),
-            size: imageSize
-        )
+        imageView.frame = CGRect(origin: .zero, size: imageSize)
 
         let maximumOffset = max(
             0,
@@ -759,7 +760,7 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
         scrollView.reflectScrolledClipView(scrollView.contentView)
         positionStrips()
 
-        scrollbarView.isPresented = contentHeight > viewportSize.height + 0.5
+        scrollbarView.isPresented = imageSize.height > viewportSize.height + 0.5
         scrollbarView.scrollbarMetricsDidChange()
     }
 

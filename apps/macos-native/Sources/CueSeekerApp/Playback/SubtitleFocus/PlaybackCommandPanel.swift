@@ -829,6 +829,7 @@ private struct PlaybackCommandPanelRecentCards<Grid: View>: View {
     let onSynchronize: () -> Void
     let onOpenSelectedItem: () -> Void
     @ViewBuilder let grid: (_ highlight: CardHighlightModel) -> Grid
+    @StateObject private var scrollBridge = WorkbenchScrollViewBridge()
 
     var body: some View {
         let _ = selection.highlight.syncSelectedDuringRender(selection.selectedItemID)
@@ -857,15 +858,15 @@ private struct PlaybackCommandPanelRecentCards<Grid: View>: View {
                             .padding(.horizontal, PlaybackCommandPanelMetrics.contentInset)
                         }
                     } else {
-                        WorkbenchScrollView {
+                        WorkbenchScrollView(bridge: scrollBridge) {
                             grid(selection.highlight)
                                 .background(alignment: .topLeading) {
                                     PlaybackMediaScrollPositionBridge(
                                         selection: selection,
                                         restoresScrollOffset: false,
                                         horizontalPadding: PlaybackCommandPanelMetrics.contentInset,
-                                        topPadding: WorkbenchControlMetrics.redesignSpacing3,
-                                        bottomPadding: WorkbenchControlMetrics.redesignSpacing3
+                                        topPadding: WorkbenchControlMetrics.redesignSpacing1,
+                                        bottomPadding: WorkbenchControlMetrics.redesignSpacing1
                                     )
                                     .frame(width: 0, height: 0)
                                 }
@@ -875,10 +876,13 @@ private struct PlaybackCommandPanelRecentCards<Grid: View>: View {
                                 )
                                 .padding(
                                     .vertical,
-                                    WorkbenchControlMetrics.redesignSpacing3
+                                    WorkbenchControlMetrics.redesignSpacing1
                                 )
                                 .frame(maxWidth: .infinity, alignment: .topLeading)
                         }
+                        .padding(.vertical, WorkbenchControlMetrics.redesignSpacing2)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .workbenchScrollbarOverlay(scrollBridge)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
