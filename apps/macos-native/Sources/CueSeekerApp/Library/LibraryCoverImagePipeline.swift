@@ -40,22 +40,22 @@ struct LibraryDecodedCoverImage: @unchecked Sendable {
 
 struct LibraryCoverImagePipelineConfiguration: Equatable, Sendable {
     static let production = LibraryCoverImagePipelineConfiguration(
-        costLimitBytes: 64 * 1_024 * 1_024,
-        countLimit: 100,
+        costLimitBytes: 128 * 1_024 * 1_024,
+        countLimit: nil,
         maxConcurrentDecodes: 4
     )
 
     let costLimitBytes: Int
-    let countLimit: Int
+    let countLimit: Int?
     let maxConcurrentDecodes: Int
 
     init(
         costLimitBytes: Int,
-        countLimit: Int,
+        countLimit: Int? = nil,
         maxConcurrentDecodes: Int
     ) {
         self.costLimitBytes = max(0, costLimitBytes)
-        self.countLimit = max(0, countLimit)
+        self.countLimit = countLimit.map { max(0, $0) }
         self.maxConcurrentDecodes = max(1, maxConcurrentDecodes)
     }
 }
@@ -161,7 +161,7 @@ final class LibraryCoverImageMemoryCache: @unchecked Sendable {
     ) {
         let cost = max(1, decodedImage.cost)
         guard configuration.costLimitBytes > 0,
-              configuration.countLimit > 0,
+              configuration.countLimit.map({ $0 > 0 }) ?? true,
               cost <= configuration.costLimitBytes
         else {
             return
@@ -183,7 +183,7 @@ final class LibraryCoverImageMemoryCache: @unchecked Sendable {
         totalCostBytes += cost
 
         while totalCostBytes > configuration.costLimitBytes
-                || cache.count > configuration.countLimit {
+                || (configuration.countLimit.map { cache.count > $0 } ?? false) {
             guard let victim = cache.min(by: { lhs, rhs in
                 if lhs.value.lastAccess != rhs.value.lastAccess {
                     return lhs.value.lastAccess < rhs.value.lastAccess

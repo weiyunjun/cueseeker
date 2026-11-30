@@ -22,8 +22,8 @@ func libraryCoverImageKeyRequiresPathAndRevisionPair() {
 
 @Test
 func libraryCoverImagePipelineUsesDeterministicCostLRU() async throws {
-    #expect(LibraryCoverImagePipelineConfiguration.production.costLimitBytes == 64 * 1_024 * 1_024)
-    #expect(LibraryCoverImagePipelineConfiguration.production.countLimit == 100)
+    #expect(LibraryCoverImagePipelineConfiguration.production.costLimitBytes == 128 * 1_024 * 1_024)
+    #expect(LibraryCoverImagePipelineConfiguration.production.countLimit == nil)
     #expect(LibraryCoverImagePipelineConfiguration.production.maxConcurrentDecodes == 4)
     let probe = try LibraryCoverPipelineDecodeProbe(cost: 10)
     let pipeline = LibraryCoverImagePipeline(
@@ -50,6 +50,61 @@ func libraryCoverImagePipelineUsesDeterministicCostLRU() async throws {
     #expect(pipeline.cachedImage(for: keyA) != nil)
     #expect(pipeline.cachedImage(for: keyB) == nil)
     #expect(pipeline.cachedImage(for: keyC) != nil)
+}
+
+@Test
+func libraryCoverImagePipelineUnboundedCountCachesOverHundredAndEvictsByCostLRU() async throws {
+    let probe = try LibraryCoverPipelineDecodeProbe(cost: 10)
+    let pipeline = LibraryCoverImagePipeline(
+        configuration: .init(
+            costLimitBytes: 1_200,
+            countLimit: nil,
+            maxConcurrentDecodes: 4
+        ),
+        decoder: probe.decode
+    )
+    let keys = (0..<125).map { coverPipelineKey("unbounded-\($0)") }
+
+    for key in keys.prefix(115) {
+        _ = try await pipeline.image(for: key)
+    }
+    let beforeEviction = await pipeline.diagnostics()
+    #expect(beforeEviction.cachedKeys.count == 115)
+    #expect(beforeEviction.totalCostBytes == 1_150)
+
+    // Touch key 0 so keys 1...5 become the least-recently-used entries.
+    _ = try await pipeline.image(for: keys[0])
+    for key in keys.suffix(10) {
+        _ = try await pipeline.image(for: key)
+    }
+    let afterEviction = await pipeline.diagnostics()
+    #expect(afterEviction.cachedKeys.count == 120)
+    #expect(afterEviction.totalCostBytes == 1_200)
+    #expect(pipeline.cachedImage(for: keys[0]) != nil)
+    for evictedIndex in 1...5 {
+        #expect(pipeline.cachedImage(for: keys[evictedIndex]) == nil)
+    }
+    for retainedIndex in 6..<125 {
+        #expect(pipeline.cachedImage(for: keys[retainedIndex]) != nil)
+    }
+    #expect(probe.snapshot().started == 125)
+
+    // Explicit zero countLimit caches nothing, while explicit positive countLimit still caps entry count.
+    let zeroCountPipeline = LibraryCoverImagePipeline(
+        configuration: .init(costLimitBytes: 1_024, countLimit: 0, maxConcurrentDecodes: 2),
+        decoder: probe.decode
+    )
+    _ = try await zeroCountPipeline.image(for: keys[0])
+    #expect((await zeroCountPipeline.diagnostics()).cachedKeys.isEmpty)
+
+    let cappedCountPipeline = LibraryCoverImagePipeline(
+        configuration: .init(costLimitBytes: 1_024, countLimit: 2, maxConcurrentDecodes: 2),
+        decoder: probe.decode
+    )
+    _ = try await cappedCountPipeline.image(for: keys[0])
+    _ = try await cappedCountPipeline.image(for: keys[1])
+    _ = try await cappedCountPipeline.image(for: keys[2])
+    #expect((await cappedCountPipeline.diagnostics()).cachedKeys == [keys[1], keys[2]])
 }
 
 @Test

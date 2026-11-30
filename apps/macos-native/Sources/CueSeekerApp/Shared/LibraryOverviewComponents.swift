@@ -402,11 +402,19 @@ private struct LibraryGridSectionHeaderIndexLayoutKey: LayoutValueKey {
 struct LibraryGridResidencyRange {
     static let keepMargin = 30
     static let trimTarget = 12
+    static let proportionalTrimFloor = 18
     static let activeScrollHardCap = 150
 
     struct ViewportDecision: Equatable {
         let targetRange: ClosedRange<Int>
         let needsSynchronousCommit: Bool
+    }
+
+    static func hysteresis(visibleItemCount: Int?) -> (keepMargin: Int, trimTarget: Int) {
+        guard let visibleItemCount, visibleItemCount > 0 else { return (keepMargin, trimTarget) }
+        let keep = max(keepMargin, visibleItemCount * 3)
+        let trim = min(keep, max(proportionalTrimFloor, (visibleItemCount * 3 + 1) / 2))
+        return (keep, trim)
     }
 
     static func isFullCoverage(_ range: ClosedRange<Int>?, itemCount: Int) -> Bool {
@@ -419,7 +427,7 @@ struct LibraryGridResidencyRange {
 
     static func resolve(
         previous: ClosedRange<Int>?, required: ClosedRange<Int>?, itemCount: Int,
-        allowsReclamation: Bool, maxDeferredCount: Int? = nil
+        allowsReclamation: Bool, maxDeferredCount: Int? = nil, visibleItemCount: Int? = nil
     ) -> ClosedRange<Int>? {
         guard itemCount > 0 else { return nil }
         let maxIndex = itemCount - 1
@@ -431,8 +439,9 @@ struct LibraryGridResidencyRange {
         var lower = min(max(0, min(previous.lowerBound, clampedRequired.lowerBound)), maxIndex)
         var upper = min(max(lower, max(previous.upperBound, clampedRequired.upperBound)), maxIndex)
         if allowsReclamation {
-            if lower < clampedRequired.lowerBound - keepMargin { lower = max(0, clampedRequired.lowerBound - trimTarget) }
-            if upper > clampedRequired.upperBound + keepMargin { upper = min(maxIndex, clampedRequired.upperBound + trimTarget) }
+            let (resolvedKeepMargin, resolvedTrimTarget) = hysteresis(visibleItemCount: visibleItemCount)
+            if lower < clampedRequired.lowerBound - resolvedKeepMargin { lower = max(0, clampedRequired.lowerBound - resolvedTrimTarget) }
+            if upper > clampedRequired.upperBound + resolvedKeepMargin { upper = min(maxIndex, clampedRequired.upperBound + resolvedTrimTarget) }
         } else if let maxDeferredCount, maxDeferredCount > 0 {
             let overflow = (upper - lower + 1) - max(maxDeferredCount, clampedRequired.count)
             if overflow > 0 {
@@ -455,7 +464,8 @@ struct LibraryGridResidencyRange {
         guard itemCount > 0, !(!isWindowed && isFullCoverage(acceptedRange, itemCount: itemCount)) else { return nil }
         guard let targetRange = resolve(
             previous: acceptedRange, required: requiredRange, itemCount: itemCount,
-            allowsReclamation: isWindowed && allowsReclamation, maxDeferredCount: isWindowed ? maxDeferredCount : nil
+            allowsReclamation: isWindowed && allowsReclamation, maxDeferredCount: isWindowed ? maxDeferredCount : nil,
+            visibleItemCount: visibleRange?.count
         ), targetRange != acceptedRange else { return nil }
         let visibleEscaped = isWindowed && visibleRange.map { vis in
             acceptedRange.map { vis.lowerBound < $0.lowerBound || vis.upperBound > $0.upperBound } ?? true
@@ -1613,7 +1623,8 @@ struct LibraryGridViewportObserver: NSViewRepresentable {
     static func dismantleNSView(_ nsView: ObserverView, coordinator _: Void) { nsView.teardown() }
 
     final class ObserverView: NSView {
-        private static let scrollSettleDelay: TimeInterval = 0.33
+        private static let anchorSettleDelay: TimeInterval = 0.33
+        private static let reclamationSettleDelay: TimeInterval = 1.5
         private weak var coordinator: LibraryGridScrollCoordinator?
         private var viewportConfig: LibraryGridViewportConfig = .empty
         private var onActiveRangeChange: ((ClosedRange<Int>) -> Void)?
@@ -1623,13 +1634,20 @@ struct LibraryGridViewportObserver: NSViewRepresentable {
         private var acceptedActiveRange: ClosedRange<Int>?
         private var pendingAsyncCommit: (datasetToken: UInt64, range: ClosedRange<Int>)?
         private var isAsyncCommitScheduled = false
-        private var isActivelyScrolling = false
-        private var scrollSettleWorkItem: DispatchWorkItem?
+        private var anchorSettleWorkItem: DispatchWorkItem?
+        private var reclamationSettleWorkItem: DispatchWorkItem?
         private var lastObservedScrollOffset: CGFloat?
+
+        private var isActivelyScrolling: Bool { anchorSettleWorkItem != nil }
+        private var isReclamationDeferred: Bool { reclamationSettleWorkItem != nil }
 
         override var isFlipped: Bool { true }
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
-        deinit { scrollSettleWorkItem?.cancel(); NotificationCenter.default.removeObserver(self) }
+        deinit {
+            anchorSettleWorkItem?.cancel()
+            reclamationSettleWorkItem?.cancel()
+            NotificationCenter.default.removeObserver(self)
+        }
 
         var currentViewportHeight: CGFloat { observedClipView?.bounds.height ?? enclosingScrollView?.documentVisibleRect.height ?? 0 }
 
@@ -1647,9 +1665,14 @@ struct LibraryGridViewportObserver: NSViewRepresentable {
             return LibraryGridViewportBand(minY: r.minY, maxY: r.maxY)
         }
 
+        private func cancelSettleTimers() {
+            anchorSettleWorkItem?.cancel(); anchorSettleWorkItem = nil
+            reclamationSettleWorkItem?.cancel(); reclamationSettleWorkItem = nil
+        }
+
         func teardown() {
-            scrollSettleWorkItem?.cancel(); scrollSettleWorkItem = nil
-            pendingAsyncCommit = nil; isActivelyScrolling = false
+            cancelSettleTimers()
+            pendingAsyncCommit = nil
             NotificationCenter.default.removeObserver(self)
             observedClipView = nil; observedDocumentView = nil
             if coordinator?.observerView === self { coordinator?.observerView = nil }
@@ -1666,7 +1689,7 @@ struct LibraryGridViewportObserver: NSViewRepresentable {
             self.coordinator = coordinator; coordinator?.observerView = self
             self.viewportConfig = config; self.acceptedActiveRange = acceptedRange; self.onActiveRangeChange = onActiveRangeChange
             if datasetChanged {
-                pendingAsyncCommit = nil; scrollSettleWorkItem?.cancel(); scrollSettleWorkItem = nil; isActivelyScrolling = false
+                pendingAsyncCommit = nil; cancelSettleTimers()
             }
             bindScrollObservationIfNeeded()
             if coordinator?.activeTransition == nil, (window as? CueSeekerWindow)?.isSizeTransitionFrozen() != true {
@@ -1725,19 +1748,30 @@ struct LibraryGridViewportObserver: NSViewRepresentable {
         }
 
         private func markActivelyScrollingAndScheduleSettle() {
-            isActivelyScrolling = true
-            scrollSettleWorkItem?.cancel()
-            let work = DispatchWorkItem { [weak self] in
+            anchorSettleWorkItem?.cancel()
+            reclamationSettleWorkItem?.cancel()
+            let anchorWork = DispatchWorkItem { [weak self] in
                 guard let self else { return }
-                self.scrollSettleWorkItem = nil; self.isActivelyScrolling = false
+                self.anchorSettleWorkItem = nil
                 self.coordinator?.materializePendingAnchorIfNeeded()
+            }
+            anchorSettleWorkItem = anchorWork
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.anchorSettleDelay, execute: anchorWork)
+
+            guard viewportConfig.isWindowed else {
+                reclamationSettleWorkItem = nil
+                return
+            }
+            let reclaimWork = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                self.reclamationSettleWorkItem = nil
                 guard self.coordinator?.activeTransition == nil, self.window?.inLiveResize != true,
                       (self.window as? CueSeekerWindow)?.isSizeTransitionFrozen() != true
                 else { return }
                 self.reportViewportRangeIfNeeded(allowSync: false)
             }
-            scrollSettleWorkItem = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + Self.scrollSettleDelay, execute: work)
+            reclamationSettleWorkItem = reclaimWork
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.reclamationSettleDelay, execute: reclaimWork)
         }
 
         @objc private func clipViewBoundsDidChange(_ notification: Notification) {
@@ -1807,7 +1841,9 @@ struct LibraryGridViewportObserver: NSViewRepresentable {
                     targetColumns: targetCols, targetContainerWidth: targetWidth, extraViewportHeight: extraH
                 )
             }
-            let visibleRange: ClosedRange<Int>? = if viewportConfig.isWindowed && allowSync {
+            let allowsReclamation = !inTransitionOrResize && !isActivelyScrolling && !isReclamationDeferred
+            let allowSynchronousCommit = allowSync && !inTransitionOrResize
+            let visibleRange: ClosedRange<Int>? = if viewportConfig.isWindowed && (allowSynchronousCommit || allowsReclamation) {
                 if let plan = coordinator?.currentSteadyPlan, plan.slots.count == viewportConfig.itemCount, abs(plan.totalSize.width - containerWidth) <= 0.5 {
                     LibraryMediaCardGridLayout.visibleItemRange(in: plan, minY: band.minY, maxY: band.maxY)
                 } else {
@@ -1820,9 +1856,9 @@ struct LibraryGridViewportObserver: NSViewRepresentable {
             guard let decision = LibraryGridResidencyRange.evaluateViewportChange(
                 acceptedRange: acceptedActiveRange, requiredRange: requiredRange, visibleRange: visibleRange,
                 itemCount: viewportConfig.itemCount, isWindowed: viewportConfig.isWindowed,
-                allowsReclamation: !inTransitionOrResize && !isActivelyScrolling,
+                allowsReclamation: allowsReclamation,
                 maxDeferredCount: (isActivelyScrolling && !inTransitionOrResize) ? LibraryGridResidencyRange.activeScrollHardCap : nil,
-                allowSynchronousCommit: allowSync && !inTransitionOrResize
+                allowSynchronousCommit: allowSynchronousCommit
             ) else { pendingAsyncCommit = nil; return }
             if decision.needsSynchronousCommit {
                 pendingAsyncCommit = nil; acceptedActiveRange = decision.targetRange; onActiveRangeChange?(decision.targetRange); return
