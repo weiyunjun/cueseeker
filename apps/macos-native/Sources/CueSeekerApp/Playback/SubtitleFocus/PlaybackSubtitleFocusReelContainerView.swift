@@ -54,7 +54,7 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
     var interfaceLayers: InterfaceLayerRegistry?
     var menuOwner: InterfaceLayer = .playbackOverlay
 
-    private static let verticalViewportInset = WorkbenchControlMetrics.redesignSpacing6
+    private static let verticalViewportInset = WorkbenchControlMetrics.redesignSpacing3
 
     private let scrollView = PlaybackSubtitleFocusNativeScrollView()
     let documentView = PlaybackSubtitleFocusReelDocumentView()

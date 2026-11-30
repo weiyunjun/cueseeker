@@ -70,7 +70,7 @@ struct PlaybackCollagePreviewImageScrollView: NSViewRepresentable {
 final class PlaybackCollagePreviewScrollContainerView: NSView {
     private static let hoverScale = WorkbenchControlMetrics.redesignCollageGroupHoverScale
     private static let hoverDuration = WorkbenchControlMetrics.redesignCollageGroupHoverDuration
-    private static let verticalContentPadding = WorkbenchControlMetrics.redesignSpacing6
+    private static let verticalContentPadding = WorkbenchControlMetrics.redesignSpacing3
 
     private let scrollView = NSScrollView()
     private let imageDocumentView = PlaybackCollagePreviewImageDocumentView()

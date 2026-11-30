@@ -865,7 +865,7 @@ private struct PlaybackCommandPanelRecentCards<Grid: View>: View {
                                         selection: selection,
                                         restoresScrollOffset: false,
                                         horizontalPadding: PlaybackCommandPanelMetrics.contentInset,
-                                        topPadding: WorkbenchControlMetrics.redesignSpacing1,
+                                        topPadding: 0,
                                         bottomPadding: WorkbenchControlMetrics.redesignSpacing1
                                     )
                                     .frame(width: 0, height: 0)
@@ -875,12 +875,12 @@ private struct PlaybackCommandPanelRecentCards<Grid: View>: View {
                                     PlaybackCommandPanelMetrics.contentInset
                                 )
                                 .padding(
-                                    .vertical,
+                                    .bottom,
                                     WorkbenchControlMetrics.redesignSpacing1
                                 )
                                 .frame(maxWidth: .infinity, alignment: .topLeading)
                         }
-                        .padding(.vertical, WorkbenchControlMetrics.redesignSpacing2)
+                        .padding(.vertical, WorkbenchControlMetrics.redesignSpacing3)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .workbenchScrollbarOverlay(scrollBridge)
                     }
