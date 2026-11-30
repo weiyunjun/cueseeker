@@ -367,10 +367,13 @@ struct CardPointerHoverScope<Content: View>: View {
     }
 
     private var effectiveIsPointerHovered: Bool {
+        // Read `@State` unconditionally so SwiftUI always registers the body
+        // dependency even before `.onAppear` establishes the subscription.
+        let stateHovered = isPointerHovered
         if let subscription = subscriptionBox.subscription,
            subscription.matches(model: model, cardID: cardID)
         {
-            return isPointerHovered
+            return stateHovered
         }
         return model.isPointerHovered(cardID)
     }
