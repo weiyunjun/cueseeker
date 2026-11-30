@@ -59,7 +59,7 @@
 | `bookmark-simple` | Fill | 已存入 Excerpt | Toast（Save to Excerpt List / Move / Duplicate） |
 | `clock` | Regular | 最近、时长 | Sidebar Item / Recent；Filter Menu / Duration |
 | `gear` | Regular | 设置 | Settings Entry |
-| `tray` | Regular | 任务 | Task Entry |
+| `task-list` | Regular | 任务（圆角正方形外框 + 3 根左对齐圆头横线，上长、中长、下短） | Task Entry |
 
 ## 3.3 文件与索引
 

@@ -100,13 +100,13 @@
 
 ##### Task Count Badge
 
-- Placement：Task Entry 与 Filter Trigger 内图标右侧，按钮随之变宽；与图标字形墨迹的间距为 `--spacing-2`，右侧留白与图标上方留白相同；Filter Dialog 的 Section Header 内名称右侧
+- Placement：Task Entry（统计未查看的 `Completed` 与 `Incomplete` 任务总数，不统计进行中或排队中任务）与 Filter Trigger 内图标右侧，按钮随之变宽；与图标字形墨迹的间距为 `--spacing-2`，右侧留白与图标上方留白相同；Filter Dialog 的 Section Header 内名称右侧；Task Panel 顶部 `Completed` / `Incomplete` 标签文字右侧 `--spacing-2` 处
 - Shape：1 位数为圆形，宽与高相等；2 位及以上为胶囊形，两端为正半圆
-- Size：`--size-control-icon`；在 Section Header 内为 `--size-task-count-badge-compact`
-- Padding Inline：1 位数为 0；2 位及以上为 `--spacing-2`，在 Section Header 内为 `--padding-task-count-badge-compact-x`
-- Background：在 Workbench 顶栏（`L-01.2`）与 Playback Overlay 顶栏（`L-08.2`）上随所属按钮状态三态联动（Default 为 `--color-overlay-surface-keycap-bg`，Hover / Open 为 `--color-overlay-surface-keycap-bg-hover`，Pressed 为 `--color-overlay-surface-keycap-bg-pressed`）；在 Player Chrome 上为 `--color-player-control-bg-hover`（按钮状态变化时不变）；其余页面与弹窗内（如 Filter 计数）为 `--color-badge-neutral-bg`（按钮状态变化时不变）
+- Size：`--size-control-icon`；在 Section Header 与 Task Panel Tab 内为 `--size-task-count-badge-compact`
+- Padding Inline：1 位数为 0；2 位及以上为 `--spacing-2`，在 Section Header 与 Task Panel Tab 内为 `--padding-task-count-badge-compact-x`
+- Background：在 Workbench 顶栏（`L-01.2`）与 Playback Overlay 顶栏（`L-08.2`）上随所属按钮状态三态联动（Default 为 `--color-overlay-surface-keycap-bg`，Hover / Open 为 `--color-overlay-surface-keycap-bg-hover`，Pressed 为 `--color-overlay-surface-keycap-bg-pressed`）；在 Player Chrome 上为 `--color-player-control-bg-hover`（按钮状态变化时不变）；其余页面与弹窗内（如 Filter 计数、Task Panel Tab 未读计数）为 `--color-badge-neutral-bg`（按钮状态变化时不变）
 - Font Family：`--font-family-base`
-- Font Size：`--font-size-task-count-badge`；在 Section Header 内为 `--font-size-caption`
+- Font Size：`--font-size-task-count-badge`；在 Section Header 与 Task Panel Tab 内为 `--font-size-caption`
 - Font Weight：`--font-weight-task-count-badge`
 - Text Color：`--color-text-secondary`；在 Player Chrome 上为 `--color-player-text-secondary`；按钮 Disabled 时为 `--color-text-disabled`（在 Player Chrome 上为 `--color-player-text-tertiary`）
 - States
@@ -388,7 +388,7 @@
 
 ##### Anatomy
 
-- Icon：68×68px 双色调大图标（`search-hint`、`collage-hint`、`excerpt-hint` 与 `folder-hint` 为系统强调色，其余 9 枚为中性灰色系，角标区域镂空透底，详见 [`Empty State Icon Registry.md`](Empty%20State%20Icon%20Registry.md)）
+- Icon：68×68px 大图标（常规 12 枚为双色调造型，其中 `search-hint`、`collage-hint`、`excerpt-hint` 与 `folder-hint` 为系统强调色，其余 8 枚为中性灰色系且角标区域镂空透底；任务面板 `task-check` 与 `task-cross` 为空心圆角正方形线性造型，详见 [`Empty State Icon Registry.md`](Empty%20State%20Icon%20Registry.md)）
   - `search-hint`：圆角卡片底板（`--color-empty-icon-search-card`）+ 5 段水平文本线（`--color-empty-icon-search-line`）+ 右下镂空放大镜（镜面 `--color-empty-icon-magnifier-fill`，外圈与手柄 `--color-card-icon-accent-foreground`）
   - `collage-hint`：右上后景叠层圆角框（`--color-empty-icon-collage-back`，被前景框带间隙镂空裁切）+ 左下前景相框底板（`--color-empty-icon-search-card`）+ 左上太阳圆点（`--color-empty-icon-search-line`）+ 底部双峰山脉剪影（`--color-card-icon-accent-foreground`）
   - `excerpt-hint`：强调色单层圆角燕尾书签底板（`--color-empty-icon-collage-back`）
@@ -401,7 +401,8 @@
   - `video-question`：`video` 右下角镂空叠加圆环 `?` 角标
   - `excerpt-question`：`excerpt` 右下角镂空叠加圆环 `?` 角标
   - `subtitle-question`：圆角字幕卡片底板（`--color-empty-icon-base`）+ 两排圆头实心字幕横条（`--color-empty-icon-foreground`）+ 右下镂空叠加圆环 `?` 角标
-  - `task-tray`：圆角托盘底板（`--color-empty-icon-base`）+ 中下部内凹折线分割线（`--color-empty-icon-foreground`）
+  - `task-check`：空心圆角正方形线性外框 + 居中圆头 `✓`（`--color-accent`）
+  - `task-cross`：空心圆角正方形线性外框 + 居中圆头 `✕`（`--color-empty-icon-foreground`）
 - Message
   - Font Family：`--font-family-base`
   - Font Size：`--font-size-body`

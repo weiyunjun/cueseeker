@@ -331,6 +331,8 @@ Dark 下越上层越亮：Sidebar < 顶栏 / 页面 < 表格与设置卡片 < �
 - `--height-player-cue-control-bar`: `--height-player-cue-control` 与两倍 `--padding-player-cue-control-bar` 之和 (`40px`)
 - `--height-library-progress-bar`: `4px`
 - `--height-task-progress-bar`: `4px`
+- `--height-task-entry-button-running`: `35px`
+- `--height-task-entry-progress-bar`: `4.5px`
 - `--height-task-panel`: `500px`
 - `--height-filter-dialog`: `600px`
 - `--height-command-panel-max`: `720px`
@@ -381,6 +383,7 @@ Dark 下越上层越亮：Sidebar < 顶栏 / 页面 < 表格与设置卡片 < �
 - `--size-empty-state-icon`: `68px`
 - `--min-width-detail-label`: `100px`
 - `--min-width-detail-index-label`: `40px`
+- `--width-task-entry-progress-bar`: `19px`
 - `--width-task-detail-progress-bar`: `140px`
 - `--width-player-volume-slider`: `68px`
 - `--size-player-volume-thumb`: `10px`
@@ -465,6 +468,7 @@ Dark 下越上层越亮：Sidebar < 顶栏 / 页面 < 表格与设置卡片 < �
 - `--gap-subtitle-focus-internal-line`: `3px`
 - `--gap-app-topbar-toggle-after-window-controls`: `20px`
 - `--gap-app-topbar-content`: `12px`
+- `--gap-task-entry-icon-to-progress`: `3.5px`
 - `--gap-player-window-controls-return`: `16px`
 - `--gap-player-speed-menu-from-button`: `8px`
 - `--gap-library-recent-grid`: `8px`
@@ -643,6 +647,7 @@ Dark 下越上层越亮：Sidebar < 顶栏 / 页面 < 表格与设置卡片 < �
 
 - `--duration-spinner-motion`: `1s`
 - `--easing-spinner-motion`: `linear`
+- `--duration-task-entry-progress-indeterminate`: `1.05s`
 - `--delay-playback-loading-feedback`: `300ms`
 
 ### Subtitle Focus Motion

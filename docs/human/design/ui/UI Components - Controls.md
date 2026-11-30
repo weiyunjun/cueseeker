@@ -683,6 +683,20 @@
   - Background：Transparent
   - Icon Color：`--color-text-disabled`；在 `--color-player-topbar-gradient-start` 上为 `--color-player-text-tertiary`
 
+#### Variants
+
+##### Task Entry
+
+- Usage：App Topbar（`L-01.2`）、Player Topbar（`L-07.1`）与 Playback Topbar（`L-08.2`）的任务面板入口按钮，将「任务进行中」与「未查看已结束任务数」解耦呈现
+- Icon：`task-list`（`--size-control-icon`）
+- Trailing Count Badge：`Information Badge / Task Count Badge`（未读已结束任务总数为 0 时隐藏；有未读时位于图标右侧 `--spacing-2` 处，垂直中线始终与图标对齐）
+- Running Progress Bar（仅存在正在运行的任务时显示）：
+  - Placement：图标方框可视底沿下方 `--gap-task-entry-icon-to-progress` 处水平居中，图标大小、图标位置与右侧数字胶囊位置均不发生垂直跳动
+  - Size：宽 `--width-task-entry-progress-bar`，高 `--height-task-entry-progress-bar`（含 `--border-width-control` 全圆角胶囊描边外框，框内背景透明）
+  - Color：Workbench 顶栏与 Playback Overlay 顶栏外框与填充均使用 `--color-spinner-indicator`；Player Topbar 顶栏外框与填充均使用 `--color-player-text-primary`
+  - Determinate / Indeterminate：确定进度任务进入运行即在 `0%` 呈现空心进度框并按运行中任务均值自左向右填充；仅不确定进度任务运行时，宽占槽内宽 `44%` 的实心胶囊滑块以 `--duration-task-entry-progress-indeterminate`（`ease-in-out`）循环往复移动（Player HUD 隐藏时暂停；业务聚合口径见 [`Library and File.md`](../workbench/Library%20and%20File.md) 第 5 节）
+- Running Extension & Hit Area：进行中态下按钮顶边与 `32px` 同排按钮齐平，仅底边向下延展至 `--height-task-entry-button-running`（外布局高度仍锁死为 `--size-icon-button`）；`Hover`、`Pressed`、`Open` 背景、点击热区、Tooltip 锚点与键盘/手柄无障碍外圈光圈均按延展后的圆角矩形绘制，且光圈完整留在 `45px` 顶栏高度内不被底边裁切
+
 ### C-03.3 Shortcut Action Button
 
 #### Shared
@@ -1059,12 +1073,16 @@
   - Font Weight：`--font-weight-tab`（Selected 与 Unselected 保持一致，切换不改变字重）
 - Leading Icon
   - Presence：Optional
-- Selection Indicator
+- Trailing Count Badge
+  - Presence：Optional（用于 Task Panel 中 `Completed` / `Incomplete` 的未查看数量提示，采用 `Task Count Badge` 紧凑规格；数量为 0 或当前处于 `Selected` 态时隐藏）
+  - Label to Badge Gap：`--spacing-2`
+- Selection Indicator（始终水平居中于 Label 正下方，不因右侧 Count Badge 偏移）
 
 ##### Sizes
 
 - Padding Inline：`--spacing-2`
 - Label to Indicator Gap：`--spacing-1`
+- Narrow Width Clipping：窄宽空间不足时优先保持右侧 Count Badge 完整不被挤压，Label 直接右缘裁切缩短，不显示 `...` 省略号，也不触发截断悬停提示
 
 ##### States
 

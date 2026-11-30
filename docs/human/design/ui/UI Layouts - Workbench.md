@@ -61,6 +61,7 @@
 - Icon Button / Forward
 - Workbench Page Title
 - Icon Button / Default
+- Icon Button / Task Entry
 - Information Badge / Task Count Badge
 
 #### Surface
@@ -1252,7 +1253,7 @@
 
 1. Header
    1. Title：`Task`
-   2. Tabs：`Current`、`Completed`、`Incomplete`，与标题垂直居中、默认水平居中（间距与避让截断规则同 Recent 顶栏）
+   2. Tabs：`Current`、`Completed`、`Incomplete`，与标题垂直居中、默认水平居中（间距与避让规则同 Recent 顶栏）；`Completed` 与 `Incomplete` 有未查看任务时各自在标签文字右侧显示紧凑 `Task Count Badge`（窄宽优先保持胶囊完整、直接裁切标签文字且无省略号与截断提示）
    3. Close Button
 2. Task Card List
 
@@ -1261,6 +1262,7 @@
 - Dialog
 - Tabs
 - Tab
+- Information Badge / Task Count Badge
 - Icon Button / Dialog Close
 - Empty State
 - Scrollbar / Vertical
@@ -1269,6 +1271,10 @@
 
 - Width：`--width-dialog-x-large`
 - Height：`--height-task-panel`
+
+#### Opening
+
+- 自动落位优先级：存在进行中或排队中任务时优先落 `Current`；否则按从左到右顺序落首个存在未查看任务的标签（`Completed` > `Incomplete`）；均无时默认落 `Current`（切入 `Completed` 或 `Incomplete` 即清零并隐藏该标签胶囊）
 
 #### Ordering
 
@@ -1286,7 +1292,7 @@
 - Current
 - Completed
 - Incomplete
-- Empty：各标签页为空时独立在列表可视区域居中展示 Empty State（图标 `task-tray`；文案依次为 `No tasks running or waiting.`、`No completed tasks yet.`、`No incomplete tasks.`）
+- Empty：各标签页为空时独立在列表可视区域居中展示 Empty State（`Current` 使用 `task-check`，文案 `No tasks running or waiting.`；`Completed` 与 `Incomplete` 使用 `task-cross`，文案依次为 `No completed tasks yet.`、`No incomplete tasks.`）
 
 ### L-06.10 Task Card Layout
 

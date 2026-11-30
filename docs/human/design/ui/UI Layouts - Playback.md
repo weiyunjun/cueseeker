@@ -26,6 +26,7 @@
 - Icon Button / Default：返回 Workbench
 - Player Title
 - Icon Button / Default
+- Icon Button / Task Entry
 - Information Badge / Task Count Badge
 
 #### Sizes
@@ -246,6 +247,7 @@
 - Window Controls：系统原生红绿灯
 - Icon Button / Default：返回 Playback
 - Icon Button / Default
+- Icon Button / Task Entry
 - Information Badge / Task Count Badge
 - Tabs
 - Tab
