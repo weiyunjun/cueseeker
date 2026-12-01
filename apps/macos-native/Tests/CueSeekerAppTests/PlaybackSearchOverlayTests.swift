@@ -537,4 +537,250 @@ func commandPanelSearchExtendsBeyondFirstHundredInSameGenerationWithoutInterrupt
     #expect(window.item(at: 149)?.identity == .search(allResults[149].entryID))
     #expect(app.requestPlaybackCommandPanelSearchAction(.copyCueText, ordinal: 149))
 }
+
+@MainActor
+@Test
+func commandPanelSearchFooterInheritsRootExactCountWhileFullResultsLoadAndSyncsOnCompletion()
+    throws
+{
+    _ = NSApplication.shared
+    let suiteName = "PlaybackCommandPanelInheritCount-\(UUID().uuidString)"
+    let userDefaults = try #require(UserDefaults.temporary(suiteName: suiteName))
+    let databaseURL = FileManager.default.temporaryDirectory
+        .appendingPathComponent(
+            "playback-command-panel-inherit-count-\(UUID().uuidString).sqlite"
+        )
+    defer {
+        userDefaults.removePersistentDomainAndPlist(forName: suiteName)
+        removeTemporaryDatabase(at: databaseURL)
+    }
+    let app = AppCoordinator(
+        userDefaults: userDefaults,
+        databaseURL: databaseURL
+    )
+    app.indexing.selectedFolders = [URL(fileURLWithPath: "/Media")]
+    let allResults = (0..<152).map { ordinal in
+        playbackSharedSearchResult(id: Int64(25_000 + ordinal), rank: ordinal)
+    }
+    let firstScreen = Array(allResults.prefix(SearchStore.searchPageSize))
+    app.search.selectResult(allResults[0])
+    app.activePlaybackSource = .search
+    app.playback.isPlaybackSurfaceExpanded = true
+
+    #expect(app.presentPlaybackCommandPanel())
+    app.updatePlaybackCommandPanelQuery("shared")
+    app.search.cancelQueryTasks()
+    #expect(app.search.commitCountOnlySearch(
+        totalCount: 150,
+        generation: app.search.resultListGeneration
+    ))
+    #expect(app.search.isCountOnlySearchSnapshot)
+    #expect(app.search.exactSearchResultTotalCount(matchingQuery: "shared") == 150)
+
+    // Pressing Return immediately carries over the root exact count while the
+    // full search runs and keeps the reel incomplete (scrollbar hidden).
+    #expect(app.submitPlaybackCommandPanelSearch())
+    app.search.cancelQueryTasks()
+    let searchGeneration = app.search.resultListGeneration
+    #expect(app.playback.commandPanelPresentation?.page == .searchResults)
+    #expect(app.playback.commandPanelSearchWindow?.snapshot.isComplete == false)
+    #expect(
+        app.playback.commandPanelInheritedSearchTotalCount
+            == PlaybackCommandPanelInheritedSearchTotalCount(
+                totalCount: 150,
+                resultListGeneration: searchGeneration
+            )
+    )
+    #expect(
+        PlaybackStore.resolveCommandPanelSearchResultTotalCount(
+            matchingQuery: "shared",
+            searchStore: app.search,
+            heldPage: app.playback.commandPanelHeldPage,
+            inheritedTotalCount: app.playback.commandPanelInheritedSearchTotalCount
+        ) == 150
+    )
+
+    // First screen of 100 renders while inherited 150 stays visible and reel stays incomplete.
+    _ = app.search.commitVisibleSearchPage(
+        SubtitleSearchPage(
+            results: firstScreen,
+            totalCount: firstScreen.count,
+            fileSummaries: [],
+            countSnapshot: .exactProgress(
+                knownResultCount: firstScreen.count,
+                knownFileCount: 1
+            ),
+            nextCursor: SubtitleSearchCursor(offset: firstScreen.count),
+            pageMode: .visibleWindow
+        ),
+        appending: false,
+        offset: 0
+    )
+    app.synchronizePlaybackCommandPanelSearchResults()
+    #expect(app.playback.commandPanelSearchWindow?.snapshot.totalCount == 100)
+    #expect(app.playback.commandPanelSearchWindow?.snapshot.isComplete == false)
+    #expect(
+        PlaybackStore.resolveCommandPanelSearchResultTotalCount(
+            matchingQuery: "shared",
+            searchStore: app.search,
+            heldPage: app.playback.commandPanelHeldPage,
+            inheritedTotalCount: app.playback.commandPanelInheritedSearchTotalCount
+        ) == 150
+    )
+
+    // Exact completion replaces the inherited total with the latest exact count and clears inherited state.
+    #expect(app.search.commitExactSearchPage(
+        SubtitleSearchPage(
+            results: allResults,
+            cueIDs: allResults.map(\.entryID),
+            totalCount: allResults.count,
+            fileSummaries: []
+        ),
+        generation: searchGeneration
+    ))
+    app.synchronizePlaybackCommandPanelSearchResults()
+    #expect(app.playback.commandPanelSearchWindow?.snapshot.totalCount == 152)
+    #expect(app.playback.commandPanelSearchWindow?.snapshot.isComplete == true)
+    #expect(app.playback.commandPanelInheritedSearchTotalCount == nil)
+    #expect(
+        PlaybackStore.resolveCommandPanelSearchResultTotalCount(
+            matchingQuery: "shared",
+            searchStore: app.search,
+            heldPage: app.playback.commandPanelHeldPage,
+            inheritedTotalCount: app.playback.commandPanelInheritedSearchTotalCount
+        ) == 152
+    )
+}
+
+@MainActor
+@Test
+func commandPanelInheritedRootCountInvalidatesAcrossIncompleteRootFilterSortSelectedTextFailureHoldAndExit()
+    throws
+{
+    _ = NSApplication.shared
+    let suiteName = "PlaybackCommandPanelInheritInvalidate-\(UUID().uuidString)"
+    let userDefaults = try #require(UserDefaults.temporary(suiteName: suiteName))
+    let databaseURL = FileManager.default.temporaryDirectory
+        .appendingPathComponent(
+            "playback-command-panel-inherit-invalidate-\(UUID().uuidString).sqlite"
+        )
+    defer {
+        userDefaults.removePersistentDomainAndPlist(forName: suiteName)
+        removeTemporaryDatabase(at: databaseURL)
+    }
+    let app = AppCoordinator(
+        userDefaults: userDefaults,
+        databaseURL: databaseURL
+    )
+    app.indexing.selectedFolders = [URL(fileURLWithPath: "/Media")]
+    let firstScreen = (0..<SearchStore.searchPageSize).map { ordinal in
+        playbackSharedSearchResult(id: Int64(26_000 + ordinal), rank: ordinal)
+    }
+    app.search.selectResult(firstScreen[0])
+    app.activePlaybackSource = .search
+    app.playback.isPlaybackSurfaceExpanded = true
+
+    func resolvedTotal(query: String = "shared") -> Int? {
+        PlaybackStore.resolveCommandPanelSearchResultTotalCount(
+            matchingQuery: query,
+            searchStore: app.search,
+            heldPage: app.playback.commandPanelHeldPage,
+            inheritedTotalCount: app.playback.commandPanelInheritedSearchTotalCount
+        )
+    }
+
+    func enterFromCompletedRootCount(query: String = "shared", count: Int = 150) {
+        _ = app.playback.dismissCommandPanel()
+        #expect(app.presentPlaybackCommandPanel())
+        app.updatePlaybackCommandPanelQuery(query)
+        app.search.cancelQueryTasks()
+        let rootGeneration = app.search.prepareSearch(
+            appending: false,
+            filterSet: SubtitleSearchFilterSet()
+        )
+        #expect(app.search.commitCountOnlySearch(
+            totalCount: count,
+            generation: rootGeneration
+        ))
+        #expect(app.submitPlaybackCommandPanelSearch())
+        app.search.cancelQueryTasks()
+        #expect(resolvedTotal(query: query) == count)
+    }
+
+    // 1. Pressing Return before root count-only completes does not inherit a total.
+    #expect(app.presentPlaybackCommandPanel())
+    app.updatePlaybackCommandPanelQuery("unfinished")
+    app.search.cancelQueryTasks()
+    #expect(app.search.isSearching)
+    #expect(app.submitPlaybackCommandPanelSearch())
+    app.search.cancelQueryTasks()
+    #expect(app.playback.commandPanelInheritedSearchTotalCount == nil)
+    #expect(resolvedTotal(query: "unfinished") == nil)
+
+    // 2. Changing Filter during full load immediately drops the inherited count.
+    enterFromCompletedRootCount()
+    app.applySearchFacetFilter(CueFacetFilter(languages: [.japanese]))
+    app.search.cancelQueryTasks()
+    #expect(app.playback.commandPanelInheritedSearchTotalCount == nil)
+    #expect(resolvedTotal() == nil)
+
+    // 3. Changing Sort during full load immediately drops the inherited count.
+    enterFromCompletedRootCount()
+    app.updateSearchSortOrder(.mostCharacters)
+    app.search.cancelQueryTasks()
+    #expect(app.playback.commandPanelInheritedSearchTotalCount == nil)
+    #expect(resolvedTotal() == nil)
+
+    // 4. Selected-text re-search from the results page clears the inherited count.
+    enterFromCompletedRootCount()
+    app.searchPlaybackSelectedText("another")
+    app.search.cancelQueryTasks()
+    #expect(app.playback.commandPanelInheritedSearchTotalCount == nil)
+    #expect(resolvedTotal(query: "another") == nil)
+
+    // 5. Search failure hides the inherited count.
+    enterFromCompletedRootCount()
+    app.search.markSearchFailed("db error", hasMore: false)
+    #expect(resolvedTotal() == nil)
+
+    // 6. Index mutation during full load invalidates the inherited count.
+    enterFromCompletedRootCount()
+    let mutationToken = app.search.beginIndexedCueDataMutation()
+    #expect(app.search.completeIndexedCueDataMutation(mutationToken))
+    #expect(resolvedTotal() == nil)
+
+    // 7. Library-change Hold while loading freezes only the loaded 100 rows, never leaking 150.
+    enterFromCompletedRootCount()
+    _ = app.search.commitVisibleSearchPage(
+        SubtitleSearchPage(
+            results: firstScreen,
+            totalCount: firstScreen.count,
+            fileSummaries: [],
+            countSnapshot: .exactProgress(
+                knownResultCount: firstScreen.count,
+                knownFileCount: 1
+            ),
+            nextCursor: SubtitleSearchCursor(offset: firstScreen.count),
+            pageMode: .visibleWindow
+        ),
+        appending: false,
+        offset: 0
+    )
+    app.synchronizePlaybackCommandPanelSearchResults()
+    #expect(resolvedTotal() == 150)
+    app.holdPlaybackBeforeIndexedContentChange()
+    #expect(app.playback.commandPanelHeldPage == .searchResults(totalCount: 100))
+    #expect(app.playback.commandPanelInheritedSearchTotalCount == nil)
+    #expect(resolvedTotal() == 100)
+
+    // 8. Returning to root clears inherited state.
+    enterFromCompletedRootCount()
+    #expect(app.returnPlaybackCommandPanelToRoot())
+    #expect(app.playback.commandPanelInheritedSearchTotalCount == nil)
+
+    // 9. Dismissing the Command Panel clears inherited state.
+    enterFromCompletedRootCount()
+    #expect(app.playback.dismissCommandPanel() != nil)
+    #expect(app.playback.commandPanelInheritedSearchTotalCount == nil)
+}
 }

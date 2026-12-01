@@ -89,6 +89,13 @@ enum PlaybackCommandPanelHeldPage: Equatable {
     case searchResults(totalCount: Int)
 }
 
+/// Exact total count carried over from the Command Panel root page while the
+/// matching full search is still loading its complete result set.
+struct PlaybackCommandPanelInheritedSearchTotalCount: Equatable {
+    let totalCount: Int
+    let resultListGeneration: UInt64
+}
+
 struct PlaybackChromeSnapshot: Equatable {
     let displayTitle: String
     let canGoPrevious: Bool
@@ -332,6 +339,8 @@ final class PlaybackStore: ObservableObject {
         }
     }
     @Published private(set) var commandPanelHeldPage: PlaybackCommandPanelHeldPage?
+    @Published private(set) var commandPanelInheritedSearchTotalCount:
+        PlaybackCommandPanelInheritedSearchTotalCount?
     @Published private(set) var commandPanelSearchWindow:
         PlaybackCueResultSessionWindowStore?
     @Published private(set) var commandPanelSearchKeyboardNavigationRequest:
@@ -595,6 +604,48 @@ final class PlaybackStore: ObservableObject {
         commandPanelSearchSource?.activeSearchCueIDs ?? []
     }
 
+    func setCommandPanelInheritedSearchTotalCount(
+        _ inherited: PlaybackCommandPanelInheritedSearchTotalCount?
+    ) {
+        if commandPanelInheritedSearchTotalCount != inherited {
+            commandPanelInheritedSearchTotalCount = inherited
+        }
+    }
+
+    static func resolveCommandPanelSearchResultTotalCount(
+        matchingQuery query: String,
+        searchStore: SearchStore,
+        heldPage: PlaybackCommandPanelHeldPage?,
+        inheritedTotalCount: PlaybackCommandPanelInheritedSearchTotalCount?
+    ) -> Int? {
+        if case .searchResults(let totalCount) = heldPage {
+            return totalCount
+        }
+        if let exactTotalCount = searchStore.exactSearchResultTotalCount(
+            matchingQuery: query
+        ) {
+            return exactTotalCount
+        }
+        guard let inheritedTotalCount,
+              inheritedTotalCount.resultListGeneration
+                  == searchStore.resultListGeneration,
+              searchStore.isSearching,
+              !searchStore.hasMutatedSinceSearchSnapshot,
+              searchStore.resultFacetFilter == searchStore.searchFacetFilter,
+              searchStore.resultSortOrder == searchStore.searchSortOrder
+        else {
+            return nil
+        }
+        let trimmedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedSearchQuery = searchStore.searchQuery.trimmingCharacters(
+            in: .whitespacesAndNewlines
+        )
+        guard !trimmedQuery.isEmpty, trimmedQuery == trimmedSearchQuery else {
+            return nil
+        }
+        return inheritedTotalCount.totalCount
+    }
+
     func synchronizeCommandPanelSearchResults(
         cueIDs: [Int64],
         isComplete: Bool,
@@ -606,6 +657,10 @@ final class PlaybackStore: ObservableObject {
         guard commandPanelPresentation?.page == .searchResults else {
             releaseCommandPanelSearchSource()
             return
+        }
+        if let inherited = commandPanelInheritedSearchTotalCount,
+           isComplete || inherited.resultListGeneration != resultListGeneration {
+            setCommandPanelInheritedSearchTotalCount(nil)
         }
 
         let origin = PlaybackPlaylistSourceOrigin.search(
@@ -709,6 +764,7 @@ final class PlaybackStore: ObservableObject {
         guard commandPanelPresentation != nil, commandPanelHeldPage == nil else {
             return
         }
+        setCommandPanelInheritedSearchTotalCount(nil)
         commandPanelHeldPage = page
         if case .searchResults = page,
            let source = commandPanelSearchSource,
@@ -721,6 +777,7 @@ final class PlaybackStore: ObservableObject {
     }
 
     func clearCommandPanelHeldSearchResults() {
+        setCommandPanelInheritedSearchTotalCount(nil)
         if case .searchResults = commandPanelHeldPage {
             commandPanelHeldPage = nil
         }
@@ -758,6 +815,7 @@ final class PlaybackStore: ObservableObject {
 
     private func releaseCommandPanelSearchSource() {
         let hadSource = commandPanelSearchSource != nil
+        setCommandPanelInheritedSearchTotalCount(nil)
         commandPanelSearchKeyboardNavigationRequest = nil
         commandPanelSearchSyncedResultRevision = nil
         commandPanelSearchWindow?.invalidate()

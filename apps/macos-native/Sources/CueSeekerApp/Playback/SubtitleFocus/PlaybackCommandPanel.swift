@@ -167,6 +167,8 @@ struct PlaybackCommandPanel: View {
                 presentation: presentation,
                 searchStore: searchStore,
                 heldPage: playback.commandPanelHeldPage,
+                inheritedSearchTotalCount:
+                    playback.commandPanelInheritedSearchTotalCount,
                 windowStore:
                     playback.commandPanelSearchWindow,
                 keyboardNavigationRequest:
@@ -599,6 +601,7 @@ private struct PlaybackCommandPanelSearchResults: View {
     let presentation: PlaybackCommandPanelPresentation
     @ObservedObject var searchStore: SearchStore
     let heldPage: PlaybackCommandPanelHeldPage?
+    let inheritedSearchTotalCount: PlaybackCommandPanelInheritedSearchTotalCount?
     let windowStore: PlaybackCueResultSessionWindowStore?
     let keyboardNavigationRequest: PlaybackSubtitleFocusKeyboardNavigationRequest?
     let onBack: () -> Bool
@@ -738,11 +741,11 @@ private struct PlaybackCommandPanelSearchResults: View {
     }
 
     private var resultStatus: String? {
-        if case .searchResults(let totalCount) = heldPage {
-            return PlaybackCueFooterStatus.searchResults(totalCount: totalCount)
-        }
-        guard let totalCount = searchStore.exactSearchResultTotalCount(
-            matchingQuery: presentation.query
+        guard let totalCount = PlaybackStore.resolveCommandPanelSearchResultTotalCount(
+            matchingQuery: presentation.query,
+            searchStore: searchStore,
+            heldPage: heldPage,
+            inheritedTotalCount: inheritedSearchTotalCount
         ) else {
             return nil
         }

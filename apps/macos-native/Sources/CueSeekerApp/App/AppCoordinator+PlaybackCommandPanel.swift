@@ -95,6 +95,17 @@ extension AppCoordinator {
                 || (search.searchStatus == .completed
                     && search.searchCountState == .exact))
         let shouldStartSearch = startsSearch && !isReusingRootLiveSearch
+        let inheritedRootExactTotalCount: Int? = if shouldStartSearch,
+            matchesCurrentSnapshotQuery,
+            search.isCountOnlySearchSnapshot,
+            search.resultFacetFilter == search.searchFacetFilter,
+            search.resultSortOrder == search.searchSortOrder,
+            search.resultFilterSet == SubtitleSearchFilterSet()
+        {
+            search.exactSearchResultTotalCount(matchingQuery: trimmedQuery)
+        } else {
+            nil
+        }
         search.updateQuery(trimmedQuery)
         if !isReusingRootLiveSearch {
             search.updateActiveFilterSet(SubtitleSearchFilterSet())
@@ -116,6 +127,16 @@ extension AppCoordinator {
         presentation.query = trimmedQuery
         presentation.selectedOrdinal = nil
         playback.presentCommandPanel(presentation)
+        playback.setCommandPanelInheritedSearchTotalCount(
+            inheritedRootExactTotalCount.flatMap { totalCount in
+                search.isSearching
+                    ? PlaybackCommandPanelInheritedSearchTotalCount(
+                        totalCount: totalCount,
+                        resultListGeneration: search.resultListGeneration
+                    )
+                    : nil
+            }
+        )
         AppLogger.shared.info(
             .playback,
             "Command panel search opened",
