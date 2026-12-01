@@ -119,7 +119,7 @@ struct WorkbenchSearchField: View {
                 text: Binding(
                     get: { text },
                     set: {
-                        text = SearchInputNormalizer.singleLine($0)
+                        text = SearchInputNormalizer.searchQuery($0)
                     }
                 ),
                 placeholderColor: WorkbenchRedesignColors.textPlaceholder,
@@ -130,6 +130,7 @@ struct WorkbenchSearchField: View {
                 autofocus: autofocus && !isAutofocusBlockedByScope,
                 selectsAllOnAutofocus: false,
                 accessibilityLabel: placeholder,
+                maxCharacterCount: SearchInputNormalizer.maxSearchQueryCharacterCount,
                 onFocusChange: { focused in
                     isNativeFocused = focused
                     workbenchAccessibility?.syncTextInputActive(

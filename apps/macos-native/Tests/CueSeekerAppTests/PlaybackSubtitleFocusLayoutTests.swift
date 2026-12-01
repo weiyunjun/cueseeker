@@ -16,26 +16,10 @@ struct PlaybackSubtitleFocusLayoutTests {
         #expect(PlaybackCueFooterStatus.videos(totalCount: 1) == "1 video")
         #expect(PlaybackCueFooterStatus.excerptLists(totalCount: 1) == "1 excerpt list")
         #expect(PlaybackCueFooterStatus.excerptLists(totalCount: 0) == "0 excerpt lists")
-        #expect(PlaybackCueFooterStatus.searchResults(
-            totalCount: 1,
-            previewLimit: 50,
-            hasMoreResults: false
-        ) == "1 result")
-        #expect(PlaybackCueFooterStatus.searchResults(
-            totalCount: 6,
-            previewLimit: 50,
-            hasMoreResults: false
-        ) == "6 results")
-        #expect(PlaybackCueFooterStatus.searchResults(
-            totalCount: 51,
-            previewLimit: 50,
-            hasMoreResults: false
-        ) == "51 results (Showing first 50 results)")
-        #expect(PlaybackCueFooterStatus.searchResults(
-            totalCount: 12,
-            previewLimit: 50,
-            hasMoreResults: true
-        ) == "12 results (Showing first 50 results)")
+        #expect(PlaybackCueFooterStatus.searchResults(totalCount: 1) == "1 result")
+        #expect(PlaybackCueFooterStatus.searchResults(totalCount: 6) == "6 results")
+        #expect(PlaybackCueFooterStatus.searchResults(totalCount: 250) == "250 results")
+        #expect(PlaybackCueFooterStatus.searchResults(totalCount: -1) == "0 results")
         #expect(PlaybackCueFooterStatus.collageCues(
             selectedCount: 1,
             totalCount: 245

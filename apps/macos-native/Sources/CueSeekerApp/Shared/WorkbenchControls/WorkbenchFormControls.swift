@@ -14,6 +14,7 @@ struct WorkbenchSingleLineTextInput: NSViewRepresentable {
     var isDialogField: Bool = false
     var allowsMenuModalInteraction: Bool = false
     let accessibilityLabel: String
+    var maxCharacterCount: Int? = nil
     var normalizeDraft: ((String) -> String)? = nil
     var resolveTextEdit: ((_ current: String, _ affectedRange: NSRange, _ replacement: String) -> WorkbenchSingleLineEditResult)? = nil
     var onFocusChange: ((Bool) -> Void)? = nil
@@ -948,6 +949,7 @@ struct WorkbenchDialogFormTextField<TrailingAccessory: View>: View {
     var reservesValidationLine: Bool = false
     var showsErrorBorder: Bool = true
     var autofocus: Bool = false
+    var maxCharacterCount: Int? = nil
     var normalizeDraft: ((String) -> String)? = nil
     var accessibilityNodeID: String? = nil
     var onSubmit: (() -> Void)? = nil
@@ -976,6 +978,7 @@ struct WorkbenchDialogFormTextField<TrailingAccessory: View>: View {
                     autofocus: autofocus,
                     isDialogField: true,
                     accessibilityLabel: label,
+                    maxCharacterCount: maxCharacterCount,
                     normalizeDraft: normalizeDraft,
                     onFocusChange: {
                         isFocused = $0
@@ -1025,6 +1028,7 @@ extension WorkbenchDialogFormTextField where TrailingAccessory == EmptyView {
         reservesValidationLine: Bool = false,
         showsErrorBorder: Bool = true,
         autofocus: Bool = false,
+        maxCharacterCount: Int? = nil,
         normalizeDraft: ((String) -> String)? = nil,
         accessibilityNodeID: String? = nil,
         onSubmit: (() -> Void)? = nil
@@ -1037,6 +1041,7 @@ extension WorkbenchDialogFormTextField where TrailingAccessory == EmptyView {
             reservesValidationLine: reservesValidationLine,
             showsErrorBorder: showsErrorBorder,
             autofocus: autofocus,
+            maxCharacterCount: maxCharacterCount,
             normalizeDraft: normalizeDraft,
             accessibilityNodeID: accessibilityNodeID,
             onSubmit: onSubmit,
@@ -1052,6 +1057,7 @@ struct WorkbenchDialogFormPasswordField: View {
     var validationMessage: String? = nil
     var reservesValidationLine: Bool = false
     var showsErrorBorder: Bool = false
+    var maxCharacterCount: Int? = nil
     var accessibilityNodeID: String? = nil
     var onSubmit: (() -> Void)?
 
@@ -1071,6 +1077,7 @@ struct WorkbenchDialogFormPasswordField: View {
                     text: $text,
                     placeholder: placeholder,
                     isDialogField: true,
+                    maxCharacterCount: maxCharacterCount,
                     accessibilityLabel: label,
                     onFocusChange: {
                         isFocused = $0

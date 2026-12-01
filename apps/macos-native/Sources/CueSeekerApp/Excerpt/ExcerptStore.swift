@@ -661,7 +661,7 @@ final class ExcerptStore: ObservableObject {
 
     @discardableResult
     func updateTableSearchDraft(_ searchText: String) -> Bool {
-        let normalizedSearchText = SearchInputNormalizer.singleLine(searchText)
+        let normalizedSearchText = SearchInputNormalizer.searchQuery(searchText)
         if let activeListID {
             tableSearchDraftsByListID[activeListID] = normalizedSearchText
         }

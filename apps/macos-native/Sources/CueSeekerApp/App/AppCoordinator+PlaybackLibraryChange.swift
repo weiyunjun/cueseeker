@@ -28,8 +28,7 @@ extension AppCoordinator {
                     totalCount: max(
                         search.searchResultTotalCount,
                         search.loadedSearchResultCueIDs.count
-                    ),
-                    hasMoreResults: search.hasMoreSearchResults
+                    )
                 )
             )
         case .root, nil:

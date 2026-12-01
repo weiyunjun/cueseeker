@@ -229,7 +229,7 @@ extension AppCoordinator {
         )
     }
 
-    private func searchPlaylistItemProvider(
+    func searchPlaylistItemProvider(
         cueIDs: [Int64]
     ) -> PlaybackPlaylistSharedItemProvider {
         let search = self.search

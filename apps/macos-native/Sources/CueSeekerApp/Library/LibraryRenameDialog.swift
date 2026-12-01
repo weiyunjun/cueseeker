@@ -172,6 +172,7 @@ struct LibraryRenameDialog: View {
                     validationMessage: session.validationMessage,
                     reservesValidationLine: true,
                     autofocus: true,
+                    maxCharacterCount: 200,
                     accessibilityNodeID: AccessibilityNodeID.renameNewName
                 )
                 .accessibilityIdentifier("rename-new-name")

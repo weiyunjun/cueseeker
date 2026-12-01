@@ -228,7 +228,6 @@ struct SchemaWorkbenchSearchShell<TableContent: View>: View {
     /// Registered with the Selection Action Overlay's own area, so the table
     /// can tell when the pointer is over it.
     let selectionOverlayAnchor: MenuAnchorHandle?
-    var onSearchSubmit: (() -> Void)?
     let tableContent: ([WorkbenchTableColumn]) -> TableContent
 
     @StateObject private var pageScrollbar = WorkbenchPageScrollbar()
@@ -258,7 +257,6 @@ struct SchemaWorkbenchSearchShell<TableContent: View>: View {
         isSortMenuOpen: Binding<Bool>? = nil,
         selectionMenuController: SchemaWorkbenchSelectionMenuController? = nil,
         selectionOverlayAnchor: MenuAnchorHandle? = nil,
-        onSearchSubmit: (() -> Void)? = nil,
         @ViewBuilder tableContent: @escaping ([WorkbenchTableColumn]) -> TableContent
     ) {
         _searchDraft = searchDraft
@@ -282,7 +280,6 @@ struct SchemaWorkbenchSearchShell<TableContent: View>: View {
         self.externalIsSortMenuOpen = isSortMenuOpen
         self.externalSelectionMenuController = selectionMenuController
         self.selectionOverlayAnchor = selectionOverlayAnchor
-        self.onSearchSubmit = onSearchSubmit
         self.tableContent = tableContent
     }
 
@@ -538,7 +535,6 @@ struct SchemaWorkbenchSearchShell<TableContent: View>: View {
             sortTitle: sortMenu.sortTitle,
             isSortMenuOpen: sortMenu.isSortMenuOpen,
             sortButtonAnchor: sortMenu.sortButtonAnchor,
-            onSubmit: onSearchSubmit,
             onFilter: {
                 sortMenu.dismissSortMenu()
                 onOpenFilterDialog()
@@ -744,7 +740,6 @@ struct SchemaWorkbenchSearchToolbar: View {
     var sortTitle: String = L("search.sort.default")
     var isSortMenuOpen: Bool = false
     var sortButtonAnchor: MenuAnchorHandle? = nil
-    var onSubmit: (() -> Void)?
     var onFilter: () -> Void
     var onSort: () -> Void = {}
     var onToggleSelectionMode: () -> Void
@@ -831,8 +826,7 @@ struct SchemaWorkbenchSearchToolbar: View {
             placeholder: placeholder,
             text: $searchDraft,
             autofocus: shouldAllowInitialAutofocus(accessibility: accessibility),
-            trailingStatusText: nil,
-            onSubmit: onSubmit
+            trailingStatusText: nil
         )
     }
 

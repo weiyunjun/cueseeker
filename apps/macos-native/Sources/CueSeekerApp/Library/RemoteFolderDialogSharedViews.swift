@@ -51,6 +51,7 @@ private struct WebDAVConnectionFields: View {
             label: L("webdav.field.address"),
             placeholder: "",
             text: $session.address,
+            maxCharacterCount: 1024,
             normalizeDraft: WebDAVAddress.decodedDisplayAddress,
             accessibilityNodeID: AccessibilityNodeID.remoteAddress
         )
@@ -61,6 +62,7 @@ private struct WebDAVConnectionFields: View {
             label: L("webdav.field.username"),
             placeholder: "",
             text: $session.username,
+            maxCharacterCount: 256,
             accessibilityNodeID: AccessibilityNodeID.remoteUsername
         )
         .disabled(session.isSubmitting)
@@ -72,6 +74,7 @@ private struct WebDAVConnectionFields: View {
             text: $session.password,
             validationMessage: session.validationMessage,
             reservesValidationLine: true,
+            maxCharacterCount: 256,
             accessibilityNodeID: AccessibilityNodeID.remotePassword
         )
         .disabled(session.isSubmitting)
@@ -89,6 +92,7 @@ private struct RemoteHostPortConnectionFields<Config: RemoteFolderDialogConfigPr
             label: L("\(schemePrefix).field.address"),
             placeholder: "",
             text: $session.address,
+            maxCharacterCount: 1024,
             normalizeDraft: normalizeAddress,
             accessibilityNodeID: AccessibilityNodeID.remoteAddress
         )
@@ -99,6 +103,7 @@ private struct RemoteHostPortConnectionFields<Config: RemoteFolderDialogConfigPr
             label: L("\(schemePrefix).field.port"),
             placeholder: "",
             text: $session.port,
+            maxCharacterCount: 5,
             accessibilityNodeID: AccessibilityNodeID.remotePort
         )
         .disabled(session.isSubmitting)
@@ -108,6 +113,7 @@ private struct RemoteHostPortConnectionFields<Config: RemoteFolderDialogConfigPr
             label: L("\(schemePrefix).field.username"),
             placeholder: "",
             text: $session.username,
+            maxCharacterCount: 256,
             accessibilityNodeID: AccessibilityNodeID.remoteUsername
         )
         .disabled(session.isSubmitting)
@@ -119,6 +125,7 @@ private struct RemoteHostPortConnectionFields<Config: RemoteFolderDialogConfigPr
             text: $session.password,
             validationMessage: session.validationMessage,
             reservesValidationLine: true,
+            maxCharacterCount: 256,
             accessibilityNodeID: AccessibilityNodeID.remotePassword
         )
         .disabled(session.isSubmitting)
@@ -137,6 +144,7 @@ private struct NFSConnectionFields: View {
             validationMessage: session.validationMessage,
             reservesValidationLine: true,
             showsErrorBorder: false,
+            maxCharacterCount: 1024,
             normalizeDraft: NFSAddress.decodedDisplayAddress,
             accessibilityNodeID: AccessibilityNodeID.remoteAddress
         )

@@ -557,6 +557,7 @@ func playbackCommandPanelFirstPageRendersImmediatelyWithoutResettingOnExactCompl
             app.playback.commandPanelSearchWindow
         )
         #expect(previewWindow.snapshot.totalCount == 100)
+        #expect(!previewWindow.snapshot.isComplete)
         #expect(previewWindow.selectedOrdinal == 0)
         let firstPageGeneration = previewWindow.snapshot.generation
 
@@ -585,7 +586,8 @@ func playbackCommandPanelFirstPageRendersImmediatelyWithoutResettingOnExactCompl
             app.search.exactSearchResultTotalCount(matchingQuery: "command")
                 == 150
         )
-        #expect(previewWindow.snapshot.totalCount == 100)
+        #expect(previewWindow.snapshot.totalCount == 150)
+        #expect(previewWindow.snapshot.isComplete)
         #expect(previewWindow.snapshot.generation == firstPageGeneration)
         #expect(previewWindow.selectedOrdinal == 2)
         #expect(

@@ -59,6 +59,7 @@ protocol WorkbenchManagedSingleLineTextField: NSTextField, WorkbenchAccessibilit
     var onFocusChange: ((Bool) -> Void)? { get set }
     var isApplyingProgrammaticText: Bool { get set }
     var isApplyingClearAction: Bool { get }
+    var maxCharacterCount: Int? { get }
     var interfaceLayer: InterfaceLayer { get set }
     func willInteractFromUserInput()
     func didUpdateAlignmentForCurrentText()
@@ -82,9 +83,50 @@ extension WorkbenchManagedSingleLineTextField {
     }
 
     var isApplyingClearAction: Bool { false }
+    var maxCharacterCount: Int? { nil }
 
     func normalizeFullString(_ raw: String) -> String {
-        SearchInputNormalizer.singleLine(raw)
+        let singleLine = SearchInputNormalizer.singleLine(raw)
+        if let maxCharacterCount {
+            return SearchInputNormalizer.truncated(singleLine, maxCharacterCount: maxCharacterCount)
+        }
+        return singleLine
+    }
+
+    func isEditorFullySelected(_ editor: NSTextView) -> Bool {
+        let length = (editor.string as NSString).length
+        let selected = editor.selectedRange()
+        return length > 0 && selected.location == 0 && selected.length == length
+    }
+
+    func scrollEditorSelectionForCurrentState(_ editor: NSTextView) {
+        let length = (editor.string as NSString).length
+        if length == 0 || isEditorFullySelected(editor) {
+            (editor.superview as? NSClipView)?.scroll(to: .zero)
+        } else {
+            editor.scrollRangeToVisible(editor.selectedRange())
+        }
+    }
+
+    func applySingleLineEditResult(
+        _ result: WorkbenchSingleLineEditResult,
+        in textView: NSTextView
+    ) -> Bool {
+        switch result {
+        case .allow:
+            return true
+        case .reject:
+            return false
+        case .replace(let updated, let cursorLocation):
+            WorkbenchSingleLineInputSupport.replaceEditorText(
+                textView,
+                affectedRange: NSRange(location: 0, length: (textView.string as NSString).length),
+                replacement: updated,
+                cursorLocation: cursorLocation,
+                applyStyle: { applyTextStyle(to: $0) }
+            )
+            return false
+        }
     }
 
     func configureSingleLineFieldDefaults(cell: some WorkbenchSingleLineEditableCell) {
@@ -294,9 +336,7 @@ extension WorkbenchManagedSingleLineTextField {
                         ? NSRange(location: 0, length: length)
                         : NSRange(location: length, length: 0)
                     editor.setSelectedRange(targetRange)
-                    if !selectsAll {
-                        editor.scrollRangeToVisible(targetRange)
-                    }
+                    scrollEditorSelectionForCurrentState(editor)
                 } else {
                     let clampedLocation = min(max(0, selection.location), length)
                     let clampedRange = NSRange(
@@ -304,7 +344,7 @@ extension WorkbenchManagedSingleLineTextField {
                         length: min(max(0, selection.length), length - clampedLocation)
                     )
                     editor.setSelectedRange(clampedRange)
-                    editor.scrollRangeToVisible(clampedRange)
+                    scrollEditorSelectionForCurrentState(editor)
                 }
                 isApplyingProgrammaticText = false
             }
@@ -363,8 +403,8 @@ extension WorkbenchManagedSingleLineTextField {
                     editor.setSelectedRange(NSRange(location: 0, length: length))
                 } else {
                     editor.setSelectedRange(NSRange(location: 0, length: 0))
-                    (editor.superview as? NSClipView)?.scroll(to: .zero)
                 }
+                (editor.superview as? NSClipView)?.scroll(to: .zero)
             }
             onFocusChange?(true)
         }
@@ -423,7 +463,7 @@ extension WorkbenchManagedSingleLineTextField {
                 ? NSRange(location: 0, length: length)
                 : NSRange(location: length, length: 0)
             editor.setSelectedRange(targetRange)
-            editor.scrollRangeToVisible(targetRange)
+            scrollEditorSelectionForCurrentState(editor)
         }
         needsDisplay = true
         return !wasFocused
@@ -440,6 +480,124 @@ extension WorkbenchManagedSingleLineTextField {
 
 @MainActor
 enum WorkbenchSingleLineInputSupport {
+    static let insertionPointWidth: CGFloat = 1.0
+
+    static func alignedInsertionPointRect(
+        for rect: NSRect,
+        in bounds: NSRect,
+        backingScaleFactor: CGFloat
+    ) -> NSRect {
+        let scale = max(1.0, backingScaleFactor)
+        let maxX = max(bounds.minX, bounds.maxX - insertionPointWidth)
+        let clampedX = min(max(rect.origin.x, bounds.minX), maxX)
+        let alignedX = (clampedX * scale).rounded() / scale
+        let clampedAlignedX = min(max(alignedX, bounds.minX), maxX)
+        return NSRect(
+            x: clampedAlignedX,
+            y: rect.origin.y,
+            width: insertionPointWidth,
+            height: rect.size.height
+        )
+    }
+
+    static func insertionPointInvalidationRect(for rect: NSRect) -> NSRect {
+        guard rect.width > 0, rect.width <= 4.0 else {
+            return rect
+        }
+        return rect.insetBy(dx: -1.0, dy: 0)
+    }
+
+    static func drawThinInsertionPoint(
+        in textView: NSTextView,
+        rect: NSRect,
+        color: NSColor,
+        turnedOn flag: Bool,
+        isInsideDraw: Bool
+    ) {
+        let caretRect = alignedInsertionPointRect(
+            for: rect,
+            in: textView.bounds,
+            backingScaleFactor: textView.window?.backingScaleFactor ?? 2.0
+        )
+        if flag {
+            color.setFill()
+            caretRect.fill(using: .sourceOver)
+        } else if !isInsideDraw {
+            textView.setNeedsDisplay(
+                insertionPointInvalidationRect(for: rect.union(caretRect)),
+                avoidAdditionalLayout: true
+            )
+        }
+    }
+
+    static func resolveCharacterLimitedEdit(
+        current: String,
+        affectedRange: NSRange,
+        replacement: String,
+        maxCharacterCount: Int,
+        normalizeDraft: ((String) -> String)? = nil
+    ) -> WorkbenchSingleLineEditResult {
+        if replacement.isEmpty {
+            return .allow
+        }
+        let limit = max(0, maxCharacterCount)
+        let currentNSString = current as NSString
+        let safeLocation = min(max(0, affectedRange.location), currentNSString.length)
+        let safeLength = min(max(0, affectedRange.length), currentNSString.length - safeLocation)
+        let safeRange = NSRange(location: safeLocation, length: safeLength)
+
+        let prefix = currentNSString.substring(to: safeRange.location)
+        let suffix = currentNSString.substring(from: safeRange.location + safeRange.length)
+        let availableSlots = max(0, limit - (prefix.count + suffix.count))
+        guard availableSlots > 0 else {
+            return .reject
+        }
+
+        let normalizedReplacement: String
+        if let normalizeDraft {
+            normalizedReplacement = SearchInputNormalizer.singleLine(normalizeDraft(replacement))
+            if normalizedReplacement.isEmpty {
+                return .reject
+            }
+        } else {
+            normalizedReplacement = SearchInputNormalizer.singleLine(replacement)
+        }
+
+        let inserted = SearchInputNormalizer.truncated(
+            normalizedReplacement,
+            maxCharacterCount: availableSlots
+        )
+        let candidate = prefix + inserted + suffix
+
+        if let normalizeDraft {
+            let fullNormalized = SearchInputNormalizer.truncated(
+                SearchInputNormalizer.singleLine(normalizeDraft(candidate)),
+                maxCharacterCount: limit
+            )
+            if inserted == replacement && fullNormalized == candidate {
+                return .allow
+            }
+            let cursorLocation = normalizedSelectionLocation(
+                in: prefix + inserted,
+                rawSelectionLocation: (prefix + inserted as NSString).length,
+                normalizedText: fullNormalized,
+                normalize: {
+                    SearchInputNormalizer.truncated(
+                        SearchInputNormalizer.singleLine(normalizeDraft($0)),
+                        maxCharacterCount: limit
+                    )
+                }
+            )
+            return .replace(text: fullNormalized, cursorLocation: cursorLocation)
+        }
+
+        if inserted == replacement {
+            return .allow
+        }
+        let cursorLocation = (prefix as NSString).length + (inserted as NSString).length
+        return .replace(text: candidate, cursorLocation: cursorLocation)
+    }
+
     static func sizeThatFits(_ proposal: ProposedViewSize, for field: NSTextField) -> CGSize {
         let height = field.intrinsicContentSize.height
         let width = proposal
@@ -684,6 +842,7 @@ final class WorkbenchNativeSingleLineTextField: NSTextField, WorkbenchManagedSin
     var onClearBinding: (() -> Void)?
     var normalizeDraft: ((String) -> String)?
     var resolveTextEdit: ((_ current: String, _ affectedRange: NSRange, _ replacement: String) -> WorkbenchSingleLineEditResult)?
+    var maxCharacterCount: Int?
     var selectsAllOnAutofocus = true
     var allowsMenuModalInteraction = false
     var interfaceLayer: InterfaceLayer = .workbenchPage
@@ -788,16 +947,19 @@ final class WorkbenchNativeSingleLineTextField: NSTextField, WorkbenchManagedSin
     }
 
     func normalizeFullString(_ raw: String) -> String {
-        if let normalizeDraft {
-            return SearchInputNormalizer.singleLine(normalizeDraft(raw))
+        let base = normalizeDraft.map { SearchInputNormalizer.singleLine($0(raw)) }
+            ?? SearchInputNormalizer.singleLine(raw)
+        if let maxCharacterCount {
+            return SearchInputNormalizer.truncated(base, maxCharacterCount: maxCharacterCount)
         }
-        return SearchInputNormalizer.singleLine(raw)
+        return base
     }
 
     func configure(with input: WorkbenchSingleLineTextInput, isEnabled: Bool) {
         self.configuredAlignment = input.alignment
         self.normalizeDraft = input.normalizeDraft
         self.resolveTextEdit = input.resolveTextEdit
+        self.maxCharacterCount = input.maxCharacterCount
         self.selectsAllOnAutofocus = input.selectsAllOnAutofocus
         self.allowsMenuModalInteraction = input.allowsMenuModalInteraction
         self.interfaceLayer = input.resolvedInterfaceLayer
@@ -835,6 +997,7 @@ final class WorkbenchNativeSingleLineTextField: NSTextField, WorkbenchManagedSin
         applyTextStyle(to: editor)
         let length = (editor.string as NSString).length
         editor.setSelectedRange(NSRange(location: 0, length: length))
+        (editor.superview as? NSClipView)?.scroll(to: .zero)
     }
 
     func applyInitialFocusSelectionInCurrentEditor() {
@@ -970,7 +1133,7 @@ final class WorkbenchNativeSingleLineTextField: NSTextField, WorkbenchManagedSin
            isCurrentlyFocused,
            let editor = currentEditor() as? NSTextView {
             applyTextStyle(to: editor)
-            editor.scrollRangeToVisible(editor.selectedRange())
+            scrollEditorSelectionForCurrentState(editor)
         }
         needsLayout = true
     }
@@ -981,7 +1144,7 @@ final class WorkbenchNativeSingleLineTextField: NSTextField, WorkbenchManagedSin
             applyTextStyle(to: editor)
             if needsScrollSelectionVisibleOnLayout, isCurrentlyFocused {
                 needsScrollSelectionVisibleOnLayout = false
-                editor.scrollRangeToVisible(editor.selectedRange())
+                scrollEditorSelectionForCurrentState(editor)
             }
         } else {
             didUpdateAlignmentForCurrentText()
@@ -1044,28 +1207,32 @@ final class WorkbenchNativeSingleLineTextField: NSTextField, WorkbenchManagedSin
         replacementString: String?
     ) -> Bool {
         willInteractFromUserInput()
-        if textView.hasMarkedText() {
+        if textView.hasMarkedText()
+            || (maxCharacterCount != nil
+                && (textView as? WorkbenchSingleLineFieldEditor)?.isSettingMarkedText == true)
+        {
             return true
         }
         guard let replacementString else {
             return true
         }
         if let resolveTextEdit {
-            switch resolveTextEdit(textView.string, affectedCharRange, replacementString) {
-            case .allow:
-                return true
-            case .reject:
-                return false
-            case .replace(let updated, let cursorLocation):
-                WorkbenchSingleLineInputSupport.replaceEditorText(
-                    textView,
-                    affectedRange: NSRange(location: 0, length: (textView.string as NSString).length),
-                    replacement: updated,
-                    cursorLocation: cursorLocation,
-                    applyStyle: { applyTextStyle(to: $0) }
-                )
-                return false
-            }
+            return applySingleLineEditResult(
+                resolveTextEdit(textView.string, affectedCharRange, replacementString),
+                in: textView
+            )
+        }
+        if let maxCharacterCount {
+            return applySingleLineEditResult(
+                WorkbenchSingleLineInputSupport.resolveCharacterLimitedEdit(
+                    current: textView.string,
+                    affectedRange: affectedCharRange,
+                    replacement: replacementString,
+                    maxCharacterCount: maxCharacterCount,
+                    normalizeDraft: normalizeDraft
+                ),
+                in: textView
+            )
         }
         let inserted = normalizeDraft != nil
             ? replacementString
@@ -1123,12 +1290,52 @@ final class WorkbenchNativeSingleLineTextField: NSTextField, WorkbenchManagedSin
 
 @MainActor
 final class WorkbenchSingleLineFieldEditor: NSTextView {
+    private(set) var isSettingMarkedText = false
+    private var isDrawing = false
+
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
         isEditable || isSelectable
     }
 
     override func shouldDelayWindowOrdering(for event: NSEvent) -> Bool {
         false
+    }
+
+    override func setMarkedText(
+        _ string: Any,
+        selectedRange: NSRange,
+        replacementRange: NSRange
+    ) {
+        isSettingMarkedText = true
+        defer { isSettingMarkedText = false }
+        super.setMarkedText(
+            string,
+            selectedRange: selectedRange,
+            replacementRange: replacementRange
+        )
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        isDrawing = true
+        defer { isDrawing = false }
+        super.draw(dirtyRect)
+    }
+
+    override func drawInsertionPoint(in rect: NSRect, color: NSColor, turnedOn flag: Bool) {
+        WorkbenchSingleLineInputSupport.drawThinInsertionPoint(
+            in: self,
+            rect: rect,
+            color: color,
+            turnedOn: flag,
+            isInsideDraw: isDrawing
+        )
+    }
+
+    override func setNeedsDisplay(_ rect: NSRect, avoidAdditionalLayout flag: Bool) {
+        super.setNeedsDisplay(
+            WorkbenchSingleLineInputSupport.insertionPointInvalidationRect(for: rect),
+            avoidAdditionalLayout: flag
+        )
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -1354,6 +1561,7 @@ struct WorkbenchSecureSingleLineInput: NSViewRepresentable {
     @Binding var text: String
     let placeholder: String
     var isDialogField: Bool = false
+    var maxCharacterCount: Int? = nil
     let accessibilityLabel: String
     let onFocusChange: (Bool) -> Void
     var onBindSecureField: ((WorkbenchNativeSecureTextField) -> Void)? = nil
@@ -1398,9 +1606,10 @@ struct WorkbenchSecureSingleLineInput: NSViewRepresentable {
             placeholder: placeholder,
             accessibilityLabel: accessibilityLabel,
             interfaceLayer: resolvedInterfaceLayer,
+            maxCharacterCount: maxCharacterCount,
             isEnabled: isEnabled
         )
-        field.stringValue = SearchInputNormalizer.singleLine(text)
+        field.stringValue = field.normalizeFullString(text)
         onBindSecureField?(field)
         return field
     }
@@ -1411,11 +1620,12 @@ struct WorkbenchSecureSingleLineInput: NSViewRepresentable {
             placeholder: placeholder,
             accessibilityLabel: accessibilityLabel,
             interfaceLayer: resolvedInterfaceLayer,
+            maxCharacterCount: maxCharacterCount,
             isEnabled: isEnabled
         )
         onBindSecureField?(nsView)
         if (nsView.currentEditor() as? NSTextView)?.hasMarkedText() != true {
-            nsView.syncExternalText(SearchInputNormalizer.singleLine(text))
+            nsView.syncExternalText(nsView.normalizeFullString(text))
         }
     }
 
@@ -1438,6 +1648,7 @@ final class WorkbenchNativeSecureTextField: NSSecureTextField, WorkbenchManagedS
     weak var containerOverlay: WorkbenchSingleLineContainerOverlayView?
     var onFocusChange: ((Bool) -> Void)?
     var isApplyingProgrammaticText = false
+    var maxCharacterCount: Int?
     var interfaceLayer: InterfaceLayer = .workbenchPage
 
     override var intrinsicContentSize: NSSize {
@@ -1446,7 +1657,7 @@ final class WorkbenchNativeSecureTextField: NSSecureTextField, WorkbenchManagedS
 
     override var stringValue: String {
         get { super.stringValue }
-        set { super.stringValue = SearchInputNormalizer.singleLine(newValue) }
+        set { super.stringValue = normalizeFullString(newValue) }
     }
 
     override var focusRingMaskBounds: NSRect { .zero }
@@ -1473,9 +1684,25 @@ final class WorkbenchNativeSecureTextField: NSSecureTextField, WorkbenchManagedS
         isEnabled && isEditable
     }
 
+    override func setFrameSize(_ newSize: NSSize) {
+        let widthChanged = abs(frame.size.width - newSize.width) > 0.01
+        super.setFrameSize(newSize)
+        if widthChanged,
+           isCurrentlyFocused,
+           let editor = currentEditor() as? NSTextView {
+            applyTextStyle(to: editor)
+            scrollEditorSelectionForCurrentState(editor)
+        }
+    }
+
     override func layout() {
         super.layout()
-        applyTextStyleToCurrentEditor()
+        if let editor = currentEditor() as? NSTextView {
+            applyTextStyle(to: editor)
+            if isEditorFullySelected(editor) {
+                (editor.superview as? NSClipView)?.scroll(to: .zero)
+            }
+        }
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -1507,8 +1734,21 @@ final class WorkbenchNativeSecureTextField: NSSecureTextField, WorkbenchManagedS
         if textView.hasMarkedText() {
             return true
         }
-        if let replacementString,
-           replacementString.rangeOfCharacter(from: .newlines) != nil {
+        guard let replacementString else {
+            return true
+        }
+        if let maxCharacterCount {
+            return applySingleLineEditResult(
+                WorkbenchSingleLineInputSupport.resolveCharacterLimitedEdit(
+                    current: textView.string,
+                    affectedRange: affectedCharRange,
+                    replacement: replacementString,
+                    maxCharacterCount: maxCharacterCount
+                ),
+                in: textView
+            )
+        }
+        if replacementString.rangeOfCharacter(from: .newlines) != nil {
             let normalized = SearchInputNormalizer.singleLine(replacementString)
             let newCursor = affectedCharRange.location + (normalized as NSString).length
             WorkbenchSingleLineInputSupport.replaceEditorText(
@@ -1547,9 +1787,11 @@ final class WorkbenchNativeSecureTextField: NSSecureTextField, WorkbenchManagedS
         placeholder: String,
         accessibilityLabel: String,
         interfaceLayer: InterfaceLayer,
+        maxCharacterCount: Int?,
         isEnabled: Bool
     ) {
         self.interfaceLayer = interfaceLayer
+        self.maxCharacterCount = maxCharacterCount
         let resolvedFont = NSFont.systemFont(
             ofSize: WorkbenchControlMetrics.redesignFontSizeControl,
             weight: .regular

@@ -157,7 +157,7 @@ extension AppCoordinator {
            indexing.selectedFolders.isEmpty {
             unfreezeNoFolderWorkbenchSurfaceIfNeeded(for: .search)
         }
-        let normalizedQuery = SearchInputNormalizer.singleLine(query)
+        let normalizedQuery = SearchInputNormalizer.searchQuery(query)
         let trimmedQuery = normalizedQuery.trimmingCharacters(
             in: .whitespacesAndNewlines
         )
@@ -332,6 +332,10 @@ extension AppCoordinator {
         if let activeExcerptCueIDs = playback.playlistSource?.activeExcerptCueIDs,
            !activeExcerptCueIDs.isEmpty {
             retained.formUnion(activeExcerptCueIDs)
+        }
+        let commandPanelCueIDs = playback.retainedCommandPanelSearchCueIDs
+        if !commandPanelCueIDs.isEmpty {
+            retained.formUnion(commandPanelCueIDs)
         }
         return retained
     }

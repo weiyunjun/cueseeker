@@ -111,10 +111,7 @@ struct WorkbenchSearchView: View {
                     applySearchSortOrder(order)
                 }
             },
-            selectionOverlayAnchor: selectionOverlayAnchor,
-            onSearchSubmit: {
-                appState.submitSearch(search.searchQuery)
-            }
+            selectionOverlayAnchor: selectionOverlayAnchor
         ) { tableColumns in
             WorkbenchSearchTableRowsObserver(rowStore: rowStore) { snapshot in
                 ZStack {

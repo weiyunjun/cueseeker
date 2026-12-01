@@ -127,7 +127,7 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
         }
 
         scrollbarView.appearanceMode = .inherited
-        scrollbarView.presentationProvider = { [weak self] in self?.scrollbarMetrics.presentation }
+        scrollbarView.presentationProvider = { [weak self] in self?.scrollbarPresentation }
         scrollbarView.allowsInteraction = { [weak self] in self?.allowsNativeScrollbarInput() == true }
         scrollbarView.onDrag = { [weak self] event in self?.handleScrollbarDrag(event) }
         scrollbarView.onDragStateChanged = { [weak self] isDragging in
@@ -207,7 +207,9 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
                || (snapshot.generation == contentSnapshot.generation
                    && (snapshot.revision < contentSnapshot.revision
                        || (snapshot.revision == contentSnapshot.revision && snapshot != contentSnapshot)
-                       || snapshot.totalCount != contentSnapshot.totalCount)))
+                       || (contentSnapshot.isComplete && !snapshot.isComplete)
+                       || (snapshot.totalCount != contentSnapshot.totalCount
+                           && (contentSnapshot.isComplete || snapshot.totalCount < contentSnapshot.totalCount)))))
         {
             rejectIncomingContentAdapter(contentAdapter)
             return
@@ -420,8 +422,15 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
         )
     }
 
+    private var scrollbarPresentation: TableScrollbarPresentation {
+        guard hasCompleteItemCollection else {
+            return TableScrollbarPresentation()
+        }
+        return scrollbarMetrics.presentation
+    }
+
     private func updateScrollbarPresentation() {
-        let nextPresentation = scrollbarMetrics.presentation
+        let nextPresentation = scrollbarPresentation
         let nextPresented = nextPresentation.vertical != nil
         updateScrollbarInteractionAvailability()
         guard scrollbarView.isPresented != nextPresented
@@ -540,7 +549,7 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
 
     private func cancelActiveScrollbarDrag() {
         guard isScrollbarDragging else { return }
-        let restoresPresentation = scrollbarMetrics.presentation.vertical != nil
+        let restoresPresentation = scrollbarPresentation.vertical != nil
         scrollbarView.isPresented = false
         if isScrollbarDragging {
             handleScrollbarDrag(TableScrollbarDragEvent(

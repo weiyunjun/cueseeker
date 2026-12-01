@@ -33,7 +33,7 @@ extension AppCoordinator {
             return false
         }
         presentation.page = .root
-        presentation.query = SearchInputNormalizer.singleLine(search.searchQuery)
+        presentation.query = SearchInputNormalizer.searchQuery(search.searchQuery)
         presentation.selectedOrdinal = 0
         presentation.currentCueText = playback.resolveCurrentCueTextForCommandPanel()
         playback.presentCommandPanel(presentation)
@@ -66,7 +66,7 @@ extension AppCoordinator {
         let startedAt = DebugInteractionLatencyProbe.now()
         let previousPage = playback.commandPanelPresentation?.page
         let previousPageLabel = previousPage?.diagnosticLabel ?? "closed"
-        let normalizedQuery = SearchInputNormalizer.singleLine(query)
+        let normalizedQuery = SearchInputNormalizer.searchQuery(query)
         let trimmedQuery = normalizedQuery.trimmingCharacters(
             in: .whitespacesAndNewlines
         )
@@ -136,7 +136,7 @@ extension AppCoordinator {
         else {
             return
         }
-        let normalizedQuery = SearchInputNormalizer.singleLine(query)
+        let normalizedQuery = SearchInputNormalizer.searchQuery(query)
         guard normalizedQuery != presentation.query else {
             return
         }
@@ -148,7 +148,7 @@ extension AppCoordinator {
     }
 
     private func updatePlaybackCommandPanelLiveSearchIfNeeded(_ query: String) {
-        let normalizedQuery = SearchInputNormalizer.singleLine(query)
+        let normalizedQuery = SearchInputNormalizer.searchQuery(query)
         let hasReusableSnapshot = normalizedQuery == search.searchQuery
             && !search.hasMutatedSinceSearchSnapshot
             && search.resultFacetFilter == search.searchFacetFilter
@@ -284,21 +284,22 @@ extension AppCoordinator {
             return
         }
 
-        let results = search.searchResultsPrefix(
-            PlaybackCommandPanelPresentation.previewLimit
-        )
-        let previewCount = results.count
+        let cueIDs = search.loadedSearchResultCueIDs
+        let totalCount = cueIDs.count
+        let isComplete = !search.isSearching
+            && search.searchCountState == .exact
+            && !search.hasMoreSearchResults
         let resultListGeneration = search.resultListGeneration
         let isSameGeneration =
             playback.commandPanelSearchResultListGeneration
                 == resultListGeneration
         let selectedOrdinal: Int?
-        if previewCount == 0 {
+        if totalCount == 0 {
             selectedOrdinal = nil
         } else if isSameGeneration,
                   let current = playback.commandPanelSearchWindow?
                       .selectedOrdinal {
-            selectedOrdinal = min(max(0, current), previewCount - 1)
+            selectedOrdinal = min(max(0, current), totalCount - 1)
         } else {
             selectedOrdinal = 0
         }
@@ -307,10 +308,13 @@ extension AppCoordinator {
         if updated != presentation {
             playback.presentCommandPanel(updated)
         }
-        playback.synchronizeCommandPanelSearchPreview(
-            results: results,
+        playback.synchronizeCommandPanelSearchResults(
+            cueIDs: cueIDs,
+            isComplete: isComplete,
             selectedOrdinal: selectedOrdinal,
-            resultListGeneration: resultListGeneration
+            resultListGeneration: resultListGeneration,
+            resultRevision: search.resultRevision,
+            itemProvider: searchPlaylistItemProvider(cueIDs: cueIDs)
         )
     }
 
@@ -326,7 +330,6 @@ extension AppCoordinator {
               let ordinal = requestedOrdinal
                 ?? playback.commandPanelSearchWindow?.selectedOrdinal,
               ordinal >= 0,
-              ordinal < PlaybackCommandPanelPresentation.previewLimit,
               let item = playback.commandPanelSearchWindow?.item(at: ordinal),
               case .search(let result) = item.target
         else {
@@ -446,7 +449,7 @@ extension AppCoordinator {
         )
         var updated = presentation
         updated.page = .root
-        updated.query = SearchInputNormalizer.singleLine(search.searchQuery)
+        updated.query = SearchInputNormalizer.searchQuery(search.searchQuery)
         updated.selectedOrdinal = 0
         playback.presentCommandPanel(updated)
         preparePlaybackKeyboardFocus()
@@ -523,7 +526,7 @@ extension AppCoordinator {
         playback.presentCommandPanel(
             PlaybackCommandPanelPresentation(
                 page: .root,
-                query: SearchInputNormalizer.singleLine(search.searchQuery),
+                query: SearchInputNormalizer.searchQuery(search.searchQuery),
                 selectedOrdinal: 0,
                 resumesPlaybackOnDismiss:
                     playback.subtitleFocusSession == nil && wasPlaying,

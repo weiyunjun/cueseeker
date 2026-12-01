@@ -242,19 +242,8 @@ enum PlaybackCueFooterStatus {
         count(max(0, totalCount), key: "playback.excerpt_list_count")
     }
 
-    static func searchResults(
-        totalCount: Int,
-        previewLimit: Int,
-        hasMoreResults: Bool
-    ) -> String {
-        let resolvedTotalCount = max(0, totalCount)
-        let resolvedPreviewLimit = max(0, previewLimit)
-        let resultCount = count(resolvedTotalCount, key: "playback.result_count")
-        guard resolvedTotalCount > resolvedPreviewLimit || hasMoreResults else {
-            return resultCount
-        }
-        return resultCount + " "
-            + L("playback.result_preview_note", resolvedPreviewLimit)
+    static func searchResults(totalCount: Int) -> String {
+        count(max(0, totalCount), key: "playback.result_count")
     }
 
     /// English takes the singular only for exactly one; zero is plural.

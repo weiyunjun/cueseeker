@@ -40,8 +40,6 @@ enum PlaybackCommandPanelRootOption: Equatable {
 }
 
 struct PlaybackCommandPanelPresentation: Equatable {
-    static let previewLimit = SearchStore.searchPageSize
-
     var page: PlaybackCommandPanelPage
     var query: String
     var selectedOrdinal: Int?
@@ -87,8 +85,8 @@ struct PlaybackCommandPanelPresentation: Equatable {
 enum PlaybackCommandPanelHeldPage: Equatable {
     case recentVideos([RecentLibraryWatchingPresentation])
     case recentExcerpts([ExcerptListSummary])
-    /// The results themselves are already the preview's own copy.
-    case searchResults(totalCount: Int, hasMoreResults: Bool)
+    /// The search result source retains its cue IDs while the page stays open.
+    case searchResults(totalCount: Int)
 }
 
 struct PlaybackChromeSnapshot: Equatable {
@@ -340,7 +338,7 @@ final class PlaybackStore: ObservableObject {
         PlaybackSubtitleFocusKeyboardNavigationRequest?
     private var commandPanelSearchKeyboardSequence = 0
     private var commandPanelSearchSource: PlaybackCueResultSource?
-    private var commandPanelSearchPreviewItems: [PlaybackCueResultItem] = []
+    private var commandPanelSearchSyncedResultRevision: UInt64?
     let commandPanelRecentCardSelection = PlaybackMediaSelectionStore()
     @Published private(set) var playlistSource: PlaybackPlaylistSource?
     private(set) var playbackSearchPlaylistOrdinal: Int?
@@ -578,7 +576,7 @@ final class PlaybackStore: ObservableObject {
             commandPanelRecentCardSelection.reset()
         }
         if presentation.page != .searchResults {
-            releaseCommandPanelSearchPreview()
+            releaseCommandPanelSearchSource()
         }
         // The Command Panel is the topmost surface, so menus opened underneath
         // it stay on screen and stop taking input rather than closing.
@@ -593,25 +591,21 @@ final class PlaybackStore: ObservableObject {
         return generation
     }
 
-    func synchronizeCommandPanelSearchPreview(
-        results: [SubtitleSearchResult],
+    var retainedCommandPanelSearchCueIDs: [Int64] {
+        commandPanelSearchSource?.activeSearchCueIDs ?? []
+    }
+
+    func synchronizeCommandPanelSearchResults(
+        cueIDs: [Int64],
+        isComplete: Bool,
         selectedOrdinal: Int?,
-        resultListGeneration: UInt64 = 0
+        resultListGeneration: UInt64 = 0,
+        resultRevision: UInt64 = 0,
+        itemProvider: @escaping PlaybackPlaylistSharedItemProvider
     ) {
         guard commandPanelPresentation?.page == .searchResults else {
-            releaseCommandPanelSearchPreview()
+            releaseCommandPanelSearchSource()
             return
-        }
-        let items = Array(
-            results.prefix(PlaybackCommandPanelPresentation.previewLimit)
-        ).enumerated().map { ordinal, result in
-            PlaybackCueResultItem(searchResult: result, ordinal: ordinal)
-        }
-        let itemProvider: PlaybackPlaylistSharedItemProvider = { ordinal in
-            guard items.indices.contains(ordinal) else {
-                return nil
-            }
-            return items[ordinal]
         }
 
         let origin = PlaybackPlaylistSourceOrigin.search(
@@ -619,22 +613,32 @@ final class PlaybackStore: ObservableObject {
         )
         if let commandPanelSearchSource,
            commandPanelSearchSource.origin == origin {
-            if commandPanelSearchPreviewItems != items {
-                commandPanelSearchKeyboardNavigationRequest = nil
-                commandPanelSearchPreviewItems = items
+            let needsUpdate = commandPanelSearchSyncedResultRevision != resultRevision
+                || commandPanelSearchSource.boundary.totalCount != cueIDs.count
+                || commandPanelSearchSource.boundary.isComplete != isComplete
+            if needsUpdate {
+                let previousGeneration = commandPanelSearchSource.boundary.generation
+                commandPanelSearchSyncedResultRevision = resultRevision
                 _ = commandPanelSearchSource.replaceResidentItems(
-                    totalCount: items.count,
+                    totalCount: cueIDs.count,
+                    residentCueIDs: cueIDs,
+                    isComplete: isComplete,
                     itemProvider: itemProvider
                 )
+                if commandPanelSearchSource.boundary.generation != previousGeneration {
+                    commandPanelSearchKeyboardNavigationRequest = nil
+                }
             }
         } else {
             commandPanelSearchKeyboardNavigationRequest = nil
-            commandPanelSearchPreviewItems = items
+            commandPanelSearchSyncedResultRevision = resultRevision
             commandPanelSearchWindow?.invalidate()
             commandPanelSearchSource?.invalidate()
             let source = PlaybackCueResultSource(
                 origin: origin,
-                totalCount: items.count,
+                totalCount: cueIDs.count,
+                residentCueIDs: cueIDs,
+                isComplete: isComplete,
                 itemProvider: itemProvider
             )
             commandPanelSearchSource = source
@@ -644,15 +648,15 @@ final class PlaybackStore: ObservableObject {
         }
 
         guard let selectedOrdinal,
-              items.indices.contains(selectedOrdinal)
+              cueIDs.indices.contains(selectedOrdinal)
         else {
             return
         }
+        let expectedIdentity = PlaybackCueResultItemIdentity.search(cueIDs[selectedOrdinal])
         if commandPanelSearchWindow?.selectedOrdinal != selectedOrdinal
-            || commandPanelSearchWindow?.selectedItemIdentity
-                != items[selectedOrdinal].identity {
+            || commandPanelSearchWindow?.selectedItemIdentity != expectedIdentity {
             _ = commandPanelSearchWindow?.restoreSelection(
-                itemIdentity: items[selectedOrdinal].identity,
+                itemIdentity: expectedIdentity,
                 at: selectedOrdinal
             )
         }
@@ -706,6 +710,14 @@ final class PlaybackStore: ObservableObject {
             return
         }
         commandPanelHeldPage = page
+        if case .searchResults = page,
+           let source = commandPanelSearchSource,
+           !source.boundary.isComplete {
+            _ = source.updateBoundary(
+                totalCount: source.boundary.totalCount,
+                isComplete: true
+            )
+        }
     }
 
     func clearCommandPanelHeldSearchResults() {
@@ -739,18 +751,22 @@ final class PlaybackStore: ObservableObject {
             commandPanelHeldPage = nil
             commandPanelPresentation = nil
             commandPanelRecentCardSelection.reset()
-            releaseCommandPanelSearchPreview()
+            releaseCommandPanelSearchSource()
         }
         return commandPanelPresentation
     }
 
-    private func releaseCommandPanelSearchPreview() {
+    private func releaseCommandPanelSearchSource() {
+        let hadSource = commandPanelSearchSource != nil
         commandPanelSearchKeyboardNavigationRequest = nil
-        commandPanelSearchPreviewItems = []
+        commandPanelSearchSyncedResultRevision = nil
         commandPanelSearchWindow?.invalidate()
         commandPanelSearchSource?.invalidate()
         commandPanelSearchWindow = nil
         commandPanelSearchSource = nil
+        if hadSource {
+            coordinator?.search.reclaimUnusedCueContent()
+        }
     }
 
     func setPlaylistSource(

@@ -738,23 +738,15 @@ private struct PlaybackCommandPanelSearchResults: View {
     }
 
     private var resultStatus: String? {
-        if case .searchResults(let totalCount, let hasMoreResults) = heldPage {
-            return PlaybackCueFooterStatus.searchResults(
-                totalCount: totalCount,
-                previewLimit: PlaybackCommandPanelPresentation.previewLimit,
-                hasMoreResults: hasMoreResults
-            )
+        if case .searchResults(let totalCount) = heldPage {
+            return PlaybackCueFooterStatus.searchResults(totalCount: totalCount)
         }
         guard let totalCount = searchStore.exactSearchResultTotalCount(
             matchingQuery: presentation.query
         ) else {
             return nil
         }
-        return PlaybackCueFooterStatus.searchResults(
-            totalCount: totalCount,
-            previewLimit: PlaybackCommandPanelPresentation.previewLimit,
-            hasMoreResults: searchStore.hasMoreSearchResults
-        )
+        return PlaybackCueFooterStatus.searchResults(totalCount: totalCount)
     }
 }
 

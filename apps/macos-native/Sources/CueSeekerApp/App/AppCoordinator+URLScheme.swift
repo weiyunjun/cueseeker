@@ -46,7 +46,13 @@ extension AppCoordinator {
         search.cancelQueryTasks()
 
         switch command {
-        case let .search(keyword):
+        case let .search(rawKeyword):
+            let keyword = SearchInputNormalizer.searchQuery(rawKeyword)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !keyword.isEmpty else {
+                onPresentationReady()
+                return
+            }
             AppLogger.shared.info(
                 .system,
                 "URL scheme command received",

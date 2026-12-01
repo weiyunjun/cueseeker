@@ -264,6 +264,7 @@ struct PlaybackPlaylistSourceBoundary: Equatable {
     let generation: UInt64
     let revision: UInt64
     let totalCount: Int
+    let isComplete: Bool
 }
 
 struct PlaybackPlaylistPosition: Equatable, Sendable {
@@ -297,12 +298,14 @@ final class PlaybackPlaylistSource: ObservableObject {
         kind: PlaybackPlaylistSourceKind,
         totalCount: Int,
         residentCueIDs: [Int64] = [],
+        isComplete: Bool = true,
         itemProvider: @escaping PlaybackPlaylistSharedItemProvider
     ) {
         self.init(
             origin: .unspecified(kind),
             totalCount: totalCount,
             residentCueIDs: residentCueIDs,
+            isComplete: isComplete,
             itemProvider: itemProvider
         )
     }
@@ -311,6 +314,7 @@ final class PlaybackPlaylistSource: ObservableObject {
         origin: PlaybackPlaylistSourceOrigin,
         totalCount: Int,
         residentCueIDs: [Int64] = [],
+        isComplete: Bool = true,
         itemProvider: @escaping PlaybackPlaylistSharedItemProvider
     ) {
         self.origin = origin
@@ -320,7 +324,8 @@ final class PlaybackPlaylistSource: ObservableObject {
             datasetID: UUID(),
             generation: 1,
             revision: 0,
-            totalCount: max(0, totalCount)
+            totalCount: max(0, totalCount),
+            isComplete: isComplete
         )
     }
 
@@ -356,12 +361,19 @@ final class PlaybackPlaylistSource: ObservableObject {
     }
 
     @discardableResult
-    func updateBoundary(totalCount: Int) -> Bool {
+    func updateBoundary(
+        totalCount: Int,
+        isComplete: Bool? = nil
+    ) -> Bool {
         guard isActive, !isHeld else {
             return false
         }
 
-        publishBoundary(totalCount: totalCount)
+        publishBoundary(
+            totalCount: totalCount,
+            isComplete: isComplete ?? boundary.isComplete,
+            preservesPrefix: false
+        )
         return true
     }
 
@@ -369,15 +381,28 @@ final class PlaybackPlaylistSource: ObservableObject {
     func replaceResidentItems(
         totalCount: Int,
         residentCueIDs: [Int64] = [],
+        isComplete: Bool? = nil,
         itemProvider: @escaping PlaybackPlaylistSharedItemProvider
     ) -> Bool {
         guard isActive, !isHeld else {
             return false
         }
 
+        let previousCount = boundary.totalCount
+        let resolvedIsComplete = isComplete ?? boundary.isComplete
+        let preservesPrefix = !boundary.isComplete
+            && previousCount > 0
+            && totalCount >= previousCount
+            && self.residentCueIDs.count == previousCount
+            && residentCueIDs.count >= previousCount
+            && residentCueIDs.prefix(previousCount).elementsEqual(self.residentCueIDs)
         self.residentCueIDs = residentCueIDs
         self.itemProvider = itemProvider
-        publishBoundary(totalCount: totalCount)
+        publishBoundary(
+            totalCount: totalCount,
+            isComplete: resolvedIsComplete,
+            preservesPrefix: preservesPrefix
+        )
         return true
     }
 
@@ -402,12 +427,26 @@ final class PlaybackPlaylistSource: ObservableObject {
         itemProvider = { ordinal in
             heldItems.indices.contains(ordinal) ? heldItems[ordinal] : nil
         }
-        publishBoundary(totalCount: heldItems.count)
+        publishBoundary(
+            totalCount: heldItems.count,
+            isComplete: true,
+            preservesPrefix: false
+        )
     }
 
-    private func publishBoundary(totalCount: Int) {
+    private func publishBoundary(
+        totalCount: Int,
+        isComplete: Bool,
+        preservesPrefix: Bool
+    ) {
         let resolvedTotalCount = max(0, totalCount)
-        let changesIdentityBoundary = boundary.totalCount != resolvedTotalCount
+        let isIncompleteTailExtension = !boundary.isComplete
+            && boundary.totalCount > 0
+            && resolvedTotalCount >= boundary.totalCount
+            && preservesPrefix
+        let changesCompletenessBackward = boundary.isComplete && !isComplete
+        let changesIdentityBoundary = changesCompletenessBackward
+            || (boundary.totalCount != resolvedTotalCount && !isIncompleteTailExtension)
         boundary = PlaybackPlaylistSourceBoundary(
             datasetID: boundary.datasetID,
             generation: changesIdentityBoundary
@@ -416,7 +455,8 @@ final class PlaybackPlaylistSource: ObservableObject {
             revision: changesIdentityBoundary
                 ? 0
                 : boundary.revision &+ 1,
-            totalCount: resolvedTotalCount
+            totalCount: resolvedTotalCount,
+            isComplete: isComplete
         )
     }
 
@@ -450,7 +490,8 @@ final class PlaybackPlaylistSource: ObservableObject {
             datasetID: boundary.datasetID,
             generation: boundary.generation &+ 1,
             revision: 0,
-            totalCount: 0
+            totalCount: 0,
+            isComplete: true
         )
     }
 }
@@ -601,7 +642,7 @@ final class PlaybackPlaylistSessionWindowStore: ObservableObject {
             totalCount: boundary.totalCount,
             loadedOrdinalRange: 0..<boundary.totalCount,
             loadedItemCount: boundary.totalCount,
-            isComplete: true
+            isComplete: boundary.isComplete
         )
     }
 }

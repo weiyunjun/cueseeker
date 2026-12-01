@@ -316,7 +316,6 @@
 "playback.cue_count.other" = "%d 條台詞";
 "playback.result_count.one" = "1 筆結果";
 "playback.result_count.other" = "%d 筆結果";
-"playback.result_preview_note" = "（僅顯示前 %d 筆結果）";
 "playback.save_to_excerpt" = "儲存到摘錄集";
 "playback.command_panel.search_placeholder" = "搜尋台詞";
 "playback.command_panel.copy_current_cue" = "拷貝目前台詞";

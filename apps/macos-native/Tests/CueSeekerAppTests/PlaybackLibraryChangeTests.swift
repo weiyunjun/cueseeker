@@ -592,6 +592,46 @@ func commandPanelSearchResultsKeepTheirRowsAndRefuseWhatLeftTheLibrary() async t
 
 @MainActor
 @Test
+func commandPanelHeldSearchResultsRetainCueContentPastFirstHundredDuringReclamation() async throws {
+    let allResults: [SubtitleSearchResult] = (0..<150).map { ordinal in
+        libraryChangeSearchResult(entryID: Int64(30_000 + ordinal))
+    }
+    try await withLibraryChangeApp { app, _ in
+        app.search.replaceResultState(
+            results: allResults,
+            orderedCueIDs: allResults.map(\.entryID),
+            status: .completed,
+            totalCount: allResults.count,
+            fileSummaries: [],
+            countState: .exact,
+            knownResultCount: allResults.count,
+            knownFileCount: 1,
+            hasMore: false
+        )
+        app.search.selectResult(allResults[0])
+        app.activePlaybackSource = .search
+        app.playback.isPlaybackSurfaceExpanded = true
+        #expect(app.presentPlaybackCommandPanelSearch(query: "cue", startsSearch: false))
+        #expect(app.playback.commandPanelSearchWindow?.snapshot.totalCount == 150)
+
+        // Freeze the Command Panel search results before underlying search state changes.
+        app.holdPlaybackBeforeIndexedContentChange()
+        _ = app.search.clearResults()
+        _ = app.search.reclaimUnusedCueContent()
+
+        let tailCueID = allResults[149].entryID
+        #expect(app.externalRetainedCueIDsForSearchReclamation().contains(tailCueID))
+        #expect(app.playback.commandPanelSearchWindow?.item(at: 149)?.primaryCueText == "cue \(tailCueID)")
+
+        // Closing the Command Panel releases its retained search cues so reclamation frees them.
+        _ = app.playback.dismissCommandPanel()
+        #expect(!app.externalRetainedCueIDsForSearchReclamation().contains(tailCueID))
+        #expect(app.search.cachedCueContent(for: tailCueID) == nil)
+    }
+}
+
+@MainActor
+@Test
 func aRecentExcerptListWithNothingLeftInTheLibrarySaysSoAndStaysOpen() async throws {
     try await withLibraryChangeApp { app, database in
         app.playback.ensurePlayerInitialized()

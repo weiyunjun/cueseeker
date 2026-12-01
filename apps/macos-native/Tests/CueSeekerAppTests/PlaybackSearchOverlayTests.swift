@@ -289,7 +289,7 @@ func commandPanelSearchSynchronizesFilterAndSortWithWorkbenchAndResetsSelection(
             == firstNavigationSequence
     )
     app.playback.holdCommandPanelPage(
-        .searchResults(totalCount: 99, hasMoreResults: true)
+        .searchResults(totalCount: 99)
     )
 
     // Changing Sort from Command Panel Search Results updates both SearchStore
@@ -446,5 +446,95 @@ func workbenchSortOptionsResolveTitlesAcrossSearchCommandPanelAndExcerpt() {
     #expect(
         emptyOptions.resolvedSortTitle(for: "any") == L("search.sort.default")
     )
+}
+
+@MainActor
+@Test
+func commandPanelSearchExtendsBeyondFirstHundredInSameGenerationWithoutInterruptingNavigation()
+    throws
+{
+    _ = NSApplication.shared
+    let suiteName = "PlaybackCommandPanelUnlimitedSearch-\(UUID().uuidString)"
+    let userDefaults = try #require(UserDefaults.temporary(suiteName: suiteName))
+    let databaseURL = FileManager.default.temporaryDirectory
+        .appendingPathComponent(
+            "playback-command-panel-unlimited-\(UUID().uuidString).sqlite"
+        )
+    defer {
+        userDefaults.removePersistentDomainAndPlist(forName: suiteName)
+        removeTemporaryDatabase(at: databaseURL)
+    }
+    let app = AppCoordinator(
+        userDefaults: userDefaults,
+        databaseURL: databaseURL
+    )
+    let allResults = (0..<150).map { ordinal in
+        playbackSharedSearchResult(id: Int64(20_000 + ordinal), rank: ordinal)
+    }
+    let firstScreen = Array(allResults.prefix(SearchStore.searchPageSize))
+
+    app.search.selectResult(allResults[0])
+    app.activePlaybackSource = .search
+    app.playback.isPlaybackSurfaceExpanded = true
+    #expect(app.presentPlaybackCommandPanelSearch(
+        query: "shared",
+        startsSearch: false
+    ))
+
+    let generation = app.search.prepareSearch(
+        appending: false,
+        filterSet: SubtitleSearchFilterSet()
+    )
+    // First screen of 100 arrives while background scan continues.
+    _ = app.search.commitVisibleSearchPage(
+        SubtitleSearchPage(
+            results: firstScreen,
+            totalCount: firstScreen.count,
+            fileSummaries: [],
+            countSnapshot: .exactProgress(
+                knownResultCount: firstScreen.count,
+                knownFileCount: 1
+            ),
+            nextCursor: SubtitleSearchCursor(offset: firstScreen.count),
+            pageMode: .visibleWindow
+        ),
+        appending: false,
+        offset: 0
+    )
+    app.synchronizePlaybackCommandPanelSearchResults()
+
+    let window = try #require(app.playback.commandPanelSearchWindow)
+    #expect(window.snapshot.totalCount == 100)
+    #expect(!window.snapshot.isComplete)
+    #expect(app.playback.movePlaybackCommandPanelSelection(15))
+    #expect(window.selectedOrdinal == 15)
+    let firstSnapshot = window.snapshot
+    let inFlightKeyboardRequest = try #require(
+        app.playback.commandPanelSearchKeyboardNavigationRequest
+    )
+
+    // Full 150 results finish with identical 100-item prefix.
+    #expect(app.search.commitExactSearchPage(
+        SubtitleSearchPage(
+            results: allResults,
+            cueIDs: allResults.map(\.entryID),
+            totalCount: allResults.count,
+            fileSummaries: []
+        ),
+        generation: generation
+    ))
+    app.synchronizePlaybackCommandPanelSearchResults()
+
+    #expect(app.playback.commandPanelSearchWindow === window)
+    #expect(window.snapshot.datasetID == firstSnapshot.datasetID)
+    #expect(window.snapshot.generation == firstSnapshot.generation)
+    #expect(window.snapshot.revision == firstSnapshot.revision + 1)
+    #expect(window.snapshot.totalCount == 150)
+    #expect(window.snapshot.isComplete)
+    #expect(window.selectedOrdinal == 15)
+    #expect(window.selectedItemIdentity == .search(allResults[15].entryID))
+    #expect(app.playback.commandPanelSearchKeyboardNavigationRequest == inFlightKeyboardRequest)
+    #expect(window.item(at: 149)?.identity == .search(allResults[149].entryID))
+    #expect(app.requestPlaybackCommandPanelSearchAction(.copyCueText, ordinal: 149))
 }
 }

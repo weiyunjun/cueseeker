@@ -151,15 +151,6 @@ final class SearchStore: ObservableObject {
         }
     }
 
-    func searchResultsPrefix(_ limit: Int) -> [SubtitleSearchResult] {
-        guard limit > 0 else {
-            return []
-        }
-        return loadedSearchResultCueIDs.prefix(limit).compactMap { cueID in
-            loadedSearchResult(forCueID: cueID)
-        }
-    }
-
     func exactSearchResultTotalCount(matchingQuery query: String? = nil) -> Int? {
         let trimmedQuery = searchQuery.trimmingCharacters(
             in: .whitespacesAndNewlines
@@ -551,7 +542,7 @@ final class SearchStore: ObservableObject {
     private(set) var resultSortOrder: SearchSortOrder = .default
 
     func updateQuery(_ query: String) {
-        let normalizedQuery = SearchInputNormalizer.singleLine(query)
+        let normalizedQuery = SearchInputNormalizer.searchQuery(query)
         guard normalizedQuery != searchQuery else { return }
         let trimmedChanged = normalizedQuery.trimmingCharacters(
             in: .whitespacesAndNewlines

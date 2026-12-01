@@ -69,6 +69,7 @@ struct AnkiExportDialog: View {
                         text: $session.fileName,
                         validationMessage: session.validationMessage,
                         reservesValidationLine: true,
+                        maxCharacterCount: 200,
                         accessibilityNodeID: AccessibilityNodeID.ankiFileName
                     )
 
@@ -78,6 +79,7 @@ struct AnkiExportDialog: View {
                         text: $session.locationPath,
                         validationMessage: session.locationValidationMessage,
                         reservesValidationLine: true,
+                        maxCharacterCount: 1024,
                         accessibilityNodeID: AccessibilityNodeID.ankiLocation
                     ) {
                         WorkbenchIconButton(

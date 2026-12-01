@@ -195,7 +195,9 @@ final class WorkbenchTextAreaContainerView: NSView {
             length: min(max(0, selection.length), textLength - clampedLocation)
         )
         textView.setSelectedRange(clampedRange)
-        textView.scrollRangeToVisible(clampedRange)
+        if !(textLength > 0 && clampedRange.location == 0 && clampedRange.length == textLength) {
+            textView.scrollRangeToVisible(clampedRange)
+        }
         textDidChange()
     }
 
@@ -225,7 +227,9 @@ final class WorkbenchTextAreaContainerView: NSView {
             ? NSRange(location: 0, length: length)
             : NSRange(location: length, length: 0)
         textView.setSelectedRange(targetRange)
-        textView.scrollRangeToVisible(targetRange)
+        if !selectsAll {
+            textView.scrollRangeToVisible(targetRange)
+        }
         textView.needsDisplay = true
     }
 
@@ -257,6 +261,9 @@ final class WorkbenchTextAreaContainerView: NSView {
         scrollView.autohidesScrollers = true
         scrollView.contentView.postsBoundsChangedNotifications = true
 
+        // Force TextKit 1 before configuring textContainer so the custom 1pt
+        // insertion point override runs from the first focus.
+        _ = textView.layoutManager
         textView.drawsBackground = false
         textView.isRichText = false
         textView.importsGraphics = false
@@ -367,6 +374,7 @@ final class WorkbenchTextAreaContainerView: NSView {
 final class WorkbenchTextAreaNativeTextView: NSTextView {
     var onFirstResponderChange: (Bool) -> Void = { _ in }
     var interfaceLayer: InterfaceLayer = .workbenchPage
+    private var isDrawing = false
 
     var placeholder = "" {
         didSet {
@@ -439,7 +447,26 @@ final class WorkbenchTextAreaNativeTextView: NSTextView {
         return didResignFirstResponder
     }
 
+    override func drawInsertionPoint(in rect: NSRect, color: NSColor, turnedOn flag: Bool) {
+        WorkbenchSingleLineInputSupport.drawThinInsertionPoint(
+            in: self,
+            rect: rect,
+            color: color,
+            turnedOn: flag,
+            isInsideDraw: isDrawing
+        )
+    }
+
+    override func setNeedsDisplay(_ rect: NSRect, avoidAdditionalLayout flag: Bool) {
+        super.setNeedsDisplay(
+            WorkbenchSingleLineInputSupport.insertionPointInvalidationRect(for: rect),
+            avoidAdditionalLayout: flag
+        )
+    }
+
     override func draw(_ dirtyRect: NSRect) {
+        isDrawing = true
+        defer { isDrawing = false }
         super.draw(dirtyRect)
         guard string.isEmpty,
               let font
