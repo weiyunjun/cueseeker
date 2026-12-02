@@ -209,9 +209,16 @@ final class PlaybackRouteVisibilityStore: ObservableObject {
     }
 }
 
+enum CueAutoPauseState: Equatable {
+    case inactive
+    case beforeBoundaryDisarmed
+    case armed
+    case reached
+}
+
 enum CueAutoSwitchGapState: Equatable {
     case nonGap
-    case inGap(lockedGapMilliseconds: Int, generation: Int)
+    case inGap(lockedGapMilliseconds: Int)
 
     var isInGap: Bool {
         if case .inGap = self {
@@ -221,7 +228,7 @@ enum CueAutoSwitchGapState: Equatable {
     }
 
     var lockedGapMilliseconds: Int? {
-        if case .inGap(let milliseconds, _) = self {
+        if case .inGap(let milliseconds) = self {
             return milliseconds
         }
         return nil
@@ -306,11 +313,9 @@ final class PlaybackStore: ObservableObject {
     var precheckedPlaybackMediaAvailability: PrecheckedPlaybackMediaAvailability?
     var cachedVideoPlaybackMetadataByMediaPath: [String: CachedVideoPlaybackMetadata] = [:]
     var cachedVideoPlaybackMetadataRevision: UInt64 = 0
-    var currentCueAutoStopReached = false
     var cuePlaybackGeneration = 0
     var activeCueAutoPauseBoundary: PlaybackAutoStopBoundary?
-    var cueAutoPauseBoundaryEligible = false
-    var cueAutoPauseArmed = false
+    var cueAutoPauseState: CueAutoPauseState = .inactive
     var activePlaylistCuePosition: PlaybackPlaylistPosition?
     var autoSwitchGapState: CueAutoSwitchGapState = .nonGap
     var autoSwitchCueSequenceTask: Task<Void, Never>?

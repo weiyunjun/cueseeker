@@ -521,10 +521,6 @@ presentationGeneration:(NSUInteger)presentationGeneration;
 	    BOOL _segmentFinishNotified;
 	    BOOL _playbackFinishNotified;
 	    BOOL _pausesAtSegmentEnd;
-    BOOL _autoPauseAuthorizationResolved;
-    BOOL _autoPauseAuthorized;
-    BOOL _audioScheduledPastAutoPauseBoundary;
-    NSUInteger _autoPauseBoundaryGeneration;
     atomic_bool _segmentAudioBoundaryReached;
     atomic_bool _segmentVideoBoundaryReached;
     BOOL _segmentWaitingForAudioCompletion;
@@ -611,9 +607,7 @@ allowAutomaticSoftwareRecycle:(BOOL)allowAutomaticSoftwareRecycle
                                               hostSeconds:(double)hostSeconds;
 - (BOOL)hasActiveSegmentEnd;
 - (BOOL)mediaSecondsReachedSegmentEnd:(double)mediaSeconds;
-- (BOOL)resolveAutoPauseAuthorizationIfNeeded;
-- (BOOL)waitUntilAutoPauseBoundaryMediaClock;
-- (void)completeLiveAutoPauseAtMediaClock;
+- (BOOL)handleLiveAutoPauseAtMediaClock;
 - (void)signalPacingCondition;
 - (BOOL)segmentAudioBoundarySatisfiedLocked;
 - (BOOL)segmentVideoBoundarySatisfiedLocked;
@@ -715,9 +709,6 @@ allowAutomaticSoftwareRecycle:(BOOL)allowAutomaticSoftwareRecycle
 - (void)handleAudioPacket:(nullable AVPacket *)packet generation:(NSUInteger)generation;
 - (BOOL)waitForAudioPrimeForGeneration:(NSUInteger)generation;
 - (void)requestAudioPlaybackStartIfReadyForGeneration:(NSUInteger)generation;
-- (BOOL)paceVideoFrameOrHandleAutoPause:(AVFrame *)frame
-                                 stream:(AVStream *)stream
-                           mediaSeconds:(double)mediaSeconds;
 - (BOOL)paceVideoFrame:(AVFrame *)frame stream:(AVStream *)stream;
 - (nullable CMSampleBufferRef)sampleBufferForPixelBuffer:(CVPixelBufferRef)pixelBuffer
                                         presentationTime:(CMTime)presentationTime

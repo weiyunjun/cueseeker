@@ -62,10 +62,6 @@ static BOOL SFXIsRunningInUnitTestProcess(void) {
 	    NSInteger safeEndMilliseconds = SFXSanitizedSegmentEndMilliseconds(startMilliseconds, endMilliseconds);
 	    _segmentEndSeconds = safeEndMilliseconds >= 0 ? (double)safeEndMilliseconds / 1000.0 : -1;
 	    _pausesAtSegmentEnd = pausesAtSegmentEnd && safeEndMilliseconds >= 0;
-	    _autoPauseAuthorizationResolved = NO;
-	    _autoPauseAuthorized = NO;
-	    _audioScheduledPastAutoPauseBoundary = NO;
-	    _autoPauseBoundaryGeneration = 1;
 	    _currentTime = _seekSeconds;
     _videoStreamIndex = -1;
     _audioStreamIndex = -1;
@@ -340,423 +336,213 @@ static BOOL SFXIsRunningInUnitTestProcess(void) {
     }
 }
 
-- (double)currentLiveMediaSecondsLockedAtHostSeconds:(double)hostSeconds {
-    if (atomic_load(&_paused) || _isPausedInsideLoop) {
-        return _currentTime;
-    }
-    if (_audioClockInitialized) {
-        return [self mediaSecondsForClockLockedWithFirstMediaSeconds:_audioFirstMediaSeconds
-                                                    startHostSeconds:_audioStartHostSeconds
-                                                         hostSeconds:hostSeconds];
-    }
-    if (_videoClockInitialized) {
-        return [self mediaSecondsForClockLockedWithFirstMediaSeconds:_videoFirstMediaSeconds
-                                                    startHostSeconds:_videoStartHostSeconds
-                                                         hostSeconds:hostSeconds];
-    }
-    return _currentTime;
-}
-
-- (void)resumeAudioPlayerAfterAutoPauseAbort {
-    if (_audioDecodeQueue == NULL) {
-        return;
-    }
-    dispatch_async(_audioDecodeQueue, ^{
-        BOOL shouldPlayAudio = NO;
-        @synchronized (self) {
-            shouldPlayAudio = _audioPlayerStarted && !_isRebuffering;
-        }
-        if (shouldPlayAudio
-            && !atomic_load(&_paused)
-            && !atomic_load(&_cancelled)
-            && !atomic_load(&_segmentEnding)) {
-            [_audioPlayer play];
-        }
-    });
-}
-
-- (void)pauseAudioPlayerForAutoPause {
-    if (_audioDecodeQueue == NULL) {
-        return;
-    }
-    dispatch_async(_audioDecodeQueue, ^{
-        if (atomic_load(&_paused)
-            || atomic_load(&_cancelled)
-            || atomic_load(&_segmentEnding)) {
-            [_audioPlayer pause];
-        }
-    });
-}
-
-- (BOOL)clearAutoPauseStateLockedResumingPendingPause:(BOOL *)didResumeOut {
-    BOOL shouldResumeFromPendingPause = _segmentEndReached && _pausesAtSegmentEnd && !_segmentFinishNotified;
+- (void)clearAutoPauseBoundaryLocked {
     _segmentEndSeconds = -1;
     _pausesAtSegmentEnd = NO;
-    _audioScheduledPastAutoPauseBoundary = NO;
-    _autoPauseAuthorizationResolved = NO;
-    _autoPauseAuthorized = NO;
-    _segmentWaitingForAudioCompletion = NO;
-    _segmentAudioPlaybackCompleted = NO;
     _segmentEndReached = NO;
-    _autoPauseBoundaryGeneration += 1;
-    BOOL hadAudioBoundary = atomic_exchange(&_segmentAudioBoundaryReached, false);
-    BOOL hadVideoBoundary = atomic_exchange(&_segmentVideoBoundaryReached, false);
-    if (shouldResumeFromPendingPause) {
-        double now = CACurrentMediaTime();
-        if (_isPausedInsideLoop) {
-            double pauseDuration = fmax(0, now - _pauseStartedHostSeconds);
-            if (_audioClockInitialized) {
-                _audioStartHostSeconds += pauseDuration;
-            }
-            if (_videoClockInitialized) {
-                _videoStartHostSeconds += pauseDuration;
-            }
-            _isPausedInsideLoop = NO;
-            _pauseStartedHostSeconds = 0;
-        }
-        atomic_store(&_paused, false);
-        atomic_store(&_playing, true);
-    }
-    if (didResumeOut != NULL) {
-        *didResumeOut = shouldResumeFromPendingPause;
-    }
-    return hadAudioBoundary || hadVideoBoundary;
+    atomic_store(&_segmentVideoBoundaryReached, false);
 }
 
-- (BOOL)resolveAutoPauseAuthorizationRequiringLiveCheck:(BOOL)requireLiveCheck {
-    BOOL shouldQueryDelegate = NO;
+- (void)signalAutoPauseStateChange {
+    [_packetQueueCondition lock];
+    [_packetQueueCondition broadcast];
+    [_packetQueueCondition unlock];
+    [self signalPacingCondition];
+}
+
+- (BOOL)resolveLiveAutoPauseAuthorization {
     id<SFXNativePlaybackPlayerDelegate> delegate = nil;
     SFXNativePlaybackPlayer *owner = nil;
     NSInteger endMilliseconds = SFXNoSegmentEndMilliseconds;
     NSUInteger presentationGeneration = 0;
-    NSUInteger boundaryGeneration = 0;
 
     @synchronized (self) {
         if (!_pausesAtSegmentEnd || !isfinite(_segmentEndSeconds) || _segmentEndSeconds < 0) {
-            return YES;
-        }
-        if (!requireLiveCheck && _autoPauseAuthorizationResolved) {
-            return _autoPauseAuthorized;
+            return NO;
         }
         delegate = _delegate;
         owner = _owner;
         endMilliseconds = (NSInteger)llround(_segmentEndSeconds * 1000.0);
         presentationGeneration = _presentationGeneration;
-        boundaryGeneration = _autoPauseBoundaryGeneration;
-        shouldQueryDelegate = (delegate != nil
-            && owner != nil
-            && [delegate respondsToSelector:@selector(nativePlaybackPlayer:shouldPauseAtAutoStopBoundaryAtMilliseconds:presentationGeneration:)]);
     }
 
-    BOOL authorized = YES;
-    if (shouldQueryDelegate) {
-        authorized = [delegate nativePlaybackPlayer:owner
+    if (delegate == nil || owner == nil
+        || ![delegate respondsToSelector:@selector(nativePlaybackPlayer:shouldPauseAtAutoStopBoundaryAtMilliseconds:presentationGeneration:)]
+        || [delegate nativePlaybackPlayer:owner
             shouldPauseAtAutoStopBoundaryAtMilliseconds:endMilliseconds
-            presentationGeneration:presentationGeneration];
+            presentationGeneration:presentationGeneration]) {
+        return YES;
     }
 
-    BOOL rejectedAutoPause = NO;
-    BOOL shouldResumeFromPendingPause = NO;
+    BOOL cleared = NO;
     @synchronized (self) {
-        if (_autoPauseBoundaryGeneration != boundaryGeneration) {
-            return _pausesAtSegmentEnd && isfinite(_segmentEndSeconds) && _segmentEndSeconds >= 0;
-        }
-        if (!_pausesAtSegmentEnd || !isfinite(_segmentEndSeconds) || _segmentEndSeconds < 0) {
-            return NO;
-        }
-        _autoPauseAuthorizationResolved = YES;
-        _autoPauseAuthorized = authorized;
-        if (!authorized) {
-            (void)[self clearAutoPauseStateLockedResumingPendingPause:&shouldResumeFromPendingPause];
-            rejectedAutoPause = YES;
+        if (_pausesAtSegmentEnd && !_segmentFinishNotified
+            && _presentationGeneration == presentationGeneration
+            && [self segmentEndMilliseconds] == endMilliseconds) {
+            [self clearAutoPauseBoundaryLocked];
+            cleared = YES;
         }
     }
-
-    if (rejectedAutoPause) {
-        [_packetQueueCondition lock];
-        if (shouldResumeFromPendingPause) {
-            _readAheadSuspended = NO;
-        }
-        [_packetQueueCondition broadcast];
-        [_packetQueueCondition unlock];
-        [self signalPacingCondition];
-        if (shouldResumeFromPendingPause) {
-            [self resumeAudioPlayerAfterAutoPauseAbort];
-        }
-        [self requestAudioDrain];
+    if (cleared) {
+        [self signalAutoPauseStateChange];
     }
-    return authorized;
-}
-
-- (BOOL)resolveAutoPauseAuthorizationIfNeeded {
-    return [self resolveAutoPauseAuthorizationRequiringLiveCheck:NO];
-}
-
-- (BOOL)verifyLiveAutoPauseAuthorization {
-    return [self resolveAutoPauseAuthorizationRequiringLiveCheck:YES];
+    return NO;
 }
 
 - (BOOL)updateAutoStopAtMilliseconds:(NSInteger)endMilliseconds {
     BOOL shouldArm = (endMilliseconds >= 0);
     double targetEndSeconds = shouldArm ? ((double)endMilliseconds / 1000.0) : -1.0;
 
-    BOOL audioInputEnded = NO;
-    BOOL sessionInactive = NO;
-    BOOL hasPendingSeek = NO;
-    BOOL pendingSeekArmed = NO;
     [_packetQueueCondition lock];
-    sessionInactive = atomic_load(&_cancelled)
+    BOOL sessionInactive = atomic_load(&_cancelled)
         || atomic_load(&_decodeLoopFinished)
         || atomic_load(&_segmentEnding)
         || atomic_load(&_finishingForAutomaticRecycle);
-    audioInputEnded = _audioInputEnded;
-    hasPendingSeek = _seekRequestPending;
-    if (!sessionInactive && hasPendingSeek) {
-        BOOL pendingIsHardSegment = isfinite(_pendingSeekSegmentEndSeconds)
-            && _pendingSeekSegmentEndSeconds >= 0
-            && !_pendingSeekPausesAtSegmentEnd;
-        if (!pendingIsHardSegment) {
-            if (shouldArm && _pendingSeekSeconds + SFXSegmentBoundaryEpsilonSeconds < targetEndSeconds) {
-                _pendingSeekSegmentEndSeconds = targetEndSeconds;
-                _pendingSeekPausesAtSegmentEnd = YES;
-                pendingSeekArmed = YES;
-            } else {
-                _pendingSeekSegmentEndSeconds = -1;
-                _pendingSeekPausesAtSegmentEnd = NO;
-            }
-        }
+    BOOL hasPendingSeek = _seekRequestPending;
+    BOOL pendingSeekArmed = NO;
+    if (!sessionInactive && hasPendingSeek
+        && !(isfinite(_pendingSeekSegmentEndSeconds) && _pendingSeekSegmentEndSeconds >= 0 && !_pendingSeekPausesAtSegmentEnd)) {
+        pendingSeekArmed = shouldArm && (_pendingSeekSeconds + SFXSegmentBoundaryEpsilonSeconds < targetEndSeconds);
+        _pendingSeekSegmentEndSeconds = pendingSeekArmed ? targetEndSeconds : -1;
+        _pendingSeekPausesAtSegmentEnd = pendingSeekArmed;
     }
     [_packetQueueCondition unlock];
-
     if (sessionInactive) {
         return NO;
     }
 
     BOOL didArm = NO;
-    BOOL shouldResumeFromPendingPause = NO;
-    BOOL shouldRequestAudioDrain = NO;
-    BOOL shouldBroadcastAndSignal = NO;
-
+    BOOL shouldSignal = NO;
     @synchronized (self) {
-        BOOL currentIsHardSegment = isfinite(_segmentEndSeconds)
-            && _segmentEndSeconds >= 0
-            && !_pausesAtSegmentEnd;
-        if (currentIsHardSegment) {
+        if (isfinite(_segmentEndSeconds) && _segmentEndSeconds >= 0 && !_pausesAtSegmentEnd) {
             return NO;
         }
 
-        if (!shouldArm || (hasPendingSeek && !pendingSeekArmed)) {
+        BOOL canArm = shouldArm && (!hasPendingSeek || pendingSeekArmed);
+        if (canArm && !hasPendingSeek) {
+            if (_segmentFinishNotified) {
+                return NO;
+            }
+            double now = CACurrentMediaTime();
+            double liveSeconds = _audioClockInitialized
+                ? [self mediaSecondsForClockLockedWithFirstMediaSeconds:_audioFirstMediaSeconds
+                                                       startHostSeconds:_audioStartHostSeconds
+                                                            hostSeconds:now]
+                : (_videoClockInitialized
+                    ? [self mediaSecondsForClockLockedWithFirstMediaSeconds:_videoFirstMediaSeconds
+                                                           startHostSeconds:_videoStartHostSeconds
+                                                                hostSeconds:now]
+                    : _currentTime);
+            if (isfinite(liveSeconds) && liveSeconds + SFXSegmentBoundaryEpsilonSeconds >= targetEndSeconds) {
+                canArm = NO;
+            }
+        }
+
+        if (!canArm) {
             if (_segmentFinishNotified) {
                 _segmentEndSeconds = -1;
                 _pausesAtSegmentEnd = NO;
-                _audioScheduledPastAutoPauseBoundary = NO;
-                _autoPauseAuthorizationResolved = NO;
-                _autoPauseAuthorized = NO;
-                _autoPauseBoundaryGeneration += 1;
                 return NO;
             }
-
-            BOOL hadAutoPause = _pausesAtSegmentEnd
-                || (isfinite(_segmentEndSeconds) && _segmentEndSeconds >= 0);
-            BOOL hadAudioBoundary = atomic_load(&_segmentAudioBoundaryReached);
-            BOOL hadBoundaryState = [self clearAutoPauseStateLockedResumingPendingPause:&shouldResumeFromPendingPause];
-            shouldRequestAudioDrain = hadAudioBoundary || shouldResumeFromPendingPause;
-            shouldBroadcastAndSignal = hadAutoPause || hadBoundaryState || shouldResumeFromPendingPause;
+            shouldSignal = _pausesAtSegmentEnd || (isfinite(_segmentEndSeconds) && _segmentEndSeconds >= 0);
+            [self clearAutoPauseBoundaryLocked];
         } else {
-            if (_segmentFinishNotified && !hasPendingSeek) {
-                return NO;
-            }
-            if (!hasPendingSeek) {
-                double now = CACurrentMediaTime();
-                double liveSeconds = [self currentLiveMediaSecondsLockedAtHostSeconds:now];
-                if (isfinite(liveSeconds)
-                    && liveSeconds + SFXSegmentBoundaryEpsilonSeconds >= targetEndSeconds) {
-                    _segmentEndSeconds = -1;
-                    _pausesAtSegmentEnd = NO;
-                    _audioScheduledPastAutoPauseBoundary = NO;
-                    _autoPauseAuthorizationResolved = NO;
-                    _autoPauseAuthorized = NO;
-                    _autoPauseBoundaryGeneration += 1;
-                    return NO;
-                }
-            }
-
+            [self clearAutoPauseBoundaryLocked];
             _segmentEndSeconds = targetEndSeconds;
             _pausesAtSegmentEnd = YES;
-            _autoPauseAuthorizationResolved = NO;
-            _autoPauseAuthorized = NO;
-            _segmentEndReached = NO;
             _segmentFinishNotified = NO;
-            _segmentWaitingForAudioCompletion = NO;
-            _segmentAudioPlaybackCompleted = NO;
-            _autoPauseBoundaryGeneration += 1;
-            atomic_store(&_segmentAudioBoundaryReached, false);
-            atomic_store(&_segmentVideoBoundaryReached, false);
-            _audioScheduledPastAutoPauseBoundary = !hasPendingSeek
-                && (_audioCodecContext != NULL)
-                && (_lastScheduledAudioEndMilliseconds >= endMilliseconds || audioInputEnded);
             didArm = YES;
-            shouldBroadcastAndSignal = YES;
+            shouldSignal = YES;
         }
     }
 
-    if (shouldBroadcastAndSignal) {
-        [_packetQueueCondition lock];
-        if (shouldResumeFromPendingPause) {
-            _readAheadSuspended = NO;
-        }
-        [_packetQueueCondition broadcast];
-        [_packetQueueCondition unlock];
-        [self signalPacingCondition];
+    if (shouldSignal) {
+        [self signalAutoPauseStateChange];
     }
-
-    if (shouldResumeFromPendingPause) {
-        [self resumeAudioPlayerAfterAutoPauseAbort];
-    }
-
-    if (shouldRequestAudioDrain) {
-        [self requestAudioDrain];
-    }
-
     return didArm;
 }
 
-- (BOOL)waitUntilAutoPauseBoundaryMediaClock {
+- (BOOL)handleLiveAutoPauseAtMediaClock {
     [_packetQueueCondition lock];
     NSUInteger generation = _playbackGeneration;
     [_packetQueueCondition unlock];
-
     if (![self waitForAudioPrimeForGeneration:generation]) {
-        return NO;
+        return YES;
     }
+
+    BOOL (^isInterrupted)(void) = ^{
+        [_packetQueueCondition lock];
+        BOOL interrupted = generation != _playbackGeneration
+            || [self hasPendingSeekRequestLocked]
+            || _audioOutputRecoveryRequested
+            || atomic_load(&_cancelled)
+            || atomic_load(&_segmentEnding)
+            || atomic_load(&_finishingForAutomaticRecycle);
+        [_packetQueueCondition unlock];
+        return interrupted;
+    };
 
     while (YES) {
         double targetHostSeconds = 0;
         BOOL hasClock = NO;
         BOOL stillAutoPausing = NO;
         @synchronized (self) {
-            stillAutoPausing = _pausesAtSegmentEnd
-                && isfinite(_segmentEndSeconds)
-                && _segmentEndSeconds >= 0;
+            stillAutoPausing = _pausesAtSegmentEnd && isfinite(_segmentEndSeconds) && _segmentEndSeconds >= 0;
             if (stillAutoPausing) {
                 double rate = fmax((double)atomic_load(&_playbackRate), 0.001);
                 if (_audioClockInitialized) {
-                    targetHostSeconds = _audioStartHostSeconds
-                        + ((_segmentEndSeconds - _audioFirstMediaSeconds) / rate);
+                    targetHostSeconds = _audioStartHostSeconds + ((_segmentEndSeconds - _audioFirstMediaSeconds) / rate);
                     hasClock = YES;
                 } else if (_videoClockInitialized) {
-                    targetHostSeconds = _videoStartHostSeconds
-                        + ((_segmentEndSeconds - _videoFirstMediaSeconds) / rate);
+                    targetHostSeconds = _videoStartHostSeconds + ((_segmentEndSeconds - _videoFirstMediaSeconds) / rate);
                     hasClock = YES;
                 }
             }
         }
 
-        if (!stillAutoPausing
-            || atomic_load(&_cancelled)
-            || atomic_load(&_segmentEnding)
-            || atomic_load(&_finishingForAutomaticRecycle)) {
+        if (isInterrupted()) {
+            return YES;
+        }
+        if (!stillAutoPausing) {
             return NO;
         }
-
-        [_packetQueueCondition lock];
-        BOOL seekOrRecovery = generation != _playbackGeneration
-            || [self hasPendingSeekRequestLocked]
-            || _audioOutputRecoveryRequested;
-        [_packetQueueCondition unlock];
-        if (seekOrRecovery) {
-            return NO;
-        }
-
         if (!atomic_load(&_paused) && (!hasClock || targetHostSeconds <= CACurrentMediaTime())) {
-            return [self verifyLiveAutoPauseAuthorization];
+            break;
         }
 
         [_pacingCondition lock];
-        if (atomic_load(&_paused)) {
-            [_pacingCondition waitUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
-        } else if (hasClock) {
-            double waitSeconds = fmin(0.25, targetHostSeconds - CACurrentMediaTime());
-            if (waitSeconds > 0) {
-                [_pacingCondition waitUntilDate:[NSDate dateWithTimeIntervalSinceNow:waitSeconds]];
-            }
+        double waitSeconds = atomic_load(&_paused) ? 0.05 : (hasClock ? fmin(0.25, targetHostSeconds - CACurrentMediaTime()) : 0);
+        if (waitSeconds > 0) {
+            [_pacingCondition waitUntilDate:[NSDate dateWithTimeIntervalSinceNow:waitSeconds]];
         }
         [_pacingCondition unlock];
     }
-}
 
-- (void)completeLiveAutoPauseAtMediaClock {
     [self resumeFromRebufferIfNeededAtHostSeconds:CACurrentMediaTime()];
-
-    BOOL shouldWaitForTruncatedAudioDrain = NO;
-    @synchronized (self) {
-        shouldWaitForTruncatedAudioDrain = _audioCodecContext != NULL
-            && _audioPlayerStarted
-            && !_audioScheduledPastAutoPauseBoundary
-            && atomic_load(&_segmentAudioBoundaryReached)
-            && _segmentWaitingForAudioCompletion
-            && !_segmentAudioPlaybackCompleted
-            && !atomic_load(&_pauseAfterFirstFrame);
+    BOOL authorized = [self resolveLiveAutoPauseAuthorization];
+    if (isInterrupted()) {
+        return YES;
+    }
+    if (!authorized) {
+        return NO;
     }
 
-    if (shouldWaitForTruncatedAudioDrain) {
-        NSDate *drainDeadline = [NSDate dateWithTimeIntervalSinceNow:0.12];
-        [_packetQueueCondition lock];
-        while (!atomic_load(&_cancelled)
-               && !atomic_load(&_segmentEnding)
-               && !atomic_load(&_finishingForAutomaticRecycle)
-               && ![self hasPendingSeekRequestLocked]
-               && !_audioOutputRecoveryRequested) {
-            BOOL stillWaiting = NO;
-            @synchronized (self) {
-                stillWaiting = _pausesAtSegmentEnd
-                    && isfinite(_segmentEndSeconds)
-                    && _segmentEndSeconds >= 0
-                    && _segmentWaitingForAudioCompletion
-                    && !_segmentAudioPlaybackCompleted;
-            }
-            if (!stillWaiting) {
-                break;
-            }
-            if (![_packetQueueCondition waitUntilDate:drainDeadline]) {
-                break;
-            }
-        }
-        [_packetQueueCondition unlock];
-    }
-
-    if (![self hasActiveSegmentEnd]
-        || atomic_load(&_cancelled)
-        || ![self verifyLiveAutoPauseAuthorization]) {
-        return;
-    }
-
-    BOOL forceAudioComplete = NO;
     @synchronized (self) {
         if (!_pausesAtSegmentEnd || !isfinite(_segmentEndSeconds) || _segmentEndSeconds < 0) {
-            return;
-        }
-        if (_audioCodecContext != NULL
-            && (!atomic_load(&_segmentAudioBoundaryReached)
-                || (_segmentWaitingForAudioCompletion && !_segmentAudioPlaybackCompleted)
-                || _audioScheduledPastAutoPauseBoundary)) {
-            _segmentWaitingForAudioCompletion = NO;
-            _segmentAudioPlaybackCompleted = YES;
-            atomic_store(&_segmentAudioBoundaryReached, true);
-            forceAudioComplete = YES;
+            return NO;
         }
         atomic_store(&_segmentVideoBoundaryReached, true);
     }
 
-    [_packetQueueCondition lock];
-    [_packetQueueCondition broadcast];
-    [_packetQueueCondition unlock];
-
     [self finishSegmentBoundaryIfReadySchedulingClockNotification:NO];
-
-    if (forceAudioComplete) {
-        [self pauseAudioPlayerForAutoPause];
+    if (_audioDecodeQueue != NULL) {
+        dispatch_async(_audioDecodeQueue, ^{
+            if (atomic_load(&_paused) || atomic_load(&_cancelled) || atomic_load(&_segmentEnding)) {
+                [_audioPlayer pause];
+            }
+        });
     }
+    return YES;
 }
 
 - (void)signalPacingCondition {
@@ -766,7 +552,8 @@ static BOOL SFXIsRunningInUnitTestProcess(void) {
 }
 
 - (BOOL)segmentAudioBoundarySatisfiedLocked {
-    return atomic_load(&_segmentAudioBoundaryReached)
+    return _pausesAtSegmentEnd
+        || atomic_load(&_segmentAudioBoundaryReached)
         || _audioCodecContext == NULL
         || atomic_load(&_pauseAfterFirstFrame);
 }
@@ -790,34 +577,28 @@ static BOOL SFXIsRunningInUnitTestProcess(void) {
 
 - (void)markSegmentAudioBoundaryReached {
     if (![self hasActiveSegmentEnd]
-        || atomic_load(&_cancelled)
-        || ![self resolveAutoPauseAuthorizationIfNeeded]) {
+        || self.pausesAtSegmentEnd
+        || atomic_load(&_cancelled)) {
         return;
     }
 
-    BOOL pausesAtSegmentEnd = NO;
-    BOOL audioScheduledPastBoundary = NO;
     @synchronized (self) {
-        if (atomic_load(&_segmentAudioBoundaryReached)) {
+        if (_pausesAtSegmentEnd || atomic_load(&_segmentAudioBoundaryReached)) {
             return;
         }
-        pausesAtSegmentEnd = _pausesAtSegmentEnd;
-        audioScheduledPastBoundary = _pausesAtSegmentEnd && _audioScheduledPastAutoPauseBoundary;
-        _segmentWaitingForAudioCompletion = !audioScheduledPastBoundary;
-        _segmentAudioPlaybackCompleted = audioScheduledPastBoundary;
+        _segmentWaitingForAudioCompletion = YES;
+        _segmentAudioPlaybackCompleted = NO;
         atomic_store(&_segmentAudioBoundaryReached, true);
     }
 
     [_packetQueueCondition lock];
     _audioPrimed = YES;
     BOOL hasOutstandingAudio = _outstandingAudioBufferCount > 0;
-    if (!pausesAtSegmentEnd) {
-        [self clearAudioPacketQueueLocked];
-    }
+    [self clearAudioPacketQueueLocked];
     [_packetQueueCondition broadcast];
     [_packetQueueCondition unlock];
 
-    if (!hasOutstandingAudio || audioScheduledPastBoundary) {
+    if (!hasOutstandingAudio) {
         [self markSegmentAudioDrainCompleted];
         return;
     }
@@ -826,13 +607,13 @@ static BOOL SFXIsRunningInUnitTestProcess(void) {
 
 - (void)markSegmentVideoBoundaryReached {
     if (![self hasActiveSegmentEnd]
-        || atomic_load(&_cancelled)
-        || ![self resolveAutoPauseAuthorizationIfNeeded]) {
+        || self.pausesAtSegmentEnd
+        || atomic_load(&_cancelled)) {
         return;
     }
 
     @synchronized (self) {
-        if (atomic_load(&_segmentVideoBoundaryReached)) {
+        if (_pausesAtSegmentEnd || atomic_load(&_segmentVideoBoundaryReached)) {
             return;
         }
         atomic_store(&_segmentVideoBoundaryReached, true);
@@ -861,7 +642,6 @@ static BOOL SFXIsRunningInUnitTestProcess(void) {
 
 - (void)resetSegmentBoundaryState {
     @synchronized (self) {
-        _audioScheduledPastAutoPauseBoundary = NO;
         _segmentWaitingForAudioCompletion = NO;
         _segmentAudioPlaybackCompleted = NO;
         atomic_store(&_segmentAudioBoundaryReached, false);
@@ -927,7 +707,7 @@ static BOOL SFXIsRunningInUnitTestProcess(void) {
 }
 
 - (void)waitForSegmentAudioDrainIfNeeded {
-    if (![self hasActiveSegmentEnd]) {
+    if (![self hasActiveSegmentEnd] || self.pausesAtSegmentEnd) {
         return;
     }
     [_packetQueueCondition lock];
@@ -1007,9 +787,7 @@ static BOOL SFXIsRunningInUnitTestProcess(void) {
 
 - (void)notifySegmentFinishedAfterMediaClockDelay {
     double delaySeconds = 0;
-    NSUInteger boundaryGeneration = 0;
     @synchronized (self) {
-        boundaryGeneration = _autoPauseBoundaryGeneration;
         double rate = fmax((double)atomic_load(&_playbackRate), 0.001);
         double targetHostSeconds = 0;
         if (_audioClockInitialized) {
@@ -1033,22 +811,12 @@ static BOOL SFXIsRunningInUnitTestProcess(void) {
         if (!generationIsCurrent) {
             return;
         }
-        BOOL boundaryIsCurrent = NO;
-        @synchronized (self) {
-            boundaryIsCurrent = boundaryGeneration == _autoPauseBoundaryGeneration;
-        }
-        if (!boundaryIsCurrent) {
-            return;
-        }
         [self notifySegmentFinishedIfNeeded];
     });
 }
 
 - (void)notifySegmentFinishedIfNeeded {
     if (atomic_load(&_cancelled) || ![self hasActiveSegmentEnd]) {
-        return;
-    }
-    if (self.pausesAtSegmentEnd && ![self verifyLiveAutoPauseAuthorization]) {
         return;
     }
 
@@ -1259,10 +1027,6 @@ static BOOL SFXIsRunningInUnitTestProcess(void) {
         atomic_store(&_pauseAfterFirstFrame, _pendingSeekPauseAfterFirstFrame);
         atomic_store(&_didPauseAfterFirstFrame, false);
         @synchronized (self) {
-            _autoPauseAuthorizationResolved = NO;
-            _autoPauseAuthorized = NO;
-            _audioScheduledPastAutoPauseBoundary = NO;
-            _autoPauseBoundaryGeneration += 1;
             _currentTime = _seekSeconds;
         }
         _seekRequestPending = NO;
@@ -2089,10 +1853,6 @@ static BOOL SFXIsRunningInUnitTestProcess(void) {
             _alignPreTargetSeekFrames = (seekSeconds > 0);
             _segmentEndSeconds = segmentEndSeconds;
             _pausesAtSegmentEnd = pausesAtSegmentEnd && segmentEndSeconds >= 0;
-            _autoPauseAuthorizationResolved = NO;
-            _autoPauseAuthorized = NO;
-            _audioScheduledPastAutoPauseBoundary = NO;
-            _autoPauseBoundaryGeneration += 1;
             _segmentEndReached = NO;
             _segmentFinishNotified = NO;
             _currentTime = seekSeconds;
@@ -2573,7 +2333,7 @@ static BOOL SFXIsRunningInUnitTestProcess(void) {
         [_packetQueueCondition broadcast];
         [_packetQueueCondition unlock];
 
-        if ([self hasActiveSegmentEnd] && ![self segmentAudioBoundaryReached]) {
+        if ([self hasActiveSegmentEnd] && !self.pausesAtSegmentEnd && ![self segmentAudioBoundaryReached]) {
             [self markSegmentAudioBoundaryReached];
         }
         if (hasOutstandingAudio) {
@@ -2613,9 +2373,8 @@ static BOOL SFXIsRunningInUnitTestProcess(void) {
             break;
         }
 
-        BOOL pausesAtSegmentEnd = self.pausesAtSegmentEnd;
-        BOOL audioBoundaryReached = !pausesAtSegmentEnd && atomic_load(&_segmentAudioBoundaryReached);
-        BOOL videoBoundaryReached = !pausesAtSegmentEnd && atomic_load(&_segmentVideoBoundaryReached);
+        BOOL audioBoundaryReached = atomic_load(&_segmentAudioBoundaryReached);
+        BOOL videoBoundaryReached = atomic_load(&_segmentVideoBoundaryReached);
         BOOL relevantPacket = (_packet->stream_index == _videoStreamIndex && !videoBoundaryReached)
             || (_packet->stream_index == _audioStreamIndex
                 && _audioCodecContext != NULL
@@ -3014,10 +2773,6 @@ static BOOL SFXIsRunningInUnitTestProcess(void) {
             _alignPreTargetSeekFrames = (seekSeconds > 0);
             _segmentEndSeconds = segmentEndSeconds;
             _pausesAtSegmentEnd = pausesAtSegmentEnd && segmentEndSeconds >= 0;
-            _autoPauseAuthorizationResolved = NO;
-            _autoPauseAuthorized = NO;
-            _audioScheduledPastAutoPauseBoundary = NO;
-            _autoPauseBoundaryGeneration += 1;
             _segmentEndReached = NO;
             _segmentFinishNotified = NO;
             _currentTime = seekSeconds;

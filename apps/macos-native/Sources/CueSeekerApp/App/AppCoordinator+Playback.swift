@@ -66,7 +66,9 @@ extension AppCoordinator {
         do {
             playback.cancelAutoSwitchCueSequenceTask()
             playback.clearCueSubtitlePresentationHold()
-            playback.currentCueAutoStopReached = false
+            if playback.cueAutoPauseState == .reached {
+                playback.cueAutoPauseState = .inactive
+            }
             if shouldRestartLibraryPlaybackFromBeginningOnPlay() {
                 playback.playbackViewModel?.restartPlaybackFromBeginning()
             } else {

@@ -612,11 +612,11 @@ extension PlaybackStore {
             )
         )
         activateCueAutoStopBoundary(boundary)
-        return cueAutoPauseArmed ? boundary : nil
+        return cueAutoPauseState == .armed ? boundary : nil
     }
 
     func handleCueAutoStopBoundaryReached(endMilliseconds: Int) {
-        guard cueAutoPauseArmed,
+        guard cueAutoPauseState == .armed,
               playbackStatus == .playing,
               isCurrentCueAutoStopEnd(endMilliseconds),
               playlistPosition == activePlaylistCuePosition,
@@ -625,9 +625,7 @@ extension PlaybackStore {
             return
         }
 
-        cueAutoPauseBoundaryEligible = false
-        cueAutoPauseArmed = false
-        currentCueAutoStopReached = true
+        cueAutoPauseState = .reached
         playbackStatus = .paused
         holdCurrentCueSubtitlePresentation(matchingEndMilliseconds: endMilliseconds)
         playbackViewModel?.showAutoPauseFeedback()
@@ -643,8 +641,7 @@ extension PlaybackStore {
 
     func handlePlaybackTimeUpdated(currentTime: Double) {
         guard let boundary = activeCueAutoPauseBoundary,
-              cueAutoPauseBoundaryEligible,
-              !cueAutoPauseArmed,
+              cueAutoPauseState == .beforeBoundaryDisarmed,
               settings?.autoPauseAfterCueFinishesEnabled != true,
               playbackStatus == .playing,
               !isTimelineScrubbing,
@@ -658,14 +655,16 @@ extension PlaybackStore {
             atSeconds: currentTime
         )
         if currentMilliseconds >= boundary.endMilliseconds {
-            cueAutoPauseBoundaryEligible = false
+            cueAutoPauseState = .inactive
         }
     }
 
     func handleAutoPauseSettingChanged(_ isEnabled: Bool) {
         if !isEnabled {
             cancelAutoSwitchCueSequenceTask()
-            cueAutoPauseArmed = false
+            if cueAutoPauseState == .armed {
+                cueAutoPauseState = .beforeBoundaryDisarmed
+            }
             player?.setAutoPauseBoundary(nil)
             return
         }
@@ -675,23 +674,21 @@ extension PlaybackStore {
         }
 
         guard canArmActiveCueAutoPauseBoundaryNow(boundary) else {
-            cueAutoPauseBoundaryEligible = false
-            cueAutoPauseArmed = false
+            if cueAutoPauseState != .reached {
+                cueAutoPauseState = .inactive
+            }
             player?.setAutoPauseBoundary(boundary, armActiveSession: false)
             return
         }
 
         if isTimelineScrubbing {
-            cueAutoPauseArmed = false
+            cueAutoPauseState = .beforeBoundaryDisarmed
             player?.setAutoPauseBoundary(boundary, armActiveSession: false)
             return
         }
 
         let armed = player?.setAutoPauseBoundary(boundary, armActiveSession: true) ?? true
-        cueAutoPauseArmed = armed
-        if !armed {
-            cueAutoPauseBoundaryEligible = false
-        }
+        cueAutoPauseState = armed ? .armed : .inactive
     }
 
     func handleAutoSwitchSettingChanged(_ isEnabled: Bool) {
@@ -703,8 +700,7 @@ extension PlaybackStore {
     private func canArmActiveCueAutoPauseBoundaryNow(
         _ boundary: PlaybackAutoStopBoundary
     ) -> Bool {
-        guard cueAutoPauseBoundaryEligible,
-              !currentCueAutoStopReached,
+        guard cueAutoPauseState == .beforeBoundaryDisarmed || cueAutoPauseState == .armed,
               playlistPosition == activePlaylistCuePosition,
               playbackStatus != .idle,
               playbackStatus != .loadFailed
@@ -730,9 +726,7 @@ extension PlaybackStore {
     func beginCueAutoStopPlayback() {
         cuePlaybackGeneration += 1
         activeCueAutoPauseBoundary = nil
-        cueAutoPauseBoundaryEligible = false
-        cueAutoPauseArmed = false
-        currentCueAutoStopReached = false
+        cueAutoPauseState = .inactive
         cancelAutoSwitchCueSequenceTask()
         player?.setAutoPauseBoundary(nil)
         activePlaylistCuePosition = playlistPosition
@@ -741,9 +735,7 @@ extension PlaybackStore {
     func clearCueAutoStopPlayback() {
         cuePlaybackGeneration += 1
         activeCueAutoPauseBoundary = nil
-        cueAutoPauseBoundaryEligible = false
-        cueAutoPauseArmed = false
-        currentCueAutoStopReached = false
+        cueAutoPauseState = .inactive
         cancelAutoSwitchCueSequenceTask()
         player?.setAutoPauseBoundary(nil)
         activePlaylistCuePosition = nil
@@ -816,10 +808,13 @@ extension PlaybackStore {
 
     func activateCueAutoStopBoundary(_ boundary: PlaybackAutoStopBoundary?) {
         activeCueAutoPauseBoundary = boundary
-        cueAutoPauseBoundaryEligible = boundary != nil
         let isAutoPauseEnabled = settings?.autoPauseAfterCueFinishesEnabled == true
         let effectiveBoundary = isAutoPauseEnabled ? boundary : nil
-        cueAutoPauseArmed = effectiveBoundary != nil
+        if boundary == nil {
+            cueAutoPauseState = .inactive
+        } else {
+            cueAutoPauseState = isAutoPauseEnabled ? .armed : .beforeBoundaryDisarmed
+        }
         player?.setAutoPauseBoundary(effectiveBoundary)
     }
 
@@ -829,7 +824,9 @@ extension PlaybackStore {
 
     func handleCueAutoPauseSeekInteractionBegan() {
         cancelAutoSwitchCueSequenceTask()
-        currentCueAutoStopReached = false
+        if cueAutoPauseState == .reached {
+            cueAutoPauseState = .inactive
+        }
         clearCueSubtitlePresentationHold()
     }
 
@@ -838,9 +835,13 @@ extension PlaybackStore {
         let isBeforeBoundary = activeCueAutoPauseBoundary.map {
             max(0, milliseconds) < $0.endMilliseconds
         } ?? false
-        cueAutoPauseBoundaryEligible = isBeforeBoundary
-        cueAutoPauseArmed = isBeforeBoundary
-            && settings?.autoPauseAfterCueFinishesEnabled == true
+        if isBeforeBoundary {
+            cueAutoPauseState = settings?.autoPauseAfterCueFinishesEnabled == true
+                ? .armed
+                : .beforeBoundaryDisarmed
+        } else {
+            cueAutoPauseState = .inactive
+        }
     }
 
     func clearCueSubtitlePresentationHold() {
@@ -864,7 +865,7 @@ extension PlaybackStore {
             return
         }
         let lockedGapMilliseconds = settings.autoSwitchCueSequenceGapMilliseconds
-        guard currentCueAutoStopReached,
+        guard cueAutoPauseState == .reached,
               playbackStatus == .paused,
               settings.autoPauseAfterCueFinishesEnabled,
               settings.autoSwitchToNextCuesInPlaylistEnabled,
@@ -879,10 +880,7 @@ extension PlaybackStore {
 
         cancelAutoSwitchCueSequenceTask()
         let autoSwitchGeneration = autoSwitchCueSequenceGeneration
-        autoSwitchGapState = .inGap(
-            lockedGapMilliseconds: lockedGapMilliseconds,
-            generation: autoSwitchGeneration
-        )
+        autoSwitchGapState = .inGap(lockedGapMilliseconds: lockedGapMilliseconds)
         autoSwitchCueSequenceTask = Task { @MainActor [weak self] in
             if lockedGapMilliseconds > 0 {
                 try? await Task.sleep(nanoseconds: UInt64(lockedGapMilliseconds) * 1_000_000)
@@ -892,10 +890,7 @@ extension PlaybackStore {
                   let self,
                   self.cuePlaybackGeneration == generation,
                   self.autoSwitchCueSequenceGeneration == autoSwitchGeneration,
-                  self.autoSwitchGapState == .inGap(
-                      lockedGapMilliseconds: lockedGapMilliseconds,
-                      generation: autoSwitchGeneration
-                  )
+                  self.autoSwitchGapState == .inGap(lockedGapMilliseconds: lockedGapMilliseconds)
             else {
                 return
             }
@@ -903,7 +898,7 @@ extension PlaybackStore {
             self.autoSwitchCueSequenceTask = nil
             self.autoSwitchGapState = .nonGap
 
-            guard self.currentCueAutoStopReached,
+            guard self.cueAutoPauseState == .reached,
                   self.playbackStatus == .paused,
                   self.playlistPosition == self.activePlaylistCuePosition,
                   self.subtitleFocusSession == nil,
@@ -916,7 +911,7 @@ extension PlaybackStore {
                 return
             }
 
-            self.currentCueAutoStopReached = false
+            self.cueAutoPauseState = .inactive
             switch source {
             case .search:
                 self.coordinator?.openAdjacentSearchResult(.next)

@@ -975,7 +975,7 @@ func playbackOverlayPlayActionUsesExactCueThenDestroysSession() async throws {
         #expect(app.playback.cuePlaybackGeneration == itemGeneration)
         #expect(app.playback.autoSwitchGapState == .nonGap)
         #expect(app.playback.activeCueAutoPauseBoundary?.endMilliseconds == 20_000)
-        #expect(app.playback.cueAutoPauseArmed)
+        #expect(app.playback.cueAutoPauseState == .armed)
         #expect(app.playback.subtitleFocusSession == nil)
         #expect(session.state == .closed)
         #expect(app.playback.playbackStatus == .playing)

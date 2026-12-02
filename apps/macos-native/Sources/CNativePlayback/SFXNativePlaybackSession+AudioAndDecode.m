@@ -60,9 +60,7 @@
 	        [self resumeFromRebufferIfNeededAtHostSeconds:CACurrentMediaTime()];
 	        if ([self hasActiveSegmentEnd] && ![self segmentVideoBoundaryReached]) {
 	            if (self.pausesAtSegmentEnd) {
-	                if ([self waitUntilAutoPauseBoundaryMediaClock]) {
-	                    [self completeLiveAutoPauseAtMediaClock];
-	                }
+	                (void)[self handleLiveAutoPauseAtMediaClock];
 	            } else {
 	                [self markSegmentVideoBoundaryReached];
 	            }
@@ -630,14 +628,12 @@
                 }
             }
         }
-        if ([self mediaSecondsReachedSegmentEnd:mediaSeconds]) {
-            if (!self.pausesAtSegmentEnd && [self resolveAutoPauseAuthorizationIfNeeded]) {
-                [self resumeFromRebufferIfNeededAtHostSeconds:CACurrentMediaTime()];
-                [self markSegmentVideoBoundaryReached];
-                [self startAudioForDrainAfterVideoDecodeIfNeeded];
-                av_frame_unref(_videoFrame);
-                break;
-            }
+        if ([self mediaSecondsReachedSegmentEnd:mediaSeconds] && !self.pausesAtSegmentEnd) {
+            [self resumeFromRebufferIfNeededAtHostSeconds:CACurrentMediaTime()];
+            [self markSegmentVideoBoundaryReached];
+            [self startAudioForDrainAfterVideoDecodeIfNeeded];
+            av_frame_unref(_videoFrame);
+            break;
         }
 
         CMTime presentationTime = SFXFramePresentationTime(_videoFrame, videoStream, _timelineOriginSeconds);
@@ -659,7 +655,7 @@
         NSInteger automaticRecycleMilliseconds = -1;
         BOOL submittedVideoFrame = NO;
         if (_videoFrame->format == AV_PIX_FMT_VIDEOTOOLBOX || _videoFrame->format == SFXHardwarePixelFormat) {
-            if (![self paceVideoFrameOrHandleAutoPause:_videoFrame stream:videoStream mediaSeconds:mediaSeconds]) {
+            if (![self paceVideoFrame:_videoFrame stream:videoStream]) {
                 av_frame_unref(_videoFrame);
                 break;
             }
@@ -701,7 +697,7 @@
                 }
                 _allowAutomaticSoftwareRecycle = NO;
             }
-            if (![self paceVideoFrameOrHandleAutoPause:_videoFrame stream:videoStream mediaSeconds:mediaSeconds]) {
+            if (![self paceVideoFrame:_videoFrame stream:videoStream]) {
                 av_frame_unref(_videoFrame);
                 break;
             }
@@ -925,57 +921,16 @@
     });
 }
 
-- (BOOL)paceVideoFrameOrHandleAutoPause:(AVFrame *)frame
-                                 stream:(AVStream *)stream
-                           mediaSeconds:(double)mediaSeconds {
-    while (YES) {
-        if (self.pausesAtSegmentEnd && [self mediaSecondsReachedSegmentEnd:mediaSeconds]) {
-            if ([self waitUntilAutoPauseBoundaryMediaClock]) {
-                [self completeLiveAutoPauseAtMediaClock];
-                if ([self segmentVideoBoundaryReached]) {
-                    return NO;
-                }
-            }
-            if (atomic_load(&_cancelled)
-                || atomic_load(&_segmentEnding)
-                || atomic_load(&_finishingForAutomaticRecycle)) {
-                return NO;
-            }
-            [_packetQueueCondition lock];
-            BOOL interrupted = [self hasPendingSeekRequestLocked] || _audioOutputRecoveryRequested;
-            [_packetQueueCondition unlock];
-            if (interrupted) {
-                return NO;
-            }
-            if (self.pausesAtSegmentEnd && [self mediaSecondsReachedSegmentEnd:mediaSeconds]) {
-                return NO;
-            }
-        }
-
-        if ([self paceVideoFrame:frame stream:stream]) {
-            return YES;
-        }
-
-        if (self.pausesAtSegmentEnd
-            && [self mediaSecondsReachedSegmentEnd:mediaSeconds]
-            && !atomic_load(&_cancelled)
-            && !atomic_load(&_segmentEnding)
-            && !atomic_load(&_finishingForAutomaticRecycle)) {
-            [_packetQueueCondition lock];
-            BOOL interrupted = [self hasPendingSeekRequestLocked] || _audioOutputRecoveryRequested;
-            [_packetQueueCondition unlock];
-            if (!interrupted) {
-                continue;
-            }
-        }
-        return NO;
-    }
-}
-
 - (BOOL)paceVideoFrame:(AVFrame *)frame stream:(AVStream *)stream {
     double mediaSeconds = SFXFramePlaybackSeconds(frame, stream, _timelineOriginSeconds);
     if (mediaSeconds < 0) {
         return YES;
+    }
+
+    if (self.pausesAtSegmentEnd
+        && [self mediaSecondsReachedSegmentEnd:mediaSeconds]
+        && [self handleLiveAutoPauseAtMediaClock]) {
+        return NO;
     }
 
     [_packetQueueCondition lock];
@@ -1079,7 +1034,9 @@
         if (shouldAbort) {
             return NO;
         }
-        if (self.pausesAtSegmentEnd && [self mediaSecondsReachedSegmentEnd:mediaSeconds]) {
+        if (self.pausesAtSegmentEnd
+            && [self mediaSecondsReachedSegmentEnd:mediaSeconds]
+            && [self handleLiveAutoPauseAtMediaClock]) {
             return NO;
         }
         @synchronized (self) {
@@ -1871,12 +1828,10 @@ automaticRecycleMilliseconds:(NSInteger)automaticRecycleMilliseconds {
     BOOL reachedZero = _outstandingAudioBufferCount == 0;
     BOOL inputEnded = _audioInputEnded;
     BOOL segmentDrainWaiting = NO;
-    BOOL activeSegmentEnd = NO;
     BOOL shouldCountUnexpectedDrain = NO;
     @synchronized (self) {
         _audioPlayedBackBufferCount += 1;
         segmentDrainWaiting = _segmentWaitingForAudioCompletion;
-        activeSegmentEnd = isfinite(_segmentEndSeconds) && _segmentEndSeconds >= 0;
         BOOL continuousPlayback = _audioPlayerStarted
             && !_isRebuffering
             && !atomic_load(&_segmentAudioBoundaryReached);
@@ -1893,15 +1848,13 @@ automaticRecycleMilliseconds:(NSInteger)automaticRecycleMilliseconds {
             _unexpectedAudioDrainCount += 1;
         }
     }
-    BOOL shouldCompleteSegment = activeSegmentEnd
-        && segmentDrainWaiting
-        && (finalSegmentBuffer || reachedZero);
+    BOOL shouldCompleteSegment = finalSegmentBuffer || (reachedZero && segmentDrainWaiting);
     BOOL needsCompletionRecordOnAudioQueue = shouldCompleteSegment || inputEnded;
     if (needsCompletionRecordOnAudioQueue) {
         _pendingAudioCompletionRecordCount += 1;
     }
     BOOL shouldRequestDrain = !_audioResetInProgress
-        && !(activeSegmentEnd && segmentDrainWaiting && finalSegmentBuffer)
+        && !finalSegmentBuffer
         && !inputEnded
         && [self queuedAudioWallSecondsLocked] <= SFXAudioQueueLowWaterWallSeconds;
     if (reachedZero || finalSegmentBuffer || inputEnded || segmentDrainWaiting) {
@@ -2064,47 +2017,40 @@ automaticRecycleMilliseconds:(NSInteger)automaticRecycleMilliseconds {
 
     int scheduledSampleCount = frame->nb_samples;
     BOOL isFinalSegmentBuffer = NO;
-    if ([self hasActiveSegmentEnd] && [self segmentAudioBoundaryReached]) {
+    BOOL hasHardSegmentEnd = [self hasActiveSegmentEnd] && !self.pausesAtSegmentEnd;
+    if (hasHardSegmentEnd && [self segmentAudioBoundaryReached]) {
         [self flushPendingCoalescedAudioForGeneration:generation finalSegmentBuffer:YES];
         return SFXAudioScheduleResultSegmentBoundaryReached;
     }
 
-    if ([self hasActiveSegmentEnd] && mediaSeconds >= 0) {
+    if (hasHardSegmentEnd && mediaSeconds >= 0) {
         double segmentEndSeconds = -1.0;
-        BOOL pausesAtSegmentEnd = NO;
+        BOOL hardSegmentActive = NO;
         @synchronized (self) {
+            hardSegmentActive = !_pausesAtSegmentEnd
+                && isfinite(_segmentEndSeconds)
+                && _segmentEndSeconds >= 0;
             segmentEndSeconds = _segmentEndSeconds;
-            pausesAtSegmentEnd = _pausesAtSegmentEnd;
         }
-        double remainingSeconds = segmentEndSeconds - mediaSeconds;
-        double frameDuration = sampleRate > 0 ? (double)frame->nb_samples / (double)sampleRate : 0;
-        BOOL reachesSegmentEnd = isfinite(segmentEndSeconds) && segmentEndSeconds >= 0
-            && (remainingSeconds <= SFXSegmentBoundaryEpsilonSeconds
-                || mediaSeconds + frameDuration + SFXSegmentBoundaryEpsilonSeconds >= segmentEndSeconds);
-        if (reachesSegmentEnd && [self resolveAutoPauseAuthorizationIfNeeded]) {
-            int segmentSampleCount = remainingSeconds <= SFXSegmentBoundaryEpsilonSeconds
-                ? 0
-                : (int)floor(remainingSeconds * (double)sampleRate + SFXSegmentBoundaryEpsilonSeconds);
-            if (segmentSampleCount <= 0) {
-                BOOL overshotExistingAudio = NO;
-                if (pausesAtSegmentEnd) {
-                    NSInteger boundaryMs = (NSInteger)llround(segmentEndSeconds * 1000.0);
-                    @synchronized (self) {
-                        if (_lastScheduledAudioEndMilliseconds >= boundaryMs
-                            || (_pendingCoalescedAudioBuffer != nil
-                                && _pendingCoalescedAudioEndMediaSeconds > segmentEndSeconds + SFXSegmentBoundaryEpsilonSeconds)) {
-                            _audioScheduledPastAutoPauseBoundary = YES;
-                            overshotExistingAudio = YES;
-                        }
-                    }
-                }
-                [self flushPendingCoalescedAudioForGeneration:generation
-                                           finalSegmentBuffer:!overshotExistingAudio];
+        if (hardSegmentActive) {
+            double remainingSeconds = segmentEndSeconds - mediaSeconds;
+            double frameDuration = sampleRate > 0 ? (double)frame->nb_samples / (double)sampleRate : 0;
+            if (remainingSeconds <= SFXSegmentBoundaryEpsilonSeconds) {
+                [self flushPendingCoalescedAudioForGeneration:generation finalSegmentBuffer:YES];
                 [self markSegmentAudioBoundaryReached];
                 return SFXAudioScheduleResultSegmentBoundaryReached;
             }
-            scheduledSampleCount = MIN(frame->nb_samples, segmentSampleCount);
-            isFinalSegmentBuffer = YES;
+
+            if (mediaSeconds + frameDuration + SFXSegmentBoundaryEpsilonSeconds >= segmentEndSeconds) {
+                int segmentSampleCount = (int)floor(remainingSeconds * (double)sampleRate + SFXSegmentBoundaryEpsilonSeconds);
+                if (segmentSampleCount <= 0) {
+                    [self flushPendingCoalescedAudioForGeneration:generation finalSegmentBuffer:YES];
+                    [self markSegmentAudioBoundaryReached];
+                    return SFXAudioScheduleResultSegmentBoundaryReached;
+                }
+                scheduledSampleCount = MIN(frame->nb_samples, segmentSampleCount);
+                isFinalSegmentBuffer = YES;
+            }
         }
     }
 

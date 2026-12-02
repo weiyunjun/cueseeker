@@ -107,7 +107,7 @@ func appCoordinatorMarksSearchCueAutoPauseAsPaused() async throws {
         )
 
         #expect(app.playback.playbackStatus == .paused)
-        #expect(app.playback.currentCueAutoStopReached)
+        #expect(app.playback.cueAutoPauseState == .reached)
         #expect(app.playback.autoSwitchCueSequenceTask == nil)
         #expect(app.playback.playbackViewModel?.feedback?.icon == .pause)
         #expect(app.playback.playbackViewModel?.feedback?.text == "Auto Pause")
@@ -348,14 +348,14 @@ func appCoordinatorConsumesCueAutoPauseBoundaryOnlyOncePerArming() async throws 
 
         app.playback.handleCueAutoStopBoundaryReached(endMilliseconds: 2_500)
         #expect(app.playback.activeCueAutoPauseBoundary?.endMilliseconds == 2_500)
-        #expect(!app.playback.cueAutoPauseArmed)
+        #expect(app.playback.cueAutoPauseState == .reached)
 
         app.playback.playbackStatus = .playing
-        app.playback.currentCueAutoStopReached = false
+        app.playback.cueAutoPauseState = .inactive
         app.playback.handleCueAutoStopBoundaryReached(endMilliseconds: 2_500)
 
         #expect(app.playback.playbackStatus == .playing)
-        #expect(!app.playback.currentCueAutoStopReached)
+        #expect(app.playback.cueAutoPauseState == .inactive)
     }
 }
 
@@ -374,12 +374,12 @@ func cueAutoPauseSeekRearmsOnlyBeforeCurrentItemBoundary() async throws {
         ))
 
         app.playback.handleCueAutoStopBoundaryReached(endMilliseconds: 2_500)
-        #expect(!app.playback.cueAutoPauseArmed)
+        #expect(app.playback.cueAutoPauseState == .reached)
         #expect(app.playback.autoSwitchCueSequenceTask != nil)
 
         app.playback.handleCueAutoPauseSeekCommitted(toMilliseconds: 3_000)
         #expect(app.playback.activeCueAutoPauseBoundary?.endMilliseconds == 2_500)
-        #expect(!app.playback.cueAutoPauseArmed)
+        #expect(app.playback.cueAutoPauseState == .inactive)
         #expect(app.playback.autoSwitchCueSequenceTask == nil)
 
         app.playback.playbackStatus = .playing
@@ -387,12 +387,11 @@ func cueAutoPauseSeekRearmsOnlyBeforeCurrentItemBoundary() async throws {
         #expect(app.playback.playbackStatus == .playing)
 
         app.playback.handleCueAutoPauseSeekCommitted(toMilliseconds: 1_500)
-        #expect(app.playback.cueAutoPauseArmed)
+        #expect(app.playback.cueAutoPauseState == .armed)
 
         app.playback.handleCueAutoStopBoundaryReached(endMilliseconds: 2_500)
         #expect(app.playback.playbackStatus == .paused)
-        #expect(app.playback.currentCueAutoStopReached)
-        #expect(!app.playback.cueAutoPauseArmed)
+        #expect(app.playback.cueAutoPauseState == .reached)
         #expect(app.playback.autoSwitchCueSequenceTask != nil)
         app.playback.cancelAutoSwitchCueSequenceTask()
     }
@@ -454,7 +453,7 @@ func enteringCommandPanelCancelsPendingAutoSwitchDuringGap() async throws {
         #expect(app.playback.commandPanelPresentation != nil)
         #expect(app.playback.autoSwitchCueSequenceTask == nil)
         #expect(app.playback.autoSwitchGapState == .nonGap)
-        #expect(app.playback.currentCueAutoStopReached)
+        #expect(app.playback.cueAutoPauseState == .reached)
         #expect(
             app.playback.activeCueAutoPauseBoundary?.endMilliseconds
                 == result.endMilliseconds
@@ -512,7 +511,7 @@ func newPlaylistIndexReinitializesBehaviorsAfterSeekInterruption() async throws 
 
         app.playback.handleCueAutoPauseSeekCommitted(toMilliseconds: 1_500)
         #expect(app.playback.autoSwitchCueSequenceTask == nil)
-        #expect(app.playback.cueAutoPauseArmed)
+        #expect(app.playback.cueAutoPauseState == .armed)
 
         #expect(app.playback.setPlaylistPosition(at: 1))
         app.playback.playbackStatus = .playing
@@ -529,7 +528,7 @@ func newPlaylistIndexReinitializesBehaviorsAfterSeekInterruption() async throws 
 
         #expect(nextBoundary?.endMilliseconds == second.endMilliseconds - 1)
         #expect(app.playback.activePlaylistCuePosition?.ordinal == 1)
-        #expect(app.playback.cueAutoPauseArmed)
+        #expect(app.playback.cueAutoPauseState == .armed)
         #expect(app.playback.autoSwitchGapState == .nonGap)
 
         app.playback.handleCueAutoStopBoundaryReached(
@@ -562,8 +561,7 @@ func stoppingPlaybackClearsPlaylistCueRuntimeState() async throws {
         app.stopPlayback()
 
         #expect(app.playback.activeCueAutoPauseBoundary == nil)
-        #expect(!app.playback.cueAutoPauseBoundaryEligible)
-        #expect(!app.playback.cueAutoPauseArmed)
+        #expect(app.playback.cueAutoPauseState == .inactive)
         #expect(app.playback.activePlaylistCuePosition == nil)
         #expect(app.playback.autoSwitchGapState == .nonGap)
         #expect(app.playback.autoSwitchCueSequenceTask == nil)
@@ -587,9 +585,8 @@ func clearedCueAutoPauseRejectsLateCompletionDuringContinuousPlayback() async th
         app.playback.handleCueAutoStopBoundaryReached(endMilliseconds: 2_500)
 
         #expect(app.playback.activeCueAutoPauseBoundary == nil)
-        #expect(!app.playback.cueAutoPauseArmed)
+        #expect(app.playback.cueAutoPauseState == .inactive)
         #expect(app.playback.playbackStatus == .playing)
-        #expect(!app.playback.currentCueAutoStopReached)
         #expect(app.playback.autoSwitchGapState == .nonGap)
         #expect(app.playback.autoSwitchCueSequenceTask == nil)
     }
@@ -629,8 +626,7 @@ func invalidatedPlaylistPositionClearsCueRuntimeBeforeLateCompletion() async thr
 
         #expect(app.playback.playlistPosition == nil)
         #expect(app.playback.activeCueAutoPauseBoundary == nil)
-        #expect(!app.playback.cueAutoPauseBoundaryEligible)
-        #expect(!app.playback.cueAutoPauseArmed)
+        #expect(app.playback.cueAutoPauseState == .inactive)
         #expect(app.playback.activePlaylistCuePosition == nil)
         #expect(app.playback.autoSwitchGapState == .nonGap)
         #expect(app.playback.autoSwitchCueSequenceTask == nil)
@@ -674,7 +670,7 @@ func gapDurationLocksDuringGapWhileDisablingAutoPauseImmediatelyExitsGapAndPrese
         )
 
         #expect(app.playback.playbackStatus == .paused)
-        #expect(app.playback.currentCueAutoStopReached)
+        #expect(app.playback.cueAutoPauseState == .reached)
         #expect(app.playback.playbackViewModel?.activeSubtitleText == "hello")
         #expect(app.playback.autoSwitchGapState.lockedGapMilliseconds == 10_000)
         #expect(app.playback.autoSwitchCueSequenceTask != nil)
@@ -691,7 +687,7 @@ func gapDurationLocksDuringGapWhileDisablingAutoPauseImmediatelyExitsGapAndPrese
         #expect(app.playback.autoSwitchGapState == .nonGap)
         #expect(app.playback.autoSwitchCueSequenceTask == nil)
         #expect(app.playback.playbackStatus == .paused)
-        #expect(app.playback.currentCueAutoStopReached)
+        #expect(app.playback.cueAutoPauseState == .reached)
         #expect(app.playback.playbackViewModel?.activeSubtitleText == "hello")
     }
 }
@@ -821,9 +817,11 @@ func playlistCueSettingsSupportOnlyThreeValidCombinations() async throws {
             )
 
             #expect(app.playback.activeCueAutoPauseBoundary?.endMilliseconds == 2_499)
-            #expect(app.playback.cueAutoPauseBoundaryEligible)
             #expect((boundary != nil) == combination.autoPause)
-            #expect(app.playback.cueAutoPauseArmed == combination.autoPause)
+            #expect(
+                app.playback.cueAutoPauseState
+                    == (combination.autoPause ? .armed : .beforeBoundaryDisarmed)
+            )
 
             if combination.autoPause {
                 app.playback.handleCueAutoStopBoundaryReached(
@@ -831,7 +829,7 @@ func playlistCueSettingsSupportOnlyThreeValidCombinations() async throws {
                 )
 
                 #expect(app.playback.playbackStatus == .paused)
-                #expect(app.playback.currentCueAutoStopReached)
+                #expect(app.playback.cueAutoPauseState == .reached)
                 #expect(app.playback.autoSwitchGapState.isInGap == combination.autoSwitch)
                 #expect(
                     (app.playback.autoSwitchCueSequenceTask != nil)
@@ -839,7 +837,7 @@ func playlistCueSettingsSupportOnlyThreeValidCombinations() async throws {
                 )
             } else {
                 #expect(app.playback.playbackStatus == .playing)
-                #expect(!app.playback.currentCueAutoStopReached)
+                #expect(app.playback.cueAutoPauseState == .beforeBoundaryDisarmed)
                 #expect(app.playback.autoSwitchGapState == .nonGap)
                 #expect(app.playback.autoSwitchCueSequenceTask == nil)
             }
@@ -870,7 +868,7 @@ func zeroGapAutoSwitchConsumesOnlyTheCompletedAutoStopEvent() async throws {
         }
 
         #expect(app.playback.autoSwitchCueSequenceTask == nil)
-        #expect(!app.playback.currentCueAutoStopReached)
+        #expect(app.playback.cueAutoPauseState == .inactive)
         #expect(app.search.selectedSearchResult?.entryID == second.entryID)
         app.playback.cancelPendingPlaybackOpenTask()
     }
@@ -896,7 +894,7 @@ func manualResumeCancelsPendingCueAutoSwitch() async throws {
         app.resumePlayback()
 
         #expect(app.playback.autoSwitchCueSequenceTask == nil)
-        #expect(!app.playback.currentCueAutoStopReached)
+        #expect(app.playback.cueAutoPauseState == .inactive)
         #expect(app.playback.playbackStatus == .playing)
     }
 }
@@ -922,7 +920,7 @@ func replacingCuePlaybackInvalidatesPendingCueAutoSwitch() async throws {
         try? await Task.sleep(nanoseconds: 40_000_000)
 
         #expect(app.playback.autoSwitchCueSequenceTask == nil)
-        #expect(!app.playback.currentCueAutoStopReached)
+        #expect(app.playback.cueAutoPauseState == .inactive)
         #expect(app.search.selectedSearchResult?.entryID == original.entryID)
     }
 }
@@ -941,8 +939,7 @@ func everyInitializedPlaylistItemRetainsCueBoundaryRegardlessOfInitialAutoPauseS
 
         #expect(offBoundary == nil)
         #expect(app.playback.activeCueAutoPauseBoundary?.endMilliseconds == 2_499)
-        #expect(app.playback.cueAutoPauseBoundaryEligible)
-        #expect(!app.playback.cueAutoPauseArmed)
+        #expect(app.playback.cueAutoPauseState == .beforeBoundaryDisarmed)
         #expect(app.playback.autoSwitchGapState == .nonGap)
         #expect(app.playback.autoSwitchCueSequenceTask == nil)
 
@@ -957,7 +954,7 @@ func everyInitializedPlaylistItemRetainsCueBoundaryRegardlessOfInitialAutoPauseS
 
         #expect(onBoundary?.endMilliseconds == 2_499)
         #expect(app.playback.activeCueAutoPauseBoundary == onBoundary)
-        #expect(app.playback.cueAutoPauseArmed)
+        #expect(app.playback.cueAutoPauseState == .armed)
         #expect(app.playback.autoSwitchGapState == .nonGap)
         #expect(app.playback.autoSwitchCueSequenceTask == nil)
     }
@@ -979,52 +976,47 @@ func liveAutoPauseToggleArmsBeforeBoundaryDisarmsOnOffAndDoesNotPauseAfterNatura
             ) == nil
         )
         #expect(app.playback.activeCueAutoPauseBoundary?.endMilliseconds == 2_499)
-        #expect(app.playback.cueAutoPauseBoundaryEligible)
-        #expect(!app.playback.cueAutoPauseArmed)
+        #expect(app.playback.cueAutoPauseState == .beforeBoundaryDisarmed)
 
         // 1. Turning Auto Pause ON before endMs-1 immediately arms the current cue.
         app.handlePlaybackTimeUpdated(currentTime: 1.5, duration: 10.0)
         app.settings.autoPauseAfterCueFinishesEnabled = true
-        #expect(app.playback.cueAutoPauseArmed)
+        #expect(app.playback.cueAutoPauseState == .armed)
 
         app.playback.handleCueAutoStopBoundaryReached(endMilliseconds: 2_499)
         #expect(app.playback.playbackStatus == .paused)
-        #expect(app.playback.currentCueAutoStopReached)
-        #expect(!app.playback.cueAutoPauseArmed)
-        #expect(!app.playback.cueAutoPauseBoundaryEligible)
+        #expect(app.playback.cueAutoPauseState == .reached)
 
         // 2. Seeking back before endMs-1 re-arms; turning Auto Pause OFF before endMs-1 disarms immediately.
         app.playback.handleCueAutoPauseSeekCommitted(toMilliseconds: 1_200)
         app.playback.playbackStatus = .playing
-        #expect(app.playback.cueAutoPauseArmed)
+        #expect(app.playback.cueAutoPauseState == .armed)
 
         app.settings.autoPauseAfterCueFinishesEnabled = false
-        #expect(!app.playback.cueAutoPauseArmed)
-        #expect(app.playback.cueAutoPauseBoundaryEligible)
+        #expect(app.playback.cueAutoPauseState == .beforeBoundaryDisarmed)
 
         app.playback.handleCueAutoStopBoundaryReached(endMilliseconds: 2_499)
         #expect(app.playback.playbackStatus == .playing)
-        #expect(!app.playback.currentCueAutoStopReached)
+        #expect(app.playback.cueAutoPauseState == .beforeBoundaryDisarmed)
 
         // 3. Natural playback crossing endMs-1 while Auto Pause is OFF clears eligibility
         //    so enabling Auto Pause afterward does NOT trigger an immediate pause.
         app.handlePlaybackTimeUpdated(currentTime: 2.5, duration: 10.0)
-        #expect(!app.playback.cueAutoPauseBoundaryEligible)
+        #expect(app.playback.cueAutoPauseState == .inactive)
 
         app.settings.autoPauseAfterCueFinishesEnabled = true
-        #expect(!app.playback.cueAutoPauseArmed)
+        #expect(app.playback.cueAutoPauseState == .inactive)
         #expect(app.playback.playbackStatus == .playing)
         app.playback.handleCueAutoStopBoundaryReached(endMilliseconds: 2_499)
         #expect(app.playback.playbackStatus == .playing)
 
         // 4. Seeking / repeating back before endMs-1 re-arms Auto Pause cleanly.
         app.playback.handleCueAutoPauseSeekCommitted(toMilliseconds: 1_000)
-        #expect(app.playback.cueAutoPauseBoundaryEligible)
-        #expect(app.playback.cueAutoPauseArmed)
+        #expect(app.playback.cueAutoPauseState == .armed)
 
         app.playback.handleCueAutoStopBoundaryReached(endMilliseconds: 2_499)
         #expect(app.playback.playbackStatus == .paused)
-        #expect(app.playback.currentCueAutoStopReached)
+        #expect(app.playback.cueAutoPauseState == .reached)
     }
 }
 
@@ -1053,7 +1045,7 @@ func liveAutoSwitchOffInGapCancelsImmediatelyAndReenablingAtCueEndNeverRetroacti
         #expect(app.playback.autoSwitchGapState == .nonGap)
         #expect(app.playback.autoSwitchCueSequenceTask == nil)
         #expect(app.playback.playbackStatus == .paused)
-        #expect(app.playback.currentCueAutoStopReached)
+        #expect(app.playback.cueAutoPauseState == .reached)
         #expect(app.search.selectedSearchResult?.entryID == first.entryID)
 
         // Re-enabling Auto Switch while still paused at cue end (non-gap) must NOT retroactively switch.
@@ -1219,7 +1211,7 @@ func manualPausePreventsStaleAutoStopCallbackFromEnteringGap() async throws {
         #expect(app.playback.playbackStatus == .paused)
 
         app.playback.handleCueAutoStopBoundaryReached(endMilliseconds: boundary.endMilliseconds)
-        #expect(!app.playback.currentCueAutoStopReached)
+        #expect(app.playback.cueAutoPauseState == .armed)
         #expect(app.playback.autoSwitchGapState == .nonGap)
         #expect(app.playback.autoSwitchCueSequenceTask == nil)
     }
