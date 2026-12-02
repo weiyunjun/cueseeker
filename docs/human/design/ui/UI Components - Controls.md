@@ -11,19 +11,33 @@
 #### Focus Treatment
 
 - Indicator：Border Color & Width Only（`--color-border-focus`、`--border-width-focus` 向内描边）
-- Insertion Point：`--color-text-primary`（Disabled：`--color-text-disabled`）
+- Insertion Point：`1pt` square vertical bar，`--color-text-primary`（Disabled：`--color-text-disabled`；Remote folder password fields keep the native macOS secure text field caret）
 - Focus Ring：None
 - Focused Geometry：Same size, radius, padding, and layout as unfocused state
-- Single-line Text & Placeholder Position：Same in unfocused and focused states, including when content overflows
+- Single-line Text & Placeholder Position：Same in unfocused and focused states, including when content overflows and during accessibility select-all
 - Error Priority：Danger Border（`--color-danger-text`、`--border-width-control`）overrides Focus Border
 
 #### Single-line Input Behavior
 
 - Applies To：Text Field, Search Field, Number Field
 - Line Breaks：Disallowed；pasted line breaks are replaced with spaces
-- Return Key：Does not insert line breaks, select all text, or trigger dialog confirmation（Command Panel Search Field keeps its action execution）
+- Return Key：Does not insert line breaks, select all text, re-run search, or trigger dialog confirmation（Command Panel Search Field keeps its action execution）
 - Escape Key：存在输入法未上屏候选文本时优先关闭输入法候选区并保留输入框聚焦；无未上屏候选文本时再由所在界面响应关闭或返回，普通输入框自身不因按 `Esc` 取消焦点（亦不弹出系统自动补全词表）
 - IME Composition（亦适用于 Text Area 与 Color Well Hex Input）：存在未上屏候选文本期间，暂不触发实时搜索、字符过滤截断或表单校验；`Esc`、`Return`、`Space`、`Tab`、方向键及手柄按键均优先由输入法处理
+
+#### Character Limits
+
+- 下表输入框超出上限时直接静默截断（不展示字数计数器、不弹出报错，输入法组字期间不中途截断，落字后再执行截断）：
+
+| 输入框场景 | 字符上限 | 说明 |
+| --- | --- | --- |
+| 全部 5 处搜索框（工作台 `Search`、`Command Panel`、`Excerpt` 表内、`Library` 一级、`Excerpt` 一级） | `512` | 键入、粘贴、划词搜索及 Deep Link 统一静默截断 |
+| 文件/文件夹重命名新名称、Anki 导出文件名 | `200` | 原有非法字符与空值校验不变 |
+| Anki 导出路径、远程目录地址（WebDAV / SMB / FTP / NFS） | `1024` | 原有路径/地址合法性校验不变 |
+| 远程目录用户名、远程目录密码 | `256` | — |
+| 远程目录端口（SMB / FTP） | `5` | 原有 `1–65535` 数值校验不变 |
+
+- 例外维持原有规则：摘录集编辑弹窗名称（`30` 字符）与描述（`100` 字符）允许超长输入并通过红框校验提示；`Number Field` 按各设置项数值范围钳制；`Color Well` 十六进制输入框固定 `6` 位。
 
 #### Pointer
 
@@ -96,6 +110,7 @@
   - Font Size：`--font-size-control`
   - Color：`--color-text-primary`
 - Insertion Point
+  - Style：`1pt` square vertical bar
   - Color：`--color-text-primary`（Disabled：`--color-text-disabled`）
 - Placeholder
   - Color：`--color-text-placeholder`

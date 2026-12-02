@@ -548,8 +548,8 @@
 
 #### Structure
 
-1. Playback Cue Reel / Cue Result Reel（最多显示前 100 条结果，首屏 100 条就绪后即刻渲染）
-2. Vertical Scrollbar
+1. Playback Cue Reel / Cue Result Reel（全量按需展示，不设条数上限；首屏 100 条就绪后即刻渲染，全量就绪后在原结果集尾部平滑扩展，不中断当前焦点、滚动与文本选区）
+2. Vertical Scrollbar（全量结果尚未就绪前隐藏且不响应拖拽，待全量就绪后按真实总条数呈现）
 
 #### Components
 
@@ -566,7 +566,7 @@
 #### States
 
 - Loading
-- Results（精确总数统计完成后，Footer Status 显示 `xx results`；超过 100 条时显示 `xx results (Showing first 100 results)`）
+- Results（Footer Status 统一显示 `xx results`，单数 `1 result`，无“仅显示前 100 条”后缀；从一级界面同词同 Filter 且索引未变更进入时，若一级已算出精确总数则在全量加载期间立即承接显示，全量完成后自动同步最新精确总数，切换 Filter/排序、划词重搜或搜索失败时不残留旧总数）
 - Empty：无匹配结果时居中展示 Empty State（图标 `search-no-results`）
 - Scrolling
 - Settling
