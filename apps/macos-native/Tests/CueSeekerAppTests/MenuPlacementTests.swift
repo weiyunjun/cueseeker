@@ -534,7 +534,7 @@ struct MenuPlacementTests {
         #expect(WorkbenchScrollViewController.verticalOffset(
             rowMinY: 100,
             rowMaxY: 132,
-            alignment: .minimal,
+            alignment: .minimal(),
             currentOffset: 0,
             contentHeight: 300,
             viewportHeight: 300
@@ -542,7 +542,7 @@ struct MenuPlacementTests {
         #expect(WorkbenchScrollViewController.verticalOffset(
             rowMinY: 100,
             rowMaxY: 132,
-            alignment: .minimal,
+            alignment: .minimal(),
             currentOffset: 50,
             contentHeight: 800,
             viewportHeight: 300
@@ -550,7 +550,7 @@ struct MenuPlacementTests {
         #expect(WorkbenchScrollViewController.verticalOffset(
             rowMinY: 40,
             rowMaxY: 72,
-            alignment: .minimal,
+            alignment: .minimal(),
             currentOffset: 100,
             contentHeight: 800,
             viewportHeight: 300
@@ -558,30 +558,26 @@ struct MenuPlacementTests {
         #expect(WorkbenchScrollViewController.verticalOffset(
             rowMinY: 450,
             rowMaxY: 482,
-            alignment: .minimal,
+            alignment: .minimal(),
             currentOffset: 100,
             contentHeight: 800,
             viewportHeight: 300
         ) == 182)
 
         let docBounds = CGRect(x: 0, y: 0, width: 180, height: 140)
-        let padding = MenuMetrics.padding
 
-        // Flipped document: first row (minY=6) and last row (maxY=134) expand to edges when edgePadding=6.
         let flippedFirst = WorkbenchScrollViewController.topDownVerticalRange(
             rectInDocument: CGRect(x: 6, y: 6, width: 168, height: 32),
             documentBounds: docBounds,
-            isDocumentFlipped: true,
-            edgePadding: padding
+            isDocumentFlipped: true
         )
-        #expect(flippedFirst?.minY == 0)
+        #expect(flippedFirst?.minY == 6)
         #expect(flippedFirst?.maxY == 38)
 
         let flippedMiddle = WorkbenchScrollViewController.topDownVerticalRange(
             rectInDocument: CGRect(x: 6, y: 38, width: 168, height: 32),
             documentBounds: docBounds,
-            isDocumentFlipped: true,
-            edgePadding: padding
+            isDocumentFlipped: true
         )
         #expect(flippedMiddle?.minY == 38)
         #expect(flippedMiddle?.maxY == 70)
@@ -589,36 +585,238 @@ struct MenuPlacementTests {
         let flippedLast = WorkbenchScrollViewController.topDownVerticalRange(
             rectInDocument: CGRect(x: 6, y: 102, width: 168, height: 32),
             documentBounds: docBounds,
-            isDocumentFlipped: true,
-            edgePadding: padding
+            isDocumentFlipped: true
         )
         #expect(flippedLast?.minY == 102)
-        #expect(flippedLast?.maxY == 140)
+        #expect(flippedLast?.maxY == 134)
 
         // Unflipped document: top row lives at y=102..134, bottom row lives at y=6..38.
         let unflippedFirst = WorkbenchScrollViewController.topDownVerticalRange(
             rectInDocument: CGRect(x: 6, y: 102, width: 168, height: 32),
             documentBounds: docBounds,
-            isDocumentFlipped: false,
-            edgePadding: 0
+            isDocumentFlipped: false
         )
         #expect(unflippedFirst?.minY == 6)
         #expect(unflippedFirst?.maxY == 38)
 
-        let unflippedLastWithPadding = WorkbenchScrollViewController.topDownVerticalRange(
+        let unflippedLast = WorkbenchScrollViewController.topDownVerticalRange(
             rectInDocument: CGRect(x: 6, y: 6, width: 168, height: 32),
             documentBounds: docBounds,
-            isDocumentFlipped: false,
-            edgePadding: padding
+            isDocumentFlipped: false
         )
-        #expect(unflippedLastWithPadding?.minY == 102)
-        #expect(unflippedLastWithPadding?.maxY == 140)
+        #expect(unflippedLast?.minY == 102)
+        #expect(unflippedLast?.maxY == 134)
 
         #expect(WorkbenchScrollViewController.topDownVerticalRange(
             rectInDocument: CGRect(x: 6, y: 6, width: 168, height: 0),
             documentBounds: docBounds,
-            isDocumentFlipped: true,
-            edgePadding: padding
+            isDocumentFlipped: true
         ) == nil)
+    }
+
+    @Test
+    @MainActor
+    func minimalVerticalOffsetPreservesMenuPaddingAcrossMiddleEdgeAndOversizedRows() {
+        let padding = MenuMetrics.padding
+
+        // Non-overflowing menu stays stationary.
+        #expect(WorkbenchScrollViewController.verticalOffset(
+            rowMinY: 6,
+            rowMaxY: 38,
+            alignment: .minimal(edgePadding: padding),
+            currentOffset: 0,
+            contentHeight: 200,
+            viewportHeight: 200
+        ) == nil)
+
+        // Middle rows keep 6px bottom padding when scrolling down and 6px top padding when scrolling up.
+        #expect(WorkbenchScrollViewController.verticalOffset(
+            rowMinY: 454,
+            rowMaxY: 486,
+            alignment: .minimal(edgePadding: padding),
+            currentOffset: 0,
+            contentHeight: 800,
+            viewportHeight: 300
+        ) == 192)
+        #expect(WorkbenchScrollViewController.verticalOffset(
+            rowMinY: 198,
+            rowMaxY: 230,
+            alignment: .minimal(edgePadding: padding),
+            currentOffset: 240,
+            contentHeight: 800,
+            viewportHeight: 300
+        ) == 192)
+
+        // Rows inside viewport with less than 6px edge clearance top up to 6px.
+        #expect(WorkbenchScrollViewController.verticalOffset(
+            rowMinY: 366,
+            rowMaxY: 398,
+            alignment: .minimal(edgePadding: padding),
+            currentOffset: 100,
+            contentHeight: 800,
+            viewportHeight: 300
+        ) == 104)
+        #expect(WorkbenchScrollViewController.verticalOffset(
+            rowMinY: 103,
+            rowMaxY: 135,
+            alignment: .minimal(edgePadding: padding),
+            currentOffset: 100,
+            contentHeight: 800,
+            viewportHeight: 300
+        ) == 97)
+
+        // Rows already at or inside 6px padding from both edges remain stationary.
+        #expect(WorkbenchScrollViewController.verticalOffset(
+            rowMinY: 106,
+            rowMaxY: 138,
+            alignment: .minimal(edgePadding: padding),
+            currentOffset: 100,
+            contentHeight: 800,
+            viewportHeight: 300
+        ) == nil)
+        #expect(WorkbenchScrollViewController.verticalOffset(
+            rowMinY: 362,
+            rowMaxY: 394,
+            alignment: .minimal(edgePadding: padding),
+            currentOffset: 100,
+            contentHeight: 800,
+            viewportHeight: 300
+        ) == nil)
+
+        // First and last rows clamp cleanly to 0 and maxOffset (including subpixel 0.5px snap).
+        #expect(WorkbenchScrollViewController.verticalOffset(
+            rowMinY: 6,
+            rowMaxY: 38,
+            alignment: .minimal(edgePadding: padding),
+            currentOffset: 120,
+            contentHeight: 800,
+            viewportHeight: 300
+        ) == 0)
+        #expect(WorkbenchScrollViewController.verticalOffset(
+            rowMinY: 6.4,
+            rowMaxY: 38.4,
+            alignment: .minimal(edgePadding: padding),
+            currentOffset: 120,
+            contentHeight: 800,
+            viewportHeight: 300
+        ) == 0)
+        #expect(WorkbenchScrollViewController.verticalOffset(
+            rowMinY: 6,
+            rowMaxY: 38,
+            alignment: .minimal(edgePadding: padding),
+            currentOffset: 0,
+            contentHeight: 800,
+            viewportHeight: 300
+        ) == nil)
+        #expect(WorkbenchScrollViewController.verticalOffset(
+            rowMinY: 762,
+            rowMaxY: 794,
+            alignment: .minimal(edgePadding: padding),
+            currentOffset: 0,
+            contentHeight: 800,
+            viewportHeight: 300
+        ) == 500)
+        #expect(WorkbenchScrollViewController.verticalOffset(
+            rowMinY: 761.6,
+            rowMaxY: 793.6,
+            alignment: .minimal(edgePadding: padding),
+            currentOffset: 0,
+            contentHeight: 800,
+            viewportHeight: 300
+        ) == 500)
+        #expect(WorkbenchScrollViewController.verticalOffset(
+            rowMinY: 762,
+            rowMaxY: 794,
+            alignment: .minimal(edgePadding: padding),
+            currentOffset: 500,
+            contentHeight: 800,
+            viewportHeight: 300
+        ) == nil)
+
+        // Near-viewport row height clamps effective padding symmetrically to (viewport - row) / 2 without oscillating.
+        #expect(WorkbenchScrollViewController.verticalOffset(
+            rowMinY: 100,
+            rowMaxY: 154,
+            alignment: .minimal(edgePadding: padding),
+            currentOffset: 0,
+            contentHeight: 400,
+            viewportHeight: 60
+        ) == 97)
+        #expect(WorkbenchScrollViewController.verticalOffset(
+            rowMinY: 100,
+            rowMaxY: 154,
+            alignment: .minimal(edgePadding: padding),
+            currentOffset: 200,
+            contentHeight: 400,
+            viewportHeight: 60
+        ) == 97)
+        #expect(WorkbenchScrollViewController.verticalOffset(
+            rowMinY: 100,
+            rowMaxY: 154,
+            alignment: .minimal(edgePadding: padding),
+            currentOffset: 97,
+            contentHeight: 400,
+            viewportHeight: 60
+        ) == nil)
+        #expect(WorkbenchScrollViewController.verticalOffset(
+            rowMinY: 6,
+            rowMaxY: 55,
+            alignment: .minimal(edgePadding: padding),
+            currentOffset: 0,
+            contentHeight: 400,
+            viewportHeight: 60
+        ) == 0.5)
+        #expect(WorkbenchScrollViewController.verticalOffset(
+            rowMinY: 6,
+            rowMaxY: 55,
+            alignment: .minimal(edgePadding: padding),
+            currentOffset: 0.5,
+            contentHeight: 400,
+            viewportHeight: 60
+        ) == nil)
+
+        // Row height equal to or exceeding viewport degrades effective padding to 0 with no reverse bounce.
+        #expect(WorkbenchScrollViewController.verticalOffset(
+            rowMinY: 100,
+            rowMaxY: 160,
+            alignment: .minimal(edgePadding: padding),
+            currentOffset: 0,
+            contentHeight: 400,
+            viewportHeight: 60
+        ) == 100)
+        #expect(WorkbenchScrollViewController.verticalOffset(
+            rowMinY: 100,
+            rowMaxY: 160,
+            alignment: .minimal(edgePadding: padding),
+            currentOffset: 100,
+            contentHeight: 400,
+            viewportHeight: 60
+        ) == nil)
+        #expect(WorkbenchScrollViewController.verticalOffset(
+            rowMinY: 100,
+            rowMaxY: 190,
+            alignment: .minimal(edgePadding: padding),
+            currentOffset: 0,
+            contentHeight: 400,
+            viewportHeight: 60
+        ) == 130)
+        #expect(WorkbenchScrollViewController.verticalOffset(
+            rowMinY: 100,
+            rowMaxY: 190,
+            alignment: .minimal(edgePadding: padding),
+            currentOffset: 200,
+            contentHeight: 400,
+            viewportHeight: 60
+        ) == 100)
+
+        // Centered alignment ignores minimal edgePadding and remains unchanged.
+        #expect(WorkbenchScrollViewController.verticalOffset(
+            rowMinY: 454,
+            rowMaxY: 486,
+            alignment: .centered,
+            currentOffset: 0,
+            contentHeight: 800,
+            viewportHeight: 300
+        ) == 320)
     }
 }

@@ -5,12 +5,12 @@ import SwiftUI
 final class WorkbenchScrollViewController {
     enum ScrollTarget {
         case range(minY: CGFloat, maxY: CGFloat)
-        case row(Int, edgePadding: CGFloat = 0)
+        case row(Int)
     }
 
     enum ScrollAlignment {
         case centered
-        case minimal
+        case minimal(edgePadding: CGFloat = 0)
     }
 
     var onVerticalScrollChange: ((_ offsetY: CGFloat, _ viewportHeight: CGFloat) -> Void)?
@@ -32,11 +32,23 @@ final class WorkbenchScrollViewController {
         switch alignment {
         case .centered:
             targetOffset = (rowMinY + rowMaxY) * 0.5 - viewportHeight * 0.5
-        case .minimal:
-            if rowMinY < currentOffset {
-                targetOffset = rowMinY
-            } else if rowMaxY > currentOffset + viewportHeight {
-                targetOffset = rowMaxY - viewportHeight
+        case .minimal(let edgePadding):
+            let rowHeight = max(0, rowMaxY - rowMinY)
+            let effectivePadding = min(max(0, edgePadding), max(0, (viewportHeight - rowHeight) * 0.5))
+            var paddedMinY = min(max(0, rowMinY - effectivePadding), contentHeight)
+            var paddedMaxY = min(max(0, rowMaxY + effectivePadding), contentHeight)
+            if effectivePadding > 0 {
+                if paddedMinY <= 0.5, paddedMaxY <= viewportHeight {
+                    paddedMinY = 0
+                }
+                if contentHeight - paddedMaxY <= 0.5, contentHeight - paddedMinY <= viewportHeight {
+                    paddedMaxY = contentHeight
+                }
+            }
+            if paddedMinY < currentOffset {
+                targetOffset = paddedMinY
+            } else if paddedMaxY > currentOffset + viewportHeight {
+                targetOffset = paddedMaxY - viewportHeight
             } else {
                 return nil
             }
@@ -62,8 +74,7 @@ final class WorkbenchScrollViewController {
     static func topDownVerticalRange(
         rectInDocument: CGRect,
         documentBounds: CGRect,
-        isDocumentFlipped: Bool,
-        edgePadding: CGFloat = 0
+        isDocumentFlipped: Bool
     ) -> (minY: CGFloat, maxY: CGFloat)? {
         let height = rectInDocument.height
         let contentHeight = documentBounds.height
@@ -73,12 +84,8 @@ final class WorkbenchScrollViewController {
         let rawMinY = isDocumentFlipped
             ? rectInDocument.minY - documentBounds.minY
             : documentBounds.maxY - rectInDocument.maxY
-        var minY = min(max(0, rawMinY), contentHeight)
-        var maxY = min(max(0, rawMinY + height), contentHeight)
-        if edgePadding > 0 {
-            if minY <= edgePadding + 0.5 { minY = 0 }
-            if contentHeight - maxY <= edgePadding + 0.5 { maxY = contentHeight }
-        }
+        let minY = min(max(0, rawMinY), contentHeight)
+        let maxY = min(max(0, rawMinY + height), contentHeight)
         return maxY > minY ? (minY: minY, maxY: maxY) : nil
     }
 
@@ -717,15 +724,14 @@ final class WorkbenchScrollViewBridge: NSObject, ObservableObject {
         switch target {
         case .range(let minY, let maxY):
             return (minY: minY, maxY: maxY)
-        case .row(let position, let edgePadding):
+        case .row(let position):
             guard let anchorView = findMenuRowAnchorView(position: position, in: documentView) else {
                 return nil
             }
             return WorkbenchScrollViewController.topDownVerticalRange(
                 rectInDocument: documentView.convert(anchorView.bounds, from: anchorView),
                 documentBounds: documentView.bounds,
-                isDocumentFlipped: documentView.isFlipped,
-                edgePadding: edgePadding
+                isDocumentFlipped: documentView.isFlipped
             )
         }
     }

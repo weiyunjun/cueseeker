@@ -175,12 +175,11 @@ struct SettingsSubtitleFontMenu: View {
                 systemFontTitle: systemFontTitle
             ),
             scrollController: scrollController,
-            rowVerticalRange: { position, includeEdgePadding in
+            rowVerticalRange: { position in
                 Self.rowVerticalRange(
                     for: position,
                     availableFontCount: availableFonts.count,
-                    dividerHeight: resolvedDividerHeight,
-                    includeEdgePadding: includeEdgePadding
+                    dividerHeight: resolvedDividerHeight
                 )
             },
             highlight: highlight
@@ -290,12 +289,11 @@ struct SettingsSubtitleFontMenu: View {
     private static func rowVerticalRange(
         for position: Int,
         availableFontCount: Int,
-        dividerHeight: CGFloat,
-        includeEdgePadding: Bool
+        dividerHeight: CGFloat
     ) -> (minY: CGFloat, maxY: CGFloat) {
         if position <= 0 {
             return (
-                minY: includeEdgePadding ? 0 : MenuMetrics.padding,
+                minY: MenuMetrics.padding,
                 maxY: MenuMetrics.padding + rowHeight
             )
         }
@@ -303,12 +301,7 @@ struct SettingsSubtitleFontMenu: View {
         let startY = MenuMetrics.padding + rowHeight + resolvedDivider
         let fontIndex = min(max(0, position - 1), max(0, availableFontCount - 1))
         let rowMinY = startY + CGFloat(fontIndex) * rowHeight
-        let rowMaxY = rowMinY + rowHeight
-        let contentHeight = startY + CGFloat(availableFontCount) * rowHeight + MenuMetrics.padding
-        return (
-            minY: rowMinY,
-            maxY: (includeEdgePadding && position == availableFontCount) ? contentHeight : rowMaxY
-        )
+        return (minY: rowMinY, maxY: rowMinY + rowHeight)
     }
 
     static func checkedPosition(
@@ -359,8 +352,7 @@ struct SettingsSubtitleFontMenu: View {
         let range = rowVerticalRange(
             for: position,
             availableFontCount: availableFonts.count,
-            dividerHeight: dividerHeight,
-            includeEdgePadding: false
+            dividerHeight: dividerHeight
         )
         guard let targetOffset = WorkbenchScrollViewController.centeredVerticalOffset(
             rowMinY: range.minY,

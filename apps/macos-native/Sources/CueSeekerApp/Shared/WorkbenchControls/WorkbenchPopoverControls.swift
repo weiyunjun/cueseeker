@@ -411,7 +411,7 @@ struct WorkbenchPopoverPanel<Content: View>: View {
     var scrollController: WorkbenchScrollViewController? = nil
     /// Maps a menu item position to its vertical range inside the scroll document
     /// so virtualized menus can center and reveal off-slice rows without `.id(position)`.
-    var rowVerticalRange: ((_ position: Int, _ includeEdgePadding: Bool) -> (minY: CGFloat, maxY: CGFloat))? = nil
+    var rowVerticalRange: ((_ position: Int) -> (minY: CGFloat, maxY: CGFloat))? = nil
     /// The open menu's highlight. Keeping the highlighted item visible belongs
     /// to the surface every menu shares, not to each menu: a menu that grows
     /// past the cap then reveals its highlight without doing anything itself,
@@ -475,12 +475,12 @@ struct WorkbenchPopoverPanel<Content: View>: View {
         .onAppear {
             if let position = highlight.revealPosition {
                 resolvedScrollController.scroll(
-                    to: scrollTarget(for: position, includeEdgePadding: true),
-                    alignment: .minimal
+                    to: scrollTarget(for: position),
+                    alignment: .minimal(edgePadding: MenuMetrics.padding)
                 )
             } else if let checkedPosition {
                 resolvedScrollController.scroll(
-                    to: scrollTarget(for: checkedPosition, includeEdgePadding: false),
+                    to: scrollTarget(for: checkedPosition),
                     alignment: .centered
                 )
             }
@@ -488,8 +488,8 @@ struct WorkbenchPopoverPanel<Content: View>: View {
         .onChange(of: highlight.keyboardMoveCount) { _ in
             guard let position = highlight.revealPosition else { return }
             resolvedScrollController.scroll(
-                to: scrollTarget(for: position, includeEdgePadding: true),
-                alignment: .minimal
+                to: scrollTarget(for: position),
+                alignment: .minimal(edgePadding: MenuMetrics.padding)
             )
         }
     }
@@ -520,15 +520,12 @@ struct WorkbenchPopoverPanel<Content: View>: View {
         }
     }
 
-    private func scrollTarget(
-        for position: Int,
-        includeEdgePadding: Bool
-    ) -> WorkbenchScrollViewController.ScrollTarget {
+    private func scrollTarget(for position: Int) -> WorkbenchScrollViewController.ScrollTarget {
         if let rowVerticalRange {
-            let range = rowVerticalRange(position, includeEdgePadding)
+            let range = rowVerticalRange(position)
             return .range(minY: range.minY, maxY: range.maxY)
         }
-        return .row(position, edgePadding: includeEdgePadding ? MenuMetrics.padding : 0)
+        return .row(position)
     }
 }
 
