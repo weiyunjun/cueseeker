@@ -678,6 +678,22 @@ final class AppCoordinator: ObservableObject {
             }
             .store(in: &settingsCancellables)
 
+        settings.$autoPauseAfterCueFinishesEnabled
+            .dropFirst()
+            .removeDuplicates()
+            .sink { [weak self] isEnabled in
+                self?.playback.handleAutoPauseSettingChanged(isEnabled)
+            }
+            .store(in: &settingsCancellables)
+
+        settings.$autoSwitchToNextCuesInPlaylistEnabled
+            .dropFirst()
+            .removeDuplicates()
+            .sink { [weak self] isEnabled in
+                self?.playback.handleAutoSwitchSettingChanged(isEnabled)
+            }
+            .store(in: &settingsCancellables)
+
     }
 
     nonisolated static func runCancellableDetached<T: Sendable>(

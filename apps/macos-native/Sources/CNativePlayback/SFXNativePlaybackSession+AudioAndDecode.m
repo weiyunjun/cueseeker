@@ -59,7 +59,13 @@
 	    if (!cancelled && !finishingForAutomaticRecycle) {
 	        [self resumeFromRebufferIfNeededAtHostSeconds:CACurrentMediaTime()];
 	        if ([self hasActiveSegmentEnd] && ![self segmentVideoBoundaryReached]) {
-	            [self markSegmentVideoBoundaryReached];
+	            if (self.pausesAtSegmentEnd) {
+	                if ([self waitUntilAutoPauseBoundaryMediaClock]) {
+	                    [self completeLiveAutoPauseAtMediaClock];
+	                }
+	            } else {
+	                [self markSegmentVideoBoundaryReached];
+	            }
 	        }
 	        segmentEnding = atomic_load(&_segmentEnding);
 	    }
@@ -625,7 +631,7 @@
             }
         }
         if ([self mediaSecondsReachedSegmentEnd:mediaSeconds]) {
-            if ([self resolveAutoPauseAuthorizationIfNeeded]) {
+            if (!self.pausesAtSegmentEnd && [self resolveAutoPauseAuthorizationIfNeeded]) {
                 [self resumeFromRebufferIfNeededAtHostSeconds:CACurrentMediaTime()];
                 [self markSegmentVideoBoundaryReached];
                 [self startAudioForDrainAfterVideoDecodeIfNeeded];
@@ -653,7 +659,7 @@
         NSInteger automaticRecycleMilliseconds = -1;
         BOOL submittedVideoFrame = NO;
         if (_videoFrame->format == AV_PIX_FMT_VIDEOTOOLBOX || _videoFrame->format == SFXHardwarePixelFormat) {
-            if (![self paceVideoFrame:_videoFrame stream:videoStream]) {
+            if (![self paceVideoFrameOrHandleAutoPause:_videoFrame stream:videoStream mediaSeconds:mediaSeconds]) {
                 av_frame_unref(_videoFrame);
                 break;
             }
@@ -695,7 +701,7 @@
                 }
                 _allowAutomaticSoftwareRecycle = NO;
             }
-            if (![self paceVideoFrame:_videoFrame stream:videoStream]) {
+            if (![self paceVideoFrameOrHandleAutoPause:_videoFrame stream:videoStream mediaSeconds:mediaSeconds]) {
                 av_frame_unref(_videoFrame);
                 break;
             }
@@ -919,6 +925,53 @@
     });
 }
 
+- (BOOL)paceVideoFrameOrHandleAutoPause:(AVFrame *)frame
+                                 stream:(AVStream *)stream
+                           mediaSeconds:(double)mediaSeconds {
+    while (YES) {
+        if (self.pausesAtSegmentEnd && [self mediaSecondsReachedSegmentEnd:mediaSeconds]) {
+            if ([self waitUntilAutoPauseBoundaryMediaClock]) {
+                [self completeLiveAutoPauseAtMediaClock];
+                if ([self segmentVideoBoundaryReached]) {
+                    return NO;
+                }
+            }
+            if (atomic_load(&_cancelled)
+                || atomic_load(&_segmentEnding)
+                || atomic_load(&_finishingForAutomaticRecycle)) {
+                return NO;
+            }
+            [_packetQueueCondition lock];
+            BOOL interrupted = [self hasPendingSeekRequestLocked] || _audioOutputRecoveryRequested;
+            [_packetQueueCondition unlock];
+            if (interrupted) {
+                return NO;
+            }
+            if (self.pausesAtSegmentEnd && [self mediaSecondsReachedSegmentEnd:mediaSeconds]) {
+                return NO;
+            }
+        }
+
+        if ([self paceVideoFrame:frame stream:stream]) {
+            return YES;
+        }
+
+        if (self.pausesAtSegmentEnd
+            && [self mediaSecondsReachedSegmentEnd:mediaSeconds]
+            && !atomic_load(&_cancelled)
+            && !atomic_load(&_segmentEnding)
+            && !atomic_load(&_finishingForAutomaticRecycle)) {
+            [_packetQueueCondition lock];
+            BOOL interrupted = [self hasPendingSeekRequestLocked] || _audioOutputRecoveryRequested;
+            [_packetQueueCondition unlock];
+            if (!interrupted) {
+                continue;
+            }
+        }
+        return NO;
+    }
+}
+
 - (BOOL)paceVideoFrame:(AVFrame *)frame stream:(AVStream *)stream {
     double mediaSeconds = SFXFramePlaybackSeconds(frame, stream, _timelineOriginSeconds);
     if (mediaSeconds < 0) {
@@ -1024,6 +1077,9 @@
         }
         [_pacingCondition unlock];
         if (shouldAbort) {
+            return NO;
+        }
+        if (self.pausesAtSegmentEnd && [self mediaSecondsReachedSegmentEnd:mediaSeconds]) {
             return NO;
         }
         @synchronized (self) {
@@ -1815,10 +1871,12 @@ automaticRecycleMilliseconds:(NSInteger)automaticRecycleMilliseconds {
     BOOL reachedZero = _outstandingAudioBufferCount == 0;
     BOOL inputEnded = _audioInputEnded;
     BOOL segmentDrainWaiting = NO;
+    BOOL activeSegmentEnd = NO;
     BOOL shouldCountUnexpectedDrain = NO;
     @synchronized (self) {
         _audioPlayedBackBufferCount += 1;
         segmentDrainWaiting = _segmentWaitingForAudioCompletion;
+        activeSegmentEnd = isfinite(_segmentEndSeconds) && _segmentEndSeconds >= 0;
         BOOL continuousPlayback = _audioPlayerStarted
             && !_isRebuffering
             && !atomic_load(&_segmentAudioBoundaryReached);
@@ -1835,13 +1893,15 @@ automaticRecycleMilliseconds:(NSInteger)automaticRecycleMilliseconds {
             _unexpectedAudioDrainCount += 1;
         }
     }
-    BOOL shouldCompleteSegment = finalSegmentBuffer || (reachedZero && segmentDrainWaiting);
+    BOOL shouldCompleteSegment = activeSegmentEnd
+        && segmentDrainWaiting
+        && (finalSegmentBuffer || reachedZero);
     BOOL needsCompletionRecordOnAudioQueue = shouldCompleteSegment || inputEnded;
     if (needsCompletionRecordOnAudioQueue) {
         _pendingAudioCompletionRecordCount += 1;
     }
     BOOL shouldRequestDrain = !_audioResetInProgress
-        && !finalSegmentBuffer
+        && !(activeSegmentEnd && segmentDrainWaiting && finalSegmentBuffer)
         && !inputEnded
         && [self queuedAudioWallSecondsLocked] <= SFXAudioQueueLowWaterWallSeconds;
     if (reachedZero || finalSegmentBuffer || inputEnded || segmentDrainWaiting) {
@@ -2010,27 +2070,41 @@ automaticRecycleMilliseconds:(NSInteger)automaticRecycleMilliseconds {
     }
 
     if ([self hasActiveSegmentEnd] && mediaSeconds >= 0) {
-        double remainingSeconds = _segmentEndSeconds - mediaSeconds;
+        double segmentEndSeconds = -1.0;
+        BOOL pausesAtSegmentEnd = NO;
+        @synchronized (self) {
+            segmentEndSeconds = _segmentEndSeconds;
+            pausesAtSegmentEnd = _pausesAtSegmentEnd;
+        }
+        double remainingSeconds = segmentEndSeconds - mediaSeconds;
         double frameDuration = sampleRate > 0 ? (double)frame->nb_samples / (double)sampleRate : 0;
-        BOOL reachesSegmentEnd = remainingSeconds <= SFXSegmentBoundaryEpsilonSeconds
-            || mediaSeconds + frameDuration + SFXSegmentBoundaryEpsilonSeconds >= _segmentEndSeconds;
+        BOOL reachesSegmentEnd = isfinite(segmentEndSeconds) && segmentEndSeconds >= 0
+            && (remainingSeconds <= SFXSegmentBoundaryEpsilonSeconds
+                || mediaSeconds + frameDuration + SFXSegmentBoundaryEpsilonSeconds >= segmentEndSeconds);
         if (reachesSegmentEnd && [self resolveAutoPauseAuthorizationIfNeeded]) {
-            if (remainingSeconds <= SFXSegmentBoundaryEpsilonSeconds) {
-                [self flushPendingCoalescedAudioForGeneration:generation finalSegmentBuffer:YES];
+            int segmentSampleCount = remainingSeconds <= SFXSegmentBoundaryEpsilonSeconds
+                ? 0
+                : (int)floor(remainingSeconds * (double)sampleRate + SFXSegmentBoundaryEpsilonSeconds);
+            if (segmentSampleCount <= 0) {
+                BOOL overshotExistingAudio = NO;
+                if (pausesAtSegmentEnd) {
+                    NSInteger boundaryMs = (NSInteger)llround(segmentEndSeconds * 1000.0);
+                    @synchronized (self) {
+                        if (_lastScheduledAudioEndMilliseconds >= boundaryMs
+                            || (_pendingCoalescedAudioBuffer != nil
+                                && _pendingCoalescedAudioEndMediaSeconds > segmentEndSeconds + SFXSegmentBoundaryEpsilonSeconds)) {
+                            _audioScheduledPastAutoPauseBoundary = YES;
+                            overshotExistingAudio = YES;
+                        }
+                    }
+                }
+                [self flushPendingCoalescedAudioForGeneration:generation
+                                           finalSegmentBuffer:!overshotExistingAudio];
                 [self markSegmentAudioBoundaryReached];
                 return SFXAudioScheduleResultSegmentBoundaryReached;
             }
-
-            if (mediaSeconds + frameDuration + SFXSegmentBoundaryEpsilonSeconds >= _segmentEndSeconds) {
-                int segmentSampleCount = (int)floor(remainingSeconds * (double)sampleRate + SFXSegmentBoundaryEpsilonSeconds);
-                if (segmentSampleCount <= 0) {
-                    [self flushPendingCoalescedAudioForGeneration:generation finalSegmentBuffer:YES];
-                    [self markSegmentAudioBoundaryReached];
-                    return SFXAudioScheduleResultSegmentBoundaryReached;
-                }
-                scheduledSampleCount = MIN(frame->nb_samples, segmentSampleCount);
-                isFinalSegmentBuffer = YES;
-            }
+            scheduledSampleCount = MIN(frame->nb_samples, segmentSampleCount);
+            isFinalSegmentBuffer = YES;
         }
     }
 

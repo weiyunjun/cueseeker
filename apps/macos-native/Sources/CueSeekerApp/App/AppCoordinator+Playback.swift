@@ -10,6 +10,7 @@ extension AppCoordinator {
             currentTime: currentTime,
             duration: duration
         )
+        playback.handlePlaybackTimeUpdated(currentTime: currentTime)
     }
 
     @discardableResult

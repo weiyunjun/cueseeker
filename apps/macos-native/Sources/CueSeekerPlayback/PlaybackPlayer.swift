@@ -714,11 +714,26 @@ public final class PlaybackPlayer: NSObject, @unchecked Sendable {
         try nativePlayer.selectAudioTrackIndex(index)
     }
 
-    public func setAutoPauseBoundary(_ boundary: PlaybackAutoStopBoundary?) {
+    @discardableResult
+    public func setAutoPauseBoundary(
+        _ boundary: PlaybackAutoStopBoundary?,
+        armActiveSession: Bool = false
+    ) -> Bool {
         replacePersistentAutoPauseBoundary(boundary)
-        if reachedAutoStopBoundaryMilliseconds != boundary?.endMilliseconds {
-            reachedAutoStopBoundaryMilliseconds = nil
+        guard let boundary, armActiveSession else {
+            _ = nativePlayer.updateAutoStop(atMilliseconds: -1)
+            return false
         }
+        let generation = nativePlayer.nativePresentationGeneration
+        authorizeAutoPauseBoundary(boundary, generation: generation)
+        guard nativePlayer.currentPath != nil else {
+            return true
+        }
+        let armed = nativePlayer.updateAutoStop(atMilliseconds: boundary.endMilliseconds)
+        if !armed {
+            authorizeAutoPauseBoundary(nil, generation: generation)
+        }
+        return armed
     }
 
     public struct SizeTransitionDiagnostics: Sendable {
@@ -1748,6 +1763,20 @@ extension PlaybackPlayer: SFXNativePlaybackPlayerDelegate {
         delegate?.playerDidFinishPlayback(self)
     }
 
+    private func consumeAutoPauseAuthorization(
+        matchingEndMilliseconds endMilliseconds: Int
+    ) -> Bool {
+        autoPauseAuthorizationLock.lock()
+        defer { autoPauseAuthorizationLock.unlock() }
+        guard let authorization = autoPauseAuthorization,
+              authorization.boundary.endMilliseconds == endMilliseconds
+        else {
+            return false
+        }
+        autoPauseAuthorization = nil
+        return true
+    }
+
     public func nativePlaybackPlayer(
         _ player: SFXNativePlaybackPlayer,
         shouldPauseAtAutoStopBoundaryAtMilliseconds endMilliseconds: Int,
@@ -1761,7 +1790,6 @@ extension PlaybackPlayer: SFXNativePlaybackPlayerDelegate {
         else {
             return false
         }
-        autoPauseAuthorization = nil
         return true
     }
 
@@ -1769,6 +1797,16 @@ extension PlaybackPlayer: SFXNativePlaybackPlayerDelegate {
         _ player: SFXNativePlaybackPlayer,
         didReachAutoStopBoundaryAtMilliseconds endMilliseconds: Int
     ) {
+        guard consumeAutoPauseAuthorization(matchingEndMilliseconds: endMilliseconds) else {
+            if pendingPresentation == nil, currentVideoURL != nil, isPausedState() {
+                _ = try? seek(
+                    toMilliseconds: endMilliseconds,
+                    pauseAfterFirstFrame: false,
+                    subtitleAction: .preserve
+                )
+            }
+            return
+        }
         reachedAutoStopBoundaryMilliseconds = endMilliseconds
         delegate?.player(
             self,

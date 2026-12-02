@@ -209,6 +209,25 @@ final class PlaybackRouteVisibilityStore: ObservableObject {
     }
 }
 
+enum CueAutoSwitchGapState: Equatable {
+    case nonGap
+    case inGap(lockedGapMilliseconds: Int, generation: Int)
+
+    var isInGap: Bool {
+        if case .inGap = self {
+            return true
+        }
+        return false
+    }
+
+    var lockedGapMilliseconds: Int? {
+        if case .inGap(let milliseconds, _) = self {
+            return milliseconds
+        }
+        return nil
+    }
+}
+
 typealias PlaybackSubtitleFocusInitialSnapshotLoader = @MainActor @Sendable (
     _ subtitleFileID: Int64,
     _ timestampMilliseconds: Int
@@ -290,9 +309,10 @@ final class PlaybackStore: ObservableObject {
     var currentCueAutoStopReached = false
     var cuePlaybackGeneration = 0
     var activeCueAutoPauseBoundary: PlaybackAutoStopBoundary?
+    var cueAutoPauseBoundaryEligible = false
     var cueAutoPauseArmed = false
-    var activePlaylistCueSettings: PlaylistCueEffectiveSettings?
     var activePlaylistCuePosition: PlaybackPlaylistPosition?
+    var autoSwitchGapState: CueAutoSwitchGapState = .nonGap
     var autoSwitchCueSequenceTask: Task<Void, Never>?
     var autoSwitchCueSequenceGeneration = 0
 

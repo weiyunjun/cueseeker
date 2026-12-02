@@ -150,12 +150,6 @@ enum ActivePlaybackSource: Equatable {
     case excerpt
 }
 
-struct PlaylistCueEffectiveSettings: Equatable {
-    let autoPauseEnabled: Bool
-    let autoSwitchEnabled: Bool
-    let autoSwitchGapMilliseconds: Int
-}
-
 enum SearchResultNavigationDirection: Equatable {
     case previous
     case next

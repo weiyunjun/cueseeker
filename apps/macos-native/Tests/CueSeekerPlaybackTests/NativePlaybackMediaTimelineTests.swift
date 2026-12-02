@@ -362,6 +362,129 @@ func playbackPlayerKeepsAutoPauseBoundaryAcrossUserSeeks() async throws {
     #expect(!delegate.isPaused)
 }
 
+@Test
+@MainActor
+func playbackPlayerSupportsLiveMidCueAutoPauseArmAndDisarmAcrossAudioReadAhead() async throws {
+    guard let ffmpegURL = executableURL(named: "ffmpeg") else {
+        print("Skipping live mid-cue Auto Pause regression test because ffmpeg is unavailable.")
+        return
+    }
+
+    let directory = temporaryMediaTimelineTestDirectory()
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer {
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    let mediaURL = directory.appendingPathComponent("live-auto-pause.mkv")
+    try runProcess(
+        ffmpegURL,
+        arguments: [
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=duration=5:size=160x90:rate=24",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=5",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-g",
+            "12",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-shortest",
+            "-y",
+            mediaURL.path
+        ]
+    )
+
+    let player = PlaybackPlayer()
+    player.setVolume(0)
+    let delegate = PlaybackPlayerAutoPauseDelegate()
+    player.delegate = delegate
+    defer {
+        try? player.stop()
+    }
+
+    // 1. Open with Auto Pause OFF, wait until audio read-ahead (1.5s) has already scheduled
+    //    past 1_400ms while playback clock is around 800-1_100ms, then arm Auto Pause live.
+    _ = try player.open(PlaybackRequest(
+        videoURL: mediaURL,
+        startMilliseconds: 0,
+        autoStopAtMilliseconds: nil
+    ))
+    try player.setPaused(false)
+
+    let reachedMidCueBeforeLateArm = await waitUntil(timeoutSeconds: 5) {
+        delegate.lastPlaybackMilliseconds >= 700
+    }
+    #expect(reachedMidCueBeforeLateArm)
+
+    let lateArmBoundary = PlaybackAutoStopBoundary(
+        startMilliseconds: 0,
+        endMilliseconds: 1_400
+    )
+    let armedLate = player.setAutoPauseBoundary(lateArmBoundary, armActiveSession: true)
+    #expect(armedLate)
+
+    let pausedAtLateArmBoundary = await waitUntil(timeoutSeconds: 5) {
+        delegate.boundaryEventCount == 1
+    }
+    #expect(pausedAtLateArmBoundary)
+    #expect(delegate.lastBoundaryMilliseconds == 1_400)
+    #expect(delegate.isPaused)
+
+    // 2. Resuming after Auto Pause disabled while paused at boundary still resumes smoothly.
+    player.setAutoPauseBoundary(nil)
+    try player.setPaused(false)
+    let resumedPastFirstBoundary = await waitUntil(timeoutSeconds: 5) {
+        delegate.lastPlaybackMilliseconds >= 1_800
+    }
+    #expect(resumedPastFirstBoundary)
+
+    // 3. Arming a boundary that playback has already passed returns false and does not pause.
+    let pastBoundary = PlaybackAutoStopBoundary(
+        startMilliseconds: 0,
+        endMilliseconds: 1_400
+    )
+    #expect(!player.setAutoPauseBoundary(pastBoundary, armActiveSession: true))
+    try? await Task.sleep(nanoseconds: 200_000_000)
+    #expect(delegate.boundaryEventCount == 1)
+    #expect(!delegate.isPaused)
+
+    // 4. Seek with Auto Pause ON at 3_000ms, let audio read-ahead schedule up to 3_000ms,
+    //    then disable Auto Pause live at ~2_200ms and confirm smooth playback past 3_400ms.
+    let cancelBoundary = PlaybackAutoStopBoundary(
+        startMilliseconds: 1_800,
+        endMilliseconds: 3_000
+    )
+    player.setAutoPauseBoundary(cancelBoundary)
+    _ = try player.seek(to: cancelBoundary)
+    try player.setPaused(false)
+
+    let approachedCancelBoundary = await waitUntil(timeoutSeconds: 5) {
+        delegate.lastPlaybackMilliseconds >= 2_200
+    }
+    #expect(approachedCancelBoundary)
+
+    player.setAutoPauseBoundary(nil)
+    let continuedPastCancelledBoundary = await waitUntil(timeoutSeconds: 5) {
+        delegate.lastPlaybackMilliseconds >= 3_400
+    }
+    #expect(continuedPastCancelledBoundary)
+    #expect(delegate.boundaryEventCount == 1)
+    #expect(!delegate.isPaused)
+}
+
 private final class NativeAutoStopDelegate: NSObject, SFXNativePlaybackPlayerDelegate {
     private let lock = NSLock()
     private var boundaryMilliseconds: Int?

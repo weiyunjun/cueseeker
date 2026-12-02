@@ -954,7 +954,6 @@ func playbackOverlayPlayActionUsesExactCueThenDestroysSession() async throws {
             endMilliseconds: 20_000
         ))
         let itemGeneration = app.playback.cuePlaybackGeneration
-        let itemSettings = app.playback.activePlaylistCueSettings
 
         let didExecute = app.executePlaybackSubtitleFocusAction(
             execution,
@@ -974,7 +973,7 @@ func playbackOverlayPlayActionUsesExactCueThenDestroysSession() async throws {
         #expect(receivedContext == execution.context)
         #expect(receivedContext?.cue.startMilliseconds == 12_000)
         #expect(app.playback.cuePlaybackGeneration == itemGeneration)
-        #expect(app.playback.activePlaylistCueSettings == itemSettings)
+        #expect(app.playback.autoSwitchGapState == .nonGap)
         #expect(app.playback.activeCueAutoPauseBoundary?.endMilliseconds == 20_000)
         #expect(app.playback.cueAutoPauseArmed)
         #expect(app.playback.subtitleFocusSession == nil)

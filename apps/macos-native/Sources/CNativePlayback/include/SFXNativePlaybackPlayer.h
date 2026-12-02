@@ -190,6 +190,11 @@ autoStopAtMilliseconds:(NSInteger)endMilliseconds
       pauseAfterFirstFrame:(BOOL)pauseAfterFirstFrame
                      error:(NSError **)error;
 - (BOOL)setPaused:(BOOL)paused error:(NSError **)error;
+/// Dynamically arms (endMilliseconds >= 0) or clears (endMilliseconds < 0)
+/// the active session's auto-pause boundary without restarting or seeking.
+/// Returns YES when an auto-pause boundary is armed on the active session.
+- (BOOL)updateAutoStopAtMilliseconds:(NSInteger)endMilliseconds
+    NS_SWIFT_NAME(updateAutoStop(atMilliseconds:));
 /// Reopens the current file at the current position on another audio track,
 /// keeping the position, the pause and the segment end.
 - (BOOL)selectAudioTrackIndex:(NSInteger)audioTrackIndex error:(NSError **)error;

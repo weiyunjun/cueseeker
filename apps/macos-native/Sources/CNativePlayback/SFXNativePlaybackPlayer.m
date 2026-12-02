@@ -932,6 +932,17 @@ allowAutomaticSoftwareRecycle:(BOOL)allowAutomaticSoftwareRecycle
     return YES;
 }
 
+- (BOOL)updateAutoStopAtMilliseconds:(NSInteger)endMilliseconds {
+    SFXNativePlaybackSession *session = nil;
+    @synchronized (self) {
+        session = _session;
+    }
+    if (session == nil) {
+        return NO;
+    }
+    return [session updateAutoStopAtMilliseconds:endMilliseconds];
+}
+
 - (BOOL)selectAudioTrackIndex:(NSInteger)audioTrackIndex error:(NSError **)error {
     self.audioTrackIndex = audioTrackIndex;
     SFXNativePlaybackSession *session = _session;
