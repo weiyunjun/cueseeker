@@ -42,7 +42,7 @@
 | `sidebar-simple` | Regular | 折叠、展开 Sidebar | Sidebar Toggle |
 | `arrow-left` | Regular | 返回上一级 | Command Panel Secondary / Back Action |
 | `arrow-right` | Regular | 送往列表 | 表格行菜单 / Save to Excerpt List、Move to、Duplicate to；Search / Excerpt Toolbar / Save to Excerpt List、Move to、Duplicate to |
-| `x` | Regular | 关闭、清除、移除 | Icon Button / Inline Clear；Icon Button / Dialog Close；Task Card / Remove Action；Export to Anki Dialog / Card Item Remove，12px |
+| `x` | Regular | 关闭、清除、移除 | Icon Button / Inline Clear；Icon Button / Dialog Close；Export to Anki Dialog / Card Item Remove，12px |
 | `check` | Regular | 已选 | Radio Menu Item |
 | `magnifying-glass` | Regular | 搜索 | Search Field；Sidebar Item / Search；Player Topbar、Playback Topbar / Command Panel Entry；Command Panel Root / Search Action；Playback Overlay 选中文字菜单 / Search Selected Text |
 | `funnel` | Regular | 筛选 | Search / Excerpt Toolbar / Filter Trigger；Command Panel Secondary / Filter Trigger |

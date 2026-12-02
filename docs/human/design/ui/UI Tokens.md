@@ -445,7 +445,7 @@ Dark 下越上层越亮：Sidebar < 顶栏 / 页面 < 表格与设置卡片 < �
 - `--size-anki-export-add-button`: `24px`
 - `--size-anki-export-add-icon`: `16px`
 - `--size-anki-export-drag-handle`: `12px`
-- `--size-anki-export-badge-remove-button`: `14px`
+- `--size-anki-export-badge-remove-button`: `20px`
 - `--size-anki-export-badge-remove-icon`: `12px`
 ## 1.4 间距
 
@@ -541,6 +541,7 @@ Dark 下越上层越亮：Sidebar < 顶栏 / 页面 < 表格与设置卡片 < �
 - `--radius-number-stepper-button`: `4px`
 - `--radius-search`: `9999px`
 - `--radius-inline-clear-button`: `9999px`
+- `--radius-dialog-close-button`: `9999px`
 - `--radius-checkbox`: `9999px`
 - `--radius-menu`: `12px`
 - `--radius-dialog`: `10px`
@@ -564,7 +565,7 @@ Dark 下越上层越亮：Sidebar < 顶栏 / 页面 < 表格与设置卡片 < �
 - `--radius-library-media-card-hover`: `20px`
 - `--radius-library-list-card`: `16px`
 - `--radius-cover-summary`: `16px`
-- `--radius-anki-export-badge-remove-button`: `3px`
+- `--radius-anki-export-badge-remove-button`: `9999px`
 
 ### Shadow
 

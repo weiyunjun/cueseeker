@@ -661,7 +661,7 @@
 - Dialog Close
   - Width：`--size-dialog-close-button`
   - Height：`--size-dialog-close-button`
-  - Radius：`--radius-control`
+  - Radius：`--radius-dialog-close-button`
   - Icon Size：`--size-dialog-close-icon`
 
 ##### Surface Hover & Pressed
