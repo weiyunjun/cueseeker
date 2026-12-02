@@ -2,8 +2,6 @@ import CueSeekerCore
 import SwiftUI
 
 struct WorkbenchFileDetailDialog: View {
-    private static let scrollContentTopAntiClipPadding: CGFloat = 2
-
     @ObservedObject var session: FileDetailDialogSession
     var menuGate: MenuGate? = nil
     let onClose: () -> Void
@@ -38,8 +36,7 @@ struct WorkbenchFileDetailDialog: View {
             spacing: WorkbenchControlMetrics.redesignSpacing4,
             layoutMode: .scrollFitContent(
                 scrollController: scrollController,
-                scrollContentID: session.selectedItemID,
-                scrollTopAntiClipPadding: Self.scrollContentTopAntiClipPadding
+                scrollContentID: session.selectedItemID
             ),
             closesOnEscape: !isMenuOpen,
             onClose: {

@@ -170,6 +170,12 @@ enum AccessibilityNodeID {
         }
         return nil
     }
+
+    static func workbenchMediaParentCardNodeID(for nodeID: String) -> String? {
+        let prefix = "workbench.media.cardMore."
+        guard nodeID.hasPrefix(prefix) else { return nil }
+        return workbenchMediaCard(String(nodeID.dropFirst(prefix.count)))
+    }
 }
 
 enum AccessibilityGeometryPayload: Equatable {
@@ -1086,13 +1092,24 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
         }
         if let node {
             if previous != nextFocus { node.onVisualFocusChange(true) }
-            if let customReveal = node.revealBox?.reveal, let targetView = node.view {
-                customReveal(targetView)
-            } else {
-                (node.revealBox?.view ?? node.view)?.revealAccessibilityInEnclosingScrollView()
-            }
+            revealMountedNode(node)
+        } else if let parentID = AccessibilityNodeID.workbenchMediaParentCardNodeID(for: nodeID),
+                  let parentNode = mountedNodes[scope]?[parentID],
+                  let parentView = parentNode.revealBox?.view ?? parentNode.view,
+                  Self.isViewLiveInWindow(parentView),
+                  parentView.bounds.height > 0
+        {
+            revealMountedNode(parentNode)
         } else if let range = ranges[scope]?.values.first(where: { $0.source.contains(nodeID) }) {
             range.reveal(nodeID, forwardRevealHint)
+        }
+    }
+
+    private func revealMountedNode(_ node: RegisteredNode) {
+        if let customReveal = node.revealBox?.reveal, let targetView = node.view {
+            customReveal(targetView)
+        } else {
+            (node.revealBox?.view ?? node.view)?.revealAccessibilityInEnclosingScrollView()
         }
     }
 
@@ -1375,24 +1392,26 @@ struct WorkbenchAccessibilityReader<Content: View>: View {
 extension NSView {
     func revealAccessibilityInEnclosingScrollView() {
         guard window != nil, bounds.width > 0, bounds.height > 0,
-              let scrollView = enclosingScrollView,
-              let documentView = scrollView.documentView
+              let scrollView = enclosingScrollView, let documentView = scrollView.documentView
         else { return }
-        let clipView = scrollView.contentView
-        let rect = documentView.convert(bounds, from: self).insetBy(dx: -6, dy: -6)
-        let visible = clipView.documentVisibleRect
-        guard visible.height > 0 else { return }
-        let maxOriginY = max(0, documentView.bounds.height - visible.height)
-        var targetOriginY = visible.origin.y
-        if rect.minY < visible.minY {
-            targetOriginY = max(0, rect.minY)
-        } else if rect.maxY > visible.maxY {
-            targetOriginY = min(maxOriginY, max(0, rect.maxY - visible.height))
-        }
-        if abs(targetOriginY - visible.origin.y) > 0.5 {
-            clipView.scroll(to: CGPoint(x: visible.origin.x, y: targetOriginY))
-            scrollView.reflectScrolledClipView(clipView)
-        }
+        let visible = scrollView.documentVisibleRect
+        let viewportHeight = visible.height, contentHeight = documentView.frame.height
+        guard viewportHeight > 0, contentHeight > 0,
+              let range = WorkbenchScrollViewController.topDownVerticalRange(
+                  rectInDocument: documentView.convert(bounds, from: self),
+                  documentBounds: documentView.bounds, isDocumentFlipped: documentView.isFlipped
+              )
+        else { return }
+        let currentOffset = scrollView.scrollbarVerticalOffset(visibleRect: visible, documentView: documentView)
+        guard let targetOffset = WorkbenchScrollViewController.verticalOffset(
+            rowMinY: range.minY, rowMaxY: range.maxY,
+            alignment: .minimal(edgePadding: WorkbenchControlMetrics.redesignSpacing1),
+            currentOffset: currentOffset, contentHeight: contentHeight, viewportHeight: viewportHeight
+        ), abs(targetOffset - currentOffset) > 0.25 else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        scrollView.setScrollbarVerticalOffset(targetOffset)
+        CATransaction.commit()
     }
 }
 
@@ -1624,14 +1643,26 @@ extension View {
 
     func workbenchAccessibilityFocusRange(
         id: String, section: Int? = nil, group: Int? = nil, subOrder: Int = 0,
-        slots: [String],
+        source: AccessibilityRangeSource,
         onFocusChange: ((_ nodeID: String?) -> Void)? = nil,
         reveal: @escaping (_ nodeID: String, _ forward: Bool) -> Void = { _, _ in }
     ) -> some View {
         modifier(WorkbenchAccessibilityRangeModifier(
             id: id, section: section, group: group, subOrder: subOrder,
-            source: .slots(slots), reveal: { id, forward, _ in reveal(id, forward) }, onFocusChange: onFocusChange
+            source: source, reveal: { id, forward, _ in reveal(id, forward) }, onFocusChange: onFocusChange
         ))
+    }
+
+    func workbenchAccessibilityFocusRange(
+        id: String, section: Int? = nil, group: Int? = nil, subOrder: Int = 0,
+        slots: [String],
+        onFocusChange: ((_ nodeID: String?) -> Void)? = nil,
+        reveal: @escaping (_ nodeID: String, _ forward: Bool) -> Void = { _, _ in }
+    ) -> some View {
+        workbenchAccessibilityFocusRange(
+            id: id, section: section, group: group, subOrder: subOrder,
+            source: .slots(slots), onFocusChange: onFocusChange, reveal: reveal
+        )
     }
 
     func workbenchAccessibilityFocusRange(

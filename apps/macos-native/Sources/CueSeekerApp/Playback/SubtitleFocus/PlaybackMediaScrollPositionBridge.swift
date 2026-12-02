@@ -230,33 +230,33 @@ struct PlaybackMediaScrollPositionBridge: NSViewRepresentable {
             else {
                 return
             }
-            let clipView = scrollView.contentView
-            let viewportHeight = clipView.bounds.height
             documentView.layoutSubtreeIfNeeded()
+            let visibleRect = scrollView.documentVisibleRect
+            let viewportHeight = visibleRect.height
+            let contentHeight = documentView.frame.height
             guard viewportHeight > 0,
+                  contentHeight > 0,
                   let itemFrame = Self.mediaCardFrame(for: request.itemID, in: documentView)
             else {
                 schedulePendingSelectionScrollIfNeeded(for: request.sequence)
                 return
             }
+            let currentOffsetY = scrollView.scrollbarVerticalOffset(visibleRect: visibleRect, documentView: documentView)
             if let targetOffsetY = PlaybackMediaSelectionStore.targetScrollOffsetY(
                 for: itemFrame,
                 isFirstRow: selection.isFirstRowSelection,
-                currentOffsetY: max(0, clipView.bounds.origin.y),
+                currentOffsetY: currentOffsetY,
                 viewportHeight: viewportHeight,
                 topPadding: topPadding,
                 bottomPadding: bottomPadding
             ) {
-                var targetBounds = clipView.bounds
-                targetBounds.origin.y = targetOffsetY
-                let constrainedBounds = clipView.constrainBoundsRect(targetBounds)
-                if abs(clipView.bounds.origin.y - constrainedBounds.origin.y) > 0.5 {
+                let clampedTarget = min(max(0, targetOffsetY), max(0, contentHeight - viewportHeight))
+                if abs(currentOffsetY - clampedTarget) > 0.25 {
                     CATransaction.begin()
                     CATransaction.setDisableActions(true)
-                    clipView.scroll(to: constrainedBounds.origin)
-                    scrollView.reflectScrolledClipView(clipView)
+                    scrollView.setScrollbarVerticalOffset(clampedTarget)
                     CATransaction.commit()
-                    selection.recordScrollOffsetY(max(0, clipView.bounds.origin.y))
+                    selection.recordScrollOffsetY(scrollView.scrollbarVerticalOffset())
                 }
             }
             pendingSelectionScrollWorkItem?.cancel()

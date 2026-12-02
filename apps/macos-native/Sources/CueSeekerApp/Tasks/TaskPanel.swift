@@ -343,6 +343,7 @@ struct TaskPanel: View {
 
     private func emptyTabView(icon: AppEmptyStateIcon, message: String) -> some View {
         WorkbenchEmptyHint(icon: icon, message: message)
+            .padding(.top, WorkbenchControlMetrics.redesignSpacing1)
             .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
             .padding(.bottom, WorkbenchControlMetrics.redesignDialogInset)
     }
@@ -365,6 +366,7 @@ struct TaskPanel: View {
                         }
                     }
                 )
+                .padding(.top, WorkbenchControlMetrics.redesignSpacing1)
                 .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
                 .padding(.bottom, WorkbenchControlMetrics.redesignDialogInset)
                 .frame(maxWidth: .infinity, alignment: .topLeading)

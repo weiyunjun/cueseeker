@@ -332,19 +332,26 @@ final class PlaybackMediaSelectionStore: ObservableObject {
         guard viewportHeight > 0 else {
             return nil
         }
-        let resolvedTopPadding = max(0, topPadding)
-        let resolvedBottomPadding = max(0, bottomPadding)
+        let itemHeight = max(0, itemFrame.height)
+        let halfSlack = max(0, (viewportHeight - itemHeight) * 0.5)
+        let resolvedTopPadding = min(max(0, topPadding), halfSlack)
+        let resolvedBottomPadding = min(max(0, bottomPadding), halfSlack)
         let visibleMinY = max(0, currentOffsetY)
         let visibleMaxY = visibleMinY + viewportHeight
+        let paddedMinY = max(0, itemFrame.minY - resolvedTopPadding)
+        let paddedMaxY = itemFrame.maxY + resolvedBottomPadding
 
-        if itemFrame.minY < visibleMinY {
+        if itemHeight > viewportHeight, paddedMinY <= visibleMinY, paddedMaxY >= visibleMaxY {
+            return nil
+        }
+        if paddedMinY < visibleMinY {
             if isFirstRow {
                 return 0
             }
-            return max(0, itemFrame.minY - resolvedTopPadding)
+            return paddedMinY
         }
-        if itemFrame.maxY > visibleMaxY {
-            return max(0, itemFrame.maxY + resolvedBottomPadding - viewportHeight)
+        if paddedMaxY > visibleMaxY {
+            return max(0, paddedMaxY - viewportHeight)
         }
         return nil
     }

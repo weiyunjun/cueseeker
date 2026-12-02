@@ -197,6 +197,161 @@ struct PlaybackMediaSelectionTests {
     }
 
     @Test
+    func playbackMediaSelectionTargetScrollOffsetYIncludesEdgePaddingAndClampsShortViewports() {
+        let padding: CGFloat = 4
+        let viewportHeight: CGFloat = 300
+
+        // Flush or sub-padding clearance at top/bottom triggers corrective scroll.
+        #expect(
+            PlaybackMediaSelectionStore.targetScrollOffsetY(
+                for: CGRect(x: 0, y: 100, width: 220, height: 156),
+                isFirstRow: false,
+                currentOffsetY: 100,
+                viewportHeight: viewportHeight,
+                topPadding: padding,
+                bottomPadding: padding
+            ) == 96
+        )
+        #expect(
+            PlaybackMediaSelectionStore.targetScrollOffsetY(
+                for: CGRect(x: 0, y: 102, width: 220, height: 156),
+                isFirstRow: false,
+                currentOffsetY: 100,
+                viewportHeight: viewportHeight,
+                topPadding: padding,
+                bottomPadding: padding
+            ) == 98
+        )
+        #expect(
+            PlaybackMediaSelectionStore.targetScrollOffsetY(
+                for: CGRect(x: 0, y: 104, width: 220, height: 156),
+                isFirstRow: false,
+                currentOffsetY: 100,
+                viewportHeight: viewportHeight,
+                topPadding: padding,
+                bottomPadding: padding
+            ) == nil
+        )
+        #expect(
+            PlaybackMediaSelectionStore.targetScrollOffsetY(
+                for: CGRect(x: 0, y: 244, width: 220, height: 156),
+                isFirstRow: false,
+                currentOffsetY: 100,
+                viewportHeight: viewportHeight,
+                topPadding: padding,
+                bottomPadding: padding
+            ) == 104
+        )
+        #expect(
+            PlaybackMediaSelectionStore.targetScrollOffsetY(
+                for: CGRect(x: 0, y: 242, width: 220, height: 156),
+                isFirstRow: false,
+                currentOffsetY: 100,
+                viewportHeight: viewportHeight,
+                topPadding: padding,
+                bottomPadding: padding
+            ) == 102
+        )
+        #expect(
+            PlaybackMediaSelectionStore.targetScrollOffsetY(
+                for: CGRect(x: 0, y: 240, width: 220, height: 156),
+                isFirstRow: false,
+                currentOffsetY: 100,
+                viewportHeight: viewportHeight,
+                topPadding: padding,
+                bottomPadding: padding
+            ) == nil
+        )
+
+        // First row with sub-padding top clearance resets to 0 to reveal section header.
+        #expect(
+            PlaybackMediaSelectionStore.targetScrollOffsetY(
+                for: CGRect(x: 0, y: 28, width: 220, height: 156),
+                isFirstRow: true,
+                currentOffsetY: 26,
+                viewportHeight: viewportHeight,
+                topPadding: padding,
+                bottomPadding: padding
+            ) == 0
+        )
+
+        // Short viewport clamps padding symmetrically to (viewport - item) / 2 without oscillation.
+        let cardFrame = CGRect(x: 0, y: 200, width: 220, height: 156)
+        #expect(
+            PlaybackMediaSelectionStore.targetScrollOffsetY(
+                for: cardFrame,
+                isFirstRow: false,
+                currentOffsetY: 0,
+                viewportHeight: 160,
+                topPadding: padding,
+                bottomPadding: padding
+            ) == 198
+        )
+        #expect(
+            PlaybackMediaSelectionStore.targetScrollOffsetY(
+                for: cardFrame,
+                isFirstRow: false,
+                currentOffsetY: 300,
+                viewportHeight: 160,
+                topPadding: padding,
+                bottomPadding: padding
+            ) == 198
+        )
+        #expect(
+            PlaybackMediaSelectionStore.targetScrollOffsetY(
+                for: cardFrame,
+                isFirstRow: false,
+                currentOffsetY: 198,
+                viewportHeight: 160,
+                topPadding: padding,
+                bottomPadding: padding
+            ) == nil
+        )
+
+        // Viewport shorter than item degrades padding to 0 and never oscillates once filling viewport.
+        #expect(
+            PlaybackMediaSelectionStore.targetScrollOffsetY(
+                for: cardFrame,
+                isFirstRow: false,
+                currentOffsetY: 0,
+                viewportHeight: 140,
+                topPadding: padding,
+                bottomPadding: padding
+            ) == 216
+        )
+        #expect(
+            PlaybackMediaSelectionStore.targetScrollOffsetY(
+                for: cardFrame,
+                isFirstRow: false,
+                currentOffsetY: 216,
+                viewportHeight: 140,
+                topPadding: padding,
+                bottomPadding: padding
+            ) == nil
+        )
+        #expect(
+            PlaybackMediaSelectionStore.targetScrollOffsetY(
+                for: cardFrame,
+                isFirstRow: false,
+                currentOffsetY: 300,
+                viewportHeight: 140,
+                topPadding: padding,
+                bottomPadding: padding
+            ) == 200
+        )
+        #expect(
+            PlaybackMediaSelectionStore.targetScrollOffsetY(
+                for: cardFrame,
+                isFirstRow: false,
+                currentOffsetY: 200,
+                viewportHeight: 140,
+                topPadding: padding,
+                bottomPadding: padding
+            ) == nil
+        )
+    }
+
+    @Test
     func playbackMediaSelectionStoresSectionCountsTracksFirstRowAndResetsCleanly() {
         let selection = PlaybackMediaSelectionStore()
         let orderedIDs = (0..<9).map(String.init)

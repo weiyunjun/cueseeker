@@ -860,7 +860,7 @@ private struct PlaybackCommandPanelRecentCards<Grid: View>: View {
                                         selection: selection,
                                         restoresScrollOffset: false,
                                         horizontalPadding: PlaybackCommandPanelMetrics.contentInset,
-                                        topPadding: 0,
+                                        topPadding: WorkbenchControlMetrics.redesignSpacing1,
                                         bottomPadding: WorkbenchControlMetrics.redesignSpacing1
                                     )
                                     .frame(width: 0, height: 0)

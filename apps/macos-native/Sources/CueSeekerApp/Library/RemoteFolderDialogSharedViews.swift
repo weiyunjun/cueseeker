@@ -264,13 +264,16 @@ struct RemoteFolderDialogContainer<
                 WorkbenchSpinner()
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.vertical, WorkbenchControlMetrics.redesignSpacing1)
         } else if let errorMessage = session.directoryErrorMessage {
             WorkbenchEmptyHint(icon: .folderQuestion, message: errorMessage)
                 .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
+                .padding(.vertical, WorkbenchControlMetrics.redesignSpacing1)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if session.items.isEmpty {
             WorkbenchEmptyHint(icon: .folder, message: L(style.emptyFolderItemsKey))
                 .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
+                .padding(.vertical, WorkbenchControlMetrics.redesignSpacing1)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             let disabledIDs = session.disabledFolderItemIDs
@@ -309,6 +312,7 @@ struct RemoteFolderDialogContainer<
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, WorkbenchControlMetrics.redesignDialogInset)
+                    .padding(.vertical, WorkbenchControlMetrics.redesignSpacing1)
                     .workbenchAccessibilityFocusRange(
                         id: "remote.folder.list",
                         slots: folderSlots,

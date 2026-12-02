@@ -233,7 +233,8 @@ private struct WorkbenchDialogWidth: ViewModifier {
 /// asked for no particular height answers with its content's, so a content
 /// that fits takes exactly its own height.
 struct WorkbenchDialogColumn: Layout {
-    let spacing: CGFloat
+    let topSpacing: CGFloat
+    let bottomSpacing: CGFloat
     let maxHeight: CGFloat
 
     struct Cache {
@@ -252,21 +253,19 @@ struct WorkbenchDialogColumn: Layout {
             ?? subviews.map { $0.sizeThatFits(.unspecified).width }.max()
             ?? 0
         let heights = resolvedHeights(width: width, subviews: subviews, cache: &cache)
-        return CGSize(
-            width: width,
-            height: heights.reduce(0, +) + spacing * CGFloat(max(0, heights.count - 1))
-        )
+        let totalGap = heights.count > 1 ? topSpacing + bottomSpacing * CGFloat(max(0, heights.count - 2)) : 0
+        return CGSize(width: width, height: heights.reduce(0, +) + totalGap)
     }
 
     func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
         var y = bounds.minY
         let heights = resolvedHeights(width: bounds.width, subviews: subviews, cache: &cache)
-        for (subview, height) in zip(subviews, heights) {
+        for (index, (subview, height)) in zip(subviews, heights).enumerated() {
             subview.place(
                 at: CGPoint(x: bounds.minX, y: y),
                 proposal: ProposedViewSize(width: bounds.width, height: height)
             )
-            y += height + spacing
+            y += height + (index == 0 ? topSpacing : bottomSpacing)
         }
     }
 
@@ -281,9 +280,9 @@ struct WorkbenchDialogColumn: Layout {
             $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height
         }
         if heights.count == 3 {
-            heights[1] = max(0, min(heights[1], maxHeight - heights[0] - heights[2] - 2 * spacing))
+            heights[1] = max(0, min(heights[1], maxHeight - heights[0] - heights[2] - topSpacing - bottomSpacing))
         } else if heights.count == 2 {
-            heights[1] = max(0, min(heights[1], maxHeight - heights[0] - spacing))
+            heights[1] = max(0, min(heights[1], maxHeight - heights[0] - topSpacing))
         }
         cache.width = width
         cache.maxHeight = maxHeight

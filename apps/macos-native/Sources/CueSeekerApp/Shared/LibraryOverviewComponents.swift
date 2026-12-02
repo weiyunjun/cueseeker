@@ -1345,6 +1345,29 @@ final class LibraryGridScrollCoordinator: Equatable {
         pendingFallbackSync = true
         DispatchQueue.main.async { [weak self] in guard let self else { return }; self.pendingFallbackSync = false; self.syncScrollIfNeeded(allowStaleFrameFallback: true) }
     }
+
+    func revealItemSynchronously(at index: Int, isFirstRow: Bool, edgePadding: CGFloat = WorkbenchControlMetrics.redesignSpacing1) {
+        guard let plan = currentSteadyPlan, plan.slots.indices.contains(index),
+              let observerView, observerView.window != nil, observerView.superview != nil,
+              let scrollView = observerView.enclosingScrollView, let documentView = scrollView.documentView
+        else { return }
+        let visibleRect = scrollView.documentVisibleRect
+        let viewportHeight = visibleRect.height, contentHeight = documentView.frame.height
+        guard viewportHeight > 0, contentHeight > 0 else { return }
+        let slot = plan.slots[index]
+        let itemFrame = CGRect(x: slot.minX, y: observerView.verticalInsets(in: documentView).top + slot.minY, width: slot.width, height: slot.height)
+        let currentOffset = scrollView.scrollbarVerticalOffset(visibleRect: visibleRect, documentView: documentView)
+        guard let rawTarget = PlaybackMediaSelectionStore.targetScrollOffsetY(
+            for: itemFrame, isFirstRow: isFirstRow, currentOffsetY: currentOffset,
+            viewportHeight: viewportHeight, topPadding: edgePadding, bottomPadding: edgePadding
+        ) else { return }
+        let clampedTarget = min(max(0, rawTarget), max(0, contentHeight - viewportHeight))
+        guard abs(clampedTarget - currentOffset) > 0.25 else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        scrollView.setScrollbarVerticalOffset(clampedTarget)
+        CATransaction.commit()
+    }
 }
 
 struct LibraryGridViewportBand: Equatable {
@@ -1377,12 +1400,16 @@ struct LibraryOverviewGrid<Data: RandomAccessCollection, ItemContent: View>: Vie
     @Environment(\.isWorkbenchSidebarVisible) private var isWorkbenchSidebarVisible
     @Environment(\.workbenchDiscreteSizeTransition) private var discreteSizeTransition
     @Environment(\.libraryCardContextMenuAnchorOwner) private var anchorMenuOwnerID
+    @Environment(\.libraryGridScrollCoordinator) private var injectedScrollCoordinator
     #if DEBUG
     @Environment(\.workbenchDiagnosticSurfaceLabel) private var diagnosticSurfaceLabel
     #endif
     @State private var committedViewportState: CommittedViewportState?
     @State private var residencyBox = ResidencyBox()
-    @State private var scrollCoordinator = LibraryGridScrollCoordinator()
+    @State private var ownedScrollCoordinator = LibraryGridScrollCoordinator()
+    private var scrollCoordinator: LibraryGridScrollCoordinator {
+        injectedScrollCoordinator ?? ownedScrollCoordinator
+    }
     private let items: [Data.Element]
     private let sections: [LibraryGridSection]
     private let pinnedCardID: String?
@@ -2758,6 +2785,17 @@ extension EnvironmentValues {
     }
 }
 
+private struct LibraryGridScrollCoordinatorKey: EnvironmentKey {
+    static let defaultValue: LibraryGridScrollCoordinator? = nil
+}
+
+private extension EnvironmentValues {
+    var libraryGridScrollCoordinator: LibraryGridScrollCoordinator? {
+        get { self[LibraryGridScrollCoordinatorKey.self] }
+        set { self[LibraryGridScrollCoordinatorKey.self] = newValue }
+    }
+}
+
 private struct WorkbenchMediaGridAccessibilityModifier: ViewModifier {
     let rangeID: String
     let highlight: CardHighlightModel
@@ -2769,6 +2807,7 @@ private struct WorkbenchMediaGridAccessibilityModifier: ViewModifier {
     @Environment(\.resolvedWorkbenchAccessibilityScope) private var scope
     @Environment(\.isWorkbenchSidebarVisible) private var isWorkbenchSidebarVisible
     @Environment(\.workbenchMediaAccessibilitySelectHandler) private var mediaSelectHandler
+    @State private var scrollCoordinator = LibraryGridScrollCoordinator()
 
     func body(content: Content) -> some View {
         let isWorkbench = scope == .workbench && !highlight.keepsCurrentWhenPointerLeaves
@@ -2785,20 +2824,34 @@ private struct WorkbenchMediaGridAccessibilityModifier: ViewModifier {
         )
         let source: AccessibilityRangeSource = scope != nil ? .grid(descriptor) : .slots([])
 
-        content.workbenchAccessibilityFocusRange(
-            id: rangeID,
-            source: source,
-            onFocusChange: { nodeID in
-                guard let nodeID,
-                      let cardID = descriptor.selectedCardID(for: nodeID)
-                else {
-                    return
+        content
+            .environment(\.libraryGridScrollCoordinator, scrollCoordinator)
+            .workbenchAccessibilityFocusRange(
+                id: rangeID,
+                source: source,
+                onFocusChange: { nodeID in
+                    guard let nodeID,
+                          let cardID = descriptor.selectedCardID(for: nodeID)
+                    else {
+                        return
+                    }
+                    PointerHoverScrollState.shared.noteSelectionMovedByKeyboardOrController()
+                    mediaSelectHandler?(cardID)
+                },
+                reveal: { nodeID, _ in
+                    guard let cardID = AccessibilityNodeID.workbenchMediaCardID(from: nodeID),
+                          let index = orderedCardIDs.firstIndex(of: cardID)
+                    else { return }
+                    let columns = scrollCoordinator.currentSteadyPlan?.columnCount ?? maxColumns
+                    scrollCoordinator.revealItemSynchronously(
+                        at: index,
+                        isFirstRow: PlaybackMediaSelectionStore.isFirstRow(
+                            index: index, itemCount: orderedCardIDs.count,
+                            columnCount: columns, sectionItemCounts: sectionItemCounts
+                        )
+                    )
                 }
-                PointerHoverScrollState.shared.noteSelectionMovedByKeyboardOrController()
-                mediaSelectHandler?(cardID)
-            },
-            revealItemID: AccessibilityNodeID.workbenchMediaCardID(from:)
-        )
+            )
     }
 }
 
