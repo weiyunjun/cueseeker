@@ -32,6 +32,7 @@ extension AppCoordinator {
                 cueID: cueID,
                 navigationCueIDs: cueIDs,
                 sourceListID: listID,
+                sourceListName: summary.list.name,
                 playlistSelectedOrdinal: ordinal,
                 displayTitle: target.displayTitle
             )
@@ -72,6 +73,7 @@ extension AppCoordinator {
         cueID: Int64? = nil,
         navigationCueIDs: [Int64]? = nil,
         sourceListID: Int64? = nil,
+        sourceListName: String? = nil,
         playlistSelectedOrdinal: Int? = nil,
         playlistSourceOverride: PlaybackPlaylistSource? = nil,
         displayTitle: String? = nil,
@@ -143,7 +145,8 @@ extension AppCoordinator {
             let validCueIDs = candidateCueIDs.filter { liveSet.contains($0) }
             installExcerptPlaybackPlaylistSource(
                 cueIDs: validCueIDs,
-                listID: resolvedSourceListID
+                listID: resolvedSourceListID,
+                sourceListName: sourceListName
             )
         }
 

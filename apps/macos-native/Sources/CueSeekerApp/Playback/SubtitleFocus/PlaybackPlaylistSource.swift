@@ -7,6 +7,41 @@ enum PlaybackPlaylistSourceKind: Hashable, Sendable {
     case excerpt
 }
 
+enum PlaybackCueQueueSource: Hashable, Sendable {
+    case search(query: String)
+    case excerpt(listName: String)
+    case deepLink
+
+    var icon: AppIcon {
+        switch self {
+        case .search:
+            .magnifyingGlass
+        case .excerpt:
+            .bookmarkSimple
+        case .deepLink:
+            .linkSimple
+        }
+    }
+
+    var displayText: String {
+        switch self {
+        case .search(let query):
+            query
+        case .excerpt(let listName):
+            listName
+        case .deepLink:
+            "Deep Link"
+        }
+    }
+
+    var searchQuery: String? {
+        if case .search(let query) = self {
+            return query
+        }
+        return nil
+    }
+}
+
 enum PlaybackPlaylistExcerptScope: Hashable, Sendable {
     case cueIDs([Int64], listID: Int64? = nil)
 }
@@ -280,6 +315,7 @@ typealias PlaybackPlaylistSharedItemProvider = @MainActor (
 @MainActor
 final class PlaybackPlaylistSource: ObservableObject {
     let origin: PlaybackPlaylistSourceOrigin
+    let cueQueueSource: PlaybackCueQueueSource?
 
     var kind: PlaybackPlaylistSourceKind {
         origin.kind
@@ -296,6 +332,7 @@ final class PlaybackPlaylistSource: ObservableObject {
 
     convenience init(
         kind: PlaybackPlaylistSourceKind,
+        cueQueueSource: PlaybackCueQueueSource? = nil,
         totalCount: Int,
         residentCueIDs: [Int64] = [],
         isComplete: Bool = true,
@@ -303,6 +340,7 @@ final class PlaybackPlaylistSource: ObservableObject {
     ) {
         self.init(
             origin: .unspecified(kind),
+            cueQueueSource: cueQueueSource,
             totalCount: totalCount,
             residentCueIDs: residentCueIDs,
             isComplete: isComplete,
@@ -312,12 +350,20 @@ final class PlaybackPlaylistSource: ObservableObject {
 
     init(
         origin: PlaybackPlaylistSourceOrigin,
+        cueQueueSource: PlaybackCueQueueSource? = nil,
         totalCount: Int,
         residentCueIDs: [Int64] = [],
         isComplete: Bool = true,
         itemProvider: @escaping PlaybackPlaylistSharedItemProvider
     ) {
         self.origin = origin
+        if let cueQueueSource {
+            self.cueQueueSource = cueQueueSource
+        } else if case .cue = origin {
+            self.cueQueueSource = .deepLink
+        } else {
+            self.cueQueueSource = nil
+        }
         self.residentCueIDs = residentCueIDs
         self.itemProvider = itemProvider
         boundary = PlaybackPlaylistSourceBoundary(

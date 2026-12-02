@@ -256,6 +256,7 @@
 "playback.no_video_selected" = "No video selected";
 "playback.auto_pause" = "Auto Pause";
 "playback.auto_switch" = "Auto Switch";
+"playback.cue_queue.source_label" = "Source:";
 
 /* Playback HUD */
 "playback.hud.cue_text_copied" = "Cue Text Copied";
@@ -859,6 +860,8 @@
 "tooltip.player.auto_switch_gap.decrease.disabled" = "Already at minimum gap (%dms)";
 "tooltip.player.auto_switch_gap.increase" = "Increase Auto Switch Gap (%dms)";
 "tooltip.player.auto_switch_gap.increase.disabled" = "Already at maximum gap (%dms)";
+"tooltip.player.cue_queue.pin" = "Keep Cue Queue Control Bar Visible";
+"tooltip.player.cue_queue.unpin" = "Unpin Cue Queue Control Bar";
 "tooltip.disabled.settings.subtitle.restore_defaults" = "All subtitle settings are already at default values";
 "tooltip.disabled.settings.maintenance.actions" = "Unavailable while folder removal or database compaction is running";
 "tooltip.disabled.edit_cover.save" = "Choose an image first";

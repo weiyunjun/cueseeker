@@ -9,12 +9,17 @@ struct PlaybackCueQueueControlBar: View {
     @EnvironmentObject private var localization: AppLocalizationStore
     @ObservedObject var settings: SettingsStore
     let progress: (numerator: String, denominator: String)
+    let source: PlaybackCueQueueSource?
 
     var body: some View {
         let isAutoPauseEnabled = settings.autoPauseAfterCueFinishesEnabled
         let isAutoSwitchEnabled = settings.autoSwitchToNextCuesInPlaylistEnabled
+        let isPinned = settings.isCueQueueControlBarPinned
+        let pinTooltipLabel = isPinned
+            ? L("tooltip.player.cue_queue.unpin")
+            : L("tooltip.player.cue_queue.pin")
 
-        HStack(spacing: PlaybackChromeMetrics.cueQueueBarItemGap) {
+        HStack(alignment: .center, spacing: PlaybackChromeMetrics.cueQueueBarColumnGap) {
             (
                 Text(verbatim: progress.numerator)
                     .foregroundColor(PlaybackTheme.textPrimary)
@@ -23,7 +28,7 @@ struct PlaybackCueQueueControlBar: View {
             )
             .font(
                 .system(
-                    size: PlaybackChromeMetrics.timeFontSize,
+                    size: PlaybackChromeMetrics.cueQueueProgressFontSize,
                     weight: .semibold,
                     design: .monospaced
                 )
@@ -32,53 +37,81 @@ struct PlaybackCueQueueControlBar: View {
             .lineLimit(1)
             .fixedSize(horizontal: true, vertical: false)
             .padding(.leading, PlaybackChromeMetrics.cueQueueProgressLeadingPadding)
-            .frame(height: PlaybackChromeMetrics.cueQueueControlHeight)
+            .frame(maxHeight: .infinity, alignment: .center)
             .allowsHitTesting(false)
 
-            PlaybackCueQueueToggleButton(
-                label: L("playback.auto_pause"),
-                isOn: isAutoPauseEnabled,
-                isDisabled: false,
-                accessibilityNodeID: AccessibilityNodeID.playerAutoPause,
-                accessibilityLabel: L("settings.play.auto_pause"),
-                action: {
-                    settings.autoPauseAfterCueFinishesEnabled.toggle()
-                }
-            )
-            .workbenchTooltip(
-                scenarioID: "player.control.auto_pause",
-                label: L("settings.play.auto_pause")
-            )
+            PlaybackCueQueueRowsLayout(spacing: PlaybackChromeMetrics.cueQueueBarRowGap) {
+                HStack(spacing: PlaybackChromeMetrics.cueQueueTopRowGap) {
+                    if let source {
+                        sourceRow(for: source)
+                    } else {
+                        Spacer(minLength: 0)
+                    }
 
-            PlaybackCueQueueToggleButton(
-                label: L("playback.auto_switch"),
-                isOn: isAutoSwitchEnabled,
-                isDisabled: !isAutoPauseEnabled,
-                accessibilityNodeID: AccessibilityNodeID.playerAutoSwitch,
-                accessibilityLabel: L("settings.play.auto_switch"),
-                action: {
-                    settings.autoSwitchToNextCuesInPlaylistEnabled.toggle()
+                    PlaybackCueQueuePinButton(
+                        isPinned: isPinned,
+                        accessibilityLabel: pinTooltipLabel,
+                        action: {
+                            settings.isCueQueueControlBarPinned.toggle()
+                        }
+                    )
+                    .workbenchTooltip(
+                        scenarioID: "player.control.cue_queue_pin",
+                        label: pinTooltipLabel
+                    )
                 }
-            )
-            .workbenchTooltip(
-                scenarioID: "player.control.auto_switch",
-                label: isAutoPauseEnabled
-                    ? L("settings.play.auto_switch")
-                    : L("tooltip.disabled.settings.play.auto_switch")
-            )
+                .frame(height: PlaybackChromeMetrics.cueQueueControlHeight)
+                .environment(\.workbenchAccessibilityGroup, 0)
 
-            PlaybackCueQueueGapStepper(
-                gapMilliseconds: settings.autoSwitchCueSequenceGapMilliseconds,
-                isEnabled: isAutoSwitchEnabled,
-                canDecrease: settings.canDecreaseAutoSwitchCueSequenceGap,
-                canIncrease: settings.canIncreaseAutoSwitchCueSequenceGap,
-                onDecrease: {
-                    settings.decreaseAutoSwitchCueSequenceGapMilliseconds()
-                },
-                onIncrease: {
-                    settings.increaseAutoSwitchCueSequenceGapMilliseconds()
+                HStack(spacing: PlaybackChromeMetrics.cueQueueBarItemGap) {
+                    PlaybackCueQueueToggleButton(
+                        label: L("playback.auto_pause"),
+                        isOn: isAutoPauseEnabled,
+                        isDisabled: false,
+                        accessibilityNodeID: AccessibilityNodeID.playerAutoPause,
+                        accessibilityLabel: L("settings.play.auto_pause"),
+                        action: {
+                            settings.autoPauseAfterCueFinishesEnabled.toggle()
+                        }
+                    )
+                    .workbenchTooltip(
+                        scenarioID: "player.control.auto_pause",
+                        label: L("settings.play.auto_pause")
+                    )
+
+                    PlaybackCueQueueToggleButton(
+                        label: L("playback.auto_switch"),
+                        isOn: isAutoSwitchEnabled,
+                        isDisabled: !isAutoPauseEnabled,
+                        accessibilityNodeID: AccessibilityNodeID.playerAutoSwitch,
+                        accessibilityLabel: L("settings.play.auto_switch"),
+                        action: {
+                            settings.autoSwitchToNextCuesInPlaylistEnabled.toggle()
+                        }
+                    )
+                    .workbenchTooltip(
+                        scenarioID: "player.control.auto_switch",
+                        label: isAutoPauseEnabled
+                            ? L("settings.play.auto_switch")
+                            : L("tooltip.disabled.settings.play.auto_switch")
+                    )
+
+                    PlaybackCueQueueGapStepper(
+                        gapMilliseconds: settings.autoSwitchCueSequenceGapMilliseconds,
+                        isEnabled: isAutoSwitchEnabled,
+                        canDecrease: settings.canDecreaseAutoSwitchCueSequenceGap,
+                        canIncrease: settings.canIncreaseAutoSwitchCueSequenceGap,
+                        onDecrease: {
+                            settings.decreaseAutoSwitchCueSequenceGapMilliseconds()
+                        },
+                        onIncrease: {
+                            settings.increaseAutoSwitchCueSequenceGapMilliseconds()
+                        }
+                    )
                 }
-            )
+                .frame(height: PlaybackChromeMetrics.cueQueueControlHeight)
+                .environment(\.workbenchAccessibilityGroup, 1)
+            }
         }
         .padding(PlaybackChromeMetrics.cueQueueBarPadding)
         .frame(height: PlaybackChromeMetrics.cueQueueBarHeight)
@@ -98,6 +131,188 @@ struct PlaybackCueQueueControlBar: View {
         .onTapGesture {}
         .playerInteractiveRegion()
         .environment(\.workbenchAccessibilitySection, 1)
+    }
+
+    private func sourceRow(for source: PlaybackCueQueueSource) -> some View {
+        let sourceLabel = L("playback.cue_queue.source_label")
+        // Full-width CJK colon already carries optical trailing whitespace;
+        // ASCII "Source:" adds --spacing-1 (4px) before the category icon.
+        let labelTrailingGap: CGFloat = sourceLabel.hasSuffix("：")
+            ? 0
+            : PlaybackChromeMetrics.cueQueueSourceGap
+
+        return HStack(spacing: 0) {
+            Text(sourceLabel)
+                .font(
+                    .system(
+                        size: PlaybackChromeMetrics.cueQueueSourceFontSize,
+                        weight: .medium
+                    )
+                )
+                .foregroundStyle(PlaybackTheme.textSecondary)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .padding(.trailing, labelTrailingGap)
+
+            AppIconImage(
+                source.icon,
+                size: PlaybackChromeMetrics.cueQueueSourceIconSize
+            )
+            .foregroundStyle(PlaybackTheme.textSecondary)
+            .padding(.trailing, PlaybackChromeMetrics.cueQueueSourceGap)
+
+            Text(verbatim: source.displayText)
+                .font(
+                    .system(
+                        size: PlaybackChromeMetrics.cueQueueSourceFontSize,
+                        weight: .medium
+                    )
+                )
+                .foregroundStyle(PlaybackTheme.textPrimary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .workbenchTruncatedTextTooltip(
+                    scenarioID: "truncated.player.cue_queue_source",
+                    text: source.displayText,
+                    font: .systemFont(
+                        ofSize: PlaybackChromeMetrics.cueQueueSourceFontSize,
+                        weight: .medium
+                    )
+                )
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(height: PlaybackChromeMetrics.cueQueueControlHeight)
+        .allowsHitTesting(false)
+    }
+}
+
+/// Stacks the cue queue top row (source + pin) above the bottom controls row,
+/// locking the top row's width strictly to the bottom row's intrinsic width so
+/// long source names tail-truncate instead of widening the control bar.
+private struct PlaybackCueQueueRowsLayout: Layout {
+    let spacing: CGFloat
+
+    func sizeThatFits(
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache: inout ()
+    ) -> CGSize {
+        guard subviews.count == 2 else {
+            return .zero
+        }
+        let bottomSize = subviews[1].sizeThatFits(.unspecified)
+        let topSize = subviews[0].sizeThatFits(
+            ProposedViewSize(width: bottomSize.width, height: nil)
+        )
+        return CGSize(
+            width: bottomSize.width,
+            height: topSize.height + spacing + bottomSize.height
+        )
+    }
+
+    func placeSubviews(
+        in bounds: CGRect,
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache: inout ()
+    ) {
+        guard subviews.count == 2 else {
+            return
+        }
+        let bottomSize = subviews[1].sizeThatFits(.unspecified)
+        let topSize = subviews[0].sizeThatFits(
+            ProposedViewSize(width: bounds.width, height: nil)
+        )
+        subviews[0].place(
+            at: CGPoint(x: bounds.minX, y: bounds.minY),
+            proposal: ProposedViewSize(width: bounds.width, height: topSize.height)
+        )
+        subviews[1].place(
+            at: CGPoint(x: bounds.minX, y: bounds.minY + topSize.height + spacing),
+            proposal: ProposedViewSize(width: bounds.width, height: bottomSize.height)
+        )
+    }
+}
+
+private struct PlaybackCueQueuePinButton: View {
+    let isPinned: Bool
+    let accessibilityLabel: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            AppIconImage(
+                .pushPin,
+                size: PlaybackChromeMetrics.cueQueuePinIconSize,
+                weight: isPinned ? .fill : .regular
+            )
+            .frame(
+                width: PlaybackChromeMetrics.cueQueueControlHeight,
+                height: PlaybackChromeMetrics.cueQueueControlHeight
+            )
+            .workbenchControlAccessibility(
+                nodeID: AccessibilityNodeID.playerCueQueuePin,
+                isEnabled: true,
+                cornerRadius: PlaybackChromeMetrics.cueQueueControlRadius,
+                isPlayerChrome: true,
+                onActivate: {
+                    action()
+                    return true
+                }
+            )
+            .contentShape(
+                RoundedRectangle(
+                    cornerRadius: PlaybackChromeMetrics.cueQueueControlRadius,
+                    style: .continuous
+                )
+            )
+        }
+        .buttonStyle(PlaybackCueQueuePinButtonStyle(isPinned: isPinned))
+        .focusable(false)
+        .accessibilityLabel(accessibilityLabel)
+        .accessibilityValue(isPinned ? "1" : "0")
+    }
+}
+
+private struct PlaybackCueQueuePinButtonStyle: ButtonStyle {
+    let isPinned: Bool
+    @State private var isHovered = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        let isPressed = configuration.isPressed
+        configuration.label
+            .foregroundStyle(foregroundColor(isPressed: isPressed))
+            .background(
+                RoundedRectangle(
+                    cornerRadius: PlaybackChromeMetrics.cueQueueControlRadius,
+                    style: .continuous
+                )
+                .fill(backgroundColor(isPressed: isPressed))
+            )
+            .cueSeekerInteractiveControl()
+            .onPointerHover { isHovered = $0 }
+            .syncButtonPressHover(isPressed, isHovered: $isHovered)
+    }
+
+    private func foregroundColor(isPressed: Bool) -> Color {
+        (isPinned || isHovered || isPressed)
+            ? PlaybackTheme.textPrimary
+            : PlaybackTheme.textSecondary
+    }
+
+    private func backgroundColor(isPressed: Bool) -> Color {
+        if isPinned {
+            if isPressed {
+                return PlaybackTheme.cueToggleSelectedPressedBackground
+            }
+            return isHovered
+                ? PlaybackTheme.cueToggleSelectedHoverBackground
+                : PlaybackTheme.cueToggleSelectedBackground
+        }
+        if isPressed {
+            return PlaybackTheme.controlPressedBackground
+        }
+        return isHovered ? PlaybackTheme.controlHoverBackground : Color.clear
     }
 }
 

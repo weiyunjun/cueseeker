@@ -13,6 +13,24 @@ func settingsStoreDefaultsToValidOnOffPlaylistCueState() {
         #expect(store.autoPauseAfterCueFinishesEnabled)
         #expect(!store.autoSwitchToNextCuesInPlaylistEnabled)
         #expect(store.autoSwitchCueSequenceGapMilliseconds == 500)
+        #expect(!store.isCueQueueControlBarPinned)
+    }
+}
+
+@MainActor
+@Test
+func settingsStorePersistsCueQueueControlBarPinnedAcrossLaunches() {
+    withTemporaryPlaybackSettingsUserDefaults { userDefaults in
+        let store = SettingsStore(userDefaults: userDefaults)
+        #expect(!store.isCueQueueControlBarPinned)
+
+        store.isCueQueueControlBarPinned = true
+        let pinnedReload = SettingsStore(userDefaults: userDefaults)
+        #expect(pinnedReload.isCueQueueControlBarPinned)
+
+        pinnedReload.isCueQueueControlBarPinned = false
+        let unpinnedReload = SettingsStore(userDefaults: userDefaults)
+        #expect(!unpinnedReload.isCueQueueControlBarPinned)
     }
 }
 

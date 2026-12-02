@@ -85,6 +85,7 @@ final class SettingsStore: ObservableObject {
     private static let autoPauseAfterCueFinishesEnabledKey = "autoPauseAfterCueFinishesEnabled"
     private static let autoSwitchToNextCuesInPlaylistEnabledKey = "autoSwitchToNextCuesInPlaylistEnabled"
     private static let autoPlayCueSequenceGapMillisecondsKey = "autoPlayCueSequenceGapMilliseconds"
+    private static let isCueQueueControlBarPinnedKey = "isCueQueueControlBarPinned"
     private static let urlSchemePlayFirstSearchResultEnabledKey = "urlSchemePlayFirstSearchResultEnabled"
     private static let srtSubtitleStyleKey = "srtSubtitleStyle"
     static let autoSwitchCueSequenceGapDefaultMilliseconds = 500
@@ -164,6 +165,15 @@ final class SettingsStore: ObservableObject {
     }
 
     @Published private(set) var autoSwitchCueSequenceGapMilliseconds: Int
+
+    @Published var isCueQueueControlBarPinned: Bool {
+        didSet {
+            userDefaults.set(
+                isCueQueueControlBarPinned,
+                forKey: Self.isCueQueueControlBarPinnedKey
+            )
+        }
+    }
 
     @Published var srtSubtitleStyle: SRTSubtitleStyle {
         didSet {
@@ -282,6 +292,7 @@ final class SettingsStore: ObservableObject {
             Self.showCueGroupKey: false,
             Self.playbackDecodeModeKey: PlaybackDecodeMode.auto.rawValue,
             Self.autoPlayCueSequenceGapMillisecondsKey: Self.autoSwitchCueSequenceGapDefaultMilliseconds,
+            Self.isCueQueueControlBarPinnedKey: false,
             Self.urlSchemePlayFirstSearchResultEnabledKey: false
         ])
         self.cueGroupPresentation = CueGroupPresentationStore(
@@ -309,6 +320,9 @@ final class SettingsStore: ObservableObject {
         self.autoSwitchToNextCuesInPlaylistEnabled = resolvedAutoSwitchPreference
         self.autoSwitchCueSequenceGapMilliseconds = Self.loadAutoSwitchCueSequenceGapMilliseconds(
             from: userDefaults
+        )
+        self.isCueQueueControlBarPinned = userDefaults.bool(
+            forKey: Self.isCueQueueControlBarPinnedKey
         )
         self.srtSubtitleStyle = userDefaults.data(forKey: Self.srtSubtitleStyleKey)
             .flatMap { try? JSONDecoder().decode(SRTSubtitleStyle.self, from: $0) }

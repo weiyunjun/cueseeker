@@ -204,7 +204,10 @@ extension AppCoordinator {
         let previousPlaylistSource = playback.playlistSource
         let precheckedItemInLibrary: Bool?
         if let playlistSourceOverride {
-            playback.setPlaylistSource(playlistSourceOverride)
+            playback.setPlaylistSource(
+                playlistSourceOverride,
+                playbackSearchSelectedOrdinal: playbackSearchPromotion?.selectedOrdinal
+            )
             if case .cue = playlistSourceOverride.origin {
                 _ = playback.setPlaylistPosition(
                     itemIdentity: .search(result.entryID),
@@ -214,14 +217,18 @@ extension AppCoordinator {
             precheckedItemInLibrary = nil
         } else if let playbackSearchPromotion,
                   let source = playback.playlistSource,
-                  case .search = source.origin,
+                  case .search(let sourceGeneration) = source.origin,
+                  sourceGeneration == search.resultListGeneration,
                   !search.hasMutatedSinceSearchSnapshot,
                   source.itemIdentity(at: playbackSearchPromotion.selectedOrdinal)
                       == .search(result.entryID) {
             // Reuse existing unmutated search playlist source without rebuilding.
             precheckedItemInLibrary = nil
         } else {
-            precheckedItemInLibrary = synchronizeSearchAndPlaylistOnPlayback(seed: result)
+            precheckedItemInLibrary = synchronizeSearchAndPlaylistOnPlayback(
+                seed: result,
+                query: playbackSearchPromotion?.query
+            )
         }
         // The ordinal counts in the list the result was chosen from, which a
         // database change may have left apart from the playlist.

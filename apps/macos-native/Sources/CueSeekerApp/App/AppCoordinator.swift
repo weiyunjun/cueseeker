@@ -131,6 +131,7 @@ final class AppCoordinator: ObservableObject {
         } else {
             cueQueueCurrentPosition = nil
         }
+        let cueQueueSource = isCueQueue ? playback.playlistSource?.cueQueueSource : nil
         playback.setChromeSnapshot(
             PlaybackChromeSnapshot(
                 displayTitle: displayTitle,
@@ -140,7 +141,8 @@ final class AppCoordinator: ObservableObject {
                 isCueQueuePlayback: isCueQueue,
                 isVideoPlaylist: isLibraryPlaybackActive,
                 cueQueueCurrentPosition: cueQueueCurrentPosition,
-                cueQueueTotalCount: cueQueueTotalCount
+                cueQueueTotalCount: cueQueueTotalCount,
+                cueQueueSource: cueQueueSource
             )
         )
     }

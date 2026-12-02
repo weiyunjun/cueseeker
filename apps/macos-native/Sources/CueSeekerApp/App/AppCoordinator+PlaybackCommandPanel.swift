@@ -378,7 +378,7 @@ extension AppCoordinator {
         openSearchResult(
             result,
             playbackSearchPromotion: PlaybackSearchPromotion(
-                query: search.searchQuery,
+                query: presentation.query,
                 scopePaths: indexing.selectedFolders.map(\.mediaPath),
                 selectedOrdinal: ordinal
             )
@@ -446,6 +446,7 @@ extension AppCoordinator {
                 cueID: cueID,
                 navigationCueIDs: cueIDs,
                 sourceListID: listID,
+                sourceListName: summary.list.name,
                 playlistSelectedOrdinal: resolvedOrdinal,
                 displayTitle: target.displayTitle
             )

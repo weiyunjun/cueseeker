@@ -293,7 +293,7 @@ struct WorkbenchAccessibilityStateTests {
         #expect(AccessibilityScope.commandPanel(.root).isPlayback && AccessibilityScope.commandPanel(.recentVideos).windowDomain == .mainDialog)
         #expect(!AccessibilityScope.workbench.isPlayback && !AccessibilityScope.dialog(.rename).isPlayback)
 
-        // L-07 Player Stage orders section 0 (Return < AppEntries), section 1 (CueQueue), section 2 (Chrome).
+        // L-07 Player Stage orders section 0 (Return < AppEntries), section 1 (CueQueue: Pin -> Auto Pause -> Auto Switch -> - -> +), section 2 (Chrome).
         let playerItems: [AccessibilityGeometryItem] = [
             AccessibilityGeometryItem(
                 payload: .node(AccessibilityNodeID.playerFullscreen),
@@ -306,14 +306,29 @@ struct WorkbenchAccessibilityStateTests {
                 frame: CGRect(x: 32, y: 660, width: 32, height: 32), subOrder: 0
             ),
             AccessibilityGeometryItem(
+                payload: .node(AccessibilityNodeID.playerAutoSwitchGapIncrease),
+                section: 1, containerID: nil, containerFrame: nil, group: 1,
+                frame: CGRect(x: 370, y: 582, width: 28, height: 28), subOrder: 0
+            ),
+            AccessibilityGeometryItem(
+                payload: .node(AccessibilityNodeID.playerAutoSwitchGapDecrease),
+                section: 1, containerID: nil, containerFrame: nil, group: 1,
+                frame: CGRect(x: 306, y: 582, width: 28, height: 28), subOrder: 0
+            ),
+            AccessibilityGeometryItem(
                 payload: .node(AccessibilityNodeID.playerAutoSwitch),
-                section: 1, containerID: nil, containerFrame: nil, group: 0,
-                frame: CGRect(x: 110, y: 580, width: 84, height: 28), subOrder: 0
+                section: 1, containerID: nil, containerFrame: nil, group: 1,
+                frame: CGRect(x: 206, y: 582, width: 88, height: 28), subOrder: 0
             ),
             AccessibilityGeometryItem(
                 payload: .node(AccessibilityNodeID.playerAutoPause),
+                section: 1, containerID: nil, containerFrame: nil, group: 1,
+                frame: CGRect(x: 110, y: 582, width: 84, height: 28), subOrder: 0
+            ),
+            AccessibilityGeometryItem(
+                payload: .node(AccessibilityNodeID.playerCueQueuePin),
                 section: 1, containerID: nil, containerFrame: nil, group: 0,
-                frame: CGRect(x: 24, y: 580, width: 80, height: 28), subOrder: 0
+                frame: CGRect(x: 370, y: 548, width: 28, height: 28), subOrder: 0
             ),
             AccessibilityGeometryItem(
                 payload: .node(AccessibilityNodeID.playerSettings),
@@ -329,8 +344,11 @@ struct WorkbenchAccessibilityStateTests {
         #expect(WorkbenchAccessibilityCoordinator.resolveOrderedNodeIDs(from: playerItems) == [
             AccessibilityNodeID.playerReturn,
             AccessibilityNodeID.playerSettings,
+            AccessibilityNodeID.playerCueQueuePin,
             AccessibilityNodeID.playerAutoPause,
             AccessibilityNodeID.playerAutoSwitch,
+            AccessibilityNodeID.playerAutoSwitchGapDecrease,
+            AccessibilityNodeID.playerAutoSwitchGapIncrease,
             AccessibilityNodeID.playerPlayPause,
             AccessibilityNodeID.playerFullscreen,
         ])

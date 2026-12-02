@@ -649,26 +649,43 @@ enum PlaybackChromeMetrics {
     static let windowControlBorderWidth: CGFloat = 0.5
     static let windowControlZoomGlyphSize: CGFloat = windowControlGlyphSize - 2
 
-    /// --padding-player-cue-control-bar: 6px
-    static let cueQueueBarPadding: CGFloat = 6
-    /// --padding-player-cue-progress-leading: 6px
-    static let cueQueueProgressLeadingPadding: CGFloat = 6
-    /// --spacing-3: 12px
+    /// --padding-player-cue-control-bar: 8px
+    static let cueQueueBarPadding: CGFloat = 8
+    /// --padding-player-cue-progress-leading: 4px
+    static let cueQueueProgressLeadingPadding: CGFloat = 4
+    /// --spacing-4: 16px (left full-height progress column to right two-row controls column)
+    static let cueQueueBarColumnGap = WorkbenchControlMetrics.redesignSpacing4
+    /// --gap-player-cue-control-bar-row: 6px (right column row 1 to row 2 gap)
+    static let cueQueueBarRowGap: CGFloat = 6
+    /// --spacing-2: 8px (row 1 source display to pin button gap)
+    static let cueQueueTopRowGap = WorkbenchControlMetrics.redesignSpacing2
+    /// --spacing-1: 4px (English "Source:" trailing gap & source icon to text gap)
+    static let cueQueueSourceGap = WorkbenchControlMetrics.redesignSpacing1
+    /// --spacing-3: 12px (row 2 toggles and gap stepper spacing)
     static let cueQueueBarItemGap = WorkbenchControlMetrics.redesignSpacing3
     /// --radius-player-cue-control-bar: 10px
     static let cueQueueBarRadius: CGFloat = 10
     /// --height-player-cue-control: 28px
     static let cueQueueControlHeight: CGFloat = 28
-    /// --height-player-cue-control-bar: 40px
-    static let cueQueueBarHeight: CGFloat = cueQueueControlHeight + cueQueueBarPadding * 2
+    /// --height-player-cue-control-bar: 78px (2 * 28 + 6 + 2 * 8)
+    static let cueQueueBarHeight: CGFloat =
+        cueQueueControlHeight * 2 + cueQueueBarRowGap + cueQueueBarPadding * 2
     /// --radius-player-cue-control: 6px
     static let cueQueueControlRadius: CGFloat = 6
+    /// --font-size-player-cue-progress: 18px
+    static let cueQueueProgressFontSize: CGFloat = 18
     /// --font-size-player-cue-toggle: 12px (--font-size-caption)
     static let cueQueueToggleFontSize = WorkbenchControlMetrics.redesignFontSizeCaption
+    /// --font-size-caption: 12px (source label and value)
+    static let cueQueueSourceFontSize = WorkbenchControlMetrics.redesignFontSizeCaption
     /// --padding-player-cue-toggle-x: 10px
     static let cueQueueToggleHorizontalPadding: CGFloat = 10
     /// --size-player-cue-stepper-icon: 14px
     static let cueQueueStepperIconSize: CGFloat = 14
+    /// --size-player-cue-pin-icon: 16px
+    static let cueQueuePinIconSize: CGFloat = 16
+    /// --size-player-cue-source-icon: 14px
+    static let cueQueueSourceIconSize: CGFloat = 14
     /// Dynamic width of C-12.7 Gap Stepper value label: measured max digits + " ms"
     /// in monospaced time font plus --spacing-1 (4px) horizontal padding on each side.
     static func cueQueueGapValueWidth(maximumMilliseconds: Int) -> CGFloat {

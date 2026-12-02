@@ -11,6 +11,7 @@ struct PlaybackVideoStage: View {
     let onClose: () -> Void
     @EnvironmentObject private var playback: PlaybackStore
     @EnvironmentObject private var layoutState: WorkbenchLayoutState
+    @EnvironmentObject private var settings: SettingsStore
     @Environment(\.isDialogOpen) private var isDialogOpen
     @ObservedObject private var localizationObserver = AppLocalizationRevisionStore.shared
     @StateObject private var moreSubmenuState = MenuSubmenuState<PlaybackMoreSubmenu>()
@@ -26,6 +27,7 @@ struct PlaybackVideoStage: View {
         // Fullscreen keeps the bar; only the window controls leave, to the
         // system titlebar.
         let isPlayerUIVisible = chrome.isPlayerUIVisible
+        let isCueQueueBarVisible = isPlayerUIVisible || settings.isCueQueueControlBarPinned
         let areWindowControlsVisible = isPlayerUIVisible || isLayerOpen
         let isSameWindowLayerOpen = isLayerOpen || isDialogOpen
 
@@ -77,8 +79,9 @@ struct PlaybackVideoStage: View {
 
                 if chromeSnapshot.isCueQueuePlayback {
                     PlaybackCueQueueControlBar(
-                        settings: appState.settings,
-                        progress: chromeSnapshot.cueQueueProgress
+                        settings: settings,
+                        progress: chromeSnapshot.cueQueueProgress,
+                        source: chromeSnapshot.cueQueueSource
                     )
                         .padding(.leading, WorkbenchControlMetrics.redesignSpacing5)
                         .padding(
@@ -91,10 +94,10 @@ struct PlaybackVideoStage: View {
                             maxHeight: .infinity,
                             alignment: .bottomLeading
                         )
-                        .opacity(isPlayerUIVisible ? 1 : 0)
-                        .allowsHitTesting(isPlayerUIVisible)
-                        .accessibilityHidden(!isPlayerUIVisible)
-                        .environment(\.isPlayerUIVisible, isPlayerUIVisible)
+                        .opacity(isCueQueueBarVisible ? 1 : 0)
+                        .allowsHitTesting(isCueQueueBarVisible)
+                        .accessibilityHidden(!isCueQueueBarVisible)
+                        .environment(\.isPlayerUIVisible, isCueQueueBarVisible)
                 }
 
                 PlaybackChromeView(

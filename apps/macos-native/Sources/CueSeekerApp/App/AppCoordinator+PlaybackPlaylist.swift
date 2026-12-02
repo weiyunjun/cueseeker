@@ -14,13 +14,14 @@ extension AppCoordinator {
 
     var activePlaybackSearchPlaylistContext: PlaybackSearchPromotion? {
         guard activePlaybackSource == .search,
-              playback.playlistSource?.kind == .search,
+              let source = playback.playlistSource,
+              source.kind == .search,
               let ordinal = playback.playbackSearchPlaylistOrdinal
         else {
             return nil
         }
         return PlaybackSearchPromotion(
-            query: search.searchQuery,
+            query: source.cueQueueSource?.searchQuery ?? search.searchQuery,
             scopePaths: indexing.selectedFolders.map(\.mediaPath),
             selectedOrdinal: ordinal
         )
@@ -108,13 +109,15 @@ extension AppCoordinator {
                 query: context.query,
                 scopePaths: context.scopePaths,
                 selectedOrdinal: targetOrdinal
-            )
+            ),
+            playlistSourceOverride: source
         )
     }
 
     @discardableResult
     func synchronizeSearchAndPlaylistOnPlayback(
-        seed result: SubtitleSearchResult
+        seed result: SubtitleSearchResult,
+        query: String? = nil
     ) -> Bool {
         search.activatePlaybackPruning()
         let seedInLibrary = isCueInLibrary(result.entryID)
@@ -129,6 +132,7 @@ extension AppCoordinator {
         }
         installSearchPlaybackPlaylistSource(
             seed: result,
+            query: query,
             isSeedInLibrary: seedInLibrary,
             liveCueIDs: precomputedLiveCueIDs
         )
@@ -137,6 +141,7 @@ extension AppCoordinator {
 
     func installSearchPlaybackPlaylistSource(
         seed result: SubtitleSearchResult,
+        query: String? = nil,
         isSeedInLibrary: Bool? = nil,
         liveCueIDs precomputedLiveCueIDs: Set<Int64>? = nil
     ) {
@@ -144,6 +149,10 @@ extension AppCoordinator {
         let origin = PlaybackPlaylistSourceOrigin.search(
             resultListGeneration: resultListGeneration
         )
+        let trimmedProvided = query?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedQuery = (trimmedProvided?.isEmpty == false ? trimmedProvided : nil)
+            ?? search.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cueQueueSource = PlaybackCueQueueSource.search(query: resolvedQuery)
         let seedInLibrary = isSeedInLibrary ?? isCueInLibrary(result.entryID)
         let cueIDs: [Int64]
         let selectedOrdinal: Int?
@@ -162,6 +171,7 @@ extension AppCoordinator {
         let itemProvider = searchPlaylistItemProvider(cueIDs: cueIDs)
         if let source = playback.playlistSource,
            source.origin == origin,
+           source.cueQueueSource == cueQueueSource,
            !source.isHeld {
             if didFilterCueIDs || source.boundary.totalCount != cueIDs.count {
                 _ = source.replaceResidentItems(
@@ -179,6 +189,7 @@ extension AppCoordinator {
 
         let source = PlaybackPlaylistSource(
             origin: origin,
+            cueQueueSource: cueQueueSource,
             totalCount: cueIDs.count,
             residentCueIDs: cueIDs,
             itemProvider: itemProvider
@@ -194,6 +205,7 @@ extension AppCoordinator {
     ) -> PlaybackPlaylistSource {
         PlaybackPlaylistSource(
             origin: .cue(cueID: result.entryID),
+            cueQueueSource: .deepLink,
             totalCount: 1
         ) { ordinal in
             guard ordinal == 0 else {
@@ -251,15 +263,42 @@ extension AppCoordinator {
 
     func installExcerptPlaybackPlaylistSource(
         cueIDs: [Int64],
-        listID: Int64? = nil
+        listID: Int64? = nil,
+        sourceListName: String? = nil
     ) {
+        let resolvedListName = resolvedExcerptListName(
+            forListID: listID,
+            providedName: sourceListName
+        )
         let source = PlaybackPlaylistSource(
             origin: .excerpt(scope: .cueIDs(cueIDs, listID: listID)),
+            cueQueueSource: .excerpt(listName: resolvedListName),
             totalCount: cueIDs.count,
             residentCueIDs: cueIDs,
             itemProvider: excerptPlaylistItemProvider(cueIDs: cueIDs)
         )
         playback.setPlaylistSource(source)
+    }
+
+    private func resolvedExcerptListName(
+        forListID listID: Int64?,
+        providedName: String?
+    ) -> String {
+        if let trimmed = providedName?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !trimmed.isEmpty {
+            return trimmed
+        }
+        guard let listID else {
+            return ""
+        }
+        if let summary = excerpt.listOverview.lists.first(where: { $0.id == listID })
+            ?? excerpt.recentListSummaries.first(where: { $0.id == listID }) {
+            return summary.list.name
+        }
+        if let list = try? excerpt.database?.excerptList(id: listID) {
+            return list.name
+        }
+        return ""
     }
 
     private func excerptPlaylistItemProvider(

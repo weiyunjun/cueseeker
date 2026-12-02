@@ -296,14 +296,13 @@ extension AppCoordinator {
             let playbackSearchPromotion: PlaybackSearchPromotion?
             let playlistSourceOverride: PlaybackPlaylistSource?
             if let source = playback.playlistSource,
-               source.kind == .search,
-               activePlaybackSearchPlaylistContext != nil {
+               case .search = source.origin {
                 playbackSearchPromotion = PlaybackSearchPromotion(
-                    query: search.searchQuery,
+                    query: source.cueQueueSource?.searchQuery ?? search.searchQuery,
                     scopePaths: indexing.selectedFolders.map(\.mediaPath),
                     selectedOrdinal: item.ordinal
                 )
-                playlistSourceOverride = nil
+                playlistSourceOverride = source
             } else if let source = playback.playlistSource,
                       case .cue = source.origin {
                 playbackSearchPromotion = nil

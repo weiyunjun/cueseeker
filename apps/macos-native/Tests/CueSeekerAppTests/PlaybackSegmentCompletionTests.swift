@@ -1974,6 +1974,137 @@ func chromeSnapshotReflectsCueQueueProgressAcrossExcerptQueueAndUnformattedLarge
 }
 
 @MainActor
+@Test
+func cueQueueSourceSnapshotLocksSearchExcerptAndDeepLinkAndMatchesLayoutTokens() async throws {
+    #expect(PlaybackChromeMetrics.cueQueueBarHeight == 78)
+    #expect(PlaybackChromeMetrics.cueQueueBarPadding == 8)
+    #expect(PlaybackChromeMetrics.cueQueueProgressLeadingPadding == 4)
+    #expect(PlaybackChromeMetrics.cueQueueProgressFontSize == 18)
+    #expect(PlaybackChromeMetrics.cueQueueBarRowGap == 6)
+    #expect(PlaybackChromeMetrics.cueQueueBarColumnGap == 16)
+    #expect(PlaybackChromeMetrics.cueQueuePinIconSize == 16)
+    #expect(PlaybackChromeMetrics.cueQueueSourceIconSize == 14)
+    #expect(
+        WorkbenchControlMetrics.redesignSpacing5
+            + PlaybackChromeMetrics.cueQueueBarPadding
+            + PlaybackChromeMetrics.cueQueueProgressLeadingPadding
+            == PlaybackChromeMetrics.progressRowHorizontalPadding
+    )
+
+    try await withTemporarySegmentCompletionApp { app, database in
+        app.userDefaults.set(0.0, forKey: PlaybackStore.playbackVolumeKey)
+        app.playback.ensurePlayerInitialized()
+        let excerptDatabase = try #require(app.excerpt.database)
+        let list = try excerptDatabase.createExcerptList(name: "Locked Excerpt List")
+        var excerpts: [Excerpt] = []
+        var excerptCueIDs: [Int64] = []
+        for name in ["A", "B"] {
+            try database.replaceEntries(
+                subtitleFile: URL(fileURLWithPath: "/Media/\(name).srt"),
+                videoFile: URL(fileURLWithPath: "/Media/\(name).mkv"),
+                entries: [
+                    SubtitleEntry(
+                        sequenceNumber: 1,
+                        startTimecode: "00:00:01,000",
+                        endTimecode: "00:00:02,500",
+                        startMilliseconds: 1_000,
+                        endMilliseconds: 2_500,
+                        text: "snapshot cue \(name)"
+                    )
+                ]
+            )
+            let selection = try #require(
+                try app.playback.playbackSubtitleDatabase?.cueTextSelection(
+                    forSubtitleFile: URL(fileURLWithPath: "/Media/\(name).srt"),
+                    atMilliseconds: 1_500
+                )
+            )
+            excerptCueIDs.append(try #require(selection.cueLineID))
+            excerpts.append(try excerptDatabase.upsertExcerpt(selection: selection, listID: list.id))
+        }
+        let searchDatabase = try #require(app.search.database)
+        let results = try searchDatabase
+            .searchPage("snapshot cue", limit: 100)
+            .results
+            .sorted { $0.videoPath < $1.videoPath }
+        #expect(results.count == 2)
+
+        // 1. Search queue locks trimmed query; Command Panel edits without playback and Next navigation preserve it.
+        app.search.updateQuery("  snapshot cue  ")
+        app.search.replaceResultState(
+            results: results,
+            status: .completed,
+            totalCount: results.count,
+            fileSummaries: [],
+            countState: .exact,
+            knownResultCount: results.count,
+            knownFileCount: results.count,
+            hasMore: false
+        )
+        app.openSearchResult(results[0])
+        app.playback.cancelPendingPlaybackOpenTask()
+        #expect(app.playback.playlistSource?.cueQueueSource == .search(query: "snapshot cue"))
+        #expect(app.playback.chromeSnapshot.cueQueueSource == .search(query: "snapshot cue"))
+        #expect(app.playback.chromeSnapshot.cueQueueSource?.icon == .magnifyingGlass)
+        #expect(app.playback.chromeSnapshot.cueQueueSource?.displayText == "snapshot cue")
+
+        app.search.updateQuery("unsent command panel draft")
+        _ = app.search.advanceResultListGeneration()
+        #expect(app.playback.playlistSource?.cueQueueSource == .search(query: "snapshot cue"))
+        #expect(app.playback.chromeSnapshot.cueQueueSource == .search(query: "snapshot cue"))
+
+        app.goNext()
+        app.playback.cancelPendingPlaybackOpenTask()
+        #expect(app.playback.playlistPosition?.ordinal == 1)
+        #expect(app.playback.chromeSnapshot.cueQueueSource == .search(query: "snapshot cue"))
+
+        // 2. Starting a new search playback updates the locked source even when the first cue matches.
+        app.search.updateQuery("snapshot")
+        _ = app.search.advanceResultListGeneration()
+        app.search.replaceResultState(
+            results: results,
+            status: .completed,
+            totalCount: results.count,
+            fileSummaries: [],
+            countState: .exact,
+            knownResultCount: results.count,
+            knownFileCount: results.count,
+            hasMore: false
+        )
+        app.openSearchResult(
+            results[0],
+            playbackSearchPromotion: PlaybackSearchPromotion(
+                query: "snapshot",
+                scopePaths: [],
+                selectedOrdinal: 0
+            )
+        )
+        app.playback.cancelPendingPlaybackOpenTask()
+        #expect(app.playback.playlistSource?.cueQueueSource == .search(query: "snapshot"))
+        #expect(app.playback.chromeSnapshot.cueQueueSource == .search(query: "snapshot"))
+
+        // 3. Excerpt queue locks list name; deleting the list in the background preserves the locked snapshot.
+        app.openExcerpt(
+            excerpts[0],
+            cueID: excerptCueIDs[0],
+            navigationCueIDs: excerptCueIDs,
+            sourceListID: list.id,
+            playlistSelectedOrdinal: 0
+        )
+        app.playback.cancelPendingPlaybackOpenTask()
+        #expect(app.playback.playlistSource?.cueQueueSource == .excerpt(listName: "Locked Excerpt List"))
+        #expect(app.playback.chromeSnapshot.cueQueueSource == .excerpt(listName: "Locked Excerpt List"))
+        #expect(app.playback.chromeSnapshot.cueQueueSource?.icon == .bookmarkSimple)
+        #expect(app.playback.chromeSnapshot.cueQueueSource?.displayText == "Locked Excerpt List")
+
+        #expect(app.deleteExcerptList(id: list.id))
+        app.refreshPlaybackChromeSnapshot(displayTitle: app.playback.chromeSnapshot.displayTitle)
+        #expect(app.playback.playlistSource?.cueQueueSource == .excerpt(listName: "Locked Excerpt List"))
+        #expect(app.playback.chromeSnapshot.cueQueueSource == .excerpt(listName: "Locked Excerpt List"))
+    }
+}
+
+@MainActor
 @discardableResult
 private func selectSegmentCompletionSearchQueue(
     _ app: AppCoordinator

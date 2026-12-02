@@ -105,6 +105,7 @@ struct PlaybackChromeSnapshot: Equatable {
     var isVideoPlaylist: Bool = false
     var cueQueueCurrentPosition: Int? = nil
     var cueQueueTotalCount: Int = 0
+    var cueQueueSource: PlaybackCueQueueSource? = nil
 
     var cueQueueProgress: (numerator: String, denominator: String) {
         if let cueQueueCurrentPosition,
@@ -129,7 +130,8 @@ struct PlaybackChromeSnapshot: Equatable {
             isCueQueuePlayback: false,
             isVideoPlaylist: false,
             cueQueueCurrentPosition: nil,
-            cueQueueTotalCount: 0
+            cueQueueTotalCount: 0,
+            cueQueueSource: nil
         )
     }
 }
