@@ -44,7 +44,7 @@
 | `arrow-right` | Regular | 送往列表 | 表格行菜单 / Save to Excerpt List、Move to、Duplicate to；Search / Excerpt Toolbar / Save to Excerpt List、Move to、Duplicate to |
 | `x` | Regular | 关闭、清除、移除 | Icon Button / Inline Clear；Icon Button / Dialog Close；Export to Anki Dialog / Card Item Remove，12px |
 | `check` | Regular | 已选 | Radio Menu Item |
-| `magnifying-glass` | Regular | 搜索 | Search Field；Sidebar Item / Search；Player Topbar、Playback Topbar / Command Panel Entry；Command Panel Root / Search Action；Playback Overlay 选中文字菜单 / Search Selected Text |
+| `magnifying-glass` | Regular | 搜索 | Search Field；Sidebar Item / Search；Player Topbar、Playback Topbar / Command Panel Entry；Command Panel Root / Search Action；Playback Overlay 选中文字菜单 / Search Selected Text；Player Cue Queue Control Bar / Search Source，14px |
 | `funnel` | Regular | 筛选 | Search / Excerpt Toolbar / Filter Trigger；Command Panel Secondary / Filter Trigger |
 | `funnel-simple` | Regular | 排序 | Library Overview / Sort Trigger；Excerpt List Overview / Sort Trigger；Search / Excerpt Toolbar / Sort Trigger；Command Panel Secondary / Sort Trigger |
 | `arrow-elbow-down-left` | Regular | 回车键 | Keycap / `Return`，16px |
@@ -55,7 +55,7 @@
 | --- | --- | --- | --- |
 | `squares-four` | Regular | Library | Sidebar Item / Library |
 | `folder` | Regular | 文件夹 | Sidebar Item / File；Empty State / Go to File；File Page / Add Folder 菜单 / Local Folder；表格行菜单 / Open Subtitle Folder；Library 卡片菜单 / Open Folder；Library File Tree / Root Path、Object Folder；Export to Anki Dialog / Location |
-| `bookmark-simple` | Regular | Excerpt | Sidebar Item / Excerpt；Command Panel Root / Recent Excerpt Lists；表格行菜单、Search / Excerpt Toolbar / Remove Excerpt |
+| `bookmark-simple` | Regular | Excerpt | Sidebar Item / Excerpt；Command Panel Root / Recent Excerpt Lists；表格行菜单、Search / Excerpt Toolbar / Remove Excerpt；Player Cue Queue Control Bar / Excerpt Source，14px |
 | `bookmark-simple` | Fill | 已存入 Excerpt | Toast（Save to Excerpt List / Move / Duplicate） |
 | `clock` | Regular | 最近、时长 | Sidebar Item / Recent；Filter Menu / Duration |
 | `gear` | Regular | 设置 | Settings Entry |
@@ -104,7 +104,7 @@
 | `trash` | Regular | 删除 | Excerpt List 卡片菜单 / Delete List；Task Card / Delete Action |
 | `copy` | Regular | 复制 | Search / Excerpt Toolbar / Copy Table；表格行菜单 / Copy Cue Text、Copy Cue Group Text、Copy Time Range；Command Panel Root / Copy Current Cue；Playback Overlay 选中文字菜单 / Copy Selected Text；Toast（复制） |
 | `export` | Regular | 导出 | Search / Excerpt Toolbar / Export to Anki；Toast（导出长截图） |
-| `link-simple` | Regular | 链接 | Search / Excerpt Toolbar / Copy Deep Links；表格行菜单 / Copy Deep Link；Anki 卡片 / Deep Link，20px；Settings / About / GitHub Repository，18px |
+| `link-simple` | Regular | 链接 | Search / Excerpt Toolbar / Copy Deep Links；表格行菜单 / Copy Deep Link；Anki 卡片 / Deep Link，20px；Settings / About / GitHub Repository，18px；Player Cue Queue Control Bar / Deep Link Source，14px |
 | `info` | Regular | 简介、详情、关于 | File Page 卡片菜单 / Get Info；Task Card 菜单 / Get Info；Settings / About |
 | `dots-three` | Regular | 更多 | 表格行 / More；File Page 卡片 / More；Task Card / More；Cover Summary / More |
 | `dots-three` | Fill | 更多 | Cover / More（21px 下圆点直径 3px） |
@@ -128,6 +128,8 @@
 | `speaker-x` | Regular | 静音 | Player Volume Control；Playback Feedback |
 | `speaker-low` | Regular | 音量降低 | Playback Feedback |
 | `speaker-high` | Regular | 有声、音量升高 | Player Volume Control；Playback Feedback |
+| `push-pin` | Regular | 固定显示（未固定） | Player Cue Queue Control Bar / Pin Control Bar，16px |
+| `push-pin` | Fill | 固定显示（已固定） | Player Cue Queue Control Bar / Pin Control Bar（已固定），16px |
 
 ## 3.7 筛选与设置
 

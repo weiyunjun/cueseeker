@@ -55,7 +55,7 @@
 #### Structure
 
 1. Player Cue Queue Control Bar
-   - Presence：仅台词队列播放（Search / Excerpt 来源）显示；视频列表播放（Library / Recent 来源）隐藏
+   - Presence：仅台词队列播放（Search / Excerpt 来源）显示；视频列表播放（Library / Recent 来源）隐藏；开启固定显示时与主 Player UI 显隐解耦，Player UI 隐藏期间原地保持显示（不上下位移）
 2. Progress Region
 3. Controls Row
    1. Left Control Group

@@ -252,6 +252,7 @@ Dark 下越上层越亮：Sidebar < 顶栏 / 页面 < 表格与设置卡片 < �
 - `--line-height-table-cue-secondary`: `20px`
 - `--font-size-app-sidebar-item`: `13px`
 - `--font-size-player-time`: `12px`
+- `--font-size-player-cue-progress`: `18px`
 - `--font-size-player-progress-time`: `10px`
 - `--font-size-player-error`: `13px`
 - `--line-height-player-error`: `20px`
@@ -328,7 +329,7 @@ Dark 下越上层越亮：Sidebar < 顶栏 / 页面 < 表格与设置卡片 < �
 - `--height-player-progress-track-hover`: `6px`
 - `--height-player-progress-time-capsule`: `22px`
 - `--height-player-cue-control`: `28px`
-- `--height-player-cue-control-bar`: `--height-player-cue-control` 与两倍 `--padding-player-cue-control-bar` 之和 (`40px`)
+- `--height-player-cue-control-bar`: 两倍 `--height-player-cue-control`、`--gap-player-cue-control-bar-row` 与两倍 `--padding-player-cue-control-bar` 之和 (`78px`)
 - `--height-library-progress-bar`: `4px`
 - `--height-task-progress-bar`: `4px`
 - `--height-task-entry-button-running`: `35px`
@@ -392,6 +393,8 @@ Dark 下越上层越亮：Sidebar < 顶栏 / 页面 < 表格与设置卡片 < �
 - `--size-player-progress-thumb`: `12px`
 - `--width-player-progress-thumbnail`: `240px`
 - `--size-player-cue-stepper-icon`: `14px`
+- `--size-player-cue-pin-icon`: `16px`
+- `--size-player-cue-source-icon`: `14px`
 - `--width-player-topbar-title-max`: `520px`
 - `--size-player-error-icon`: `16px`
 - `--size-playback-feedback-icon`: `23px`
@@ -471,6 +474,7 @@ Dark 下越上层越亮：Sidebar < 顶栏 / 页面 < 表格与设置卡片 < �
 - `--gap-task-entry-icon-to-progress`: `3.5px`
 - `--gap-player-window-controls-return`: `16px`
 - `--gap-player-speed-menu-from-button`: `8px`
+- `--gap-player-cue-control-bar-row`: `6px`
 - `--gap-library-recent-grid`: `8px`
 - `--gap-library-episode-grid`: `8px`
 - `--gap-library-list-item`: `20px`
@@ -514,8 +518,8 @@ Dark 下越上层越亮：Sidebar < 顶栏 / 页面 < 表格与设置卡片 < �
 - `--padding-player-speed-button-x`: `10px`
 - `--padding-player-volume-trailing`: `10px`
 - `--padding-player-progress-time-capsule-x`: `8px`
-- `--padding-player-cue-control-bar`: `6px`
-- `--padding-player-cue-progress-leading`: `6px`
+- `--padding-player-cue-control-bar`: `8px`
+- `--padding-player-cue-progress-leading`: `4px`
 - `--padding-player-cue-toggle-x`: `10px`
 - `--padding-player-topbar-x`: `16px`
 - `--padding-player-error-x`: `12px`

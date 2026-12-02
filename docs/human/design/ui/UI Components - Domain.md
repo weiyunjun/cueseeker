@@ -1105,21 +1105,34 @@
   - Background：`--color-player-menu-bg`
   - Border：None
   - Radius：`--radius-player-cue-control-bar`
-- Queue Progress
-  - 只读等宽数字（`<当前序号>/<有效队列总条数>`，连续阿拉伯数字无千分位逗号、斜杠两侧无空格；分子 `--color-player-text-primary`，`/` 与分母 `--color-player-text-secondary`），Font Size `--font-size-player-time`，Font Weight `600`，不接受点击、选词或聚焦
-- Toggle Button（`Auto Pause`、`Auto Switch`）
-  - Radius：`--radius-player-cue-control`
-  - Border Width：`--border-width-control`（内描边）
-  - Label：Font Size `--font-size-caption`，Font Weight `600`
-- Gap Stepper
-  - Step Buttons（`minus`、`plus`）：Width / Height `--height-player-cue-control`，Radius `--radius-player-cue-control`，Icon Size `--size-player-cue-stepper-icon`
-  - Value Label：只读等宽数字（`<N> ms`），Font Size `--font-size-player-time`，Font Weight `600`，居中对齐，不接受输入或聚焦
+  - 内部为「左侧独占两排全高 + 右侧上下两排」结构，左右两列间无垂直分隔线
+- Left Column — Queue Progress
+  - 垂直居中独占两排全高；只读等宽数字（`<当前序号>/<有效队列总条数>`，连续阿拉伯数字无千分位逗号、斜杠两侧无空格；分子 `--color-player-text-primary`，`/` 与分母 `--color-player-text-secondary`），Font Size `--font-size-player-cue-progress`，Font Weight `600`，不接受点击、选词或聚焦
+- Right Column — Row 1（宽度严格贴合 Row 2 固有总宽，不被长来源文本撑宽）
+  - Source Display（只读，不接受点击、选词或聚焦）：`<来源标签>` + `<类别图标>` + `<单行来源内容>`
+    - 标签：英文 `Source:`（后接 `--spacing-1` 间距）、简体中文 `来源：`、繁体中文 `來源：`（全角冒号自带视觉留白，后不额外加间距）；颜色 `--color-player-text-secondary`，Font Size `--font-size-caption`，Font Weight `500`
+    - 类别图标：Icon Size `--size-player-cue-source-icon`，颜色 `--color-player-text-secondary`，与来源内容间距 `--spacing-1`（搜索结果 `magnifying-glass`、摘录集 `bookmark-simple`、单条台词 Deep Link `link-simple`）
+    - 来源内容：颜色 `--color-player-text-primary`，Font Size `--font-size-caption`，Font Weight `500`，单行尾部省略（`…`）
+  - Pin Button（固定显示纯图标按钮，位于右侧第一排最右 / 控制栏右上角）
+    - Border：None；Width / Height `--height-player-cue-control`；Radius `--radius-player-cue-control`；Icon Size `--size-player-cue-pin-icon`（`push-pin`，未固定 Regular / 已固定 Fill）
+- Right Column — Row 2
+  - Toggle Button（`Auto Pause`、`Auto Switch`）
+    - Radius：`--radius-player-cue-control`
+    - Border Width：`--border-width-control`（内描边）
+    - Label：Font Size `--font-size-caption`，Font Weight `600`
+  - Gap Stepper
+    - Step Buttons（`minus`、`plus`）：Width / Height `--height-player-cue-control`，Radius `--radius-player-cue-control`，Icon Size `--size-player-cue-stepper-icon`
+    - Value Label：只读等宽数字（`<N> ms`），Font Size `--font-size-player-time`，Font Weight `600`，居中对齐，不接受输入或聚焦
 
 ##### Sizes
 
 - Height：`--height-player-cue-control-bar`
 - Padding：`--padding-player-cue-control-bar`
-- Item Gap：`--spacing-3`
+- Column Gap：`--spacing-4`
+- Row Gap：`--gap-player-cue-control-bar-row`
+- Row 1 Gap（Source Display to Pin Button）：`--spacing-2`
+- Source Icon / English Label Gap：`--spacing-1`
+- Row 2 Item Gap：`--spacing-3`
 - Control Height：`--height-player-cue-control`
 - Progress Leading Padding：`--padding-player-cue-progress-leading`
 - Toggle Padding Inline：`--padding-player-cue-toggle-x`
@@ -1127,7 +1140,9 @@
 
 ##### Interaction
 
-- 与 `Settings -> Play` 中的台词队列播放设置实时双向同步，生效时机与联动约束完全一致（切换下一条或上一条台词时生效；`Auto Pause` 关闭时 `Auto Switch` 自动关闭并进入 `Disabled`；`Auto Switch` 关闭时 `Gap Stepper` 整体进入 `Disabled`）
+- 与 `Settings -> Play` 中的台词队列播放设置实时双向同步，联动约束与基于 `gap` / `非 gap` 状态的即时生效规则详见 [`Playback Core.md`](../playback/Playback%20Core.md)（`Auto Pause` 关闭时 `Auto Switch` 自动关闭并进入 `Disabled`；`Auto Switch` 关闭时 `Gap Stepper` 整体进入 `Disabled`）
+- 来源信息随台词队列创建时快照锁定（搜索词 / 摘录集名 / `Deep Link`），不被后续未发起播放的命令面板输入或后台删除列表篡改；来源内容仅在实际发生截断时悬停 1 秒展示完整原文本 Tooltip
+- Pin Button 切换固定显示状态并持久化保存（不纳入 `Settings -> Play`）；固定开启后与主 Player UI 显隐解耦（详见 [`UI Interaction Rules.md`](UI%20Interaction%20Rules.md) `# 10`）
 - 步进按钮步长 `100ms`，范围 `0 ~ 10000 ms`
 - 操作本组件内任意控件均不触发 `Playback Feedback` 或 `Toast`
 
@@ -1137,6 +1152,16 @@
   - 当前台词位于有效队列中：`<1-based 当前序号>/<有效队列总条数>`（单条台词 Deep Link 有效时为 `1/1`）
   - 当前台词已不在媒体库中，队列仍有有效项：`-/有效队列剩余条数`
   - 当前台词已不在媒体库中，且队列有效条数为 `0`：`-/0`
+- Source Display
+  - Default：完整展示单行来源内容，无 Tooltip
+  - Truncated：超出 Row 1 可用宽度时单行尾部省略，悬停 1 秒展示播放页深色 Tooltip 补全完整原文本
+- Pin Button
+  - Default（Off）：`push-pin` Regular；Background `Transparent`；Icon `--color-player-text-secondary`
+  - Hover（Off）：`push-pin` Regular；Background `--color-player-control-bg-hover`；Icon `--color-player-text-primary`
+  - Pressed（Off）：`push-pin` Regular；Background `--color-player-control-bg-pressed`；Icon `--color-player-text-primary`
+  - Selected（On）：`push-pin` Fill；Background `--color-player-cue-toggle-selected-bg`；Icon `--color-player-text-primary`
+  - Selected + Hover（On）：`push-pin` Fill；Background `--color-player-cue-toggle-selected-bg-hover`；Icon `--color-player-text-primary`
+  - Selected + Pressed（On）：`push-pin` Fill；Background `--color-player-cue-toggle-selected-bg-pressed`；Icon `--color-player-text-primary`
 - Toggle Button
   - Default（Off）：Background `Transparent`；Border `--color-player-cue-toggle-border`；Label `--color-player-text-secondary`
   - Hover（Off）：Background `--color-player-cue-toggle-bg-hover`；Border `--color-player-cue-toggle-border-hover`；Label `--color-player-text-primary`
