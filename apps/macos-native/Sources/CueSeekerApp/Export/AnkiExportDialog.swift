@@ -440,7 +440,11 @@ private struct AnkiCardBadgeRow: View {
             )
         }
         .padding(.leading, WorkbenchControlMetrics.redesignSpacing2 + 2)
-        .padding(.trailing, WorkbenchControlMetrics.redesignSpacing2)
+        .padding(
+            .trailing,
+            (WorkbenchControlMetrics.redesignFilterChipHeight
+                - WorkbenchControlMetrics.redesignAnkiExportBadgeRemoveButtonSize) / 2
+        )
         .frame(height: WorkbenchControlMetrics.redesignFilterChipHeight)
         .background(WorkbenchRedesignColors.bgControl)
         .clipShape(RoundedRectangle(cornerRadius: WorkbenchControlMetrics.redesignCornerRadius))

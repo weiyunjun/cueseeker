@@ -55,6 +55,7 @@ private struct WorkbenchDialogCloseButtonOverlay: View {
             icon: .x,
             iconSize: WorkbenchControlMetrics.redesignDialogCloseIconSize,
             boxSize: WorkbenchControlMetrics.redesignDialogCloseButtonSize,
+            cornerRadius: WorkbenchControlMetrics.redesignDialogCloseButtonRadius,
             section: 0,
             group: 1,
             accessibilityNodeID: AccessibilityNodeID.dialogClose,

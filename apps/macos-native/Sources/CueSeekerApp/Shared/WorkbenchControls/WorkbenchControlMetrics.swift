@@ -54,6 +54,8 @@ enum WorkbenchControlMetrics {
     static let redesignDialogCloseIconSize: CGFloat = 16
     /// --size-dialog-close-button: 24px
     static let redesignDialogCloseButtonSize: CGFloat = 24
+    /// --radius-dialog-close-button: 9999px
+    static let redesignDialogCloseButtonRadius: CGFloat = 9999
     /// The close button is placed by what the eye sees, so the glyph's own
     /// ink is the figure the offsets are built from. Phosphor's `x` draws its
     /// two strokes across 144 of its 256-unit grid, and each round cap adds
@@ -495,10 +497,10 @@ enum WorkbenchControlMetrics {
     static let redesignAnkiExportAddIconSize: CGFloat = 16
     /// --size-anki-export-drag-handle: 12px
     static let redesignAnkiExportDragHandleSize: CGFloat = 12
-    /// --size-anki-export-badge-remove-button: 14px
-    static let redesignAnkiExportBadgeRemoveButtonSize: CGFloat = 14
-    /// --radius-anki-export-badge-remove-button: 3px
-    static let redesignAnkiExportBadgeRemoveButtonRadius: CGFloat = 3
+    /// --size-anki-export-badge-remove-button: 20px
+    static let redesignAnkiExportBadgeRemoveButtonSize: CGFloat = 20
+    /// --radius-anki-export-badge-remove-button: 9999px
+    static let redesignAnkiExportBadgeRemoveButtonRadius: CGFloat = 9999
     /// --size-anki-export-badge-remove-icon: 12px
     static let redesignAnkiExportBadgeRemoveIconSize: CGFloat = 12
     /// --opacity-anki-export-dragging: 0.5

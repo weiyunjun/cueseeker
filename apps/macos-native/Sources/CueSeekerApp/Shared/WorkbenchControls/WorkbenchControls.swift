@@ -774,16 +774,22 @@ struct WorkbenchIconButton: View {
     private var label: some View {
         glyph
             .frame(width: boxLength, height: boxLength)
-            .background(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(redesignBackgroundColor)
-            )
+            .background {
+                if isCircular {
+                    Circle()
+                        .fill(redesignBackgroundColor)
+                } else {
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .fill(redesignBackgroundColor)
+                }
+            }
             .workbenchControlAccessibility(
             nodeID: accessibilityNodeID,
             section: section,
             group: group,
             isEnabled: isAccessibilityEnabled && isEnabled && !isFrozen,
             cornerRadius: cornerRadius,
+            isCircular: isCircular,
             focusRingStyle: surface == .coverOverlay
                 ? .coverAction
                 : (effectiveIsPlayerChrome ? .playerChrome : .standard),
@@ -819,6 +825,10 @@ struct WorkbenchIconButton: View {
 
     private var boxLength: CGFloat {
         boxSize ?? WorkbenchControlMetrics.redesignIconButtonSize
+    }
+
+    private var isCircular: Bool {
+        cornerRadius >= boxLength / 2
     }
 
     private var effectiveIsPlayerChrome: Bool {
