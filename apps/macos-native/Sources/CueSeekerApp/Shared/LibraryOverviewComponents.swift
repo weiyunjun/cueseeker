@@ -2286,16 +2286,12 @@ final class LibraryNativeCoverNSView: NSView {
 
 private struct MediaCardSlotTextPlacementLayout: Layout {
     let lockedWidth: CGFloat?
-    let fillsRemainingHeight: Bool
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
         guard let first = subviews.first else { return .zero }
         let measured = first.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
         let width = proposal.width.flatMap { $0.isFinite ? max(0, $0) : nil } ?? measured.width
-        let height = fillsRemainingHeight
-            ? max(measured.height, proposal.height.flatMap { $0.isFinite ? max(0, $0) : nil } ?? measured.height)
-            : measured.height
-        return CGSize(width: width, height: height)
+        return CGSize(width: width, height: measured.height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
@@ -2314,7 +2310,7 @@ struct LibraryMediaCardTitleSlot: View {
     let title: String
 
     var body: some View {
-        MediaCardSlotTextPlacementLayout(lockedWidth: lockedTitleWidth, fillsRemainingHeight: true) {
+        MediaCardSlotTextPlacementLayout(lockedWidth: lockedTitleWidth) {
             Text(title)
                 .font(.system(size: WorkbenchControlMetrics.redesignFontSizeLibraryTitle, weight: .semibold))
                 .foregroundStyle(WorkbenchRedesignColors.textPrimary)
@@ -2325,6 +2321,7 @@ struct LibraryMediaCardTitleSlot: View {
                 .frame(maxWidth: .infinity, alignment: .topLeading)
                 .allowsHitTesting(false)
         }
+        .frame(maxHeight: .infinity, alignment: .topLeading)
     }
 }
 
@@ -2354,7 +2351,7 @@ struct LibraryOverviewCardContent<Cover: View>: View {
             LibraryMediaCardTitleSlot(title: title)
 
             if let description {
-                MediaCardSlotTextPlacementLayout(lockedWidth: lockedTitleWidth, fillsRemainingHeight: false) {
+                MediaCardSlotTextPlacementLayout(lockedWidth: lockedTitleWidth) {
                     Text(description.isEmpty ? "\u{00A0}" : description)
                         .font(.system(
                             size: WorkbenchControlMetrics.redesignFontSizeLibraryMeta,
