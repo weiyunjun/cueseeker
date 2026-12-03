@@ -627,9 +627,7 @@ extension SubtitleTableView.Coordinator {
         _ anchor: SubtitleTableTextPosition,
         startWindowPoint: CGPoint,
         focusWindowPoint: CGPoint,
-        focusPosition: SubtitleTableTextPosition?,
-        isFocusBeforeTable: Bool,
-        isFocusAfterTable: Bool
+        focusPosition: SubtitleTableTextPosition?
     ) -> SubtitleTableTextPosition {
         let dragsBelowAnchorRow: Bool
         let dragsAboveAnchorRow: Bool
@@ -637,8 +635,8 @@ extension SubtitleTableView.Coordinator {
             dragsBelowAnchorRow = focusPosition.row > anchor.row
             dragsAboveAnchorRow = focusPosition.row < anchor.row
         } else {
-            dragsBelowAnchorRow = isFocusAfterTable
-            dragsAboveAnchorRow = isFocusBeforeTable
+            dragsBelowAnchorRow = focusWindowPoint.y < startWindowPoint.y
+            dragsAboveAnchorRow = focusWindowPoint.y > startWindowPoint.y
         }
 
         switch anchor.row {
@@ -650,10 +648,7 @@ extension SubtitleTableView.Coordinator {
             else {
                 return anchor
             }
-            if startPoint.y > textBounds.maxY,
-               dragsBelowAnchorRow
-                || (rowCount == 0 && headerView.convert(focusWindowPoint, from: nil).y >= headerView.bounds.maxY)
-            {
+            if startPoint.y > textBounds.maxY, dragsBelowAnchorRow {
                 return endOfHeaderTextPosition() ?? anchor
             }
             if startPoint.y < textBounds.minY, dragsAboveAnchorRow {
@@ -670,15 +665,10 @@ extension SubtitleTableView.Coordinator {
             else {
                 return anchor
             }
-            let focusDocPoint = documentView.convert(focusWindowPoint, from: nil)
-            if startPoint.y > textBounds.maxY,
-               dragsBelowAnchorRow || (row == rowCount - 1 && focusDocPoint.y >= rowRect.maxY)
-            {
+            if startPoint.y > textBounds.maxY, dragsBelowAnchorRow {
                 return endOfBodyRowTextPosition(row: row) ?? anchor
             }
-            if startPoint.y < textBounds.minY,
-               dragsAboveAnchorRow || (!hasVisibleHeaderView && row == 0 && focusDocPoint.y < rowRect.minY)
-            {
+            if startPoint.y < textBounds.minY, dragsAboveAnchorRow {
                 return SubtitleTableTextPosition(row: .body(row), columnIndex: 0, utf16Offset: 0)
             }
             return anchor

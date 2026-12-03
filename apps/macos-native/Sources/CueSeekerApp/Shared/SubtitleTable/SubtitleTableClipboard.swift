@@ -122,27 +122,17 @@ struct SubtitleTableTextCopyRequest: Equatable, Sendable {
         if includesHeader, trimmedSelectedCells(for: .header, bodyRow: nil) != nil {
             return true
         }
-        guard !bodyRowRange.isEmpty else { return false }
+        guard !bodyRowRange.isEmpty, let range = selection.orderedRange else { return false }
         for rowIndex in bodyRowRange {
             if let row = rowProvider(rowIndex) {
                 if trimmedSelectedCells(for: .body(rowIndex), bodyRow: row) != nil {
                     return true
                 }
-            } else if mayContainSelectedCharactersWithoutRowData(rowIndex: rowIndex) {
+            } else if SubtitleTableTextPosition(row: .body(rowIndex), columnIndex: 0, utf16Offset: 0) < range.end {
                 return true
             }
         }
         return false
-    }
-
-    private func mayContainSelectedCharactersWithoutRowData(rowIndex: Int) -> Bool {
-        guard let range = selection.orderedRange else { return false }
-        let rowStart = SubtitleTableTextPosition(row: .body(rowIndex), columnIndex: 0, utf16Offset: 0)
-        guard rowStart < range.end else { return false }
-        if range.start.row == .body(rowIndex), range.start.columnIndex >= columns.count {
-            return false
-        }
-        return true
     }
 
     private static func selectedText(

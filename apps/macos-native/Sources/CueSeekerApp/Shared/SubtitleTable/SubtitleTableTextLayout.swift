@@ -443,23 +443,12 @@ final class SubtitleTextLayout {
             max(rawGlyphIndex, targetLine.glyphRange.location),
             NSMaxRange(targetLine.glyphRange) - 1
         )
-        if hasTruncation {
-            if NSMaxRange(truncatedRange) >= NSMaxRange(targetLine.glyphRange) {
-                let lastVisibleGlyph = truncatedRange.location
-                if glyphIndex > lastVisibleGlyph
-                    || (glyphIndex == lastVisibleGlyph && fraction >= 0.5)
-                {
-                    return textStorage.length
-                }
-            } else if NSLocationInRange(glyphIndex, truncatedRange) {
-                let truncatedCharRange = layoutManager.characterRange(
-                    forGlyphRange: truncatedRange,
-                    actualGlyphRange: nil
-                )
-                return fraction >= 0.5
-                    ? NSMaxRange(truncatedCharRange)
-                    : truncatedCharRange.location
-            }
+        if hasTruncation,
+           NSMaxRange(truncatedRange) >= NSMaxRange(targetLine.glyphRange),
+           glyphIndex > truncatedRange.location
+            || (glyphIndex == truncatedRange.location && fraction >= 0.5)
+        {
+            return textStorage.length
         }
         let characterRange = layoutManager.characterRange(
             forGlyphRange: NSRange(location: glyphIndex, length: 1),
@@ -479,63 +468,26 @@ final class SubtitleTextLayout {
         fullUTF16Length: Int,
         at point: CGPoint
     ) -> Int {
-        let fragmentBoxes: [(fragment: SubtitleTableTextFragmentLayout, bounds: CGRect)] = fragments.compactMap { fragment in
+        let boxes: [(fragment: SubtitleTableTextFragmentLayout, bounds: CGRect)] = fragments.compactMap { fragment in
             let rect = bounds(for: fragment)
             guard !rect.isNull, !rect.isEmpty else { return nil }
             return (fragment, rect)
         }
-        guard !fragmentBoxes.isEmpty else { return 0 }
-
-        var bands: [(minY: CGFloat, maxY: CGFloat, items: [(fragment: SubtitleTableTextFragmentLayout, bounds: CGRect)])] = []
-        for box in fragmentBoxes {
-            if let lastIndex = bands.indices.last {
-                let band = bands[lastIndex]
-                let vOverlap = min(band.maxY, box.bounds.maxY) - max(band.minY, box.bounds.minY)
-                let minHeight = min(band.maxY - band.minY, box.bounds.height)
-                if minHeight > 0, vOverlap >= minHeight * 0.35 {
-                    bands[lastIndex].items.append(box)
-                    bands[lastIndex].items.sort { $0.bounds.minX < $1.bounds.minX }
-                    bands[lastIndex].minY = min(band.minY, box.bounds.minY)
-                    bands[lastIndex].maxY = max(band.maxY, box.bounds.maxY)
-                    continue
-                }
-            }
-            bands.append((box.bounds.minY, box.bounds.maxY, [box]))
-        }
-
-        guard let firstBand = bands.first, let lastBand = bands.last else { return 0 }
-        if point.y < firstBand.minY {
+        guard let first = boxes.first, let last = boxes.last else { return 0 }
+        if point.y < first.bounds.minY {
             return 0
         }
-        if point.y > lastBand.maxY {
+        if point.y > last.bounds.maxY {
             return fullUTF16Length
         }
-
-        for band in bands {
-            if point.y < band.minY {
-                return band.items[0].fragment.logicalUTF16Range.location
+        for box in boxes {
+            if point.y < box.bounds.minY {
+                return box.fragment.logicalUTF16Range.location
             }
-            if point.y <= band.maxY {
-                if band.items.count == 1 {
-                    let target = band.items[0].fragment
-                    update(with: target)
-                    return target.logicalUTF16Range.location + utf16Offset(at: point, origin: target.origin)
-                }
-                if point.x <= band.items[0].bounds.minX {
-                    return band.items[0].fragment.logicalUTF16Range.location
-                }
-                for index in band.items.indices {
-                    let item = band.items[index]
-                    if point.x <= item.bounds.maxX {
-                        update(with: item.fragment)
-                        return item.fragment.logicalUTF16Range.location
-                            + utf16Offset(at: point, origin: item.fragment.origin)
-                    }
-                    if index + 1 < band.items.count, point.x < band.items[index + 1].bounds.minX {
-                        return band.items[index + 1].fragment.logicalUTF16Range.location
-                    }
-                }
-                return NSMaxRange(band.items[band.items.count - 1].fragment.logicalUTF16Range)
+            if point.y <= box.bounds.maxY {
+                update(with: box.fragment)
+                return box.fragment.logicalUTF16Range.location
+                    + utf16Offset(at: point, origin: box.fragment.origin)
             }
         }
         return fullUTF16Length

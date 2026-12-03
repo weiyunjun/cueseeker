@@ -1198,32 +1198,13 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
                let explicitAnchor = armed.explicitTableAnchor,
                explicitCoord.isEligibleForFlowSelection(forCopy: false)
             {
-                let focusTablePos: SubtitleTableTextPosition? =
+                let focusTablePos =
                     focusPos.tableCoordinator === explicitCoord ? focusPos.tablePosition : nil
-                var isFocusBeforeTable = false
-                var isFocusAfterTable = false
-                if focusTablePos == nil,
-                   let tableNode = snapshot.tables.first(where: { $0.coordinator === explicitCoord }),
-                   let focusFlow = flowPosition(
-                       for: focusPos,
-                       in: window,
-                       state: state,
-                       snapshotNodes: Dictionary(
-                           uniqueKeysWithValues: snapshot.nodes.map { (ObjectIdentifier($0.view), $0) }
-                       ),
-                       refHeight: snapshot.refHeight
-                   )
-                {
-                    isFocusBeforeTable = focusFlow.key < tableNode.leadSortKey
-                    isFocusAfterTable = focusFlow.key > tableNode.trailSortKey
-                }
                 let resolvedAnchor = explicitCoord.resolvedArmedDragAnchor(
                     explicitAnchor,
                     startWindowPoint: armed.startWindowPoint,
                     focusWindowPoint: currentWindowPoint,
-                    focusPosition: focusTablePos,
-                    isFocusBeforeTable: isFocusBeforeTable,
-                    isFocusAfterTable: isFocusAfterTable
+                    focusPosition: focusTablePos
                 )
                 return cursor(for: explicitCoord, position: resolvedAnchor)
             }
