@@ -93,6 +93,7 @@ class CueSeekerWindow: NSWindow {
     private var deferredLeftMouseDown: DeferredLeftMouseDown?
     private var didStartWindowChromeDragDuringSendEvent = false
     private(set) var isPerformingWindowDrag = false
+    private(set) var isLiveResizing = false
     /// Hook run on pre-dispatch mouse down before view delivery (e.g. ending Settings shortcut recording).
     var onPreDispatchMouseDown: ((NSEvent) -> Void)?
     /// Unified window-level keyDown router evaluated before AppKit view dispatch.
@@ -210,7 +211,9 @@ class CueSeekerWindow: NSWindow {
     @MainActor
     private func beginWindowChromeDrag(isResize: Bool) {
         didStartWindowChromeDragDuringSendEvent = true
-        if !isResize {
+        if isResize {
+            isLiveResizing = true
+        } else {
             isPerformingWindowDrag = true
         }
         if TooltipCenter.shared.activeItem != nil || TooltipCenter.shared.hoveredTarget != nil {
@@ -222,7 +225,9 @@ class CueSeekerWindow: NSWindow {
 
     @MainActor
     private func endWindowChromeDrag(isResize: Bool) {
-        if !isResize {
+        if isResize {
+            isLiveResizing = false
+        } else {
             isPerformingWindowDrag = false
         }
         WorkbenchStaticTextSelectionCoordinator.shared.cancelDragSessions(in: self, reapplyCursor: false)
@@ -1465,7 +1470,12 @@ final class CueSeekerMainWindow: CueSeekerWindow {
 extension NSWindow {
     @MainActor
     var isWindowChromeDragging: Bool {
-        (self as? CueSeekerWindow)?.isPerformingWindowDrag == true || inLiveResize
+        if let cueWindow = self as? CueSeekerWindow,
+           cueWindow.isPerformingWindowDrag || cueWindow.isLiveResizing
+        {
+            return true
+        }
+        return inLiveResize
     }
 }
 
