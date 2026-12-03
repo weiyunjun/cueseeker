@@ -42,6 +42,7 @@ struct WorkbenchSelectableText: View {
     var truncationTooltipScenarioID: String? = nil
     var truncationTooltipSurface: TooltipSurface = .main
     var lazyLineIndex: Int = 0
+    var prefersNewlineHorizontalCopySeparator: Bool = false
 
     @Environment(\.interfaceLayerContext) private var interfaceLayerContext
     @Environment(\.workbenchDialogID) private var dialogID
@@ -66,7 +67,8 @@ struct WorkbenchSelectableText: View {
         tapContainsWindowPoint: ((CGPoint) -> Bool)? = nil,
         truncationTooltipScenarioID: String? = nil,
         truncationTooltipSurface: TooltipSurface = .main,
-        lazyLineIndex: Int = 0
+        lazyLineIndex: Int = 0,
+        prefersNewlineHorizontalCopySeparator: Bool = false
     ) {
         self.text = text
         self.fullCopyText = fullCopyText
@@ -87,6 +89,7 @@ struct WorkbenchSelectableText: View {
         self.truncationTooltipScenarioID = truncationTooltipScenarioID
         self.truncationTooltipSurface = truncationTooltipSurface
         self.lazyLineIndex = lazyLineIndex
+        self.prefersNewlineHorizontalCopySeparator = prefersNewlineHorizontalCopySeparator
     }
 
     private var swiftUIFont: Font {
@@ -164,7 +167,8 @@ struct WorkbenchSelectableText: View {
                     interfaceLayerContext: interfaceLayerContext,
                     dialogID: dialogID,
                     lazyItemID: lazyItemID,
-                    lazyLineIndex: lazyLineIndex
+                    lazyLineIndex: lazyLineIndex,
+                    prefersNewlineHorizontalCopySeparator: prefersNewlineHorizontalCopySeparator
                 )
                 .padding(.vertical, -verticalBleed)
             }
@@ -327,6 +331,7 @@ private struct WorkbenchSelectableTextRepresentable: NSViewRepresentable {
     let dialogID: WorkbenchDialogAccessibilityID?
     let lazyItemID: AnyHashable?
     let lazyLineIndex: Int
+    let prefersNewlineHorizontalCopySeparator: Bool
 
     func makeNSView(context: Context) -> WorkbenchSelectableTextNSView {
         let view = WorkbenchSelectableTextNSView()
@@ -371,6 +376,7 @@ private struct WorkbenchSelectableTextRepresentable: NSViewRepresentable {
             dialogID: dialogID,
             lazyItemID: lazyItemID,
             lazyLineIndex: lazyLineIndex,
+            prefersNewlineHorizontalCopySeparator: prefersNewlineHorizontalCopySeparator,
             pageChromeRole: environment.workbenchPageChromeRole,
             pageScrollbar: environment.workbenchPageScrollbar
         )
@@ -425,6 +431,7 @@ final class WorkbenchSelectableTextNSView:
     private(set) var dialogID: WorkbenchDialogAccessibilityID? = nil
     private(set) var lazyItemID: AnyHashable? = nil
     private(set) var lazyLineIndex: Int = 0
+    private(set) var prefersNewlineHorizontalCopySeparator: Bool = false
     private(set) var pageChromeRole: WorkbenchPageChromeRole? = nil
     private(set) weak var pageScrollbar: WorkbenchPageScrollbar? = nil
 
@@ -590,6 +597,7 @@ final class WorkbenchSelectableTextNSView:
         dialogID: WorkbenchDialogAccessibilityID? = nil,
         lazyItemID: AnyHashable? = nil,
         lazyLineIndex: Int = 0,
+        prefersNewlineHorizontalCopySeparator: Bool = false,
         pageChromeRole: WorkbenchPageChromeRole? = nil,
         pageScrollbar: WorkbenchPageScrollbar? = nil
     ) {
@@ -643,6 +651,7 @@ final class WorkbenchSelectableTextNSView:
         self.dialogID = dialogID
         self.lazyItemID = lazyItemID
         self.lazyLineIndex = lazyLineIndex
+        self.prefersNewlineHorizontalCopySeparator = prefersNewlineHorizontalCopySeparator
         self.pageChromeRole = pageChromeRole
         self.pageScrollbar = pageScrollbar
 

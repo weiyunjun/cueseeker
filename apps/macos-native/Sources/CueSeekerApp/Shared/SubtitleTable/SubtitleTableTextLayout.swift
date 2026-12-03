@@ -348,6 +348,7 @@ final class SubtitleTextLayout {
 
     private struct VisualLineMetrics {
         let glyphRange: NSRange
+        let charRange: NSRange
         let lineFragmentRect: CGRect
         let usedRect: CGRect
         let originalBaselineY: CGFloat
@@ -385,25 +386,173 @@ final class SubtitleTextLayout {
         guard textStorage.length > 0 else { return 0 }
         let validGlyphRange = layoutManager.glyphRange(for: textContainer)
         guard validGlyphRange.length > 0 else { return 0 }
+        let lines = visualLineMetrics()
+        guard let firstLine = lines.first, let lastLine = lines.last else {
+            return 0
+        }
+
+        if point.y < origin.y + firstLine.lineFragmentRect.minY {
+            return 0
+        }
+        if point.y > origin.y + lastLine.lineFragmentRect.maxY {
+            return textStorage.length
+        }
+
+        var targetIndex = 0
+        for index in lines.indices {
+            let lineMinY = origin.y + lines[index].lineFragmentRect.minY
+            let lineMaxY = origin.y + lines[index].lineFragmentRect.maxY
+            if point.y < lineMinY {
+                return min(max(0, lines[index].charRange.location), textStorage.length)
+            }
+            if point.y <= lineMaxY {
+                targetIndex = index
+                break
+            }
+            targetIndex = index
+        }
+
+        let targetLine = lines[targetIndex]
+        let lineMinX = origin.x + targetLine.usedRect.minX
+        let lineMaxX = origin.x + targetLine.usedRect.maxX
+        if point.x <= lineMinX {
+            return min(max(0, targetLine.charRange.location), textStorage.length)
+        }
+        let truncatedRange = layoutManager.truncatedGlyphRange(
+            inLineFragmentForGlyphAt: targetLine.glyphRange.location
+        )
+        let hasTruncation = truncatedRange.location != NSNotFound && truncatedRange.length > 0
+        if point.x >= lineMaxX {
+            if hasTruncation || targetIndex == lines.count - 1 {
+                return textStorage.length
+            }
+            return lineSelectionEndOffset(for: targetLine)
+        }
+
+        let localPoint = CGPoint(
+            x: point.x - origin.x,
+            y: targetLine.lineFragmentRect.midY
+        )
         var fraction: CGFloat = 0
-        let localPoint = CGPoint(x: point.x - origin.x, y: point.y - origin.y)
         let rawGlyphIndex = layoutManager.glyphIndex(
             for: localPoint,
             in: textContainer,
             fractionOfDistanceThroughGlyph: &fraction
         )
         let glyphIndex = min(
-            max(rawGlyphIndex, validGlyphRange.location),
-            NSMaxRange(validGlyphRange) - 1
+            max(rawGlyphIndex, targetLine.glyphRange.location),
+            NSMaxRange(targetLine.glyphRange) - 1
         )
+        if hasTruncation {
+            if NSMaxRange(truncatedRange) >= NSMaxRange(targetLine.glyphRange) {
+                let lastVisibleGlyph = truncatedRange.location
+                if glyphIndex > lastVisibleGlyph
+                    || (glyphIndex == lastVisibleGlyph && fraction >= 0.5)
+                {
+                    return textStorage.length
+                }
+            } else if NSLocationInRange(glyphIndex, truncatedRange) {
+                let truncatedCharRange = layoutManager.characterRange(
+                    forGlyphRange: truncatedRange,
+                    actualGlyphRange: nil
+                )
+                return fraction >= 0.5
+                    ? NSMaxRange(truncatedCharRange)
+                    : truncatedCharRange.location
+            }
+        }
         let characterRange = layoutManager.characterRange(
             forGlyphRange: NSRange(location: glyphIndex, length: 1),
             actualGlyphRange: nil
         )
-        let characterIndex = fraction >= 0.5
+        var characterIndex = fraction >= 0.5
             ? NSMaxRange(characterRange)
             : characterRange.location
+        if targetIndex < lines.count - 1 {
+            characterIndex = min(characterIndex, lineSelectionEndOffset(for: targetLine))
+        }
         return min(max(0, characterIndex), textStorage.length)
+    }
+
+    func utf16Offset(
+        in fragments: [SubtitleTableTextFragmentLayout],
+        fullUTF16Length: Int,
+        at point: CGPoint
+    ) -> Int {
+        let fragmentBoxes: [(fragment: SubtitleTableTextFragmentLayout, bounds: CGRect)] = fragments.compactMap { fragment in
+            let rect = bounds(for: fragment)
+            guard !rect.isNull, !rect.isEmpty else { return nil }
+            return (fragment, rect)
+        }
+        guard !fragmentBoxes.isEmpty else { return 0 }
+
+        var bands: [(minY: CGFloat, maxY: CGFloat, items: [(fragment: SubtitleTableTextFragmentLayout, bounds: CGRect)])] = []
+        for box in fragmentBoxes {
+            if let lastIndex = bands.indices.last {
+                let band = bands[lastIndex]
+                let vOverlap = min(band.maxY, box.bounds.maxY) - max(band.minY, box.bounds.minY)
+                let minHeight = min(band.maxY - band.minY, box.bounds.height)
+                if minHeight > 0, vOverlap >= minHeight * 0.35 {
+                    bands[lastIndex].items.append(box)
+                    bands[lastIndex].items.sort { $0.bounds.minX < $1.bounds.minX }
+                    bands[lastIndex].minY = min(band.minY, box.bounds.minY)
+                    bands[lastIndex].maxY = max(band.maxY, box.bounds.maxY)
+                    continue
+                }
+            }
+            bands.append((box.bounds.minY, box.bounds.maxY, [box]))
+        }
+
+        guard let firstBand = bands.first, let lastBand = bands.last else { return 0 }
+        if point.y < firstBand.minY {
+            return 0
+        }
+        if point.y > lastBand.maxY {
+            return fullUTF16Length
+        }
+
+        for band in bands {
+            if point.y < band.minY {
+                return band.items[0].fragment.logicalUTF16Range.location
+            }
+            if point.y <= band.maxY {
+                if band.items.count == 1 {
+                    let target = band.items[0].fragment
+                    update(with: target)
+                    return target.logicalUTF16Range.location + utf16Offset(at: point, origin: target.origin)
+                }
+                if point.x <= band.items[0].bounds.minX {
+                    return band.items[0].fragment.logicalUTF16Range.location
+                }
+                for index in band.items.indices {
+                    let item = band.items[index]
+                    if point.x <= item.bounds.maxX {
+                        update(with: item.fragment)
+                        return item.fragment.logicalUTF16Range.location
+                            + utf16Offset(at: point, origin: item.fragment.origin)
+                    }
+                    if index + 1 < band.items.count, point.x < band.items[index + 1].bounds.minX {
+                        return band.items[index + 1].fragment.logicalUTF16Range.location
+                    }
+                }
+                return NSMaxRange(band.items[band.items.count - 1].fragment.logicalUTF16Range)
+            }
+        }
+        return fullUTF16Length
+    }
+
+    private func lineSelectionEndOffset(for line: VisualLineMetrics) -> Int {
+        let nsText = textStorage.string as NSString
+        var end = min(NSMaxRange(line.charRange), nsText.length)
+        while end > line.charRange.location {
+            let scalar = nsText.character(at: end - 1)
+            if scalar == 0x0A || scalar == 0x0D {
+                end -= 1
+            } else {
+                break
+            }
+        }
+        return min(max(0, end), nsText.length)
     }
 
     func doubleClickUTF16Range(at point: CGPoint, origin: CGPoint) -> NSRange? {
@@ -641,6 +790,7 @@ final class SubtitleTextLayout {
             } ?? 0
             return VisualLineMetrics(
                 glyphRange: glyphRange,
+                charRange: charRange,
                 lineFragmentRect: lineFragmentRect,
                 usedRect: usedRect,
                 originalBaselineY: originalBaselineY,

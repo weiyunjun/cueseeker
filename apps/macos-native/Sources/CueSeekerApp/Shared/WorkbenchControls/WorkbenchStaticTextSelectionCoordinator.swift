@@ -1190,24 +1190,49 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         guard let snapshot = buildFlowSnapshot(in: window, preferredScope: nil, container: armed.container) else {
             return .passthrough
         }
+        guard let focusPos = project(windowPoint: currentWindowPoint, in: snapshot) else {
+            return armed.explicitTableAnchor != nil ? .consume : .passthrough
+        }
         let anchorCursor: FlowCursor? = {
             if let explicitCoord = armed.explicitTableCoordinator?.value,
                let explicitAnchor = armed.explicitTableAnchor,
                explicitCoord.isEligibleForFlowSelection(forCopy: false)
             {
-                return cursor(for: explicitCoord, position: explicitAnchor)
+                let focusTablePos: SubtitleTableTextPosition? =
+                    focusPos.tableCoordinator === explicitCoord ? focusPos.tablePosition : nil
+                var isFocusBeforeTable = false
+                var isFocusAfterTable = false
+                if focusTablePos == nil,
+                   let tableNode = snapshot.tables.first(where: { $0.coordinator === explicitCoord }),
+                   let focusFlow = flowPosition(
+                       for: focusPos,
+                       in: window,
+                       state: state,
+                       snapshotNodes: Dictionary(
+                           uniqueKeysWithValues: snapshot.nodes.map { (ObjectIdentifier($0.view), $0) }
+                       ),
+                       refHeight: snapshot.refHeight
+                   )
+                {
+                    isFocusBeforeTable = focusFlow.key < tableNode.leadSortKey
+                    isFocusAfterTable = focusFlow.key > tableNode.trailSortKey
+                }
+                let resolvedAnchor = explicitCoord.resolvedArmedDragAnchor(
+                    explicitAnchor,
+                    startWindowPoint: armed.startWindowPoint,
+                    focusWindowPoint: currentWindowPoint,
+                    focusPosition: focusTablePos,
+                    isFocusBeforeTable: isFocusBeforeTable,
+                    isFocusAfterTable: isFocusAfterTable
+                )
+                return cursor(for: explicitCoord, position: resolvedAnchor)
             }
             return project(windowPoint: armed.startWindowPoint, in: snapshot)
         }()
         guard let anchorPos = anchorCursor,
-              let focusPos = project(windowPoint: currentWindowPoint, in: snapshot)
+              hasNonEmptyFlowSelection(from: anchorPos, to: focusPos, in: snapshot)
         else {
             return armed.explicitTableAnchor != nil ? .consume : .passthrough
-        }
-        let allowsStart = armed.explicitTableAnchor != nil
-            || hasNonEmptyFlowSelection(from: anchorPos, to: focusPos, in: snapshot)
-        guard allowsStart else {
-            return .passthrough
         }
 
         state.armedDragSession = nil
@@ -2190,15 +2215,15 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         high: FlowPosition,
         forCopy: Bool,
         stopAfterFirst: Bool = false
-    ) -> [(metrics: FlowNodeMetrics, text: String)] {
+    ) -> [(metrics: FlowNodeMetrics, text: String, prefersNewlineSeparator: Bool)] {
         guard low < high else { return [] }
-        var pieces: [(metrics: FlowNodeMetrics, text: String)] = []
+        var pieces: [(metrics: FlowNodeMetrics, text: String, prefersNewlineSeparator: Bool)] = []
         for node in snapshot.nodes where node.view.lazyItemID == nil && (!forCopy || node.view.canRetainSelection) {
             guard let range = intersectSelectionRange(textLengthUTF16: node.view.textLengthUTF16, key: node.sortKey, low: low, high: high),
                   let text = WorkbenchSelectableTextNSView.extractSelectedText(from: node.view.text, fullCopyText: node.view.fullCopyText, range: range),
                   !text.isEmpty
             else { continue }
-            pieces.append((node.metrics, text))
+            pieces.append((node.metrics, text, node.view.prefersNewlineHorizontalCopySeparator))
             if stopAfterFirst { return pieces }
         }
         for sv in snapshot.scrollViewports {
@@ -2212,12 +2237,27 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
                           let text = WorkbenchSelectableTextNSView.extractSelectedText(from: line, fullCopyText: nil, range: range),
                           !text.isEmpty
                     else { continue }
-                    pieces.append((FlowNodeMetrics(containerID: ObjectIdentifier(sv.scrollView), sortKey: key, innerMaxY: key.innerMinY, innerMaxX: 0, isVisible: false), text))
+                    pieces.append((FlowNodeMetrics(containerID: ObjectIdentifier(sv.scrollView), sortKey: key, innerMaxY: key.innerMinY, innerMaxX: 0, isVisible: false), text, false))
                     if stopAfterFirst { return pieces }
                 }
             }
         }
         return pieces
+    }
+
+    nonisolated static func joinHorizontalRowPieces(
+        _ pieces: [(text: String, prefersNewlineSeparator: Bool)]
+    ) -> String {
+        guard let first = pieces.first else { return "" }
+        var result = first.text
+        for index in 1..<pieces.count {
+            let separator = (pieces[index - 1].prefersNewlineSeparator && pieces[index].prefersNewlineSeparator)
+                ? "\n"
+                : "\t"
+            result.append(separator)
+            result.append(pieces[index].text)
+        }
+        return result
     }
 
     private func tableSelectionRange(
@@ -2360,7 +2400,9 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
 
         let staticPieces = Self.selectedPieces(in: snapshot, low: lowPos, high: highPos, forCopy: true)
         let staticLines = Self.groupedFlowRowItems(from: staticPieces, metrics: \.metrics)
-            .map { $0.map(\.text).joined(separator: "\t") }
+            .map { row in
+                Self.joinHorizontalRowPieces(row.map { ($0.text, $0.prefersNewlineSeparator) })
+            }
         let staticText = staticLines.joined(separator: "\n")
 
         for table in snapshot.tables where table.coordinator.isEligibleForFlowSelection(forCopy: true) {

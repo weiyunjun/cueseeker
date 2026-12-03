@@ -271,7 +271,7 @@ func subtitleTableClipboardCopiesPrimaryCueDeepLinksInRowOrder() {
 }
 
 @Test
-func subtitleTableTextCopyPreservesAbsoluteColumnsForPartialCrossRowSelection() {
+func subtitleTableTextCopyTrimsEachRowToSelectedColumnSpanForPartialCrossRowSelection() {
     let columns = [
         SubtitleTableTextCopyColumn(id: "display", title: "Display Title"),
         SubtitleTableTextCopyColumn(id: "cues", title: "Cues"),
@@ -315,7 +315,206 @@ func subtitleTableTextCopyPreservesAbsoluteColumnsForPartialCrossRowSelection() 
 
     #expect(
         builder.representations.tabularText
-            == "\tst cue\t00:01 - 00:02\nEpisode\t\t"
+            == "st cue\t00:01 - 00:02\nEpisode"
+    )
+    #expect(builder.representations.plainText == "st cue\t00:01 - 00:02\nEpisode")
+    #expect(
+        builder.representations.html
+            == "<html><head><meta charset=\"utf-8\"></head><body><table><tr><td style=\"mso-number-format:'\\@';white-space:pre-wrap\">st cue</td><td style=\"mso-number-format:'\\@';white-space:pre-wrap\">00:01 - 00:02</td></tr><tr><td style=\"mso-number-format:'\\@';white-space:pre-wrap\">Episode</td></tr></table></body></html>"
+    )
+}
+
+@Test
+func subtitleTableTextCopyOutputsCleanPlainTextForSingleCellAndHeaderAndTrimsSameRowMultiColumn() {
+    let columns = [
+        SubtitleTableTextCopyColumn(id: "cues", title: "Cues"),
+        SubtitleTableTextCopyColumn(id: "display", title: "Display Title"),
+        SubtitleTableTextCopyColumn(id: "time", title: "Time Range"),
+    ]
+    let primary = "Line \"1\"\nLine 2"
+    let row = SubtitleTableRow(
+        id: 1,
+        displayTitle: "Episode 01",
+        startTime: "00:01",
+        endTime: "00:02",
+        primaryCueText: primary,
+        cueGroupTexts: [primary, "Extra subtitle"],
+        primaryGroupIndex: 0
+    )
+
+    // Single body multiline Cues cell: clean plain text without tabs, TSV quotes, or HTML table.
+    var singleCueSelection = SubtitleTableTextSelectionState()
+    singleCueSelection.begin(at: SubtitleTableTextPosition(row: .body(0), columnIndex: 0, utf16Offset: 0))
+    singleCueSelection.updateFocus(to: SubtitleTableTextPosition(row: .body(0), columnIndex: 0, utf16Offset: 50))
+    var singleCueBuilder = SubtitleTableTextCopyBuilder(
+        request: SubtitleTableTextCopyRequest(
+            selection: singleCueSelection,
+            columns: columns,
+            rowCount: 1,
+            showsCueGroup: true
+        )
+    )
+    singleCueBuilder.append(rows: [row], startingAt: 0)
+    #expect(singleCueBuilder.representations.plainText == "Line \"1\"\nLine 2\nExtra subtitle")
+    #expect(singleCueBuilder.representations.tabularText == nil)
+    #expect(singleCueBuilder.representations.html == nil)
+
+    // Single header cell (middle column): clean plain text with no surrounding tabs.
+    var singleHeaderSelection = SubtitleTableTextSelectionState()
+    singleHeaderSelection.begin(at: SubtitleTableTextPosition(row: .header, columnIndex: 1, utf16Offset: 0))
+    singleHeaderSelection.updateFocus(to: SubtitleTableTextPosition(row: .header, columnIndex: 1, utf16Offset: 13))
+    let singleHeaderBuilder = SubtitleTableTextCopyBuilder(
+        request: SubtitleTableTextCopyRequest(
+            selection: singleHeaderSelection,
+            columns: columns,
+            rowCount: 1,
+            showsCueGroup: false
+        )
+    )
+    #expect(singleHeaderBuilder.representations.plainText == "Display Title")
+    #expect(singleHeaderBuilder.representations.tabularText == nil)
+    #expect(singleHeaderBuilder.representations.html == nil)
+
+    // Leading static text + single table cell stays clean plain text without HTML.
+    let combinedSingleCell = SubtitleTableClipboard.combine(
+        staticText: "Cover Summary",
+        tableRepresentations: singleHeaderBuilder.representations
+    )
+    #expect(combinedSingleCell.plainText == "Cover Summary\nDisplay Title")
+    #expect(combinedSingleCell.tabularText == nil)
+    #expect(combinedSingleCell.html == nil)
+
+    // Same row spanning trailing two columns: no leading tab for unselected Cues column.
+    var twoColSelection = SubtitleTableTextSelectionState()
+    twoColSelection.begin(at: SubtitleTableTextPosition(row: .body(0), columnIndex: 1, utf16Offset: 0))
+    twoColSelection.updateFocus(to: SubtitleTableTextPosition(row: .body(0), columnIndex: 2, utf16Offset: 13))
+    var twoColBuilder = SubtitleTableTextCopyBuilder(
+        request: SubtitleTableTextCopyRequest(
+            selection: twoColSelection,
+            columns: columns,
+            rowCount: 1,
+            showsCueGroup: false
+        )
+    )
+    twoColBuilder.append(rows: [row], startingAt: 0)
+    #expect(twoColBuilder.representations.plainText == "Episode 01\t00:01 - 00:02")
+    #expect(twoColBuilder.representations.tabularText == "Episode 01\t00:01 - 00:02")
+    #expect((twoColBuilder.representations.html?.components(separatedBy: "<td").count ?? 0) - 1 == 2)
+}
+
+@Test
+func subtitleTableTextCopySkipsBoundaryEmptyRowsAndRejectsZeroCharBoundarySelections() {
+    let columns = [
+        SubtitleTableTextCopyColumn(id: "cues", title: "Cues"),
+        SubtitleTableTextCopyColumn(id: "display", title: "Display Title"),
+    ]
+    let rows = [
+        SubtitleTableRow(id: 1, displayTitle: "Episode 01", cues: "first"),
+        SubtitleTableRow(id: 2, displayTitle: "Episode 02", cues: "second"),
+    ]
+    let rowProvider: (Int) -> SubtitleTableRow? = { index in
+        rows.indices.contains(index) ? rows[index] : nil
+    }
+
+    // Start at end of header last column -> body row 0 col 0: skips empty header, yields clean single cell.
+    var headerEndToBody = SubtitleTableTextSelectionState()
+    headerEndToBody.begin(at: SubtitleTableTextPosition(row: .header, columnIndex: 1, utf16Offset: 13))
+    headerEndToBody.updateFocus(to: SubtitleTableTextPosition(row: .body(0), columnIndex: 0, utf16Offset: 5))
+    let headerEndRequest = SubtitleTableTextCopyRequest(
+        selection: headerEndToBody,
+        columns: columns,
+        rowCount: rows.count,
+        showsCueGroup: false
+    )
+    #expect(headerEndRequest.hasCopyableText(rowProvider: rowProvider))
+    var headerEndBuilder = SubtitleTableTextCopyBuilder(request: headerEndRequest)
+    headerEndBuilder.append(rows: rows, startingAt: 0)
+    #expect(headerEndBuilder.representations.plainText == "first")
+    #expect(headerEndBuilder.representations.tabularText == nil)
+    #expect(headerEndBuilder.representations.html == nil)
+
+    // Start at end of row 0 last column -> row 1 col 0: skips empty row 0, yields clean single cell.
+    var row0EndToRow1 = SubtitleTableTextSelectionState()
+    row0EndToRow1.begin(at: SubtitleTableTextPosition(row: .body(0), columnIndex: 1, utf16Offset: 10))
+    row0EndToRow1.updateFocus(to: SubtitleTableTextPosition(row: .body(1), columnIndex: 0, utf16Offset: 6))
+    var row0EndBuilder = SubtitleTableTextCopyBuilder(
+        request: SubtitleTableTextCopyRequest(
+            selection: row0EndToRow1,
+            columns: columns,
+            rowCount: rows.count,
+            showsCueGroup: false
+        )
+    )
+    row0EndBuilder.append(rows: rows, startingAt: 0)
+    #expect(row0EndBuilder.representations.plainText == "second")
+    #expect(row0EndBuilder.representations.tabularText == nil)
+    #expect(row0EndBuilder.representations.html == nil)
+
+    // End at start of row 1 col 0: skips empty trailing row 1.
+    var row0ToRow1Start = SubtitleTableTextSelectionState()
+    row0ToRow1Start.begin(at: SubtitleTableTextPosition(row: .body(0), columnIndex: 0, utf16Offset: 0))
+    row0ToRow1Start.updateFocus(to: SubtitleTableTextPosition(row: .body(1), columnIndex: 0, utf16Offset: 0))
+    var row0ToRow1StartBuilder = SubtitleTableTextCopyBuilder(
+        request: SubtitleTableTextCopyRequest(
+            selection: row0ToRow1Start,
+            columns: columns,
+            rowCount: rows.count,
+            showsCueGroup: false
+        )
+    )
+    row0ToRow1StartBuilder.append(rows: rows, startingAt: 0)
+    #expect(row0ToRow1StartBuilder.representations.plainText == "first\tEpisode 01")
+
+    // Zero-character boundary selections are not copyable.
+    for (start, end) in [
+        (
+            SubtitleTableTextPosition(row: .header, columnIndex: 1, utf16Offset: 13),
+            SubtitleTableTextPosition(row: .body(0), columnIndex: 0, utf16Offset: 0)
+        ),
+        (
+            SubtitleTableTextPosition(row: .body(0), columnIndex: 1, utf16Offset: 10),
+            SubtitleTableTextPosition(row: .body(1), columnIndex: 0, utf16Offset: 0)
+        ),
+        (
+            SubtitleTableTextPosition(row: .body(0), columnIndex: 0, utf16Offset: 5),
+            SubtitleTableTextPosition(row: .body(0), columnIndex: 1, utf16Offset: 0)
+        ),
+    ] {
+        var zeroSelection = SubtitleTableTextSelectionState()
+        zeroSelection.begin(at: start)
+        zeroSelection.updateFocus(to: end)
+        let request = SubtitleTableTextCopyRequest(
+            selection: zeroSelection,
+            columns: columns,
+            rowCount: rows.count,
+            showsCueGroup: false
+        )
+        #expect(!request.hasCopyableText(rowProvider: rowProvider))
+        var builder = SubtitleTableTextCopyBuilder(request: request)
+        builder.append(rows: rows, startingAt: 0)
+        #expect(builder.representations.isEmpty)
+    }
+}
+
+@Test
+func workbenchStaticTextCopyJoinsBreadcrumbPeersWithNewlineAndOthersWithTab() {
+    #expect(
+        WorkbenchStaticTextSelectionCoordinator.joinHorizontalRowPieces([
+            (text: "Movies", prefersNewlineSeparator: true),
+        ]) == "Movies"
+    )
+    #expect(
+        WorkbenchStaticTextSelectionCoordinator.joinHorizontalRowPieces([
+            (text: "All Folders", prefersNewlineSeparator: true),
+            (text: "Movies", prefersNewlineSeparator: true),
+            (text: "Episode 01", prefersNewlineSeparator: true),
+        ]) == "All Folders\nMovies\nEpisode 01"
+    )
+    #expect(
+        WorkbenchStaticTextSelectionCoordinator.joinHorizontalRowPieces([
+            (text: "Resolution", prefersNewlineSeparator: false),
+            (text: "1920 × 1080", prefersNewlineSeparator: false),
+        ]) == "Resolution\t1920 × 1080"
     )
 }
 
@@ -378,7 +577,7 @@ func subtitleTableTextCopyHeaderRangeAndEmojiStayStructurallySafe() {
     var builder = SubtitleTableTextCopyBuilder(request: request)
     builder.append(rows: [row], startingAt: 0)
 
-    #expect(builder.representations.tabularText == "Title\tCues\n😀\t")
+    #expect(builder.representations.tabularText == "Title\tCues\n😀")
     #expect(builder.representations.html?.contains("<th") == true)
     #expect(builder.representations.html?.contains("<td") == true)
 }

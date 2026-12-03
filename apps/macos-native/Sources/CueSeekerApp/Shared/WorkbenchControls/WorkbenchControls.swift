@@ -919,57 +919,38 @@ struct WorkbenchBreadcrumbBar: View {
                     .foregroundStyle(WorkbenchRedesignColors.textMuted)
                 }
 
+                let isLink = item.onSelect != nil
+                let nodeView = WorkbenchSelectableText(
+                    item.title,
+                    fontSize: WorkbenchControlMetrics.redesignFontSizeBody,
+                    weight: WorkbenchControlMetrics.redesignFontWeightControl,
+                    color: isLink
+                        ? WorkbenchRedesignColors.textSecondary
+                        : WorkbenchRedesignColors.textPrimary,
+                    lineLimit: 1,
+                    truncationMode: .tail,
+                    preferredPointerShape: isLink ? .arrow : .iBeam,
+                    showsUnderline: false,
+                    onTap: item.onSelect,
+                    prefersNewlineHorizontalCopySeparator: true
+                )
                 if let onSelect = item.onSelect {
-                    BreadcrumbLink(
-                        title: item.title,
-                        accessibilityNodeID: item.accessibilityNodeID,
-                        action: onSelect
-                    )
+                    nodeView
+                        .workbenchControlAccessibility(
+                            nodeID: item.accessibilityNodeID,
+                            cornerRadius: WorkbenchControlMetrics.redesignFieldRadius,
+                            onActivate: {
+                                onSelect()
+                                return true
+                            }
+                        )
                 } else {
-                    Text(item.title)
-                        .font(.system(
-                            size: WorkbenchControlMetrics.redesignFontSizeBody,
-                            weight: WorkbenchControlMetrics.redesignFontWeightControl
-                        ))
-                        .foregroundStyle(WorkbenchRedesignColors.textPrimary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
+                    nodeView
                 }
             }
         }
         .lineLimit(1)
-        .cueSeekerInteractiveControl()
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-struct BreadcrumbLink: View {
-    let title: String
-    var accessibilityNodeID: String? = nil
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(
-                    size: WorkbenchControlMetrics.redesignFontSizeBody,
-                    weight: WorkbenchControlMetrics.redesignFontWeightControl
-                ))
-                .foregroundStyle(WorkbenchRedesignColors.textSecondary)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .workbenchControlAccessibility(
-                    nodeID: accessibilityNodeID,
-                    cornerRadius: WorkbenchControlMetrics.redesignFieldRadius,
-                    onActivate: {
-                        action()
-                        return true
-                    }
-                )
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(StaticButtonStyle())
-        .focusable(false)
     }
 }
 

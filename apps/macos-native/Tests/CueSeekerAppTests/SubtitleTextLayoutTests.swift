@@ -70,4 +70,139 @@ struct SubtitleTextLayoutTests {
         #expect(wrappedRects.count > 1)
         #expect(layout.usedHeight == CGFloat(wrappedRects.count) * expectedLineHeight)
     }
+
+    @Test
+    func subtitleTextLayoutProjectsVerticallyLineFirstForMultilineAndShortLastLine() throws {
+        let layout = SubtitleTextLayout()
+        let firstLineText = "A very long primary subtitle line in table cell"
+        let secondLineText = "Short"
+        let fullText = "\(firstLineText)\n\(secondLineText)"
+        let fullLength = (fullText as NSString).length
+        let firstLineLength = (firstLineText as NSString).length
+        let origin = CGPoint(x: 12, y: 16)
+
+        layout.update(
+            attributedString: SubtitleTableCueTextMeasurer.attributedString(
+                fullText,
+                style: .primary,
+                foregroundColor: .labelColor
+            ),
+            width: 500
+        )
+        let lineRects = layout.usedRects(at: origin)
+        #expect(lineRects.count == 2)
+        let line0 = try #require(lineRects.first)
+        let line1 = try #require(lineRects.last)
+        #expect(line0.maxX > line1.maxX + 60)
+
+        // Above first line clamps to cell start (0), regardless of horizontal X.
+        #expect(
+            layout.utf16Offset(
+                at: CGPoint(x: line0.midX, y: line0.minY - 4),
+                origin: origin
+            ) == 0
+        )
+        // Below last line clamps to cell end, regardless of horizontal X.
+        #expect(
+            layout.utf16Offset(
+                at: CGPoint(x: line0.minX + 2, y: line1.maxY + 4),
+                origin: origin
+            ) == fullLength
+        )
+        // Right of short second line locks to second line end instead of jumping to longer line 0.
+        #expect(
+            layout.utf16Offset(
+                at: CGPoint(x: line0.maxX - 10, y: line1.midY),
+                origin: origin
+            ) == fullLength
+        )
+        // Right of first line stops at end of first line (excluding newline).
+        #expect(
+            layout.utf16Offset(
+                at: CGPoint(x: line0.maxX + 24, y: line0.midY),
+                origin: origin
+            ) == firstLineLength
+        )
+        // Left of second line starts at first character of second line.
+        #expect(
+            layout.utf16Offset(
+                at: CGPoint(x: line1.minX - 6, y: line1.midY),
+                origin: origin
+            ) == firstLineLength + 1
+        )
+    }
+
+    @Test
+    func subtitleTextLayoutProjectsMultiFragmentCueCellByVerticalReadingFlow() throws {
+        let layout = SubtitleTextLayout()
+        let primaryText = "Very long primary dialogue line in the cues column"
+        let extraText = "Hi"
+        let primaryLength = (primaryText as NSString).length
+        let extraLength = (extraText as NSString).length
+        let fullLength = primaryLength + 1 + extraLength
+
+        let cellRect = CGRect(x: 0, y: 0, width: 520, height: 72)
+        let primaryFragment = SubtitleTableTextFragmentLayout(
+            attributed: SubtitleTableCueTextMeasurer.attributedString(
+                primaryText,
+                style: .primary,
+                foregroundColor: .labelColor
+            ),
+            origin: CGPoint(x: 12, y: 12),
+            width: 460,
+            clipRect: cellRect,
+            logicalUTF16Range: NSRange(location: 0, length: primaryLength)
+        )
+        let extraFragment = SubtitleTableTextFragmentLayout(
+            attributed: SubtitleTableCueTextMeasurer.attributedString(
+                extraText,
+                style: .extra,
+                foregroundColor: .secondaryLabelColor
+            ),
+            origin: CGPoint(x: 12, y: 40),
+            width: 460,
+            clipRect: cellRect,
+            logicalUTF16Range: NSRange(location: primaryLength + 1, length: extraLength)
+        )
+        let fragments = [primaryFragment, extraFragment]
+
+        let primaryBounds = layout.bounds(for: primaryFragment)
+        let extraBounds = layout.bounds(for: extraFragment)
+        #expect(primaryBounds.maxX > extraBounds.maxX + 80)
+        #expect(extraBounds.minY > primaryBounds.maxY)
+
+        // Above first fragment -> start of cell (0).
+        #expect(
+            layout.utf16Offset(
+                in: fragments,
+                fullUTF16Length: fullLength,
+                at: CGPoint(x: primaryBounds.midX, y: primaryBounds.minY - 6)
+            ) == 0
+        )
+        // Inter-fragment vertical gap -> start of next fragment (covering primary completely).
+        let gapY = (primaryBounds.maxY + extraBounds.minY) / 2
+        #expect(
+            layout.utf16Offset(
+                in: fragments,
+                fullUTF16Length: fullLength,
+                at: CGPoint(x: primaryBounds.midX, y: gapY)
+            ) == primaryLength + 1
+        )
+        // Right of shorter Cue Group extra subtitle -> end of extra subtitle (full cell), not mid-primary.
+        #expect(
+            layout.utf16Offset(
+                in: fragments,
+                fullUTF16Length: fullLength,
+                at: CGPoint(x: primaryBounds.maxX - 12, y: extraBounds.midY)
+            ) == fullLength
+        )
+        // Below last fragment within row -> end of cell (fullLength).
+        #expect(
+            layout.utf16Offset(
+                in: fragments,
+                fullUTF16Length: fullLength,
+                at: CGPoint(x: primaryBounds.minX + 4, y: extraBounds.maxY + 6)
+            ) == fullLength
+        )
+    }
 }

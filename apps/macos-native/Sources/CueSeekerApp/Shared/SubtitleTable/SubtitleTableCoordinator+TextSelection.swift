@@ -256,35 +256,27 @@ extension SubtitleTableView.Coordinator {
         }
     }
 
-    private func headerSelectableTextTopY(fragments: [HeaderTextFragmentLayout]) -> CGFloat? {
-        guard !fragments.isEmpty else { return nil }
-        let nonEmptyTopY = fragments
-            .filter { $0.fragment.attributed.length > 0 }
-            .map { textLayout.bounds(for: $0.fragment).minY }
-            .min()
-        return nonEmptyTopY ?? fragments.map { textLayout.bounds(for: $0.fragment).minY }.min()
+    private func selectableTextVerticalBounds(
+        for fragments: [SubtitleTableTextFragmentLayout]
+    ) -> (minY: CGFloat, maxY: CGFloat)? {
+        var minY = CGFloat.greatestFiniteMagnitude
+        var maxY = -CGFloat.greatestFiniteMagnitude
+        for fragment in fragments where fragment.attributed.length > 0 {
+            let rect = textLayout.bounds(for: fragment)
+            guard !rect.isNull, !rect.isEmpty else { continue }
+            minY = min(minY, rect.minY)
+            maxY = max(maxY, rect.maxY)
+        }
+        guard minY <= maxY else { return nil }
+        return (minY, maxY)
     }
 
     private func resolvedUTF16Offset(
         in fragment: SubtitleTableTextFragmentLayout,
-        at point: CGPoint,
-        requiresTextHit: Bool
+        at point: CGPoint
     ) -> Int {
-        let lookupPoint: CGPoint
-        if requiresTextHit {
-            lookupPoint = point
-        } else {
-            let bounds = textLayout.bounds(for: fragment)
-            lookupPoint = CGPoint(
-                x: point.x,
-                y: min(
-                    max(bounds.minY, point.y),
-                    max(bounds.minY, bounds.maxY.nextDown)
-                )
-            )
-        }
         textLayout.update(with: fragment)
-        return textLayout.utf16Offset(at: lookupPoint, origin: fragment.origin)
+        return textLayout.utf16Offset(at: point, origin: fragment.origin)
     }
 
     func headerTextPosition(
@@ -299,9 +291,7 @@ extension SubtitleTableView.Coordinator {
             }
         } else {
             guard !fragments.isEmpty else { return nil }
-            if let topY = headerSelectableTextTopY(fragments: fragments),
-               point.y < topY
-            {
+            if let headerView, point.y < headerView.bounds.minY {
                 return SubtitleTableTextPosition(
                     row: .header,
                     columnIndex: 0,
@@ -309,8 +299,8 @@ extension SubtitleTableView.Coordinator {
                 )
             }
             candidate = fragments.min { lhs, rhs in
-                squaredDistance(from: point, to: lhs.cellRect) <
-                    squaredDistance(from: point, to: rhs.cellRect)
+                horizontalDistance(from: point.x, to: lhs.cellRect) <
+                    horizontalDistance(from: point.x, to: rhs.cellRect)
             }
         }
         guard let candidate else { return nil }
@@ -319,8 +309,7 @@ extension SubtitleTableView.Coordinator {
             columnIndex: candidate.columnIndex,
             utf16Offset: resolvedUTF16Offset(
                 in: candidate.fragment,
-                at: point,
-                requiresTextHit: requiresTextHit
+                at: point
             )
         )
     }
@@ -412,10 +401,9 @@ extension SubtitleTableView.Coordinator {
         }
         let rowRect = rectForRow(row, width: documentView.bounds.width)
         let fragments = textFragments(row: row, columnID: columnID, rowRect: rowRect)
+        let fullText = selectableText(for: columnID, model: model)
         if fragments.isEmpty {
-            guard !requiresTextHit,
-                  selectableText(for: columnID, model: model).isEmpty
-            else {
+            guard !requiresTextHit, fullText.isEmpty else {
                 return nil
             }
             return SubtitleTableTextPosition(
@@ -425,27 +413,29 @@ extension SubtitleTableView.Coordinator {
             )
         }
 
-        let candidate: SubtitleTableTextFragmentLayout?
         if requiresTextHit {
-            candidate = fragments.first {
+            guard let candidate = fragments.first(where: {
                 textLayout.containsText(in: $0, at: point)
+            }) else {
+                return nil
             }
-        } else {
-            candidate = fragments.min { lhs, rhs in
-                squaredDistance(from: point, to: textLayout.bounds(for: lhs))
-                    < squaredDistance(from: point, to: textLayout.bounds(for: rhs))
-            }
+            let localOffset = resolvedUTF16Offset(in: candidate, at: point)
+            return SubtitleTableTextPosition(
+                row: .body(row),
+                columnIndex: columnIndex,
+                utf16Offset: candidate.logicalUTF16Range.location + localOffset
+            )
         }
-        guard let candidate else { return nil }
-        let localOffset = resolvedUTF16Offset(
-            in: candidate,
-            at: point,
-            requiresTextHit: requiresTextHit
+
+        let offset = textLayout.utf16Offset(
+            in: fragments,
+            fullUTF16Length: (fullText as NSString).length,
+            at: point
         )
         return SubtitleTableTextPosition(
             row: .body(row),
             columnIndex: columnIndex,
-            utf16Offset: candidate.logicalUTF16Range.location + localOffset
+            utf16Offset: offset
         )
     }
 
@@ -456,13 +446,15 @@ extension SubtitleTableView.Coordinator {
         return headerView.bounds.width > 0 && headerView.bounds.height > 0
     }
 
-    private func rowSelectableTextTopY(row: Int, rowRect: CGRect) -> CGFloat {
-        let topY = visibleTextColumnOrder().flatMap { columnID in
-            textFragments(row: row, columnID: columnID, rowRect: rowRect)
-                .filter { $0.attributed.length > 0 }
-                .map { textLayout.bounds(for: $0).minY }
-        }.min()
-        return topY ?? rowRect.minY
+    private func rowSelectableTextVerticalBounds(
+        row: Int,
+        rowRect: CGRect
+    ) -> (minY: CGFloat, maxY: CGFloat)? {
+        selectableTextVerticalBounds(
+            for: visibleTextColumnOrder().flatMap {
+                textFragments(row: row, columnID: $0, rowRect: rowRect)
+            }
+        )
     }
 
     private func endOfBodyRowTextPosition(row: Int) -> SubtitleTableTextPosition? {
@@ -513,7 +505,8 @@ extension SubtitleTableView.Coordinator {
             if !hasVisibleHeaderView {
                 let firstRow = (!visibleRect.isEmpty ? visibleRowRange(in: visibleRect)?.lowerBound : nil) ?? 0
                 let firstRowRect = rectForRow(firstRow, width: documentView.bounds.width)
-                let rawTopY = rowSelectableTextTopY(row: firstRow, rowRect: firstRowRect)
+                let rawTopY = rowSelectableTextVerticalBounds(row: firstRow, rowRect: firstRowRect)?.minY
+                    ?? firstRowRect.minY
                 let topBoundaryY = visibleRect.isEmpty ? rawTopY : max(visibleRect.minY, rawTopY)
                 if point.y < topBoundaryY {
                     return SubtitleTableTextPosition(
@@ -559,8 +552,8 @@ extension SubtitleTableView.Coordinator {
             columnID = columnIDs.min { lhs, rhs in
                 let lhsRect = dataCellRect(columnID: lhs, rowRect: rowRect) ?? .zero
                 let rhsRect = dataCellRect(columnID: rhs, rowRect: rowRect) ?? .zero
-                return squaredDistance(from: resolvedPoint, to: lhsRect) <
-                    squaredDistance(from: resolvedPoint, to: rhsRect)
+                return horizontalDistance(from: resolvedPoint.x, to: lhsRect) <
+                    horizontalDistance(from: resolvedPoint.x, to: rhsRect)
             }
         }
         guard let columnID else {
@@ -630,10 +623,70 @@ extension SubtitleTableView.Coordinator {
         return currentTableBodyVisibleRect.isEmpty
     }
 
-    private func squaredDistance(from point: CGPoint, to rect: CGRect) -> CGFloat {
-        let dx = max(rect.minX - point.x, 0, point.x - rect.maxX)
-        let dy = max(rect.minY - point.y, 0, point.y - rect.maxY)
-        return dx * dx + dy * dy
+    func resolvedArmedDragAnchor(
+        _ anchor: SubtitleTableTextPosition,
+        startWindowPoint: CGPoint,
+        focusWindowPoint: CGPoint,
+        focusPosition: SubtitleTableTextPosition?,
+        isFocusBeforeTable: Bool,
+        isFocusAfterTable: Bool
+    ) -> SubtitleTableTextPosition {
+        let dragsBelowAnchorRow: Bool
+        let dragsAboveAnchorRow: Bool
+        if let focusPosition {
+            dragsBelowAnchorRow = focusPosition.row > anchor.row
+            dragsAboveAnchorRow = focusPosition.row < anchor.row
+        } else {
+            dragsBelowAnchorRow = isFocusAfterTable
+            dragsAboveAnchorRow = isFocusBeforeTable
+        }
+
+        switch anchor.row {
+        case .header:
+            guard let headerView else { return anchor }
+            let startPoint = headerView.convert(startWindowPoint, from: nil)
+            guard headerView.bounds.contains(startPoint),
+                  let textBounds = selectableTextVerticalBounds(for: headerTextFragments().map(\.fragment))
+            else {
+                return anchor
+            }
+            if startPoint.y > textBounds.maxY,
+               dragsBelowAnchorRow
+                || (rowCount == 0 && headerView.convert(focusWindowPoint, from: nil).y >= headerView.bounds.maxY)
+            {
+                return endOfHeaderTextPosition() ?? anchor
+            }
+            if startPoint.y < textBounds.minY, dragsAboveAnchorRow {
+                return SubtitleTableTextPosition(row: .header, columnIndex: 0, utf16Offset: 0)
+            }
+            return anchor
+
+        case .body(let row):
+            guard let documentView, row >= 0, row < rowCount else { return anchor }
+            let startPoint = documentView.convert(startWindowPoint, from: nil)
+            let rowRect = rectForRow(row, width: documentView.bounds.width)
+            guard rowRect.contains(startPoint),
+                  let textBounds = rowSelectableTextVerticalBounds(row: row, rowRect: rowRect)
+            else {
+                return anchor
+            }
+            let focusDocPoint = documentView.convert(focusWindowPoint, from: nil)
+            if startPoint.y > textBounds.maxY,
+               dragsBelowAnchorRow || (row == rowCount - 1 && focusDocPoint.y >= rowRect.maxY)
+            {
+                return endOfBodyRowTextPosition(row: row) ?? anchor
+            }
+            if startPoint.y < textBounds.minY,
+               dragsAboveAnchorRow || (!hasVisibleHeaderView && row == 0 && focusDocPoint.y < rowRect.minY)
+            {
+                return SubtitleTableTextPosition(row: .body(row), columnIndex: 0, utf16Offset: 0)
+            }
+            return anchor
+        }
+    }
+
+    private func horizontalDistance(from x: CGFloat, to rect: CGRect) -> CGFloat {
+        max(rect.minX - x, 0, x - rect.maxX)
     }
 
     // MARK: - Multi-Click Word & Row Selection
@@ -740,7 +793,7 @@ extension SubtitleTableView.Coordinator {
             rowCount: rowCount,
             showsCueGroup: showsCueGroup
         )
-        return request.includesHeader || !request.bodyRowRange.isEmpty
+        return request.hasCopyableText(rowProvider: rowProvider)
     }
 
     private func copyColumnsIfAvailable() -> [SubtitleTableTextCopyColumn]? {
@@ -771,7 +824,9 @@ extension SubtitleTableView.Coordinator {
             rowCount: rowCount,
             showsCueGroup: showsCueGroup
         )
-        guard request.includesHeader || !request.bodyRowRange.isEmpty else {
+        guard request.hasCopyableText(rowProvider: rowProvider)
+            || (leadingStaticText?.isEmpty == false)
+        else {
             return false
         }
 
