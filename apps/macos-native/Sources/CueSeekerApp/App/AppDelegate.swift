@@ -329,6 +329,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 appState.playback.chromeVisibility.notePointerDragged()
             }
         }
+        window.onPointerMoved = { [appState] in
+            MainActor.assumeIsolated {
+                appState.playback.chromeVisibility.noteWindowPointerMoved()
+            }
+        }
+        window.onWindowChromeDragChanged = { [appState] isActive, isResize in
+            MainActor.assumeIsolated {
+                appState.playback.chromeVisibility.setWindowChromeDragging(isActive, isResize: isResize)
+            }
+        }
         // While a menu owns input nothing under it may take the keyboard back.
         window.isFocusLocked = { [appState] in
             MainActor.assumeIsolated {

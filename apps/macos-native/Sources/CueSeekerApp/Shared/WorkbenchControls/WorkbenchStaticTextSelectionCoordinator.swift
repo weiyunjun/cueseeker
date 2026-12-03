@@ -515,6 +515,11 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
         }
     }
 
+    func cancelDragSessions(in window: NSWindow, reapplyCursor: Bool = false) {
+        guard let state = existingState(for: window) else { return }
+        resetActiveDrags(in: state, reapplyCursor: reapplyCursor)
+    }
+
     private func syncRenderedTables(
         in window: NSWindow?,
         matchingLayer predicate: ((InterfaceLayer) -> Bool)? = nil
@@ -903,6 +908,9 @@ final class WorkbenchStaticTextSelectionCoordinator: NSObject {
             return .nonContentChrome
         }
         let contentFrame = contentView.convert(contentView.bounds, to: nil).standardized
+        guard contentFrame.contains(windowPoint) else {
+            return .nonContentChrome
+        }
         let topOffset = contentFrame.maxY - windowPoint.y
         let leadingOffset = windowPoint.x - contentFrame.minX
         func centeredRect(_ size: CGSize) -> CGRect {

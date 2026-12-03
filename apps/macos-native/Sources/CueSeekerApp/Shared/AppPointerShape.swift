@@ -98,7 +98,7 @@ enum AppPointerShape {
         }
 
         func reevaluate(at explicitPoint: CGPoint? = nil, isExposedOwner: Bool? = nil) {
-            guard let window, !window.inLiveResize else { return }
+            guard let window, !window.isWindowChromeDragging else { return }
             let hasDrag = AppPointerShape.hasActiveTextDrag(in: window)
             let isSuppressed = PointerHoverScrollState.shared.isSuppressed(in: window)
             if !hasDrag {
@@ -163,6 +163,10 @@ enum AppPointerShape {
             isPointerOutsideOwnWindow = false
             if let window, !PointerHoverScrollState.shared.isHoverBlocked {
                 PointerHoverSession.evaluateWindow(window)
+                SubtitleTableView.Coordinator.evaluatePointerMoved(
+                    in: window,
+                    atWindowPoint: window.mouseLocationOutsideOfEventStream
+                )
             }
             reevaluate(isExposedOwner: true)
         }
@@ -224,7 +228,7 @@ enum AppPointerShape {
         defer { PointerHoverSession.invalidateTopmostWindowCache() }
         PointerHoverSession.syncActiveHoverWindowRectsIfNeeded()
         let isAppActive = NSApp?.isActive == true
-        for case let window as CueSeekerWindow in NSApp?.windows ?? [] where !window.inLiveResize && !window.isSizeTransitionFrozen() {
+        for case let window as CueSeekerWindow in NSApp?.windows ?? [] where !window.isWindowChromeDragging && !window.isSizeTransitionFrozen() {
             let controller = window.pointerController
             let isExposedOwner = controller.isExposedOwner(
                 serverTopWindowNumber: PointerHoverSession.topmostWindowNumber()
@@ -232,6 +236,7 @@ enum AppPointerShape {
             if !isExposedOwner {
                 if !PointerHoverSession.hasActivePress(in: window) && !PointerHoverScrollState.shared.isScrolling {
                     PointerHoverSession.evaluateWindowIfNeededForExit(window)
+                    SubtitleTableView.Coordinator.clearHoverIfNeededForExit(in: window)
                 }
                 controller.releaseToOtherWindow()
                 TooltipCenter.shared.dismissIfSurfaceMatches(window.tooltipSurface)

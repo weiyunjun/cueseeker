@@ -80,11 +80,19 @@ class CueSeekerWindow: NSWindow {
     /// Set by the App once the interface layer registry exists.
     var isFocusLocked: () -> Bool = { false }
     weak var interfaceLayers: InterfaceLayerRegistry?
+    private struct DeferredLeftMouseDown {
+        let event: NSEvent
+        let shouldClearInputAndAccessibility: Bool
+    }
+
+    nonisolated static let windowResizeEdgeBand: CGFloat = 6
+
     /// Clears any active keyboard/controller accessibility focus when the user clicks with the mouse.
     /// `clickedInsideFocusedTextInput` is true when a content-area left press landed inside the currently focused text input.
     var onMouseDownClearAccessibility: ((_ clickedInsideFocusedTextInput: Bool) -> Void)?
-    private var deferredLeftMouseDownClearPoint: NSPoint?
-    private var didStartLiveResizeDuringSendEvent = false
+    private var deferredLeftMouseDown: DeferredLeftMouseDown?
+    private var didStartWindowChromeDragDuringSendEvent = false
+    private(set) var isPerformingWindowDrag = false
     /// Hook run on pre-dispatch mouse down before view delivery (e.g. ending Settings shortcut recording).
     var onPreDispatchMouseDown: ((NSEvent) -> Void)?
     /// Unified window-level keyDown router evaluated before AppKit view dispatch.
@@ -93,6 +101,10 @@ class CueSeekerWindow: NSWindow {
     var onPerformKeyEquivalent: ((NSEvent) -> Bool)?
     /// Notifies listeners (e.g. Player UI idle-hide) of pointer drag movement across window dispatch and nested tracking loops.
     var onPointerDragged: (() -> Void)?
+    /// Notifies listeners (e.g. Player UI post-resize outer grace band) of window pointer motion.
+    var onPointerMoved: (() -> Void)?
+    /// Notifies listeners when a window-chrome drag (live resize or titlebar move) begins or ends.
+    var onWindowChromeDragChanged: ((_ isActive: Bool, _ isResize: Bool) -> Void)?
     var isSizeTransitionFrozen: () -> Bool = { false }
     var onBeginAnimatedFrameTransition: (_ startSize: CGSize, _ endSize: CGSize) -> Bool = { _, _ in false }
     var onEndAnimatedFrameTransition: (_ finalSize: CGSize) -> Void = { _ in }
@@ -159,15 +171,74 @@ class CueSeekerWindow: NSWindow {
             name: NSWindow.willStartLiveResizeNotification,
             object: self
         )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleDidEndLiveResize(_:)),
+            name: NSWindow.didEndLiveResizeNotification,
+            object: self
+        )
     }
 
     deinit {
         NotificationCenter.default.removeObserver(self)
     }
 
+    override func performDrag(with event: NSEvent) {
+        MainActor.assumeIsolated {
+            beginWindowChromeDrag(isResize: false)
+        }
+        defer {
+            MainActor.assumeIsolated {
+                endWindowChromeDrag(isResize: false)
+            }
+        }
+        super.performDrag(with: event)
+    }
+
     @objc private func handleWillStartLiveResize(_ notification: Notification) {
         MainActor.assumeIsolated {
-            didStartLiveResizeDuringSendEvent = true
+            beginWindowChromeDrag(isResize: true)
+        }
+    }
+
+    @objc private func handleDidEndLiveResize(_ notification: Notification) {
+        MainActor.assumeIsolated {
+            endWindowChromeDrag(isResize: true)
+        }
+    }
+
+    @MainActor
+    private func beginWindowChromeDrag(isResize: Bool) {
+        didStartWindowChromeDragDuringSendEvent = true
+        if !isResize {
+            isPerformingWindowDrag = true
+        }
+        if TooltipCenter.shared.activeItem != nil || TooltipCenter.shared.hoveredTarget != nil {
+            TooltipCenter.shared.dismissFromUserInteraction()
+        }
+        WorkbenchStaticTextSelectionCoordinator.shared.cancelDragSessions(in: self, reapplyCursor: false)
+        onWindowChromeDragChanged?(true, isResize)
+    }
+
+    @MainActor
+    private func endWindowChromeDrag(isResize: Bool) {
+        if !isResize {
+            isPerformingWindowDrag = false
+        }
+        WorkbenchStaticTextSelectionCoordinator.shared.cancelDragSessions(in: self, reapplyCursor: false)
+        PointerHoverSession.invalidateTopmostWindowCache()
+        let remainingButtonsMask = Int(NSEvent.pressedMouseButtons)
+            & ~(NSApp?.currentEvent?.type == .leftMouseUp ? 1 : 0)
+        if remainingButtonsMask == 0 {
+            PointerHoverSession.endPressIfNeeded(in: self, clearsHover: false)
+        }
+        onWindowChromeDragChanged?(false, isResize)
+        if !PointerHoverSession.hasActivePress(in: self) {
+            PointerHoverScrollState.shared.syncAfterMouseButtonReleased(
+                atScreenLocation: NSEvent.mouseLocation,
+                in: self,
+                recheckCards: true
+            )
         }
     }
 
@@ -547,7 +618,7 @@ class CueSeekerWindow: NSWindow {
 
     @MainActor
     func handleRootTrackingPointerEvent(_ event: NSEvent, respectDispatchGuard: Bool = false) {
-        guard !respectDispatchGuard || !isDispatchingSendEventMouseMove, !inLiveResize else { return }
+        guard !respectDispatchGuard || !isDispatchingSendEventMouseMove, !isWindowChromeDragging else { return }
         _ = PointerHoverScrollState.shared.notePointerMoved(
             atScreenLocation: NSEvent.mouseLocation,
             deferWindowEvaluation: true
@@ -557,13 +628,15 @@ class CueSeekerWindow: NSWindow {
 
     @MainActor
     func handleRootTrackingMouseExited(_ event: NSEvent) {
-        guard !PointerHoverSession.hasActivePress(in: self), !inLiveResize else { return }
+        guard !PointerHoverSession.hasActivePress(in: self), !isWindowChromeDragging else { return }
         PointerHoverSession.invalidateTopmostWindowCache()
         if PointerHoverSession.isTopmostWindowOwner(self) {
             PointerHoverSession.evaluateWindow(self, atWindowPoint: event.locationInWindow)
+            SubtitleTableView.Coordinator.evaluatePointerMoved(in: self, atWindowPoint: event.locationInWindow)
             AppPointerShape.pointerMoved(in: self, at: event.locationInWindow)
         } else {
             PointerHoverSession.evaluateWindowIfNeededForExit(self)
+            SubtitleTableView.Coordinator.clearHoverIfNeededForExit(in: self)
             AppPointerShape.reset(in: self)
         }
         TooltipCenter.shared.dismissIfSurfaceMatches(tooltipSurface)
@@ -571,9 +644,11 @@ class CueSeekerWindow: NSWindow {
 
     @MainActor
     private func handleUnifiedPointerMoved(atWindowPoint windowPoint: CGPoint) {
-        guard !inLiveResize else { return }
+        guard !isWindowChromeDragging else { return }
         PointerHoverSession.evaluateWindow(self, atWindowPoint: windowPoint)
+        SubtitleTableView.Coordinator.evaluatePointerMoved(in: self, atWindowPoint: windowPoint)
         AppPointerShape.pointerMoved(in: self, at: windowPoint)
+        onPointerMoved?()
         if !PointerHoverScrollState.shared.isHoverSuppressed(in: self) {
             TooltipCenter.shared.notePointerMoved()
         }
@@ -624,7 +699,7 @@ class CueSeekerWindow: NSWindow {
         let pressState = PointerHoverSession.pressState(in: self)
         let pointerDidWake: Bool = switch event.type {
         case .leftMouseDragged, .rightMouseDragged, .otherMouseDragged, .mouseMoved:
-            inLiveResize
+            isWindowChromeDragging
                 ? !PointerHoverScrollState.shared.isSuppressedByKeyboardOrController
                 : PointerHoverScrollState.shared.notePointerMoved(
                     atScreenLocation: NSEvent.mouseLocation,
@@ -654,8 +729,8 @@ class CueSeekerWindow: NSWindow {
             return true
 
         case .leftMouseDown:
-            deferredLeftMouseDownClearPoint = nil
-            didStartLiveResizeDuringSendEvent = false
+            deferredLeftMouseDown = nil
+            didStartWindowChromeDragDuringSendEvent = false
             if isSizeTransitionFrozen() {
                 let point = event.locationInWindow
                 let closeHit = standardWindowButton(.closeButton).map {
@@ -677,16 +752,23 @@ class CueSeekerWindow: NSWindow {
             }
             if case .passthrough(let menuDragKind) = menuOutcome {
                 beginWindowPress(for: event, menuDragKind: menuDragKind)
-                if menuDragKind == nil || menuDragKind == .descriptionPopover || menuDragKind == .colorPicker {
-                    WorkbenchStaticTextSelectionCoordinator.shared.handleWindowLeftMouseDown(window: self, event: event)
-                }
+                let isBorderOrTitlebar = menuDragKind == nil && isWindowBorderOrTitlebarInteraction(at: point)
+                let isResizeEdge = menuDragKind == nil && !isBorderOrTitlebar && isWindowResizeEdgeCandidate(at: point)
+                let shouldRouteTextSelection = !isBorderOrTitlebar
+                    && (menuDragKind == nil || menuDragKind == .descriptionPopover || menuDragKind == .colorPicker)
                 let keepsAccessibility = menuDragKind == .menuScrollbar
-                    || isWindowBorderOrTitlebarInteraction(at: point)
+                    || isBorderOrTitlebar
                     || isScrollbarHit(at: point)
-                if !keepsAccessibility {
-                    if isWindowResizeEdgeCandidate(at: point) {
-                        deferredLeftMouseDownClearPoint = point
-                    } else {
+                if isResizeEdge {
+                    deferredLeftMouseDown = DeferredLeftMouseDown(
+                        event: event,
+                        shouldClearInputAndAccessibility: !keepsAccessibility
+                    )
+                } else {
+                    if shouldRouteTextSelection {
+                        WorkbenchStaticTextSelectionCoordinator.shared.handleWindowLeftMouseDown(window: self, event: event)
+                    }
+                    if !keepsAccessibility {
                         clearInputAndAccessibilityForLeftMouseDown(at: point)
                     }
                 }
@@ -763,14 +845,31 @@ class CueSeekerWindow: NSWindow {
 
     @MainActor
     private func handleSendEventPostDispatch(_ event: NSEvent) {
-        if event.type == .leftMouseDown, let deferredPoint = deferredLeftMouseDownClearPoint {
-            deferredLeftMouseDownClearPoint = nil
-            let wasResizeEdge = didStartLiveResizeDuringSendEvent
-                || inLiveResize
-                || NSApp?.currentEvent?.type == .leftMouseUp
-            didStartLiveResizeDuringSendEvent = false
-            if !wasResizeEdge {
-                clearInputAndAccessibilityForLeftMouseDown(at: deferredPoint)
+        if event.type == .leftMouseDown {
+            let consumedLeftMouseUpSynchronously = NSApp?.currentEvent?.type == .leftMouseUp
+            let wasWindowChromeDrag = didStartWindowChromeDragDuringSendEvent
+                || isWindowChromeDragging
+                || consumedLeftMouseUpSynchronously
+            didStartWindowChromeDragDuringSendEvent = false
+            if let deferred = deferredLeftMouseDown {
+                deferredLeftMouseDown = nil
+                if !wasWindowChromeDrag {
+                    if !WorkbenchStaticTextSelectionCoordinator.shared.hasArmedOrActiveFlowDrag(in: self) {
+                        WorkbenchStaticTextSelectionCoordinator.shared.handleWindowLeftMouseDown(
+                            window: self,
+                            event: deferred.event
+                        )
+                    }
+                    if deferred.shouldClearInputAndAccessibility {
+                        clearInputAndAccessibilityForLeftMouseDown(at: deferred.event.locationInWindow)
+                    }
+                }
+            }
+            if consumedLeftMouseUpSynchronously {
+                WorkbenchStaticTextSelectionCoordinator.shared.cancelDragSessions(in: self, reapplyCursor: false)
+                if PointerHoverSession.hasActivePress(in: self) {
+                    finishMouseButtonReleaseIfNeeded(releasingMask: event.pressedButtonBit)
+                }
             }
         }
         if event.isPressUpEvent {
@@ -876,7 +975,7 @@ class CueSeekerWindow: NSWindow {
         let right = contentRect.maxX - windowPoint.x
         let bottom = windowPoint.y - contentRect.minY
         let top = contentRect.maxY - windowPoint.y
-        let edgeBand: CGFloat = 6
+        let edgeBand: CGFloat = windowResizeEdgeBand
         let cornerBand: CGFloat = 14
         let nearHorizontalEdge = left <= edgeBand || right <= edgeBand
         let nearVerticalEdge = bottom <= edgeBand || top <= edgeBand
@@ -1360,6 +1459,13 @@ final class CueSeekerMainWindow: CueSeekerWindow {
         return hit === target
             || hit.isDescendant(of: target)
             || (hit !== content && target.isDescendant(of: hit))
+    }
+}
+
+extension NSWindow {
+    @MainActor
+    var isWindowChromeDragging: Bool {
+        (self as? CueSeekerWindow)?.isPerformingWindowDrag == true || inLiveResize
     }
 }
 

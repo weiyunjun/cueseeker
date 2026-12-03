@@ -176,7 +176,7 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
         } else if recomputeHoverIfEnabled,
                   !wasEnabled,
                   let window,
-                  !window.inLiveResize,
+                  !window.isWindowChromeDragging,
                   !PointerHoverScrollState.shared.isHoverSuppressed(in: window),
                   !AppCursorVisibility.isCursorHidden
         {
@@ -232,7 +232,7 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
 
     override func mouseExited(with event: NSEvent) {
         super.mouseExited(with: event)
-        guard window?.inLiveResize != true else {
+        guard window?.isWindowChromeDragging != true else {
             return
         }
         if let window, !isPointerOverWindow(window) {
@@ -304,7 +304,7 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
 
     override func mouseMoved(with event: NSEvent) {
         super.mouseMoved(with: event)
-        guard window?.inLiveResize != true,
+        guard window?.isWindowChromeDragging != true,
               !PointerHoverScrollState.shared.isHoverSuppressed(in: window)
         else {
             return
@@ -350,7 +350,7 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
         let windowPoint = event.locationInWindow
         let isAccessible = !isPointOccluded(windowPoint) && isPointerOverWindow(window)
         let canEvaluateHover = isAccessible
-            && !window.inLiveResize
+            && !window.isWindowChromeDragging
             && !PointerHoverScrollState.shared.isHoverSuppressed(in: window)
             && !AppCursorVisibility.isCursorHidden
             && !PointerHoverSession.hasActiveExternalPress(in: window)
@@ -448,7 +448,7 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
     /// the strip under the pointer, or away when there is none.
     private func pointerMoved(toWindowPoint windowPoint: CGPoint) {
         lastPointerWindowPoint = windowPoint
-        guard window?.inLiveResize != true, isInteractionEnabled else {
+        guard window?.isWindowChromeDragging != true, isInteractionEnabled else {
             return
         }
         guard let window else {
@@ -482,7 +482,7 @@ final class PlaybackCollagePreviewScrollContainerView: NSView {
             return
         }
         syncInteractionState(recomputeHoverIfEnabled: false)
-        guard isInteractionEnabled, !window.inLiveResize else { return }
+        guard isInteractionEnabled, !window.isWindowChromeDragging else { return }
         if !isPointerOverWindow(window) {
             setHoveredSegment(nil)
             return

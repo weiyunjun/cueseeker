@@ -8,11 +8,13 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
     private let textLayout = SubtitleTextLayout(maximumNumberOfLines: 1)
     private var lastHeaderLayout: SubtitleTableColumnLayout?
 
-    private var hoverTracking: NSTrackingArea?
     private var hasActiveIndexCheckboxPress = false
     private var isSelectModeHeaderPressed = false
     var hasActivePress: Bool {
         hasActiveIndexCheckboxPress || isSelectModeHeaderPressed
+    }
+    var hasActiveHover: Bool {
+        isHeaderHovered
     }
     private var isHeaderHovered = false {
         didSet {
@@ -51,21 +53,6 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let hoverTracking {
-            removeTrackingArea(hoverTracking)
-        }
-        let area = NSTrackingArea(
-            rect: .zero,
-            options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
-            owner: self
-        )
-        addTrackingArea(area)
-        hoverTracking = area
-        updateHoverState()
-    }
 
     override func mouseDown(with event: NSEvent) {
         // The action belongs to the release, the same commitment every other
@@ -145,42 +132,6 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
         super.otherMouseDown(with: event)
     }
 
-    override func mouseEntered(with event: NSEvent) {
-        super.mouseEntered(with: event)
-        guard window != nil,
-              !PointerHoverScrollState.shared.isHoverSuppressed
-        else {
-            return
-        }
-        updateHoverState(windowLocation: event.locationInWindow)
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        super.mouseExited(with: event)
-        guard window?.inLiveResize != true,
-              !PointerHoverScrollState.shared.isHoverSuppressed
-        else {
-            return
-        }
-        if let window,
-           window.windowNumber > 0,
-           !PointerHoverSession.isTopmostWindowOwner(window) {
-            clearHoverState()
-            return
-        }
-        updateHoverState(windowLocation: event.locationInWindow)
-    }
-
-    override func mouseMoved(with event: NSEvent) {
-        super.mouseMoved(with: event)
-        guard window != nil,
-              !PointerHoverScrollState.shared.isHoverSuppressed
-        else {
-            return
-        }
-        updateHoverState(windowLocation: event.locationInWindow)
-    }
-
     func clearHoverState(ignoringFreeze: Bool = false) {
         guard ignoringFreeze || coordinator?.isPointerFrozen != true else {
             return
@@ -202,10 +153,10 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
     }
 
     func refreshHoverFromWindow() {
-        guard window?.inLiveResize != true else { return }
+        guard window?.isWindowChromeDragging != true else { return }
         guard !AppCursorVisibility.isCursorHidden,
-              !PointerHoverScrollState.shared.isHoverSuppressed,
               let window,
+              !PointerHoverScrollState.shared.isHoverSuppressed(in: window),
               PointerHoverSession.isTopmostWindowOwner(window)
         else {
             clearHoverState()
@@ -214,11 +165,12 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
         updateHoverState(windowLocation: window.mouseLocationOutsideOfEventStream)
     }
 
-    private func updateHoverState(windowLocation: CGPoint? = nil) {
-        guard window?.inLiveResize != true else {
+    func updateHoverState(windowLocation: CGPoint? = nil) {
+        guard window?.isWindowChromeDragging != true else {
             return
         }
-        guard (window != nil || windowLocation != nil),
+        guard !isHiddenOrHasHiddenAncestor,
+              (window != nil || windowLocation != nil),
               coordinator?.isCoveredByHigherLayer != true
         else {
             clearHoverState(ignoringFreeze: true)
@@ -247,7 +199,7 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
                 clearHoverState()
                 return
             }
-            guard !PointerHoverScrollState.shared.isHoverSuppressed else {
+            guard !PointerHoverScrollState.shared.isHoverSuppressed(in: window) else {
                 return
             }
         }
@@ -256,7 +208,8 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
             return
         }
         let localLoc = convert(mouseLoc, from: nil)
-        let isInside = bounds.contains(localLoc)
+        let visibleBounds = bounds.intersection(visibleRect)
+        let isInside = !visibleBounds.isEmpty && visibleBounds.contains(localLoc)
         if !hasActivePress && !isHeaderHovered && !isInside {
             return
         }

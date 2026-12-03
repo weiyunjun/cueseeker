@@ -678,6 +678,32 @@ struct WorkbenchAccessibilityStateTests {
     }
 
     @Test
+    func postResizeOuterGraceBandAndOcclusionLogicCoversBoundaries() {
+        let frame = CGRect(x: 100, y: 100, width: 800, height: 600)
+
+        // Points within 6pt outside all four edges and corners match the outer grace band.
+        #expect(PlaybackChromeVisibilityModel.isPointInOuterResizeGraceBand(CGPoint(x: 94, y: 400), windowFrame: frame, isFullScreen: false))
+        #expect(PlaybackChromeVisibilityModel.isPointInOuterResizeGraceBand(CGPoint(x: 905.5, y: 400), windowFrame: frame, isFullScreen: false))
+        #expect(PlaybackChromeVisibilityModel.isPointInOuterResizeGraceBand(CGPoint(x: 500, y: 94), windowFrame: frame, isFullScreen: false))
+        #expect(PlaybackChromeVisibilityModel.isPointInOuterResizeGraceBand(CGPoint(x: 500, y: 705.5), windowFrame: frame, isFullScreen: false))
+        #expect(PlaybackChromeVisibilityModel.isPointInOuterResizeGraceBand(CGPoint(x: 904, y: 96), windowFrame: frame, isFullScreen: false))
+
+        // Interior points, beyond-band points, fullscreen windows, and empty frames are excluded.
+        #expect(!PlaybackChromeVisibilityModel.isPointInOuterResizeGraceBand(CGPoint(x: 500, y: 400), windowFrame: frame, isFullScreen: false))
+        #expect(!PlaybackChromeVisibilityModel.isPointInOuterResizeGraceBand(CGPoint(x: 93.5, y: 400), windowFrame: frame, isFullScreen: false))
+        #expect(!PlaybackChromeVisibilityModel.isPointInOuterResizeGraceBand(CGPoint(x: 907, y: 400), windowFrame: frame, isFullScreen: false))
+        #expect(!PlaybackChromeVisibilityModel.isPointInOuterResizeGraceBand(CGPoint(x: 904, y: 400), windowFrame: frame, isFullScreen: true))
+        #expect(!PlaybackChromeVisibilityModel.isPointInOuterResizeGraceBand(CGPoint(x: 102, y: 102), windowFrame: .zero, isFullScreen: false))
+
+        // WindowServer Z-order occlusion check: unoccluded when target window is topmost or matches the window below target.
+        #expect(PlaybackChromeVisibilityModel.isUnoccludedAboveWindow(windowNumber: 42, topmostWindowNumberAtPoint: 42, windowNumberBelowTarget: 10))
+        #expect(PlaybackChromeVisibilityModel.isUnoccludedAboveWindow(windowNumber: 42, topmostWindowNumberAtPoint: 10, windowNumberBelowTarget: 10))
+        #expect(PlaybackChromeVisibilityModel.isUnoccludedAboveWindow(windowNumber: 42, topmostWindowNumberAtPoint: 0, windowNumberBelowTarget: 0))
+        #expect(!PlaybackChromeVisibilityModel.isUnoccludedAboveWindow(windowNumber: 42, topmostWindowNumberAtPoint: 99, windowNumberBelowTarget: 10))
+        #expect(!PlaybackChromeVisibilityModel.isUnoccludedAboveWindow(windowNumber: 0, topmostWindowNumberAtPoint: 0, windowNumberBelowTarget: 0))
+    }
+
+    @Test
     func textInputAccessibilitySelectsAllAndEscapeFocusReturnUsesCaretAtEnd() {
         let coordinator = WorkbenchAccessibilityCoordinator()
         var workbenchSearchFocused = true

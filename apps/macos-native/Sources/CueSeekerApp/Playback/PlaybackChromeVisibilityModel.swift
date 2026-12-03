@@ -36,6 +36,38 @@ final class PlaybackChromeVisibilityModel: ObservableObject {
         ) == window.windowNumber
     }
 
+    /// Pure geometry check for the post-resize outer grace band immediately
+    /// outside the non-fullscreen window frame.
+    nonisolated static func isPointInOuterResizeGraceBand(
+        _ screenPoint: CGPoint,
+        windowFrame: CGRect,
+        isFullScreen: Bool,
+        bandWidth: CGFloat = CueSeekerWindow.windowResizeEdgeBand
+    ) -> Bool {
+        guard !isFullScreen,
+              bandWidth > 0,
+              !windowFrame.isNull,
+              !windowFrame.isEmpty
+        else {
+            return false
+        }
+        return !windowFrame.contains(screenPoint)
+            && windowFrame.insetBy(dx: -bandWidth, dy: -bandWidth).contains(screenPoint)
+    }
+
+    /// Pure WindowServer Z-order check: a point is unoccluded above `windowNumber`
+    /// iff either `windowNumber` itself is topmost or the topmost window at that
+    /// point is the same window found below `windowNumber`.
+    nonisolated static func isUnoccludedAboveWindow(
+        windowNumber: Int,
+        topmostWindowNumberAtPoint: Int,
+        windowNumberBelowTarget: Int
+    ) -> Bool {
+        guard windowNumber > 0 else { return false }
+        return topmostWindowNumberAtPoint == windowNumber
+            || topmostWindowNumberAtPoint == windowNumberBelowTarget
+    }
+
     private static let windowControlButtons: [NSWindow.ButtonType] = [
         .closeButton, .miniaturizeButton, .zoomButton
     ]
@@ -54,6 +86,8 @@ final class PlaybackChromeVisibilityModel: ObservableObject {
     /// Player UI accessibility focus is active on a Player Chrome control.
     private(set) var isAccessibilityFocused = false
     private var isDragging = false
+    private var isWindowChromeDragging = false
+    private var isPostResizeOuterGraceActive = false
     /// The clickable controls of the Player UI, in the player area's
     /// top-left-origin coordinates. The window controls are asked from AppKit.
     private var interactiveFrames: [CGRect] = []
@@ -65,6 +99,8 @@ final class PlaybackChromeVisibilityModel: ObservableObject {
     // MARK: - Lifecycle
 
     func enterVideoPage() {
+        isWindowChromeDragging = false
+        isPostResizeOuterGraceActive = false
         startObservingFocus()
         setPlayerUIVisible(true)
         setPointerVisible(true)
@@ -72,6 +108,8 @@ final class PlaybackChromeVisibilityModel: ObservableObject {
     }
 
     func leaveVideoPage() {
+        isWindowChromeDragging = false
+        isPostResizeOuterGraceActive = false
         cancelIdleCountdown()
         stopObservingFocus()
         releaseCursor()
@@ -82,6 +120,8 @@ final class PlaybackChromeVisibilityModel: ObservableObject {
     /// Entering fullscreen hides both at once unless accessibility focus is
     /// holding the Player UI visible.
     func enteringFullscreen() {
+        isWindowChromeDragging = false
+        isPostResizeOuterGraceActive = false
         cancelIdleCountdown()
         setPlayerUIVisible(isAccessibilityFocused)
         setPointerVisible(false)
@@ -124,6 +164,7 @@ final class PlaybackChromeVisibilityModel: ObservableObject {
         }
         isLayerOpen = isOpen
         if isOpen {
+            isPostResizeOuterGraceActive = false
             cancelIdleCountdown()
             applyCursorOwnership()
         } else {
@@ -192,12 +233,56 @@ final class PlaybackChromeVisibilityModel: ObservableObject {
         pointerMoved()
     }
 
+    /// Window-level drag (manual edge resize or titlebar move) start/end hook.
+    func setWindowChromeDragging(_ isActive: Bool, isResize: Bool) {
+        if isActive {
+            isWindowChromeDragging = true
+            isPostResizeOuterGraceActive = false
+            reevaluate()
+            return
+        }
+        guard isWindowChromeDragging else {
+            return
+        }
+        isWindowChromeDragging = false
+        guard playerWindow != nil else {
+            isPostResizeOuterGraceActive = false
+            return
+        }
+        isPostResizeOuterGraceActive = isResize
+            && !isPlayerWindowFullScreen
+            && !isLayerOpen
+            && !isPointerInPlayerArea
+            && isPointerInPostResizeOuterGraceBand
+        cancelIdleCountdown()
+        reevaluate()
+    }
+
+    /// Window-level `.mouseMoved` hook used to re-evaluate the post-resize outer grace band immediately.
+    func noteWindowPointerMoved() {
+        guard isPostResizeOuterGraceActive else {
+            return
+        }
+        if isPointerInPlayerArea {
+            isPostResizeOuterGraceActive = false
+            pointerMoved()
+            return
+        }
+        if isLayerOpen || isMenuOpen || !isPointerInPostResizeOuterGraceBand {
+            isPostResizeOuterGraceActive = false
+        } else {
+            cancelIdleCountdown()
+        }
+        reevaluate()
+    }
+
     // MARK: - Decision
 
     private func pointerMoved() {
         guard isPointerInPlayerArea else {
             return
         }
+        isPostResizeOuterGraceActive = false
         setPointerVisible(true)
         applyCursorOwnership()
         guard !isLayerOpen else {
@@ -212,6 +297,20 @@ final class PlaybackChromeVisibilityModel: ObservableObject {
         guard playerWindow != nil else {
             return
         }
+        if isActiveWindowChromeDrag {
+            cancelIdleCountdown()
+            setPointerVisible(true)
+            if !isLayerOpen {
+                setPlayerUIVisible(true)
+            }
+            applyCursorOwnership()
+            return
+        }
+        if isPostResizeOuterGraceActive,
+           isPointerInPlayerArea || !isPointerInPostResizeOuterGraceBand
+        {
+            isPostResizeOuterGraceActive = false
+        }
         if isAccessibilityFocused {
             cancelIdleCountdown()
             setPlayerUIVisible(true)
@@ -221,7 +320,7 @@ final class PlaybackChromeVisibilityModel: ObservableObject {
             applyCursorOwnership()
             return
         }
-        if !isPointerInPlayerArea {
+        if !isPointerInEffectivePlayerArea {
             // Outside the unoccluded player area (including under a covering
             // window) the Player UI is hidden and the pointer is shown.
             cancelIdleCountdown()
@@ -254,6 +353,14 @@ final class PlaybackChromeVisibilityModel: ObservableObject {
         }
     }
 
+    private var isPlayerWindowFullScreen: Bool {
+        playerWindow?.styleMask.contains(.fullScreen) == true
+    }
+
+    private var isActiveWindowChromeDrag: Bool {
+        isWindowChromeDragging && !isPlayerWindowFullScreen
+    }
+
     private var hasFocus: Bool {
         guard let playerWindow else {
             return false
@@ -261,15 +368,23 @@ final class PlaybackChromeVisibilityModel: ObservableObject {
         return hasWindowFocus(playerWindow)
     }
 
+    private var isPointerInEffectivePlayerArea: Bool {
+        isPointerInPlayerArea || (isPostResizeOuterGraceActive && isPointerInPostResizeOuterGraceBand)
+    }
+
     private var canRunIdleCountdown: Bool {
-        !isLayerOpen && !isMenuOpen && !isAccessibilityFocused && isPointerInPlayerArea
+        !isLayerOpen
+            && !isMenuOpen
+            && !isAccessibilityFocused
+            && !isActiveWindowChromeDrag
+            && isPointerInEffectivePlayerArea
     }
 
     private var isIdleCountdownDue: Bool {
         canRunIdleCountdown
             && !isDragging
             && !isPointerOnInteractiveControl
-            && (isPlayerUIVisible || (hasFocus && isPointerVisible))
+            && (isPlayerUIVisible || (hasFocus && isPointerInPlayerArea && isPointerVisible))
     }
 
     private var pointerLocationInPlayerArea: CGPoint? {
@@ -289,6 +404,35 @@ final class PlaybackChromeVisibilityModel: ObservableObject {
             return false
         }
         return view.bounds.contains(point)
+    }
+
+    private var isPointerInPostResizeOuterGraceBand: Bool {
+        guard let window = playerWindow,
+              !window.styleMask.contains(.fullScreen)
+        else {
+            return false
+        }
+        let screenPoint = pointerScreenLocation()
+        guard Self.isPointInOuterResizeGraceBand(
+            screenPoint,
+            windowFrame: window.frame,
+            isFullScreen: false
+        ) else {
+            return false
+        }
+        let topNumber = NSWindow.windowNumber(
+            at: screenPoint,
+            belowWindowWithWindowNumber: 0
+        )
+        let belowNumber = NSWindow.windowNumber(
+            at: screenPoint,
+            belowWindowWithWindowNumber: window.windowNumber
+        )
+        return Self.isUnoccludedAboveWindow(
+            windowNumber: window.windowNumber,
+            topmostWindowNumberAtPoint: topNumber,
+            windowNumberBelowTarget: belowNumber
+        )
     }
 
     /// Clickable controls only: the shown Player UI's controls and the window
@@ -340,8 +484,9 @@ final class PlaybackChromeVisibilityModel: ObservableObject {
         guard isIdleCountdownDue else {
             return
         }
+        isPostResizeOuterGraceActive = false
         setPlayerUIVisible(false)
-        if hasFocus {
+        if hasFocus && isPointerInPlayerArea {
             setPointerVisible(false)
         } else {
             setPointerVisible(true)

@@ -54,33 +54,11 @@ final class PointerHoverScrollState {
             NSApplication.didResignActiveNotification,
             NSWindow.didResignKeyNotification,
             NSWindow.willCloseNotification,
-            NSWindow.willStartLiveResizeNotification,
-            NSWindow.didEndLiveResizeNotification,
         ] {
-            let token = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] notification in
+            let token = center.addObserver(forName: name, object: nil, queue: .main) { notification in
                 MainActor.assumeIsolated {
                     let window = notification.object as? NSWindow
-                    if name == NSWindow.willStartLiveResizeNotification {
-                        if TooltipCenter.shared.activeItem != nil || TooltipCenter.shared.hoveredTarget != nil {
-                            TooltipCenter.shared.dismissFromUserInteraction()
-                        }
-                        return
-                    }
                     PointerHoverSession.invalidateTopmostWindowCache()
-                    if name == NSWindow.didEndLiveResizeNotification {
-                        guard let window else { return }
-                        if NSEvent.pressedMouseButtons == 0 {
-                            PointerHoverSession.endPressIfNeeded(in: window, clearsHover: false)
-                        }
-                        if !PointerHoverSession.hasActivePress(in: window) {
-                            self?.syncAfterMouseButtonReleased(
-                                atScreenLocation: NSEvent.mouseLocation,
-                                in: window,
-                                recheckCards: true
-                            )
-                        }
-                        return
-                    }
                     if name == NSApplication.didResignActiveNotification
                         || name == NSWindow.didResignKeyNotification
                         || name == NSWindow.willCloseNotification
@@ -802,6 +780,7 @@ final class PointerHoverSession: ObservableObject {
         context.state.hasActivatedTextSelection = true
         windowPressContexts[key] = context
         syncSessionsDuringPress(in: window, atWindowPoint: window.mouseLocationOutsideOfEventStream)
+        SubtitleTableView.Coordinator.clearHoverIfNeededForExit(in: window)
     }
 
     static func endPressIfNeeded(in window: NSWindow? = nil, clearsHover: Bool) {
@@ -919,7 +898,7 @@ final class PointerHoverSession: ObservableObject {
         serverTopWindowNumber: Int? = nil
     ) {
         let scrollState = PointerHoverScrollState.shared
-        guard !window.inLiveResize else { return }
+        guard !window.isWindowChromeDragging else { return }
         let isScrolling = scrollState.isScrolling
         let isCursorHidden = AppCursorVisibility.isCursorHidden
         let isSuppressedByKeyboard = scrollState.isSuppressed(in: window)
@@ -963,7 +942,7 @@ final class PointerHoverSession: ObservableObject {
         for box in activeHoverSessions.values {
             guard let session = box.value,
                   let window = session.probeView?.window,
-                  !window.inLiveResize,
+                  !window.isWindowChromeDragging,
                   (window as? CueSeekerWindow)?.isSizeTransitionFrozen() != true,
                   session.currentVisibleWindowRect() != session.lastSyncedWindowRect
             else { continue }
@@ -1105,7 +1084,7 @@ final class PointerHoverSession: ObservableObject {
 
     func scheduleSyncIfNeeded(detachedOnly: Bool = false) {
         if let window = probeView?.window {
-            guard !window.inLiveResize, (window as? CueSeekerWindow)?.isSizeTransitionFrozen() != true else { return }
+            guard !window.isWindowChromeDragging, (window as? CueSeekerWindow)?.isSizeTransitionFrozen() != true else { return }
         }
         guard hasActiveHover || (!detachedOnly && !isFrozen && !PointerHoverScrollState.shared.isHoverBlocked) else {
             return
@@ -1124,7 +1103,7 @@ final class PointerHoverSession: ObservableObject {
         Task { @MainActor [weak self] in
             guard let self else { return }
             self.isBoundsSyncScheduled = false
-            guard self.probeView?.window?.inLiveResize != true else { return }
+            guard self.probeView?.window?.isWindowChromeDragging != true else { return }
             if detachedOnly, self.probeView?.window != nil {
                 return
             }
@@ -1274,7 +1253,7 @@ final class PointerHoverSession: ObservableObject {
     }
 
     func evaluate(atWindowPoint explicitWindowPoint: CGPoint? = nil, reemitTracksLocationOnUnfreeze: Bool = false) {
-        guard probeView?.window?.inLiveResize != true else { return }
+        guard probeView?.window?.isWindowChromeDragging != true else { return }
         let scrollState = PointerHoverScrollState.shared
         let isScrolling = scrollState.isScrolling
         let isCursorHidden = AppCursorVisibility.isCursorHidden

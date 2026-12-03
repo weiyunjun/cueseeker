@@ -678,6 +678,41 @@ extension SubtitleTableView.Coordinator {
 
     // MARK: - Hover Tracking & Cue-State Tooltip
 
+    static func evaluatePointerMoved(in window: NSWindow, atWindowPoint windowPoint: CGPoint) {
+        guard !window.isWindowChromeDragging else { return }
+        let tables = liveCoordinators(in: window)
+        guard !tables.isEmpty else { return }
+        let isSuppressed = PointerHoverScrollState.shared.isHoverSuppressed(in: window)
+            || AppCursorVisibility.isCursorHidden
+        let ownsWindow = PointerHoverSession.isTopmostWindowOwner(window)
+        for table in tables where !table.isPointerFrozen {
+            if !ownsWindow {
+                table.clearHover()
+                table.headerView?.clearHoverState()
+                continue
+            }
+            guard !isSuppressed else { continue }
+            table.handleMouseHover(windowPoint: windowPoint)
+            table.headerView?.updateHoverState(windowLocation: windowPoint)
+        }
+    }
+
+    static func clearHoverIfNeededForExit(in window: NSWindow) {
+        guard !window.isWindowChromeDragging else { return }
+        for table in liveCoordinators(in: window) where !table.isPointerFrozen && table.hasActiveHover {
+            table.clearHover()
+            table.headerView?.clearHoverState()
+        }
+    }
+
+    private var hasActiveHover: Bool {
+        hoveredRow != nil
+            || hoveredColumnID != nil
+            || hoveredCueStateRow != nil
+            || hoveredRowActionRow != nil
+            || headerView?.hasActiveHover == true
+    }
+
     private func allowsBodyHoverUpdate() -> Bool {
         if hasSecondaryOrMiddleMousePress || isDraggingFlowTextSelection {
             clearHover()
@@ -701,9 +736,9 @@ extension SubtitleTableView.Coordinator {
     func reevaluateHoverFromCurrentPointer() {
         guard !isPointerFrozen,
               !AppCursorVisibility.isCursorHidden,
-              !PointerHoverScrollState.shared.isHoverSuppressed,
               let window = documentView?.window,
-              !window.inLiveResize
+              !PointerHoverScrollState.shared.isHoverSuppressed(in: window),
+              !window.isWindowChromeDragging
         else {
             return
         }
@@ -732,7 +767,7 @@ extension SubtitleTableView.Coordinator {
     }
 
     func handleMouseHover(windowPoint: CGPoint) {
-        guard documentView?.window?.inLiveResize != true, !isPointerFrozen else {
+        guard documentView?.window?.isWindowChromeDragging != true, !isPointerFrozen else {
             return
         }
         if isPointOccluded(windowPoint) {
@@ -750,7 +785,10 @@ extension SubtitleTableView.Coordinator {
            overlayFrame.contains(windowPoint) {
             return
         }
-        guard let documentView else { return }
+        guard let documentView, !documentView.isHiddenOrHasHiddenAncestor else {
+            clearHover()
+            return
+        }
         let point = documentView.convert(windowPoint, from: nil)
         guard currentTableBodyVisibleRect.contains(point) else {
             clearHover()
@@ -776,29 +814,6 @@ extension SubtitleTableView.Coordinator {
             : nil
         updateHoveredColumnID(hoveredColumn)
         updateHoveredRowActionRow(rowActionRow)
-    }
-
-    /// An exit AppKit reported. Only a pointer that really left the
-    /// table body (or became covered by another window) drops the hover.
-    func clearHoverUnlessPointerInside(windowPoint: CGPoint) {
-        if let documentView {
-            if let window = documentView.window {
-                if window.inLiveResize {
-                    return
-                }
-                if window.windowNumber > 0,
-                   !PointerHoverSession.isTopmostWindowOwner(window) {
-                    clearHover()
-                    return
-                }
-            }
-            if currentTableBodyVisibleRect.contains(
-                documentView.convert(windowPoint, from: nil)
-            ) {
-                return
-            }
-        }
-        clearHover()
     }
 
     func clearHover(ignoringFreeze: Bool = false) {

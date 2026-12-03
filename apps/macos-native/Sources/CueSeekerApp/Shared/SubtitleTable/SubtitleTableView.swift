@@ -284,6 +284,7 @@ struct SubtitleTableView: NSViewRepresentable {
         if coordinator.isMenuOpen {
             coordinator.dismissMenu()
         }
+        Coordinator.unregisterForPointerHover(coordinator)
         coordinator.unregisterVirtualTableAccessibilityRange()
         WorkbenchStaticTextSelectionCoordinator.shared.unregisterTableSelectionTarget(coordinator)
         coordinator.bindRowMenuController(nil)
@@ -374,6 +375,16 @@ extension EnvironmentValues {
 extension SubtitleTableView {
     @MainActor
     final class Coordinator: NSObject {
+        private static let activeCoordinators = NSHashTable<Coordinator>.weakObjects()
+
+        static func liveCoordinators(in window: NSWindow) -> [Coordinator] {
+            activeCoordinators.allObjects.filter { $0.hostWindow === window }
+        }
+
+        static func unregisterForPointerHover(_ coordinator: Coordinator) {
+            activeCoordinators.remove(coordinator)
+        }
+
         private var config: Configuration
 
         var tableName: String { config.tableName }
@@ -436,6 +447,9 @@ extension SubtitleTableView {
         private(set) weak var rowMenuController: SubtitleTableRowMenuHostController?
         private(set) weak var documentView: SubtitleVirtualTableDocumentView?
         private(set) weak var outlineOverlayView: SubtitleTableOutlineOverlayView?
+        var hostWindow: NSWindow? {
+            container?.window ?? documentView?.window ?? headerView?.window
+        }
         var isMenuOpen = false
         var activeMenuAnchor: ActiveMenuAnchor?
         var activeRowMenuRow: Int?
@@ -563,6 +577,7 @@ extension SubtitleTableView {
             documentView: SubtitleVirtualTableDocumentView,
             outlineOverlay: SubtitleTableOutlineOverlayView? = nil
         ) {
+            Self.activeCoordinators.add(self)
             self.container = container
             self.headerView = headerView
             self.scrollView = scrollView

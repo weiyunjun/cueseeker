@@ -461,7 +461,7 @@ class TableScrollbarOverlayView: NSView {
             hoveredAxis = nil
             return
         }
-        guard !window.inLiveResize else {
+        guard !window.isWindowChromeDragging else {
             return
         }
         guard !checkingWindowPressSession

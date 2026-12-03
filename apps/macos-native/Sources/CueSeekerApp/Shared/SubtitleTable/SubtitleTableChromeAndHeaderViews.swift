@@ -160,7 +160,6 @@ final class SubtitleTableScrollbarOverlayView: TableScrollbarOverlayView {
 
 final class SubtitleVirtualTableDocumentView: NSView, PointerShapeProviding {
     weak var coordinator: SubtitleTableView.Coordinator?
-    private var hoverTracking: NSTrackingArea?
 
     override var isFlipped: Bool { true }
 
@@ -177,20 +176,6 @@ final class SubtitleVirtualTableDocumentView: NSView, PointerShapeProviding {
         true
     }
 
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let hoverTracking {
-            removeTrackingArea(hoverTracking)
-        }
-        let area = NSTrackingArea(
-            rect: .zero,
-            options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
-            owner: self
-        )
-        addTrackingArea(area)
-        hoverTracking = area
-    }
-
     override func resetCursorRects() {
         addCursorRect(visibleRect, cursor: AppPointerShape.rectCursor(for: window))
     }
@@ -201,30 +186,6 @@ final class SubtitleVirtualTableDocumentView: NSView, PointerShapeProviding {
 
     func pointerShape(atWindowPoint point: CGPoint) -> PointerShape {
         coordinator?.pointerShape(atWindowPoint: point) ?? .arrow
-    }
-
-    override func mouseMoved(with event: NSEvent) {
-        guard window != nil,
-              !PointerHoverScrollState.shared.isHoverSuppressed
-        else {
-            return
-        }
-        coordinator?.handleMouseHover(windowPoint: event.locationInWindow)
-    }
-
-    // Entering and leaving are not movement: AppKit synthesizes both for a
-    // pointer that stayed put while the table scrolled or reflowed under it.
-    // A real entry is followed by a real move, which places the hover; a
-    // synthesized exit leaves the pointer where it was, so the hover stays.
-    override func mouseEntered(with event: NSEvent) {}
-
-    override func mouseExited(with event: NSEvent) {
-        guard let window, !PointerHoverScrollState.shared.isHoverSuppressed else {
-            return
-        }
-        coordinator?.clearHoverUnlessPointerInside(
-            windowPoint: window.mouseLocationOutsideOfEventStream
-        )
     }
 
     override func mouseDown(with event: NSEvent) {
