@@ -132,6 +132,8 @@ struct SubtitleTableView: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> SubtitleTableContainerView {
+        pageScrollbar?.beginDeferringChromeStatePublish()
+        defer { pageScrollbar?.endDeferringChromeStatePublish() }
         context.coordinator.isEnabled = isEnabled
         context.coordinator.isCoveredByHigherLayer = isWorkbenchPageCovered
         context.coordinator.interfaceLayers = interfaceLayers
@@ -225,6 +227,7 @@ struct SubtitleTableView: NSViewRepresentable {
             ])
         }
 
+        _ = pageScrollbar?.flushStagedExternalChromeMetrics(rebuildingTableLayout: false)
         context.coordinator.resizeDocument()
         if usesExternalPageChrome {
             context.coordinator.scrollToTop()
@@ -247,6 +250,8 @@ struct SubtitleTableView: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: SubtitleTableContainerView, context: Context) {
+        pageScrollbar?.beginDeferringChromeStatePublish()
+        defer { pageScrollbar?.endDeferringChromeStatePublish() }
         context.coordinator.usesExternalPageChrome = usesExternalPageChrome
         nsView.usesExternalPageChrome = usesExternalPageChrome
         context.coordinator.bindPageScrollbar(pageScrollbar)
@@ -280,6 +285,9 @@ struct SubtitleTableView: NSViewRepresentable {
         _ nsView: SubtitleTableContainerView,
         coordinator: Coordinator
     ) {
+        let scrollbar = coordinator.pageScrollbar
+        scrollbar?.beginDeferringChromeStatePublish()
+        defer { scrollbar?.endDeferringChromeStatePublish() }
         if coordinator.isMenuOpen {
             coordinator.dismissMenu()
         }
@@ -594,9 +602,16 @@ extension SubtitleTableView {
             configureScrollbars()
 
             container.onLayout = { [weak self] in
-                self?.resizeDocument()
-                self?.layoutPageChrome()
-                self?.repositionOpenMenu()
+                guard let self else { return }
+                let scrollbar = self.pageScrollbar
+                scrollbar?.beginDeferringChromeStatePublish()
+                defer { scrollbar?.endDeferringChromeStatePublish() }
+                let preservedAnchor = scrollbar?.flushStagedExternalChromeMetrics(
+                    rebuildingTableLayout: false
+                )
+                self.resizeDocument(preserving: preservedAnchor)
+                self.layoutPageChrome()
+                self.repositionOpenMenu()
             }
             for (name, selector) in [
                 (NSColor.systemColorsDidChangeNotification, #selector(systemColorsDidChange)),
@@ -771,8 +786,10 @@ extension SubtitleTableView {
 
         fileprivate func bindPageScrollbar(_ pageScrollbar: WorkbenchPageScrollbar?) {
             guard self.pageScrollbar !== pageScrollbar else { return }
-            if let scrollView {
-                self.pageScrollbar?.detach(scrollView: scrollView)
+            if let oldScrollbar = self.pageScrollbar, let scrollView {
+                oldScrollbar.beginDeferringChromeStatePublish()
+                oldScrollbar.detach(scrollView: scrollView)
+                oldScrollbar.endDeferringChromeStatePublish()
             }
             if self.pageScrollbar?.tableCoordinator === self {
                 self.pageScrollbar?.tableCoordinator = nil

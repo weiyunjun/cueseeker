@@ -379,6 +379,12 @@ struct CoverSummaryCard<Cover: View>: View {
                         )
                     }
                 )
+                .onChange(of: resolvedExpandable) { isExpandable in
+                    if !isExpandable {
+                        isSecondaryMetadataHovered = false
+                        isDescriptionPopoverOpen = false
+                    }
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -720,12 +726,6 @@ struct CoverSummaryCard<Cover: View>: View {
                 }
             } else {
                 supportingText(text, color: color, lineLimit: 1)
-                    .onAppear {
-                        isSecondaryMetadataHovered = false
-                        if isDescriptionPopoverOpen {
-                            isDescriptionPopoverOpen = false
-                        }
-                    }
             }
         }
     }
