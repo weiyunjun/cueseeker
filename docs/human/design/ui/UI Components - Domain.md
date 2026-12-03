@@ -605,6 +605,7 @@
 
 - Width：`--width-dialog-small`、`--width-dialog-medium`、`--width-dialog-large`、`--width-dialog-x-large` 之一；超过窗口宽度减两侧 `--spacing-6` 时取该值
 - Height：Layout 未规定时随内容；超过窗口高度减上下 `--spacing-6` 时取该值，Header 与 Footer 不动，其间内容滚动；右侧纵向滚动条从 Header 下方贯通至 Footer 上方（无 Footer 时至弹窗底边，内容区顶部固定的子头部不缩短滑轨），且不遮挡内容
+- Scroll Focus Ring Clearance：所有可滚动弹窗（含自适应高度、固定高度与含顶部固定子头部的滚动弹窗）均在滚动视口内部默认预留 `--spacing-1`（`4px`）上下无障碍外圈光圈防裁切内边距（无 Footer 的弹窗底部维持 `--inset-dialog`，仅顶部预留 `--spacing-1`），并等量从滚动区紧邻的外部区域间距中扣减，保证未滚动时的视觉总间距、空状态/加载态居中位置及全高滚动条滑轨长度均保持不变
 - Visual Inset：`--inset-dialog`，四边相等
   - 量到看得见的边：文字的水平边取文本框边缘，文字的上边取 cap 顶；有边框或背景的控件取可见边缘；纯图标按钮取图标字形的墨迹边缘
   - 覆盖：标题与正文的左缘、正文的折行边界、最右侧按钮的右缘、最下方按钮的下缘、关闭按钮字形的右缘与顶缘
@@ -888,7 +889,7 @@
   - Background：`--color-library-media-card-selected-bg`（不带动画）
   - Playback 界面的卡片网格强制始终保持一张卡片处于 Selected（离开网格或退出无障碍后仍保留）；Workbench 界面的卡片网格无强制常驻 Selected，仅在无障碍光圈位于卡片网格内时联动使对应卡片处于 Selected，脱离网格或退出无障碍后立即取消 Selected
   - 同一张卡片同时处于 Selected 与 Hover 时，只显示 Selected 背景，不叠加
-  - 仅初始默认 Selected、无障碍进入/移动及方向键/手柄导航改变 Selected 时，若卡片显示不全则最小滚动使其完整可见，不带动画
+  - 仅初始默认 Selected、无障碍进入/移动及方向键/手柄导航改变 Selected 时，若卡片含上下 `--spacing-1` 外圈光圈余量未完整位于滚动可视区域内，则同步最小滚动使其完整可见（回到含顶部时间分组标题的首排时归零露出分组标题），不带动画
 - Disabled
 
 ## 2.12 Player Controls
