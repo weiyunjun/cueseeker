@@ -156,17 +156,258 @@ final class SubtitleTableScrollbarOverlayView: TableScrollbarOverlayView {
     }
 }
 
-// MARK: - Virtual document view
+// MARK: - Virtual document & reusable row views
+
+enum SubtitleTableTextSelectionRowProjection: Equatable {
+    case none
+    case full
+    case bounded(SubtitleTableTextPosition, SubtitleTableTextPosition)
+    case from(SubtitleTableTextPosition)
+    case through(SubtitleTableTextPosition)
+}
+
+final class SubtitleTableScrollView: NSScrollView {
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        applyBottomCornerClipping()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func layout() {
+        super.layout()
+        applyBottomCornerClipping()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        applyBottomCornerClipping()
+    }
+
+    private func applyBottomCornerClipping() {
+        guard let layer else { return }
+        layer.masksToBounds = true
+        layer.cornerRadius = WorkbenchControlMetrics.redesignCornerRadius
+        layer.cornerCurve = .continuous
+        layer.maskedCorners = SubtitleTableRowView.bottomCornerMask(for: layer)
+    }
+}
+
+final class SubtitleTableRowView: NSView {
+    enum BackgroundKind: Equatable {
+        case normal
+        case hover
+        case selected
+    }
+
+    enum ActionButtonState: Equatable {
+        case hidden
+        case normal
+        case hoveredOrOpen
+        case pressed
+    }
+
+    struct ContentState: Equatable {
+        let rowIndex: Int
+        let rowDigest: SubtitleTableRowMeasurementDigest?
+        let layoutKey: SubtitleTableRowMeasurementLayoutKey
+        let showsCueGroup: Bool
+        let isEnabled: Bool
+        let displayIndex: Int?
+        let showsCheckbox: Bool
+        let isSelected: Bool
+        let isCuesHovered: Bool
+        let isCueStateHovered: Bool
+        let actionButtonState: ActionButtonState
+        let accessibilityFocusedSlot: SubtitleTableAccessibilitySlot?
+        let textSelectionProjection: SubtitleTableTextSelectionRowProjection
+    }
+
+    private static let disabledLayerActions: [String: CAAction] = [
+        "position": NSNull(),
+        "bounds": NSNull(),
+        "frame": NSNull(),
+        "hidden": NSNull(),
+        "backgroundColor": NSNull(),
+        "cornerRadius": NSNull(),
+        "maskedCorners": NSNull(),
+        "masksToBounds": NSNull(),
+    ]
+
+    weak var coordinator: SubtitleTableView.Coordinator?
+    private let dividerLayer = CALayer()
+    private(set) var rowIndex: Int = -1
+    private var backgroundKind: BackgroundKind = .normal
+    private var isLastRow = false
+    private(set) var contentState: ContentState?
+
+    override var isFlipped: Bool { true }
+    override var isOpaque: Bool { !isLastRow }
+
+    static func bottomCornerMask(for layer: CALayer) -> CACornerMask {
+        layer.contentsAreFlipped()
+            ? [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
+            : [.layerMinXMinYCorner, .layerMaxXMinYCorner]
+    }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        layerContentsRedrawPolicy = .onSetNeedsDisplay
+        layerContentsPlacement = .topLeft
+        layer?.actions = Self.disabledLayerActions
+        dividerLayer.actions = Self.disabledLayerActions
+        layer?.addSublayer(dividerLayer)
+        applyAppearanceColors()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        nil
+    }
+
+    override func layout() {
+        super.layout()
+        updateDividerFrame()
+        applyBottomCorners()
+    }
+
+    override func viewDidMoveToSuperview() {
+        super.viewDidMoveToSuperview()
+        applyBottomCorners()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        applyAppearanceColors()
+        applyBottomCorners()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        applyAppearanceColors()
+        needsDisplay = true
+    }
+
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        rowIndex = -1
+        contentState = nil
+        isHidden = true
+    }
+
+    func apply(
+        frame nextFrame: CGRect,
+        backgroundKind nextBackgroundKind: BackgroundKind,
+        isLastRow nextIsLastRow: Bool,
+        contentState nextContentState: ContentState,
+        forceRedraw: Bool = false
+    ) {
+        let sizeChanged = abs(frame.size.width - nextFrame.size.width) > 0.001
+            || abs(frame.size.height - nextFrame.size.height) > 0.001
+        if frame != nextFrame {
+            frame = nextFrame
+            updateDividerFrame()
+        }
+        rowIndex = nextContentState.rowIndex
+
+        if backgroundKind != nextBackgroundKind {
+            backgroundKind = nextBackgroundKind
+            applyAppearanceColors()
+        }
+        if isLastRow != nextIsLastRow {
+            isLastRow = nextIsLastRow
+            dividerLayer.isHidden = nextIsLastRow
+            applyBottomCorners()
+        }
+
+        let contentChanged = forceRedraw || sizeChanged || contentState != nextContentState
+        if contentChanged {
+            contentState = nextContentState
+            needsDisplay = true
+        }
+        if isHidden {
+            isHidden = false
+            applyBottomCorners()
+        }
+    }
+
+    private func updateDividerFrame() {
+        let nextFrame = CGRect(
+            x: 0,
+            y: max(0, bounds.height - 1),
+            width: bounds.width,
+            height: 1
+        )
+        if dividerLayer.frame != nextFrame {
+            dividerLayer.frame = nextFrame
+        }
+    }
+
+    private func applyBottomCorners() {
+        guard let layer else { return }
+        if isLastRow {
+            layer.cornerRadius = WorkbenchControlMetrics.redesignCornerRadius
+            layer.cornerCurve = .continuous
+            layer.maskedCorners = Self.bottomCornerMask(for: layer)
+            layer.masksToBounds = true
+        } else {
+            if layer.cornerRadius != 0 {
+                layer.cornerRadius = 0
+            }
+            if layer.masksToBounds {
+                layer.masksToBounds = false
+            }
+        }
+    }
+
+    private func applyAppearanceColors() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let backgroundColor: NSColor = switch backgroundKind {
+            case .normal:
+                WorkbenchRedesignColors.NS.bgSurface
+            case .hover:
+                WorkbenchRedesignColors.NS.tableRowHover
+            case .selected:
+                WorkbenchRedesignColors.NS.tableRowSelected
+            }
+            layer?.backgroundColor = backgroundColor.cgColor
+            dividerLayer.backgroundColor = WorkbenchRedesignColors.NS.borderDivider.cgColor
+        }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard rowIndex >= 0, let coordinator else { return }
+        let label = coordinator.diagnosticWindowLabel
+        DebugInteractionLatencyProbe.measureTableDraw(window: label, isBodyPass: true) {
+            effectiveAppearance.performAsCurrentDrawingAppearance {
+                NSGraphicsContext.saveGraphicsState()
+                coordinator.drawMountedRow(rowIndex, in: bounds, dirtyRect: dirtyRect)
+                NSGraphicsContext.restoreGraphicsState()
+            }
+            DebugInteractionLatencyProbe.recordTableRowsDrawn(window: label, count: 1)
+        }
+    }
+}
 
 final class SubtitleVirtualTableDocumentView: NSView, PointerShapeProviding {
+    private static let maxReusablePoolCount = 16
+
     weak var coordinator: SubtitleTableView.Coordinator?
+    private var mountedRowViews: [Int: SubtitleTableRowView] = [:]
+    private var reusableRowViews: [SubtitleTableRowView] = []
+    private(set) var mountedRowRange: Range<Int>?
 
     override var isFlipped: Bool { true }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        layerContentsRedrawPolicy = .onSetNeedsDisplay
-        layerContentsPlacement = .topLeft
+        wantsLayer = true
+        layer?.masksToBounds = false
     }
 
     @available(*, unavailable)
@@ -228,17 +469,53 @@ final class SubtitleVirtualTableDocumentView: NSView, PointerShapeProviding {
         super.otherMouseDown(with: event)
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        let label = coordinator?.diagnosticWindowLabel ?? "main"
-        DebugInteractionLatencyProbe.measureTableDraw(window: label, isBodyPass: true) {
-            super.draw(dirtyRect)
-            coordinator?.drawRows(in: dirtyRect)
+    var mountedRowIndices: [Int] {
+        Array(mountedRowViews.keys)
+    }
+
+    func mountedRowView(for row: Int) -> SubtitleTableRowView? {
+        mountedRowViews[row]
+    }
+
+    func dequeueOrMountedRowView(for row: Int) -> SubtitleTableRowView {
+        if let existing = mountedRowViews[row] {
+            return existing
+        }
+        let view: SubtitleTableRowView
+        if let recycled = reusableRowViews.popLast() {
+            view = recycled
+        } else {
+            view = SubtitleTableRowView()
+            addSubview(view)
+        }
+        view.coordinator = coordinator
+        mountedRowViews[row] = view
+        return view
+    }
+
+    func recycleRowsOutside(_ range: Range<Int>?) {
+        mountedRowRange = range
+        guard !mountedRowViews.isEmpty else { return }
+        var rowsToRecycle: [Int] = []
+        for row in mountedRowViews.keys {
+            if let range, range.contains(row) {
+                continue
+            }
+            rowsToRecycle.append(row)
+        }
+        for row in rowsToRecycle {
+            guard let view = mountedRowViews.removeValue(forKey: row) else { continue }
+            view.prepareForReuse()
+            if reusableRowViews.count < Self.maxReusablePoolCount {
+                reusableRowViews.append(view)
+            } else {
+                view.removeFromSuperview()
+            }
         }
     }
 
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        needsDisplay = true
+    func unmountAllRowViews() {
+        recycleRowsOutside(nil)
     }
 }
 
@@ -368,8 +645,8 @@ extension SubtitleTableView.Coordinator {
 
     func refreshPageScrollPresentation() {
         layoutPageChrome()
+        syncMountedRows(forceReconfigure: false)
         pageScrollbar?.metricsDidChange()
-        invalidateVisibleDocument()
     }
 
     func tableOutlineFrameInContainer() -> CGRect? {

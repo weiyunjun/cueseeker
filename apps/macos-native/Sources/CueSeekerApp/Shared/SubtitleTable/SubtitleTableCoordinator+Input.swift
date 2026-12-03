@@ -135,18 +135,27 @@ extension SubtitleTableView.Coordinator {
                 return .grab
             }
         }
-        let rowRect = rectForRow(row, width: documentView.bounds.width)
+        guard let rowLayout = resolvedRowLayout(
+            for: row,
+            documentWidth: documentView.bounds.width
+        ) else {
+            return .arrow
+        }
+        let rowY = rectForRow(row, width: documentView.bounds.width).minY
+        let localPoint = CGPoint(x: point.x, y: point.y - rowY)
+        let localVisibleRect = visibleRect.offsetBy(dx: 0, dy: -rowY)
         let allColumnIDs = visibleTextColumnOrder()
         let selectableColumns = model.cueState.isUnavailable
             ? allColumnIDs
             : allColumnIDs.filter { $0 != "cues" }
         for columnID in selectableColumns {
-            let rects = textLayout.clippedUsedRects(
-                for: textFragments(row: row, columnID: columnID, rowRect: rowRect),
-                in: visibleRect
-            )
-            if rects.contains(where: { $0.contains(point) }) {
-                return .iBeam
+            guard let fragments = rowLayout.columnFragments[columnID] else { continue }
+            for fragment in fragments {
+                let clipRect = fragment.clipRect.intersection(localVisibleRect)
+                guard !clipRect.isNull, clipRect.contains(localPoint) else { continue }
+                if fragment.usedRects.contains(where: { $0.contains(localPoint) }) {
+                    return .iBeam
+                }
             }
         }
         return .arrow
@@ -672,7 +681,7 @@ extension SubtitleTableView.Coordinator {
         }
         selection.onShiftRow(row)
         headerView?.refreshHeaderHosts()
-        invalidateVisibleDocument()
+        refreshMountedRowViews(forceRedraw: false)
         return true
     }
 

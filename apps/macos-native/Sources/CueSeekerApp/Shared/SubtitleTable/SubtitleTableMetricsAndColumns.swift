@@ -152,6 +152,7 @@ struct SubtitleTableColumnLayout: Equatable {
             cuesMinimumWidth: cuesMinimumWidth
         )
         let resolvedContentWidth = max(0, contentWidth, minimumWidth)
+        let alignedContentWidth = max(minimumWidth, floor(resolvedContentWidth))
         let textColumnOrder = resolvedTextColumnOrder(
             columnOrder,
             showsDateAddedColumn: showsDateAddedColumn,
@@ -159,11 +160,17 @@ struct SubtitleTableColumnLayout: Equatable {
             showsTimeColumn: showsTimeColumn,
             showsLanguageColumn: showsLanguageColumn
         )
-        let weightedWidths = WorkbenchWeightedColumnWidthResolver.resolve(
-            textColumnOrder.compactMap {
-                weightedWidthSpec(for: $0, cuesMinimumWidth: cuesMinimumWidth)
-            },
-            availableWidth: max(0, resolvedContentWidth - M.indexColumnWidth)
+        let specs = textColumnOrder.compactMap {
+            weightedWidthSpec(for: $0, cuesMinimumWidth: cuesMinimumWidth)
+        }
+        let availableTextWidth = max(0, alignedContentWidth - M.indexColumnWidth)
+        let weightedWidths = alignedWholePointWidths(
+            for: specs,
+            rawWidths: WorkbenchWeightedColumnWidthResolver.resolve(
+                specs,
+                availableWidth: availableTextWidth
+            ),
+            availableWidth: availableTextWidth
         )
 
         var x: CGFloat = 0
@@ -207,6 +214,46 @@ struct SubtitleTableColumnLayout: Equatable {
             languageRect: languageRect,
             contentWidth: resolvedContentWidth
         )
+    }
+
+    private static func alignedWholePointWidths(
+        for specs: [WorkbenchWeightedColumnWidthSpec],
+        rawWidths: [String: CGFloat],
+        availableWidth: CGFloat
+    ) -> [String: CGFloat] {
+        guard !specs.isEmpty else { return [:] }
+        var aligned: [CGFloat] = []
+        aligned.reserveCapacity(specs.count)
+        var remainders: [(index: Int, remainder: CGFloat)] = []
+        remainders.reserveCapacity(specs.count)
+        var totalFloored = 0
+        for (index, spec) in specs.enumerated() {
+            let minimum = ceil(max(0, spec.minimumWidth))
+            let raw = max(minimum, rawWidths[spec.id] ?? minimum)
+            let floored = max(minimum, floor(raw))
+            aligned.append(floored)
+            totalFloored += Int(floored)
+            remainders.append((index: index, remainder: raw - floored))
+        }
+        let targetTotal = max(totalFloored, Int(floor(max(0, availableWidth))))
+        let deficit = targetTotal - totalFloored
+        if deficit > 0 {
+            let ordered = remainders.sorted { lhs, rhs in
+                if abs(lhs.remainder - rhs.remainder) > 0.0001 {
+                    return lhs.remainder > rhs.remainder
+                }
+                return lhs.index < rhs.index
+            }
+            for item in ordered.prefix(deficit) {
+                aligned[item.index] += 1
+            }
+        }
+        var result: [String: CGFloat] = [:]
+        result.reserveCapacity(specs.count)
+        for (index, spec) in specs.enumerated() {
+            result[spec.id] = aligned[index]
+        }
+        return result
     }
 
     private static func weightedWidthSpec(

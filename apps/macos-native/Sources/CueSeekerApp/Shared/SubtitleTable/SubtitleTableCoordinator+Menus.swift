@@ -418,10 +418,9 @@ extension SubtitleTableView.Coordinator {
         } else {
             return
         }
-        scrollView.contentView.scroll(to: origin)
-        scrollView.reflectScrolledClipView(scrollView.contentView)
+        scrollClipView(to: origin)
         layoutPageChrome()
-        documentView.setNeedsDisplay(documentView.visibleRect)
+        syncMountedRowsForVerticalScroll()
         pageScrollbar?.metricsDidChange()
         notifyVisibleRowsChanged(force: true)
     }
@@ -448,8 +447,7 @@ extension SubtitleTableView.Coordinator {
                 guard !isSelectionMode, let model = rowProvider(row), !model.cueState.isUnavailable,
                       let cellRect = dataCellRect(columnID: "cues", rowRect: rowRect, layout: tableColumnLayout(contentWidth: rowRect.width, height: rowRect.height))
                 else { return nil }
-                let measurement = resolvedMeasurement(for: row, rowRect: rowRect)
-                return fragmentsContentHoverRect(cueTextFragments(model: model, in: cellRect, measurement: measurement), in: cellRect) ?? cellRect
+                return cellContentHoverRectInDocument(row: row, columnID: "cues") ?? cellRect
             }()
         case .rowActionButton:
             !isSelectionMode && rowProvider(row) != nil ? rowActionButtonFrameInDocument(forRowRect: rowRect) : nil

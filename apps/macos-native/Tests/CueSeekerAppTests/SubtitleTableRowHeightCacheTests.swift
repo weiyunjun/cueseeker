@@ -303,6 +303,43 @@ struct SubtitleTableRowHeightCacheTests {
         #expect(!containsDisallowedRetainedValues(cache))
     }
 
+    @Test
+    func subtitleTableRowCacheEvictsLeastRecentlyUsedEntriesAtCapacityAndInvalidatesOnEnabledChange() {
+        var cache = SubtitleTableRowCache<Int>(capacity: 3)
+        let layoutKey = testLayoutKey(cuesWidth: 640)
+        func row(_ id: Int) -> SubtitleTableRow {
+            SubtitleTableRow(id: id, displayTitle: "Ep \(id)", cues: "Cue \(id)")
+        }
+
+        _ = cache.lookup(rowIndex: 0, row: row(0), layoutKey: layoutKey, showsCueGroup: false, styleRevision: 1) { 10 }
+        _ = cache.lookup(rowIndex: 1, row: row(1), layoutKey: layoutKey, showsCueGroup: false, styleRevision: 1) { 20 }
+        _ = cache.lookup(rowIndex: 2, row: row(2), layoutKey: layoutKey, showsCueGroup: false, styleRevision: 1) { 30 }
+        // Touch row 0 so row 1 becomes least recently used.
+        let hit0 = cache.lookup(rowIndex: 0, row: row(0), layoutKey: layoutKey, showsCueGroup: false, styleRevision: 1) { 99 }
+        #expect(hit0.isCacheHit)
+        #expect(hit0.value == 10)
+
+        // Inserting row 3 evicts row 1 while retaining rows 0, 2, 3.
+        _ = cache.lookup(rowIndex: 3, row: row(3), layoutKey: layoutKey, showsCueGroup: false, styleRevision: 1) { 40 }
+        #expect(cache.count == 3)
+        #expect(cache.cachedValue(rowIndex: 0, row: row(0), layoutKey: layoutKey, showsCueGroup: false, styleRevision: 1) == 10)
+        #expect(cache.cachedValue(rowIndex: 1, row: row(1), layoutKey: layoutKey, showsCueGroup: false, styleRevision: 1) == nil)
+        #expect(cache.cachedValue(rowIndex: 2, row: row(2), layoutKey: layoutKey, showsCueGroup: false, styleRevision: 1) == 30)
+        #expect(cache.cachedValue(rowIndex: 3, row: row(3), layoutKey: layoutKey, showsCueGroup: false, styleRevision: 1) == 40)
+
+        // Switching isEnabled invalidates the cached entry for that row.
+        let disabledLookup = cache.lookup(
+            rowIndex: 0,
+            row: row(0),
+            layoutKey: layoutKey,
+            showsCueGroup: false,
+            isEnabled: false,
+            styleRevision: 1
+        ) { 11 }
+        #expect(!disabledLookup.isCacheHit)
+        #expect(disabledLookup.value == 11)
+    }
+
     private func containsDisallowedRetainedValues(
         _ root: Any,
         allowsStrings: Bool = false

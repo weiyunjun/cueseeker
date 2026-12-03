@@ -106,9 +106,37 @@ struct SubtitleTableVirtualRowTests {
         )
         let timeWidth = layout.timeRect?.width ?? 0
 
-        #expect(abs(layout.cuesRect.width / layout.nameRect.width - 2) < 0.001)
-        #expect(abs(timeWidth / layout.nameRect.width - CGFloat(2) / 3) < 0.001)
-        #expect(abs(layout.indexRect.width + layout.nameRect.width + layout.cuesRect.width + timeWidth - 1_350) < 0.001)
+        #expect(layout.nameRect.width == 355)
+        #expect(layout.cuesRect.width == 709)
+        #expect(timeWidth == 236)
+        #expect(layout.indexRect.width + layout.nameRect.width + layout.cuesRect.width + timeWidth == 1_350)
+    }
+
+    @Test
+    func subtitleTableColumnLayoutSnapsFractionalWidthsToWholePoints() {
+        let integerLayout = SubtitleTableColumnLayout.resolve(
+            contentWidth: 1_350,
+            height: 64,
+            showsDisplayTitleColumn: true,
+            showsTimeColumn: true,
+            showsLanguageColumn: false,
+            cuesMinimumWidth: SubtitleTableMetrics.cuesColumnMinimumWidth,
+            columnOrder: ["display", "cues", "time"]
+        )
+        let fractionalLayout = SubtitleTableColumnLayout.resolve(
+            contentWidth: 1_350.4,
+            height: 64,
+            showsDisplayTitleColumn: true,
+            showsTimeColumn: true,
+            showsLanguageColumn: false,
+            cuesMinimumWidth: SubtitleTableMetrics.cuesColumnMinimumWidth,
+            columnOrder: ["display", "cues", "time"]
+        )
+
+        #expect(fractionalLayout.nameRect.width == fractionalLayout.nameRect.width.rounded())
+        #expect(fractionalLayout.cuesRect.width == fractionalLayout.cuesRect.width.rounded())
+        #expect(fractionalLayout.timeRect?.width == fractionalLayout.timeRect?.width.rounded())
+        #expect(fractionalLayout.rowMeasurementLayoutKey == integerLayout.rowMeasurementLayoutKey)
     }
 
     @Test

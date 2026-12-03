@@ -56,7 +56,7 @@ private struct WorkbenchExcerptTableContent: View {
     @EnvironmentObject private var filterDialog: CueFacetFilterDialogCenter
     @Environment(\.libraryCardContextMenuToggleAnchor) private var toggleContextMenuAnchor
     @Environment(\.libraryCardContextMenuOwner) private var contextMenuOwnerID
-    @ObservedObject var rowStore: TableSandboxRowModelStore
+    let rowStore: TableSandboxRowModelStore
     @State private var appliedShowCueGroup: Bool?
     @State private var tableScrollResetToken = 0
     @State private var tableScrollTargetRow: Int?
@@ -105,69 +105,75 @@ private struct WorkbenchExcerptTableContent: View {
             selectionMenuController: selectionMenuController,
             selectionOverlayAnchor: selectionOverlayAnchor
         ) { tableColumns in
-            ZStack {
-                SubtitleTableView(
-                    tableName: "excerpt",
-                    rowCount: rowStore.snapshot.totalRowCount,
-                    rowProvider: { rowStore.snapshot.row(at: $0) },
-                    displayIndexProvider: { rowStore.snapshot.displayIndex(forRow: $0) },
-                    rowsVersion: rowStore.snapshot.version,
-                    rowsUpdate: rowStore.snapshot.update,
-                    columns: .init(tableColumns),
-                    showsCueGroup: appliedShowCueGroup
-                        ?? (allowsTableResponse && settingsStore.showCueGroup),
-                    scrollResetToken: tableScrollResetToken,
-                    scrollTargetRow: tableScrollTargetRow,
-                    onVisibleRowsChange: { visibleRows in
-                        captureVisibleRows(visibleRows)
-                        ExcerptOpenPerformanceTracker.recordVisibleRowsRendered(
-                            listID: excerptStore.activeListID,
-                            visibleRows: visibleRows
-                        )
-                    },
-                    selection: .init(
-                        isSelectionMode: isSelectionMode,
-                        isRowSelected: { rowSelection.isSelected($0, rowCount: rowStore.snapshot.totalRowCount) },
-                        headerState: rowSelection.headerState(
-                            rowCount: rowStore.snapshot.totalRowCount,
-                            selectableRowCount: rowStore.snapshot.selectableRowCount
+            WorkbenchExcerptTableRowsObserver(rowStore: rowStore) { snapshot in
+                ZStack {
+                    SubtitleTableView(
+                        tableName: "excerpt",
+                        rowCount: snapshot.totalRowCount,
+                        rowProvider: { snapshot.row(at: $0) },
+                        displayIndexProvider: { snapshot.displayIndex(forRow: $0) },
+                        rowsVersion: snapshot.version,
+                        rowsUpdate: snapshot.update,
+                        columns: .init(tableColumns),
+                        showsCueGroup: appliedShowCueGroup
+                            ?? (allowsTableResponse && settingsStore.showCueGroup),
+                        scrollResetToken: tableScrollResetToken,
+                        scrollTargetRow: tableScrollTargetRow,
+                        onVisibleRowsChange: { visibleRows in
+                            captureVisibleRows(visibleRows)
+                            ExcerptOpenPerformanceTracker.recordVisibleRowsRendered(
+                                listID: excerptStore.activeListID,
+                                visibleRows: visibleRows
+                            )
+                        },
+                        selection: .init(
+                            isSelectionMode: isSelectionMode,
+                            isRowSelected: { rowSelection.isSelected($0, rowCount: snapshot.totalRowCount) },
+                            headerState: rowSelection.headerState(
+                                rowCount: snapshot.totalRowCount,
+                                selectableRowCount: snapshot.selectableRowCount
+                            ),
+                            hasSelectableRows: snapshot.hasSelectableRows,
+                            unselectableRows: snapshot.unavailableRows,
+                            onToggleRow: toggleRowSelection,
+                            onShiftRow: shiftSelectRow,
+                            onToggleAll: toggleAllRowSelection,
+                            overlayAnchor: selectionOverlayAnchor
                         ),
-                        hasSelectableRows: rowStore.snapshot.hasSelectableRows,
-                        unselectableRows: rowStore.snapshot.unavailableRows,
-                        onToggleRow: toggleRowSelection,
-                        onShiftRow: shiftSelectRow,
-                        onToggleAll: toggleAllRowSelection,
-                        overlayAnchor: selectionOverlayAnchor
-                    ),
-                    loadRowsForTextCopy: { range in
-                        await loadRowsForTextCopy(range: range, source: textCopySource)
-                    },
-                    actions: .init(
-                        onPlay: openExcerpt,
-                        onOpenSubtitleFile: { appState.library.revealFile(atPath: $0) },
-                        rowActionMenuStyle: .excerpt,
-                        rowActionDestinations: rowActionDestinations,
-                        onMoveExcerpt: moveExcerpt,
-                        onDuplicateExcerpt: duplicateExcerpt,
-                        onCreateExcerptList: createExcerptList,
-                        onRemoveExcerpt: requestRemoveExcerpt,
-                        isCueInLibrary: { appState.isCueInLibrary($0) },
-                        onToast: { appState.toast.show($0) }
-                    ),
-                    showsHeader: showsTableHeader,
-                    usesExternalPageChrome: currentCoverSummary != nil
-                )
+                        loadRowsForTextCopy: { range in
+                            await loadRowsForTextCopy(range: range, source: textCopySource)
+                        },
+                        actions: .init(
+                            onPlay: openExcerpt,
+                            onOpenSubtitleFile: { appState.library.revealFile(atPath: $0) },
+                            rowActionMenuStyle: .excerpt,
+                            rowActionDestinations: rowActionDestinations,
+                            onMoveExcerpt: moveExcerpt,
+                            onDuplicateExcerpt: duplicateExcerpt,
+                            onCreateExcerptList: createExcerptList,
+                            onRemoveExcerpt: requestRemoveExcerpt,
+                            isCueInLibrary: { appState.isCueInLibrary($0) },
+                            onToast: { appState.toast.show($0) }
+                        ),
+                        showsHeader: showsTableHeader,
+                        usesExternalPageChrome: currentCoverSummary != nil
+                    )
 
-                if showsEmptyListHint {
-                    excerptEmptyHint(
-                        icon: .excerpt,
-                        message: L("excerpt.table.empty_hint")
-                    )
-                } else if showsEmptyResultsHint {
-                    excerptEmptyHint(
-                        icon: .searchNoResults,
-                        message: L("excerpt.table.no_results")
-                    )
+                    if showsEmptyListHint {
+                        excerptEmptyHint(
+                            icon: .excerpt,
+                            message: L("excerpt.table.empty_hint")
+                        )
+                    } else if showsEmptyResultsHint {
+                        excerptEmptyHint(
+                            icon: .searchNoResults,
+                            message: L("excerpt.table.no_results")
+                        )
+                    }
+                }
+                .onChange(of: snapshot.version) { _ in
+                    restoreSelectionIfPossible()
+                    restoreViewportIfPossible()
                 }
             }
         }
@@ -180,10 +186,6 @@ private struct WorkbenchExcerptTableContent: View {
         }
         .task {
             loadInitialRowsIfNeeded()
-        }
-        .onChange(of: rowStore.snapshot.version) { _ in
-            restoreSelectionIfPossible()
-            restoreViewportIfPossible()
         }
         .onChange(of: excerptStore.tableDataRevision) { _ in
             exitSelectionMode()
@@ -1037,6 +1039,15 @@ private struct WorkbenchExcerptTableContent: View {
            rowSelection.selectedCount(rowCount: rowStore.snapshot.totalRowCount) == 0 {
             exitSelectionMode()
         }
+    }
+}
+
+private struct WorkbenchExcerptTableRowsObserver<Content: View>: View {
+    @ObservedObject var rowStore: TableSandboxRowModelStore
+    @ViewBuilder let content: (TableSandboxRowsSnapshot) -> Content
+
+    var body: some View {
+        content(rowStore.snapshot)
     }
 }
 

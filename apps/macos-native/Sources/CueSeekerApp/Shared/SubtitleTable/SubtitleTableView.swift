@@ -151,7 +151,7 @@ struct SubtitleTableView: NSViewRepresentable {
         header.translatesAutoresizingMaskIntoConstraints = usesExternalPageChrome
         header.coordinator = context.coordinator
 
-        let scrollView = NSScrollView()
+        let scrollView = SubtitleTableScrollView()
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         scrollView.hasVerticalScroller = true
         scrollView.hasHorizontalScroller = false
@@ -225,7 +225,6 @@ struct SubtitleTableView: NSViewRepresentable {
             ])
         }
 
-        _ = pageScrollbar?.flushStagedExternalChromeMetrics(rebuildingTableLayout: false)
         context.coordinator.resizeDocument()
         if usesExternalPageChrome {
             context.coordinator.scrollToTop()
@@ -411,6 +410,7 @@ extension SubtitleTableView {
                     updateHoveredCueStateRow(nil)
                 }
                 headerView?.refreshHeaderHosts()
+                refreshMountedRowViews(forceRedraw: true)
                 syncVirtualTableAccessibilityRange()
             }
         }
@@ -521,10 +521,10 @@ extension SubtitleTableView {
             }
         }
 
-        let textLayout = SubtitleTextLayout()
-        let cueTextMeasurer = SubtitleTableCueTextMeasurer()
+        let headerTextLayout = SubtitleTextLayout(maximumNumberOfLines: 1)
+        let indexTextLayout = SubtitleTextLayout(maximumNumberOfLines: 1)
         var textSelection = SubtitleTableTextSelectionState()
-        var rowMeasurementCache = SubtitleTableRowHeightCache()
+        var rowLayoutCache = SubtitleTableRowCache<SubtitleTableRowLayout>()
         var rowHeightCache = SubtitleVirtualRowHeightCache()
         var lastRowMeasurementLayoutKey: SubtitleTableRowMeasurementLayoutKey?
         var lastResizedBodyVisibleHeight: CGFloat = 0
@@ -534,6 +534,8 @@ extension SubtitleTableView {
         var lastResizedShowsHeader: Bool?
         var isApplyingDynamicReflow = false
         var isResizingDocument = false
+        var isAdjustingScrollForHeightDelta = false
+        var lastScrollOrigin: CGPoint?
         var hoveredRow: Int?
         var hoveredColumnID: String?
         var hoveredCueStateRow: Int?
@@ -588,15 +590,11 @@ extension SubtitleTableView {
             headerView.isHidden = !showsHeader
             headerView.refreshHeaderHosts()
             documentView.coordinator = self
-            documentView.needsDisplay = true
             bindPageScrollbar(pageScrollbar)
             configureScrollbars()
 
             container.onLayout = { [weak self] in
-                let preservedAnchor = self?.pageScrollbar?.flushStagedExternalChromeMetrics(
-                    rebuildingTableLayout: false
-                )
-                self?.resizeDocument(preserving: preservedAnchor)
+                self?.resizeDocument()
                 self?.layoutPageChrome()
                 self?.repositionOpenMenu()
             }
@@ -670,18 +668,21 @@ extension SubtitleTableView {
                 (rowCountChanged && !isAppendUpdate) ||
                 headerTitleChanged
             if resetsMeasuredGeometry || cuePresentationInputChanged {
-                rowMeasurementCache.removeAll()
+                rowLayoutCache.removeAll()
                 rowHeightCache.removeAll()
             } else if case .cells(let cells) = effectiveRowsUpdate {
                 let heightAffectingColumnIDs: Set<String> = [
                     "dateAdded", "display", "time", "cues", "language",
                 ]
                 for cell in cells where heightAffectingColumnIDs.contains(cell.columnID) {
-                    rowMeasurementCache.remove(rowIndex: cell.row)
+                    rowLayoutCache.remove(rowIndex: cell.row)
                     rowHeightCache.removeHeight(for: cell.row)
                 }
             }
             rowHeightCache.configure(rowCount: nextRowCount, defaultHeight: currentRowHeight)
+            if nextRowCount == 0 {
+                documentView?.unmountAllRowViews()
+            }
 
             let needsDocumentResize = tableChanged || rowsChanged || columnVisibilityChanged || headerTitleChanged
             let rowsUpdateInvalidatesTextSelection: Bool
@@ -741,8 +742,8 @@ extension SubtitleTableView {
             if columnVisibilityChanged || headerTitleChanged || selectionHeaderChanged || selectionModeChanged || selectionAvailabilityChanged {
                 headerView?.needsDisplay = true
             }
-            if columnVisibilityChanged || selectionModeChanged {
-                invalidateVisibleDocument()
+            if columnVisibilityChanged || selectionModeChanged || selectionHeaderChanged || selectionAvailabilityChanged {
+                refreshMountedRowViews(forceRedraw: columnVisibilityChanged)
             }
             invalidateRows(for: effectiveRowsUpdate, rowsChanged: rowsChanged)
             syncVirtualTableAccessibilityRange()

@@ -205,4 +205,36 @@ struct SubtitleTextLayoutTests {
             ) == fullLength
         )
     }
+
+    @Test
+    func subtitleTextLayoutVisualLineCountMatchesCueTextMeasurerAcrossHardWrappedAndEmptyLines() {
+        let measurer = SubtitleTableCueTextMeasurer()
+        let layout = SubtitleTextLayout()
+        let samples = [
+            "",
+            "hello",
+            "hello\nworld",
+            "hello\n\nworld",
+            "hello\n",
+            "\n",
+            "A long subtitle line that must wrap across several visual lines inside a narrow cues column",
+            "Line one wraps across a narrow column width\n\nTrailing line",
+        ]
+        for style in [SubtitleTableCueStyle.primary, .extra] {
+            for width in [CGFloat(140), CGFloat(360)] {
+                for sample in samples {
+                    let expected = measurer.visualLineCount(text: sample, width: width, style: style)
+                    layout.update(
+                        attributedString: SubtitleTableCueTextMeasurer.attributedString(
+                            sample,
+                            style: style,
+                            foregroundColor: .labelColor
+                        ),
+                        width: width
+                    )
+                    #expect(layout.visualLineCount == expected)
+                }
+            }
+        }
+    }
 }

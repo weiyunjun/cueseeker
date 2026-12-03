@@ -937,12 +937,11 @@ final class WorkbenchLayoutState: ObservableObject {
             endSidebarVisible: nextSidebarVisible
         )
         guard transitionState.begin(transition, onCompleted: onCompleted) else { return false }
+        PointerHoverScrollState.shared.setDiscreteSizeTransitionActive(true, for: .main)
         if isCompactWindow != compact { isCompactWindow = compact }
         lastWorkbenchCompactWindow = compact
         isSidebarVisible = nextSidebarVisible
         userDefaults.set(nextSidebarVisible, forKey: Self.isSidebarVisibleKey)
-        PointerHoverScrollState.shared.setDiscreteSizeTransitionActive(true, for: .main)
-        objectWillChange.send()
         let steady = steadySidebarFractions
         if let nsWindow {
             sidebarMotion.animate(

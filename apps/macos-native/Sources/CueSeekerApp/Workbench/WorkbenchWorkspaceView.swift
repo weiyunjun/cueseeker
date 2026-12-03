@@ -169,30 +169,27 @@ struct WorkbenchWorkspaceView: View {
 
         ZStack(alignment: .topLeading) {
             WorkbenchCoveredFreezeLayout(isFrozen: showsPlaybackRoute) {
-                mainContent
+                mainContent(freezesGridTransition: showsPlaybackRoute)
                     .environment(\.workbenchAccessibilityScope, showsPlaybackRoute ? nil : .workbench)
                     .environment(\.workbenchAccessibilitySection, 2)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .clipped()
                     .padding(.top, workbenchTopInset)
             }
-            .transformEnvironment(\.workbenchDiscreteSizeTransition) { transition in
-                if showsPlaybackRoute {
-                    transition = nil
-                }
-            }
             .allowsHitTesting(!showsPlaybackRoute)
             .accessibilityHidden(showsPlaybackRoute)
 
             if showsPlaybackRoute {
-                PlaybackPageView(
-                    playbackSurface: AnyView(playbackSurface),
-                    appState: appState,
-                    onClose: {
-                        appState.workbenchLayout.clearSearchFocus()
-                        appState.stopPlayback()
-                    }
-                )
+                PlaybackLayoutEnvironmentHost(layoutState: appState.workbenchLayout) {
+                    PlaybackPageView(
+                        playbackSurface: AnyView(playbackSurface),
+                        appState: appState,
+                        onClose: {
+                            appState.workbenchLayout.clearSearchFocus()
+                            appState.stopPlayback()
+                        }
+                    )
+                }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .zIndex(10)
             }
@@ -266,16 +263,33 @@ struct WorkbenchWorkspaceView: View {
     }
 
     @ViewBuilder
-    private var mainContent: some View {
+    private func mainContent(freezesGridTransition: Bool) -> some View {
         if let surface = activeSurface {
             Group {
                 switch surface {
-                case .excerptOverview, .excerptList:
-                    workbenchExcerptSurface(selectedListID: surface.excerptListID)
+                case .excerptOverview:
+                    WorkbenchMediaGridLayoutEnvironmentHost(
+                        layoutState: appState.workbenchLayout,
+                        freezesTransition: freezesGridTransition
+                    ) {
+                        workbenchExcerptSurface(selectedListID: nil)
+                    }
+                case .excerptList(let listID):
+                    workbenchExcerptSurface(selectedListID: listID)
                 case .recent(let section):
-                    WorkbenchRecentView(presentedSection: section)
+                    WorkbenchMediaGridLayoutEnvironmentHost(
+                        layoutState: appState.workbenchLayout,
+                        freezesTransition: freezesGridTransition
+                    ) {
+                        WorkbenchRecentView(presentedSection: section)
+                    }
                 case .libraryRoot, .libraryFolder:
-                    WorkbenchLibraryView(presentedFolderPath: surface.libraryFolderPath)
+                    WorkbenchMediaGridLayoutEnvironmentHost(
+                        layoutState: appState.workbenchLayout,
+                        freezesTransition: freezesGridTransition
+                    ) {
+                        WorkbenchLibraryView(presentedFolderPath: surface.libraryFolderPath)
+                    }
                 case .file:
                     WorkbenchFileView(tasks: appState.tasks)
                 case .search:
@@ -328,6 +342,53 @@ struct WorkbenchWorkspaceView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+}
+
+private struct WorkbenchMediaGridLayoutEnvironmentHost<Content: View>: View {
+    @ObservedObject var layoutState: WorkbenchLayoutState
+    let freezesTransition: Bool
+    let content: Content
+
+    init(
+        layoutState: WorkbenchLayoutState,
+        freezesTransition: Bool,
+        @ViewBuilder content: () -> Content
+    ) {
+        self.layoutState = layoutState
+        self.freezesTransition = freezesTransition
+        self.content = content()
+    }
+
+    var body: some View {
+        content
+            .environment(
+                \.isWorkbenchSidebarVisible,
+                !layoutState.isCompactWindow && layoutState.isSidebarVisible
+            )
+            .environment(
+                \.workbenchDiscreteSizeTransition,
+                freezesTransition ? nil : layoutState.discreteSizeTransition
+            )
+    }
+}
+
+private struct PlaybackLayoutEnvironmentHost<Content: View>: View {
+    @ObservedObject var layoutState: WorkbenchLayoutState
+    let content: Content
+
+    init(
+        layoutState: WorkbenchLayoutState,
+        @ViewBuilder content: () -> Content
+    ) {
+        self.layoutState = layoutState
+        self.content = content()
+    }
+
+    var body: some View {
+        content
+            .environment(\.isAppFullscreen, layoutState.isAppFullscreen)
+            .environment(\.workbenchDiscreteSizeTransition, layoutState.discreteSizeTransition)
+    }
 }
 
 private struct WorkbenchExcerptListSurfaceView: View {

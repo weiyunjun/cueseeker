@@ -17,8 +17,6 @@ private struct ContentRootView: View {
     let appState: AppCoordinator
     @ObservedObject var fullscreenManager: PlaybackFullscreenManager
     @ObservedObject var playbackRouteVisibility: PlaybackRouteVisibilityStore
-    @EnvironmentObject private var settingsStore: SettingsStore
-    @EnvironmentObject private var layoutState: WorkbenchLayoutState
 
     private var hidesWorkbenchChrome: Bool {
         fullscreenManager.isFullscreen
@@ -26,58 +24,20 @@ private struct ContentRootView: View {
     }
 
     var body: some View {
-        let isCompactWindow = layoutState.isCompactWindow
-        let isSidebarShown = !hidesWorkbenchChrome && layoutState.isSidebarVisible
-        let isWorkbenchDockedSidebarVisible = !isCompactWindow && layoutState.isSidebarVisible
-        let isOcclusionProbeActive = isSidebarShown && isCompactWindow
-            && (layoutState.discreteSizeTransition.map { $0.endCompactWindow && $0.endSidebarVisible } ?? true)
-
         ZStack(alignment: .topLeading) {
             WorkbenchRedesignColors.bgCanvas
                 .ignoresSafeArea()
 
-            WorkbenchShellMotionHost(
-                sidebarMotion: layoutState.sidebarMotion,
-                hidesWorkbenchChrome: hidesWorkbenchChrome,
-                discreteTransition: layoutState.discreteSizeTransition
+            WorkbenchShellHost(
+                layoutState: appState.workbenchLayout,
+                interfaceLayers: appState.interfaceLayers,
+                hidesWorkbenchChrome: hidesWorkbenchChrome
             ) {
                 WorkbenchWorkspaceView(
                     playbackRouteVisibility: playbackRouteVisibility,
                     workbenchTopInset: AppShellLayout.topBarHeight
                 )
-                .environment(\.isWorkbenchSidebarVisible, isWorkbenchDockedSidebarVisible)
-                .zIndex(hidesWorkbenchChrome ? 1 : 0)
-
-                WindowOcclusionRegionProbe(
-                    isActive: isOcclusionProbeActive,
-                    interfaceLayers: appState.interfaceLayers
-                )
-
-                AppSidebar()
-                    .environment(\.workbenchAccessibilityScope, isSidebarShown ? .workbench : nil)
-                    .environment(\.workbenchAccessibilitySection, 1)
-                    .interfaceSublayer(.overlaySidebar)
-                    .zIndex(hidesWorkbenchChrome ? 0 : AppShellLayout.sidebarZIndex)
-                    .opacity(hidesWorkbenchChrome ? 0 : 1)
-                    .allowsHitTesting(isSidebarShown)
-                    .accessibilityHidden(!isSidebarShown)
-
-                WorkbenchSidebarOverlayChrome(
-                    sidebarMotion: layoutState.sidebarMotion,
-                    hidesWorkbenchChrome: hidesWorkbenchChrome,
-                    discreteTransition: layoutState.discreteSizeTransition
-                )
-                .allowsHitTesting(false)
-                .zIndex(hidesWorkbenchChrome ? 0 : AppShellLayout.sidebarZIndex + 0.1)
-
-                if !hidesWorkbenchChrome {
-                    AppTopBar()
-                        .environment(\.workbenchAccessibilityScope, .workbench)
-                        .environment(\.workbenchAccessibilitySection, 0)
-                        .zIndex(AppShellLayout.topBarZIndex)
-                }
             }
-            .clipped()
 
             ContentDialogLayerHost(
                 appState: appState,
@@ -109,13 +69,12 @@ private struct ContentRootView: View {
         )
         .environment(\.workbenchAccessibility, appState.workbenchAccessibility)
         .environmentObject(appState.workbenchAccessibility)
-        .environmentObject(settingsStore.playbackShortcuts)
-        .environment(\.isAppFullscreen, layoutState.isAppFullscreen)
-        .environment(\.workbenchDiscreteSizeTransition, layoutState.discreteSizeTransition)
+        .environmentObject(appState.settings.playbackShortcuts)
         // The playback page must not decide the Sidebar's state. While
         // it is up the width is not tested at all, and the return to
         // the Workbench tests the width that is in effect by then.
         .onChange(of: hidesWorkbenchChrome) { hidesChrome in
+            let layoutState = appState.workbenchLayout
             if hidesChrome {
                 layoutState.cancelSidebarMotionIfNeeded()
                 return
@@ -132,11 +91,88 @@ private struct ContentRootView: View {
     }
 }
 
+private struct WorkbenchShellHost<Workspace: View>: View {
+    @ObservedObject var layoutState: WorkbenchLayoutState
+    let interfaceLayers: InterfaceLayerRegistry
+    let hidesWorkbenchChrome: Bool
+    let workspace: Workspace
+
+    init(
+        layoutState: WorkbenchLayoutState,
+        interfaceLayers: InterfaceLayerRegistry,
+        hidesWorkbenchChrome: Bool,
+        @ViewBuilder workspace: () -> Workspace
+    ) {
+        self.layoutState = layoutState
+        self.interfaceLayers = interfaceLayers
+        self.hidesWorkbenchChrome = hidesWorkbenchChrome
+        self.workspace = workspace()
+    }
+
+    var body: some View {
+        let isCompactWindow = layoutState.isCompactWindow
+        let isSidebarShown = !hidesWorkbenchChrome && layoutState.isSidebarVisible
+        let isOcclusionProbeActive = isSidebarShown && isCompactWindow
+            && (layoutState.discreteSizeTransition.map { $0.endCompactWindow && $0.endSidebarVisible } ?? true)
+
+        WorkbenchShellMotionHost(
+            sidebarMotion: layoutState.sidebarMotion,
+            hidesWorkbenchChrome: hidesWorkbenchChrome,
+            discreteTransition: layoutState.discreteSizeTransition
+        ) {
+            workspace
+                .zIndex(hidesWorkbenchChrome ? 1 : 0)
+
+            WindowOcclusionRegionProbe(
+                isActive: isOcclusionProbeActive,
+                interfaceLayers: interfaceLayers
+            )
+
+            AppSidebar()
+                .environment(\.workbenchAccessibilityScope, isSidebarShown ? .workbench : nil)
+                .environment(\.workbenchAccessibilitySection, 1)
+                .interfaceSublayer(.overlaySidebar)
+                .zIndex(hidesWorkbenchChrome ? 0 : AppShellLayout.sidebarZIndex)
+                .opacity(hidesWorkbenchChrome ? 0 : 1)
+                .allowsHitTesting(isSidebarShown)
+                .accessibilityHidden(!isSidebarShown)
+
+            WorkbenchSidebarOverlayChrome(
+                sidebarMotion: layoutState.sidebarMotion,
+                hidesWorkbenchChrome: hidesWorkbenchChrome,
+                discreteTransition: layoutState.discreteSizeTransition
+            )
+            .allowsHitTesting(false)
+            .zIndex(hidesWorkbenchChrome ? 0 : AppShellLayout.sidebarZIndex + 0.1)
+
+            if !hidesWorkbenchChrome {
+                AppTopBar()
+                    .environment(\.workbenchAccessibilityScope, .workbench)
+                    .environment(\.workbenchAccessibilitySection, 0)
+                    .zIndex(AppShellLayout.topBarZIndex)
+            }
+        }
+        .clipped()
+    }
+}
+
 private struct WorkbenchShellMotionHost<Content: View>: View {
     @ObservedObject var sidebarMotion: WorkbenchSidebarMotionState
     let hidesWorkbenchChrome: Bool
     let discreteTransition: DiscreteSizeTransition?
-    @ViewBuilder let content: () -> Content
+    let content: Content
+
+    init(
+        sidebarMotion: WorkbenchSidebarMotionState,
+        hidesWorkbenchChrome: Bool,
+        discreteTransition: DiscreteSizeTransition?,
+        @ViewBuilder content: () -> Content
+    ) {
+        self.sidebarMotion = sidebarMotion
+        self.hidesWorkbenchChrome = hidesWorkbenchChrome
+        self.discreteTransition = discreteTransition
+        self.content = content()
+    }
 
     var body: some View {
         WorkbenchShellLayout(
@@ -145,7 +181,7 @@ private struct WorkbenchShellMotionHost<Content: View>: View {
             hidesWorkbenchChrome: hidesWorkbenchChrome,
             discreteTransition: discreteTransition
         ) {
-            content()
+            content
         }
     }
 }
@@ -516,9 +552,13 @@ struct AppTopBar: View {
     @EnvironmentObject private var localization: AppLocalizationStore
 
     var body: some View {
+        let windowGeometryTransition = layoutState.discreteSizeTransition.flatMap {
+            $0.kind.isWindowGeometryDriven ? $0 : nil
+        }
         AppTopbarLayout(
             sidebarMotion: layoutState.sidebarMotion,
-            isAppFullscreen: layoutState.isAppFullscreen
+            isAppFullscreen: layoutState.isAppFullscreen,
+            windowGeometryTransition: windowGeometryTransition
         ) {
             HStack(spacing: WorkbenchControlMetrics.redesignAppTopbarContentAfterToggleGap) {
                 // Back and Forward are one pair, closer to each other than

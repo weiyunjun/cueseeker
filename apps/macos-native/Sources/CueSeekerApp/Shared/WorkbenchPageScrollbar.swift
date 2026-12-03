@@ -14,90 +14,86 @@ struct SubtitleTableExternalChromeMetrics: Equatable {
 
 @MainActor
 final class DetailChromeScrollState: ObservableObject {
-    @Published fileprivate(set) var visualSummaryShiftY: CGFloat = 0
+    @Published fileprivate(set) var isSummaryScrolledOff = false
 }
 
-private final class DetailChromeLayoutSnapshot: @unchecked Sendable {
-    private let lock = NSLock()
-    private var stagedMetrics: SubtitleTableExternalChromeMetrics?
-    private var appliedMetrics: SubtitleTableExternalChromeMetrics?
-    private var scrollOffset: CGFloat = 0
-    private var hasAttachedScrollView = false
-    private var hasPendingAsyncFlush = false
+/// Lightweight native clipping container for one detail-page chrome slot
+/// (`Cover Summary` or pinned `Toolbar`). Scroll updates move the child
+/// `NSHostingController.view` via real `frame.origin.y` coordinates rather
+/// than `CALayer.transform`, keeping `convert(..., to: nil)` exact for
+/// text selection, hover hit-testing, menu anchors, and drag regions.
+@MainActor
+final class DetailChromeSlotHostView: NSView {
+    private let hostingController: NSHostingController<AnyView>
+    var hostingView: NSView { hostingController.view }
+    var allowsSlotHitTesting = true
+    private(set) var currentOriginY: CGFloat = 0
+    private(set) var currentSlotHeight: CGFloat = 0
 
-    var topHeight: CGFloat {
-        lock.lock()
-        defer { lock.unlock() }
-        guard let metrics = stagedMetrics ?? appliedMetrics else { return 0 }
-        return metrics.scrollableHeaderHeight + metrics.pinnedHeaderHeight
+    override var isFlipped: Bool { true }
+    override var isOpaque: Bool { false }
+
+    init(rootView: AnyView) {
+        let controller = NSHostingController(rootView: rootView)
+        controller.sizingOptions = []
+        controller.view.translatesAutoresizingMaskIntoConstraints = true
+        self.hostingController = controller
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.masksToBounds = true
+        addSubview(controller.view)
     }
 
-    func resolvedScrollOffset(fallback: CGFloat) -> CGFloat {
-        lock.lock()
-        defer { lock.unlock() }
-        return hasAttachedScrollView ? scrollOffset : fallback
-    }
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    enum StageOutcome {
-        case unchanged
-        case stagedNeedsFlush
-        case stagedFlushAlreadyPending
-    }
-
-    func stageMetrics(
-        _ next: SubtitleTableExternalChromeMetrics
-    ) -> StageOutcome {
-        lock.lock()
-        defer { lock.unlock() }
-        if appliedMetrics == next {
-            stagedMetrics = nil
-            return .unchanged
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard allowsSlotHitTesting else {
+            return nil
         }
-        stagedMetrics = next
-        if hasPendingAsyncFlush {
-            return .stagedFlushAlreadyPending
+        let localPoint = convert(point, from: superview)
+        guard bounds.contains(localPoint), hostingView.frame.contains(localPoint) else {
+            return nil
         }
-        hasPendingAsyncFlush = true
-        return .stagedNeedsFlush
+        return hostingView.hitTest(localPoint)
     }
 
-    func clearPendingAsyncFlush() {
-        lock.lock()
-        hasPendingAsyncFlush = false
-        lock.unlock()
+    override func layout() {
+        super.layout()
+        applyHostingFrame()
     }
 
-    func consumeStagedMetrics(
-        currentApplied: SubtitleTableExternalChromeMetrics?
-    ) -> SubtitleTableExternalChromeMetrics? {
-        lock.lock()
-        defer { lock.unlock() }
-        hasPendingAsyncFlush = false
-        guard let staged = stagedMetrics else { return nil }
-        stagedMetrics = nil
-        appliedMetrics = staged
-        return staged != currentApplied ? staged : nil
+    func updateRootView(_ rootView: AnyView) {
+        hostingController.rootView = rootView
     }
 
-    func resetMetrics(_ next: SubtitleTableExternalChromeMetrics?) {
-        lock.lock()
-        stagedMetrics = nil
-        appliedMetrics = next
-        hasPendingAsyncFlush = false
-        lock.unlock()
+    func measuredHeight(forWidth width: CGFloat) -> CGFloat {
+        let resolvedWidth = max(1, width)
+        let size = hostingController.sizeThatFits(
+            in: CGSize(width: resolvedWidth, height: .greatestFiniteMagnitude)
+        )
+        return max(0, ceil(size.height))
     }
 
-    func setScrollState(hasScrollView: Bool, offset: CGFloat) {
-        lock.lock()
-        hasAttachedScrollView = hasScrollView
-        scrollOffset = max(0, offset)
-        lock.unlock()
+    func applyPosition(originY: CGFloat, height: CGFloat) {
+        currentOriginY = originY
+        currentSlotHeight = max(0, height)
+        applyHostingFrame()
     }
 
-    func setScrollOffset(_ offset: CGFloat) {
-        lock.lock()
-        scrollOffset = max(0, offset)
-        lock.unlock()
+    private func applyHostingFrame() {
+        let nextFrame = CGRect(
+            x: 0,
+            y: currentOriginY,
+            width: bounds.width,
+            height: currentSlotHeight
+        )
+        guard hostingView.frame != nextFrame else { return }
+        let sizeChanged = hostingView.frame.size != nextFrame.size
+        hostingView.frame = nextFrame
+        if sizeChanged {
+            hostingView.layoutSubtreeIfNeeded()
+        }
     }
 }
 
@@ -113,13 +109,15 @@ final class WorkbenchPageScrollbar: ObservableObject {
     private weak var verticalOverlay: SubtitleTableScrollbarOverlayView?
     private weak var horizontalOverlay: SubtitleTableScrollbarOverlayView?
     private weak var scrollView: NSScrollView?
+    private weak var summaryChromeHost: DetailChromeSlotHostView?
+    private weak var toolbarChromeHost: DetailChromeSlotHostView?
     weak var tableCoordinator: SubtitleTableView.Coordinator?
 
     let detailChromeScrollState = DetailChromeScrollState()
     let summaryFlowContainerToken = NSObject()
     let toolbarFlowContainerToken = NSObject()
-    private nonisolated let layoutSnapshot = DetailChromeLayoutSnapshot()
     private(set) var externalChromeMetrics: SubtitleTableExternalChromeMetrics?
+    private var isApplyingSwiftUILayoutPass = false
 
     var onDragStateChanged: ((Bool) -> Void)?
 
@@ -209,63 +207,62 @@ final class WorkbenchPageScrollbar: ObservableObject {
         return nil
     }
 
-    nonisolated var measuredExternalChromeTopHeight: CGFloat {
-        layoutSnapshot.topHeight
+    func attachDetailChromeHost(_ host: DetailChromeSlotHostView, role: WorkbenchPageChromeRole) {
+        switch role {
+        case .scrollableSummary:
+            summaryChromeHost = host
+        case .pinnedToolbar:
+            toolbarChromeHost = host
+        }
+        applyDetailChromePositions(for: currentScrollOffset, deferBoundaryPublish: true)
     }
 
-    nonisolated func resolvedDetailScrollOffset(fallback: CGFloat) -> CGFloat {
-        layoutSnapshot.resolvedScrollOffset(fallback: fallback)
+    func detachDetailChromeHost(_ host: DetailChromeSlotHostView, role: WorkbenchPageChromeRole) {
+        switch role {
+        case .scrollableSummary:
+            if summaryChromeHost === host {
+                summaryChromeHost = nil
+            }
+        case .pinnedToolbar:
+            if toolbarChromeHost === host {
+                toolbarChromeHost = nil
+            }
+        }
     }
 
-    nonisolated func recordMeasuredExternalChromeMetrics(
+    nonisolated func applyMeasuredExternalChromeMetrics(
         _ next: SubtitleTableExternalChromeMetrics
     ) {
-        let outcome = layoutSnapshot.stageMetrics(next)
-        guard outcome != .unchanged else { return }
-        if Thread.isMainThread {
-            MainActor.assumeIsolated {
-                tableCoordinator?.container?.needsLayout = true
-            }
-        }
-        if outcome == .stagedNeedsFlush {
-            DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                self.layoutSnapshot.clearPendingAsyncFlush()
-                _ = self.flushStagedExternalChromeMetrics(rebuildingTableLayout: true)
-            }
+        guard Thread.isMainThread else { return }
+        MainActor.assumeIsolated {
+            applyMeasuredExternalChromeMetricsOnMain(next)
         }
     }
 
-    @discardableResult
-    func flushStagedExternalChromeMetrics(
-        rebuildingTableLayout: Bool
-    ) -> SubtitleTableView.Coordinator.DynamicScrollAnchor? {
-        guard let next = layoutSnapshot.consumeStagedMetrics(
-            currentApplied: externalChromeMetrics
-        ) else {
-            syncDetailChromeScrollOffset(currentScrollOffset)
-            return nil
+    private func applyMeasuredExternalChromeMetricsOnMain(
+        _ next: SubtitleTableExternalChromeMetrics
+    ) {
+        isApplyingSwiftUILayoutPass = true
+        defer { isApplyingSwiftUILayoutPass = false }
+        guard externalChromeMetrics != next else {
+            applyDetailChromePositions(for: currentScrollOffset, deferBoundaryPublish: true)
+            return
         }
-        return applyExternalChromeMetricsChange(
-            next,
-            rebuildingTableLayout: rebuildingTableLayout
-        )
+        applyExternalChromeMetricsChange(next, deferBoundaryPublish: true)
     }
 
     func updateExternalChromeMetrics(_ next: SubtitleTableExternalChromeMetrics?) {
-        layoutSnapshot.resetMetrics(next)
         guard externalChromeMetrics != next else {
-            syncDetailChromeScrollOffset(currentScrollOffset)
+            applyDetailChromePositions(for: currentScrollOffset, deferBoundaryPublish: false)
             return
         }
-        _ = applyExternalChromeMetricsChange(next, rebuildingTableLayout: true)
+        applyExternalChromeMetricsChange(next, deferBoundaryPublish: false)
     }
 
-    @discardableResult
     private func applyExternalChromeMetricsChange(
         _ next: SubtitleTableExternalChromeMetrics?,
-        rebuildingTableLayout: Bool
-    ) -> SubtitleTableView.Coordinator.DynamicScrollAnchor? {
+        deferBoundaryPublish: Bool
+    ) {
         let previous = externalChromeMetrics
         let scrollableHeightChanged = previous != nil
             && next != nil
@@ -274,21 +271,49 @@ final class WorkbenchPageScrollbar: ObservableObject {
             ? tableCoordinator?.captureDynamicScrollAnchorForChromeChange()
             : nil
         externalChromeMetrics = next
-        syncDetailChromeScrollOffset(currentScrollOffset)
-        if rebuildingTableLayout {
-            tableCoordinator?.handleExternalChromeMetricsChanged(preserving: preservedAnchor)
-            return nil
-        }
-        return preservedAnchor
+        applyDetailChromePositions(
+            for: currentScrollOffset,
+            deferBoundaryPublish: deferBoundaryPublish
+        )
+        tableCoordinator?.handleExternalChromeMetricsChanged(preserving: preservedAnchor)
     }
 
     func syncDetailChromeScrollOffset(_ rawOffset: CGFloat) {
+        applyDetailChromePositions(
+            for: rawOffset,
+            deferBoundaryPublish: isApplyingSwiftUILayoutPass
+        )
+    }
+
+    private func applyDetailChromePositions(
+        for rawOffset: CGFloat,
+        deferBoundaryPublish: Bool
+    ) {
         let clampedOffset = max(0, rawOffset)
-        layoutSnapshot.setScrollOffset(clampedOffset)
-        let maxShift = externalChromeMetrics?.scrollableHeaderHeight ?? 0
-        let clamped = min(clampedOffset, maxShift)
-        if abs(detailChromeScrollState.visualSummaryShiftY - clamped) > 0.01 {
-            detailChromeScrollState.visualSummaryShiftY = clamped
+        let summaryHeight = externalChromeMetrics?.scrollableHeaderHeight ?? 0
+        let toolbarHeight = externalChromeMetrics?.pinnedHeaderHeight ?? 0
+        let summaryShiftY = min(clampedOffset, summaryHeight)
+        let toolbarOriginY = max(0, summaryHeight - clampedOffset)
+        let isScrolledOff = summaryHeight > 0 && summaryShiftY >= summaryHeight - 0.5
+
+        summaryChromeHost?.allowsSlotHitTesting = !isScrolledOff
+        summaryChromeHost?.applyPosition(originY: -summaryShiftY, height: summaryHeight)
+        toolbarChromeHost?.applyPosition(originY: toolbarOriginY, height: toolbarHeight)
+
+        if detailChromeScrollState.isSummaryScrolledOff != isScrolledOff {
+            if deferBoundaryPublish {
+                DispatchQueue.main.async { [weak self] in
+                    guard let self else { return }
+                    let currentSummaryHeight = self.externalChromeMetrics?.scrollableHeaderHeight ?? 0
+                    let currentShiftY = min(self.currentScrollOffset, currentSummaryHeight)
+                    let currentScrolledOff = currentSummaryHeight > 0 && currentShiftY >= currentSummaryHeight - 0.5
+                    if self.detailChromeScrollState.isSummaryScrolledOff != currentScrolledOff {
+                        self.detailChromeScrollState.isSummaryScrolledOff = currentScrolledOff
+                    }
+                }
+            } else {
+                detailChromeScrollState.isSummaryScrolledOff = isScrolledOff
+            }
         }
     }
 
@@ -329,17 +354,14 @@ final class WorkbenchPageScrollbar: ObservableObject {
     func attach(scrollView: NSScrollView?) {
         guard self.scrollView !== scrollView else { return }
         self.scrollView = scrollView
-        layoutSnapshot.setScrollState(
-            hasScrollView: scrollView != nil,
-            offset: currentScrollOffset
-        )
+        applyDetailChromePositions(for: currentScrollOffset, deferBoundaryPublish: false)
         applyBinding()
     }
 
     func detach(scrollView: NSScrollView) {
         guard self.scrollView === scrollView else { return }
         self.scrollView = nil
-        layoutSnapshot.setScrollState(hasScrollView: false, offset: 0)
+        applyDetailChromePositions(for: 0, deferBoundaryPublish: false)
         applyBinding()
     }
 

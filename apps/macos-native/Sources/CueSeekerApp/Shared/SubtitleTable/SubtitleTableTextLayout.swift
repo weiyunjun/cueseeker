@@ -204,6 +204,8 @@ final class SubtitleTextLayout {
     private var lastAttributedString: NSAttributedString?
     private var lastWidth: CGFloat = -1
     private var lastMaxLines: Int = -1
+    private var cachedVisualLines: [VisualLineMetrics]?
+    private var cachedUnderlineOffsets: [CGFloat]?
 
     init(maximumNumberOfLines: Int = 0) {
         self.defaultMaximumNumberOfLines = maximumNumberOfLines
@@ -231,6 +233,8 @@ final class SubtitleTextLayout {
         lastAttributedString = attributedString
         lastWidth = clampedWidth
         lastMaxLines = resolvedMaxLines
+        cachedVisualLines = nil
+        cachedUnderlineOffsets = nil
         textContainer.maximumNumberOfLines = resolvedMaxLines
         textStorage.setAttributedString(attributedString)
         textContainer.size = CGSize(width: clampedWidth, height: .greatestFiniteMagnitude)
@@ -242,22 +246,6 @@ final class SubtitleTextLayout {
             attributedString: fragment.attributed,
             width: fragment.width,
             maximumNumberOfLines: fragment.maximumNumberOfLines
-        )
-    }
-
-    func updateBodyText(
-        _ text: String,
-        availableWidth: CGFloat,
-        role: SubtitleTableTextRole = .primaryContent,
-        foregroundColor: NSColor? = nil
-    ) {
-        update(
-            attributedString: SubtitleTableText.body(
-                text,
-                role: role,
-                foregroundColor: foregroundColor
-            ),
-            width: max(0, availableWidth)
         )
     }
 
@@ -307,43 +295,19 @@ final class SubtitleTextLayout {
         )
     }
 
-    func bodyFragment(
-        _ text: String,
-        in rect: CGRect,
-        leading: CGFloat = SubtitleTableMetrics.cellLeading,
-        trailing: CGFloat,
-        role: SubtitleTableTextRole = .primaryContent,
-        foregroundColor: NSColor? = nil
-    ) -> SubtitleTableTextFragmentLayout {
-        let attributed = SubtitleTableText.body(
-            text,
-            role: role,
-            foregroundColor: foregroundColor
-        )
-        let width = max(0, rect.width - leading - trailing)
-        update(attributedString: attributed, width: width)
-        let origin = CGPoint(
-            x: rect.minX + leading,
-            y: rect.minY + max(0, (rect.height - usedHeight) / 2)
-        )
-        return SubtitleTableTextFragmentLayout(
-            attributed: attributed,
-            origin: origin,
-            width: width,
-            clipRect: rect,
-            logicalUTF16Range: NSRange(
-                location: 0,
-                length: (text as NSString).length
-            )
-        )
-    }
-
     var usedHeight: CGFloat {
         ceil(layoutManager.usedRect(for: textContainer).height)
     }
 
     var utf16Length: Int {
         textStorage.length
+    }
+
+    var visualLineCount: Int {
+        guard textStorage.length > 0 else { return 1 }
+        let lineCount = visualLineMetrics().count
+        let hasExtraLine = layoutManager.extraLineFragmentRect.height > 0
+        return max(1, lineCount + (hasExtraLine ? 1 : 0))
     }
 
     private struct VisualLineMetrics {
@@ -355,7 +319,7 @@ final class SubtitleTextLayout {
         let fontSize: CGFloat
         let metricCenterYOffset: CGFloat
         let fixedLineHeight: CGFloat?
-        let lowestUnderlineOffset: CGFloat
+        let fallbackUnderlineOffset: CGFloat
         let deltaY: CGFloat
 
         var fontCenterYOffset: CGFloat {
@@ -581,28 +545,6 @@ final class SubtitleTextLayout {
         lineUsedRects(at: origin)
     }
 
-    func usedRects(for fragments: [SubtitleTableTextFragmentLayout]) -> [CGRect] {
-        fragments.flatMap { fragment -> [CGRect] in
-            update(with: fragment)
-            return usedRects(at: fragment.origin)
-        }
-    }
-
-    func clippedUsedRects(
-        for fragments: [SubtitleTableTextFragmentLayout],
-        in visibleRect: CGRect
-    ) -> [CGRect] {
-        fragments.flatMap { fragment -> [CGRect] in
-            update(with: fragment)
-            return usedRects(at: fragment.origin).compactMap { rect in
-                let clipped = rect.intersection(fragment.clipRect).intersection(visibleRect)
-                return clipped.isNull || clipped.width <= 0 || clipped.height <= 0
-                    ? nil
-                    : clipped
-            }
-        }
-    }
-
     func bounds(for fragment: SubtitleTableTextFragmentLayout) -> CGRect {
         update(with: fragment)
         return (unionUsedRect(at: fragment.origin) ?? CGRect(origin: fragment.origin, size: .zero))
@@ -635,13 +577,15 @@ final class SubtitleTextLayout {
     ) -> [CGRect] {
         let scale = max(1, backingScaleFactor)
         let lineThickness = max(1 / scale, thickness)
-        return visualLineMetrics(needsUnderlineOffset: true).compactMap { line in
+        let lines = visualLineMetrics()
+        let underlineOffsets = resolvedUnderlineOffsets(for: lines)
+        return zip(lines, underlineOffsets).compactMap { line, lowestUnderlineOffset in
             guard line.usedRect.width > 0 else { return nil }
             let baseline = origin.y
                 + line.lineFragmentRect.minY
                 + line.originalBaselineY
                 + line.deltaY
-            let y = pixelAligned(baseline + line.lowestUnderlineOffset + offset, scale: scale)
+            let y = pixelAligned(baseline + lowestUnderlineOffset + offset, scale: scale)
             let minX = pixelFloored(origin.x + line.usedRect.minX, scale: scale)
             let maxX = pixelCeiled(origin.x + line.usedRect.maxX, scale: scale)
             return CGRect(
@@ -671,9 +615,11 @@ final class SubtitleTextLayout {
         }
     }
 
-    private func visualLineMetrics(needsUnderlineOffset: Bool = false) -> [VisualLineMetrics] {
-        let nsText: NSString? = needsUnderlineOffset ? (textStorage.string as NSString) : nil
-        return lineGlyphRanges().compactMap { glyphRange in
+    private func visualLineMetrics() -> [VisualLineMetrics] {
+        if let cachedVisualLines {
+            return cachedVisualLines
+        }
+        let computed: [VisualLineMetrics] = lineGlyphRanges().compactMap { glyphRange in
             guard glyphRange.length > 0 else { return nil }
             let lineFragmentRect = layoutManager.lineFragmentRect(
                 forGlyphAt: glyphRange.location,
@@ -703,40 +649,10 @@ final class SubtitleTextLayout {
                 nil
             }
 
-            var maxUnderlineOffset: CGFloat?
-            if let nsText {
-                let clampedStart = min(max(0, charRange.location), nsText.length)
-                var clampedEnd = min(max(clampedStart, NSMaxRange(charRange)), nsText.length)
-                while clampedEnd > clampedStart {
-                    let scalar = nsText.character(at: clampedEnd - 1)
-                    if scalar == 0x0A || scalar == 0x0D {
-                        clampedEnd -= 1
-                    } else {
-                        break
-                    }
-                }
-                let trimmedRange = NSRange(location: clampedStart, length: clampedEnd - clampedStart)
-                if trimmedRange.length > 0 {
-                    let ctLine = CTLineCreateWithAttributedString(
-                        textStorage.attributedSubstring(from: trimmedRange)
-                    )
-                    for case let run as CTRun in (CTLineGetGlyphRuns(ctLine) as NSArray) {
-                        let dict = CTRunGetAttributes(run) as NSDictionary
-                        if let runFont = (dict[kCTFontAttributeName] as? NSFont)
-                            ?? (dict[NSAttributedString.Key.font] as? NSFont)
-                        {
-                            maxUnderlineOffset = max(
-                                maxUnderlineOffset ?? -runFont.underlinePosition,
-                                -runFont.underlinePosition
-                            )
-                        }
-                    }
-                }
-            }
             let fontSize = fallbackFont.pointSize
             let metricCenterYOffset = ReadOnlyTextSelectionMetrics
                 .fixedLineHeightBaselineCenterOffset(fontSize: fontSize)
-            let lowestUnderlineOffset = maxUnderlineOffset ?? -fallbackFont.underlinePosition
+            let fallbackUnderlineOffset = -fallbackFont.underlinePosition
             let deltaY = fixedLineHeight.map {
                 ($0 / 2) - (originalBaselineY - metricCenterYOffset)
             } ?? 0
@@ -749,21 +665,58 @@ final class SubtitleTextLayout {
                 fontSize: fontSize,
                 metricCenterYOffset: metricCenterYOffset,
                 fixedLineHeight: fixedLineHeight,
-                lowestUnderlineOffset: lowestUnderlineOffset,
+                fallbackUnderlineOffset: fallbackUnderlineOffset,
                 deltaY: deltaY
             )
         }
+        cachedVisualLines = computed
+        return computed
+    }
+
+    private func resolvedUnderlineOffsets(for lines: [VisualLineMetrics]) -> [CGFloat] {
+        if let cachedUnderlineOffsets, cachedUnderlineOffsets.count == lines.count {
+            return cachedUnderlineOffsets
+        }
+        let nsText = textStorage.string as NSString
+        let computed = lines.map { line -> CGFloat in
+            var maxUnderlineOffset: CGFloat?
+            let clampedStart = min(max(0, line.charRange.location), nsText.length)
+            var clampedEnd = min(max(clampedStart, NSMaxRange(line.charRange)), nsText.length)
+            while clampedEnd > clampedStart {
+                let scalar = nsText.character(at: clampedEnd - 1)
+                if scalar == 0x0A || scalar == 0x0D {
+                    clampedEnd -= 1
+                } else {
+                    break
+                }
+            }
+            let trimmedRange = NSRange(location: clampedStart, length: clampedEnd - clampedStart)
+            if trimmedRange.length > 0 {
+                let ctLine = CTLineCreateWithAttributedString(
+                    textStorage.attributedSubstring(from: trimmedRange)
+                )
+                for case let run as CTRun in (CTLineGetGlyphRuns(ctLine) as NSArray) {
+                    let dict = CTRunGetAttributes(run) as NSDictionary
+                    if let runFont = (dict[kCTFontAttributeName] as? NSFont)
+                        ?? (dict[NSAttributedString.Key.font] as? NSFont)
+                    {
+                        maxUnderlineOffset = max(
+                            maxUnderlineOffset ?? -runFont.underlinePosition,
+                            -runFont.underlinePosition
+                        )
+                    }
+                }
+            }
+            return maxUnderlineOffset ?? line.fallbackUnderlineOffset
+        }
+        cachedUnderlineOffsets = computed
+        return computed
     }
 
     private func lineUsedRects(at origin: CGPoint) -> [CGRect] {
-        lineGlyphRanges().compactMap { glyphRange in
-            guard glyphRange.length > 0 else { return nil }
-            let usedRect = layoutManager.lineFragmentUsedRect(
-                forGlyphAt: glyphRange.location,
-                effectiveRange: nil
-            )
-            guard usedRect.width > 0, usedRect.height > 0 else { return nil }
-            return usedRect.offsetBy(dx: origin.x, dy: origin.y)
+        visualLineMetrics().compactMap { line in
+            guard line.usedRect.width > 0, line.usedRect.height > 0 else { return nil }
+            return line.usedRect.offsetBy(dx: origin.x, dy: origin.y)
         }
     }
 
@@ -815,5 +768,73 @@ struct SubtitleTableTextFragmentLayout {
     var foregroundColor: NSColor? {
         guard attributed.length > 0 else { return nil }
         return attributed.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
+    }
+}
+
+/// A pre-laid-out text fragment stored in row-local coordinates (`y` in `0..<rowHeight`)
+/// inside the bounded row layout cache so row views, 120Hz pointer hit-testing, and
+/// text selection reuse TextKit layout without re-measuring.
+@MainActor
+struct SubtitleTableCachedFragment {
+    let layout: SubtitleTextLayout
+    let attributed: NSAttributedString
+    let origin: CGPoint
+    let width: CGFloat
+    let clipRect: CGRect
+    let logicalUTF16Range: NSRange
+    let usedRects: [CGRect]
+    let unionUsedRect: CGRect?
+
+    init(
+        layout: SubtitleTextLayout,
+        attributed: NSAttributedString,
+        origin: CGPoint,
+        width: CGFloat,
+        clipRect: CGRect,
+        logicalUTF16Range: NSRange
+    ) {
+        self.layout = layout
+        self.attributed = attributed
+        self.origin = origin
+        self.width = width
+        self.clipRect = clipRect
+        self.logicalUTF16Range = logicalUTF16Range
+        let rects = layout.usedRects(at: origin)
+        self.usedRects = rects
+        if var union = rects.first {
+            for rect in rects.dropFirst() {
+                union = union.union(rect)
+            }
+            let clipped = union.intersection(clipRect)
+            self.unionUsedRect = (!clipped.isNull && !clipped.isEmpty) ? clipped : nil
+        } else {
+            self.unionUsedRect = nil
+        }
+    }
+
+    var foregroundColor: NSColor? {
+        guard attributed.length > 0 else { return nil }
+        return attributed.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
+    }
+
+    func containsText(at localPoint: CGPoint) -> Bool {
+        guard clipRect.contains(localPoint) else { return false }
+        return usedRects.contains { $0.contains(localPoint) }
+    }
+}
+
+/// Complete row-local layout snapshot cached per row inside the bounded LRU cache.
+@MainActor
+struct SubtitleTableRowLayout {
+    let measurement: SubtitleTableRowMeasurement
+    let columnLayout: SubtitleTableColumnLayout
+    let columnFragments: [String: [SubtitleTableCachedFragment]]
+    let laidOutTags: [SubtitleTableLaidOutTag]
+    let cuesHoverRect: CGRect?
+    let cueStateIndicatorRect: CGRect?
+    let selectableTextVerticalBounds: (minY: CGFloat, maxY: CGFloat)?
+
+    var height: CGFloat {
+        measurement.height
     }
 }

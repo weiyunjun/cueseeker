@@ -171,71 +171,17 @@ extension SubtitleTableView.Coordinator {
         return frame
     }
 
-    func cueStateIndicatorRect(
-        model: SubtitleTableRow,
-        cuesRect: CGRect,
-        measurement: SubtitleTableRowMeasurement
-    ) -> CGRect? {
-        guard model.cueState.icon != nil else {
-            return nil
-        }
-        let size = SubtitleTableMetrics.cueStateIndicatorSize
-        if model.cueState.isUnavailable {
-            let firstLineMinY = cuesRect.minY + measurement.primaryFirstLineOffset
-            let iconY = firstLineMinY + (SubtitleTableCueGeometry.primaryLineHeight - size) / 2
-            return CGRect(
-                x: cuesRect.minX + SubtitleTableCueGeometry.cellLeadingPadding,
-                y: iconY,
-                width: size,
-                height: size
-            )
-        }
-        guard let primary = cueTextFragments(
-            model: model,
-            in: cuesRect,
-            measurement: measurement
-        ).last else {
-            return nil
-        }
-        textLayout.update(with: primary)
-        guard let lastLine = textLayout.usedRects(at: primary.origin).last else {
-            return nil
-        }
-        let proposedX = lastLine.maxX + 8
-        let maxIndicatorX = cuesRect.maxX
-            - SubtitleTableCueGeometry.cellTrailingPadding
-            - SubtitleTableMetrics.rowActionButtonReservation
-            - size
-        let x = min(proposedX, maxIndicatorX)
-        return CGRect(
-            x: max(cuesRect.minX, x),
-            y: lastLine.midY - size / 2,
-            width: size,
-            height: size
-        )
-    }
-
     func cueStateIndicatorRectInDocument(row: Int) -> CGRect? {
         guard let documentView,
-              let model = rowProvider(row)
+              let rowLayout = resolvedRowLayout(for: row, documentWidth: documentView.bounds.width),
+              let localRect = rowLayout.cueStateIndicatorRect
         else {
             return nil
         }
-        let rowRect = rectForRow(row, width: documentView.bounds.width)
-        let layout = tableColumnLayout(
-            contentWidth: rowRect.width,
-            height: rowRect.height
-        )
-        let cuesRect = rowColumnRect(layout.cuesRect, rowRect: rowRect)
-        let measurement = resolvedMeasurement(for: row, rowRect: rowRect)
-        return cueStateIndicatorRect(
-            model: model,
-            cuesRect: cuesRect,
-            measurement: measurement
-        )
+        return localRect.offsetBy(dx: 0, dy: rowDocumentY(for: row))
     }
 
-    // MARK: - Cue & Body Fragment Layout
+    // MARK: - Row Layout Construction & Cache Lookup
 
     private func cuesTextWidth(
         in rect: CGRect,
@@ -259,144 +205,6 @@ extension SubtitleTableView.Coordinator {
         )
     }
 
-    func cueTextFragments(
-        model: SubtitleTableRow,
-        in rect: CGRect,
-        measurement: SubtitleTableRowMeasurement,
-        primaryColor: NSColor? = nil,
-        extraColor: NSColor? = nil
-    ) -> [SubtitleTableTextFragmentLayout] {
-        let colors = cueTextColors(for: model)
-        let resolvedPrimaryColor = primaryColor ?? colors.primary
-        let resolvedExtraColor = extraColor ?? colors.extra
-        let extraTexts = showsCueGroup ? model.additionalCueTexts : []
-        let leadingIndent = model.cueState.isUnavailable
-            ? SubtitleTableCueGeometry.unavailableLeadingIndent
-            : 0
-        let textX = rect.minX + SubtitleTableCueGeometry.cellLeadingPadding + leadingIndent
-        let textWidth = cuesTextWidth(in: rect, model: model)
-        var fragments = [SubtitleTableTextFragmentLayout]()
-        fragments.reserveCapacity(extraTexts.count + 1)
-
-        let primaryText = model.primaryCueText
-        let primaryLength = (primaryText as NSString).length
-        fragments.append(SubtitleTableTextFragmentLayout(
-            attributed: SubtitleTableCueTextMeasurer.attributedString(
-                primaryText,
-                style: .primary,
-                foregroundColor: resolvedPrimaryColor
-            ),
-            origin: CGPoint(
-                x: textX,
-                y: rect.minY + measurement.primaryFirstLineOffset
-            ),
-            width: textWidth,
-            clipRect: rect,
-            logicalUTF16Range: NSRange(location: 0, length: primaryLength)
-        ))
-        var logicalOffset = primaryLength + 1
-
-        for (index, text) in extraTexts.enumerated() {
-            let length = (text as NSString).length
-            if measurement.extraCueOffsets.indices.contains(index) {
-                fragments.append(SubtitleTableTextFragmentLayout(
-                    attributed: SubtitleTableCueTextMeasurer.attributedString(
-                        text,
-                        style: .extra,
-                        foregroundColor: resolvedExtraColor
-                    ),
-                    origin: CGPoint(
-                        x: textX,
-                        y: rect.minY + measurement.extraCueOffsets[index]
-                    ),
-                    width: textWidth,
-                    clipRect: rect,
-                    logicalUTF16Range: NSRange(location: logicalOffset, length: length)
-                ))
-            }
-            logicalOffset += length + 1
-        }
-        return fragments
-    }
-
-    private func bodyTextRole(for columnID: String) -> SubtitleTableTextRole {
-        switch columnID {
-        case "dateAdded", "time":
-            return .metadata
-        case "display":
-            return .secondaryContext
-        default:
-            return .primaryContent
-        }
-    }
-
-    private func bodyTextTrailingInset(for columnID: String) -> CGFloat {
-        let M = SubtitleTableMetrics.self
-        return columnID == "cues"
-            ? M.trailingInset + M.rowActionButtonReservation
-            : M.trailingInset
-    }
-
-    func cellTextFragments(
-        model: SubtitleTableRow,
-        columnID: String,
-        cellRect: CGRect,
-        measurement: SubtitleTableRowMeasurement
-    ) -> [SubtitleTableTextFragmentLayout] {
-        let isUnavailable = model.cueState.isUnavailable
-        switch columnID {
-        case "cues":
-            return cueTextFragments(
-                model: model,
-                in: cellRect,
-                measurement: measurement
-            )
-        case "language":
-            let tagStyle = SubtitleTableTagStyle.resolve()
-            let laidOutTags = layoutTags(
-                model.tags,
-                in: cellRect,
-                trailing: SubtitleTableMetrics.trailingInset,
-                tagStyle: tagStyle
-            )
-            return tagTextFragments(
-                laidOutTags,
-                tagStyle: tagStyle,
-                isMuted: isUnavailable
-            )
-        default:
-            let cellText = text(for: columnID, model: model)
-            guard !cellText.isEmpty else { return [] }
-            return [textLayout.bodyFragment(
-                cellText,
-                in: cellRect,
-                trailing: bodyTextTrailingInset(for: columnID),
-                role: bodyTextRole(for: columnID),
-                foregroundColor: isUnavailable
-                    ? WorkbenchRedesignColors.NS.textMuted
-                    : nil
-            )]
-        }
-    }
-
-    func textFragments(
-        row: Int,
-        columnID: String,
-        rowRect: CGRect
-    ) -> [SubtitleTableTextFragmentLayout] {
-        guard let model = rowProvider(row),
-              let cellRect = dataCellRect(columnID: columnID, rowRect: rowRect)
-        else {
-            return []
-        }
-        return cellTextFragments(
-            model: model,
-            columnID: columnID,
-            cellRect: cellRect,
-            measurement: resolvedMeasurement(for: row, rowRect: rowRect)
-        )
-    }
-
     // MARK: - Content Hover Hit Bounds
 
     private func contentHoverRect(rects: [CGRect], clippedTo clipRect: CGRect) -> CGRect? {
@@ -412,36 +220,30 @@ extension SubtitleTableView.Coordinator {
         return hoverRect
     }
 
-    func fragmentsContentHoverRect(
-        _ fragments: [SubtitleTableTextFragmentLayout],
-        in clipRect: CGRect
-    ) -> CGRect? {
-        contentHoverRect(
-            rects: textLayout.usedRects(for: fragments),
-            clippedTo: clipRect
-        )
-    }
-
     func cellContentHoverRectInDocument(row: Int, columnID: String) -> CGRect? {
         guard let documentView,
-              let model = rowProvider(row),
-              row >= 0,
-              row < rowCount
+              let rowLayout = resolvedRowLayout(for: row, documentWidth: documentView.bounds.width)
         else {
             return nil
         }
-        let rowRect = rectForRow(row, width: documentView.bounds.width)
-        guard let cellRect = dataCellRect(columnID: columnID, rowRect: rowRect) else {
+        let rowY = rowDocumentY(for: row)
+        if columnID == "cues" {
+            return rowLayout.cuesHoverRect?.offsetBy(dx: 0, dy: rowY)
+        }
+        let localRowRect = CGRect(x: 0, y: 0, width: documentView.bounds.width, height: rowLayout.height)
+        guard let localCellRect = dataCellRect(
+            columnID: columnID,
+            rowRect: localRowRect,
+            layout: rowLayout.columnLayout
+        ),
+              let fragments = rowLayout.columnFragments[columnID]
+        else {
             return nil
         }
-        let measurement = resolvedMeasurement(for: row, rowRect: rowRect)
-        let fragments = cellTextFragments(
-            model: model,
-            columnID: columnID,
-            cellRect: cellRect,
-            measurement: measurement
-        )
-        return fragmentsContentHoverRect(fragments, in: cellRect)
+        return contentHoverRect(
+            rects: fragments.flatMap(\.usedRects),
+            clippedTo: localCellRect
+        )?.offsetBy(dx: 0, dy: rowY)
     }
 
     private func cellContentHoverFrameInContainer(for row: Int, columnID: String) -> CGRect? {
@@ -463,7 +265,7 @@ extension SubtitleTableView.Coordinator {
         cellContentHoverFrameInContainer(for: row, columnID: columnID) ?? fallback
     }
 
-    // MARK: - Visible Ranges & Row Measurement Cache
+    // MARK: - Visible Ranges & Bounded Row Layout Cache
 
     func visibleRowRange() -> Range<Int>? {
         guard let scrollView else { return nil }
@@ -519,154 +321,344 @@ extension SubtitleTableView.Coordinator {
         return rect.contains(point) ? row : nil
     }
 
-    private func effectiveCuesTextWidth(documentWidth: CGFloat) -> CGFloat {
-        let layout = tableColumnLayout(contentWidth: documentWidth, height: currentRowHeight)
-        return max(
-            1,
-            layout.cuesRect.width
-                - SubtitleTableCueGeometry.cellLeadingPadding
-                - SubtitleTableCueGeometry.cellTrailingPadding
-                - SubtitleTableMetrics.rowActionButtonReservation
-        )
-    }
-
-    private func rowMeasurement(
+    private func buildRowLayout(
         for model: SubtitleTableRow,
-        documentWidth: CGFloat,
-        effectiveCuesWidth: CGFloat
-    ) -> SubtitleTableRowMeasurement {
+        documentWidth: CGFloat
+    ) -> SubtitleTableRowLayout {
         DebugInteractionLatencyProbe.recordTableRowMeasurement(window: diagnosticWindowLabel)
-        let layout = tableColumnLayout(contentWidth: documentWidth, height: currentRowHeight)
+        let baseLayout = tableColumnLayout(contentWidth: documentWidth, height: currentRowHeight)
+        let isUnavailable = model.cueState.isUnavailable
+        let mutedColor: NSColor? = isUnavailable ? WorkbenchRedesignColors.NS.textMuted : nil
         var otherContentHeights = [SubtitleTableMetrics.checkboxSize]
 
-        if let dateAddedRect = layout.dateAddedRect {
-            otherContentHeights.append(bodyContentHeight(
-                model.dateAdded,
-                cellWidth: dateAddedRect.width,
-                trailing: SubtitleTableMetrics.trailingInset,
-                role: .metadata
+        struct PendingBodyColumn {
+            let columnID: String
+            let cellX: CGFloat
+            let cellWidth: CGFloat
+            let availableWidth: CGFloat
+            let utf16Length: Int
+            let attributed: NSAttributedString
+            let layout: SubtitleTextLayout
+        }
+
+        var pendingBodyColumns: [PendingBodyColumn] = []
+        pendingBodyColumns.reserveCapacity(3)
+
+        func measureBodyColumn(
+            id: String,
+            text: String,
+            rect: CGRect,
+            role: SubtitleTableTextRole
+        ) {
+            guard !text.isEmpty else { return }
+            let availableWidth = max(
+                0,
+                rect.width - SubtitleTableMetrics.cellLeading - SubtitleTableMetrics.trailingInset
+            )
+            let attributed = SubtitleTableText.body(
+                text,
+                role: role,
+                foregroundColor: mutedColor
+            )
+            let layout = SubtitleTextLayout()
+            layout.update(attributedString: attributed, width: availableWidth)
+            otherContentHeights.append(layout.usedHeight)
+            pendingBodyColumns.append(PendingBodyColumn(
+                columnID: id,
+                cellX: rect.minX,
+                cellWidth: rect.width,
+                availableWidth: availableWidth,
+                utf16Length: (text as NSString).length,
+                attributed: attributed,
+                layout: layout
             ))
+        }
+
+        if let dateAddedRect = baseLayout.dateAddedRect {
+            measureBodyColumn(
+                id: "dateAdded",
+                text: model.dateAdded,
+                rect: dateAddedRect,
+                role: .metadata
+            )
         }
         if columns.showsDisplayTitleColumn {
-            otherContentHeights.append(bodyContentHeight(
-                model.displayTitle,
-                cellWidth: layout.nameRect.width,
-                trailing: SubtitleTableMetrics.trailingInset,
+            measureBodyColumn(
+                id: "display",
+                text: model.displayTitle,
+                rect: baseLayout.nameRect,
                 role: .secondaryContext
-            ))
+            )
         }
-        if let timeRect = layout.timeRect {
-            otherContentHeights.append(bodyContentHeight(
-                model.timeRange,
-                cellWidth: timeRect.width,
-                trailing: SubtitleTableMetrics.trailingInset,
+        if let timeRect = baseLayout.timeRect {
+            measureBodyColumn(
+                id: "time",
+                text: model.timeRange,
+                rect: timeRect,
                 role: .metadata
-            ))
+            )
         }
 
         let tagStyle = SubtitleTableTagStyle.resolve()
-        if let languageRect = layout.languageRect {
-            otherContentHeights.append(tagContentHeight(
+        var naturalTagResult: SubtitleTableTagLayoutResult?
+        if let languageRect = baseLayout.languageRect {
+            let result = naturalTagLayout(
                 model.tags,
-                cellWidth: languageRect.width,
-                trailing: SubtitleTableMetrics.trailingInset,
+                availableWidth: max(0, languageRect.width - SubtitleTableMetrics.cellLeading - SubtitleTableMetrics.trailingInset),
                 tagStyle: tagStyle
-            ))
+            )
+            otherContentHeights.append(result.blockHeight)
+            naturalTagResult = result
         }
-        let trailingIndicatorReservation: CGFloat =
-            (!model.cueState.isUnavailable && model.cueState.icon != nil) ? 22 : 0
-        let measuredCuesWidth = max(
-            1,
-            effectiveCuesWidth - trailingIndicatorReservation
+
+        let cuesWidth = cuesTextWidth(in: baseLayout.cuesRect, model: model)
+        let cueColors = cueTextColors(for: model)
+        let primaryAttributed = SubtitleTableCueTextMeasurer.attributedString(
+            model.primaryCueText,
+            style: .primary,
+            foregroundColor: cueColors.primary
         )
-        return cueTextMeasurer.rowMeasurement(
-            row: model,
-            effectiveCuesWidth: measuredCuesWidth,
-            showsCueGroup: showsCueGroup,
-            otherContentHeights: otherContentHeights
+        let primaryLayout = SubtitleTextLayout()
+        primaryLayout.update(attributedString: primaryAttributed, width: cuesWidth)
+        let primaryLineCount = primaryLayout.visualLineCount
+
+        let extraTexts = showsCueGroup ? model.additionalCueTexts : []
+        var extraLayouts: [(text: String, attributed: NSAttributedString, layout: SubtitleTextLayout)] = []
+        extraLayouts.reserveCapacity(extraTexts.count)
+        var extraLineCounts: [Int] = []
+        extraLineCounts.reserveCapacity(extraTexts.count)
+        for text in extraTexts {
+            let attributed = SubtitleTableCueTextMeasurer.attributedString(
+                text,
+                style: .extra,
+                foregroundColor: cueColors.extra
+            )
+            let layout = SubtitleTextLayout()
+            layout.update(attributedString: attributed, width: cuesWidth)
+            extraLayouts.append((text, attributed, layout))
+            extraLineCounts.append(layout.visualLineCount)
+        }
+
+        let measurement = SubtitleTableRowMeasurement(
+            height: SubtitleTableCueGeometry.rowHeight(
+                primaryLineCount: primaryLineCount,
+                extraCueLineCounts: extraLineCounts,
+                otherContentHeights: otherContentHeights
+            ),
+            primaryLineCount: primaryLineCount,
+            extraCueLineCounts: extraLineCounts
+        )
+        let columnLayout = tableColumnLayout(
+            contentWidth: documentWidth,
+            height: measurement.height
+        )
+
+        var columnFragments: [String: [SubtitleTableCachedFragment]] = [:]
+        columnFragments.reserveCapacity(pendingBodyColumns.count + 2)
+
+        for entry in pendingBodyColumns {
+            let cellRect = CGRect(
+                x: entry.cellX,
+                y: 0,
+                width: entry.cellWidth,
+                height: measurement.height
+            )
+            let origin = CGPoint(
+                x: cellRect.minX + SubtitleTableMetrics.cellLeading,
+                y: max(0, (cellRect.height - entry.layout.usedHeight) / 2)
+            )
+            columnFragments[entry.columnID] = [
+                SubtitleTableCachedFragment(
+                    layout: entry.layout,
+                    attributed: entry.attributed,
+                    origin: origin,
+                    width: entry.availableWidth,
+                    clipRect: cellRect,
+                    logicalUTF16Range: NSRange(location: 0, length: entry.utf16Length)
+                ),
+            ]
+        }
+
+        var laidOutTags: [SubtitleTableLaidOutTag] = []
+        if let languageRect = columnLayout.languageRect, let naturalTagResult {
+            let top = max(0, (languageRect.height - naturalTagResult.blockHeight) / 2)
+            laidOutTags = naturalTagResult.items.map { item in
+                SubtitleTableLaidOutTag(
+                    tag: item.tag,
+                    attributed: item.attributed,
+                    textSize: item.textSize,
+                    tagRect: item.tagRect.offsetBy(
+                        dx: languageRect.minX + SubtitleTableMetrics.cellLeading,
+                        dy: top
+                    )
+                )
+            }
+            var tagFragments: [SubtitleTableCachedFragment] = []
+            tagFragments.reserveCapacity(laidOutTags.count)
+            var logicalOffset = 0
+            for (index, item) in laidOutTags.enumerated() {
+                let length = (item.attributed.string as NSString).length
+                let textRect = tagTextRect(for: item, tagStyle: tagStyle)
+                let attributed = attributedTagText(item.attributed, isMuted: isUnavailable)
+                let tagLayout = SubtitleTextLayout()
+                tagLayout.update(attributedString: attributed, width: textRect.width)
+                tagFragments.append(SubtitleTableCachedFragment(
+                    layout: tagLayout,
+                    attributed: attributed,
+                    origin: textRect.origin,
+                    width: textRect.width,
+                    clipRect: CGRect(
+                        x: textRect.minX,
+                        y: item.tagRect.minY,
+                        width: textRect.width,
+                        height: item.tagRect.height
+                    ),
+                    logicalUTF16Range: NSRange(location: logicalOffset, length: length)
+                ))
+                logicalOffset += length + (index == laidOutTags.indices.last ? 0 : 2)
+            }
+            columnFragments["language"] = tagFragments
+        }
+
+        let cuesRect = columnLayout.cuesRect
+        let leadingIndent = isUnavailable ? SubtitleTableCueGeometry.unavailableLeadingIndent : 0
+        let textX = cuesRect.minX + SubtitleTableCueGeometry.cellLeadingPadding + leadingIndent
+        var cueFragments: [SubtitleTableCachedFragment] = []
+        cueFragments.reserveCapacity(extraLayouts.count + 1)
+
+        let primaryLength = (model.primaryCueText as NSString).length
+        cueFragments.append(SubtitleTableCachedFragment(
+            layout: primaryLayout,
+            attributed: primaryAttributed,
+            origin: CGPoint(x: textX, y: measurement.primaryFirstLineOffset),
+            width: cuesWidth,
+            clipRect: cuesRect,
+            logicalUTF16Range: NSRange(location: 0, length: primaryLength)
+        ))
+        var logicalOffset = primaryLength + 1
+        let extraOffsets = measurement.extraCueOffsets
+        for (index, item) in extraLayouts.enumerated() {
+            let length = (item.text as NSString).length
+            if extraOffsets.indices.contains(index) {
+                cueFragments.append(SubtitleTableCachedFragment(
+                    layout: item.layout,
+                    attributed: item.attributed,
+                    origin: CGPoint(x: textX, y: extraOffsets[index]),
+                    width: cuesWidth,
+                    clipRect: cuesRect,
+                    logicalUTF16Range: NSRange(location: logicalOffset, length: length)
+                ))
+            }
+            logicalOffset += length + 1
+        }
+        columnFragments["cues"] = cueFragments
+
+        let cuesHoverRect = contentHoverRect(
+            rects: cueFragments.flatMap(\.usedRects),
+            clippedTo: cuesRect
+        )
+
+        var indicatorRect: CGRect?
+        if model.cueState.icon != nil {
+            let size = SubtitleTableMetrics.cueStateIndicatorSize
+            if isUnavailable {
+                let firstLineMinY = measurement.primaryFirstLineOffset
+                let iconY = firstLineMinY + (SubtitleTableCueGeometry.primaryLineHeight - size) / 2
+                indicatorRect = CGRect(
+                    x: cuesRect.minX + SubtitleTableCueGeometry.cellLeadingPadding,
+                    y: iconY,
+                    width: size,
+                    height: size
+                )
+            } else if let lastLine = cueFragments.last?.usedRects.last {
+                let proposedX = lastLine.maxX + 8
+                let maxIndicatorX = cuesRect.maxX
+                    - SubtitleTableCueGeometry.cellTrailingPadding
+                    - SubtitleTableMetrics.rowActionButtonReservation
+                    - size
+                let x = min(proposedX, maxIndicatorX)
+                indicatorRect = CGRect(
+                    x: max(cuesRect.minX, x),
+                    y: lastLine.midY - size / 2,
+                    width: size,
+                    height: size
+                )
+            }
+        }
+
+        var minTextY = CGFloat.greatestFiniteMagnitude
+        var maxTextY = -CGFloat.greatestFiniteMagnitude
+        for columnID in visibleTextColumnOrder() {
+            guard let fragments = columnFragments[columnID] else { continue }
+            for fragment in fragments where fragment.attributed.length > 0 {
+                guard let rect = fragment.unionUsedRect else { continue }
+                minTextY = min(minTextY, rect.minY)
+                maxTextY = max(maxTextY, rect.maxY)
+            }
+        }
+        let selectableBounds: (minY: CGFloat, maxY: CGFloat)? = minTextY <= maxTextY
+            ? (minTextY, maxTextY)
+            : nil
+
+        return SubtitleTableRowLayout(
+            measurement: measurement,
+            columnLayout: columnLayout,
+            columnFragments: columnFragments,
+            laidOutTags: laidOutTags,
+            cuesHoverRect: cuesHoverRect,
+            cueStateIndicatorRect: indicatorRect,
+            selectableTextVerticalBounds: selectableBounds
         )
     }
 
-    private func bodyContentHeight(
-        _ text: String,
-        cellWidth: CGFloat,
-        trailing: CGFloat,
-        role: SubtitleTableTextRole
-    ) -> CGFloat {
-        guard !text.isEmpty else { return 0 }
-        textLayout.updateBodyText(
-            text,
-            availableWidth: cellWidth - SubtitleTableMetrics.cellLeading - trailing,
-            role: role
-        )
-        return textLayout.usedHeight
-    }
-
-    private func tagContentHeight(
-        _ tags: [WorkbenchTag],
-        cellWidth: CGFloat,
-        trailing: CGFloat,
-        tagStyle: SubtitleTableTagStyle
-    ) -> CGFloat {
-        naturalTagLayout(
-            tags,
-            availableWidth: max(0, cellWidth - SubtitleTableMetrics.cellLeading - trailing),
-            tagStyle: tagStyle
-        ).blockHeight
-    }
-
-    private func cachedMeasurement(for row: Int, documentWidth: CGFloat) -> SubtitleTableRowMeasurement? {
+    private func cachedRowLayout(
+        for row: Int,
+        documentWidth: CGFloat
+    ) -> SubtitleTableRowLayout? {
         guard let model = rowProvider(row) else { return nil }
         let layout = tableColumnLayout(contentWidth: documentWidth, height: currentRowHeight)
-        return rowMeasurementCache.cachedMeasurement(
+        return rowLayoutCache.cachedValue(
             rowIndex: row,
             row: model,
             layoutKey: layout.rowMeasurementLayoutKey,
             showsCueGroup: showsCueGroup,
+            isEnabled: isEnabled,
             styleRevision: SubtitleTableCueGeometry.styleRevision
         )
     }
 
-    func resolvedMeasurement(
+    func resolvedRowLayout(
         for row: Int,
-        rowRect: CGRect
-    ) -> SubtitleTableRowMeasurement {
-        cachedMeasurement(for: row, documentWidth: rowRect.width)
-            ?? SubtitleTableRowMeasurement(
-                height: rowRect.height,
-                primaryLineCount: 1,
-                extraCueLineCounts: []
-            )
-    }
-
-    @discardableResult
-    private func measureRow(_ row: Int, documentWidth: CGFloat) -> Bool {
+        documentWidth: CGFloat
+    ) -> SubtitleTableRowLayout? {
         guard row >= 0,
               row < rowCount,
               let model = rowProvider(row)
         else {
-            return false
+            return nil
         }
-
-        let effectiveWidth = effectiveCuesTextWidth(documentWidth: documentWidth)
         let layout = tableColumnLayout(contentWidth: documentWidth, height: currentRowHeight)
-        let lookup = rowMeasurementCache.lookup(
+        return rowLayoutCache.lookup(
             rowIndex: row,
             row: model,
             layoutKey: layout.rowMeasurementLayoutKey,
             showsCueGroup: showsCueGroup,
+            isEnabled: isEnabled,
             styleRevision: SubtitleTableCueGeometry.styleRevision
         ) {
-            return rowMeasurement(
-                for: model,
-                documentWidth: documentWidth,
-                effectiveCuesWidth: effectiveWidth
-            )
-        }
-        return rowHeightCache.setHeight(lookup.height, for: row)
+            buildRowLayout(for: model, documentWidth: documentWidth)
+        }.value
     }
 
-    // MARK: - Dynamic Scroll Anchoring & Reflow
+    @discardableResult
+    private func measureRow(_ row: Int, documentWidth: CGFloat) -> Bool {
+        guard let rowLayout = resolvedRowLayout(for: row, documentWidth: documentWidth) else {
+            return false
+        }
+        return rowHeightCache.setHeight(rowLayout.height, for: row)
+    }
+
+    // MARK: - Dynamic Scroll Anchoring, Row View Mounting & Reflow
 
     func captureDynamicScrollAnchor() -> DynamicScrollAnchor? {
         guard let scrollView,
@@ -680,13 +672,13 @@ extension SubtitleTableView.Coordinator {
             guard let model = rowProvider(row) else {
                 continue
             }
-            guard let measurement = cachedMeasurement(
+            guard let measurement = cachedRowLayout(
                 for: row,
                 documentWidth: documentView.bounds.width
-            ) ?? rowMeasurementCache.cachedMeasurement(
+            )?.measurement ?? rowLayoutCache.cachedValue(
                 rowIndex: row,
                 primaryCueIdentity: model.primaryCueIdentity
-            )
+            )?.measurement
             else {
                 continue
             }
@@ -701,13 +693,25 @@ extension SubtitleTableView.Coordinator {
         return nil
     }
 
+    func scrollClipView(to origin: CGPoint) {
+        guard let scrollView else { return }
+        isAdjustingScrollForHeightDelta = true
+        scrollView.contentView.scroll(to: origin)
+        scrollView.reflectScrolledClipView(scrollView.contentView)
+        lastScrollOrigin = scrollView.contentView.bounds.origin
+        isAdjustingScrollForHeightDelta = false
+    }
+
     private func restoreDynamicScrollAnchor(_ anchor: DynamicScrollAnchor?) {
         guard let anchor,
               let scrollView,
               let documentView,
               let model = rowProvider(anchor.row),
               model.primaryCueIdentity == anchor.primaryCueIdentity,
-              let measurement = cachedMeasurement(for: anchor.row, documentWidth: documentView.bounds.width)
+              let measurement = cachedRowLayout(
+                for: anchor.row,
+                documentWidth: documentView.bounds.width
+              )?.measurement
         else {
             return
         }
@@ -722,8 +726,151 @@ extension SubtitleTableView.Coordinator {
         var origin = scrollView.contentView.bounds.origin
         guard abs(origin.y - nextY) > 0.01 else { return }
         origin.y = nextY
-        scrollView.contentView.scroll(to: origin)
-        scrollView.reflectScrolledClipView(scrollView.contentView)
+        scrollClipView(to: origin)
+    }
+
+    private func updateDocumentHeightIfNeeded(
+        scrollView: NSScrollView,
+        documentView: SubtitleVirtualTableDocumentView,
+        width: CGFloat
+    ) {
+        let viewportHeight = max(scrollView.contentSize.height, scrollView.bounds.height)
+        let nextHeight = pageScrollGeometry?.documentHeight(
+            rowsHeight: rowHeightCache.totalHeight,
+            viewportHeight: viewportHeight
+        ) ?? max(1, viewportHeight, rowHeightCache.totalHeight)
+        if abs(documentView.frame.height - nextHeight) > 0.01
+            || abs(documentView.frame.width - width) > 0.01
+        {
+            documentView.setFrameSize(CGSize(width: width, height: nextHeight))
+        }
+    }
+
+    func syncMountedRows(forceReconfigure: Bool) {
+        guard let scrollView, let documentView else { return }
+        guard rowCount > 0 else {
+            documentView.unmountAllRowViews()
+            return
+        }
+        let documentWidth = documentView.bounds.width
+        guard documentWidth > 0 else { return }
+        let visibleRect = tableBodyVisibleRect(for: scrollView)
+        guard let targetRange = measurementRowRange(in: visibleRect) else {
+            documentView.unmountAllRowViews()
+            return
+        }
+        documentView.recycleRowsOutside(targetRange)
+        let layoutKey = tableColumnLayout(
+            contentWidth: documentWidth,
+            height: currentRowHeight
+        ).rowMeasurementLayoutKey
+        for row in targetRange {
+            let rowView = documentView.dequeueOrMountedRowView(for: row)
+            configureRowView(
+                rowView,
+                forRow: row,
+                documentWidth: documentWidth,
+                layoutKey: layoutKey,
+                forceRedraw: forceReconfigure
+            )
+        }
+    }
+
+    func syncMountedRowsForVerticalScroll() {
+        guard !isApplyingDynamicReflow,
+              !isResizingDocument,
+              let scrollView,
+              let documentView
+        else {
+            return
+        }
+        guard rowCount > 0 else {
+            documentView.unmountAllRowViews()
+            return
+        }
+        let documentWidth = documentView.bounds.width
+        guard documentWidth > 0 else { return }
+
+        let visibleRect = tableBodyVisibleRect(for: scrollView)
+        guard let targetRange = measurementRowRange(in: visibleRect) else {
+            documentView.unmountAllRowViews()
+            return
+        }
+        if documentView.mountedRowRange == targetRange {
+            notifyVisibleRowsChanged(range: targetRange)
+            return
+        }
+
+        let firstVisibleRow = visibleRowRange(in: visibleRect)?.lowerBound
+        let anchorYBefore = firstVisibleRow.map { rowDocumentY(for: $0) }
+        var anyHeightChanged = false
+        for row in targetRange where documentView.mountedRowView(for: row) == nil {
+            anyHeightChanged = measureRow(row, documentWidth: documentWidth) || anyHeightChanged
+        }
+
+        var settledRange = targetRange
+        if anyHeightChanged {
+            updateDocumentHeightIfNeeded(
+                scrollView: scrollView,
+                documentView: documentView,
+                width: documentWidth
+            )
+            if let firstVisibleRow, let anchorYBefore {
+                let deltaY = rowDocumentY(for: firstVisibleRow) - anchorYBefore
+                if abs(deltaY) > 0.01 {
+                    let maxY = max(0, documentView.bounds.height - scrollView.contentView.bounds.height)
+                    var origin = scrollView.contentView.bounds.origin
+                    origin.y = min(max(0, origin.y + deltaY), maxY)
+                    scrollClipView(to: origin)
+                    layoutPageChrome()
+                }
+            }
+            if let updatedRange = measurementRowRange(in: tableBodyVisibleRect(for: scrollView)) {
+                settledRange = updatedRange
+                var secondPassHeightChanged = false
+                for row in settledRange where documentView.mountedRowView(for: row) == nil {
+                    secondPassHeightChanged = measureRow(row, documentWidth: documentWidth)
+                        || secondPassHeightChanged
+                }
+                if secondPassHeightChanged {
+                    updateDocumentHeightIfNeeded(
+                        scrollView: scrollView,
+                        documentView: documentView,
+                        width: documentWidth
+                    )
+                }
+            }
+            outlineOverlayView?.syncOutlineFrame()
+        }
+
+        documentView.recycleRowsOutside(settledRange)
+        let layoutKey = tableColumnLayout(
+            contentWidth: documentWidth,
+            height: currentRowHeight
+        ).rowMeasurementLayoutKey
+        for row in settledRange {
+            if let existingView = documentView.mountedRowView(for: row) {
+                if anyHeightChanged {
+                    configureRowView(
+                        existingView,
+                        forRow: row,
+                        documentWidth: documentWidth,
+                        layoutKey: layoutKey,
+                        forceRedraw: false
+                    )
+                }
+            } else {
+                let rowView = documentView.dequeueOrMountedRowView(for: row)
+                configureRowView(
+                    rowView,
+                    forRow: row,
+                    documentWidth: documentWidth,
+                    layoutKey: layoutKey,
+                    forceRedraw: false
+                )
+            }
+        }
+        notifyVisibleRowsChanged(range: settledRange)
     }
 
     func resizeDocument(preserving preservedAnchor: DynamicScrollAnchor? = nil) {
@@ -740,7 +887,6 @@ extension SubtitleTableView.Coordinator {
             let viewportHeight = max(scrollView.contentSize.height, scrollView.bounds.height)
             let width = tableContentWidth(viewportWidth: viewportWidth)
             let oldSize = documentView.frame.size
-            let oldLayout = tableColumnLayout(contentWidth: max(1, oldSize.width), height: currentRowHeight)
             let newLayout = tableColumnLayout(contentWidth: width, height: currentRowHeight)
             let nextRowMeasurementLayoutKey = newLayout.rowMeasurementLayoutKey
             let currentRowsOriginY = rowsOriginY
@@ -763,31 +909,36 @@ extension SubtitleTableView.Coordinator {
                 clampHorizontalScrollOffset(contentWidth: width)
                 let visibleRect = tableBodyVisibleRect(for: scrollView)
                 if rowCount > 0,
-                   visibleRect.height > lastResizedBodyVisibleHeight + 0.01,
                    let range = measurementRowRange(in: visibleRect)
                 {
-                    var anyMeasuredHeightChanged = false
-                    for row in range {
-                        anyMeasuredHeightChanged = measureRow(row, documentWidth: width)
-                            || anyMeasuredHeightChanged
+                    if visibleRect.height > lastResizedBodyVisibleHeight + 0.01
+                        || documentView.mountedRowRange != range
+                    {
+                        for row in range {
+                            _ = measureRow(row, documentWidth: width)
+                        }
+                        updateDocumentHeightIfNeeded(
+                            scrollView: scrollView,
+                            documentView: documentView,
+                            width: width
+                        )
+                        syncMountedRows(forceReconfigure: false)
+                        notifyVisibleRowsChanged(range: range)
+                    } else {
+                        updateDocumentHeightIfNeeded(
+                            scrollView: scrollView,
+                            documentView: documentView,
+                            width: width
+                        )
                     }
-                    if anyMeasuredHeightChanged {
-                        documentView.setNeedsDisplay(visibleRect)
-                    }
-                    rowMeasurementCache.retain(rowIndices: range)
-                    if range != lastNotifiedVisibleRows, !isCoveredByHigherLayer {
-                        lastNotifiedVisibleRows = range
-                        onVisibleRowsChange(range)
-                    }
+                } else {
+                    updateDocumentHeightIfNeeded(
+                        scrollView: scrollView,
+                        documentView: documentView,
+                        width: width
+                    )
                 }
                 lastResizedBodyVisibleHeight = visibleRect.height
-                let nextHeight = pageScrollGeometry?.documentHeight(
-                    rowsHeight: rowHeightCache.totalHeight,
-                    viewportHeight: viewportHeight
-                ) ?? max(1, viewportHeight, rowHeightCache.totalHeight)
-                if abs(documentView.frame.height - nextHeight) > 0.01 {
-                    documentView.setFrameSize(CGSize(width: width, height: nextHeight))
-                }
                 pageScrollbar?.metricsDidChange()
                 refreshHeaderForHorizontalScrollIfNeeded()
                 outlineOverlayView?.syncOutlineFrame()
@@ -796,7 +947,7 @@ extension SubtitleTableView.Coordinator {
 
             let anchor = preservedAnchor ?? (rowMeasurementLayoutChanged ? captureDynamicScrollAnchor() : nil)
             if rowMeasurementLayoutChanged {
-                rowMeasurementCache.removeAll()
+                rowLayoutCache.removeAll()
                 rowHeightCache.removeAll()
             }
             lastRowMeasurementLayoutKey = nextRowMeasurementLayoutKey
@@ -816,13 +967,12 @@ extension SubtitleTableView.Coordinator {
                 documentView.setFrameSize(nextSize)
             }
             clampHorizontalScrollOffset(contentWidth: width)
-            reflowVisibleRows(anchor: anchor)
+            reflowVisibleRows(
+                anchor: anchor,
+                forceReconfigure: rowMeasurementLayoutChanged || dataOrHeaderChanged
+            )
             lastResizedBodyVisibleHeight = tableBodyVisibleRect(for: scrollView).height
             if rowMeasurementLayoutChanged {
-                invalidateColumnLayoutChange(
-                    oldLayout: oldLayout,
-                    newLayout: newLayout
-                )
                 lastHeaderHorizontalOffset = scrollView.contentView.bounds.origin.x
                 headerView?.refreshHeaderHosts()
             } else if oldSize.width != nextSize.width {
@@ -841,7 +991,8 @@ extension SubtitleTableView.Coordinator {
 
     func reflowVisibleRows(
         anchor: DynamicScrollAnchor? = nil,
-        explicitTargetRow: Int? = nil
+        explicitTargetRow: Int? = nil,
+        forceReconfigure: Bool = false
     ) {
         guard !isApplyingDynamicReflow,
               let scrollView,
@@ -875,13 +1026,11 @@ extension SubtitleTableView.Coordinator {
                 _ = measureRow(requiredTargetRow, documentWidth: documentView.bounds.width)
             }
 
-            let nextHeight = pageScrollGeometry?.documentHeight(
-                rowsHeight: rowHeightCache.totalHeight,
-                viewportHeight: scrollView.contentSize.height
-            ) ?? max(1, scrollView.contentSize.height, rowHeightCache.totalHeight)
-            if abs(documentView.frame.height - nextHeight) > 0.01 {
-                documentView.setFrameSize(CGSize(width: documentView.frame.width, height: nextHeight))
-            }
+            updateDocumentHeightIfNeeded(
+                scrollView: scrollView,
+                documentView: documentView,
+                width: documentView.frame.width
+            )
             restoreDynamicScrollAnchor(resolvedAnchor)
             var postRestoreHeightChanged = false
             if let postRestoreRange = measurementRowRange(
@@ -895,40 +1044,31 @@ extension SubtitleTableView.Coordinator {
                 }
             }
             if postRestoreHeightChanged {
-                let resolvedHeight = pageScrollGeometry?.documentHeight(
-                    rowsHeight: rowHeightCache.totalHeight,
-                    viewportHeight: scrollView.contentSize.height
-                ) ?? max(1, scrollView.contentSize.height, rowHeightCache.totalHeight)
-                if abs(documentView.frame.height - resolvedHeight) > 0.01 {
-                    documentView.setFrameSize(CGSize(
-                        width: documentView.frame.width,
-                        height: resolvedHeight
-                    ))
-                }
+                updateDocumentHeightIfNeeded(
+                    scrollView: scrollView,
+                    documentView: documentView,
+                    width: documentView.frame.width
+                )
                 restoreDynamicScrollAnchor(resolvedAnchor)
             }
+            lastScrollOrigin = scrollView.contentView.bounds.origin
+            syncMountedRows(forceReconfigure: forceReconfigure)
             pageScrollbar?.syncDetailChromeScrollOffset(scrollView.contentView.bounds.minY)
             pageScrollbar?.metricsDidChange()
             outlineOverlayView?.syncOutlineFrame()
-            documentView.setNeedsDisplay(documentView.visibleRect)
             if isMenuOpen {
                 repositionOpenMenu()
             }
         }
     }
 
-    func notifyVisibleRowsChanged(force: Bool = false) {
+    func notifyVisibleRowsChanged(force: Bool = false, range explicitRange: Range<Int>? = nil) {
         guard !isCoveredByHigherLayer else { return }
-        reflowVisibleRows()
-        guard let scrollView,
-              let range = measurementRowRange(
-                in: tableBodyVisibleRect(for: scrollView)
-              )
-        else { return }
-        // Reflow can temporarily move the clip view while preserving a
-        // primary-Cue anchor. Prune only after the visible range settles,
-        // otherwise a second layout pass can lose that anchor measurement.
-        rowMeasurementCache.retain(rowIndices: range)
+        guard let range = explicitRange ?? scrollView.flatMap({
+            measurementRowRange(in: tableBodyVisibleRect(for: $0))
+        }) else {
+            return
+        }
         guard force || range != lastNotifiedVisibleRows else { return }
         lastNotifiedVisibleRows = range
         onVisibleRowsChange(range)
@@ -937,17 +1077,13 @@ extension SubtitleTableView.Coordinator {
     // MARK: - Scrolling Commands
 
     func scrollToTop() {
-        guard let scrollView else {
+        guard scrollView != nil else {
             return
         }
 
-        scrollView.contentView.scroll(to: CGPoint(
-            x: 0,
-            y: 0
-        ))
-        scrollView.reflectScrolledClipView(scrollView.contentView)
+        scrollClipView(to: .zero)
         layoutPageChrome()
-        invalidateVisibleDocument()
+        syncMountedRowsForVerticalScroll()
         pageScrollbar?.metricsDidChange()
         notifyVisibleRowsChanged(force: true)
     }
@@ -967,10 +1103,9 @@ extension SubtitleTableView.Coordinator {
         ) ?? min(localRowY, maxY)
         var origin = scrollView.contentView.bounds.origin
         origin.y = y
-        scrollView.contentView.scroll(to: origin)
-        scrollView.reflectScrolledClipView(scrollView.contentView)
+        scrollClipView(to: origin)
         layoutPageChrome()
-        documentView.setNeedsDisplay(documentView.visibleRect)
+        syncMountedRowsForVerticalScroll()
         pageScrollbar?.metricsDidChange()
         notifyVisibleRowsChanged(force: true)
     }
@@ -994,11 +1129,23 @@ extension SubtitleTableView.Coordinator {
     }
 
     @objc func scrollContentDidChange() {
+        guard !isAdjustingScrollForHeightDelta, let scrollView else { return }
+        let origin = scrollView.contentView.bounds.origin
+        let verticalChanged = lastScrollOrigin.map { abs($0.y - origin.y) > 0.001 } ?? true
+        let horizontalChanged = lastScrollOrigin.map { abs($0.x - origin.x) > 0.001 } ?? true
+        lastScrollOrigin = origin
+
         updateHoveredCueStateRow(nil)
-        layoutPageChrome()
-        notifyVisibleRowsChanged()
-        pageScrollbar?.metricsDidChange()
-        refreshHeaderForHorizontalScrollIfNeeded()
+        if horizontalChanged {
+            refreshHeaderForHorizontalScrollIfNeeded()
+        }
+        if verticalChanged {
+            layoutPageChrome()
+            syncMountedRowsForVerticalScroll()
+            pageScrollbar?.metricsDidChange()
+        } else if horizontalChanged {
+            pageScrollbar?.metricsDidChange()
+        }
         if isMenuOpen {
             repositionOpenMenu()
         }

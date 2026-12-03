@@ -237,9 +237,9 @@ struct AppTopbarLayout<
     SidebarToggle: View,
     CenterContent: View
 >: View {
-    @Environment(\.workbenchDiscreteSizeTransition) private var discreteSizeTransition
     @ObservedObject var sidebarMotion: WorkbenchSidebarMotionState
     let isAppFullscreen: Bool
+    let windowGeometryTransition: DiscreteSizeTransition?
     let content: Content
     /// The trailing function region. It holds what belongs to the App rather
     /// than to the page below, so it is the same in every workbench page.
@@ -250,6 +250,7 @@ struct AppTopbarLayout<
     init(
         sidebarMotion: WorkbenchSidebarMotionState,
         isAppFullscreen: Bool,
+        windowGeometryTransition: DiscreteSizeTransition? = nil,
         @ViewBuilder content: () -> Content,
         @ViewBuilder trailingContent: () -> TrailingContent,
         @ViewBuilder centerContent: () -> CenterContent,
@@ -257,6 +258,7 @@ struct AppTopbarLayout<
     ) {
         self.sidebarMotion = sidebarMotion
         self.isAppFullscreen = isAppFullscreen
+        self.windowGeometryTransition = windowGeometryTransition
         self.content = content()
         self.trailingContent = trailingContent()
         self.centerContent = centerContent()
@@ -294,7 +296,7 @@ struct AppTopbarLayout<
             leadingInset: rowLeadingInset,
             trailingInset: WorkbenchControlMetrics.redesignAppTopbarContentTrailingPadding,
             minimumGap: WorkbenchControlMetrics.redesignSpacing3,
-            dockedZoom: discreteSizeTransition.flatMap { transition in
+            dockedZoom: windowGeometryTransition.flatMap { transition in
                 guard transition.kind.isWindowGeometryDriven else { return nil }
                 return .init(
                     transition: transition,

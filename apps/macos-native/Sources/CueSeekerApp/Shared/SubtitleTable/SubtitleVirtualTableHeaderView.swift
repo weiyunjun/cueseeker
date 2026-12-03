@@ -238,6 +238,9 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
                 super.draw(dirtyRect)
 
                 NSGraphicsContext.saveGraphicsState()
+                let clippedDirtyRect = dirtyRect.intersection(bounds)
+                WorkbenchRedesignColors.NS.bgSurface.setFill()
+                clippedDirtyRect.fill()
                 let radius = WorkbenchControlMetrics.redesignCornerRadius
                 NSBezierPath(
                     roundedRect: CGRect(
@@ -249,11 +252,10 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
                     xRadius: radius,
                     yRadius: radius
                 ).addClip()
-                (isHeaderHovered
-                    ? WorkbenchRedesignColors.NS.tableRowHover
-                    : WorkbenchRedesignColors.NS.bgSurface
-                ).setFill()
-                dirtyRect.intersection(bounds).fill()
+                if isHeaderHovered {
+                    WorkbenchRedesignColors.NS.tableRowHover.setFill()
+                    clippedDirtyRect.fill()
+                }
                 coordinator?.drawHeaderTextSelectionBackground(in: dirtyRect)
                 drawColumnTitles(in: dirtyRect)
                 WorkbenchRedesignColors.NS.borderDivider.setStroke()

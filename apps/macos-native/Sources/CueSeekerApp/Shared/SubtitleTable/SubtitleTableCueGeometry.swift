@@ -26,8 +26,22 @@ enum SubtitleTableCueStyle: Sendable {
     }
 
     @MainActor
+    private static let primaryFont = NSFont.systemFont(
+        ofSize: WorkbenchControlMetrics.redesignFontSizeTable,
+        weight: .medium
+    )
+    @MainActor
+    private static let extraFont = NSFont.systemFont(
+        ofSize: WorkbenchControlMetrics.redesignFontSizeCaption,
+        weight: .regular
+    )
+
+    @MainActor
     var font: NSFont {
-        NSFont.systemFont(ofSize: fontSize, weight: fontWeight)
+        switch self {
+        case .primary: Self.primaryFont
+        case .extra: Self.extraFont
+        }
     }
 }
 
@@ -228,7 +242,17 @@ final class SubtitleTableCueTextMeasurer {
         return lines
     }
 
+    private static let primaryParagraphStyle = SubtitleTableText.fixedLineParagraphStyle(
+        lineHeight: SubtitleTableCueGeometry.primaryLineHeight
+    )
+    private static let extraParagraphStyle = SubtitleTableText.fixedLineParagraphStyle(
+        lineHeight: SubtitleTableCueGeometry.extraLineHeight
+    )
+
     private static func paragraphStyle(for style: SubtitleTableCueStyle) -> NSParagraphStyle {
-        SubtitleTableText.fixedLineParagraphStyle(lineHeight: style.lineHeight)
+        switch style {
+        case .primary: primaryParagraphStyle
+        case .extra: extraParagraphStyle
+        }
     }
 }

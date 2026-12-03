@@ -12,17 +12,29 @@ struct SubtitleTableRowMeasurementLayoutKey: Equatable {
     }
 }
 
-struct SubtitleTableRowHeightCacheLookup {
-    let measurement: SubtitleTableRowMeasurement
+struct SubtitleTableRowCacheLookup<Value> {
+    let value: Value
     let isCacheHit: Bool
-
-    var height: CGFloat {
-        measurement.height
-    }
 }
 
-struct SubtitleTableRowHeightCache {
-    private var entries: [Int: CacheEntry] = [:]
+extension SubtitleTableRowCacheLookup where Value == SubtitleTableRowMeasurement {
+    var measurement: SubtitleTableRowMeasurement { value }
+    var height: CGFloat { value.height }
+}
+
+typealias SubtitleTableRowHeightCacheLookup = SubtitleTableRowCacheLookup<SubtitleTableRowMeasurement>
+typealias SubtitleTableRowHeightCache = SubtitleTableRowCache<SubtitleTableRowMeasurement>
+
+struct SubtitleTableRowCache<Value> {
+    static var defaultCapacity: Int { 256 }
+
+    let capacity: Int
+    private var entries: [Int: CacheEntry<Value>] = [:]
+    private var accessClock: UInt64 = 0
+
+    init(capacity: Int = Self.defaultCapacity) {
+        self.capacity = max(1, capacity)
+    }
 
     var count: Int {
         entries.count
@@ -33,66 +45,77 @@ struct SubtitleTableRowHeightCache {
         row: SubtitleTableRow,
         layoutKey: SubtitleTableRowMeasurementLayoutKey,
         showsCueGroup: Bool,
+        isEnabled: Bool = true,
         styleRevision: Int,
-        compute: () -> SubtitleTableRowMeasurement
-    ) -> SubtitleTableRowHeightCacheLookup {
+        compute: () -> Value
+    ) -> SubtitleTableRowCacheLookup<Value> {
         guard rowIndex >= 0 else {
-            return SubtitleTableRowHeightCacheLookup(measurement: compute(), isCacheHit: false)
+            return SubtitleTableRowCacheLookup(value: compute(), isCacheHit: false)
         }
 
         let validationDigest = row.measurementDigest
-        if let entry = entries[rowIndex],
+        if var entry = entries[rowIndex],
            entry.matches(
                validationDigest: validationDigest,
                layoutKey: layoutKey,
                showsCueGroup: showsCueGroup,
+               isEnabled: isEnabled,
                styleRevision: styleRevision
            ) {
-            return SubtitleTableRowHeightCacheLookup(measurement: entry.measurement, isCacheHit: true)
+            accessClock &+= 1
+            entry.lastUsedTick = accessClock
+            entries[rowIndex] = entry
+            return SubtitleTableRowCacheLookup(value: entry.value, isCacheHit: true)
         }
 
-        let measurement = compute()
+        let value = compute()
+        accessClock &+= 1
         entries[rowIndex] = CacheEntry(
             validationDigest: validationDigest,
             layoutKey: layoutKey,
             showsCueGroup: showsCueGroup,
+            isEnabled: isEnabled,
             styleRevision: styleRevision,
-            measurement: measurement
+            lastUsedTick: accessClock,
+            value: value
         )
-        return SubtitleTableRowHeightCacheLookup(measurement: measurement, isCacheHit: false)
+        evictIfNeeded(preserving: rowIndex)
+        return SubtitleTableRowCacheLookup(value: value, isCacheHit: false)
     }
 
-    func cachedMeasurement(
+    func cachedValue(
         rowIndex: Int,
         row: SubtitleTableRow,
         layoutKey: SubtitleTableRowMeasurementLayoutKey,
         showsCueGroup: Bool,
+        isEnabled: Bool = true,
         styleRevision: Int
-    ) -> SubtitleTableRowMeasurement? {
+    ) -> Value? {
         let validationDigest = row.measurementDigest
         guard let entry = entries[rowIndex],
               entry.matches(
                   validationDigest: validationDigest,
                   layoutKey: layoutKey,
                   showsCueGroup: showsCueGroup,
+                  isEnabled: isEnabled,
                   styleRevision: styleRevision
               )
         else {
             return nil
         }
-        return entry.measurement
+        return entry.value
     }
 
-    func cachedMeasurement(
+    func cachedValue(
         rowIndex: Int,
         primaryCueIdentity: SubtitleTablePrimaryCueIdentity
-    ) -> SubtitleTableRowMeasurement? {
+    ) -> Value? {
         guard let entry = entries[rowIndex],
               entry.validationDigest.primaryCueIdentity == primaryCueIdentity
         else {
             return nil
         }
-        return entry.measurement
+        return entry.value
     }
 
     mutating func removeAll() {
@@ -106,24 +129,70 @@ struct SubtitleTableRowHeightCache {
     mutating func retain(rowIndices: Range<Int>) {
         entries = entries.filter { rowIndices.contains($0.key) }
     }
+
+    private mutating func evictIfNeeded(preserving protectedRowIndex: Int) {
+        while entries.count > capacity {
+            var oldestKey: Int?
+            var oldestTick = UInt64.max
+            for (key, entry) in entries where key != protectedRowIndex {
+                if entry.lastUsedTick < oldestTick {
+                    oldestTick = entry.lastUsedTick
+                    oldestKey = key
+                }
+            }
+            guard let oldestKey else { break }
+            entries.removeValue(forKey: oldestKey)
+        }
+    }
 }
 
-private struct CacheEntry {
+extension SubtitleTableRowCache where Value == SubtitleTableRowMeasurement {
+    func cachedMeasurement(
+        rowIndex: Int,
+        row: SubtitleTableRow,
+        layoutKey: SubtitleTableRowMeasurementLayoutKey,
+        showsCueGroup: Bool,
+        isEnabled: Bool = true,
+        styleRevision: Int
+    ) -> SubtitleTableRowMeasurement? {
+        cachedValue(
+            rowIndex: rowIndex,
+            row: row,
+            layoutKey: layoutKey,
+            showsCueGroup: showsCueGroup,
+            isEnabled: isEnabled,
+            styleRevision: styleRevision
+        )
+    }
+
+    func cachedMeasurement(
+        rowIndex: Int,
+        primaryCueIdentity: SubtitleTablePrimaryCueIdentity
+    ) -> SubtitleTableRowMeasurement? {
+        cachedValue(rowIndex: rowIndex, primaryCueIdentity: primaryCueIdentity)
+    }
+}
+
+private struct CacheEntry<Value> {
     let validationDigest: SubtitleTableRowMeasurementDigest
     let layoutKey: SubtitleTableRowMeasurementLayoutKey
     let showsCueGroup: Bool
+    let isEnabled: Bool
     let styleRevision: Int
-    let measurement: SubtitleTableRowMeasurement
+    var lastUsedTick: UInt64
+    let value: Value
 
     func matches(
         validationDigest: SubtitleTableRowMeasurementDigest,
         layoutKey: SubtitleTableRowMeasurementLayoutKey,
         showsCueGroup: Bool,
+        isEnabled: Bool,
         styleRevision: Int
     ) -> Bool {
         self.validationDigest == validationDigest
             && self.layoutKey == layoutKey
             && self.showsCueGroup == showsCueGroup
+            && self.isEnabled == isEnabled
             && self.styleRevision == styleRevision
     }
 }

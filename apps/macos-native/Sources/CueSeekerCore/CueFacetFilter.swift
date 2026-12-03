@@ -846,19 +846,47 @@ public extension CueFacetFilter {
         emptyDistribution: CueFacetDistribution?,
         snapshot: CueFacetSnapshot?
     ) -> Int {
-        let availableLanguages = SubtitleLanguageCode.listed(
-            emptyDistribution: emptyDistribution,
-            snapshot: snapshot
-        )
-        let availableFolders = CueFacetFolderOption.listed(
-            emptyDistribution: emptyDistribution,
-            snapshot: snapshot
-        )
-        let selectedFoldersCount = availableFolders.filter { isFolderSelected($0.path) }.count
+        guard !isEmpty else { return 0 }
+        let selectedLanguagesCount: Int
+        if languages.isEmpty {
+            selectedLanguagesCount = 0
+        } else {
+            let availableLanguages = SubtitleLanguageCode.listed(
+                emptyDistribution: emptyDistribution,
+                snapshot: snapshot
+            )
+            selectedLanguagesCount = languages.filter(availableLanguages.contains).count
+        }
+        let selectedWatchStatesCount = watchStates.isEmpty
+            ? 0
+            : watchStates.filter(LibraryWatchState.facetCases.contains).count
+        let selectedFoldersCount: Int
+        if let excludedFolders {
+            var count = 0
+            if let emptyFolderCounts = emptyDistribution?.folderCounts {
+                for folder in emptyFolderCounts.keys where !excludedFolders.contains(folder) {
+                    count += 1
+                }
+                if let snapshotFolderCounts = snapshot?.distribution.folderCounts {
+                    for folder in snapshotFolderCounts.keys
+                        where emptyFolderCounts[folder] == nil && !excludedFolders.contains(folder)
+                    {
+                        count += 1
+                    }
+                }
+            } else if let snapshotFolderCounts = snapshot?.distribution.folderCounts {
+                for folder in snapshotFolderCounts.keys where !excludedFolders.contains(folder) {
+                    count += 1
+                }
+            }
+            selectedFoldersCount = count
+        } else {
+            selectedFoldersCount = 0
+        }
         return durations.count
             + characters.count
-            + languages.filter(availableLanguages.contains).count
-            + watchStates.filter(LibraryWatchState.facetCases.contains).count
+            + selectedLanguagesCount
+            + selectedWatchStatesCount
             + selectedFoldersCount
     }
 }

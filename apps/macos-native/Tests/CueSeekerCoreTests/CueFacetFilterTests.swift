@@ -415,3 +415,47 @@ func cueFacetSnapshotBuildsDisjunctiveCountsDuringPagedProjection() {
         .finished: 1,
     ])
 }
+
+@Test
+func cueFacetFilterSelectedOptionCountShortCircuitsAndCountsDistinctFolders() {
+    let emptyDistribution = CueFacetDistribution(
+        totalCount: 3,
+        durationCounts: [:],
+        characterCounts: [:],
+        languageCounts: [.japanese: 2, .english: 1],
+        watchStateCounts: [:],
+        folderCounts: ["/Media/A": 1, "/Media/B": 2]
+    )
+    let snapshot = CueFacetSnapshot(
+        cueIDs: [1, 2],
+        durationFacets: [.underOneSecond, .oneToUnderThreeSeconds],
+        characterFacets: [.oneToTen, .elevenToTwenty],
+        languageFacets: [[.japanese], [.english]],
+        watchStateFacets: [.watching, .finished],
+        folderFacets: ["/Media/B", "/Media/C"]
+    )
+
+    #expect(CueFacetFilter().selectedOptionCount(
+        emptyDistribution: emptyDistribution,
+        snapshot: snapshot
+    ) == 0)
+
+    let filter = CueFacetFilter(
+        durations: [.underOneSecond],
+        characters: [.oneToTen, .elevenToTwenty],
+        languages: [.japanese, .chinese],
+        watchStates: [.watching],
+        excludedFolders: ["/Media/B"]
+    )
+    // 1 duration + 2 characters + 1 available language (ja) + 1 watch state + 2 selected distinct folders (A, C)
+    #expect(filter.selectedOptionCount(
+        emptyDistribution: emptyDistribution,
+        snapshot: snapshot
+    ) == 7)
+
+    let snapshotOnlyFilter = CueFacetFilter(excludedFolders: ["/Media/C"])
+    #expect(snapshotOnlyFilter.selectedOptionCount(
+        emptyDistribution: nil,
+        snapshot: snapshot
+    ) == 1)
+}

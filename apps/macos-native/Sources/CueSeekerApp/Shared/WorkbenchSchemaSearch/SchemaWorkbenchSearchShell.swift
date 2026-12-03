@@ -468,13 +468,16 @@ struct SchemaWorkbenchSearchShell<TableContent: View>: View {
                 scrollState: pageScrollbar.detailChromeScrollState,
                 pageScrollbar: pageScrollbar,
                 summary: summaryContent
+                    .workbenchPageInlinePadding()
                     .padding(.top, WorkbenchControlMetrics.redesignCoverSummaryDetailTopPadding)
                     .padding(.bottom, scrollableBottomPadding)
+                    .background(WorkbenchRedesignColors.bgSurface)
                     .environment(\.workbenchPageChromeRole, .scrollableSummary)
                     .environment(\.workbenchAccessibilitySection, accessibilitySection)
                     .environment(\.workbenchAccessibilityGroup, 0)
                     .environment(\.workbenchAccessibilityRevealContainer, summaryRevealBox),
                 toolbar: searchToolbar(sortMenu: sortMenu)
+                    .workbenchPageInlinePadding()
                     .padding(.top, pinnedTopPadding)
                     .padding(.bottom, SchemaWorkbenchStyle.toolbarBottomGap)
                     .background(WorkbenchRedesignColors.bgSurface)
@@ -545,6 +548,104 @@ struct SchemaWorkbenchSearchShell<TableContent: View>: View {
     }
 }
 
+private struct DetailChromeNativeSlot<Content: View>: NSViewRepresentable {
+    let pageScrollbar: WorkbenchPageScrollbar
+    let role: WorkbenchPageChromeRole
+    let allowsSlotHitTesting: Bool
+    let content: Content
+
+    @EnvironmentObject private var localization: AppLocalizationStore
+    @Environment(\.interfaceLayers) private var interfaceLayers
+    @Environment(\.interfaceLayerContext) private var interfaceLayerContext
+    @Environment(\.workbenchAccessibility) private var workbenchAccessibility
+    @Environment(\.workbenchAccessibilityScope) private var accessibilityScope
+    @Environment(\.workbenchAccessibilitySection) private var accessibilitySection
+    @Environment(\.workbenchAccessibilityGroup) private var accessibilityGroup
+    @Environment(\.workbenchAccessibilityRevealContainer) private var accessibilityRevealContainer
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.isWorkbenchPageCovered) private var isWorkbenchPageCovered
+    @Environment(\.isPlayerUIVisible) private var isPlayerUIVisible
+    @Environment(\.isLibraryCoverDecodeActive) private var isLibraryCoverDecodeActive
+
+    final class Coordinator {
+        weak var pageScrollbar: WorkbenchPageScrollbar?
+        var role: WorkbenchPageChromeRole
+
+        init(pageScrollbar: WorkbenchPageScrollbar, role: WorkbenchPageChromeRole) {
+            self.pageScrollbar = pageScrollbar
+            self.role = role
+        }
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(pageScrollbar: pageScrollbar, role: role)
+    }
+
+    func makeNSView(context: Context) -> DetailChromeSlotHostView {
+        let hostView = DetailChromeSlotHostView(rootView: bridgedRootView())
+        hostView.allowsSlotHitTesting = allowsSlotHitTesting
+        context.coordinator.pageScrollbar = pageScrollbar
+        context.coordinator.role = role
+        pageScrollbar.attachDetailChromeHost(hostView, role: role)
+        return hostView
+    }
+
+    func updateNSView(_ nsView: DetailChromeSlotHostView, context: Context) {
+        if context.coordinator.pageScrollbar !== pageScrollbar || context.coordinator.role != role {
+            context.coordinator.pageScrollbar?.detachDetailChromeHost(
+                nsView,
+                role: context.coordinator.role
+            )
+            context.coordinator.pageScrollbar = pageScrollbar
+            context.coordinator.role = role
+        }
+        nsView.allowsSlotHitTesting = allowsSlotHitTesting
+        nsView.updateRootView(bridgedRootView())
+        pageScrollbar.attachDetailChromeHost(nsView, role: role)
+    }
+
+    func sizeThatFits(
+        _ proposal: ProposedViewSize,
+        nsView: DetailChromeSlotHostView,
+        context _: Context
+    ) -> CGSize? {
+        let width = max(0, proposal.width ?? nsView.bounds.width)
+        if let height = proposal.height {
+            return CGSize(width: width, height: max(0, height))
+        }
+        guard width > 0 else { return .zero }
+        return CGSize(width: width, height: nsView.measuredHeight(forWidth: width))
+    }
+
+    static func dismantleNSView(
+        _ nsView: DetailChromeSlotHostView,
+        coordinator: Coordinator
+    ) {
+        coordinator.pageScrollbar?.detachDetailChromeHost(nsView, role: coordinator.role)
+    }
+
+    private func bridgedRootView() -> AnyView {
+        InterfaceLayerHosting.bridgedRootView(
+            AnyView(
+                content
+                    .environmentObject(localization)
+                    .environment(\.workbenchPageScrollbar, pageScrollbar)
+                    .environment(\.isEnabled, isEnabled)
+                    .environment(\.isWorkbenchPageCovered, isWorkbenchPageCovered)
+                    .environment(\.isPlayerUIVisible, isPlayerUIVisible)
+                    .environment(\.isLibraryCoverDecodeActive, isLibraryCoverDecodeActive)
+                    .environment(\.workbenchAccessibilityRevealContainer, accessibilityRevealContainer)
+            ),
+            layers: interfaceLayers,
+            context: interfaceLayerContext,
+            workbenchAccessibility: workbenchAccessibility,
+            workbenchAccessibilityScope: accessibilityScope,
+            workbenchAccessibilitySection: accessibilitySection,
+            workbenchAccessibilityGroup: accessibilityGroup
+        )
+    }
+}
+
 private struct SchemaWorkbenchDetailPageHost<Summary: View, Toolbar: View, Table: View>: View {
     @ObservedObject var scrollState: DetailChromeScrollState
     let pageScrollbar: WorkbenchPageScrollbar
@@ -553,17 +654,20 @@ private struct SchemaWorkbenchDetailPageHost<Summary: View, Toolbar: View, Table
     let table: Table
 
     var body: some View {
-        let shiftY = scrollState.visualSummaryShiftY
-        let summaryHeight = pageScrollbar.externalChromeMetrics?.scrollableHeaderHeight ?? 0
-        let isSummaryFullyScrolledOff = summaryHeight > 0 && shiftY >= summaryHeight - 0.5
-        SchemaWorkbenchDetailPageLayout(
-            pageScrollbar: pageScrollbar,
-            fallbackScrollShiftY: shiftY
-        ) {
+        SchemaWorkbenchDetailPageLayout(pageScrollbar: pageScrollbar) {
             table
-            summary
-                .allowsHitTesting(!isSummaryFullyScrolledOff)
-            toolbar
+            DetailChromeNativeSlot(
+                pageScrollbar: pageScrollbar,
+                role: .scrollableSummary,
+                allowsSlotHitTesting: !scrollState.isSummaryScrolledOff,
+                content: summary
+            )
+            DetailChromeNativeSlot(
+                pageScrollbar: pageScrollbar,
+                role: .pinnedToolbar,
+                allowsSlotHitTesting: true,
+                content: toolbar
+            )
         }
         .clipped()
     }
@@ -571,7 +675,6 @@ private struct SchemaWorkbenchDetailPageHost<Summary: View, Toolbar: View, Table
 
 private struct SchemaWorkbenchDetailPageLayout: Layout {
     let pageScrollbar: WorkbenchPageScrollbar
-    let fallbackScrollShiftY: CGFloat
 
     func sizeThatFits(
         proposal: ProposedViewSize,
@@ -618,12 +721,12 @@ private struct SchemaWorkbenchDetailPageLayout: Layout {
         let contentX = bounds.minX + leadingInset
 
         let summarySize = subviews[1].sizeThatFits(
-            ProposedViewSize(width: contentWidth, height: nil)
+            ProposedViewSize(width: bounds.width, height: nil)
         )
         let toolbarSize = subviews[2].sizeThatFits(
-            ProposedViewSize(width: contentWidth, height: nil)
+            ProposedViewSize(width: bounds.width, height: nil)
         )
-        pageScrollbar.recordMeasuredExternalChromeMetrics(
+        pageScrollbar.applyMeasuredExternalChromeMetrics(
             SubtitleTableExternalChromeMetrics(
                 scrollableHeaderHeight: summarySize.height,
                 pinnedHeaderHeight: toolbarSize.height,
@@ -637,22 +740,16 @@ private struct SchemaWorkbenchDetailPageLayout: Layout {
             anchor: .topLeading,
             proposal: ProposedViewSize(width: contentWidth, height: tableHeight)
         )
-
-        let liveScrollOffset = pageScrollbar.resolvedDetailScrollOffset(
-            fallback: fallbackScrollShiftY
-        )
-        let summaryShiftY = min(max(0, liveScrollOffset), summarySize.height)
-        let toolbarOriginY = max(0, summarySize.height - max(0, liveScrollOffset))
-
+        let fullViewportProposal = ProposedViewSize(width: bounds.width, height: bounds.height)
         subviews[1].place(
-            at: CGPoint(x: contentX, y: bounds.minY - summaryShiftY),
+            at: bounds.origin,
             anchor: .topLeading,
-            proposal: ProposedViewSize(width: contentWidth, height: summarySize.height)
+            proposal: fullViewportProposal
         )
         subviews[2].place(
-            at: CGPoint(x: contentX, y: bounds.minY + toolbarOriginY),
+            at: bounds.origin,
             anchor: .topLeading,
-            proposal: ProposedViewSize(width: contentWidth, height: toolbarSize.height)
+            proposal: fullViewportProposal
         )
     }
 }
@@ -698,7 +795,9 @@ struct SchemaWorkbenchDetailEmptyHintLayout: Layout {
         cache _: inout ()
     ) {
         guard bounds.width > 1, bounds.height > 1 else { return }
-        let topInset = pageScrollbar?.measuredExternalChromeTopHeight ?? 0
+        let topInset: CGFloat = Thread.isMainThread
+            ? MainActor.assumeIsolated { pageScrollbar?.externalChromeTopHeight ?? 0 }
+            : 0
         let availableHeight = max(0, bounds.height - topInset)
         for subview in subviews {
             subview.place(
