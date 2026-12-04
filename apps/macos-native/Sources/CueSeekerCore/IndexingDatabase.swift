@@ -900,9 +900,7 @@ public final class IndexingDatabase: @unchecked Sendable {
 
         let updatedAt = ISO8601DateFormatter().string(from: Date())
         let filesByFolderPath = Dictionary(grouping: files, by: \.folderPath)
-        let folderPaths = filesByFolderPath.keys.sorted {
-            MediaSorting.compareFolderPaths($0, $1) == .orderedAscending
-        }
+        let folderPaths = filesByFolderPath.keys.sorted()
         let insert = try database.prepare(
             """
             INSERT INTO subtitle_search_order_rows(

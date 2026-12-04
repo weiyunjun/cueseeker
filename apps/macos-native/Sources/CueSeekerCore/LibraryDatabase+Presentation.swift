@@ -137,6 +137,8 @@ extension LibraryDatabase {
             LEFT JOIN user_video_covers uvc ON uvc.video_file_id = vf.id
             WHERE (\(scopeCondition)) AND h.updated_at != ''
             ORDER BY julianday(h.updated_at) DESC, h.updated_at DESC,
+                     lvr.folder_title COLLATE NOCASE ASC,
+                     lvr.folder_path COLLATE NOCASE ASC,
                      lvr.video_order ASC, lvr.video_path ASC;
             """
         )
@@ -145,17 +147,17 @@ extension LibraryDatabase {
         try statement.bind(LibraryCoverDisplayProfileVersion.current, at: 2)
         try statement.bindPathPrefixRanges(pathPrefixes, startingAt: 3)
 
-        var playedRows: [RecentLibraryWatchingPresentation] = []
+        var rows: [RecentLibraryWatchingPresentation] = []
         var seenFolderPaths = Set<String>()
 
-        while try statement.step() {
+        while try statement.step(), rows.count < cappedLimit {
             try Task.checkCancellation()
             let folderPath = statement.stringColumn(2)
             guard seenFolderPaths.insert(folderPath).inserted else {
                 continue
             }
 
-            playedRows.append(
+            rows.append(
                 RecentLibraryWatchingPresentation(
                     videoFileID: statement.int64Column(0),
                     subtitleFileID: statement.int64Column(1),
@@ -182,11 +184,6 @@ extension LibraryDatabase {
                 )
             )
         }
-
-        playedRows.sort {
-            MediaSorting.compareRecentWatching($0, $1, selectedRoots: folders)
-        }
-        var rows = Array(playedRows.prefix(cappedLimit))
 
         if includesNeverPlayed, rows.count < cappedLimit {
             let fallbackStatement = try database.prepare(
@@ -264,7 +261,13 @@ extension LibraryDatabase {
                 )
             }
             neverPlayedRows.sort {
-                MediaSorting.compareRecentWatching($0, $1, selectedRoots: folders)
+                MediaSorting.compareFolders(
+                    lhsPath: $0.folderPath,
+                    lhsTitle: $0.folderTitle,
+                    rhsPath: $1.folderPath,
+                    rhsTitle: $1.folderTitle,
+                    selectedRoots: folders
+                ) == .orderedAscending
             }
             rows.append(contentsOf: neverPlayedRows.prefix(cappedLimit - rows.count))
         }
@@ -477,9 +480,7 @@ extension LibraryDatabase {
                 .mediaPath
         }
 
-        let folderPaths = videosByFolderPath.keys.sorted {
-            MediaSorting.compareFolderPaths($0, $1) == .orderedAscending
-        }
+        let folderPaths = videosByFolderPath.keys.sorted()
 
         try database.withImmediateTransaction {
             try database.execute("DELETE FROM library_video_rows;")
@@ -519,9 +520,7 @@ extension LibraryDatabase {
                 for: affectedFolderPaths.map(URL.fromMediaPath)
             ).map(MediaFolderPathMatching.normalizedFolderPath)
         )
-        let folderPaths = scopedFolderPaths.sorted {
-            MediaSorting.compareFolderPaths($0, $1) == .orderedAscending
-        }
+        let folderPaths = scopedFolderPaths.sorted()
         let videosByFolderPath = Dictionary(
             grouping: try indexedLibraryVideos(
                 inFolderPaths: scopedFolderPaths
@@ -574,9 +573,7 @@ extension LibraryDatabase {
         while try existingFolders.step() {
             folderPaths.insert(existingFolders.stringColumn(0))
         }
-        let sortedFolderPaths = folderPaths.sorted {
-            MediaSorting.compareFolderPaths($0, $1) == .orderedAscending
-        }
+        let sortedFolderPaths = folderPaths.sorted()
 
         try database.withImmediateTransaction {
             try deleteLibraryVideoRows(folderPaths: sortedFolderPaths)
