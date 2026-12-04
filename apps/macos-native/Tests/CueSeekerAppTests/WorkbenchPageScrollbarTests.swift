@@ -257,4 +257,70 @@ struct WorkbenchPageScrollbarTests {
         #expect(boundaryPublishes == 2)
         #expect(motionPublishes == 6)
     }
+
+    @MainActor
+    @Test
+    func detailChromeScrollOffsetCompensatesStagedHeaderHeightJumpOnlyWhenScrolled() {
+        let splitMetrics = SubtitleTableExternalChromeMetrics(
+            scrollableHeaderHeight: 204,
+            pinnedHeaderHeight: 100
+        )
+        let backdropMetrics = SubtitleTableExternalChromeMetrics(
+            scrollableHeaderHeight: 249,
+            pinnedHeaderHeight: 100
+        )
+        let tallerToolbarSplitMetrics = SubtitleTableExternalChromeMetrics(
+            scrollableHeaderHeight: 204,
+            pinnedHeaderHeight: 136
+        )
+
+        // Before appliedMetrics exists, staging header metrics does not synthesize a delta.
+        let initialScrollbar = WorkbenchPageScrollbar()
+        initialScrollbar.syncDetailChromeScrollOffset(80)
+        initialScrollbar.recordMeasuredExternalChromeMetrics(splitMetrics)
+        #expect(initialScrollbar.resolvedDetailScrollOffset(fallback: 0) == 80)
+
+        let scrollbar = WorkbenchPageScrollbar()
+        scrollbar.updateExternalChromeMetrics(splitMetrics)
+
+        // At top (<= 0.5pt), Split -> Backdrop keeps offset anchored at the top without jumping.
+        scrollbar.syncDetailChromeScrollOffset(0)
+        scrollbar.recordMeasuredExternalChromeMetrics(backdropMetrics)
+        #expect(scrollbar.resolvedDetailScrollOffset(fallback: 99) == 0)
+
+        scrollbar.syncDetailChromeScrollOffset(0.4)
+        #expect(scrollbar.resolvedDetailScrollOffset(fallback: 99) == 0.4)
+
+        // Partially scrolled: Split (204) -> Backdrop (249) compensates +45pt in the same frame.
+        scrollbar.syncDetailChromeScrollOffset(120)
+        #expect(scrollbar.resolvedDetailScrollOffset(fallback: 0) == 165)
+
+        // Scrolled past summary: Split (204) -> Backdrop (249) keeps toolbar pinned at 0 (>= 249).
+        scrollbar.syncDetailChromeScrollOffset(220)
+        #expect(scrollbar.resolvedDetailScrollOffset(fallback: 0) == 265)
+
+        // After flush consumes stagedMetrics, no double compensation occurs.
+        _ = scrollbar.flushStagedExternalChromeMetrics(rebuildingTableLayout: false)
+        scrollbar.syncDetailChromeScrollOffset(265)
+        #expect(scrollbar.resolvedDetailScrollOffset(fallback: 0) == 265)
+
+        // Backdrop (249) -> Split (204) compensates -45pt and clamps at 0 for shallow scroll.
+        scrollbar.syncDetailChromeScrollOffset(180)
+        scrollbar.recordMeasuredExternalChromeMetrics(splitMetrics)
+        #expect(scrollbar.resolvedDetailScrollOffset(fallback: 0) == 135)
+
+        scrollbar.syncDetailChromeScrollOffset(20)
+        #expect(scrollbar.resolvedDetailScrollOffset(fallback: 0) == 0)
+
+        // Returning to exact appliedMetrics clears stagedMetrics without shift.
+        scrollbar.syncDetailChromeScrollOffset(120)
+        scrollbar.recordMeasuredExternalChromeMetrics(backdropMetrics)
+        #expect(scrollbar.resolvedDetailScrollOffset(fallback: 0) == 120)
+
+        // Changing only pinnedHeaderHeight (toolbar height) leaves scrollOffset unshifted.
+        scrollbar.updateExternalChromeMetrics(splitMetrics)
+        scrollbar.syncDetailChromeScrollOffset(120)
+        scrollbar.recordMeasuredExternalChromeMetrics(tallerToolbarSplitMetrics)
+        #expect(scrollbar.resolvedDetailScrollOffset(fallback: 0) == 120)
+    }
 }

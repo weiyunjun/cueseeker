@@ -223,20 +223,30 @@ final class SubtitleTextLayout {
     ) {
         let resolvedMaxLines = maximumNumberOfLines ?? defaultMaximumNumberOfLines
         let clampedWidth = max(0, width)
-        if let lastAttributedString,
-           abs(lastWidth - clampedWidth) < 0.001,
-           lastMaxLines == resolvedMaxLines,
-           (lastAttributedString === attributedString || lastAttributedString.isEqual(to: attributedString))
-        {
+        let sameAttributedString = lastAttributedString.map {
+            $0 === attributedString || $0.isEqual(to: attributedString)
+        } ?? false
+        let sameWidth = abs(lastWidth - clampedWidth) < 0.001
+        let sameMaxLines = lastMaxLines == resolvedMaxLines
+        if sameAttributedString && sameWidth && sameMaxLines {
             return
         }
-        lastAttributedString = attributedString
         lastWidth = clampedWidth
         lastMaxLines = resolvedMaxLines
         cachedVisualLines = nil
         cachedUnderlineOffsets = nil
-        textContainer.maximumNumberOfLines = resolvedMaxLines
-        textStorage.setAttributedString(attributedString)
+        if !sameMaxLines {
+            textContainer.maximumNumberOfLines = resolvedMaxLines
+        }
+        if !sameAttributedString {
+            lastAttributedString = attributedString
+            textStorage.setAttributedString(attributedString)
+        } else if sameWidth && !sameMaxLines && textStorage.length > 0 {
+            layoutManager.invalidateLayout(
+                forCharacterRange: NSRange(location: 0, length: textStorage.length),
+                actualCharacterRange: nil
+            )
+        }
         textContainer.size = CGSize(width: clampedWidth, height: .greatestFiniteMagnitude)
         layoutManager.ensureLayout(for: textContainer)
     }

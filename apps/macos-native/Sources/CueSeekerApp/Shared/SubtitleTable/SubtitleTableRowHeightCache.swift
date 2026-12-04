@@ -49,26 +49,50 @@ struct SubtitleTableRowCache<Value> {
         styleRevision: Int,
         compute: () -> Value
     ) -> SubtitleTableRowCacheLookup<Value> {
+        lookupOrReuse(
+            rowIndex: rowIndex,
+            row: row,
+            layoutKey: layoutKey,
+            showsCueGroup: showsCueGroup,
+            isEnabled: isEnabled,
+            styleRevision: styleRevision,
+            compute: { _ in compute() }
+        )
+    }
+
+    mutating func lookupOrReuse(
+        rowIndex: Int,
+        row: SubtitleTableRow,
+        layoutKey: SubtitleTableRowMeasurementLayoutKey,
+        showsCueGroup: Bool,
+        isEnabled: Bool = true,
+        styleRevision: Int,
+        compute: (_ reusable: Value?) -> Value
+    ) -> SubtitleTableRowCacheLookup<Value> {
         guard rowIndex >= 0 else {
-            return SubtitleTableRowCacheLookup(value: compute(), isCacheHit: false)
+            return SubtitleTableRowCacheLookup(value: compute(nil), isCacheHit: false)
         }
 
         let validationDigest = row.measurementDigest
+        var reusable: Value?
         if var entry = entries[rowIndex],
-           entry.matches(
+           entry.matchesContent(
                validationDigest: validationDigest,
-               layoutKey: layoutKey,
                showsCueGroup: showsCueGroup,
                isEnabled: isEnabled,
                styleRevision: styleRevision
-           ) {
-            accessClock &+= 1
-            entry.lastUsedTick = accessClock
-            entries[rowIndex] = entry
-            return SubtitleTableRowCacheLookup(value: entry.value, isCacheHit: true)
+           )
+        {
+            if entry.layoutKey == layoutKey {
+                accessClock &+= 1
+                entry.lastUsedTick = accessClock
+                entries[rowIndex] = entry
+                return SubtitleTableRowCacheLookup(value: entry.value, isCacheHit: true)
+            }
+            reusable = entry.value
         }
 
-        let value = compute()
+        let value = compute(reusable)
         accessClock &+= 1
         entries[rowIndex] = CacheEntry(
             validationDigest: validationDigest,
@@ -130,6 +154,10 @@ struct SubtitleTableRowCache<Value> {
         entries = entries.filter { rowIndices.contains($0.key) }
     }
 
+    mutating func retain(layoutKey: SubtitleTableRowMeasurementLayoutKey) {
+        entries = entries.filter { $0.value.layoutKey == layoutKey }
+    }
+
     private mutating func evictIfNeeded(preserving protectedRowIndex: Int) {
         while entries.count > capacity {
             var oldestKey: Int?
@@ -182,6 +210,18 @@ private struct CacheEntry<Value> {
     var lastUsedTick: UInt64
     let value: Value
 
+    func matchesContent(
+        validationDigest: SubtitleTableRowMeasurementDigest,
+        showsCueGroup: Bool,
+        isEnabled: Bool,
+        styleRevision: Int
+    ) -> Bool {
+        self.validationDigest == validationDigest
+            && self.showsCueGroup == showsCueGroup
+            && self.isEnabled == isEnabled
+            && self.styleRevision == styleRevision
+    }
+
     func matches(
         validationDigest: SubtitleTableRowMeasurementDigest,
         layoutKey: SubtitleTableRowMeasurementLayoutKey,
@@ -189,10 +229,12 @@ private struct CacheEntry<Value> {
         isEnabled: Bool,
         styleRevision: Int
     ) -> Bool {
-        self.validationDigest == validationDigest
-            && self.layoutKey == layoutKey
-            && self.showsCueGroup == showsCueGroup
-            && self.isEnabled == isEnabled
-            && self.styleRevision == styleRevision
+        self.layoutKey == layoutKey
+            && matchesContent(
+                validationDigest: validationDigest,
+                showsCueGroup: showsCueGroup,
+                isEnabled: isEnabled,
+                styleRevision: styleRevision
+            )
     }
 }

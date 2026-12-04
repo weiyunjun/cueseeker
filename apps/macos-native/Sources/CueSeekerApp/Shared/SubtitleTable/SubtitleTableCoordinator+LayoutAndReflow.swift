@@ -323,7 +323,8 @@ extension SubtitleTableView.Coordinator {
 
     private func buildRowLayout(
         for model: SubtitleTableRow,
-        documentWidth: CGFloat
+        documentWidth: CGFloat,
+        reusing previousLayout: SubtitleTableRowLayout? = nil
     ) -> SubtitleTableRowLayout {
         DebugInteractionLatencyProbe.recordTableRowMeasurement(window: diagnosticWindowLabel)
         let baseLayout = tableColumnLayout(contentWidth: documentWidth, height: currentRowHeight)
@@ -355,12 +356,13 @@ extension SubtitleTableView.Coordinator {
                 0,
                 rect.width - SubtitleTableMetrics.cellLeading - SubtitleTableMetrics.trailingInset
             )
-            let attributed = SubtitleTableText.body(
+            let reusedFragment = previousLayout?.columnFragments[id]?.first
+            let attributed = reusedFragment?.attributed ?? SubtitleTableText.body(
                 text,
                 role: role,
                 foregroundColor: mutedColor
             )
-            let layout = SubtitleTextLayout()
+            let layout = reusedFragment?.layout ?? SubtitleTextLayout()
             layout.update(attributedString: attributed, width: availableWidth)
             otherContentHeights.append(layout.usedHeight)
             pendingBodyColumns.append(PendingBodyColumn(
@@ -413,12 +415,14 @@ extension SubtitleTableView.Coordinator {
 
         let cuesWidth = cuesTextWidth(in: baseLayout.cuesRect, model: model)
         let cueColors = cueTextColors(for: model)
-        let primaryAttributed = SubtitleTableCueTextMeasurer.attributedString(
-            model.primaryCueText,
-            style: .primary,
-            foregroundColor: cueColors.primary
-        )
-        let primaryLayout = SubtitleTextLayout()
+        let previousCueFragments = previousLayout?.columnFragments["cues"]
+        let primaryAttributed = previousCueFragments?.first?.attributed
+            ?? SubtitleTableCueTextMeasurer.attributedString(
+                model.primaryCueText,
+                style: .primary,
+                foregroundColor: cueColors.primary
+            )
+        let primaryLayout = previousCueFragments?.first?.layout ?? SubtitleTextLayout()
         primaryLayout.update(attributedString: primaryAttributed, width: cuesWidth)
         let primaryLineCount = primaryLayout.visualLineCount
 
@@ -427,13 +431,17 @@ extension SubtitleTableView.Coordinator {
         extraLayouts.reserveCapacity(extraTexts.count)
         var extraLineCounts: [Int] = []
         extraLineCounts.reserveCapacity(extraTexts.count)
-        for text in extraTexts {
-            let attributed = SubtitleTableCueTextMeasurer.attributedString(
-                text,
-                style: .extra,
-                foregroundColor: cueColors.extra
-            )
-            let layout = SubtitleTextLayout()
+        for (index, text) in extraTexts.enumerated() {
+            let previousExtra = (previousCueFragments?.indices.contains(index + 1) == true)
+                ? previousCueFragments?[index + 1]
+                : nil
+            let attributed = previousExtra?.attributed
+                ?? SubtitleTableCueTextMeasurer.attributedString(
+                    text,
+                    style: .extra,
+                    foregroundColor: cueColors.extra
+                )
+            let layout = previousExtra?.layout ?? SubtitleTextLayout()
             layout.update(attributedString: attributed, width: cuesWidth)
             extraLayouts.append((text, attributed, layout))
             extraLineCounts.append(layout.visualLineCount)
@@ -493,14 +501,19 @@ extension SubtitleTableView.Coordinator {
                     )
                 )
             }
+            let previousTagFragments = previousLayout?.columnFragments["language"]
             var tagFragments: [SubtitleTableCachedFragment] = []
             tagFragments.reserveCapacity(laidOutTags.count)
             var logicalOffset = 0
             for (index, item) in laidOutTags.enumerated() {
                 let length = (item.attributed.string as NSString).length
                 let textRect = tagTextRect(for: item, tagStyle: tagStyle)
-                let attributed = attributedTagText(item.attributed, isMuted: isUnavailable)
-                let tagLayout = SubtitleTextLayout()
+                let previousTagFragment = (previousTagFragments?.indices.contains(index) == true)
+                    ? previousTagFragments?[index]
+                    : nil
+                let attributed = previousTagFragment?.attributed
+                    ?? attributedTagText(item.attributed, isMuted: isUnavailable)
+                let tagLayout = previousTagFragment?.layout ?? SubtitleTextLayout()
                 tagLayout.update(attributedString: attributed, width: textRect.width)
                 tagFragments.append(SubtitleTableCachedFragment(
                     layout: tagLayout,
@@ -638,15 +651,19 @@ extension SubtitleTableView.Coordinator {
             return nil
         }
         let layout = tableColumnLayout(contentWidth: documentWidth, height: currentRowHeight)
-        return rowLayoutCache.lookup(
+        return rowLayoutCache.lookupOrReuse(
             rowIndex: row,
             row: model,
             layoutKey: layout.rowMeasurementLayoutKey,
             showsCueGroup: showsCueGroup,
             isEnabled: isEnabled,
             styleRevision: SubtitleTableCueGeometry.styleRevision
-        ) {
-            buildRowLayout(for: model, documentWidth: documentWidth)
+        ) { previousLayout in
+            buildRowLayout(
+                for: model,
+                documentWidth: documentWidth,
+                reusing: previousLayout
+            )
         }.value
     }
 
@@ -947,7 +964,6 @@ extension SubtitleTableView.Coordinator {
 
             let anchor = preservedAnchor ?? (rowMeasurementLayoutChanged ? captureDynamicScrollAnchor() : nil)
             if rowMeasurementLayoutChanged {
-                rowLayoutCache.removeAll()
                 rowHeightCache.removeAll()
             }
             lastRowMeasurementLayoutKey = nextRowMeasurementLayoutKey
@@ -969,8 +985,12 @@ extension SubtitleTableView.Coordinator {
             clampHorizontalScrollOffset(contentWidth: width)
             reflowVisibleRows(
                 anchor: anchor,
+                captureAnchorIfMissing: !rowMeasurementLayoutChanged,
                 forceReconfigure: rowMeasurementLayoutChanged || dataOrHeaderChanged
             )
+            if rowMeasurementLayoutChanged {
+                rowLayoutCache.retain(layoutKey: nextRowMeasurementLayoutKey)
+            }
             lastResizedBodyVisibleHeight = tableBodyVisibleRect(for: scrollView).height
             if rowMeasurementLayoutChanged {
                 lastHeaderHorizontalOffset = scrollView.contentView.bounds.origin.x
@@ -992,6 +1012,7 @@ extension SubtitleTableView.Coordinator {
     func reflowVisibleRows(
         anchor: DynamicScrollAnchor? = nil,
         explicitTargetRow: Int? = nil,
+        captureAnchorIfMissing: Bool = true,
         forceReconfigure: Bool = false
     ) {
         guard !isApplyingDynamicReflow,
@@ -1004,7 +1025,7 @@ extension SubtitleTableView.Coordinator {
             isApplyingDynamicReflow = true
             defer { isApplyingDynamicReflow = false }
 
-            let resolvedAnchor = anchor ?? captureDynamicScrollAnchor()
+            let resolvedAnchor = anchor ?? (captureAnchorIfMissing ? captureDynamicScrollAnchor() : nil)
             rowHeightCache.configure(rowCount: rowCount, defaultHeight: currentRowHeight)
             if anchor == nil,
                let measurementRange = measurementRowRange(

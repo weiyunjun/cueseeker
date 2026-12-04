@@ -24,7 +24,7 @@ final class DetailChromeScrollMotionState: ObservableObject {
 }
 
 private final class DetailChromeLayoutSnapshot: @unchecked Sendable {
-    enum StageOutcome { case unchanged, stagedNeedsFlush, stagedFlushAlreadyPending }
+    enum StageOutcome { case unchanged, stagedSameFrame, stagedNeedsFlush, stagedFlushAlreadyPending }
 
     private let lock = NSLock()
     private var stagedMetrics: SubtitleTableExternalChromeMetrics?
@@ -41,16 +41,35 @@ private final class DetailChromeLayoutSnapshot: @unchecked Sendable {
     }
 
     func resolvedScrollOffset(fallback: CGFloat) -> CGFloat {
-        lock.withLock { hasLiveScrollOffset ? scrollOffset : fallback }
+        lock.withLock {
+            guard hasLiveScrollOffset else { return fallback }
+            guard scrollOffset > 0.5,
+                  let staged = stagedMetrics,
+                  let applied = appliedMetrics
+            else {
+                return scrollOffset
+            }
+            let heightDelta = staged.scrollableHeaderHeight - applied.scrollableHeaderHeight
+            guard abs(heightDelta) > 0.01 else {
+                return scrollOffset
+            }
+            return max(0, scrollOffset + heightDelta)
+        }
     }
 
-    func stageMetrics(_ next: SubtitleTableExternalChromeMetrics) -> StageOutcome {
+    func stageMetrics(
+        _ next: SubtitleTableExternalChromeMetrics,
+        needsAsyncFallback: Bool
+    ) -> StageOutcome {
         lock.withLock {
             if appliedMetrics == next {
                 stagedMetrics = nil
                 return .unchanged
             }
             stagedMetrics = next
+            guard needsAsyncFallback else {
+                return .stagedSameFrame
+            }
             guard !hasPendingAsyncFlush else { return .stagedFlushAlreadyPending }
             hasPendingAsyncFlush = true
             return .stagedNeedsFlush
@@ -218,9 +237,17 @@ final class WorkbenchPageScrollbar: ObservableObject {
     nonisolated func recordMeasuredExternalChromeMetrics(
         _ next: SubtitleTableExternalChromeMetrics
     ) {
-        let outcome = layoutSnapshot.stageMetrics(next)
+        let isMain = Thread.isMainThread
+        let hasVisibleSameFrameHost = isMain && MainActor.assumeIsolated {
+            guard let container = tableCoordinator?.container else { return false }
+            return container.window != nil && !container.isHiddenOrHasHiddenAncestor
+        }
+        let outcome = layoutSnapshot.stageMetrics(
+            next,
+            needsAsyncFallback: !hasVisibleSameFrameHost
+        )
         guard outcome != .unchanged else { return }
-        if Thread.isMainThread {
+        if isMain {
             MainActor.assumeIsolated {
                 tableCoordinator?.container?.needsLayout = true
             }
