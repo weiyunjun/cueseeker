@@ -28,9 +28,10 @@
 - **仅内描边变化，无外发光环**：所有输入框（`C-01.1` ~ `C-01.5`，含 `C-01.5` 录制态）聚焦时仅将容器边框切换为柔和中性 `--color-border-focus` 与 `--border-width-focus`（`1.5px` 向内描边），**不显示外发光焦点环（Focus Ring）**；普通可编辑输入框（含多行文本输入框、数字框与十六进制颜色框）闪烁光标统一为 `1pt` 直角细竖线，颜色复用 `--color-text-primary`（禁用态维持 `--color-text-disabled`；远程目录密码框由系统安全编辑器绘制，维持系统默认光标）。
 - **几何零偏移**：聚焦前后输入框的宽高、圆角、内边距以及文本/占位符的绘制起点必须完全一致（含内容溢出及无障碍聚焦全选时，涵盖单行横向与多行纵向），严禁因聚焦导致文字抖动或偏移。
 - **报错优先级**：报错状态边框（`--color-danger-text`，维持 `--border-width-control: 1px`）优先级高于聚焦边框（`Focused Error` 仍显示 `1px` `--color-danger-text`）。
-- **红字报错（`Validation Message`）预留规则**：
-  - **Dialog 对话框内**：需要校验的输入框下方（间距 `--spacing-1: 4px`）恒定预留 `1` 行红字高度（左内边距 `--padding-field-x`，与所属输入框内文本左边缘对齐），确保报错出现或消失时对话框高度不发生跳动（`WebDAV Folder`、`SMB Folder` 与 `FTP Folder` 对话框仅在最下方 `Password` 输入框下预留 1 行，`NFS Folder` 对话框在 `Address` 输入框下预留 1 行）。
-  - **Settings 设置页内**：输入框平时不预留红字高度（`Reserved Lines: 0`），仅在存在报错提示时动态展开行高。
+- **红字报错（`Validation Message`）预留与折行规则**：
+  - **多行完整显示**：全应用所有输入框下方的 `Validation Message`（含 `Rename` 弹窗输入框下方复用同一槽位的默认提示文案）均支持多行自然折行完整显示，不做单行尾部截断。
+  - **Dialog 对话框内**：需要校验的输入框下方（间距 `--spacing-1: 4px`）恒定预留 `1` 行基础高度（左内边距 `--padding-field-x`，与所属输入框内文本左边缘对齐），确保常见单行报错出现或消失时对话框高度不发生跳动，超出单行时自然向下折行撑开（`WebDAV Folder`、`SMB Folder` 与 `FTP Folder` 对话框仅在最下方 `Password` 输入框下预留 1 行，`NFS Folder` 对话框在 `Address` 输入框下预留 1 行）。
+  - **Settings 设置页内**：输入框平时不预留红字高度（`Reserved Lines: 0`），仅在存在报错提示时动态展开行高并自然折行。
 
 ---
 
@@ -87,7 +88,7 @@
     - **Trailing**：`--spacing-5` + `--width-page-scrollbar-channel`（`36px`），加上卡片自身右侧 `12px` 交互内边距，封面右缘恰好与右侧留出滚动条通道后的 `48px` 边界齐平。
 
 ## 4.3 水平双列表单对齐法则
-- 对话框内的水平双列表单（`Rename`、`WebDAV Folder`、`SMB Folder`、`FTP Folder`、`NFS Folder`、`Export to Anki` 底部的 `File Name` 与 `Location`）：
+- 对话框内的水平双列表单（`WebDAV Folder`、`SMB Folder`、`FTP Folder`、`NFS Folder`、`Export to Anki` 底部的 `File Name` 与 `Location`）：
   - 左侧 Label 列固定宽度 `--width-form-label`（`96px`），左对齐；
   - Label 列与右侧输入框/内容列水平间距为 `--spacing-3`（`12px`），表单行间距为 `--spacing-3`（`12px`）；
   - 右侧输入框或尾部图标字形的可见右缘与 Footer 最右侧按钮的右缘严格对齐。

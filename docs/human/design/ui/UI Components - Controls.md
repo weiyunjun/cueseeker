@@ -49,12 +49,12 @@
 
 ##### Anatomy
 
-- Label（纵向排布时左内边距 `--padding-field-x`，与框内文本左对齐）
-- Validation Message
+- Label（纵向排布时常规左内边距 `--padding-field-x`，与框内文本左对齐；特定布局可按分组标题规范对齐）
+- Validation Message（支持可选默认提示文案与报错红字共用同一槽位）
   - Placement：Below Container（左内边距 `--padding-field-x`，与框内文本左对齐）
-  - Content：Optional
+  - Content：Optional（存在校验报错时以 `--color-danger-text` 覆盖默认 `--color-text-muted` 提示文案）
   - Reserved Lines：`1`
-  - Maximum Lines：`1`
+  - Wrapping：多行自然折行完整显示，不截断
 - Container
   - Background：`--color-bg-control`
   - Border Color：`--color-border-control`
@@ -100,7 +100,7 @@
   - Placement：Below Container（左内边距 `--padding-field-x`，与框内文本左对齐）
   - Content：Optional
   - Reserved Lines：`1`
-  - Maximum Lines：`1`
+  - Wrapping：多行自然折行完整显示，不截断
 - Container
   - Background：`--color-bg-control`
   - Border Color：`--color-border-control`

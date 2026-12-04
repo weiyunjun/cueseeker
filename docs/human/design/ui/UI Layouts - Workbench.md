@@ -301,7 +301,7 @@
 #### Layout
 
 - Restore Default 与 Shortcut Field 靠右，Restore Default 位于 Shortcut Field 左侧
-- Validation Message 位于 Shortcut Field 下方，左侧与 Shortcut Field 框内内容左边缘对齐（左内边距 `--padding-field-x`），较长时向功能名称一侧延伸；有提示时行随之变高，功能名称与 Shortcut Field 保持垂直居中对齐
+- Validation Message 位于 Shortcut Field 下方，左侧与 Shortcut Field 框内内容左边缘对齐（左内边距 `--padding-field-x`），较长时向功能名称一侧延伸并在右侧剩余可用宽度内多行自然折行完整显示（不挤压左侧功能名称）；有提示时行随之变高，功能名称与 Shortcut Field 保持垂直居中对齐
 
 #### Spacing
 
@@ -989,34 +989,38 @@
 
 #### Structure
 
-1. Header
+1. Header（顶部固定）
    1. Title：`Rename Folder` 或 `Rename Files`
    2. Close Button
-2. Form Region
-   1. Current Name：Label 与当前名
-   2. New Name Field
-3. Footer
-   1. Cancel
-   2. Rename
+2. Info Region（中间自适应滚动区）：Settings 风格分组卡片
+   - `Rename Folder`：`Folder Info`（Path、Subfolder Count、Video Count、Subtitle Count）
+   - `Rename Files`：`File Info`（Current Name、Extensions、Folder Path、Video Count、Subtitle Count）
+3. Footer（底部固定）
+   1. New Name Field（纵向标签、单行输入框与下方提示/报错共用槽位）
+   2. Actions：`Cancel`、`Rename`
 
 #### Components
 
 - Dialog
 - Text Field
+- Scrollbar / Vertical
 - Button / Neutral
 - Button / Primary
 
 #### Layout
 
-- Width：`--width-dialog-medium`
-- Form Region 为左 Label（宽度 `--width-form-label`）、右内容的双列水平布局；右侧内容与输入框的右缘与最右侧按钮的右缘对齐。
-- Current Name 的 Label 与 Text Field 的 Label 相同，右侧当前名文字左内边距 `--padding-field-x`（与下方输入框内文本左对齐），多行自然折行完整显示；Rename Folder 显示当前文件夹名称，Rename Files 显示视频与字幕去掉扩展名后的公共名。
+- Width：`--width-dialog-large`
+- 采用顶部固定 Header、中间仅 Info Region 自适应滚动（内容未超出窗口可用高度时紧贴内容且无滚动条；仅矮窗口或长文本折行溢出时独立垂直滚动，滚动条位于右侧 `--inset-dialog` 通道内并保留上下 `--spacing-1` 防裁切余量）、底部固定 `New Name` 与操作按钮的纵向单列结构。
+- Info Region 复用 `L-06.8` 的 `Settings` 风格分组卡片（小标题 `--font-size-body`、字重 `600`、左右内边距 `--spacing-4`，行内右侧属性值多行自然折行）：
+  - `Rename Folder` 的 `Folder Info` 4 行数据口径与 `L-06.8 Folder Info` 一致（远程路径解码展示；根目录统计其下含索引视频的子文件夹数，子文件夹沿用单层口径显示 `0`）；
+  - `Rename Files` 的 `File Info` 5 行依次展示公共名 `Current Name`、按「当前视频排第 1、其余配对字幕按 Data 既定字幕顺序」保留的带前导 `.` 后缀并以 `, ` 连接的 `Extensions`、解码后的父文件夹路径 `Folder Path`、视频数 `Video Count`（现行逻辑为 `1`）及配对字幕数 `Subtitle Count`。
+- `New Name` 标签独占一行，样式同上方分组小标题（`--font-size-body`、字重 `600`、左内边距 `--spacing-4`）；输入框下方间距 `--spacing-1`、左内边距 `--padding-field-x` 处为提示与报错共用槽位（`--font-size-caption`，至少 1 行，多行自然折行）：默认展示柔和灰色（`--color-text-muted`）修改真实名称提示文案；点击 `Rename` 校验失败时以红色（`--color-danger-text`）报错文案覆盖提示并显示红框，不自动转移焦点；用户在输入框内重新编辑文字发生任意变化时（输入法未上屏组字期间不提前触发）红框与报错立即消失并恢复默认灰色提示，待下次点击 `Rename` 时重新校验。
 
 #### Spacing
 
 - Region Gap：`--spacing-4`
-- Field Gap：`--spacing-3`
-- Label to Field Gap：`--spacing-3`
+- Group Title to Card / Field Gap：`--spacing-2`
+- Field to Hint / Validation Message Gap：`--spacing-1`
 - Footer Action Gap：`--spacing-4`
 
 #### States
@@ -1232,7 +1236,7 @@
       - `Folder Info`：静态文件夹图标与名称（最多 2 行，超出省略），随下方内容滚动
       - `File Info`：与 Header 一起固定在顶部不随下方滚动的配对文件下拉触发器（撑满内容宽，圆角 `--radius-settings-group`，边框 `--border-width-control`，内边距纵向 `--spacing-3`、横向 `--spacing-4`；Default 背景 `--color-table-bg`、边框 `--color-border-control`，Hover / Open 背景 `--color-bg-hover`、边框 `--color-border-control-hover`，Pressed 背景 `--color-bg-pressed`、边框 `--color-border-control-hover`），内部依次为文件大图标、文件名（最多 2 行，超出省略）与右侧 `caret-down`（`--size-card-chevron`，`--color-text-secondary`）。点击在正下方（间距 `--spacing-1`）弹出等宽下拉菜单，按「视频在上、配对字幕在下（按 Data 中的字幕顺序）」列出全部配对文件（包含当前文件；菜单项复用 `Action Menu Item`，无勾选标记，左侧 `18px` `video` / `subtitles` 图标对齐首行，右侧完整文件名多行自然折行、上下内边距 `--padding-settings-row-y`）；选择后切换详情并使下方滚动区回到顶部，弹窗打开期间配对列表与各文件详情保持冻结快照不变
    2. Property Groups：Settings 风格卡片组
-      - Folder（Root Folder / Subfolder）：`Folder Info`（Path、Folder Count、Video Count、Subtitle Count）、`Index Info`（Added、Updated）
+      - Folder（Root Folder / Subfolder）：`Folder Info`（Path、Subfolder Count、Video Count、Subtitle Count）、`Index Info`（Added、Updated）
       - Video File：`Video`（Resolution `W × H`、Frame Rate、Codec、Bit Depth、Pixel Format、HDR、Color Primaries、Transfer Function、Mastering Display、MaxCLL、MaxFALL、Duration；其中 HDR 至 MaxFALL 共 6 项仅在 HDR 视频中按实际有效项展示，HDR 行支持多标准组合与已知杜比视界 Profile 标注）、`Audio #N`（无有效音轨时不显示此分组；Codec、Channels、Sample Rate、Bit Depth、Language、Title，仅展示有效项）、`Associated Subtitles`、`File Details`（File Size、Bitrate、Format 按内部实际容器格式展示且同容器家族保持原后缀对应名称、Path、Modified）
       - Subtitle File：`Subtitle Specifications`（Encoding、Raw Cues、Valid Cues）、`Associated Video`、`File Details`（File Size、Format、Path、Modified）
 
