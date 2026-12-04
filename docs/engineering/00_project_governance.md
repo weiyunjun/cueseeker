@@ -11,7 +11,7 @@ This document is the top-level governance index for CueSeeker. It defines author
 - **Human-owned product truth**: Stable product behavior, UI specifications, data meaning, and workflows belong exclusively in `docs/human/design/`.
 - **Traceable incremental changes**: Every repository change outside `docs/human/` must be covered by a committed requirement document under `docs/human/requirements/` that records only the requested delta and acceptance criteria.
 - **Single-source engineering rules**: Stable engineering, architecture, database, testing, and release constraints belong in their canonical file under `docs/engineering/`. Each rule is defined once and referenced elsewhere.
-- **Expensive decisions require explicit approval**: Minimum macOS baseline raises, destructive schema migrations, sandboxing/entitlement changes, and native runtime dependency changes require explicit owner approval and documented architecture updates before implementation.
+- **Expensive decisions require explicit approval**: Minimum macOS baseline raises, any database schema upgrade or downgrade (whether additive or destructive), sandboxing/entitlement changes, and native runtime dependency changes require explicit owner approval before finalizing requirements and documented updates before implementation.
 - **Small, verifiable steps**: Prefer minimal sufficient changes, immediate removal of superseded code in the same commit, and clean single-line requirement-linked Git commits.
 
 ## 3. Canonical Rule Map
@@ -22,7 +22,7 @@ This document is the top-level governance index for CueSeeker. It defines author
 | Git & AI Collaboration Workflow | `docs/engineering/02_git_workflow.md` | Branching (`main`), local-only commits (no `git push`), single-line Conventional Commit hook, complexity & subtraction checks, session roles (`Plan` / `Execution` / `Review`), and verified bug-reporting rules. |
 | Repository Layout | `docs/engineering/03_repository_structure.md` | Directory boundaries across `apps/macos-native/`, `archive/flutter/`, `docs/`, `ui/`, and `scripts/`. |
 | Architecture & Module Boundaries | `docs/engineering/04_architecture_rules.md` | Four-layer macOS frontend architecture, seven domain stores + thin `AppCoordinator`, paused Rust shared-core boundary (`CueSeekerCore`), native playback (`FFmpeg` + `libass`), logging, and security rules. |
-| Database & Schema Governance | `docs/engineering/05_database_rules.md` | SQLite + FTS5 storage paths, WAL/locking rules, storage compaction, schema baseline (`33` -> current), and migration discipline. |
+| Database & Schema Governance | `docs/engineering/05_database_rules.md` | SQLite + FTS5 storage paths, WAL/locking rules, storage compaction, supported schema baseline and current version, and upgrade/downgrade governance. |
 | Testing & Performance Gates | `docs/engineering/06_testing_rules.md` | Pure-logic headless testing boundary, zero window-flashing test execution, `SearchBench` cold benchmark gates, and manual E2E division of labor. |
 | Release & Packaging | `docs/engineering/07_release_rules.md` & `docs/engineering/09_macos_media_runtime_and_packaging.md` | Versioning, signing, notarization, App Sandbox policy, bundled `FFmpeg`/`libass` runtime layout, and bundle verification. |
 | Debug In-App E2E Protocol | `docs/engineering/08_end_to_end_testing.md` | Opt-in `--cueseeker-debug-e2e` controller contract and active runtime verification procedures. |

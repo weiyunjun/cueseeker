@@ -28,7 +28,7 @@ Every commit must use a **single-line pure printable English ASCII** Conventiona
 ```
 
 - **Allowed `<type>` prefixes** (lowercase only; scoped prefixes like `feat(ui):` and uppercase prefixes like `Docs:` are forbidden): `feat`, `fix`, `docs`, `refactor`, `perf`, `style`, `test`, `build`, `ci`, `chore`, `revert`.
-- **`<summary>`**: Concise multi-word English phrase (single-word summaries like `update` or `fix` and embedded `docs/human/` paths inside `<summary>` are forbidden).
+- **`<summary>`**: Concise multi-word English phrase (single-word summaries like `update` or `fix` and embedded `docs/human/` paths inside `<summary>` are forbidden). Whenever a commit upgrades or downgrades the database schema version, explicitly state the version change in `<summary>` per `docs/engineering/05_database_rules.md` Section 3.
 - **Single trailing requirement path**: Even when committing `docs/human/design/` or `docs/engineering/` updates, cite only `(docs/human/requirements/<requirement>.md)` with no leading `/` and no multiple paths; the referenced requirement file must exist in the repository.
 - Enforced locally by `.git/hooks/commit-msg` delegating to `scripts/verify_commit_msg.sh` (tested by `scripts/test_verify_commit_msg.sh`).
 

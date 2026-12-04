@@ -69,7 +69,7 @@ Every newly staged or modified file under `docs/human/requirements/` is validate
 2. **Exact Section Skeleton**: Must contain these four level-1 headings in exact order, each with a non-empty body and no leading content before `# 版本`:
    - `# 版本` (target branch, e.g., `main`)
    - `# 关联设计` (existing `docs/human/design/...md` paths, or explicit `无` / `None` when no product/UI design applies)
-   - `# 需求描述` (concise delta, explicit non-overlap / anti-regression boundaries, and compact tables when 3+ states/regions cross; do not copy unchanged `docs/human/design/` sections)
+   - `# 需求描述` (concise delta, explicit non-overlap / anti-regression boundaries, and compact tables when 3+ states/regions cross; whenever a change upgrades or downgrades the database schema, explicitly declare it and its older-client compatibility impact per `docs/engineering/05_database_rules.md` Section 3; do not copy unchanged `docs/human/design/` sections)
    - `# 验收标准` (concise observable UI/behavioral verification steps without repeating `# 需求描述` prose verbatim)
 3. **Design Path Integrity**: Every `docs/human/design/...md` path cited in `# 关联设计` must exist in the repository.
 4. **Forbidden Leakage**: Requirement bodies must never contain machine-local paths (`/Users/`, `/Volumes/`, `file://`, `~/`, `$HOME`), build/test/Git CLI commands (`swift build`, `swift test`, `git commit`, etc.), engineering doc or agent config paths (`docs/engineering/`, `GEMINI.md`), external library internal symbol references, or application source paths and code file suffixes (`apps/macos-native`, `Sources/`, `Tests/`, `.swift`, `.rs`, `.h`, `.c`, `.m`, `.sh`, `.py`).

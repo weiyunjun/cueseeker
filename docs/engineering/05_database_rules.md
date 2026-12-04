@@ -30,10 +30,14 @@ This document defines SQLite storage, connection concurrency, maintenance, schem
 
 - **Mechanism**: SQLite `PRAGMA user_version`.
 - **Supported baseline**:
-  - Version `0` creates the complete current schema (`69`).
-  - **Minimum supported migration baseline is Schema `33`**. Versions `33..68` migrate deterministically in ascending order to Schema `69` (including recent derived/lazy additions such as `67` `ass_event_offset_indexes`, `68` `idx_subtitle_cue_lines_subtitle_file`, and `69` nullable `video_files.hdr_metadata` with lazy index-time backfill).
-  - Historical native schemas `1..32` and archived Flutter databases are unsupported; any version `< 33` (except `0`) or `> 69` must fail cleanly without mutating `user_version` or silently deleting the file. Do not retain legacy `1..32` migration SQL or hidden runtime compatibility fallbacks.
-- **Change process**: Every schema update requires a committed requirement under `docs/human/requirements/` (plus `docs/human/design/data/Data.md` sync when durable data meaning changes, and an ADR if destructive to user data), transactional/idempotent runner semantics, and automated tests covering both fresh creation (`0 -> latest`) and forward migration (`previous -> latest`).
+  - Version `0` creates the complete current schema (`71`).
+  - **Minimum supported migration baseline is Schema `70`**. Legacy pre-`70` migrations were collapsed into Schema `70`, and Schema `70` migrates deterministically to Schema `71` (adding `task_records.is_unread INTEGER NOT NULL DEFAULT 0`).
+  - Historical native schemas `1..69` and archived Flutter databases are unsupported; any version `< 70` (except `0`) or `> 71` must fail cleanly without mutating `user_version` or silently deleting the file. Do not retain legacy pre-`70` migration SQL or hidden runtime compatibility fallbacks.
+- **Change governance (upgrades & downgrades)**:
+  - **Mandatory pre-requirement confirmation**: Any database schema upgrade or downgrade (whether additive or destructive) requires explicit owner confirmation **before finalizing requirements**. Never silently bump or lower `PRAGMA user_version` inside a seemingly UI-only or feature change.
+  - **Explicit requirement declaration**: The covering requirement under `docs/human/requirements/` must explicitly declare that the change upgrades or downgrades the database schema and state its compatibility impact on older client builds (in product-level prose, without leaking SQL/code internals).
+  - **Explicit commit declaration**: Any implementation commit that changes the database schema version must explicitly state the version direction and numbers in its English commit summary (for example, `upgrade database schema 70 to 71` or `downgrade database schema 71 to 70`).
+  - **Baseline sync, safety & tests**: Every schema upgrade or downgrade must update this section's current version and supported baseline in the same change cycle (plus `docs/human/design/data/Data.md` when durable data meaning changes, and an ADR if destructive to user data), preserve transactional/idempotent runner semantics, and include automated tests covering fresh creation (`0 -> latest`) and version migration (`previous -> latest`).
 
 ## 4. Durable User State vs. Rebuildable Derived Data
 
