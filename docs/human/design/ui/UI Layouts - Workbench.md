@@ -409,7 +409,7 @@
 - 默认选项：Videos。选择在 App 运行期间保留，重新启动后回到默认。
 - 按本地自然日凌晨 `00:00` 划分为 `Last 7 Days`、`Last 30 Days`、`Earlier`、`Never Played` 四个分组，仅展示非空分组；分组标题左边缘与未 Hover 时的卡片封面左边缘齐平。
 - `Excerpt Lists` 收录全部已存在的摘录集（仅在无任何摘录集时展示 Empty State，卡片徽章显示完整有效字幕数），按历史实际播放时间归组，曾播放过的摘录集不因列表清空或摘录全部失效而改变分组；打开在当前搜索与筛选下无有效摘录的摘录集时拦截并弹出右下角 `No Available Excerpts` Toast（持续 3 秒），不进入播放且不更新最近播放时间。
-- `Never Played`：Videos 收录无播放记录的文件夹（默认展示 `EP01`，按文件夹名称升序）；Excerpt Lists 收录从未实际播放过的摘录集（按创建时间正序，当前搜索与筛选下有有效摘录时按列表当前排序从第 1 条有效字幕播放）。
+- `Never Played`：Videos 收录无播放记录的文件夹（默认展示 `EP01`，按扁平化文件夹默认排序排列，详见 `/docs/human/design/workbench/Library and File.md`）；Excerpt Lists 收录从未实际播放过的摘录集（按创建时间正序，当前搜索与筛选下有有效摘录时按列表当前排序从第 1 条有效字幕播放）。
 - 空状态（保留顶栏 `Videos` / `Excerpt Lists` 切换标签）：当前子标签无可显示记录时，若 `File` 无任何已入库文件夹则居中显示带 `Go to File` 按钮的 Empty State（图标 `folder-hint`，文案 `Add a folder to get started.`）；若已有已入库文件夹则分别居中显示图标 `video`（文案 `No recent videos yet.`）或 `excerpt`（文案 `No recent excerpt lists yet.`）的 Empty State。
 
 #### Sizes
@@ -476,7 +476,7 @@
 - Action Bar：左侧依次为搜索框（占位提示 `Search folders`，进入页面不自动聚焦，输入内容在 App 运行期间保留、清除或重启后清空，实时匹配文件夹名称）与排序按钮（图标为 `funnel-simple`，文字为当前选中的排序方式），右侧靠右对齐文件夹数量（`xx folders`，样式同 Workbench Status Indicator，随搜索结果实时变化）。
 - 搜索框宽度与换行规则：单行可用宽度足以容纳常规宽度 `--width-overview-search-field` 的搜索框、按钮与右侧统计文本时，搜索框保持 `--width-overview-search-field`，统计文本贴齐内容区右边缘；宽度不足时，统计文本自动换至第二行靠左显示（行间距 `--spacing-2`），第一行搜索框自适应拉宽占满按钮左侧全部剩余宽度（最小宽度下限为 `--min-width-overview-search-field`），使最右侧按钮贴齐内容区右边缘。
 - 排序菜单：Radio Menu，与排序按钮左边缘对齐，选项为默认排序、最晚入库、最早入库。
-- 排序规则：默认按文件夹名称升序；最晚入库/最早入库按首次入库时间（最早被索引文件的时间）排序，相同时间按文件夹名称升序。排序选择持久化保存。
+- 排序规则：默认排序按扁平化文件夹默认排序排列；最早入库按文件夹首次入库时间正序（同批按默认排序兜底），最晚入库为最早入库的严格倒序（详见 `/docs/human/design/workbench/Library and File.md`）。排序选择持久化保存。
 - 空状态：`File` 无任何已入库文件夹时隐藏 Action Bar，居中显示带 `Go to File` 按钮的 Empty State（图标 `folder-hint`，文案 `Add a folder to get started.`）；已有已入库文件夹但媒体库无视频文件夹时隐藏 Action Bar 并居中显示 Empty State（图标 `video`）；有文件夹但搜索无匹配结果时保留 Action Bar，下方居中显示 Empty State（图标 `search-no-results`）。
 
 #### Sizes
@@ -609,7 +609,7 @@
 - Status and Action Row 在已存在根目录的 Level 1 及 Level 2、Level 3 第一行常驻展示，高 36px（`--height-control`）：左侧靠左固定排列 `Add Folder` 按钮与 `Index All` 按钮，右侧靠右对齐状态指示器（二者最小间距 `--spacing-4`，状态文字超长时尾部省略并仍贴齐内容区右边缘）。
 - Level 1 无任何已入库根目录时隐藏 Status and Action Row（仅保留主窗口顶栏 `File`），居中展示 Empty State（图标 `folder-hint`，文案 `Add a folder containing video and subtitle files.`，按钮为 `folder-plus` 图标 + `Add Folder`）；处于正在索引或索引失败状态时，在按钮正下方 `--spacing-3` 处另起一行居中展示可点击的 Status Indicator（出现或消失不改变上方主体位置）。
 - 所有带列表层级的第一行（Status and Action Row）与第二行（Level 1 的 `All Folders` 标题行、Level 2 与 Level 3 的面包屑行）在顶部固定冻结，纵向滚动时仅下方列表区域滚动。
-- Level 1 统一按添加顺序展示全部根文件夹卡片，顶部标题固定为 `All Folders`，样式为 `--font-size-body`、`--font-weight-control`、`--color-text-primary`；Level 2 子文件夹按文件夹名称升序排列。
+- Level 1 统一按添加顺序展示全部根文件夹卡片，顶部标题固定为 `All Folders`，样式为 `--font-size-body`、`--font-weight-control`、`--color-text-primary`；Level 2 子文件夹按扁平化文件夹默认排序排列（详见 `/docs/human/design/workbench/Library and File.md`）。
 - 面包屑节点（Level 2 与 Level 3 第二行）：以 `All Folders` 为起点（点击返回 Level 1），样式遵循 `C-05.6 Breadcrumb`。
 - Episode File Group（单集文件分组）：视频与字幕按单集 `Display Title` 合一展示为单张圆角卡片容器（视频在上，下方配对字幕按 Data 中的字幕顺序排列；背景 `--color-table-bg`、边框 `--color-border-control`、宽度 `--border-width-control`、圆角 `--radius-settings-group`、内边距 `0`，占满内容区宽度并裁剪圆角）。卡片顶部为标题栏（最小高度 `--height-control`，水平内边距 `--spacing-4`，背景 `--color-file-group-header-bg`），左对齐展示 `Display Title`（14px Medium `--color-text-muted`）；标题栏底部及下方各文件行之间均以与卡片容器等宽的 `--color-border-divider`（宽度 `--border-width-control`）分隔。
 - 二、三级空状态与失效态均在顶部固定栏下方的剩余区域居中展示 Empty State：Level 2 无内容时展示图标 `folder`；Level 3 子文件夹内容被清空或 Level 2 / Level 3 路径已不在索引中（`This page no longer exists.`）时展示图标 `folder-question`。异步加载期间展示居中 `Spinner`。
@@ -1170,7 +1170,7 @@
 - Section Header：图标 `--size-control-icon`；名称 `--font-size-control`、Medium；颜色 `--color-text-secondary`
 - Filter Chip 从左到右排列，宽度不足时换行
 - Character 的 Filter Chip：字幕去除首尾空白后按字符宽度统计（全角与东亚宽字符计 2，其余字符计 1）
-- Folder 的 Filter Chip：每个已索引文件夹一个，名称与顺序同 Library Overview Layout 的 Video 标签页，Search 与 Excerpt 相同
+- Folder 的 Filter Chip：每个已索引文件夹一个，名称与顺序同 Library Overview Layout 的默认排序，Search 与 Excerpt 相同
 - Reset 靠左，Cancel、Show 靠右；对话框内没有选中时 Reset 为 Disabled；总数未知时 Show 为 Disabled
 
 #### Spacing
