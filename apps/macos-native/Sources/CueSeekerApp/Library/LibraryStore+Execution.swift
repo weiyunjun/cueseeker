@@ -1023,7 +1023,9 @@ extension LibraryStore {
                 }
             }
             if changed {
-                updatedRecent.sort(by: Self.recentWatchingPresentationSort)
+                updatedRecent.sort {
+                    MediaSorting.compareRecentWatching($0, $1, selectedRoots: selectedFolders)
+                }
                 if updatedRecent.count > 12 {
                     updatedRecent = Array(updatedRecent.prefix(12))
                 }
@@ -1063,7 +1065,9 @@ extension LibraryStore {
                 }
             }
             if changed {
-                updatedTestRecent.sort(by: Self.recentWatchingPresentationSort)
+                updatedTestRecent.sort {
+                    MediaSorting.compareRecentWatching($0, $1, selectedRoots: selectedFolders)
+                }
                 if testRecentWatchingItems != updatedTestRecent {
                     testRecentWatchingItems = updatedTestRecent
                 }
@@ -1078,25 +1082,6 @@ extension LibraryStore {
             didUpdateRecentWatchingInPlace: didUpdateRecentInPlace,
             didUpdateTestRecentWatchingInPlace: didUpdateTestRecentInPlace
         )
-    }
-
-    private static func recentWatchingPresentationSort(
-        _ lhs: RecentLibraryWatchingPresentation,
-        _ rhs: RecentLibraryWatchingPresentation
-    ) -> Bool {
-        let lhsHasHistory = !lhs.updatedAt.isEmpty
-        let rhsHasHistory = !rhs.updatedAt.isEmpty
-        if lhsHasHistory != rhsHasHistory {
-            return lhsHasHistory
-        }
-        if lhsHasHistory, lhs.updatedAt != rhs.updatedAt {
-            return lhs.updatedAt > rhs.updatedAt
-        }
-        let titleCompare = lhs.folderTitle.caseInsensitiveCompare(rhs.folderTitle)
-        if titleCompare != .orderedSame {
-            return titleCompare == .orderedAscending
-        }
-        return lhs.folderPath.caseInsensitiveCompare(rhs.folderPath) == .orderedAscending
     }
 
     static func makeLibraryFolderGroups(

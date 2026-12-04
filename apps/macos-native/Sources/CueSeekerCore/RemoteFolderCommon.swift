@@ -845,12 +845,20 @@ public enum RemoteDirectoryListingHelper {
         files: [WebDAVBrowserItem]
     ) -> [WebDAVBrowserItem] {
         let sortedFolders = folders.sorted {
-            let cmp = $0.name.localizedStandardCompare($1.name)
-            return cmp != .orderedSame ? (cmp == .orderedAscending) : ($0.id < $1.id)
+            MediaSorting.compareFolders(
+                lhsPath: $0.id,
+                lhsTitle: $0.name,
+                rhsPath: $1.id,
+                rhsTitle: $1.name
+            ) == .orderedAscending
         }
         let sortedFiles = files.sorted {
-            let cmp = $0.name.localizedStandardCompare($1.name)
-            return cmp != .orderedSame ? (cmp == .orderedAscending) : ($0.id < $1.id)
+            MediaSorting.compareVideoFiles(
+                lhsName: $0.name,
+                lhsPath: $0.id,
+                rhsName: $1.name,
+                rhsPath: $1.id
+            ) == .orderedAscending
         }
         return sortedFolders + sortedFiles
     }

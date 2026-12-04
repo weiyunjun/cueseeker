@@ -260,6 +260,7 @@ struct PreparedLibraryIndex: Sendable {
     let assEventOffsetIndexRefreshes: [PreparedASSEventOffsetIndexRefresh]
     let missingVideoSubtitleFiles: [URL]
     let keptSubtitlePaths: Set<String>
+    let batchTimestamp: Date
 
     init(
         folder: URL,
@@ -268,7 +269,8 @@ struct PreparedLibraryIndex: Sendable {
         rawCueCountRefreshes: [PreparedSubtitleRawCueCountRefresh] = [],
         assEventOffsetIndexRefreshes: [PreparedASSEventOffsetIndexRefresh] = [],
         missingVideoSubtitleFiles: [URL],
-        keptSubtitlePaths: Set<String>
+        keptSubtitlePaths: Set<String>,
+        batchTimestamp: Date = Date()
     ) {
         self.folder = folder
         self.changedFiles = changedFiles
@@ -277,6 +279,7 @@ struct PreparedLibraryIndex: Sendable {
         self.assEventOffsetIndexRefreshes = assEventOffsetIndexRefreshes
         self.missingVideoSubtitleFiles = missingVideoSubtitleFiles
         self.keptSubtitlePaths = keptSubtitlePaths
+        self.batchTimestamp = batchTimestamp
     }
 }
 
@@ -376,6 +379,7 @@ public struct SubtitleIndexer {
     public func index(
         folder: URL,
         into database: IndexingDatabase,
+        batchTimestamp: Date = Date(),
         onProgress: (@Sendable (Int, Int) -> Void)? = nil
     ) throws -> SubtitleIndexingResult {
         let isWebDAV = folder.isRemoteMediaURL
@@ -884,7 +888,8 @@ public struct SubtitleIndexer {
                 rawCueCountRefreshes: rawCueCountRefreshes,
                 assEventOffsetIndexRefreshes: assEventOffsetIndexRefreshes,
                 missingVideoSubtitleFiles: missingVideoSubtitleFiles,
-                keptSubtitlePaths: keptSubtitlePaths
+                keptSubtitlePaths: keptSubtitlePaths,
+                batchTimestamp: batchTimestamp
             )
         )
         result.changedSubtitlePaths = mutation.changedSubtitlePaths.sorted()

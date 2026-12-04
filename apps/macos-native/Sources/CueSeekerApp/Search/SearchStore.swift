@@ -49,6 +49,7 @@ final class SearchStore: ObservableObject {
     private(set) var resultListGeneration: UInt64 = 0
     private(set) var folderScopeGeneration: UInt64 = 0
     private var folderScopePaths: [String] = []
+    private(set) var folderScopeURLs: [URL] = []
     private(set) var loadedGlobalResultCount = 0
     private(set) var nextGlobalCursor: SubtitleSearchCursor?
     private var isTableProjectionResponseActive = true
@@ -650,6 +651,7 @@ final class SearchStore: ObservableObject {
             return false
         }
         folderScopePaths = paths
+        folderScopeURLs = folders
         folderScopeGeneration &+= 1
         cancelNavigationTask()
         return false
@@ -1064,7 +1066,8 @@ struct SearchFacetDialogSearchState: Equatable {
         )
         availableFolders = CueFacetFolderOption.listed(
             emptyDistribution: search.emptySearchFacetDistribution,
-            snapshot: search.searchFacetSnapshot
+            snapshot: search.searchFacetSnapshot,
+            selectedRoots: search.folderScopeURLs
         )
     }
 

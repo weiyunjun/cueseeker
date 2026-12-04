@@ -55,6 +55,7 @@ public final class IndexingDatabase: @unchecked Sendable {
         }
 
         return try database.withImmediateTransaction {
+            let batchTimestamp = RecentTimeSection.formatFractionalTimestamp(index.batchTimestamp)
             let libraryID = try bindSearchPathInCurrentTransaction(
                 index.folder,
                 reuseCoveringLibrary: true
@@ -92,6 +93,7 @@ public final class IndexingDatabase: @unchecked Sendable {
                         cueGroups: file.cueGroups
                     ),
                     libraryID: libraryID,
+                    folderCreatedAt: batchTimestamp,
                     rebuildSearchDerivedIndex: false
                 )
                 changedSubtitlePaths.insert(mutation.subtitlePath)
@@ -118,7 +120,8 @@ public final class IndexingDatabase: @unchecked Sendable {
                     file.videoFile,
                     fileSize: file.videoFileSize,
                     modifiedAt: file.videoModifiedAt,
-                    libraryID: libraryID
+                    libraryID: libraryID,
+                    folderCreatedAt: batchTimestamp
                 )
                 try upsertSubtitleVideoMatch(
                     subtitleFileID: subtitleFile.id,
@@ -216,6 +219,7 @@ public final class IndexingDatabase: @unchecked Sendable {
             try refreshPublishedFolderTimestamps(
                 for: index.folder,
                 libraryID: libraryID,
+                folderCreatedAt: batchTimestamp,
                 publishedAt: publishedAt
             )
             if !affectedFolderPaths.isEmpty {
@@ -239,6 +243,7 @@ public final class IndexingDatabase: @unchecked Sendable {
     private func refreshPublishedFolderTimestamps(
         for folder: URL,
         libraryID: Int64,
+        folderCreatedAt: String,
         publishedAt: String
     ) throws {
         let standardizedFolder = folder.standardizedMediaURL
@@ -301,7 +306,7 @@ public final class IndexingDatabase: @unchecked Sendable {
                 WHERE library_id = ?;
                 """
             )
-            try updateFolders.bind(publishedAt, at: 1)
+            try updateFolders.bind(folderCreatedAt, at: 1)
             try updateFolders.bind(publishedAt, at: 2)
             try updateFolders.bind(libraryID, at: 3)
             try updateFolders.run()
@@ -320,7 +325,7 @@ public final class IndexingDatabase: @unchecked Sendable {
                   AND (relative_path = ? OR \(rangeCondition));
                 """
             )
-            try updateFolders.bind(publishedAt, at: 1)
+            try updateFolders.bind(folderCreatedAt, at: 1)
             try updateFolders.bind(publishedAt, at: 2)
             try updateFolders.bind(libraryID, at: 3)
             try updateFolders.bind(prefix, at: 4)
@@ -512,6 +517,7 @@ public final class IndexingDatabase: @unchecked Sendable {
         languageAnalysis: SubtitleLanguageAnalysis?,
         playbackFinishMetadata: SubtitlePlaybackFinishMetadata,
         libraryID: Int64?,
+        folderCreatedAt: String? = nil,
         rebuildSearchDerivedIndex: Bool
     ) throws -> IndexedFileMutation {
         let upsertedSubtitleFile = try upsertSubtitleFile(
@@ -521,7 +527,8 @@ public final class IndexingDatabase: @unchecked Sendable {
             modifiedAt: modifiedAt,
             rawCueCount: rawCueCount,
             encoding: encoding,
-            libraryID: libraryID
+            libraryID: libraryID,
+            folderCreatedAt: folderCreatedAt
         )
         let subtitleFileID = upsertedSubtitleFile.id
         try clearPriorCueChangeNotices(
@@ -543,7 +550,8 @@ public final class IndexingDatabase: @unchecked Sendable {
             videoFile,
             fileSize: videoFileSize,
             modifiedAt: videoModifiedAt,
-            libraryID: libraryID
+            libraryID: libraryID,
+            folderCreatedAt: folderCreatedAt
         )
         try upsertSubtitleVideoMatch(subtitleFileID: subtitleFileID, videoFileID: videoFileID)
         try insertPlaybackFinishMetadata(
@@ -823,9 +831,7 @@ public final class IndexingDatabase: @unchecked Sendable {
                     videoPath: select.stringColumn(3),
                     videoName: select.stringColumn(4),
                     folderPath: folderPath,
-                    folderTitle: URL.fromMediaPath(
-                        folderPath
-                    ).lastPathComponent,
+                    folderTitle: MediaSorting.folderDisplayName(forPath: folderPath),
                     subtitleFileName: URL.fromMediaPath(
                         subtitlePath
                     ).lastPathComponent
@@ -879,7 +885,7 @@ public final class IndexingDatabase: @unchecked Sendable {
                     videoPath: statement.stringColumn(3),
                     videoName: statement.stringColumn(4),
                     folderPath: folderPath,
-                    folderTitle: URL.fromMediaPath(folderPath).lastPathComponent,
+                    folderTitle: MediaSorting.folderDisplayName(forPath: folderPath),
                     subtitleFileName: URL.fromMediaPath(subtitlePath).lastPathComponent
                 )
             )
@@ -894,15 +900,8 @@ public final class IndexingDatabase: @unchecked Sendable {
 
         let updatedAt = ISO8601DateFormatter().string(from: Date())
         let filesByFolderPath = Dictionary(grouping: files, by: \.folderPath)
-        let folderPaths = filesByFolderPath.keys.sorted { lhs, rhs in
-            let lhsTitle = URL.fromMediaPath(lhs).lastPathComponent
-            let rhsTitle = URL.fromMediaPath(rhs).lastPathComponent
-            let titleComparison = lhsTitle.localizedStandardCompare(rhsTitle)
-            if titleComparison != .orderedSame {
-                return titleComparison == .orderedAscending
-            }
-
-            return lhs.localizedStandardCompare(rhs) == .orderedAscending
+        let folderPaths = filesByFolderPath.keys.sorted {
+            MediaSorting.compareFolderPaths($0, $1) == .orderedAscending
         }
         let insert = try database.prepare(
             """
@@ -927,13 +926,14 @@ public final class IndexingDatabase: @unchecked Sendable {
 
         for (folderOrder, folderPath) in folderPaths.enumerated() {
             let files = (filesByFolderPath[folderPath] ?? []).sorted { lhs, rhs in
-                let videoNameComparison = lhs.videoName.localizedStandardCompare(rhs.videoName)
-                if videoNameComparison != .orderedSame {
-                    return videoNameComparison == .orderedAscending
-                }
-                let videoPathComparison = lhs.videoPath.localizedStandardCompare(rhs.videoPath)
-                if videoPathComparison != .orderedSame {
-                    return videoPathComparison == .orderedAscending
+                let videoComparison = MediaSorting.compareVideoFiles(
+                    lhsName: lhs.videoName,
+                    lhsPath: lhs.videoPath,
+                    rhsName: rhs.videoName,
+                    rhsPath: rhs.videoPath
+                )
+                if videoComparison != .orderedSame {
+                    return videoComparison == .orderedAscending
                 }
                 if !lhs.videoPath.isEmpty {
                     return VideoSubtitles.compareSubtitles(
@@ -944,11 +944,12 @@ public final class IndexingDatabase: @unchecked Sendable {
                         forVideoPath: lhs.videoPath
                     )
                 }
-                let filenameComparison = lhs.subtitleFileName.localizedStandardCompare(rhs.subtitleFileName)
-                if filenameComparison != .orderedSame {
-                    return filenameComparison == .orderedAscending
-                }
-                return lhs.subtitlePath.localizedStandardCompare(rhs.subtitlePath) == .orderedAscending
+                return MediaSorting.compareVideoFiles(
+                    lhsName: lhs.subtitleFileName,
+                    lhsPath: lhs.subtitlePath,
+                    rhsName: rhs.subtitleFileName,
+                    rhsPath: rhs.subtitlePath
+                ) == .orderedAscending
             }
 
             for (fileOrder, file) in files.enumerated() {
@@ -1175,14 +1176,16 @@ public final class IndexingDatabase: @unchecked Sendable {
         modifiedAt: Date?,
         rawCueCount: Int? = nil,
         encoding: String? = nil,
-        libraryID: Int64? = nil
+        libraryID: Int64? = nil,
+        folderCreatedAt: String? = nil
     ) throws -> UpsertedSubtitleFile {
         let subtitleMediaPath = subtitleFile.mediaPath
         let pathIdentity = try mediaPathIdentity(for: subtitleFile, preferredLibraryID: libraryID)
         let folderID = try pathIdentity.flatMap {
             try upsertLibraryFolder(
                 for: subtitleFile.deletingLastPathComponent(),
-                libraryID: $0.libraryID
+                libraryID: $0.libraryID,
+                createdAt: folderCreatedAt
             )
         }
         let now = ISO8601DateFormatter().string(from: Date())
@@ -1267,7 +1270,8 @@ public final class IndexingDatabase: @unchecked Sendable {
         _ videoFile: URL,
         fileSize explicitFileSize: Int64? = nil,
         modifiedAt explicitModifiedAt: Date? = nil,
-        libraryID: Int64? = nil
+        libraryID: Int64? = nil,
+        folderCreatedAt: String? = nil
     ) throws -> Int64 {
         let videoMediaPath = videoFile.mediaPath
         let fileSize: Int64?
@@ -1284,7 +1288,8 @@ public final class IndexingDatabase: @unchecked Sendable {
         let folderID = try pathIdentity.flatMap {
             try upsertLibraryFolder(
                 for: videoFile.deletingLastPathComponent(),
-                libraryID: $0.libraryID
+                libraryID: $0.libraryID,
+                createdAt: folderCreatedAt
             )
         }
 

@@ -229,13 +229,17 @@ final class LibraryStore: ObservableObject {
     }
 
     var sortedCompleteLibraryFolderSummaries: [CompleteLibraryFolderSummaryPresentation] {
-        completeLibraryFolderSummaries.sorted(by: sortOrder)
+        completeLibraryFolderSummaries.sorted(
+            by: sortOrder,
+            selectedRoots: coordinator?.indexing.selectedFolders ?? []
+        )
     }
 
     var displayedCompleteLibraryFolderSummaries: [CompleteLibraryFolderSummaryPresentation] {
         completeLibraryFolderSummaries.filteredAndSorted(
             matching: overviewSearchDraft,
-            by: sortOrder
+            by: sortOrder,
+            selectedRoots: coordinator?.indexing.selectedFolders ?? []
         )
     }
     @Published var completeLibraryFolderDetailsByPath:

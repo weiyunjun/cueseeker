@@ -203,6 +203,7 @@ public final class SearchDatabase: @unchecked Sendable {
         )
         let fileOrder = try searchFileRanks(
             pathPrefixes: pathPrefixes,
+            selectedRoots: folders ?? [],
             subtitlePath: nil,
             excludedFolders: nil
         )
@@ -526,6 +527,7 @@ public final class SearchDatabase: @unchecked Sendable {
         let offset: Int
         let subtitlePathFilter: String?
         let pathPrefixes: [String]?
+        let folders: [URL]
     }
 
     private struct SearchCandidateScanPlan {
@@ -830,7 +832,8 @@ public final class SearchDatabase: @unchecked Sendable {
             appliedCursor: appliedCursor,
             offset: offset,
             subtitlePathFilter: subtitlePathFilter,
-            pathPrefixes: pathPrefixes
+            pathPrefixes: pathPrefixes,
+            folders: folders ?? []
         )
     }
 
@@ -862,6 +865,7 @@ public final class SearchDatabase: @unchecked Sendable {
         // no result; the snapshot goes back to display order at the end.
         let fileOrder = try searchFileRanks(
             pathPrefixes: scope.pathPrefixes,
+            selectedRoots: scope.folders,
             subtitlePath: scope.subtitlePathFilter,
             excludedFolders: facetFilter.excludedFolders,
             watchStateValues: watchStateValues
@@ -1530,6 +1534,7 @@ public final class SearchDatabase: @unchecked Sendable {
     /// files the scan reads first.
     private func searchFileRanks(
         pathPrefixes: [String]?,
+        selectedRoots: [URL],
         subtitlePath: String?,
         excludedFolders: Set<String>?,
         watchStateValues: [String] = []
@@ -1596,10 +1601,10 @@ public final class SearchDatabase: @unchecked Sendable {
             )
             let watchState = LibraryWatchState(rawValue: statement.stringColumn(9)) ?? .unwatched
             let folderPath = statement.stringColumn(10)
-            let rawFolderTitle = statement.stringColumn(11)
-            let folderTitle = rawFolderTitle.isEmpty
-                ? URL.fromMediaPath(folderPath).lastPathComponent
-                : rawFolderTitle
+            let folderTitle = MediaSorting.resolvedFolderTitle(
+                forPath: folderPath,
+                storedTitle: statement.stringColumn(11)
+            )
             let metadata = SearchFileMetadata(
                 subtitleFileID: fileID,
                 subtitlePath: subtitlePathValue,
@@ -1618,7 +1623,9 @@ public final class SearchDatabase: @unchecked Sendable {
                 order.firstFileIDs?.insert(fileID)
             }
         }
-        loadedFiles.sort(by: Self.compareSearchFiles)
+        loadedFiles.sort {
+            Self.compareSearchFiles($0, $1, selectedRoots: selectedRoots)
+        }
         for (rank, file) in loadedFiles.enumerated() {
             order.ranks[file.subtitleFileID] = rank
         }
@@ -1627,23 +1634,27 @@ public final class SearchDatabase: @unchecked Sendable {
 
     private static func compareSearchFiles(
         _ lhs: SearchFileMetadata,
-        _ rhs: SearchFileMetadata
+        _ rhs: SearchFileMetadata,
+        selectedRoots: [URL]
     ) -> Bool {
-        let folderTitleCompare = lhs.folderTitle.localizedStandardCompare(rhs.folderTitle)
-        if folderTitleCompare != .orderedSame {
-            return folderTitleCompare == .orderedAscending
+        let folderCompare = MediaSorting.compareFolders(
+            lhsPath: lhs.folderPath,
+            lhsTitle: lhs.folderTitle,
+            rhsPath: rhs.folderPath,
+            rhsTitle: rhs.folderTitle,
+            selectedRoots: selectedRoots
+        )
+        if folderCompare != .orderedSame {
+            return folderCompare == .orderedAscending
         }
-        let folderPathCompare = lhs.folderPath.localizedStandardCompare(rhs.folderPath)
-        if folderPathCompare != .orderedSame {
-            return folderPathCompare == .orderedAscending
-        }
-        let videoNameCompare = lhs.videoName.localizedStandardCompare(rhs.videoName)
-        if videoNameCompare != .orderedSame {
-            return videoNameCompare == .orderedAscending
-        }
-        let videoPathCompare = lhs.videoPath.localizedStandardCompare(rhs.videoPath)
-        if videoPathCompare != .orderedSame {
-            return videoPathCompare == .orderedAscending
+        let videoCompare = MediaSorting.compareVideoFiles(
+            lhsName: lhs.videoName,
+            lhsPath: lhs.videoPath,
+            rhsName: rhs.videoName,
+            rhsPath: rhs.videoPath
+        )
+        if videoCompare != .orderedSame {
+            return videoCompare == .orderedAscending
         }
         return VideoSubtitles.compareSubtitles(
             lhsSubtitlePath: lhs.subtitlePath,

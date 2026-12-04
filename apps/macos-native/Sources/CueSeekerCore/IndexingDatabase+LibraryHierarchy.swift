@@ -207,7 +207,11 @@ extension IndexingDatabase {
         try statement.run()
     }
 
-    func upsertLibraryFolder(for folder: URL, libraryID: Int64) throws -> Int64? {
+    func upsertLibraryFolder(
+        for folder: URL,
+        libraryID: Int64,
+        createdAt: String? = nil
+    ) throws -> Int64? {
         guard let library = try libraryPathRecords().first(where: { $0.id == libraryID })
         else {
             return nil
@@ -224,7 +228,9 @@ extension IndexingDatabase {
             return nil
         }
 
-        let now = ISO8601DateFormatter().string(from: Date())
+        let resolvedTimestamp = (createdAt?.isEmpty == false)
+            ? createdAt!
+            : RecentTimeSection.formatFractionalTimestamp(Date())
         if let matchingPath = try libraryFolderRecord(
             libraryID: libraryID,
             relativePath: relativePath
@@ -237,8 +243,8 @@ extension IndexingDatabase {
                 WHERE id = ? AND (created_at = '' OR updated_at = '');
                 """
             )
-            try backfillTimestamps.bind(now, at: 1)
-            try backfillTimestamps.bind(now, at: 2)
+            try backfillTimestamps.bind(resolvedTimestamp, at: 1)
+            try backfillTimestamps.bind(resolvedTimestamp, at: 2)
             try backfillTimestamps.bind(matchingPath.id, at: 3)
             try backfillTimestamps.run()
             try adoptFolderOwnedPaths(folderID: matchingPath.id)
@@ -258,8 +264,8 @@ extension IndexingDatabase {
         )
         try statement.bind(libraryID, at: 1)
         try statement.bind(relativePath, at: 2)
-        try statement.bind(now, at: 3)
-        try statement.bind(now, at: 4)
+        try statement.bind(resolvedTimestamp, at: 3)
+        try statement.bind(resolvedTimestamp, at: 4)
         let folderID: Int64
         if try statement.step() {
             folderID = statement.int64Column(0)

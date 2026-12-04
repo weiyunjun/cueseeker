@@ -53,7 +53,13 @@ public final class LibraryDatabase: @unchecked Sendable {
             )
 
             if let existing = videosByPath[video.videoPath] {
-                if video.subtitlePath.localizedStandardCompare(existing.subtitlePath) == .orderedAscending {
+                if VideoSubtitles.compareSubtitles(
+                    lhsSubtitlePath: video.subtitlePath,
+                    lhsFormat: video.subtitleFormat,
+                    rhsSubtitlePath: existing.subtitlePath,
+                    rhsFormat: existing.subtitleFormat,
+                    forVideoPath: video.videoPath
+                ) {
                     videosByPath[video.videoPath] = video
                 }
             } else {
@@ -61,7 +67,9 @@ public final class LibraryDatabase: @unchecked Sendable {
             }
         }
 
-        return videosByPath.values.sorted(by: Self.libraryVideoSort)
+        return videosByPath.values.sorted {
+            MediaSorting.compareLibraryVideos($0, $1, selectedRoots: folders)
+        }
     }
 
     public func updateVideoMetadata(
@@ -270,24 +278,6 @@ public final class LibraryDatabase: @unchecked Sendable {
 
     private static func normalizedDuration(_ duration: Double?) -> Double? {
         duration.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
-    }
-
-    static func libraryVideoSort(_ lhs: LibraryVideo, _ rhs: LibraryVideo) -> Bool {
-        let lhsFolder = URL.fromMediaPath(lhs.videoPath)
-            .deletingLastPathComponent()
-            .lastPathComponent
-        let rhsFolder = URL.fromMediaPath(rhs.videoPath)
-            .deletingLastPathComponent()
-            .lastPathComponent
-        let folderComparison = lhsFolder.localizedStandardCompare(rhsFolder)
-        if folderComparison != .orderedSame {
-            return folderComparison == .orderedAscending
-        }
-        let nameComparison = lhs.videoName.localizedStandardCompare(rhs.videoName)
-        if nameComparison != .orderedSame {
-            return nameComparison == .orderedAscending
-        }
-        return lhs.videoPath.localizedStandardCompare(rhs.videoPath) == .orderedAscending
     }
 }
 

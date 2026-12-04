@@ -57,7 +57,13 @@ public final class LibraryCoverDatabase: @unchecked Sendable {
             )
 
             if let existing = videosByID[videoFileID] {
-                if video.subtitlePath.localizedStandardCompare(existing.subtitlePath) == .orderedAscending {
+                if VideoSubtitles.compareSubtitles(
+                    lhsSubtitlePath: video.subtitlePath,
+                    lhsFormat: video.subtitleFormat,
+                    rhsSubtitlePath: existing.subtitlePath,
+                    rhsFormat: existing.subtitleFormat,
+                    forVideoPath: video.videoPath
+                ) {
                     videosByID[videoFileID] = video
                 }
             } else {
@@ -66,7 +72,11 @@ public final class LibraryCoverDatabase: @unchecked Sendable {
         }
 
         return videosByID.values.sorted { lhs, rhs in
-            Self.libraryVideoSort(lhs.libraryVideo, rhs.libraryVideo)
+            MediaSorting.compareLibraryVideos(
+                lhs.libraryVideo,
+                rhs.libraryVideo,
+                selectedRoots: folders
+            )
         }
     }
 
@@ -575,9 +585,13 @@ public final class LibraryCoverDatabase: @unchecked Sendable {
                     hasUserCover: statement.intColumn(7) != 0
                 )
                 if let existing = videosByID[videoFileID] {
-                    if video.subtitlePath.localizedStandardCompare(
-                        existing.subtitlePath
-                    ) == .orderedAscending {
+                    if VideoSubtitles.compareSubtitles(
+                        lhsSubtitlePath: video.subtitlePath,
+                        lhsFormat: video.subtitleFormat,
+                        rhsSubtitlePath: existing.subtitlePath,
+                        rhsFormat: existing.subtitleFormat,
+                        forVideoPath: video.videoPath
+                    ) {
                         videosByID[videoFileID] = video
                     }
                 } else {
@@ -586,7 +600,7 @@ public final class LibraryCoverDatabase: @unchecked Sendable {
             }
         }
         return videosByID.values.sorted {
-            Self.libraryVideoSort($0.libraryVideo, $1.libraryVideo)
+            MediaSorting.compareLibraryVideos($0.libraryVideo, $1.libraryVideo)
         }
     }
 
@@ -622,19 +636,5 @@ public final class LibraryCoverDatabase: @unchecked Sendable {
             errorMessage: statement.nullableStringColumn(10),
             generatedAt: statement.stringColumn(11)
         )
-    }
-
-    private static func libraryVideoSort(_ lhs: LibraryVideo, _ rhs: LibraryVideo) -> Bool {
-        let lhsFolder = URL.fromMediaPath(lhs.videoPath).deletingLastPathComponent().lastPathComponent
-        let rhsFolder = URL.fromMediaPath(rhs.videoPath).deletingLastPathComponent().lastPathComponent
-        let folderComparison = lhsFolder.localizedStandardCompare(rhsFolder)
-        if folderComparison != .orderedSame {
-            return folderComparison == .orderedAscending
-        }
-        let nameComparison = lhs.videoName.localizedStandardCompare(rhs.videoName)
-        if nameComparison != .orderedSame {
-            return nameComparison == .orderedAscending
-        }
-        return lhs.videoPath.localizedStandardCompare(rhs.videoPath) == .orderedAscending
     }
 }

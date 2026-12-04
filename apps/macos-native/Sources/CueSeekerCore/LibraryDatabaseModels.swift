@@ -257,6 +257,10 @@ public struct VideoSubtitles: Equatable, Sendable {
         if lhsBase.caseInsensitiveCompare(rhsBase) == .orderedSame, lhsFormat != rhsFormat {
             return lhsFormat.sortPriority < rhsFormat.sortPriority
         }
+        let baseComparison = lhsBase.localizedStandardCompare(rhsBase)
+        if baseComparison != .orderedSame {
+            return baseComparison == .orderedAscending
+        }
         let lhsName = URL.fromMediaPath(lhsSubtitlePath).lastPathComponent
         let rhsName = URL.fromMediaPath(rhsSubtitlePath).lastPathComponent
         let nameComparison = lhsName.localizedStandardCompare(rhsName)
@@ -727,53 +731,259 @@ public enum LibrarySortOrder: String, CaseIterable, Identifiable, Sendable {
     public var id: String { rawValue }
 }
 
+public enum MediaSorting {
+    public static func folderDisplayName(forPath folderPath: String) -> String {
+        RemoteMediaRouter.shared.displayName(for: URL.fromMediaPath(folderPath))
+    }
+
+    static func resolvedFolderTitle(forPath folderPath: String, storedTitle: String) -> String {
+        if folderPath.isRemoteMediaPath || storedTitle.isEmpty || storedTitle == "/" {
+            return folderDisplayName(forPath: folderPath)
+        }
+        return storedTitle
+    }
+
+    public static func compareFolderPaths(
+        _ lhsPath: String,
+        _ rhsPath: String,
+        selectedRoots: [URL] = []
+    ) -> ComparisonResult {
+        compareFolders(
+            lhsPath: lhsPath,
+            lhsTitle: folderDisplayName(forPath: lhsPath),
+            rhsPath: rhsPath,
+            rhsTitle: folderDisplayName(forPath: rhsPath),
+            selectedRoots: selectedRoots
+        )
+    }
+
+    public static func compareFolders(
+        lhsPath: String,
+        lhsTitle: String,
+        rhsPath: String,
+        rhsTitle: String,
+        selectedRoots: [URL] = []
+    ) -> ComparisonResult {
+        let titleCompare = lhsTitle.localizedStandardCompare(rhsTitle)
+        if titleCompare != .orderedSame {
+            return titleCompare
+        }
+        if lhsPath == rhsPath {
+            return .orderedSame
+        }
+
+        let lhsLocation = folderLocation(forPath: lhsPath, selectedRoots: selectedRoots)
+        let rhsLocation = folderLocation(forPath: rhsPath, selectedRoots: selectedRoots)
+        if lhsLocation.rootIndex != rhsLocation.rootIndex {
+            return lhsLocation.rootIndex < rhsLocation.rootIndex ? .orderedAscending : .orderedDescending
+        }
+        if lhsLocation.segments.count != rhsLocation.segments.count {
+            return lhsLocation.segments.count < rhsLocation.segments.count ? .orderedAscending : .orderedDescending
+        }
+        if lhsLocation.segments.count >= 2 {
+            for index in stride(from: lhsLocation.segments.count - 2, through: 0, by: -1) {
+                let parentCompare = lhsLocation.segments[index]
+                    .localizedStandardCompare(rhsLocation.segments[index])
+                if parentCompare != .orderedSame {
+                    return parentCompare
+                }
+            }
+        }
+        let pathCompare = lhsLocation.canonicalPath.localizedStandardCompare(rhsLocation.canonicalPath)
+        if pathCompare != .orderedSame {
+            return pathCompare
+        }
+        if lhsPath != rhsPath {
+            return lhsPath < rhsPath ? .orderedAscending : .orderedDescending
+        }
+        return .orderedSame
+    }
+
+    public static func compareVideoFiles(
+        lhsName: String,
+        lhsPath: String,
+        rhsName: String,
+        rhsPath: String
+    ) -> ComparisonResult {
+        if lhsPath == rhsPath, !lhsPath.isEmpty {
+            return .orderedSame
+        }
+        let lhsBase = fileNameWithoutLastExtension(lhsName)
+        let rhsBase = fileNameWithoutLastExtension(rhsName)
+        let baseCompare = lhsBase.localizedStandardCompare(rhsBase)
+        if baseCompare != .orderedSame {
+            return baseCompare
+        }
+        let nameCompare = lhsName.localizedStandardCompare(rhsName)
+        if nameCompare != .orderedSame {
+            return nameCompare
+        }
+        let pathCompare = lhsPath.localizedStandardCompare(rhsPath)
+        if pathCompare != .orderedSame {
+            return pathCompare
+        }
+        if lhsPath != rhsPath {
+            return lhsPath < rhsPath ? .orderedAscending : .orderedDescending
+        }
+        return .orderedSame
+    }
+
+    public static func compareLibraryVideos(
+        _ lhs: LibraryVideo,
+        _ rhs: LibraryVideo,
+        selectedRoots: [URL] = []
+    ) -> Bool {
+        let lhsFolderPath = URL.fromMediaPath(lhs.videoPath).deletingLastPathComponent().mediaPath
+        let rhsFolderPath = URL.fromMediaPath(rhs.videoPath).deletingLastPathComponent().mediaPath
+        let folderCompare = compareFolderPaths(
+            lhsFolderPath,
+            rhsFolderPath,
+            selectedRoots: selectedRoots
+        )
+        if folderCompare != .orderedSame {
+            return folderCompare == .orderedAscending
+        }
+        return compareVideoFiles(
+            lhsName: lhs.videoName,
+            lhsPath: lhs.videoPath,
+            rhsName: rhs.videoName,
+            rhsPath: rhs.videoPath
+        ) == .orderedAscending
+    }
+
+    public static func compareRecentWatching(
+        _ lhs: RecentLibraryWatchingPresentation,
+        _ rhs: RecentLibraryWatchingPresentation,
+        selectedRoots: [URL] = []
+    ) -> Bool {
+        let lhsHasHistory = !lhs.updatedAt.isEmpty
+        let rhsHasHistory = !rhs.updatedAt.isEmpty
+        if lhsHasHistory != rhsHasHistory {
+            return lhsHasHistory
+        }
+        if lhsHasHistory {
+            let dateCompare = compareTimestampsAscending(lhs.updatedAt, rhs.updatedAt)
+            if dateCompare != .orderedSame {
+                return dateCompare == .orderedDescending
+            }
+        }
+        return compareFolders(
+            lhsPath: lhs.folderPath,
+            lhsTitle: lhs.folderTitle,
+            rhsPath: rhs.folderPath,
+            rhsTitle: rhs.folderTitle,
+            selectedRoots: selectedRoots
+        ) == .orderedAscending
+    }
+
+    private static func fileNameWithoutLastExtension(_ fileName: String) -> String {
+        (fileName as NSString).deletingPathExtension.precomposedStringWithCanonicalMapping
+    }
+
+    static func compareTimestampsAscending(
+        _ lhs: String?,
+        _ rhs: String?
+    ) -> ComparisonResult {
+        let lhsText = lhs ?? ""
+        let rhsText = rhs ?? ""
+        if lhsText == rhsText {
+            return .orderedSame
+        }
+        if lhsText.isEmpty {
+            return .orderedDescending
+        }
+        if rhsText.isEmpty {
+            return .orderedAscending
+        }
+        if let lhsDate = RecentTimeSection.parseTimestamp(lhsText),
+           let rhsDate = RecentTimeSection.parseTimestamp(rhsText)
+        {
+            if lhsDate != rhsDate {
+                return lhsDate < rhsDate ? .orderedAscending : .orderedDescending
+            }
+            return .orderedSame
+        }
+        return lhsText < rhsText ? .orderedAscending : .orderedDescending
+    }
+
+    private static func folderLocation(
+        forPath rawPath: String,
+        selectedRoots: [URL]
+    ) -> (rootIndex: Int, segments: [String], canonicalPath: String) {
+        let folderURL = URL.fromMediaPath(rawPath).standardizedMediaURL
+        let canonicalFolder = folderURL.mediaPath.precomposedStringWithCanonicalMapping
+        let folderProtocol = folderURL.remoteMediaProtocol
+
+        for (index, root) in selectedRoots.enumerated() {
+            let rootURL = root.standardizedMediaURL
+            guard rootURL.remoteMediaProtocol == folderProtocol else {
+                continue
+            }
+            let canonicalRoot = rootURL.mediaPath.precomposedStringWithCanonicalMapping
+            if canonicalFolder == canonicalRoot {
+                return (index, [], canonicalFolder)
+            }
+            let prefix = canonicalRoot == "/" ? "/" : canonicalRoot + "/"
+            if canonicalFolder.hasPrefix(prefix) {
+                let remainder = canonicalFolder.dropFirst(prefix.count)
+                let segments = remainder
+                    .split(separator: "/", omittingEmptySubsequences: true)
+                    .map(String.init)
+                return (index, segments, canonicalFolder)
+            }
+        }
+
+        let fallbackPath = folderProtocol == nil
+            ? canonicalFolder
+            : RemoteAddressParser.decodedDisplayAddress(folderURL.path).precomposedStringWithCanonicalMapping
+        let segments = fallbackPath
+            .split(separator: "/", omittingEmptySubsequences: true)
+            .map(String.init)
+        return (Int.max, segments, canonicalFolder)
+    }
+}
+
 extension Array where Element == CompleteLibraryFolderSummaryPresentation {
     public func filteredAndSorted(
         matching searchQuery: String,
-        by order: LibrarySortOrder
+        by order: LibrarySortOrder,
+        selectedRoots: [URL] = []
     ) -> [CompleteLibraryFolderSummaryPresentation] {
         filter { OverviewNameSearchMatcher.matches($0.folderTitle, query: searchQuery) }
-            .sorted(by: order)
+            .sorted(by: order, selectedRoots: selectedRoots)
     }
 
-    public func sorted(by order: LibrarySortOrder) -> [CompleteLibraryFolderSummaryPresentation] {
+    public func sorted(
+        by order: LibrarySortOrder,
+        selectedRoots: [URL] = []
+    ) -> [CompleteLibraryFolderSummaryPresentation] {
         switch order {
         case .default:
             return sorted {
-                let titleCompare = $0.folderTitle.localizedStandardCompare($1.folderTitle)
-                if titleCompare != .orderedSame {
-                    return titleCompare == .orderedAscending
-                }
-                return $0.folderPath.localizedStandardCompare($1.folderPath) == .orderedAscending
-            }
-        case .latestAdded:
-            return sorted {
-                let date0 = $0.indexedAt ?? ""
-                let date1 = $1.indexedAt ?? ""
-                if date0 != date1 {
-                    return date0 > date1
-                }
-                let titleCompare = $0.folderTitle.localizedStandardCompare($1.folderTitle)
-                if titleCompare != .orderedSame {
-                    return titleCompare == .orderedAscending
-                }
-                return $0.folderPath.localizedStandardCompare($1.folderPath) == .orderedAscending
+                MediaSorting.compareFolders(
+                    lhsPath: $0.folderPath,
+                    lhsTitle: $0.folderTitle,
+                    rhsPath: $1.folderPath,
+                    rhsTitle: $1.folderTitle,
+                    selectedRoots: selectedRoots
+                ) == .orderedAscending
             }
         case .oldestAdded:
-            return sorted {
-                let date0 = $0.indexedAt ?? ""
-                let date1 = $1.indexedAt ?? ""
-                if date0 != date1 {
-                    if date0.isEmpty { return false }
-                    if date1.isEmpty { return true }
-                    return date0 < date1
+            return sorted { lhs, rhs in
+                let dateCompare = MediaSorting.compareTimestampsAscending(lhs.indexedAt, rhs.indexedAt)
+                if dateCompare != .orderedSame {
+                    return dateCompare == .orderedAscending
                 }
-                let titleCompare = $0.folderTitle.localizedStandardCompare($1.folderTitle)
-                if titleCompare != .orderedSame {
-                    return titleCompare == .orderedAscending
-                }
-                return $0.folderPath.localizedStandardCompare($1.folderPath) == .orderedAscending
+                return MediaSorting.compareFolders(
+                    lhsPath: lhs.folderPath,
+                    lhsTitle: lhs.folderTitle,
+                    rhsPath: rhs.folderPath,
+                    rhsTitle: rhs.folderTitle,
+                    selectedRoots: selectedRoots
+                ) == .orderedAscending
             }
+        case .latestAdded:
+            return Array(sorted(by: .oldestAdded, selectedRoots: selectedRoots).reversed())
         }
     }
 }
@@ -946,7 +1156,13 @@ public enum RecentTimeSection: String, CaseIterable, Equatable, Sendable {
         return formatter
     }()
 
-    private static func parseTimestamp(_ value: String) -> Date? {
+    static func formatFractionalTimestamp(_ date: Date) -> String {
+        timestampFormatterLock.lock()
+        defer { timestampFormatterLock.unlock() }
+        return fractionalISO8601Formatter.string(from: date)
+    }
+
+    static func parseTimestamp(_ value: String) -> Date? {
         guard !value.isEmpty else {
             return nil
         }

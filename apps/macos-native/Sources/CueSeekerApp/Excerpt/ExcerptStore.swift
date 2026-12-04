@@ -931,7 +931,8 @@ struct ExcerptFacetDialogState: Equatable {
         )
         let availableFolders = CueFacetFolderOption.listed(
             emptyDistribution: emptySearchDistribution,
-            snapshot: excerptStore.residentFacetSnapshot
+            snapshot: excerptStore.residentFacetSnapshot,
+            selectedRoots: excerptStore.coordinator?.indexing.selectedFolders ?? []
         )
         let counts: CueFacetFilterCounts
         if excerptStore.residentFacetSnapshot != nil {

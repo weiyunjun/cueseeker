@@ -43,6 +43,7 @@ enum LibraryTaskFailure: LocalizedError {
 /// still brought up to what was published, so the pages can show it.
 private func performFolderIndex(
     folder: URL,
+    batchTimestamp: Date,
     database: IndexingDatabase,
     libraryDatabase: LibraryDatabase,
     coverDatabase: LibraryCoverDatabase,
@@ -61,7 +62,8 @@ private func performFolderIndex(
         nfsClient: remoteRouter.nfsClient
     ).index(
         folder: folder,
-        into: database
+        into: database,
+        batchTimestamp: batchTimestamp
     ) { indexed, total in
         onProgress(.indexingSubtitles, indexed, total)
     }
@@ -294,6 +296,7 @@ extension IndexingStore {
             throw LibraryTaskFailure.databaseNotInitialized
         }
 
+        let batchTimestamp = Date()
         var aggregateResult: SubtitleIndexingResult?
         var auxiliaryFailures: [IndexingAuxiliaryFailure] = []
         var refreshedAuxiliaryData = false
@@ -317,6 +320,7 @@ extension IndexingStore {
             do {
                 let completed = try await performFolderIndex(
                     folder: folder,
+                    batchTimestamp: batchTimestamp,
                     database: context.database,
                     libraryDatabase: context.libraryDatabase,
                     coverDatabase: context.coverDatabase,

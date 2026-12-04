@@ -782,11 +782,11 @@ public struct CueFacetFolderOption: Equatable, Sendable {
         self.title = title
     }
 
-    /// Every folder the library lists, in the Library Video tab's order: name,
-    /// then path, both without regard to case.
+    /// Every folder the library lists, in the unified flattened folder order.
     public static func listed(
         emptyDistribution: CueFacetDistribution?,
-        snapshot: CueFacetSnapshot?
+        snapshot: CueFacetSnapshot?,
+        selectedRoots: [URL] = []
     ) -> [CueFacetFolderOption] {
         var paths = Set<String>()
         if let emptyDistribution {
@@ -799,15 +799,17 @@ public struct CueFacetFolderOption: Equatable, Sendable {
             .map {
                 CueFacetFolderOption(
                     path: $0,
-                    title: RemoteMediaRouter.shared.displayName(for: URL.fromMediaPath($0))
+                    title: MediaSorting.folderDisplayName(forPath: $0)
                 )
             }
             .sorted { lhs, rhs in
-                let titles = lhs.title.localizedStandardCompare(rhs.title)
-                if titles != .orderedSame {
-                    return titles == .orderedAscending
-                }
-                return lhs.path.localizedStandardCompare(rhs.path) == .orderedAscending
+                MediaSorting.compareFolders(
+                    lhsPath: lhs.path,
+                    lhsTitle: lhs.title,
+                    rhsPath: rhs.path,
+                    rhsTitle: rhs.title,
+                    selectedRoots: selectedRoots
+                ) == .orderedAscending
             }
     }
 }

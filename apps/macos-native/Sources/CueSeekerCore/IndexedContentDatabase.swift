@@ -37,14 +37,12 @@ public final class IndexedContentDatabase: @unchecked Sendable {
             """
             SELECT lf.id,
                    lf.relative_path,
-                   lvr.folder_path,
-                   lvr.folder_title
+                   lvr.folder_path
             FROM library_video_rows lvr
             JOIN video_files vf ON vf.id = lvr.video_file_id
             JOIN library_folders lf ON lf.id = vf.folder_id
             WHERE vf.library_id = ?
-            GROUP BY lf.id, lf.relative_path, lvr.folder_path, lvr.folder_title
-            ORDER BY lvr.folder_title COLLATE NOCASE ASC, lvr.folder_path COLLATE NOCASE ASC;
+            GROUP BY lf.id, lf.relative_path, lvr.folder_path;
             """
         )
         try statement.bind(root.id, at: 1)
@@ -89,13 +87,11 @@ public final class IndexedContentDatabase: @unchecked Sendable {
             }
         }
         return folders.sorted { lhs, rhs in
-            let lhsTitle = URL.fromMediaPath(lhs.folderPath).lastPathComponent
-            let rhsTitle = URL.fromMediaPath(rhs.folderPath).lastPathComponent
-            let titleComparison = lhsTitle.localizedStandardCompare(rhsTitle)
-            if titleComparison != .orderedSame {
-                return titleComparison == .orderedAscending
-            }
-            return lhs.folderPath.localizedStandardCompare(rhs.folderPath) == .orderedAscending
+            MediaSorting.compareFolderPaths(
+                lhs.folderPath,
+                rhs.folderPath,
+                selectedRoots: [rootURL]
+            ) == .orderedAscending
         }
     }
 

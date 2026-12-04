@@ -21,8 +21,7 @@ extension LibraryDatabase {
             JOIN subtitle_files sf ON sf.id = lvr.subtitle_file_id
             JOIN video_files vf ON vf.id = lvr.video_file_id
             WHERE (\(scopeCondition))
-            ORDER BY lvr.folder_title COLLATE NOCASE ASC,
-                     lvr.folder_path COLLATE NOCASE ASC,
+            ORDER BY lvr.folder_path ASC,
                      lvr.video_order ASC, lvr.video_path ASC;
             """
         )
@@ -53,7 +52,10 @@ extension LibraryDatabase {
             if currentFolderPath != folderPath {
                 appendCurrentGroup()
                 currentFolderPath = folderPath
-                currentFolderTitle = statement.stringColumn(3)
+                currentFolderTitle = MediaSorting.resolvedFolderTitle(
+                    forPath: folderPath,
+                    storedTitle: statement.stringColumn(3)
+                )
                 currentVideos = []
             }
 
@@ -73,7 +75,15 @@ extension LibraryDatabase {
         }
 
         appendCurrentGroup()
-        return groups
+        return groups.sorted { lhs, rhs in
+            MediaSorting.compareFolders(
+                lhsPath: lhs.folderPath,
+                lhsTitle: lhs.folderTitle,
+                rhsPath: rhs.folderPath,
+                rhsTitle: rhs.folderTitle,
+                selectedRoots: folders
+            ) == .orderedAscending
+        }
     }
 
     public func recentLibraryWatching(
@@ -127,8 +137,6 @@ extension LibraryDatabase {
             LEFT JOIN user_video_covers uvc ON uvc.video_file_id = vf.id
             WHERE (\(scopeCondition)) AND h.updated_at != ''
             ORDER BY julianday(h.updated_at) DESC, h.updated_at DESC,
-                     lvr.folder_title COLLATE NOCASE ASC,
-                     lvr.folder_path COLLATE NOCASE ASC,
                      lvr.video_order ASC, lvr.video_path ASC;
             """
         )
@@ -137,17 +145,17 @@ extension LibraryDatabase {
         try statement.bind(LibraryCoverDisplayProfileVersion.current, at: 2)
         try statement.bindPathPrefixRanges(pathPrefixes, startingAt: 3)
 
-        var rows: [RecentLibraryWatchingPresentation] = []
+        var playedRows: [RecentLibraryWatchingPresentation] = []
         var seenFolderPaths = Set<String>()
 
-        while try statement.step(), rows.count < cappedLimit {
+        while try statement.step() {
             try Task.checkCancellation()
             let folderPath = statement.stringColumn(2)
             guard seenFolderPaths.insert(folderPath).inserted else {
                 continue
             }
 
-            rows.append(
+            playedRows.append(
                 RecentLibraryWatchingPresentation(
                     videoFileID: statement.int64Column(0),
                     subtitleFileID: statement.int64Column(1),
@@ -159,7 +167,10 @@ extension LibraryDatabase {
                     displayTitle: statement.stringColumn(9),
                     fileExtension: statement.stringColumn(10),
                     folderPath: folderPath,
-                    folderTitle: statement.stringColumn(3),
+                    folderTitle: MediaSorting.resolvedFolderTitle(
+                        forPath: folderPath,
+                        storedTitle: statement.stringColumn(3)
+                    ),
                     episodeNumber: max(1, statement.intColumn(11) + 1),
                     positionMilliseconds: max(0, statement.intColumn(12)),
                     playbackDuration: statement.nullableDoubleColumn(13),
@@ -171,6 +182,11 @@ extension LibraryDatabase {
                 )
             )
         }
+
+        playedRows.sort {
+            MediaSorting.compareRecentWatching($0, $1, selectedRoots: folders)
+        }
+        var rows = Array(playedRows.prefix(cappedLimit))
 
         if includesNeverPlayed, rows.count < cappedLimit {
             let fallbackStatement = try database.prepare(
@@ -204,9 +220,7 @@ extension LibraryDatabase {
                     AND vc.status = ? AND vc.display_profile_version = ?
                 LEFT JOIN user_video_covers uvc ON uvc.video_file_id = vf.id
                 WHERE (\(scopeCondition))
-                ORDER BY lvr.folder_title COLLATE NOCASE ASC,
-                         lvr.folder_path COLLATE NOCASE ASC,
-                         lvr.video_order ASC, lvr.video_path ASC;
+                ORDER BY lvr.folder_path ASC, lvr.video_order ASC, lvr.video_path ASC;
                 """
             )
 
@@ -214,14 +228,15 @@ extension LibraryDatabase {
             try fallbackStatement.bind(LibraryCoverDisplayProfileVersion.current, at: 2)
             try fallbackStatement.bindPathPrefixRanges(pathPrefixes, startingAt: 3)
 
-            while try fallbackStatement.step(), rows.count < cappedLimit {
+            var neverPlayedRows: [RecentLibraryWatchingPresentation] = []
+            while try fallbackStatement.step() {
                 try Task.checkCancellation()
                 let folderPath = fallbackStatement.stringColumn(2)
                 guard seenFolderPaths.insert(folderPath).inserted else {
                     continue
                 }
 
-                rows.append(
+                neverPlayedRows.append(
                     RecentLibraryWatchingPresentation(
                         videoFileID: fallbackStatement.int64Column(0),
                         subtitleFileID: fallbackStatement.int64Column(1),
@@ -233,7 +248,10 @@ extension LibraryDatabase {
                         displayTitle: fallbackStatement.stringColumn(9),
                         fileExtension: fallbackStatement.stringColumn(10),
                         folderPath: folderPath,
-                        folderTitle: fallbackStatement.stringColumn(3),
+                        folderTitle: MediaSorting.resolvedFolderTitle(
+                            forPath: folderPath,
+                            storedTitle: fallbackStatement.stringColumn(3)
+                        ),
                         episodeNumber: max(1, fallbackStatement.intColumn(11) + 1),
                         positionMilliseconds: max(0, fallbackStatement.intColumn(12)),
                         playbackDuration: fallbackStatement.nullableDoubleColumn(13),
@@ -245,6 +263,10 @@ extension LibraryDatabase {
                     )
                 )
             }
+            neverPlayedRows.sort {
+                MediaSorting.compareRecentWatching($0, $1, selectedRoots: folders)
+            }
+            rows.append(contentsOf: neverPlayedRows.prefix(cappedLimit - rows.count))
         }
 
         return rows
@@ -291,10 +313,11 @@ extension LibraryDatabase {
                        ORDER BY first_lvr.video_order ASC, first_lvr.video_path ASC
                        LIMIT 1
                    ) AS first_video_cover_revision,
-                   MIN(sf.indexed_at) AS first_indexed_at
+                   COALESCE(MIN(NULLIF(lf.created_at, '')), MIN(sf.indexed_at)) AS first_indexed_at
             FROM library_video_rows lvr
             JOIN subtitle_files sf ON sf.id = lvr.subtitle_file_id
             JOIN video_files vf ON vf.id = lvr.video_file_id
+            LEFT JOIN library_folders lf ON lf.id = COALESCE(vf.folder_id, sf.folder_id)
             LEFT JOIN folder_covers fc ON fc.folder_path = lvr.folder_path
             LEFT JOIN video_covers fvc ON fvc.video_file_id = fc.source_video_file_id
                 AND fvc.status = ? AND fvc.display_profile_version = ?
@@ -302,9 +325,7 @@ extension LibraryDatabase {
             WHERE (\(scopeCondition))
             GROUP BY lvr.folder_path, lvr.folder_title,
                      ufc.display_cover_path, ufc.updated_at,
-                     fvc.display_cover_path, fvc.generated_at
-            ORDER BY lvr.folder_title COLLATE NOCASE ASC,
-                     lvr.folder_path COLLATE NOCASE ASC;
+                     fvc.display_cover_path, fvc.generated_at;
             """
         )
 
@@ -317,6 +338,11 @@ extension LibraryDatabase {
         var summaries: [CompleteLibraryFolderSummaryPresentation] = []
         while try statement.step() {
             try Task.checkCancellation()
+            let folderPath = statement.stringColumn(0)
+            let folderTitle = MediaSorting.resolvedFolderTitle(
+                forPath: folderPath,
+                storedTitle: statement.stringColumn(1)
+            )
             let folderCoverPath = statement.nullableStringColumn(3)
             let fallbackCoverPath = statement.nullableStringColumn(4)
             let coverPath: String?
@@ -334,8 +360,8 @@ extension LibraryDatabase {
             let firstIndexedAt = statement.nullableStringColumn(7)
             summaries.append(
                 CompleteLibraryFolderSummaryPresentation(
-                    folderPath: statement.stringColumn(0),
-                    folderTitle: statement.stringColumn(1),
+                    folderPath: folderPath,
+                    folderTitle: folderTitle,
                     coverPath: coverPath,
                     coverRevision: coverRevision,
                     episodeCount: max(0, statement.intColumn(2)),
@@ -343,7 +369,7 @@ extension LibraryDatabase {
                 )
             )
         }
-        return summaries
+        return summaries.sorted(by: .default, selectedRoots: folders)
     }
 
     public func completeLibraryFolderDetail(
@@ -395,8 +421,12 @@ extension LibraryDatabase {
         while try statement.step() {
             try Task.checkCancellation()
             if resolvedFolderPath == nil {
-                resolvedFolderPath = statement.stringColumn(2)
-                folderTitle = statement.stringColumn(3)
+                let path = statement.stringColumn(2)
+                resolvedFolderPath = path
+                folderTitle = MediaSorting.resolvedFolderTitle(
+                    forPath: path,
+                    storedTitle: statement.stringColumn(3)
+                )
             }
 
             let historyUpdatedAt = statement.nullableStringColumn(16).flatMap {
@@ -447,15 +477,8 @@ extension LibraryDatabase {
                 .mediaPath
         }
 
-        let folderPaths = videosByFolderPath.keys.sorted { lhs, rhs in
-            let lhsTitle = URL.fromMediaPath(lhs).lastPathComponent
-            let rhsTitle = URL.fromMediaPath(rhs).lastPathComponent
-            let titleComparison = lhsTitle.localizedStandardCompare(rhsTitle)
-            if titleComparison != .orderedSame {
-                return titleComparison == .orderedAscending
-            }
-
-            return lhs.localizedStandardCompare(rhs) == .orderedAscending
+        let folderPaths = videosByFolderPath.keys.sorted {
+            MediaSorting.compareFolderPaths($0, $1) == .orderedAscending
         }
 
         try database.withImmediateTransaction {
@@ -496,14 +519,8 @@ extension LibraryDatabase {
                 for: affectedFolderPaths.map(URL.fromMediaPath)
             ).map(MediaFolderPathMatching.normalizedFolderPath)
         )
-        let folderPaths = scopedFolderPaths.sorted { lhs, rhs in
-            let lhsTitle = URL.fromMediaPath(lhs).lastPathComponent
-            let rhsTitle = URL.fromMediaPath(rhs).lastPathComponent
-            let titleComparison = lhsTitle.localizedStandardCompare(rhsTitle)
-            if titleComparison != .orderedSame {
-                return titleComparison == .orderedAscending
-            }
-            return lhs.localizedStandardCompare(rhs) == .orderedAscending
+        let folderPaths = scopedFolderPaths.sorted {
+            MediaSorting.compareFolderPaths($0, $1) == .orderedAscending
         }
         let videosByFolderPath = Dictionary(
             grouping: try indexedLibraryVideos(
@@ -557,16 +574,8 @@ extension LibraryDatabase {
         while try existingFolders.step() {
             folderPaths.insert(existingFolders.stringColumn(0))
         }
-        let sortedFolderPaths = folderPaths.sorted { lhs, rhs in
-            let lhsTitle = URL.fromMediaPath(lhs).lastPathComponent
-            let rhsTitle = URL.fromMediaPath(rhs).lastPathComponent
-            let titleComparison =
-                lhsTitle.localizedStandardCompare(rhsTitle)
-            if titleComparison != .orderedSame {
-                return titleComparison == .orderedAscending
-            }
-            return lhs.localizedStandardCompare(rhs)
-                == .orderedAscending
+        let sortedFolderPaths = folderPaths.sorted {
+            MediaSorting.compareFolderPaths($0, $1) == .orderedAscending
         }
 
         try database.withImmediateTransaction {
@@ -623,9 +632,15 @@ extension LibraryDatabase {
         )
 
         for (folderOrder, folderPath) in folderPaths.enumerated() {
-            let folderTitle = URL.fromMediaPath(folderPath).lastPathComponent
-            let videos = (videosByFolderPath[folderPath] ?? [])
-                .sorted(by: Self.libraryVideoSort)
+            let folderTitle = MediaSorting.folderDisplayName(forPath: folderPath)
+            let videos = (videosByFolderPath[folderPath] ?? []).sorted {
+                MediaSorting.compareVideoFiles(
+                    lhsName: $0.videoName,
+                    lhsPath: $0.videoPath,
+                    rhsName: $1.videoName,
+                    rhsPath: $1.videoPath
+                ) == .orderedAscending
+            }
 
             for (videoOrder, video) in videos.enumerated() {
                 let fileExtension = URL.fromMediaPath(video.videoPath)
@@ -674,9 +689,17 @@ extension LibraryDatabase {
             "UPDATE video_files SET display_title = ? WHERE id = ?;"
         )
         for (folderPath, videos) in videosByFolderPath {
-            let folderTitle = URL.fromMediaPath(folderPath).lastPathComponent
+            let folderTitle = MediaSorting.folderDisplayName(forPath: folderPath)
             let rankWidth = max(2, String(videos.count).count)
-            for (videoOrder, video) in videos.sorted(by: Self.libraryVideoSort).enumerated() {
+            let sortedVideos = videos.sorted {
+                MediaSorting.compareVideoFiles(
+                    lhsName: $0.videoName,
+                    lhsPath: $0.videoPath,
+                    rhsName: $1.videoName,
+                    rhsPath: $1.videoPath
+                ) == .orderedAscending
+            }
+            for (videoOrder, video) in sortedVideos.enumerated() {
                 guard let videoFileID = video.videoFileID else {
                     continue
                 }
@@ -750,8 +773,13 @@ extension LibraryDatabase {
             )
 
             if let existing = videosByPath[video.videoPath] {
-                let subtitleComparison = video.subtitlePath.localizedStandardCompare(existing.subtitlePath)
-                if subtitleComparison == .orderedAscending {
+                if VideoSubtitles.compareSubtitles(
+                    lhsSubtitlePath: video.subtitlePath,
+                    lhsFormat: video.subtitleFormat,
+                    rhsSubtitlePath: existing.subtitlePath,
+                    rhsFormat: existing.subtitleFormat,
+                    forVideoPath: video.videoPath
+                ) {
                     videosByPath[video.videoPath] = video
                 }
             } else {
@@ -760,7 +788,7 @@ extension LibraryDatabase {
         }
 
         return videosByPath.values.sorted { lhs, rhs in
-            Self.libraryVideoSort(lhs, rhs)
+            MediaSorting.compareLibraryVideos(lhs, rhs)
         }
     }
 
@@ -794,16 +822,22 @@ extension LibraryDatabase {
                 ) ?? .srt
             )
             if let existing = videosByPath[video.videoPath] {
-                if video.subtitlePath.localizedStandardCompare(
-                    existing.subtitlePath
-                ) == .orderedAscending {
+                if VideoSubtitles.compareSubtitles(
+                    lhsSubtitlePath: video.subtitlePath,
+                    lhsFormat: video.subtitleFormat,
+                    rhsSubtitlePath: existing.subtitlePath,
+                    rhsFormat: existing.subtitleFormat,
+                    forVideoPath: video.videoPath
+                ) {
                     videosByPath[video.videoPath] = video
                 }
             } else {
                 videosByPath[video.videoPath] = video
             }
         }
-        return videosByPath.values.sorted(by: Self.libraryVideoSort)
+        return videosByPath.values.sorted {
+            MediaSorting.compareLibraryVideos($0, $1)
+        }
     }
 
 }

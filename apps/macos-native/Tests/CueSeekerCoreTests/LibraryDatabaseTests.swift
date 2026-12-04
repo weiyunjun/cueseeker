@@ -1576,3 +1576,276 @@ func playbackHistoryAndWatchStateTransitionsUpdateWatchStatusFacetCountsIncremen
     #expect(distribution.watchStateCounts[.finished, default: 0] == 0)
 }
 
+@Test
+func unifiedSortingAcrossDisplayTitlesSubtitlesSameNameFoldersAndStableBatchTimestamps() throws {
+    #expect(DatabaseBootstrap.currentSchemaVersion == 71)
+
+    let container = FileManager.default.temporaryDirectory
+        .appendingPathComponent("CueSeekerUnifiedSortTests-\(UUID().uuidString)", isDirectory: true)
+    defer {
+        try? FileManager.default.removeItem(at: container)
+    }
+    try FileManager.default.createDirectory(at: container, withIntermediateDirectories: true)
+
+    let databaseURL = container.appendingPathComponent("CueSeeker.sqlite")
+    try DatabaseBootstrap.prepare(at: databaseURL)
+    let indexingDB = try IndexingDatabase(path: databaseURL)
+    let libraryDB = try LibraryDatabase(path: databaseURL)
+    let searchDB = try SearchDatabase(path: databaseURL)
+    let contentDB = try IndexedContentDatabase(path: databaseURL)
+    let coverDB = try LibraryCoverDatabase(path: databaseURL)
+    let indexer = SubtitleIndexer()
+
+    func writeSRT(_ text: String, at url: URL) throws {
+        try FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        let body = "1\n00:00:01,000 --> 00:00:02,000\n\(text)\n"
+        try body.write(to: url, atomically: true, encoding: .utf8)
+    }
+
+    func writeASS(_ text: String, at url: URL) throws {
+        try FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        let body = """
+        [Script Info]
+        ScriptType: v4.00+
+
+        [Events]
+        Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+        Dialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,\(text)
+        """
+        try body.write(to: url, atomically: true, encoding: .utf8)
+    }
+
+    func writeVideo(at url: URL) throws {
+        try FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        try Data([0x00, 0x01]).write(to: url)
+    }
+
+    // Batch 1: RootA with same-directory copy files + nested same-name folders
+    let rootA = container.appendingPathComponent("RootA", isDirectory: true)
+    let show1 = rootA.appendingPathComponent("Ave Mujica", isDirectory: true)
+    let show2 = rootA.appendingPathComponent("Bang Dream!/Ave Mujica", isDirectory: true)
+    let season2 = rootA.appendingPathComponent("Season 2", isDirectory: true)
+    let season10 = rootA.appendingPathComponent("Season 10", isDirectory: true)
+
+    let ep01Video = show1.appendingPathComponent("ep01.mkv")
+    let ep01CopyVideo = show1.appendingPathComponent("ep01 copy.mp4")
+    try writeVideo(at: ep01Video)
+    try writeVideo(at: ep01CopyVideo)
+    try writeASS("token ass", at: show1.appendingPathComponent("ep01.scjp.ass"))
+    try writeASS("token ssa", at: show1.appendingPathComponent("ep01.scjp.ssa"))
+    try writeSRT("token srt", at: show1.appendingPathComponent("ep01.scjp.srt"))
+    try writeSRT("token copy", at: show1.appendingPathComponent("ep01.scjp copy.srt"))
+    try writeSRT("token copy2", at: show1.appendingPathComponent("ep01.scjp copy 2.srt"))
+    try writeSRT("token video copy", at: show1.appendingPathComponent("ep01 copy.srt"))
+
+    try writeVideo(at: show2.appendingPathComponent("e1.mkv"))
+    try writeSRT("token deep", at: show2.appendingPathComponent("e1.srt"))
+    try writeVideo(at: season2.appendingPathComponent("e1.mkv"))
+    try writeSRT("token s2", at: season2.appendingPathComponent("e1.srt"))
+    try writeVideo(at: season10.appendingPathComponent("e1.mkv"))
+    try writeSRT("token s10", at: season10.appendingPathComponent("e1.srt"))
+
+    let t1 = Date(timeIntervalSince1970: 1_700_000_000.100)
+    let result1 = try indexer.index(folder: rootA, into: indexingDB, batchTimestamp: t1)
+    if let libraryID = result1.libraryID {
+        try libraryDB.refreshPresentationAfterIndexedContentChange(libraryID: libraryID)
+    }
+
+    // Batch 2: RootB indexed at t2 > t1 with same-name folder + second batch folders
+    let rootB = container.appendingPathComponent("RootB", isDirectory: true)
+    let rootBSame = rootB.appendingPathComponent("Ave Mujica", isDirectory: true)
+    let rootBShow = rootB.appendingPathComponent("Zeta", isDirectory: true)
+    try writeVideo(at: rootBSame.appendingPathComponent("e1.mkv"))
+    try writeSRT("token rootB", at: rootBSame.appendingPathComponent("e1.srt"))
+    try writeVideo(at: rootBShow.appendingPathComponent("e1.mkv"))
+    try writeSRT("token zeta", at: rootBShow.appendingPathComponent("e1.srt"))
+
+    let t2 = Date(timeIntervalSince1970: 1_700_000_000.500)
+    let result2 = try indexer.index(folder: rootB, into: indexingDB, batchTimestamp: t2)
+    if let libraryID = result2.libraryID {
+        try libraryDB.refreshPresentationAfterIndexedContentChange(libraryID: libraryID)
+    }
+
+    let rootsAB = [rootA, rootB]
+
+    // 1. Display Title, episode order, representative subtitle, File, File Info, and Search subtitle order
+    let show1Detail = try #require(try libraryDB.completeLibraryFolderDetail(folderPath: show1.mediaPath))
+    #expect(show1Detail.videos.map(\.videoName) == ["ep01.mkv", "ep01 copy.mp4"])
+    #expect(show1Detail.videos.map(\.displayTitle) == ["Ave Mujica - 01", "Ave Mujica - 02"])
+    #expect(URL.fromMediaPath(show1Detail.videos[0].subtitlePath).lastPathComponent == "ep01.scjp.ass")
+
+    let eligible = try coverDB.libraryCoverEligibleVideos(under: [show1])
+    #expect(eligible.map(\.videoName) == ["ep01.mkv", "ep01 copy.mp4"])
+    #expect(URL.fromMediaPath(eligible[0].subtitlePath).lastPathComponent == "ep01.scjp.ass")
+
+    let expectedSubNames = [
+        "ep01.scjp.ass",
+        "ep01.scjp.ssa",
+        "ep01.scjp.srt",
+        "ep01.scjp copy.srt",
+        "ep01.scjp copy 2.srt"
+    ]
+    let fileObjects = try contentDB.objects(in: show1.mediaPath)
+    #expect(fileObjects.map(\.videoName) == ["ep01.mkv", "ep01 copy.mp4"])
+    #expect(fileObjects[0].subtitles.map(\.name) == expectedSubNames)
+
+    let pairedInfo = try libraryDB.fileDetailPairedItems(forVideoPath: ep01Video.mediaPath)
+    #expect(pairedInfo.first?.isVideo == true)
+    #expect(pairedInfo.dropFirst().map(\.name) == expectedSubNames)
+
+    let searchShow1 = try searchDB.searchPage("token", limit: 20, under: [show1])
+    #expect(searchShow1.results.map { URL.fromMediaPath($0.subtitlePath).lastPathComponent } == expectedSubNames + ["ep01 copy.srt"])
+
+    // 2. Same-name folders and natural numeric ordering across Library, Search, Recent Never Played, and File subfolders
+    let summaries = try libraryDB.completeLibraryFolderSummaries(under: rootsAB)
+    let expectedDefaultPaths = [
+        show1.mediaPath,
+        show2.mediaPath,
+        rootBSame.mediaPath,
+        season2.mediaPath,
+        season10.mediaPath,
+        rootBShow.mediaPath
+    ]
+    #expect(summaries.map(\.folderPath) == expectedDefaultPaths)
+
+    let recentNeverPlayed = try libraryDB.recentLibraryWatching(
+        under: rootsAB,
+        limit: Int.max,
+        includesNeverPlayed: true
+    )
+    #expect(recentNeverPlayed.map(\.folderPath) == expectedDefaultPaths)
+
+    let searchAll = try searchDB.searchPage("token", limit: 50, under: rootsAB)
+    var seenSearchFolders: [String] = []
+    for result in searchAll.results {
+        let folderPath = URL.fromMediaPath(result.subtitlePath).deletingLastPathComponent().mediaPath
+        if seenSearchFolders.last != folderPath {
+            seenSearchFolders.append(folderPath)
+        }
+    }
+    #expect(seenSearchFolders == expectedDefaultPaths)
+
+    let rootASubfolders = try contentDB.subfolders(under: rootA)
+    #expect(rootASubfolders.map(\.folderPath) == [
+        show1.mediaPath,
+        show2.mediaPath,
+        season2.mediaPath,
+        season10.mediaPath
+    ])
+
+    // 3. Batch timestamp stability & Oldest/Latest strict reversal
+    let oldest = summaries.sorted(by: .oldestAdded, selectedRoots: rootsAB)
+    let latest = summaries.sorted(by: .latestAdded, selectedRoots: rootsAB)
+    #expect(oldest.map(\.folderPath) == [
+        show1.mediaPath,
+        show2.mediaPath,
+        season2.mediaPath,
+        season10.mediaPath,
+        rootBSame.mediaPath,
+        rootBShow.mediaPath
+    ])
+    #expect(latest == Array(oldest.reversed()))
+
+    // Re-index after modifying a subtitle inside an existing folder at t3: original created_at must NOT drift!
+    let modifiedSub = show1.appendingPathComponent("ep01.scjp.srt")
+    try writeSRT("token srt modified with longer text", at: modifiedSub)
+    let t3 = Date(timeIntervalSince1970: 1_700_000_005.000)
+    let result3 = try indexer.index(folder: rootA, into: indexingDB, batchTimestamp: t3)
+    if let libraryID = result3.libraryID {
+        try libraryDB.refreshPresentationAfterIndexedContentChange(libraryID: libraryID)
+    }
+
+    let summariesAfterModify = try libraryDB.completeLibraryFolderSummaries(under: rootsAB)
+    #expect(summariesAfterModify.sorted(by: .oldestAdded, selectedRoots: rootsAB).map(\.folderPath) == oldest.map(\.folderPath))
+    #expect(summariesAfterModify.sorted(by: .latestAdded, selectedRoots: rootsAB).map(\.folderPath) == latest.map(\.folderPath))
+
+    // Add a brand-new subfolder under RootA and re-index at t4: new subfolder gets t4 and leads Latest Added
+    let newSubfolder = rootA.appendingPathComponent("Alpha New", isDirectory: true)
+    try writeVideo(at: newSubfolder.appendingPathComponent("e1.mkv"))
+    try writeSRT("token new", at: newSubfolder.appendingPathComponent("e1.srt"))
+    let t4 = Date(timeIntervalSince1970: 1_700_000_010.000)
+    let result4 = try indexer.index(folder: rootA, into: indexingDB, batchTimestamp: t4)
+    if let libraryID = result4.libraryID {
+        try libraryDB.refreshPresentationAfterIndexedContentChange(libraryID: libraryID)
+    }
+
+    let summariesAfterNewSub = try libraryDB.completeLibraryFolderSummaries(under: rootsAB)
+    let latestAfterNewSub = summariesAfterNewSub.sorted(by: .latestAdded, selectedRoots: rootsAB)
+    let oldestAfterNewSub = summariesAfterNewSub.sorted(by: .oldestAdded, selectedRoots: rootsAB)
+    #expect(latestAfterNewSub.first?.folderPath == newSubfolder.mediaPath)
+    #expect(latestAfterNewSub == Array(oldestAfterNewSub.reversed()))
+
+    // 4. Child added first, then parent wraps child: earlier child keeps original created_at & leads same-name order
+    let wrapParent = container.appendingPathComponent("WrapParent", isDirectory: true)
+    let wrapChildDeep = wrapParent.appendingPathComponent("Nested/Shared", isDirectory: true)
+    let wrapSiblingShallow = wrapParent.appendingPathComponent("Shared", isDirectory: true)
+    try writeVideo(at: wrapChildDeep.appendingPathComponent("e1.mkv"))
+    try writeSRT("wrap token deep", at: wrapChildDeep.appendingPathComponent("e1.srt"))
+    try writeVideo(at: wrapSiblingShallow.appendingPathComponent("e1.mkv"))
+    try writeSRT("wrap token shallow", at: wrapSiblingShallow.appendingPathComponent("e1.srt"))
+
+    let tChild = Date(timeIntervalSince1970: 1_700_000_020.000)
+    let childResult = try indexer.index(folder: wrapChildDeep, into: indexingDB, batchTimestamp: tChild)
+    if let libraryID = childResult.libraryID {
+        try libraryDB.refreshPresentationAfterIndexedContentChange(libraryID: libraryID)
+    }
+
+    let tParent = Date(timeIntervalSince1970: 1_700_000_030.000)
+    let parentResult = try indexer.index(folder: wrapParent, into: indexingDB, batchTimestamp: tParent)
+    if let libraryID = parentResult.libraryID {
+        try libraryDB.refreshPresentationAfterIndexedContentChange(libraryID: libraryID)
+    }
+
+    let childBeforeParentRoots = [wrapChildDeep, wrapParent]
+    let wrapSummaries = try libraryDB.completeLibraryFolderSummaries(under: childBeforeParentRoots)
+    // Default order: earlier child row comes before parent-brought sibling
+    #expect(wrapSummaries.map(\.folderPath) == [wrapChildDeep.mediaPath, wrapSiblingShallow.mediaPath])
+    // Oldest/Latest Added: child keeps tChild < sibling's tParent
+    #expect(
+        wrapSummaries.sorted(by: .oldestAdded, selectedRoots: childBeforeParentRoots).map(\.folderPath)
+            == [wrapChildDeep.mediaPath, wrapSiblingShallow.mediaPath]
+    )
+    #expect(
+        wrapSummaries.sorted(by: .latestAdded, selectedRoots: childBeforeParentRoots).map(\.folderPath)
+            == [wrapSiblingShallow.mediaPath, wrapChildDeep.mediaPath]
+    )
+
+    // 5. Remote host root (empty path) resolves host display name consistently across Library, Recent, Search, and Filter
+    let remoteHostRoot = URL.fromMediaPath("webdav://nas.local")
+    let remoteVideo = URL.fromMediaPath("webdav://nas.local/ep01.mkv")
+    let remoteSub = URL.fromMediaPath("webdav://nas.local/ep01.srt")
+    try indexingDB.replaceEntries(
+        subtitleFile: remoteSub,
+        videoFile: remoteVideo,
+        entries: [databaseTestEntry(text: "remote host token")]
+    )
+    try libraryDB.refreshPresentationAfterIndexedContentChange()
+
+    let remoteSummaries = try libraryDB.completeLibraryFolderSummaries(under: [remoteHostRoot])
+    #expect(remoteSummaries.map(\.folderTitle) == ["nas.local"])
+    let remoteRecent = try libraryDB.recentLibraryWatching(
+        under: [remoteHostRoot],
+        limit: Int.max,
+        includesNeverPlayed: true
+    )
+    #expect(remoteRecent.map(\.folderTitle) == ["nas.local"])
+    let remoteSearch = try searchDB.searchPage("remote host token", limit: 10, under: [remoteHostRoot])
+    #expect(remoteSearch.results.map(\.displayTitle) == ["nas.local - 01"])
+    let remoteFilterOptions = CueFacetFolderOption.listed(
+        emptyDistribution: try searchDB.cueFacetDistribution(),
+        snapshot: nil,
+        selectedRoots: [remoteHostRoot]
+    ).filter { $0.path == remoteHostRoot.mediaPath }
+    #expect(remoteFilterOptions.map(\.title) == ["nas.local"])
+}
+
+
