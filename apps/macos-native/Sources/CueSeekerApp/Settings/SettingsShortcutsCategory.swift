@@ -54,7 +54,10 @@ struct SettingsShortcutsCategory: View {
             ? nil
             : conflictMessage(keymap.conflicts(for: action))
 
-        return SettingsRow(action.title) {
+        return SettingsRow {
+            SettingsRowLabel(title: action.title)
+                .layoutPriority(1)
+        } trailing: {
             VStack(alignment: .trailing, spacing: WorkbenchControlMetrics.redesignSpacing1) {
                 HStack(spacing: WorkbenchControlMetrics.redesignSpacing1) {
                     if !isDefault {
@@ -98,7 +101,7 @@ struct SettingsShortcutsCategory: View {
                 }
 
                 // Starts under the field; a message longer than the field runs
-                // back toward the name instead of past the card.
+                // back toward the name and wraps within the remaining width.
                 WorkbenchValidationMessage(
                     text: message,
                     reservesLine: false,

@@ -347,6 +347,31 @@ func fileGroupNamingFindsTheSharedBaseName() {
 }
 
 @Test
+func fileGroupNamingExtractsPreservedSuffixesWithUnicodeNormalization() {
+    let baseName = LibraryFileGroupNaming.commonBaseName(
+        videoName: "Episode 01.5.mp4",
+        subtitleNames: ["Episode 01.5.ass", "Episode 01.6.srt"]
+    )
+    #expect(baseName == "Episode 01")
+    let suffixes = ["Episode 01.5.mp4", "Episode 01.5.ass", "Episode 01.6.srt"]
+        .compactMap { LibraryFileGroupNaming.preservedSuffix(of: $0, after: baseName ?? "") }
+    #expect(suffixes == [".5.mp4", ".5.ass", ".6.srt"])
+    #expect(suffixes.joined(separator: ", ") == ".5.mp4, .5.ass, .6.srt")
+
+    // Canonical Unicode normalization matches NFD/NFC across base name and suffix.
+    #expect(
+        LibraryFileGroupNaming.preservedSuffix(
+            of: "Cafe\u{0301}.ja\u{3099}.ass",
+            after: "Caf\u{00E9}"
+        ) == ".ja\u{3099}.ass".precomposedStringWithCanonicalMapping
+    )
+    #expect(LibraryFileGroupNaming.preservedSuffix(of: "EP01.mkv", after: "EP01") == ".mkv")
+    #expect(LibraryFileGroupNaming.preservedSuffix(of: "EP01.a.b.srt", after: "EP01") == nil)
+    #expect(LibraryFileGroupNaming.preservedSuffix(of: "EP01..srt", after: "EP01") == nil)
+    #expect(LibraryFileGroupNaming.preservedSuffix(of: "Other.srt", after: "EP01") == nil)
+}
+
+@Test
 func nameValidatorAppliesTheDialogRules() {
     #expect(LibraryRenameNameValidator.validate("", currentName: "A") == .empty)
     #expect(LibraryRenameNameValidator.validate("   ", currentName: "A") == .empty)

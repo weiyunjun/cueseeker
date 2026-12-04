@@ -113,14 +113,17 @@ final class LibraryDialogCenter: ObservableObject {
     @Published var remoteFolderSession: RemoteFolderDialogSessionBase?
 
     weak var coordinator: AppCoordinator?
+    weak var libraryStore: LibraryStore?
     var remoteRouter = RemoteMediaRouter()
 
     func requestFolderRename(_ folder: IndexedContentFolder) {
-        renameSession = LibraryRenameSession(folder: folder)
+        let folderInfo = libraryStore?.folderDetailInfo(forSubfolderPath: folder.folderPath)
+        renameSession = LibraryRenameSession(folder: folder, folderInfo: folderInfo)
     }
 
     func requestRootFolderRename(_ url: URL) {
-        renameSession = LibraryRenameSession(rootFolder: url)
+        let folderInfo = libraryStore?.folderDetailInfo(forRootFolder: url)
+        renameSession = LibraryRenameSession(rootFolder: url, folderInfo: folderInfo)
     }
 
     func requestFileGroupRename(_ object: IndexedContentObject) {
@@ -205,6 +208,7 @@ final class LibraryStore: ObservableObject {
         self.libraryPlaybackHistoryWriter = libraryPlaybackHistoryWriter
         let savedSortOrder = resolvedUserDefaults.string(forKey: Self.sortOrderUserDefaultsKey)
         self.sortOrder = savedSortOrder.flatMap(LibrarySortOrder.init(rawValue:)) ?? .default
+        self.dialogs.libraryStore = self
     }
 
     @Published var libraryStatus: LibraryStatus = .idle

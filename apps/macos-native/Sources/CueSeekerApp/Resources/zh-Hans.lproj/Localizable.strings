@@ -648,8 +648,13 @@
 "file.menu.remove_folder" = "移除文件夹";
 "rename.folder" = "重命名文件夹";
 "rename.files" = "重命名文件";
+"rename.section.file_info" = "文件信息";
 "rename.current_name" = "当前名称";
+"rename.extensions" = "后缀名";
+"rename.folder_path" = "文件夹路径";
 "rename.new_name" = "新名称";
+"rename.hint.folder" = "此操作会直接修改源位置中的真实文件夹名称";
+"rename.hint.files" = "此操作会同步修改源位置中视频与配对字幕的真实文件名";
 "rename.confirm" = "重命名";
 "rename.stage.checking" = "正在检测冲突";
 "rename.stage.renaming" = "正在重命名";
@@ -693,7 +698,7 @@
 "file_detail.folder_title" = "文件夹详情";
 "file_detail.section.folder_info" = "文件夹信息";
 "file_detail.section.index_info" = "索引信息";
-"file_detail.folder_count" = "文件夹数量";
+"file_detail.folder_count" = "子文件夹数量";
 "file_detail.video_count" = "视频数量";
 "file_detail.subtitle_count" = "字幕数量";
 "file_detail.added" = "添加时间";

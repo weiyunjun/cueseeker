@@ -85,7 +85,8 @@ struct FileDetailDialogTests {
         #expect(L("file_detail.folder_title") == "Folder Info")
         #expect(L("file_detail.section.folder_info") == "Folder Info")
         #expect(L("file_detail.section.index_info") == "Index Info")
-        #expect(L("file_detail.folder_count") == "Folder Count")
+        #expect(L("file_detail.folder_count") == "Subfolder Count")
+        #expect(L("task_detail.folder_count") == "Folder Count")
         #expect(L("file_detail.video_count") == "Video Count")
         #expect(L("file_detail.subtitle_count") == "Subtitle Count")
         #expect(L("file_detail.added") == "Added")
@@ -101,7 +102,8 @@ struct FileDetailDialogTests {
         #expect(L("file_detail.folder_title") == "文件夹详情")
         #expect(L("file_detail.section.folder_info") == "文件夹信息")
         #expect(L("file_detail.section.index_info") == "索引信息")
-        #expect(L("file_detail.folder_count") == "文件夹数量")
+        #expect(L("file_detail.folder_count") == "子文件夹数量")
+        #expect(L("task_detail.folder_count") == "文件夹数量")
         #expect(L("file_detail.video_count") == "视频数量")
         #expect(L("file_detail.subtitle_count") == "字幕数量")
         #expect(L("file_detail.path") == "位置")
@@ -118,7 +120,8 @@ struct FileDetailDialogTests {
         #expect(L("file_detail.folder_title") == "資料夾詳情")
         #expect(L("file_detail.section.folder_info") == "資料夾資訊")
         #expect(L("file_detail.section.index_info") == "索引資訊")
-        #expect(L("file_detail.folder_count") == "資料夾數量")
+        #expect(L("file_detail.folder_count") == "子資料夾數量")
+        #expect(L("task_detail.folder_count") == "資料夾數量")
         #expect(L("file_detail.video_count") == "影片數量")
         #expect(L("file_detail.subtitle_count") == "字幕數量")
         #expect(L("file_detail.path") == "位置")
@@ -536,5 +539,205 @@ struct FileDetailDialogTests {
             #expect(hansBundle.localizedString(forKey: key, value: key, table: nil) == hans)
             #expect(hantBundle.localizedString(forKey: key, value: key, table: nil) == hant)
         }
+    }
+
+    @Test
+    func renameDialogInfoCardLocalizationAndSessionState() throws {
+        defer {
+            AppLocalization.apply(.english)
+        }
+
+        let enBundle = AppLocalization.bundle(for: .english)
+        let hansBundle = AppLocalization.bundle(for: .simplifiedChinese)
+        let hantBundle = AppLocalization.bundle(for: .traditionalChinese)
+
+        let expectedCopy: [(String, String, String, String)] = [
+            ("file_detail.folder_count", "Subfolder Count", "子文件夹数量", "子資料夾數量"),
+            ("task_detail.folder_count", "Folder Count", "文件夹数量", "資料夾數量"),
+            ("rename.section.file_info", "File Info", "文件信息", "檔案資訊"),
+            ("rename.extensions", "Extensions", "后缀名", "副檔名"),
+            ("rename.folder_path", "Folder Path", "文件夹路径", "資料夾路徑"),
+            (
+                "rename.hint.folder",
+                "This modifies the actual folder name in its source location.",
+                "此操作会直接修改源位置中的真实文件夹名称",
+                "此操作會直接修改來源位置中的真實資料夾名稱"
+            ),
+            (
+                "rename.hint.files",
+                "This modifies the actual file names of the video and paired subtitles.",
+                "此操作会同步修改源位置中视频与配对字幕的真实文件名",
+                "此操作會同步修改來源位置中影片與配對字幕的真實檔案名稱"
+            )
+        ]
+        for (key, en, hans, hant) in expectedCopy {
+            #expect(enBundle.localizedString(forKey: key, value: key, table: nil) == en)
+            #expect(hansBundle.localizedString(forKey: key, value: key, table: nil) == hans)
+            #expect(hantBundle.localizedString(forKey: key, value: key, table: nil) == hant)
+        }
+
+        // Rename Files info card: Current Name, Extensions (video + subtitles order), decoded Folder Path, counts.
+        let remoteObject = IndexedContentObject(
+            id: 1,
+            displayTitle: "Show - 01",
+            videoPath: "http://nas.local:8080/Media/%E5%8A%A8%E7%94%BB/Episode%2001.5.mp4",
+            videoName: "Episode 01.5.mp4",
+            subtitles: [
+                IndexedContentSubtitle(
+                    id: 10,
+                    path: "http://nas.local:8080/Media/%E5%8A%A8%E7%94%BB/Episode%2001.5.ass",
+                    name: "Episode 01.5.ass"
+                ),
+                IndexedContentSubtitle(
+                    id: 11,
+                    path: "http://nas.local:8080/Media/%E5%8A%A8%E7%94%BB/Episode%2001.6.srt",
+                    name: "Episode 01.6.srt"
+                )
+            ]
+        )
+        let filesSession = try #require(LibraryRenameSession(object: remoteObject))
+        #expect(
+            filesSession.info == .files(
+                currentName: "Episode 01",
+                extensions: ".5.mp4, .5.ass, .6.srt",
+                folderPath: "http://nas.local:8080/Media/动画",
+                videoCount: 1,
+                subtitleCount: 2
+            )
+        )
+
+        // Validation error appears on submit, survives language switch with re-localization,
+        // does not clear on no-op assignment, and clears immediately when text actually changes.
+        AppLocalization.apply(.english)
+        #expect(filesSession.validationError == nil)
+        #expect(filesSession.validationMessage == nil)
+        #expect(filesSession.hintMessage == "This modifies the actual file names of the video and paired subtitles.")
+
+        #expect(!filesSession.validate())
+        #expect(filesSession.validationError == .unchanged)
+        #expect(filesSession.validationMessage == "The name is unchanged")
+
+        // No-op assignment keeps the active error.
+        let unchangedValue = filesSession.newName
+        filesSession.newName = unchangedValue
+        #expect(filesSession.validationError == .unchanged)
+
+        // Switching language re-localizes the stored error without clearing or re-validating.
+        AppLocalization.apply(.simplifiedChinese)
+        #expect(filesSession.validationError == .unchanged)
+        #expect(filesSession.validationMessage == "名称未改变")
+        #expect(filesSession.hintMessage == "此操作会同步修改源位置中视频与配对字幕的真实文件名")
+
+        // Any actual text edit clears the error immediately without live re-validation.
+        filesSession.newName = "   "
+        #expect(filesSession.validationError == nil)
+        #expect(filesSession.validationMessage == nil)
+
+        // Next submit validates the edited value; invalid characters re-localize across languages.
+        #expect(!filesSession.validate())
+        #expect(filesSession.validationError == .empty)
+        #expect(filesSession.validationMessage == "请输入名称")
+
+        filesSession.newName = "bad/name"
+        #expect(filesSession.validationError == nil)
+        #expect(!filesSession.validate())
+        #expect(filesSession.validationError == .invalid)
+        AppLocalization.apply(.traditionalChinese)
+        #expect(filesSession.validationError == .invalid)
+        #expect(filesSession.validationMessage == L("rename.validation.invalid"))
+
+        filesSession.newName = "Episode 02"
+        #expect(filesSession.validationError == nil)
+        #expect(filesSession.validate())
+        #expect(filesSession.validationError == nil)
+    }
+
+    @Test
+    func renameFolderSessionMatchesFolderDetailCountsForRootAndSubfolder() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("CueSeekerRenameInfoTests-\(UUID().uuidString)")
+        let subA = root.appendingPathComponent("Season 1")
+        let subB = root.appendingPathComponent("Season 2")
+        let databaseURL = root.appendingPathComponent("index.sqlite")
+        try FileManager.default.createDirectory(at: subA, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: subB, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let srt = "1\n00:00:01,000 --> 00:00:02,000\nHello\n"
+        try Data("v".utf8).write(to: subA.appendingPathComponent("EP01.mkv"))
+        try srt.write(to: subA.appendingPathComponent("EP01.srt"), atomically: true, encoding: .utf8)
+        try srt.write(to: subA.appendingPathComponent("EP01.ja.srt"), atomically: true, encoding: .utf8)
+        try Data("v".utf8).write(to: subB.appendingPathComponent("EP02.mkv"))
+        try srt.write(to: subB.appendingPathComponent("EP02.srt"), atomically: true, encoding: .utf8)
+
+        try DatabaseBootstrap.prepare(at: databaseURL)
+        let indexingDB = try IndexingDatabase(path: databaseURL)
+        let result = try SubtitleIndexer().index(folder: root, into: indexingDB)
+        let libraryDB = try LibraryDatabase(path: databaseURL)
+        try libraryDB.refreshPresentationAfterIndexedContentChange(
+            affectedFolderPaths: Set(result.affectedFolderPaths)
+        )
+
+        let store = LibraryStore(
+            userDefaults: UserDefaults(suiteName: "CueSeekerRenameInfoTests-\(UUID().uuidString)"),
+            libraryDatabase: libraryDB
+        )
+
+        // Root folder rename info matches Folder Info counts (2 subfolders, 2 videos, 3 subtitles).
+        store.dialogs.requestRootFolderRename(root)
+        let rootSession = try #require(store.renameSession)
+        let expectedRootDetail = try libraryDB.fileDetailFolderInfo(
+            for: MediaFolderPathMatching.normalizedFolderPath(root.path),
+            name: IndexingStore.displayName(for: root),
+            isRootFolder: true
+        )
+        #expect(
+            rootSession.info == .folder(
+                path: RemoteAddressParser.decodedDisplayAddress(expectedRootDetail.path),
+                subfolderCount: expectedRootDetail.folderCount,
+                videoCount: expectedRootDetail.videoCount,
+                subtitleCount: expectedRootDetail.subtitleCount
+            )
+        )
+        #expect(expectedRootDetail.folderCount == 2)
+        #expect(expectedRootDetail.videoCount == 2)
+        #expect(expectedRootDetail.subtitleCount == 3)
+
+        // Subfolder rename info matches Folder Info single-level counts (0 subfolders, 1 video, 2 subtitles).
+        let subfolder = IndexedContentFolder(id: 1, relativePath: "Season 1", folderPath: subA.path)
+        store.dialogs.requestFolderRename(subfolder)
+        let subSession = try #require(store.renameSession)
+        let expectedSubDetail = try libraryDB.fileDetailFolderInfo(
+            for: MediaFolderPathMatching.normalizedFolderPath(subA.path),
+            name: "Season 1",
+            isRootFolder: false
+        )
+        #expect(
+            subSession.info == .folder(
+                path: RemoteAddressParser.decodedDisplayAddress(expectedSubDetail.path),
+                subfolderCount: expectedSubDetail.folderCount,
+                videoCount: expectedSubDetail.videoCount,
+                subtitleCount: expectedSubDetail.subtitleCount
+            )
+        )
+        #expect(expectedSubDetail.folderCount == 0)
+        #expect(expectedSubDetail.videoCount == 1)
+        #expect(expectedSubDetail.subtitleCount == 2)
+
+        // Remote folder path is decoded for display.
+        let remoteFolder = IndexedContentFolder(
+            id: 2,
+            relativePath: "动画",
+            folderPath: "http://nas.local:8080/Media/%E5%8A%A8%E7%94%BB"
+        )
+        let remoteSession = LibraryRenameSession(folder: remoteFolder)
+        #expect(
+            remoteSession.info == .folder(
+                path: "http://nas.local:8080/Media/动画",
+                subfolderCount: 0,
+                videoCount: 0,
+                subtitleCount: 0
+            )
+        )
     }
 }

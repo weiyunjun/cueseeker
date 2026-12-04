@@ -648,8 +648,13 @@
 "file.menu.remove_folder" = "Remove Folder";
 "rename.folder" = "Rename Folder";
 "rename.files" = "Rename Files";
+"rename.section.file_info" = "File Info";
 "rename.current_name" = "Current Name";
+"rename.extensions" = "Extensions";
+"rename.folder_path" = "Folder Path";
 "rename.new_name" = "New Name";
+"rename.hint.folder" = "This modifies the actual folder name in its source location.";
+"rename.hint.files" = "This modifies the actual file names of the video and paired subtitles.";
 "rename.confirm" = "Rename";
 "rename.stage.checking" = "Checking for conflicts";
 "rename.stage.renaming" = "Renaming";
@@ -693,7 +698,7 @@
 "file_detail.folder_title" = "Folder Info";
 "file_detail.section.folder_info" = "Folder Info";
 "file_detail.section.index_info" = "Index Info";
-"file_detail.folder_count" = "Folder Count";
+"file_detail.folder_count" = "Subfolder Count";
 "file_detail.video_count" = "Video Count";
 "file_detail.subtitle_count" = "Subtitle Count";
 "file_detail.added" = "Added";

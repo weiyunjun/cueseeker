@@ -12,20 +12,62 @@ final class LibraryRenameSession: ObservableObject, Identifiable {
         case files(IndexedContentObject, baseName: String)
     }
 
+    enum Info: Equatable {
+        case folder(
+            path: String,
+            subfolderCount: Int,
+            videoCount: Int,
+            subtitleCount: Int
+        )
+        case files(
+            currentName: String,
+            extensions: String,
+            folderPath: String,
+            videoCount: Int,
+            subtitleCount: Int
+        )
+    }
+
     let id = UUID()
     let target: Target
-    @Published var newName: String
-    @Published var validationMessage: String?
-    @Published private(set) var hasAttemptedValidation = false
+    let info: Info
+    @Published var newName: String {
+        didSet {
+            if newName != oldValue, validationError != nil {
+                validationError = nil
+            }
+        }
+    }
+    @Published private(set) var validationError: LibraryRenameNameError?
 
-    init(folder: IndexedContentFolder) {
+    init(folder: IndexedContentFolder, folderInfo: FileDetailFolderInfo? = nil) {
         target = .folder(folder)
+        let fallbackPath = folder.folderPath.isRemoteMediaPath
+            ? URL.fromMediaPath(folder.folderPath).standardizedMediaURL.mediaPath
+            : MediaFolderPathMatching.normalizedFolderPath(folder.folderPath)
+        info = Self.makeFolderInfo(fallbackPath: fallbackPath, folderInfo: folderInfo)
         newName = LibraryRenamer.lastPathComponent(of: folder.folderPath)
     }
 
-    init(rootFolder: URL) {
+    init(rootFolder: URL, folderInfo: FileDetailFolderInfo? = nil) {
         target = .rootFolder(rootFolder)
+        let fallbackPath = rootFolder.isRemoteMediaURL
+            ? rootFolder.mediaPath
+            : MediaFolderPathMatching.normalizedFolderPath(rootFolder.path)
+        info = Self.makeFolderInfo(fallbackPath: fallbackPath, folderInfo: folderInfo)
         newName = IndexingStore.displayName(for: rootFolder)
+    }
+
+    private static func makeFolderInfo(
+        fallbackPath: String,
+        folderInfo: FileDetailFolderInfo?
+    ) -> Info {
+        .folder(
+            path: RemoteAddressParser.decodedDisplayAddress(folderInfo?.path ?? fallbackPath),
+            subfolderCount: folderInfo?.folderCount ?? 0,
+            videoCount: folderInfo?.videoCount ?? 0,
+            subtitleCount: folderInfo?.subtitleCount ?? 0
+        )
     }
 
     /// Nil when the video and its subtitles share no base name, which the
@@ -37,7 +79,21 @@ final class LibraryRenameSession: ObservableObject, Identifiable {
         ) else {
             return nil
         }
+        let fileNames = [object.videoName] + object.subtitles.map(\.name)
+        let extensions = fileNames
+            .compactMap { LibraryFileGroupNaming.preservedSuffix(of: $0, after: baseName) }
+            .joined(separator: ", ")
+        let folderPath = RemoteAddressParser.decodedDisplayAddress(
+            LibraryRenamer.parentPath(of: object.videoPath)
+        )
         target = .files(object, baseName: baseName)
+        info = .files(
+            currentName: baseName,
+            extensions: extensions,
+            folderPath: folderPath,
+            videoCount: 1,
+            subtitleCount: object.subtitles.count
+        )
         newName = baseName
     }
 
@@ -50,8 +106,30 @@ final class LibraryRenameSession: ObservableObject, Identifiable {
         }
     }
 
-    /// The static Current Name value above the field: the folder's name, or the
-    /// base name the video and its subtitles share.
+    var hintMessage: String {
+        switch target {
+        case .folder, .rootFolder:
+            L("rename.hint.folder")
+        case .files:
+            L("rename.hint.files")
+        }
+    }
+
+    var validationMessage: String? {
+        switch validationError {
+        case nil:
+            nil
+        case .empty:
+            L("rename.validation.empty")
+        case .unchanged:
+            L("rename.validation.unchanged")
+        case .invalid:
+            L("rename.validation.invalid")
+        }
+    }
+
+    /// The current target name validated against `newName`: the folder's name,
+    /// or the base name the video and its subtitles share.
     var currentName: String {
         switch target {
         case .folder(let folder):
@@ -106,89 +184,84 @@ final class LibraryRenameSession: ObservableObject, Identifiable {
         }
     }
 
-    /// Applies the name rules and shows the first one broken. From the first
-    /// attempt on, every keystroke is checked again.
+    /// Applies the name rules on submit and retains the first broken error
+    /// until `newName` actually changes.
     @discardableResult
     func validate() -> Bool {
-        hasAttemptedValidation = true
-        switch LibraryRenameNameValidator.validate(newName, currentName: currentName) {
-        case nil:
-            validationMessage = nil
-            return true
-        case .empty:
-            validationMessage = L("rename.validation.empty")
-        case .unchanged:
-            validationMessage = L("rename.validation.unchanged")
-        case .invalid:
-            validationMessage = L("rename.validation.invalid")
-        }
-        return false
+        validationError = LibraryRenameNameValidator.validate(newName, currentName: currentName)
+        return validationError == nil
     }
 }
 
-/// The rename dialog: a form column and footer, with the current name under its
-/// own label above the field.
+/// The rename dialog (`L-06.3`): scrollable info card in the middle with the
+/// New Name field (inline hint/validation slot) and action buttons pinned in
+/// the footer.
 struct LibraryRenameDialog: View {
     @ObservedObject var session: LibraryRenameSession
     let onConfirm: () -> Void
     let onClose: () -> Void
 
-    @Environment(\.workbenchDialogID) private var dialogID
     @State private var languageRevision = 0
 
     var body: some View {
         let _ = languageRevision
-        // One column across the content width, so the field's right edge is
-        // the last button's right edge.
         WorkbenchDialogContainer(
             title: session.title,
-            width: WorkbenchControlMetrics.redesignDialogWidthMedium,
+            width: WorkbenchControlMetrics.redesignDialogWidthLarge,
             spacing: WorkbenchControlMetrics.redesignSpacing4,
+            layoutMode: .scrollFitContent(),
             onClose: onClose
         ) {
-            VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing3) {
-                HStack(alignment: .firstTextBaseline, spacing: WorkbenchControlMetrics.redesignSpacing3) {
-                    WorkbenchFormLabel(text: L("rename.current_name"))
-                        .frame(width: WorkbenchControlMetrics.redesignFormLabelWidth, alignment: .leading)
-
-                    WorkbenchSelectableText(
-                        session.currentName,
-                        fontSize: WorkbenchControlMetrics.redesignFontSizeControl,
-                        weight: .regular,
-                        color: WorkbenchRedesignColors.textPrimary,
-                        lineLimit: nil,
-                        alignment: .leading
-                    )
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.leading, WorkbenchControlMetrics.redesignFieldPaddingX)
-                    .accessibilityIdentifier("rename-current-name")
-                }
-
-                WorkbenchDialogFormTextField(
+            infoSection
+        } footer: {
+            VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing4) {
+                WorkbenchFormTextField(
                     label: L("rename.new_name"),
                     placeholder: "",
                     text: $session.newName,
                     validationMessage: session.validationMessage,
-                    reservesValidationLine: true,
+                    hintText: session.hintMessage,
+                    labelWeight: .semibold,
+                    labelLeadingPadding: WorkbenchControlMetrics.redesignSpacing4,
                     autofocus: true,
                     maxCharacterCount: 200,
                     accessibilityNodeID: AccessibilityNodeID.renameNewName
                 )
                 .accessibilityIdentifier("rename-new-name")
-            }
-        } footer: {
-            actions
-        }
-        .onChange(of: session.newName) { _ in
-            if session.hasAttemptedValidation {
-                session.validate()
+
+                actions
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .cueSeekerAppLanguageChanged)) { _ in
             languageRevision &+= 1
-            if session.hasAttemptedValidation {
-                session.validate()
+        }
+    }
+
+    @ViewBuilder
+    private var infoSection: some View {
+        switch session.info {
+        case let .folder(path, subfolderCount, videoCount, subtitleCount):
+            SettingsGroup(title: L("file_detail.section.folder_info")) {
+                FileDetailRow(label: L("file_detail.path"), value: path)
+                SettingsRowDivider()
+                FileDetailRow(label: L("file_detail.folder_count"), value: "\(subfolderCount)")
+                SettingsRowDivider()
+                FileDetailRow(label: L("file_detail.video_count"), value: "\(videoCount)")
+                SettingsRowDivider()
+                FileDetailRow(label: L("file_detail.subtitle_count"), value: "\(subtitleCount)")
+            }
+
+        case let .files(currentName, extensions, folderPath, videoCount, subtitleCount):
+            SettingsGroup(title: L("rename.section.file_info")) {
+                FileDetailRow(label: L("rename.current_name"), value: currentName)
+                SettingsRowDivider()
+                FileDetailRow(label: L("rename.extensions"), value: extensions)
+                SettingsRowDivider()
+                FileDetailRow(label: L("rename.folder_path"), value: folderPath)
+                SettingsRowDivider()
+                FileDetailRow(label: L("file_detail.video_count"), value: "\(videoCount)")
+                SettingsRowDivider()
+                FileDetailRow(label: L("file_detail.subtitle_count"), value: "\(subtitleCount)")
             }
         }
     }

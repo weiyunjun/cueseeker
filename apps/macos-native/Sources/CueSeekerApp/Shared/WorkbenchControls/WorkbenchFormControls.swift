@@ -156,6 +156,11 @@ struct WorkbenchFormTextField: View {
     let placeholder: String
     @Binding var text: String
     let validationMessage: String?
+    var hintText: String? = nil
+    var labelWeight: Font.Weight = .medium
+    var labelLeadingPadding: CGFloat = WorkbenchControlMetrics.redesignFieldPaddingX
+    var autofocus: Bool = false
+    var maxCharacterCount: Int? = nil
     var accessibilityNodeID: String? = nil
 
     @State private var isFocused = false
@@ -167,7 +172,10 @@ struct WorkbenchFormTextField: View {
     var body: some View {
         WorkbenchFormFieldContainer(
             label: label,
-            validationMessage: validationMessage
+            validationMessage: validationMessage,
+            hintText: hintText,
+            labelWeight: labelWeight,
+            labelLeadingPadding: labelLeadingPadding
         ) {
             WorkbenchSingleLineTextInput(
                 placeholder: placeholder,
@@ -177,8 +185,10 @@ struct WorkbenchFormTextField: View {
                     ? WorkbenchRedesignColors.textPrimary
                     : WorkbenchRedesignColors.textDisabled,
                 fontSize: WorkbenchControlMetrics.redesignFontSizeControl,
+                autofocus: autofocus,
                 isDialogField: accessibilityScope?.windowDomain == .mainDialog,
                 accessibilityLabel: label,
+                maxCharacterCount: maxCharacterCount,
                 onFocusChange: {
                     isFocused = $0
                     workbenchAccessibility?.syncTextInputActive(
@@ -199,7 +209,7 @@ struct WorkbenchFormTextField: View {
             )
             .workbenchSingleLineFieldContainer(
                 fieldReference: fieldRef,
-                hasError: validationMessage != nil,
+                hasError: validationMessage?.isEmpty == false,
                 isFocused: isFocused,
                 isEnabled: isEnabled,
                 accessibilityNodeID: accessibilityNodeID
@@ -765,15 +775,16 @@ private struct WorkbenchNumberStepperButton: View {
     }
 }
 
-/// The label above a form field, and above the rename dialog's current name.
+/// The label above or beside a form field.
 struct WorkbenchFormLabel: View {
     let text: String
+    var weight: Font.Weight = .medium
 
     var body: some View {
         WorkbenchSelectableText(
             text,
             fontSize: WorkbenchControlMetrics.redesignFontSizeControl,
-            weight: .medium,
+            weight: weight,
             color: WorkbenchRedesignColors.textPrimary,
             lineLimit: nil,
             alignment: .leading
@@ -785,17 +796,23 @@ struct WorkbenchFormLabel: View {
 private struct WorkbenchFormFieldContainer<Content: View>: View {
     let label: String
     let validationMessage: String?
+    var hintText: String? = nil
+    var labelWeight: Font.Weight = .medium
+    var labelLeadingPadding: CGFloat = WorkbenchControlMetrics.redesignFieldPaddingX
     @ViewBuilder let content: Content
 
     var body: some View {
         VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing2) {
-            WorkbenchFormLabel(text: label)
-                .padding(.leading, WorkbenchControlMetrics.redesignFieldPaddingX)
+            WorkbenchFormLabel(text: label, weight: labelWeight)
+                .padding(.leading, labelLeadingPadding)
 
             VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing1) {
                 content
 
-                WorkbenchValidationMessage(text: validationMessage)
+                WorkbenchValidationMessage(
+                    text: validationMessage,
+                    hintText: hintText
+                )
             }
         }
     }
@@ -836,42 +853,44 @@ private struct WorkbenchDialogFormRow<Content: View, TrailingAccessory: View>: V
     }
 }
 
-/// Text Field's Validation Message: one line below the field, kept when
-/// `reservesLine` is true so the dialog never jumps when a message comes.
+/// Text Field's Validation Message / optional inline hint below the field.
+/// Keeps at least one line when `reservesLine` is true so single-line messages
+/// never jump the layout, and wraps naturally across lines without truncation.
 struct WorkbenchValidationMessage: View {
     let text: String?
+    var hintText: String? = nil
     var reservesLine: Bool = true
     var expandsToMaxWidth: Bool = true
     var minWidth: CGFloat? = nil
 
-    private var hasText: Bool {
-        guard let text else { return false }
-        return !text.isEmpty
-    }
-
     @ViewBuilder
     var body: some View {
-        if reservesLine || hasText {
+        let validationText = text?.isEmpty == false ? text : nil
+        let displayedText = validationText ?? (hintText?.isEmpty == false ? hintText : nil)
+        let hasDisplayedText = displayedText != nil
+        if reservesLine || hasDisplayedText {
             let label = WorkbenchSelectableText(
-                hasText ? (text ?? "\u{00A0}") : "\u{00A0}",
+                displayedText ?? "\u{00A0}",
                 fontSize: WorkbenchControlMetrics.redesignFontSizeCaption,
                 weight: .regular,
-                color: WorkbenchRedesignColors.dangerText,
-                lineLimit: 1,
-                truncationMode: .tail,
-                isSelectable: hasText
+                color: validationText != nil
+                    ? WorkbenchRedesignColors.dangerText
+                    : WorkbenchRedesignColors.textMuted,
+                lineLimit: nil,
+                alignment: .leading,
+                isSelectable: hasDisplayedText
             )
+            .fixedSize(horizontal: false, vertical: true)
             .padding(.leading, WorkbenchControlMetrics.redesignFieldPaddingX)
 
             if expandsToMaxWidth {
                 label
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityHidden(!hasText)
+                    .accessibilityHidden(!hasDisplayedText)
             } else {
                 label
-                    .fixedSize()
                     .frame(minWidth: minWidth, alignment: .leading)
-                    .accessibilityHidden(!hasText)
+                    .accessibilityHidden(!hasDisplayedText)
             }
         }
     }

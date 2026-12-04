@@ -648,8 +648,13 @@
 "file.menu.remove_folder" = "移除資料夾";
 "rename.folder" = "重新命名資料夾";
 "rename.files" = "重新命名檔案";
+"rename.section.file_info" = "檔案資訊";
 "rename.current_name" = "目前名稱";
+"rename.extensions" = "副檔名";
+"rename.folder_path" = "資料夾路徑";
 "rename.new_name" = "新名稱";
+"rename.hint.folder" = "此操作會直接修改來源位置中的真實資料夾名稱";
+"rename.hint.files" = "此操作會同步修改來源位置中影片與配對字幕的真實檔案名稱";
 "rename.confirm" = "重新命名";
 "rename.stage.checking" = "正在檢查衝突";
 "rename.stage.renaming" = "正在重新命名";
@@ -693,7 +698,7 @@
 "file_detail.folder_title" = "資料夾詳情";
 "file_detail.section.folder_info" = "資料夾資訊";
 "file_detail.section.index_info" = "索引資訊";
-"file_detail.folder_count" = "資料夾數量";
+"file_detail.folder_count" = "子資料夾數量";
 "file_detail.video_count" = "影片數量";
 "file_detail.subtitle_count" = "字幕數量";
 "file_detail.added" = "加入時間";

@@ -91,6 +91,19 @@ public enum LibraryFileGroupNaming {
         return nil
     }
 
+    /// The suffix (including its leading `.`) kept when `baseName` is replaced
+    /// in `fileName`; nil when the name is not the base name followed by one or
+    /// two non-empty dot-separated components.
+    public static func preservedSuffix(
+        of fileName: String,
+        after baseName: String
+    ) -> String? {
+        tail(
+            of: fileName.precomposedStringWithCanonicalMapping,
+            after: baseName.precomposedStringWithCanonicalMapping
+        ).map { "." + $0 }
+    }
+
     /// `fileName` with `baseName` replaced by `newBaseName`; nil when the
     /// name is not the base name followed by one or two extensions.
     public static func renamedFileName(
@@ -98,10 +111,7 @@ public enum LibraryFileGroupNaming {
         baseName: String,
         newBaseName: String
     ) -> String? {
-        tail(
-            of: fileName.precomposedStringWithCanonicalMapping,
-            after: baseName.precomposedStringWithCanonicalMapping
-        ).map { newBaseName + "." + $0 }
+        preservedSuffix(of: fileName, after: baseName).map { newBaseName + $0 }
     }
 
     /// What follows `baseName` and its dot when `fileName` is that base name

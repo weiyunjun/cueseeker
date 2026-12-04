@@ -1427,54 +1427,37 @@ extension LibraryStore {
 
     // MARK: - File Detail Dialog
 
-    func requestRootFolderDetail(for folder: URL) {
-        let startedAt = DebugInteractionLatencyProbe.now()
+    func folderDetailInfo(forRootFolder folder: URL) -> FileDetailFolderInfo {
         let folderPath = folder.isRemoteMediaURL
             ? folder.mediaPath
             : MediaFolderPathMatching.normalizedFolderPath(folder.path)
-        let name = IndexingStore.displayName(for: folder)
-        requestFolderDetail(
+        return folderDetailInfo(
             path: folderPath,
-            name: name,
-            isRootFolder: true,
-            logKind: "root_folder",
-            dialogID: "file_detail_root_folder",
-            startedAt: startedAt
+            name: IndexingStore.displayName(for: folder),
+            isRootFolder: true
         )
     }
 
-    func requestSubfolderDetail(for folderPath: String) {
-        let startedAt = DebugInteractionLatencyProbe.now()
+    func folderDetailInfo(forSubfolderPath folderPath: String) -> FileDetailFolderInfo {
         let standardizedPath = folderPath.isRemoteMediaPath
             ? URL.fromMediaPath(folderPath).standardizedMediaURL.mediaPath
             : MediaFolderPathMatching.normalizedFolderPath(folderPath)
         let name = folderPath.isRemoteMediaPath
             ? URL.fromMediaPath(standardizedPath).lastPathComponent
             : (standardizedPath as NSString).lastPathComponent
-        requestFolderDetail(
+        return folderDetailInfo(
             path: standardizedPath,
             name: name,
-            isRootFolder: false,
-            logKind: "subfolder",
-            dialogID: "file_detail_subfolder",
-            startedAt: startedAt
+            isRootFolder: false
         )
     }
 
-    private func requestFolderDetail(
+    private func folderDetailInfo(
         path: String,
         name: String,
-        isRootFolder: Bool,
-        logKind: String,
-        dialogID: String,
-        startedAt: UInt64
-    ) {
-        AppLogger.shared.info(
-            .library,
-            "File detail opened",
-            fields: [("kind", logKind), ("name", name)]
-        )
-        let info = (try? libraryDatabase?.fileDetailFolderInfo(
+        isRootFolder: Bool
+    ) -> FileDetailFolderInfo {
+        (try? libraryDatabase?.fileDetailFolderInfo(
             for: path,
             name: name,
             isRootFolder: isRootFolder
@@ -1487,6 +1470,39 @@ extension LibraryStore {
             subtitleCount: 0,
             addedAt: nil,
             updatedAt: nil
+        )
+    }
+
+    func requestRootFolderDetail(for folder: URL) {
+        let startedAt = DebugInteractionLatencyProbe.now()
+        requestFolderDetail(
+            info: folderDetailInfo(forRootFolder: folder),
+            logKind: "root_folder",
+            dialogID: "file_detail_root_folder",
+            startedAt: startedAt
+        )
+    }
+
+    func requestSubfolderDetail(for folderPath: String) {
+        let startedAt = DebugInteractionLatencyProbe.now()
+        requestFolderDetail(
+            info: folderDetailInfo(forSubfolderPath: folderPath),
+            logKind: "subfolder",
+            dialogID: "file_detail_subfolder",
+            startedAt: startedAt
+        )
+    }
+
+    private func requestFolderDetail(
+        info: FileDetailFolderInfo,
+        logKind: String,
+        dialogID: String,
+        startedAt: UInt64
+    ) {
+        AppLogger.shared.info(
+            .library,
+            "File detail opened",
+            fields: [("kind", logKind), ("name", info.name)]
         )
         presentFileDetailDialog(
             FileDetailDialogSession(kind: .folder(info)),
