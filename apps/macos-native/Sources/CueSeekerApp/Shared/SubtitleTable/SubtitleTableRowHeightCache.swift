@@ -17,14 +17,6 @@ struct SubtitleTableRowCacheLookup<Value> {
     let isCacheHit: Bool
 }
 
-extension SubtitleTableRowCacheLookup where Value == SubtitleTableRowMeasurement {
-    var measurement: SubtitleTableRowMeasurement { value }
-    var height: CGFloat { value.height }
-}
-
-typealias SubtitleTableRowHeightCacheLookup = SubtitleTableRowCacheLookup<SubtitleTableRowMeasurement>
-typealias SubtitleTableRowHeightCache = SubtitleTableRowCache<SubtitleTableRowMeasurement>
-
 struct SubtitleTableRowCache<Value> {
     static var defaultCapacity: Int { 256 }
 
@@ -41,26 +33,6 @@ struct SubtitleTableRowCache<Value> {
     }
 
     mutating func lookup(
-        rowIndex: Int,
-        row: SubtitleTableRow,
-        layoutKey: SubtitleTableRowMeasurementLayoutKey,
-        showsCueGroup: Bool,
-        isEnabled: Bool = true,
-        styleRevision: Int,
-        compute: () -> Value
-    ) -> SubtitleTableRowCacheLookup<Value> {
-        lookupOrReuse(
-            rowIndex: rowIndex,
-            row: row,
-            layoutKey: layoutKey,
-            showsCueGroup: showsCueGroup,
-            isEnabled: isEnabled,
-            styleRevision: styleRevision,
-            compute: { _ in compute() }
-        )
-    }
-
-    mutating func lookupOrReuse(
         rowIndex: Int,
         row: SubtitleTableRow,
         layoutKey: SubtitleTableRowMeasurementLayoutKey,
@@ -150,10 +122,6 @@ struct SubtitleTableRowCache<Value> {
         entries.removeValue(forKey: rowIndex)
     }
 
-    mutating func retain(rowIndices: Range<Int>) {
-        entries = entries.filter { rowIndices.contains($0.key) }
-    }
-
     mutating func retain(layoutKey: SubtitleTableRowMeasurementLayoutKey) {
         entries = entries.filter { $0.value.layoutKey == layoutKey }
     }
@@ -171,33 +139,6 @@ struct SubtitleTableRowCache<Value> {
             guard let oldestKey else { break }
             entries.removeValue(forKey: oldestKey)
         }
-    }
-}
-
-extension SubtitleTableRowCache where Value == SubtitleTableRowMeasurement {
-    func cachedMeasurement(
-        rowIndex: Int,
-        row: SubtitleTableRow,
-        layoutKey: SubtitleTableRowMeasurementLayoutKey,
-        showsCueGroup: Bool,
-        isEnabled: Bool = true,
-        styleRevision: Int
-    ) -> SubtitleTableRowMeasurement? {
-        cachedValue(
-            rowIndex: rowIndex,
-            row: row,
-            layoutKey: layoutKey,
-            showsCueGroup: showsCueGroup,
-            isEnabled: isEnabled,
-            styleRevision: styleRevision
-        )
-    }
-
-    func cachedMeasurement(
-        rowIndex: Int,
-        primaryCueIdentity: SubtitleTablePrimaryCueIdentity
-    ) -> SubtitleTableRowMeasurement? {
-        cachedValue(rowIndex: rowIndex, primaryCueIdentity: primaryCueIdentity)
     }
 }
 

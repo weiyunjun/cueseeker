@@ -134,7 +134,6 @@ struct SubtitleTextLayoutTests {
 
     @Test
     func subtitleTextLayoutProjectsMultiFragmentCueCellByVerticalReadingFlow() throws {
-        let layout = SubtitleTextLayout()
         let primaryText = "Very long primary dialogue line in the cues column"
         let extraText = "Hi"
         let primaryLength = (primaryText as NSString).length
@@ -142,38 +141,45 @@ struct SubtitleTextLayoutTests {
         let fullLength = primaryLength + 1 + extraLength
 
         let cellRect = CGRect(x: 0, y: 0, width: 520, height: 72)
-        let primaryFragment = SubtitleTableTextFragmentLayout(
-            attributed: SubtitleTableCueTextMeasurer.attributedString(
-                primaryText,
-                style: .primary,
-                foregroundColor: .labelColor
-            ),
+        let primaryAttributed = SubtitleTableCueTextMeasurer.attributedString(
+            primaryText,
+            style: .primary,
+            foregroundColor: .labelColor
+        )
+        let primaryLayout = SubtitleTextLayout()
+        primaryLayout.update(attributedString: primaryAttributed, width: 460)
+        let primaryFragment = SubtitleTableCachedFragment(
+            layout: primaryLayout,
+            attributed: primaryAttributed,
             origin: CGPoint(x: 12, y: 12),
-            width: 460,
             clipRect: cellRect,
             logicalUTF16Range: NSRange(location: 0, length: primaryLength)
         )
-        let extraFragment = SubtitleTableTextFragmentLayout(
-            attributed: SubtitleTableCueTextMeasurer.attributedString(
-                extraText,
-                style: .extra,
-                foregroundColor: .secondaryLabelColor
-            ),
+
+        let extraAttributed = SubtitleTableCueTextMeasurer.attributedString(
+            extraText,
+            style: .extra,
+            foregroundColor: .secondaryLabelColor
+        )
+        let extraLayout = SubtitleTextLayout()
+        extraLayout.update(attributedString: extraAttributed, width: 460)
+        let extraFragment = SubtitleTableCachedFragment(
+            layout: extraLayout,
+            attributed: extraAttributed,
             origin: CGPoint(x: 12, y: 40),
-            width: 460,
             clipRect: cellRect,
             logicalUTF16Range: NSRange(location: primaryLength + 1, length: extraLength)
         )
         let fragments = [primaryFragment, extraFragment]
 
-        let primaryBounds = layout.bounds(for: primaryFragment)
-        let extraBounds = layout.bounds(for: extraFragment)
+        let primaryBounds = try #require(primaryFragment.unionUsedRect)
+        let extraBounds = try #require(extraFragment.unionUsedRect)
         #expect(primaryBounds.maxX > extraBounds.maxX + 80)
         #expect(extraBounds.minY > primaryBounds.maxY)
 
         // Above first fragment -> start of cell (0).
         #expect(
-            layout.utf16Offset(
+            SubtitleTableCachedFragment.utf16Offset(
                 in: fragments,
                 fullUTF16Length: fullLength,
                 at: CGPoint(x: primaryBounds.midX, y: primaryBounds.minY - 6)
@@ -182,7 +188,7 @@ struct SubtitleTextLayoutTests {
         // Inter-fragment vertical gap -> start of next fragment (covering primary completely).
         let gapY = (primaryBounds.maxY + extraBounds.minY) / 2
         #expect(
-            layout.utf16Offset(
+            SubtitleTableCachedFragment.utf16Offset(
                 in: fragments,
                 fullUTF16Length: fullLength,
                 at: CGPoint(x: primaryBounds.midX, y: gapY)
@@ -190,7 +196,7 @@ struct SubtitleTextLayoutTests {
         )
         // Right of shorter Cue Group extra subtitle -> end of extra subtitle (full cell), not mid-primary.
         #expect(
-            layout.utf16Offset(
+            SubtitleTableCachedFragment.utf16Offset(
                 in: fragments,
                 fullUTF16Length: fullLength,
                 at: CGPoint(x: primaryBounds.maxX - 12, y: extraBounds.midY)
@@ -198,7 +204,7 @@ struct SubtitleTextLayoutTests {
         )
         // Below last fragment within row -> end of cell (fullLength).
         #expect(
-            layout.utf16Offset(
+            SubtitleTableCachedFragment.utf16Offset(
                 in: fragments,
                 fullUTF16Length: fullLength,
                 at: CGPoint(x: primaryBounds.minX + 4, y: extraBounds.maxY + 6)

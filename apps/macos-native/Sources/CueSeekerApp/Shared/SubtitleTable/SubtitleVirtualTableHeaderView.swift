@@ -314,7 +314,7 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
         alignment: NSTextAlignment
     ) {
         guard !title.isEmpty, cellRect.width > 0, cellRect.height > 0 else { return }
-        let fragment = textLayout.headerFragment(
+        let origin = textLayout.headerOrigin(
             title: title,
             in: cellRect,
             isEnabled: isEnabled,
@@ -322,7 +322,7 @@ final class SubtitleVirtualTableHeaderView: NSView, PointerShapeProviding {
         )
         NSGraphicsContext.saveGraphicsState()
         NSBezierPath.clip(cellRect)
-        textLayout.draw(at: fragment.origin)
+        textLayout.draw(at: origin)
         NSGraphicsContext.restoreGraphicsState()
     }
 

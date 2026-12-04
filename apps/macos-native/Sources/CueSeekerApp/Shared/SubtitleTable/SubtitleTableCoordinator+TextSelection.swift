@@ -6,7 +6,7 @@ extension SubtitleTableView.Coordinator {
         let columnID: String
         let columnIndex: Int
         let cellRect: CGRect
-        let fragment: SubtitleTableTextFragmentLayout
+        let fragment: SubtitleTableCachedFragment
     }
 
     // MARK: - Flow Selection Coordination
@@ -233,7 +233,12 @@ extension SubtitleTableView.Coordinator {
         )
         return columnIDs.enumerated().compactMap { columnIndex, columnID in
             guard let cellRect = layout.rect(for: columnID) else { return nil }
-            let fragment = headerTextLayout.headerFragment(
+            let columnLayout = headerColumnTextLayouts[columnID] ?? {
+                let created = SubtitleTextLayout(maximumNumberOfLines: 1)
+                headerColumnTextLayouts[columnID] = created
+                return created
+            }()
+            let fragment = columnLayout.headerFragment(
                 title: headerTitle(for: columnID),
                 in: cellRect
             )
@@ -247,26 +252,16 @@ extension SubtitleTableView.Coordinator {
     }
 
     private func headerSelectableTextVerticalBounds(
-        for fragments: [SubtitleTableTextFragmentLayout]
+        for fragments: [SubtitleTableCachedFragment]
     ) -> (minY: CGFloat, maxY: CGFloat)? {
         var minY = CGFloat.greatestFiniteMagnitude
         var maxY = -CGFloat.greatestFiniteMagnitude
         for fragment in fragments where fragment.attributed.length > 0 {
-            let rect = headerTextLayout.bounds(for: fragment)
-            guard !rect.isNull, !rect.isEmpty else { continue }
+            guard let rect = fragment.unionUsedRect else { continue }
             minY = min(minY, rect.minY)
             maxY = max(maxY, rect.maxY)
         }
-        guard minY <= maxY else { return nil }
-        return (minY, maxY)
-    }
-
-    private func resolvedHeaderUTF16Offset(
-        in fragment: SubtitleTableTextFragmentLayout,
-        at point: CGPoint
-    ) -> Int {
-        headerTextLayout.update(with: fragment)
-        return headerTextLayout.utf16Offset(at: point, origin: fragment.origin)
+        return minY <= maxY ? (minY, maxY) : nil
     }
 
     func headerTextPosition(
@@ -277,7 +272,7 @@ extension SubtitleTableView.Coordinator {
         let candidate: HeaderTextFragmentLayout?
         if requiresTextHit {
             candidate = fragments.first {
-                headerTextLayout.containsText(in: $0.fragment, at: point)
+                $0.fragment.containsText(at: point)
             }
         } else {
             guard !fragments.isEmpty else { return nil }
@@ -297,9 +292,9 @@ extension SubtitleTableView.Coordinator {
         return SubtitleTableTextPosition(
             row: .header,
             columnIndex: candidate.columnIndex,
-            utf16Offset: resolvedHeaderUTF16Offset(
-                in: candidate.fragment,
-                at: point
+            utf16Offset: candidate.fragment.layout.utf16Offset(
+                at: point,
+                origin: candidate.fragment.origin
             )
         )
     }
@@ -321,10 +316,9 @@ extension SubtitleTableView.Coordinator {
             }
             NSGraphicsContext.saveGraphicsState()
             NSBezierPath.clip(item.fragment.clipRect)
-            headerTextLayout.update(with: item.fragment)
             drawSelectionBackground(
                 selectedRange,
-                with: headerTextLayout,
+                with: item.fragment.layout,
                 at: item.fragment.origin
             )
             NSGraphicsContext.restoreGraphicsState()
@@ -377,37 +371,6 @@ extension SubtitleTableView.Coordinator {
         )
     }
 
-    private func utf16Offset(
-        in fragments: [SubtitleTableCachedFragment],
-        fullUTF16Length: Int,
-        at localPoint: CGPoint
-    ) -> Int {
-        let boxes: [(fragment: SubtitleTableCachedFragment, bounds: CGRect)] = fragments.compactMap { fragment in
-            guard let rect = fragment.unionUsedRect else { return nil }
-            return (fragment, rect)
-        }
-        guard let first = boxes.first, let last = boxes.last else { return 0 }
-        if localPoint.y < first.bounds.minY {
-            return 0
-        }
-        if localPoint.y > last.bounds.maxY {
-            return fullUTF16Length
-        }
-        for box in boxes {
-            if localPoint.y < box.bounds.minY {
-                return box.fragment.logicalUTF16Range.location
-            }
-            if localPoint.y <= box.bounds.maxY {
-                return box.fragment.logicalUTF16Range.location
-                    + box.fragment.layout.utf16Offset(
-                        at: localPoint,
-                        origin: box.fragment.origin
-                    )
-            }
-        }
-        return fullUTF16Length
-    }
-
     private func textPosition(
         row: Int,
         columnID: String,
@@ -455,7 +418,7 @@ extension SubtitleTableView.Coordinator {
             )
         }
 
-        let offset = utf16Offset(
+        let offset = SubtitleTableCachedFragment.utf16Offset(
             in: fragments,
             fullUTF16Length: (fullText as NSString).length,
             at: localPoint
@@ -714,30 +677,6 @@ extension SubtitleTableView.Coordinator {
 
     // MARK: - Multi-Click Word & Row Selection
 
-    private func multiClickHeaderUTF16Range(
-        in fragment: SubtitleTableTextFragmentLayout,
-        at point: CGPoint,
-        clickCount: Int
-    ) -> (start: Int, end: Int)? {
-        guard headerTextLayout.containsText(in: fragment, at: point) else {
-            return nil
-        }
-        headerTextLayout.update(with: fragment)
-        if clickCount >= 3 {
-            let length = fragment.logicalUTF16Range.length
-            guard length > 0 else { return nil }
-            return (0, length)
-        }
-        guard let wordRange = headerTextLayout.doubleClickUTF16Range(
-            at: point,
-            origin: fragment.origin
-        ) else {
-            return nil
-        }
-        let startOffset = fragment.logicalUTF16Range.location + wordRange.location
-        return (startOffset, startOffset + wordRange.length)
-    }
-
     private func multiClickCachedUTF16Range(
         in fragments: [SubtitleTableCachedFragment],
         fullUTF16Length: Int,
@@ -767,10 +706,11 @@ extension SubtitleTableView.Coordinator {
     ) -> (start: SubtitleTableTextPosition, end: SubtitleTableTextPosition)? {
         guard clickCount >= 2,
               let item = headerTextFragments().first(where: {
-                  headerTextLayout.containsText(in: $0.fragment, at: point)
+                  $0.fragment.containsText(at: point)
               }),
-              let range = multiClickHeaderUTF16Range(
-                  in: item.fragment,
+              let range = multiClickCachedUTF16Range(
+                  in: [item.fragment],
+                  fullUTF16Length: item.fragment.logicalUTF16Range.length,
                   at: point,
                   clickCount: clickCount
               )

@@ -6,58 +6,64 @@ import Testing
 struct SubtitleTableRowHeightCacheTests {
     @Test
     func subtitleTableRowHeightCacheReusesHeightForSameRowAndWidths() {
-        var cache = SubtitleTableRowHeightCache()
+        var cache = SubtitleTableRowCache<SubtitleTableRowMeasurement>()
         let row = SubtitleTableRow(id: 1, displayTitle: "Episode 01", cues: "line one\nline two")
         var computeCount = 0
 
-        let first = cache.lookup(rowIndex: 0, row: row, layoutKey: testLayoutKey(cuesWidth: 640), showsCueGroup: false, styleRevision: 1) {
+        let first = cache.lookup(rowIndex: 0, row: row, layoutKey: testLayoutKey(cuesWidth: 640), showsCueGroup: false, styleRevision: 1) { _ in
             computeCount += 1
             return testRowMeasurement(42)
         }
-        let second = cache.lookup(rowIndex: 0, row: row, layoutKey: testLayoutKey(cuesWidth: 640), showsCueGroup: false, styleRevision: 1) {
+        let second = cache.lookup(rowIndex: 0, row: row, layoutKey: testLayoutKey(cuesWidth: 640), showsCueGroup: false, styleRevision: 1) { _ in
             computeCount += 1
             return testRowMeasurement(99)
         }
 
-        #expect(first.height == 42)
+        #expect(first.value.height == 42)
         #expect(!first.isCacheHit)
-        #expect(second.height == 42)
+        #expect(second.value.height == 42)
         #expect(second.isCacheHit)
         #expect(computeCount == 1)
     }
 
     @Test
     func subtitleTableRowHeightCacheMissesWhenWidthOrContentChanges() {
-        var cache = SubtitleTableRowHeightCache()
+        var cache = SubtitleTableRowCache<SubtitleTableRowMeasurement>()
         let row = SubtitleTableRow(id: 1, displayTitle: "Episode 01", cues: "line one")
-        _ = cache.lookup(rowIndex: 0, row: row, layoutKey: testLayoutKey(cuesWidth: 640), showsCueGroup: false, styleRevision: 1) { testRowMeasurement(42) }
+        _ = cache.lookup(rowIndex: 0, row: row, layoutKey: testLayoutKey(cuesWidth: 640), showsCueGroup: false, styleRevision: 1) { _ in testRowMeasurement(42) }
 
         var computeCount = 0
-        let differentWidth = cache.lookup(rowIndex: 0, row: row, layoutKey: testLayoutKey(cuesWidth: 641), showsCueGroup: false, styleRevision: 1) {
+        var reusedOnWidthChange: SubtitleTableRowMeasurement?
+        let differentWidth = cache.lookup(rowIndex: 0, row: row, layoutKey: testLayoutKey(cuesWidth: 641), showsCueGroup: false, styleRevision: 1) { reusable in
             computeCount += 1
+            reusedOnWidthChange = reusable
             return testRowMeasurement(50)
         }
+        var reusedOnContentChange: SubtitleTableRowMeasurement?
         let changedContent = cache.lookup(
             rowIndex: 0,
             row: SubtitleTableRow(id: 1, displayTitle: "Episode 01", cues: "line one\nline two"),
             layoutKey: testLayoutKey(cuesWidth: 640),
             showsCueGroup: false,
             styleRevision: 1
-        ) {
+        ) { reusable in
             computeCount += 1
+            reusedOnContentChange = reusable
             return testRowMeasurement(60)
         }
 
         #expect(!differentWidth.isCacheHit)
-        #expect(differentWidth.height == 50)
+        #expect(differentWidth.value.height == 50)
+        #expect(reusedOnWidthChange?.height == 42)
         #expect(!changedContent.isCacheHit)
-        #expect(changedContent.height == 60)
+        #expect(changedContent.value.height == 60)
+        #expect(reusedOnContentChange == nil)
         #expect(computeCount == 2)
     }
 
     @Test
     func subtitleTableRowHeightCacheMissesWhenNonCuesColumnWidthChanges() {
-        var cache = SubtitleTableRowHeightCache()
+        var cache = SubtitleTableRowCache<SubtitleTableRowMeasurement>()
         let row = SubtitleTableRow(id: 1, displayTitle: "A title that can wrap", cues: "same cue")
         _ = cache.lookup(
             rowIndex: 0,
@@ -65,7 +71,7 @@ struct SubtitleTableRowHeightCacheTests {
             layoutKey: testLayoutKey(cuesWidth: 640, displayTitleWidth: 240),
             showsCueGroup: false,
             styleRevision: 1
-        ) { testRowMeasurement(42) }
+        ) { _ in testRowMeasurement(42) }
 
         let changedDisplayWidth = cache.lookup(
             rowIndex: 0,
@@ -73,16 +79,18 @@ struct SubtitleTableRowHeightCacheTests {
             layoutKey: testLayoutKey(cuesWidth: 640, displayTitleWidth: 180),
             showsCueGroup: false,
             styleRevision: 1
-        ) { testRowMeasurement(66) }
+        ) { _ in testRowMeasurement(66) }
 
         #expect(!changedDisplayWidth.isCacheHit)
-        #expect(changedDisplayWidth.height == 66)
+        #expect(changedDisplayWidth.value.height == 66)
     }
 
     @Test
-    func subtitleTableRowHeightCacheRetainsOnlyThePresentationRange() {
-        var cache = SubtitleTableRowHeightCache()
-        for index in 0..<100 {
+    func subtitleTableRowHeightCacheRetainsOnlyMatchingLayoutKey() {
+        var cache = SubtitleTableRowCache<SubtitleTableRowMeasurement>()
+        let oldKey = testLayoutKey(cuesWidth: 640)
+        let newKey = testLayoutKey(cuesWidth: 520)
+        for index in 0..<20 {
             let row = SubtitleTableRow(
                 id: index + 1,
                 displayTitle: "Episode \(index + 1)",
@@ -91,36 +99,36 @@ struct SubtitleTableRowHeightCacheTests {
             _ = cache.lookup(
                 rowIndex: index,
                 row: row,
-                layoutKey: testLayoutKey(cuesWidth: 640),
+                layoutKey: index < 9 ? newKey : oldKey,
                 showsCueGroup: false,
                 styleRevision: 1
-            ) { testRowMeasurement(42) }
+            ) { _ in testRowMeasurement(42) }
         }
 
-        cache.retain(rowIndices: 45..<54)
+        cache.retain(layoutKey: newKey)
 
         #expect(cache.count == 9)
     }
 
     @Test
     func subtitleTableRowHeightCacheStoresSparseRowIndexes() {
-        var cache = SubtitleTableRowHeightCache()
+        var cache = SubtitleTableRowCache<SubtitleTableRowMeasurement>()
         let row = SubtitleTableRow(id: 2_000_001, displayTitle: "Episode 2000001", cues: "line")
         var computeCount = 0
 
-        let first = cache.lookup(rowIndex: 2_000_000, row: row, layoutKey: testLayoutKey(cuesWidth: 640), showsCueGroup: false, styleRevision: 1) {
+        let first = cache.lookup(rowIndex: 2_000_000, row: row, layoutKey: testLayoutKey(cuesWidth: 640), showsCueGroup: false, styleRevision: 1) { _ in
             computeCount += 1
             return testRowMeasurement(42)
         }
-        let second = cache.lookup(rowIndex: 2_000_000, row: row, layoutKey: testLayoutKey(cuesWidth: 640), showsCueGroup: false, styleRevision: 1) {
+        let second = cache.lookup(rowIndex: 2_000_000, row: row, layoutKey: testLayoutKey(cuesWidth: 640), showsCueGroup: false, styleRevision: 1) { _ in
             computeCount += 1
             return testRowMeasurement(99)
         }
 
         #expect(cache.count == 1)
-        #expect(first.height == 42)
+        #expect(first.value.height == 42)
         #expect(!first.isCacheHit)
-        #expect(second.height == 42)
+        #expect(second.value.height == 42)
         #expect(second.isCacheHit)
         #expect(computeCount == 1)
     }
@@ -161,21 +169,21 @@ struct SubtitleTableRowHeightCacheTests {
         )
 
         func misses(row: SubtitleTableRow, width: CGFloat = 640, show: Bool = false, revision: Int = 1) -> Bool {
-            var cache = SubtitleTableRowHeightCache()
+            var cache = SubtitleTableRowCache<SubtitleTableRowMeasurement>()
             _ = cache.lookup(
                 rowIndex: 0,
                 row: base,
                 layoutKey: testLayoutKey(cuesWidth: 640),
                 showsCueGroup: false,
                 styleRevision: 1
-            ) { testRowMeasurement(40) }
+            ) { _ in testRowMeasurement(40) }
             return !cache.lookup(
                 rowIndex: 0,
                 row: row,
                 layoutKey: testLayoutKey(cuesWidth: width),
                 showsCueGroup: show,
                 styleRevision: revision
-            ) { testRowMeasurement(60) }.isCacheHit
+            ) { _ in testRowMeasurement(60) }.isCacheHit
         }
 
         #expect(misses(row: base, width: 641))
@@ -199,14 +207,14 @@ struct SubtitleTableRowHeightCacheTests {
             cues: "same cue"
         )
 
-        var cache = SubtitleTableRowHeightCache()
+        var cache = SubtitleTableRowCache<SubtitleTableRowMeasurement>()
         _ = cache.lookup(
             rowIndex: 0,
             row: base,
             layoutKey: testLayoutKey(cuesWidth: 640),
             showsCueGroup: false,
             styleRevision: 2
-        ) { testRowMeasurement(40) }
+        ) { _ in testRowMeasurement(40) }
 
         #expect(!cache.lookup(
             rowIndex: 0,
@@ -214,7 +222,7 @@ struct SubtitleTableRowHeightCacheTests {
             layoutKey: testLayoutKey(cuesWidth: 640),
             showsCueGroup: false,
             styleRevision: 2
-        ) { testRowMeasurement(64) }.isCacheHit)
+        ) { _ in testRowMeasurement(64) }.isCacheHit)
     }
 
     @Test
@@ -264,26 +272,26 @@ struct SubtitleTableRowHeightCacheTests {
             primaryGroupIndex: 0
         )
 
-        var cache = SubtitleTableRowHeightCache()
+        var cache = SubtitleTableRowCache<SubtitleTableRowMeasurement>()
         _ = cache.lookup(
             rowIndex: 0,
             row: base,
             layoutKey: testLayoutKey(cuesWidth: 640),
             showsCueGroup: false,
             styleRevision: 4
-        ) { testRowMeasurement(48) }
+        ) { _ in testRowMeasurement(48) }
         _ = cache.lookup(
             rowIndex: 1,
             row: fallbackRow,
             layoutKey: testLayoutKey(cuesWidth: 640),
             showsCueGroup: false,
             styleRevision: 4
-        ) { testRowMeasurement(72) }
+        ) { _ in testRowMeasurement(72) }
 
-        #expect(cache.cachedMeasurement(rowIndex: 0, primaryCueIdentity: .cue(70))?.height == 48)
-        #expect(cache.cachedMeasurement(rowIndex: 0, primaryCueIdentity: .rowFallback(7)) == nil)
-        #expect(cache.cachedMeasurement(rowIndex: 1, primaryCueIdentity: .rowFallback(8))?.height == 72)
-        #expect(cache.cachedMeasurement(rowIndex: 1, primaryCueIdentity: .cue(8)) == nil)
+        #expect(cache.cachedValue(rowIndex: 0, primaryCueIdentity: .cue(70))?.height == 48)
+        #expect(cache.cachedValue(rowIndex: 0, primaryCueIdentity: .rowFallback(7)) == nil)
+        #expect(cache.cachedValue(rowIndex: 1, primaryCueIdentity: .rowFallback(8))?.height == 72)
+        #expect(cache.cachedValue(rowIndex: 1, primaryCueIdentity: .cue(8)) == nil)
 
         #expect(!cache.lookup(
             rowIndex: 0,
@@ -291,14 +299,14 @@ struct SubtitleTableRowHeightCacheTests {
             layoutKey: testLayoutKey(cuesWidth: 640),
             showsCueGroup: false,
             styleRevision: 4
-        ) { testRowMeasurement(52) }.isCacheHit)
+        ) { _ in testRowMeasurement(52) }.isCacheHit)
         #expect(!cache.lookup(
             rowIndex: 0,
             row: changedState,
             layoutKey: testLayoutKey(cuesWidth: 640),
             showsCueGroup: false,
             styleRevision: 4
-        ) { testRowMeasurement(56) }.isCacheHit)
+        ) { _ in testRowMeasurement(56) }.isCacheHit)
 
         #expect(!containsDisallowedRetainedValues(cache))
     }
@@ -311,16 +319,16 @@ struct SubtitleTableRowHeightCacheTests {
             SubtitleTableRow(id: id, displayTitle: "Ep \(id)", cues: "Cue \(id)")
         }
 
-        _ = cache.lookup(rowIndex: 0, row: row(0), layoutKey: layoutKey, showsCueGroup: false, styleRevision: 1) { 10 }
-        _ = cache.lookup(rowIndex: 1, row: row(1), layoutKey: layoutKey, showsCueGroup: false, styleRevision: 1) { 20 }
-        _ = cache.lookup(rowIndex: 2, row: row(2), layoutKey: layoutKey, showsCueGroup: false, styleRevision: 1) { 30 }
+        _ = cache.lookup(rowIndex: 0, row: row(0), layoutKey: layoutKey, showsCueGroup: false, styleRevision: 1) { _ in 10 }
+        _ = cache.lookup(rowIndex: 1, row: row(1), layoutKey: layoutKey, showsCueGroup: false, styleRevision: 1) { _ in 20 }
+        _ = cache.lookup(rowIndex: 2, row: row(2), layoutKey: layoutKey, showsCueGroup: false, styleRevision: 1) { _ in 30 }
         // Touch row 0 so row 1 becomes least recently used.
-        let hit0 = cache.lookup(rowIndex: 0, row: row(0), layoutKey: layoutKey, showsCueGroup: false, styleRevision: 1) { 99 }
+        let hit0 = cache.lookup(rowIndex: 0, row: row(0), layoutKey: layoutKey, showsCueGroup: false, styleRevision: 1) { _ in 99 }
         #expect(hit0.isCacheHit)
         #expect(hit0.value == 10)
 
         // Inserting row 3 evicts row 1 while retaining rows 0, 2, 3.
-        _ = cache.lookup(rowIndex: 3, row: row(3), layoutKey: layoutKey, showsCueGroup: false, styleRevision: 1) { 40 }
+        _ = cache.lookup(rowIndex: 3, row: row(3), layoutKey: layoutKey, showsCueGroup: false, styleRevision: 1) { _ in 40 }
         #expect(cache.count == 3)
         #expect(cache.cachedValue(rowIndex: 0, row: row(0), layoutKey: layoutKey, showsCueGroup: false, styleRevision: 1) == 10)
         #expect(cache.cachedValue(rowIndex: 1, row: row(1), layoutKey: layoutKey, showsCueGroup: false, styleRevision: 1) == nil)
@@ -335,7 +343,7 @@ struct SubtitleTableRowHeightCacheTests {
             showsCueGroup: false,
             isEnabled: false,
             styleRevision: 1
-        ) { 11 }
+        ) { _ in 11 }
         #expect(!disabledLookup.isCacheHit)
         #expect(disabledLookup.value == 11)
     }

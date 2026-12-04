@@ -264,37 +264,6 @@ struct CoverSummaryDescriptionPopoverLayout: Equatable {
             needsScroll: needsScroll
         )
     }
-
-    static func isDescriptionExpandable(
-        singleLineText: String,
-        fullText: String,
-        availableWidth: CGFloat,
-        font: NSFont = .systemFont(
-            ofSize: WorkbenchControlMetrics.redesignFontSizeBody,
-            weight: .regular
-        )
-    ) -> Bool {
-        let trimmed = fullText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return false }
-        if trimmed.rangeOfCharacter(from: .newlines) != nil {
-            return true
-        }
-        guard availableWidth > 0 else { return false }
-        let naturalWidth = WorkbenchSelectableTextNSView.measuredSingleLineWidth(
-            for: singleLineText,
-            font: font
-        )
-        return availableWidth < naturalWidth - 1.5
-    }
-}
-
-private final class CoverSummaryActionHandlers {
-    var action: () -> Void = {}
-    var secondaryAction: (() -> Void)?
-    var onToggleMoreMenu: (() -> Void)?
-    var onClickablePath: (() -> Void)?
-    var onOpenDescriptionPopover: ((String) -> Void)?
-    var onDismissDescriptionPopover: (() -> Void)?
 }
 
 struct CoverSummaryCard<Cover: View>: View {
@@ -350,13 +319,13 @@ struct CoverSummaryCard<Cover: View>: View {
     let isMoreMenuOpen: Bool
     let onToggleMoreMenu: (() -> Void)?
     let cover: Cover
+    private let instanceID = UUID()
     private let descriptionExpandability: DescriptionExpandability
 
     @Environment(\.workbenchAccessibility) private var workbenchAccessibility
     @Environment(\.interfaceLayerContext) private var interfaceLayerContext
     @State private var isDescriptionPopoverOpen = false
     @State private var languageRevision = 0
-    @State private var actionHandlers = CoverSummaryActionHandlers()
 
     init(
         title: String,
@@ -389,7 +358,6 @@ struct CoverSummaryCard<Cover: View>: View {
 
     var body: some View {
         let _ = languageRevision
-        let _ = syncActionHandlers()
         CoverSummaryCardHeightLayout {
             GeometryReader { proxy in
                 let layout = CoverSummaryCardLayout.resolve(containerWidth: proxy.size.width)
@@ -400,6 +368,23 @@ struct CoverSummaryCard<Cover: View>: View {
                 let popoverItem = resolvedDescriptionPopoverItem(
                     layout: layout,
                     isExpandable: resolvedExpandable
+                )
+                let renderKey = CoverSummaryRenderKey(
+                    instanceID: instanceID,
+                    title: title,
+                    supportingContent: supportingContent,
+                    progress: progress,
+                    actionKind: actionKind,
+                    isActionEnabled: isActionEnabled,
+                    secondaryActionTitle: secondaryAction?.title,
+                    secondaryActionIcon: secondaryAction?.icon,
+                    hasMoreMenu: onToggleMoreMenu != nil,
+                    moreMenuAnchorID: moreMenuAnchor.map(ObjectIdentifier.init),
+                    isMoreMenuOpen: isMoreMenuOpen,
+                    form: resolvedForm,
+                    canExpandDescription: resolvedExpandable,
+                    popoverItem: popoverItem,
+                    languageRevision: languageRevision
                 )
 
                 CoverSummaryCardPlacementLayout {
@@ -427,32 +412,42 @@ struct CoverSummaryCard<Cover: View>: View {
                     .allowsHitTesting(false)
 
                     CoverSummaryContentColumn(
-                        title: title,
-                        supportingContent: supportingContent,
-                        progress: progress,
-                        actionKind: actionKind,
-                        isActionEnabled: isActionEnabled,
-                        secondaryActionTitle: secondaryAction?.title,
-                        secondaryActionIcon: secondaryAction?.icon,
-                        hasMoreMenu: onToggleMoreMenu != nil,
+                        renderKey: renderKey,
                         moreMenuAnchor: moreMenuAnchor,
-                        isMoreMenuOpen: isMoreMenuOpen,
-                        form: resolvedForm,
-                        canExpandDescription: resolvedExpandable,
-                        isDescriptionPopoverOpen: isDescriptionPopoverOpen,
-                        languageRevision: languageRevision,
-                        actionHandlers: actionHandlers
+                        action: action,
+                        secondaryAction: secondaryAction?.action,
+                        onToggleMoreMenu: onToggleMoreMenu,
+                        onOpenDescriptionPopover: openDescriptionPopover
                     )
                     .equatable()
                 }
-                .overlay {
-                    CoverSummaryDescriptionPopoverHost(
-                        popoverItem: popoverItem,
-                        interfaceLayerContext: interfaceLayerContext,
-                        actionHandlers: actionHandlers
-                    )
-                    .equatable()
-                }
+                .workbenchPopover(
+                    item: Binding(
+                        get: { popoverItem },
+                        set: { if $0 == nil { isDescriptionPopoverOpen = false } }
+                    ),
+                    configuration: { item in
+                        WorkbenchPopoverConfiguration(
+                            anchor: .hostFrame(item.layout.frame),
+                            kind: .coverSummaryDescriptionPopover,
+                            handleKey: { keyCode, _, _, dismiss in
+                                if keyCode == CoverSummaryDescriptionPopoverItem.escapeKeyCode {
+                                    dismiss()
+                                    return true
+                                }
+                                return false
+                            }
+                        )
+                    },
+                    content: { item, _, _, _ in
+                        CoverSummaryDescriptionDetailPopover(
+                            fullText: item.fullText,
+                            form: item.form,
+                            layout: item.layout,
+                            interfaceLayerContext: interfaceLayerContext
+                        )
+                    }
+                )
                 .onChange(of: resolvedExpandable) { isExpandable in
                     if !isExpandable {
                         isDescriptionPopoverOpen = false
@@ -472,30 +467,14 @@ struct CoverSummaryCard<Cover: View>: View {
         }
     }
 
-    private func syncActionHandlers() {
-        actionHandlers.action = action
-        actionHandlers.secondaryAction = secondaryAction?.action
-        actionHandlers.onToggleMoreMenu = onToggleMoreMenu
-        if case .metadata(_, _, .clickablePath(_, let pathAction)) = supportingContent {
-            actionHandlers.onClickablePath = pathAction
-        } else {
-            actionHandlers.onClickablePath = nil
-        }
-        actionHandlers.onOpenDescriptionPopover = { trigger in
-            openDescriptionPopover(trigger: trigger)
-        }
-        actionHandlers.onDismissDescriptionPopover = {
-            isDescriptionPopoverOpen = false
-        }
-    }
-
     private func resolvedDescriptionPopoverItem(
         layout: CoverSummaryCardLayout,
         isExpandable: Bool
     ) -> CoverSummaryDescriptionPopoverItem? {
         guard isDescriptionPopoverOpen,
               isExpandable,
-              let fullText = expandableDescriptionFullText
+              case .metadata(_, _, .expandableDescription(let fullText)) = supportingContent,
+              !fullText.isEmpty
         else {
             return nil
         }
@@ -508,15 +487,6 @@ struct CoverSummaryCard<Cover: View>: View {
                 descriptionText: fullText
             )
         )
-    }
-
-    private var expandableDescriptionFullText: String? {
-        guard case .metadata(_, _, .expandableDescription(let fullText)) = supportingContent,
-              !fullText.isEmpty
-        else {
-            return nil
-        }
-        return fullText
     }
 
     private func openDescriptionPopover(trigger: String) {
@@ -533,7 +503,8 @@ struct CoverSummaryCard<Cover: View>: View {
     }
 }
 
-private struct CoverSummaryContentColumn: View, Equatable {
+private struct CoverSummaryRenderKey: Equatable {
+    let instanceID: UUID
     let title: String
     let supportingContent: CoverSummarySupportingContent
     let progress: CoverSummaryProgress?
@@ -542,47 +513,41 @@ private struct CoverSummaryContentColumn: View, Equatable {
     let secondaryActionTitle: String?
     let secondaryActionIcon: AppIcon?
     let hasMoreMenu: Bool
-    let moreMenuAnchor: MenuAnchorHandle?
+    let moreMenuAnchorID: ObjectIdentifier?
     let isMoreMenuOpen: Bool
     let form: CoverSummaryCardForm
     let canExpandDescription: Bool
-    let isDescriptionPopoverOpen: Bool
+    let popoverItem: CoverSummaryDescriptionPopoverItem?
     let languageRevision: Int
-    let actionHandlers: CoverSummaryActionHandlers
+}
+
+private struct CoverSummaryContentColumn: View, Equatable {
+    let renderKey: CoverSummaryRenderKey
+    let moreMenuAnchor: MenuAnchorHandle?
+    let action: () -> Void
+    let secondaryAction: (() -> Void)?
+    let onToggleMoreMenu: (() -> Void)?
+    let onOpenDescriptionPopover: (String) -> Void
 
     @State private var isSecondaryMetadataHovered = false
 
     static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.title == rhs.title
-            && lhs.supportingContent == rhs.supportingContent
-            && lhs.progress == rhs.progress
-            && lhs.actionKind == rhs.actionKind
-            && lhs.isActionEnabled == rhs.isActionEnabled
-            && lhs.secondaryActionTitle == rhs.secondaryActionTitle
-            && lhs.secondaryActionIcon == rhs.secondaryActionIcon
-            && lhs.hasMoreMenu == rhs.hasMoreMenu
-            && lhs.moreMenuAnchor === rhs.moreMenuAnchor
-            && lhs.isMoreMenuOpen == rhs.isMoreMenuOpen
-            && lhs.form == rhs.form
-            && lhs.canExpandDescription == rhs.canExpandDescription
-            && lhs.isDescriptionPopoverOpen == rhs.isDescriptionPopoverOpen
-            && lhs.languageRevision == rhs.languageRevision
-            && lhs.actionHandlers === rhs.actionHandlers
+        lhs.renderKey == rhs.renderKey
     }
 
     var body: some View {
-        let _ = languageRevision
-        let supportingColor = form.supportingColor
+        let _ = renderKey.languageRevision
+        let supportingColor = renderKey.form.supportingColor
         VStack(alignment: .leading, spacing: 0) {
             VStack(
                 alignment: .leading,
                 spacing: WorkbenchControlMetrics.redesignCoverSummaryTitleMetaGap
             ) {
                 WorkbenchSelectableText(
-                    title,
+                    renderKey.title,
                     fontSize: WorkbenchControlMetrics.redesignFontSizeCoverSummaryTitle,
                     weight: WorkbenchControlMetrics.redesignFontWeightCoverSummaryTitle,
-                    color: form.titleColor,
+                    color: renderKey.form.titleColor,
                     lineLimit: 1,
                     truncationMode: .tail
                 )
@@ -598,14 +563,14 @@ private struct CoverSummaryContentColumn: View, Equatable {
                 alignment: .leading,
                 spacing: WorkbenchControlMetrics.redesignCoverSummaryProgressActionsGap
             ) {
-                if let progress {
+                if let progress = renderKey.progress {
                     progressView(progress, textColor: supportingColor)
                 }
 
                 actionRow
             }
         }
-        .onChange(of: canExpandDescription) { isExpandable in
+        .onChange(of: renderKey.canExpandDescription) { isExpandable in
             if !isExpandable {
                 isSecondaryMetadataHovered = false
             }
@@ -616,7 +581,6 @@ private struct CoverSummaryContentColumn: View, Equatable {
         _ progress: CoverSummaryProgress,
         textColor: Color
     ) -> some View {
-        let clampedFraction = min(1, max(0, progress.fraction))
         let trackWidth = WorkbenchControlMetrics.redesignCoverSummaryProgressWidth
         let trackHeight = WorkbenchControlMetrics.redesignCoverSummaryProgressTrackHeight
 
@@ -638,54 +602,53 @@ private struct CoverSummaryContentColumn: View, Equatable {
 
             ZStack(alignment: .leading) {
                 Capsule()
-                    .fill(form.progressTrackColor)
+                    .fill(renderKey.form.progressTrackColor)
 
                 Capsule()
-                    .fill(form.progressFillColor)
-                    .frame(width: trackWidth * clampedFraction)
+                    .fill(renderKey.form.progressFillColor)
+                    .frame(width: trackWidth * progress.fraction)
             }
             .frame(width: trackWidth, height: trackHeight)
         }
     }
 
-    private var buttonVariant: WorkbenchButton.Variant {
-        form == .backdrop ? .coverSummary : .neutral
-    }
-
     private var actionRow: some View {
-        HStack(spacing: WorkbenchControlMetrics.redesignSpacing4) {
+        let buttonVariant: WorkbenchButton.Variant = renderKey.form == .backdrop ? .coverSummary : .neutral
+        return HStack(spacing: WorkbenchControlMetrics.redesignSpacing4) {
             WorkbenchButton(
-                title: actionKind.title,
+                title: renderKey.actionKind.title,
                 icon: .play,
                 iconWeight: .fill,
-                variant: form == .backdrop ? .coverSummary : .primary,
+                variant: renderKey.form == .backdrop ? .coverSummary : .primary,
                 accessibilityNodeID: "workbench.coverSummary.primary",
-                action: { actionHandlers.action() }
+                action: action
             )
-            .disabled(!isActionEnabled)
+            .disabled(!renderKey.isActionEnabled)
             .workbenchTooltip(
                 scenarioID: "disabled.cover_summary.no_playable_content",
-                isActive: !isActionEnabled,
+                isActive: !renderKey.isActionEnabled,
                 label: L("tooltip.disabled.cover_summary.no_playable_content")
             )
 
-            if let secondaryActionTitle, let secondaryActionIcon {
+            if let secondaryActionTitle = renderKey.secondaryActionTitle,
+               let secondaryActionIcon = renderKey.secondaryActionIcon
+            {
                 WorkbenchButton(
                     title: secondaryActionTitle,
                     icon: secondaryActionIcon,
                     variant: buttonVariant,
                     accessibilityNodeID: "workbench.coverSummary.secondary",
-                    action: { actionHandlers.secondaryAction?() }
+                    action: { secondaryAction?() }
                 )
             }
 
-            if hasMoreMenu {
+            if renderKey.hasMoreMenu {
                 WorkbenchButton(
                     icon: .dotsThree,
                     variant: buttonVariant,
-                    isOpen: isMoreMenuOpen,
+                    isOpen: renderKey.isMoreMenuOpen,
                     accessibilityNodeID: "workbench.coverSummary.more",
-                    action: { actionHandlers.onToggleMoreMenu?() }
+                    action: { onToggleMoreMenu?() }
                 )
                 .background {
                     if let moreMenuAnchor {
@@ -698,7 +661,7 @@ private struct CoverSummaryContentColumn: View, Equatable {
 
     @ViewBuilder
     private func supportingContentView(color: Color) -> some View {
-        switch supportingContent {
+        switch renderKey.supportingContent {
         case .description(let description):
             supportingText(description, color: color, lineLimit: 2)
         case .metadata(let primary, let secondary, let secondaryInteraction):
@@ -726,7 +689,7 @@ private struct CoverSummaryContentColumn: View, Equatable {
         case .none:
             supportingText(text, color: color, lineLimit: 1)
 
-        case .clickablePath:
+        case .clickablePath(_, let pathAction):
             WorkbenchSelectableText(
                 text,
                 fontSize: WorkbenchControlMetrics.redesignFontSizeBody,
@@ -737,14 +700,14 @@ private struct CoverSummaryContentColumn: View, Equatable {
                 truncationMode: .tail,
                 preferredPointerShape: .grab,
                 showsUnderline: isSecondaryMetadataHovered,
-                onTap: { actionHandlers.onClickablePath?() }
+                onTap: pathAction
             )
             .workbenchControlAccessibility(
                 nodeID: "workbench.coverSummary.path",
                 cornerRadius: WorkbenchControlMetrics.redesignFieldRadius,
-                isPlayerChrome: form == .backdrop,
+                isPlayerChrome: renderKey.form == .backdrop,
                 onActivate: {
-                    actionHandlers.onClickablePath?()
+                    pathAction()
                     return true
                 }
             )
@@ -757,7 +720,8 @@ private struct CoverSummaryContentColumn: View, Equatable {
             }
 
         case .expandableDescription(let fullText):
-            if canExpandDescription {
+            if renderKey.canExpandDescription {
+                let isPopoverOpen = renderKey.popoverItem != nil
                 WorkbenchSelectableText(
                     text,
                     fullCopyText: fullText,
@@ -768,24 +732,24 @@ private struct CoverSummaryContentColumn: View, Equatable {
                     lineHeight: WorkbenchControlMetrics.redesignLineHeightCoverSummaryDescription,
                     truncationMode: .tail,
                     preferredPointerShape: .grab,
-                    showsUnderline: isSecondaryMetadataHovered && !isDescriptionPopoverOpen,
+                    showsUnderline: isSecondaryMetadataHovered && !isPopoverOpen,
                     onTap: {
                         isSecondaryMetadataHovered = false
-                        actionHandlers.onOpenDescriptionPopover?("description_click")
+                        onOpenDescriptionPopover("description_click")
                     }
                 )
                 .workbenchControlAccessibility(
                     nodeID: "workbench.coverSummary.description",
-                    isEnabled: !isDescriptionPopoverOpen,
+                    isEnabled: !isPopoverOpen,
                     cornerRadius: WorkbenchControlMetrics.redesignFieldRadius,
-                    isPlayerChrome: form == .backdrop,
+                    isPlayerChrome: renderKey.form == .backdrop,
                     onActivate: {
                         isSecondaryMetadataHovered = false
-                        actionHandlers.onOpenDescriptionPopover?("accessibility_activate")
+                        onOpenDescriptionPopover("accessibility_activate")
                         return true
                     }
                 )
-                .opacity(isDescriptionPopoverOpen ? 0 : 1)
+                .opacity(isPopoverOpen ? 0 : 1)
                 .contentShape(Rectangle())
                 .onPointerHover(showsHand: true) { isHovered in
                     isSecondaryMetadataHovered = isHovered
@@ -816,59 +780,9 @@ private struct CoverSummaryContentColumn: View, Equatable {
     }
 }
 
-private struct CoverSummaryDescriptionPopoverHost: View, Equatable {
-    private static let escapeKeyCode: UInt16 = 53
-
-    let popoverItem: CoverSummaryDescriptionPopoverItem?
-    let interfaceLayerContext: InterfaceLayerContext
-    let actionHandlers: CoverSummaryActionHandlers
-
-    static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.popoverItem == rhs.popoverItem
-            && lhs.interfaceLayerContext == rhs.interfaceLayerContext
-            && lhs.actionHandlers === rhs.actionHandlers
-    }
-
-    var body: some View {
-        let binding = Binding<CoverSummaryDescriptionPopoverItem?>(
-            get: { popoverItem },
-            set: { next in
-                if next == nil {
-                    actionHandlers.onDismissDescriptionPopover?()
-                }
-            }
-        )
-        Color.clear
-            .allowsHitTesting(false)
-            .workbenchPopover(
-                item: binding,
-                configuration: { item in
-                    WorkbenchPopoverConfiguration(
-                        anchor: .hostFrame(item.layout.frame),
-                        kind: .coverSummaryDescriptionPopover,
-                        handleKey: { keyCode, _, _, dismiss in
-                            if keyCode == Self.escapeKeyCode {
-                                dismiss()
-                                return true
-                            }
-                            return false
-                        }
-                    )
-                },
-                content: { item, _, _, _ in
-                    CoverSummaryDescriptionDetailPopover(
-                        fullText: item.fullText,
-                        form: item.form,
-                        textColor: item.form.supportingColor,
-                        layout: item.layout,
-                        interfaceLayerContext: interfaceLayerContext
-                    )
-                }
-            )
-    }
-}
-
 private struct CoverSummaryDescriptionPopoverItem: Identifiable, Equatable {
+    static let escapeKeyCode: UInt16 = 53
+
     let fullText: String
     let form: CoverSummaryCardForm
     let layout: CoverSummaryDescriptionPopoverLayout
@@ -879,51 +793,22 @@ private struct CoverSummaryDescriptionPopoverItem: Identifiable, Equatable {
 private struct CoverSummaryDescriptionDetailPopover: View {
     let fullText: String
     let form: CoverSummaryCardForm
-    let textColor: Color
     let layout: CoverSummaryDescriptionPopoverLayout
     let interfaceLayerContext: InterfaceLayerContext
 
-    private var popoverCornerRadius: CGFloat {
-        WorkbenchControlMetrics.redesignCornerRadius
-    }
-
-    private var popoverShape: RoundedRectangle {
-        RoundedRectangle(
-            cornerRadius: popoverCornerRadius,
-            style: .continuous
-        )
-    }
-
-    private var scrollbarAppearanceMode: TableScrollbarAppearanceMode {
-        switch form {
-        case .split:
-            .inherited
-        case .backdrop:
-            .playerChrome
-        }
-    }
-
-    /// A menu surface belongs to the layer it freezes, so its own scrollbar and
-    /// selectable text are only frozen when a higher layer covers that layer.
-    private var popoverChildLayerContext: InterfaceLayerContext {
-        InterfaceLayerContext(
-            layer: interfaceLayerContext.layer,
-            coveredLayers: interfaceLayerContext.coveredLayers,
-            frozenLayers: interfaceLayerContext.coveredLayers
-        )
-    }
-
     var body: some View {
+        let radius = WorkbenchControlMetrics.redesignCornerRadius
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         WorkbenchScrollView(
             .vertical,
             scrollbarInset: TableScrollbarPrimitiveMetrics.inset,
-            scrollbarAppearanceMode: scrollbarAppearanceMode
+            scrollbarAppearanceMode: form == .backdrop ? .playerChrome : .inherited
         ) {
             WorkbenchSelectableText(
                 fullText,
                 fontSize: WorkbenchControlMetrics.redesignFontSizeBody,
                 weight: .regular,
-                color: textColor,
+                color: form.supportingColor,
                 lineLimit: nil,
                 lineHeight: WorkbenchControlMetrics.redesignLineHeightCoverSummaryDescription,
                 alignment: .leading,
@@ -931,73 +816,47 @@ private struct CoverSummaryDescriptionDetailPopover: View {
                 preferredPointerShape: .iBeam,
                 allowsMenuModalInteraction: true
             )
-            .frame(
-                width: layout.textWidth,
-                height: layout.textHeight,
-                alignment: .topLeading
-            )
-            .padding(
-                .horizontal,
-                WorkbenchControlMetrics.redesignCoverSummaryDescriptionPopoverPaddingX
-            )
-            .padding(
-                .vertical,
-                WorkbenchControlMetrics.redesignCoverSummaryDescriptionPopoverPaddingY
-            )
+            .frame(width: layout.textWidth, height: layout.textHeight, alignment: .topLeading)
+            .padding(.horizontal, WorkbenchControlMetrics.redesignCoverSummaryDescriptionPopoverPaddingX)
+            .padding(.vertical, WorkbenchControlMetrics.redesignCoverSummaryDescriptionPopoverPaddingY)
         }
-        .environment(\.interfaceLayerContext, popoverChildLayerContext)
-        .frame(
-            width: layout.frame.width,
-            height: layout.frame.height,
-            alignment: .topLeading
+        // A menu surface belongs to the layer it freezes, so its own scrollbar and
+        // selectable text are only frozen when a higher layer covers that layer.
+        .environment(
+            \.interfaceLayerContext,
+            InterfaceLayerContext(
+                layer: interfaceLayerContext.layer,
+                coveredLayers: interfaceLayerContext.coveredLayers,
+                frozenLayers: interfaceLayerContext.coveredLayers
+            )
         )
-        .clipShape(popoverShape)
+        .frame(width: layout.frame.width, height: layout.frame.height, alignment: .topLeading)
+        .clipShape(shape)
         .background {
-            popoverBackground
+            switch form {
+            case .split:
+                shape
+                    .fill(WorkbenchRedesignColors.bgPopover)
+                    .shadowToken(WorkbenchRedesignColors.shadowPopover, cornerRadius: radius)
+            case .backdrop:
+                shape
+                    .fill(WorkbenchRedesignColors.coverSummaryDescriptionPopoverBackdropBg)
+                    .shadow(
+                        color: PlaybackTheme.overlayShadowColor,
+                        radius: PlaybackTheme.overlayShadowRadius,
+                        y: PlaybackTheme.overlayShadowYOffset
+                    )
+            }
         }
         .overlay {
-            popoverBorder
-        }
-    }
-
-    @ViewBuilder
-    private var popoverBackground: some View {
-        switch form {
-        case .split:
-            popoverShape
-                .fill(WorkbenchRedesignColors.bgPopover)
-                .shadowToken(
-                    WorkbenchRedesignColors.shadowPopover,
-                    cornerRadius: popoverCornerRadius
-                )
-        case .backdrop:
-            popoverShape
-                .fill(WorkbenchRedesignColors.coverSummaryDescriptionPopoverBackdropBg)
-                .shadow(
-                    color: PlaybackTheme.overlayShadowColor,
-                    radius: PlaybackTheme.overlayShadowRadius,
-                    y: PlaybackTheme.overlayShadowYOffset
-                )
-        }
-    }
-
-    @ViewBuilder
-    private var popoverBorder: some View {
-        switch form {
-        case .split:
-            popoverShape
-                .strokeBorder(
-                    WorkbenchRedesignColors.borderControl,
-                    lineWidth: WorkbenchControlMetrics.redesignControlBorderWidth
-                )
-        case .backdrop:
-            popoverShape
-                .strokeBorder(
-                    WorkbenchRedesignColors.coverSummaryText.opacity(
+            shape.strokeBorder(
+                form == .split
+                    ? WorkbenchRedesignColors.borderControl
+                    : WorkbenchRedesignColors.coverSummaryText.opacity(
                         WorkbenchControlMetrics.redesignCoverSummaryButtonBorderOpacity
                     ),
-                    lineWidth: WorkbenchControlMetrics.redesignControlBorderWidth
-                )
+                lineWidth: WorkbenchControlMetrics.redesignControlBorderWidth
+            )
         }
     }
 }

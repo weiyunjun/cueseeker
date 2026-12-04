@@ -414,15 +414,18 @@ final class WorkbenchSelectableTextNSView:
             let font: NSFont
         }
 
-        private struct TruncatedWidthKey: Hashable {
+        private struct RecentTruncatedEntry {
             let text: String
             let font: NSFont
             let breakMode: NSLineBreakMode
-            let widthHundredths: Int
+            let availableWidth: CGFloat
+            let ceiledUsedWidth: CGFloat?
+            let containerWidth: CGFloat
+            let usedWidth: CGFloat
         }
 
         private static let maxNaturalEntries = 512
-        private static let maxTruncatedEntries = 1024
+        private static let maxRecentTruncatedEntries = 16
 
         private let lock = NSLock()
         private let textStorage = NSTextStorage()
@@ -432,7 +435,7 @@ final class WorkbenchSelectableTextNSView:
         private var loadedFont: NSFont?
         private var loadedBreakMode: NSLineBreakMode?
         private var naturalWidths: [NaturalWidthKey: CGFloat] = [:]
-        private var truncatedWidths: [TruncatedWidthKey: (containerWidth: CGFloat, usedWidth: CGFloat)] = [:]
+        private var recentTruncated: [RecentTruncatedEntry] = []
 
         init() {
             textContainer.lineFragmentPadding = 0
@@ -440,10 +443,6 @@ final class WorkbenchSelectableTextNSView:
             layoutManager.usesFontLeading = true
             layoutManager.addTextContainer(textContainer)
             textStorage.addLayoutManager(layoutManager)
-        }
-
-        private static func widthKey(_ width: CGFloat) -> Int {
-            Int((max(0, width) * 100).rounded())
         }
 
         private func prepareScratchStack(
@@ -500,15 +499,13 @@ final class WorkbenchSelectableTextNSView:
             availableWidth: CGFloat,
             naturalWidth: CGFloat
         ) -> (containerWidth: CGFloat, usedWidth: CGFloat) {
-            let key = TruncatedWidthKey(
-                text: text,
-                font: font,
-                breakMode: breakMode,
-                widthHundredths: Self.widthKey(availableWidth)
-            )
-            return lock.withLock {
-                if let cached = truncatedWidths[key] {
-                    return cached
+            lock.withLock {
+                if let cached = recentTruncated.reversed().first(where: {
+                    $0.text == text && $0.font == font && $0.breakMode == breakMode
+                        && (abs($0.availableWidth - availableWidth) < 0.001
+                            || $0.ceiledUsedWidth.map { abs($0 - availableWidth) < 0.001 } == true)
+                }) {
+                    return (cached.containerWidth, cached.usedWidth)
                 }
                 prepareScratchStack(text: text, font: font, breakMode: breakMode)
                 func usedWidth(forContainerWidth width: CGFloat) -> CGFloat {
@@ -555,25 +552,21 @@ final class WorkbenchSelectableTextNSView:
                     return (bestContainerWidth, bestUsedWidth)
                 }()
 
-                if truncatedWidths.count >= Self.maxTruncatedEntries {
-                    truncatedWidths.removeAll(keepingCapacity: true)
-                }
-                truncatedWidths[key] = result
                 let ceiledUsedWidth = ceil(result.usedWidth)
-                if result.usedWidth <= availableWidth,
-                   ceiledUsedWidth <= availableWidth,
-                   ceiledUsedWidth < naturalWidth - 0.01
-                {
-                    let ceiledKey = TruncatedWidthKey(
-                        text: text,
-                        font: font,
-                        breakMode: breakMode,
-                        widthHundredths: Self.widthKey(ceiledUsedWidth)
-                    )
-                    if ceiledKey != key, truncatedWidths[ceiledKey] == nil {
-                        truncatedWidths[ceiledKey] = result
-                    }
+                if recentTruncated.count >= Self.maxRecentTruncatedEntries {
+                    recentTruncated.removeFirst()
                 }
+                recentTruncated.append(RecentTruncatedEntry(
+                    text: text,
+                    font: font,
+                    breakMode: breakMode,
+                    availableWidth: availableWidth,
+                    ceiledUsedWidth: (result.usedWidth <= availableWidth && ceiledUsedWidth <= availableWidth)
+                        ? ceiledUsedWidth
+                        : nil,
+                    containerWidth: result.containerWidth,
+                    usedWidth: result.usedWidth
+                ))
                 return result
             }
         }

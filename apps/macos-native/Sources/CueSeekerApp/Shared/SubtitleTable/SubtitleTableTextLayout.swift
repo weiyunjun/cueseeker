@@ -251,20 +251,12 @@ final class SubtitleTextLayout {
         layoutManager.ensureLayout(for: textContainer)
     }
 
-    func update(with fragment: SubtitleTableTextFragmentLayout) {
-        update(
-            attributedString: fragment.attributed,
-            width: fragment.width,
-            maximumNumberOfLines: fragment.maximumNumberOfLines
-        )
-    }
-
-    func headerFragment(
+    private func prepareHeader(
         title: String,
         in cellRect: CGRect,
-        isEnabled: Bool = true,
-        alignment: NSTextAlignment = .left
-    ) -> SubtitleTableTextFragmentLayout {
+        isEnabled: Bool,
+        alignment: NSTextAlignment
+    ) -> (attributed: NSAttributedString, origin: CGPoint, leading: CGFloat) {
         let leading = alignment == .center
             ? 0
             : WorkbenchControlMetrics.redesignPaddingHeaderTriggerX
@@ -284,15 +276,44 @@ final class SubtitleTextLayout {
             x: cellRect.minX + leading,
             y: max(cellRect.minY, cellRect.midY - centerYOffset)
         )
+        return (attributed, origin, leading)
+    }
+
+    func headerOrigin(
+        title: String,
+        in cellRect: CGRect,
+        isEnabled: Bool = true,
+        alignment: NSTextAlignment = .left
+    ) -> CGPoint {
+        prepareHeader(
+            title: title,
+            in: cellRect,
+            isEnabled: isEnabled,
+            alignment: alignment
+        ).origin
+    }
+
+    func headerFragment(
+        title: String,
+        in cellRect: CGRect,
+        isEnabled: Bool = true,
+        alignment: NSTextAlignment = .left
+    ) -> SubtitleTableCachedFragment {
+        let prepared = prepareHeader(
+            title: title,
+            in: cellRect,
+            isEnabled: isEnabled,
+            alignment: alignment
+        )
         let clipWidth = alignment == .center
             ? max(0, cellRect.width)
-            : max(0, min(attributed.size().width, cellRect.maxX - leading - origin.x))
-        return SubtitleTableTextFragmentLayout(
-            attributed: attributed,
-            origin: origin,
-            width: width,
+            : max(0, min(prepared.attributed.size().width, cellRect.maxX - prepared.leading - prepared.origin.x))
+        return SubtitleTableCachedFragment(
+            layout: self,
+            attributed: prepared.attributed,
+            origin: prepared.origin,
             clipRect: CGRect(
-                x: origin.x,
+                x: prepared.origin.x,
                 y: cellRect.minY,
                 width: clipWidth,
                 height: cellRect.height
@@ -300,17 +321,12 @@ final class SubtitleTextLayout {
             logicalUTF16Range: NSRange(
                 location: 0,
                 length: (title as NSString).length
-            ),
-            maximumNumberOfLines: 1
+            )
         )
     }
 
     var usedHeight: CGFloat {
         ceil(layoutManager.usedRect(for: textContainer).height)
-    }
-
-    var utf16Length: Int {
-        textStorage.length
     }
 
     var visualLineCount: Int {
@@ -328,7 +344,6 @@ final class SubtitleTextLayout {
         let originalBaselineY: CGFloat
         let fontSize: CGFloat
         let metricCenterYOffset: CGFloat
-        let fixedLineHeight: CGFloat?
         let fallbackUnderlineOffset: CGFloat
         let deltaY: CGFloat
 
@@ -350,10 +365,6 @@ final class SubtitleTextLayout {
                 at: CGPoint(x: origin.x, y: origin.y + line.deltaY)
             )
         }
-    }
-
-    func containsText(at point: CGPoint, origin: CGPoint) -> Bool {
-        lineUsedRects(at: origin).contains { $0.contains(point) }
     }
 
     func utf16Offset(at point: CGPoint, origin: CGPoint) -> Int {
@@ -435,36 +446,6 @@ final class SubtitleTextLayout {
             characterIndex = min(characterIndex, lineSelectionEndOffset(for: targetLine))
         }
         return min(max(0, characterIndex), textStorage.length)
-    }
-
-    func utf16Offset(
-        in fragments: [SubtitleTableTextFragmentLayout],
-        fullUTF16Length: Int,
-        at point: CGPoint
-    ) -> Int {
-        let boxes: [(fragment: SubtitleTableTextFragmentLayout, bounds: CGRect)] = fragments.compactMap { fragment in
-            let rect = bounds(for: fragment)
-            guard !rect.isNull, !rect.isEmpty else { return nil }
-            return (fragment, rect)
-        }
-        guard let first = boxes.first, let last = boxes.last else { return 0 }
-        if point.y < first.bounds.minY {
-            return 0
-        }
-        if point.y > last.bounds.maxY {
-            return fullUTF16Length
-        }
-        for box in boxes {
-            if point.y < box.bounds.minY {
-                return box.fragment.logicalUTF16Range.location
-            }
-            if point.y <= box.bounds.maxY {
-                update(with: box.fragment)
-                return box.fragment.logicalUTF16Range.location
-                    + utf16Offset(at: point, origin: box.fragment.origin)
-            }
-        }
-        return fullUTF16Length
     }
 
     private func lineSelectionEndOffset(for line: VisualLineMetrics) -> Int {
@@ -553,30 +534,6 @@ final class SubtitleTextLayout {
 
     func usedRects(at origin: CGPoint) -> [CGRect] {
         lineUsedRects(at: origin)
-    }
-
-    func bounds(for fragment: SubtitleTableTextFragmentLayout) -> CGRect {
-        update(with: fragment)
-        return (unionUsedRect(at: fragment.origin) ?? CGRect(origin: fragment.origin, size: .zero))
-            .intersection(fragment.clipRect)
-    }
-
-    func containsText(
-        in fragment: SubtitleTableTextFragmentLayout,
-        at point: CGPoint
-    ) -> Bool {
-        guard fragment.clipRect.contains(point) else { return false }
-        update(with: fragment)
-        return containsText(at: point, origin: fragment.origin)
-    }
-
-    func unionUsedRect(at origin: CGPoint) -> CGRect? {
-        let rects = lineUsedRects(at: origin)
-        guard var result = rects.first else { return nil }
-        for rect in rects.dropFirst() {
-            result = result.union(rect)
-        }
-        return result
     }
 
     func underlineRects(
@@ -674,7 +631,6 @@ final class SubtitleTextLayout {
                 originalBaselineY: originalBaselineY,
                 fontSize: fontSize,
                 metricCenterYOffset: metricCenterYOffset,
-                fixedLineHeight: fixedLineHeight,
                 fallbackUnderlineOffset: fallbackUnderlineOffset,
                 deltaY: deltaY
             )
@@ -767,29 +723,14 @@ final class SubtitleTextLayout {
     }
 }
 
-struct SubtitleTableTextFragmentLayout {
-    let attributed: NSAttributedString
-    let origin: CGPoint
-    let width: CGFloat
-    let clipRect: CGRect
-    let logicalUTF16Range: NSRange
-    var maximumNumberOfLines: Int = 0
-
-    var foregroundColor: NSColor? {
-        guard attributed.length > 0 else { return nil }
-        return attributed.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
-    }
-}
-
-/// A pre-laid-out text fragment stored in row-local coordinates (`y` in `0..<rowHeight`)
-/// inside the bounded row layout cache so row views, 120Hz pointer hit-testing, and
+/// A pre-laid-out text fragment stored in local coordinates inside table headers
+/// and the bounded row layout cache so drawing, 120Hz pointer hit-testing, and
 /// text selection reuse TextKit layout without re-measuring.
 @MainActor
 struct SubtitleTableCachedFragment {
     let layout: SubtitleTextLayout
     let attributed: NSAttributedString
     let origin: CGPoint
-    let width: CGFloat
     let clipRect: CGRect
     let logicalUTF16Range: NSRange
     let usedRects: [CGRect]
@@ -799,14 +740,12 @@ struct SubtitleTableCachedFragment {
         layout: SubtitleTextLayout,
         attributed: NSAttributedString,
         origin: CGPoint,
-        width: CGFloat,
         clipRect: CGRect,
         logicalUTF16Range: NSRange
     ) {
         self.layout = layout
         self.attributed = attributed
         self.origin = origin
-        self.width = width
         self.clipRect = clipRect
         self.logicalUTF16Range = logicalUTF16Range
         let rects = layout.usedRects(at: origin)
@@ -830,6 +769,37 @@ struct SubtitleTableCachedFragment {
     func containsText(at localPoint: CGPoint) -> Bool {
         guard clipRect.contains(localPoint) else { return false }
         return usedRects.contains { $0.contains(localPoint) }
+    }
+
+    static func utf16Offset(
+        in fragments: [SubtitleTableCachedFragment],
+        fullUTF16Length: Int,
+        at localPoint: CGPoint
+    ) -> Int {
+        let boxes: [(fragment: SubtitleTableCachedFragment, bounds: CGRect)] = fragments.compactMap { fragment in
+            guard let rect = fragment.unionUsedRect else { return nil }
+            return (fragment, rect)
+        }
+        guard let first = boxes.first, let last = boxes.last else { return 0 }
+        if localPoint.y < first.bounds.minY {
+            return 0
+        }
+        if localPoint.y > last.bounds.maxY {
+            return fullUTF16Length
+        }
+        for box in boxes {
+            if localPoint.y < box.bounds.minY {
+                return box.fragment.logicalUTF16Range.location
+            }
+            if localPoint.y <= box.bounds.maxY {
+                return box.fragment.logicalUTF16Range.location
+                    + box.fragment.layout.utf16Offset(
+                        at: localPoint,
+                        origin: box.fragment.origin
+                    )
+            }
+        }
+        return fullUTF16Length
     }
 }
 

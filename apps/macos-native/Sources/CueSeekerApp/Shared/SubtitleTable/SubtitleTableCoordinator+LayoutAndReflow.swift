@@ -336,7 +336,6 @@ extension SubtitleTableView.Coordinator {
             let columnID: String
             let cellX: CGFloat
             let cellWidth: CGFloat
-            let availableWidth: CGFloat
             let utf16Length: Int
             let attributed: NSAttributedString
             let layout: SubtitleTextLayout
@@ -369,7 +368,6 @@ extension SubtitleTableView.Coordinator {
                 columnID: id,
                 cellX: rect.minX,
                 cellWidth: rect.width,
-                availableWidth: availableWidth,
                 utf16Length: (text as NSString).length,
                 attributed: attributed,
                 layout: layout
@@ -480,7 +478,6 @@ extension SubtitleTableView.Coordinator {
                     layout: entry.layout,
                     attributed: entry.attributed,
                     origin: origin,
-                    width: entry.availableWidth,
                     clipRect: cellRect,
                     logicalUTF16Range: NSRange(location: 0, length: entry.utf16Length)
                 ),
@@ -519,7 +516,6 @@ extension SubtitleTableView.Coordinator {
                     layout: tagLayout,
                     attributed: attributed,
                     origin: textRect.origin,
-                    width: textRect.width,
                     clipRect: CGRect(
                         x: textRect.minX,
                         y: item.tagRect.minY,
@@ -544,7 +540,6 @@ extension SubtitleTableView.Coordinator {
             layout: primaryLayout,
             attributed: primaryAttributed,
             origin: CGPoint(x: textX, y: measurement.primaryFirstLineOffset),
-            width: cuesWidth,
             clipRect: cuesRect,
             logicalUTF16Range: NSRange(location: 0, length: primaryLength)
         ))
@@ -557,7 +552,6 @@ extension SubtitleTableView.Coordinator {
                     layout: item.layout,
                     attributed: item.attributed,
                     origin: CGPoint(x: textX, y: extraOffsets[index]),
-                    width: cuesWidth,
                     clipRect: cuesRect,
                     logicalUTF16Range: NSRange(location: logicalOffset, length: length)
                 ))
@@ -651,7 +645,7 @@ extension SubtitleTableView.Coordinator {
             return nil
         }
         let layout = tableColumnLayout(contentWidth: documentWidth, height: currentRowHeight)
-        return rowLayoutCache.lookupOrReuse(
+        return rowLayoutCache.lookup(
             rowIndex: row,
             row: model,
             layoutKey: layout.rowMeasurementLayoutKey,

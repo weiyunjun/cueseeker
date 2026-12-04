@@ -105,7 +105,7 @@ private struct WorkbenchExcerptTableContent: View {
             selectionMenuController: selectionMenuController,
             selectionOverlayAnchor: selectionOverlayAnchor
         ) { tableColumns in
-            WorkbenchExcerptTableRowsObserver(rowStore: rowStore) { snapshot in
+            TableSandboxRowsObserver(rowStore: rowStore) { snapshot in
                 ZStack {
                     SubtitleTableView(
                         tableName: "excerpt",
@@ -1039,15 +1039,6 @@ private struct WorkbenchExcerptTableContent: View {
            rowSelection.selectedCount(rowCount: rowStore.snapshot.totalRowCount) == 0 {
             exitSelectionMode()
         }
-    }
-}
-
-private struct WorkbenchExcerptTableRowsObserver<Content: View>: View {
-    @ObservedObject var rowStore: TableSandboxRowModelStore
-    @ViewBuilder let content: (TableSandboxRowsSnapshot) -> Content
-
-    var body: some View {
-        content(rowStore.snapshot)
     }
 }
 

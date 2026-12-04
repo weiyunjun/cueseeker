@@ -529,7 +529,7 @@ extension SubtitleTableView {
             }
         }
 
-        let headerTextLayout = SubtitleTextLayout(maximumNumberOfLines: 1)
+        var headerColumnTextLayouts: [String: SubtitleTextLayout] = [:]
         let indexTextLayout = SubtitleTextLayout(maximumNumberOfLines: 1)
         var textSelection = SubtitleTableTextSelectionState()
         var rowLayoutCache = SubtitleTableRowCache<SubtitleTableRowLayout>()

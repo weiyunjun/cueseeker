@@ -113,7 +113,7 @@ struct WorkbenchSearchView: View {
             },
             selectionOverlayAnchor: selectionOverlayAnchor
         ) { tableColumns in
-            WorkbenchSearchTableRowsObserver(rowStore: rowStore) { snapshot in
+            TableSandboxRowsObserver(rowStore: rowStore) { snapshot in
                 ZStack {
                     SubtitleTableView(
                         tableName: "test-search",
@@ -839,14 +839,5 @@ struct WorkbenchSearchView: View {
         guard entryIDs == search.tableSelectionEntryIDs else { return }
         rowSelection = search.tableSelectionState
         rowSelection.clamp(rowCount: rowStore.snapshot.totalRowCount)
-    }
-}
-
-private struct WorkbenchSearchTableRowsObserver<Content: View>: View {
-    @ObservedObject var rowStore: TableSandboxRowModelStore
-    @ViewBuilder let content: (TableSandboxRowsSnapshot) -> Content
-
-    var body: some View {
-        content(rowStore.snapshot)
     }
 }

@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import SwiftUI
 import CueSeekerCore
 
 private final class SubtitleTableBoundedRowCache: @unchecked Sendable {
@@ -440,7 +441,15 @@ final class TableSandboxRowModelStore: ObservableObject {
         observedCueContentRevision = revision
         referencedCueContentRevision &+= 1
     }
+}
 
+struct TableSandboxRowsObserver<Content: View>: View {
+    @ObservedObject var rowStore: TableSandboxRowModelStore
+    @ViewBuilder let content: (TableSandboxRowsSnapshot) -> Content
+
+    var body: some View {
+        content(rowStore.snapshot)
+    }
 }
 
 func tableSandboxSearchRow(for result: SubtitleSearchResult) -> SubtitleTableRow {
