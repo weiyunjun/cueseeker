@@ -225,7 +225,7 @@
 - Playlist
 - Collage
 - Covered
-  - 触发：Command Panel 打开
+  - 触发：Command Panel 或模态 Dialog 打开
   - 内容照常显示，不接受指针、滚轮与键盘
   - 已展开的菜单保持展开
 - Closing

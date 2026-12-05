@@ -184,9 +184,42 @@
 - 图标：warning
 - 持续时间：3秒
 - Scenario ID：library.folder.not_in_library
-- 出现位置：App Center
+- 出现位置：Bottom Right
 - 动画：Default
-- 说明：在 Library 二级界面点击 `View in File` 按钮时，若该文件夹已从媒体库中移除，触发拦截。
+- 说明：在 Library 一级卡片或二级顶部更多菜单点击 `View in File`、以及在 File 一/二级文件夹卡片菜单点击 `View in Library` 时，若目标文件夹已不在媒体库中，触发拦截且不切页。
+
+### 视频不在媒体库中
+- 英文：Video Not in Library
+- 简体中文：视频不在媒体库中
+- 繁体中文：影片不在媒體庫中
+- 图标：warning
+- 持续时间：3秒
+- Scenario ID：library.video.not_in_library
+- 出现位置：Bottom Right
+- 动画：Default
+- 说明：在工作台 `Recent -> Videos` 或 Library 二级视频卡片菜单点击 `View in File`、以及在 File 二/三级视频行菜单点击 `View in Library` 时，若目标视频已不在媒体库中，触发拦截且不切页。
+
+### 字幕不在媒体库中
+- 英文：Subtitle Not in Library
+- 简体中文：字幕不在媒体库中
+- 繁体中文：字幕不在媒體庫中
+- 图标：warning
+- 持续时间：3秒
+- Scenario ID：library.subtitle.not_in_library
+- 出现位置：Bottom Right
+- 动画：Default
+- 说明：在 File 二/三级字幕行菜单点击 `View in Library` 时，若目标字幕已不在媒体库中，触发拦截且不切页。
+
+### 摘录集不在媒体库中
+- 英文：Excerpt List Not in Library
+- 简体中文：摘录集不在媒体库中
+- 繁体中文：摘錄集不在媒體庫中
+- 图标：warning
+- 持续时间：3秒
+- Scenario ID：library.excerpt_list.not_in_library
+- 出现位置：Bottom Right
+- 动画：Default
+- 说明：在工作台 `Recent -> Excerpt Lists` 卡片菜单点击 `View in Excerpt` 时，若目标摘录集已被删除，触发拦截且不切页。
 
 ### 远程文件夹不支持打开本地目录
 - 英文：Only local folders can be opened
@@ -197,7 +230,7 @@
 - Scenario ID：library.folder.remote_open_unsupported
 - 出现位置：Bottom Right
 - 动画：Default
-- 说明：对远程文件夹（WebDAV / SMB / FTP / NFS）及其下属视频或字幕，保留菜单项并在点击 `Open Folder`（文件夹/视频卡片菜单、Library 二级顶部更多菜单）或 `Open Subtitle Folder`（Search / Excerpt 表格行菜单）时触发拦截。
+- 说明：对远程文件夹（WebDAV / SMB / FTP / NFS）及其下属视频或字幕，保留操作项并在点击 `Open Folder`（Library 二级顶部次按钮、媒体卡片菜单、File 一至三级卡片/文件行菜单）或 `Open Subtitle Folder`（Search / Excerpt 表格行菜单）时触发拦截。
 
 ---
 

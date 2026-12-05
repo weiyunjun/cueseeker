@@ -53,9 +53,9 @@
 
 | 图标 | 字重 | 含义 | 使用位置 |
 | --- | --- | --- | --- |
-| `squares-four` | Regular | Library | Sidebar Item / Library |
-| `folder` | Regular | 文件夹 | Sidebar Item / File；Empty State / Go to File；File Page / Add Folder 菜单 / Local Folder；表格行菜单 / Open Subtitle Folder；Library 卡片菜单 / Open Folder；Library File Tree / Root Path、Object Folder；Export to Anki Dialog / Location |
-| `bookmark-simple` | Regular | Excerpt | Sidebar Item / Excerpt；Command Panel Root / Recent Excerpt Lists；表格行菜单、Search / Excerpt Toolbar / Remove Excerpt；Player Cue Queue Control Bar / Excerpt Source，14px |
+| `squares-four` | Regular | Library | Sidebar Item / Library；File Page 卡片菜单 / View in Library |
+| `folder` | Regular | 文件夹 | Sidebar Item / File；Empty State / Go to File；File Page / Add Folder 菜单 / Local Folder；表格行菜单 / Open Subtitle Folder；Library Cover Summary 按钮与媒体/File 卡片菜单 / Open Folder；媒体卡片与 Library Cover Summary 菜单 / View in File；Library File Tree / Root Path、Object Folder；Export to Anki Dialog / Location |
+| `bookmark-simple` | Regular | Excerpt | Sidebar Item / Excerpt；Recent Excerpt Lists 卡片菜单 / View in Excerpt；Command Panel Root / Recent Excerpt Lists；表格行菜单、Search / Excerpt Toolbar / Remove Excerpt；Player Cue Queue Control Bar / Excerpt Source，14px |
 | `bookmark-simple` | Fill | 已存入 Excerpt | Toast（Save to Excerpt List / Move / Duplicate） |
 | `clock` | Regular | 最近、时长 | Sidebar Item / Recent；Filter Menu / Duration |
 | `gear` | Regular | 设置 | Settings Entry |
@@ -94,18 +94,18 @@
 
 | 图标 | 字重 | 含义 | 使用位置 |
 | --- | --- | --- | --- |
-| `pencil-simple` | Regular | 重命名、编辑 | File Page 菜单 / Rename Folder、Rename Files；媒体封面卡片与 Cover Summary 菜单 / Edit Cover；Excerpt List 卡片与 Cover Summary 菜单 / Edit List；Cover / Editor Action |
-| `plus` | Regular | 新建、添加、增加 | Excerpt List Overview / New List；Export to Anki Dialog / Add Card Item，16px；Player Cue Queue Control Bar / Increase Gap，14px |
+| `pencil-simple` | Regular | 重命名、编辑 | File Page 菜单 / Rename Folder、Rename Files；媒体封面卡片与 Cover Summary 菜单 / Edit Cover；Excerpt List 卡片与 Cover Summary 菜单 / Edit Excerpt List；Cover / Editor Action |
+| `plus` | Regular | 新建、添加、增加 | Excerpt List Overview / New Excerpt List；Export to Anki Dialog / Add Card Item，16px；Player Cue Queue Control Bar / Increase Gap，14px |
 | `minus` | Regular | 减少 | Player Cue Queue Control Bar / Decrease Gap，14px |
 | `list-checks` | Regular | 选择模式 | 预留，暂无使用位置 |
 | `dots-six-vertical` | Regular | 拖拽手柄 | Export to Anki Dialog / Card Item Handle，12px |
 | `sign-out` | Regular | 退出选择 | Search / Excerpt Toolbar / Exit Selection |
 | `images-square` | Regular | 截图组 | 预留，暂无使用位置 |
-| `trash` | Regular | 删除 | Excerpt List 卡片菜单 / Delete List；Task Card / Delete Action |
+| `trash` | Regular | 删除 | Excerpt List 卡片与 Cover Summary 菜单 / Delete Excerpt List；Task Card / Delete Action |
 | `copy` | Regular | 复制 | Search / Excerpt Toolbar / Copy Table；表格行菜单 / Copy Cue Text、Copy Cue Group Text、Copy Time Range；Command Panel Root / Copy Current Cue；Playback Overlay 选中文字菜单 / Copy Selected Text；Toast（复制） |
 | `export` | Regular | 导出 | Search / Excerpt Toolbar / Export to Anki；Toast（导出长截图） |
 | `link-simple` | Regular | 链接 | Search / Excerpt Toolbar / Copy Deep Links；表格行菜单 / Copy Deep Link；Anki 卡片 / Deep Link，20px；Settings / About / GitHub Repository，18px；Player Cue Queue Control Bar / Deep Link Source，14px |
-| `info` | Regular | 简介、详情、关于 | File Page 卡片菜单 / Get Info；Task Card 菜单 / Get Info；Settings / About |
+| `info` | Regular | 简介、详情、关于 | 媒体卡片、Library Cover Summary 与 File Page 卡片菜单 / Get Info；Task Card 菜单 / Get Info；Settings / About |
 | `dots-three` | Regular | 更多 | 表格行 / More；File Page 卡片 / More；Task Card / More；Cover Summary / More |
 | `dots-three` | Fill | 更多 | Cover / More（21px 下圆点直径 3px） |
 | `anki-star` | 实心 | Anki | Task Card / Export to Anki |
@@ -114,7 +114,7 @@
 
 | 图标 | 字重 | 含义 | 使用位置 |
 | --- | --- | --- | --- |
-| `play` | Fill | 播放 | 播放控制条 / 播放暂停；Cover Summary / Resume or Play；表格行菜单 / Play；Settings / Play；Playback Feedback |
+| `play` | Fill | 播放 | 播放控制条 / 播放暂停；Cover Summary / Resume or Play；媒体卡片与 File 单集行菜单 / Play、Resume；表格行菜单 / Play；Settings / Play；Playback Feedback |
 | `pause` | Fill | 暂停 | 播放控制条 / 播放暂停；Playback Feedback（暂停、自动暂停） |
 | `skip-back` | Fill | 上一个 | 播放控制条 / 上一个 |
 | `skip-forward` | Fill | 下一个 | 播放控制条 / 下一个 |

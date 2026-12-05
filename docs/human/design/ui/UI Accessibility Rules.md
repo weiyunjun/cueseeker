@@ -204,7 +204,7 @@
    - 第 2 行可点击链接文字按视觉顺序排在底部操作按钮行之前（围绕文字点击热区绘制圆角 `--radius-field` 外圈光环，`Split Form` 使用 `--color-focus-ring`、`Backdrop Form` 使用 `--color-player-focus-ring`，不显示 Hover 下划线）：
      - `Library` 二级详情页：**本地文件夹路径文字**参与无障碍（远程路径不可点击，不参与），按触发键在 Finder 中打开；
      - `Excerpt` 二级详情页：**收起态发生单行截断或包含换行的简介文字**参与无障碍（完整单行描述与 `No description` 不参与），按触发键**展开简介详情气泡并立即退出无障碍**；气泡展开期间不可开启无障碍（按 `Esc` / 手柄 `◯` 或点击外部收起），收起后恢复可开启无障碍；
-   - 左下角操作按钮区（`Resume` / `Play` 按钮、`View in File` 按钮、`More` 按钮，禁用态跳过）按从左到右顺序参与无障碍。
+   - 左下角操作按钮区（`Resume` / `Play` 按钮、`Open Folder` 按钮、`More` 按钮，禁用态跳过）按从左到右顺序参与无障碍。
 3. **`C-11.3 Cover Crop Editor`**：
    - 未选择新图片时，封面区域中间的选图触发按钮参与无障碍（选中时仅在封面外围套上无障碍光圈，不显示 Hover 态的 `Choose Image` 遮罩）；
    - 已选择图片进入裁剪状态时，裁剪框与四个角点手柄均不参与无障碍（直接跳过）。
@@ -256,12 +256,12 @@
 2. **`L-04.1 Library` 一级总览页**：
    - 展示无文件夹引导空状态时：居中 `Go to File` 按钮；已有已入库文件夹时：搜索框（及内部 `✕`） → 排序按钮 → 下方文件夹卡片网格（从上到下、从左到右，每张卡片先选整体再选右下角 `dots-three` 按钮）。
 3. **`L-04.3 Library` 二级详情页**：
-   - `Cover Summary`（仅本地文件夹时的本地文件夹路径 → 底部按钮行 `Resume` / `Play` → `View in File` → `More`） → 下方剧集卡片网格（从上到下、从左到右，每张剧集卡片先选整体再选右下角 `dots-three` 按钮）。
+   - `Cover Summary`（仅本地文件夹时的本地文件夹路径 → 底部按钮行 `Resume` / `Play` → `Open Folder` → `More`） → 下方剧集卡片网格（从上到下、从左到右，每张剧集卡片先选整体再选右下角 `dots-three` 按钮）。
 4. **`L-04.5 File` 一/二/三级页面**：
    - 一级无根目录空状态时：`Add Folder` 按钮 → 下方独立行可点击 `Status Indicator` 状态文字（仅正在索引或索引失败显示时）；
    - 其余带顶部操作行的状态：顶部操作行（`Add Folder` 按钮 → `Index All` 按钮 → 可点击 `Status Indicator` 状态文字） → 面包屑行（仅二/三级页面，从左到右依次选中未激活的上级链接节点） → 列表区（一级根目录文件夹卡片 / 二级子文件夹卡片从上到下每张先选卡片整体再选右侧 `dots-three` 按钮，其后为二/三级单集容器内各视频/字幕文件行右侧的 `dots-three` 按钮）。
 5. **`L-05.1 Excerpt` 一级总览页**：
-   - 有摘录集时：搜索框（及内部 `✕`） → 排序按钮 → 新建按钮（`+`） → 下方摘录集卡片网格（从上到下、从左到右，每张卡片先选整体再选右下角 `dots-three` 按钮）；无任何摘录集时：无已入库文件夹为空状态居中的 `Go to File` 按钮，已有已入库文件夹为空状态居中的 `+ New List` 按钮。
+   - 有摘录集时：搜索框（及内部 `✕`） → 排序按钮 → 新建按钮（`+`） → 下方摘录集卡片网格（从上到下、从左到右，每张卡片先选整体再选右下角 `dots-three` 按钮）；无任何摘录集时：无已入库文件夹为空状态居中的 `Go to File` 按钮，已有已入库文件夹为空状态居中的 `+ New Excerpt List` 按钮。
 6. **`Search` 一级页面与 `L-05.3 Excerpt` 二级详情页**：
    - `Search` 一级页面展示无文件夹引导空状态时：仅居中 `Go to File` 按钮；
    - `Excerpt` 二级详情页先遍历顶部 `Cover Summary`（仅截断或含换行时的收起态简介文字 → 操作按钮 `Resume` / `Play` → `More`）；
@@ -291,7 +291,7 @@
 
 ### 3.3.2 各对话框特定遍历顺序
 1. **`L-06.1 Edit Cover Dialog`**：右上角关闭按钮 →（仅未选图 Preview 态）封面选图触发按钮 → `Cancel` → `Save`。
-2. **`L-06.2 Excerpt List Editor Dialog`**：右上角关闭按钮 →（仅未选图态）封面选图触发按钮 → `Name` 输入框 → `Description` 多行输入框 → `Cancel` → `Save`。
+2. **`L-06.2 Excerpt List Editor Dialog`**：右上角关闭按钮 →（仅未选图态）封面选图触发按钮 → `Excerpt List Name` 输入框 → `Description` 多行输入框 → `Cancel` → `Save`。
 3. **`L-06.3 Rename Dialog`**：打开时默认聚焦 `New Name` 输入框（无外圈光圈）；按 `Tab` 开启无障碍时从第 1 个组件开始依次为：右上角关闭按钮 → `New Name` 输入框 → `Cancel` → `Rename`。
 4. **`L-06.4 WebDAV / SMB / FTP / NFS Folder Dialog`**：
    - **Step 1（连接表单）**：右上角关闭按钮 → 从上到下当前协议显示的各输入框（`Address`、`Port`、`Username`、`Password`） → `Cancel` → `Connect`；

@@ -534,7 +534,7 @@
 - Cover Summary 内容：
   - Supporting Content 第 1 行为视频与字幕数量（`xx videos  yy subtitles`，中间以 2 个英文空格分隔），第 2 行为文件夹路径（本地文件夹路径支持点击在 Finder 中打开，Hover 显示同色下划线与 Grab 指针）。
   - Progress Label（仅 Resume 态显示）：`EPxx  MM:SS / MM:SS`（达 1 小时为 `HH:MM:SS`；集数与时间戳之间以 2 个英文空格分隔，不显示百分比）。
-  - Action Row：`Resume` / `Play`、`View in File`（图标 `folder`，点击跳转至 File 对应目录视图；若文件夹已不在媒体库中则拦截并弹出 Toast）、`More`（图标 `dots-three`，弹出菜单内容与 Library 一级界面文件夹卡片右键菜单一致）。
+  - Action Row：`Resume` / `Play`、`Open Folder`（图标 `folder`，在 Finder 中打开本地文件夹，远程路径拦截并弹出 Toast）、`More`（图标 `dots-three`，弹出菜单项与分组详见 `C-04.1 Context Menu`）。
 
 #### Spacing
 
@@ -614,7 +614,7 @@
 - Episode File Group（单集文件分组）：视频与字幕按单集 `Display Title` 合一展示为单张圆角卡片容器（视频在上，下方配对字幕按 Data 中的字幕顺序排列；背景 `--color-table-bg`、边框 `--color-border-control`、宽度 `--border-width-control`、圆角 `--radius-settings-group`、内边距 `0`，占满内容区宽度并裁剪圆角）。卡片顶部为标题栏（最小高度 `--height-control`，水平内边距 `--spacing-4`，背景 `--color-file-group-header-bg`），左对齐展示 `Display Title`（14px Medium `--color-text-muted`）；标题栏底部及下方各文件行之间均以与卡片容器等宽的 `--color-border-divider`（宽度 `--border-width-control`）分隔。
 - 二、三级空状态与失效态均在顶部固定栏下方的剩余区域居中展示 Empty State：Level 2 无内容时展示图标 `folder`；Level 3 子文件夹内容被清空或 Level 2 / Level 3 路径已不在索引中（`This page no longer exists.`）时展示图标 `folder-question`。异步加载期间展示居中 `Spinner`。
 - 移除根目录前弹出 Confirmation Dialog。
-- 存在 Index、Add Folder、Remove Folder、Rename Folder 或 Rename Files 任务期间，以及数据库压缩进行中时，全部操作按钮为 Disabled。
+- 存在 Index、Add Folder、Remove Folder、Rename Folder 或 Rename Files 任务期间，以及数据库压缩进行中时，顶部操作按钮（`Add Folder`、`Index All`）及卡片菜单中的主动变更项（`Index Folder`、`Rename Folder`、`Rename Files`、`Remove Folder`）为 Disabled，被动查看、定位与播放项保持可用。
 
 #### Spacing
 
@@ -661,10 +661,7 @@
   - 文件夹卡片最右侧常驻不可点击的 `caret-right` 指示箭头（`--size-card-chevron` 16px，`--color-text-muted`），`dots-three` 按钮位于其左侧（间距 `--spacing-2`）；文件卡片无 `caret-right` 箭头，最右侧仅保留 `dots-three` 按钮。
   - `dots-three` 纯图标按钮（32×32px，圆角 8px，图标 21px）默认隐藏，仅在卡片 Hover 或该卡片菜单打开时显示；Hover 按钮自身及通过该按钮打开菜单时底色为 `--color-row-selected`，Pressed 底色为 `--color-row-action-bg-pressed`（按住该按钮时卡片自身维持 Hover 背景色）。
   - `Add Folder` 弹出菜单：`Local Folder`（`folder`）+ `WebDAV Folder`（`folder-webdav`）+ `SMB Folder`（`folder-smb`）+ `FTP Folder`（`folder-ftp`）+ `NFS Folder`（`folder-nfs`）
-  - 卡片弹出菜单（支持左键点击 `dots-three` 按钮或在卡片任意区域右键弹出，单集分组顶部标题栏除外；右键打开菜单期间卡片保持 Hover 背景，`dots-three` 按钮不进入 `Open` 状态）：
-    - Root Folder Card：`Get Info`（Neutral）+ `Rename Folder`（Neutral）+ `Index Folder`（Neutral）+ `Remove Folder`（Destructive 警告项）
-    - Subfolder Card：`Get Info`（Neutral）+ `Rename Folder`（Neutral）
-    - Video / Subtitle File Card：`Get Info`（Neutral）+ `Rename Files`（Neutral）
+  - 卡片弹出菜单（支持左键点击 `dots-three` 按钮或在卡片任意区域右键弹出，单集分组顶部标题栏除外；右键打开菜单期间卡片保持 Hover 背景，`dots-three` 按钮不进入 `Open` 状态）：各级卡片与文件行的菜单项及 `Menu Divider` 分组详见 `C-04.1 Context Menu`。
 
 ## 3.5 Search and Excerpt
 
@@ -687,9 +684,9 @@
 #### Layout
 
 - Page Layout：Workbench Titled Page Layout
-- Action Bar 保持 `--spacing-8` 边距：左侧依次为搜索框（占位提示 `Search excerpt lists`，进入页面不自动聚焦，输入内容在 App 运行期间保留、清除或重启后清空，仅实时匹配摘录集名称）、排序按钮（图标为 `funnel-simple`，文字为当前选中的排序方式）与新建按钮（Neutral，带 `plus` 图标），右侧靠右对齐统计文本（`xx lists  yy cues`，样式同 Workbench Status Indicator，随搜索结果实时变化并跨匹配摘录集去重，其中 `yy cues` 与卡片封面徽章仅统计有效字幕）；卡片网格使用 `--padding-workbench-media-card-grid-inline`，使未 Hover 时的卡片封面左边缘与搜索框左边缘齐平。
+- Action Bar 保持 `--spacing-8` 边距：左侧依次为搜索框（占位提示 `Search excerpt lists`，进入页面不自动聚焦，输入内容在 App 运行期间保留、清除或重启后清空，仅实时匹配摘录集名称）、排序按钮（图标为 `funnel-simple`，文字为当前选中的排序方式）与新建按钮（Neutral，带 `plus` 图标，文案 `New Excerpt List`），右侧靠右对齐统计文本（`xx excerpt lists  yy cues`，样式同 Workbench Status Indicator，随搜索结果实时变化并跨匹配摘录集去重，其中 `yy cues` 与卡片封面徽章仅统计有效字幕）；卡片网格使用 `--padding-workbench-media-card-grid-inline`，使未 Hover 时的卡片封面左边缘与搜索框左边缘齐平。
 - Action Bar 顶部固定置顶、下方卡片网格独立纵向滚动及搜索框宽度与统计文本换行规则同 `L-04.1 Library Overview Layout`。
-- 空状态：没有任何摘录集时隐藏 Action Bar（并清空残留搜索词）——若 `File` 同时无任何已入库文件夹，正文居中显示带 `Go to File` 按钮的 Empty State（图标 `folder-hint`，文案 `Add a folder to get started.`）；若已有已入库文件夹，正文居中显示带 `+ New List` 按钮的 Empty State（图标 `excerpt-hint`，文案 `Create an excerpt list to collect excerpts.`）。有摘录集但搜索无匹配结果时保留 Action Bar，下方居中显示 Empty State（图标 `search-no-results`）。
+- 空状态：没有任何摘录集时隐藏 Action Bar（并清空残留搜索词）——若 `File` 同时无任何已入库文件夹，正文居中显示带 `Go to File` 按钮的 Empty State（图标 `folder-hint`，文案 `Add a folder to get started.`）；若已有已入库文件夹，正文居中显示带 `+ New Excerpt List` 按钮的 Empty State（图标 `excerpt-hint`，文案 `Create an excerpt list to collect excerpts.`）。有摘录集但搜索无匹配结果时保留 Action Bar，下方居中显示 Empty State（图标 `search-no-results`）。
 
 #### Ordering
 
@@ -712,7 +709,7 @@
 #### Structure
 
 1. Cover Region
-2. List Name
+2. Excerpt List Name
 3. Description
 
 #### Components
@@ -729,8 +726,7 @@
 
 #### Context Menu
 
-1. `Edit List`
-2. `Delete List`
+- 菜单项与 `Menu Divider` 分组详见 `C-04.1 Context Menu`。
 
 #### States
 
@@ -759,7 +755,7 @@
 - Cover Summary 内容：
   - Supporting Content 第 1 行为完整有效台词总数量与创建时间（`xx cues  Created yyyy-MM-dd`，不受列表内搜索与筛选影响，中间以 2 个英文空格分隔），第 2 行为摘录列表描述（未填写时显示占位文案 `No description`；仅当描述发生单行截断或包含换行时支持点击在原地展开详情浮层，Hover 显示同色下划线与 Grab 指针）。
   - Progress（`Resume` 与 `Play` 态均显示，`Disabled` 态隐藏）：Progress Label 为 `#x / yy  台词内容`，Progress Bar 比例为 `x / yy`（`yy` 为当前搜索与筛选下的有效台词数，与下方 Toolbar 统计一致；`Resume` 态对应命中的目标台词及其在当前搜索、筛选、排序下的序号 `x`，`Play` 态统一为 `#1 / yy` 及当前第 1 条有效台词；序号与台词内容之间以 2 个英文空格分隔，超出单行或遇换行均在末尾以 `...` 截断）。
-  - Action Row：`Resume` / `Play`（已同步状态下当前搜索与筛选无有效摘录时为 Disabled `Play`；未刷新冻结状态下后台在当前搜索与筛选下已无有效摘录时点击拦截并弹出右下角 3 秒 `No Available Excerpts` Toast）、`More`（图标 `dots-three`，弹出菜单内容与 Excerpt 一级界面卡片右键菜单一致，含 `Edit List` 与 `Delete List`；确认删除当前列表后自动退回 Excerpt 一级界面）。
+  - Action Row：`Resume` / `Play`（已同步状态下当前搜索与筛选无有效摘录时为 Disabled `Play`；未刷新冻结状态下后台在当前搜索与筛选下已无有效摘录时点击拦截并弹出右下角 3 秒 `No Available Excerpts` Toast）、`More`（图标 `dots-three`，弹出菜单项与分组详见 `C-04.1 Context Menu`；确认删除当前摘录集后自动退回 Excerpt 一级界面）。
 
 #### Spacing
 
@@ -781,7 +777,7 @@
 
 - Default
 - Empty List：列表无有效内容（含新建空列表、台词清空或列表内仅剩不可用台词），正文居中展示 Empty State（图标 `excerpt`）
-- Unknown：在二级界面以外删除列表后返回该页（如进入播放页后在 `Command Panel -> Recent Excerpt Lists` 删除列表再退出播放页，或通过顶栏历史导航回到已删除列表），页面正文居中展示 Empty State（图标 `excerpt-question`），文案 `This list is no longer in the library.`（再次点击顶栏后退返回 `Excerpt` 一级界面）
+- Unknown：在二级界面以外删除摘录集后返回该页（如进入播放页后在 `Command Panel -> Recent Excerpt Lists` 删除摘录集再退出播放页，或通过顶栏历史导航回到已删除摘录集），页面正文居中展示 Empty State（图标 `excerpt-question`），文案 `This excerpt list is no longer in the library.`（再次点击顶栏后退返回 `Excerpt` 一级界面）
 
 ### L-05.4 Search / Excerpt Toolbar Layout
 
@@ -938,7 +934,7 @@
 #### Structure
 
 1. Header
-   1. Title
+   1. Title：`New Excerpt List` 或 `Edit Excerpt List`
    2. Close Button
 2. Main Region
    1. Cover Region
@@ -946,7 +942,7 @@
       2. Cover Crop Editor
       3. Support Text
    2. Form Region
-      1. Name Field
+      1. Excerpt List Name Field
       2. Description Field
 3. Footer
    1. Cancel
@@ -1236,7 +1232,7 @@
       - `Folder Info`：静态文件夹图标与名称（最多 2 行，超出省略），随下方内容滚动
       - `File Info`：与 Header 一起固定在顶部不随下方滚动的配对文件下拉触发器（撑满内容宽，圆角 `--radius-settings-group`，边框 `--border-width-control`，内边距纵向 `--spacing-3`、横向 `--spacing-4`；Default 背景 `--color-table-bg`、边框 `--color-border-control`，Hover / Open 背景 `--color-bg-hover`、边框 `--color-border-control-hover`，Pressed 背景 `--color-bg-pressed`、边框 `--color-border-control-hover`），内部依次为文件大图标、文件名（最多 2 行，超出省略）与右侧 `caret-down`（`--size-card-chevron`，`--color-text-secondary`）。点击在正下方（间距 `--spacing-1`）弹出等宽下拉菜单，按「视频在上、配对字幕在下（按 Data 中的字幕顺序）」列出全部配对文件（包含当前文件；菜单项复用 `Action Menu Item`，无勾选标记，左侧 `18px` `video` / `subtitles` 图标对齐首行，右侧完整文件名多行自然折行、上下内边距 `--padding-settings-row-y`）；选择后切换详情并使下方滚动区回到顶部，弹窗打开期间配对列表与各文件详情保持冻结快照不变
    2. Property Groups：Settings 风格卡片组
-      - Folder（Root Folder / Subfolder）：`Folder Info`（Path、Subfolder Count、Video Count、Subtitle Count）、`Index Info`（Added、Updated）
+      - Folder（Root Folder / Subfolder）：`Folder Info`（Path、Subfolder Count、Video Count、Subtitle Count；根目录汇总其下含入库视频的全部子文件夹数及全部入库视频与字幕总数，子文件夹按单层口径统计且 `Subfolder Count` 为 `0`；从 `Library` 一/二级打开时同样按该文件夹是否为 `File` 一级已添加根目录区分口径）、`Index Info`（Added、Updated）
       - Video File：`Video`（Resolution `W × H`、Frame Rate、Codec、Bit Depth、Pixel Format、HDR、Color Primaries、Transfer Function、Mastering Display、MaxCLL、MaxFALL、Duration；其中 HDR 至 MaxFALL 共 6 项仅在 HDR 视频中按实际有效项展示，HDR 行支持多标准组合与已知杜比视界 Profile 标注）、`Audio #N`（无有效音轨时不显示此分组；Codec、Channels、Sample Rate、Bit Depth、Language、Title，仅展示有效项）、`Associated Subtitles`、`File Details`（File Size、Bitrate、Format 按内部实际容器格式展示且同容器家族保持原后缀对应名称、Path、Modified）
       - Subtitle File：`Subtitle Specifications`（Encoding、Raw Cues、Valid Cues）、`Associated Video`、`File Details`（File Size、Format、Path、Modified）
 
