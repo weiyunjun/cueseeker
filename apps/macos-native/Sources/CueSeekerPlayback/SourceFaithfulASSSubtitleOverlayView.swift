@@ -13,6 +13,22 @@ struct ASSCroppedSurface: @unchecked Sendable {
     let destinationY: Int
 }
 
+extension ASSCroppedSurface {
+    init?(croppedOutput output: SFXASSCroppedRenderOutput) {
+        guard output.width > 0, output.height > 0, output.stride > 0, !output.rgbaData.isEmpty else {
+            return nil
+        }
+        self.init(
+            rgbaData: output.rgbaData as Data,
+            width: output.width,
+            height: output.height,
+            stride: output.stride,
+            destinationX: output.destinationX,
+            destinationY: output.destinationY
+        )
+    }
+}
+
 struct ASSSparseFrame: @unchecked Sendable {
     let surface: ASSCroppedSurface?
     let frameWidth: Int
@@ -45,6 +61,32 @@ enum SourceFaithfulASSSubtitleLayout {
             width: size.width,
             height: size.height
         )
+    }
+
+    static func displayCanvasSize(
+        videoSize: CGSize?,
+        bounds: CGRect,
+        backingScaleFactor: CGFloat,
+        allowsBoundsFallbackWithoutVideoSize: Bool = false
+    ) -> CGSize? {
+        let scale = max(1, backingScaleFactor)
+        let hasBounds = bounds.width > 1 && bounds.height > 1
+        let targetSize: CGSize
+        if let videoSize, videoSize.width > 0, videoSize.height > 0 {
+            if hasBounds {
+                let rect = videoRect(videoSize: videoSize, in: bounds)
+                targetSize = CGSize(width: rect.width * scale, height: rect.height * scale)
+            } else {
+                targetSize = videoSize
+            }
+        } else if allowsBoundsFallbackWithoutVideoSize, hasBounds {
+            targetSize = CGSize(width: bounds.width * scale, height: bounds.height * scale)
+        } else {
+            return nil
+        }
+        let width = targetSize.width.rounded()
+        let height = targetSize.height.rounded()
+        return width > 1 && height > 1 ? CGSize(width: width, height: height) : nil
     }
 
     static func surfaceFrame(
@@ -275,10 +317,11 @@ private final class SourceFaithfulASSRendererWorker: @unchecked Sendable {
     private var session: SFXASSRendererSession?
     private var usingIndexedSession = false
     private var sourcePath: String?
-    private var sourceFormat: PlaybackSubtitleSourceFormat?
     private var renderCacheProvider: (any PlaybackSubtitleRenderCacheProviding)?
     private var frameWidth = 0
     private var frameHeight = 0
+    private var storageWidth = 0
+    private var storageHeight = 0
     private var requestedFontNames: [String]?
 
     init(queue: DispatchQueue) {
@@ -289,6 +332,8 @@ private final class SourceFaithfulASSRendererWorker: @unchecked Sendable {
         source: PlaybackSubtitleSource,
         frameWidth: Int,
         frameHeight: Int,
+        storageWidth: Int,
+        storageHeight: Int,
         completion: @escaping @Sendable (UUID, Result<Void, ASSRenderWorkerError>) -> Void
     ) -> UUID {
         let nextGeneration = UUID()
@@ -304,11 +349,15 @@ private final class SourceFaithfulASSRendererWorker: @unchecked Sendable {
 
             do {
                 self.clearState()
+                guard sourceFormat == .ass else {
+                    throw ASSRenderWorkerError(message: "ASS renderer received a non-ASS source.")
+                }
                 self.sourcePath = sourcePath
-                self.sourceFormat = sourceFormat
                 self.renderCacheProvider = renderCacheProvider
                 self.frameWidth = frameWidth
                 self.frameHeight = frameHeight
+                self.storageWidth = storageWidth
+                self.storageHeight = storageHeight
 
                 let nextSession = try self.makeSession()
                 guard !self.isInvalidated else {
@@ -344,14 +393,26 @@ private final class SourceFaithfulASSRendererWorker: @unchecked Sendable {
         }
     }
 
-    func updateFrameSize(frameWidth: Int, frameHeight: Int) {
+    func updateFrameSize(
+        frameWidth: Int,
+        frameHeight: Int,
+        storageWidth: Int,
+        storageHeight: Int
+    ) {
         queue.async {
             guard !self.isInvalidated else {
                 return
             }
             self.frameWidth = frameWidth
             self.frameHeight = frameHeight
-            _ = self.session?.updateFrameWidth(frameWidth, frameHeight: frameHeight)
+            self.storageWidth = storageWidth
+            self.storageHeight = storageHeight
+            _ = self.session?.updateFrameWidth(
+                frameWidth,
+                frameHeight: frameHeight,
+                storageWidth: storageWidth,
+                storageHeight: storageHeight
+            )
         }
     }
 
@@ -425,7 +486,7 @@ private final class SourceFaithfulASSRendererWorker: @unchecked Sendable {
                 }
 
                 let frame = ASSSparseFrame(
-                    surface: Self.makeSurface(from: output),
+                    surface: ASSCroppedSurface(croppedOutput: output),
                     frameWidth: output.frameWidth,
                     frameHeight: output.frameHeight,
                     timestampMilliseconds: timestampMilliseconds
@@ -466,25 +527,22 @@ private final class SourceFaithfulASSRendererWorker: @unchecked Sendable {
         session = nil
         usingIndexedSession = false
         sourcePath = nil
-        sourceFormat = nil
         renderCacheProvider = nil
         frameWidth = 0
         frameHeight = 0
+        storageWidth = 0
+        storageHeight = 0
         requestedFontNames = nil
     }
 
     private func makeSession() throws -> SFXASSRendererSession {
         guard let sourcePath,
-              let sourceFormat,
               frameWidth > 0,
-              frameHeight > 0
+              frameHeight > 0,
+              storageWidth > 0,
+              storageHeight > 0
         else {
             throw ASSRenderWorkerError(message: "ASS renderer source is not ready.")
-        }
-        guard sourceFormat == .ass else {
-            throw ASSRenderWorkerError(
-                message: "ASS renderer received a non-ASS source."
-            )
         }
 
         return try autoreleasepool {
@@ -509,6 +567,8 @@ private final class SourceFaithfulASSRendererWorker: @unchecked Sendable {
                     sourceIdentifier: sourcePath,
                     frameWidth: frameWidth,
                     frameHeight: frameHeight,
+                    storageWidth: storageWidth,
+                    storageHeight: storageHeight,
                     windowEventLinesProvider: { winStart, winEnd, errorPtr in
                         if !sourceURL.isRemoteMediaURL {
                             guard let attributes = try? FileManager.default.attributesOfItem(atPath: sourceURL.path),
@@ -571,7 +631,9 @@ private final class SourceFaithfulASSRendererWorker: @unchecked Sendable {
     private func makeFullFallbackSession() throws -> SFXASSRendererSession {
         guard let sourcePath,
               frameWidth > 0,
-              frameHeight > 0
+              frameHeight > 0,
+              storageWidth > 0,
+              storageHeight > 0
         else {
             throw ASSRenderWorkerError(message: "ASS renderer source is not ready.")
         }
@@ -588,7 +650,9 @@ private final class SourceFaithfulASSRendererWorker: @unchecked Sendable {
             assScript: renderScript,
             sourceIdentifier: sourcePath,
             frameWidth: frameWidth,
-            frameHeight: frameHeight
+            frameHeight: frameHeight,
+            storageWidth: storageWidth,
+            storageHeight: storageHeight
         )
         self.usingIndexedSession = false
         return fallbackSession
@@ -598,24 +662,6 @@ private final class SourceFaithfulASSRendererWorker: @unchecked Sendable {
         return ASSFontAliasResolver.shared.rewriteRenderScript(
             script,
             requestedFontNames: requestedFontNames
-        )
-    }
-
-    private static func makeSurface(from output: SFXASSCroppedRenderOutput) -> ASSCroppedSurface? {
-        let width = output.width
-        let height = output.height
-        let stride = output.stride
-        guard width > 0, height > 0, stride > 0, output.rgbaData.count > 0 else {
-            return nil
-        }
-
-        return ASSCroppedSurface(
-            rgbaData: output.rgbaData as Data,
-            width: width,
-            height: height,
-            stride: stride,
-            destinationX: output.destinationX,
-            destinationY: output.destinationY
         )
     }
 }
@@ -672,9 +718,18 @@ final class SourceFaithfulASSSubtitleOverlayView: NSView {
         var minCompletingRenderSequence: UInt
     }
 
+    private struct RenderDimensions: Equatable {
+        let frameWidth: Int
+        let frameHeight: Int
+        let storageWidth: Int
+        let storageHeight: Int
+    }
+
     private var source: PlaybackSubtitleSource?
     private var generation: UUID?
     private var frameSizeRevision: UInt = 0
+    private var appliedRenderDimensions: RenderDimensions?
+    private var canvasResizeTask: Task<Void, Never>?
     private var isRendererReady = false
     private var isRenderInFlight = false
     private var pendingTimestampMilliseconds: Int?
@@ -685,7 +740,7 @@ final class SourceFaithfulASSSubtitleOverlayView: NSView {
     private var renderedSurfaceImage: CGImage?
     private var displayedFrame: ASSSparseFrame?
     private var displayedVideoSize: CGSize?
-    private var displayedSourceFormat: PlaybackSubtitleSourceFormat?
+    private var displayedSource: PlaybackSubtitleSource?
     private var stagedReadyAt: CFTimeInterval?
     private var loadFailedForCurrentSource = false
     private var failureMessage: String?
@@ -733,26 +788,22 @@ final class SourceFaithfulASSSubtitleOverlayView: NSView {
     }
 
     deinit {
+        canvasResizeTask?.cancel()
         rendererWorker.invalidate()
     }
 
     func currentPresentationFrame() -> ASSSparseFrame? {
-        guard areSubtitlesVisible else {
-            return nil
-        }
-        if defersLayerPresentation {
-            return displayedFrame
-        }
-        guard let renderedFrame else {
-            return nil
-        }
+        guard areSubtitlesVisible else { return nil }
+        return defersLayerPresentation ? displayedFrame : (renderedFrame?.sparseFrame ?? displayedFrame)
+    }
 
-        switch renderedFrame {
-        case .sparse(let frame, _, _):
-            return frame
-        case .unchanged:
-            return nil
-        }
+    func currentPresentationSubtitleInput() -> PlaybackScreenshotSubtitleRenderInput? {
+        guard areSubtitlesVisible,
+              let frame = currentPresentationFrame(),
+              frame.surface != nil,
+              let activeSource = defersLayerPresentation ? displayedSource : (displayedSource ?? source)
+        else { return nil }
+        return .ass(source: activeSource, timestampMilliseconds: frame.timestampMilliseconds)
     }
 
     func nextScheduledRenderMilliseconds(after timestampMilliseconds: Int) -> Int? {
@@ -781,25 +832,37 @@ final class SourceFaithfulASSSubtitleOverlayView: NSView {
         if let displayedFrame {
             updatePresentationLayout(
                 for: displayedFrame,
-                layoutVideoSize: displayedVideoSize ?? videoSize,
-                layoutFormat: displayedSourceFormat ?? source?.format
+                layoutVideoSize: displayedVideoSize ?? videoSize
             )
         } else if !defersLayerPresentation, let renderedFrame {
             updatePresentationLayout(for: renderedFrame)
         }
+        scheduleDisplayCanvasSizeUpdateIfNeeded()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        subtitleSurfaceLayer?.contentsScale = currentBackingScaleFactor
+        scheduleDisplayCanvasSizeUpdateIfNeeded()
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        subtitleSurfaceLayer?.contentsScale = currentBackingScaleFactor
+        scheduleDisplayCanvasSizeUpdateIfNeeded()
     }
 
     func isPreparedForPresentation(
         atMilliseconds targetMilliseconds: Int,
         videoSize targetVideoSize: CGSize?
     ) -> Bool {
-        guard let source, areSubtitlesVisible else {
+        guard source != nil, areSubtitlesVisible else {
             return true
         }
         if loadFailedForCurrentSource {
             return true
         }
-        if source.format != .srt, let targetVideoSize, videoSize != targetVideoSize {
+        if let targetVideoSize, videoSize != targetVideoSize {
             return false
         }
         guard isRendererReady, !isRenderInFlight, pendingTimestampMilliseconds == nil else {
@@ -844,7 +907,7 @@ final class SourceFaithfulASSSubtitleOverlayView: NSView {
         if loadFailedForCurrentSource || failureMessage != nil {
             return false
         }
-        if source.format != .srt, let targetVideoSize, videoSize != targetVideoSize {
+        if let targetVideoSize, videoSize != targetVideoSize {
             return false
         }
         return isRendererReady && stagedReadyAt != nil
@@ -860,9 +923,7 @@ final class SourceFaithfulASSSubtitleOverlayView: NSView {
             pendingTelemetryRender = pending
         }
 
-        let shouldUpdateForVideoSize = source?.format != .srt
-            && nextVideoSize != nil
-            && videoSize != nextVideoSize
+        let shouldUpdateForVideoSize = nextVideoSize != nil && videoSize != nextVideoSize
         if shouldUpdateForVideoSize {
             isApplyingPresentation = true
             videoSize = nextVideoSize
@@ -1097,6 +1158,12 @@ final class SourceFaithfulASSSubtitleOverlayView: NSView {
         videoSize = nextVideoSize
         currentTimeMilliseconds = safeMilliseconds
         if previousVideoSize == nextVideoSize,
+           let nextDimensions = renderDimensions(),
+           nextDimensions != appliedRenderDimensions,
+           updateRendererFrameSizeInPlaceIfPossible() {
+            needsLayout = true
+            needsDisplay = true
+        } else if previousVideoSize == nextVideoSize,
            previousTimeMilliseconds == safeMilliseconds,
            isRendererReady,
            !isRenderInFlight,
@@ -1145,7 +1212,7 @@ final class SourceFaithfulASSSubtitleOverlayView: NSView {
         if !isRendererReady {
             let waitingForDeferredVideoSize = defersLayerPresentation
                 && !loadFailedForCurrentSource
-                && renderFrameSize() == nil
+                && renderDimensions() == nil
             if let attempt, !attempt.isCancelled, (generation != nil || waitingForDeferredVideoSize) {
                 attempt.markPrepStarted(at: currentLoadStartedAt ?? opStartedAt)
                 pendingTelemetryRender = PendingTelemetryRender(
@@ -1211,7 +1278,7 @@ final class SourceFaithfulASSSubtitleOverlayView: NSView {
         clearPresentationState()
         replaceRendererWorker()
 
-        guard let renderSize = renderFrameSize() else {
+        guard let dimensions = renderDimensions() else {
             loadFailedForCurrentSource = false
             failureMessage = "ASS renderer is waiting for a valid video size."
             if !defersLayerPresentation {
@@ -1223,13 +1290,16 @@ final class SourceFaithfulASSSubtitleOverlayView: NSView {
 
         loadFailedForCurrentSource = false
         failureMessage = nil
+        appliedRenderDimensions = dimensions
         needsDisplay = true
         currentLoadStartedAt = CACurrentMediaTime()
 
         let loadGeneration = rendererWorker.load(
             source: source,
-            frameWidth: renderSize.width,
-            frameHeight: renderSize.height
+            frameWidth: dimensions.frameWidth,
+            frameHeight: dimensions.frameHeight,
+            storageWidth: dimensions.storageWidth,
+            storageHeight: dimensions.storageHeight
         ) { [weak self] returnedGeneration, result in
             DispatchQueue.main.async(execute: {
                 guard let self, self.generation == returnedGeneration else {
@@ -1289,40 +1359,70 @@ final class SourceFaithfulASSSubtitleOverlayView: NSView {
         for nextSource: PlaybackSubtitleSource?,
         videoSize nextVideoSize: CGSize?
     ) -> Bool {
-        rendererMatchesSource(nextSource) && videoSize == nextVideoSize
+        rendererMatchesSource(nextSource)
+            && videoSize == nextVideoSize
+            && renderDimensions(for: nextVideoSize) == appliedRenderDimensions
     }
 
     @discardableResult
     private func updateRendererFrameSizeInPlaceIfPossible() -> Bool {
+        canvasResizeTask?.cancel()
+        canvasResizeTask = nil
         guard let source,
               source.format == .ass,
               generation != nil,
               !loadFailedForCurrentSource,
               failureMessage == nil,
-              let renderSize = renderFrameSize()
+              let dimensions = renderDimensions()
         else {
             return false
         }
+        if dimensions == appliedRenderDimensions {
+            if isRendererReady {
+                requestRender(force: true)
+            }
+            return true
+        }
 
         frameSizeRevision &+= 1
+        appliedRenderDimensions = dimensions
         renderedTimestampMilliseconds = nil
         renderedValidRangeMilliseconds = nil
         renderedActiveSetRangeMilliseconds = nil
         renderedFrame = nil
         renderedSurfaceImage = nil
         stagedReadyAt = nil
-        if !defersLayerPresentation {
-            clearSubtitleLayers()
-        }
 
         rendererWorker.updateFrameSize(
-            frameWidth: renderSize.width,
-            frameHeight: renderSize.height
+            frameWidth: dimensions.frameWidth,
+            frameHeight: dimensions.frameHeight,
+            storageWidth: dimensions.storageWidth,
+            storageHeight: dimensions.storageHeight
         )
         if isRendererReady {
             requestRender(force: true)
         }
         return true
+    }
+
+    private func scheduleDisplayCanvasSizeUpdateIfNeeded() {
+        canvasResizeTask?.cancel()
+        canvasResizeTask = nil
+        guard source != nil,
+              generation != nil,
+              !loadFailedForCurrentSource,
+              failureMessage == nil,
+              let nextDimensions = renderDimensions(),
+              nextDimensions != appliedRenderDimensions
+        else { return }
+        canvasResizeTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 80_000_000)
+            guard !Task.isCancelled, let self else { return }
+            self.canvasResizeTask = nil
+            if let latest = self.renderDimensions(), latest != self.appliedRenderDimensions {
+                _ = self.updateRendererFrameSizeInPlaceIfPossible()
+            }
+        }
     }
 
     private func requestRender(force: Bool = false) {
@@ -1410,7 +1510,7 @@ final class SourceFaithfulASSSubtitleOverlayView: NSView {
                     self.apply(frame)
                     self.failureMessage = nil
                 case .failure(let error):
-                    let shouldReportSourceFailure = (self.renderedFrame == nil || self.defersLayerPresentation)
+                    let shouldReportSourceFailure = (self.renderedFrame == nil && self.displayedFrame == nil) || self.defersLayerPresentation
                     let failedSourceURL = self.source?.url
                     self.cancelPendingTelemetry()
                     self.clearPresentationState()
@@ -1509,6 +1609,8 @@ final class SourceFaithfulASSSubtitleOverlayView: NSView {
     }
 
     private func clearPresentationState() {
+        canvasResizeTask?.cancel()
+        canvasResizeTask = nil
         isRendererReady = false
         isRenderInFlight = false
         pendingTimestampMilliseconds = nil
@@ -1530,15 +1632,7 @@ final class SourceFaithfulASSSubtitleOverlayView: NSView {
         previousWorker.invalidate()
         rendererWorker = SourceFaithfulASSRendererWorker(queue: workerQueue)
         generation = nil
-    }
-
-    private func updatePresentation(for renderedFrame: ASSRenderedFrame) {
-        switch renderedFrame {
-        case .sparse(let frame, _, _):
-            applySparseFrameToLayer(frame, precomputedImage: renderedSurfaceImage)
-        case .unchanged:
-            break
-        }
+        appliedRenderDimensions = nil
     }
 
     private func applySparseFrameToLayer(
@@ -1577,15 +1671,14 @@ final class SourceFaithfulASSSubtitleOverlayView: NSView {
             surfaceLayer = newLayer
         }
         surfaceLayer.contents = surfaceImage
-        surfaceLayer.contentsScale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+        surfaceLayer.contentsScale = currentBackingScaleFactor
         displayedFrame = frame
         displayedVideoSize = videoSize
-        displayedSourceFormat = source?.format
+        displayedSource = source
 
         updatePresentationLayout(
             for: frame,
-            layoutVideoSize: displayedVideoSize,
-            layoutFormat: displayedSourceFormat
+            layoutVideoSize: displayedVideoSize
         )
     }
 
@@ -1594,8 +1687,7 @@ final class SourceFaithfulASSSubtitleOverlayView: NSView {
         case .sparse(let frame, _, _):
             updatePresentationLayout(
                 for: frame,
-                layoutVideoSize: videoSize,
-                layoutFormat: source?.format
+                layoutVideoSize: videoSize
             )
         case .unchanged:
             break
@@ -1604,19 +1696,16 @@ final class SourceFaithfulASSSubtitleOverlayView: NSView {
 
     private func updatePresentationLayout(
         for frame: ASSSparseFrame,
-        layoutVideoSize: CGSize?,
-        layoutFormat: PlaybackSubtitleSourceFormat?
+        layoutVideoSize: CGSize?
     ) {
         guard frame.frameWidth > 0, frame.frameHeight > 0 else {
             return
         }
 
-        let presentationRect = layoutFormat == .srt
-            ? bounds
-            : SourceFaithfulASSSubtitleLayout.videoRect(
-                videoSize: layoutVideoSize,
-                in: bounds
-            )
+        let presentationRect = SourceFaithfulASSSubtitleLayout.videoRect(
+            videoSize: layoutVideoSize,
+            in: bounds
+        )
         guard presentationRect.width > 1, presentationRect.height > 1 else {
             return
         }
@@ -1639,7 +1728,7 @@ final class SourceFaithfulASSSubtitleOverlayView: NSView {
         subtitleSurfaceLayer = nil
         displayedFrame = nil
         displayedVideoSize = nil
-        displayedSourceFormat = nil
+        displayedSource = nil
     }
 
     private func makeImage(from surface: ASSCroppedSurface) -> CGImage? {
@@ -1664,24 +1753,28 @@ final class SourceFaithfulASSSubtitleOverlayView: NSView {
         )
     }
 
-    private func renderFrameSize() -> (width: Int, height: Int)? {
-        let size: CGSize
-        if source?.format == .srt {
-            size = bounds.size
-        } else if let videoSize {
-            size = videoSize
-        } else if defersLayerPresentation {
-            return nil
-        } else {
-            size = bounds.size
-        }
-        let width = Int(size.width.rounded())
-        let height = Int(size.height.rounded())
-        guard width > 1, height > 1 else {
-            return nil
-        }
+    private var currentBackingScaleFactor: CGFloat {
+        window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+    }
 
-        return (width, height)
+    private func renderDimensions(for targetVideoSize: CGSize? = nil) -> RenderDimensions? {
+        let resolvedVideoSize = targetVideoSize ?? videoSize
+        guard let canvasSize = SourceFaithfulASSSubtitleLayout.displayCanvasSize(
+            videoSize: resolvedVideoSize,
+            bounds: bounds,
+            backingScaleFactor: currentBackingScaleFactor,
+            allowsBoundsFallbackWithoutVideoSize: !defersLayerPresentation
+        ) else { return nil }
+        let storageSize = (resolvedVideoSize.map { $0.width > 0 && $0.height > 0 ? $0 : nil } ?? nil) ?? canvasSize
+        let storageWidth = Int(storageSize.width.rounded())
+        let storageHeight = Int(storageSize.height.rounded())
+        guard storageWidth > 1, storageHeight > 1 else { return nil }
+        return RenderDimensions(
+            frameWidth: Int(canvasSize.width),
+            frameHeight: Int(canvasSize.height),
+            storageWidth: storageWidth,
+            storageHeight: storageHeight
+        )
     }
 
 }

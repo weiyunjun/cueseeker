@@ -1033,14 +1033,16 @@ public final class PlaybackPlayer: NSObject, @unchecked Sendable {
             return PlaybackScreenshotPresentation(
                 nativeSnapshot: nativeSnapshot,
                 assSubtitleFrame: nil,
-                srtSubtitleImage: nil
+                srtSubtitleImage: nil,
+                subtitleRenderInput: nil
             )
         }
 
         return PlaybackScreenshotPresentation(
             nativeSnapshot: nativeSnapshot,
             assSubtitleFrame: container.currentASSSubtitleFrame(),
-            srtSubtitleImage: container.currentSRTSubtitleImage()
+            srtSubtitleImage: container.currentSRTSubtitleImage(),
+            subtitleRenderInput: container.currentSubtitleScreenshotRenderInput()
         )
     }
 
@@ -2471,6 +2473,14 @@ public final class PlaybackRenderContainerView: NSView {
             return nil
         }
         return srtSubtitleOverlayView?.currentPresentationImage()
+    }
+
+    func currentSubtitleScreenshotRenderInput() -> PlaybackScreenshotSubtitleRenderInput? {
+        guard currentSubtitlesVisible else {
+            return nil
+        }
+        return sourceFaithfulASSOverlayView?.currentPresentationSubtitleInput()
+            ?? srtSubtitleOverlayView?.currentPresentationSubtitleInput()
     }
 
     private func ensureSourceFaithfulASSOverlayView() {

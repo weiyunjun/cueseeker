@@ -245,18 +245,20 @@ static NSUInteger gSFXASSEnginePoolGeneration = 0;
 static inline void SFXApplyASSRendererFrameSize(
     ASS_Renderer *renderer,
     NSInteger frameWidth,
-    NSInteger frameHeight
+    NSInteger frameHeight,
+    NSInteger storageWidth,
+    NSInteger storageHeight
 ) {
-    int safeWidth = (int)MAX(1, MIN((NSInteger)INT_MAX, frameWidth));
-    int safeHeight = (int)MAX(1, MIN((NSInteger)INT_MAX, frameHeight));
-    ass_set_frame_size(renderer, safeWidth, safeHeight);
-    ass_set_storage_size(renderer, safeWidth, safeHeight);
+    ass_set_frame_size(renderer, (int)MAX(1, MIN((NSInteger)INT_MAX, frameWidth)), (int)MAX(1, MIN((NSInteger)INT_MAX, frameHeight)));
+    ass_set_storage_size(renderer, (int)MAX(1, MIN((NSInteger)INT_MAX, storageWidth)), (int)MAX(1, MIN((NSInteger)INT_MAX, storageHeight)));
 }
 
 static BOOL SFXCreateASSEngineContext(
     BOOL extractEmbeddedFonts,
     NSInteger initialWidth,
     NSInteger initialHeight,
+    NSInteger initialStorageWidth,
+    NSInteger initialStorageHeight,
     ASS_Library **outLibrary,
     ASS_Renderer **outRenderer,
     NSError **error
@@ -277,7 +279,7 @@ static BOOL SFXCreateASSEngineContext(
         return NO;
     }
 
-    SFXApplyASSRendererFrameSize(renderer, initialWidth, initialHeight);
+    SFXApplyASSRendererFrameSize(renderer, initialWidth, initialHeight, initialStorageWidth, initialStorageHeight);
     ass_set_cache_limits(renderer, kSFXASSMaxCachedGlyphs, kSFXASSMaxBitmapCacheMegabytes);
     ass_set_fonts(renderer, NULL, "Helvetica", ASS_FONTPROVIDER_AUTODETECT, NULL, 1);
 
@@ -301,7 +303,7 @@ static void SFXWarmUpASSFontEnvironment(void) {
 
     ASS_Library *library = NULL;
     ASS_Renderer *renderer = NULL;
-    BOOL created = SFXCreateASSEngineContext(NO, 1920, 1080, &library, &renderer, NULL);
+    BOOL created = SFXCreateASSEngineContext(NO, 1920, 1080, 1920, 1080, &library, &renderer, NULL);
 
     pthread_mutex_lock(&gSFXASSEnginePoolMutex);
     if (created && library != NULL && renderer != NULL) {
@@ -359,6 +361,8 @@ static BOOL SFXCheckoutASSEngineContext(
     BOOL dedicatedWithEmbeddedFonts,
     NSInteger frameWidth,
     NSInteger frameHeight,
+    NSInteger storageWidth,
+    NSInteger storageHeight,
     ASS_Library **outLibrary,
     ASS_Renderer **outRenderer,
     BOOL *outUsesPool,
@@ -368,7 +372,7 @@ static BOOL SFXCheckoutASSEngineContext(
     if (dedicatedWithEmbeddedFonts) {
         *outUsesPool = NO;
         *outPoolGeneration = 0;
-        return SFXCreateASSEngineContext(YES, frameWidth, frameHeight, outLibrary, outRenderer, error);
+        return SFXCreateASSEngineContext(YES, frameWidth, frameHeight, storageWidth, storageHeight, outLibrary, outRenderer, error);
     }
 
     *outUsesPool = YES;
@@ -391,14 +395,14 @@ static BOOL SFXCheckoutASSEngineContext(
     pthread_mutex_unlock(&gSFXASSEnginePoolMutex);
 
     if (library != NULL && renderer != NULL) {
-        SFXApplyASSRendererFrameSize(renderer, frameWidth, frameHeight);
+        SFXApplyASSRendererFrameSize(renderer, frameWidth, frameHeight, storageWidth, storageHeight);
         *outLibrary = library;
         *outRenderer = renderer;
         *outPoolGeneration = checkedOutGeneration;
         return YES;
     }
 
-    if (!SFXCreateASSEngineContext(NO, frameWidth, frameHeight, &library, &renderer, error)) {
+    if (!SFXCreateASSEngineContext(NO, frameWidth, frameHeight, storageWidth, storageHeight, &library, &renderer, error)) {
         *outPoolGeneration = 0;
         return NO;
     }
@@ -1239,6 +1243,8 @@ static BOOL SFXMapFileAtPath(NSString *path, const char **outBytes, size_t *outL
     _sourcePath = [path copy];
     _frameWidth = frameWidth;
     _frameHeight = frameHeight;
+    _storageWidth = frameWidth;
+    _storageHeight = frameHeight;
     _scriptRewriter = [scriptRewriter copy];
     _loadedWindowStartMilliseconds = -1;
     _loadedWindowEndMilliseconds = -1;
@@ -1262,7 +1268,7 @@ static BOOL SFXMapFileAtPath(NSString *path, const char **outBytes, size_t *outL
     }
 
     BOOL hasEmbeddedFonts = SFXBytesContainEmbeddedFontsSection(_mappedScriptBytes, _mappedScriptLength);
-    if (!SFXCheckoutASSEngineContext(hasEmbeddedFonts, frameWidth, frameHeight, &_library, &_renderer, &_usesPooledEngine, &_enginePoolGeneration, error)) {
+    if (!SFXCheckoutASSEngineContext(hasEmbeddedFonts, frameWidth, frameHeight, frameWidth, frameHeight, &_library, &_renderer, &_usesPooledEngine, &_enginePoolGeneration, error)) {
         [self cleanup];
         return nil;
     }
@@ -1281,8 +1287,25 @@ static BOOL SFXMapFileAtPath(NSString *path, const char **outBytes, size_t *outL
                                 frameWidth:(NSInteger)frameWidth
                                frameHeight:(NSInteger)frameHeight
                                      error:(NSError **)error {
+    return [self initWithASSScript:script
+                  sourceIdentifier:sourceIdentifier
+                        frameWidth:frameWidth
+                       frameHeight:frameHeight
+                      storageWidth:frameWidth
+                     storageHeight:frameHeight
+                             error:error];
+}
+
+- (nullable instancetype)initWithASSScript:(NSString *)script
+                          sourceIdentifier:(NSString *)sourceIdentifier
+                                frameWidth:(NSInteger)frameWidth
+                               frameHeight:(NSInteger)frameHeight
+                              storageWidth:(NSInteger)storageWidth
+                             storageHeight:(NSInteger)storageHeight
+                                     error:(NSError **)error {
     if (!SFXASSValidateScript(script, sourceIdentifier, error)
-        || !SFXASSValidateFrameSize(frameWidth, frameHeight, error)) {
+        || !SFXASSValidateFrameSize(frameWidth, frameHeight, error)
+        || !SFXASSValidateFrameSize(storageWidth, storageHeight, error)) {
         return nil;
     }
 
@@ -1294,6 +1317,8 @@ static BOOL SFXMapFileAtPath(NSString *path, const char **outBytes, size_t *outL
     _sourcePath = [sourceIdentifier copy];
     _frameWidth = frameWidth;
     _frameHeight = frameHeight;
+    _storageWidth = storageWidth;
+    _storageHeight = storageHeight;
     _loadedWindowStartMilliseconds = -1;
     _loadedWindowEndMilliseconds = -1;
     _lastUnchangedFromMilliseconds = -1;
@@ -1313,7 +1338,7 @@ static BOOL SFXMapFileAtPath(NSString *path, const char **outBytes, size_t *outL
     _ownsMappedFile = NO;
 
     BOOL hasEmbeddedFonts = SFXBytesContainEmbeddedFontsSection(_mappedScriptBytes, _mappedScriptLength);
-    if (!SFXCheckoutASSEngineContext(hasEmbeddedFonts, frameWidth, frameHeight, &_library, &_renderer, &_usesPooledEngine, &_enginePoolGeneration, error)) {
+    if (!SFXCheckoutASSEngineContext(hasEmbeddedFonts, frameWidth, frameHeight, storageWidth, storageHeight, &_library, &_renderer, &_usesPooledEngine, &_enginePoolGeneration, error)) {
         [self cleanup];
         return nil;
     }
@@ -1333,8 +1358,27 @@ static BOOL SFXMapFileAtPath(NSString *path, const char **outBytes, size_t *outL
                                frameHeight:(NSInteger)frameHeight
                   windowEventLinesProvider:(SFXASSWindowEventLinesProviderBlock)windowEventLinesProvider
                                      error:(NSError **)error {
+    return [self initWithASSHeader:headerScript
+                  sourceIdentifier:sourceIdentifier
+                        frameWidth:frameWidth
+                       frameHeight:frameHeight
+                      storageWidth:frameWidth
+                     storageHeight:frameHeight
+          windowEventLinesProvider:windowEventLinesProvider
+                             error:error];
+}
+
+- (nullable instancetype)initWithASSHeader:(NSString *)headerScript
+                          sourceIdentifier:(NSString *)sourceIdentifier
+                                frameWidth:(NSInteger)frameWidth
+                               frameHeight:(NSInteger)frameHeight
+                              storageWidth:(NSInteger)storageWidth
+                             storageHeight:(NSInteger)storageHeight
+                  windowEventLinesProvider:(SFXASSWindowEventLinesProviderBlock)windowEventLinesProvider
+                                     error:(NSError **)error {
     if (!SFXASSValidateScript(headerScript, sourceIdentifier, error)
-        || !SFXASSValidateFrameSize(frameWidth, frameHeight, error)) {
+        || !SFXASSValidateFrameSize(frameWidth, frameHeight, error)
+        || !SFXASSValidateFrameSize(storageWidth, storageHeight, error)) {
         return nil;
     }
     if (windowEventLinesProvider == nil) {
@@ -1350,6 +1394,8 @@ static BOOL SFXMapFileAtPath(NSString *path, const char **outBytes, size_t *outL
     _sourcePath = [sourceIdentifier copy];
     _frameWidth = frameWidth;
     _frameHeight = frameHeight;
+    _storageWidth = storageWidth;
+    _storageHeight = storageHeight;
     _windowEventLinesProvider = [windowEventLinesProvider copy];
     _loadedWindowStartMilliseconds = -1;
     _loadedWindowEndMilliseconds = -1;
@@ -1368,7 +1414,7 @@ static BOOL SFXMapFileAtPath(NSString *path, const char **outBytes, size_t *outL
         return nil;
     }
 
-    if (!SFXCheckoutASSEngineContext(NO, frameWidth, frameHeight, &_library, &_renderer, &_usesPooledEngine, &_enginePoolGeneration, error)) {
+    if (!SFXCheckoutASSEngineContext(NO, frameWidth, frameHeight, storageWidth, storageHeight, &_library, &_renderer, &_usesPooledEngine, &_enginePoolGeneration, error)) {
         [self cleanup];
         return nil;
     }
@@ -1916,15 +1962,33 @@ static BOOL SFXMapFileAtPath(NSString *path, const char **outBytes, size_t *outL
 
 - (BOOL)updateFrameWidth:(NSInteger)frameWidth
              frameHeight:(NSInteger)frameHeight {
-    if (_renderer == NULL || _track == NULL || !SFXASSValidateFrameSize(frameWidth, frameHeight, NULL)) {
+    return [self updateFrameWidth:frameWidth
+                      frameHeight:frameHeight
+                     storageWidth:frameWidth
+                    storageHeight:frameHeight];
+}
+
+- (BOOL)updateFrameWidth:(NSInteger)frameWidth
+             frameHeight:(NSInteger)frameHeight
+            storageWidth:(NSInteger)storageWidth
+           storageHeight:(NSInteger)storageHeight {
+    if (_renderer == NULL
+        || _track == NULL
+        || !SFXASSValidateFrameSize(frameWidth, frameHeight, NULL)
+        || !SFXASSValidateFrameSize(storageWidth, storageHeight, NULL)) {
         return NO;
     }
-    if (_frameWidth == frameWidth && _frameHeight == frameHeight) {
+    if (_frameWidth == frameWidth
+        && _frameHeight == frameHeight
+        && _storageWidth == storageWidth
+        && _storageHeight == storageHeight) {
         return YES;
     }
-    SFXApplyASSRendererFrameSize(_renderer, frameWidth, frameHeight);
+    SFXApplyASSRendererFrameSize(_renderer, frameWidth, frameHeight, storageWidth, storageHeight);
     _frameWidth = frameWidth;
     _frameHeight = frameHeight;
+    _storageWidth = storageWidth;
+    _storageHeight = storageHeight;
     _hasRenderedCroppedFrame = NO;
     _lastUnchangedFromMilliseconds = -1;
     _lastUnchangedUntilMilliseconds = -1;

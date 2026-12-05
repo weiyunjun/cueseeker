@@ -53,6 +53,8 @@ final class SRTSubtitleOverlayView: NSView {
     private var source: PlaybackSubtitleSource?
     private var loadTask: Task<Void, Never>?
     private var layoutTask: Task<Void, Never>?
+    private var canvasResizeTask: Task<Void, Never>?
+    private var pendingLayoutCanvasSize: CGSize?
     private var loadingSourceIdentity: URL?
     private var loadedSourceIdentity: URL?
     private var loadFailedForCurrentSource = false
@@ -62,6 +64,7 @@ final class SRTSubtitleOverlayView: NSView {
     private var activeValidRangeMilliseconds: Range<Int>?
     private var renderedImage: CGImage?
     private var displayedImage: CGImage?
+    private var displayedSubtitleInput: PlaybackScreenshotSubtitleRenderInput?
     private var displayedVideoSize: CGSize?
     private var stagedReadyAt: CFTimeInterval?
     private var isApplyingPresentation = false
@@ -96,6 +99,7 @@ final class SRTSubtitleOverlayView: NSView {
     deinit {
         loadTask?.cancel()
         layoutTask?.cancel()
+        canvasResizeTask?.cancel()
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -104,6 +108,19 @@ final class SRTSubtitleOverlayView: NSView {
         super.layout()
         let framingSize = defersLayerPresentation ? (displayedVideoSize ?? videoSize) : videoSize
         imageLayer.frame = videoRect(for: framingSize)
+        scheduleDisplayCanvasSizeUpdateIfNeeded()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        imageLayer.contentsScale = currentBackingScaleFactor
+        scheduleDisplayCanvasSizeUpdateIfNeeded()
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        imageLayer.contentsScale = currentBackingScaleFactor
+        scheduleDisplayCanvasSizeUpdateIfNeeded()
     }
 
     func isPreparedForPresentation(
@@ -213,7 +230,9 @@ final class SRTSubtitleOverlayView: NSView {
             ? renderedImage
             : nil
         displayedImage = nextImage
+        displayedSubtitleInput = makeSubtitleInput(for: nextImage)
         imageLayer.frame = videoRect(for: displayedVideoSize)
+        imageLayer.contentsScale = currentBackingScaleFactor
         imageLayer.isHidden = !areSubtitlesVisible
         imageLayer.contents = nextImage
 
@@ -240,6 +259,7 @@ final class SRTSubtitleOverlayView: NSView {
         defersLayerPresentation = false
         stagedReadyAt = nil
         displayedImage = nil
+        displayedSubtitleInput = nil
         displayedVideoSize = videoSize
         imageLayer.frame = videoRect(for: displayedVideoSize)
         imageLayer.isHidden = !areSubtitlesVisible
@@ -251,6 +271,7 @@ final class SRTSubtitleOverlayView: NSView {
         defersLayerPresentation = false
         stagedReadyAt = nil
         displayedImage = nil
+        displayedSubtitleInput = nil
         displayedVideoSize = nil
         imageLayer.contents = nil
     }
@@ -266,6 +287,9 @@ final class SRTSubtitleOverlayView: NSView {
             cancelPendingTelemetry()
             loadTask?.cancel()
             layoutTask?.cancel()
+            canvasResizeTask?.cancel()
+            canvasResizeTask = nil
+            pendingLayoutCanvasSize = nil
             self.source = nil
             loadingSourceIdentity = nil
             loadedSourceIdentity = nil
@@ -279,6 +303,7 @@ final class SRTSubtitleOverlayView: NSView {
             stagedReadyAt = nil
             if !defersLayerPresentation {
                 displayedImage = nil
+                displayedSubtitleInput = nil
                 displayedVideoSize = nil
                 imageLayer.contents = nil
             }
@@ -297,6 +322,9 @@ final class SRTSubtitleOverlayView: NSView {
         cancelPendingTelemetry()
         loadTask?.cancel()
         layoutTask?.cancel()
+        canvasResizeTask?.cancel()
+        canvasResizeTask = nil
+        pendingLayoutCanvasSize = nil
         loadingSourceIdentity = nextIdentity
         loadedSourceIdentity = nil
         loadFailedForCurrentSource = false
@@ -309,6 +337,7 @@ final class SRTSubtitleOverlayView: NSView {
         stagedReadyAt = nil
         if !defersLayerPresentation {
             displayedImage = nil
+            displayedSubtitleInput = nil
             imageLayer.contents = nil
         }
 
@@ -366,13 +395,17 @@ final class SRTSubtitleOverlayView: NSView {
         let previousIdentity = source.map(Self.identity(for:))
         let safeMilliseconds = max(0, milliseconds)
         let nextIdentity = nextSource.map(Self.identity(for:))
+        let targetCanvasSize = renderCanvasSize(for: nextVideoSize)
+        let matchesPreparedCanvas = preparedLayout != nil
+            && layoutTask == nil
+            && preparedLayout?.canvasSize == targetCanvasSize
         let willReusePreparedLayoutSynchronously = nextSource != nil
             && nextSource?.format == .srt
             && isVisible
             && previousIdentity == nextIdentity
             && loadedSourceIdentity == previousIdentity
             && previousVideoSize == nextVideoSize
-            && preparedLayout != nil
+            && matchesPreparedCanvas
 
         isApplyingPresentation = true
         videoSize = nextVideoSize
@@ -389,7 +422,7 @@ final class SRTSubtitleOverlayView: NSView {
         }
 
         if previousIdentity == Self.identity(for: nextSource) {
-            if previousVideoSize != nextVideoSize {
+            if previousVideoSize != nextVideoSize || !matchesPreparedCanvas {
                 rebuildLayout()
                 needsLayout = true
             } else {
@@ -448,8 +481,12 @@ final class SRTSubtitleOverlayView: NSView {
         let opStartedAt = attempt?.startedAt ?? CACurrentMediaTime()
         let safeMilliseconds = max(0, milliseconds)
 
+        let targetCanvasSize = renderCanvasSize(for: nextVideoSize)
         if let attempt, !attempt.isCancelled, source != nil, areSubtitlesVisible {
-            let canPotentiallySync = (videoSize == nextVideoSize) && preparedLayout != nil
+            let canPotentiallySync = (videoSize == nextVideoSize)
+                && layoutTask == nil
+                && preparedLayout != nil
+                && preparedLayout?.canvasSize == targetCanvasSize
             if canPotentiallySync {
                 attempt.markReusedSource(renderStartedAt: opStartedAt)
                 isEvaluatingSynchronousTelemetry = true
@@ -461,7 +498,15 @@ final class SRTSubtitleOverlayView: NSView {
             }
         }
 
+        let previousVideoSize = videoSize
         videoSize = nextVideoSize
+        if previousVideoSize == nextVideoSize,
+           let source,
+           loadedSourceIdentity == Self.identity(for: source),
+           !cues.isEmpty,
+           (pendingLayoutCanvasSize ?? preparedLayout?.canvasSize) != targetCanvasSize {
+            rebuildLayout()
+        }
         currentTimeMilliseconds = safeMilliseconds
         isEvaluatingSynchronousTelemetry = false
 
@@ -476,7 +521,10 @@ final class SRTSubtitleOverlayView: NSView {
             return .hidden
         }
 
-        if preparedLayout != nil, loadTask == nil, layoutTask == nil {
+        if preparedLayout != nil,
+           loadTask == nil,
+           layoutTask == nil,
+           preparedLayout?.canvasSize == targetCanvasSize {
             if defersLayerPresentation {
                 if stagedReadyAt == nil {
                     stagedReadyAt = CACurrentMediaTime()
@@ -559,14 +607,22 @@ final class SRTSubtitleOverlayView: NSView {
     }
 
     private func rebuildLayout() {
+        canvasResizeTask?.cancel()
+        canvasResizeTask = nil
         layoutTask?.cancel()
-        guard let source, let videoSize else {
+        layoutTask = nil
+        pendingLayoutCanvasSize = nil
+        guard let source,
+              let videoSize,
+              let canvasSize = renderCanvasSize(for: videoSize)
+        else {
             preparedLayout = nil
             activeValidRangeMilliseconds = nil
             renderedImage = nil
             stagedReadyAt = nil
             if !defersLayerPresentation {
                 displayedImage = nil
+                displayedSubtitleInput = nil
                 imageLayer.contents = nil
             }
             let waitingForDeferredVideoSize = defersLayerPresentation
@@ -605,6 +661,7 @@ final class SRTSubtitleOverlayView: NSView {
                 }
             } else {
                 displayedImage = nil
+                displayedSubtitleInput = nil
                 displayedVideoSize = videoSize
                 imageLayer.frame = videoRect(for: displayedVideoSize)
                 imageLayer.contents = nil
@@ -612,24 +669,23 @@ final class SRTSubtitleOverlayView: NSView {
             }
             return
         }
-        preparedLayout = nil
-        renderedImage = nil
-        stagedReadyAt = nil
-        activeOrdinals = []
-        activeValidRangeMilliseconds = nil
-        if !defersLayerPresentation {
-            displayedImage = nil
-            imageLayer.contents = nil
+        if defersLayerPresentation {
+            preparedLayout = nil
+            renderedImage = nil
+            stagedReadyAt = nil
+            activeOrdinals = []
+            activeValidRangeMilliseconds = nil
         }
         if currentPrepStartedAt == nil {
             currentPrepStartedAt = CACurrentMediaTime()
         }
+        pendingLayoutCanvasSize = canvasSize
         let cues = self.cues
         let style = self.style
         layoutTask = Task.detached(priority: .userInitiated) { [weak self] in
             let layout = SRTSubtitleRenderer.makeLayout(
                 cues: cues,
-                canvasSize: videoSize,
+                canvasSize: canvasSize,
                 style: style,
                 isCancelled: { Task.isCancelled }
             )
@@ -638,6 +694,7 @@ final class SRTSubtitleOverlayView: NSView {
                 layout,
                 sourceIdentity: sourceIdentity,
                 videoSize: videoSize,
+                canvasSize: canvasSize,
                 style: style
             )
         }
@@ -647,16 +704,19 @@ final class SRTSubtitleOverlayView: NSView {
         _ layout: SRTSubtitleLayout?,
         sourceIdentity expectedSourceIdentity: URL,
         videoSize expectedVideoSize: CGSize,
+        canvasSize expectedCanvasSize: CGSize,
         style expectedStyle: SRTSubtitleStyle
     ) {
         guard source.map(Self.identity(for:)) == expectedSourceIdentity,
               loadedSourceIdentity == expectedSourceIdentity,
               videoSize == expectedVideoSize,
+              pendingLayoutCanvasSize == expectedCanvasSize,
               style == expectedStyle
         else {
             return
         }
         layoutTask = nil
+        pendingLayoutCanvasSize = nil
         preparedLayout = layout
         currentPrepStartedAt = nil
         guard layout != nil else {
@@ -674,6 +734,27 @@ final class SRTSubtitleOverlayView: NSView {
             }
         }
         updateImage(force: true)
+        scheduleDisplayCanvasSizeUpdateIfNeeded()
+    }
+
+    private func scheduleDisplayCanvasSizeUpdateIfNeeded() {
+        canvasResizeTask?.cancel()
+        canvasResizeTask = nil
+        guard let source,
+              loadedSourceIdentity == Self.identity(for: source),
+              !cues.isEmpty,
+              let nextCanvasSize = renderCanvasSize(),
+              (pendingLayoutCanvasSize ?? preparedLayout?.canvasSize) != nextCanvasSize
+        else { return }
+        canvasResizeTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 80_000_000)
+            guard !Task.isCancelled, let self else { return }
+            self.canvasResizeTask = nil
+            if let latest = self.renderCanvasSize(),
+               (self.pendingLayoutCanvasSize ?? self.preparedLayout?.canvasSize) != latest {
+                self.rebuildLayout()
+            }
+        }
     }
 
     private func updateImage(force: Bool = false) {
@@ -682,6 +763,7 @@ final class SRTSubtitleOverlayView: NSView {
             renderedImage = nil
             if !defersLayerPresentation {
                 displayedImage = nil
+                displayedSubtitleInput = nil
                 imageLayer.contents = nil
             }
             return
@@ -734,8 +816,10 @@ final class SRTSubtitleOverlayView: NSView {
             }
         } else {
             displayedImage = renderedImage
+            displayedSubtitleInput = makeSubtitleInput(for: renderedImage)
             displayedVideoSize = videoSize
             imageLayer.frame = videoRect(for: displayedVideoSize)
+            imageLayer.contentsScale = currentBackingScaleFactor
             imageLayer.contents = renderedImage
             completePendingTelemetryIfPresenting(isSynchronous: isEvaluatingSynchronousTelemetry)
         }
@@ -805,6 +889,28 @@ final class SRTSubtitleOverlayView: NSView {
         return defersLayerPresentation ? displayedImage : renderedImage
     }
 
+    func currentPresentationSubtitleInput() -> PlaybackScreenshotSubtitleRenderInput? {
+        guard areSubtitlesVisible else { return nil }
+        return defersLayerPresentation ? displayedSubtitleInput : makeSubtitleInput(for: renderedImage)
+    }
+
+    private func makeSubtitleInput(for image: CGImage?) -> PlaybackScreenshotSubtitleRenderInput? {
+        guard image != nil, let source else { return nil }
+        return .srt(source: source, cues: cues, style: style, timestampMilliseconds: currentTimeMilliseconds)
+    }
+
+    private var currentBackingScaleFactor: CGFloat {
+        window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+    }
+
+    private func renderCanvasSize(for targetVideoSize: CGSize? = nil) -> CGSize? {
+        SourceFaithfulASSSubtitleLayout.displayCanvasSize(
+            videoSize: targetVideoSize ?? videoSize,
+            bounds: bounds,
+            backingScaleFactor: currentBackingScaleFactor
+        )
+    }
+
     nonisolated private static func identity(
         for source: PlaybackSubtitleSource
     ) -> URL {
@@ -812,16 +918,9 @@ final class SRTSubtitleOverlayView: NSView {
     }
 
     private func videoRect(for targetVideoSize: CGSize?) -> CGRect {
-        guard let targetVideoSize, targetVideoSize.width > 0, targetVideoSize.height > 0 else {
-            return bounds
-        }
-        let scale = min(bounds.width / targetVideoSize.width, bounds.height / targetVideoSize.height)
-        let size = CGSize(width: targetVideoSize.width * scale, height: targetVideoSize.height * scale)
-        return CGRect(
-            x: bounds.midX - (size.width / 2),
-            y: bounds.midY - (size.height / 2),
-            width: size.width,
-            height: size.height
+        SourceFaithfulASSSubtitleLayout.videoRect(
+            videoSize: targetVideoSize,
+            in: bounds
         )
     }
 

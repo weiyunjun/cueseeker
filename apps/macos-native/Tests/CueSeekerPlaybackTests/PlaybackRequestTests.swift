@@ -33,6 +33,31 @@ func sourceFaithfulASSSubtitleLayoutMapsLibassTopOriginToLayerBottomOrigin() {
     )
 
     #expect(frame == CGRect(x: 130, y: 40, width: 200, height: 40))
+
+    // Display physical canvas uses letterboxed videoRect * backingScaleFactor and falls back to videoSize before layout.
+    let retinaLetterboxed = SourceFaithfulASSSubtitleLayout.displayCanvasSize(
+        videoSize: CGSize(width: 1_280, height: 720),
+        bounds: CGRect(x: 0, y: 0, width: 1_440, height: 900),
+        backingScaleFactor: 2
+    )
+    #expect(retinaLetterboxed?.width == 2_880)
+    #expect(retinaLetterboxed?.height == 1_620)
+
+    let smallWindow4K = SourceFaithfulASSSubtitleLayout.displayCanvasSize(
+        videoSize: CGSize(width: 3_840, height: 2_160),
+        bounds: CGRect(x: 0, y: 0, width: 640, height: 360),
+        backingScaleFactor: 1
+    )
+    #expect(smallWindow4K?.width == 640)
+    #expect(smallWindow4K?.height == 360)
+
+    let unlaidOutFallback = SourceFaithfulASSSubtitleLayout.displayCanvasSize(
+        videoSize: CGSize(width: 1_280, height: 720),
+        bounds: .zero,
+        backingScaleFactor: 2
+    )
+    #expect(unlaidOutFallback?.width == 1_280)
+    #expect(unlaidOutFallback?.height == 720)
 }
 
 @Test

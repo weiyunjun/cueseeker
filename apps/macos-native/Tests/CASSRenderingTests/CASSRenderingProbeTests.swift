@@ -487,6 +487,111 @@ final class CASSRenderingProbeTests: XCTestCase {
         XCTAssertEqual(afterResize.activeEventSetUntilMilliseconds, 15_000)
     }
 
+    func testSeparatedStorageSizePreservesUnscaledBorderAndBlurProportionAndUpdatesInPlaceWithoutReloadingTrack() throws {
+        let header = """
+        [Script Info]
+        ScriptType: v4.00+
+        PlayResX: 640
+        PlayResY: 360
+        ScaledBorderAndShadow: no
+
+        [V4+ Styles]
+        Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+        Style: Default,Helvetica,36,&H00FFFFFF,&H000000FF,&H00000000,&H64000000,0,0,0,0,100,100,0,0,1,8,4,2,20,20,24,1
+
+        [Events]
+        Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+        """
+        let dialogue = "Dialogue: 0,0:00:00.50,0:00:04.00,Default,,0,0,0,,{\\blur4}Storage Ratio Check"
+        let fullScript = header + "\n" + dialogue + "\n"
+
+        // Baseline: native 640x360 frame & 640x360 storage.
+        let baselineSession = try SFXASSRendererSession(
+            assScript: fullScript,
+            sourceIdentifier: "storage-baseline.ass",
+            frameWidth: 640,
+            frameHeight: 360
+        )
+        defer { baselineSession.close() }
+        XCTAssertEqual(baselineSession.frameWidth, 640)
+        XCTAssertEqual(baselineSession.frameHeight, 360)
+        XCTAssertEqual(baselineSession.storageWidth, 640)
+        XCTAssertEqual(baselineSession.storageHeight, 360)
+        let baselineOutput = try baselineSession.renderCroppedImage(atTimestampMilliseconds: 1_500)
+        let baselineHeightRatio = Double(baselineOutput.height) / Double(baselineOutput.frameHeight)
+
+        // Coupled 2x frame & 2x storage shrinks unscaled border/blur relative to frame height.
+        let coupled2xSession = try SFXASSRendererSession(
+            assScript: fullScript,
+            sourceIdentifier: "storage-coupled-2x.ass",
+            frameWidth: 1280,
+            frameHeight: 720
+        )
+        defer { coupled2xSession.close() }
+        let coupled2xOutput = try coupled2xSession.renderCroppedImage(atTimestampMilliseconds: 1_500)
+        let coupled2xHeightRatio = Double(coupled2xOutput.height) / Double(coupled2xOutput.frameHeight)
+
+        // Separated: 2x physical frame (1280x720) with preserved source storage (640x360).
+        var windowProviderCalls = 0
+        let separatedSession = try SFXASSRendererSession(
+            assHeader: header,
+            sourceIdentifier: "storage-separated.ass",
+            frameWidth: 1280,
+            frameHeight: 720,
+            storageWidth: 640,
+            storageHeight: 360,
+            windowEventLinesProvider: { _, _, _ in
+                windowProviderCalls += 1
+                return [dialogue]
+            }
+        )
+        defer { separatedSession.close() }
+        XCTAssertEqual(separatedSession.frameWidth, 1280)
+        XCTAssertEqual(separatedSession.frameHeight, 720)
+        XCTAssertEqual(separatedSession.storageWidth, 640)
+        XCTAssertEqual(separatedSession.storageHeight, 360)
+
+        let separated2xOutput = try separatedSession.renderCroppedImage(atTimestampMilliseconds: 1_500)
+        XCTAssertTrue(separated2xOutput.changed)
+        XCTAssertEqual(separated2xOutput.frameWidth, 1280)
+        XCTAssertEqual(separated2xOutput.frameHeight, 720)
+        XCTAssertEqual(windowProviderCalls, 1)
+
+        let separated2xHeightRatio = Double(separated2xOutput.height) / Double(separated2xOutput.frameHeight)
+        XCTAssertEqual(separated2xHeightRatio, baselineHeightRatio, accuracy: 0.02)
+        XCTAssertGreaterThan(separated2xHeightRatio, coupled2xHeightRatio + 0.015)
+
+        // In-place resize to 3x physical canvas while preserving storageSize must not reload track or events.
+        XCTAssertTrue(
+            separatedSession.updateFrameWidth(
+                1920,
+                frameHeight: 1080,
+                storageWidth: 640,
+                storageHeight: 360
+            )
+        )
+        XCTAssertEqual(separatedSession.frameWidth, 1920)
+        XCTAssertEqual(separatedSession.frameHeight, 1080)
+        XCTAssertEqual(separatedSession.storageWidth, 640)
+        XCTAssertEqual(separatedSession.storageHeight, 360)
+
+        let separated3xOutput = try separatedSession.renderCroppedImage(atTimestampMilliseconds: 1_500)
+        XCTAssertTrue(separated3xOutput.changed)
+        XCTAssertEqual(separated3xOutput.frameWidth, 1920)
+        XCTAssertEqual(separated3xOutput.frameHeight, 1080)
+        XCTAssertEqual(windowProviderCalls, 1)
+        let separated3xHeightRatio = Double(separated3xOutput.height) / Double(separated3xOutput.frameHeight)
+        XCTAssertEqual(separated3xHeightRatio, baselineHeightRatio, accuracy: 0.02)
+
+        // Single-size updateFrameWidth keeps backward compatibility by setting storageSize = frameSize.
+        XCTAssertTrue(separatedSession.updateFrameWidth(960, frameHeight: 540))
+        XCTAssertEqual(separatedSession.frameWidth, 960)
+        XCTAssertEqual(separatedSession.frameHeight, 540)
+        XCTAssertEqual(separatedSession.storageWidth, 960)
+        XCTAssertEqual(separatedSession.storageHeight, 540)
+        XCTAssertEqual(windowProviderCalls, 1)
+    }
+
     private func nonTransparentPixelCount(in data: Data) -> Int {
         var count = 0
         var index = 3

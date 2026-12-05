@@ -61,6 +61,8 @@ typedef NSArray<NSString *> * _Nullable (^SFXASSWindowEventLinesProviderBlock)(
 @property (nonatomic, copy, readonly) NSString *sourcePath;
 @property (nonatomic, readonly) NSInteger frameWidth;
 @property (nonatomic, readonly) NSInteger frameHeight;
+@property (nonatomic, readonly) NSInteger storageWidth;
+@property (nonatomic, readonly) NSInteger storageHeight;
 
 - (instancetype)init NS_UNAVAILABLE;
 - (nullable instancetype)initWithASSFileAtPath:(NSString *)path
@@ -83,6 +85,15 @@ typedef NSArray<NSString *> * _Nullable (^SFXASSWindowEventLinesProviderBlock)(
                                      error:(NSError **)error
     NS_SWIFT_NAME(init(assScript:sourceIdentifier:frameWidth:frameHeight:));
 
+- (nullable instancetype)initWithASSScript:(NSString *)script
+                          sourceIdentifier:(NSString *)sourceIdentifier
+                                frameWidth:(NSInteger)frameWidth
+                               frameHeight:(NSInteger)frameHeight
+                              storageWidth:(NSInteger)storageWidth
+                             storageHeight:(NSInteger)storageHeight
+                                     error:(NSError **)error
+    NS_SWIFT_NAME(init(assScript:sourceIdentifier:frameWidth:frameHeight:storageWidth:storageHeight:));
+
 - (nullable instancetype)initWithASSHeader:(NSString *)headerScript
                           sourceIdentifier:(NSString *)sourceIdentifier
                                 frameWidth:(NSInteger)frameWidth
@@ -90,6 +101,16 @@ typedef NSArray<NSString *> * _Nullable (^SFXASSWindowEventLinesProviderBlock)(
                   windowEventLinesProvider:(SFXASSWindowEventLinesProviderBlock)windowEventLinesProvider
                                      error:(NSError **)error
     NS_SWIFT_NAME(init(assHeader:sourceIdentifier:frameWidth:frameHeight:windowEventLinesProvider:));
+
+- (nullable instancetype)initWithASSHeader:(NSString *)headerScript
+                          sourceIdentifier:(NSString *)sourceIdentifier
+                                frameWidth:(NSInteger)frameWidth
+                               frameHeight:(NSInteger)frameHeight
+                              storageWidth:(NSInteger)storageWidth
+                             storageHeight:(NSInteger)storageHeight
+                  windowEventLinesProvider:(SFXASSWindowEventLinesProviderBlock)windowEventLinesProvider
+                                     error:(NSError **)error
+    NS_SWIFT_NAME(init(assHeader:sourceIdentifier:frameWidth:frameHeight:storageWidth:storageHeight:windowEventLinesProvider:));
 
 - (nullable SFXASSRenderOutput *)renderFrameAtTimestampMilliseconds:(NSInteger)timestampMilliseconds
                                                               error:(NSError **)error
@@ -101,6 +122,11 @@ typedef NSArray<NSString *> * _Nullable (^SFXASSWindowEventLinesProviderBlock)(
 
 - (BOOL)updateFrameWidth:(NSInteger)frameWidth
              frameHeight:(NSInteger)frameHeight;
+
+- (BOOL)updateFrameWidth:(NSInteger)frameWidth
+             frameHeight:(NSInteger)frameHeight
+            storageWidth:(NSInteger)storageWidth
+           storageHeight:(NSInteger)storageHeight;
 
 - (void)close;
 
