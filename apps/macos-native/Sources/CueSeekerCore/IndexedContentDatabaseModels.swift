@@ -29,6 +29,7 @@ public struct IndexedContentObject: Identifiable, Equatable, Sendable {
     public let videoCodec: String?
     public let duration: Double?
     public let hdrMetadata: VideoHDRMetadata?
+    public let hasPlaybackHistory: Bool
     public let subtitles: [IndexedContentSubtitle]
 
     public init(
@@ -42,6 +43,7 @@ public struct IndexedContentObject: Identifiable, Equatable, Sendable {
         videoCodec: String? = nil,
         duration: Double? = nil,
         hdrMetadata: VideoHDRMetadata? = nil,
+        hasPlaybackHistory: Bool = false,
         subtitles: [IndexedContentSubtitle] = []
     ) {
         self.id = id
@@ -54,6 +56,7 @@ public struct IndexedContentObject: Identifiable, Equatable, Sendable {
         self.videoCodec = videoCodec
         self.duration = duration
         self.hdrMetadata = hdrMetadata
+        self.hasPlaybackHistory = hasPlaybackHistory
         self.subtitles = subtitles
     }
 
@@ -69,6 +72,24 @@ public struct IndexedContentObject: Identifiable, Equatable, Sendable {
             videoCodec: videoCodec,
             duration: duration,
             hdrMetadata: hdrMetadata,
+            hasPlaybackHistory: hasPlaybackHistory,
+            subtitles: subtitles
+        )
+    }
+
+    public func withPlaybackHistory(_ hasPlaybackHistory: Bool) -> IndexedContentObject {
+        IndexedContentObject(
+            id: id,
+            displayTitle: displayTitle,
+            videoPath: videoPath,
+            videoName: videoName,
+            fileSize: fileSize,
+            videoWidth: videoWidth,
+            videoHeight: videoHeight,
+            videoCodec: videoCodec,
+            duration: duration,
+            hdrMetadata: hdrMetadata,
+            hasPlaybackHistory: hasPlaybackHistory,
             subtitles: subtitles
         )
     }

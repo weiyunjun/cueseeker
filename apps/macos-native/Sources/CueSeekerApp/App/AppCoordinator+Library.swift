@@ -687,19 +687,49 @@ extension AppCoordinator {
 
     @discardableResult
     func openLibraryFolderSummaryPlayback(forFolderPath folderPath: String) -> Bool {
-        guard let detail = library.completeLibraryFolderDetailsByPath[folderPath] else {
-            return false
-        }
-        if let recentItem = library.recentWatchingItem(forFolderPath: folderPath) {
-            Task {
-                await openRecentLibraryWatching(recentItem)
-            }
-            return true
-        }
-        guard let firstVideo = detail.videos.first else {
+        let resolvedDetail = library.completeLibraryFolderDetailsByPath[folderPath]
+            ?? (try? library.libraryDatabase?.completeLibraryFolderDetail(folderPath: folderPath))
+        guard let detail = resolvedDetail, let firstVideo = detail.videos.first else {
+            let probeContext = preparePlaybackOpenContext(forcesKeyboardFocusClear: true)
+            playback.clearPlaylistSource()
+            activePlaybackSource = .library(videoPath: folderPath)
+            currentPlaybackItemLeftLibrary = true
+            playback.playbackSubtitle = nil
+            library.selectedLibraryVideo = nil
+            library.libraryPlaybackNavigationVideos = []
+            search.selectResult(nil)
+            excerpt.selectedExcerpt = nil
+            let folderTitle = library.completeLibraryFolderSummaries
+                .first(where: { $0.folderPath == folderPath })?.folderTitle
+                ?? URL.fromMediaPath(folderPath).lastPathComponent
+            setPlaybackChromeSnapshot(
+                displayTitle: folderTitle,
+                canGoPrevious: false,
+                canGoNext: false
+            )
+            completePlaybackOpen(
+                itemInLibrary: false,
+                videoPath: folderPath,
+                subtitlePath: nil,
+                startMilliseconds: 0,
+                probeFromSurface: probeContext.fromSurface,
+                probeToSurface: "playback_library",
+                probeTrigger: "open_library_folder_summary",
+                probeStartedAt: probeContext.startedAt,
+                openAction: {}
+            )
             return false
         }
         library.prepareLibraryNavigationVideos(detail.videos)
+        if let recentItem = library.recentWatchingItem(forFolderPath: folderPath)
+            ?? detail.recentWatchingPresentation(includesNeverPlayed: false)
+        {
+            openLibraryVideo(
+                recentItem.libraryVideo,
+                displayTitle: recentItem.displayTitle
+            )
+            return true
+        }
         openLibraryVideo(
             firstVideo.libraryVideo,
             displayTitle: firstVideo.displayTitle

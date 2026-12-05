@@ -872,6 +872,10 @@ extension LibraryStore {
         let immediateUpdate = applyImmediatePlaybackHistoryPresentationUpdates(
             affectedVideoPaths: affectedVideoPaths
         )
+        syncCachedFileObjectsPlaybackHistory(
+            for: affectedVideoPaths,
+            updatedDetailsByFolderPath: immediateUpdate.updatedDetailsByFolderPath
+        )
         if !immediateUpdate.didUpdateAllCachedFolderDetailsInPlace {
             refreshCompleteLibraryFolderDetailsPreservingSnapshots(
                 affectedVideoPaths: affectedVideoPaths
@@ -893,6 +897,7 @@ extension LibraryStore {
         let didUpdateAllCachedFolderDetailsInPlace: Bool
         let didUpdateRecentWatchingInPlace: Bool
         let didUpdateTestRecentWatchingInPlace: Bool
+        let updatedDetailsByFolderPath: [String: CompleteLibraryFolderDetailPresentation]
     }
 
     private func applyImmediatePlaybackHistoryPresentationUpdates(
@@ -932,7 +937,8 @@ extension LibraryStore {
                 didChangeWatchState: true,
                 didUpdateAllCachedFolderDetailsInPlace: false,
                 didUpdateRecentWatchingInPlace: false,
-                didUpdateTestRecentWatchingInPlace: false
+                didUpdateTestRecentWatchingInPlace: false,
+                updatedDetailsByFolderPath: [:]
             )
         }
 
@@ -989,7 +995,8 @@ extension LibraryStore {
                 didChangeWatchState: didChangeWatchState,
                 didUpdateAllCachedFolderDetailsInPlace: didUpdateAllFolders,
                 didUpdateRecentWatchingInPlace: false,
-                didUpdateTestRecentWatchingInPlace: false
+                didUpdateTestRecentWatchingInPlace: false,
+                updatedDetailsByFolderPath: updatedDetailsByFolderPath
             )
         }
 
@@ -1080,8 +1087,65 @@ extension LibraryStore {
             didChangeWatchState: didChangeWatchState,
             didUpdateAllCachedFolderDetailsInPlace: didUpdateAllFolders,
             didUpdateRecentWatchingInPlace: didUpdateRecentInPlace,
-            didUpdateTestRecentWatchingInPlace: didUpdateTestRecentInPlace
+            didUpdateTestRecentWatchingInPlace: didUpdateTestRecentInPlace,
+            updatedDetailsByFolderPath: updatedDetailsByFolderPath
         )
+    }
+
+    private func syncCachedFileObjectsPlaybackHistory(
+        for affectedVideoPaths: Set<String>,
+        updatedDetailsByFolderPath: [String: CompleteLibraryFolderDetailPresentation]
+    ) {
+        guard !fileObjectsByFolderPath.isEmpty, !affectedVideoPaths.isEmpty else {
+            return
+        }
+        let standardizedAffectedPaths = Set(
+            affectedVideoPaths.map { URL.fromMediaPath($0).mediaPath }
+        )
+        var historyByStandardizedPath: [String: Bool] = [:]
+        for detail in updatedDetailsByFolderPath.values {
+            for video in detail.videos {
+                let standardizedVideoPath = URL.fromMediaPath(video.videoPath).mediaPath
+                if standardizedAffectedPaths.contains(standardizedVideoPath) {
+                    historyByStandardizedPath[standardizedVideoPath] =
+                        video.historyUpdatedAt.map { !$0.isEmpty } ?? false
+                }
+            }
+        }
+
+        var updatedByFolder = fileObjectsByFolderPath
+        var didChange = false
+        for (folderKey, objects) in fileObjectsByFolderPath {
+            var folderChanged = false
+            let updatedObjects = objects.map { object -> IndexedContentObject in
+                let standardizedVideoPath = URL.fromMediaPath(object.videoPath).mediaPath
+                guard standardizedAffectedPaths.contains(standardizedVideoPath) else {
+                    return object
+                }
+                let hasHistory: Bool
+                if let resolved = historyByStandardizedPath[standardizedVideoPath] {
+                    hasHistory = resolved
+                } else {
+                    let history = try? libraryDatabase?.libraryPlaybackHistory(
+                        forVideoFile: URL.fromMediaPath(object.videoPath)
+                    )
+                    hasHistory = history.map { !$0.updatedAt.isEmpty } ?? false
+                    historyByStandardizedPath[standardizedVideoPath] = hasHistory
+                }
+                guard object.hasPlaybackHistory != hasHistory else {
+                    return object
+                }
+                folderChanged = true
+                return object.withPlaybackHistory(hasHistory)
+            }
+            if folderChanged {
+                updatedByFolder[folderKey] = updatedObjects
+                didChange = true
+            }
+        }
+        if didChange {
+            fileObjectsByFolderPath = updatedByFolder
+        }
     }
 
     static func makeLibraryFolderGroups(

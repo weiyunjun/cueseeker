@@ -48,7 +48,10 @@ struct ExcerptListOverviewView: View {
                     ) {
                         ExcerptListCardGrid(
                             summaries: displayedLists,
-                            highlight: highlight
+                            highlight: highlight,
+                            onPlay: { summary in
+                                appState.openExcerptListPlayback(summary)
+                            }
                         ) { summary in
                             appState.openExcerptList(id: summary.id)
                         }

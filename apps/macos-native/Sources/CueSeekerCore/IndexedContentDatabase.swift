@@ -109,9 +109,11 @@ public final class IndexedContentDatabase: @unchecked Sendable {
                    vf.video_height,
                    vf.video_codec,
                    vf.duration,
-                   vf.hdr_metadata
+                   vf.hdr_metadata,
+                   CASE WHEN NULLIF(h.updated_at, '') IS NOT NULL THEN 1 ELSE 0 END
             FROM library_video_rows lvr
             JOIN video_files vf ON vf.id = lvr.video_file_id
+            LEFT JOIN library_playback_history h ON h.video_file_id = lvr.video_file_id
             WHERE lvr.folder_path = ? OR lvr.folder_path = ?
             ORDER BY lvr.video_order ASC, lvr.video_path ASC;
             """
@@ -143,6 +145,7 @@ public final class IndexedContentDatabase: @unchecked Sendable {
                 videoCodec: statement.nullableStringColumn(7),
                 duration: statement.nullableDoubleColumn(8),
                 hdrMetadata: VideoHDRMetadata.decode(jsonString: statement.nullableStringColumn(9)),
+                hasPlaybackHistory: statement.intColumn(10) != 0,
                 subtitles: []
             ))
             videoIDs.append(videoFileID)

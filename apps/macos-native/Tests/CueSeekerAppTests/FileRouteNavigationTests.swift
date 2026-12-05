@@ -1,6 +1,6 @@
 import AppKit
 import Combine
-import CueSeekerCore
+@testable import CueSeekerCore
 import Foundation
 import SwiftUI
 import Testing
@@ -923,6 +923,226 @@ struct FileRouteNavigationTests {
         )
         #expect(app.workbenchLayout.currentRoute == .recent)
         #expect(app.toast.visibleItems.last?.request == LibraryToastRequest.subtitleNotInLibrary)
+    }
+
+    @Test
+    func cardMenuDividersFilterSelectablePositionsAndMatchAllLibraryAndFileMenus() {
+        defer { AppLocalization.apply(.english) }
+        AppLocalization.apply(.english)
+
+        // 1. Two dividers + disabled item: unique IDs, filtered selectablePositions, exact index mapping.
+        let sampleItems: [WorkbenchCardMenuItem] = [
+            WorkbenchCardMenuItem(title: "Disabled", isEnabled: false) {},
+            WorkbenchCardMenuItem(title: "Enabled A") {},
+            .divider(),
+            WorkbenchCardMenuItem(title: "Enabled B") {},
+            .divider(),
+            WorkbenchCardMenuItem(title: "Destructive", isDestructive: true) {},
+        ]
+        #expect(sampleItems[2].isDivider && !sampleItems[2].isSelectable)
+        #expect(sampleItems[4].isDivider && !sampleItems[4].isSelectable)
+        #expect(sampleItems[2].id != sampleItems[4].id)
+        #expect(WorkbenchCardMenuItem.selectablePositions(in: sampleItems) == [1, 3, 5])
+
+        // 2. File Level 1 (with & without direct indexed videos), Level 2 subfolder, Level 2/3 episode rows.
+        let rootWithDirect = WorkbenchFileView.rootFolderMenuItems(
+            includesViewInLibrary: true,
+            isFolderOperationBlocked: true,
+            onOpenFolder: {},
+            onViewInLibrary: {},
+            onGetInfo: {},
+            onIndexFolder: {},
+            onRenameFolder: {},
+            onRemoveFolder: {}
+        )
+        #expect(rootWithDirect.map { $0.isDivider ? "---" : $0.title } == [
+            "Open Folder", "View in Library", "Get Info",
+            "---",
+            "Index Folder", "Rename Folder",
+            "---",
+            "Remove Folder",
+        ])
+        #expect(rootWithDirect[0].icon == .folder)
+        #expect(rootWithDirect[7].isDestructive)
+        #expect(WorkbenchCardMenuItem.selectablePositions(in: rootWithDirect) == [0, 1, 2])
+
+        let rootWithoutDirect = WorkbenchFileView.rootFolderMenuItems(
+            includesViewInLibrary: false,
+            isFolderOperationBlocked: false,
+            onOpenFolder: {},
+            onViewInLibrary: {},
+            onGetInfo: {},
+            onIndexFolder: {},
+            onRenameFolder: {},
+            onRemoveFolder: {}
+        )
+        #expect(rootWithoutDirect.map { $0.isDivider ? "---" : $0.title } == [
+            "Open Folder", "Get Info",
+            "---",
+            "Index Folder", "Rename Folder",
+            "---",
+            "Remove Folder",
+        ])
+        #expect(WorkbenchCardMenuItem.selectablePositions(in: rootWithoutDirect) == [0, 1, 3, 4, 6])
+
+        let subfolderItems = WorkbenchFileView.subfolderMenuItems(
+            isFolderOperationBlocked: false,
+            onOpenFolder: {},
+            onViewInLibrary: {},
+            onGetInfo: {},
+            onRenameFolder: {}
+        )
+        #expect(subfolderItems.map { $0.isDivider ? "---" : $0.title } == [
+            "Open Folder", "View in Library", "Get Info", "---", "Rename Folder",
+        ])
+        #expect(subfolderItems[0].icon == .folder)
+        #expect(WorkbenchCardMenuItem.selectablePositions(in: subfolderItems) == [0, 1, 2, 4])
+
+        let unplayedRow = WorkbenchFileView.episodeRowMenuItems(
+            hasPlaybackHistory: false,
+            isFolderOperationBlocked: false,
+            onPlay: {},
+            onOpenFolder: {},
+            onViewInLibrary: {},
+            onGetInfo: {},
+            onRenameFiles: {}
+        )
+        let playedRow = WorkbenchFileView.episodeRowMenuItems(
+            hasPlaybackHistory: true,
+            isFolderOperationBlocked: false,
+            onPlay: {},
+            onOpenFolder: {},
+            onViewInLibrary: {},
+            onGetInfo: {},
+            onRenameFiles: {}
+        )
+        #expect(unplayedRow.map { $0.isDivider ? "---" : $0.title } == [
+            "Play", "Open Folder", "View in Library", "Get Info", "---", "Rename Files",
+        ])
+        #expect(playedRow.first?.title == "Resume")
+        #expect(playedRow.first?.icon == .play && playedRow.first?.iconWeight == .fill)
+        #expect(playedRow[1].icon == .folder)
+
+        // 3. Library Folder Card (Level 1) & Library Cover Summary (Level 2 ...).
+        let noopActions = LibraryCardActionHandlers(
+            playFolder: { _ in },
+            revealFile: { _ in },
+            openFolder: { _ in },
+            viewVideoInFile: { _ in },
+            viewFolderInFile: { _ in },
+            showVideoInfo: { _ in },
+            showFolderInfo: { _ in },
+            changeCover: { _, _, _ in },
+            markVideo: { _, _ in },
+            markFolder: { _, _ in }
+        )
+        let folder = CompleteLibraryFolderSummaryPresentation(
+            folderPath: "/Media/Show",
+            folderTitle: "Show",
+            coverPath: nil,
+            coverRevision: nil,
+            episodeCount: 2
+        )
+        let folderLevel1 = LibraryFolderCard.contextMenuItems(
+            for: folder,
+            hasPlaybackHistory: true,
+            actions: noopActions
+        )
+        #expect(folderLevel1.map { $0.isDivider ? "---" : $0.title } == [
+            "Resume", "Open Folder", "View in File", "Get Info",
+            "---",
+            "Edit Cover", "Mark All as Finished", "Mark All as Unwatched", "Mark All as Watching",
+        ])
+        #expect(folderLevel1[0].icon == .play && folderLevel1[0].iconWeight == .fill)
+        #expect(folderLevel1[1].icon == .folder && folderLevel1[2].icon == .folder)
+
+        let folderLevel2More = LibraryFolderCard.contextMenuItems(
+            for: folder,
+            hasPlaybackHistory: true,
+            actions: noopActions,
+            includesPlaybackAction: false,
+            includesOpenFolder: false
+        )
+        #expect(folderLevel2More.map { $0.isDivider ? "---" : $0.title } == [
+            "View in File", "Get Info",
+            "---",
+            "Edit Cover", "Mark All as Finished", "Mark All as Unwatched", "Mark All as Watching",
+        ])
+        #expect(folderLevel2More[0].icon == .folder)
+
+        // 4. Video Card across Workbench vs Command Panel / Playback Overlay, and Play vs Resume.
+        let unplayedVideo = CompleteLibraryVideoPresentation(
+            videoFileID: 1,
+            subtitleFileID: 1,
+            videoPath: "/Media/Show/EP01.mkv",
+            videoName: "EP01.mkv",
+            fileSize: nil,
+            videoCodec: nil,
+            videoWidth: nil,
+            videoHeight: nil,
+            frameRate: nil,
+            duration: 1200,
+            subtitlePath: "/Media/Show/EP01.srt",
+            subtitleFormat: .srt,
+            displayTitle: "Show - 01",
+            fileExtension: "mkv",
+            episodeNumber: 1,
+            positionMilliseconds: 0,
+            playbackDuration: nil,
+            startedAt: nil,
+            completedAt: nil,
+            historyUpdatedAt: "",
+            coverPath: nil,
+            coverRevision: nil
+        )
+        let playedRecent = RecentLibraryWatchingPresentation(
+            videoFileID: 2,
+            subtitleFileID: 2,
+            videoPath: "/Media/Show/EP02.mkv",
+            videoName: "EP02.mkv",
+            duration: 1200,
+            subtitlePath: "/Media/Show/EP02.srt",
+            subtitleFormat: .srt,
+            displayTitle: "Show - 02",
+            fileExtension: "mkv",
+            folderPath: "/Media/Show",
+            folderTitle: "Show",
+            episodeNumber: 2,
+            positionMilliseconds: 30_000,
+            playbackDuration: 1200,
+            startedAt: "2026-12-05T10:00:00Z",
+            completedAt: nil,
+            updatedAt: "2026-12-05T10:00:00Z",
+            coverPath: nil,
+            coverRevision: nil
+        )
+        let workbenchVideoMenu = LibraryVideoCard.contextMenuItems(
+            for: LibraryVideoCardContent(folderTitle: "Show", video: unplayedVideo),
+            includesViewInFile: true,
+            actions: noopActions,
+            onOpen: {}
+        )
+        #expect(workbenchVideoMenu.map { $0.isDivider ? "---" : $0.title } == [
+            "Play", "Open Folder", "View in File", "Get Info",
+            "---",
+            "Edit Cover", "Mark as Finished", "Mark as Unwatched", "Mark as Watching",
+        ])
+        #expect(workbenchVideoMenu[0].icon == .play && workbenchVideoMenu[0].iconWeight == .fill)
+        #expect(workbenchVideoMenu[1].icon == .folder && workbenchVideoMenu[2].icon == .folder)
+
+        let overlayVideoMenu = LibraryVideoCard.contextMenuItems(
+            for: LibraryVideoCardContent(playedRecent),
+            includesViewInFile: false,
+            actions: noopActions,
+            onOpen: {}
+        )
+        #expect(overlayVideoMenu.map { $0.isDivider ? "---" : $0.title } == [
+            "Resume", "Open Folder", "Get Info",
+            "---",
+            "Edit Cover", "Mark as Finished", "Mark as Unwatched", "Mark as Watching",
+        ])
+        #expect(overlayVideoMenu[0].icon == .play && overlayVideoMenu[0].iconWeight == .fill)
+        #expect(overlayVideoMenu[1].icon == .folder)
     }
 }
 

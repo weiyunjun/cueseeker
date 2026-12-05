@@ -121,13 +121,13 @@ struct LibraryCardContextMenuHost<Content: View>: View {
                         gap: WorkbenchControlMetrics.redesignSpacing1,
                         edgeInset: WorkbenchControlMetrics.redesignSpacing2,
                         boundary: .viewport,
-                        selectablePositions: menu.items.indices.filter { menu.items[$0].isEnabled },
+                        selectablePositions: WorkbenchCardMenuItem.selectablePositions(in: menu.items),
                         telemetry: (
                             menuID: menu.isButtonAnchored ? "card_button_menu" : "card_context_menu",
                             trigger: menu.isButtonAnchored ? "button_anchor" : "right_click"
                         ),
                         onActivate: { position in
-                            guard menu.items.indices.contains(position), menu.items[position].isEnabled else {
+                            guard menu.items.indices.contains(position), menu.items[position].isSelectable else {
                                 return
                             }
                             menu.items[position].action()

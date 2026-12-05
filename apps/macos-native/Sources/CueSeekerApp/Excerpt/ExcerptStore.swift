@@ -195,9 +195,7 @@ final class ExcerptStore: ObservableObject {
               let validExcerptIDs = playbackTableResultExcerptIDs
         else {
             let isEnabled = summary.cueCount > 0
-            let actionKind: CoverSummaryActionKind = (
-                isEnabled && summary.list.recentCueID != nil && summary.resumeExcerpt != nil
-            ) ? .resume : .play
+            let actionKind: CoverSummaryActionKind = summary.canResumePlayback ? .resume : .play
             return (actionKind, isEnabled, nil, nil, nil, nil)
         }
         guard !validExcerptIDs.isEmpty else {

@@ -179,6 +179,46 @@ struct AppLocalizationTests {
         }
     }
 
+    @Test
+    func excerptListEnglishCopyIsUnifiedAcrossAllThirteenKeysAndChineseUnchanged() {
+        let en = localizableEntries(for: .english)
+        let zhHans = localizableEntries(for: .simplifiedChinese)
+        let zhHant = localizableEntries(for: .traditionalChinese)
+
+        let expectedEnglish: [(String, String)] = [
+            ("excerpt.new_list", "New Excerpt List"),
+            ("excerpt.edit_list", "Edit Excerpt List"),
+            ("excerpt.delete_list", "Delete Excerpt List"),
+            (
+                "excerpt.delete_list.message",
+                "The excerpt list “%@” and its excerpts will be deleted. The original cues will not be deleted."
+            ),
+            ("excerpt.list_count.one", "1 excerpt list"),
+            ("excerpt.list_count.other", "%d excerpt lists"),
+            ("excerpt.list.not_found", "This excerpt list is no longer in the library."),
+            (
+                "excerpt.remove.message",
+                "This cue will be removed from this excerpt list. The original cue will not be deleted."
+            ),
+            ("excerpt.list_name", "Excerpt List Name"),
+            ("excerpt.list_name.placeholder", "Enter an excerpt list name"),
+            ("excerpt.validation.name_required", "Enter an excerpt list name."),
+            ("excerpt.validation.name_too_long", "Excerpt list name must be 30 characters or fewer."),
+            ("excerpt.validation.name_taken", "An excerpt list with this name already exists."),
+        ]
+        #expect(expectedEnglish.count == 13)
+        for (key, value) in expectedEnglish {
+            #expect(en[key] == value, "Unexpected en.lproj value for \(key)")
+        }
+
+        #expect(zhHans["excerpt.new_list"] == "新建摘录集")
+        #expect(zhHans["excerpt.edit_list"] == "编辑摘录集")
+        #expect(zhHans["excerpt.delete_list"] == "删除摘录集")
+        #expect(zhHant["excerpt.new_list"] == "新增摘錄集")
+        #expect(zhHant["excerpt.edit_list"] == "編輯摘錄集")
+        #expect(zhHant["excerpt.delete_list"] == "刪除摘錄集")
+    }
+
     /// Reads the keys a language actually ships, so a translation that is added to
     /// one language but forgotten in another fails the build instead of silently
     /// falling back to the key name at runtime.

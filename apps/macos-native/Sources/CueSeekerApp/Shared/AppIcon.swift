@@ -22,8 +22,6 @@ enum AppIcon: String, CaseIterable, Sendable {
     case arrowElbowDownLeft = "arrow-elbow-down-left"
     case squaresFour = "squares-four"
     case folder = "folder"
-    case folderOpen = "folder-open"
-    case folders = "folders"
     case folderWebdav = "folder-webdav"
     case folderSmb = "folder-smb"
     case folderFtp = "folder-ftp"

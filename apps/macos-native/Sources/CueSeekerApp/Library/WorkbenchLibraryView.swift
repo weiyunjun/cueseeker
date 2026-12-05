@@ -328,7 +328,7 @@ struct WorkbenchLibraryView: View {
             },
             secondaryAction: CoverSummarySecondaryAction(
                 title: L("library.open_folder"),
-                icon: .folderOpen,
+                icon: .folder,
                 action: {
                     library.openFolder(atPath: detail.folderPath)
                 }
@@ -340,6 +340,7 @@ struct WorkbenchLibraryView: View {
                     LibraryFolderCard.contextMenuItems(
                         for: folder,
                         actions: .appState(appState),
+                        includesPlaybackAction: false,
                         includesOpenFolder: false
                     ),
                     folderSummaryMoreMenuAnchor,

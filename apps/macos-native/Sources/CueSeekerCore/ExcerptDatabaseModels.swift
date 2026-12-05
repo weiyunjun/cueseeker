@@ -94,6 +94,17 @@ public struct ExcerptListSummary: Equatable, Sendable, Identifiable {
         list.id
     }
 
+    public var canResumePlayback: Bool {
+        guard cueCount > 0,
+              let recentPlayedAt = list.recentPlayedAt,
+              !recentPlayedAt.isEmpty,
+              let recentCueID = list.recentCueID
+        else {
+            return false
+        }
+        return resumeExcerpt != nil || validCueIDs.contains(recentCueID)
+    }
+
     public init(
         list: ExcerptList,
         cueCount: Int,

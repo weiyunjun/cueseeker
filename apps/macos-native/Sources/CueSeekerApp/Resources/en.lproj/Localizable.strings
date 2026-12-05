@@ -139,7 +139,7 @@
 "excerpt.table.empty_hint" = "Save cues from search results or playback to collect excerpts.";
 "excerpt.table.no_results" = "No matching excerpts found.";
 "excerpt.remove.title" = "Remove Excerpt";
-"excerpt.remove.message" = "This cue will be removed from this list. The original cue will not be deleted.";
+"excerpt.remove.message" = "This cue will be removed from this excerpt list. The original cue will not be deleted.";
 "excerpt.remove.batch_message.one" = "Remove this excerpt from “%@”?";
 "excerpt.remove.batch_message.other" = "Remove %1$d excerpts from “%2$@”?";
 
@@ -194,28 +194,28 @@
 "excerpt.overview.empty_hint" = "Create an excerpt list to collect excerpts.";
 "excerpt.overview.sort.oldest_created" = "Oldest Created";
 "excerpt.overview.sort.latest_created" = "Latest Created";
-"excerpt.list_count.one" = "1 list";
-"excerpt.list_count.other" = "%d lists";
+"excerpt.list_count.one" = "1 excerpt list";
+"excerpt.list_count.other" = "%d excerpt lists";
 "excerpt.cue_count.one" = "1 cue";
 "excerpt.cue_count.other" = "%d cues";
-"excerpt.new_list" = "New List";
+"excerpt.new_list" = "New Excerpt List";
 "excerpt.view_in_excerpt" = "View in Excerpt";
-"excerpt.edit_list" = "Edit List";
-"excerpt.delete_list" = "Delete List";
-"excerpt.delete_list.message" = "The list “%@” and its excerpts will be deleted. The original cues will not be deleted.";
+"excerpt.edit_list" = "Edit Excerpt List";
+"excerpt.delete_list" = "Delete Excerpt List";
+"excerpt.delete_list.message" = "The excerpt list “%@” and its excerpts will be deleted. The original cues will not be deleted.";
 "excerpt.delete" = "Delete";
 "excerpt.create" = "Create";
 "excerpt.save" = "Save";
-"excerpt.list_name" = "List Name";
-"excerpt.list_name.placeholder" = "Enter a list name";
+"excerpt.list_name" = "Excerpt List Name";
+"excerpt.list_name.placeholder" = "Enter an excerpt list name";
 "excerpt.description" = "Description";
 "excerpt.description.placeholder" = "Add a description (optional)";
 "excerpt.no_description" = "No description";
 "excerpt.created_date" = "Created %@";
-"excerpt.validation.name_required" = "Enter a list name.";
-"excerpt.validation.name_too_long" = "List name must be 30 characters or fewer.";
+"excerpt.validation.name_required" = "Enter an excerpt list name.";
+"excerpt.validation.name_too_long" = "Excerpt list name must be 30 characters or fewer.";
 "excerpt.validation.description_too_long" = "Description must be 100 characters or fewer.";
-"excerpt.validation.name_taken" = "A list with this name already exists.";
+"excerpt.validation.name_taken" = "An excerpt list with this name already exists.";
 
 /* Toast */
 "toast.excerpt.moved" = "Moved to “%@”";
@@ -694,7 +694,7 @@
 "anki_export.replace.message" = "A file or folder with the same name already exists in the folder “%@”. Replacing it will overwrite its current contents.";
 "anki_export.replace.confirm" = "Replace";
 "library.folder.not_found" = "This folder is no longer in the library.";
-"excerpt.list.not_found" = "This list is no longer in the library.";
+"excerpt.list.not_found" = "This excerpt list is no longer in the library.";
 
 /* Universal File Detail Dialog */
 "file_detail.get_info" = "Get Info";

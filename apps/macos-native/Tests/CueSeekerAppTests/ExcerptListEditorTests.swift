@@ -23,7 +23,7 @@ func excerptListEditorTracksDirtyStateAndExactValidationMessages() {
     ))
     #expect(
         session.nameValidationMessage
-            == "List name must be 30 characters or fewer."
+            == "Excerpt list name must be 30 characters or fewer."
     )
     #expect(
         session.descriptionValidationMessage
@@ -36,7 +36,7 @@ func excerptListEditorTracksDirtyStateAndExactValidationMessages() {
     ))
     #expect(
         session.nameValidationMessage
-            == "A list with this name already exists."
+            == "An excerpt list with this name already exists."
     )
     #expect(session.descriptionValidationMessage == nil)
 
@@ -44,7 +44,7 @@ func excerptListEditorTracksDirtyStateAndExactValidationMessages() {
         nameError: .emptyName,
         descriptionError: nil
     ))
-    #expect(session.nameValidationMessage == "Enter a list name.")
+    #expect(session.nameValidationMessage == "Enter an excerpt list name.")
 }
 
 @MainActor

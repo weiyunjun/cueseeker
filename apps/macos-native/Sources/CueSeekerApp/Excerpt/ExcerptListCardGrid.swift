@@ -16,6 +16,7 @@ struct ExcerptListCardGrid: View {
     let summaries: [ExcerptListSummary]
     @ObservedObject var highlight: CardHighlightModel
     var groupsByRecentSection: Bool = false
+    var onPlay: ((ExcerptListSummary) -> Void)? = nil
     let onOpen: (ExcerptListSummary) -> Void
 
     private var sections: [(section: RecentTimeSection, items: [ExcerptListSummary])] {
@@ -57,6 +58,7 @@ struct ExcerptListCardGrid: View {
                 highlight: highlight,
                 isSelected: highlight.isSelected(cardID),
                 onOpen: { onOpen(summary) },
+                onPlay: { (onPlay ?? onOpen)(summary) },
                 onViewInExcerpt: onViewInExcerpt,
                 onEdit: { appState.excerpt.presentEditExcerptListEditor(summary.list) },
                 onDelete: { requestDeletion(of: summary) },
@@ -88,6 +90,49 @@ struct ExcerptListCardGrid: View {
             }
         )
     }
+
+    static func contextMenuItems(
+        for summary: ExcerptListSummary,
+        onPlay: @escaping () -> Void,
+        onViewInExcerpt: (() -> Void)?,
+        onEdit: @escaping () -> Void,
+        onDelete: @escaping () -> Void
+    ) -> [LibraryCardContextMenuItem] {
+        var items: [LibraryCardContextMenuItem] = [
+            LibraryCardContextMenuItem(
+                title: summary.canResumePlayback ? L("library.resume") : L("library.play"),
+                icon: .play,
+                iconWeight: .fill,
+                isEnabled: summary.cueCount > 0,
+                action: onPlay
+            )
+        ]
+        if let onViewInExcerpt {
+            items.append(
+                LibraryCardContextMenuItem(
+                    title: L("excerpt.view_in_excerpt"),
+                    icon: .bookmarkSimple,
+                    action: onViewInExcerpt
+                )
+            )
+        }
+        items.append(contentsOf: [
+            .divider(),
+            LibraryCardContextMenuItem(
+                title: L("excerpt.edit_list"),
+                icon: .pencilSimple,
+                action: onEdit
+            ),
+            .divider(),
+            LibraryCardContextMenuItem(
+                title: L("excerpt.delete_list"),
+                icon: .trash,
+                isDestructive: true,
+                action: onDelete
+            ),
+        ])
+        return items
+    }
 }
 
 private struct ExcerptListCard: View {
@@ -100,6 +145,7 @@ private struct ExcerptListCard: View {
     let highlight: CardHighlightModel
     let isSelected: Bool
     let onOpen: () -> Void
+    let onPlay: () -> Void
     let onViewInExcerpt: (() -> Void)?
     let onEdit: () -> Void
     let onDelete: () -> Void
@@ -173,28 +219,12 @@ private struct ExcerptListCard: View {
     }
 
     private var contextMenuItems: [LibraryCardContextMenuItem] {
-        var items: [LibraryCardContextMenuItem] = []
-        if let onViewInExcerpt {
-            items.append(
-                LibraryCardContextMenuItem(
-                    title: L("excerpt.view_in_excerpt"),
-                    icon: .bookmarkSimple,
-                    action: onViewInExcerpt
-                )
-            )
-        }
-        items.append(contentsOf: [
-            LibraryCardContextMenuItem(
-                title: L("excerpt.edit_list"),
-                icon: .pencilSimple,
-                action: onEdit
-            ),
-            LibraryCardContextMenuItem(
-                title: L("excerpt.delete_list"),
-                icon: .trash,
-                action: onDelete
-            ),
-        ])
-        return items
+        ExcerptListCardGrid.contextMenuItems(
+            for: summary,
+            onPlay: onPlay,
+            onViewInExcerpt: onViewInExcerpt,
+            onEdit: onEdit,
+            onDelete: onDelete
+        )
     }
 }

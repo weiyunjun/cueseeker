@@ -530,15 +530,54 @@ struct WorkbenchPopoverPanel<Content: View>: View {
 }
 
 struct WorkbenchCardMenuItem: Identifiable {
+    let id: String
     let title: String
-    var icon: AppIcon? = nil
-    var iconWeight: AppIconWeight? = nil
-    var isEnabled: Bool = true
-    var isDestructive: Bool = false
+    var icon: AppIcon?
+    var iconWeight: AppIconWeight?
+    var isEnabled: Bool
+    var isDestructive: Bool
+    let isDivider: Bool
     let action: () -> Void
 
-    var id: String {
-        title
+    var isSelectable: Bool {
+        !isDivider && isEnabled
+    }
+
+    init(
+        title: String,
+        icon: AppIcon? = nil,
+        iconWeight: AppIconWeight? = nil,
+        isEnabled: Bool = true,
+        isDestructive: Bool = false,
+        action: @escaping () -> Void
+    ) {
+        self.id = title
+        self.title = title
+        self.icon = icon
+        self.iconWeight = iconWeight
+        self.isEnabled = isEnabled
+        self.isDestructive = isDestructive
+        self.isDivider = false
+        self.action = action
+    }
+
+    private init(dividerID: String) {
+        self.id = dividerID
+        self.title = ""
+        self.icon = nil
+        self.iconWeight = nil
+        self.isEnabled = false
+        self.isDestructive = false
+        self.isDivider = true
+        self.action = {}
+    }
+
+    static func divider() -> WorkbenchCardMenuItem {
+        WorkbenchCardMenuItem(dividerID: "__divider__:\(UUID().uuidString)")
+    }
+
+    static func selectablePositions(in items: [WorkbenchCardMenuItem]) -> [Int] {
+        items.indices.filter { items[$0].isSelectable }
     }
 }
 
@@ -572,26 +611,30 @@ struct WorkbenchCardMenuPopover: View {
             highlight: highlight
         ) {
             VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(items.enumerated()), id: \.element.id) { position, item in
-                    WorkbenchPopoverRow(
-                        title: item.title,
-                        isHighlighted: highlight.isSelected(position),
-                        isRowHovered: highlight.isHovered(position),
-                        isAccessibilityFocused: highlight.isAccessibilityFocused(position),
-                        icon: item.icon,
-                        iconWeight: item.iconWeight,
-                        showsCheckmarkSlot: false,
-                        isEnabled: item.isEnabled,
-                        isDestructive: item.isDestructive,
-                        action: {
-                            onDismiss()
-                            item.action()
-                        },
-                        onHoverChange: { isHovered in
-                            highlight.noteHover(isHovered, at: position)
-                        }
-                    )
-                    .workbenchMenuRow(position)
+                ForEach(Array(items.enumerated()), id: \.offset) { position, item in
+                    if item.isDivider {
+                        WorkbenchMenuDivider()
+                    } else {
+                        WorkbenchPopoverRow(
+                            title: item.title,
+                            isHighlighted: highlight.isSelected(position),
+                            isRowHovered: highlight.isHovered(position),
+                            isAccessibilityFocused: highlight.isAccessibilityFocused(position),
+                            icon: item.icon,
+                            iconWeight: item.iconWeight,
+                            showsCheckmarkSlot: false,
+                            isEnabled: item.isEnabled,
+                            isDestructive: item.isDestructive,
+                            action: {
+                                onDismiss()
+                                item.action()
+                            },
+                            onHoverChange: { isHovered in
+                                highlight.noteHover(isHovered, at: position)
+                            }
+                        )
+                        .workbenchMenuRow(position)
+                    }
                 }
             }
             .frame(minWidth: minWidth, alignment: .leading)

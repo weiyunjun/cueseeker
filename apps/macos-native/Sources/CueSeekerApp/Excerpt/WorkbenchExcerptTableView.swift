@@ -349,9 +349,11 @@ private struct WorkbenchExcerptTableContent: View {
                 icon: .pencilSimple,
                 action: { excerptStore.presentEditExcerptListEditor(summary.list) }
             ),
+            .divider(),
             LibraryCardContextMenuItem(
                 title: L("excerpt.delete_list"),
                 icon: .trash,
+                isDestructive: true,
                 action: { requestDeleteExcerptList(summary) }
             ),
         ]

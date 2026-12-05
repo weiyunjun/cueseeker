@@ -355,6 +355,102 @@ func openFileObjectPlaybackUsesExplicitSubtitleWithoutPersistingDefaultAndHandle
 }
 
 @MainActor
+@Test
+func fileObjectPlaybackHistoryAndLevel1FolderDirectPlaybackMatchUnifiedPlayResumeRules() async throws {
+    let fixtureRoot = FileManager.default.temporaryDirectory
+        .appendingPathComponent("CueSeekerUnifiedPlayResumeTests-\(UUID().uuidString)", isDirectory: true)
+    let showDir = fixtureRoot.appendingPathComponent("Show", isDirectory: true)
+    let databaseURL = fixtureRoot.appendingPathComponent("CueSeeker.sqlite")
+    let suiteName = "CueSeekerUnifiedPlayResumeTests-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults.temporary(suiteName: suiteName))
+    try FileManager.default.createDirectory(at: showDir, withIntermediateDirectories: true)
+    defer {
+        defaults.removePersistentDomainAndPlist(forName: suiteName)
+        try? FileManager.default.removeItem(at: fixtureRoot)
+    }
+
+    let srt = "1\n00:00:01,000 --> 00:00:02,000\nLine\n"
+    let ep1Video = showDir.appendingPathComponent("EP01.mkv")
+    let ep1Srt = showDir.appendingPathComponent("EP01.srt")
+    let ep2Video = showDir.appendingPathComponent("EP02.mkv")
+    let ep2Srt = showDir.appendingPathComponent("EP02.srt")
+    try Data("v".utf8).write(to: ep1Video)
+    try Data("v".utf8).write(to: ep2Video)
+    try srt.write(to: ep1Srt, atomically: true, encoding: .utf8)
+    try srt.write(to: ep2Srt, atomically: true, encoding: .utf8)
+
+    _ = NSApplication.shared
+    let app = AppCoordinator(userDefaults: defaults, databaseURL: databaseURL)
+    let indexingDB = try #require(app.indexingDatabase)
+    let libraryDB = try #require(app.library.libraryDatabase)
+    let indexedDB = try #require(app.library.indexedContentDatabase)
+    let result = try SubtitleIndexer().index(folder: fixtureRoot, into: indexingDB)
+    try libraryDB.refreshPresentationAfterIndexedContentChange(
+        affectedFolderPaths: Set(result.affectedFolderPaths)
+    )
+    app.indexing.selectedFolders = [fixtureRoot.standardizedMediaURL]
+
+    // 1. Freshly indexed objects have hasPlaybackHistory == false; manual watch state does not flip it.
+    app.library.loadFileObjects(folderPath: showDir.mediaPath)
+    let initialObjects = app.library.fileObjects(for: showDir.mediaPath)
+    #expect(initialObjects.count == 2)
+    #expect(initialObjects.allSatisfy { !$0.hasPlaybackHistory })
+
+    try libraryDB.setLibraryWatchState(videoFile: ep1Video, duration: 1200, state: .watching)
+    #expect(try indexedDB.objects(in: showDir.mediaPath).allSatisfy { !$0.hasPlaybackHistory })
+
+    // 2. Empty updated_at (tombstone-restored progress without recent history) still reports hasPlaybackHistory == false.
+    let ep1ID = try #require(initialObjects.first { URL.fromMediaPath($0.videoPath).mediaPath == ep1Video.mediaPath }?.id)
+    try SQLiteDatabase(path: databaseURL).execute(
+        """
+        INSERT INTO library_playback_history(video_file_id, position_ms, duration, started_at, completed_at, updated_at)
+        VALUES (\(ep1ID), 5000, 1200, '2026-12-01T00:00:00Z', NULL, '');
+        """
+    )
+    #expect(try indexedDB.objects(in: showDir.mediaPath).allSatisfy { !$0.hasPlaybackHistory })
+
+    // 3. Level 1 folder direct playback without cached completeLibraryFolderDetailsByPath opens EP01 with full playlist.
+    #expect(app.library.completeLibraryFolderDetailsByPath[showDir.mediaPath] == nil)
+    #expect(app.openLibraryFolderSummaryPlayback(forFolderPath: showDir.mediaPath))
+    #expect(!app.currentPlaybackItemLeftLibrary)
+    #expect(app.library.selectedLibraryVideo.map { URL.fromMediaPath($0.videoPath).mediaPath } == ep1Video.mediaPath)
+    #expect(app.canOpenNextLibraryVideo)
+    #expect(!app.canOpenPreviousLibraryVideo)
+
+    // 4. Actual playback history on EP02 flips hasPlaybackHistory in SQLite AND in cached fileObjectsByFolderPath.
+    try libraryDB.upsertLibraryPlaybackHistory(
+        videoFile: ep2Video,
+        positionMilliseconds: 42_000,
+        duration: 1200,
+        updatedAt: Date(timeIntervalSince1970: 1_800_000_000)
+    )
+    app.library.refreshLibraryPlaybackHistoryPresentations(affectedVideoPaths: [ep2Video.mediaPath])
+    let syncedCachedObjects = app.library.fileObjects(for: showDir.mediaPath)
+    let ep1Cached = try #require(syncedCachedObjects.first { URL.fromMediaPath($0.videoPath).mediaPath == ep1Video.mediaPath })
+    let ep2Cached = try #require(syncedCachedObjects.first { URL.fromMediaPath($0.videoPath).mediaPath == ep2Video.mediaPath })
+    #expect(!ep1Cached.hasPlaybackHistory)
+    #expect(ep2Cached.hasPlaybackHistory)
+    let queriedObjects = try indexedDB.objects(in: showDir.mediaPath)
+    #expect(queriedObjects.first { URL.fromMediaPath($0.videoPath).mediaPath == ep2Video.mediaPath }?.hasPlaybackHistory == true)
+
+    // 5. Level 1 folder direct playback now resumes EP02 directly from DB fallback with full folder playlist.
+    #expect(app.library.completeLibraryFolderDetailsByPath[showDir.mediaPath] == nil)
+    #expect(app.openLibraryFolderSummaryPlayback(forFolderPath: showDir.mediaPath))
+    #expect(!app.currentPlaybackItemLeftLibrary)
+    #expect(app.library.selectedLibraryVideo.map { URL.fromMediaPath($0.videoPath).mediaPath } == ep2Video.mediaPath)
+    #expect(app.canOpenPreviousLibraryVideo)
+    #expect(!app.canOpenNextLibraryVideo)
+
+    // 6. Removed folder not in DB/cache enters missing-item playback state via stopPlaybackForItemNotInLibrary().
+    let removedFolderPath = fixtureRoot.appendingPathComponent("RemovedShow", isDirectory: true).mediaPath
+    #expect(!app.openLibraryFolderSummaryPlayback(forFolderPath: removedFolderPath))
+    #expect(app.playback.isPlaybackSurfaceExpanded)
+    #expect(app.currentPlaybackItemLeftLibrary)
+    #expect(app.playback.playbackStatus == .loadFailed)
+    #expect(app.playback.errorMessages[.notInLibrary] != nil)
+}
+
+@MainActor
 private func indexFakeLibraryVideo(in database: IndexingDatabase, basename: String) throws {
     try database.replaceEntries(
         subtitleFile: URL(fileURLWithPath: "/Media/\(basename).srt"),

@@ -91,7 +91,7 @@ struct WorkbenchFileView: View {
                         gap: WorkbenchControlMetrics.redesignSpacing1,
                         edgeInset: WorkbenchControlMetrics.redesignSpacing2,
                         boundary: isAddFolderMenu ? .dropdown() : .viewport,
-                        selectablePositions: menu.items.indices.filter { menu.items[$0].isEnabled },
+                        selectablePositions: WorkbenchCardMenuItem.selectablePositions(in: menu.items),
                         telemetry: (
                             menuID: isAddFolderMenu
                                 ? "file_add_folder_menu"
@@ -99,7 +99,7 @@ struct WorkbenchFileView: View {
                             trigger: menu.isButtonAnchored ? "button_anchor" : "right_click"
                         ),
                         onActivate: { position in
-                            guard menu.items.indices.contains(position), menu.items[position].isEnabled else {
+                            guard menu.items.indices.contains(position), menu.items[position].isSelectable else {
                                 return
                             }
                             menu.items[position].action()
@@ -379,71 +379,16 @@ struct WorkbenchFileView: View {
                     let rootPath = folder.mediaPath
                     let title = IndexingStore.displayName(for: folder)
                     let subtitle = FileFolderGroupingResolver.rootSubtitle(for: folder)
-                    let items: [WorkbenchCardMenuItem] = {
-                        var items: [WorkbenchCardMenuItem] = [
-                            WorkbenchCardMenuItem(
-                                title: L("file.menu.index_folder"),
-                                icon: .arrowClockwise,
-                                isEnabled: !isFolderOperationBlocked,
-                                isDestructive: false,
-                                action: {
-                                    appState.indexFolder(folder)
-                                }
-                            ),
-                            WorkbenchCardMenuItem(
-                                title: L("library.open_folder"),
-                                icon: .folderOpen,
-                                isEnabled: true,
-                                isDestructive: false,
-                                action: {
-                                    library.openFolder(atPath: rootPath)
-                                }
-                            )
-                        ]
-                        if library.hasDirectIndexedVideos(inFolderPath: rootPath) {
-                            items.append(
-                                WorkbenchCardMenuItem(
-                                    title: L("library.view_in_library"),
-                                    icon: .squaresFour,
-                                    isEnabled: true,
-                                    isDestructive: false,
-                                    action: {
-                                        appState.openFileFolderInLibrary(folderPath: rootPath)
-                                    }
-                                )
-                            )
-                        }
-                        items.append(contentsOf: [
-                            WorkbenchCardMenuItem(
-                                title: L("file_detail.get_info"),
-                                icon: .info,
-                                isEnabled: true,
-                                isDestructive: false,
-                                action: {
-                                    library.requestRootFolderDetail(for: folder)
-                                }
-                            ),
-                            WorkbenchCardMenuItem(
-                                title: L("file.menu.rename_folder"),
-                                icon: .pencilSimple,
-                                isEnabled: !isFolderOperationBlocked,
-                                isDestructive: false,
-                                action: {
-                                    library.dialogs.requestRootFolderRename(folder)
-                                }
-                            ),
-                            WorkbenchCardMenuItem(
-                                title: L("file.menu.remove_folder"),
-                                icon: .folderMinus,
-                                isEnabled: !isFolderOperationBlocked,
-                                isDestructive: true,
-                                action: {
-                                    requestRemoval(of: folder)
-                                }
-                            )
-                        ])
-                        return items
-                    }()
+                    let items = Self.rootFolderMenuItems(
+                        includesViewInLibrary: library.hasDirectIndexedVideos(inFolderPath: rootPath),
+                        isFolderOperationBlocked: isFolderOperationBlocked,
+                        onOpenFolder: { library.openFolder(atPath: rootPath) },
+                        onViewInLibrary: { appState.openFileFolderInLibrary(folderPath: rootPath) },
+                        onGetInfo: { library.requestRootFolderDetail(for: folder) },
+                        onIndexFolder: { appState.indexFolder(folder) },
+                        onRenameFolder: { library.dialogs.requestRootFolderRename(folder) },
+                        onRemoveFolder: { requestRemoval(of: folder) }
+                    )
 
                     WorkbenchFileCard(
                         cardID: rootPath,
@@ -528,44 +473,13 @@ struct WorkbenchFileView: View {
                             LazyVStack(spacing: WorkbenchControlMetrics.redesignSpacing3) {
                                 ForEach(partition.subfolders) { folder in
                                     let title = URL.fromMediaPath(folder.folderPath).lastPathComponent
-                                    let items = [
-                                        WorkbenchCardMenuItem(
-                                            title: L("library.open_folder"),
-                                            icon: .folderOpen,
-                                            isEnabled: true,
-                                            isDestructive: false,
-                                            action: {
-                                                library.openFolder(atPath: folder.folderPath)
-                                            }
-                                        ),
-                                        WorkbenchCardMenuItem(
-                                            title: L("library.view_in_library"),
-                                            icon: .squaresFour,
-                                            isEnabled: true,
-                                            isDestructive: false,
-                                            action: {
-                                                appState.openFileFolderInLibrary(folderPath: folder.folderPath)
-                                            }
-                                        ),
-                                        WorkbenchCardMenuItem(
-                                            title: L("file_detail.get_info"),
-                                            icon: .info,
-                                            isEnabled: true,
-                                            isDestructive: false,
-                                            action: {
-                                                library.requestSubfolderDetail(for: folder.folderPath)
-                                            }
-                                        ),
-                                        WorkbenchCardMenuItem(
-                                            title: L("file.menu.rename_folder"),
-                                            icon: .pencilSimple,
-                                            isEnabled: !isFolderOperationBlocked,
-                                            isDestructive: false,
-                                            action: {
-                                                library.dialogs.requestFolderRename(folder)
-                                            }
-                                        )
-                                    ]
+                                    let items = Self.subfolderMenuItems(
+                                        isFolderOperationBlocked: isFolderOperationBlocked,
+                                        onOpenFolder: { library.openFolder(atPath: folder.folderPath) },
+                                        onViewInLibrary: { appState.openFileFolderInLibrary(folderPath: folder.folderPath) },
+                                        onGetInfo: { library.requestSubfolderDetail(for: folder.folderPath) },
+                                        onRenameFolder: { library.dialogs.requestFolderRename(folder) }
+                                    )
 
                                     WorkbenchFileCard(
                                         cardID: folder.folderPath,
@@ -826,39 +740,15 @@ struct WorkbenchFileView: View {
         viewInLibraryAction: @escaping () -> Void,
         detailAction: @escaping () -> Void
     ) -> some View {
-        let menuItems = [
-            WorkbenchCardMenuItem(
-                title: L("library.play"),
-                icon: .play,
-                iconWeight: .fill,
-                action: playAction
-            ),
-            WorkbenchCardMenuItem(
-                title: L("library.open_folder"),
-                icon: .folderOpen,
-                action: {
-                    library.revealFile(atPath: cardID)
-                }
-            ),
-            WorkbenchCardMenuItem(
-                title: L("library.view_in_library"),
-                icon: .squaresFour,
-                action: viewInLibraryAction
-            ),
-            WorkbenchCardMenuItem(
-                title: L("file_detail.get_info"),
-                icon: .info,
-                action: detailAction
-            ),
-            WorkbenchCardMenuItem(
-                title: L("rename.files"),
-                icon: .pencilSimple,
-                isEnabled: !isFolderOperationBlocked,
-                action: {
-                    library.dialogs.requestFileGroupRename(object)
-                }
-            )
-        ]
+        let menuItems = Self.episodeRowMenuItems(
+            hasPlaybackHistory: object.hasPlaybackHistory,
+            isFolderOperationBlocked: isFolderOperationBlocked,
+            onPlay: playAction,
+            onOpenFolder: { library.revealFile(atPath: cardID) },
+            onViewInLibrary: viewInLibraryAction,
+            onGetInfo: detailAction,
+            onRenameFiles: { library.dialogs.requestFileGroupRename(object) }
+        )
 
         return WorkbenchFileCard(
             cardID: cardID,
@@ -1056,6 +946,137 @@ struct WorkbenchFileView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .frame(height: WorkbenchControlMetrics.redesignHeight)
+    }
+
+    static func rootFolderMenuItems(
+        includesViewInLibrary: Bool,
+        isFolderOperationBlocked: Bool,
+        onOpenFolder: @escaping () -> Void,
+        onViewInLibrary: @escaping () -> Void,
+        onGetInfo: @escaping () -> Void,
+        onIndexFolder: @escaping () -> Void,
+        onRenameFolder: @escaping () -> Void,
+        onRemoveFolder: @escaping () -> Void
+    ) -> [WorkbenchCardMenuItem] {
+        var items: [WorkbenchCardMenuItem] = [
+            WorkbenchCardMenuItem(
+                title: L("library.open_folder"),
+                icon: .folder,
+                action: onOpenFolder
+            )
+        ]
+        if includesViewInLibrary {
+            items.append(
+                WorkbenchCardMenuItem(
+                    title: L("library.view_in_library"),
+                    icon: .squaresFour,
+                    action: onViewInLibrary
+                )
+            )
+        }
+        items.append(contentsOf: [
+            WorkbenchCardMenuItem(
+                title: L("file_detail.get_info"),
+                icon: .info,
+                action: onGetInfo
+            ),
+            .divider(),
+            WorkbenchCardMenuItem(
+                title: L("file.menu.index_folder"),
+                icon: .arrowClockwise,
+                isEnabled: !isFolderOperationBlocked,
+                action: onIndexFolder
+            ),
+            WorkbenchCardMenuItem(
+                title: L("file.menu.rename_folder"),
+                icon: .pencilSimple,
+                isEnabled: !isFolderOperationBlocked,
+                action: onRenameFolder
+            ),
+            .divider(),
+            WorkbenchCardMenuItem(
+                title: L("file.menu.remove_folder"),
+                icon: .folderMinus,
+                isEnabled: !isFolderOperationBlocked,
+                isDestructive: true,
+                action: onRemoveFolder
+            )
+        ])
+        return items
+    }
+
+    static func subfolderMenuItems(
+        isFolderOperationBlocked: Bool,
+        onOpenFolder: @escaping () -> Void,
+        onViewInLibrary: @escaping () -> Void,
+        onGetInfo: @escaping () -> Void,
+        onRenameFolder: @escaping () -> Void
+    ) -> [WorkbenchCardMenuItem] {
+        [
+            WorkbenchCardMenuItem(
+                title: L("library.open_folder"),
+                icon: .folder,
+                action: onOpenFolder
+            ),
+            WorkbenchCardMenuItem(
+                title: L("library.view_in_library"),
+                icon: .squaresFour,
+                action: onViewInLibrary
+            ),
+            WorkbenchCardMenuItem(
+                title: L("file_detail.get_info"),
+                icon: .info,
+                action: onGetInfo
+            ),
+            .divider(),
+            WorkbenchCardMenuItem(
+                title: L("file.menu.rename_folder"),
+                icon: .pencilSimple,
+                isEnabled: !isFolderOperationBlocked,
+                action: onRenameFolder
+            )
+        ]
+    }
+
+    static func episodeRowMenuItems(
+        hasPlaybackHistory: Bool,
+        isFolderOperationBlocked: Bool,
+        onPlay: @escaping () -> Void,
+        onOpenFolder: @escaping () -> Void,
+        onViewInLibrary: @escaping () -> Void,
+        onGetInfo: @escaping () -> Void,
+        onRenameFiles: @escaping () -> Void
+    ) -> [WorkbenchCardMenuItem] {
+        [
+            WorkbenchCardMenuItem(
+                title: hasPlaybackHistory ? L("library.resume") : L("library.play"),
+                icon: .play,
+                iconWeight: .fill,
+                action: onPlay
+            ),
+            WorkbenchCardMenuItem(
+                title: L("library.open_folder"),
+                icon: .folder,
+                action: onOpenFolder
+            ),
+            WorkbenchCardMenuItem(
+                title: L("library.view_in_library"),
+                icon: .squaresFour,
+                action: onViewInLibrary
+            ),
+            WorkbenchCardMenuItem(
+                title: L("file_detail.get_info"),
+                icon: .info,
+                action: onGetInfo
+            ),
+            .divider(),
+            WorkbenchCardMenuItem(
+                title: L("rename.files"),
+                icon: .pencilSimple,
+                isEnabled: !isFolderOperationBlocked,
+                action: onRenameFiles
+            )
+        ]
     }
 }
 

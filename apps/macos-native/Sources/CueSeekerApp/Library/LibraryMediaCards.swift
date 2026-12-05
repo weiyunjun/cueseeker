@@ -105,6 +105,7 @@ where Item.ID == String {
 
 @MainActor
 struct LibraryCardActionHandlers {
+    let playFolder: (String) -> Void
     let revealFile: (String) -> Void
     let openFolder: (String) -> Void
     let viewVideoInFile: (String) -> Void
@@ -117,6 +118,7 @@ struct LibraryCardActionHandlers {
 
     static func appState(_ appState: AppCoordinator) -> LibraryCardActionHandlers {
         LibraryCardActionHandlers(
+            playFolder: { _ = appState.openLibraryFolderSummaryPlayback(forFolderPath: $0) },
             revealFile: { appState.library.revealFile(atPath: $0) },
             openFolder: { appState.library.openFolder(atPath: $0) },
             viewVideoInFile: { appState.openLibraryVideoInFile(videoPath: $0) },
@@ -136,7 +138,7 @@ struct LibraryCardActionHandlers {
     }
 }
 
-private struct LibraryVideoCardContent {
+struct LibraryVideoCardContent {
     let videoPath: String
     let folderTitle: String
     let episodeNumber: Int
@@ -145,6 +147,7 @@ private struct LibraryVideoCardContent {
     let coverPath: String?
     let coverRevision: String?
     let watchStatus: LibraryWatchStatus
+    let hasPlaybackHistory: Bool
     let libraryVideo: LibraryVideo
 
     init(_ item: RecentLibraryWatchingPresentation) {
@@ -156,6 +159,7 @@ private struct LibraryVideoCardContent {
         coverPath = item.coverPath
         coverRevision = item.coverRevision
         watchStatus = LibraryWatchStatus(item.watchState)
+        hasPlaybackHistory = !item.updatedAt.isEmpty
         libraryVideo = item.libraryVideo
     }
 
@@ -171,11 +175,12 @@ private struct LibraryVideoCardContent {
         coverPath = video.coverPath
         coverRevision = video.coverRevision
         watchStatus = LibraryWatchStatus(video.watchState)
+        hasPlaybackHistory = video.historyUpdatedAt.map { !$0.isEmpty } ?? false
         libraryVideo = video.libraryVideo
     }
 }
 
-private struct LibraryVideoCard: View {
+struct LibraryVideoCard: View {
     @EnvironmentObject private var localization: AppLocalizationStore
     @Environment(\.interfaceLayers) private var interfaceLayers
     @Environment(\.interfaceLayerContext) private var layerContext
@@ -271,14 +276,34 @@ private struct LibraryVideoCard: View {
     }
 
     private var contextMenuItems: [LibraryCardContextMenuItem] {
+        Self.contextMenuItems(
+            for: content,
+            includesViewInFile: layerContext.layer == .workbenchPage,
+            actions: actions,
+            onOpen: onOpen
+        )
+    }
+
+    static func contextMenuItems(
+        for content: LibraryVideoCardContent,
+        includesViewInFile: Bool,
+        actions: LibraryCardActionHandlers,
+        onOpen: @escaping () -> Void
+    ) -> [LibraryCardContextMenuItem] {
         var items: [LibraryCardContextMenuItem] = [
-            LibraryCardContextMenuItem(title: L("library.open_folder"), icon: .folderOpen) {
+            LibraryCardContextMenuItem(
+                title: content.hasPlaybackHistory ? L("library.resume") : L("library.play"),
+                icon: .play,
+                iconWeight: .fill,
+                action: onOpen
+            ),
+            LibraryCardContextMenuItem(title: L("library.open_folder"), icon: .folder) {
                 actions.revealFile(content.videoPath)
             }
         ]
-        if layerContext.layer == .workbenchPage {
+        if includesViewInFile {
             items.append(
-                LibraryCardContextMenuItem(title: L("library.view_in_file"), icon: .folders) {
+                LibraryCardContextMenuItem(title: L("library.view_in_file"), icon: .folder) {
                     actions.viewVideoInFile(content.videoPath)
                 }
             )
@@ -287,6 +312,7 @@ private struct LibraryVideoCard: View {
             LibraryCardContextMenuItem(title: L("file_detail.get_info"), icon: .info) {
                 actions.showVideoInfo(content.videoPath)
             },
+            .divider(),
             LibraryCardContextMenuItem(
                 title: LibraryCoverContextMenuItem.title,
                 icon: LibraryCoverContextMenuItem.icon
@@ -317,6 +343,7 @@ private struct LibraryVideoCard: View {
 
 struct CompleteLibraryFolderGrid: View {
     @EnvironmentObject private var appState: AppCoordinator
+    @EnvironmentObject private var library: LibraryStore
     @Environment(\.libraryCardContextMenuOpen) private var pageContextMenuOpen
     let folders: [CompleteLibraryFolderSummaryPresentation]
     @ObservedObject var highlight: CardHighlightModel
@@ -343,6 +370,7 @@ struct CompleteLibraryFolderGrid: View {
         ) { folder in
             LibraryFolderCard(
                 folder: folder,
+                hasPlaybackHistory: library.recentWatchingItem(forFolderPath: folder.folderPath) != nil,
                 highlight: highlight,
                 isSelected: highlight.isSelected(folder.id),
                 actions: .appState(appState),
@@ -367,6 +395,7 @@ struct LibraryFolderCard: View {
     @Environment(\.libraryCardContextMenuToggleAnchor) private var toggleAnchorMenu
     @Environment(\.libraryCardContextMenuAnchorOwner) private var anchorMenuOwnerID
     let folder: CompleteLibraryFolderSummaryPresentation
+    let hasPlaybackHistory: Bool
     let highlight: CardHighlightModel
     let isSelected: Bool
     let actions: LibraryCardActionHandlers
@@ -440,29 +469,47 @@ struct LibraryFolderCard: View {
     }
 
     private var folderContextMenuItems: [LibraryCardContextMenuItem] {
-        Self.contextMenuItems(for: folder, actions: actions)
+        Self.contextMenuItems(
+            for: folder,
+            hasPlaybackHistory: hasPlaybackHistory,
+            actions: actions
+        )
     }
 
     static func contextMenuItems(
         for folder: CompleteLibraryFolderSummaryPresentation,
+        hasPlaybackHistory: Bool = false,
         actions: LibraryCardActionHandlers,
+        includesPlaybackAction: Bool = true,
         includesOpenFolder: Bool = true
     ) -> [LibraryCardContextMenuItem] {
         var items: [LibraryCardContextMenuItem] = []
+        if includesPlaybackAction {
+            items.append(
+                LibraryCardContextMenuItem(
+                    title: hasPlaybackHistory ? L("library.resume") : L("library.play"),
+                    icon: .play,
+                    iconWeight: .fill
+                ) {
+                    actions.playFolder(folder.folderPath)
+                }
+            )
+        }
         if includesOpenFolder {
             items.append(
-                LibraryCardContextMenuItem(title: L("library.open_folder"), icon: .folderOpen) {
+                LibraryCardContextMenuItem(title: L("library.open_folder"), icon: .folder) {
                     actions.openFolder(folder.folderPath)
                 }
             )
         }
         items.append(contentsOf: [
-            LibraryCardContextMenuItem(title: L("library.view_in_file"), icon: .folders) {
+            LibraryCardContextMenuItem(title: L("library.view_in_file"), icon: .folder) {
                 actions.viewFolderInFile(folder.folderPath)
             },
             LibraryCardContextMenuItem(title: L("file_detail.get_info"), icon: .info) {
                 actions.showFolderInfo(folder.folderPath)
             },
+            .divider(),
             LibraryCardContextMenuItem(
                 title: LibraryCoverContextMenuItem.title,
                 icon: LibraryCoverContextMenuItem.icon
