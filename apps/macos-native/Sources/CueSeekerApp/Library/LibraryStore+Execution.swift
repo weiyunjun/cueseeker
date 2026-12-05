@@ -1139,6 +1139,16 @@ extension LibraryStore {
         if completeLibraryFolderSummaries != snapshot {
             completeLibraryFolderSummaries = snapshot
         }
+        let updatedDirectPaths = Set(
+            snapshot.map {
+                MediaFolderPathMatching.normalizedFolderPath(
+                    URL.fromMediaPath($0.folderPath).mediaPath
+                )
+            }
+        )
+        if directVideoFolderPaths != updatedDirectPaths {
+            directVideoFolderPaths = updatedDirectPaths
+        }
         completeLibraryRevision += 1
     }
 
@@ -1205,6 +1215,12 @@ extension LibraryStore {
         completeLibraryFolderSummaries = completeLibraryFolderSummaries.filter { group in
             !MediaFolderPathMatching.pathMatchesPrefixes(group.folderPath, prefixes: prefixes)
         }
+        let filteredDirectPaths = directVideoFolderPaths.filter {
+            !MediaFolderPathMatching.pathMatchesPrefixes($0, prefixes: prefixes)
+        }
+        if directVideoFolderPaths != filteredDirectPaths {
+            directVideoFolderPaths = filteredDirectPaths
+        }
         completeLibraryRevision += 1
     }
 
@@ -1220,6 +1236,8 @@ extension LibraryStore {
         testRecentWatchingTask = nil
         completeLibraryTask?.cancel()
         completeLibraryTask = nil
+        directVideoFolderPathsTask?.cancel()
+        directVideoFolderPathsTask = nil
 
         if case .loading = libraryStatus {
             libraryStatus = libraryVideos.isEmpty ? .idle : .completed
@@ -1415,6 +1433,54 @@ extension LibraryStore {
         fileSubfolderStatusByRootPath.removeAll(keepingCapacity: false)
         fileObjectStatusByFolderPath.removeAll(keepingCapacity: false)
         fileTreeRevision += 1
+        refreshDirectVideoFolderPathsAsync()
+    }
+
+    /// Refreshes the lightweight set of folder paths that directly contain
+    /// paired indexed videos, keeping `File` level-1 root menus off SQLite during render.
+    func refreshDirectVideoFolderPathsAsync(under foldersOverride: [URL]? = nil) {
+        directVideoFolderPathsTask?.cancel()
+        directVideoFolderPathsTask = nil
+
+        let selectedFolders = foldersOverride ?? coordinator?.indexing.selectedFolders ?? []
+        guard !selectedFolders.isEmpty, let database = libraryDatabase else {
+            if !directVideoFolderPaths.isEmpty {
+                directVideoFolderPaths = []
+            }
+            return
+        }
+
+        let revision = fileTreeRevision
+        directVideoFolderPathsTask = Task { [weak self] in
+            guard let self else { return }
+            defer {
+                if self.fileTreeRevision == revision {
+                    self.directVideoFolderPathsTask = nil
+                }
+            }
+            do {
+                let paths = try await AppCoordinator.runCancellableDetached(priority: .userInitiated) {
+                    try database.directLibraryFolderPaths(under: selectedFolders)
+                }
+                guard !Task.isCancelled,
+                      self.fileTreeRevision == revision,
+                      self.coordinator?.indexing.selectedFolders == selectedFolders
+                else {
+                    return
+                }
+                if self.directVideoFolderPaths != paths {
+                    self.directVideoFolderPaths = paths
+                }
+            } catch is CancellationError {
+                return
+            } catch {
+                AppLogger.shared.warn(
+                    .database,
+                    "Failed to refresh direct library folder paths",
+                    details: "error=\"\(error.localizedDescription)\""
+                )
+            }
+        }
     }
 
     func refreshFileOnReappearanceIfNeeded() {
@@ -1471,6 +1537,29 @@ extension LibraryStore {
             addedAt: nil,
             updatedAt: nil
         )
+    }
+
+    static func matchingRootFolder(
+        forFolderPath folderPath: String,
+        in selectedFolders: [URL]
+    ) -> URL? {
+        let normalizedTarget = MediaFolderPathMatching.normalizedFolderPath(
+            URL.fromMediaPath(folderPath).mediaPath
+        )
+        return selectedFolders.first { root in
+            MediaFolderPathMatching.normalizedFolderPath(root.mediaPath) == normalizedTarget
+        }
+    }
+
+    func requestFolderDetail(for folderPath: String) {
+        if let rootFolder = Self.matchingRootFolder(
+            forFolderPath: folderPath,
+            in: coordinator?.indexing.selectedFolders ?? []
+        ) {
+            requestRootFolderDetail(for: rootFolder)
+        } else {
+            requestSubfolderDetail(for: folderPath)
+        }
     }
 
     func requestRootFolderDetail(for folder: URL) {
@@ -1611,6 +1700,9 @@ extension LibraryStore {
 
     func closeFileDetailDialog() {
         fileDetailSession = nil
+        if coordinator?.hasOpenBaseDialog == false {
+            coordinator?.interfaceLayers.setOpen(.dialog, false)
+        }
         coordinator?.syncDialogVisibilityAccessibilityFocus(isOpen: false)
     }
 

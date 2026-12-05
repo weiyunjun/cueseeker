@@ -161,6 +161,7 @@
 "library.subtitle_count" = "%d Subtitles";
 "library.video_subtitle_count" = "%1$d videos  %2$d subtitles";
 "library.view_in_file" = "View in File";
+"library.view_in_library" = "View in Library";
 "library.empty" = "No library videos yet.";
 "library.recent_watching_empty" = "No recent videos yet.";
 "library.recent_excerpts_empty" = "No recent excerpt lists yet.";
@@ -198,6 +199,7 @@
 "excerpt.cue_count.one" = "1 cue";
 "excerpt.cue_count.other" = "%d cues";
 "excerpt.new_list" = "New List";
+"excerpt.view_in_excerpt" = "View in Excerpt";
 "excerpt.edit_list" = "Edit List";
 "excerpt.delete_list" = "Delete List";
 "excerpt.delete_list.message" = "The list “%@” and its excerpts will be deleted. The original cues will not be deleted.";
@@ -233,6 +235,9 @@
 "toast.cue_not_in_library" = "Cue Not in Library";
 "toast.cues_not_in_library" = "Cues Not in Library";
 "toast.library.folder_not_in_library" = "Folder Not in Library";
+"toast.library.video_not_in_library" = "Video Not in Library";
+"toast.library.subtitle_not_in_library" = "Subtitle Not in Library";
+"toast.library.excerpt_list_not_in_library" = "Excerpt List Not in Library";
 "toast.library.remote_folder_open_unsupported" = "Only local folders can be opened";
 
 /* Playback chrome */

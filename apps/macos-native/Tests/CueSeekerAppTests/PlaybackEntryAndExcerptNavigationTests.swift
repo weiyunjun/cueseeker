@@ -272,6 +272,89 @@ func excerptPlaybackNavigationAvailabilityUsesCachedDatabaseSnapshot() async thr
 }
 
 @MainActor
+@Test
+func openFileObjectPlaybackUsesExplicitSubtitleWithoutPersistingDefaultAndHandlesStaleSubtitle() async throws {
+    let fixtureRoot = FileManager.default.temporaryDirectory
+        .appendingPathComponent("CueSeekerFilePlaybackTests-\(UUID().uuidString)", isDirectory: true)
+    let showDir = fixtureRoot.appendingPathComponent("Show", isDirectory: true)
+    let databaseURL = fixtureRoot.appendingPathComponent("CueSeeker.sqlite")
+    let suiteName = "CueSeekerFilePlaybackTests-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults.temporary(suiteName: suiteName))
+    try FileManager.default.createDirectory(at: showDir, withIntermediateDirectories: true)
+    defer {
+        defaults.removePersistentDomainAndPlist(forName: suiteName)
+        try? FileManager.default.removeItem(at: fixtureRoot)
+    }
+
+    let srt = "1\n00:00:01,000 --> 00:00:02,000\nLine\n"
+    let ep1Video = showDir.appendingPathComponent("EP01.mkv")
+    let ep1Ass = showDir.appendingPathComponent("EP01.ass")
+    let ep1Srt = showDir.appendingPathComponent("EP01.en.srt")
+    let ep2Video = showDir.appendingPathComponent("EP02.mkv")
+    let ep2Srt = showDir.appendingPathComponent("EP02.srt")
+    try Data("v".utf8).write(to: ep1Video)
+    try Data("v".utf8).write(to: ep2Video)
+    try """
+    [Script Info]
+    Title: EP01
+    [Events]
+    Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+    Dialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,Line
+    """.write(to: ep1Ass, atomically: true, encoding: .utf8)
+    try srt.write(to: ep1Srt, atomically: true, encoding: .utf8)
+    try srt.write(to: ep2Srt, atomically: true, encoding: .utf8)
+
+    _ = NSApplication.shared
+    let app = AppCoordinator(userDefaults: defaults, databaseURL: databaseURL)
+    let indexingDB = try #require(app.indexingDatabase)
+    let libraryDB = try #require(app.library.libraryDatabase)
+    let indexedDB = try #require(app.library.indexedContentDatabase)
+    let result = try SubtitleIndexer().index(folder: fixtureRoot, into: indexingDB)
+    try libraryDB.refreshPresentationAfterIndexedContentChange(
+        affectedFolderPaths: Set(result.affectedFolderPaths)
+    )
+    app.indexing.selectedFolders = [fixtureRoot.standardizedMediaURL]
+
+    let objects = try indexedDB.objects(in: showDir.mediaPath)
+    let ep1Object = try #require(objects.first { URL.fromMediaPath($0.videoPath).mediaPath == ep1Video.mediaPath })
+    let enSrtSubtitle = try #require(ep1Object.subtitles.first { URL.fromMediaPath($0.path).mediaPath == ep1Srt.mediaPath })
+
+    // Default subtitle is EP01.ass (exact match .ass beats .en.srt).
+    let defaultBefore = try #require(app.playback.defaultPlaybackSubtitle(forVideoPath: ep1Video.mediaPath))
+    #expect(URL.fromMediaPath(defaultBefore.subtitlePath).mediaPath == ep1Ass.mediaPath)
+
+    // Playing from a non-default subtitle row loads that subtitle and builds the folder episode playlist,
+    // without overwriting default_subtitle_file_id.
+    app.openFileObjectPlayback(ep1Object, inFolderPath: showDir.mediaPath, subtitle: enSrtSubtitle)
+    #expect(!app.currentPlaybackItemLeftLibrary)
+    #expect(app.playback.currentPlaybackSubtitlePath.map { URL.fromMediaPath($0).mediaPath } == ep1Srt.mediaPath)
+    #expect(app.canOpenNextLibraryVideo)
+    let recordedAfterExplicit = try #require(try libraryDB.videoSubtitles(forVideoFile: ep1Video))
+    #expect(recordedAfterExplicit.defaultSubtitleFileID == nil)
+    #expect(
+        app.playback.defaultPlaybackSubtitle(forVideoPath: ep1Video.mediaPath).map {
+            URL.fromMediaPath($0.subtitlePath).mediaPath
+        } == ep1Ass.mediaPath
+    )
+
+    // Re-opening from the video row restores the default subtitle.
+    app.openFileObjectPlayback(ep1Object, inFolderPath: showDir.mediaPath, subtitle: nil)
+    #expect(!app.currentPlaybackItemLeftLibrary)
+    #expect(app.playback.currentPlaybackSubtitlePath.map { URL.fromMediaPath($0).mediaPath } == ep1Ass.mediaPath)
+
+    // Playing a stale subtitle no longer in the library enters the standard missing-item error banner state.
+    let staleSubtitle = IndexedContentSubtitle(
+        id: 999_999,
+        path: showDir.appendingPathComponent("EP01.removed.srt").mediaPath,
+        name: "EP01.removed.srt"
+    )
+    app.openFileObjectPlayback(ep1Object, inFolderPath: showDir.mediaPath, subtitle: staleSubtitle)
+    #expect(app.currentPlaybackItemLeftLibrary)
+    #expect(app.playback.playbackStatus == .loadFailed)
+    #expect(app.playback.errorMessages[.notInLibrary] != nil)
+}
+
+@MainActor
 private func indexFakeLibraryVideo(in database: IndexingDatabase, basename: String) throws {
     try database.replaceEntries(
         subtitleFile: URL(fileURLWithPath: "/Media/\(basename).srt"),

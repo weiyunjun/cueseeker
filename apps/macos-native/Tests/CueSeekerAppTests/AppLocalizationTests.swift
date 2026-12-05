@@ -122,6 +122,63 @@ struct AppLocalizationTests {
         }
     }
 
+    @MainActor
+    @Test
+    func expandedContextMenuAndStaleToastTrilingualCopy() {
+        defer { AppLocalization.apply(.english) }
+
+        let en = localizableEntries(for: .english)
+        let zhHans = localizableEntries(for: .simplifiedChinese)
+        let zhHant = localizableEntries(for: .traditionalChinese)
+
+        #expect(en["library.view_in_library"] == "View in Library")
+        #expect(zhHans["library.view_in_library"] == "在媒体库中查看")
+        #expect(zhHant["library.view_in_library"] == "在媒體庫中檢視")
+
+        #expect(en["excerpt.view_in_excerpt"] == "View in Excerpt")
+        #expect(zhHans["excerpt.view_in_excerpt"] == "在摘录中查看")
+        #expect(zhHant["excerpt.view_in_excerpt"] == "在摘錄中檢視")
+
+        let toastCases: [(AppLanguage, folder: String, video: String, subtitle: String, excerptList: String)] = [
+            (
+                .english,
+                "Folder Not in Library",
+                "Video Not in Library",
+                "Subtitle Not in Library",
+                "Excerpt List Not in Library"
+            ),
+            (
+                .simplifiedChinese,
+                "文件夹不在媒体库中",
+                "视频不在媒体库中",
+                "字幕不在媒体库中",
+                "摘录集不在媒体库中"
+            ),
+            (
+                .traditionalChinese,
+                "資料夾不在媒體庫中",
+                "影片不在媒體庫中",
+                "字幕不在媒體庫中",
+                "摘錄集不在媒體庫中"
+            ),
+        ]
+
+        for entry in toastCases {
+            AppLocalization.apply(entry.0)
+            let requests: [(ToastRequest, String)] = [
+                (LibraryToastRequest.folderNotInLibrary, entry.folder),
+                (LibraryToastRequest.videoNotInLibrary, entry.video),
+                (LibraryToastRequest.subtitleNotInLibrary, entry.subtitle),
+                (LibraryToastRequest.excerptListNotInLibrary, entry.excerptList),
+            ]
+            for (request, expectedMessage) in requests {
+                #expect(request.message == expectedMessage)
+                #expect(request.icon == .warning)
+                #expect(request.duration == ToastDuration.alert)
+            }
+        }
+    }
+
     /// Reads the keys a language actually ships, so a translation that is added to
     /// one language but forgotten in another fails the build instead of silently
     /// falling back to the key name at runtime.

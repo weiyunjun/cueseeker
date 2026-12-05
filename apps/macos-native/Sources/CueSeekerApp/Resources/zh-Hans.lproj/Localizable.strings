@@ -161,6 +161,7 @@
 "library.subtitle_count" = "%d 个字幕";
 "library.video_subtitle_count" = "%1$d 个视频  %2$d 个字幕";
 "library.view_in_file" = "在文件中查看";
+"library.view_in_library" = "在媒体库中查看";
 "library.empty" = "还没有媒体库视频。";
 "library.recent_watching_empty" = "没有最近视频。";
 "library.recent_excerpts_empty" = "没有最近的摘录集。";
@@ -198,6 +199,7 @@
 "excerpt.cue_count.one" = "1 条台词";
 "excerpt.cue_count.other" = "%d 条台词";
 "excerpt.new_list" = "新建摘录集";
+"excerpt.view_in_excerpt" = "在摘录中查看";
 "excerpt.edit_list" = "编辑摘录集";
 "excerpt.delete_list" = "删除摘录集";
 "excerpt.delete_list.message" = "摘录集“%@”及其中的摘录将被删除。原始台词不会被删除。";
@@ -233,6 +235,9 @@
 "toast.cue_not_in_library" = "台词不在媒体库中";
 "toast.cues_not_in_library" = "台词不在媒体库中";
 "toast.library.folder_not_in_library" = "文件夹不在媒体库中";
+"toast.library.video_not_in_library" = "视频不在媒体库中";
+"toast.library.subtitle_not_in_library" = "字幕不在媒体库中";
+"toast.library.excerpt_list_not_in_library" = "摘录集不在媒体库中";
 "toast.library.remote_folder_open_unsupported" = "仅支持打开本地文件夹";
 
 /* Playback chrome */

@@ -740,4 +740,88 @@ struct FileDetailDialogTests {
             )
         )
     }
+
+    @Test
+    func requestFolderDetailMatchesRootVsSubfolderCaliberAndCloseSyncsDialogLayer() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("CueSeekerFolderDetailCaliberTests-\(UUID().uuidString)", isDirectory: true)
+        let sub = root.appendingPathComponent("Season 1", isDirectory: true)
+        let databaseURL = root.appendingPathComponent("index.sqlite")
+        let suiteName = "CueSeekerFolderDetailCaliberTests-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults.temporary(suiteName: suiteName))
+        try FileManager.default.createDirectory(at: sub, withIntermediateDirectories: true)
+        defer {
+            defaults.removePersistentDomainAndPlist(forName: suiteName)
+            try? FileManager.default.removeItem(at: root)
+        }
+
+        let srt = "1\n00:00:01,000 --> 00:00:02,000\nHello\n"
+        try Data("v".utf8).write(to: root.appendingPathComponent("Root01.mkv"))
+        try srt.write(to: root.appendingPathComponent("Root01.srt"), atomically: true, encoding: .utf8)
+        try Data("v".utf8).write(to: sub.appendingPathComponent("EP01.mkv"))
+        try srt.write(to: sub.appendingPathComponent("EP01.srt"), atomically: true, encoding: .utf8)
+        try srt.write(to: sub.appendingPathComponent("EP01.en.srt"), atomically: true, encoding: .utf8)
+
+        let app = AppCoordinator(userDefaults: defaults, databaseURL: databaseURL)
+        let indexingDB = try #require(app.indexingDatabase)
+        let libraryDB = try #require(app.library.libraryDatabase)
+        let result = try SubtitleIndexer().index(folder: root, into: indexingDB)
+        try libraryDB.refreshPresentationAfterIndexedContentChange(
+            affectedFolderPaths: Set(result.affectedFolderPaths)
+        )
+        app.indexing.selectedFolders = [root.standardizedMediaURL]
+
+        // Matching helper recognizes root paths (with or without trailing slash) and distinguishes subfolders.
+        #expect(
+            LibraryStore.matchingRootFolder(
+                forFolderPath: root.mediaPath + "/",
+                in: app.indexing.selectedFolders
+            ) == root.standardizedMediaURL
+        )
+        #expect(
+            LibraryStore.matchingRootFolder(
+                forFolderPath: sub.mediaPath,
+                in: app.indexing.selectedFolders
+            ) == nil
+        )
+
+        // Root folder requested from Library uses root-folder aggregate caliber (1 subfolder, 2 videos, 3 subtitles).
+        app.library.requestFolderDetail(for: root.mediaPath)
+        #expect(app.interfaceLayers.isOpen(.dialog))
+        if case .folder(let rootInfo) = app.library.fileDetailSession?.kind {
+            #expect(rootInfo.isRootFolder == true)
+            #expect(rootInfo.folderCount == 1)
+            #expect(rootInfo.videoCount == 2)
+            #expect(rootInfo.subtitleCount == 3)
+        } else {
+            Issue.record("Expected root folder detail session")
+        }
+
+        // Closing File Info clears `.dialog` even when WorkbenchDialogLayer is not mounted.
+        app.library.closeFileDetailDialog()
+        #expect(app.library.fileDetailSession == nil)
+        #expect(!app.interfaceLayers.isOpen(.dialog))
+
+        // Subfolder requested from Library uses single-level caliber (0 subfolders, 1 video, 2 subtitles).
+        app.library.requestFolderDetail(for: sub.mediaPath)
+        if case .folder(let subInfo) = app.library.fileDetailSession?.kind {
+            #expect(subInfo.isRootFolder == false)
+            #expect(subInfo.folderCount == 0)
+            #expect(subInfo.videoCount == 1)
+            #expect(subInfo.subtitleCount == 2)
+        } else {
+            Issue.record("Expected subfolder detail session")
+        }
+        app.library.closeFileDetailDialog()
+        #expect(!app.interfaceLayers.isOpen(.dialog))
+
+        // Opening File Info over a focused playback overlay converges underlying playback accessibility focus.
+        app.workbenchAccessibility.setScopedFocus("playback.overlay.card", in: .playbackOverlay)
+        #expect(app.workbenchAccessibility.focusedPlaybackScope == .playbackOverlay)
+        app.library.requestVideoDetail(for: sub.appendingPathComponent("EP01.mkv").mediaPath)
+        #expect(app.interfaceLayers.isOpen(.dialog))
+        #expect(app.workbenchAccessibility.focusedPlaybackScope == nil)
+        app.library.closeFileDetailDialog()
+        #expect(!app.interfaceLayers.isOpen(.dialog))
+    }
 }

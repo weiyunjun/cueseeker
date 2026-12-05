@@ -6,11 +6,13 @@ final class WorkbenchScrollViewController {
     enum ScrollTarget {
         case range(minY: CGFloat, maxY: CGFloat)
         case row(Int)
+        case anchor(AnyHashable)
     }
 
     enum ScrollAlignment {
         case centered
         case minimal(edgePadding: CGFloat = 0)
+        case top(edgePadding: CGFloat = 0)
     }
 
     var onVerticalScrollChange: ((_ offsetY: CGFloat, _ viewportHeight: CGFloat) -> Void)?
@@ -52,6 +54,8 @@ final class WorkbenchScrollViewController {
             } else {
                 return nil
             }
+        case .top(let edgePadding):
+            targetOffset = rowMinY - max(0, edgePadding)
         }
         return min(max(0, targetOffset), max(0, contentHeight - viewportHeight))
     }
@@ -97,9 +101,17 @@ final class WorkbenchScrollViewController {
         bridge?.currentViewportHeight ?? 0
     }
 
+    var hasPendingScroll: Bool {
+        pendingScroll != nil
+    }
+
     func scroll(to target: ScrollTarget, alignment: ScrollAlignment) {
         pendingScroll = (target, alignment)
         bridge?.updatePresentation()
+    }
+
+    func cancelPendingScroll() {
+        pendingScroll = nil
     }
 
     func scrollToTop() {
@@ -113,7 +125,14 @@ extension View {
     /// owning `WorkbenchScrollView` so initial centering and arrow-key reveals
     /// scroll only that menu's `NSScrollView` without bubbling to ancestors.
     func workbenchMenuRow(_ position: Int) -> some View {
-        background(WorkbenchMenuRowAnchor(position: position))
+        workbenchScrollAnchor(position)
+    }
+
+    /// Marks a view with an invisible non-hit-testing anchor inside its owning
+    /// `WorkbenchScrollView` so `WorkbenchScrollViewController` can align it
+    /// directly without bubbling to ancestor scroll views.
+    func workbenchScrollAnchor(_ id: AnyHashable) -> some View {
+        background(WorkbenchScrollAnchor(id: id))
     }
 }
 
@@ -342,27 +361,27 @@ private final class WorkbenchScrollViewBindingView: NSView {
 }
 
 @MainActor
-private struct WorkbenchMenuRowAnchor: NSViewRepresentable {
-    let position: Int
+private struct WorkbenchScrollAnchor: NSViewRepresentable {
+    let id: AnyHashable
 
-    func makeNSView(context _: Context) -> WorkbenchMenuRowAnchorView {
-        let view = WorkbenchMenuRowAnchorView()
-        view.position = position
+    func makeNSView(context _: Context) -> WorkbenchScrollAnchorView {
+        let view = WorkbenchScrollAnchorView()
+        view.anchorID = id
         return view
     }
 
-    func updateNSView(_ nsView: WorkbenchMenuRowAnchorView, context _: Context) {
-        let didChangePosition = nsView.position != position
-        nsView.position = position
-        if didChangePosition {
+    func updateNSView(_ nsView: WorkbenchScrollAnchorView, context _: Context) {
+        let didChangeID = nsView.anchorID != id
+        nsView.anchorID = id
+        if didChangeID {
             nsView.notifyBridgeIfReady()
         }
     }
 }
 
 @MainActor
-private final class WorkbenchMenuRowAnchorView: NSView {
-    var position: Int = 0
+private final class WorkbenchScrollAnchorView: NSView {
+    var anchorID: AnyHashable = AnyHashable(0)
 
     override var isFlipped: Bool {
         true
@@ -725,28 +744,37 @@ final class WorkbenchScrollViewBridge: NSObject, ObservableObject {
         case .range(let minY, let maxY):
             return (minY: minY, maxY: maxY)
         case .row(let position):
-            guard let anchorView = findMenuRowAnchorView(position: position, in: documentView) else {
-                return nil
-            }
-            return WorkbenchScrollViewController.topDownVerticalRange(
-                rectInDocument: documentView.convert(anchorView.bounds, from: anchorView),
-                documentBounds: documentView.bounds,
-                isDocumentFlipped: documentView.isFlipped
-            )
+            return resolvedAnchorRange(for: AnyHashable(position), in: documentView)
+        case .anchor(let id):
+            return resolvedAnchorRange(for: id, in: documentView)
         }
     }
 
-    private func findMenuRowAnchorView(
-        position: Int,
+    private func resolvedAnchorRange(
+        for anchorID: AnyHashable,
+        in documentView: NSView
+    ) -> (minY: CGFloat, maxY: CGFloat)? {
+        guard let anchorView = findScrollAnchorView(id: anchorID, in: documentView) else {
+            return nil
+        }
+        return WorkbenchScrollViewController.topDownVerticalRange(
+            rectInDocument: documentView.convert(anchorView.bounds, from: anchorView),
+            documentBounds: documentView.bounds,
+            isDocumentFlipped: documentView.isFlipped
+        )
+    }
+
+    private func findScrollAnchorView(
+        id: AnyHashable,
         in root: NSView
-    ) -> WorkbenchMenuRowAnchorView? {
+    ) -> WorkbenchScrollAnchorView? {
         for subview in root.subviews {
-            if let anchor = subview as? WorkbenchMenuRowAnchorView,
-               anchor.position == position
+            if let anchor = subview as? WorkbenchScrollAnchorView,
+               anchor.anchorID == id
             {
                 return anchor
             }
-            if let match = findMenuRowAnchorView(position: position, in: subview) {
+            if let match = findScrollAnchorView(id: id, in: subview) {
                 return match
             }
         }

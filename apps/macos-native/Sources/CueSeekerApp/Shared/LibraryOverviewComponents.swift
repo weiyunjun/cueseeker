@@ -980,6 +980,29 @@ enum LibraryMediaCardGridLayout {
         return min(max(0, ideal), maxOffset)
     }
 
+    /// Computes the scroll offset that aligns an item's grid row to the top of
+    /// the viewport, keeping offset `0` on the first row so top focus-ring
+    /// clearance stays visible and clamping to `maxOffset` near the bottom.
+    static func topAlignedScrollOffset(
+        forItemIndex itemIndex: Int,
+        in plan: SlotPlan,
+        topInset: CGFloat = 0,
+        bottomInset: CGFloat = 0,
+        viewportHeight: CGFloat
+    ) -> CGFloat? {
+        guard plan.slots.indices.contains(itemIndex), viewportHeight > 0 else {
+            return nil
+        }
+        let slot = plan.slots[itemIndex]
+        let isFirstRow = plan.columnCount > 0 && itemIndex < plan.columnCount && slot.minY <= 0.5
+        if isFirstRow {
+            return 0
+        }
+        let ideal = topInset + slot.minY
+        let maxOffset = max(0, topInset + plan.totalSize.height + bottomInset - viewportHeight)
+        return min(max(0, ideal), maxOffset)
+    }
+
     static func resolvedTransitionScrollOffset(
         for anchor: ScrollAnchor, startPlan: SlotPlan, endPlan: SlotPlan, progress: CGFloat,
         topInset: CGFloat = 0, bottomInset: CGFloat = 0,
@@ -1149,6 +1172,8 @@ final class LibraryGridScrollCoordinator: Equatable {
     private var lastSyncedSteady: (width: CGFloat, columns: Int)?
     private var lastGeometry: (clip: CGSize, doc: CGSize)?
     private var lastSyncedScrollOffset: CGFloat?
+    private var pendingTopAlignTarget: (requestID: UUID, itemIndex: Int, onConsumed: @MainActor () -> Void)?
+    private(set) var lastHandledTopAlignRequestID: UUID?
     private var settlingToken: UInt64 = 0
     private var needsScrollSync = false, pendingFallbackSync = false, needsPostTransitionBandReport = false
     private var isWindowFrozen: Bool { (observerView?.window as? CueSeekerWindow)?.isSizeTransitionFrozen() == true }
@@ -1171,10 +1196,28 @@ final class LibraryGridScrollCoordinator: Equatable {
         datasetIdentityToken &+= 1
         anchor = nil; pendingAnchorSample = nil; steadyPlan = nil; transition = nil
         lastSyncedSteady = nil; lastGeometry = nil; lastSyncedScrollOffset = nil
+        pendingTopAlignTarget = nil
         settlingToken = 0; needsScrollSync = false; needsPostTransitionBandReport = false
         #if DEBUG
         debugEvalTracker.reset()
         #endif
+    }
+
+    func stageTopAlignTarget(
+        requestID: UUID,
+        itemIndex: Int,
+        onConsumed: @escaping @MainActor () -> Void
+    ) {
+        guard requestID != lastHandledTopAlignRequestID else {
+            return
+        }
+        if pendingTopAlignTarget?.requestID == requestID,
+           pendingTopAlignTarget?.itemIndex == itemIndex {
+            return
+        }
+        pendingTopAlignTarget = (requestID, itemIndex, onConsumed)
+        needsScrollSync = true
+        scheduleFallbackSyncIfNeeded()
     }
 
     func recordSteadyLayout(plan: Grid.SlotPlan) {
@@ -1275,7 +1318,8 @@ final class LibraryGridScrollCoordinator: Equatable {
         let maxOffset = max(0, docSize.height - clipSize.height)
         if let synced = lastSyncedScrollOffset, synced > maxOffset { lastSyncedScrollOffset = maxOffset }
         let needsBaseline = transition == nil && steadyPlan != nil && (anchor == nil || lastSyncedSteady == nil)
-        guard needsBaseline || needsScrollSync || forceReapplyTransition || needsPostTransitionBandReport else { lastGeometry = (clipSize, docSize); return }
+        let hasPendingTopAlign = pendingTopAlignTarget != nil && transition == nil && steadyPlan != nil
+        guard needsBaseline || needsScrollSync || forceReapplyTransition || needsPostTransitionBandReport || hasPendingTopAlign else { lastGeometry = (clipSize, docSize); return }
 
         let expected: (w: CGFloat, h: CGFloat)? = transition.map {
             ($0.width, max(0, $0.equal ? $0.start.totalSize.height : $0.start.totalSize.height + ($0.end.totalSize.height - $0.start.totalSize.height) * min(max($0.progress, 0), 1)))
@@ -1283,6 +1327,56 @@ final class LibraryGridScrollCoordinator: Equatable {
         guard let expected else { return }
         let observerMatches = abs(observerView.bounds.width - expected.w) <= 0.5 && abs(observerView.bounds.height - expected.h) <= 0.5
         guard allowStaleFrameFallback || observerMatches else { return }
+
+        if let topAlign = pendingTopAlignTarget, transition == nil, let plan = steadyPlan {
+            let insets = observerView.verticalInsets(in: documentView)
+            var didReachTopAlignTarget = true
+            if let target = Grid.topAlignedScrollOffset(
+                forItemIndex: topAlign.itemIndex,
+                in: plan,
+                topInset: insets.top,
+                bottomInset: insets.bottom,
+                viewportHeight: clipSize.height
+            ) {
+                let aligned = Grid.pixelAlignedScrollOffset(
+                    target,
+                    maxOffset: maxOffset,
+                    backingScaleFactor: observerView.window?.backingScaleFactor ?? 2
+                )
+                if abs(aligned - scrollView.scrollbarVerticalOffset()) > 0.25 {
+                    isApplyingProgrammaticScroll = true
+                    #if DEBUG
+                    if debugIsGridDiagnosticsActive {
+                        DebugGridScrollDiagnostics.recordProgrammaticScrollWrite()
+                    }
+                    #endif
+                    CATransaction.begin(); CATransaction.setDisableActions(true)
+                    scrollView.setScrollbarVerticalOffset(aligned)
+                    CATransaction.commit()
+                    isApplyingProgrammaticScroll = false
+                }
+                let actual = scrollView.scrollbarVerticalOffset()
+                commitCapturedAnchor(
+                    in: plan,
+                    scrollOffset: actual,
+                    viewportHeight: clipSize.height,
+                    topInset: insets.top
+                )
+                didReachTopAlignTarget = abs(actual - aligned) <= 0.5 && target <= maxOffset + 0.5
+            }
+            if observerMatches && didReachTopAlignTarget {
+                pendingTopAlignTarget = nil
+                lastHandledTopAlignRequestID = topAlign.requestID
+                needsScrollSync = false
+                lastSyncedSteady = (plan.totalSize.width, plan.columnCount)
+                lastGeometry = (clipSize, docSize)
+                observerView.reportViewportRangeIfNeeded(allowSync: false)
+                DispatchQueue.main.async {
+                    topAlign.onConsumed()
+                }
+            }
+            return
+        }
 
         materializePendingAnchorIfNeeded()
         var didReachTarget = true
@@ -1389,6 +1483,12 @@ struct LibraryGridViewportConfig: Equatable {
     )
 }
 
+struct LibraryGridScrollTarget<ID: Hashable> {
+    let requestID: UUID
+    let itemID: ID
+    let onConsumed: @MainActor () -> Void
+}
+
 struct LibraryOverviewGrid<Data: RandomAccessCollection, ItemContent: View>: View where Data.Element: Identifiable & Equatable {
     private static var rowWindowingItemThreshold: Int { 64 }
     private struct IndexedEntry: Identifiable, Equatable { let index: Int; let element: Data.Element; var id: Data.Element.ID { element.id } }
@@ -1414,6 +1514,7 @@ struct LibraryOverviewGrid<Data: RandomAccessCollection, ItemContent: View>: Vie
     private let sections: [LibraryGridSection]
     private let pinnedCardID: String?
     private let itemTitles: [String]?
+    private let scrollTarget: LibraryGridScrollTarget<Data.Element.ID>?
     private let content: (Data.Element) -> ItemContent
 
     init(
@@ -1421,6 +1522,7 @@ struct LibraryOverviewGrid<Data: RandomAccessCollection, ItemContent: View>: Vie
         sections: [LibraryGridSection]? = nil,
         pinnedCardID: String? = nil,
         itemTitle: ((Data.Element) -> String)? = nil,
+        scrollTarget: LibraryGridScrollTarget<Data.Element.ID>? = nil,
         @ViewBuilder content: @escaping (Data.Element) -> ItemContent
     ) {
         let resolvedItems = Array(items)
@@ -1428,6 +1530,7 @@ struct LibraryOverviewGrid<Data: RandomAccessCollection, ItemContent: View>: Vie
         self.sections = sections ?? []
         self.pinnedCardID = pinnedCardID
         self.itemTitles = itemTitle.map { resolvedItems.map($0) }
+        self.scrollTarget = scrollTarget
         self.content = content
     }
 
@@ -1538,6 +1641,26 @@ struct LibraryOverviewGrid<Data: RandomAccessCollection, ItemContent: View>: Vie
 
     var body: some View {
         let _ = scrollCoordinator.syncDataset(itemIDs: items.map { AnyHashable($0.id) }, sections: sections, itemTitles: itemTitles)
+        let pendingTopAlignIndex: Int? = {
+            guard let scrollTarget,
+                  scrollTarget.requestID != scrollCoordinator.lastHandledTopAlignRequestID
+            else {
+                return nil
+            }
+            guard let targetIndex = items.firstIndex(where: { $0.id == scrollTarget.itemID }) else {
+                let onConsumed = scrollTarget.onConsumed
+                DispatchQueue.main.async {
+                    onConsumed()
+                }
+                return nil
+            }
+            scrollCoordinator.stageTopAlignTarget(
+                requestID: scrollTarget.requestID,
+                itemIndex: targetIndex,
+                onConsumed: scrollTarget.onConsumed
+            )
+            return targetIndex
+        }()
         let datasetIdentityToken = scrollCoordinator.datasetIdentityToken, datasetLayoutToken = scrollCoordinator.datasetLayoutToken
         let sectionItemCounts = sections.map(\.itemCount)
         let isWindowed = usesRowWindowing, tracksViewport = items.count > LibraryCoverImagePipeline.firstScreenPrewarmLimit
@@ -1545,16 +1668,47 @@ struct LibraryOverviewGrid<Data: RandomAccessCollection, ItemContent: View>: Vie
             guard isWindowed || tracksViewport else { residencyBox.state = nil; return nil }
             let endpoints = activeEndpoints
             let currentBand = scrollCoordinator.observerView?.liveViewportBand() ?? estimatedInitialViewportBand
+            let targetBand: LibraryGridViewportBand? = pendingTopAlignIndex.flatMap { targetIndex in
+                let vpH = currentBand.map { max(0, $0.maxY - max(0, $0.minY)) }
+                    ?? estimatedInitialViewportBand.map { max(0, $0.maxY - $0.minY) }
+                    ?? 700
+                let estMinY = LibraryMediaCardGridLayout.estimatedAnchorVisibleMinY(
+                    anchor: LibraryMediaCardGridLayout.ScrollAnchor(
+                        itemIndex: targetIndex,
+                        topOffsetInViewport: 0,
+                        clippedTopFraction: 0
+                    ),
+                    itemCount: items.count,
+                    sectionItemCounts: sectionItemCounts,
+                    referencePlan: scrollCoordinator.currentSteadyPlan,
+                    targetColumns: endpoints.startCols,
+                    targetContainerWidth: endpoints.startWidth,
+                    topInset: 0,
+                    bottomInset: 0,
+                    viewportHeight: vpH
+                ) ?? 0
+                let minY = max(0, estMinY)
+                return LibraryGridViewportBand(minY: minY, maxY: minY + vpH)
+            }
             let baseRange: ClosedRange<Int>?
             if let committed = committedViewportState, committed.datasetToken == datasetIdentityToken, committed.revision != residencyBox.lastAppliedRevision {
                 baseRange = committed.activeRange; residencyBox.lastAppliedRevision = committed.revision
             } else if let existing = residencyBox.state, existing.datasetToken == datasetIdentityToken {
                 baseRange = existing.range
             } else {
-                baseRange = resolvedRequiredItemRange(for: endpoints, sectionItemCounts: sectionItemCounts, viewportBand: currentBand)
+                baseRange = resolvedRequiredItemRange(for: endpoints, sectionItemCounts: sectionItemCounts, viewportBand: targetBand ?? currentBand)
+            }
+            let targetRequired = targetBand.flatMap {
+                resolvedRequiredItemRange(for: endpoints, sectionItemCounts: sectionItemCounts, viewportBand: $0)
             }
             let transitionRequired = discreteSizeTransition != nil ? resolvedRequiredItemRange(for: endpoints, sectionItemCounts: sectionItemCounts, viewportBand: currentBand) : nil
-            let resolved = LibraryGridResidencyRange.resolve(previous: baseRange, required: transitionRequired, itemCount: items.count, allowsReclamation: false)
+            let mergedRequired: ClosedRange<Int>? = switch (targetRequired, transitionRequired) {
+            case (let a?, let b?): min(a.lowerBound, b.lowerBound)...max(a.upperBound, b.upperBound)
+            case (let a?, nil): a
+            case (nil, let b?): b
+            case (nil, nil): nil
+            }
+            let resolved = LibraryGridResidencyRange.resolve(previous: baseRange, required: mergedRequired, itemCount: items.count, allowsReclamation: false)
             residencyBox.state = resolved.map { (datasetIdentityToken, $0) }
             return resolved
         }()

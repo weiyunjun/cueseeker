@@ -161,6 +161,7 @@
 "library.subtitle_count" = "%d 個字幕";
 "library.video_subtitle_count" = "%1$d 部影片  %2$d 個字幕";
 "library.view_in_file" = "在檔案中檢視";
+"library.view_in_library" = "在媒體庫中檢視";
 "library.empty" = "尚無媒體庫影片。";
 "library.recent_watching_empty" = "尚無最近影片。";
 "library.recent_excerpts_empty" = "尚無最近的摘錄集。";
@@ -198,6 +199,7 @@
 "excerpt.cue_count.one" = "1 條台詞";
 "excerpt.cue_count.other" = "%d 條台詞";
 "excerpt.new_list" = "新增摘錄集";
+"excerpt.view_in_excerpt" = "在摘錄中檢視";
 "excerpt.edit_list" = "編輯摘錄集";
 "excerpt.delete_list" = "刪除摘錄集";
 "excerpt.delete_list.message" = "摘錄集「%@」及其中的摘錄將被刪除。原始台詞不會被刪除。";
@@ -233,6 +235,9 @@
 "toast.cue_not_in_library" = "台詞不在媒體庫中";
 "toast.cues_not_in_library" = "台詞不在媒體庫中";
 "toast.library.folder_not_in_library" = "資料夾不在媒體庫中";
+"toast.library.video_not_in_library" = "影片不在媒體庫中";
+"toast.library.subtitle_not_in_library" = "字幕不在媒體庫中";
+"toast.library.excerpt_list_not_in_library" = "摘錄集不在媒體庫中";
 "toast.library.remote_folder_open_unsupported" = "僅支援開啟本機資料夾";
 
 /* Playback chrome */

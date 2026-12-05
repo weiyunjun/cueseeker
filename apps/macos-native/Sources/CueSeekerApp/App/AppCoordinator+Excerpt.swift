@@ -14,6 +14,17 @@ extension AppCoordinator {
         )
     }
 
+    func openRecentExcerptListInExcerpt(id: Int64) {
+        guard (try? excerpt.database?.excerptList(id: id)) != nil else {
+            toast.show(LibraryToastRequest.excerptListNotInLibrary)
+            return
+        }
+        navigateWorkbench(
+            to: .excerptList(id: id),
+            trigger: "view_in_excerpt"
+        )
+    }
+
     func showExcerptListOverview() {
         navigateWorkbench(
             to: .excerpt,

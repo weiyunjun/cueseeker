@@ -654,6 +654,27 @@ extension AppCoordinator {
         )
     }
 
+    static func libraryFolderPrewarmVideoIndices(
+        videoCount: Int,
+        targetIndex: Int?,
+        columnCount: Int,
+        limit: Int = LibraryCoverImagePipeline.firstScreenPrewarmLimit
+    ) -> [Int] {
+        guard videoCount > 0, limit > 0 else {
+            return []
+        }
+        let cappedLimit = min(videoCount, limit)
+        guard let targetIndex, (0..<videoCount).contains(targetIndex) else {
+            return Array(0..<cappedLimit)
+        }
+        let cols = max(1, columnCount)
+        let targetRowStart = (targetIndex / cols) * cols
+        let maxStart = max(0, videoCount - cappedLimit)
+        let start = min(targetRowStart, (maxStart / cols) * cols)
+        let end = min(videoCount, start + cappedLimit)
+        return Array(start..<end)
+    }
+
     private func firstScreenLibraryFolderCoverKeys(
         folder: CompleteLibraryFolderSummaryPresentation,
         detail: CompleteLibraryFolderDetailPresentation
@@ -665,11 +686,41 @@ extension AppCoordinator {
         ) {
             keys.append(folderKey)
         }
+        let targetIndex: Int? = {
+            guard let pending = library.pendingLibraryEpisodeScrollTarget,
+                  pending.matches(folderPath: detail.folderPath)
+            else {
+                return nil
+            }
+            return detail.videos.firstIndex {
+                URL.fromMediaPath($0.videoPath).mediaPath == pending.videoPath
+            }
+        }()
+        let isDockedSidebarVisible = !workbenchLayout.isCompactWindow && workbenchLayout.isSidebarVisible
+        let containerWidth = LibraryMediaCardGridLayout.containerWidth(
+            windowWidth: interfaceLayers.window?.frame.width ?? AppShellLayout.defaultWindowWidth,
+            surface: .workbench,
+            isWorkbenchDockedSidebarVisible: isDockedSidebarVisible
+        )
+        let maxColumns = isDockedSidebarVisible
+            ? WorkbenchControlMetrics.redesignLibraryRecentGridMaxColumnsWithSidebar
+            : WorkbenchControlMetrics.redesignLibraryRecentGridMaxColumnsWithoutSidebar
+        let columnCount = LibraryMediaCardGridLayout.gridColumnCount(
+            containerWidth: containerWidth,
+            maxColumns: maxColumns
+        )
+        let videoIndices = Self.libraryFolderPrewarmVideoIndices(
+            videoCount: detail.videos.count,
+            targetIndex: targetIndex,
+            columnCount: columnCount,
+            limit: max(0, LibraryCoverImagePipeline.firstScreenPrewarmLimit - keys.count)
+        )
         keys.append(
-            contentsOf: detail.videos.compactMap {
-                LibraryCoverImageKey.current(
-                    path: $0.coverPath,
-                    revision: $0.coverRevision
+            contentsOf: videoIndices.compactMap { index in
+                let video = detail.videos[index]
+                return LibraryCoverImageKey.current(
+                    path: video.coverPath,
+                    revision: video.coverRevision
                 )
             }
         )

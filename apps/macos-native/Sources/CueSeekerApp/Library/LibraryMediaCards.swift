@@ -65,6 +65,7 @@ where Item.ID == String {
     let items: [Item]
     @ObservedObject var highlight: CardHighlightModel
     let content: (Item) -> LibraryVideoCardContent
+    var scrollTarget: LibraryGridScrollTarget<String>? = nil
     let onOpen: (Item) -> Void
 
     var body: some View {
@@ -81,7 +82,8 @@ where Item.ID == String {
         LibraryOverviewGrid(
             items: items,
             pinnedCardID: highlight.selectedID,
-            itemTitle: { content($0).folderTitle }
+            itemTitle: { content($0).folderTitle },
+            scrollTarget: scrollTarget
         ) { item in
             LibraryVideoCard(
                 content: content(item),
@@ -105,6 +107,10 @@ where Item.ID == String {
 struct LibraryCardActionHandlers {
     let revealFile: (String) -> Void
     let openFolder: (String) -> Void
+    let viewVideoInFile: (String) -> Void
+    let viewFolderInFile: (String) -> Void
+    let showVideoInfo: (String) -> Void
+    let showFolderInfo: (String) -> Void
     let changeCover: (LibraryUserCoverTarget, String?, String?) -> Void
     let markVideo: (LibraryVideo, LibraryWatchState) -> Void
     let markFolder: (String, LibraryWatchState) -> Void
@@ -113,6 +119,10 @@ struct LibraryCardActionHandlers {
         LibraryCardActionHandlers(
             revealFile: { appState.library.revealFile(atPath: $0) },
             openFolder: { appState.library.openFolder(atPath: $0) },
+            viewVideoInFile: { appState.openLibraryVideoInFile(videoPath: $0) },
+            viewFolderInFile: { appState.openLibraryFolderInFile(folderPath: $0) },
+            showVideoInfo: { appState.library.requestVideoDetail(for: $0) },
+            showFolderInfo: { appState.library.requestFolderDetail(for: $0) },
             changeCover: { target, coverPath, coverRevision in
                 appState.library.beginChangingLibraryCover(
                     target: target,
@@ -261,9 +271,21 @@ private struct LibraryVideoCard: View {
     }
 
     private var contextMenuItems: [LibraryCardContextMenuItem] {
-        [
-            LibraryCardContextMenuItem(title: L("library.open_folder"), icon: .folder) {
+        var items: [LibraryCardContextMenuItem] = [
+            LibraryCardContextMenuItem(title: L("library.open_folder"), icon: .folderOpen) {
                 actions.revealFile(content.videoPath)
+            }
+        ]
+        if layerContext.layer == .workbenchPage {
+            items.append(
+                LibraryCardContextMenuItem(title: L("library.view_in_file"), icon: .folders) {
+                    actions.viewVideoInFile(content.videoPath)
+                }
+            )
+        }
+        items.append(contentsOf: [
+            LibraryCardContextMenuItem(title: L("file_detail.get_info"), icon: .info) {
+                actions.showVideoInfo(content.videoPath)
             },
             LibraryCardContextMenuItem(
                 title: LibraryCoverContextMenuItem.title,
@@ -284,7 +306,8 @@ private struct LibraryVideoCard: View {
             LibraryCardContextMenuItem(title: L("library.mark_watching"), icon: .playCircle) {
                 actions.markVideo(content.libraryVideo, .watching)
             }
-        ]
+        ])
+        return items
     }
 
     private var episodeLabel: String {
@@ -422,11 +445,23 @@ struct LibraryFolderCard: View {
 
     static func contextMenuItems(
         for folder: CompleteLibraryFolderSummaryPresentation,
-        actions: LibraryCardActionHandlers
+        actions: LibraryCardActionHandlers,
+        includesOpenFolder: Bool = true
     ) -> [LibraryCardContextMenuItem] {
-        [
-            LibraryCardContextMenuItem(title: L("library.open_folder"), icon: .folder) {
-                actions.openFolder(folder.folderPath)
+        var items: [LibraryCardContextMenuItem] = []
+        if includesOpenFolder {
+            items.append(
+                LibraryCardContextMenuItem(title: L("library.open_folder"), icon: .folderOpen) {
+                    actions.openFolder(folder.folderPath)
+                }
+            )
+        }
+        items.append(contentsOf: [
+            LibraryCardContextMenuItem(title: L("library.view_in_file"), icon: .folders) {
+                actions.viewFolderInFile(folder.folderPath)
+            },
+            LibraryCardContextMenuItem(title: L("file_detail.get_info"), icon: .info) {
+                actions.showFolderInfo(folder.folderPath)
             },
             LibraryCardContextMenuItem(
                 title: LibraryCoverContextMenuItem.title,
@@ -447,7 +482,8 @@ struct LibraryFolderCard: View {
             LibraryCardContextMenuItem(title: L("library.mark_all_watching"), icon: .playCircle) {
                 actions.markFolder(folder.folderPath, .watching)
             }
-        ]
+        ])
+        return items
     }
 
     private var episodeCountText: String {
@@ -462,6 +498,7 @@ struct CompleteLibraryEpisodeGrid: View {
     let folderTitle: String
     let videos: [CompleteLibraryVideoPresentation]
     let highlight: CardHighlightModel
+    var scrollTarget: LibraryGridScrollTarget<String>? = nil
     let onOpen: (CompleteLibraryVideoPresentation) -> Void
 
     var body: some View {
@@ -481,6 +518,7 @@ struct CompleteLibraryEpisodeGrid: View {
                             video: $0
                         )
                     },
+                    scrollTarget: scrollTarget,
                     onOpen: onOpen
                 )
             }

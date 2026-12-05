@@ -80,10 +80,12 @@ extension AppCoordinator {
     func syncDialogVisibilityAccessibilityFocus(isOpen: Bool) {
         if isOpen {
             reconcileWorkbenchAccessibilityFocus()
+            playback.reconcileAccessibilityFocus()
             reconcileDialogAccessibilityFocus()
         } else {
             reconcileDialogAccessibilityFocus()
             reconcileWorkbenchAccessibilityFocus()
+            playback.reconcileAccessibilityFocus()
         }
     }
 

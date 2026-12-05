@@ -156,6 +156,26 @@ final class LibraryDialogCenter: ObservableObject {
     }
 }
 
+struct EpisodeScrollTarget: Equatable, Sendable {
+    let requestID: UUID
+    let folderPath: String
+    let videoPath: String
+
+    init(requestID: UUID = UUID(), folderPath: String, videoPath: String) {
+        self.requestID = requestID
+        self.folderPath = MediaFolderPathMatching.normalizedFolderPath(
+            URL.fromMediaPath(folderPath).mediaPath
+        )
+        self.videoPath = URL.fromMediaPath(videoPath).mediaPath
+    }
+
+    func matches(folderPath otherFolderPath: String) -> Bool {
+        MediaFolderPathMatching.normalizedFolderPath(
+            URL.fromMediaPath(otherFolderPath).mediaPath
+        ) == folderPath
+    }
+}
+
 @MainActor
 final class LibraryStore: ObservableObject {
     let userDefaults: UserDefaults
@@ -177,6 +197,7 @@ final class LibraryStore: ObservableObject {
     var completeLibraryFolderDetailGeneration: UInt64 = 0
     var fileSubfolderTasks: [String: Task<Void, Never>] = [:]
     var fileObjectTasks: [String: Task<Void, Never>] = [:]
+    var directVideoFolderPathsTask: Task<Void, Never>?
     let libraryDisplayRenditionCommitGate: LibraryCoverDisplayRenditionCommitGate = LibraryCoverDisplayRenditionCommitGate()
     var libraryDisplayRenditionTask: Task<Void, Never>?
     var libraryDisplayRenditionAttemptedScopeKey: String?
@@ -256,6 +277,30 @@ final class LibraryStore: ObservableObject {
     @Published var fileSubfolderStatusByRootPath: [String: LibraryStatus] = [:]
     @Published var fileObjectStatusByFolderPath: [String: LibraryStatus] = [:]
     @Published var fileTreeRevision = 0
+    @Published var directVideoFolderPaths: Set<String> = []
+    @Published var pendingLibraryEpisodeScrollTarget: EpisodeScrollTarget?
+    @Published var pendingFileScrollTarget: EpisodeScrollTarget?
+
+    func hasDirectIndexedVideos(inFolderPath folderPath: String) -> Bool {
+        let normalized = MediaFolderPathMatching.normalizedFolderPath(
+            URL.fromMediaPath(folderPath).mediaPath
+        )
+        return directVideoFolderPaths.contains(normalized)
+    }
+
+    func consumePendingLibraryEpisodeScrollTarget(requestID: UUID) {
+        guard pendingLibraryEpisodeScrollTarget?.requestID == requestID else {
+            return
+        }
+        pendingLibraryEpisodeScrollTarget = nil
+    }
+
+    func consumePendingFileScrollTarget(requestID: UUID) {
+        guard pendingFileScrollTarget?.requestID == requestID else {
+            return
+        }
+        pendingFileScrollTarget = nil
+    }
 
     func fileSubfolders(for rootPath: String) -> [IndexedContentFolder] {
         let standardized = URL.fromMediaPath(rootPath).mediaPath

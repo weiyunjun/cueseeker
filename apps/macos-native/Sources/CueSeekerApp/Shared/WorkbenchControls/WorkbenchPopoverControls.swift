@@ -532,6 +532,7 @@ struct WorkbenchPopoverPanel<Content: View>: View {
 struct WorkbenchCardMenuItem: Identifiable {
     let title: String
     var icon: AppIcon? = nil
+    var iconWeight: AppIconWeight? = nil
     var isEnabled: Bool = true
     var isDestructive: Bool = false
     let action: () -> Void
@@ -578,6 +579,7 @@ struct WorkbenchCardMenuPopover: View {
                         isRowHovered: highlight.isHovered(position),
                         isAccessibilityFocused: highlight.isAccessibilityFocused(position),
                         icon: item.icon,
+                        iconWeight: item.iconWeight,
                         showsCheckmarkSlot: false,
                         isEnabled: item.isEnabled,
                         isDestructive: item.isDestructive,

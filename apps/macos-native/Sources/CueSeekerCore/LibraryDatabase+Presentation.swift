@@ -375,6 +375,41 @@ extension LibraryDatabase {
         return summaries.sorted(by: .default, selectedRoots: folders)
     }
 
+    public func directLibraryFolderPaths(under folders: [URL]) throws -> Set<String> {
+        try Task.checkCancellation()
+        let pathPrefixes = MediaFolderPathMatching.folderPathPrefixes(for: folders)
+        guard !pathPrefixes.isEmpty else {
+            return []
+        }
+
+        let scopeCondition = SQLiteStatement.pathPrefixRangeCondition(
+            column: "lvr.subtitle_path",
+            count: pathPrefixes.count
+        )
+        let statement = try database.prepare(
+            """
+            SELECT DISTINCT lvr.folder_path
+            FROM library_video_rows lvr
+            JOIN subtitle_files sf ON sf.id = lvr.subtitle_file_id
+            JOIN video_files vf ON vf.id = lvr.video_file_id
+            WHERE (\(scopeCondition));
+            """
+        )
+        try statement.bindPathPrefixRanges(pathPrefixes)
+
+        var paths = Set<String>()
+        while try statement.step() {
+            try Task.checkCancellation()
+            let folderPath = statement.stringColumn(0)
+            paths.insert(
+                MediaFolderPathMatching.normalizedFolderPath(
+                    URL.fromMediaPath(folderPath).mediaPath
+                )
+            )
+        }
+        return paths
+    }
+
     public func completeLibraryFolderDetail(
         folderPath: String
     ) throws -> CompleteLibraryFolderDetailPresentation? {

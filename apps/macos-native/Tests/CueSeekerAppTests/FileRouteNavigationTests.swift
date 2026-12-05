@@ -786,5 +786,143 @@ struct FileRouteNavigationTests {
                 == "1080P  HLG  HEVC  05:00"
         )
     }
+
+    @Test
+    func directLibraryFolderPathsCrossSurfaceNavigationAndStaleToasts() async throws {
+        defer { AppLocalization.apply(.english) }
+        AppLocalization.apply(.english)
+
+        let fixtureRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("CueSeekerCrossSurfaceNavTests-\(UUID().uuidString)", isDirectory: true)
+        let rootDirectAndSub = fixtureRoot.appendingPathComponent("RootDirectAndSub", isDirectory: true)
+        let subOfDirectRoot = rootDirectAndSub.appendingPathComponent("Season 1", isDirectory: true)
+        let rootSubOnly = fixtureRoot.appendingPathComponent("RootSubOnly", isDirectory: true)
+        let subOfSubOnlyRoot = rootSubOnly.appendingPathComponent("Season 1", isDirectory: true)
+        let rootEmpty = fixtureRoot.appendingPathComponent("RootEmpty", isDirectory: true)
+        let databaseURL = fixtureRoot.appendingPathComponent("CueSeeker.sqlite")
+        let suiteName = "CueSeekerCrossSurfaceNavTests-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults.temporary(suiteName: suiteName))
+
+        try FileManager.default.createDirectory(at: subOfDirectRoot, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: subOfSubOnlyRoot, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: rootEmpty, withIntermediateDirectories: true)
+        defer {
+            defaults.removePersistentDomainAndPlist(forName: suiteName)
+            try? FileManager.default.removeItem(at: fixtureRoot)
+        }
+
+        let srt = "1\n00:00:01,000 --> 00:00:02,000\nHello\n"
+        let directVideoURL = rootDirectAndSub.appendingPathComponent("Direct01.mkv")
+        let directSubURL = rootDirectAndSub.appendingPathComponent("Direct01.srt")
+        let nestedVideoURL = subOfDirectRoot.appendingPathComponent("EP01.mkv")
+        let nestedAssURL = subOfDirectRoot.appendingPathComponent("EP01.ass")
+        let nestedSrtURL = subOfDirectRoot.appendingPathComponent("EP01.en.srt")
+        let subOnlyVideoURL = subOfSubOnlyRoot.appendingPathComponent("SubOnly01.mkv")
+        let subOnlySrtURL = subOfSubOnlyRoot.appendingPathComponent("SubOnly01.srt")
+
+        for url in [directVideoURL, nestedVideoURL, subOnlyVideoURL] {
+            try Data("v".utf8).write(to: url)
+        }
+        for url in [directSubURL, nestedAssURL, nestedSrtURL, subOnlySrtURL] {
+            try srt.write(to: url, atomically: true, encoding: .utf8)
+        }
+
+        let app = AppCoordinator(userDefaults: defaults, databaseURL: databaseURL)
+        let indexingDB = try #require(app.indexingDatabase)
+        let libraryDB = try #require(app.library.libraryDatabase)
+        for root in [rootDirectAndSub, rootSubOnly, rootEmpty] {
+            let result = try SubtitleIndexer().index(folder: root, into: indexingDB)
+            try libraryDB.refreshPresentationAfterIndexedContentChange(
+                affectedFolderPaths: Set(result.affectedFolderPaths)
+            )
+        }
+
+        app.indexing.selectedFolders = [
+            rootDirectAndSub.standardizedMediaURL,
+            rootSubOnly.standardizedMediaURL,
+            rootEmpty.standardizedMediaURL,
+        ]
+        await app.library.directVideoFolderPathsTask?.value
+
+        // File level-1 direct video folder membership distinguishes direct-video roots from subfolder-only and empty roots.
+        #expect(app.library.hasDirectIndexedVideos(inFolderPath: rootDirectAndSub.mediaPath))
+        #expect(!app.library.hasDirectIndexedVideos(inFolderPath: rootSubOnly.mediaPath))
+        #expect(!app.library.hasDirectIndexedVideos(inFolderPath: rootEmpty.mediaPath))
+
+        // 1. Folder View in Library: direct-video root succeeds; subfolder-only root stays on route and warns.
+        app.navigateWorkbench(to: .file)
+        app.openFileFolderInLibrary(folderPath: rootSubOnly.mediaPath)
+        #expect(app.workbenchLayout.currentRoute == .file)
+        #expect(app.toast.visibleItems.last?.request == LibraryToastRequest.folderNotInLibrary)
+
+        app.toast.dismissAll()
+        app.openFileFolderInLibrary(folderPath: rootDirectAndSub.mediaPath)
+        #expect(app.workbenchLayout.currentRoute == .libraryFolder(folderPath: rootDirectAndSub.mediaPath))
+        #expect(app.library.pendingLibraryEpisodeScrollTarget == nil)
+
+        // 2. Video & Subtitle View in Library stage one-shot episode scroll target and clear it on history back.
+        app.openFileVideoInLibrary(videoPath: nestedVideoURL.mediaPath)
+        #expect(app.workbenchLayout.currentRoute == .libraryFolder(folderPath: subOfDirectRoot.mediaPath))
+        #expect(app.library.pendingLibraryEpisodeScrollTarget?.videoPath == nestedVideoURL.mediaPath)
+        app.goBackInWorkbench()
+        #expect(app.library.pendingLibraryEpisodeScrollTarget == nil)
+
+        app.openFileSubtitleInLibrary(
+            subtitlePath: nestedSrtURL.mediaPath,
+            videoPath: nestedVideoURL.mediaPath
+        )
+        #expect(app.workbenchLayout.currentRoute == .libraryFolder(folderPath: subOfDirectRoot.mediaPath))
+        #expect(app.library.pendingLibraryEpisodeScrollTarget?.videoPath == nestedVideoURL.mediaPath)
+
+        // 3. Video View in File jumps to Level 2 (root direct) or Level 3 (subfolder) with one-shot scroll target.
+        app.openLibraryVideoInFile(videoPath: directVideoURL.mediaPath)
+        #expect(app.workbenchLayout.currentRoute == .fileFolder(rootPath: rootDirectAndSub.mediaPath))
+        #expect(app.library.pendingFileScrollTarget?.videoPath == directVideoURL.mediaPath)
+
+        app.openLibraryVideoInFile(videoPath: nestedVideoURL.mediaPath)
+        #expect(
+            app.workbenchLayout.currentRoute == .fileFiles(
+                rootPath: rootDirectAndSub.mediaPath,
+                folderPath: subOfDirectRoot.mediaPath
+            )
+        )
+        #expect(app.library.pendingFileScrollTarget?.videoPath == nestedVideoURL.mediaPath)
+        app.goBackInWorkbench()
+        #expect(app.library.pendingFileScrollTarget == nil)
+
+        // 4. Recent Excerpt List View in Excerpt navigates when live and warns when deleted.
+        let excerptDB = try #require(app.excerpt.database)
+        let list = try excerptDB.createExcerptList(name: "Favorites")
+        app.navigateWorkbench(to: .recent)
+        app.openRecentExcerptListInExcerpt(id: list.id)
+        #expect(app.workbenchLayout.currentRoute == .excerptList(id: list.id))
+
+        app.navigateWorkbench(to: .recent)
+        app.toast.dismissAll()
+        app.openRecentExcerptListInExcerpt(id: 999_999)
+        #expect(app.workbenchLayout.currentRoute == .recent)
+        #expect(app.toast.visibleItems.last?.request == LibraryToastRequest.excerptListNotInLibrary)
+
+        // 5. Stale video & subtitle cross-surface jumps do not navigate and show exact warning Toasts.
+        app.toast.dismissAll()
+        app.openLibraryVideoInFile(videoPath: rootDirectAndSub.appendingPathComponent("Removed.mkv").mediaPath)
+        #expect(app.workbenchLayout.currentRoute == .recent)
+        #expect(app.toast.visibleItems.last?.request == LibraryToastRequest.videoNotInLibrary)
+
+        app.toast.dismissAll()
+        app.openFileVideoInLibrary(
+            videoPath: rootDirectAndSub.appendingPathComponent("Removed.mkv").mediaPath
+        )
+        #expect(app.workbenchLayout.currentRoute == .recent)
+        #expect(app.toast.visibleItems.last?.request == LibraryToastRequest.videoNotInLibrary)
+
+        app.toast.dismissAll()
+        app.openFileSubtitleInLibrary(
+            subtitlePath: subOfDirectRoot.appendingPathComponent("Removed.srt").mediaPath,
+            videoPath: nestedVideoURL.mediaPath
+        )
+        #expect(app.workbenchLayout.currentRoute == .recent)
+        #expect(app.toast.visibleItems.last?.request == LibraryToastRequest.subtitleNotInLibrary)
+    }
 }
 

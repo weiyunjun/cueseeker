@@ -366,7 +366,7 @@ extension PlaybackStore {
         playbackSubtitle = subtitle
     }
 
-    private func recordedSubtitles(forVideoPath videoPath: String) -> VideoSubtitles? {
+    func recordedSubtitles(forVideoPath videoPath: String) -> VideoSubtitles? {
         guard let database = libraryDatabase else {
             return nil
         }

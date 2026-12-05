@@ -45,20 +45,53 @@ extension AppCoordinator {
     }
 
     func openLibraryFolderInFile(folderPath: String) {
-        guard let rootURL = indexing.selectedFolders
-            .filter({ MediaFolderPathMatching.path(folderPath, isUnder: $0) })
-            .max(by: { $0.mediaPath.count < $1.mediaPath.count }),
-            (try? library.libraryDatabase?.completeLibraryFolderDetail(folderPath: folderPath)) != nil
+        let standardizedFolder = URL.fromMediaPath(folderPath).mediaPath
+        guard let rootURL = deepestSelectedRoot(containing: standardizedFolder),
+              let detail = try? library.libraryDatabase?.completeLibraryFolderDetail(folderPath: standardizedFolder),
+              !detail.videos.isEmpty
         else {
             toast.show(LibraryToastRequest.folderNotInLibrary)
             return
         }
 
+        library.pendingFileScrollTarget = nil
+        navigateToFileFolder(rootURL: rootURL, folderPath: detail.folderPath)
+    }
+
+    func openLibraryVideoInFile(videoPath: String) {
+        let standardizedVideoPath = URL.fromMediaPath(videoPath).mediaPath
+        let folderPath = URL.fromMediaPath(standardizedVideoPath)
+            .deletingLastPathComponent()
+            .mediaPath
+        guard let rootURL = deepestSelectedRoot(containing: standardizedVideoPath),
+              let detail = try? library.libraryDatabase?.completeLibraryFolderDetail(folderPath: folderPath),
+              detail.videos.contains(where: {
+                  URL.fromMediaPath($0.videoPath).mediaPath == standardizedVideoPath
+              })
+        else {
+            toast.show(LibraryToastRequest.videoNotInLibrary)
+            return
+        }
+
+        library.pendingFileScrollTarget = EpisodeScrollTarget(
+            folderPath: detail.folderPath,
+            videoPath: standardizedVideoPath
+        )
+        navigateToFileFolder(rootURL: rootURL, folderPath: detail.folderPath)
+    }
+
+    private func deepestSelectedRoot(containing mediaPath: String) -> URL? {
+        indexing.selectedFolders
+            .filter { MediaFolderPathMatching.path(mediaPath, isUnder: $0) }
+            .max(by: { $0.mediaPath.count < $1.mediaPath.count })
+    }
+
+    private func navigateToFileFolder(rootURL: URL, folderPath: String) {
         library.refreshFileOnReappearanceIfNeeded()
         let rootPath = rootURL.mediaPath
-        let standardizedFolder = MediaFolderPathMatching.normalizedFolderPath(URL.fromMediaPath(folderPath).mediaPath)
-        let standardizedRoot = MediaFolderPathMatching.normalizedFolderPath(URL.fromMediaPath(rootPath).mediaPath)
-        if standardizedFolder == standardizedRoot {
+        let normalizedFolder = MediaFolderPathMatching.normalizedFolderPath(folderPath)
+        let normalizedRoot = MediaFolderPathMatching.normalizedFolderPath(rootPath)
+        if normalizedFolder == normalizedRoot {
             library.loadFileSubfolders(rootPath: rootPath)
             navigateWorkbench(
                 to: .fileFolder(rootPath: rootPath),
@@ -73,9 +106,139 @@ extension AppCoordinator {
         }
     }
 
+    func openFileFolderInLibrary(folderPath: String) {
+        let standardizedFolder = URL.fromMediaPath(folderPath).mediaPath
+        guard indexing.selectedFolders.contains(where: {
+                MediaFolderPathMatching.path(standardizedFolder, isUnder: $0)
+            }),
+            let detail = try? library.libraryDatabase?.completeLibraryFolderDetail(folderPath: standardizedFolder),
+            !detail.videos.isEmpty
+        else {
+            toast.show(LibraryToastRequest.folderNotInLibrary)
+            return
+        }
+
+        library.pendingLibraryEpisodeScrollTarget = nil
+        library.refreshLibraryOnReappearanceIfNeeded()
+        navigateWorkbench(
+            to: .libraryFolder(folderPath: detail.folderPath),
+            trigger: "view_in_library"
+        )
+    }
+
+    func openFileVideoInLibrary(videoPath: String) {
+        openFileEpisodeInLibrary(
+            videoPath: videoPath,
+            requiredSubtitlePath: nil,
+            missingToast: LibraryToastRequest.videoNotInLibrary
+        )
+    }
+
+    func openFileSubtitleInLibrary(subtitlePath: String, videoPath: String) {
+        openFileEpisodeInLibrary(
+            videoPath: videoPath,
+            requiredSubtitlePath: subtitlePath,
+            missingToast: LibraryToastRequest.subtitleNotInLibrary
+        )
+    }
+
+    private func openFileEpisodeInLibrary(
+        videoPath: String,
+        requiredSubtitlePath: String?,
+        missingToast: ToastRequest
+    ) {
+        let standardizedVideoPath = URL.fromMediaPath(videoPath).mediaPath
+        let folderPath = URL.fromMediaPath(standardizedVideoPath)
+            .deletingLastPathComponent()
+            .mediaPath
+        if let requiredSubtitlePath {
+            let standardizedSubtitlePath = URL.fromMediaPath(requiredSubtitlePath).mediaPath
+            let hasActiveSubtitle = playback.recordedSubtitles(forVideoPath: standardizedVideoPath)?
+                .subtitles
+                .contains(where: {
+                    URL.fromMediaPath($0.subtitlePath).mediaPath == standardizedSubtitlePath
+                }) ?? false
+            guard hasActiveSubtitle else {
+                toast.show(missingToast)
+                return
+            }
+        }
+        guard indexing.selectedFolders.contains(where: {
+                MediaFolderPathMatching.path(standardizedVideoPath, isUnder: $0)
+            }),
+            let detail = try? library.libraryDatabase?.completeLibraryFolderDetail(folderPath: folderPath),
+            let matchedVideo = detail.videos.first(where: {
+                URL.fromMediaPath($0.videoPath).mediaPath == standardizedVideoPath
+            })
+        else {
+            toast.show(missingToast)
+            return
+        }
+
+        library.pendingLibraryEpisodeScrollTarget = EpisodeScrollTarget(
+            folderPath: detail.folderPath,
+            videoPath: matchedVideo.videoPath
+        )
+        library.refreshLibraryOnReappearanceIfNeeded()
+        navigateWorkbench(
+            to: .libraryFolder(folderPath: detail.folderPath),
+            trigger: "view_in_library"
+        )
+    }
+
+    func openFileObjectPlayback(
+        _ object: IndexedContentObject,
+        inFolderPath folderPath: String,
+        subtitle: IndexedContentSubtitle? = nil
+    ) {
+        let standardizedFolder = URL.fromMediaPath(folderPath).mediaPath
+        let folderDetail = (try? library.libraryDatabase?.completeLibraryFolderDetail(folderPath: standardizedFolder))
+            ?? library.completeLibraryFolderDetailsByPath[standardizedFolder]
+            ?? library.completeLibraryFolderDetailsByPath[folderPath]
+        let targetVideoPath = URL.fromMediaPath(object.videoPath).mediaPath
+        let matchedPresentation = folderDetail?.videos.first(where: {
+            URL.fromMediaPath($0.videoPath).mediaPath == targetVideoPath
+        })
+        if let folderDetail {
+            library.prepareLibraryNavigationVideos(folderDetail.videos)
+        } else {
+            library.libraryPlaybackNavigationVideos = []
+        }
+
+        let fallbackSubtitle = subtitle ?? object.subtitles.first
+        let fallbackSubtitlePath = fallbackSubtitle?.path ?? ""
+        let fallbackSubtitleFormat = SubtitleFormat(
+            fileExtension: URL.fromMediaPath(fallbackSubtitlePath).pathExtension
+        ) ?? .srt
+        let libraryVideo = matchedPresentation?.libraryVideo ?? LibraryVideo(
+            videoFileID: object.id,
+            subtitleFileID: fallbackSubtitle?.id,
+            videoPath: object.videoPath,
+            videoName: object.videoName,
+            duration: object.duration,
+            subtitlePath: fallbackSubtitlePath,
+            subtitleFormat: fallbackSubtitleFormat
+        )
+        let explicitSubtitle = subtitle.map { item in
+            VideoSubtitle(
+                subtitleFileID: item.id,
+                subtitlePath: item.path,
+                format: SubtitleFormat(
+                    fileExtension: URL.fromMediaPath(item.path).pathExtension
+                ) ?? .srt
+            )
+        }
+        openLibraryVideo(
+            libraryVideo,
+            displayTitle: matchedPresentation?.displayTitle ?? object.displayTitle,
+            explicitSubtitle: explicitSubtitle
+        )
+    }
+
     func openLibraryVideo(
         _ video: LibraryVideo,
         displayTitle: String? = nil,
+        explicitSubtitle: VideoSubtitle? = nil,
         savesCurrentPlaybackHistory: Bool = true
     ) {
         let probeContext = preparePlaybackOpenContext(
@@ -84,11 +247,27 @@ extension AppCoordinator {
         )
         playback.clearPlaylistSource()
         activePlaybackSource = .library(videoPath: video.videoPath)
-        let targetSubtitle = indexing.selectedFolders.contains(where: { MediaFolderPathMatching.path(video.videoPath, isUnder: $0) })
-            ? playback.defaultPlaybackSubtitle(forVideoPath: video.videoPath)
-            : nil
+        let isUnderSelectedFolder = indexing.selectedFolders.contains(where: {
+            MediaFolderPathMatching.path(video.videoPath, isUnder: $0)
+        })
+        let targetSubtitle: VideoSubtitle?
+        if isUnderSelectedFolder {
+            if let explicitSubtitle {
+                let targetPath = URL.fromMediaPath(explicitSubtitle.subtitlePath).mediaPath
+                targetSubtitle = playback.recordedSubtitles(forVideoPath: video.videoPath)?
+                    .subtitles
+                    .first(where: {
+                        URL.fromMediaPath($0.subtitlePath).mediaPath == targetPath
+                    })
+            } else {
+                targetSubtitle = playback.defaultPlaybackSubtitle(forVideoPath: video.videoPath)
+            }
+        } else {
+            targetSubtitle = nil
+        }
         let itemInLibrary = targetSubtitle != nil
         currentPlaybackItemLeftLibrary = !itemInLibrary
+        playback.playbackSubtitle = targetSubtitle
         library.selectedLibraryVideo = video
         search.selectResult(nil)
         search.reclaimUnusedCueContent()

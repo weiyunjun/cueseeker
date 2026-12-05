@@ -249,11 +249,29 @@ struct WorkbenchLibraryView: View {
                     .padding(.bottom, WorkbenchLibraryMetrics.pageBottomPadding)
                     .workbenchPageInlinePadding()
             } else {
+                let episodeScrollTarget: LibraryGridScrollTarget<String>? = {
+                    guard let pending = library.pendingLibraryEpisodeScrollTarget,
+                          pending.matches(folderPath: detail.folderPath),
+                          let matchedVideo = detail.videos.first(where: {
+                              URL.fromMediaPath($0.videoPath).mediaPath == pending.videoPath
+                          })
+                    else {
+                        return nil
+                    }
+                    return LibraryGridScrollTarget(
+                        requestID: pending.requestID,
+                        itemID: matchedVideo.id,
+                        onConsumed: {
+                            library.consumePendingLibraryEpisodeScrollTarget(requestID: pending.requestID)
+                        }
+                    )
+                }()
                 WorkbenchScrollView(bridge: detailScrollBridge) {
                     CompleteLibraryEpisodeGrid(
                         folderTitle: detail.folderTitle,
                         videos: detail.videos,
                         highlight: highlight,
+                        scrollTarget: episodeScrollTarget,
                         onOpen: { video in
                             library.prepareLibraryNavigationVideos(detail.videos)
                             appState.openLibraryVideo(
@@ -309,10 +327,10 @@ struct WorkbenchLibraryView: View {
                 appState.openLibraryFolderSummaryPlayback(forFolderPath: detail.folderPath)
             },
             secondaryAction: CoverSummarySecondaryAction(
-                title: L("library.view_in_file"),
-                icon: .folder,
+                title: L("library.open_folder"),
+                icon: .folderOpen,
                 action: {
-                    appState.openLibraryFolderInFile(folderPath: detail.folderPath)
+                    library.openFolder(atPath: detail.folderPath)
                 }
             ),
             moreMenuAnchor: folderSummaryMoreMenuAnchor,
@@ -321,7 +339,8 @@ struct WorkbenchLibraryView: View {
                 toggleAnchorMenu(
                     LibraryFolderCard.contextMenuItems(
                         for: folder,
-                        actions: .appState(appState)
+                        actions: .appState(appState),
+                        includesOpenFolder: false
                     ),
                     folderSummaryMoreMenuAnchor,
                     moreMenuOwnerID

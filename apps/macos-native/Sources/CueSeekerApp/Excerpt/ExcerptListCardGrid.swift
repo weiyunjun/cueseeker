@@ -8,6 +8,7 @@ import SwiftUI
 struct ExcerptListCardGrid: View {
     @EnvironmentObject private var appState: AppCoordinator
     @EnvironmentObject private var localization: AppLocalizationStore
+    @Environment(\.interfaceLayerContext) private var layerContext
     /// Set when the page already hosts the menu at its own root. The grid then
     /// uses that host, so the menu covers the whole page instead of only the
     /// grid it was opened from.
@@ -48,11 +49,15 @@ struct ExcerptListCardGrid: View {
             itemTitle: \.list.name
         ) { summary in
             let cardID = String(summary.id)
+            let onViewInExcerpt: (() -> Void)? = (groupsByRecentSection && layerContext.layer == .workbenchPage)
+                ? { appState.openRecentExcerptListInExcerpt(id: summary.id) }
+                : nil
             ExcerptListCard(
                 summary: summary,
                 highlight: highlight,
                 isSelected: highlight.isSelected(cardID),
                 onOpen: { onOpen(summary) },
+                onViewInExcerpt: onViewInExcerpt,
                 onEdit: { appState.excerpt.presentEditExcerptListEditor(summary.list) },
                 onDelete: { requestDeletion(of: summary) },
                 openContextMenu: openContextMenu
@@ -95,6 +100,7 @@ private struct ExcerptListCard: View {
     let highlight: CardHighlightModel
     let isSelected: Bool
     let onOpen: () -> Void
+    let onViewInExcerpt: (() -> Void)?
     let onEdit: () -> Void
     let onDelete: () -> Void
     let openContextMenu: ([LibraryCardContextMenuItem], CGPoint, String) -> Void
@@ -167,7 +173,17 @@ private struct ExcerptListCard: View {
     }
 
     private var contextMenuItems: [LibraryCardContextMenuItem] {
-        [
+        var items: [LibraryCardContextMenuItem] = []
+        if let onViewInExcerpt {
+            items.append(
+                LibraryCardContextMenuItem(
+                    title: L("excerpt.view_in_excerpt"),
+                    icon: .bookmarkSimple,
+                    action: onViewInExcerpt
+                )
+            )
+        }
+        items.append(contentsOf: [
             LibraryCardContextMenuItem(
                 title: L("excerpt.edit_list"),
                 icon: .pencilSimple,
@@ -178,6 +194,7 @@ private struct ExcerptListCard: View {
                 icon: .trash,
                 action: onDelete
             ),
-        ]
+        ])
+        return items
     }
 }

@@ -161,21 +161,35 @@ enum TableToastRequest {
 }
 
 enum LibraryToastRequest {
-    static var folderNotInLibrary: ToastRequest {
+    private static func alert(_ scenarioID: String, _ message: String) -> ToastRequest {
         ToastRequest(
-            scenarioID: "library.folder.not_in_library",
-            message: L("toast.library.folder_not_in_library"),
+            scenarioID: scenarioID,
+            message: message,
             icon: .warning,
             duration: ToastDuration.alert
         )
     }
 
+    static var folderNotInLibrary: ToastRequest {
+        alert("library.folder.not_in_library", L("toast.library.folder_not_in_library"))
+    }
+
+    static var videoNotInLibrary: ToastRequest {
+        alert("library.video.not_in_library", L("toast.library.video_not_in_library"))
+    }
+
+    static var subtitleNotInLibrary: ToastRequest {
+        alert("library.subtitle.not_in_library", L("toast.library.subtitle_not_in_library"))
+    }
+
+    static var excerptListNotInLibrary: ToastRequest {
+        alert("library.excerpt_list.not_in_library", L("toast.library.excerpt_list_not_in_library"))
+    }
+
     static var remoteFolderOpenUnsupported: ToastRequest {
-        ToastRequest(
-            scenarioID: "library.folder.remote_open_unsupported",
-            message: L("toast.library.remote_folder_open_unsupported"),
-            icon: .warning,
-            duration: ToastDuration.alert
+        alert(
+            "library.folder.remote_open_unsupported",
+            L("toast.library.remote_folder_open_unsupported")
         )
     }
 }

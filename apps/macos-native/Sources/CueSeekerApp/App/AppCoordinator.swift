@@ -543,6 +543,9 @@ final class AppCoordinator: ObservableObject {
         }
         setupSettingsObservers()
         setupInterfaceLayerObservers()
+        if !indexing.selectedFolders.isEmpty {
+            library.refreshDirectVideoFolderPathsAsync()
+        }
         AppLogger.shared.info(
             .app,
             "Workbench initialized",
@@ -605,6 +608,7 @@ final class AppCoordinator: ObservableObject {
             .sink { [weak self] folders in
                 guard let self else { return }
                 _ = search.updateFolderScope(folders)
+                library.refreshDirectVideoFolderPathsAsync(under: folders)
             }
             .store(in: &settingsCancellables)
 
@@ -821,11 +825,24 @@ final class AppCoordinator: ObservableObject {
         return fields
     }
 
+    var hasOpenBaseDialog: Bool {
+        library.dialogs.coverEditingSession != nil
+            || excerpt.listEditorDialog.session != nil
+            || library.dialogs.renameSession != nil
+            || library.dialogs.remoteFolderSession != nil
+            || library.dialogs.fileDetailSession != nil
+            || filterDialog.session != nil
+            || tasks.ankiExportSession != nil
+            || tasks.isPanelOpen
+    }
+
     func goBackInWorkbench() {
         let startedAt = DebugInteractionLatencyProbe.now()
         guard workbenchLayout.route.canGoBack else {
             return
         }
+        library.pendingLibraryEpisodeScrollTarget = nil
+        library.pendingFileScrollTarget = nil
         let previousRoute = workbenchLayout.currentRoute
         let fromLabel = currentWorkbenchDiagnosticLabel
 
@@ -866,6 +883,8 @@ final class AppCoordinator: ObservableObject {
         guard workbenchLayout.route.canGoForward else {
             return
         }
+        library.pendingLibraryEpisodeScrollTarget = nil
+        library.pendingFileScrollTarget = nil
         let previousRoute = workbenchLayout.currentRoute
         let fromLabel = currentWorkbenchDiagnosticLabel
 
@@ -904,6 +923,30 @@ final class AppCoordinator: ObservableObject {
     /// The data a page needs that its own view does not load: the Excerpt
     /// overview, and the list a Excerpt detail shows in its table.
     private func prepareWorkbenchRoute(_ route: WorkbenchRoute) {
+        switch route {
+        case .libraryFolder(let folderPath):
+            library.pendingFileScrollTarget = nil
+            if let pending = library.pendingLibraryEpisodeScrollTarget,
+               !pending.matches(folderPath: folderPath) {
+                library.pendingLibraryEpisodeScrollTarget = nil
+            }
+        case .fileFolder(let rootPath):
+            library.pendingLibraryEpisodeScrollTarget = nil
+            if let pending = library.pendingFileScrollTarget,
+               !pending.matches(folderPath: rootPath) {
+                library.pendingFileScrollTarget = nil
+            }
+        case .fileFiles(_, let folderPath):
+            library.pendingLibraryEpisodeScrollTarget = nil
+            if let pending = library.pendingFileScrollTarget,
+               !pending.matches(folderPath: folderPath) {
+                library.pendingFileScrollTarget = nil
+            }
+        default:
+            library.pendingLibraryEpisodeScrollTarget = nil
+            library.pendingFileScrollTarget = nil
+        }
+
         switch route {
         case .excerpt:
             if excerpt.hasLoadedListOverview,
