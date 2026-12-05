@@ -139,13 +139,6 @@
   - Background：`--color-bg-disabled`
   - Text Color：`--color-text-disabled`
 
-#### Variants
-
-##### Player Chrome
-
-- Background：`--color-player-control-bg-hover`
-- Text Color：`--color-player-text-secondary`
-
 ### C-08.5 Status Indicator
 
 #### Shared

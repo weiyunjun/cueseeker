@@ -828,9 +828,9 @@
 - Surface：Player Chrome
 - Width：自然宽度、`--max-width-player-audio-track-menu`、可用空间，三者取小；出现 Vertical Scrollbar 时总宽仍不超出可用空间，空间不足时 Item Stack 变窄
 - Structure：视频匹配的字幕按 Data 中的字幕顺序排列，末尾是 Menu Divider 与 `Off` 项
-- Item：Menu Item / Radio Menu Item，字幕项 Trailing Slot 为 Tag / Player Chrome；名称完整显示，超出宽度时换行，Selection Indicator 与 Tag 对齐名称首行
-- 名称：字幕文件名最后最多 2 级后缀名，只有 1 级后缀名时显示 1 级，例如 `.sc.ass`、`.srt`
-- Checked：字幕开启时勾选当前字幕，字幕关闭时勾选 `Off`；默认字幕所在项带 Tag「Default」
+- Item：Menu Item / Radio Menu Item；名称完整显示，超出宽度时换行，Selection Indicator 对齐名称首行
+- 名称：按单集公共名称规则提取当前视频与全部匹配字幕的无歧义公共名称后，每条字幕剩余的带前导 `.` 后缀（`1`～`3` 级，例如 `.srt`、`.sc.ass`、`.scjp copy 2.srt`、`.1080p.zh.srt`）
+- Checked：字幕开启时勾选当前字幕，字幕关闭时勾选 `Off`
 
 ##### Player Speed Menu
 
@@ -882,9 +882,9 @@
 - Direction：默认朝右；右侧空间不足时朝左；两侧都不足时取空间较大的一侧
 - 由 Player More Menu 的 Audio Track 展开
 - Structure：视频的音轨按文件中的顺序排列；视频没有音轨时显示单个 Disabled 项 `No Audio Tracks`（不预留左侧勾选槽位）
-- Item：Menu Item / Radio Menu Item，Trailing Slot 为 Tag / Player Chrome；名称完整显示，超出宽度时换行，Selection Indicator 与 Tag 对齐名称首行
+- Item：Menu Item / Radio Menu Item；名称完整显示，超出宽度时换行，Selection Indicator 对齐名称首行
 - 名称：`#序号 语言, 标题, 编码, 声道`，缺少的部分省略
-- Checked：当前音频源；默认音频源所在项带 Tag「Default」
+- Checked：当前音频源
 
 ### C-04.3 Menu Item
 

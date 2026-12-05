@@ -73,7 +73,7 @@
 | **2.8 Data Display** | `C-08.1` | Watch Status Badge | `Unwatched`、`Watching`、`Finished` |
 | | `C-08.2` | Task Status Badge | `In Progress`、`Queued` |
 | | `C-08.3` | Information Badge | `Cover Badge`、`Task Count Badge` |
-| | `C-08.4` | Tag | `Default`、`Player Chrome` |
+| | `C-08.4` | Tag | — |
 | | `C-08.5` | Status Indicator | `Workbench Status Indicator`、`Cue State Indicator` |
 | | `C-08.6` | Tooltip | — |
 | | `C-08.7` | Section Title | — |
