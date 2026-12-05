@@ -203,8 +203,7 @@ extension PlaybackStore {
                     names: tracks.enumerated().map { index, track in
                         PlaybackAudioTrackName.name(for: track, at: index)
                     },
-                    currentIndex: currentIndex,
-                    defaultIndex: recorded?.effectiveDefaultIndex ?? 0
+                    currentIndex: currentIndex
                 )
             )
         )
@@ -270,7 +269,17 @@ extension PlaybackStore {
         let recorded = recordedSubtitles(forVideoPath: videoPath)
         let subtitles = recorded?.subtitles ?? []
         let currentID = currentPlaybackSubtitleFileID
-        let defaultID = recorded?.effectiveDefault?.subtitleFileID
+        let subtitleNames = subtitles.map { LibraryRenamer.lastPathComponent(of: $0.subtitlePath) }
+        let baseName = subtitles.isEmpty
+            ? nil
+            : LibraryFileGroupNaming.commonBaseName(
+                videoName: LibraryRenamer.lastPathComponent(of: videoPath),
+                subtitleNames: subtitleNames
+            )
+        let menuNames = subtitleNames.map { subtitleName in
+            baseName.flatMap { LibraryFileGroupNaming.preservedSuffix(of: subtitleName, after: $0) }
+                ?? subtitleName
+        }
         DebugInteractionLatencyProbe.markMenuTriggerContext(
             menuID: "player_subtitle_menu",
             trigger: "chrome_subtitle_button",
@@ -281,9 +290,8 @@ extension PlaybackStore {
             PlaybackSubtitleMenu(
                 records: subtitles,
                 subtitles: PlaybackMoreMenuList(
-                    names: subtitles.map { PlaybackSubtitleName.name(forSubtitlePath: $0.subtitlePath) },
-                    currentIndex: subtitles.firstIndex { $0.subtitleFileID == currentID } ?? 0,
-                    defaultIndex: subtitles.firstIndex { $0.subtitleFileID == defaultID } ?? 0
+                    names: menuNames,
+                    currentIndex: subtitles.firstIndex { $0.subtitleFileID == currentID } ?? 0
                 ),
                 areSubtitlesVisible: playbackViewModel?.areSubtitlesVisible ?? false
             )

@@ -248,7 +248,6 @@
 "playback.more" = "More";
 "playback.more.audio_track" = "Audio Track";
 "playback.more.no_audio_tracks" = "No Audio Tracks";
-"playback.more.default_tag" = "Default";
 "playback.subtitle_menu.off" = "Off";
 "playback.mute" = "Mute";
 "playback.close_and_return" = "Close video and return to results";

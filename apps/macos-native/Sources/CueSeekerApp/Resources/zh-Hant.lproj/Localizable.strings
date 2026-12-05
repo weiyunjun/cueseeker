@@ -248,7 +248,6 @@
 "playback.more" = "更多";
 "playback.more.audio_track" = "音軌";
 "playback.more.no_audio_tracks" = "沒有音軌";
-"playback.more.default_tag" = "預設";
 "playback.subtitle_menu.off" = "關閉";
 "playback.mute" = "靜音";
 "playback.close_and_return" = "關閉影片並返回結果";

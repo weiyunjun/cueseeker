@@ -70,8 +70,8 @@ public enum LibraryRenameNameValidator {
     }
 }
 
-/// The name a video and its subtitles share once each file's last one or two
-/// extensions are removed — the part `Rename Files` replaces.
+/// The name a video and its subtitles share under the pairing rules — the part
+/// `Rename Files` replaces and the Player Subtitle Menu strips.
 public enum LibraryFileGroupNaming {
     public static func commonBaseName(
         videoName: String,
@@ -80,32 +80,45 @@ public enum LibraryFileGroupNaming {
         let normalizedVideoName = videoName.precomposedStringWithCanonicalMapping
         let normalizedSubtitleNames = subtitleNames.map(\.precomposedStringWithCanonicalMapping)
         let videoStem = (normalizedVideoName as NSString).deletingPathExtension
-        for candidate in VideoMatcher().candidateBaseNames(for: videoStem) {
-            let isShared = normalizedSubtitleNames.allSatisfy {
-                tail(of: $0, after: candidate) != nil
-            }
-            if isShared {
-                return candidate
-            }
+        let candidates = VideoMatcher().candidateBaseNames(for: videoStem)
+        guard let singleStripBase = candidates.first,
+              tail(of: normalizedVideoName, after: singleStripBase, maxComponents: 1) != nil
+        else {
+            return nil
         }
-        return nil
+        if normalizedSubtitleNames.allSatisfy({
+            tail(of: $0, after: singleStripBase, maxComponents: 2) != nil
+        }) {
+            return singleStripBase
+        }
+        guard candidates.count == 2,
+              tail(of: normalizedVideoName, after: candidates[1], maxComponents: 2) != nil
+        else {
+            return nil
+        }
+        let doubleStripBase = candidates[1]
+        return normalizedSubtitleNames.allSatisfy { subtitle in
+            tail(of: subtitle, after: singleStripBase, maxComponents: 2) != nil
+                || tail(of: subtitle, after: doubleStripBase, maxComponents: 2) != nil
+        } ? doubleStripBase : nil
     }
 
     /// The suffix (including its leading `.`) kept when `baseName` is replaced
-    /// in `fileName`; nil when the name is not the base name followed by one or
-    /// two non-empty dot-separated components.
+    /// in `fileName`; nil when the name is not the base name followed by one to
+    /// three non-empty dot-separated components.
     public static func preservedSuffix(
         of fileName: String,
         after baseName: String
     ) -> String? {
         tail(
             of: fileName.precomposedStringWithCanonicalMapping,
-            after: baseName.precomposedStringWithCanonicalMapping
+            after: baseName.precomposedStringWithCanonicalMapping,
+            maxComponents: 3
         ).map { "." + $0 }
     }
 
     /// `fileName` with `baseName` replaced by `newBaseName`; nil when the
-    /// name is not the base name followed by one or two extensions.
+    /// name is not the base name followed by one to three extensions.
     public static func renamedFileName(
         _ fileName: String,
         baseName: String,
@@ -115,15 +128,19 @@ public enum LibraryFileGroupNaming {
     }
 
     /// What follows `baseName` and its dot when `fileName` is that base name
-    /// plus one or two non-empty dot-separated components.
-    private static func tail(of fileName: String, after baseName: String) -> String? {
+    /// plus `1...maxComponents` non-empty dot-separated components.
+    private static func tail(
+        of fileName: String,
+        after baseName: String,
+        maxComponents: Int
+    ) -> String? {
         let prefix = baseName + "."
         guard fileName.hasPrefix(prefix) else {
             return nil
         }
         let tail = String(fileName.dropFirst(prefix.count))
         let components = tail.split(separator: ".", omittingEmptySubsequences: false)
-        guard (1...2).contains(components.count),
+        guard (1...maxComponents).contains(components.count),
               components.allSatisfy({ !$0.isEmpty })
         else {
             return nil

@@ -369,8 +369,7 @@ func playbackSubtitleMenuSelectionAppliesAfterMenuDismissal() throws {
             records: [sub1, sub2],
             subtitles: PlaybackMoreMenuList(
                 names: [".sc.srt", ".jp.srt"],
-                currentIndex: currentIndex,
-                defaultIndex: 0
+                currentIndex: currentIndex
             ),
             areSubtitlesVisible: areVisible
         )
@@ -422,4 +421,94 @@ func playbackSubtitleMenuSelectionAppliesAfterMenuDismissal() throws {
     #expect(viewModel.areSubtitlesVisible)
     #expect(app.playback.playbackSubtitle?.subtitleFileID == sub1.subtitleFileID)
     #expect(viewModel.feedback?.text == L("playback.hud.subtitle_switched"))
+}
+
+@MainActor
+@Test
+func playbackSubtitleMenuUsesUnambiguousSharedGroupSuffixesAndSafeFallback() throws {
+    let suiteName = "CueSeekerSubtitleMenuSuffixTests-\(UUID().uuidString)"
+    let userDefaults = try #require(UserDefaults.temporary(suiteName: suiteName))
+    let tempDir = FileManager.default.temporaryDirectory
+        .appendingPathComponent(suiteName, isDirectory: true)
+    let mediaDir = tempDir.appendingPathComponent("Season1", isDirectory: true)
+    try FileManager.default.createDirectory(at: mediaDir, withIntermediateDirectories: true)
+    let databaseURL = tempDir.appendingPathComponent("CueSeeker.sqlite")
+    defer {
+        userDefaults.removePersistentDomainAndPlist(forName: suiteName)
+        removeTemporaryDatabase(at: databaseURL)
+        try? FileManager.default.removeItem(at: tempDir)
+    }
+
+    let srtBody = Data("1\n00:00:00,500 --> 00:00:02,000\nHello\n".utf8)
+    let assBody = Data("""
+    [Script Info]
+    ScriptType: v4.00+
+
+    [V4+ Styles]
+    Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+    Style: Default,Helvetica,38,&H00FFFFFF,&H000000FF,&H00000000,&H64000000,0,0,0,0,100,100,0,0,1,2,1,2,20,20,24,1
+
+    [Events]
+    Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+    Dialogue: 0,0:00:00.50,0:00:02.00,Default,,0,0,0,,Hello
+    """.utf8)
+
+    func writeFile(_ name: String, data: Data) throws -> URL {
+        let url = mediaDir.appendingPathComponent(name)
+        try data.write(to: url)
+        return url
+    }
+
+    let dottedVideo = try writeFile("Show.S01E01.mkv", data: Data("v".utf8))
+    let dottedAss = try writeFile("Show.S01E01.ass", data: assBody)
+    _ = try writeFile("Show.S01E01.zh.srt", data: srtBody)
+
+    let spacedVideo = try writeFile("EP01.mkv", data: Data("v".utf8))
+    let spacedAss = try writeFile("EP01.scjp.ass", data: assBody)
+    _ = try writeFile("EP01.scjp copy.srt", data: srtBody)
+    _ = try writeFile("EP01.scjp copy 2.srt", data: srtBody)
+
+    let crossVideo = try writeFile("EP02.1080p.mkv", data: Data("v".utf8))
+    let crossAss = try writeFile("EP02.ass", data: assBody)
+    _ = try writeFile("EP02.1080p.zh.srt", data: srtBody)
+
+    try DatabaseBootstrap.prepare(at: databaseURL)
+    let indexingDB = try IndexingDatabase(path: databaseURL)
+    let indexResult = try SubtitleIndexer().index(folder: mediaDir, into: indexingDB)
+    #expect(indexResult.failedFiles.isEmpty)
+
+    let app = AppCoordinator(userDefaults: userDefaults, databaseURL: databaseURL)
+
+    func subtitleMenuNames(for videoURL: URL, subtitleURL: URL, format: SubtitleFormat) -> [String]? {
+        app.playback.closeSubtitleMenu()
+        app.search.selectResult(SubtitleSearchResult(
+            entryID: 1,
+            subtitlePath: subtitleURL.path,
+            subtitleFormat: format,
+            videoPath: videoURL.path,
+            videoName: videoURL.lastPathComponent,
+            startMilliseconds: 500,
+            endMilliseconds: 2_000,
+            content: "Hello",
+            cueLines: ["Hello"]
+        ))
+        app.playback.togglePlaybackSubtitleMenu()
+        return app.playback.subtitleMenu?.subtitles.names
+    }
+
+    #expect(subtitleMenuNames(for: dottedVideo, subtitleURL: dottedAss, format: .ass) == [".ass", ".zh.srt"])
+    #expect(
+        subtitleMenuNames(for: spacedVideo, subtitleURL: spacedAss, format: .ass)
+            == [".scjp.ass", ".scjp copy.srt", ".scjp copy 2.srt"]
+    )
+    #expect(
+        subtitleMenuNames(for: crossVideo, subtitleURL: crossAss, format: .ass)
+            == [".ass", ".1080p.zh.srt"]
+    )
+
+    // Unindexed video produces an empty subtitle list safely with `Off` checked.
+    let unindexedVideo = mediaDir.appendingPathComponent("Missing.mkv")
+    let unindexedSub = mediaDir.appendingPathComponent("Missing.srt")
+    #expect(subtitleMenuNames(for: unindexedVideo, subtitleURL: unindexedSub, format: .srt) == [])
+    #expect(app.playback.subtitleMenu?.checkedPosition == app.playback.subtitleMenu?.offPosition)
 }

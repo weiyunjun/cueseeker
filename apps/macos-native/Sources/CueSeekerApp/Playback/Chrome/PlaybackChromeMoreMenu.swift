@@ -11,13 +11,12 @@ enum PlaybackMoreSubmenu: Int, CaseIterable, Hashable {
     }
 }
 
-/// One list a player menu offers for the open video: the names in order, the
-/// one playing and the default. Both indexes are the items that take effect,
-/// so one the list does not reach shows as the first.
+/// One list a player menu offers for the open video: the names in order and
+/// the one playing. The index is the item that takes effect, so one the list
+/// does not reach shows as the first.
 struct PlaybackMoreMenuList: Equatable {
     let names: [String]
     let currentIndex: Int
-    let defaultIndex: Int
 }
 
 /// What the More menu lists for the open video: the audio tracks Index
@@ -25,13 +24,9 @@ struct PlaybackMoreMenuList: Equatable {
 struct PlaybackMoreMenu: Equatable {
     let audioTracks: PlaybackMoreMenuList
 
-    /// Audio Track checks the track playing now and tags the default track.
+    /// Audio Track checks the track playing now.
     var checkedIndex: Int {
         audioTracks.currentIndex
-    }
-
-    var defaultTag: (index: Int, title: String) {
-        (audioTracks.defaultIndex, L("playback.more.default_tag"))
     }
 }
 
@@ -43,8 +38,8 @@ enum PlaybackSubtitleMenuChoice: Equatable {
 }
 
 /// What the Player Subtitle Menu lists for the open video: the snapshot of
-/// matched subtitles in database order, which one is active, which one is the
-/// default, and whether subtitles are currently visible.
+/// matched subtitles in database order, which one is active, and whether
+/// subtitles are currently visible.
 struct PlaybackSubtitleMenu: Equatable {
     let records: [VideoSubtitle]
     let subtitles: PlaybackMoreMenuList
@@ -95,15 +90,6 @@ struct PlaybackSubtitleMenu: Equatable {
     func isChecked(at position: Int) -> Bool {
         checkedPosition == position
     }
-
-    func tag(at position: Int) -> String? {
-        guard subtitles.names.indices.contains(position),
-              position == subtitles.defaultIndex
-        else {
-            return nil
-        }
-        return L("playback.more.default_tag")
-    }
 }
 
 enum PlaybackAudioTrackName {
@@ -123,17 +109,6 @@ enum PlaybackAudioTrackName {
         ].compactMap { $0 }
         let number = "#\(index + 1)"
         return details.isEmpty ? number : "\(number) \(details.joined(separator: ", "))"
-    }
-}
-
-enum PlaybackSubtitleName {
-    /// The last two extensions of the file name at most: `.sc.ass`, or `.srt`
-    /// when the name has only one.
-    static func name(forSubtitlePath path: String) -> String {
-        let fileName = URL.fromMediaPath(path).lastPathComponent as NSString
-        let last = fileName.pathExtension
-        let secondLast = (fileName.deletingPathExtension as NSString).pathExtension
-        return secondLast.isEmpty ? ".\(last)" : ".\(secondLast).\(last)"
     }
 }
 
@@ -322,13 +297,11 @@ private struct PlaybackChromeAudioTrackItems: View {
             )
             .workbenchMenuRow(0)
         } else {
-            let tag = menu.defaultTag
             VStack(spacing: 0) {
                 ForEach(Array(names.enumerated()), id: \.offset) { index, name in
                     PlaybackChromeMenuItem(
                         name: name,
                         isChecked: menu.checkedIndex == index,
-                        tag: tag.index == index ? tag.title : nil,
                         width: itemWidth,
                         position: index,
                         suppressesInteraction: suppressesInteraction,
@@ -343,8 +316,8 @@ private struct PlaybackChromeAudioTrackItems: View {
 }
 
 /// The Player Subtitle Menu, laid over the playback stage above the subtitle
-/// button. It lists the video's matched subtitles (tagging the default), a
-/// divider, and the trailing `Off` item.
+/// button. It lists the video's matched subtitles, a divider, and the trailing
+/// `Off` item.
 struct PlaybackChromeSubtitleMenuPanel: View {
     let menu: PlaybackSubtitleMenu
     let maximumHeight: CGFloat
@@ -419,7 +392,6 @@ private struct PlaybackChromeSubtitleItems: View {
                 PlaybackChromeMenuItem(
                     name: name,
                     isChecked: menu.isChecked(at: index),
-                    tag: menu.tag(at: index),
                     width: itemWidth,
                     position: index,
                     suppressesInteraction: suppressesInteraction,
@@ -434,7 +406,6 @@ private struct PlaybackChromeSubtitleItems: View {
             PlaybackChromeMenuItem(
                 name: L("playback.subtitle_menu.off"),
                 isChecked: menu.isChecked(at: menu.offPosition),
-                tag: nil,
                 width: itemWidth,
                 position: menu.offPosition,
                 suppressesInteraction: suppressesInteraction,
@@ -509,16 +480,14 @@ private struct PlaybackMoreMenuTrigger: View {
     }
 }
 
-/// One Player Chrome menu item: optional leading checkmark slot, wrapping
-/// label, and optional trailing tag. Supports both selectable radio items and
-/// disabled status rows (such as `No Audio Tracks`, which omits the leading
-/// checkmark slot).
+/// One Player Chrome menu item: optional leading checkmark slot and wrapping
+/// label. Supports both selectable radio items and disabled status rows (such
+/// as `No Audio Tracks`, which omits the leading checkmark slot).
 private struct PlaybackChromeMenuItem: View {
     let name: String
     var showsCheckmarkSlot: Bool = true
     var isChecked: Bool = false
     var isEnabled: Bool = true
-    var tag: String? = nil
     /// The width the item is laid out at; nil keeps the name on one line.
     let width: CGFloat?
     let position: Int
@@ -526,8 +495,8 @@ private struct PlaybackChromeMenuItem: View {
     @ObservedObject var highlight: MenuHighlightModel
     let action: () -> Void
 
-    /// One line of the name, so the check and the tag sit on its first line
-    /// however far the name wraps.
+    /// One line of the name, so the check sits on its first line however far
+    /// the name wraps.
     private static let lineHeight: CGFloat = NSLayoutManager().defaultLineHeight(
         for: NSFont.systemFont(
             ofSize: WorkbenchControlMetrics.redesignFontSizeControl,
@@ -587,20 +556,6 @@ private struct PlaybackChromeMenuItem: View {
                 ))
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
-
-            if let tag {
-                Text(tag)
-                    .font(.system(size: WorkbenchControlMetrics.redesignFontSizeCaption, weight: .medium))
-                    .foregroundStyle(PlaybackTheme.textSecondary)
-                    .padding(.horizontal, WorkbenchControlMetrics.redesignChipHorizontalPadding)
-                    .padding(.vertical, WorkbenchControlMetrics.redesignChipVerticalPadding)
-                    .background(
-                        RoundedRectangle(cornerRadius: WorkbenchControlMetrics.redesignChipRadius)
-                            .fill(PlaybackTheme.controlHoverBackground)
-                    )
-                    .fixedSize()
-                    .frame(height: Self.lineHeight)
-            }
         }
         .foregroundStyle(isEnabled ? PlaybackTheme.textPrimary : PlaybackTheme.textTertiary)
         .padding(.horizontal, WorkbenchControlMetrics.redesignMenuItemHorizontalPadding)

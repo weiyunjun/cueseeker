@@ -341,9 +341,27 @@ func fileGroupNamingFindsTheSharedBaseName() {
     #expect(LibraryFileGroupNaming.commonBaseName(videoName: "EP01.mkv", subtitleNames: ["EP01.zh.ass"]) == "EP01")
     #expect(LibraryFileGroupNaming.commonBaseName(videoName: "EP01.1080p.mkv", subtitleNames: ["EP01.ass"]) == "EP01")
     #expect(LibraryFileGroupNaming.commonBaseName(videoName: "Show.S01E01.mkv", subtitleNames: ["Show.S01E01.ass", "Show.S01E01.zh.srt"]) == "Show.S01E01")
+    #expect(
+        LibraryFileGroupNaming.commonBaseName(
+            videoName: "EP01.mkv",
+            subtitleNames: ["EP01.scjp.ass", "EP01.scjp copy.srt", "EP01.scjp copy 2.srt"]
+        ) == "EP01"
+    )
+    #expect(
+        LibraryFileGroupNaming.commonBaseName(
+            videoName: "EP01.1080p.mkv",
+            subtitleNames: ["EP01.ass", "EP01.1080p.zh.srt"]
+        ) == "EP01"
+    )
     #expect(LibraryFileGroupNaming.commonBaseName(videoName: "EP01.mkv", subtitleNames: ["Other.ass"]) == nil)
+    #expect(LibraryFileGroupNaming.commonBaseName(videoName: "EP01.mkv", subtitleNames: ["EP01.a.b.srt"]) == nil)
+    #expect(LibraryFileGroupNaming.commonBaseName(videoName: "EP01.1080p.mkv", subtitleNames: ["EP01.999p.zh.srt"]) == nil)
+    #expect(LibraryFileGroupNaming.commonBaseName(videoName: "EP01.1080p.mkv", subtitleNames: ["EP01.ass", "EP01.999p.zh.srt"]) == nil)
+    #expect(LibraryFileGroupNaming.commonBaseName(videoName: "EP01.1080p.mkv", subtitleNames: ["EP01.ass", "EP01.1080p.a.b.srt"]) == nil)
     #expect(LibraryFileGroupNaming.renamedFileName("EP01.zh.ass", baseName: "EP01", newBaseName: "A.B") == "A.B.zh.ass")
     #expect(LibraryFileGroupNaming.renamedFileName("EP01.1080p.mkv", baseName: "EP01", newBaseName: "X") == "X.1080p.mkv")
+    #expect(LibraryFileGroupNaming.renamedFileName("EP01.scjp copy 2.srt", baseName: "EP01", newBaseName: "EP02") == "EP02.scjp copy 2.srt")
+    #expect(LibraryFileGroupNaming.renamedFileName("EP01.1080p.zh.srt", baseName: "EP01", newBaseName: "EP02") == "EP02.1080p.zh.srt")
 }
 
 @Test
@@ -358,6 +376,19 @@ func fileGroupNamingExtractsPreservedSuffixesWithUnicodeNormalization() {
     #expect(suffixes == [".5.mp4", ".5.ass", ".6.srt"])
     #expect(suffixes.joined(separator: ", ") == ".5.mp4, .5.ass, .6.srt")
 
+    let crossLevelBase = LibraryFileGroupNaming.commonBaseName(
+        videoName: "EP01.1080p.mkv",
+        subtitleNames: ["EP01.ass", "EP01.1080p.zh.srt"]
+    )
+    #expect(crossLevelBase == "EP01")
+    let crossLevelSuffixes = ["EP01.1080p.mkv", "EP01.ass", "EP01.1080p.zh.srt"]
+        .compactMap { LibraryFileGroupNaming.preservedSuffix(of: $0, after: crossLevelBase ?? "") }
+    #expect(crossLevelSuffixes == [".1080p.mkv", ".ass", ".1080p.zh.srt"])
+
+    let spacedSuffixes = ["EP01.mkv", "EP01.scjp.ass", "EP01.scjp copy.srt", "EP01.scjp copy 2.srt"]
+        .compactMap { LibraryFileGroupNaming.preservedSuffix(of: $0, after: "EP01") }
+    #expect(spacedSuffixes == [".mkv", ".scjp.ass", ".scjp copy.srt", ".scjp copy 2.srt"])
+
     // Canonical Unicode normalization matches NFD/NFC across base name and suffix.
     #expect(
         LibraryFileGroupNaming.preservedSuffix(
@@ -366,9 +397,65 @@ func fileGroupNamingExtractsPreservedSuffixesWithUnicodeNormalization() {
         ) == ".ja\u{3099}.ass".precomposedStringWithCanonicalMapping
     )
     #expect(LibraryFileGroupNaming.preservedSuffix(of: "EP01.mkv", after: "EP01") == ".mkv")
-    #expect(LibraryFileGroupNaming.preservedSuffix(of: "EP01.a.b.srt", after: "EP01") == nil)
+    #expect(LibraryFileGroupNaming.preservedSuffix(of: "EP01.a.b.srt", after: "EP01") == ".a.b.srt")
+    #expect(LibraryFileGroupNaming.preservedSuffix(of: "EP01.a.b.c.srt", after: "EP01") == nil)
     #expect(LibraryFileGroupNaming.preservedSuffix(of: "EP01..srt", after: "EP01") == nil)
+    #expect(LibraryFileGroupNaming.preservedSuffix(of: "EP01.a..srt", after: "EP01") == nil)
+    #expect(LibraryFileGroupNaming.preservedSuffix(of: "EP01.a.", after: "EP01") == nil)
     #expect(LibraryFileGroupNaming.preservedSuffix(of: "Other.srt", after: "EP01") == nil)
+}
+
+@Test
+func fileGroupRenamePreservesSpaceAndCrossLevelThreeSegmentSuffixes() throws {
+    let fixture = try RenameFixture()
+    defer { fixture.cleanUp() }
+
+    try Data("video".utf8).write(to: fixture.show.appendingPathComponent("EP03.1080p.mkv"))
+    try RenameFixture.writeSubtitle(name: "EP03.srt", in: fixture.show)
+    try RenameFixture.writeSubtitle(name: "EP03.1080p.zh.srt", in: fixture.show)
+
+    try Data("video".utf8).write(to: fixture.show.appendingPathComponent("EP04.mkv"))
+    try RenameFixture.writeSubtitle(name: "EP04.scjp.srt", in: fixture.show)
+    try RenameFixture.writeSubtitle(name: "EP04.scjp copy.srt", in: fixture.show)
+    try RenameFixture.writeSubtitle(name: "EP04.scjp copy 2.srt", in: fixture.show)
+
+    try fixture.index()
+
+    let renamer = LibraryRenamer(database: fixture.database)
+    let library = try LibraryDatabase(path: fixture.databaseURL)
+
+    let oldCrossVideo = try fixture.storedVideoPath("EP03.1080p.mkv")
+    let oldCrossSub1 = try fixture.storedSubtitlePath("EP03.srt")
+    let oldCrossSub2 = try fixture.storedSubtitlePath("EP03.1080p.zh.srt")
+    let crossVideoID = try #require(try fixture.videoID(oldCrossVideo))
+    let crossSub1ID = try #require(try fixture.subtitleID(oldCrossSub1))
+    let crossSub2ID = try #require(try fixture.subtitleID(oldCrossSub2))
+
+    let crossPlan = try renamer.checkConflicts(.fileGroup(videoPath: oldCrossVideo, newBaseName: "EP10"))
+    try renamer.perform(crossPlan)
+
+    let newCrossVideo = oldCrossVideo.replacingOccurrences(of: "EP03.1080p.mkv", with: "EP10.1080p.mkv")
+    let newCrossSub1 = oldCrossSub1.replacingOccurrences(of: "EP03.srt", with: "EP10.srt")
+    let newCrossSub2 = oldCrossSub2.replacingOccurrences(of: "EP03.1080p.zh.srt", with: "EP10.1080p.zh.srt")
+    #expect(fixture.exists(newCrossVideo))
+    #expect(fixture.exists(newCrossSub1))
+    #expect(fixture.exists(newCrossSub2))
+    #expect(try fixture.videoID(newCrossVideo) == crossVideoID)
+    #expect(try fixture.subtitleID(newCrossSub1) == crossSub1ID)
+    #expect(try fixture.subtitleID(newCrossSub2) == crossSub2ID)
+    let crossSubtitles = try #require(try library.videoSubtitles(forVideoFile: URL(fileURLWithPath: newCrossVideo)))
+    #expect(crossSubtitles.subtitles.map { LibraryRenamer.lastPathComponent(of: $0.subtitlePath) } == ["EP10.srt", "EP10.1080p.zh.srt"])
+
+    let oldSpacedVideo = try fixture.storedVideoPath("EP04.mkv")
+    let spacedPlan = try renamer.checkConflicts(.fileGroup(videoPath: oldSpacedVideo, newBaseName: "EP11"))
+    try renamer.perform(spacedPlan)
+
+    let newSpacedVideo = oldSpacedVideo.replacingOccurrences(of: "EP04.mkv", with: "EP11.mkv")
+    let spacedSubtitles = try #require(try library.videoSubtitles(forVideoFile: URL(fileURLWithPath: newSpacedVideo)))
+    #expect(
+        spacedSubtitles.subtitles.map { LibraryRenamer.lastPathComponent(of: $0.subtitlePath) }
+            == ["EP11.scjp.srt", "EP11.scjp copy.srt", "EP11.scjp copy 2.srt"]
+    )
 }
 
 @Test
