@@ -109,7 +109,7 @@ public struct VideoMatcher {
         videoCandidates: [VideoCandidate]
     ) -> URL? {
         let subtitleBaseName = subtitleFile.deletingPathExtension().lastPathComponent
-        let subtitleNames = candidateBaseNames(for: subtitleBaseName)
+        let subtitleNames = Self.candidateBaseNames(for: subtitleBaseName)
             .map(Self.normalizedName)
         guard let subtitleNameAfterRemovingOneExtension = subtitleNames.first else {
             return nil
@@ -220,7 +220,7 @@ public struct VideoMatcher {
             return nil
         }
 
-        let baseNames = candidateBaseNames(
+        let baseNames = Self.candidateBaseNames(
             for: url.deletingPathExtension().lastPathComponent
         ).map(Self.normalizedName)
 
@@ -251,7 +251,7 @@ public struct VideoMatcher {
         value.precomposedStringWithCanonicalMapping
     }
 
-    public func candidateBaseNames(for baseName: String) -> [String] {
+    public static func candidateBaseNames(for baseName: String) -> [String] {
         var candidates = [baseName]
 
         if let suffixSeparator = baseName.lastIndex(of: "."),

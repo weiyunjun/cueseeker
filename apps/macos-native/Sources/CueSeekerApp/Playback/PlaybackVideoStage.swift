@@ -366,7 +366,7 @@ struct PlaybackVideoStage: View {
         }
         let suppresses = suppressesStageMenuInteraction
         return WorkbenchPopoverSubmenuConfiguration(
-            selectablePositions: { _ in Array(menu.audioTracks.names.indices) },
+            selectablePositions: { _ in Array(menu.audioTrackNames.indices) },
             initiallySuppressed: true,
             submenuTriggerForPosition: { position in
                 PlaybackMoreSubmenu(rawValue: position)

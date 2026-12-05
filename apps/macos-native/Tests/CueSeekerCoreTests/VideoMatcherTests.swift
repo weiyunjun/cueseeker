@@ -269,11 +269,9 @@ func matchesCanonicallyEquivalentUnicodeNames() throws {
 
 @Test
 func candidateBasenamesRemoveOnlyTheFinalSuffix() {
-    let matcher = VideoMatcher()
-
-    #expect(matcher.candidateBaseNames(for: "Movie") == ["Movie"])
-    #expect(matcher.candidateBaseNames(for: "Movie.commentary") == ["Movie.commentary", "Movie"])
-    #expect(matcher.candidateBaseNames(for: "Movie.cut.commentary") == ["Movie.cut.commentary", "Movie.cut"])
+    #expect(VideoMatcher.candidateBaseNames(for: "Movie") == ["Movie"])
+    #expect(VideoMatcher.candidateBaseNames(for: "Movie.commentary") == ["Movie.commentary", "Movie"])
+    #expect(VideoMatcher.candidateBaseNames(for: "Movie.cut.commentary") == ["Movie.cut.commentary", "Movie.cut"])
 }
 
 @Test

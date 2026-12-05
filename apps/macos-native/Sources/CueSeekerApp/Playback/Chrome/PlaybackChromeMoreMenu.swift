@@ -11,23 +11,11 @@ enum PlaybackMoreSubmenu: Int, CaseIterable, Hashable {
     }
 }
 
-/// One list a player menu offers for the open video: the names in order and
-/// the one playing. The index is the item that takes effect, so one the list
-/// does not reach shows as the first.
-struct PlaybackMoreMenuList: Equatable {
-    let names: [String]
-    let currentIndex: Int
-}
-
-/// What the More menu lists for the open video: the audio tracks Index
-/// recorded.
+/// What the More menu lists for the open video: the audio track names in order
+/// and the track playing now.
 struct PlaybackMoreMenu: Equatable {
-    let audioTracks: PlaybackMoreMenuList
-
-    /// Audio Track checks the track playing now.
-    var checkedIndex: Int {
-        audioTracks.currentIndex
-    }
+    let audioTrackNames: [String]
+    let checkedIndex: Int
 }
 
 /// A choice in the Player Subtitle Menu: a subtitle from the snapshot captured
@@ -38,26 +26,41 @@ enum PlaybackSubtitleMenuChoice: Equatable {
 }
 
 /// What the Player Subtitle Menu lists for the open video: the snapshot of
-/// matched subtitles in database order, which one is active, and whether
-/// subtitles are currently visible.
+/// matched subtitles in database order, their display names, and which row is
+/// checked (the active subtitle or `Off`).
 struct PlaybackSubtitleMenu: Equatable {
     let records: [VideoSubtitle]
-    let subtitles: PlaybackMoreMenuList
-    let areSubtitlesVisible: Bool
+    let names: [String]
+    let checkedPosition: Int
 
     init(
-        records: [VideoSubtitle] = [],
-        subtitles: PlaybackMoreMenuList,
+        videoPath: String,
+        records: [VideoSubtitle],
+        currentSubtitleID: Int64?,
         areSubtitlesVisible: Bool
     ) {
         self.records = records
-        self.subtitles = subtitles
-        self.areSubtitlesVisible = areSubtitlesVisible
+        let subtitleNames = records.map { LibraryRenamer.lastPathComponent(of: $0.subtitlePath) }
+        let baseName = records.isEmpty
+            ? nil
+            : LibraryFileGroupNaming.commonBaseName(
+                videoName: LibraryRenamer.lastPathComponent(of: videoPath),
+                subtitleNames: subtitleNames
+            )
+        self.names = subtitleNames.map { subtitleName in
+            baseName.flatMap { LibraryFileGroupNaming.preservedSuffix(of: subtitleName, after: $0) }
+                ?? subtitleName
+        }
+        if areSubtitlesVisible, !records.isEmpty {
+            self.checkedPosition = records.firstIndex { $0.subtitleFileID == currentSubtitleID } ?? 0
+        } else {
+            self.checkedPosition = records.count
+        }
     }
 
     /// The position of the trailing `Off` item after all subtitle rows.
     var offPosition: Int {
-        subtitles.names.count
+        names.count
     }
 
     /// All selectable item positions in top-to-bottom order: each subtitle row
@@ -66,22 +69,11 @@ struct PlaybackSubtitleMenu: Equatable {
         Array(0...offPosition)
     }
 
-    /// The single checked position: the active subtitle when subtitles are
-    /// visible, or `Off` when subtitles are hidden.
-    var checkedPosition: Int {
-        guard areSubtitlesVisible,
-              subtitles.names.indices.contains(subtitles.currentIndex)
-        else {
-            return offPosition
-        }
-        return subtitles.currentIndex
-    }
-
     func choice(at position: Int) -> PlaybackSubtitleMenuChoice? {
         if position == offPosition {
             return .off
         }
-        guard subtitles.names.indices.contains(position) else {
+        guard names.indices.contains(position) else {
             return nil
         }
         return .subtitle(position)
@@ -206,7 +198,7 @@ struct PlaybackChromeAudioTrackSubmenu: View {
 
     var body: some View {
         let _ = localizationObserver.revision
-        let checkedPosition = menu.audioTracks.names.isEmpty ? nil : menu.checkedIndex
+        let checkedPosition = menu.audioTrackNames.isEmpty ? nil : menu.checkedIndex
         WorkbenchPopoverPanel(
             surface: .playerChrome,
             maximumHeight: maximumHeight,
@@ -283,7 +275,7 @@ private struct PlaybackChromeAudioTrackItems: View {
     let onSelect: (Int) -> Void
 
     var body: some View {
-        let names = menu.audioTracks.names
+        let names = menu.audioTrackNames
         if names.isEmpty {
             PlaybackChromeMenuItem(
                 name: L("playback.more.no_audio_tracks"),
@@ -388,7 +380,7 @@ private struct PlaybackChromeSubtitleItems: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ForEach(Array(menu.subtitles.names.enumerated()), id: \.offset) { index, name in
+            ForEach(Array(menu.names.enumerated()), id: \.offset) { index, name in
                 PlaybackChromeMenuItem(
                     name: name,
                     isChecked: menu.isChecked(at: index),

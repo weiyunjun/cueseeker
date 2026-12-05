@@ -199,12 +199,10 @@ extension PlaybackStore {
         )
         openMoreMenu(
             PlaybackMoreMenu(
-                audioTracks: PlaybackMoreMenuList(
-                    names: tracks.enumerated().map { index, track in
-                        PlaybackAudioTrackName.name(for: track, at: index)
-                    },
-                    currentIndex: currentIndex
-                )
+                audioTrackNames: tracks.enumerated().map { index, track in
+                    PlaybackAudioTrackName.name(for: track, at: index)
+                },
+                checkedIndex: currentIndex
             )
         )
     }
@@ -266,20 +264,7 @@ extension PlaybackStore {
         guard let videoPath = currentPlaybackVideoPath else {
             return
         }
-        let recorded = recordedSubtitles(forVideoPath: videoPath)
-        let subtitles = recorded?.subtitles ?? []
-        let currentID = currentPlaybackSubtitleFileID
-        let subtitleNames = subtitles.map { LibraryRenamer.lastPathComponent(of: $0.subtitlePath) }
-        let baseName = subtitles.isEmpty
-            ? nil
-            : LibraryFileGroupNaming.commonBaseName(
-                videoName: LibraryRenamer.lastPathComponent(of: videoPath),
-                subtitleNames: subtitleNames
-            )
-        let menuNames = subtitleNames.map { subtitleName in
-            baseName.flatMap { LibraryFileGroupNaming.preservedSuffix(of: subtitleName, after: $0) }
-                ?? subtitleName
-        }
+        let subtitles = recordedSubtitles(forVideoPath: videoPath)?.subtitles ?? []
         DebugInteractionLatencyProbe.markMenuTriggerContext(
             menuID: "player_subtitle_menu",
             trigger: "chrome_subtitle_button",
@@ -288,11 +273,9 @@ extension PlaybackStore {
         )
         openSubtitleMenu(
             PlaybackSubtitleMenu(
+                videoPath: videoPath,
                 records: subtitles,
-                subtitles: PlaybackMoreMenuList(
-                    names: menuNames,
-                    currentIndex: subtitles.firstIndex { $0.subtitleFileID == currentID } ?? 0
-                ),
+                currentSubtitleID: currentPlaybackSubtitleFileID,
                 areSubtitlesVisible: playbackViewModel?.areSubtitlesVisible ?? false
             )
         )

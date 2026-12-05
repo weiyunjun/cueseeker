@@ -354,10 +354,6 @@ func fileGroupNamingFindsTheSharedBaseName() {
         ) == "EP01"
     )
     #expect(LibraryFileGroupNaming.commonBaseName(videoName: "EP01.mkv", subtitleNames: ["Other.ass"]) == nil)
-    #expect(LibraryFileGroupNaming.commonBaseName(videoName: "EP01.mkv", subtitleNames: ["EP01.a.b.srt"]) == nil)
-    #expect(LibraryFileGroupNaming.commonBaseName(videoName: "EP01.1080p.mkv", subtitleNames: ["EP01.999p.zh.srt"]) == nil)
-    #expect(LibraryFileGroupNaming.commonBaseName(videoName: "EP01.1080p.mkv", subtitleNames: ["EP01.ass", "EP01.999p.zh.srt"]) == nil)
-    #expect(LibraryFileGroupNaming.commonBaseName(videoName: "EP01.1080p.mkv", subtitleNames: ["EP01.ass", "EP01.1080p.a.b.srt"]) == nil)
     #expect(LibraryFileGroupNaming.renamedFileName("EP01.zh.ass", baseName: "EP01", newBaseName: "A.B") == "A.B.zh.ass")
     #expect(LibraryFileGroupNaming.renamedFileName("EP01.1080p.mkv", baseName: "EP01", newBaseName: "X") == "X.1080p.mkv")
     #expect(LibraryFileGroupNaming.renamedFileName("EP01.scjp copy 2.srt", baseName: "EP01", newBaseName: "EP02") == "EP02.scjp copy 2.srt")
@@ -397,11 +393,7 @@ func fileGroupNamingExtractsPreservedSuffixesWithUnicodeNormalization() {
         ) == ".ja\u{3099}.ass".precomposedStringWithCanonicalMapping
     )
     #expect(LibraryFileGroupNaming.preservedSuffix(of: "EP01.mkv", after: "EP01") == ".mkv")
-    #expect(LibraryFileGroupNaming.preservedSuffix(of: "EP01.a.b.srt", after: "EP01") == ".a.b.srt")
-    #expect(LibraryFileGroupNaming.preservedSuffix(of: "EP01.a.b.c.srt", after: "EP01") == nil)
-    #expect(LibraryFileGroupNaming.preservedSuffix(of: "EP01..srt", after: "EP01") == nil)
-    #expect(LibraryFileGroupNaming.preservedSuffix(of: "EP01.a..srt", after: "EP01") == nil)
-    #expect(LibraryFileGroupNaming.preservedSuffix(of: "EP01.a.", after: "EP01") == nil)
+    #expect(LibraryFileGroupNaming.preservedSuffix(of: "EP01.", after: "EP01") == nil)
     #expect(LibraryFileGroupNaming.preservedSuffix(of: "Other.srt", after: "EP01") == nil)
 }
 

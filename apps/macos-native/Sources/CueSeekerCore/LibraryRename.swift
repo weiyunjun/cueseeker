@@ -78,74 +78,41 @@ public enum LibraryFileGroupNaming {
         subtitleNames: [String]
     ) -> String? {
         let normalizedVideoName = videoName.precomposedStringWithCanonicalMapping
-        let normalizedSubtitleNames = subtitleNames.map(\.precomposedStringWithCanonicalMapping)
         let videoStem = (normalizedVideoName as NSString).deletingPathExtension
-        let candidates = VideoMatcher().candidateBaseNames(for: videoStem)
-        guard let singleStripBase = candidates.first,
-              tail(of: normalizedVideoName, after: singleStripBase, maxComponents: 1) != nil
-        else {
+        guard videoStem != normalizedVideoName else {
             return nil
         }
-        if normalizedSubtitleNames.allSatisfy({
-            tail(of: $0, after: singleStripBase, maxComponents: 2) != nil
-        }) {
-            return singleStripBase
+        return VideoMatcher.candidateBaseNames(for: videoStem).first { candidate in
+            subtitleNames.allSatisfy { preservedSuffix(of: $0, after: candidate) != nil }
         }
-        guard candidates.count == 2,
-              tail(of: normalizedVideoName, after: candidates[1], maxComponents: 2) != nil
-        else {
-            return nil
-        }
-        let doubleStripBase = candidates[1]
-        return normalizedSubtitleNames.allSatisfy { subtitle in
-            tail(of: subtitle, after: singleStripBase, maxComponents: 2) != nil
-                || tail(of: subtitle, after: doubleStripBase, maxComponents: 2) != nil
-        } ? doubleStripBase : nil
     }
 
     /// The suffix (including its leading `.`) kept when `baseName` is replaced
-    /// in `fileName`; nil when the name is not the base name followed by one to
-    /// three non-empty dot-separated components.
+    /// in `fileName`; nil when `fileName` is not `baseName` followed by `.` and
+    /// a non-empty suffix.
     public static func preservedSuffix(
         of fileName: String,
         after baseName: String
     ) -> String? {
-        tail(
-            of: fileName.precomposedStringWithCanonicalMapping,
-            after: baseName.precomposedStringWithCanonicalMapping,
-            maxComponents: 3
-        ).map { "." + $0 }
+        let normalizedFileName = fileName.precomposedStringWithCanonicalMapping
+        let normalizedBaseName = baseName.precomposedStringWithCanonicalMapping
+        let prefix = normalizedBaseName + "."
+        guard normalizedFileName.hasPrefix(prefix),
+              normalizedFileName.utf8.count > prefix.utf8.count
+        else {
+            return nil
+        }
+        return String(normalizedFileName.dropFirst(normalizedBaseName.count))
     }
 
     /// `fileName` with `baseName` replaced by `newBaseName`; nil when the
-    /// name is not the base name followed by one to three extensions.
+    /// name is not `baseName` followed by `.` and a non-empty suffix.
     public static func renamedFileName(
         _ fileName: String,
         baseName: String,
         newBaseName: String
     ) -> String? {
         preservedSuffix(of: fileName, after: baseName).map { newBaseName + $0 }
-    }
-
-    /// What follows `baseName` and its dot when `fileName` is that base name
-    /// plus `1...maxComponents` non-empty dot-separated components.
-    private static func tail(
-        of fileName: String,
-        after baseName: String,
-        maxComponents: Int
-    ) -> String? {
-        let prefix = baseName + "."
-        guard fileName.hasPrefix(prefix) else {
-            return nil
-        }
-        let tail = String(fileName.dropFirst(prefix.count))
-        let components = tail.split(separator: ".", omittingEmptySubsequences: false)
-        guard (1...maxComponents).contains(components.count),
-              components.allSatisfy({ !$0.isEmpty })
-        else {
-            return nil
-        }
-        return tail
     }
 }
 
