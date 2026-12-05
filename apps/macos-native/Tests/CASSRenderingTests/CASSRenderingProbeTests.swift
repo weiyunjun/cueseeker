@@ -307,7 +307,7 @@ final class CASSRenderingProbeTests: XCTestCase {
             frameWidth: 1280,
             frameHeight: 720
         )
-        session2.updateFrameWidth(640, frameHeight: 360)
+        session2.updateFrameWidth(640, frameHeight: 360, storageWidth: 640, storageHeight: 360)
         let frame2 = try session2.renderFrame(atTimestampMilliseconds: 500)
         XCTAssertEqual(frame2.width, 640)
         XCTAssertEqual(frame2.height, 360)
@@ -443,6 +443,8 @@ final class CASSRenderingProbeTests: XCTestCase {
             sourceIdentifier: "windowed-active-set.ass",
             frameWidth: 640,
             frameHeight: 360,
+            storageWidth: 640,
+            storageHeight: 360,
             windowEventLinesProvider: { windowStart, windowEnd, _ in
                 requestedWindows.append((windowStart, windowEnd))
                 if windowStart == 0 {
@@ -480,7 +482,7 @@ final class CASSRenderingProbeTests: XCTestCase {
         XCTAssertEqual(cachedFastHit.activeEventSetUntilMilliseconds, 15_000)
 
         // Frame resize must invalidate cached bounds and recompute accurate activeEventSet on next render.
-        XCTAssertTrue(session.updateFrameWidth(320, frameHeight: 180))
+        XCTAssertTrue(session.updateFrameWidth(320, frameHeight: 180, storageWidth: 320, storageHeight: 180))
         let afterResize = try session.renderCroppedImage(atTimestampMilliseconds: 12_300)
         XCTAssertTrue(afterResize.changed)
         XCTAssertEqual(afterResize.activeEventSetFromMilliseconds, 10_000)
@@ -583,8 +585,7 @@ final class CASSRenderingProbeTests: XCTestCase {
         let separated3xHeightRatio = Double(separated3xOutput.height) / Double(separated3xOutput.frameHeight)
         XCTAssertEqual(separated3xHeightRatio, baselineHeightRatio, accuracy: 0.02)
 
-        // Single-size updateFrameWidth keeps backward compatibility by setting storageSize = frameSize.
-        XCTAssertTrue(separatedSession.updateFrameWidth(960, frameHeight: 540))
+        XCTAssertTrue(separatedSession.updateFrameWidth(960, frameHeight: 540, storageWidth: 960, storageHeight: 540))
         XCTAssertEqual(separatedSession.frameWidth, 960)
         XCTAssertEqual(separatedSession.frameHeight, 540)
         XCTAssertEqual(separatedSession.storageWidth, 960)

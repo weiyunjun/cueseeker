@@ -229,12 +229,10 @@ final class SRTSubtitleOverlayView: NSView {
         let nextImage = (source != nil && areSubtitlesVisible && !loadFailedForCurrentSource)
             ? renderedImage
             : nil
-        displayedImage = nextImage
-        displayedSubtitleInput = makeSubtitleInput(for: nextImage)
         imageLayer.frame = videoRect(for: displayedVideoSize)
         imageLayer.contentsScale = currentBackingScaleFactor
         imageLayer.isHidden = !areSubtitlesVisible
-        imageLayer.contents = nextImage
+        setDisplayedImage(nextImage)
 
         let readyAt = stagedReadyAt ?? committedAt
         stagedReadyAt = nil
@@ -258,22 +256,18 @@ final class SRTSubtitleOverlayView: NSView {
     ) {
         defersLayerPresentation = false
         stagedReadyAt = nil
-        displayedImage = nil
-        displayedSubtitleInput = nil
         displayedVideoSize = videoSize
         imageLayer.frame = videoRect(for: displayedVideoSize)
         imageLayer.isHidden = !areSubtitlesVisible
-        imageLayer.contents = nil
+        setDisplayedImage(nil)
         pendingTelemetry?.attempt.markVideoCommitted(at: committedAt)
     }
 
     func clearDisplayedLayersImmediately() {
         defersLayerPresentation = false
         stagedReadyAt = nil
-        displayedImage = nil
-        displayedSubtitleInput = nil
         displayedVideoSize = nil
-        imageLayer.contents = nil
+        setDisplayedImage(nil)
     }
 
     func cancelPendingTelemetry() {
@@ -302,10 +296,8 @@ final class SRTSubtitleOverlayView: NSView {
             renderedImage = nil
             stagedReadyAt = nil
             if !defersLayerPresentation {
-                displayedImage = nil
-                displayedSubtitleInput = nil
                 displayedVideoSize = nil
-                imageLayer.contents = nil
+                setDisplayedImage(nil)
             }
             return
         }
@@ -336,9 +328,7 @@ final class SRTSubtitleOverlayView: NSView {
         renderedImage = nil
         stagedReadyAt = nil
         if !defersLayerPresentation {
-            displayedImage = nil
-            displayedSubtitleInput = nil
-            imageLayer.contents = nil
+            setDisplayedImage(nil)
         }
 
         loadTask = Task.detached(priority: .userInitiated) { [weak self] in
@@ -621,9 +611,7 @@ final class SRTSubtitleOverlayView: NSView {
             renderedImage = nil
             stagedReadyAt = nil
             if !defersLayerPresentation {
-                displayedImage = nil
-                displayedSubtitleInput = nil
-                imageLayer.contents = nil
+                setDisplayedImage(nil)
             }
             let waitingForDeferredVideoSize = defersLayerPresentation
                 && source != nil
@@ -660,11 +648,9 @@ final class SRTSubtitleOverlayView: NSView {
                     onPreparedFrameReady?()
                 }
             } else {
-                displayedImage = nil
-                displayedSubtitleInput = nil
                 displayedVideoSize = videoSize
                 imageLayer.frame = videoRect(for: displayedVideoSize)
-                imageLayer.contents = nil
+                setDisplayedImage(nil)
                 completePendingTelemetryIfPresenting(isSynchronous: isEvaluatingSynchronousTelemetry)
             }
             return
@@ -762,9 +748,7 @@ final class SRTSubtitleOverlayView: NSView {
             activeValidRangeMilliseconds = nil
             renderedImage = nil
             if !defersLayerPresentation {
-                displayedImage = nil
-                displayedSubtitleInput = nil
-                imageLayer.contents = nil
+                setDisplayedImage(nil)
             }
             return
         }
@@ -815,12 +799,10 @@ final class SRTSubtitleOverlayView: NSView {
                 onPreparedFrameReady?()
             }
         } else {
-            displayedImage = renderedImage
-            displayedSubtitleInput = makeSubtitleInput(for: renderedImage)
             displayedVideoSize = videoSize
             imageLayer.frame = videoRect(for: displayedVideoSize)
             imageLayer.contentsScale = currentBackingScaleFactor
-            imageLayer.contents = renderedImage
+            setDisplayedImage(renderedImage)
             completePendingTelemetryIfPresenting(isSynchronous: isEvaluatingSynchronousTelemetry)
         }
     }
@@ -894,9 +876,15 @@ final class SRTSubtitleOverlayView: NSView {
         return defersLayerPresentation ? displayedSubtitleInput : makeSubtitleInput(for: renderedImage)
     }
 
+    private func setDisplayedImage(_ image: CGImage?) {
+        displayedImage = image
+        displayedSubtitleInput = makeSubtitleInput(for: image)
+        imageLayer.contents = image
+    }
+
     private func makeSubtitleInput(for image: CGImage?) -> PlaybackScreenshotSubtitleRenderInput? {
-        guard image != nil, let source else { return nil }
-        return .srt(source: source, cues: cues, style: style, timestampMilliseconds: currentTimeMilliseconds)
+        guard image != nil, !cues.isEmpty else { return nil }
+        return .srt(cues: cues, style: style, timestampMilliseconds: currentTimeMilliseconds)
     }
 
     private var currentBackingScaleFactor: CGFloat {

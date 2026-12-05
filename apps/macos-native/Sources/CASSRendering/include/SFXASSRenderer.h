@@ -49,7 +49,6 @@ typedef NS_ENUM(NSInteger, SFXASSRenderingErrorCode) {
 
 @end
 
-typedef NSString * _Nonnull (^SFXASSScriptRewriterBlock)(NSString * _Nonnull scriptChunk);
 typedef NSArray<NSString *> * _Nullable (^SFXASSWindowEventLinesProviderBlock)(
     NSInteger windowStartMilliseconds,
     NSInteger windowEndMilliseconds,
@@ -71,13 +70,6 @@ typedef NSArray<NSString *> * _Nullable (^SFXASSWindowEventLinesProviderBlock)(
                                          error:(NSError **)error
     NS_SWIFT_NAME(init(assFileAtPath:frameWidth:frameHeight:));
 
-- (nullable instancetype)initWithASSFileAtPath:(NSString *)path
-                                    frameWidth:(NSInteger)frameWidth
-                                   frameHeight:(NSInteger)frameHeight
-                                scriptRewriter:(nullable SFXASSScriptRewriterBlock)scriptRewriter
-                                         error:(NSError **)error
-    NS_SWIFT_NAME(init(assFileAtPath:frameWidth:frameHeight:scriptRewriter:));
-
 - (nullable instancetype)initWithASSScript:(NSString *)script
                           sourceIdentifier:(NSString *)sourceIdentifier
                                 frameWidth:(NSInteger)frameWidth
@@ -98,14 +90,6 @@ typedef NSArray<NSString *> * _Nullable (^SFXASSWindowEventLinesProviderBlock)(
                           sourceIdentifier:(NSString *)sourceIdentifier
                                 frameWidth:(NSInteger)frameWidth
                                frameHeight:(NSInteger)frameHeight
-                  windowEventLinesProvider:(SFXASSWindowEventLinesProviderBlock)windowEventLinesProvider
-                                     error:(NSError **)error
-    NS_SWIFT_NAME(init(assHeader:sourceIdentifier:frameWidth:frameHeight:windowEventLinesProvider:));
-
-- (nullable instancetype)initWithASSHeader:(NSString *)headerScript
-                          sourceIdentifier:(NSString *)sourceIdentifier
-                                frameWidth:(NSInteger)frameWidth
-                               frameHeight:(NSInteger)frameHeight
                               storageWidth:(NSInteger)storageWidth
                              storageHeight:(NSInteger)storageHeight
                   windowEventLinesProvider:(SFXASSWindowEventLinesProviderBlock)windowEventLinesProvider
@@ -119,9 +103,6 @@ typedef NSArray<NSString *> * _Nullable (^SFXASSWindowEventLinesProviderBlock)(
 - (nullable SFXASSCroppedRenderOutput *)renderCroppedImageAtTimestampMilliseconds:(NSInteger)timestampMilliseconds
                                                                             error:(NSError **)error
     NS_SWIFT_NAME(renderCroppedImage(atTimestampMilliseconds:));
-
-- (BOOL)updateFrameWidth:(NSInteger)frameWidth
-             frameHeight:(NSInteger)frameHeight;
 
 - (BOOL)updateFrameWidth:(NSInteger)frameWidth
              frameHeight:(NSInteger)frameHeight

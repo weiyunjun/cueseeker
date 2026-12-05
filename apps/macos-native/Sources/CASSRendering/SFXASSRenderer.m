@@ -1003,32 +1003,10 @@ static BOOL SFXIsValidUTF8WithoutNulls(const uint8_t *bytes, size_t length) {
 static ASS_Track * _Nullable SFXReadASSMemory(
     ASS_Library *library,
     const char *bytes,
-    size_t length,
-    SFXASSScriptRewriterBlock _Nullable scriptRewriter
+    size_t length
 ) {
     if (library == NULL || bytes == NULL || length == 0) {
         return NULL;
-    }
-    if (scriptRewriter != nil) {
-        @autoreleasepool {
-            NSString *chunk = [[NSString alloc] initWithBytes:bytes
-                                                       length:length
-                                                     encoding:NSUTF8StringEncoding];
-            if (chunk != nil) {
-                NSString *rewritten = scriptRewriter(chunk);
-                NSData *utf8Data = [rewritten dataUsingEncoding:NSUTF8StringEncoding];
-                if (utf8Data != nil && utf8Data.length > 0) {
-                    char *copy = (char *)malloc(utf8Data.length);
-                    if (copy == NULL) {
-                        return NULL;
-                    }
-                    memcpy(copy, utf8Data.bytes, utf8Data.length);
-                    ASS_Track *track = ass_read_memory(library, copy, utf8Data.length, NULL);
-                    free(copy);
-                    return track;
-                }
-            }
-        }
     }
     char *copy = (char *)malloc(length);
     if (copy == NULL) {
@@ -1198,7 +1176,6 @@ static BOOL SFXMapFileAtPath(NSString *path, const char **outBytes, size_t *outL
     NSData *_scriptUTF8Data;
     const char *_mappedScriptBytes;
     size_t _mappedScriptLength;
-    SFXASSScriptRewriterBlock _scriptRewriter;
     SFXASSWindowEventLinesProviderBlock _windowEventLinesProvider;
     NSData *_rewrittenHeaderData;
     SFXASSEventSlice *_eventSlices;
@@ -1219,18 +1196,6 @@ static BOOL SFXMapFileAtPath(NSString *path, const char **outBytes, size_t *outL
                                     frameWidth:(NSInteger)frameWidth
                                    frameHeight:(NSInteger)frameHeight
                                          error:(NSError **)error {
-    return [self initWithASSFileAtPath:path
-                            frameWidth:frameWidth
-                           frameHeight:frameHeight
-                        scriptRewriter:nil
-                                 error:error];
-}
-
-- (nullable instancetype)initWithASSFileAtPath:(NSString *)path
-                                    frameWidth:(NSInteger)frameWidth
-                                   frameHeight:(NSInteger)frameHeight
-                                scriptRewriter:(nullable SFXASSScriptRewriterBlock)scriptRewriter
-                                         error:(NSError **)error {
     if (!SFXASSValidateSourcePath(path, error) || !SFXASSValidateFrameSize(frameWidth, frameHeight, error)) {
         return nil;
     }
@@ -1245,7 +1210,6 @@ static BOOL SFXMapFileAtPath(NSString *path, const char **outBytes, size_t *outL
     _frameHeight = frameHeight;
     _storageWidth = frameWidth;
     _storageHeight = frameHeight;
-    _scriptRewriter = [scriptRewriter copy];
     _loadedWindowStartMilliseconds = -1;
     _loadedWindowEndMilliseconds = -1;
     _lastUnchangedFromMilliseconds = -1;
@@ -1356,22 +1320,6 @@ static BOOL SFXMapFileAtPath(NSString *path, const char **outBytes, size_t *outL
                           sourceIdentifier:(NSString *)sourceIdentifier
                                 frameWidth:(NSInteger)frameWidth
                                frameHeight:(NSInteger)frameHeight
-                  windowEventLinesProvider:(SFXASSWindowEventLinesProviderBlock)windowEventLinesProvider
-                                     error:(NSError **)error {
-    return [self initWithASSHeader:headerScript
-                  sourceIdentifier:sourceIdentifier
-                        frameWidth:frameWidth
-                       frameHeight:frameHeight
-                      storageWidth:frameWidth
-                     storageHeight:frameHeight
-          windowEventLinesProvider:windowEventLinesProvider
-                             error:error];
-}
-
-- (nullable instancetype)initWithASSHeader:(NSString *)headerScript
-                          sourceIdentifier:(NSString *)sourceIdentifier
-                                frameWidth:(NSInteger)frameWidth
-                               frameHeight:(NSInteger)frameHeight
                               storageWidth:(NSInteger)storageWidth
                              storageHeight:(NSInteger)storageHeight
                   windowEventLinesProvider:(SFXASSWindowEventLinesProviderBlock)windowEventLinesProvider
@@ -1420,7 +1368,7 @@ static BOOL SFXMapFileAtPath(NSString *path, const char **outBytes, size_t *outL
     }
 
     _rewrittenHeaderData = SFXEnsureTrailingNewlineData(headerData);
-    _track = SFXReadASSMemory(_library, (const char *)_rewrittenHeaderData.bytes, _rewrittenHeaderData.length, nil);
+    _track = SFXReadASSMemory(_library, (const char *)_rewrittenHeaderData.bytes, _rewrittenHeaderData.length);
     if (_track == NULL) {
         SFXASSSetError(error, SFXASSRenderingErrorLoadFailed, failureMessage);
         [self cleanup];
@@ -1580,24 +1528,9 @@ static BOOL SFXMapFileAtPath(NSString *path, const char **outBytes, size_t *outL
     }
 
     if (canUseWindowedEvents && foundFirstDialogue && _eventSliceCount > 0 && headerEnd > bodyStart) {
-        size_t headerLength = headerEnd - bodyStart;
-        NSData *headerData = nil;
-        if (_scriptRewriter != nil) {
-            @autoreleasepool {
-                NSString *chunk = [[NSString alloc] initWithBytes:_mappedScriptBytes + bodyStart
-                                                           length:headerLength
-                                                         encoding:NSUTF8StringEncoding];
-                if (chunk != nil) {
-                    NSString *rewritten = _scriptRewriter(chunk);
-                    headerData = [rewritten dataUsingEncoding:NSUTF8StringEncoding];
-                }
-            }
-        }
-        if (headerData == nil || headerData.length == 0) {
-            headerData = [NSData dataWithBytes:_mappedScriptBytes + bodyStart length:headerLength];
-        }
+        NSData *headerData = [NSData dataWithBytes:_mappedScriptBytes + bodyStart length:headerEnd - bodyStart];
         _rewrittenHeaderData = SFXEnsureTrailingNewlineData(headerData);
-        _track = SFXReadASSMemory(_library, (const char *)_rewrittenHeaderData.bytes, _rewrittenHeaderData.length, nil);
+        _track = SFXReadASSMemory(_library, (const char *)_rewrittenHeaderData.bytes, _rewrittenHeaderData.length);
         if (_track != NULL) {
             _usesWindowedEvents = YES;
             _loadedWindowStartMilliseconds = -1;
@@ -1614,7 +1547,7 @@ static BOOL SFXMapFileAtPath(NSString *path, const char **outBytes, size_t *outL
 
     size_t fullLength = _mappedScriptLength - bodyStart;
     if (fullLength > 0) {
-        _track = SFXReadASSMemory(_library, _mappedScriptBytes + bodyStart, fullLength, _scriptRewriter);
+        _track = SFXReadASSMemory(_library, _mappedScriptBytes + bodyStart, fullLength);
     }
     if (_track == NULL) {
         SFXASSSetError(error, SFXASSRenderingErrorLoadFailed, failureMessage);
@@ -1668,7 +1601,7 @@ static BOOL SFXMapFileAtPath(NSString *path, const char **outBytes, size_t *outL
                 ass_free_track(_track);
                 _track = NULL;
             }
-            _track = SFXReadASSMemory(_library, (const char *)_rewrittenHeaderData.bytes, _rewrittenHeaderData.length, nil);
+            _track = SFXReadASSMemory(_library, (const char *)_rewrittenHeaderData.bytes, _rewrittenHeaderData.length);
             if (_track == NULL) {
                 SFXASSSetError(error, SFXASSRenderingErrorRenderFailed, @"libass failed to reload ASS header for window.");
                 return NO;
@@ -1695,24 +1628,7 @@ static BOOL SFXMapFileAtPath(NSString *path, const char **outBytes, size_t *outL
         for (size_t i = 0; i < _eventSliceCount; i++) {
             if ((NSInteger)_eventSlices[i].endMs >= winStart
                 && (NSInteger)_eventSlices[i].startMs <= winEnd) {
-                const char *lineBytes = _mappedScriptBytes + _eventSlices[i].offset;
-                size_t lineLength = (size_t)_eventSlices[i].length;
-                if (_scriptRewriter != nil && memmem(lineBytes, lineLength, "\\fn", 3) != NULL) {
-                    @autoreleasepool {
-                        NSString *lineString = [[NSString alloc] initWithBytes:lineBytes
-                                                                        length:lineLength
-                                                                      encoding:NSUTF8StringEncoding];
-                        NSString *rewrittenLine = lineString != nil ? _scriptRewriter(lineString) : nil;
-                        NSData *rewrittenData = [rewrittenLine dataUsingEncoding:NSUTF8StringEncoding];
-                        if (rewrittenData != nil && rewrittenData.length > 0 && rewrittenData.length <= INT_MAX) {
-                            ass_process_data(_track, (char *)rewrittenData.bytes, (int)rewrittenData.length);
-                        } else {
-                            ass_process_data(_track, (char *)lineBytes, (int)lineLength);
-                        }
-                    }
-                } else {
-                    ass_process_data(_track, (char *)lineBytes, (int)lineLength);
-                }
+                ass_process_data(_track, (char *)(_mappedScriptBytes + _eventSlices[i].offset), (int)_eventSlices[i].length);
             }
         }
     }
@@ -1961,14 +1877,6 @@ static BOOL SFXMapFileAtPath(NSString *path, const char **outBytes, size_t *outL
 }
 
 - (BOOL)updateFrameWidth:(NSInteger)frameWidth
-             frameHeight:(NSInteger)frameHeight {
-    return [self updateFrameWidth:frameWidth
-                      frameHeight:frameHeight
-                     storageWidth:frameWidth
-                    storageHeight:frameHeight];
-}
-
-- (BOOL)updateFrameWidth:(NSInteger)frameWidth
              frameHeight:(NSInteger)frameHeight
             storageWidth:(NSInteger)storageWidth
            storageHeight:(NSInteger)storageHeight {
@@ -2007,7 +1915,6 @@ static BOOL SFXMapFileAtPath(NSString *path, const char **outBytes, size_t *outL
 
 - (void)cleanup {
     _reusableCropBuffer = nil;
-    _scriptRewriter = nil;
     _windowEventLinesProvider = nil;
     _rewrittenHeaderData = nil;
     if (_eventAnimatedFlags != NULL) {

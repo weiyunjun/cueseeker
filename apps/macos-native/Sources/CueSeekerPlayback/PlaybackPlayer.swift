@@ -1029,20 +1029,11 @@ public final class PlaybackPlayer: NSObject, @unchecked Sendable {
             return nil
         }
 
-        guard let container = renderView as? PlaybackRenderContainerView else {
-            return PlaybackScreenshotPresentation(
-                nativeSnapshot: nativeSnapshot,
-                assSubtitleFrame: nil,
-                srtSubtitleImage: nil,
-                subtitleRenderInput: nil
-            )
-        }
-
+        let subtitleRenderInput = (renderView as? PlaybackRenderContainerView)?
+            .currentSubtitleScreenshotRenderInput()
         return PlaybackScreenshotPresentation(
             nativeSnapshot: nativeSnapshot,
-            assSubtitleFrame: container.currentASSSubtitleFrame(),
-            srtSubtitleImage: container.currentSRTSubtitleImage(),
-            subtitleRenderInput: container.currentSubtitleScreenshotRenderInput()
+            subtitleRenderInput: subtitleRenderInput
         )
     }
 

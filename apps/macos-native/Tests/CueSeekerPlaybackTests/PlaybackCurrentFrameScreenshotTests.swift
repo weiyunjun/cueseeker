@@ -194,92 +194,7 @@ func currentFrameScreenshotRendererAppliesRotationFlipAndAnamorphicSARTogether()
 }
 
 @Test
-func currentFrameScreenshotRendererComposesCurrentASSSurface() throws {
-    let pixelBuffer = try makeScreenshotPixelBuffer(width: 6, height: 4)
-    let baseImage = try PlaybackCurrentFrameScreenshotRenderer.render(
-        pixelBuffer: pixelBuffer
-    )
-    let surface = ASSCroppedSurface(
-        rgbaData: Data([
-            0xFF, 0x00, 0x00, 0xFF,
-            0xFF, 0x00, 0x00, 0xFF
-        ]),
-        width: 2,
-        height: 1,
-        stride: 8,
-        destinationX: 2,
-        destinationY: 2
-    )
-    let frame = ASSSparseFrame(
-        surface: surface,
-        frameWidth: 6,
-        frameHeight: 4,
-        timestampMilliseconds: 1_000
-    )
-
-    let composedImage = try PlaybackCurrentFrameScreenshotRenderer.compose(
-        baseImage: baseImage,
-        assSubtitleFrame: frame,
-        srtSubtitleImage: nil
-    )
-
-    #expect(composedImage.width == 6)
-    #expect(composedImage.height == 4)
-    #expect(containsOpaqueRedPixel(composedImage))
-}
-
-@Test
-func currentFrameScreenshotRendererComposesSharedSRTImage() throws {
-    let pixelBuffer = try makeScreenshotPixelBuffer(width: 640, height: 360)
-    let baseImage = try PlaybackCurrentFrameScreenshotRenderer.render(
-        pixelBuffer: pixelBuffer
-    )
-    let layout = try #require(
-        SRTSubtitleRenderer.makeLayout(
-            cues: [
-                PlaybackSubtitleCue(
-                    sourceOrdinal: 0,
-                    startMilliseconds: 1_000,
-                    endMilliseconds: 3_000,
-                    text: "（ミコト）はい"
-                )
-            ],
-            canvasSize: CGSize(width: 640, height: 360),
-            style: SRTSubtitleStyle()
-        )
-    )
-    let subtitleImage = try #require(
-        SRTSubtitleRenderer.image(
-            layout: layout,
-            atMilliseconds: 2_000
-        )
-    )
-
-    let composedImage = try PlaybackCurrentFrameScreenshotRenderer.compose(
-        baseImage: baseImage,
-        assSubtitleFrame: nil,
-        srtSubtitleImage: subtitleImage
-    )
-
-    #expect(composedImage.width == 640)
-    #expect(composedImage.height == 360)
-    #expect(containsBrightPixel(composedImage))
-    let topHalf = try #require(
-        composedImage.cropping(
-            to: CGRect(x: 0, y: 0, width: 640, height: 180)
-        )
-    )
-    let bottomHalf = try #require(
-        composedImage.cropping(
-            to: CGRect(x: 0, y: 180, width: 640, height: 180)
-        )
-    )
-    #expect(!containsBrightPixel(topHalf))
-    #expect(containsBrightPixel(bottomHalf))
-}
-
-@Test
-func currentFrameScreenshotRendererRendersNativeResolutionASSWhenScreenCanvasMismatchesBidirectionally() throws {
+func currentFrameScreenshotRendererComposesNativeASSAtBaseImageDimensions() throws {
     let tempDir = FileManager.default.temporaryDirectory
         .appendingPathComponent("CueSeekerScreenshotASSTests-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
@@ -301,185 +216,75 @@ func currentFrameScreenshotRendererRendersNativeResolutionASSWhenScreenCanvasMis
     Dialogue: 0,0:00:01.00,0:00:04.00,Default,,0,0,0,,Native Resolution ASS Line
     """
     try assScript.write(to: assURL, atomically: true, encoding: .utf8)
-
     let assSource = PlaybackSubtitleSource(url: assURL, format: .ass)
-    let renderInput = PlaybackScreenshotSubtitleRenderInput.ass(
-        source: assSource,
-        timestampMilliseconds: 2_000
-    )
-    let redSentinelSurface = ASSCroppedSurface(
-        rgbaData: Data([
-            0xFF, 0x00, 0x00, 0xFF,
-            0xFF, 0x00, 0x00, 0xFF,
-            0xFF, 0x00, 0x00, 0xFF,
-            0xFF, 0x00, 0x00, 0xFF
-        ]),
-        width: 2,
-        height: 2,
-        stride: 8,
-        destinationX: 4,
-        destinationY: 4
-    )
 
-    // Direction 1: High-DPI display canvas (1280x720) larger than source video frame (640x360).
-    let base720Down = try PlaybackCurrentFrameScreenshotRenderer.render(
+    for (width, height) in [(640, 360), (1280, 720)] {
+        let base = try PlaybackCurrentFrameScreenshotRenderer.render(
+            pixelBuffer: try makeScreenshotPixelBuffer(width: width, height: height)
+        )
+        let composed = try PlaybackCurrentFrameScreenshotRenderer.compose(
+            baseImage: base,
+            subtitleRenderInput: .ass(source: assSource, timestampMilliseconds: 2_000)
+        )
+        #expect(composed.width == width)
+        #expect(composed.height == height)
+        let topHalf = try #require(composed.cropping(to: CGRect(x: 0, y: 0, width: width, height: height / 2)))
+        let bottomHalf = try #require(composed.cropping(to: CGRect(x: 0, y: height / 2, width: width, height: height / 2)))
+        #expect(!containsBrightPixel(topHalf))
+        #expect(containsBrightPixel(bottomHalf))
+    }
+
+    let base = try PlaybackCurrentFrameScreenshotRenderer.render(
         pixelBuffer: try makeScreenshotPixelBuffer(width: 640, height: 360)
     )
-    let highResCachedFrame = ASSSparseFrame(
-        surface: redSentinelSurface,
-        frameWidth: 1280,
-        frameHeight: 720,
-        timestampMilliseconds: 2_000
+    let inactive = try PlaybackCurrentFrameScreenshotRenderer.compose(
+        baseImage: base,
+        subtitleRenderInput: .ass(source: assSource, timestampMilliseconds: 500)
     )
-    let composedDown = try PlaybackCurrentFrameScreenshotRenderer.compose(
-        baseImage: base720Down,
-        assSubtitleFrame: highResCachedFrame,
-        srtSubtitleImage: nil,
-        subtitleRenderInput: renderInput
-    )
-    #expect(composedDown.width == 640)
-    #expect(composedDown.height == 360)
-    #expect(!containsOpaqueRedPixel(composedDown))
-    let downTopHalf = try #require(composedDown.cropping(to: CGRect(x: 0, y: 0, width: 640, height: 180)))
-    let downBottomHalf = try #require(composedDown.cropping(to: CGRect(x: 0, y: 180, width: 640, height: 180)))
-    #expect(!containsBrightPixel(downTopHalf))
-    #expect(containsBrightPixel(downBottomHalf))
-
-    // Direction 2: Small window canvas (320x180) smaller than source video frame (1280x720).
-    let baseHighRes = try PlaybackCurrentFrameScreenshotRenderer.render(
-        pixelBuffer: try makeScreenshotPixelBuffer(width: 1280, height: 720)
-    )
-    let lowResCachedFrame = ASSSparseFrame(
-        surface: redSentinelSurface,
-        frameWidth: 320,
-        frameHeight: 180,
-        timestampMilliseconds: 2_000
-    )
-    let composedUp = try PlaybackCurrentFrameScreenshotRenderer.compose(
-        baseImage: baseHighRes,
-        assSubtitleFrame: lowResCachedFrame,
-        srtSubtitleImage: nil,
-        subtitleRenderInput: renderInput
-    )
-    #expect(composedUp.width == 1280)
-    #expect(composedUp.height == 720)
-    #expect(!containsOpaqueRedPixel(composedUp))
-    let upTopHalf = try #require(composedUp.cropping(to: CGRect(x: 0, y: 0, width: 1280, height: 360)))
-    let upBottomHalf = try #require(composedUp.cropping(to: CGRect(x: 0, y: 360, width: 1280, height: 360)))
-    #expect(!containsBrightPixel(upTopHalf))
-    #expect(containsBrightPixel(upBottomHalf))
-
-    // Exact-size match reuses cached screen frame directly without re-rendering from disk.
-    let exactMatchFrame = ASSSparseFrame(
-        surface: redSentinelSurface,
-        frameWidth: 640,
-        frameHeight: 360,
-        timestampMilliseconds: 2_000
-    )
-    let missingSource = PlaybackSubtitleSource(
-        url: tempDir.appendingPathComponent("missing.ass"),
-        format: .ass
-    )
-    let composedExact = try PlaybackCurrentFrameScreenshotRenderer.compose(
-        baseImage: base720Down,
-        assSubtitleFrame: exactMatchFrame,
-        srtSubtitleImage: nil,
-        subtitleRenderInput: .ass(source: missingSource, timestampMilliseconds: 2_000)
-    )
-    #expect(containsOpaqueRedPixel(composedExact))
+    #expect(!containsBrightPixel(inactive))
 }
 
 @Test
-func currentFrameScreenshotRendererRendersNativeResolutionSRTWhenScreenCanvasMismatchesBidirectionally() throws {
-    let tempDir = FileManager.default.temporaryDirectory
-        .appendingPathComponent("CueSeekerScreenshotSRTTests-\(UUID().uuidString)", isDirectory: true)
-    try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
-    defer { try? FileManager.default.removeItem(at: tempDir) }
-
-    let srtURL = tempDir.appendingPathComponent("native-check.srt")
-    let srtText = """
-    1
-    00:00:01,000 --> 00:00:04,000
-    Native Resolution SRT Line
-    """
-    try srtText.write(to: srtURL, atomically: true, encoding: .utf8)
-
-    let srtSource = PlaybackSubtitleSource(url: srtURL, format: .srt)
+func currentFrameScreenshotRendererComposesNativeSRTAtBaseImageDimensionsAndReturnsBaseWhenInactive() throws {
     let cues = [
         PlaybackSubtitleCue(
             sourceOrdinal: 0,
             startMilliseconds: 1_000,
             endMilliseconds: 4_000,
-            text: "Native Resolution SRT Line"
+            text: "（ミコト）はい"
         )
     ]
     let style = SRTSubtitleStyle()
 
-    // Direction 1: High-DPI screen SRT cache (1280x720) larger than native video frame (640x360).
-    let baseSmall = try PlaybackCurrentFrameScreenshotRenderer.render(
+    for (width, height) in [(640, 360), (1280, 720)] {
+        let base = try PlaybackCurrentFrameScreenshotRenderer.render(
+            pixelBuffer: try makeScreenshotPixelBuffer(width: width, height: height)
+        )
+        let composed = try PlaybackCurrentFrameScreenshotRenderer.compose(
+            baseImage: base,
+            subtitleRenderInput: .srt(cues: cues, style: style, timestampMilliseconds: 2_000)
+        )
+        #expect(composed.width == width)
+        #expect(composed.height == height)
+        let topHalf = try #require(composed.cropping(to: CGRect(x: 0, y: 0, width: width, height: height / 2)))
+        let bottomHalf = try #require(composed.cropping(to: CGRect(x: 0, y: height / 2, width: width, height: height / 2)))
+        #expect(!containsBrightPixel(topHalf))
+        #expect(containsBrightPixel(bottomHalf))
+    }
+
+    let base = try PlaybackCurrentFrameScreenshotRenderer.render(
         pixelBuffer: try makeScreenshotPixelBuffer(width: 640, height: 360)
     )
-    let redSentinelHigh = try makeSolidRedImage(width: 1280, height: 720)
-    let composedDown = try PlaybackCurrentFrameScreenshotRenderer.compose(
-        baseImage: baseSmall,
-        assSubtitleFrame: nil,
-        srtSubtitleImage: redSentinelHigh,
-        subtitleRenderInput: .srt(
-            source: srtSource,
-            cues: cues,
-            style: style,
-            timestampMilliseconds: 2_000
-        )
+    let inactive = try PlaybackCurrentFrameScreenshotRenderer.compose(
+        baseImage: base,
+        subtitleRenderInput: .srt(cues: cues, style: style, timestampMilliseconds: 500)
     )
-    #expect(composedDown.width == 640)
-    #expect(composedDown.height == 360)
-    #expect(!containsOpaqueRedPixel(composedDown))
-    let downTopHalf = try #require(composedDown.cropping(to: CGRect(x: 0, y: 0, width: 640, height: 180)))
-    let downBottomHalf = try #require(composedDown.cropping(to: CGRect(x: 0, y: 180, width: 640, height: 180)))
-    #expect(!containsBrightPixel(downTopHalf))
-    #expect(containsBrightPixel(downBottomHalf))
-
-    // Direction 2: Small window SRT cache (320x180) smaller than native video frame (1280x720).
-    let baseLarge = try PlaybackCurrentFrameScreenshotRenderer.render(
-        pixelBuffer: try makeScreenshotPixelBuffer(width: 1280, height: 720)
+    let withoutSubtitle = try PlaybackCurrentFrameScreenshotRenderer.compose(
+        baseImage: base,
+        subtitleRenderInput: nil
     )
-    let redSentinelLow = try makeSolidRedImage(width: 320, height: 180)
-    let composedUp = try PlaybackCurrentFrameScreenshotRenderer.compose(
-        baseImage: baseLarge,
-        assSubtitleFrame: nil,
-        srtSubtitleImage: redSentinelLow,
-        subtitleRenderInput: .srt(
-            source: srtSource,
-            cues: nil,
-            style: style,
-            timestampMilliseconds: 2_000
-        )
-    )
-    #expect(composedUp.width == 1280)
-    #expect(composedUp.height == 720)
-    #expect(!containsOpaqueRedPixel(composedUp))
-    let upTopHalf = try #require(composedUp.cropping(to: CGRect(x: 0, y: 0, width: 1280, height: 360)))
-    let upBottomHalf = try #require(composedUp.cropping(to: CGRect(x: 0, y: 360, width: 1280, height: 360)))
-    #expect(!containsBrightPixel(upTopHalf))
-    #expect(containsBrightPixel(upBottomHalf))
-
-    // Exact-size match reuses cached SRT image directly without rebuilding layout.
-    let redSentinelExact = try makeSolidRedImage(width: 640, height: 360)
-    let composedExact = try PlaybackCurrentFrameScreenshotRenderer.compose(
-        baseImage: baseSmall,
-        assSubtitleFrame: nil,
-        srtSubtitleImage: redSentinelExact,
-        subtitleRenderInput: .srt(
-            source: PlaybackSubtitleSource(
-                url: tempDir.appendingPathComponent("missing.srt"),
-                format: .srt
-            ),
-            cues: nil,
-            style: style,
-            timestampMilliseconds: 2_000
-        )
-    )
-    #expect(containsOpaqueRedPixel(composedExact))
+    #expect(!containsBrightPixel(inactive))
+    #expect(!containsBrightPixel(withoutSubtitle))
 }
 
 @Test
@@ -650,58 +455,6 @@ private func makeBiPlanarScreenshotPixelBuffer(
         )
     }
     return pixelBuffer
-}
-
-private func makeSolidRedImage(width: Int, height: Int) throws -> CGImage {
-    guard let context = CGContext(
-        data: nil,
-        width: width,
-        height: height,
-        bitsPerComponent: 8,
-        bytesPerRow: width * 4,
-        space: CGColorSpaceCreateDeviceRGB(),
-        bitmapInfo: CGBitmapInfo(
-            rawValue: CGImageAlphaInfo.premultipliedLast.rawValue
-                | CGBitmapInfo.byteOrder32Big.rawValue
-        ).rawValue
-    ) else {
-        throw PlaybackCurrentFrameScreenshotError.imageConversionFailed
-    }
-    context.setFillColor(red: 1, green: 0, blue: 0, alpha: 1)
-    context.fill(CGRect(x: 0, y: 0, width: width, height: height))
-    guard let image = context.makeImage() else {
-        throw PlaybackCurrentFrameScreenshotError.imageConversionFailed
-    }
-    return image
-}
-
-private func containsOpaqueRedPixel(_ image: CGImage) -> Bool {
-    let bytesPerRow = image.width * 4
-    var bytes = [UInt8](repeating: 0, count: bytesPerRow * image.height)
-    guard let context = CGContext(
-        data: &bytes,
-        width: image.width,
-        height: image.height,
-        bitsPerComponent: 8,
-        bytesPerRow: bytesPerRow,
-        space: CGColorSpaceCreateDeviceRGB(),
-        bitmapInfo: CGBitmapInfo(
-            rawValue: CGImageAlphaInfo.premultipliedLast.rawValue
-                | CGBitmapInfo.byteOrder32Big.rawValue
-        ).rawValue
-    ) else {
-        return false
-    }
-    context.draw(
-        image,
-        in: CGRect(x: 0, y: 0, width: image.width, height: image.height)
-    )
-    return stride(from: 0, to: bytes.count, by: 4).contains { index in
-        bytes[index] > 240
-            && bytes[index + 1] < 16
-            && bytes[index + 2] < 16
-            && bytes[index + 3] > 240
-    }
 }
 
 private func containsBrightPixel(_ image: CGImage) -> Bool {

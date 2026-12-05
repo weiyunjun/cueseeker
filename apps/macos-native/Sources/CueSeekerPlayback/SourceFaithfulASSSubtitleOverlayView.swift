@@ -310,6 +310,38 @@ private final class ValidatedASSOffsetIndexMemoryCache: @unchecked Sendable {
     }
 }
 
+extension SFXASSRendererSession {
+    static func makeFullPlaybackSession(
+        sourceURL: URL,
+        renderCacheProvider: (any PlaybackSubtitleRenderCacheProviding)?,
+        frameWidth: Int,
+        frameHeight: Int,
+        storageWidth: Int,
+        storageHeight: Int
+    ) throws -> SFXASSRendererSession {
+        let subtitleCache = renderCacheProvider?.subtitleCache ?? .shared
+        let rawData = try subtitleCache.readSubtitleData(from: sourceURL)
+        let sourceScript = try SubtitleTextDecoder.decode(rawData, format: .ass)
+        let sourcePath = sourceURL.mediaPath
+        let requestedFontNames = try? ASSPlaybackFontIntentProvider.requestedFontNames(
+            sourcePath: sourcePath,
+            renderCacheProvider: renderCacheProvider
+        )
+        let renderScript = ASSFontAliasResolver.shared.rewriteRenderScript(
+            sourceScript,
+            requestedFontNames: requestedFontNames
+        )
+        return try SFXASSRendererSession(
+            assScript: renderScript,
+            sourceIdentifier: sourcePath,
+            frameWidth: frameWidth,
+            frameHeight: frameHeight,
+            storageWidth: storageWidth,
+            storageHeight: storageHeight
+        )
+    }
+}
+
 private final class SourceFaithfulASSRendererWorker: @unchecked Sendable {
     private let queue: DispatchQueue
     private let invalidationLock = NSLock()
@@ -322,7 +354,6 @@ private final class SourceFaithfulASSRendererWorker: @unchecked Sendable {
     private var frameHeight = 0
     private var storageWidth = 0
     private var storageHeight = 0
-    private var requestedFontNames: [String]?
 
     init(queue: DispatchQueue) {
         self.queue = queue
@@ -532,7 +563,6 @@ private final class SourceFaithfulASSRendererWorker: @unchecked Sendable {
         frameHeight = 0
         storageWidth = 0
         storageHeight = 0
-        requestedFontNames = nil
     }
 
     private func makeSession() throws -> SFXASSRendererSession {
@@ -552,7 +582,6 @@ private final class SourceFaithfulASSRendererWorker: @unchecked Sendable {
                    for: sourceURL,
                    cacheProvider: cacheProvider
                ) {
-                self.requestedFontNames = resolved.requestedFontNames
                 let requestedFontNames = resolved.requestedFontNames
                 let rewrittenHeader = ASSFontAliasResolver.shared.rewriteRenderScript(
                     resolved.index.headerText,
@@ -637,18 +666,9 @@ private final class SourceFaithfulASSRendererWorker: @unchecked Sendable {
         else {
             throw ASSRenderWorkerError(message: "ASS renderer source is not ready.")
         }
-        let sourceURL = URL.fromMediaPath(sourcePath)
-        let subtitleCache = renderCacheProvider?.subtitleCache ?? .shared
-        let rawData = try subtitleCache.readSubtitleData(from: sourceURL)
-        let sourceScript = try SubtitleTextDecoder.decode(rawData, format: .ass)
-        self.requestedFontNames = try? ASSPlaybackFontIntentProvider.requestedFontNames(
-            sourcePath: sourcePath,
-            renderCacheProvider: renderCacheProvider
-        )
-        let renderScript = rewriteFontAliases(in: sourceScript)
-        let fallbackSession = try SFXASSRendererSession(
-            assScript: renderScript,
-            sourceIdentifier: sourcePath,
+        let fallbackSession = try SFXASSRendererSession.makeFullPlaybackSession(
+            sourceURL: URL.fromMediaPath(sourcePath),
+            renderCacheProvider: renderCacheProvider,
             frameWidth: frameWidth,
             frameHeight: frameHeight,
             storageWidth: storageWidth,
@@ -656,13 +676,6 @@ private final class SourceFaithfulASSRendererWorker: @unchecked Sendable {
         )
         self.usingIndexedSession = false
         return fallbackSession
-    }
-
-    private func rewriteFontAliases(in script: String) -> String {
-        return ASSFontAliasResolver.shared.rewriteRenderScript(
-            script,
-            requestedFontNames: requestedFontNames
-        )
     }
 }
 
