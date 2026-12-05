@@ -90,49 +90,6 @@ struct ExcerptListCardGrid: View {
             }
         )
     }
-
-    static func contextMenuItems(
-        for summary: ExcerptListSummary,
-        onPlay: @escaping () -> Void,
-        onViewInExcerpt: (() -> Void)?,
-        onEdit: @escaping () -> Void,
-        onDelete: @escaping () -> Void
-    ) -> [LibraryCardContextMenuItem] {
-        var items: [LibraryCardContextMenuItem] = [
-            LibraryCardContextMenuItem(
-                title: summary.canResumePlayback ? L("library.resume") : L("library.play"),
-                icon: .play,
-                iconWeight: .fill,
-                isEnabled: summary.cueCount > 0,
-                action: onPlay
-            )
-        ]
-        if let onViewInExcerpt {
-            items.append(
-                LibraryCardContextMenuItem(
-                    title: L("excerpt.view_in_excerpt"),
-                    icon: .bookmarkSimple,
-                    action: onViewInExcerpt
-                )
-            )
-        }
-        items.append(contentsOf: [
-            .divider(),
-            LibraryCardContextMenuItem(
-                title: L("excerpt.edit_list"),
-                icon: .pencilSimple,
-                action: onEdit
-            ),
-            .divider(),
-            LibraryCardContextMenuItem(
-                title: L("excerpt.delete_list"),
-                icon: .trash,
-                isDestructive: true,
-                action: onDelete
-            ),
-        ])
-        return items
-    }
 }
 
 private struct ExcerptListCard: View {
@@ -219,12 +176,39 @@ private struct ExcerptListCard: View {
     }
 
     private var contextMenuItems: [LibraryCardContextMenuItem] {
-        ExcerptListCardGrid.contextMenuItems(
-            for: summary,
-            onPlay: onPlay,
-            onViewInExcerpt: onViewInExcerpt,
-            onEdit: onEdit,
-            onDelete: onDelete
-        )
+        var items: [LibraryCardContextMenuItem] = [
+            LibraryCardContextMenuItem(
+                title: summary.canResumePlayback ? L("library.resume") : L("library.play"),
+                icon: .play,
+                iconWeight: .fill,
+                isEnabled: summary.cueCount > 0,
+                action: onPlay
+            )
+        ]
+        if let onViewInExcerpt {
+            items.append(
+                LibraryCardContextMenuItem(
+                    title: L("excerpt.view_in_excerpt"),
+                    icon: .bookmarkSimple,
+                    action: onViewInExcerpt
+                )
+            )
+        }
+        items.append(contentsOf: [
+            .divider(),
+            LibraryCardContextMenuItem(
+                title: L("excerpt.edit_list"),
+                icon: .pencilSimple,
+                action: onEdit
+            ),
+            .divider(),
+            LibraryCardContextMenuItem(
+                title: L("excerpt.delete_list"),
+                icon: .trash,
+                isDestructive: true,
+                action: onDelete
+            ),
+        ])
+        return items
     }
 }

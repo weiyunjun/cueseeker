@@ -197,7 +197,6 @@ final class LibraryStore: ObservableObject {
     var completeLibraryFolderDetailGeneration: UInt64 = 0
     var fileSubfolderTasks: [String: Task<Void, Never>] = [:]
     var fileObjectTasks: [String: Task<Void, Never>] = [:]
-    var directVideoFolderPathsTask: Task<Void, Never>?
     let libraryDisplayRenditionCommitGate: LibraryCoverDisplayRenditionCommitGate = LibraryCoverDisplayRenditionCommitGate()
     var libraryDisplayRenditionTask: Task<Void, Never>?
     var libraryDisplayRenditionAttemptedScopeKey: String?
@@ -277,16 +276,8 @@ final class LibraryStore: ObservableObject {
     @Published var fileSubfolderStatusByRootPath: [String: LibraryStatus] = [:]
     @Published var fileObjectStatusByFolderPath: [String: LibraryStatus] = [:]
     @Published var fileTreeRevision = 0
-    @Published var directVideoFolderPaths: Set<String> = []
     @Published var pendingLibraryEpisodeScrollTarget: EpisodeScrollTarget?
     @Published var pendingFileScrollTarget: EpisodeScrollTarget?
-
-    func hasDirectIndexedVideos(inFolderPath folderPath: String) -> Bool {
-        let normalized = MediaFolderPathMatching.normalizedFolderPath(
-            URL.fromMediaPath(folderPath).mediaPath
-        )
-        return directVideoFolderPaths.contains(normalized)
-    }
 
     func consumePendingLibraryEpisodeScrollTarget(requestID: UUID) {
         guard pendingLibraryEpisodeScrollTarget?.requestID == requestID else {
@@ -587,19 +578,11 @@ extension LibraryStore {
         }
     }
 
-    func recentWatchingItem(forFolderPath folderPath: String) -> RecentLibraryWatchingPresentation? {
-        testRecentWatchingItems.first {
-            $0.folderPath == folderPath && !$0.updatedAt.isEmpty
-        }
-    }
-
-    func isFolderSummaryPlaybackEnabled(forFolderPath folderPath: String) -> Bool {
-        guard let detail = completeLibraryFolderDetailsByPath[folderPath] else {
-            return false
-        }
-        // A video the database holds can always be opened; a file missing on
-        // disk is the player's load failure, not a reason to refuse entry.
-        return recentWatchingItem(forFolderPath: folderPath) != nil || !detail.videos.isEmpty
+    func hasFolderPlaybackHistory(forFolderPath folderPath: String) -> Bool {
+        libraryPlaybackHistoryWriter.flush()
+        let detail = completeLibraryFolderDetailsByPath[folderPath]
+            ?? (try? libraryDatabase?.completeLibraryFolderDetail(folderPath: folderPath))
+        return detail?.recentWatchingPresentation(includesNeverPlayed: false) != nil
     }
 
     func commandPanelRecentVideos(

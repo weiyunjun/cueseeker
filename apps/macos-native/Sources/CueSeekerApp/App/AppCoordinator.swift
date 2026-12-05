@@ -543,9 +543,6 @@ final class AppCoordinator: ObservableObject {
         }
         setupSettingsObservers()
         setupInterfaceLayerObservers()
-        if !indexing.selectedFolders.isEmpty {
-            library.refreshDirectVideoFolderPathsAsync()
-        }
         AppLogger.shared.info(
             .app,
             "Workbench initialized",
@@ -606,9 +603,7 @@ final class AppCoordinator: ObservableObject {
         indexing.$selectedFolders
             .dropFirst()
             .sink { [weak self] folders in
-                guard let self else { return }
-                _ = search.updateFolderScope(folders)
-                library.refreshDirectVideoFolderPathsAsync(under: folders)
+                _ = self?.search.updateFolderScope(folders)
             }
             .store(in: &settingsCancellables)
 
@@ -823,17 +818,6 @@ final class AppCoordinator: ObservableObject {
             fields.append(("list", listName))
         }
         return fields
-    }
-
-    var hasOpenBaseDialog: Bool {
-        library.dialogs.coverEditingSession != nil
-            || excerpt.listEditorDialog.session != nil
-            || library.dialogs.renameSession != nil
-            || library.dialogs.remoteFolderSession != nil
-            || library.dialogs.fileDetailSession != nil
-            || filterDialog.session != nil
-            || tasks.ankiExportSession != nil
-            || tasks.isPanelOpen
     }
 
     func goBackInWorkbench() {

@@ -356,7 +356,7 @@ func openFileObjectPlaybackUsesExplicitSubtitleWithoutPersistingDefaultAndHandle
 
 @MainActor
 @Test
-func fileObjectPlaybackHistoryAndLevel1FolderDirectPlaybackMatchUnifiedPlayResumeRules() async throws {
+func onDemandPlaybackHistoryAndLevel1FolderDirectPlaybackMatchUnifiedPlayResumeRules() async throws {
     let fixtureRoot = FileManager.default.temporaryDirectory
         .appendingPathComponent("CueSeekerUnifiedPlayResumeTests-\(UUID().uuidString)", isDirectory: true)
     let showDir = fixtureRoot.appendingPathComponent("Show", isDirectory: true)
@@ -390,16 +390,17 @@ func fileObjectPlaybackHistoryAndLevel1FolderDirectPlaybackMatchUnifiedPlayResum
     )
     app.indexing.selectedFolders = [fixtureRoot.standardizedMediaURL]
 
-    // 1. Freshly indexed objects have hasPlaybackHistory == false; manual watch state does not flip it.
-    app.library.loadFileObjects(folderPath: showDir.mediaPath)
-    let initialObjects = app.library.fileObjects(for: showDir.mediaPath)
+    // 1. Freshly indexed videos have no playback history; manual watch state does not create one.
+    let initialObjects = try indexedDB.objects(in: showDir.mediaPath)
     #expect(initialObjects.count == 2)
-    #expect(initialObjects.allSatisfy { !$0.hasPlaybackHistory })
+    #expect((try libraryDB.libraryPlaybackHistory(forVideoFile: ep1Video)) == nil)
+    #expect(!app.library.hasFolderPlaybackHistory(forFolderPath: showDir.mediaPath))
 
     try libraryDB.setLibraryWatchState(videoFile: ep1Video, duration: 1200, state: .watching)
-    #expect(try indexedDB.objects(in: showDir.mediaPath).allSatisfy { !$0.hasPlaybackHistory })
+    #expect((try libraryDB.libraryPlaybackHistory(forVideoFile: ep1Video)) == nil)
+    #expect(!app.library.hasFolderPlaybackHistory(forFolderPath: showDir.mediaPath))
 
-    // 2. Empty updated_at (tombstone-restored progress without recent history) still reports hasPlaybackHistory == false.
+    // 2. Empty updated_at (tombstone-restored progress without recent history) still reports Play.
     let ep1ID = try #require(initialObjects.first { URL.fromMediaPath($0.videoPath).mediaPath == ep1Video.mediaPath }?.id)
     try SQLiteDatabase(path: databaseURL).execute(
         """
@@ -407,7 +408,8 @@ func fileObjectPlaybackHistoryAndLevel1FolderDirectPlaybackMatchUnifiedPlayResum
         VALUES (\(ep1ID), 5000, 1200, '2026-12-01T00:00:00Z', NULL, '');
         """
     )
-    #expect(try indexedDB.objects(in: showDir.mediaPath).allSatisfy { !$0.hasPlaybackHistory })
+    #expect((try libraryDB.libraryPlaybackHistory(forVideoFile: ep1Video))?.updatedAt.isEmpty == true)
+    #expect(!app.library.hasFolderPlaybackHistory(forFolderPath: showDir.mediaPath))
 
     // 3. Level 1 folder direct playback without cached completeLibraryFolderDetailsByPath opens EP01 with full playlist.
     #expect(app.library.completeLibraryFolderDetailsByPath[showDir.mediaPath] == nil)
@@ -417,21 +419,15 @@ func fileObjectPlaybackHistoryAndLevel1FolderDirectPlaybackMatchUnifiedPlayResum
     #expect(app.canOpenNextLibraryVideo)
     #expect(!app.canOpenPreviousLibraryVideo)
 
-    // 4. Actual playback history on EP02 flips hasPlaybackHistory in SQLite AND in cached fileObjectsByFolderPath.
+    // 4. Actual playback history on EP02 flips on-demand DB query and Level 1 folder history check to Resume.
     try libraryDB.upsertLibraryPlaybackHistory(
         videoFile: ep2Video,
         positionMilliseconds: 42_000,
         duration: 1200,
         updatedAt: Date(timeIntervalSince1970: 1_800_000_000)
     )
-    app.library.refreshLibraryPlaybackHistoryPresentations(affectedVideoPaths: [ep2Video.mediaPath])
-    let syncedCachedObjects = app.library.fileObjects(for: showDir.mediaPath)
-    let ep1Cached = try #require(syncedCachedObjects.first { URL.fromMediaPath($0.videoPath).mediaPath == ep1Video.mediaPath })
-    let ep2Cached = try #require(syncedCachedObjects.first { URL.fromMediaPath($0.videoPath).mediaPath == ep2Video.mediaPath })
-    #expect(!ep1Cached.hasPlaybackHistory)
-    #expect(ep2Cached.hasPlaybackHistory)
-    let queriedObjects = try indexedDB.objects(in: showDir.mediaPath)
-    #expect(queriedObjects.first { URL.fromMediaPath($0.videoPath).mediaPath == ep2Video.mediaPath }?.hasPlaybackHistory == true)
+    #expect((try libraryDB.libraryPlaybackHistory(forVideoFile: ep2Video))?.updatedAt.isEmpty == false)
+    #expect(app.library.hasFolderPlaybackHistory(forFolderPath: showDir.mediaPath))
 
     // 5. Level 1 folder direct playback now resumes EP02 directly from DB fallback with full folder playlist.
     #expect(app.library.completeLibraryFolderDetailsByPath[showDir.mediaPath] == nil)
@@ -448,6 +444,93 @@ func fileObjectPlaybackHistoryAndLevel1FolderDirectPlaybackMatchUnifiedPlayResum
     #expect(app.currentPlaybackItemLeftLibrary)
     #expect(app.playback.playbackStatus == .loadFailed)
     #expect(app.playback.errorMessages[.notInLibrary] != nil)
+}
+
+@MainActor
+@Test
+func deletingOnlyPlayedVideoWhileOnRecentResetsLibraryDetailAndFolderSummaryPlaybackToPlay() async throws {
+    let fixtureRoot = FileManager.default.temporaryDirectory
+        .appendingPathComponent("CueSeekerRecentDecoupleTests-\(UUID().uuidString)", isDirectory: true)
+    let showDir = fixtureRoot.appendingPathComponent("Show", isDirectory: true)
+    let databaseURL = fixtureRoot.appendingPathComponent("CueSeeker.sqlite")
+    let suiteName = "CueSeekerRecentDecoupleTests-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults.temporary(suiteName: suiteName))
+    try FileManager.default.createDirectory(at: showDir, withIntermediateDirectories: true)
+    defer {
+        defaults.removePersistentDomainAndPlist(forName: suiteName)
+        try? FileManager.default.removeItem(at: fixtureRoot)
+    }
+
+    let srt = "1\n00:00:01,000 --> 00:00:02,000\nLine\n"
+    let ep1Video = showDir.appendingPathComponent("EP01.mkv")
+    let ep1Srt = showDir.appendingPathComponent("EP01.srt")
+    let ep2Video = showDir.appendingPathComponent("EP02.mkv")
+    let ep2Srt = showDir.appendingPathComponent("EP02.srt")
+    try Data("v".utf8).write(to: ep1Video)
+    try Data("v".utf8).write(to: ep2Video)
+    try srt.write(to: ep1Srt, atomically: true, encoding: .utf8)
+    try srt.write(to: ep2Srt, atomically: true, encoding: .utf8)
+
+    _ = NSApplication.shared
+    let app = AppCoordinator(userDefaults: defaults, databaseURL: databaseURL)
+    let indexingDB = try #require(app.indexingDatabase)
+    let libraryDB = try #require(app.library.libraryDatabase)
+    let initialResult = try SubtitleIndexer().index(folder: fixtureRoot, into: indexingDB)
+    try libraryDB.refreshPresentationAfterIndexedContentChange(
+        affectedFolderPaths: Set(initialResult.affectedFolderPaths)
+    )
+    app.indexing.selectedFolders = [fixtureRoot.standardizedMediaURL]
+
+    // Record playback history on EP01 only, then hydrate both Recent and Library caches.
+    try libraryDB.upsertLibraryPlaybackHistory(
+        videoFile: ep1Video,
+        positionMilliseconds: 30_000,
+        duration: 1200,
+        updatedAt: Date(timeIntervalSince1970: 1_800_000_000)
+    )
+    app.library.hydrateTestRecentWatchingAsync()
+    app.library.hydrateCompleteLibraryAsync()
+    await app.library.testRecentWatchingTask?.value
+    await app.library.completeLibraryTask?.value
+    let initialDetail = try #require(
+        await app.library.completeLibraryFolderDetailFromStore(folderPath: showDir.mediaPath)
+    )
+    #expect(initialDetail.recentWatchingPresentation(includesNeverPlayed: false).map {
+        URL.fromMediaPath($0.videoPath).mediaPath
+    } == ep1Video.mediaPath)
+    #expect(app.library.hasFolderPlaybackHistory(forFolderPath: showDir.mediaPath))
+
+    // Stay on Recent while deleting the only played video (EP01) and re-indexing.
+    app.activateWorkbenchPanelMode(.recentWatching)
+    try FileManager.default.removeItem(at: ep1Video)
+    try FileManager.default.removeItem(at: ep1Srt)
+    let reindexResult = try SubtitleIndexer().index(folder: fixtureRoot, into: indexingDB)
+    try libraryDB.refreshPresentationAfterIndexedContentChange(
+        affectedFolderPaths: Set(reindexResult.affectedFolderPaths)
+    )
+    app.library.refreshRecentWatching()
+    app.library.refreshLoadedTestRecentWatching()
+    app.library.refreshCompleteLibrary()
+    await app.library.completeLibraryTask?.value
+
+    // Recent remains frozen with stale EP01 until leaving/re-entering Recent.
+    #expect(app.library.recentNeedsReloadAfterIndexedMutation)
+    #expect(app.library.testRecentWatchingItems.contains {
+        URL.fromMediaPath($0.videoPath).mediaPath == ep1Video.mediaPath && !$0.updatedAt.isEmpty
+    })
+
+    // Library Level 1 menu, Level 2 Cover Summary detail, and folder summary playback must NOT read frozen Recent.
+    #expect(!app.library.hasFolderPlaybackHistory(forFolderPath: showDir.mediaPath))
+    let updatedDetail = try #require(
+        await app.library.completeLibraryFolderDetailFromStore(folderPath: showDir.mediaPath)
+    )
+    #expect(updatedDetail.videos.map { URL.fromMediaPath($0.videoPath).mediaPath } == [ep2Video.mediaPath])
+    #expect(updatedDetail.recentWatchingPresentation(includesNeverPlayed: false) == nil)
+
+    // Triggering folder playback opens remaining EP02 cleanly instead of failing on deleted EP01.
+    #expect(app.openLibraryFolderSummaryPlayback(forFolderPath: showDir.mediaPath))
+    #expect(!app.currentPlaybackItemLeftLibrary)
+    #expect(app.library.selectedLibraryVideo.map { URL.fromMediaPath($0.videoPath).mediaPath } == ep2Video.mediaPath)
 }
 
 @MainActor

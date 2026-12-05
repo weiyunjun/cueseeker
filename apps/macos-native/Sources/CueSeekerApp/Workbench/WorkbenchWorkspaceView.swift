@@ -531,7 +531,6 @@ extension AppCoordinator {
         case .libraryRoot:
             library.refreshLibraryOnReappearanceIfNeeded()
             library.hydrateCompleteLibraryAsync()
-            library.hydrateTestRecentWatchingAsync()
             if !library.completeLibraryStatus.isResolved {
                 await library.completeLibraryTask?.value
             }
@@ -544,7 +543,6 @@ extension AppCoordinator {
         case .libraryFolder(let folderPath):
             library.refreshLibraryOnReappearanceIfNeeded()
             library.hydrateCompleteLibraryAsync()
-            library.hydrateTestRecentWatchingAsync()
             if !library.completeLibraryStatus.isResolved {
                 await library.completeLibraryTask?.value
             }

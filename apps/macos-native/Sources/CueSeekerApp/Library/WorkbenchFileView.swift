@@ -21,7 +21,6 @@ struct WorkbenchFileView: View {
     @State private var activeMenu: WorkbenchCardMenuPresentation?
     @State private var addFolderAnchor = MenuAnchorHandle()
     @StateObject private var fileScrollBridge = WorkbenchScrollViewBridge()
-    @State private var fileScrollController = WorkbenchScrollViewController()
 
     var body: some View {
         fileViewportHost {
@@ -59,14 +58,12 @@ struct WorkbenchFileView: View {
         }
         .onChange(of: routeState.currentRoute) { _ in
             activeMenu = nil
-            fileScrollController.cancelPendingScroll()
             if !indexing.isDatabaseOperationActive {
                 indexing.clearTransientNotice()
             }
         }
         .onDisappear {
             activeMenu = nil
-            fileScrollController.cancelPendingScroll()
             indexing.clearTransientNotice()
         }
     }
@@ -153,19 +150,20 @@ struct WorkbenchFileView: View {
     private func fileScrollList<Content: View>(
         id: AnyHashable,
         lazyTextItems: [WorkbenchLazyTextItem]? = nil,
-        @ViewBuilder content: () -> Content
+        @ViewBuilder content: @escaping (ScrollViewProxy) -> Content
     ) -> some View {
-        WorkbenchScrollView(
-            [.vertical],
-            controller: fileScrollController,
-            lazyTextItems: lazyTextItems,
-            bridge: fileScrollBridge
-        ) {
-            content()
-                .padding(.top, WorkbenchControlMetrics.redesignSpacing1)
-                .workbenchPageInlinePadding()
-                .padding(.bottom, WorkbenchControlMetrics.redesignWorkbenchPageBottomPadding)
-                .frame(maxWidth: .infinity, alignment: .topLeading)
+        ScrollViewReader { scrollProxy in
+            WorkbenchScrollView(
+                [.vertical],
+                lazyTextItems: lazyTextItems,
+                bridge: fileScrollBridge
+            ) {
+                content(scrollProxy)
+                    .padding(.top, WorkbenchControlMetrics.redesignSpacing1)
+                    .workbenchPageInlinePadding()
+                    .padding(.bottom, WorkbenchControlMetrics.redesignWorkbenchPageBottomPadding)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+            }
         }
         .id(id)
     }
@@ -211,7 +209,7 @@ struct WorkbenchFileView: View {
             fileZeroFolderEmptyStateView
         } else {
             fileHeaderSurface {
-                fileScrollList(id: "root") {
+                fileScrollList(id: "root") { _ in
                     folderRegion
                 }
             }
@@ -379,16 +377,6 @@ struct WorkbenchFileView: View {
                     let rootPath = folder.mediaPath
                     let title = IndexingStore.displayName(for: folder)
                     let subtitle = FileFolderGroupingResolver.rootSubtitle(for: folder)
-                    let items = Self.rootFolderMenuItems(
-                        includesViewInLibrary: library.hasDirectIndexedVideos(inFolderPath: rootPath),
-                        isFolderOperationBlocked: isFolderOperationBlocked,
-                        onOpenFolder: { library.openFolder(atPath: rootPath) },
-                        onViewInLibrary: { appState.openFileFolderInLibrary(folderPath: rootPath) },
-                        onGetInfo: { library.requestRootFolderDetail(for: folder) },
-                        onIndexFolder: { appState.indexFolder(folder) },
-                        onRenameFolder: { library.dialogs.requestRootFolderRename(folder) },
-                        onRemoveFolder: { requestRemoval(of: folder) }
-                    )
 
                     WorkbenchFileCard(
                         cardID: rootPath,
@@ -403,14 +391,13 @@ struct WorkbenchFileView: View {
                                 trigger: "file_card_open"
                             )
                         },
-                        menuItems: items,
                         isCardMenuOpen: activeMenu?.ownerID == rootPath,
                         isButtonMenuOpen: activeMenu?.ownerID == rootPath && activeMenu?.isButtonAnchored == true,
                         onOpenButtonMenu: { anchor in
-                            toggleMenu(for: rootPath, anchor: anchor, items: items)
+                            toggleMenu(for: rootPath, anchor: anchor, items: rootFolderMenuItems(for: folder))
                         },
                         onOpenContextMenu: { windowPoint in
-                            openContextMenu(for: rootPath, at: windowPoint, items: items)
+                            openContextMenu(for: rootPath, at: windowPoint, items: rootFolderMenuItems(for: folder))
                         }
                     )
                     .id(rootPath)
@@ -464,7 +451,8 @@ struct WorkbenchFileView: View {
                 fileScrollList(
                     id: rootPath,
                     lazyTextItems: Self.episodeGroupLazyTextItems(for: partition.directEpisodeGroups)
-                ) {
+                ) { scrollProxy in
+                    let isReady = subfolderStatus.isResolved && directObjectStatus.isResolved
                     VStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing6) {
                         if !partition.subfolders.isEmpty {
                             let subfolderSlots = partition.subfolders.flatMap {
@@ -473,13 +461,6 @@ struct WorkbenchFileView: View {
                             LazyVStack(spacing: WorkbenchControlMetrics.redesignSpacing3) {
                                 ForEach(partition.subfolders) { folder in
                                     let title = URL.fromMediaPath(folder.folderPath).lastPathComponent
-                                    let items = Self.subfolderMenuItems(
-                                        isFolderOperationBlocked: isFolderOperationBlocked,
-                                        onOpenFolder: { library.openFolder(atPath: folder.folderPath) },
-                                        onViewInLibrary: { appState.openFileFolderInLibrary(folderPath: folder.folderPath) },
-                                        onGetInfo: { library.requestSubfolderDetail(for: folder.folderPath) },
-                                        onRenameFolder: { library.dialogs.requestFolderRename(folder) }
-                                    )
 
                                     WorkbenchFileCard(
                                         cardID: folder.folderPath,
@@ -494,14 +475,13 @@ struct WorkbenchFileView: View {
                                                 trigger: "file_card_open"
                                             )
                                         },
-                                        menuItems: items,
                                         isCardMenuOpen: activeMenu?.ownerID == folder.folderPath,
                                         isButtonMenuOpen: activeMenu?.ownerID == folder.folderPath && activeMenu?.isButtonAnchored == true,
                                         onOpenButtonMenu: { anchor in
-                                            toggleMenu(for: folder.folderPath, anchor: anchor, items: items)
+                                            toggleMenu(for: folder.folderPath, anchor: anchor, items: subfolderMenuItems(for: folder))
                                         },
                                         onOpenContextMenu: { windowPoint in
-                                            openContextMenu(for: folder.folderPath, at: windowPoint, items: items)
+                                            openContextMenu(for: folder.folderPath, at: windowPoint, items: subfolderMenuItems(for: folder))
                                         }
                                     )
                                     .id(folder.folderPath)
@@ -524,18 +504,15 @@ struct WorkbenchFileView: View {
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .topLeading)
-                    .background(
-                        FileEpisodeScrollTargetApplier(
-                            target: library.pendingFileScrollTarget,
+                    .task(id: fileScrollTargetTaskID(isReady: isReady, episodeCount: partition.directEpisodeGroups.count)) {
+                        await consumePendingFileScrollTarget(
                             folderPath: rootPath,
-                            subfoldersReady: subfolderStatus.isResolved,
-                            objectsReady: directObjectStatus.isResolved,
+                            isReady: isReady,
                             hasPrecedingSubfolders: !partition.subfolders.isEmpty,
                             episodeGroups: partition.directEpisodeGroups,
-                            scrollController: fileScrollController,
-                            onConsumed: { library.consumePendingFileScrollTarget(requestID: $0) }
+                            scrollProxy: scrollProxy
                         )
-                    )
+                    }
                 }
             }
         }
@@ -578,23 +555,20 @@ struct WorkbenchFileView: View {
                 fileScrollList(
                     id: "\(rootPath)/\(folderPath)",
                     lazyTextItems: Self.episodeGroupLazyTextItems(for: episodeGroups)
-                ) {
+                ) { scrollProxy in
                     episodeGroupsList(
                         objects: episodeGroups,
                         folderPath: folderPath
                     )
-                    .background(
-                        FileEpisodeScrollTargetApplier(
-                            target: library.pendingFileScrollTarget,
+                    .task(id: fileScrollTargetTaskID(isReady: status.isResolved, episodeCount: episodeGroups.count)) {
+                        await consumePendingFileScrollTarget(
                             folderPath: folderPath,
-                            subfoldersReady: true,
-                            objectsReady: status.isResolved,
+                            isReady: status.isResolved,
                             hasPrecedingSubfolders: false,
                             episodeGroups: episodeGroups,
-                            scrollController: fileScrollController,
-                            onConsumed: { library.consumePendingFileScrollTarget(requestID: $0) }
+                            scrollProxy: scrollProxy
                         )
-                    )
+                    }
                 }
             }
         }
@@ -616,9 +590,7 @@ struct WorkbenchFileView: View {
         }
         return LazyVStack(alignment: .leading, spacing: WorkbenchControlMetrics.redesignSpacing4) {
             ForEach(objects) { object in
-                let groupScrollID = FileEpisodeScrollTargetResolver.episodeGroupScrollID(
-                    for: object.videoPath
-                )
+                let groupScrollID = Self.episodeGroupScrollID(for: object.videoPath)
                 VStack(alignment: .leading, spacing: 0) {
                     WorkbenchSelectableText(
                         object.displayTitle,
@@ -642,24 +614,9 @@ struct WorkbenchFileView: View {
 
                     if !object.videoPath.isEmpty {
                         fileGroupRowCard(
-                            cardID: object.videoPath,
-                            icon: .video,
-                            title: object.videoName,
-                            subtitle: FileCardSubtitleFormatter.videoSubtitle(for: object),
-                            titleLineIndex: 1,
                             for: object,
-                            playAction: {
-                                appState.openFileObjectPlayback(
-                                    object,
-                                    inFolderPath: folderPath
-                                )
-                            },
-                            viewInLibraryAction: {
-                                appState.openFileVideoInLibrary(videoPath: object.videoPath)
-                            },
-                            detailAction: {
-                                library.requestVideoDetail(for: object.videoPath)
-                            }
+                            folderPath: folderPath,
+                            titleLineIndex: 1
                         )
                     }
 
@@ -672,28 +629,10 @@ struct WorkbenchFileView: View {
                         }
 
                         fileGroupRowCard(
-                            cardID: subtitle.path,
-                            icon: .subtitles,
-                            title: subtitle.name,
-                            subtitle: FileCardSubtitleFormatter.subtitleSubtitle(for: subtitle),
-                            titleLineIndex: baseLineIndex,
                             for: object,
-                            playAction: {
-                                appState.openFileObjectPlayback(
-                                    object,
-                                    inFolderPath: folderPath,
-                                    subtitle: subtitle
-                                )
-                            },
-                            viewInLibraryAction: {
-                                appState.openFileSubtitleInLibrary(
-                                    subtitlePath: subtitle.path,
-                                    videoPath: object.videoPath
-                                )
-                            },
-                            detailAction: {
-                                library.requestSubtitleDetail(for: subtitle.path)
-                            }
+                            folderPath: folderPath,
+                            subtitle: subtitle,
+                            titleLineIndex: baseLineIndex
                         )
                     }
                 }
@@ -716,7 +655,6 @@ struct WorkbenchFileView: View {
                     )
                 )
                 .workbenchLazyItemID(object.id)
-                .workbenchScrollAnchor(groupScrollID)
                 .id(groupScrollID)
             }
         }
@@ -730,44 +668,38 @@ struct WorkbenchFileView: View {
     }
 
     private func fileGroupRowCard(
-        cardID: String,
-        icon: AppIcon,
-        title: String,
-        subtitle: String,
-        titleLineIndex: Int,
         for object: IndexedContentObject,
-        playAction: @escaping () -> Void,
-        viewInLibraryAction: @escaping () -> Void,
-        detailAction: @escaping () -> Void
+        folderPath: String,
+        subtitle: IndexedContentSubtitle? = nil,
+        titleLineIndex: Int
     ) -> some View {
-        let menuItems = Self.episodeRowMenuItems(
-            hasPlaybackHistory: object.hasPlaybackHistory,
-            isFolderOperationBlocked: isFolderOperationBlocked,
-            onPlay: playAction,
-            onOpenFolder: { library.revealFile(atPath: cardID) },
-            onViewInLibrary: viewInLibraryAction,
-            onGetInfo: detailAction,
-            onRenameFiles: { library.dialogs.requestFileGroupRename(object) }
-        )
-
+        let cardID = subtitle?.path ?? object.videoPath
         return WorkbenchFileCard(
             cardID: cardID,
-            icon: icon,
-            title: title,
-            subtitle: subtitle,
+            icon: subtitle == nil ? .video : .subtitles,
+            title: subtitle?.name ?? object.videoName,
+            subtitle: subtitle.map(FileCardSubtitleFormatter.subtitleSubtitle(for:))
+                ?? FileCardSubtitleFormatter.videoSubtitle(for: object),
             showsChevron: false,
             showsCardChrome: false,
             titleLineIndex: titleLineIndex,
             subtitleLineIndex: titleLineIndex + 1,
             onTap: nil,
-            menuItems: menuItems,
             isCardMenuOpen: activeMenu?.ownerID == cardID,
             isButtonMenuOpen: activeMenu?.ownerID == cardID && activeMenu?.isButtonAnchored == true,
             onOpenButtonMenu: { anchor in
-                toggleMenu(for: cardID, anchor: anchor, items: menuItems)
+                toggleMenu(
+                    for: cardID,
+                    anchor: anchor,
+                    items: episodeRowMenuItems(for: object, folderPath: folderPath, subtitle: subtitle)
+                )
             },
             onOpenContextMenu: { windowPoint in
-                openContextMenu(for: cardID, at: windowPoint, items: menuItems)
+                openContextMenu(
+                    for: cardID,
+                    at: windowPoint,
+                    items: episodeRowMenuItems(for: object, folderPath: folderPath, subtitle: subtitle)
+                )
             }
         )
         .id(cardID)
@@ -948,134 +880,172 @@ struct WorkbenchFileView: View {
         .frame(height: WorkbenchControlMetrics.redesignHeight)
     }
 
-    static func rootFolderMenuItems(
-        includesViewInLibrary: Bool,
-        isFolderOperationBlocked: Bool,
-        onOpenFolder: @escaping () -> Void,
-        onViewInLibrary: @escaping () -> Void,
-        onGetInfo: @escaping () -> Void,
-        onIndexFolder: @escaping () -> Void,
-        onRenameFolder: @escaping () -> Void,
-        onRemoveFolder: @escaping () -> Void
-    ) -> [WorkbenchCardMenuItem] {
+    private static func episodeGroupScrollID(for videoPath: String) -> String {
+        "file-episode-group:\(URL.fromMediaPath(videoPath).mediaPath)"
+    }
+
+    private func fileScrollTargetTaskID(isReady: Bool, episodeCount: Int) -> String {
+        "\(library.pendingFileScrollTarget?.requestID.uuidString ?? "none")|\(isReady)|\(episodeCount)"
+    }
+
+    private func consumePendingFileScrollTarget(
+        folderPath: String,
+        isReady: Bool,
+        hasPrecedingSubfolders: Bool,
+        episodeGroups: [IndexedContentObject],
+        scrollProxy: ScrollViewProxy
+    ) async {
+        guard let target = library.pendingFileScrollTarget,
+              target.matches(folderPath: folderPath),
+              isReady
+        else {
+            return
+        }
+        guard let index = episodeGroups.firstIndex(where: {
+            URL.fromMediaPath($0.videoPath).mediaPath == target.videoPath
+        }) else {
+            library.consumePendingFileScrollTarget(requestID: target.requestID)
+            return
+        }
+        guard index > 0 || hasPrecedingSubfolders else {
+            library.consumePendingFileScrollTarget(requestID: target.requestID)
+            return
+        }
+        let groupID = Self.episodeGroupScrollID(for: episodeGroups[index].videoPath)
+        await Task.yield()
+        guard !Task.isCancelled else { return }
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            scrollProxy.scrollTo(groupID, anchor: .top)
+        }
+        library.consumePendingFileScrollTarget(requestID: target.requestID)
+    }
+
+    private func rootFolderMenuItems(for folder: URL) -> [WorkbenchCardMenuItem] {
+        let rootPath = folder.mediaPath
+        let normalizedRoot = MediaFolderPathMatching.normalizedFolderPath(rootPath)
+        let includesViewInLibrary: Bool
+        if library.completeLibraryStatus == .completed && !library.libraryNeedsReloadAfterIndexedMutation {
+            includesViewInLibrary = library.completeLibraryFolderSummaries.contains {
+                MediaFolderPathMatching.normalizedFolderPath(URL.fromMediaPath($0.folderPath).mediaPath) == normalizedRoot
+            }
+        } else {
+            includesViewInLibrary = (try? library.libraryDatabase?.completeLibraryFolderDetail(
+                folderPath: rootPath
+            )).map { !$0.videos.isEmpty } ?? false
+        }
         var items: [WorkbenchCardMenuItem] = [
-            WorkbenchCardMenuItem(
-                title: L("library.open_folder"),
-                icon: .folder,
-                action: onOpenFolder
-            )
+            WorkbenchCardMenuItem(title: L("library.open_folder"), icon: .folder) {
+                library.openFolder(atPath: rootPath)
+            }
         ]
         if includesViewInLibrary {
             items.append(
-                WorkbenchCardMenuItem(
-                    title: L("library.view_in_library"),
-                    icon: .squaresFour,
-                    action: onViewInLibrary
-                )
+                WorkbenchCardMenuItem(title: L("library.view_in_library"), icon: .squaresFour) {
+                    appState.openFileFolderInLibrary(folderPath: rootPath)
+                }
             )
         }
         items.append(contentsOf: [
-            WorkbenchCardMenuItem(
-                title: L("file_detail.get_info"),
-                icon: .info,
-                action: onGetInfo
-            ),
+            WorkbenchCardMenuItem(title: L("file_detail.get_info"), icon: .info) {
+                library.requestRootFolderDetail(for: folder)
+            },
             .divider(),
             WorkbenchCardMenuItem(
                 title: L("file.menu.index_folder"),
                 icon: .arrowClockwise,
-                isEnabled: !isFolderOperationBlocked,
-                action: onIndexFolder
-            ),
+                isEnabled: !isFolderOperationBlocked
+            ) {
+                appState.indexFolder(folder)
+            },
             WorkbenchCardMenuItem(
                 title: L("file.menu.rename_folder"),
                 icon: .pencilSimple,
-                isEnabled: !isFolderOperationBlocked,
-                action: onRenameFolder
-            ),
+                isEnabled: !isFolderOperationBlocked
+            ) {
+                library.dialogs.requestRootFolderRename(folder)
+            },
             .divider(),
             WorkbenchCardMenuItem(
                 title: L("file.menu.remove_folder"),
                 icon: .folderMinus,
                 isEnabled: !isFolderOperationBlocked,
-                isDestructive: true,
-                action: onRemoveFolder
-            )
+                isDestructive: true
+            ) {
+                requestRemoval(of: folder)
+            }
         ])
         return items
     }
 
-    static func subfolderMenuItems(
-        isFolderOperationBlocked: Bool,
-        onOpenFolder: @escaping () -> Void,
-        onViewInLibrary: @escaping () -> Void,
-        onGetInfo: @escaping () -> Void,
-        onRenameFolder: @escaping () -> Void
-    ) -> [WorkbenchCardMenuItem] {
+    private func subfolderMenuItems(for folder: IndexedContentFolder) -> [WorkbenchCardMenuItem] {
         [
-            WorkbenchCardMenuItem(
-                title: L("library.open_folder"),
-                icon: .folder,
-                action: onOpenFolder
-            ),
-            WorkbenchCardMenuItem(
-                title: L("library.view_in_library"),
-                icon: .squaresFour,
-                action: onViewInLibrary
-            ),
-            WorkbenchCardMenuItem(
-                title: L("file_detail.get_info"),
-                icon: .info,
-                action: onGetInfo
-            ),
+            WorkbenchCardMenuItem(title: L("library.open_folder"), icon: .folder) {
+                library.openFolder(atPath: folder.folderPath)
+            },
+            WorkbenchCardMenuItem(title: L("library.view_in_library"), icon: .squaresFour) {
+                appState.openFileFolderInLibrary(folderPath: folder.folderPath)
+            },
+            WorkbenchCardMenuItem(title: L("file_detail.get_info"), icon: .info) {
+                library.requestSubfolderDetail(for: folder.folderPath)
+            },
             .divider(),
             WorkbenchCardMenuItem(
                 title: L("file.menu.rename_folder"),
                 icon: .pencilSimple,
-                isEnabled: !isFolderOperationBlocked,
-                action: onRenameFolder
-            )
+                isEnabled: !isFolderOperationBlocked
+            ) {
+                library.dialogs.requestFolderRename(folder)
+            }
         ]
     }
 
-    static func episodeRowMenuItems(
-        hasPlaybackHistory: Bool,
-        isFolderOperationBlocked: Bool,
-        onPlay: @escaping () -> Void,
-        onOpenFolder: @escaping () -> Void,
-        onViewInLibrary: @escaping () -> Void,
-        onGetInfo: @escaping () -> Void,
-        onRenameFiles: @escaping () -> Void
+    private func episodeRowMenuItems(
+        for object: IndexedContentObject,
+        folderPath: String,
+        subtitle: IndexedContentSubtitle?
     ) -> [WorkbenchCardMenuItem] {
-        [
+        let cardID = subtitle?.path ?? object.videoPath
+        library.libraryPlaybackHistoryWriter.flush()
+        let hasPlaybackHistory = !object.videoPath.isEmpty && (
+            (try? library.libraryDatabase?.libraryPlaybackHistory(
+                forVideoFile: URL.fromMediaPath(object.videoPath)
+            ))?.updatedAt.isEmpty == false
+        )
+        return [
             WorkbenchCardMenuItem(
                 title: hasPlaybackHistory ? L("library.resume") : L("library.play"),
                 icon: .play,
-                iconWeight: .fill,
-                action: onPlay
-            ),
-            WorkbenchCardMenuItem(
-                title: L("library.open_folder"),
-                icon: .folder,
-                action: onOpenFolder
-            ),
-            WorkbenchCardMenuItem(
-                title: L("library.view_in_library"),
-                icon: .squaresFour,
-                action: onViewInLibrary
-            ),
-            WorkbenchCardMenuItem(
-                title: L("file_detail.get_info"),
-                icon: .info,
-                action: onGetInfo
-            ),
+                iconWeight: .fill
+            ) {
+                appState.openFileObjectPlayback(object, inFolderPath: folderPath, subtitle: subtitle)
+            },
+            WorkbenchCardMenuItem(title: L("library.open_folder"), icon: .folder) {
+                library.revealFile(atPath: cardID)
+            },
+            WorkbenchCardMenuItem(title: L("library.view_in_library"), icon: .squaresFour) {
+                if let subtitle {
+                    appState.openFileSubtitleInLibrary(subtitlePath: subtitle.path, videoPath: object.videoPath)
+                } else {
+                    appState.openFileVideoInLibrary(videoPath: object.videoPath)
+                }
+            },
+            WorkbenchCardMenuItem(title: L("file_detail.get_info"), icon: .info) {
+                if let subtitle {
+                    library.requestSubtitleDetail(for: subtitle.path)
+                } else {
+                    library.requestVideoDetail(for: object.videoPath)
+                }
+            },
             .divider(),
             WorkbenchCardMenuItem(
                 title: L("rename.files"),
                 icon: .pencilSimple,
-                isEnabled: !isFolderOperationBlocked,
-                action: onRenameFiles
-            )
+                isEnabled: !isFolderOperationBlocked
+            ) {
+                library.dialogs.requestFileGroupRename(object)
+            }
         ]
     }
 }
@@ -1090,7 +1060,6 @@ private struct WorkbenchFileCard: View {
     var titleLineIndex: Int = 0
     var subtitleLineIndex: Int = 0
     let onTap: (() -> Void)?
-    let menuItems: [WorkbenchCardMenuItem]
     let isCardMenuOpen: Bool
     let isButtonMenuOpen: Bool
     let onOpenButtonMenu: (MenuAnchorHandle) -> Void
@@ -1143,116 +1112,5 @@ private struct WorkbenchFileCard: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-    }
-}
-
-enum FileEpisodeScrollTargetAction: Equatable {
-    case waitForLoad
-    case consumeNotFound
-    case scrollToTop
-    case scrollToGroup(id: String)
-}
-
-enum FileEpisodeScrollTargetResolver {
-    static func episodeGroupScrollID(for videoPath: String) -> String {
-        "file-episode-group:\(URL.fromMediaPath(videoPath).mediaPath)"
-    }
-
-    static func resolve(
-        target: EpisodeScrollTarget?,
-        folderPath: String,
-        subfoldersReady: Bool,
-        objectsReady: Bool,
-        hasPrecedingSubfolders: Bool,
-        episodeGroups: [IndexedContentObject]
-    ) -> FileEpisodeScrollTargetAction? {
-        guard let target, target.matches(folderPath: folderPath) else {
-            return nil
-        }
-        guard subfoldersReady && objectsReady else {
-            return .waitForLoad
-        }
-        guard let index = episodeGroups.firstIndex(where: {
-            URL.fromMediaPath($0.videoPath).mediaPath == target.videoPath
-        }) else {
-            return .consumeNotFound
-        }
-        if index == 0 && !hasPrecedingSubfolders {
-            return .scrollToTop
-        }
-        return .scrollToGroup(id: episodeGroupScrollID(for: episodeGroups[index].videoPath))
-    }
-}
-
-private struct FileEpisodeScrollTargetApplier: View {
-    @Environment(\.workbenchScrollProxy) private var scrollProxy
-    let target: EpisodeScrollTarget?
-    let folderPath: String
-    let subfoldersReady: Bool
-    let objectsReady: Bool
-    let hasPrecedingSubfolders: Bool
-    let episodeGroups: [IndexedContentObject]
-    let scrollController: WorkbenchScrollViewController
-    let onConsumed: (UUID) -> Void
-
-    private var taskID: String {
-        "\(target?.requestID.uuidString ?? "none")|\(subfoldersReady)|\(objectsReady)|\(episodeGroups.count)"
-    }
-
-    var body: some View {
-        Color.clear
-            .frame(width: 0, height: 0)
-            .allowsHitTesting(false)
-            .task(id: taskID) {
-                guard let target,
-                      let action = FileEpisodeScrollTargetResolver.resolve(
-                          target: target,
-                          folderPath: folderPath,
-                          subfoldersReady: subfoldersReady,
-                          objectsReady: objectsReady,
-                          hasPrecedingSubfolders: hasPrecedingSubfolders,
-                          episodeGroups: episodeGroups
-                      )
-                else {
-                    return
-                }
-                switch action {
-                case .waitForLoad:
-                    return
-                case .consumeNotFound:
-                    onConsumed(target.requestID)
-                    return
-                case .scrollToTop:
-                    await Task.yield()
-                    guard !Task.isCancelled else { return }
-                    scrollController.scrollToTop()
-                    onConsumed(target.requestID)
-                    return
-                case .scrollToGroup(let groupID):
-                    await Task.yield()
-                    guard !Task.isCancelled else { return }
-                    scrollController.scroll(to: .anchor(groupID), alignment: .top())
-                    if scrollController.hasPendingScroll {
-                        var transaction = Transaction()
-                        transaction.disablesAnimations = true
-                        withTransaction(transaction) {
-                            scrollProxy?.scrollTo(groupID, anchor: .top)
-                        }
-                        for attempt in 0..<3 {
-                            try? await Task.sleep(nanoseconds: 16_000_000)
-                            guard !Task.isCancelled else { return }
-                            guard scrollController.hasPendingScroll else { break }
-                            if attempt == 0 {
-                                withTransaction(transaction) {
-                                    scrollProxy?.scrollTo(groupID, anchor: .top)
-                                }
-                            }
-                        }
-                    }
-                    guard !Task.isCancelled else { return }
-                    scrollController.cancelPendingScroll()
-                    onConsumed(target.requestID)
-                }
-            }
     }
 }

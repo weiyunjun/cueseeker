@@ -687,6 +687,7 @@ extension AppCoordinator {
 
     @discardableResult
     func openLibraryFolderSummaryPlayback(forFolderPath folderPath: String) -> Bool {
+        library.libraryPlaybackHistoryWriter.flush()
         let resolvedDetail = library.completeLibraryFolderDetailsByPath[folderPath]
             ?? (try? library.libraryDatabase?.completeLibraryFolderDetail(folderPath: folderPath))
         guard let detail = resolvedDetail, let firstVideo = detail.videos.first else {
@@ -721,9 +722,7 @@ extension AppCoordinator {
             return false
         }
         library.prepareLibraryNavigationVideos(detail.videos)
-        if let recentItem = library.recentWatchingItem(forFolderPath: folderPath)
-            ?? detail.recentWatchingPresentation(includesNeverPlayed: false)
-        {
+        if let recentItem = detail.recentWatchingPresentation(includesNeverPlayed: false) {
             openLibraryVideo(
                 recentItem.libraryVideo,
                 displayTitle: recentItem.displayTitle

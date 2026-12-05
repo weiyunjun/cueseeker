@@ -67,7 +67,6 @@ struct WorkbenchLibraryView: View {
         }
         .task {
             library.hydrateCompleteLibraryAsync()
-            library.hydrateTestRecentWatchingAsync()
         }
         .task(id: folderDetailTaskID) {
             guard let folderPath = selectedFolder?.folderPath else {
@@ -301,7 +300,7 @@ struct WorkbenchLibraryView: View {
         toggleAnchorMenu: @escaping ([LibraryCardContextMenuItem], MenuAnchorHandle, String) -> Void,
         activeMenuOwnerID: String?
     ) -> some View {
-        let recentItem = library.recentWatchingItem(forFolderPath: detail.folderPath)
+        let recentItem = detail.recentWatchingPresentation(includesNeverPlayed: false)
         let itemCount = detail.videos.count
         let moreMenuOwnerID = "cover-summary-more:\(folder.id)"
         let progress = recentItem.map { item in
@@ -322,7 +321,7 @@ struct WorkbenchLibraryView: View {
             ),
             progress: progress,
             actionKind: recentItem == nil ? .play : .resume,
-            isActionEnabled: library.isFolderSummaryPlaybackEnabled(forFolderPath: detail.folderPath),
+            isActionEnabled: !detail.videos.isEmpty,
             action: {
                 appState.openLibraryFolderSummaryPlayback(forFolderPath: detail.folderPath)
             },

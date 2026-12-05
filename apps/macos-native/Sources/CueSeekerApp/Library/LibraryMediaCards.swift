@@ -105,6 +105,7 @@ where Item.ID == String {
 
 @MainActor
 struct LibraryCardActionHandlers {
+    let hasFolderPlaybackHistory: (String) -> Bool
     let playFolder: (String) -> Void
     let revealFile: (String) -> Void
     let openFolder: (String) -> Void
@@ -118,6 +119,7 @@ struct LibraryCardActionHandlers {
 
     static func appState(_ appState: AppCoordinator) -> LibraryCardActionHandlers {
         LibraryCardActionHandlers(
+            hasFolderPlaybackHistory: { appState.library.hasFolderPlaybackHistory(forFolderPath: $0) },
             playFolder: { _ = appState.openLibraryFolderSummaryPlayback(forFolderPath: $0) },
             revealFile: { appState.library.revealFile(atPath: $0) },
             openFolder: { appState.library.openFolder(atPath: $0) },
@@ -138,7 +140,7 @@ struct LibraryCardActionHandlers {
     }
 }
 
-struct LibraryVideoCardContent {
+private struct LibraryVideoCardContent {
     let videoPath: String
     let folderTitle: String
     let episodeNumber: Int
@@ -180,7 +182,7 @@ struct LibraryVideoCardContent {
     }
 }
 
-struct LibraryVideoCard: View {
+private struct LibraryVideoCard: View {
     @EnvironmentObject private var localization: AppLocalizationStore
     @Environment(\.interfaceLayers) private var interfaceLayers
     @Environment(\.interfaceLayerContext) private var layerContext
@@ -276,20 +278,6 @@ struct LibraryVideoCard: View {
     }
 
     private var contextMenuItems: [LibraryCardContextMenuItem] {
-        Self.contextMenuItems(
-            for: content,
-            includesViewInFile: layerContext.layer == .workbenchPage,
-            actions: actions,
-            onOpen: onOpen
-        )
-    }
-
-    static func contextMenuItems(
-        for content: LibraryVideoCardContent,
-        includesViewInFile: Bool,
-        actions: LibraryCardActionHandlers,
-        onOpen: @escaping () -> Void
-    ) -> [LibraryCardContextMenuItem] {
         var items: [LibraryCardContextMenuItem] = [
             LibraryCardContextMenuItem(
                 title: content.hasPlaybackHistory ? L("library.resume") : L("library.play"),
@@ -301,7 +289,7 @@ struct LibraryVideoCard: View {
                 actions.revealFile(content.videoPath)
             }
         ]
-        if includesViewInFile {
+        if layerContext.layer == .workbenchPage {
             items.append(
                 LibraryCardContextMenuItem(title: L("library.view_in_file"), icon: .folder) {
                     actions.viewVideoInFile(content.videoPath)
@@ -343,7 +331,6 @@ struct LibraryVideoCard: View {
 
 struct CompleteLibraryFolderGrid: View {
     @EnvironmentObject private var appState: AppCoordinator
-    @EnvironmentObject private var library: LibraryStore
     @Environment(\.libraryCardContextMenuOpen) private var pageContextMenuOpen
     let folders: [CompleteLibraryFolderSummaryPresentation]
     @ObservedObject var highlight: CardHighlightModel
@@ -370,7 +357,6 @@ struct CompleteLibraryFolderGrid: View {
         ) { folder in
             LibraryFolderCard(
                 folder: folder,
-                hasPlaybackHistory: library.recentWatchingItem(forFolderPath: folder.folderPath) != nil,
                 highlight: highlight,
                 isSelected: highlight.isSelected(folder.id),
                 actions: .appState(appState),
@@ -395,7 +381,6 @@ struct LibraryFolderCard: View {
     @Environment(\.libraryCardContextMenuToggleAnchor) private var toggleAnchorMenu
     @Environment(\.libraryCardContextMenuAnchorOwner) private var anchorMenuOwnerID
     let folder: CompleteLibraryFolderSummaryPresentation
-    let hasPlaybackHistory: Bool
     let highlight: CardHighlightModel
     let isSelected: Bool
     let actions: LibraryCardActionHandlers
@@ -423,7 +408,7 @@ struct LibraryFolderCard: View {
                 rightClickEnabled: true,
                 onRightClick: { point in
                     highlight.notePress(id: cardID)
-                    openContextMenu(folderContextMenuItems, point, cardID)
+                    openContextMenu(folderContextMenuItems(), point, cardID)
                 },
                 action: {
                     PointerHoverSession.resyncHoverForMenuRelay(
@@ -460,18 +445,18 @@ struct LibraryFolderCard: View {
             },
             onToggleMoreMenu: {
                 highlight.notePress(id: cardID)
-                toggleAnchorMenu?(folderContextMenuItems, moreMenuAnchor, cardID)
+                toggleAnchorMenu?(folderContextMenuItems(), moreMenuAnchor, cardID)
             },
             onAccessibilityActivateMoreMenu: {
-                toggleAnchorMenu?(folderContextMenuItems, moreMenuAnchor, cardID)
+                toggleAnchorMenu?(folderContextMenuItems(), moreMenuAnchor, cardID)
             }
         )
     }
 
-    private var folderContextMenuItems: [LibraryCardContextMenuItem] {
+    private func folderContextMenuItems() -> [LibraryCardContextMenuItem] {
         Self.contextMenuItems(
             for: folder,
-            hasPlaybackHistory: hasPlaybackHistory,
+            hasPlaybackHistory: actions.hasFolderPlaybackHistory(folder.folderPath),
             actions: actions
         )
     }

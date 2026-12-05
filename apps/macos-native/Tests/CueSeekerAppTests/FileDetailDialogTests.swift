@@ -787,7 +787,7 @@ struct FileDetailDialogTests {
 
         // Root folder requested from Library uses root-folder aggregate caliber (1 subfolder, 2 videos, 3 subtitles).
         app.library.requestFolderDetail(for: root.mediaPath)
-        #expect(app.interfaceLayers.isOpen(.dialog))
+        #expect(app.activeDialogAccessibilityID() == .fileDetail)
         if case .folder(let rootInfo) = app.library.fileDetailSession?.kind {
             #expect(rootInfo.isRootFolder == true)
             #expect(rootInfo.folderCount == 1)
@@ -797,13 +797,14 @@ struct FileDetailDialogTests {
             Issue.record("Expected root folder detail session")
         }
 
-        // Closing File Info clears `.dialog` even when WorkbenchDialogLayer is not mounted.
+        // Closing File Info clears the active dialog accessibility state.
         app.library.closeFileDetailDialog()
         #expect(app.library.fileDetailSession == nil)
-        #expect(!app.interfaceLayers.isOpen(.dialog))
+        #expect(app.activeDialogAccessibilityID() == nil)
 
         // Subfolder requested from Library uses single-level caliber (0 subfolders, 1 video, 2 subtitles).
         app.library.requestFolderDetail(for: sub.mediaPath)
+        #expect(app.activeDialogAccessibilityID() == .fileDetail)
         if case .folder(let subInfo) = app.library.fileDetailSession?.kind {
             #expect(subInfo.isRootFolder == false)
             #expect(subInfo.folderCount == 0)
@@ -813,15 +814,15 @@ struct FileDetailDialogTests {
             Issue.record("Expected subfolder detail session")
         }
         app.library.closeFileDetailDialog()
-        #expect(!app.interfaceLayers.isOpen(.dialog))
+        #expect(app.activeDialogAccessibilityID() == nil)
 
         // Opening File Info over a focused playback overlay converges underlying playback accessibility focus.
         app.workbenchAccessibility.setScopedFocus("playback.overlay.card", in: .playbackOverlay)
         #expect(app.workbenchAccessibility.focusedPlaybackScope == .playbackOverlay)
         app.library.requestVideoDetail(for: sub.appendingPathComponent("EP01.mkv").mediaPath)
-        #expect(app.interfaceLayers.isOpen(.dialog))
+        #expect(app.activeDialogAccessibilityID() == .fileDetail)
         #expect(app.workbenchAccessibility.focusedPlaybackScope == nil)
         app.library.closeFileDetailDialog()
-        #expect(!app.interfaceLayers.isOpen(.dialog))
+        #expect(app.activeDialogAccessibilityID() == nil)
     }
 }

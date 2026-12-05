@@ -789,11 +789,8 @@ func precomputedExcerptSortOrdersStayAccurateOverThousandPlusItemsWithFilteringS
 
 @MainActor
 @Test
-func excerptListSummaryResumePredicateAndCardMenuWorkAcrossOverviewAndRecent() async throws {
-    defer { AppLocalization.apply(.english) }
-    AppLocalization.apply(.english)
-
-    let suiteName = "CueSeekerExcerptMenuResumeTests-\(UUID().uuidString)"
+func excerptListSummaryResumePredicateAcrossOverviewAndRecent() async throws {
+    let suiteName = "CueSeekerExcerptResumePredicateTests-\(UUID().uuidString)"
     let userDefaults = try #require(UserDefaults.temporary(suiteName: suiteName))
     let fixtureRoot = FileManager.default.temporaryDirectory
         .appendingPathComponent(suiteName, isDirectory: true)
@@ -847,49 +844,6 @@ func excerptListSummaryResumePredicateAndCardMenuWorkAcrossOverviewAndRecent() a
     let recentAfterRemove = try excerptDatabase.recentExcerptListSummaries()
     #expect(try #require(overviewAfterRemove.lists.first { $0.id == playedList.id }).canResumePlayback == false)
     #expect(try #require(recentAfterRemove.first { $0.id == playedList.id }).canResumePlayback == false)
-
-    // Menu structure: empty (disabled Play), Recent (Resume + View in Excerpt), Overview/Command Panel (Resume without View in Excerpt).
-    let emptyMenu = ExcerptListCardGrid.contextMenuItems(
-        for: overviewEmpty,
-        onPlay: {},
-        onViewInExcerpt: nil,
-        onEdit: {},
-        onDelete: {}
-    )
-    #expect(emptyMenu.map { $0.isDivider ? "---" : $0.title } == [
-        "Play", "---", "Edit Excerpt List", "---", "Delete Excerpt List",
-    ])
-    #expect(!emptyMenu[0].isEnabled)
-    #expect(emptyMenu[0].icon == .play && emptyMenu[0].iconWeight == .fill)
-    #expect(emptyMenu[4].isDestructive)
-    #expect(WorkbenchCardMenuItem.selectablePositions(in: emptyMenu) == [2, 4])
-
-    let recentPlayedMenu = ExcerptListCardGrid.contextMenuItems(
-        for: recentPlayed,
-        onPlay: {},
-        onViewInExcerpt: {},
-        onEdit: {},
-        onDelete: {}
-    )
-    #expect(recentPlayedMenu.map { $0.isDivider ? "---" : $0.title } == [
-        "Resume", "View in Excerpt", "---", "Edit Excerpt List", "---", "Delete Excerpt List",
-    ])
-    #expect(recentPlayedMenu[0].isEnabled)
-    #expect(recentPlayedMenu[5].isDestructive)
-    #expect(WorkbenchCardMenuItem.selectablePositions(in: recentPlayedMenu) == [0, 1, 3, 5])
-
-    let overviewPlayedMenu = ExcerptListCardGrid.contextMenuItems(
-        for: overviewPlayed,
-        onPlay: {},
-        onViewInExcerpt: nil,
-        onEdit: {},
-        onDelete: {}
-    )
-    #expect(overviewPlayedMenu.map { $0.isDivider ? "---" : $0.title } == [
-        "Resume", "---", "Edit Excerpt List", "---", "Delete Excerpt List",
-    ])
-    #expect(overviewPlayedMenu[0].isEnabled)
-    #expect(WorkbenchCardMenuItem.selectablePositions(in: overviewPlayedMenu) == [0, 2, 4])
 }
 
 private func makeExcerpt(
