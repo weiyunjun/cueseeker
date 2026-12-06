@@ -5,7 +5,7 @@ Status: Active
 ## 1. Identity & Supported Commands
 
 - **Bundle identifier**: `com.cueseeker.app` (environment preferences suites remain isolated as `com.cueseeker.release` and `com.cueseeker.debug`).
-- **Scheme**: `cueseeker` (case-insensitive scheme and host; path must be empty or `/`; user info, port, fragments, unknown/duplicate query keys, and malformed percent-encoding are ignored with zero state mutation or error UI).
+- **Scheme**: `cueseeker` (case-insensitive scheme and host; user info, password, and port are forbidden).
 
 Supported URLs:
 
@@ -14,26 +14,27 @@ cueseeker://search?q={{keyword}}
 cueseeker://cue?id={{CueID}}
 ```
 
-- **`search`**: Requires exactly one `q` parameter whose percent-decoded, whitespace-trimmed text is non-empty.
-- **`cue`**: Requires exactly one `id` parameter decoding to a positive base-10 `Int64` `CueID`.
+- **`search`**: Accepts `cueseeker://search?q=...` and `cueseeker://search/?q=...` (case-insensitive scheme and `search`). Everything after `?q=` is captured as the raw keyword tail without splitting on unencoded `&` or truncating at unencoded `#`. The raw tail undergoes UTF-8 safe lenient percent-decoding: only maximal consecutive `%XX` byte runs forming valid UTF-8 scalar sequences are decoded, while bare `%`, non-UTF-8 hex escapes (such as `%be`), `+`, `&`, `#`, quotes, brackets, pipes, and spaces stay literal. Invisible control characters (`U+0000...U+001F` excluding `\t`/`\n`/`\r`, `U+007F...U+009F`, and `U+FEFF`) are stripped, line breaks fold to single spaces, edges are trimmed, and queries are capped at 512 characters. Any `search` URL not starting with `?q=` (or `/?q=`) or empty after sanitization is treated as invalid.
+- **`cue`**: Requires an empty or `/` path, no fragment, and a single `id` parameter decoding to a positive base-10 `Int64` `CueID`.
 
-## 2. Apple Event Delivery
+## 2. Apple Event Delivery & Validation Feedback
 
-`AppDelegate` registers the `kInternetEventClass` / `kAEGetURL` handler before launch finishes. During cold startup, only the latest pending valid command received before main-window creation is retained and executed once ready; while running, valid commands execute immediately on `@MainActor`, superseding any unfinished prior URL intent without cancelling background folder indexing or DB maintenance.
+`AppDelegate` registers the `kInternetEventClass` / `kAEGetURL` handler before launch finishes and forwards the raw URL string to `AppCoordinator.handleURLSchemeURLString(_:onPresentationReady:)`. During cold startup, only the latest pending raw URL string received before main-window creation is retained and executed once ready; while running, URLs execute immediately on `@MainActor` without cancelling background folder indexing or DB maintenance.
 
-## 3. Search Routing & `Play First Search Result`
+URL validation runs before surface-layer checks. Invalid URLs and post-sanitization empty search queries leave pages, overlays, playback, and active search tasks untouched, bring the main window forward, and show the `Invalid Deep Link` warning Toast.
 
-Every valid `search` URL preserves the persisted Workbench facet Filter, clears any cue-context search state, updates the shared `SearchStore` query, and runs through the shared non-debounced `startSearch` pipeline:
+## 3. Modal Interception & Surface Routing
 
-- **`Play First Search Result` (`Settings > General > Deep Link`) is `Off` (default)**:
-  - If Playback is currently active, pause playback as required for modal entry and open `Command Panel` on `Search Results` (replacing the query in place if already open).
-  - Otherwise, route to Workbench `Search`.
-- **`Play First Search Result` is `On`**:
-  - Wait for the formal first-page `SearchStore` projection (filtered by any active Workbench facet Filter) without bringing an intermediate Search screen to the front on cold/background launch.
-  - **Non-empty projection**: Open the first filtered result via the standard Search-result playback path (reusing the active player session on same-video seek or replacing media in place without collapsing Playback), set Workbench `Search` as the Playback Return Context, and then bring the main window forward.
-  - **Empty or failed projection**: Fall back to `Command Panel` `Search Results` if Playback is active, or Workbench `Search` otherwise.
+Independent `Settings` window state never blocks or participates in deep-link interception. On the main window:
 
-## 4. Cue Playback & Markdown Link Serialization
+- **Main-window modal `Dialog` open** (`activeDialogAccessibilityID() != nil || interfaceLayers.hasOpenDialog`): Both `search` and `cue` links are intercepted without closing the dialog, mutating UI or playback, or cancelling active search tasks; the main window is brought forward and shows the `Close Current Dialog First` warning Toast.
+- **`cueseeker://search?q={{keyword}}`**: Preserves the persisted Workbench facet Filter and sort order, clears any ad-hoc filter set and navigation snapshot, and runs the formal non-debounced search pipeline:
+  - If Playback is currently visible (pure `Player`, `Playback Overlay`, or `Command Panel`), suspends playback as needed for modal entry and opens or updates `Command Panel -> Search Results` in place.
+  - Otherwise routes to `Workbench -> Search`, runs the formal search, and bumps a monotonic search-field focus request so the search field focuses with the caret at the end of the query (including cold launch, background wake, and same-query re-entry).
+- **`cueseeker://cue?id={{CueID}}`**: Never cancels underlying `SearchStore` query tasks:
+  - If `Command Panel` is open (with no modal `Dialog` above it), intercepts without closing `Command Panel` or changing playback, bringing the main window forward and showing the `Close Command Panel First` warning Toast.
+  - Otherwise resolves `CueID` asynchronously against the library database. If available, opens playback with a single-item `Cue` playlist (dismissing `Playback Overlay` if open, applying standard cue auto-pause / auto-switch preferences, and keeping the existing playback return behavior). If absent or no longer in the library, preserves current UI and playback state, brings the main window forward, and shows the `Cue Not in Library` warning Toast.
 
-- **`cueseeker://cue?id={{CueID}}`**: Resolves `CueID` and its active video match, opens playback with a single-item `Cue` playlist (`Playback Overlay` `Playlist` shows that single `Cue`), applies standard cue auto-pause / auto-switch preferences, and restores Workbench `Search` on close. Unavailable `CueID`s are ignored without fallback search.
+## 4. Markdown Link Serialization
+
 - **Markdown deep-link copy**: Emits `[Cue text](cueseeker://cue?id={CueID})`, joining trimmed non-empty lines across LF/CRLF/CR/Unicode breaks with single ASCII spaces, backslash-escaping `\\`, `[`, `]`, `<`, `>`, `*`, `_`, `` ` ``, `~`, `&`, and `|`, and falling back to `Cue #{CueID}` when normalized text is empty.

@@ -1004,6 +1004,9 @@ extension PlaybackStore {
             },
             onVideoOpenFailure: { [weak self] url, error in
                 self?.handleAsyncPlaybackOpenFailure(url: url, error: error)
+            },
+            onScreenshotCopied: { [weak self] in
+                self?.toast.show(PlaybackToastRequest.screenshotCopied)
             }
         )
     }

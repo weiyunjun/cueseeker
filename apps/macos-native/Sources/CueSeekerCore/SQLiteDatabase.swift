@@ -327,7 +327,20 @@ final class SQLiteStatement {
     func bind(_ value: String, at index: Int32) throws {
         try database.withConnectionLock {
             let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
-            guard sqlite3_bind_text(statement, index, value, -1, transient) == SQLITE_OK else {
+            var text = value
+            let result = text.withUTF8 { buffer -> Int32 in
+                guard let base = buffer.baseAddress, !buffer.isEmpty else {
+                    return sqlite3_bind_text(statement, index, "", 0, transient)
+                }
+                return sqlite3_bind_text(
+                    statement,
+                    index,
+                    UnsafeRawPointer(base).assumingMemoryBound(to: CChar.self),
+                    Int32(buffer.count),
+                    transient
+                )
+            }
+            guard result == SQLITE_OK else {
                 throw SQLiteDatabaseError.bindFailed(database.lastErrorMessage)
             }
         }

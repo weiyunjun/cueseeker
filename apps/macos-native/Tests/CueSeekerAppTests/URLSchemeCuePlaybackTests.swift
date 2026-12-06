@@ -83,11 +83,16 @@ func urlSchemeCueDeepLinkBuildsOneItemPlaylistAndReturnsToSearch() async throws 
 
 @MainActor
 @Test
-func urlSchemeUnavailableCueDoesNotReplaceCurrentPresentation() async throws {
+func urlSchemeUnavailableCueShowsToastAndPreservesStateAndRunningSearch() async throws {
     let fixture = try makeURLSchemeCuePlaybackFixture("Unavailable")
     defer { fixture.cleanup() }
     fixture.app.workbenchLayout.navigate(to: .excerpt)
     fixture.app.search.updateQuery("keep me")
+    let runningSearchTask = Task<Void, Never> {
+        try? await Task.sleep(for: .seconds(10))
+    }
+    fixture.app.search.replaceSearchTask(runningSearchTask)
+    defer { runningSearchTask.cancel() }
 
     var presentationReadyCount = 0
     fixture.app.handleURLSchemeCommand(.cue(id: Int64.max)) {
@@ -98,10 +103,90 @@ func urlSchemeUnavailableCueDoesNotReplaceCurrentPresentation() async throws {
 
     #expect(presentationReadyCount == 1)
     #expect(fixture.app.pendingURLSchemeCuePlaybackIntent == nil)
+    #expect(fixture.app.toast.visibleItems.last?.request == DeepLinkToastRequest.cueNotInLibrary)
+    #expect(!runningSearchTask.isCancelled)
     #expect(fixture.app.workbenchLayout.panelMode == .excerpt)
     #expect(fixture.app.search.searchQuery == "keep me")
     #expect(!fixture.app.isPlaybackPageVisible)
     #expect(fixture.app.playback.playlistSource == nil)
+}
+
+@MainActor
+@Test
+func urlSchemeCueBlockedWhileCommandPanelIsOpen() throws {
+    let fixture = try makeURLSchemeCuePlaybackFixture("BlockedByCommandPanel")
+    defer { fixture.cleanup() }
+    let existingResult = SubtitleSearchResult(
+        entryID: 1,
+        subtitlePath: "/Media/Episode.srt",
+        subtitleFormat: .srt,
+        videoPath: "/Media/Episode.mkv",
+        videoName: "Episode.mkv",
+        startMilliseconds: 1_000,
+        endMilliseconds: 2_000,
+        content: "existing",
+        cueLines: ["existing"]
+    )
+    fixture.app.playback.ensurePlayerInitialized()
+    fixture.app.search.selectResult(existingResult)
+    fixture.app.activePlaybackSource = .search
+    fixture.app.playback.isPlaybackSurfaceExpanded = true
+    fixture.app.playback.playbackStatus = .paused
+    #expect(fixture.app.presentPlaybackCommandPanel())
+
+    let runningSearchTask = Task<Void, Never> {
+        try? await Task.sleep(for: .seconds(10))
+    }
+    fixture.app.search.replaceSearchTask(runningSearchTask)
+    defer { runningSearchTask.cancel() }
+
+    var presentationReadyCount = 0
+    fixture.app.handleURLSchemeCommand(.cue(id: 123)) {
+        presentationReadyCount += 1
+    }
+
+    #expect(presentationReadyCount == 1)
+    #expect(fixture.app.toast.visibleItems.last?.request == DeepLinkToastRequest.closeCommandPanelFirst)
+    #expect(fixture.app.playback.commandPanelPresentation != nil)
+    #expect(fixture.app.pendingURLSchemeCuePlaybackIntent == nil)
+    #expect(!runningSearchTask.isCancelled)
+    #expect(fixture.app.search.selectedSearchResult == existingResult)
+}
+
+@MainActor
+@Test
+func urlSchemeValidCueDismissesPlaybackOverlayAndSwitchesSource() async throws {
+    let fixture = try makeURLSchemeCuePlaybackFixture("DismissOverlay")
+    defer { fixture.cleanup() }
+    fixture.app.addFolder(fixture.root)
+    await fixture.app.tasks.waitUntilIdle()
+    await fixture.app.library.libraryTask?.value
+    let searchDatabase = try #require(fixture.app.search.database)
+    let results = try searchDatabase.allCuesVisiblePage(limit: 2, cursor: .start).results
+    let first = try #require(results.first)
+    let second = try #require(results.dropFirst().first)
+
+    fixture.app.openSearchResult(first)
+    _ = try #require(fixture.app.playback.beginSubtitleFocusSession(
+        openSnapshot: PlaybackSubtitleFocusOpenSnapshot(
+            source: SubtitleFocusSourceIdentity(
+                videoPath: first.videoPath,
+                subtitlePath: first.subtitlePath,
+                subtitleFormat: first.subtitleFormat
+            ),
+            timestampMilliseconds: first.startMilliseconds,
+            wasPlaying: false
+        )
+    ))
+    #expect(fixture.app.playback.subtitleFocusSession != nil)
+
+    fixture.app.handleURLSchemeCommand(.cue(id: second.entryID))
+    let lookupTask = try #require(fixture.app.urlSchemeCueLookupTask)
+    await lookupTask.value
+
+    #expect(fixture.app.playback.subtitleFocusSession == nil)
+    #expect(fixture.app.search.selectedSearchResult?.entryID == second.entryID)
+    #expect(fixture.app.playback.playlistSource?.origin == .cue(cueID: second.entryID))
 }
 
 @MainActor

@@ -22,7 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var windowResizeStates: [ObjectIdentifier: ManagedWindowResizeState] = [:]
     private let appState = AppCoordinator()
     private var controllerInputMonitor: GameControllerInputMonitor?
-    private var pendingURLSchemeCommand: URLSchemeCommand?
+    private var pendingURLSchemeString: String?
 #if DEBUG
     private var debugE2EController: DebugE2EController?
 #endif
@@ -75,11 +75,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             object: nil
         )
         configureMainMenu()
-        let launchesFromPendingURLSchemeCommand = pendingURLSchemeCommand != nil
-        createMainWindow(showImmediately: !launchesFromPendingURLSchemeCommand)
+        let launchesFromPendingURLScheme = pendingURLSchemeString != nil
+        createMainWindow(showImmediately: !launchesFromPendingURLScheme)
         configureControllerInput()
-        consumePendingURLSchemeCommand()
-        if !launchesFromPendingURLSchemeCommand {
+        consumePendingURLScheme()
+        if !launchesFromPendingURLScheme {
             presentMainWindow()
         }
         DispatchQueue.main.async { [weak self, appState] in
@@ -189,29 +189,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     ) {
         guard let urlString = event.paramDescriptor(
             forKeyword: AEKeyword(keyDirectObject)
-        )?.stringValue,
-              let command = URLSchemeCommand(urlString: urlString)
+        )?.stringValue
         else {
             return
         }
 
         guard window != nil else {
-            pendingURLSchemeCommand = command
+            pendingURLSchemeString = urlString
             return
         }
-        executeURLSchemeCommand(command)
+        executeURLScheme(urlString)
     }
 
-    private func consumePendingURLSchemeCommand() {
-        guard let command = pendingURLSchemeCommand else {
+    private func consumePendingURLScheme() {
+        guard let urlString = pendingURLSchemeString else {
             return
         }
-        pendingURLSchemeCommand = nil
-        executeURLSchemeCommand(command)
+        pendingURLSchemeString = nil
+        executeURLScheme(urlString)
     }
 
-    private func executeURLSchemeCommand(_ command: URLSchemeCommand) {
-        appState.handleURLSchemeCommand(command) { [weak self] in
+    private func executeURLScheme(_ urlString: String) {
+        appState.handleURLSchemeURLString(urlString) { [weak self] in
             self?.presentMainWindow()
         }
     }

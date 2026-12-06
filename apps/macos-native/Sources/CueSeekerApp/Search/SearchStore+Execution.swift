@@ -83,8 +83,7 @@ extension SearchStore {
         shouldClearSelectionWhenUnavailable: Bool,
         filterSetOverride: SubtitleSearchFilterSet? = nil,
         isContextCurrent: @escaping @MainActor () -> Bool,
-        onResultsChanged: @escaping @MainActor (UInt64) -> Void,
-        onFirstPageResolved: @escaping @MainActor (SubtitleSearchResult?) -> Bool
+        onResultsChanged: @escaping @MainActor (UInt64) -> Void
     ) {
         let trimmedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let pageSize = Self.searchPageSize
@@ -108,7 +107,6 @@ extension SearchStore {
         guard !trimmedQuery.isEmpty else {
             markSearchIdle()
             reclaimUnusedCueContent()
-            _ = onFirstPageResolved(nil)
             return
         }
 
@@ -118,7 +116,6 @@ extension SearchStore {
                 selectResult(nil)
             }
             reclaimUnusedCueContent()
-            _ = onFirstPageResolved(nil)
             return
         }
 
@@ -126,13 +123,11 @@ extension SearchStore {
 
         guard !databaseIsCompacting else {
             markSearchFailed(L("status.compaction_running"))
-            _ = onFirstPageResolved(nil)
             return
         }
 
         guard let database else {
             markSearchFailed(L("status.database_not_initialized"))
-            _ = onFirstPageResolved(nil)
             return
         }
 
@@ -276,13 +271,10 @@ extension SearchStore {
                         && isContextCurrent()
                 }
 
-                var publishedFirstPage = false
                 let pageLoad = try await withTaskCancellationHandler {
                     for await firstPage in firstPages where isCurrent() {
                         self.commitVisibleSearchPage(firstPage.page, appending: false, offset: 0)
                         onResultsChanged(generation)
-                        publishedFirstPage = true
-                        _ = onFirstPageResolved(firstPage.page.results.first)
                     }
                     return try await scan.value
                 } onCancel: {
@@ -337,10 +329,6 @@ extension SearchStore {
                         ]
                     )
                 }
-
-                if !publishedFirstPage {
-                    _ = onFirstPageResolved(page.results.first)
-                }
             } catch is CancellationError {
                 return
             } catch {
@@ -365,7 +353,6 @@ extension SearchStore {
                         ("error", message)
                     ]
                 )
-                _ = onFirstPageResolved(nil)
             }
         })
     }

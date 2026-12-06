@@ -10,6 +10,7 @@ struct WorkbenchSingleLineTextInput: NSViewRepresentable {
     var alignment: NSTextAlignment = .left
     var usesMonospacedDigits: Bool = false
     var autofocus: Bool = false
+    var focusRequestToken: UInt64 = 0
     var selectsAllOnAutofocus: Bool = true
     var isDialogField: Bool = false
     var allowsMenuModalInteraction: Bool = false
@@ -62,7 +63,7 @@ struct WorkbenchSingleLineTextInput: NSViewRepresentable {
         field.onClearBinding = { [weak coordinator = context.coordinator] in
             coordinator?.clearBoundText()
         }
-        field.configure(with: self, isEnabled: isEnabled)
+        field.configure(with: self, isEnabled: isEnabled, isInitialConfigure: true)
         field.stringValue = field.normalizeFullString(text)
         onBindTextField?(field)
         return field
@@ -70,13 +71,20 @@ struct WorkbenchSingleLineTextInput: NSViewRepresentable {
 
     func updateNSView(_ nsView: WorkbenchNativeSingleLineTextField, context: Context) {
         context.coordinator.handlers = makeHandlers(for: self)
-        nsView.configure(with: self, isEnabled: isEnabled)
+        let didRequestFocus = nsView.configure(with: self, isEnabled: isEnabled)
         onBindTextField?(nsView)
+        if didRequestFocus,
+           let editor = nsView.currentEditor() as? NSTextView,
+           editor.hasMarkedText()
+        {
+            WorkbenchSingleLineInputSupport.discardMarkedText(in: editor)
+        }
         if (nsView.currentEditor() as? NSTextView)?.hasMarkedText() != true {
             let normalizedText = nsView.normalizeFullString(text)
             nsView.syncExternalText(
                 normalizedText,
-                preserveInitialSelection: nsView.preservesInitialAutofocusSelection && nsView.isCurrentlyFocused,
+                preserveInitialSelection: (nsView.preservesInitialAutofocusSelection || didRequestFocus)
+                    && nsView.isCurrentlyFocused,
                 selectsAll: nsView.selectsAllOnAutofocus
             )
         }

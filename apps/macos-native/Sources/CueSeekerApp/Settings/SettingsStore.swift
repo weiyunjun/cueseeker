@@ -86,7 +86,6 @@ final class SettingsStore: ObservableObject {
     private static let autoSwitchToNextCuesInPlaylistEnabledKey = "autoSwitchToNextCuesInPlaylistEnabled"
     private static let autoPlayCueSequenceGapMillisecondsKey = "autoPlayCueSequenceGapMilliseconds"
     private static let isCueQueueControlBarPinnedKey = "isCueQueueControlBarPinned"
-    private static let urlSchemePlayFirstSearchResultEnabledKey = "urlSchemePlayFirstSearchResultEnabled"
     private static let srtSubtitleStyleKey = "srtSubtitleStyle"
     static let autoSwitchCueSequenceGapDefaultMilliseconds = 500
     static let autoSwitchCueSequenceGapMinimumMilliseconds = 0
@@ -180,15 +179,6 @@ final class SettingsStore: ObservableObject {
             userDefaults.set(
                 try? JSONEncoder().encode(srtSubtitleStyle),
                 forKey: Self.srtSubtitleStyleKey
-            )
-        }
-    }
-
-    @Published var urlSchemePlayFirstSearchResultEnabled: Bool {
-        didSet {
-            userDefaults.set(
-                urlSchemePlayFirstSearchResultEnabled,
-                forKey: Self.urlSchemePlayFirstSearchResultEnabledKey
             )
         }
     }
@@ -292,8 +282,7 @@ final class SettingsStore: ObservableObject {
             Self.showCueGroupKey: false,
             Self.playbackDecodeModeKey: PlaybackDecodeMode.auto.rawValue,
             Self.autoPlayCueSequenceGapMillisecondsKey: Self.autoSwitchCueSequenceGapDefaultMilliseconds,
-            Self.isCueQueueControlBarPinnedKey: false,
-            Self.urlSchemePlayFirstSearchResultEnabledKey: false
+            Self.isCueQueueControlBarPinnedKey: false
         ])
         self.cueGroupPresentation = CueGroupPresentationStore(
             isEnabled: userDefaults.bool(forKey: Self.showCueGroupKey),
@@ -327,9 +316,6 @@ final class SettingsStore: ObservableObject {
         self.srtSubtitleStyle = userDefaults.data(forKey: Self.srtSubtitleStyleKey)
             .flatMap { try? JSONDecoder().decode(SRTSubtitleStyle.self, from: $0) }
             ?? SRTSubtitleStyle()
-        self.urlSchemePlayFirstSearchResultEnabled = userDefaults.bool(
-            forKey: Self.urlSchemePlayFirstSearchResultEnabledKey
-        )
         userDefaults.set(
             resolvedAutoPausePreference,
             forKey: Self.autoPauseAfterCueFinishesEnabledKey

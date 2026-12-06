@@ -239,6 +239,9 @@
 "toast.library.subtitle_not_in_library" = "Subtitle Not in Library";
 "toast.library.excerpt_list_not_in_library" = "Excerpt List Not in Library";
 "toast.library.remote_folder_open_unsupported" = "Only local folders can be opened";
+"toast.deep_link.invalid" = "Invalid Deep Link";
+"toast.deep_link.close_dialog_first" = "Close Current Dialog First";
+"toast.deep_link.close_command_panel_first" = "Close Command Panel First";
 
 /* Playback chrome */
 "playback.play" = "Play";
@@ -491,11 +494,6 @@
 /* Settings: Search */
 "settings.search.description" = "Choose how cues are presented in Search.";
 "settings.search.show_cue_group" = "Show Cue Group";
-
-/* Settings: Deep Link */
-"settings.deep_link.description" = "Choose how CueSeeker handles Deep Links.";
-"settings.deep_link.play_first" = "Play First Search Result";
-"settings.deep_link.play_first_note" = "Automatically play the first result from the complete first search page.";
 
 /* Settings: Decode */
 "settings.decode.description" = "Choose the video decode mode used by playback.";

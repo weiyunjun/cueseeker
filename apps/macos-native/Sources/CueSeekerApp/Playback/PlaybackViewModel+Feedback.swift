@@ -114,16 +114,6 @@ extension PlaybackViewModel {
         )
     }
 
-    func showScreenshotCopiedFeedback() {
-        showFeedback(
-            PlaybackFeedback(
-                icon: .camera,
-                text: L("playback.hud.screenshot_copied")
-            ),
-            durationMilliseconds: 1_500
-        )
-    }
-
     func showAutoPauseFeedback() {
         showFeedback(
             PlaybackFeedback(

@@ -239,6 +239,9 @@
 "toast.library.subtitle_not_in_library" = "字幕不在媒體庫中";
 "toast.library.excerpt_list_not_in_library" = "摘錄集不在媒體庫中";
 "toast.library.remote_folder_open_unsupported" = "僅支援開啟本機資料夾";
+"toast.deep_link.invalid" = "無效的 Deep Link";
+"toast.deep_link.close_dialog_first" = "請先關閉目前對話框";
+"toast.deep_link.close_command_panel_first" = "請先關閉命令面板";
 
 /* Playback chrome */
 "playback.play" = "播放";
@@ -491,11 +494,6 @@
 /* Settings: Search */
 "settings.search.description" = "選擇台詞在搜尋中的呈現方式。";
 "settings.search.show_cue_group" = "顯示台詞組";
-
-/* Settings: Deep Link */
-"settings.deep_link.description" = "選擇字幕求索如何處理 Deep Links。";
-"settings.deep_link.play_first" = "播放第一筆搜尋結果";
-"settings.deep_link.play_first_note" = "自動播放完整第一頁搜尋結果中的第一筆。";
 
 /* Settings: Decode */
 "settings.decode.description" = "選擇播放使用的影片解碼模式。";

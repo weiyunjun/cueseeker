@@ -850,6 +850,8 @@ final class WorkbenchNativeSingleLineTextField: NSTextField, WorkbenchManagedSin
     private(set) var isApplyingClearAction = false
 
     private var autofocusState: AutofocusState = .inactive
+    private var lastHandledFocusRequestToken: UInt64 = 0
+    private weak var observedKeyWindow: NSWindow?
     private var didAcceptIntentionalFocus = false
     private var isFocusSyncScheduled = false
     private var needsScrollSelectionVisibleOnLayout = false
@@ -898,6 +900,10 @@ final class WorkbenchNativeSingleLineTextField: NSTextField, WorkbenchManagedSin
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
     }
 
     func willInteractFromUserInput() {
@@ -955,7 +961,12 @@ final class WorkbenchNativeSingleLineTextField: NSTextField, WorkbenchManagedSin
         return base
     }
 
-    func configure(with input: WorkbenchSingleLineTextInput, isEnabled: Bool) {
+    @discardableResult
+    func configure(
+        with input: WorkbenchSingleLineTextInput,
+        isEnabled: Bool,
+        isInitialConfigure: Bool = false
+    ) -> Bool {
         self.configuredAlignment = input.alignment
         self.normalizeDraft = input.normalizeDraft
         self.resolveTextEdit = input.resolveTextEdit
@@ -963,12 +974,20 @@ final class WorkbenchNativeSingleLineTextField: NSTextField, WorkbenchManagedSin
         self.selectsAllOnAutofocus = input.selectsAllOnAutofocus
         self.allowsMenuModalInteraction = input.allowsMenuModalInteraction
         self.interfaceLayer = input.resolvedInterfaceLayer
-        if input.autofocus {
-            if autofocusState == .inactive {
+        var didRequestFocus = false
+        if isInitialConfigure {
+            lastHandledFocusRequestToken = input.focusRequestToken
+        } else if input.focusRequestToken != lastHandledFocusRequestToken {
+            lastHandledFocusRequestToken = input.focusRequestToken
+            autofocusState = .pending
+            didRequestFocus = true
+        }
+        if !didRequestFocus {
+            if input.autofocus, autofocusState == .inactive {
                 autofocusState = .pending
+            } else if !input.autofocus, autofocusState == .pending {
+                autofocusState = .inactive
             }
-        } else if autofocusState == .pending {
-            autofocusState = .inactive
         }
 
         let resolvedFont: NSFont = input.usesMonospacedDigits
@@ -988,6 +1007,7 @@ final class WorkbenchNativeSingleLineTextField: NSTextField, WorkbenchManagedSin
         if autofocusState == .pending, bounds.width > 0, window != nil {
             scheduleFocusSyncIfNeeded()
         }
+        return didRequestFocus
     }
 
     func selectAllInCurrentEditor() {
@@ -1008,11 +1028,12 @@ final class WorkbenchNativeSingleLineTextField: NSTextField, WorkbenchManagedSin
             selectAllInCurrentEditor()
             return
         }
-        applyTextStyle(to: editor)
+        applyTextStyle(to: editor, forceStorageSync: true)
         let length = (editor.string as NSString).length
         let endRange = NSRange(location: length, length: 0)
         editor.setSelectedRange(endRange)
         editor.scrollRangeToVisible(endRange)
+        (window as? CueSeekerWindow)?.refreshFocusedTextInputInsertionPoint()
         needsScrollSelectionVisibleOnLayout = true
     }
 
@@ -1156,10 +1177,31 @@ final class WorkbenchNativeSingleLineTextField: NSTextField, WorkbenchManagedSin
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        updateKeyWindowObserver()
         if autofocusState == .pending {
             ensureFieldEditorUsesTextKit1()
             scheduleFocusSyncIfNeeded()
         }
+    }
+
+    private func updateKeyWindowObserver() {
+        guard observedKeyWindow !== window else { return }
+        if let previous = observedKeyWindow {
+            NotificationCenter.default.removeObserver(self, name: NSWindow.didBecomeKeyNotification, object: previous)
+        }
+        observedKeyWindow = window
+        if let window {
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(handleWindowDidBecomeKey(_:)),
+                name: NSWindow.didBecomeKeyNotification,
+                object: window
+            )
+        }
+    }
+
+    @objc private func handleWindowDidBecomeKey(_ notification: Notification) {
+        if autofocusState == .pending { scheduleFocusSyncIfNeeded() }
     }
 
     override func mouseDown(with event: NSEvent) {

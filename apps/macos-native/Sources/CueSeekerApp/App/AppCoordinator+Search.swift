@@ -177,14 +177,9 @@ extension AppCoordinator {
         cursor: SubtitleSearchCursor,
         appending: Bool,
         debounce: Bool,
-        urlSchemeIntentID: UUID? = nil,
         filterSetOverride: SubtitleSearchFilterSet? = nil,
         folderScopeOverride: [URL]? = nil
     ) {
-        if pendingURLSchemeDirectPlayIntent?.id != urlSchemeIntentID {
-            pendingURLSchemeDirectPlayIntent = nil
-        }
-
         let folders = folderScopeOverride ?? indexing.selectedFolders
         let languageFilter = SubtitleSearchLanguageFilter.all
         let watchStateFilter = SubtitleSearchWatchStateFilter.all
@@ -214,16 +209,6 @@ extension AppCoordinator {
                     resultListGeneration: generation
                 )
                 self.synchronizePlaybackCommandPanelSearchResults()
-                self.resolveURLSchemeDirectPlayFromFilteredResultsIfReady(
-                    id: urlSchemeIntentID
-                )
-            },
-            onFirstPageResolved: { [weak self] result in
-                guard let self else { return false }
-                return self.resolveURLSchemeDirectPlayIntent(
-                    id: urlSchemeIntentID,
-                    firstPageResult: result
-                )
             }
         )
     }
@@ -234,7 +219,6 @@ extension AppCoordinator {
         filterSetOverride: SubtitleSearchFilterSet? = nil,
         folderScopeOverride: [URL]? = nil
     ) {
-        pendingURLSchemeDirectPlayIntent = nil
         let folders = folderScopeOverride ?? indexing.selectedFolders
         search.startCountOnlySearch(
             query: query,

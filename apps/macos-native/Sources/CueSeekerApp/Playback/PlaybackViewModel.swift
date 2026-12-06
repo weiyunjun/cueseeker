@@ -76,6 +76,7 @@ public final class PlaybackViewModel: ObservableObject {
     private let onPresentationCommitted: (Bool) -> Void
     private let onSubtitleSourceLoadFailure: (URL) -> Void
     private let onVideoOpenFailure: (URL, Error) -> Void
+    private let onScreenshotCopied: () -> Void
     private var pendingPresentation: PendingPresentation?
     private var activeTimelineHoverProgress: Double?
     private var activeTimelineThumbnailScaleFactor: CGFloat = 2.0
@@ -100,7 +101,8 @@ public final class PlaybackViewModel: ObservableObject {
         onSeekCommitted: @escaping (Int) -> Void = { _ in },
         onPresentationCommitted: @escaping (Bool) -> Void = { _ in },
         onSubtitleSourceLoadFailure: @escaping (URL) -> Void = { _ in },
-        onVideoOpenFailure: @escaping (URL, Error) -> Void = { _, _ in }
+        onVideoOpenFailure: @escaping (URL, Error) -> Void = { _, _ in },
+        onScreenshotCopied: @escaping () -> Void = {}
     ) {
         self.player = player
         self.timelineThumbnailStore = PlaybackTimelineThumbnailStore(player: player)
@@ -116,6 +118,7 @@ public final class PlaybackViewModel: ObservableObject {
         self.onPresentationCommitted = onPresentationCommitted
         self.onSubtitleSourceLoadFailure = onSubtitleSourceLoadFailure
         self.onVideoOpenFailure = onVideoOpenFailure
+        self.onScreenshotCopied = onScreenshotCopied
 
         volume = Self.clampedVolume(initialVolume)
         lastNonzeroVolume = Self.restorableVolume(
@@ -860,7 +863,7 @@ public final class PlaybackViewModel: ObservableObject {
         do {
             try PlaybackScreenshotPasteboardWriter.write(pngData)
             lastCommittedScreenshotGeneration = requestGeneration
-            showScreenshotCopiedFeedback()
+            onScreenshotCopied()
         } catch {
             print("Failed to write current frame screenshot to pasteboard: \(error)")
         }

@@ -104,3 +104,18 @@ func subtitleSearchQueryMatcherExposesUnifiedLiteralSubstringSemantics() {
     #expect(!SubtitleSearchQueryMatcher.matches("any primary cue", query: "  "))
     #expect(!SubtitleSearchQueryMatcher.matches("any primary cue", query: "　\u{00A0}\n"))
 }
+
+@Test
+func searchQueryPlannerStripsInvisibleControlCharactersWhileFoldingWhitespace() throws {
+    #expect(SearchQueryPlanner.normalizeQuery("大丈夫\0") == "大丈夫")
+    #expect(SearchQueryPlanner.normalizeQuery("\0\u{0007}\u{000B}\u{000C}\u{001B}\u{007F}\u{0085}\u{009F}\u{FEFF}") == "")
+    #expect(SearchQueryPlanner.plan(for: "\0\u{FEFF}") == nil)
+    #expect(SearchQueryPlanner.normalizeQuery("a\0b\u{FEFF}c") == "abc")
+    #expect(SearchQueryPlanner.normalizeText("a\t\r\n b\0") == "a b")
+
+    let plan = try #require(SearchQueryPlanner.plan(for: "大丈夫\0"))
+    #expect(plan.ftsQuery == "\"大 丈 夫\"")
+    #expect(SearchQueryPlanner.matches("大丈夫", rule: plan.lineMatchRule))
+    #expect(SearchQueryPlanner.matches("大\0丈夫", rule: plan.lineMatchRule))
+    #expect(SearchQueryPlanner.segmentForFTS("大\0丈\u{FEFF}夫") == "大 丈 夫")
+}

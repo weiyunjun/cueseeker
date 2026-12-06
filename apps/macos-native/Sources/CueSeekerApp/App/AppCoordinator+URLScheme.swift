@@ -1,22 +1,6 @@
 import Foundation
 import CueSeekerCore
 
-struct URLSchemeDirectPlayIntent {
-    let id: UUID
-    let keyword: String
-    let onPresentationReady: @MainActor () -> Void
-
-    init(
-        id: UUID,
-        keyword: String,
-        onPresentationReady: @escaping @MainActor () -> Void = {}
-    ) {
-        self.id = id
-        self.keyword = keyword
-        self.onPresentationReady = onPresentationReady
-    }
-}
-
 struct URLSchemeCuePlaybackIntent {
     let id: UUID
     let cueID: Int64
@@ -35,65 +19,80 @@ struct URLSchemeCuePlaybackIntent {
 
 @MainActor
 extension AppCoordinator {
+    var hasOpenMainWindowModalDialog: Bool {
+        activeDialogAccessibilityID() != nil || interfaceLayers.hasOpenDialog
+    }
+
+    func handleURLSchemeURLString(
+        _ urlString: String,
+        onPresentationReady: @escaping @MainActor () -> Void = {}
+    ) {
+        guard let command = URLSchemeCommand(urlString: urlString) else {
+            AppLogger.shared.warn(.system, "Invalid URL scheme command ignored")
+            toast.show(DeepLinkToastRequest.invalid)
+            onPresentationReady()
+            return
+        }
+        handleURLSchemeCommand(command, onPresentationReady: onPresentationReady)
+    }
+
     func handleURLSchemeCommand(
         _ command: URLSchemeCommand,
         onPresentationReady: @escaping @MainActor () -> Void = {}
     ) {
-        pendingURLSchemeDirectPlayIntent = nil
-        pendingURLSchemeCuePlaybackIntent = nil
-        urlSchemeCueLookupTask?.cancel()
-        urlSchemeCueLookupTask = nil
-        search.cancelQueryTasks()
-
         switch command {
         case let .search(rawKeyword):
-            let keyword = SearchInputNormalizer.searchQuery(rawKeyword)
-                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let keyword = SearchInputNormalizer.trimmedSearchQuery(rawKeyword)
             guard !keyword.isEmpty else {
+                toast.show(DeepLinkToastRequest.invalid)
                 onPresentationReady()
                 return
             }
+            guard !hasOpenMainWindowModalDialog else {
+                toast.show(DeepLinkToastRequest.closeDialogFirst)
+                onPresentationReady()
+                return
+            }
+
+            pendingURLSchemeCuePlaybackIntent = nil
+            urlSchemeCueLookupTask?.cancel()
+            urlSchemeCueLookupTask = nil
             AppLogger.shared.info(
                 .system,
                 "URL scheme command received",
                 fields: [
                     ("kind", "search"),
-                    AppLogger.queryLogField(value: keyword),
-                    ("play_first", "\(settings.urlSchemePlayFirstSearchResultEnabled ? 1 : 0)")
+                    AppLogger.queryLogField(value: keyword)
                 ]
             )
             search.updateSearchFacetFilter(settings.searchFacetFilter)
             search.updateSearchSortOrder(settings.searchSortOrder)
             search.updateActiveFilterSet(SubtitleSearchFilterSet())
             search.updateNavigationSnapshot(nil)
-            guard settings.urlSchemePlayFirstSearchResultEnabled else {
-                presentURLSchemeSearch(
-                    keyword: keyword,
-                    startsSearch: true,
-                    onPresentationReady: onPresentationReady
-                )
-                return
-            }
-
-            if !hasPlaybackSelection {
-                search.selectResult(nil)
-            }
-
-            let intent = URLSchemeDirectPlayIntent(
-                id: UUID(),
+            presentURLSchemeSearch(
                 keyword: keyword,
                 onPresentationReady: onPresentationReady
             )
-            pendingURLSchemeDirectPlayIntent = intent
-            search.updateQuery(keyword)
-            startSearch(
-                query: keyword,
-                cursor: .start,
-                appending: false,
-                debounce: false,
-                urlSchemeIntentID: intent.id
-            )
         case let .cue(cueID):
+            guard cueID > 0 else {
+                toast.show(DeepLinkToastRequest.invalid)
+                onPresentationReady()
+                return
+            }
+            guard !hasOpenMainWindowModalDialog else {
+                toast.show(DeepLinkToastRequest.closeDialogFirst)
+                onPresentationReady()
+                return
+            }
+            if isPlaybackPageVisible, playback.commandPanelPresentation != nil {
+                toast.show(DeepLinkToastRequest.closeCommandPanelFirst)
+                onPresentationReady()
+                return
+            }
+
+            pendingURLSchemeCuePlaybackIntent = nil
+            urlSchemeCueLookupTask?.cancel()
+            urlSchemeCueLookupTask = nil
             AppLogger.shared.info(
                 .system,
                 "URL scheme command received",
@@ -142,63 +141,6 @@ extension AppCoordinator {
     }
 
     @discardableResult
-    func resolveURLSchemeDirectPlayIntent(
-        id: UUID?,
-        firstPageResult: SubtitleSearchResult?
-    ) -> Bool {
-        guard let id,
-              let intent = pendingURLSchemeDirectPlayIntent,
-              intent.id == id,
-              search.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines) == intent.keyword
-        else {
-            return false
-        }
-
-        let firstResult: SubtitleSearchResult?
-        if search.searchFacetFilter == CueFacetFilter() {
-            firstResult = firstPageResult
-        } else {
-            guard search.searchCountState == .exact else {
-                return false
-            }
-            firstResult = search.loadedSearchResult(at: 0)
-        }
-
-        pendingURLSchemeDirectPlayIntent = nil
-        guard let firstResult else {
-            presentURLSchemeSearch(
-                keyword: intent.keyword,
-                startsSearch: false,
-                onPresentationReady: intent.onPresentationReady
-            )
-            return true
-        }
-        openSearchResult(
-            firstResult,
-            playbackSearchPromotion: PlaybackSearchPromotion(
-                query: search.searchQuery,
-                scopePaths: indexing.selectedFolders.map(\.mediaPath),
-                selectedOrdinal: 0
-            )
-        )
-        intent.onPresentationReady()
-        return true
-    }
-
-    func resolveURLSchemeDirectPlayFromFilteredResultsIfReady(id: UUID?) {
-        guard id != nil,
-              search.searchFacetFilter != CueFacetFilter(),
-              search.searchCountState == .exact
-        else {
-            return
-        }
-        _ = resolveURLSchemeDirectPlayIntent(
-            id: id,
-            firstPageResult: nil
-        )
-    }
-
-    @discardableResult
     func resolveURLSchemeCuePlaybackIntent(
         id: UUID,
         result: SubtitleSearchResult?
@@ -212,7 +154,18 @@ extension AppCoordinator {
 
         pendingURLSchemeCuePlaybackIntent = nil
         urlSchemeCueLookupTask = nil
+        guard !hasOpenMainWindowModalDialog else {
+            toast.show(DeepLinkToastRequest.closeDialogFirst)
+            intent.onPresentationReady()
+            return true
+        }
+        if isPlaybackPageVisible, playback.commandPanelPresentation != nil {
+            toast.show(DeepLinkToastRequest.closeCommandPanelFirst)
+            intent.onPresentationReady()
+            return true
+        }
         guard let result else {
+            toast.show(DeepLinkToastRequest.cueNotInLibrary)
             intent.onPresentationReady()
             return true
         }
@@ -230,29 +183,25 @@ extension AppCoordinator {
 
     private func presentURLSchemeSearch(
         keyword: String,
-        startsSearch: Bool,
         onPresentationReady: @escaping @MainActor () -> Void
     ) {
-        search.updateQuery(keyword)
-        search.updateNavigationSnapshot(nil)
-        let hadActivePlayback = isPlaybackPageVisible
-
-        if hadActivePlayback,
-           presentPlaybackCommandPanelSearch(
-               query: keyword,
-               startsSearch: startsSearch
-           ) {
-            onPresentationReady()
-            return
+        if isPlaybackPageVisible {
+            playback.clearCommandPanelHeldSearchResults()
+            if presentPlaybackCommandPanelSearch(
+                query: keyword,
+                startsSearch: true
+            ) {
+                onPresentationReady()
+                return
+            }
         }
 
-        if !hadActivePlayback {
+        if !isPlaybackPageVisible {
             search.selectResult(nil)
         }
-        navigateWorkbench(to: .search)
-        if startsSearch {
-            submitSearch(keyword)
-        }
+        _ = workbenchAccessibility.clearMainFocus(keepTextInputFocus: true)
+        submitSearch(keyword)
+        search.requestSearchFieldFocus()
         onPresentationReady()
     }
 }

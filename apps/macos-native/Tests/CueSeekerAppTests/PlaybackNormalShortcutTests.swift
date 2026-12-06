@@ -80,13 +80,13 @@ func timelineScrubbingConsumesBarePWithoutTakingScreenshot() throws {
 
 @MainActor
 @Test
-func screenshotCopiedFeedbackUsesRequiredIconAndText() {
-    let viewModel = PlaybackViewModel(player: PlaybackPlayer())
+func screenshotCopiedUsesToastRequestWithCameraIconAndLightDuration() {
+    let request = PlaybackToastRequest.screenshotCopied
 
-    viewModel.showScreenshotCopiedFeedback()
-
-    #expect(viewModel.feedback?.icon == .camera)
-    #expect(viewModel.feedback?.text == "Screenshot Copied")
+    #expect(request.scenarioID == "playback.feedback.screenshot_copied")
+    #expect(request.icon == .camera)
+    #expect(request.message == "Screenshot Copied")
+    #expect(request.duration == ToastDuration.light)
 }
 
 @MainActor

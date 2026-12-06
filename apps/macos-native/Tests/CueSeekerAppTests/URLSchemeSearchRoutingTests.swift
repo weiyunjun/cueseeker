@@ -6,18 +6,10 @@ import CueSeekerCore
 
 @MainActor
 @Test
-func urlSchemeSearchPreservesFacetFilterAndForcesSearchRoute() throws {
-    let suiteName = "URLSchemeSearchRoutingTests-\(UUID().uuidString)"
-    let userDefaults = try #require(UserDefaults.temporary(suiteName: suiteName))
-    let databaseURL = FileManager.default.temporaryDirectory
-        .appendingPathComponent("URLSchemeSearchRoutingTests-\(UUID().uuidString).sqlite")
-    defer {
-        userDefaults.removePersistentDomainAndPlist(forName: suiteName)
-        removeTemporaryDatabase(at: databaseURL)
-    }
-
-    _ = NSApplication.shared
-    let app = AppCoordinator(userDefaults: userDefaults, databaseURL: databaseURL)
+func urlSchemeSearchPreservesFacetFilterForcesSearchRouteAndBumpsFocusRequest() throws {
+    let fixture = try makeURLSchemeRoutingFixture("PreserveFilterAndFocus")
+    defer { fixture.cleanup() }
+    let app = fixture.app
     let facetFilter = CueFacetFilter(languages: [.japanese])
     app.settings.searchFacetFilter = facetFilter
     app.workbenchLayout.navigate(to: .excerpt)
@@ -28,6 +20,7 @@ func urlSchemeSearchPreservesFacetFilterAndForcesSearchRoute() throws {
             value: "old filter"
         )
     ]))
+    let initialFocusCount = app.search.searchFieldFocusRequestCount
     var presentationReadyCount = 0
     app.handleURLSchemeCommand(.search(keyword: "大丈夫")) {
         presentationReadyCount += 1
@@ -39,11 +32,19 @@ func urlSchemeSearchPreservesFacetFilterAndForcesSearchRoute() throws {
     #expect(app.search.activeFilterSet.isEffectivelyEmpty)
     #expect(app.search.searchFacetFilter == facetFilter)
     #expect(app.settings.searchFacetFilter == facetFilter)
+    #expect(app.search.searchFieldFocusRequestCount == initialFocusCount + 1)
+
+    // Same-keyword re-entry while already on Search still bumps focus request.
+    app.handleURLSchemeCommand(.search(keyword: "大丈夫")) {
+        presentationReadyCount += 1
+    }
+    #expect(presentationReadyCount == 2)
+    #expect(app.search.searchFieldFocusRequestCount == initialFocusCount + 2)
 }
 
 @MainActor
 @Test
-func urlSchemeSearchOpensCommandPanelResultsForActivePlayback() throws {
+func urlSchemeSearchOpensOrUpdatesCommandPanelResultsForActivePlayback() throws {
     let fixture = try makeURLSchemeRoutingFixture("OpenOverlaySearch")
     defer { fixture.cleanup() }
     let playingResult = makeURLSchemeSearchResult(
@@ -56,8 +57,14 @@ func urlSchemeSearchOpensCommandPanelResultsForActivePlayback() throws {
     fixture.app.playback.isPlaybackSurfaceExpanded = true
     fixture.app.playback.playbackStatus = .paused
 
+    let oldSearchTask = Task<Void, Never> {
+        try? await Task.sleep(nanoseconds: 10_000_000_000)
+    }
+    fixture.app.search.replaceSearchTask(oldSearchTask)
+
     fixture.app.handleURLSchemeCommand(.search(keyword: "replacement"))
 
+    #expect(oldSearchTask.isCancelled)
     let commandPanel = try #require(
         fixture.app.playback.commandPanelPresentation
     )
@@ -67,287 +74,128 @@ func urlSchemeSearchOpensCommandPanelResultsForActivePlayback() throws {
     #expect(fixture.app.isPlaybackPageVisible)
     #expect(fixture.app.search.selectedSearchResult == playingResult)
     #expect(fixture.app.search.searchQuery == "replacement")
+
+    // With Command Panel already open, another search Deep Link updates it in place.
+    fixture.app.handleURLSchemeCommand(.search(keyword: "updated"))
+    #expect(fixture.app.playback.commandPanelPresentation?.page == .searchResults)
+    #expect(fixture.app.playback.commandPanelPresentation?.query == "updated")
+    #expect(fixture.app.search.searchQuery == "updated")
 }
 
 @MainActor
 @Test
-func urlSchemeDirectPlayFallsBackToCommandPanelWhenPlaybackIsActive() throws {
-    let fixture = try makeURLSchemeRoutingFixture("DirectPlayFallback")
+func urlSchemeSearchOpensCommandPanelOverPlaybackOverlayWithoutDismissingOverlay() throws {
+    let fixture = try makeURLSchemeRoutingFixture("OverPlaybackOverlay")
     defer { fixture.cleanup() }
-    fixture.app.settings.urlSchemePlayFirstSearchResultEnabled = true
+    let playingResult = makeURLSchemeSearchResult(id: 2, content: "overlay playback")
     fixture.app.workbenchLayout.navigate(to: .excerpt)
-    fixture.app.search.selectResult(makeURLSchemeSearchResult(
-        id: 1,
-        content: "existing playback"
-    ))
+    fixture.app.search.selectResult(playingResult)
     fixture.app.playback.isPlaybackSurfaceExpanded = true
-    let originalResult = try #require(fixture.app.search.selectedSearchResult)
     let session = try installURLSchemePlaybackOverlaySession(
         app: fixture.app,
-        result: originalResult
+        result: playingResult
     )
 
     var presentationReadyCount = 0
-    var presentedFallbackSearch = false
-    fixture.app.handleURLSchemeCommand(.search(keyword: "missing")) {
+    fixture.app.handleURLSchemeCommand(.search(keyword: "query")) {
         presentationReadyCount += 1
-        presentedFallbackSearch =
-            fixture.app.playback.commandPanelPresentation?.page
-                == .searchResults
-            && fixture.app.isPlaybackPageVisible
     }
 
     #expect(presentationReadyCount == 1)
-    #expect(presentedFallbackSearch)
-    #expect(
-        fixture.app.playback.commandPanelPresentation?.query == "missing"
-    )
+    #expect(fixture.app.playback.commandPanelPresentation?.page == .searchResults)
+    #expect(fixture.app.playback.commandPanelPresentation?.query == "query")
     #expect(session.selectedModule == .current)
+    #expect(fixture.app.playback.subtitleFocusSession === session)
     #expect(fixture.app.workbenchLayout.panelMode == .excerpt)
-    #expect(fixture.app.search.searchQuery == "missing")
-    #expect(fixture.app.pendingURLSchemeDirectPlayIntent == nil)
-    #expect(fixture.app.playback.isPlaybackSurfaceExpanded)
-    #expect(fixture.app.search.selectedSearchResult == originalResult)
 }
 
 @MainActor
 @Test
-func urlSchemeDirectPlayFallsBackToWorkbenchSearchWithoutPlayback() throws {
-    let fixture = try makeURLSchemeRoutingFixture("DirectPlayWorkbenchFallback")
+func urlSchemeInvalidLinksShowToastWithoutMutatingStateOrCancellingSearch() throws {
+    let fixture = try makeURLSchemeRoutingFixture("InvalidLinks")
     defer { fixture.cleanup() }
-    fixture.app.settings.urlSchemePlayFirstSearchResultEnabled = true
-    fixture.app.workbenchLayout.navigate(to: .excerpt)
-
-    var presentationReadyCount = 0
-    fixture.app.handleURLSchemeCommand(.search(keyword: "missing")) {
-        presentationReadyCount += 1
-    }
-
-    #expect(presentationReadyCount == 1)
-    #expect(fixture.app.workbenchLayout.panelMode == .search)
-    #expect(fixture.app.search.searchQuery == "missing")
-    #expect(fixture.app.playback.subtitleFocusSession == nil)
-    #expect(!fixture.app.isPlaybackPageVisible)
-}
-
-@MainActor
-@Test
-func urlSchemeDirectPlayConsumesOnlyMatchingFirstPageGeneration() throws {
-    let fixture = try makeURLSchemeRoutingFixture("DirectPlayGeneration")
-    defer { fixture.cleanup() }
-    let activeID = UUID()
-    fixture.app.search.updateQuery("target")
-    fixture.app.pendingURLSchemeDirectPlayIntent = URLSchemeDirectPlayIntent(
-        id: activeID,
-        keyword: "target"
-    )
-    let result = makeURLSchemeSearchResult(id: 7, content: "target result")
-
-    #expect(!fixture.app.resolveURLSchemeDirectPlayIntent(
-        id: UUID(),
-        firstPageResult: result
-    ))
-    #expect(fixture.app.pendingURLSchemeDirectPlayIntent?.id == activeID)
-
-    #expect(fixture.app.resolveURLSchemeDirectPlayIntent(
-        id: activeID,
-        firstPageResult: result
-    ))
-    #expect(fixture.app.pendingURLSchemeDirectPlayIntent == nil)
-    #expect(fixture.app.workbenchLayout.panelMode == .file)
-    #expect(fixture.app.search.selectedSearchResult == result)
-    #expect(fixture.app.playback.isPlaybackSurfaceExpanded)
-}
-
-@MainActor
-@Test
-func urlSchemeDirectPlayUsesFirstResultFromExistingCompleteFirstPage() async throws {
-    let suiteName = "URLSchemeDirectPlayFirstPageTests-\(UUID().uuidString)"
-    let userDefaults = try #require(UserDefaults.temporary(suiteName: suiteName))
-    let fixtureRoot = FileManager.default.temporaryDirectory
-        .appendingPathComponent("URLSchemeDirectPlayFirstPageTests-\(UUID().uuidString)", isDirectory: true)
-    let databaseURL = fixtureRoot.appendingPathComponent("CueSeeker.sqlite")
-    defer {
-        userDefaults.removePersistentDomainAndPlist(forName: suiteName)
-        try? FileManager.default.removeItem(at: fixtureRoot)
-    }
-    try FileManager.default.createDirectory(at: fixtureRoot, withIntermediateDirectories: true)
-    try """
-    1
-    00:00:01,000 --> 00:00:02,000
-    shared pipeline first result
-
-    2
-    00:00:03,000 --> 00:00:09,000
-    shared pipeline second result
-
-    """.write(
-        to: fixtureRoot.appendingPathComponent("Episode.srt"),
-        atomically: true,
-        encoding: .utf8
-    )
-    #expect(FileManager.default.createFile(
-        atPath: fixtureRoot.appendingPathComponent("Episode.mkv").path,
-        contents: Data()
-    ))
-    try """
-    1
-    00:00:05,000 --> 00:00:06,000
-    alternate source result
-
-    """.write(
-        to: fixtureRoot.appendingPathComponent("Alternate.srt"),
-        atomically: true,
-        encoding: .utf8
-    )
-    #expect(FileManager.default.createFile(
-        atPath: fixtureRoot.appendingPathComponent("Alternate.mkv").path,
-        contents: Data()
-    ))
-
-    _ = NSApplication.shared
-    let app = AppCoordinator(userDefaults: userDefaults, databaseURL: databaseURL)
-    app.addFolder(fixtureRoot)
-    await app.tasks.waitUntilIdle()
-    await app.library.libraryTask?.value
-    app.settings.urlSchemePlayFirstSearchResultEnabled = true
-    let longCueFilter = CueFacetFilter(
-        durations: [.fiveSecondsOrMore]
-    )
-    app.settings.searchFacetFilter = longCueFilter
-    app.search.updateSearchFacetFilter(longCueFilter)
+    let app = fixture.app
     app.workbenchLayout.navigate(to: .excerpt)
-
-    var presentationReadyCount = 0
-    var presentedPlayback = false
-    app.handleURLSchemeCommand(.search(keyword: "shared pipeline")) {
-        presentationReadyCount += 1
-        presentedPlayback = app.isPlaybackPageVisible
-            && app.workbenchLayout.panelMode == .excerpt
-    }
-
-    #expect(presentationReadyCount == 0)
-    #expect(app.workbenchLayout.panelMode == .excerpt)
-    await app.search.searchTask?.value
-
-    #expect(presentationReadyCount == 1)
-    #expect(presentedPlayback)
-    #expect(app.search.searchResults.count == 1)
-    #expect(
-        app.search.selectedSearchResult
-            == app.search.searchResults.first
-    )
-    #expect(
-        app.search.selectedSearchResult?.content
-            == "shared pipeline second result"
-    )
-    #expect(app.search.searchFacetFilter == longCueFilter)
-    #expect(app.settings.searchFacetFilter == longCueFilter)
-    #expect(app.workbenchLayout.panelMode == .excerpt)
-    #expect(app.playback.isPlaybackSurfaceExpanded)
-    #expect(app.pendingURLSchemeDirectPlayIntent == nil)
-
-    let originalPlaybackResult = try #require(app.search.selectedSearchResult)
-    app.settings.searchFacetFilter = CueFacetFilter()
-    app.search.updateSearchFacetFilter(CueFacetFilter())
-    var sameVideoPresentationReadyCount = 0
-    app.handleURLSchemeCommand(.search(keyword: "shared pipeline")) {
-        sameVideoPresentationReadyCount += 1
-    }
-
-    #expect(sameVideoPresentationReadyCount == 0)
-    #expect(app.search.selectedSearchResult == originalPlaybackResult)
-    #expect(app.playback.isPlaybackSurfaceExpanded)
-    await app.search.searchTask?.value
-
-    #expect(sameVideoPresentationReadyCount == 1)
-    #expect(app.search.selectedSearchResult?.videoPath == originalPlaybackResult.videoPath)
-    #expect(app.playback.isPlaybackSurfaceExpanded)
-
-    let sameVideoPlaybackResult = try #require(app.search.selectedSearchResult)
-    var differentVideoPresentationReadyCount = 0
-    app.handleURLSchemeCommand(.search(keyword: "alternate source")) {
-        differentVideoPresentationReadyCount += 1
-    }
-
-    #expect(differentVideoPresentationReadyCount == 0)
-    #expect(app.search.selectedSearchResult == sameVideoPlaybackResult)
-    #expect(app.playback.isPlaybackSurfaceExpanded)
-    await app.search.searchTask?.value
-
-    #expect(differentVideoPresentationReadyCount == 1)
-    #expect(app.search.selectedSearchResult?.videoPath.hasSuffix("Alternate.mkv") == true)
-    #expect(app.playback.isPlaybackSurfaceExpanded)
-
-    app.stopPlayback()
-    #expect(app.workbenchLayout.panelMode == .excerpt)
-    #expect(app.search.searchQuery == "alternate source")
-    #expect(!app.playback.isPlaybackSurfaceExpanded)
-
-    app.settings.searchFacetFilter = longCueFilter
-    app.search.updateSearchFacetFilter(longCueFilter)
-    var filteredEmptyPresentationReadyCount = 0
-    app.handleURLSchemeCommand(.search(keyword: "alternate source")) {
-        filteredEmptyPresentationReadyCount += 1
-    }
-    await app.search.searchTask?.value
-
-    #expect(filteredEmptyPresentationReadyCount == 1)
-    #expect(app.workbenchLayout.panelMode == .search)
-    #expect(app.search.searchResults.isEmpty)
-    #expect(app.search.selectedSearchResult == nil)
-    #expect(app.search.searchFacetFilter == longCueFilter)
-    #expect(!app.playback.isPlaybackSurfaceExpanded)
-}
-
-@MainActor
-@Test
-func newURLSchemeCommandCancelsOldIntentAndOpensCommandPanelSearch() throws {
-    let fixture = try makeURLSchemeRoutingFixture("CommandCancellation")
-    defer { fixture.cleanup() }
-    let playbackIntentID = UUID()
-    let playbackResult = makeURLSchemeSearchResult(id: 11, content: "old playback")
-    fixture.app.search.updateQuery("old playback")
-    fixture.app.pendingURLSchemeDirectPlayIntent = URLSchemeDirectPlayIntent(
-        id: playbackIntentID,
-        keyword: "old playback"
-    )
-    #expect(fixture.app.resolveURLSchemeDirectPlayIntent(
-        id: playbackIntentID,
-        firstPageResult: playbackResult
-    ))
-    #expect(fixture.app.playback.isPlaybackSurfaceExpanded)
-    let session = try installURLSchemePlaybackOverlaySession(
-        app: fixture.app,
-        result: playbackResult
-    )
-    fixture.app.workbenchLayout.navigate(to: .excerpt)
-
-    let staleIntent = URLSchemeDirectPlayIntent(id: UUID(), keyword: "stale")
-    fixture.app.pendingURLSchemeDirectPlayIntent = staleIntent
-    let oldSearchTask = Task<Void, Never> {
+    app.search.updateQuery("keep me")
+    let runningSearchTask = Task<Void, Never> {
         try? await Task.sleep(nanoseconds: 10_000_000_000)
     }
-    fixture.app.search.replaceSearchTask(oldSearchTask)
-    fixture.app.settings.urlSchemePlayFirstSearchResultEnabled = false
+    app.search.replaceSearchTask(runningSearchTask)
+    defer { runningSearchTask.cancel() }
 
-    fixture.app.handleURLSchemeCommand(.search(keyword: "replacement"))
+    var presentationReadyCount = 0
+    app.handleURLSchemeURLString("cueseeker://iwsjfisajfisdaj") {
+        presentationReadyCount += 1
+    }
+    #expect(presentationReadyCount == 1)
+    #expect(app.toast.visibleItems.last?.request == DeepLinkToastRequest.invalid)
+    #expect(!runningSearchTask.isCancelled)
+    #expect(app.workbenchLayout.panelMode == .excerpt)
+    #expect(app.search.searchQuery == "keep me")
 
-    #expect(oldSearchTask.isCancelled)
-    #expect(fixture.app.pendingURLSchemeDirectPlayIntent == nil)
-    #expect(fixture.app.playback.isPlaybackSurfaceExpanded)
-    #expect(fixture.app.search.selectedSearchResult == playbackResult)
-    #expect(fixture.app.search.searchQuery == "replacement")
-    #expect(fixture.app.workbenchLayout.panelMode == .excerpt)
-    #expect(session.selectedModule == .current)
-    #expect(
-        fixture.app.playback.commandPanelPresentation?.page
-            == .searchResults
-    )
-    #expect(
-        fixture.app.playback.commandPanelPresentation?.query
-            == "replacement"
-    )
+    app.handleURLSchemeURLString("cueseeker://search?q=%00") {
+        presentationReadyCount += 1
+    }
+    #expect(presentationReadyCount == 2)
+    #expect(app.toast.visibleItems.last?.request == DeepLinkToastRequest.invalid)
+    #expect(!runningSearchTask.isCancelled)
+    #expect(app.workbenchLayout.panelMode == .excerpt)
+    #expect(app.search.searchQuery == "keep me")
+}
+
+@MainActor
+@Test
+func urlSchemeMainWindowModalDialogInterceptsWithoutBlockingIndependentSettings() throws {
+    let fixture = try makeURLSchemeRoutingFixture("ModalInterception")
+    defer { fixture.cleanup() }
+    let app = fixture.app
+    app.workbenchLayout.navigate(to: .excerpt)
+    app.search.updateQuery("existing")
+    let runningSearchTask = Task<Void, Never> {
+        try? await Task.sleep(nanoseconds: 10_000_000_000)
+    }
+    app.search.replaceSearchTask(runningSearchTask)
+    defer { runningSearchTask.cancel() }
+
+    app.tasks.openPanel()
+    #expect(app.hasOpenMainWindowModalDialog)
+
+    var presentationReadyCount = 0
+    app.handleURLSchemeURLString("cueseeker://search?q=blocked") {
+        presentationReadyCount += 1
+    }
+    #expect(presentationReadyCount == 1)
+    #expect(app.toast.visibleItems.last?.request == DeepLinkToastRequest.closeDialogFirst)
+    #expect(app.tasks.isPanelOpen)
+    #expect(app.workbenchLayout.panelMode == .excerpt)
+    #expect(app.search.searchQuery == "existing")
+    #expect(!runningSearchTask.isCancelled)
+
+    app.handleURLSchemeURLString("cueseeker://cue?id=42") {
+        presentationReadyCount += 1
+    }
+    #expect(presentationReadyCount == 2)
+    #expect(app.toast.visibleItems.last?.request == DeepLinkToastRequest.closeDialogFirst)
+    #expect(app.pendingURLSchemeCuePlaybackIntent == nil)
+    #expect(!runningSearchTask.isCancelled)
+
+    // Invalid links still report Invalid Deep Link even while a modal dialog is open.
+    app.handleURLSchemeURLString("cueseeker://unknown") {
+        presentationReadyCount += 1
+    }
+    #expect(presentationReadyCount == 3)
+    #expect(app.toast.visibleItems.last?.request == DeepLinkToastRequest.invalid)
+
+    // Independent Settings window dialog state must never block main-window deep links.
+    app.tasks.closePanel()
+    app.settings.interfaceLayers.setOpen(.dialog, true)
+    #expect(!app.hasOpenMainWindowModalDialog)
+    app.handleURLSchemeURLString("cueseeker://search?q=allowed") {
+        presentationReadyCount += 1
+    }
+    #expect(presentationReadyCount == 4)
+    #expect(app.workbenchLayout.panelMode == .search)
+    #expect(app.search.searchQuery == "allowed")
 }
 
 @MainActor

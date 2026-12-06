@@ -1395,8 +1395,7 @@ func filteredSearchCompletesItsResultAndEveryOptionCountFromOneScan() async thro
         databaseIsCompacting: false,
         shouldClearSelectionWhenUnavailable: false,
         isContextCurrent: { true },
-        onResultsChanged: { _ in },
-        onFirstPageResolved: { _ in false }
+        onResultsChanged: { _ in }
     )
     await search.searchTask?.value
 
@@ -1466,8 +1465,7 @@ func filteredSearchCompletesItsResultAndEveryOptionCountFromOneScan() async thro
         databaseIsCompacting: false,
         shouldClearSelectionWhenUnavailable: false,
         isContextCurrent: { true },
-        onResultsChanged: { _ in },
-        onFirstPageResolved: { _ in false }
+        onResultsChanged: { _ in }
     )
     await search.searchTask?.value
     #expect(search.searchResultTotalCount == 50)
@@ -1537,8 +1535,7 @@ func searchHandsTheTableItsFirstPageAndThenTheRestFromOneScan() async throws {
         databaseIsCompacting: false,
         shouldClearSelectionWhenUnavailable: false,
         isContextCurrent: { true },
-        onResultsChanged: { _ in },
-        onFirstPageResolved: { _ in false }
+        onResultsChanged: { _ in }
     )
     await search.searchTask?.value
 

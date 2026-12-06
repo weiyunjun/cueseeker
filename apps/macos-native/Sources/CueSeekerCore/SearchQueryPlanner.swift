@@ -197,6 +197,14 @@ enum SearchQueryPlanner {
         return fullNormalize(text, trimEdges: trimEdges)
     }
 
+    private static func isStrippedControlScalar(_ scalar: UnicodeScalar) -> Bool {
+        switch scalar.value {
+        case 0x0009, 0x000A, 0x000D: false
+        case 0x0000...0x001F, 0x007F...0x009F, 0xFEFF: true
+        default: false
+        }
+    }
+
     private static func fullNormalize(_ text: String, trimEdges: Bool) -> String {
         // Chain NFC after NFKC because Foundation's NFKC leaves halfwidth
         // voiced/semi-voiced kana marks (e.g. U+FF9E/U+FF9F) decomposed.
@@ -206,6 +214,7 @@ enum SearchQueryPlanner {
         var mapped = ""
         mapped.reserveCapacity(compat.utf8.count)
         for scalar in compat.unicodeScalars {
+            if isStrippedControlScalar(scalar) { continue }
             switch scalar.value {
             case 0x301C:
                 mapped.append("~")
@@ -393,7 +402,7 @@ enum SearchQueryPlanner {
                     i += 1
                     continue
                 }
-                if b0 == 0x20 || (b0 >= 0x09 && b0 <= 0x0D) {
+                if b0 == 0x20 || b0 == 0x09 || b0 == 0x0A || b0 == 0x0D {
                     recordSpace()
                     i += 1
                     continue

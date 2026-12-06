@@ -316,7 +316,6 @@ struct SettingsView: View {
             SettingsSearchCategory()
             SettingsLanguageCategory()
                 .zIndex(10)
-            SettingsURLSchemeCategory()
         case .play:
             SettingsPlayCategory()
             SettingsDecodeCategory()

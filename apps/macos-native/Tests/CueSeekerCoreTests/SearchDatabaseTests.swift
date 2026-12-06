@@ -2829,3 +2829,39 @@ func unifiedLiteralSubstringSearchAndNormalizationMatrixPassesAllCases() throws 
     #expect(try hits("\"家賃").isEmpty)
 }
 
+@Test
+func sqliteStatementBindAndSearchDatabaseHandleEmbeddedNulAndControlCharacters() throws {
+    let databaseURL = temporaryDatabaseURL()
+    defer { removeTemporaryDatabase(at: databaseURL) }
+
+    try DatabaseBootstrap.prepare(at: databaseURL)
+    let rawDB = try SQLiteDatabase(path: databaseURL)
+    let stmt = try rawDB.prepare("SELECT length(CAST(? AS BLOB))")
+    try stmt.bind("a\0bc", at: 1)
+    #expect(try stmt.step())
+    #expect(stmt.intColumn(0) == 4)
+
+    let indexing = try IndexingDatabase(path: databaseURL)
+    try indexing.replaceEntries(
+        subtitleFile: URL(fileURLWithPath: "/Media/ControlChars.srt"),
+        videoFile: URL(fileURLWithPath: "/Media/ControlChars.mkv"),
+        entries: [
+            SubtitleEntry(
+                sequenceNumber: 1,
+                startTimecode: "00:00:01,000",
+                endTimecode: "00:00:02,000",
+                startMilliseconds: 1_000,
+                endMilliseconds: 2_000,
+                text: "大丈夫だよ"
+            )
+        ]
+    )
+
+    let searchDB = try SearchDatabase(path: databaseURL)
+    let matched = try searchDB.searchPage("大丈夫\0\u{FEFF}", limit: 10, cursor: .start)
+    #expect(matched.results.map(\.content) == ["大丈夫だよ"])
+
+    let empty = try searchDB.searchPage("\0\u{0007}\u{FEFF}", limit: 10, cursor: .start)
+    #expect(empty.results.isEmpty)
+}
+

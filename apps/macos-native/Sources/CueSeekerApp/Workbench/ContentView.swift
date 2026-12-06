@@ -267,70 +267,59 @@ private struct WorkbenchSidebarOverlayChrome: View {
     }
 }
 
-private enum ToastHostSurface: Equatable {
-    case workbench
-    case playbackOverlay
-    case commandPanel
+private enum ToastHostAnchor: Equatable {
+    case workbench, player, playbackOverlay
+}
+
+private struct ToastHostPresentation: Equatable {
+    let anchor: ToastHostAnchor
+    let polarity: ToastSurfacePolarity
 }
 
 private struct ContentToastLayerHost: View {
     @ObservedObject var center: ToastCenter
     @ObservedObject var playbackRouteVisibility: PlaybackRouteVisibilityStore
+    @Environment(\.isDialogOpen) private var isDialogOpen
     let isPlaybackPageVisible: Bool
 
-    private var activeSurface: ToastHostSurface? {
-        if !isPlaybackPageVisible {
-            return .workbench
-        }
-        if playbackRouteVisibility.isCommandPanelPresented {
-            return .commandPanel
+    private var presentation: ToastHostPresentation {
+        guard isPlaybackPageVisible else {
+            return ToastHostPresentation(anchor: .workbench, polarity: .standard)
         }
         if playbackRouteVisibility.isSubtitleFocusOverlayPresented {
-            return .playbackOverlay
+            return ToastHostPresentation(anchor: .playbackOverlay, polarity: .standard)
         }
-        return nil
+        let polarity: ToastSurfacePolarity = (playbackRouteVisibility.isCommandPanelPresented || isDialogOpen)
+            ? .standard : .playerChrome
+        return ToastHostPresentation(anchor: .player, polarity: polarity)
     }
 
     var body: some View {
+        let current = presentation
         Group {
             if center.renderedItems.isEmpty {
-                Color.clear
-                    .allowsHitTesting(false)
+                Color.clear.allowsHitTesting(false)
             } else {
-                switch activeSurface {
+                let trailingPadding = current.anchor == .playbackOverlay
+                    ? WorkbenchControlMetrics.redesignSpacing8
+                    : WorkbenchControlMetrics.redesignSpacing6
+                let bottomPadding: CGFloat = switch current.anchor {
                 case .workbench:
-                    ToastStackView(
-                        center: center,
-                        trailingPadding: WorkbenchControlMetrics.redesignSpacing6,
-                        bottomPadding: WorkbenchControlMetrics.redesignSpacing6
-                    )
+                    WorkbenchControlMetrics.redesignSpacing6
+                case .player:
+                    PlaybackChromeMetrics.bottomControlRegionHeight + WorkbenchControlMetrics.redesignSpacing3
                 case .playbackOverlay:
-                    ToastStackView(
-                        center: center,
-                        trailingPadding: WorkbenchControlMetrics.redesignSpacing8,
-                        bottomPadding: center.cueFooterHeight(for: .playbackOverlay)
-                            + WorkbenchControlMetrics.redesignSpacing3
-                    )
-                case .commandPanel:
-                    ToastStackView(
-                        center: center,
-                        trailingPadding: WorkbenchControlMetrics.redesignSpacing5,
-                        bottomPadding: center.cueFooterHeight(for: .commandPanel)
-                            + WorkbenchControlMetrics.redesignSpacing3
-                    )
-                    .frame(
-                        maxWidth: WorkbenchControlMetrics.redesignCommandPanelMaxWidth,
-                        maxHeight: WorkbenchControlMetrics.redesignCommandPanelMaxHeight
-                    )
-                    .padding(WorkbenchControlMetrics.redesignCommandPanelViewportInset)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                case nil:
-                    Color.clear
-                        .allowsHitTesting(false)
+                    center.cueFooterHeight(for: .playbackOverlay) + WorkbenchControlMetrics.redesignSpacing3
                 }
+                ToastStackView(
+                    center: center,
+                    trailingPadding: trailingPadding,
+                    bottomPadding: bottomPadding,
+                    polarity: current.polarity
+                )
             }
         }
-        .onChange(of: activeSurface) { _ in
+        .onChange(of: current) { _ in
             center.dismissAll()
         }
     }
