@@ -6,8 +6,8 @@ struct SettingsLanguageCategory: View {
     @EnvironmentObject private var localization: AppLocalizationStore
     @Environment(\.workbenchAccessibility) private var workbenchAccessibility
 
-    @State private var isLanguageMenuOpen = false
-    @State private var languageTriggerAnchor = MenuAnchorHandle()
+    @Binding var isLanguageMenuOpen: Bool
+    let languageTriggerAnchor: MenuAnchorHandle
 
     var body: some View {
         SettingsGroup(title: L("settings.category.language")) {
@@ -22,11 +22,29 @@ struct SettingsLanguageCategory: View {
                 .background(MenuAnchorProbe(handle: languageTriggerAnchor))
             }
         }
-        .workbenchPopover(
-            isPresented: $isLanguageMenuOpen,
+    }
+
+    private func toggleLanguageMenu() {
+        if isLanguageMenuOpen {
+            isLanguageMenuOpen = false
+        } else {
+            _ = workbenchAccessibility?.clearSettingsFocus(keepTextInputFocus: false)
+            isLanguageMenuOpen = true
+        }
+    }
+}
+
+extension View {
+    func settingsLanguagePopover(
+        isPresented: Binding<Bool>,
+        anchor: MenuAnchorHandle,
+        localization: AppLocalizationStore
+    ) -> some View {
+        workbenchPopover(
+            isPresented: isPresented,
             configuration: {
                 WorkbenchPopoverConfiguration(
-                    anchor: .handle(languageTriggerAnchor),
+                    anchor: .handle(anchor),
                     kind: .excerptDestinationMenu,
                     gap: WorkbenchControlMetrics.redesignSpacing1,
                     boundary: .dropdown(),
@@ -57,18 +75,6 @@ struct SettingsLanguageCategory: View {
                 )
             }
         )
-        .onDisappear {
-            isLanguageMenuOpen = false
-        }
-    }
-
-    private func toggleLanguageMenu() {
-        if isLanguageMenuOpen {
-            isLanguageMenuOpen = false
-        } else {
-            _ = workbenchAccessibility?.clearSettingsFocus(keepTextInputFocus: false)
-            isLanguageMenuOpen = true
-        }
     }
 }
 

@@ -21,19 +21,19 @@ cueseeker://cue?id={{CueID}}
 
 `AppDelegate` registers the `kInternetEventClass` / `kAEGetURL` handler before launch finishes and forwards the raw URL string to `AppCoordinator.handleURLSchemeURLString(_:onPresentationReady:)`. During cold startup, only the latest pending raw URL string received before main-window creation is retained and executed once ready; while running, URLs execute immediately on `@MainActor` without cancelling background folder indexing or DB maintenance.
 
-URL validation runs before surface-layer checks. Invalid URLs and post-sanitization empty search queries leave pages, overlays, playback, and active search tasks untouched, bring the main window forward, and show the `Invalid Deep Link` warning Toast.
+URL validation runs before surface-layer checks. Invalid URLs and post-sanitization empty search queries leave pages, overlays, open menus, playback, and active search tasks untouched, bring the main window forward, and show the `Invalid Deep Link` warning Toast.
 
-## 3. Modal Interception & Surface Routing
+## 3. Modal Interception, Menu Dismissal & Surface Routing
 
-Independent `Settings` window state never blocks or participates in deep-link interception. On the main window:
+Independent `Settings` window state never blocks or participates in deep-link interception. Whenever any higher `InterfaceLayer` opens on a window, `InterfaceLayerRegistry.setOpen(_:true)` synchronously dismisses open menus owned by lower layers (`owner < layer`). On the main window, incoming deep links follow a strict four-step funnel (URL validation -> modal interception -> library `CueID` lookup -> synchronous menu dismissal and routing); every non-routing branch preserves open menus untouched, while actual routing calls `interfaceLayers.menuGate.dismissAllOpenMenus()` synchronously beforehand (releasing `OpenMenuToken` and lifting `CueSeekerMainWindow.isFocusLocked` before requesting Workbench search-field focus):
 
-- **Main-window modal `Dialog` open** (`activeDialogAccessibilityID() != nil || interfaceLayers.hasOpenDialog`): Both `search` and `cue` links are intercepted without closing the dialog, mutating UI or playback, or cancelling active search tasks; the main window is brought forward and shows the `Close Current Dialog First` warning Toast.
-- **`cueseeker://search?q={{keyword}}`**: Preserves the persisted Workbench facet Filter and sort order, clears any ad-hoc filter set and navigation snapshot, and runs the formal non-debounced search pipeline:
+- **Main-window modal `Dialog` open** (`activeDialogAccessibilityID() != nil || interfaceLayers.hasOpenDialog`): Both `search` and `cue` links are intercepted without closing the dialog or open menus, mutating UI or playback, or cancelling active search tasks; the main window is brought forward and shows the `Close Current Dialog First` warning Toast.
+- **`cueseeker://search?q={{keyword}}`**: Preserves the persisted Workbench facet Filter and sort order, clears any ad-hoc filter set and navigation snapshot, synchronously dismisses all open main-window menus, and runs the formal non-debounced search pipeline:
   - If Playback is currently visible (pure `Player`, `Playback Overlay`, or `Command Panel`), suspends playback as needed for modal entry and opens or updates `Command Panel -> Search Results` in place.
   - Otherwise routes to `Workbench -> Search`, runs the formal search, and bumps a monotonic search-field focus request so the search field focuses with the caret at the end of the query (including cold launch, background wake, and same-query re-entry).
 - **`cueseeker://cue?id={{CueID}}`**: Never cancels underlying `SearchStore` query tasks:
-  - If `Command Panel` is open (with no modal `Dialog` above it), intercepts without closing `Command Panel` or changing playback, bringing the main window forward and showing the `Close Command Panel First` warning Toast.
-  - Otherwise resolves `CueID` asynchronously against the library database. If available, opens playback with a single-item `Cue` playlist (dismissing `Playback Overlay` if open, applying standard cue auto-pause / auto-switch preferences, and keeping the existing playback return behavior). If absent or no longer in the library, preserves current UI and playback state, brings the main window forward, and shows the `Cue Not in Library` warning Toast.
+  - If `Command Panel` is open (with no modal `Dialog` above it), intercepts without closing `Command Panel`, open menus, or changing playback, bringing the main window forward and showing the `Close Command Panel First` warning Toast.
+  - Otherwise resolves `CueID` asynchronously against the library database. If available, synchronously dismisses all open main-window menus and opens playback with a single-item `Cue` playlist (dismissing `Playback Overlay` if open, applying standard cue auto-pause / auto-switch preferences, and keeping the existing playback return behavior). If absent or no longer in the library, preserves current UI, open menus, and playback state, brings the main window forward, and shows the `Cue Not in Library` warning Toast.
 
 ## 4. Markdown Link Serialization
 

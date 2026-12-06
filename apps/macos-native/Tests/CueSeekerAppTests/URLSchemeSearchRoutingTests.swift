@@ -199,6 +199,94 @@ func urlSchemeMainWindowModalDialogInterceptsWithoutBlockingIndependentSettings(
 }
 
 @MainActor
+@Test
+func urlSchemeSearchPreservesMenusOnRejectOrBlockAndDismissesBeforeRouting() throws {
+    let fixture = try makeURLSchemeRoutingFixture("MenuDismissal")
+    defer { fixture.cleanup() }
+    let app = fixture.app
+
+    func openMenu(
+        owner: InterfaceLayer,
+        kind: MenuGate.Kind = .cardMenu,
+        onDismiss: @escaping () -> Void
+    ) -> MenuGate.Session {
+        app.interfaceLayers.menuGate.open(
+            MenuGate.Client(
+                owner: owner,
+                kind: kind,
+                window: { nil },
+                isPointerOnMenu: { _ in false },
+                handleKey: { _, _ in false },
+                dismiss: { _ in onDismiss() }
+            )
+        )
+    }
+
+    // Invalid URLs and empty queries keep open menus intact.
+    var rejectedDismissCount = 0
+    let rejectedSession = openMenu(owner: .workbenchPage) { rejectedDismissCount += 1 }
+    #expect(app.interfaceLayers.hasUncoveredOpenMenu)
+    app.handleURLSchemeURLString("cueseeker://unknown")
+    app.handleURLSchemeURLString("cueseeker://search?q=%00")
+    #expect(rejectedDismissCount == 0)
+    #expect(app.interfaceLayers.hasUncoveredOpenMenu)
+    rejectedSession.close()
+
+    // Main-window modal dialog interception keeps dialog menus intact.
+    app.tasks.openPanel()
+    app.interfaceLayers.setOpen(.dialog, true)
+    var dialogDismissCount = 0
+    let dialogSession = openMenu(owner: .dialog) { dialogDismissCount += 1 }
+    #expect(app.interfaceLayers.hasUncoveredOpenMenu)
+    app.handleURLSchemeURLString("cueseeker://search?q=blocked")
+    app.handleURLSchemeURLString("cueseeker://cue?id=42")
+    #expect(dialogDismissCount == 0)
+    #expect(app.interfaceLayers.hasUncoveredOpenMenu)
+    dialogSession.close()
+    app.tasks.closePanel()
+    app.interfaceLayers.setOpen(.dialog, false)
+
+    // Valid Workbench search synchronously dismisses open menus and clears hasUncoveredOpenMenu before focusing.
+    app.workbenchLayout.navigate(to: .library)
+    var workbenchDismissCount = 0
+    let workbenchSession = openMenu(owner: .workbenchPage, kind: .tableRowMenu) {
+        workbenchDismissCount += 1
+    }
+    let initialFocusCount = app.search.searchFieldFocusRequestCount
+    var menuOpenAtPresentationReady: Bool?
+    app.handleURLSchemeURLString("cueseeker://search?q=%E5%A4%A7%E4%B8%88%E5%A4%AB") {
+        menuOpenAtPresentationReady = app.interfaceLayers.hasUncoveredOpenMenu
+    }
+    #expect(workbenchDismissCount == 1)
+    #expect(menuOpenAtPresentationReady == false)
+    #expect(!app.interfaceLayers.hasUncoveredOpenMenu)
+    #expect(app.workbenchLayout.panelMode == .search)
+    #expect(app.search.searchQuery == "大丈夫")
+    #expect(app.search.searchFieldFocusRequestCount == initialFocusCount + 1)
+    workbenchSession.close()
+
+    // In-place Command Panel search refresh synchronously dismisses menus owned by Command Panel.
+    let playingResult = makeURLSchemeSearchResult(id: 9, content: "command panel playback")
+    app.playback.ensurePlayerInitialized()
+    app.search.selectResult(playingResult)
+    app.activePlaybackSource = .search
+    app.playback.isPlaybackSurfaceExpanded = true
+    app.playback.playbackStatus = .paused
+    #expect(app.presentPlaybackCommandPanelSearch(query: "initial", startsSearch: false))
+    var commandPanelDismissCount = 0
+    let commandPanelSession = openMenu(owner: .commandPanel, kind: .excerptDestinationMenu) {
+        commandPanelDismissCount += 1
+    }
+    #expect(app.interfaceLayers.hasUncoveredOpenMenu)
+    app.handleURLSchemeURLString("cueseeker://search?q=refreshed")
+    #expect(commandPanelDismissCount == 1)
+    #expect(!app.interfaceLayers.hasUncoveredOpenMenu)
+    #expect(app.playback.commandPanelPresentation?.page == .searchResults)
+    #expect(app.playback.commandPanelPresentation?.query == "refreshed")
+    commandPanelSession.close()
+}
+
+@MainActor
 private func makeURLSchemeRoutingFixture(
     _ name: String
 ) throws -> (app: AppCoordinator, cleanup: () -> Void) {

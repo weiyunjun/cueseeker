@@ -52,6 +52,8 @@ struct SettingsView: View {
     @EnvironmentObject private var localization: AppLocalizationStore
     @EnvironmentObject private var workbenchAccessibility: WorkbenchAccessibilityCoordinator
     @Environment(\.interfaceLayers) private var environmentInterfaceLayers
+    @State private var isLanguageMenuOpen = false
+    @State private var languageTriggerAnchor = MenuAnchorHandle()
 
     private var selectedCategory: SettingsCategory {
         settingsStore.selectedSettingsCategory
@@ -83,6 +85,14 @@ struct SettingsView: View {
                     // Each category opens scrolled to its top.
                     .id(selectedCategory)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .settingsLanguagePopover(
+                        isPresented: $isLanguageMenuOpen,
+                        anchor: languageTriggerAnchor,
+                        localization: localization
+                    )
+                    .onChange(of: selectedCategory) { _ in
+                        isLanguageMenuOpen = false
+                    }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -314,8 +324,10 @@ struct SettingsView: View {
         case .general:
             SettingsAppearanceCategory()
             SettingsSearchCategory()
-            SettingsLanguageCategory()
-                .zIndex(10)
+            SettingsLanguageCategory(
+                isLanguageMenuOpen: $isLanguageMenuOpen,
+                languageTriggerAnchor: languageTriggerAnchor
+            )
         case .play:
             SettingsPlayCategory()
             SettingsDecodeCategory()

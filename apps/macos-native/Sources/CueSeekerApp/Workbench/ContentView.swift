@@ -271,39 +271,30 @@ private enum ToastHostAnchor: Equatable {
     case workbench, player, playbackOverlay
 }
 
-private struct ToastHostPresentation: Equatable {
-    let anchor: ToastHostAnchor
-    let polarity: ToastSurfacePolarity
-}
-
 private struct ContentToastLayerHost: View {
     @ObservedObject var center: ToastCenter
     @ObservedObject var playbackRouteVisibility: PlaybackRouteVisibilityStore
-    @Environment(\.isDialogOpen) private var isDialogOpen
     let isPlaybackPageVisible: Bool
 
-    private var presentation: ToastHostPresentation {
+    private var anchor: ToastHostAnchor {
         guard isPlaybackPageVisible else {
-            return ToastHostPresentation(anchor: .workbench, polarity: .standard)
+            return .workbench
         }
-        if playbackRouteVisibility.isSubtitleFocusOverlayPresented {
-            return ToastHostPresentation(anchor: .playbackOverlay, polarity: .standard)
-        }
-        let polarity: ToastSurfacePolarity = (playbackRouteVisibility.isCommandPanelPresented || isDialogOpen)
-            ? .standard : .playerChrome
-        return ToastHostPresentation(anchor: .player, polarity: polarity)
+        return playbackRouteVisibility.isSubtitleFocusOverlayPresented
+            ? .playbackOverlay
+            : .player
     }
 
     var body: some View {
-        let current = presentation
+        let currentAnchor = anchor
         Group {
             if center.renderedItems.isEmpty {
                 Color.clear.allowsHitTesting(false)
             } else {
-                let trailingPadding = current.anchor == .playbackOverlay
+                let trailingPadding = currentAnchor == .playbackOverlay
                     ? WorkbenchControlMetrics.redesignSpacing8
                     : WorkbenchControlMetrics.redesignSpacing6
-                let bottomPadding: CGFloat = switch current.anchor {
+                let bottomPadding: CGFloat = switch currentAnchor {
                 case .workbench:
                     WorkbenchControlMetrics.redesignSpacing6
                 case .player:
@@ -314,12 +305,11 @@ private struct ContentToastLayerHost: View {
                 ToastStackView(
                     center: center,
                     trailingPadding: trailingPadding,
-                    bottomPadding: bottomPadding,
-                    polarity: current.polarity
+                    bottomPadding: bottomPadding
                 )
             }
         }
-        .onChange(of: current) { _ in
+        .onChange(of: currentAnchor) { _ in
             center.dismissAll()
         }
     }

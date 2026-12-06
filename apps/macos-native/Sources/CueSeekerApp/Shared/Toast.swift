@@ -10,11 +10,6 @@ enum ToastAnimationStyle: Equatable {
     case `default`
 }
 
-enum ToastSurfacePolarity: Equatable {
-    case standard
-    case playerChrome
-}
-
 enum ToastDuration {
     static let light: TimeInterval = 1.5
     static let alert: TimeInterval = 3.0
@@ -577,7 +572,6 @@ struct ToastStackView: View {
     @ObservedObject var center: ToastCenter
     var trailingPadding: CGFloat = WorkbenchControlMetrics.redesignSpacing6
     var bottomPadding: CGFloat = WorkbenchControlMetrics.redesignSpacing6
-    var polarity: ToastSurfacePolarity = .standard
 
     var body: some View {
         let items = center.renderedItems
@@ -591,8 +585,7 @@ struct ToastStackView: View {
                 ForEach(items) { item in
                     ToastCardContainer(
                         item: item,
-                        frontmostHeight: frontmostHeight,
-                        polarity: polarity
+                        frontmostHeight: frontmostHeight
                     )
                     .zIndex(Double(item.sequence))
                 }
@@ -605,33 +598,9 @@ struct ToastStackView: View {
     }
 }
 
-private struct ToastPlayerChromeStackCutoutShape: Shape {
-    var holeTopY: CGFloat
-    var holeScale: CGFloat
-    let cornerRadius: CGFloat
-    let outset: CGFloat
-
-    var animatableData: AnimatablePair<CGFloat, CGFloat> {
-        get { AnimatablePair(holeTopY, holeScale) }
-        set { holeTopY = newValue.first; holeScale = newValue.second }
-    }
-
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        path.addRect(rect.insetBy(dx: -outset, dy: -outset))
-        let holeWidth = rect.width * holeScale
-        let holeHeight = rect.maxY - holeTopY
-        guard holeWidth > 0, holeHeight > 0 else { return path }
-        let holeRect = CGRect(x: rect.midX - holeWidth / 2, y: holeTopY, width: holeWidth, height: holeHeight)
-        path.addPath(RoundedRectangle(cornerRadius: cornerRadius * holeScale, style: .continuous).path(in: holeRect))
-        return path
-    }
-}
-
 private struct ToastCardContainer: View {
     let item: ToastItem
     let frontmostHeight: CGFloat?
-    let polarity: ToastSurfacePolarity
 
     @State private var isStarting = true
 
@@ -644,37 +613,14 @@ private struct ToastCardContainer: View {
         let verticalOffset: CGFloat = (isStarting || (item.isEnding && !item.isLimited))
             ? cardHeight * WorkbenchControlMetrics.redesignToastMotionDistanceRatio
             : stackedOffsetY
-        let cardBody = ToastView(
+
+        ToastView(
             item: item,
             cardHeight: cardHeight,
-            showsContent: isFrontmost,
-            polarity: polarity,
-            showsPlayerChromeShadow: item.stackIndex == 0
+            showsContent: isFrontmost
         )
         .scaleEffect(scale, anchor: .bottom)
         .offset(y: verticalOffset)
-
-        Group {
-            if polarity == .playerChrome {
-                let holeScale = item.stackIndex > 0
-                    ? max(0, 1 - CGFloat(item.stackIndex - 1) * WorkbenchControlMetrics.redesignToastStackScaleStep)
-                    : 1
-                let holeTopY = item.stackIndex > 0
-                    ? -CGFloat(item.stackIndex - 1) * WorkbenchControlMetrics.redesignToastStackOffset
-                    : cardHeight
-                cardBody.clipShape(
-                    ToastPlayerChromeStackCutoutShape(
-                        holeTopY: holeTopY,
-                        holeScale: holeScale,
-                        cornerRadius: WorkbenchControlMetrics.redesignToastRadius,
-                        outset: max(cardHeight * 3, 240)
-                    ),
-                    style: FillStyle(eoFill: true)
-                )
-            } else {
-                cardBody
-            }
-        }
         .opacity((item.isLimited || item.isEnding) ? 0 : 1)
         .onAppear {
             withAnimation(ToastCenter.motion) {
@@ -688,8 +634,6 @@ struct ToastView: View {
     let item: ToastItem
     var cardHeight: CGFloat?
     var showsContent: Bool = true
-    var polarity: ToastSurfacePolarity = .standard
-    var showsPlayerChromeShadow: Bool = true
 
     var body: some View {
         let resolvedHeight = cardHeight ?? Self.estimatedHeight(for: item.request)
@@ -704,7 +648,7 @@ struct ToastView: View {
                     size: WorkbenchControlMetrics.redesignToastIconSize,
                     weight: item.request.iconWeight
                 )
-                .foregroundColor(Self.iconColor(for: item.request, polarity: polarity))
+                .foregroundColor(WorkbenchRedesignColors.textSecondary)
                 .alignmentGuide(.feedbackFirstLineCenter) { dimensions in
                     dimensions[VerticalAlignment.center]
                 }
@@ -720,11 +664,7 @@ struct ToastView: View {
                 )
                 .lineSpacing(WorkbenchControlMetrics.redesignToastLeading)
                 .padding(.vertical, WorkbenchControlMetrics.redesignToastLeading / 2)
-                .foregroundColor(
-                    polarity == .playerChrome
-                        ? PlaybackTheme.textPrimary
-                        : WorkbenchRedesignColors.toastText
-                )
+                .foregroundColor(WorkbenchRedesignColors.toastText)
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -747,10 +687,6 @@ struct ToastView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(item.request.message)
         .accessibilityHidden(!showsContent)
-    }
-
-    static func iconColor(for request: ToastRequest, polarity: ToastSurfacePolarity = .standard) -> Color {
-        polarity == .playerChrome ? PlaybackTheme.textPrimary : WorkbenchRedesignColors.textSecondary
     }
 
     static func estimatedHeight(for request: ToastRequest) -> CGFloat {
@@ -793,36 +729,18 @@ struct ToastView: View {
         return textHeight + verticalPadding
     }
 
-    @ViewBuilder
     private var surface: some View {
         let radius = WorkbenchControlMetrics.redesignToastRadius
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
 
-        if polarity == .playerChrome {
-            shape
-                .fill(PlaybackTheme.menuBackground)
-                .shadowToken(
-                    WorkbenchRedesignShadow(layers: showsPlayerChromeShadow ? [
-                        WorkbenchRedesignShadowLayer(
-                            color: PlaybackTheme.overlayShadowColor,
-                            radius: PlaybackTheme.overlayShadowRadius,
-                            x: 0,
-                            y: PlaybackTheme.overlayShadowYOffset,
-                            spread: 0
-                        )
-                    ] : []),
-                    cornerRadius: radius
+        return shape
+            .fill(WorkbenchRedesignColors.toastBg)
+            .shadowToken(WorkbenchRedesignColors.shadowPopover, cornerRadius: radius)
+            .overlay(
+                shape.strokeBorder(
+                    WorkbenchRedesignColors.toastBorder,
+                    lineWidth: WorkbenchControlMetrics.redesignControlBorderWidth
                 )
-        } else {
-            shape
-                .fill(WorkbenchRedesignColors.toastBg)
-                .shadowToken(WorkbenchRedesignColors.shadowPopover, cornerRadius: radius)
-                .overlay(
-                    shape.strokeBorder(
-                        WorkbenchRedesignColors.toastBorder,
-                        lineWidth: WorkbenchControlMetrics.redesignControlBorderWidth
-                    )
-                )
-        }
+            )
     }
 }

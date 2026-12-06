@@ -170,6 +170,7 @@ extension AppCoordinator {
             return true
         }
 
+        interfaceLayers.menuGate.dismissAllOpenMenus()
         let playlistSource = makeCueDeepLinkPlaybackPlaylistSource(
             result: result
         )
@@ -185,6 +186,7 @@ extension AppCoordinator {
         keyword: String,
         onPresentationReady: @escaping @MainActor () -> Void
     ) {
+        interfaceLayers.menuGate.dismissAllOpenMenus()
         if isPlaybackPageVisible {
             playback.clearCommandPanelHeldSearchResults()
             if presentPlaybackCommandPanelSearch(

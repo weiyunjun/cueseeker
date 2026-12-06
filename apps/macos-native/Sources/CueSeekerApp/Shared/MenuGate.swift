@@ -7,10 +7,9 @@ import SwiftUI
 /// what an open menu does to its window: arrow keys, Enter and Esc, the outside
 /// press (through `MenuOutsidePress`), the wheel, and the barrier that keeps
 /// everything else from reaching the interface underneath (through
-/// `MenuInputBarrier`). A menu covered by a higher layer — the registry
-/// answers — stays on screen and takes no input. Clients only describe their
-/// menu: which layer owns it, which menu it is, where it is, what its keys do,
-/// and how it dismisses.
+/// `MenuInputBarrier`). Opening a higher interface layer dismisses menus on
+/// lower layers; clients only describe their menu: which layer owns it, which
+/// menu it is, where it is, what its keys do, and how it dismisses.
 ///
 /// Clients are processed in the order their menus opened, each seeing the
 /// event only if the ones before it passed it on — the same contract the
@@ -101,8 +100,10 @@ final class MenuGate {
 
         @MainActor
         func close() {
-            gate?.close(id: id)
+            let gate = gate
+            self.gate = nil
             registration = nil
+            gate?.close(id: id)
         }
 
         deinit {
@@ -127,8 +128,14 @@ final class MenuGate {
         }
     }
 
+    private struct Entry {
+        let id: UUID
+        let client: Client
+        weak var session: Session?
+    }
+
     private unowned let interfaceLayers: InterfaceLayerRegistry
-    private var clients: [(id: UUID, client: Client)] = []
+    private var clients: [Entry] = []
 
     init(interfaceLayers: InterfaceLayerRegistry) {
         self.interfaceLayers = interfaceLayers
@@ -156,7 +163,6 @@ final class MenuGate {
     func open(_ client: Client) -> Session {
         let id = UUID()
         let isFirstMenu = clients.isEmpty
-        clients.append((id: id, client: client))
         let session = Session(
             gate: self,
             id: id,
@@ -164,6 +170,7 @@ final class MenuGate {
                 ownedBy: client.owner
             )
         )
+        clients.append(Entry(id: id, client: client, session: session))
         if isFirstMenu, let targetWindow = client.window() {
             applyBarrier(to: targetWindow)
         }
@@ -174,9 +181,29 @@ final class MenuGate {
         return session
     }
 
+    func dismissOpenMenus(below layer: InterfaceLayer) {
+        dismissOpenMenus { $0.owner < layer }
+    }
+
+    func dismissAllOpenMenus() {
+        dismissOpenMenus { _ in true }
+    }
+
+    private func dismissOpenMenus(where predicate: (Client) -> Bool) {
+        let targets = clients.filter { predicate($0.client) }
+        for entry in targets where clients.contains(where: { $0.id == entry.id }) {
+            entry.session?.close()
+            close(id: entry.id)
+            entry.client.dismiss(false)
+        }
+    }
+
     private func close(id: UUID) {
-        let targetWindow = clients.first(where: { $0.id == id })?.client.window()
-        clients.removeAll { $0.id == id }
+        guard let index = clients.firstIndex(where: { $0.id == id }) else {
+            return
+        }
+        let targetWindow = clients[index].client.window()
+        clients.remove(at: index)
         if clients.isEmpty {
             PointerHoverSession.clearMenuDragIfNeeded(in: targetWindow)
             AppPointerShape.reevaluate(in: targetWindow)
@@ -221,7 +248,8 @@ final class MenuGate {
 
     @discardableResult
     private func dispatchMenuKey(_ keyCode: UInt16, isRepeat: Bool) -> Bool {
-        for (_, client) in clients {
+        for entry in clients {
+            let client = entry.client
             guard client.kind != .colorPicker,
                   !interfaceLayers.isMenuCovered(ownedBy: client.owner)
             else {

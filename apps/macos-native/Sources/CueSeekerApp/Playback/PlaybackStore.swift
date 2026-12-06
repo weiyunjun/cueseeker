@@ -614,8 +614,6 @@ final class PlaybackStore: ObservableObject {
         if presentation.page != .searchResults {
             releaseCommandPanelSearchSource()
         }
-        // The Command Panel is the topmost surface, so menus opened underneath
-        // it stay on screen and stop taking input rather than closing.
         commandPanelPresentation = presentation
     }
 

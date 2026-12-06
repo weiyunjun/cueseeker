@@ -537,6 +537,76 @@ struct WorkbenchAccessibilityStateTests {
     }
 
     @Test
+    func openingHigherLayerDismissesLowerMenusAndClearsUncoveredMenuState() {
+        let layers = InterfaceLayerRegistry()
+        var workbenchDismissForwardings: [Bool] = []
+        let workbenchSession = layers.menuGate.open(
+            MenuGate.Client(
+                owner: .workbenchPage,
+                kind: .cardMenu,
+                window: { nil },
+                isPointerOnMenu: { _ in false },
+                handleKey: { _, _ in false },
+                dismiss: { workbenchDismissForwardings.append($0) }
+            )
+        )
+        #expect(layers.hasUncoveredOpenMenu)
+        #expect(layers.menuGate.hasBlockingOpenMenu)
+        #expect(layers.menuGate.isOpen(.cardMenu))
+
+        layers.setOpen(.playbackPage, true)
+        #expect(workbenchDismissForwardings == [false])
+        #expect(!layers.hasUncoveredOpenMenu)
+        #expect(!layers.menuGate.hasBlockingOpenMenu)
+        #expect(!layers.menuGate.isOpen(.cardMenu))
+
+        layers.setOpen(.playbackPage, false)
+        workbenchSession.close()
+        #expect(!layers.hasUncoveredOpenMenu)
+        #expect(workbenchDismissForwardings == [false])
+
+        layers.setOpen(.dialog, true)
+        var dialogDismissCount = 0
+        let dialogSession = layers.menuGate.open(
+            MenuGate.Client(
+                owner: .dialog,
+                kind: .cardMenu,
+                window: { nil },
+                isPointerOnMenu: { _ in false },
+                handleKey: { _, _ in false },
+                dismiss: { _ in dialogDismissCount += 1 }
+            )
+        )
+        #expect(layers.hasUncoveredOpenMenu)
+        layers.setOpen(.commandPanel, true)
+        #expect(dialogDismissCount == 0)
+        #expect(layers.hasUncoveredOpenMenu)
+
+        layers.setOpen(.stackedDialog, true)
+        #expect(dialogDismissCount == 1)
+        #expect(!layers.hasUncoveredOpenMenu)
+        dialogSession.close()
+
+        var stackedDismissCount = 0
+        let stackedSession = layers.menuGate.open(
+            MenuGate.Client(
+                owner: .stackedDialog,
+                kind: .tableRowMenu,
+                window: { nil },
+                isPointerOnMenu: { _ in false },
+                handleKey: { _, _ in false },
+                dismiss: { _ in stackedDismissCount += 1 }
+            )
+        )
+        #expect(layers.hasUncoveredOpenMenu)
+        layers.menuGate.dismissAllOpenMenus()
+        #expect(stackedDismissCount == 1)
+        #expect(!layers.hasUncoveredOpenMenu)
+        #expect(!layers.menuGate.hasBlockingOpenMenu)
+        stackedSession.close()
+    }
+
+    @Test
     func compactSubtitleTableRangeStepsInConstantTimeAndSkipsUnavailableSlots() {
         let normalRange = SubtitleTableAccessibilityRange(
             hasHeaderSelectAll: true,

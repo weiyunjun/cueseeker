@@ -212,6 +212,89 @@ func newURLSchemeCommandCancelsPendingCueLookup() throws {
 }
 
 @MainActor
+@Test
+func urlSchemeCuePreservesMenusWhenMissingOrBlockedAndDismissesBeforeValidPlayback() async throws {
+    let fixture = try makeURLSchemeCuePlaybackFixture("MenuDismissal")
+    defer { fixture.cleanup() }
+    let app = fixture.app
+    app.addFolder(fixture.root)
+    await app.tasks.waitUntilIdle()
+    await app.library.libraryTask?.value
+    let searchDatabase = try #require(app.search.database)
+    let results = try searchDatabase.allCuesVisiblePage(limit: 2, cursor: .start).results
+    let first = try #require(results.first)
+    let second = try #require(results.dropFirst().first)
+
+    func openMenu(
+        owner: InterfaceLayer,
+        kind: MenuGate.Kind = .cardMenu,
+        onDismiss: @escaping () -> Void
+    ) -> MenuGate.Session {
+        app.interfaceLayers.menuGate.open(
+            MenuGate.Client(
+                owner: owner,
+                kind: kind,
+                window: { nil },
+                isPointerOnMenu: { _ in false },
+                handleKey: { _, _ in false },
+                dismiss: { _ in onDismiss() }
+            )
+        )
+    }
+
+    // Missing CueID leaves open menus untouched.
+    var missingDismissCount = 0
+    let missingSession = openMenu(owner: .workbenchPage) { missingDismissCount += 1 }
+    app.handleURLSchemeCommand(.cue(id: Int64.max))
+    let missingLookup = try #require(app.urlSchemeCueLookupTask)
+    await missingLookup.value
+    #expect(app.toast.visibleItems.last?.request == DeepLinkToastRequest.cueNotInLibrary)
+    #expect(missingDismissCount == 0)
+    #expect(app.interfaceLayers.hasUncoveredOpenMenu)
+    missingSession.close()
+
+    // Command Panel interception keeps Command Panel menus intact.
+    app.openSearchResult(first)
+    #expect(app.presentPlaybackCommandPanel())
+    var commandPanelDismissCount = 0
+    let commandPanelSession = openMenu(owner: .commandPanel, kind: .excerptDestinationMenu) {
+        commandPanelDismissCount += 1
+    }
+    app.handleURLSchemeCommand(.cue(id: second.entryID))
+    #expect(app.toast.visibleItems.last?.request == DeepLinkToastRequest.closeCommandPanelFirst)
+    #expect(commandPanelDismissCount == 0)
+    #expect(app.interfaceLayers.hasUncoveredOpenMenu)
+    commandPanelSession.close()
+    _ = app.playback.dismissPlaybackCommandPanelFromUser()
+    app.stopPlayback()
+
+    // Valid CueID from Workbench synchronously dismisses open menus before playback starts.
+    var workbenchDismissCount = 0
+    let workbenchSession = openMenu(owner: .workbenchPage) { workbenchDismissCount += 1 }
+    app.handleURLSchemeCommand(.cue(id: first.entryID))
+    let validWorkbenchLookup = try #require(app.urlSchemeCueLookupTask)
+    await validWorkbenchLookup.value
+    #expect(workbenchDismissCount == 1)
+    #expect(!app.interfaceLayers.hasUncoveredOpenMenu)
+    #expect(app.playback.isPlaybackSurfaceExpanded)
+    #expect(app.search.selectedSearchResult?.entryID == first.entryID)
+    workbenchSession.close()
+
+    // Valid CueID while already on Player dismisses open Player menus before switching cue.
+    var playerMenuDismissCount = 0
+    let playerMenuSession = openMenu(owner: .playbackPage, kind: .playerMoreMenu) {
+        playerMenuDismissCount += 1
+    }
+    app.handleURLSchemeCommand(.cue(id: second.entryID))
+    let validPlayerLookup = try #require(app.urlSchemeCueLookupTask)
+    await validPlayerLookup.value
+    #expect(playerMenuDismissCount == 1)
+    #expect(!app.interfaceLayers.hasUncoveredOpenMenu)
+    #expect(app.search.selectedSearchResult?.entryID == second.entryID)
+    playerMenuSession.close()
+}
+
+@MainActor
 private func makeURLSchemeCuePlaybackFixture(
     _ name: String
 ) throws -> (

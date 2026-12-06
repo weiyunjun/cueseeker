@@ -128,6 +128,7 @@ final class InterfaceLayerRegistry: ObservableObject {
         let isFullWindowSwitch = layer == .playbackPage || layer == .playbackOverlay
         if isOpen {
             openLayers.insert(layer)
+            menuGate.dismissOpenMenus(below: layer)
             if isFullWindowSwitch {
                 WorkbenchStaticTextSelectionCoordinator.shared.clearReadOnlySelections(
                     in: window,
