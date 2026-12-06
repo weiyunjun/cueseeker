@@ -512,7 +512,12 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
     }
 
     func canJumpToCollageCueTop(ordinal: Int) -> Bool {
-        selectedOrdinal != ordinal || documentView.placements.first(where: { $0.ordinal == ordinal }).map { $0.extent.isOversized && $0.rect.minY < -0.5 } ?? true
+        guard selectedOrdinal == ordinal,
+              let placement = documentView.placements.first(where: { $0.ordinal == ordinal })
+        else { return true }
+        return placement.extent.isOversized
+            ? abs(placement.rect.minY) > 0.5
+            : (placement.rect.minY < -0.5 || placement.rect.maxY > scrollView.contentSize.height + 0.5)
     }
 
     private func syncExternalScrollAnimatorState() {

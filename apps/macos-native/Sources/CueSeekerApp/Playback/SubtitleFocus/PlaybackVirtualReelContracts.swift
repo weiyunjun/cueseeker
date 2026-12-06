@@ -437,9 +437,12 @@ struct PlaybackVirtualReelLayout: Equatable {
         let vh = viewportSize.height
         guard !placements.isEmpty, vh > 0 else { return nil }
         let eps: CGFloat = 0.5, gap = PlaybackSubtitleFocusMetrics.cueGap, forward = direction == .forward
-        if let current = placements.first(where: { $0.ordinal == currentOrdinal }), current.extent.isOversized,
+        if let current = placements.first(where: { $0.ordinal == currentOrdinal }),
            forward ? (current.rect.maxY > vh + eps) : (current.rect.minY < -eps)
         {
+            if !current.extent.isOversized {
+                return PlaybackVirtualReelStepTarget(ordinal: currentOrdinal, scrollPosition: CGFloat(currentOrdinal), changesFocus: false)
+            }
             var rawStep = vh
             let bands = forward ? lineBands(currentOrdinal) : Array(lineBands(currentOrdinal).reversed())
             for band in bands {

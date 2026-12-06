@@ -667,6 +667,133 @@ struct PlaybackSubtitleFocusLayoutTests {
         #expect(abs(shrunkItem5.rect.minY) < 0.001)
     }
 
+    @MainActor
+    @Test
+    func clippedNonOversizedCueAfterTallResizeRestoresFullCueBeforeSteppingAway() throws {
+        let multiLineText = (1...12).map { "Line \($0) tall resize anchor verification text." }.joined(separator: " ")
+        let cache = PlaybackCueResultMeasurementCache(capacity: 32)
+        func makeCue(_ id: Int64, _ text: String) -> PlaybackCueResult {
+            PlaybackCueResult(itemID: AnyHashable(id), primaryCueIdentity: AnyHashable(id), primaryCueText: text, additionalCueTexts: [], metadata: nil)
+        }
+        func makeReel(_ cues: [PlaybackCueResult], height: CGFloat, pos: CGFloat) -> PlaybackVirtualReelLayout {
+            PlaybackVirtualReelLayout(viewportSize: CGSize(width: 480, height: height), totalCount: cues.count, loadedOrdinalRange: 0..<cues.count, fractionalOrdinal: pos, usesFullWidth: true)
+        }
+        func extentAt(_ cues: [PlaybackCueResult], _ layout: PlaybackVirtualReelLayout, _ ordinal: Int) -> PlaybackVirtualReelItemExtent {
+            cache.extent(for: cues[ordinal], showsCueGroup: false, width: layout.contentWidth, viewportHeight: layout.viewportSize.height)
+        }
+        func bandsAt(_ cues: [PlaybackCueResult], _ layout: PlaybackVirtualReelLayout, _ ordinal: Int) -> [PlaybackVirtualReelLineBand] {
+            _ = extentAt(cues, layout, ordinal)
+            return cache.cachedLayout(for: cues[ordinal], showsCueGroup: false, width: layout.contentWidth).plan?.lineBands() ?? []
+        }
+
+        // Measure natural height of the target cue to choose exact short (oversized) and tall (non-oversized) heights.
+        let sampleCue = makeCue(100, multiLineText)
+        let probeLayout = makeReel([sampleCue], height: 220, pos: 0)
+        let naturalH = extentAt([sampleCue], probeLayout, 0).naturalHeight
+        let shortH = max(140, (naturalH * 0.65).rounded(.down))
+        let tallH = (naturalH + 60).rounded(.up)
+        #expect(naturalH > shortH)
+        #expect(naturalH < tallH)
+
+        // 1. Top-clipped after tall resize: ordinal == 0 and ordinal > 0 both restore full cue on first ↑ before stepping away.
+        for (cues, targetOrdinal, expectsSecondStepOrdinal) in [
+            ([makeCue(1, multiLineText), makeCue(2, "N1."), makeCue(3, "N2."), makeCue(4, "N3."), makeCue(5, "N4."), makeCue(6, "N5.")], 0, Optional<Int>.none),
+            ([makeCue(10, "Prev."), makeCue(11, multiLineText), makeCue(12, "N1."), makeCue(13, "N2."), makeCue(14, "N3."), makeCue(15, "N4."), makeCue(16, "N5.")], 1, Optional(0)),
+        ] {
+            let startShort = makeReel(cues, height: shortH, pos: CGFloat(targetOrdinal))
+            let pagedDown = try #require(startShort.nextDiscreteStep(
+                fromOrdinal: targetOrdinal, direction: .forward,
+                itemID: { cues[$0].itemID }, extent: { extentAt(cues, startShort, $0) }, lineBands: { bandsAt(cues, startShort, $0) }
+            ))
+            #expect(pagedDown.ordinal == targetOrdinal && !pagedDown.changesFocus)
+            let shortLower = makeReel(cues, height: shortH, pos: pagedDown.scrollPosition)
+            let shortLowerResolved = shortLower.resolveLayout(itemID: { cues[$0].itemID }, extent: { extentAt(cues, shortLower, $0) })
+            let anchor = try #require(shortLower.captureResizeAnchor(
+                selectedOrdinal: targetOrdinal, placements: shortLowerResolved.placements,
+                edgeClampShift: shortLowerResolved.edgeClampShift, lineBands: { bandsAt(cues, shortLower, $0) }
+            ))
+
+            let tallProbe = makeReel(cues, height: tallH, pos: pagedDown.scrollPosition)
+            let restoredPos = try #require(tallProbe.restoredFractionalOrdinal(
+                for: anchor, itemID: { cues[$0].itemID }, extent: { extentAt(cues, tallProbe, $0) }, lineBands: { bandsAt(cues, tallProbe, $0) }
+            ))
+            let tallClipped = makeReel(cues, height: tallH, pos: restoredPos)
+            let clippedPlacement = try #require(tallClipped.resolvePlacements(itemID: { cues[$0].itemID }, extent: { extentAt(cues, tallClipped, $0) }).first { $0.ordinal == targetOrdinal })
+            #expect(!clippedPlacement.extent.isOversized)
+            #expect(clippedPlacement.rect.minY < -0.5)
+
+            // First ↑ restores full cue without changing focus.
+            let restoreStep = try #require(tallClipped.nextDiscreteStep(
+                fromOrdinal: targetOrdinal, direction: .backward,
+                itemID: { cues[$0].itemID }, extent: { extentAt(cues, tallClipped, $0) }, lineBands: { bandsAt(cues, tallClipped, $0) }
+            ))
+            #expect(restoreStep.ordinal == targetOrdinal)
+            #expect(!restoreStep.changesFocus)
+            let tallRestored = makeReel(cues, height: tallH, pos: restoreStep.scrollPosition)
+            let fullPlacement = try #require(tallRestored.resolvePlacements(itemID: { cues[$0].itemID }, extent: { extentAt(cues, tallRestored, $0) }).first { $0.ordinal == targetOrdinal })
+            #expect(fullPlacement.rect.minY >= -0.5 && fullPlacement.rect.maxY <= tallH + 0.5)
+
+            // Second ↑ either stops at ordinal 0 or steps to previous cue.
+            let secondStep = tallRestored.nextDiscreteStep(
+                fromOrdinal: targetOrdinal, direction: .backward,
+                itemID: { cues[$0].itemID }, extent: { extentAt(cues, tallRestored, $0) }, lineBands: { bandsAt(cues, tallRestored, $0) }
+            )
+            #expect(secondStep?.ordinal == expectsSecondStepOrdinal)
+            if expectsSecondStepOrdinal != nil { #expect(secondStep?.changesFocus == true) }
+        }
+
+        // 2. Symmetric bottom-clipped after tall resize: middle and last cue restore full cue on first ↓ before stepping away.
+        for (cues, targetOrdinal, expectsSecondStepOrdinal) in [
+            ([makeCue(20, "A."), makeCue(21, "B."), makeCue(22, "C."), makeCue(23, multiLineText), makeCue(24, "D.")], 3, Optional(4)),
+            ([makeCue(30, "A."), makeCue(31, "B."), makeCue(32, "C."), makeCue(33, multiLineText)], 3, Optional<Int>.none),
+        ] {
+            let shortBase = makeReel(cues, height: shortH, pos: CGFloat(targetOrdinal))
+            let bottomAlignedPos = shortBase.fractionalOrdinal(
+                afterMovingBy: naturalH - shortH, from: CGFloat(targetOrdinal), extent: { extentAt(cues, shortBase, $0) }
+            )
+            let shortBottom = makeReel(cues, height: shortH, pos: bottomAlignedPos)
+            let pagedUp = try #require(shortBottom.nextDiscreteStep(
+                fromOrdinal: targetOrdinal, direction: .backward,
+                itemID: { cues[$0].itemID }, extent: { extentAt(cues, shortBottom, $0) }, lineBands: { bandsAt(cues, shortBottom, $0) }
+            ))
+            #expect(pagedUp.ordinal == targetOrdinal && !pagedUp.changesFocus)
+            let shortUpper = makeReel(cues, height: shortH, pos: pagedUp.scrollPosition)
+            let shortUpperResolved = shortUpper.resolveLayout(itemID: { cues[$0].itemID }, extent: { extentAt(cues, shortUpper, $0) })
+            let anchor = try #require(shortUpper.captureResizeAnchor(
+                selectedOrdinal: targetOrdinal, placements: shortUpperResolved.placements,
+                edgeClampShift: shortUpperResolved.edgeClampShift, lineBands: { bandsAt(cues, shortUpper, $0) }
+            ))
+
+            let tallProbe = makeReel(cues, height: tallH, pos: pagedUp.scrollPosition)
+            let restoredPos = try #require(tallProbe.restoredFractionalOrdinal(
+                for: anchor, itemID: { cues[$0].itemID }, extent: { extentAt(cues, tallProbe, $0) }, lineBands: { bandsAt(cues, tallProbe, $0) }
+            ))
+            let tallClipped = makeReel(cues, height: tallH, pos: restoredPos)
+            let clippedPlacement = try #require(tallClipped.resolvePlacements(itemID: { cues[$0].itemID }, extent: { extentAt(cues, tallClipped, $0) }).first { $0.ordinal == targetOrdinal })
+            #expect(!clippedPlacement.extent.isOversized)
+            #expect(clippedPlacement.rect.maxY > tallH + 0.5)
+
+            // First ↓ restores full cue without changing focus.
+            let restoreStep = try #require(tallClipped.nextDiscreteStep(
+                fromOrdinal: targetOrdinal, direction: .forward,
+                itemID: { cues[$0].itemID }, extent: { extentAt(cues, tallClipped, $0) }, lineBands: { bandsAt(cues, tallClipped, $0) }
+            ))
+            #expect(restoreStep.ordinal == targetOrdinal)
+            #expect(!restoreStep.changesFocus)
+            let tallRestored = makeReel(cues, height: tallH, pos: restoreStep.scrollPosition)
+            let fullPlacement = try #require(tallRestored.resolvePlacements(itemID: { cues[$0].itemID }, extent: { extentAt(cues, tallRestored, $0) }).first { $0.ordinal == targetOrdinal })
+            #expect(fullPlacement.rect.minY >= -0.5 && fullPlacement.rect.maxY <= tallH + 0.5)
+
+            // Second ↓ either stops at last cue or steps to next cue.
+            let secondStep = tallRestored.nextDiscreteStep(
+                fromOrdinal: targetOrdinal, direction: .forward,
+                itemID: { cues[$0].itemID }, extent: { extentAt(cues, tallRestored, $0) }, lineBands: { bandsAt(cues, tallRestored, $0) }
+            )
+            #expect(secondStep?.ordinal == expectsSecondStepOrdinal)
+            if expectsSecondStepOrdinal != nil { #expect(secondStep?.changesFocus == true) }
+        }
+    }
+
     private static func makeExtent(
         height: CGFloat,
         isOversized: Bool = false
