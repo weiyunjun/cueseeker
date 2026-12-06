@@ -1294,15 +1294,17 @@
 - Connector Width：`--width-playback-cue-timeline-connector`
 - Connector to Marker Gap：`--spacing-2`
 
-##### Edge Clamping
+##### Edge Clamping & Oversized Cues
 
 - 首尾贴边不强制居中：选中项位于列表开头区域时，第 1 条顶部自然贴齐视口顶边（即顶栏横线下方 `--spacing-3`）起排，向下切换前几条时画面保持贴顶不动、仅高亮下移，直至目标字幕中心越过视口垂直中线后恢复居中跟滚；选中项位于列表末尾区域、末条底部到达视口底边（底栏横线上方 `--spacing-3`）时对称贴底停住；总内容不足一屏时整体从视口顶边起排且隐藏滚动条。
 - 两端连续选词：画布贴顶或贴底停住后，继续通过键盘、滚轮/触控板或拖拽滚动条滑动仍可平滑将焦点推进至第 1 条与最后 1 条并正常完成松手落焦与交互。
+- 超长字幕完整排版与整屏步进：单条字幕不截断高度，完整展示全部折行与底部 `Playback Cue Metadata`。通过方向键、手柄或带刻度鼠标滚轮单步导航时，从上方进入超长字幕对齐视口顶边展示开头首屏，从下方退回对齐视口底边展示末尾末屏（初始默认落于超长字幕时对齐顶边展示首屏）；焦点位于超长字幕且滚动方向仍有未露出内容（含剩余不足一屏）时，每次保持当前焦点不变并整行对齐滚动一整屏（视口边缘截断某行文字或元数据时将该行对齐新视口内侧，仅在列表首末边界贴边夹紧），剩余不足一屏滚完后该字幕末尾或开头停在视口上半区或下半区并自然露出相邻字幕，后续在目标未越过视口垂直中线前仅移动焦点不回滚。若窗口拉高使仍有部分内容被切在视口上下边缘外的当前选中字幕恢复为不超过一屏，首次朝被裁切侧单步导航先保持焦点滚回该字幕完整显示位置，再下一步才切往相邻字幕。
+- 连续滑动与滚动条松手停靠：触控板双指滑动与拖拽滚动条松手停稳时，若位于超长字幕内部、列表首尾贴边区或视口内仍含部分超长字幕的未居中衔接区，画面原地停住不回弹（后续方向键或刻度滚轮直接从当前停留位置接续起算）；仅在常规短字幕居中区就近居中停靠。
 
 ##### Motion
 
 - Scroll：历时 `--duration-subtitle-focus-scroll`，按 `--easing-subtitle-focus-scroll` 过渡
-- Focus Fade：导航使焦点字幕改变时，原 `Selected`（或正在淡入）字幕在 `--duration-subtitle-focus-fade-out` 内按 `--easing-subtitle-focus-fade` 过渡为 `Unselected` 颜色；导航期间所有字幕保持 `Unselected` 颜色，停止导航满 `--delay-subtitle-focus-fade-in` 后，目标字幕在 `--duration-subtitle-focus-fade-in` 内按 `--easing-subtitle-focus-fade` 过渡为 `Selected` 颜色（Primary Cue、Cue Group 与 Playback Cue Metadata 同步过渡）；初始呈现与首尾边界原地导航直接显示 `Selected` 颜色，不播放过渡
+- Focus Fade：导航使焦点字幕改变时，原 `Selected`（或正在淡入）字幕在 `--duration-subtitle-focus-fade-out` 内按 `--easing-subtitle-focus-fade` 过渡为 `Unselected` 颜色；导航期间所有字幕保持 `Unselected` 颜色，停止导航满 `--delay-subtitle-focus-fade-in` 后，目标字幕在 `--duration-subtitle-focus-fade-in` 内按 `--easing-subtitle-focus-fade` 过渡为 `Selected` 颜色（Primary Cue、Cue Group 与 Playback Cue Metadata 同步过渡）；同一字幕内部翻屏或回滚、初始呈现与首尾边界原地导航保持 `Selected` 颜色，不播放过渡
 
 ##### States
 
@@ -1331,7 +1333,7 @@
 
 #### Scrollbar Mapping
 
-- Position Domain：Fractional Cue Ordinal
+- Position Domain：Fractional Cue Ordinal（末条字幕超出一屏时延伸覆盖末条尾部；总内容超出视口即显示滚动条，含列表仅 1 条超长字幕的场景）
 - Cue Weight：Equal
 
 #### Variants
