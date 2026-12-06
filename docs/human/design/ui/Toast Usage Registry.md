@@ -11,7 +11,7 @@
    - 报错、警示、失效、已存在及不可用拦截统一使用 `warning`。
    - 成功与功能操作使用对应语义图标（`copy`、`export`、`bookmarkSimple`、`camera`、`play`、`pause` 等）。
 4. **出现位置与组件**：
-   - **Toast（Bottom Right）**：界面右下角最多 3 层折叠堆叠提示容器（用于 Workbench、Playback Overlay 与 Command Panel 界面）。
+   - **Toast（Bottom Right）**：主窗口右下角最多 3 层折叠堆叠提示容器（全应用统一使用标准明暗样式，覆盖 Workbench、Player、Playback Overlay、Command Panel、模态弹窗与 Deep Link 提示）。
    - **Playback Feedback（Player Top-Left）**：播放器画面左上角单槽胶囊提示容器（仅用于视频播放画面直接触发的播放控制与状态反馈，无进出场动画）。
 
 ---
@@ -175,7 +175,7 @@
 - Scenario ID：cue_not_in_library
 - 出现位置：App Center
 - 动画：Default
-- 说明：在 Workbench 表格行菜单或批量选择工具栏中，当所属视频已从媒体库移除，用户点击 `Copy Deep Link`（`Copy Deep Links`）或 `Save to Excerpt List` 时触发拦截。
+- 说明：在 Workbench 表格行菜单或批量选择工具栏中点击 `Copy Deep Link`（`Copy Deep Links`）或 `Save to Excerpt List` 且所属视频已从媒体库移除时，或外部唤起 `cueseeker://cue?id=...` 的目标 `CueID` 不存在/已不在媒体库中时触发拦截。
 
 ### 文件夹不在媒体库中
 - 英文：Folder Not in Library
@@ -234,7 +234,7 @@
 
 ---
 
-## 四、Playback Overlay 与 Command Panel 操作（Playback Toast）
+## 四、播放器、Playback Overlay 与 Command Panel 操作（Playback Toast）
 
 ### 轻提示（1.5秒）
 
@@ -285,6 +285,16 @@
 - 图标：export
 - 持续时间：1.5秒
 - Scenario ID：playback.feedback.collage_exported
+- 出现位置：Bottom Right
+- 动画：Default
+
+#### 复制视频截图
+- 英文：Screenshot Copied
+- 简体中文：已复制截图
+- 繁体中文：已拷貝截圖
+- 图标：camera
+- 持续时间：1.5秒
+- Scenario ID：playback.feedback.screenshot_copied
 - 出现位置：Bottom Right
 - 动画：Default
 
@@ -358,16 +368,6 @@
 ## 四（续）、播放器画面反馈与 HUD（Playback Feedback）
 
 ### 播放器画面反馈（Player Top-Left）
-
-#### 复制视频截图
-- 英文：Screenshot Copied
-- 简体中文：已复制截图
-- 繁体中文：已拷貝截圖
-- 图标：camera
-- 持续时间：1.5秒
-- Scenario ID：playback.feedback.screenshot_copied
-- 出现位置：Player Top-Left
-- 动画：None
 
 #### 加载中
 - 英文：Loading
@@ -525,3 +525,40 @@
 - 出现位置：App Center
 - 动画：Default
 - 说明：在 File 界面点击状态文字查看任务详情时，若对应任务记录已在任务面板中删除，触发拦截提示。
+
+---
+
+## 六、外部唤起校验与拦截（Deep Link Toast）
+
+### 无效的 Deep Link
+- 英文：Invalid Deep Link
+- 简体中文：无效的 Deep Link
+- 繁体中文：無效的 Deep Link
+- 图标：warning
+- 持续时间：3秒
+- Scenario ID：deep_link.invalid
+- 出现位置：Bottom Right
+- 动画：Default
+- 说明：外部唤起的 `cueseeker://` 链接动作未知、参数缺失或格式非法，或 `cueseeker://search?q=` 解码并剔除不可见控制字符与首尾空白后为空时触发（目标 `CueID` 不在媒体库中时复用 `cue_not_in_library`）。
+
+### 模态弹窗打开期间拦截 Deep Link
+- 英文：Close Current Dialog First
+- 简体中文：请先关闭当前弹窗
+- 繁体中文：請先關閉目前對話框
+- 图标：warning
+- 持续时间：3秒
+- Scenario ID：deep_link.blocked_by_dialog
+- 出现位置：Bottom Right
+- 动画：Default
+- 说明：主窗口任意模态 Dialog 打开期间收到合法 `search` 或 `cue` Deep Link 时拦截提示，保持当前弹窗与已展开菜单不变。
+
+### Command Panel 打开期间拦截台词播放 Deep Link
+- 英文：Close Command Panel First
+- 简体中文：请先关闭命令面板
+- 繁体中文：請先關閉命令面板
+- 图标：warning
+- 持续时间：3秒
+- Scenario ID：deep_link.blocked_by_command_panel
+- 出现位置：Bottom Right
+- 动画：Default
+- 说明：播放页打开 Command Panel（上方无模态 Dialog）期间收到合法 `cueseeker://cue?id=...` 时拦截提示，保持面板、已展开菜单与播放状态不变。

@@ -82,7 +82,7 @@
 
 | 图标 | 字重 | 含义 | 使用位置 |
 | --- | --- | --- | --- |
-| `warning` | Regular | 警告、失败 | File Page / Index Status（失败）；Player Error Banner（视频加载失败、字幕加载失败、播放器其它错误、播放或打开不在数据库中的项）；Playback Feedback（播放列表无可用项）；Toast（报错、无字幕、不在媒体库中） |
+| `warning` | Regular | 警告、失败 | File Page / Index Status（失败）；Player Error Banner（视频加载失败、字幕加载失败、播放器其它错误、播放或打开不在数据库中的项）；Playback Feedback（播放列表无可用项）；Toast（报错、无字幕、不在媒体库中、Deep Link 校验与拦截提示） |
 | `check-circle` | Regular | 成功、已看完 | File Page / Index Status（成功）；Library 卡片菜单 / Mark as Finished |
 | `check-circle` | Fill | 已选 | Checkbox / Checked |
 | `circle` | Regular | 未看、未选 | Library 卡片菜单 / Mark as Unwatched；Checkbox / Unchecked |
@@ -120,7 +120,7 @@
 | `skip-forward` | Fill | 下一个 | 播放控制条 / 下一个 |
 | `list` | Regular | 播放覆盖层 | 播放控制条 / 打开播放覆盖层 |
 | `repeat` | Regular | 重播当前台词 | 播放控制条 / 重播当前台词 |
-| `camera` | Regular | 截图 | 播放控制条 / 截图；Playback Feedback（截图已复制） |
+| `camera` | Regular | 截图 | 播放控制条 / 截图；Toast（截图已复制） |
 | `speedometer` | Regular | 倍速 | Playback Feedback（倍速） |
 | `corners-out` | Regular | 进入全屏 | 播放控制条 / 全屏 |
 | `corners-in` | Regular | 退出全屏 | 播放控制条 / 全屏 |

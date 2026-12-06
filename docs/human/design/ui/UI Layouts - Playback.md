@@ -227,7 +227,7 @@
 - Covered
   - 触发：Command Panel 或模态 Dialog 打开
   - 内容照常显示，不接受指针、滚轮与键盘
-  - 已展开的菜单保持展开
+  - 打开上层时自动收起已展开的菜单
 - Closing
 
 ### L-08.2 Playback Topbar Layout
@@ -314,9 +314,9 @@
 | Command Panel / Recent Excerpt Lists | 摘录集数 | Open `Return` |
 | Command Panel / Search Results | 结果数 | Save to Excerpt List `S`、Copy Cue Text `C`、Copy Deep Link `X`、Play `Return` |
 
-- Save to Excerpt List 打开 Excerpt Destination Submenu 选择目标列表，不直接保存；结果由当前界面右下角 Toast 呈现，成功时 Icon 为实心书签，失败或已存在时 Icon 为 warning
-- 对不在数据库中的项执行 Save to Excerpt List 或 Copy Deep Link 时拦截，由当前界面右下角 Toast 呈现（持续 3 秒），Icon 为 warning，文案 `Cue Not in Library`，面板保持打开；执行 Play 时关闭浮层，进入黑屏播放界面并由 Player Error Banner 报错；从 Playback Overlay 正常执行 Play 进入播放时不显示 `Play` Playback Feedback
-- 在 Command Panel 的 Recent Excerpt Lists 中打开在当前搜索与筛选下没有有效项的列表时拦截，由 Command Panel 右下角 Toast 呈现（持续 3 秒），Icon 为 warning，文案 `No Available Excerpts`，面板保持打开
+- Save to Excerpt List 打开 Excerpt Destination Submenu 选择目标列表，不直接保存；结果由主窗口右下角 Toast 呈现，成功时 Icon 为实心书签，失败或已存在时 Icon 为 warning
+- 对不在数据库中的项执行 Save to Excerpt List 或 Copy Deep Link 时拦截，由主窗口右下角 Toast 呈现（持续 3 秒），Icon 为 warning，文案 `Cue Not in Library`，面板保持打开；执行 Play 时关闭浮层，进入黑屏播放界面并由 Player Error Banner 报错；从 Playback Overlay 正常执行 Play 进入播放时不显示 `Play` Playback Feedback
+- 在 Command Panel 的 Recent Excerpt Lists 中打开在当前搜索与筛选下没有有效项的列表时拦截，由主窗口右下角 Toast 呈现（持续 3 秒），Icon 为 warning，文案 `No Available Excerpts`，面板保持打开
 - `S`、`C`、`X`、`P` 为默认键位，Keycap 显示 Settings / Shortcuts 中的当前键位，修饰键（⌃、⌥、⇧、⌘）与主键各占一个 Keycap；快捷键已清空或冲突时不显示 Keycap
 
 #### States
@@ -491,7 +491,7 @@
 
 - 位于 Playback Overlay 之上
 - 打开期间独占指针、滚轮与键盘
-- 不关闭下层已展开的菜单
+- 打开时自动关闭下层已展开的菜单
 
 #### States
 

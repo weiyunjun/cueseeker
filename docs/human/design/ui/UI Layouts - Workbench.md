@@ -135,10 +135,11 @@
 
 #### Position
 
-- Anchor：Bottom Right（随当前所处界面自适应定位）
-  - Workbench（含模态 Dialog 打开时）：距离窗口右边缘 `--spacing-6`，距离窗口下边缘 `--spacing-6`
-  - Playback Overlay（Current / Playlist / Collage）：距离窗口右边缘 `--spacing-8`（与内容区右边缘对齐），底部位于 `Playback Footer` 上边缘上方 `--spacing-3`
-  - Command Panel：距离面板容器右内边缘 `--spacing-5`（与面板内容区右边缘对齐），底部位于面板内 `Playback Footer` 上边缘上方 `--spacing-3`
+- Anchor：Bottom Right（主窗口右下角唯一堆叠队列，随当前基底界面定位；全应用统一使用标准 Light / Dark Mode 样式，不在播放页单独设色）
+  - Workbench（含其上打开任意模态 Dialog）：距离窗口右边缘 `--spacing-6`，距离窗口下边缘 `--spacing-6`
+  - Player（未打开 Playback Overlay，含纯视频画面及其上打开 Command Panel 或模态 Dialog）：距离窗口右边缘 `--spacing-6`，底部位于进度条热区上边缘上方 `--spacing-3`（不随播放页顶底栏自动隐藏跳动）
+  - Playback Overlay（Current / Playlist / Collage，含其上打开 Command Panel 或模态 Dialog）：距离窗口右边缘 `--spacing-8`（与内容区右边缘对齐），底部位于 `Playback Footer` 上边缘上方 `--spacing-3`
+  - 在同一基底界面上开关 Command Panel 或模态 Dialog 时已有 Toast 位置不变且连续展示；仅在上述三种基底锚点之间切换时收起未到期 Toast
 - Layer：Above Pages, Playback Overlay, Command Panel and Dialogs
 
 #### Stacking
@@ -242,7 +243,7 @@
 
 #### Groups
 
-- General：Appearance、Search、Language、Deep Link
+- General：Appearance、Search、Language
 - Play：Play、Decode
 - 没有原标题的 Group 使用原分类名
 

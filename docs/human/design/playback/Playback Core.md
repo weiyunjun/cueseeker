@@ -25,4 +25,7 @@
 5. 实时播放画面中，ASS / SSA 与 SRT 字幕统一按视频实际显示区域的屏幕物理像素尺寸渲染（缩放窗口、切换全屏或跨不同倍率显示器移动窗口后自动适配），同时保持源视频显示分辨率作为字幕排版与描边缩放基准，不因屏幕倍率或窗口大小改变字号比例、边距、换行或定位；播放页带字幕截图、台词拼图预览与导出、Anki 导出配图与当前窗口尺寸及屏幕倍率无关，始终按视频原生显示分辨率输出画面与字幕。
 # 4. 音轨与字幕轨切换及默认轨道持久化
 1. 从 Library 关联入口（Library 一/二级文件夹与剧集、`File` 视频行、Recent 观看记录、Command Panel Recent Videos、视频播放列表上下集与选集）发起播放时，始终加载该视频的默认字幕与默认音轨；从显式指定字幕的入口（Search 结果、Excerpt List、`File` 字幕行、Deep Link）发起播放时，加载显式指定的字幕与该视频的默认音轨（不持久化修改默认字幕）。播放页内通过字幕菜单或音轨菜单切换字幕与音轨仅对当前播放会话临时生效，不持久化修改默认字幕与默认音轨；切换可见字幕轨时保留当前字幕正常显示，待新字幕首帧就绪后平滑替换。
-# 5. URL Scheme（Deep Link）唤起播放规则
+# 5. URL Scheme（Deep Link）唤起与路由规则
+1. 协议形式与解码校验：支持 `cueseeker://search?q=<keyword>`（兼容 `cueseeker://search/?q=`，直接截取 `?q=` 后全部剩余字符执行 UTF-8 安全宽松百分号解码，仅解码可组成合法 UTF-8 字符的连续 `%XX`，裸 `%`、非 UTF-8 字节序列及 `&` / `#` / `+` 等原样保留，剔除不可见控制字符与首尾空白后非空方为有效）与 `cueseeker://cue?id=<正整数>`；其余格式或空搜索词均视为无效链接，前置主窗口并在右下角弹出 `Invalid Deep Link` Toast。
+2. 四步校验拦截与菜单收起（独立 `Settings` 窗口互不影响）：严格按「合法性校验 → 模态拦截 → 目标台词在库查询 → 关闭菜单并执行跳转」顺序处理。主窗口打开任意模态对话框时，`search` 与 `cue` 链接统一拦截并弹出 `Close Current Dialog First` Toast；`Command Panel` 打开（上方无模态对话框）时，`cue` 链接拦截并弹出 `Close Command Panel First` Toast，`search` 链接收起已展开菜单后直接进入或原地刷新 `Command Panel -> Search Results`。凡被拒收、拦截或 `CueID` 不在库（弹出 `Cue Not in Library` Toast）的分支均保持当前页面、播放状态与已展开菜单不变；仅在即将实际执行跳转、原地刷新或起播前同步关闭主窗口已展开菜单。
+3. 有效落地行为：播放页（纯画面或 `Playback Overlay`，无模态弹窗）下有效 `search` 链接暂停视频并打开 `Command Panel -> Search Results`，有效 `cue` 链接按单条台词队列直接起播（`Playback Overlay` 随切源收起）；工作台各页或冷启动下有效 `search` 链接保留当前筛选与排序进入或刷新 `Workbench -> Search`（若处于批量多选则先退出多选），自动聚焦顶部搜索框并将光标置于搜索词末尾（不全选），有效 `cue` 链接进入播放页按单条台词队列播放。
