@@ -8,9 +8,9 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
         let itemID: AnyHashable
         let lineUTF16Range: NSRange
         let anchorUTF16Offset: Int
-        let anchorPoint: CGPoint
+        let anchorPointInCue: CGPoint
         var focusUTF16Offset: Int
-        var focusPoint: CGPoint
+        var focusPointInCue: CGPoint
 
         var range: NSRange {
             let lower = min(anchorUTF16Offset, focusUTF16Offset)
@@ -37,6 +37,8 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
     /// cue.
     var onPresentSelectedTextActions: (String, Int, CGPoint) -> Void = { _, _, _ in }
     var onDismissSelectedTextActions: () -> Void = {}
+    var onDragAutoScrollBy: (CGFloat) -> CGFloat = { _ in 0 }
+    var onDragAutoScrollEnded: () -> Void = {}
     var isDiagnosticsActive: () -> Bool = { false }
 
     private var layout = PlaybackVirtualReelLayout(
@@ -49,6 +51,7 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
     private var contentSnapshot: PlaybackVirtualReelSnapshot?
     private var lastPresentationStyleToken = AnyHashable(0)
     private var selectedOrdinal: Int?
+    var currentSelectedOrdinal: Int? { selectedOrdinal }
     private var cueFocusAnimations: [Int: CueFocusAnimation] = [:]
     private var focusAnimationTimer: Timer?
     private var focusAnimationDisplayLink: AnyObject?
@@ -68,12 +71,22 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
     }
     private var collageSelectedCueIDs: Set<Int64>?
     private(set) var collageCanSelectAnotherCue = true
+    struct TextDragAutoScrollState {
+        var latestWindowPoint: CGPoint?
+        var blocksUpward = false
+        var blocksDownward = false
+        var didAutoScroll = false
+        var timer: Timer?
+    }
+
     var textSelection: TextSelection?
     private(set) var placements: [PlaybackVirtualReelItemPlacement] = []
+    private(set) var edgeClampShift: CGFloat = 0
     /// Set while a drag started in this view is choosing text.
     var isSelectingText = false
     var armedNonTextSelectionStartPoint: CGPoint?
     var pendingCollageCueOrdinal: Int?
+    var textDragAutoScroll = TextDragAutoScrollState()
 
     override var isFlipped: Bool {
         true
@@ -95,6 +108,7 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if window == nil {
+            stopTextDragAutoScroll()
             syncActiveTextDrag(false)
         }
     }
@@ -291,6 +305,7 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
     }
 
     func invalidate() {
+        stopTextDragAutoScroll()
         syncActiveTextDrag(false)
         isSelectingText = false
         armedNonTextSelectionStartPoint = nil
@@ -307,6 +322,7 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
         collageCanSelectAnotherCue = true
         textSelection = nil
         placements.removeAll(keepingCapacity: false)
+        edgeClampShift = 0
     }
 
     // MARK: - Placement Calculation & Ordinal/Pixel Math
@@ -317,6 +333,7 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
               layout.viewportSize.height > 0
         else {
             placements = []
+            edgeClampShift = 0
             return
         }
         if isDiagnosticsActive() {
@@ -329,97 +346,35 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
     }
 
     private func resolveLoadedPlacements() {
-        placements = layout.resolvePlacements(
+        let resolved = layout.resolveLayout(
             itemID: { contentAdapter?.itemID(at: $0) },
             extent: { measurement(at: $0, layout: layout) }
         )
+        placements = resolved.placements
+        edgeClampShift = resolved.edgeClampShift
     }
+
+    var currentReelLayout: PlaybackVirtualReelLayout { layout }
 
     func fractionalOrdinal(
         afterMovingBy pixelTravel: CGFloat,
-        from currentFractionalOrdinal: CGFloat
+        from currentFractionalOrdinal: CGFloat,
+        restrictsToPlacements: Bool = true
     ) -> CGFloat {
-        guard !layout.loadedOrdinalRange.isEmpty,
-              pixelTravel.isFinite, pixelTravel != 0
-        else {
-            return layout.fractionalOrdinal
-        }
-
-        let range: Range<Int>
-        if let firstPlacement = placements.first, let lastPlacement = placements.last {
-            let lower = max(layout.loadedOrdinalRange.lowerBound, firstPlacement.ordinal)
-            let upper = min(layout.loadedOrdinalRange.upperBound, lastPlacement.ordinal + 1)
-            range = lower..<max(lower, upper)
+        let range: Range<Int> = if restrictsToPlacements, let first = placements.first, let last = placements.last {
+            max(layout.loadedOrdinalRange.lowerBound, first.ordinal)..<max(max(layout.loadedOrdinalRange.lowerBound, first.ordinal), min(layout.loadedOrdinalRange.upperBound, last.ordinal + 1))
         } else {
-            range = layout.loadedOrdinalRange
+            layout.loadedOrdinalRange
         }
-        var position = PlaybackVirtualReelLayout.clampedFractionalOrdinal(currentFractionalOrdinal, to: range)
-        var remaining = abs(pixelTravel)
-        let movesForward = pixelTravel > 0
-        var safetyCount = 0
-
-        while remaining > 0.000_1, safetyCount < range.count + 1 {
-            safetyCount += 1
-            if movesForward {
-                guard position < CGFloat(range.upperBound - 1) else { break }
-                let lower = Int(floor(position))
-                let upper = lower + 1
-                guard let lowerMeasurement = measurement(at: lower, layout: layout),
-                      let upperMeasurement = measurement(at: upper, layout: layout)
-                else {
-                    break
-                }
-                let distance = layout.adjacentCenterDistance(
-                    from: lowerMeasurement.resolvedHeight,
-                    to: upperMeasurement.resolvedHeight
-                )
-                guard distance > 0 else {
-                    position = CGFloat(upper)
-                    continue
-                }
-                let fraction = position - CGFloat(lower)
-                let distanceToBoundary = (1 - fraction) * distance
-                if remaining < distanceToBoundary {
-                    position += remaining / distance
-                    remaining = 0
-                } else {
-                    position = CGFloat(upper)
-                    remaining -= distanceToBoundary
-                }
-            } else {
-                guard position > CGFloat(range.lowerBound) else { break }
-                let upper = Int(ceil(position))
-                let lower = upper - 1
-                guard let lowerMeasurement = measurement(at: lower, layout: layout),
-                      let upperMeasurement = measurement(at: upper, layout: layout)
-                else {
-                    break
-                }
-                let distance = layout.adjacentCenterDistance(
-                    from: lowerMeasurement.resolvedHeight,
-                    to: upperMeasurement.resolvedHeight
-                )
-                guard distance > 0 else {
-                    position = CGFloat(lower)
-                    continue
-                }
-                let fraction = position - CGFloat(lower)
-                let distanceToBoundary = fraction * distance
-                if remaining < distanceToBoundary {
-                    position -= remaining / distance
-                    remaining = 0
-                } else {
-                    position = CGFloat(lower)
-                    remaining -= distanceToBoundary
-                }
-            }
-        }
-
-        return PlaybackVirtualReelLayout.clampedFractionalOrdinal(position, to: range)
+        return layout.fractionalOrdinal(afterMovingBy: pixelTravel, from: currentFractionalOrdinal, within: range, extent: { measurement(at: $0, layout: layout) })
     }
 
-    var visibleCueCenterCapacity: Int {
-        layout.visibleCueCapacity(for: placements)
+    func lineBands(at ordinal: Int, in targetLayout: PlaybackVirtualReelLayout? = nil) -> [PlaybackVirtualReelLineBand] {
+        contentAdapter?.lineBands(at: ordinal, contentWidth: cueContentWidth(for: (targetLayout ?? layout).contentWidth)) ?? []
+    }
+
+    func measurement(at ordinal: Int, layout: PlaybackVirtualReelLayout) -> PlaybackVirtualReelItemExtent? {
+        contentAdapter?.extent(at: ordinal, isSelected: ordinal == selectedOrdinal, contentWidth: cueContentWidth(for: layout.contentWidth), viewportHeight: layout.viewportSize.height)
     }
 
     // MARK: - Focus Color Transition State Machine
@@ -642,18 +597,6 @@ final class PlaybackSubtitleFocusReelDocumentView: NSView, PointerShapeProviding
                 in: timelineLayout.markerRect
             )
         }
-    }
-
-    private func measurement(
-        at ordinal: Int,
-        layout: PlaybackVirtualReelLayout
-    ) -> PlaybackVirtualReelItemExtent? {
-        contentAdapter?.extent(
-            at: ordinal,
-            isSelected: ordinal == selectedOrdinal,
-            contentWidth: cueContentWidth(for: layout.contentWidth),
-            viewportHeight: layout.viewportSize.height
-        )
     }
 
     var isEditingCollage: Bool {

@@ -75,6 +75,7 @@ struct PlaybackSubtitleFocusKeyboardNavigationRequest: Equatable, Sendable {
     let targetOrdinal: Int
     let contentDatasetID: String
     let contentGeneration: UInt64
+    var resetsToTop: Bool = false
 }
 
 private struct PlaybackCueResultObservedSnapshot {
@@ -568,8 +569,9 @@ final class PlaybackSubtitleFocusSessionStore: ObservableObject {
     func requestKeyboardNavigation(
         _ direction: SubtitleFocusNavigationDirection
     ) -> Bool {
-        requestNavigation { current in
-            direction == .backward ? current - 1 : current + 1
+        requestNavigation(explicitDirection: direction, resetsToTop: false) { current, mounted in
+            if let mounted { return (mounted.planKeyboardStep(direction: direction), true) }
+            return (direction == .backward ? current - 1 : current + 1, false)
         }
     }
 
@@ -578,24 +580,23 @@ final class PlaybackSubtitleFocusSessionStore: ObservableObject {
     /// untouched. A strip whose cue is already the target asks for nothing.
     @discardableResult
     func jumpToCollageCue(ordinal: Int) -> Bool {
-        guard selectedModule == .collage else {
-            return false
+        guard selectedModule == .collage else { return false }
+        return requestNavigation(explicitDirection: nil, resetsToTop: true) { _, mounted in
+            (ordinal, mounted?.canJumpToCollageCueTop(ordinal: ordinal) == true)
         }
-        return requestNavigation { _ in ordinal }
     }
 
     private func requestNavigation(
-        to target: (_ current: Int) -> Int
+        explicitDirection: SubtitleFocusNavigationDirection?,
+        resetsToTop: Bool,
+        to target: (_ current: Int, _ mounted: PlaybackSubtitleFocusReelContainerView?) -> (ordinal: Int?, allowSameOrdinal: Bool)
     ) -> Bool {
         guard isSessionActive,
               pendingKeyboardAction == nil,
               activeKeyboardAction == nil,
-              (!isCueReelMotionActive
-                  || pendingKeyboardNavigationTargetOrdinal != nil),
+              (!isCueReelMotionActive || pendingKeyboardNavigationTargetOrdinal != nil),
               let selectedModule
-        else {
-            return false
-        }
+        else { return false }
 
         let currentTarget: Int
         let totalCount: Int
@@ -604,54 +605,43 @@ final class PlaybackSubtitleFocusSessionStore: ObservableObject {
         var targetIdentity: PlaybackCueResultItemIdentity?
         switch selectedModule {
         case .current:
-            guard let snapshot = currentSnapshot else {
-                return false
-            }
-            currentTarget = pendingKeyboardNavigationTargetOrdinal
-                ?? snapshot.selectedOrdinal
+            guard let snapshot = currentSnapshot else { return false }
+            currentTarget = pendingKeyboardNavigationTargetOrdinal ?? snapshot.selectedOrdinal
             totalCount = snapshot.totalCount
             contentDatasetID = selectedModule.rawValue
             contentGeneration = cueSliceContentGeneration
-            targetIdentity = nil
         case .collage:
-            guard let snapshot = collageSnapshot else {
-                return false
-            }
-            currentTarget = pendingKeyboardNavigationTargetOrdinal
-                ?? snapshot.selectedOrdinal
+            guard let snapshot = collageSnapshot else { return false }
+            currentTarget = pendingKeyboardNavigationTargetOrdinal ?? snapshot.selectedOrdinal
             totalCount = snapshot.totalCount
             contentDatasetID = selectedModule.rawValue
             contentGeneration = cueSliceContentGeneration
-            targetIdentity = nil
         case .playlist:
             guard let window = playlistWindow,
                   let selectedOrdinal = window.selectedOrdinal,
                   let reelDatasetID = window.reelDatasetID
-            else {
-                return false
-            }
-            currentTarget = pendingKeyboardNavigationTargetOrdinal
-                ?? selectedOrdinal
+            else { return false }
+            currentTarget = pendingKeyboardNavigationTargetOrdinal ?? selectedOrdinal
             totalCount = window.snapshot.totalCount
             contentDatasetID = reelDatasetID
             contentGeneration = window.snapshot.generation
-            targetIdentity = nil
         }
 
-        let targetOrdinal = target(currentTarget)
-        guard targetOrdinal != currentTarget,
+        let mounted = PlaybackSubtitleFocusReelContainerView.mountedContainer(
+            datasetID: AnyHashable(contentDatasetID),
+            generation: contentGeneration,
+            menuOwner: .playbackOverlay
+        )
+        let resolved = target(currentTarget, mounted)
+        guard let targetOrdinal = resolved.ordinal,
+              resolved.allowSameOrdinal || targetOrdinal != currentTarget,
               targetOrdinal >= 0,
               targetOrdinal < totalCount,
-              (selectedModule != .current && selectedModule != .collage)
-                  || cue(at: targetOrdinal) != nil
-        else {
-            return false
-        }
-        let direction: SubtitleFocusNavigationDirection = targetOrdinal
-            < currentTarget ? .backward : .forward
+              (selectedModule != .current && selectedModule != .collage) || cue(at: targetOrdinal) != nil
+        else { return false }
+        let direction = explicitDirection ?? (targetOrdinal <= currentTarget ? .backward : .forward)
         if selectedModule == .playlist, let window = playlistWindow {
-            targetIdentity = window.item(at: targetOrdinal)?.identity
-                ?? window.knownItemIdentity(at: targetOrdinal)
+            targetIdentity = window.item(at: targetOrdinal)?.identity ?? window.knownItemIdentity(at: targetOrdinal)
         }
         keyboardNavigationSequence += 1
         pendingKeyboardNavigationTargetOrdinal = targetOrdinal
@@ -661,7 +651,8 @@ final class PlaybackSubtitleFocusSessionStore: ObservableObject {
             direction: direction,
             targetOrdinal: targetOrdinal,
             contentDatasetID: contentDatasetID,
-            contentGeneration: contentGeneration
+            contentGeneration: contentGeneration,
+            resetsToTop: resetsToTop
         )
         return true
     }
@@ -1057,7 +1048,8 @@ final class PlaybackSubtitleFocusSessionStore: ObservableObject {
             direction: direction,
             targetOrdinal: targetOrdinal,
             contentDatasetID: reelDatasetID,
-            contentGeneration: snapshot.generation
+            contentGeneration: snapshot.generation,
+            resetsToTop: keyboardNavigationRequest?.resetsToTop ?? false
         )
     }
 

@@ -1,4 +1,5 @@
 import AppKit
+import CueSeekerCore
 
 struct PlaybackVirtualReelItemExtent: Equatable {
     let visualLineCount: Int
@@ -48,6 +49,23 @@ typealias PlaybackTextSelectionHit = (
     boundaryPoint: CGPoint
 )
 
+enum PlaybackVirtualReelResizeAnchor: Equatable {
+    enum LineTarget: Equatable { case textCharacter(utf16Location: Int), metadata }
+    case topOrigin
+    case centeredCue(ordinal: Int)
+    case visualLine(ordinal: Int, itemID: AnyHashable, target: LineTarget, topOffset: CGFloat)
+}
+
+struct PlaybackVirtualReelLineBand: Equatable {
+    let target: PlaybackVirtualReelResizeAnchor.LineTarget
+    let minY: CGFloat, maxY: CGFloat
+    let characterRange: NSRange?
+}
+
+struct PlaybackVirtualReelStepTarget: Equatable {
+    let ordinal: Int, scrollPosition: CGFloat, changesFocus: Bool
+}
+
 struct PlaybackVirtualReelLayout: Equatable {
     static let overscanItemCount = 4
     static let edgeInset: CGFloat = 0
@@ -73,91 +91,55 @@ struct PlaybackVirtualReelLayout: Equatable {
         self.totalCount = max(0, totalCount)
         focusAnchorY = self.viewportSize.height / 2
         let lower = min(max(0, loadedOrdinalRange.lowerBound), self.totalCount)
-        let upper = min(
-            max(lower, loadedOrdinalRange.upperBound),
-            self.totalCount
-        )
+        let upper = min(max(lower, loadedOrdinalRange.upperBound), self.totalCount)
         self.loadedOrdinalRange = lower..<upper
         self.fractionalOrdinal = Self.clampedFractionalOrdinal(
-            fractionalOrdinal,
-            to: self.loadedOrdinalRange
+            fractionalOrdinal, to: self.loadedOrdinalRange, allowsLastItemTail: self.totalCount > 0 && upper == self.totalCount
         )
         self.usesFullWidth = usesFullWidth
     }
 
+    var hasLastEnd: Bool { totalCount > 0 && loadedOrdinalRange.upperBound == totalCount }
+
     var lowerOrdinal: Int {
-        guard !loadedOrdinalRange.isEmpty else {
-            return 0
-        }
-        return min(
-            loadedOrdinalRange.upperBound - 1,
-            max(loadedOrdinalRange.lowerBound, Int(floor(fractionalOrdinal)))
-        )
+        loadedOrdinalRange.isEmpty ? 0 : min(loadedOrdinalRange.upperBound - 1, max(loadedOrdinalRange.lowerBound, Int(floor(fractionalOrdinal))))
     }
 
     var upperOrdinal: Int {
-        min(max(loadedOrdinalRange.lowerBound, lowerOrdinal + 1), max(
-            loadedOrdinalRange.lowerBound,
-            loadedOrdinalRange.upperBound - 1
-        ))
+        min(max(loadedOrdinalRange.lowerBound, lowerOrdinal + 1), max(loadedOrdinalRange.lowerBound, loadedOrdinalRange.upperBound - 1))
     }
 
     var interpolationFraction: CGFloat {
-        guard upperOrdinal != lowerOrdinal else {
-            return 0
-        }
-        return fractionalOrdinal - CGFloat(lowerOrdinal)
+        upperOrdinal == lowerOrdinal ? 0 : min(1, max(0, fractionalOrdinal - CGFloat(lowerOrdinal)))
+    }
+
+    var tailFraction: CGFloat {
+        (upperOrdinal == lowerOrdinal && hasLastEnd) ? min(1, max(0, fractionalOrdinal - CGFloat(lowerOrdinal))) : 0
     }
 
     var nearestOrdinal: Int {
-        guard !loadedOrdinalRange.isEmpty else {
-            return 0
-        }
-        return min(
-            loadedOrdinalRange.upperBound - 1,
-            max(
-                loadedOrdinalRange.lowerBound,
-                Int(fractionalOrdinal.rounded())
-            )
-        )
+        loadedOrdinalRange.isEmpty ? 0 : min(loadedOrdinalRange.upperBound - 1, max(loadedOrdinalRange.lowerBound, Int(fractionalOrdinal.rounded())))
     }
 
-    func acceptedTop(forResolvedHeight height: CGFloat) -> CGFloat {
-        focusAnchorY - max(0, height) / 2
+    func acceptedTop(forResolvedHeight height: CGFloat) -> CGFloat { max(0, focusAnchorY - max(0, height) / 2) }
+
+    func adjacentTravelDistance(from currentHeight: CGFloat, to targetHeight: CGFloat) -> CGFloat {
+        acceptedTop(forResolvedHeight: currentHeight) + max(0, currentHeight) + PlaybackSubtitleFocusMetrics.cueGap - acceptedTop(forResolvedHeight: targetHeight)
     }
 
-    func adjacentCenterDistance(
-        from currentHeight: CGFloat,
-        to targetHeight: CGFloat
-    ) -> CGFloat {
-        max(0, currentHeight) / 2
-            + PlaybackSubtitleFocusMetrics.cueGap
-            + max(0, targetHeight) / 2
+    func tailTravelDistance(forResolvedHeight height: CGFloat) -> CGFloat { max(0, max(0, height) - viewportSize.height) }
+
+    func lowerCueTop(lowerResolvedHeight: CGFloat, upperResolvedHeight: CGFloat) -> CGFloat {
+        let travel = upperOrdinal != lowerOrdinal
+            ? interpolationFraction * adjacentTravelDistance(from: lowerResolvedHeight, to: upperResolvedHeight)
+            : tailFraction * tailTravelDistance(forResolvedHeight: lowerResolvedHeight)
+        return acceptedTop(forResolvedHeight: lowerResolvedHeight) - travel
     }
 
-    func lowerCueTop(
-        lowerResolvedHeight: CGFloat,
-        upperResolvedHeight: CGFloat
-    ) -> CGFloat {
-        acceptedTop(forResolvedHeight: lowerResolvedHeight)
-            - interpolationFraction * adjacentCenterDistance(
-                from: lowerResolvedHeight,
-                to: upperResolvedHeight
-            )
-    }
-
-    static func clampedFractionalOrdinal(
-        _ value: CGFloat,
-        to range: Range<Int>
-    ) -> CGFloat {
-        guard !range.isEmpty else {
-            return 0
-        }
-        let finiteValue = value.isFinite ? value : CGFloat(range.lowerBound)
-        return min(
-            CGFloat(range.upperBound - 1),
-            max(CGFloat(range.lowerBound), finiteValue)
-        )
+    static func clampedFractionalOrdinal(_ value: CGFloat, to range: Range<Int>, allowsLastItemTail: Bool = false) -> CGFloat {
+        guard !range.isEmpty else { return 0 }
+        let finite = value.isFinite ? value : CGFloat(range.lowerBound)
+        return min(CGFloat(allowsLastItemTail ? range.upperBound : range.upperBound - 1), max(CGFloat(range.lowerBound), finite))
     }
 
     var contentWidth: CGFloat {
@@ -202,11 +184,18 @@ struct PlaybackVirtualReelLayout: Equatable {
         itemID: (Int) -> AnyHashable?,
         extent: (Int) -> PlaybackVirtualReelItemExtent?
     ) -> [PlaybackVirtualReelItemPlacement] {
+        resolveLayout(itemID: itemID, extent: extent).placements
+    }
+
+    func resolveLayout(
+        itemID: (Int) -> AnyHashable?,
+        extent: (Int) -> PlaybackVirtualReelItemExtent?
+    ) -> (placements: [PlaybackVirtualReelItemPlacement], edgeClampShift: CGFloat) {
         guard !loadedOrdinalRange.isEmpty,
               viewportSize.width > 0,
               viewportSize.height > 0
         else {
-            return []
+            return ([], 0)
         }
 
         let originX = (viewportSize.width - contentWidth) / 2
@@ -235,7 +224,7 @@ struct PlaybackVirtualReelLayout: Equatable {
         }
 
         guard let lowerMeasurement = extent(lowerOrdinal) else {
-            return []
+            return ([], 0)
         }
         let upperMeasurement = extent(upperOrdinal) ?? lowerMeasurement
         let lowerTop = lowerCueTop(
@@ -249,7 +238,7 @@ struct PlaybackVirtualReelLayout: Equatable {
             top: lowerTop,
             measurement: lowerMeasurement
         ) else {
-            return []
+            return ([], 0)
         }
         resolved[lowerOrdinal] = lowerPlacement
 
@@ -259,7 +248,7 @@ struct PlaybackVirtualReelLayout: Equatable {
                 top: lowerTop + lowerMeasurement.resolvedHeight + gap,
                 measurement: upperMeasurement
             ) else {
-                return []
+                return ([], 0)
             }
             resolved[upperOrdinal] = upperPlacement
         }
@@ -313,7 +302,6 @@ struct PlaybackVirtualReelLayout: Equatable {
         let bottomEdge = viewportSize.height - Self.edgeInset
         let availableClampedHeight = max(0, viewportSize.height - Self.edgeInset * 2)
         let hasFirstEnd = loadedOrdinalRange.lowerBound == 0
-        let hasLastEnd = totalCount > 0 && loadedOrdinalRange.upperBound == totalCount
 
         // Phase 1: Walk far enough toward dataset ends to compute the exact edge-clamp shift.
         if hasFirstEnd {
@@ -321,7 +309,7 @@ struct PlaybackVirtualReelLayout: Equatable {
                   topmostY > topEdge
                   || (hasLastEnd && (bottommostY - topmostY) <= availableClampedHeight)
             {
-                guard prependOne() != nil else { return [] }
+                guard prependOne() != nil else { return ([], 0) }
             }
         }
         if hasLastEnd {
@@ -329,7 +317,7 @@ struct PlaybackVirtualReelLayout: Equatable {
                   bottommostY < bottomEdge
                   || (hasFirstEnd && (bottommostY - topmostY) <= availableClampedHeight)
             {
-                guard appendOne() != nil else { return [] }
+                guard appendOne() != nil else { return ([], 0) }
             }
         }
 
@@ -345,7 +333,7 @@ struct PlaybackVirtualReelLayout: Equatable {
         while topmostOrdinal > loadedOrdinalRange.lowerBound,
               outsideTopCount < Self.overscanItemCount
         {
-            guard let item = prependOne() else { return [] }
+            guard let item = prependOne() else { return ([], 0) }
             if item.rect.maxY + shift < 0 {
                 outsideTopCount += 1
             }
@@ -359,13 +347,13 @@ struct PlaybackVirtualReelLayout: Equatable {
         while bottommostOrdinal < loadedOrdinalRange.upperBound - 1,
               outsideBottomCount < Self.overscanItemCount
         {
-            guard let item = appendOne() else { return [] }
+            guard let item = appendOne() else { return ([], 0) }
             if item.rect.minY + shift > viewportSize.height {
                 outsideBottomCount += 1
             }
         }
 
-        return (topmostOrdinal...bottommostOrdinal).compactMap { ordinal in
+        let placements: [PlaybackVirtualReelItemPlacement] = (topmostOrdinal...bottommostOrdinal).compactMap { ordinal in
             guard let item = resolved[ordinal] else { return nil }
             guard shift != 0 else { return item }
             return PlaybackVirtualReelItemPlacement(
@@ -375,6 +363,196 @@ struct PlaybackVirtualReelLayout: Equatable {
                 extent: item.extent
             )
         }
+        return (placements, shift)
+    }
+
+    func focusedOrdinal(in placements: [PlaybackVirtualReelItemPlacement], edgeClampShift: CGFloat) -> Int {
+        guard !placements.isEmpty else { return nearestOrdinal }
+        var best = (ordinal: placements[0].ordinal, interval: CGFloat.greatestFiniteMagnitude, center: CGFloat.greatestFiniteMagnitude)
+        for placement in placements {
+            let minY = placement.rect.minY - edgeClampShift, maxY = placement.rect.maxY - edgeClampShift
+            let interval = focusAnchorY < minY ? (minY - focusAnchorY) : (focusAnchorY > maxY ? focusAnchorY - maxY : 0)
+            let center = abs((minY + maxY) / 2 - focusAnchorY)
+            if interval < best.interval - 0.000_1 || (abs(interval - best.interval) <= 0.000_1 && center < best.center) {
+                best = (placement.ordinal, interval, center)
+            }
+        }
+        return best.ordinal
+    }
+
+    func fractionalOrdinal(afterMovingBy pixelTravel: CGFloat, from startPosition: CGFloat, within range: Range<Int>? = nil, extent: (Int) -> PlaybackVirtualReelItemExtent?) -> CGFloat {
+        let activeRange = range ?? loadedOrdinalRange
+        guard !activeRange.isEmpty, pixelTravel.isFinite else { return fractionalOrdinal }
+        let lastOrdinal = activeRange.upperBound - 1
+        let lastTail = (totalCount > 0 && activeRange.upperBound == totalCount)
+            ? (extent(lastOrdinal).map { tailTravelDistance(forResolvedHeight: $0.resolvedHeight) } ?? 0) : 0
+        let loLimit = CGFloat(activeRange.lowerBound), hiLimit = lastTail > 0 ? CGFloat(activeRange.upperBound) : CGFloat(lastOrdinal)
+        var pos = min(hiLimit, max(loLimit, startPosition.isFinite ? startPosition : loLimit))
+        guard pixelTravel != 0 else { return pos }
+        var remaining = abs(pixelTravel), safety = 0
+        let forward = pixelTravel > 0
+        while remaining > 0.000_1, safety < activeRange.count + 2, forward ? (pos < hiLimit) : (pos > loLimit) {
+            safety += 1
+            let inTail = forward ? (pos >= CGFloat(lastOrdinal)) : (pos > CGFloat(lastOrdinal))
+            let segStart = inTail ? lastOrdinal : (forward ? Int(floor(pos)) : Int(ceil(pos)) - 1)
+            let segDist: CGFloat
+            if inTail { segDist = lastTail } else {
+                guard let lo = extent(segStart), let hi = extent(segStart + 1) else { break }
+                segDist = adjacentTravelDistance(from: lo.resolvedHeight, to: hi.resolvedHeight)
+            }
+            let boundary = CGFloat(forward ? segStart + 1 : segStart)
+            guard segDist > 0 else { pos = boundary; continue }
+            let toBoundary = (forward ? (1 - (pos - CGFloat(segStart))) : (pos - CGFloat(segStart))) * segDist
+            if remaining < toBoundary { pos += (forward ? remaining : -remaining) / segDist; remaining = 0 } else { pos = boundary; remaining -= toBoundary }
+        }
+        return min(hiLimit, max(loLimit, pos))
+    }
+
+    func pixelTravel(from startPosition: CGFloat, to endPosition: CGFloat, extent: (Int) -> PlaybackVirtualReelItemExtent?) -> CGFloat? {
+        guard !loadedOrdinalRange.isEmpty, startPosition.isFinite, endPosition.isFinite else { return nil }
+        guard abs(endPosition - startPosition) > 0.000_001 else { return 0 }
+        let low = min(startPosition, endPosition), high = max(startPosition, endPosition), lastOrdinal = loadedOrdinalRange.upperBound - 1
+        guard Int(floor(high)) - Int(floor(low)) <= 12 else { return nil }
+        var cursor = low, total: CGFloat = 0
+        while cursor < high - 0.000_001 {
+            if cursor >= CGFloat(lastOrdinal) {
+                guard hasLastEnd, let last = extent(lastOrdinal) else { return nil }
+                total += (high - cursor) * tailTravelDistance(forResolvedHeight: last.resolvedHeight)
+                break
+            }
+            let lower = Int(floor(cursor)), segEnd = min(high, CGFloat(lower + 1))
+            guard let lo = extent(lower), let hi = extent(lower + 1) else { return nil }
+            total += (segEnd - cursor) * adjacentTravelDistance(from: lo.resolvedHeight, to: hi.resolvedHeight)
+            cursor = segEnd
+        }
+        return endPosition >= startPosition ? total : -total
+    }
+
+    func effectiveVisualScrollPosition(edgeClampShift: CGFloat, extent: (Int) -> PlaybackVirtualReelItemExtent?) -> CGFloat {
+        abs(edgeClampShift) > 0.001 ? fractionalOrdinal(afterMovingBy: -edgeClampShift, from: fractionalOrdinal, within: loadedOrdinalRange, extent: extent) : fractionalOrdinal
+    }
+
+    func nextDiscreteStep(fromOrdinal currentOrdinal: Int, direction: SubtitleFocusNavigationDirection, itemID: (Int) -> AnyHashable?, extent: (Int) -> PlaybackVirtualReelItemExtent?, lineBands: (Int) -> [PlaybackVirtualReelLineBand]) -> PlaybackVirtualReelStepTarget? {
+        let (placements, shift) = resolveLayout(itemID: itemID, extent: extent)
+        let vh = viewportSize.height
+        guard !placements.isEmpty, vh > 0 else { return nil }
+        let eps: CGFloat = 0.5, gap = PlaybackSubtitleFocusMetrics.cueGap, forward = direction == .forward
+        if let current = placements.first(where: { $0.ordinal == currentOrdinal }), current.extent.isOversized,
+           forward ? (current.rect.maxY > vh + eps) : (current.rect.minY < -eps)
+        {
+            var rawStep = vh
+            let bands = forward ? lineBands(currentOrdinal) : Array(lineBands(currentOrdinal).reversed())
+            for band in bands {
+                let top = current.rect.minY + band.minY, bottom = current.rect.minY + band.maxY
+                if forward ? (top < vh - eps && bottom > vh + eps) : (top < -eps && bottom > eps) {
+                    let aligned = forward ? top : (vh - bottom)
+                    if aligned > eps { rawStep = aligned }
+                    break
+                }
+            }
+            var edgeY = forward ? (placements.last?.rect.maxY ?? current.rect.maxY) : (placements.first?.rect.minY ?? current.rect.minY)
+            var edgeOrdinal = forward ? (placements.last?.ordinal ?? currentOrdinal) : (placements.first?.ordinal ?? currentOrdinal)
+            while forward ? (edgeOrdinal < loadedOrdinalRange.upperBound - 1 && edgeY - vh < rawStep) : (edgeOrdinal > loadedOrdinalRange.lowerBound && -edgeY < rawStep) {
+                edgeOrdinal += forward ? 1 : -1
+                guard let nextExtent = extent(edgeOrdinal) else { break }
+                edgeY += (forward ? 1 : -1) * (gap + nextExtent.resolvedHeight)
+            }
+            let hitsEnd = forward ? (hasLastEnd && edgeOrdinal == totalCount - 1) : (loadedOrdinalRange.lowerBound == 0 && edgeOrdinal == 0)
+            let step = hitsEnd ? min(rawStep, forward ? max(0, edgeY - vh) : max(0, -edgeY)) : rawStep
+            if step > eps {
+                let fromPos = effectiveVisualScrollPosition(edgeClampShift: shift, extent: extent)
+                let targetPos = fractionalOrdinal(afterMovingBy: forward ? step : -step, from: fromPos, within: loadedOrdinalRange, extent: extent)
+                return PlaybackVirtualReelStepTarget(ordinal: currentOrdinal, scrollPosition: targetPos, changesFocus: false)
+            }
+        }
+        let targetOrdinal = currentOrdinal + (forward ? 1 : -1)
+        guard targetOrdinal >= 0, targetOrdinal < totalCount, loadedOrdinalRange.contains(targetOrdinal), let targetExtent = extent(targetOrdinal) else { return nil }
+        if targetExtent.isOversized {
+            let pos = forward ? CGFloat(targetOrdinal) : fractionalOrdinal(afterMovingBy: targetExtent.resolvedHeight - vh, from: CGFloat(targetOrdinal), within: loadedOrdinalRange, extent: extent)
+            return PlaybackVirtualReelStepTarget(ordinal: targetOrdinal, scrollPosition: pos, changesFocus: true)
+        }
+        if let targetPlacement = placements.first(where: { $0.ordinal == targetOrdinal }),
+           forward ? (targetPlacement.rect.midY <= focusAnchorY + eps && targetPlacement.rect.minY >= -eps)
+                   : (targetPlacement.rect.midY >= focusAnchorY - eps && targetPlacement.rect.maxY <= vh + eps)
+        {
+            let stationaryPos = ((forward && shift < -eps) || (!forward && shift > eps)) ? CGFloat(targetOrdinal) : fractionalOrdinal
+            return PlaybackVirtualReelStepTarget(ordinal: targetOrdinal, scrollPosition: stationaryPos, changesFocus: true)
+        }
+        return PlaybackVirtualReelStepTarget(ordinal: targetOrdinal, scrollPosition: CGFloat(targetOrdinal), changesFocus: true)
+    }
+
+    func shouldStayInPlaceOnSettle(focusedOrdinal: Int, placements: [PlaybackVirtualReelItemPlacement], edgeClampShift: CGFloat) -> Bool {
+        let eps: CGFloat = 0.5
+        return abs(edgeClampShift) > eps
+            || placements.first(where: { $0.ordinal == focusedOrdinal })?.extent.isOversized == true
+            || placements.first.map { $0.ordinal == 0 && $0.rect.minY >= -eps } == true
+            || (hasLastEnd && placements.last.map { $0.ordinal == totalCount - 1 && $0.rect.maxY <= viewportSize.height + eps } == true)
+            || placements.contains { $0.extent.isOversized && $0.rect.maxY > eps && $0.rect.minY < viewportSize.height - eps }
+    }
+
+    func captureResizeAnchor(selectedOrdinal: Int?, placements: [PlaybackVirtualReelItemPlacement], edgeClampShift: CGFloat, lineBands: (Int) -> [PlaybackVirtualReelLineBand]) -> PlaybackVirtualReelResizeAnchor? {
+        guard !placements.isEmpty, viewportSize.height > 0 else { return nil }
+        let eps: CGFloat = 0.5
+        if selectedOrdinal == 0, let first = placements.first, first.ordinal == 0, abs(first.rect.minY) <= eps { return .topOrigin }
+        let atEdge = placements.first.map { $0.ordinal == 0 && $0.rect.minY >= -eps } == true
+            || (hasLastEnd && placements.last.map { $0.ordinal == totalCount - 1 && $0.rect.maxY <= viewportSize.height + eps } == true)
+        if let selectedOrdinal, !atEdge, abs(edgeClampShift) <= eps,
+           let focused = placements.first(where: { $0.ordinal == selectedOrdinal }),
+           !focused.extent.isOversized, abs(focused.rect.midY - focusAnchorY) <= eps
+        { return .centeredCue(ordinal: selectedOrdinal) }
+        var fallback: PlaybackVirtualReelResizeAnchor?
+        for placement in placements where placement.rect.maxY > 0 && placement.rect.minY < viewportSize.height {
+            for band in lineBands(placement.ordinal) {
+                let top = placement.rect.minY + band.minY, bottom = placement.rect.minY + band.maxY
+                if top >= -eps && bottom <= viewportSize.height + eps {
+                    return .visualLine(ordinal: placement.ordinal, itemID: placement.itemID, target: band.target, topOffset: max(0, top))
+                }
+                if fallback == nil, bottom > 0, top < viewportSize.height {
+                    fallback = .visualLine(ordinal: placement.ordinal, itemID: placement.itemID, target: band.target, topOffset: top)
+                }
+            }
+        }
+        return fallback
+    }
+
+    func restoredFractionalOrdinal(for anchor: PlaybackVirtualReelResizeAnchor, itemID: (Int) -> AnyHashable?, extent: (Int) -> PlaybackVirtualReelItemExtent?, lineBands: (Int) -> [PlaybackVirtualReelLineBand]) -> CGFloat? {
+        guard !loadedOrdinalRange.isEmpty, viewportSize.height > 0 else { return nil }
+        switch anchor {
+        case .topOrigin: return CGFloat(loadedOrdinalRange.lowerBound)
+        case .centeredCue(let ordinal): return loadedOrdinalRange.contains(ordinal) ? CGFloat(ordinal) : nil
+        case .visualLine(let ordinal, let expectedItemID, let target, let topOffset):
+            guard loadedOrdinalRange.contains(ordinal), itemID(ordinal) == expectedItemID, let itemExtent = extent(ordinal) else { return nil }
+            let bands = lineBands(ordinal)
+            let lineTop: CGFloat = switch target {
+            case .metadata: bands.first(where: { $0.target == .metadata })?.minY ?? max(0, itemExtent.resolvedHeight - PlaybackSubtitleFocusMetrics.metadataLineHeight)
+            case .textCharacter(let loc):
+                bands.first(where: { $0.characterRange.map { loc >= $0.location && loc < NSMaxRange($0) } == true })?.minY
+                    ?? bands.last(where: { $0.characterRange.map { $0.location <= loc } == true })?.minY
+                    ?? bands.first?.minY ?? PlaybackSubtitleFocusMetrics.cueVerticalPadding
+            }
+            let desiredItemTop = topOffset - lineTop
+            if ordinal == 0, abs(desiredItemTop) <= 0.5 { return 0 }
+            return fractionalOrdinal(afterMovingBy: acceptedTop(forResolvedHeight: itemExtent.resolvedHeight) - desiredItemTop, from: CGFloat(ordinal), within: loadedOrdinalRange, extent: extent)
+        }
+    }
+
+    func scrollbarMetrics(for placements: [PlaybackVirtualReelItemPlacement]) -> PlaybackSubtitleFocusNativeScrollbarMetrics {
+        let capacity = visibleCueCapacity(for: placements)
+        let lastOversized = hasLastEnd && placements.last.map { $0.ordinal == totalCount - 1 && $0.extent.isOversized } == true
+        let maxPos = lastOversized ? CGFloat(totalCount) : CGFloat(max(0, totalCount - 1))
+        let coversAll = totalCount > 0 && loadedOrdinalRange == 0..<totalCount && placements.count == totalCount && placements.first?.ordinal == 0 && placements.last?.ordinal == totalCount - 1
+        if coversAll, let first = placements.first, let last = placements.last {
+            let totalH = last.rect.maxY - first.rect.minY
+            return PlaybackSubtitleFocusNativeScrollbarMetrics(
+                totalCount: totalCount, fractionalOrdinal: fractionalOrdinal, visibleCueCapacity: capacity,
+                maxFractionalOrdinal: maxPos, overflowsViewport: viewportSize.height > 0 && totalH > viewportSize.height + 0.5,
+                exactVisibleFraction: totalH > 0 ? min(1, viewportSize.height / totalH) : nil
+            )
+        }
+        return PlaybackSubtitleFocusNativeScrollbarMetrics(
+            totalCount: totalCount, fractionalOrdinal: fractionalOrdinal, visibleCueCapacity: capacity,
+            maxFractionalOrdinal: maxPos, overflowsViewport: totalCount > capacity || lastOversized
+        )
     }
 
     func visibleCueCapacity(
@@ -402,49 +580,33 @@ struct PlaybackVirtualReelItemPlacement: Equatable {
 }
 
 struct PlaybackSubtitleFocusNativeScrollbarMetrics: Equatable {
-    let totalCount: Int
-    let fractionalOrdinal: CGFloat
-    let visibleCueCapacity: Int
+    let totalCount: Int, fractionalOrdinal: CGFloat, visibleCueCapacity: Int
+    let maxFractionalOrdinal: CGFloat, overflowsViewport: Bool, exactVisibleFraction: CGFloat?
 
     init(
-        totalCount: Int,
-        fractionalOrdinal: CGFloat,
-        visibleCueCapacity: Int
+        totalCount: Int, fractionalOrdinal: CGFloat, visibleCueCapacity: Int,
+        maxFractionalOrdinal: CGFloat? = nil, overflowsViewport: Bool? = nil, exactVisibleFraction: CGFloat? = nil
     ) {
         self.totalCount = max(0, totalCount)
-        self.fractionalOrdinal = fractionalOrdinal.isFinite
-            ? fractionalOrdinal
-            : 0
+        self.fractionalOrdinal = fractionalOrdinal.isFinite ? fractionalOrdinal : 0
         self.visibleCueCapacity = max(1, visibleCueCapacity)
+        let defaultMax = CGFloat(max(0, self.totalCount - 1))
+        self.maxFractionalOrdinal = max(defaultMax, maxFractionalOrdinal ?? defaultMax)
+        self.overflowsViewport = overflowsViewport ?? (self.totalCount > self.visibleCueCapacity)
+        self.exactVisibleFraction = exactVisibleFraction
     }
 
     var presentation: TableScrollbarPresentation {
-        guard totalCount > visibleCueCapacity else {
-            return TableScrollbarPresentation()
-        }
-        let lastOrdinal = max(0, totalCount - 1)
-        let boundedOrdinal = min(
-            CGFloat(lastOrdinal),
-            max(0, fractionalOrdinal)
-        )
-        return TableScrollbarPresentation(
-            vertical: TableScrollbarAxisPresentation(
-                visibleFraction: min(
-                    1,
-                    CGFloat(max(1, visibleCueCapacity)) / CGFloat(totalCount)
-                ),
-                positionFraction: lastOrdinal > 0
-                    ? boundedOrdinal / CGFloat(lastOrdinal)
-                    : 0
-            )
-        )
+        guard totalCount > 0, overflowsViewport else { return TableScrollbarPresentation() }
+        let bounded = min(maxFractionalOrdinal, max(0, fractionalOrdinal))
+        let visible = exactVisibleFraction.map { min(1, max(0.001, $0)) } ?? min(1, CGFloat(visibleCueCapacity) / CGFloat(totalCount))
+        return TableScrollbarPresentation(vertical: TableScrollbarAxisPresentation(
+            visibleFraction: visible, positionFraction: maxFractionalOrdinal > 0 ? bounded / maxFractionalOrdinal : 0
+        ))
     }
 
     func fractionalOrdinal(for positionFraction: CGFloat) -> CGFloat {
-        let fraction = positionFraction.isFinite
-            ? min(1, max(0, positionFraction))
-            : 0
-        return fraction * CGFloat(max(0, totalCount - 1))
+        (positionFraction.isFinite ? min(1, max(0, positionFraction)) : 0) * maxFractionalOrdinal
     }
 }
 

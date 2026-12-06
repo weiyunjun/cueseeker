@@ -181,7 +181,10 @@ struct PlaybackSubtitleFocusLayoutTests {
             tightViewportExtent.naturalHeight
                 == PlaybackSubtitleFocusMetrics.minimumNaturalCueHeight
         )
-        #expect(tightViewportExtent.resolvedHeight == 30)
+        #expect(
+            tightViewportExtent.resolvedHeight
+                == PlaybackSubtitleFocusMetrics.minimumNaturalCueHeight
+        )
         #expect(tightViewportExtent.isOversized)
 
         let multiSegmentCue = PlaybackCueResult(
@@ -414,20 +417,254 @@ struct PlaybackSubtitleFocusLayoutTests {
         let item20 = try #require(partialPlacements.first { $0.ordinal == 20 })
         #expect(abs(item20.rect.midY - 300) < 0.001)
 
-        // Single oversized cue fills viewport without shifting off-bounds.
-        let oversizedLayout = PlaybackVirtualReelLayout(
+        // Single oversized cue keeps full natural height and spans top-aligned to bottom-aligned.
+        let oversizedTop = PlaybackVirtualReelLayout(
             viewportSize: CGSize(width: 800, height: 600),
             totalCount: 1,
             loadedOrdinalRange: 0..<1,
             fractionalOrdinal: 0
         )
-        let oversizedPlacements = oversizedLayout.resolvePlacements(
+        let topPlacements = oversizedTop.resolvePlacements(
             itemID: { AnyHashable($0) },
-            extent: { _ in Self.makeExtent(height: 600, isOversized: true) }
+            extent: { _ in Self.makeExtent(height: 900, isOversized: true) }
         )
-        #expect(oversizedPlacements.count == 1)
-        #expect(oversizedPlacements[0].rect.minY == 0)
-        #expect(oversizedPlacements[0].rect.maxY == 600)
+        #expect(topPlacements.count == 1)
+        #expect(topPlacements[0].rect.minY == 0)
+        #expect(topPlacements[0].rect.maxY == 900)
+
+        let oversizedBottom = PlaybackVirtualReelLayout(
+            viewportSize: CGSize(width: 800, height: 600),
+            totalCount: 1,
+            loadedOrdinalRange: 0..<1,
+            fractionalOrdinal: 1
+        )
+        let bottomPlacements = oversizedBottom.resolvePlacements(
+            itemID: { AnyHashable($0) },
+            extent: { _ in Self.makeExtent(height: 900, isOversized: true) }
+        )
+        #expect(abs(bottomPlacements[0].rect.minY - (-300)) < 0.001)
+        #expect(abs(bottomPlacements[0].rect.maxY - 600) < 0.001)
+    }
+
+    @MainActor
+    @Test
+    func oversizedCueForwardAndBackwardDiscreteSteppingAreSymmetric() throws {
+        let viewport = CGSize(width: 800, height: 600)
+        func bands(for height: CGFloat) -> [PlaybackVirtualReelLineBand] {
+            stride(from: CGFloat(10), to: height - 10, by: 30).enumerated().map { idx, y in
+                PlaybackVirtualReelLineBand(
+                    target: .textCharacter(utf16Location: idx * 10),
+                    minY: y,
+                    maxY: min(height, y + 28),
+                    characterRange: NSRange(location: idx * 10, length: 10)
+                )
+            }
+        }
+
+        // Forward: short(0) -> oversized(1, 780pt = 1.3 screens) -> short(2...9)
+        let forwardHeights: [CGFloat] = [60, 780, 60, 60, 60, 60, 60, 60, 60, 60]
+        func forwardLayout(_ pos: CGFloat) -> PlaybackVirtualReelLayout {
+            PlaybackVirtualReelLayout(viewportSize: viewport, totalCount: forwardHeights.count, loadedOrdinalRange: 0..<forwardHeights.count, fractionalOrdinal: pos)
+        }
+        let fwdExtents = forwardHeights.map { Self.makeExtent(height: $0, isOversized: $0 > viewport.height) }
+
+        let enterFwd = try #require(forwardLayout(0).nextDiscreteStep(
+            fromOrdinal: 0, direction: .forward, itemID: { AnyHashable($0) }, extent: { fwdExtents[$0] }, lineBands: { bands(for: forwardHeights[$0]) }
+        ))
+        #expect(enterFwd.ordinal == 1)
+        #expect(enterFwd.changesFocus)
+        let enteredItem1 = try #require(forwardLayout(enterFwd.scrollPosition).resolvePlacements(itemID: { AnyHashable($0) }, extent: { fwdExtents[$0] }).first { $0.ordinal == 1 })
+        #expect(abs(enteredItem1.rect.minY) < 0.001)
+
+        // Page full screen inside oversized cue 1: line straddling y=600 (minY=580, maxY=608) aligns its top to y=0.
+        let pageFwd = try #require(forwardLayout(enterFwd.scrollPosition).nextDiscreteStep(
+            fromOrdinal: 1, direction: .forward, itemID: { AnyHashable($0) }, extent: { fwdExtents[$0] }, lineBands: { bands(for: forwardHeights[$0]) }
+        ))
+        #expect(pageFwd.ordinal == 1)
+        #expect(!pageFwd.changesFocus)
+        let afterPageFwd = forwardLayout(pageFwd.scrollPosition).resolvePlacements(itemID: { AnyHashable($0) }, extent: { fwdExtents[$0] })
+        let pagedItem1 = try #require(afterPageFwd.first { $0.ordinal == 1 })
+        let revealedItem2 = try #require(afterPageFwd.first { $0.ordinal == 2 })
+        #expect(abs(pagedItem1.rect.minY + 580) < 0.5)
+        #expect(pagedItem1.rect.maxY < viewport.height / 2)
+        #expect(revealedItem2.rect.midY <= viewport.height / 2)
+
+        // Next forward step moves focus to item 2 without bouncing the reel backward.
+        let focusItem2 = try #require(forwardLayout(pageFwd.scrollPosition).nextDiscreteStep(
+            fromOrdinal: 1, direction: .forward, itemID: { AnyHashable($0) }, extent: { fwdExtents[$0] }, lineBands: { bands(for: forwardHeights[$0]) }
+        ))
+        #expect(focusItem2.ordinal == 2)
+        #expect(focusItem2.changesFocus)
+        #expect(abs(focusItem2.scrollPosition - pageFwd.scrollPosition) < 0.001)
+
+        // Next forward step crosses midline onto item 3 and resumes centered scrolling.
+        let centerItem3 = try #require(forwardLayout(focusItem2.scrollPosition).nextDiscreteStep(
+            fromOrdinal: 2, direction: .forward, itemID: { AnyHashable($0) }, extent: { fwdExtents[$0] }, lineBands: { bands(for: forwardHeights[$0]) }
+        ))
+        #expect(centerItem3.ordinal == 3)
+        #expect(centerItem3.changesFocus)
+        let centeredItem3 = try #require(forwardLayout(centerItem3.scrollPosition).resolvePlacements(itemID: { AnyHashable($0) }, extent: { fwdExtents[$0] }).first { $0.ordinal == 3 })
+        #expect(abs(centeredItem3.rect.midY - viewport.height / 2) < 0.5)
+
+        // Symmetric backward: short(0...7) <- oversized(8, 780pt) <- short(9...11)
+        let backwardHeights: [CGFloat] = [60, 60, 60, 60, 60, 60, 60, 60, 780, 60, 60, 60]
+        func backwardLayout(_ pos: CGFloat) -> PlaybackVirtualReelLayout {
+            PlaybackVirtualReelLayout(viewportSize: viewport, totalCount: backwardHeights.count, loadedOrdinalRange: 0..<backwardHeights.count, fractionalOrdinal: pos)
+        }
+        let bwdExtents = backwardHeights.map { Self.makeExtent(height: $0, isOversized: $0 > viewport.height) }
+
+        let enterBwd = try #require(backwardLayout(9).nextDiscreteStep(
+            fromOrdinal: 9, direction: .backward, itemID: { AnyHashable($0) }, extent: { bwdExtents[$0] }, lineBands: { bands(for: backwardHeights[$0]) }
+        ))
+        #expect(enterBwd.ordinal == 8)
+        #expect(enterBwd.changesFocus)
+        let enteredItem8 = try #require(backwardLayout(enterBwd.scrollPosition).resolvePlacements(itemID: { AnyHashable($0) }, extent: { bwdExtents[$0] }).first { $0.ordinal == 8 })
+        #expect(abs(enteredItem8.rect.maxY - viewport.height) < 0.5)
+
+        // Page full screen backward inside item 8: line straddling y=0 ([-20, +8]) aligns its bottom to y=600 (step=592).
+        let pageBwd = try #require(backwardLayout(enterBwd.scrollPosition).nextDiscreteStep(
+            fromOrdinal: 8, direction: .backward, itemID: { AnyHashable($0) }, extent: { bwdExtents[$0] }, lineBands: { bands(for: backwardHeights[$0]) }
+        ))
+        #expect(pageBwd.ordinal == 8)
+        #expect(!pageBwd.changesFocus)
+        let afterPageBwd = backwardLayout(pageBwd.scrollPosition).resolvePlacements(itemID: { AnyHashable($0) }, extent: { bwdExtents[$0] })
+        let pagedItem8 = try #require(afterPageBwd.first { $0.ordinal == 8 })
+        let revealedItem7 = try #require(afterPageBwd.first { $0.ordinal == 7 })
+        #expect(abs(pagedItem8.rect.minY - 412) < 0.5)
+        #expect(revealedItem7.rect.midY >= viewport.height / 2)
+
+        // Next two backward steps move focus across lower-half cues (7, then 6) without bouncing forward.
+        let focusItem7 = try #require(backwardLayout(pageBwd.scrollPosition).nextDiscreteStep(
+            fromOrdinal: 8, direction: .backward, itemID: { AnyHashable($0) }, extent: { bwdExtents[$0] }, lineBands: { bands(for: backwardHeights[$0]) }
+        ))
+        #expect(focusItem7.ordinal == 7)
+        #expect(focusItem7.changesFocus)
+        #expect(abs(focusItem7.scrollPosition - pageBwd.scrollPosition) < 0.001)
+
+        let focusItem6 = try #require(backwardLayout(focusItem7.scrollPosition).nextDiscreteStep(
+            fromOrdinal: 7, direction: .backward, itemID: { AnyHashable($0) }, extent: { bwdExtents[$0] }, lineBands: { bands(for: backwardHeights[$0]) }
+        ))
+        #expect(focusItem6.ordinal == 6)
+        #expect(focusItem6.changesFocus)
+        #expect(abs(focusItem6.scrollPosition - pageBwd.scrollPosition) < 0.001)
+
+        // Next backward step crosses above midline onto item 5 and resumes centered scrolling.
+        let centerItem5 = try #require(backwardLayout(focusItem6.scrollPosition).nextDiscreteStep(
+            fromOrdinal: 6, direction: .backward, itemID: { AnyHashable($0) }, extent: { bwdExtents[$0] }, lineBands: { bands(for: backwardHeights[$0]) }
+        ))
+        #expect(centerItem5.ordinal == 5)
+        #expect(centerItem5.changesFocus)
+        let centeredItem5 = try #require(backwardLayout(centerItem5.scrollPosition).resolvePlacements(itemID: { AnyHashable($0) }, extent: { bwdExtents[$0] }).first { $0.ordinal == 5 })
+        #expect(abs(centeredItem5.rect.midY - viewport.height / 2) < 0.5)
+    }
+
+    @MainActor
+    @Test
+    func singleOversizedCueShowsFullRangeScrollbarAndStaysInPlaceOnSettle() throws {
+        let viewport = CGSize(width: 800, height: 600)
+        let extent = Self.makeExtent(height: 1500, isOversized: true)
+        func makeLayout(_ pos: CGFloat) -> PlaybackVirtualReelLayout {
+            PlaybackVirtualReelLayout(viewportSize: viewport, totalCount: 1, loadedOrdinalRange: 0..<1, fractionalOrdinal: pos)
+        }
+
+        let topLayout = makeLayout(0)
+        let topResolved = topLayout.resolveLayout(itemID: { AnyHashable($0) }, extent: { _ in extent })
+        let topMetrics = topLayout.scrollbarMetrics(for: topResolved.placements)
+        let topVertical = try #require(topMetrics.presentation.vertical)
+        #expect(abs(topVertical.visibleFraction - 0.4) < 0.001)
+        #expect(abs(topVertical.positionFraction) < 0.001)
+        #expect(topLayout.nextDiscreteStep(fromOrdinal: 0, direction: .backward, itemID: { AnyHashable($0) }, extent: { _ in extent }, lineBands: { _ in [] }) == nil)
+        let midStep = try #require(topLayout.nextDiscreteStep(fromOrdinal: 0, direction: .forward, itemID: { AnyHashable($0) }, extent: { _ in extent }, lineBands: { _ in [] }))
+        #expect(midStep.ordinal == 0)
+        #expect(!midStep.changesFocus)
+
+        let midPos = topMetrics.fractionalOrdinal(for: 0.5)
+        let midLayout = makeLayout(midPos)
+        let midResolved = midLayout.resolveLayout(itemID: { AnyHashable($0) }, extent: { _ in extent })
+        #expect(abs(midResolved.placements[0].rect.minY - (-450)) < 0.5)
+        #expect(midLayout.shouldStayInPlaceOnSettle(focusedOrdinal: 0, placements: midResolved.placements, edgeClampShift: midResolved.edgeClampShift))
+
+        let endPos = topMetrics.fractionalOrdinal(for: 1.0)
+        let endLayout = makeLayout(endPos)
+        let endResolved = endLayout.resolveLayout(itemID: { AnyHashable($0) }, extent: { _ in extent })
+        #expect(abs(endResolved.placements[0].rect.maxY - 600) < 0.5)
+        #expect(endLayout.nextDiscreteStep(fromOrdinal: 0, direction: .forward, itemID: { AnyHashable($0) }, extent: { _ in extent }, lineBands: { _ in [] }) == nil)
+        let backStep = try #require(endLayout.nextDiscreteStep(fromOrdinal: 0, direction: .backward, itemID: { AnyHashable($0) }, extent: { _ in extent }, lineBands: { _ in [] }))
+        #expect(backStep.ordinal == 0)
+        #expect(!backStep.changesFocus)
+    }
+
+    @MainActor
+    @Test
+    func resizeCharacterAnchorRoundTripPreservesTopLeftLineAndCenteredMode() throws {
+        let longText = (1...24).map { "Segment \($0) wraps across narrow and wide viewports cleanly." }.joined(separator: " ")
+        let cues = [
+            PlaybackCueResult(itemID: AnyHashable(Int64(1)), primaryCueIdentity: AnyHashable(Int64(1)), primaryCueText: "Opening short cue.", additionalCueTexts: [], metadata: nil),
+            PlaybackCueResult(itemID: AnyHashable(Int64(2)), primaryCueIdentity: AnyHashable(Int64(2)), primaryCueText: longText, additionalCueTexts: [], metadata: PlaybackCueMetadata(ordinal: 1, displayTitle: "Episode 01", timeRange: "00:10 - 00:50")),
+            PlaybackCueResult(itemID: AnyHashable(Int64(3)), primaryCueIdentity: AnyHashable(Int64(3)), primaryCueText: "Closing short cue.", additionalCueTexts: [], metadata: nil),
+        ]
+        let cache = PlaybackCueResultMeasurementCache(capacity: 32)
+        func layoutAt(width: CGFloat, height: CGFloat, pos: CGFloat) -> PlaybackVirtualReelLayout {
+            PlaybackVirtualReelLayout(viewportSize: CGSize(width: width, height: height), totalCount: cues.count, loadedOrdinalRange: 0..<cues.count, fractionalOrdinal: pos, usesFullWidth: true)
+        }
+        func extentAt(_ layout: PlaybackVirtualReelLayout, _ ordinal: Int) -> PlaybackVirtualReelItemExtent {
+            cache.extent(for: cues[ordinal], showsCueGroup: false, width: layout.contentWidth, viewportHeight: layout.viewportSize.height)
+        }
+        func bandsAt(_ layout: PlaybackVirtualReelLayout, _ ordinal: Int) -> [PlaybackVirtualReelLineBand] {
+            _ = extentAt(layout, ordinal)
+            return cache.cachedLayout(for: cues[ordinal], showsCueGroup: false, width: layout.contentWidth).plan?.lineBands() ?? []
+        }
+
+        // 1. Mid-scroll inside oversized cue: read-only character anchor round-trips identically (480 -> 260 -> 800 -> 480).
+        let baseStart = layoutAt(width: 480, height: 300, pos: 1)
+        let scrolledPos = baseStart.fractionalOrdinal(afterMovingBy: 260, from: 1, extent: { extentAt(baseStart, $0) })
+        let baseScrolled = layoutAt(width: 480, height: 300, pos: scrolledPos)
+        let baseResolved = baseScrolled.resolveLayout(itemID: { cues[$0].itemID }, extent: { extentAt(baseScrolled, $0) })
+        let anchor = try #require(baseScrolled.captureResizeAnchor(
+            selectedOrdinal: 1, placements: baseResolved.placements, edgeClampShift: baseResolved.edgeClampShift, lineBands: { bandsAt(baseScrolled, $0) }
+        ))
+        guard case .visualLine(let anchorOrdinal, _, .textCharacter(let loc), let expectedTopOffset) = anchor else {
+            Issue.record("Expected visualLine textCharacter anchor, got \(anchor)")
+            return
+        }
+        #expect(anchorOrdinal == 1)
+        #expect(loc > 0)
+
+        for probeWidth in [CGFloat(260), CGFloat(800)] {
+            let resized = layoutAt(width: probeWidth, height: 300, pos: scrolledPos)
+            let restoredPos = try #require(resized.restoredFractionalOrdinal(
+                for: anchor, itemID: { cues[$0].itemID }, extent: { extentAt(resized, $0) }, lineBands: { bandsAt(resized, $0) }
+            ))
+            let settled = layoutAt(width: probeWidth, height: 300, pos: restoredPos)
+            let item = try #require(settled.resolvePlacements(itemID: { cues[$0].itemID }, extent: { extentAt(settled, $0) }).first { $0.ordinal == 1 })
+            let anchoredBand = try #require(bandsAt(settled, 1).first { $0.characterRange.map { loc >= $0.location && loc < NSMaxRange($0) } == true })
+            #expect(abs((item.rect.minY + anchoredBand.minY) - expectedTopOffset) < 1.0)
+        }
+
+        let roundTripTarget = layoutAt(width: 480, height: 300, pos: 0)
+        let roundTripPos = try #require(roundTripTarget.restoredFractionalOrdinal(
+            for: anchor, itemID: { cues[$0].itemID }, extent: { extentAt(roundTripTarget, $0) }, lineBands: { bandsAt(roundTripTarget, $0) }
+        ))
+        #expect(abs(roundTripPos - scrolledPos) < 0.001)
+
+        // 2. Top origin & centered normal cue transitions (centered -> top-aligned when shrunk -> centered when restored).
+        let topOriginLayout = layoutAt(width: 480, height: 300, pos: 0)
+        let topOriginResolved = topOriginLayout.resolveLayout(itemID: { cues[$0].itemID }, extent: { extentAt(topOriginLayout, $0) })
+        #expect(topOriginLayout.captureResizeAnchor(
+            selectedOrdinal: 0, placements: topOriginResolved.placements, edgeClampShift: topOriginResolved.edgeClampShift, lineBands: { bandsAt(topOriginLayout, $0) }
+        ) == .topOrigin)
+
+        let centeredShort = PlaybackVirtualReelLayout(viewportSize: CGSize(width: 600, height: 600), totalCount: 10, loadedOrdinalRange: 0..<10, fractionalOrdinal: 5)
+        let centeredResolved = centeredShort.resolveLayout(itemID: { AnyHashable($0) }, extent: { _ in Self.makeExtent(height: 120) })
+        let centeredAnchor = try #require(centeredShort.captureResizeAnchor(
+            selectedOrdinal: 5, placements: centeredResolved.placements, edgeClampShift: centeredResolved.edgeClampShift, lineBands: { _ in [] }
+        ))
+        #expect(centeredAnchor == .centeredCue(ordinal: 5))
+        let shrunk = PlaybackVirtualReelLayout(viewportSize: CGSize(width: 600, height: 100), totalCount: 10, loadedOrdinalRange: 0..<10, fractionalOrdinal: 5)
+        let shrunkPos = try #require(shrunk.restoredFractionalOrdinal(for: centeredAnchor, itemID: { AnyHashable($0) }, extent: { _ in Self.makeExtent(height: 120, isOversized: true) }, lineBands: { _ in [] }))
+        let shrunkItem5 = try #require(PlaybackVirtualReelLayout(viewportSize: CGSize(width: 600, height: 100), totalCount: 10, loadedOrdinalRange: 0..<10, fractionalOrdinal: shrunkPos)
+            .resolvePlacements(itemID: { AnyHashable($0) }, extent: { _ in Self.makeExtent(height: 120, isOversized: true) }).first { $0.ordinal == 5 })
+        #expect(abs(shrunkItem5.rect.minY) < 0.001)
     }
 
     private static func makeExtent(
@@ -439,7 +676,7 @@ struct PlaybackSubtitleFocusLayoutTests {
             visualLineStackHeight: height,
             resolvedContentHeight: height,
             firstVisualLineCenterOffset: height / 2,
-            naturalHeight: isOversized ? height + 100 : height,
+            naturalHeight: height,
             resolvedHeight: height,
             isOversized: isOversized
         )

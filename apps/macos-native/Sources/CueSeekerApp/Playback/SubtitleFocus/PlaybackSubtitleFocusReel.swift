@@ -325,6 +325,18 @@ extension PlaybackSubtitleFocusReelContainerView {
         registeredContainers.removeAll { $0.value == nil || $0.value === container }
     }
 
+    static func mountedContainer(
+        datasetID: AnyHashable,
+        generation: UInt64,
+        menuOwner: InterfaceLayer
+    ) -> PlaybackSubtitleFocusReelContainerView? {
+        pruneDeadContainers()
+        return registeredContainers.compactMap(\.value).first {
+            $0.window != nil && $0.menuOwner == menuOwner && $0.isVisibleInWindowHierarchy
+                && $0.matchesMountedDataset(datasetID: datasetID, generation: generation)
+        }
+    }
+
     private static func pruneDeadContainers() {
         registeredContainers.removeAll { $0.value == nil }
     }

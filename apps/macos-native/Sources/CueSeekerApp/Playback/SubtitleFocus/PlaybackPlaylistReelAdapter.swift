@@ -322,6 +322,12 @@ final class PlaybackCueResultReelAdapter {
         return plan.visibleTypographicRects(in: rect)
     }
 
+    func lineBands(at ordinal: Int, contentWidth: CGFloat) -> [PlaybackVirtualReelLineBand] {
+        guard let result = cueResult(at: ordinal) else { return [] }
+        _ = measurementCache.extent(for: result, showsCueGroup: showsCueGroup, width: contentWidth, viewportHeight: .greatestFiniteMagnitude)
+        return measurementCache.cachedLayout(for: result, showsCueGroup: showsCueGroup, width: contentWidth).plan?.lineBands() ?? []
+    }
+
     func invalidateMeasurements() {
         measurementCache.removeAll()
         lastSelectionLayout = nil

@@ -7,32 +7,8 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
         let generation: UInt64
     }
 
-    private enum AnimatedScrollTarget: Equatable {
-        case keyboard(
-            request: PlaybackSubtitleFocusKeyboardNavigationRequest,
-            contentGeneration: UInt64
-        )
-        case nativeSelection(targetOrdinal: Int, contentGeneration: UInt64)
-
-        var targetOrdinal: Int {
-            switch self {
-            case .keyboard(let request, _): request.targetOrdinal
-            case .nativeSelection(let targetOrdinal, _): targetOrdinal
-            }
-        }
-
-        var contentGeneration: UInt64 {
-            switch self {
-            case .keyboard(_, let contentGeneration),
-                 .nativeSelection(_, let contentGeneration):
-                contentGeneration
-            }
-        }
-
-        var isKeyboard: Bool {
-            if case .keyboard = self { return true }
-            return false
-        }
+    private struct AnimatedScrollTarget: Equatable {
+        let targetOrdinal: Int, targetScrollPosition: CGFloat, contentGeneration: UInt64, isKeyboard: Bool
     }
 
     struct WeakReelContainerBox {
@@ -80,6 +56,11 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
     private var lastHandledKeyboardToken: ContentToken?
     private var lastHandledKeyboardSequence = 0
     private var activeAnimatedTarget: AnimatedScrollTarget?
+    private var activePixelScrollOffset: CGFloat?
+    private var pendingPlannedKeyboardStep: (token: ContentToken, step: PlaybackVirtualReelStepTarget)?
+    private var resizeAnchor: PlaybackVirtualReelResizeAnchor?
+    private var lastPresentationStyleToken: AnyHashable?
+    private var preDragRestoreState: (ordinal: Int, scrollPosition: CGFloat)?
     private var hasUncommittedScrollbarPreview = false
     private var preciseGestureStartOrdinal: Int?
     private var wheelState = PlaybackSubtitleFocusNativeWheelState()
@@ -120,6 +101,8 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
         documentView.onDismissSelectedTextActions = { [weak self] in
             self?.dismissSelectedTextActions()
         }
+        documentView.onDragAutoScrollBy = { [weak self] in self?.scrollByTextDrag(pixelDelta: $0) ?? 0 }
+        documentView.onDragAutoScrollEnded = { [weak self] in self?.captureResizeAnchor() }
         documentView.isDiagnosticsActive = { [weak self] in
             guard let self, self.window != nil else { return false }
             let layers = self.interfaceLayers ?? (self.window as? CueSeekerWindow)?.interfaceLayers
@@ -143,15 +126,9 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
     override func layout() {
         super.layout()
         let nextViewportSize = bounds.size
-        if isScrollbarDragging, lastViewportSize != .zero, nextViewportSize != lastViewportSize {
+        let didResize = lastViewportSize != .zero && nextViewportSize != lastViewportSize
+        if isScrollbarDragging, didResize {
             cancelActiveScrollbarDrag()
-        }
-        if lastViewportSize != .zero,
-           nextViewportSize != lastViewportSize,
-           !isMotionActive,
-           let selectedOrdinal
-        {
-            fractionalOrdinal = CGFloat(selectedOrdinal)
         }
         lastViewportSize = nextViewportSize
         let verticalInset = min(Self.verticalViewportInset, max(0, bounds.height / 2))
@@ -168,10 +145,9 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
         if scrollbarView.frame != bounds {
             scrollbarView.frame = bounds
         }
+        if didResize, !isMotionActive { restoreResizeAnchorIfNeeded() }
         updateDocumentGeometry()
-        if !isMotionActive {
-            synchronizeFractionalOrdinalIfIdle()
-        }
+        if !didResize, resizeAnchor == nil { captureResizeAnchor() }
         updateScrollbarPresentation()
     }
 
@@ -228,7 +204,12 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
         if changesDataset {
             contentAdapter.invalidateMeasurements()
             hasInitializedPosition = false
+            resizeAnchor = nil
         }
+        if lastPresentationStyleToken != nil && lastPresentationStyleToken != contentAdapter.presentationStyleToken {
+            resizeAnchor = nil
+        }
+        lastPresentationStyleToken = contentAdapter.presentationStyleToken
         contentSnapshot = snapshot
         mountedContentAdapter = contentAdapter
         self.totalCount = snapshot.totalCount
@@ -265,26 +246,28 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
             selectedCueIDs: collageSelectedCueIDs,
             canSelectAnotherCue: collageCanSelectAnotherCue
         )
+        let didUpdateExternalSelection = previousSelectedOrdinal != self.selectedOrdinal
+            && !isMotionActive
+            && !willBeginKeyboardNavigation
+            && self.selectedOrdinal != nil
         if !hasInitializedPosition, let selectedOrdinal = self.selectedOrdinal {
             fractionalOrdinal = CGFloat(selectedOrdinal)
             hasInitializedPosition = true
-        } else if previousSelectedOrdinal != self.selectedOrdinal,
-                  !isMotionActive,
-                  !willBeginKeyboardNavigation,
-                  let selectedOrdinal = self.selectedOrdinal
-        {
+        } else if didUpdateExternalSelection, let selectedOrdinal = self.selectedOrdinal {
             fractionalOrdinal = CGFloat(selectedOrdinal)
         }
         fractionalOrdinal = boundedLoadedFractionalOrdinal(fractionalOrdinal)
         updateDocumentGeometry()
+        if (didUpdateExternalSelection || resizeAnchor == nil), !willBeginKeyboardNavigation {
+            captureResizeAnchor()
+        }
         updateScrollbarPresentation()
         if changesDataset || !wasInitialized {
             documentView.setImmediateSelection(self.selectedOrdinal)
         } else if isScrollbarDragging, hasUncommittedScrollbarPreview {
-            documentView.updateSelection(currentLayout.nearestOrdinal)
+            documentView.updateSelection(focusedOrdinalForCurrentScroll)
         } else if !isMotionActive, !willBeginKeyboardNavigation {
             documentView.updateSelection(self.selectedOrdinal)
-            synchronizeFractionalOrdinalIfIdle()
         }
         handleKeyboardNavigation(keyboardNavigationRequest, reducesMotion: reducesMotion)
     }
@@ -310,6 +293,8 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
         loadedOrdinalRange = 0..<0
         hasCompleteItemCollection = false
         hasInitializedPosition = false
+        resizeAnchor = nil
+        lastPresentationStyleToken = nil
         documentView.invalidate()
         updateDocumentGeometry()
         updateScrollbarPresentation()
@@ -321,6 +306,8 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
         cancelPreciseSettle()
         wheelState.reset(requiresNewGesture: true)
         activeAnimatedTarget = nil
+        pendingPlannedKeyboardStep = nil
+        preDragRestoreState = nil
         hasUncommittedScrollbarPreview = false
         preciseGestureStartOrdinal = nil
         documentView.setImmediateSelection(selectedOrdinal)
@@ -357,6 +344,10 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
         removeEventMonitor()
         wheelState.reset()
         activeAnimatedTarget = nil
+        pendingPlannedKeyboardStep = nil
+        resizeAnchor = nil
+        lastPresentationStyleToken = nil
+        preDragRestoreState = nil
         hasUncommittedScrollbarPreview = false
         preciseGestureStartOrdinal = nil
         scrollbarView.onDrag = { _ in }
@@ -399,27 +390,51 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
         }
     }
 
-    private func synchronizeFractionalOrdinalIfIdle() {
-        guard !isMotionActive, let selectedOrdinal else { return }
-        setFractionalOrdinal(CGFloat(selectedOrdinal))
+    private var currentLayout: PlaybackVirtualReelLayout {
+        layout(at: fractionalOrdinal)
     }
 
-    private var currentLayout: PlaybackVirtualReelLayout {
+    private func layout(at position: CGFloat) -> PlaybackVirtualReelLayout {
         PlaybackVirtualReelLayout(
             viewportSize: scrollView.contentSize,
             totalCount: totalCount,
             loadedOrdinalRange: loadedOrdinalRange,
-            fractionalOrdinal: fractionalOrdinal,
+            fractionalOrdinal: position,
             usesFullWidth: documentView.isEditingCollage
         )
     }
 
+    private var focusedOrdinalForCurrentScroll: Int {
+        documentView.currentReelLayout.focusedOrdinal(in: documentView.placements, edgeClampShift: documentView.edgeClampShift)
+    }
+
+    private var isLastItemOversized: Bool {
+        documentView.currentReelLayout.hasLastEnd
+            && documentView.placements.last.map { $0.ordinal == totalCount - 1 && $0.extent.isOversized } == true
+    }
+
     private var scrollbarMetrics: PlaybackSubtitleFocusNativeScrollbarMetrics {
-        PlaybackSubtitleFocusNativeScrollbarMetrics(
-            totalCount: totalCount,
-            fractionalOrdinal: fractionalOrdinal,
-            visibleCueCapacity: documentView.visibleCueCenterCapacity
+        documentView.currentReelLayout.scrollbarMetrics(for: documentView.placements)
+    }
+
+    private func effectiveVisualScrollPosition(at position: CGFloat) -> CGFloat {
+        let probe = layout(at: position)
+        let (_, shift) = probe.resolveLayout(itemID: { mountedContentAdapter?.itemID(at: $0) }, extent: { documentView.measurement(at: $0, layout: probe) })
+        return probe.effectiveVisualScrollPosition(edgeClampShift: shift, extent: { documentView.measurement(at: $0, layout: probe) })
+    }
+
+    private func nextDiscreteStep(fromOrdinal ordinal: Int, scrollPosition: CGFloat, direction: SubtitleFocusNavigationDirection) -> PlaybackVirtualReelStepTarget? {
+        let probe = layout(at: scrollPosition)
+        return probe.nextDiscreteStep(
+            fromOrdinal: ordinal, direction: direction,
+            itemID: { mountedContentAdapter?.itemID(at: $0) },
+            extent: { documentView.measurement(at: $0, layout: probe) },
+            lineBands: { documentView.lineBands(at: $0, in: probe) }
         )
+    }
+
+    func matchesMountedDataset(datasetID: AnyHashable, generation: UInt64) -> Bool {
+        contentSnapshot?.datasetID == datasetID && contentSnapshot?.generation == generation
     }
 
     private var scrollbarPresentation: TableScrollbarPresentation {
@@ -443,98 +458,162 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
         scrollbarView.scrollbarMetricsDidChange()
     }
 
+    // MARK: - Resize Anchor & Text Drag Auto-Scroll
+
+    private func captureResizeAnchor() {
+        guard hasInitializedPosition, !isMotionActive, !documentView.placements.isEmpty,
+              scrollView.contentSize.width > 0, scrollView.contentSize.height > 0,
+              window?.inLiveResize != true, (window as? CueSeekerWindow)?.isSizeTransitionFrozen() != true
+        else { return }
+        let activeLayout = documentView.currentReelLayout
+        resizeAnchor = activeLayout.captureResizeAnchor(
+            selectedOrdinal: selectedOrdinal, placements: documentView.placements,
+            edgeClampShift: documentView.edgeClampShift, lineBands: { documentView.lineBands(at: $0, in: activeLayout) }
+        )
+    }
+
+    private func restoreResizeAnchorIfNeeded() {
+        guard let anchor = resizeAnchor, hasInitializedPosition, scrollView.contentSize.width > 0, scrollView.contentSize.height > 0 else { return }
+        let target = currentLayout
+        if let restored = target.restoredFractionalOrdinal(
+            for: anchor, itemID: { mountedContentAdapter?.itemID(at: $0) },
+            extent: { documentView.measurement(at: $0, layout: target) }, lineBands: { documentView.lineBands(at: $0, in: target) }
+        ) { fractionalOrdinal = boundedLoadedFractionalOrdinal(restored) }
+    }
+
+    private func scrollByTextDrag(pixelDelta: CGFloat) -> CGFloat {
+        guard abs(pixelDelta) > 0.001, !isMotionActive else { return 0 }
+        let previous = fractionalOrdinal
+        setFractionalOrdinal(documentView.fractionalOrdinal(
+            afterMovingBy: pixelDelta, from: effectiveVisualScrollPosition(at: fractionalOrdinal), restrictsToPlacements: false
+        ))
+        return abs(fractionalOrdinal - previous) > 0.000_001 ? pixelDelta : 0
+    }
+
     // MARK: - Keyboard Navigation Animation
+
+    func planKeyboardStep(direction: SubtitleFocusNavigationDirection) -> Int? {
+        guard let snapshot = contentSnapshot, !isScrollbarDragging, preciseGestureStartOrdinal == nil,
+              activeAnimatedTarget == nil || activeAnimatedTarget?.isKeyboard == true,
+              !loadedOrdinalRange.isEmpty, scrollView.contentSize.width > 0, scrollView.contentSize.height > 0
+        else { return nil }
+        let token = ContentToken(datasetID: snapshot.datasetID, generation: snapshot.generation)
+        let origin: (ordinal: Int, pos: CGFloat, changed: Bool)
+        if let pending = pendingPlannedKeyboardStep, pending.token == token {
+            origin = (pending.step.ordinal, pending.step.scrollPosition, pending.step.changesFocus)
+        } else if let active = activeAnimatedTarget, active.contentGeneration == snapshot.generation {
+            origin = (active.targetOrdinal, active.targetScrollPosition, false)
+        } else if let selectedOrdinal {
+            origin = (selectedOrdinal, fractionalOrdinal, false)
+        } else { return nil }
+        guard let step = nextDiscreteStep(fromOrdinal: origin.ordinal, scrollPosition: origin.pos, direction: direction) else { return nil }
+        pendingPlannedKeyboardStep = (token, PlaybackVirtualReelStepTarget(ordinal: step.ordinal, scrollPosition: step.scrollPosition, changesFocus: origin.changed || step.changesFocus))
+        return step.ordinal
+    }
+
+    func canJumpToCollageCueTop(ordinal: Int) -> Bool {
+        selectedOrdinal != ordinal || documentView.placements.first(where: { $0.ordinal == ordinal }).map { $0.extent.isOversized && $0.rect.minY < -0.5 } ?? true
+    }
 
     private func syncExternalScrollAnimatorState() {
         documentView.isDrivenByExternalScrollAnimator = scrollAnimator.hasActiveTimer
     }
 
     private func handleScrollAnimatorTick(position: CGFloat) {
-        setFractionalOrdinal(position)
+        if let lastOffset = activePixelScrollOffset {
+            activePixelScrollOffset = position
+            if abs(position - lastOffset) > 0.000_001 {
+                setFractionalOrdinal(documentView.fractionalOrdinal(afterMovingBy: position - lastOffset, from: fractionalOrdinal, restrictsToPlacements: false))
+            }
+        } else {
+            setFractionalOrdinal(position)
+        }
         documentView.stepFocusTransitions(at: ProcessInfo.processInfo.systemUptime)
     }
 
-    private func validPendingKeyboardNavigationToken(
-        for request: PlaybackSubtitleFocusKeyboardNavigationRequest?
-    ) -> ContentToken? {
-        guard let request,
-              let contentSnapshot,
+    private func validPendingKeyboardNavigationToken(for request: PlaybackSubtitleFocusKeyboardNavigationRequest?) -> ContentToken? {
+        guard let request, let contentSnapshot,
               AnyHashable(request.contentDatasetID) == contentSnapshot.datasetID,
               request.contentGeneration == contentSnapshot.generation,
-              request.targetOrdinal >= 0,
-              request.targetOrdinal < totalCount,
+              request.targetOrdinal >= 0, request.targetOrdinal < totalCount,
               loadedOrdinalRange.contains(request.targetOrdinal)
-        else {
-            return nil
-        }
+        else { return nil }
         let token = ContentToken(datasetID: contentSnapshot.datasetID, generation: request.contentGeneration)
-        let lastSequence = lastHandledKeyboardToken == token ? lastHandledKeyboardSequence : 0
-        guard request.sequence > lastSequence else {
-            return nil
-        }
-        return token
+        return request.sequence > (lastHandledKeyboardToken == token ? lastHandledKeyboardSequence : 0) ? token : nil
     }
 
-    private func handleKeyboardNavigation(
-        _ request: PlaybackSubtitleFocusKeyboardNavigationRequest?,
-        reducesMotion: Bool
-    ) {
-        guard let request,
-              let snapshot = contentSnapshot,
-              let token = validPendingKeyboardNavigationToken(for: request)
-        else {
-            return
-        }
+    private func handleKeyboardNavigation(_ request: PlaybackSubtitleFocusKeyboardNavigationRequest?, reducesMotion: Bool) {
+        guard let request, let snapshot = contentSnapshot, let token = validPendingKeyboardNavigationToken(for: request) else { return }
         lastHandledKeyboardToken = token
         lastHandledKeyboardSequence = request.sequence
         cancelPreciseSettle()
         wheelState.finishPreciseGesture()
         preciseGestureStartOrdinal = nil
+        let planned = pendingPlannedKeyboardStep
+        pendingPlannedKeyboardStep = nil
+
+        let currentOrdinal = activeAnimatedTarget?.targetOrdinal ?? selectedOrdinal ?? request.targetOrdinal
+        let resolved: (pos: CGFloat, focus: Bool)
+        if request.resetsToTop {
+            resolved = (CGFloat(request.targetOrdinal), request.targetOrdinal != currentOrdinal)
+        } else if let planned, planned.token == token, planned.step.ordinal == request.targetOrdinal {
+            resolved = (planned.step.scrollPosition, planned.step.changesFocus)
+        } else if abs(request.targetOrdinal - currentOrdinal) <= 1,
+                  let step = nextDiscreteStep(fromOrdinal: currentOrdinal, scrollPosition: activeAnimatedTarget?.targetScrollPosition ?? fractionalOrdinal, direction: request.direction),
+                  step.ordinal == request.targetOrdinal {
+            resolved = (step.scrollPosition, step.changesFocus)
+        } else {
+            resolved = (CGFloat(request.targetOrdinal), request.targetOrdinal != currentOrdinal)
+        }
         startAnimatedScroll(
-            to: .keyboard(request: request, contentGeneration: snapshot.generation),
-            beginsNavigationSelection: true
+            to: AnimatedScrollTarget(targetOrdinal: request.targetOrdinal, targetScrollPosition: resolved.pos, contentGeneration: snapshot.generation, isKeyboard: true),
+            beginsNavigationSelection: resolved.focus
         )
     }
 
     private func startAnimatedScroll(to target: AnimatedScrollTarget, beginsNavigationSelection: Bool) {
+        let wasRunning = scrollAnimator.isRunning, previousPixelOffset = activePixelScrollOffset
         activeAnimatedTarget = target
-        if beginsNavigationSelection {
-            documentView.beginNavigationSelection(target.targetOrdinal, reducesMotion: reducesMotion)
-        } else {
-            documentView.updateSelection(target.targetOrdinal)
-        }
+        if beginsNavigationSelection { documentView.beginNavigationSelection(target.targetOrdinal, reducesMotion: reducesMotion) }
+        else { documentView.updateSelection(target.targetOrdinal) }
         updateMotionGatingAndNotify()
-        scrollAnimator.retarget(
-            from: fractionalOrdinal,
-            to: CGFloat(target.targetOrdinal),
-            duration: PlaybackSubtitleFocusMetrics.resolvedReelTransitionDuration(reducesMotion: reducesMotion)
-        )
+
+        let duration = PlaybackSubtitleFocusMetrics.resolvedReelTransitionDuration(reducesMotion: reducesMotion)
+        let startPos = effectiveVisualScrollPosition(at: fractionalOrdinal), endPos = effectiveVisualScrollPosition(at: target.targetScrollPosition)
+        let activeLayout = documentView.currentReelLayout
+        if let pixelDelta = activeLayout.pixelTravel(from: startPos, to: endPos, extent: { documentView.measurement(at: $0, layout: activeLayout) }) {
+            if abs(startPos - fractionalOrdinal) > 0.000_001 { fractionalOrdinal = startPos }
+            let base = (wasRunning ? previousPixelOffset : nil) ?? { if wasRunning { scrollAnimator.cancel() }; return 0 }()
+            activePixelScrollOffset = base
+            scrollAnimator.retarget(from: base, to: base + pixelDelta, duration: duration)
+        } else {
+            if wasRunning, previousPixelOffset != nil { scrollAnimator.cancel() }
+            activePixelScrollOffset = nil
+            scrollAnimator.retarget(from: fractionalOrdinal, to: target.targetScrollPosition, duration: duration)
+        }
         syncExternalScrollAnimatorState()
     }
 
     private func completeAnimatedScroll() {
         syncExternalScrollAnimatorState()
-        guard let activeTarget = activeAnimatedTarget,
-              activeTarget.contentGeneration == contentSnapshot?.generation
-        else {
+        guard let activeTarget = activeAnimatedTarget, activeTarget.contentGeneration == contentSnapshot?.generation else {
             activeAnimatedTarget = nil
             updateMotionGatingAndNotify()
             return
         }
-        let targetOrdinal = activeTarget.targetOrdinal
+        let targetOrdinal = activeTarget.targetOrdinal, targetPosition = activeTarget.targetScrollPosition
         let didCommit = selectionCommit(for: targetOrdinal).map(onCommitSelection) ?? false
         activeAnimatedTarget = nil
         if didCommit {
             selectedOrdinal = targetOrdinal
+            setFractionalOrdinal(targetPosition)
+            captureResizeAnchor()
         } else if selectedOrdinal != nil {
             documentView.setImmediateSelection(selectedOrdinal)
         } else {
             restoreSelectedSelection()
         }
         updateMotionGatingAndNotify()
-        if !didCommit, selectedOrdinal != nil {
-            synchronizeFractionalOrdinalIfIdle()
-        }
     }
 
     // MARK: - Custom Scrollbar Drag
@@ -581,7 +660,9 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
         guard isScrollbarDragging != isDragging else { return }
         if isDragging {
             guard scrollbarView.acceptsInteraction, allowsNativeScrollbarInput() else { return }
-            resetWheelInteraction(requiresNewGesture: true)
+            resetWheelInteraction(requiresNewGesture: true, restoresSelectionImmediately: false)
+            pendingPlannedKeyboardStep = nil
+            preDragRestoreState = selectedOrdinal.map { ($0, fractionalOrdinal) }
             hasUncommittedScrollbarPreview = false
             isScrollbarDragging = true
             onScrollbarDraggingChanged(true)
@@ -592,6 +673,7 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
             if hasUncommittedScrollbarPreview {
                 restoreSelectedSelection()
             }
+            preDragRestoreState = nil
             updateMotionGatingAndNotify()
             updateScrollbarPresentation()
         }
@@ -609,7 +691,8 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
         case .ended:
             hasUncommittedScrollbarPreview = false
             if applyScrollbarPositionFraction(event.positionFraction, refreshesScrollbar: true) {
-                settleScrollbarDrag()
+                preDragRestoreState = nil
+                settleContinuousScroll()
             }
         case .cancelled:
             if activeAnimatedTarget?.isKeyboard != true {
@@ -624,42 +707,64 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
 
     private func applyFractionalMovementSelection(previous previousFractionalOrdinal: CGFloat) {
         let didMove = abs(fractionalOrdinal - previousFractionalOrdinal) > 0.000_001
-        if didMove {
-            documentView.beginNavigationSelection(currentLayout.nearestOrdinal, reducesMotion: reducesMotion)
+        let focused = focusedOrdinalForCurrentScroll
+        let staysInsideOversized = focused == documentView.currentSelectedOrdinal
+            && documentView.placements.first(where: { $0.ordinal == focused })?.extent.isOversized == true
+        if didMove && !staysInsideOversized {
+            documentView.beginNavigationSelection(focused, reducesMotion: reducesMotion)
         } else {
-            documentView.updateSelection(currentLayout.nearestOrdinal)
+            documentView.updateSelection(focused)
         }
     }
 
     private func applyScrollbarPositionFraction(_ positionFraction: CGFloat, refreshesScrollbar: Bool) -> Bool {
+        let wasLastOversized = isLastItemOversized
         let position = scrollbarMetrics.fractionalOrdinal(for: positionFraction)
-        let targetOrdinal = min(max(0, Int(position.rounded())), max(0, totalCount - 1))
+        let targetOrdinal = min(max(0, Int(floor(position))), max(0, totalCount - 1))
         guard loadedOrdinalRange.contains(targetOrdinal) else { return false }
         let previousFractionalOrdinal = fractionalOrdinal
         setFractionalOrdinal(position, refreshesScrollbar: refreshesScrollbar)
+        if !wasLastOversized && isLastItemOversized {
+            setFractionalOrdinal(scrollbarMetrics.fractionalOrdinal(for: positionFraction), refreshesScrollbar: refreshesScrollbar)
+        }
         applyFractionalMovementSelection(previous: previousFractionalOrdinal)
         return true
     }
 
     private func restoreSelectedSelection() {
         hasUncommittedScrollbarPreview = false
-        guard let targetOrdinal = selectedOrdinal, loadedOrdinalRange.contains(targetOrdinal) else {
+        let restoredOrdinal = preDragRestoreState?.ordinal ?? selectedOrdinal
+        let restoredPosition = preDragRestoreState?.scrollPosition
+        preDragRestoreState = nil
+        guard let targetOrdinal = restoredOrdinal, loadedOrdinalRange.contains(targetOrdinal) else {
             selectedOrdinal = nil
             documentView.setImmediateSelection(nil)
             updateScrollbarPresentation()
             return
         }
-        fractionalOrdinal = CGFloat(targetOrdinal)
+        fractionalOrdinal = boundedLoadedFractionalOrdinal(restoredPosition ?? CGFloat(targetOrdinal))
         hasInitializedPosition = true
         documentView.setImmediateSelection(targetOrdinal)
         updateDocumentGeometry()
         updateScrollbarPresentation()
     }
 
-    private func settleScrollbarDrag() {
+    private func settleContinuousScroll() {
         guard let snapshot = contentSnapshot else { return }
+        let targetOrdinal = focusedOrdinalForCurrentScroll
+        if documentView.currentReelLayout.shouldStayInPlaceOnSettle(focusedOrdinal: targetOrdinal, placements: documentView.placements, edgeClampShift: documentView.edgeClampShift) {
+            if selectionCommit(for: targetOrdinal).map(onCommitSelection) == true {
+                selectedOrdinal = targetOrdinal
+                documentView.updateSelection(targetOrdinal)
+                captureResizeAnchor()
+            } else {
+                restoreSelectedSelection()
+            }
+            updateMotionGatingAndNotify()
+            return
+        }
         startAnimatedScroll(
-            to: .nativeSelection(targetOrdinal: currentLayout.nearestOrdinal, contentGeneration: snapshot.generation),
+            to: AnimatedScrollTarget(targetOrdinal: targetOrdinal, targetScrollPosition: CGFloat(targetOrdinal), contentGeneration: snapshot.generation, isKeyboard: false),
             beginsNavigationSelection: false
         )
     }
@@ -736,19 +841,29 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
     private func handleDiscreteWheel(direction: SubtitleFocusNavigationDirection, stepCount: Int) {
         cancelPreciseSettle()
         wheelState.finishPreciseGesture()
+        pendingPlannedKeyboardStep = nil
         guard let snapshot = contentSnapshot,
-              let startOrdinal = activeAnimatedTarget?.targetOrdinal ?? selectedOrdinal
+              let initialOrdinal = activeAnimatedTarget?.targetOrdinal ?? selectedOrdinal
         else {
             return
         }
-        let delta = direction == .backward ? -stepCount : stepCount
-        let targetOrdinal = min(max(0, startOrdinal + delta), max(0, totalCount - 1))
-        guard targetOrdinal != startOrdinal, loadedOrdinalRange.contains(targetOrdinal) else { return }
+        var currentOrdinal = initialOrdinal
+        var currentPosition = activeAnimatedTarget?.targetScrollPosition ?? fractionalOrdinal
+        var lastStep: PlaybackVirtualReelStepTarget?
+        var anyFocusChange = false
+        for _ in 0..<max(1, stepCount) {
+            guard let step = nextDiscreteStep(fromOrdinal: currentOrdinal, scrollPosition: currentPosition, direction: direction) else { break }
+            currentOrdinal = step.ordinal
+            currentPosition = step.scrollPosition
+            anyFocusChange = anyFocusChange || step.changesFocus
+            lastStep = step
+        }
+        guard let finalStep = lastStep else { return }
 
         preciseGestureStartOrdinal = nil
         startAnimatedScroll(
-            to: .nativeSelection(targetOrdinal: targetOrdinal, contentGeneration: snapshot.generation),
-            beginsNavigationSelection: true
+            to: AnimatedScrollTarget(targetOrdinal: finalStep.ordinal, targetScrollPosition: finalStep.scrollPosition, contentGeneration: snapshot.generation, isKeyboard: false),
+            beginsNavigationSelection: anyFocusChange
         )
     }
 
@@ -759,7 +874,8 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
             scrollAnimator.cancel()
             syncExternalScrollAnimatorState()
             activeAnimatedTarget = nil
-            preciseGestureStartOrdinal = currentLayout.nearestOrdinal
+            pendingPlannedKeyboardStep = nil
+            preciseGestureStartOrdinal = focusedOrdinalForCurrentScroll
         }
 
         let previousFractionalOrdinal = fractionalOrdinal
@@ -790,18 +906,13 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
         wheelState.finishPreciseGesture()
         guard selectedOrdinal != nil,
               !loadedOrdinalRange.isEmpty,
-              preciseGestureStartOrdinal != nil,
-              let snapshot = contentSnapshot
+              preciseGestureStartOrdinal != nil
         else {
             return
         }
 
-        let targetOrdinal = currentLayout.nearestOrdinal
         preciseGestureStartOrdinal = nil
-        startAnimatedScroll(
-            to: .nativeSelection(targetOrdinal: targetOrdinal, contentGeneration: snapshot.generation),
-            beginsNavigationSelection: false
-        )
+        settleContinuousScroll()
     }
 
     private func resetWheelInteraction(
@@ -820,9 +931,6 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
             documentView.setImmediateSelection(selectedOrdinal)
         }
         updateMotionGatingAndNotify()
-        if restoresSelectionImmediately {
-            synchronizeFractionalOrdinalIfIdle()
-        }
     }
 
     private func suspendWheelInputForSuppression() {
@@ -843,7 +951,11 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
     }
 
     private func boundedLoadedFractionalOrdinal(_ ordinal: CGFloat) -> CGFloat {
-        PlaybackVirtualReelLayout.clampedFractionalOrdinal(ordinal, to: loadedOrdinalRange)
+        PlaybackVirtualReelLayout.clampedFractionalOrdinal(
+            ordinal,
+            to: loadedOrdinalRange,
+            allowsLastItemTail: totalCount > 0 && loadedOrdinalRange.upperBound == totalCount
+        )
     }
 
     private static func scrollPhase(from phase: NSEvent.Phase) -> PlaybackSubtitleFocusScrollSample.Phase {

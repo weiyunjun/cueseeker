@@ -13,6 +13,7 @@ struct PlaybackVisualLineStackLine: Equatable {
     let fontSize: CGFloat
     let nominalLineHeight: CGFloat
     let glyphRange: NSRange
+    let characterRange: NSRange
     let usedRect: CGRect
     let originalBaseline: CGFloat
     let ascent: CGFloat
@@ -47,6 +48,7 @@ final class PlaybackVisualLineStackLayout {
         let fontSize: CGFloat
         let nominalLineHeight: CGFloat
         let glyphRange: NSRange
+        let characterRange: NSRange
         let usedRect: CGRect
         let originalBaseline: CGFloat
         let ascent: CGFloat
@@ -193,6 +195,7 @@ final class PlaybackVisualLineStackLayout {
                 fontSize: segment.font.pointSize,
                 nominalLineHeight: segment.nominalLineHeight,
                 glyphRange: lineGlyphRange,
+                characterRange: characterRange,
                 usedRect: usedRect,
                 originalBaseline: originalBaseline,
                 ascent: metrics.ascent,
@@ -209,6 +212,7 @@ final class PlaybackVisualLineStackLayout {
                 fontSize: font.pointSize,
                 nominalLineHeight: segment.nominalLineHeight,
                 glyphRange: NSRange(location: 0, length: 0),
+                characterRange: NSRange(location: 0, length: 0),
                 usedRect: .zero,
                 originalBaseline: font.ascender,
                 ascent: font.ascender,
@@ -236,6 +240,7 @@ final class PlaybackVisualLineStackLayout {
                 fontSize: line.fontSize,
                 nominalLineHeight: line.nominalLineHeight,
                 glyphRange: line.glyphRange,
+                characterRange: line.characterRange,
                 usedRect: line.usedRect,
                 originalBaseline: line.originalBaseline,
                 ascent: line.ascent,
@@ -268,14 +273,26 @@ final class PlaybackVisualLineStackLayout {
         }
 
         context.saveGraphicsState()
+        defer { context.restoreGraphicsState() }
         NSBezierPath(rect: contentRect).addClip()
+        let clipBounds = context.cgContext.boundingBoxOfClipPath
+        guard !clipBounds.isNull, !clipBounds.isEmpty else {
+            return
+        }
+        let clipMinY = clipBounds.minY - 4
+        let clipMaxY = clipBounds.maxY + 4
         for line in plan.lines {
             guard line.glyphRange.length > 0 else {
                 continue
             }
-            let targetBaseline = contentRect.minY
-                + line.typographicTop
-                + line.ascent
+            let lineTop = contentRect.minY + line.typographicTop
+            if lineTop > clipMaxY {
+                break
+            }
+            if lineTop + line.typographicHeight < clipMinY {
+                continue
+            }
+            let targetBaseline = lineTop + line.ascent
             layoutManager.drawGlyphs(
                 forGlyphRange: line.glyphRange,
                 at: CGPoint(
@@ -284,7 +301,6 @@ final class PlaybackVisualLineStackLayout {
                 )
             )
         }
-        context.restoreGraphicsState()
     }
 
     func textSelectionHit(
@@ -492,12 +508,16 @@ final class PlaybackVisualLineStackLayout {
         }
 
         context.saveGraphicsState()
+        defer { context.restoreGraphicsState() }
         NSBezierPath(rect: clipRect ?? contentRect).addClip()
+        let clipBounds = context.cgContext.boundingBoxOfClipPath
+        guard !clipBounds.isNull, !clipBounds.isEmpty else {
+            return
+        }
         NSColor.selectedTextBackgroundColor.setFill()
-        for rect in rects {
+        for rect in rects where rect.intersects(clipBounds) {
             rect.fill()
         }
-        context.restoreGraphicsState()
     }
 
     func selectedText(forUTF16Range range: NSRange) -> String? {

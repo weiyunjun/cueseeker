@@ -376,6 +376,22 @@ struct PlaybackCueResultLayoutPlan {
             height: PlaybackSubtitleFocusMetrics.metadataLineHeight
         )
     }
+
+    func lineBands() -> [PlaybackVirtualReelLineBand] {
+        let textTop = PlaybackSubtitleFocusMetrics.cueVerticalPadding
+        var bands = visualLines.map { line in
+            PlaybackVirtualReelLineBand(
+                target: .textCharacter(utf16Location: line.line.characterRange.location),
+                minY: textTop + line.typographicTop, maxY: textTop + line.typographicBottom,
+                characterRange: line.line.characterRange
+            )
+        }
+        if metadata?.isEmpty == false {
+            let metaTop = textTop + visualLinePlan.resolvedContentHeight + PlaybackSubtitleFocusMetrics.metadataCueGap
+            bands.append(PlaybackVirtualReelLineBand(target: .metadata, minY: metaTop, maxY: metaTop + PlaybackSubtitleFocusMetrics.metadataLineHeight, characterRange: nil))
+        }
+        return bands
+    }
 }
 
 @MainActor
@@ -464,8 +480,8 @@ final class PlaybackCueResultLayout {
                     }?.line.visibleCenterY
                         ?? PlaybackSubtitleFocusMetrics.cueLineHeight / 2),
             naturalHeight: naturalHeight,
-            resolvedHeight: min(naturalHeight, safeViewportHeight),
-            isOversized: naturalHeight > safeViewportHeight
+            resolvedHeight: naturalHeight,
+            isOversized: safeViewportHeight > 0 && naturalHeight > safeViewportHeight
         )
         let resolvedPlan = PlaybackCueResultLayoutPlan(
             itemID: result.itemID,
@@ -515,7 +531,9 @@ final class PlaybackCueResultLayout {
             )
         }
         visualLineLayout.drawPreparedPlan(in: cueTextRect)
+        let clipBounds = NSGraphicsContext.current?.cgContext.boundingBoxOfClipPath
         if let metadataRect,
+           clipBounds.map({ !$0.isNull && metadataRect.intersects($0) }) ?? true,
            let metadataPlan = PlaybackCueMetadataLayout.makePlan(
                metadata: plan.metadata,
                width: metadataRect.width
@@ -627,8 +645,8 @@ final class PlaybackCueResultMeasurementCache {
             resolvedContentHeight: natural.resolvedContentHeight,
             firstVisualLineCenterOffset: natural.firstVisualLineCenterOffset,
             naturalHeight: natural.naturalHeight,
-            resolvedHeight: min(natural.naturalHeight, safeViewportHeight),
-            isOversized: natural.naturalHeight > safeViewportHeight
+            resolvedHeight: natural.naturalHeight,
+            isOversized: safeViewportHeight > 0 && natural.naturalHeight > safeViewportHeight
         )
     }
 

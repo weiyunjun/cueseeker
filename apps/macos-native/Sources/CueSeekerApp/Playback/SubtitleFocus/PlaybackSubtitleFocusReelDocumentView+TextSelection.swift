@@ -14,6 +14,7 @@ extension PlaybackSubtitleFocusReelDocumentView {
     static func clearActiveTextDrag(in window: NSWindow? = nil) {
         guard let view = activeTextDragView else { return }
         if let window, view.window != nil, view.window !== window { return }
+        view.stopTextDragAutoScroll()
         view.isSelectingText = false
         view.armedNonTextSelectionStartPoint = nil
         activeTextDragView = nil
@@ -73,12 +74,20 @@ extension PlaybackSubtitleFocusReelDocumentView {
             return
         }
         syncActiveTextDrag(false)
+        stopTextDragAutoScroll()
+        let viewport = viewportWindowRect, zone = SubtitleTableTextDragAutoScrollGeometry.edgeZone
+        textDragAutoScroll = TextDragAutoScrollState(
+            latestWindowPoint: event.locationInWindow,
+            blocksUpward: viewport.map { event.locationInWindow.y >= $0.maxY - zone } ?? false,
+            blocksDownward: viewport.map { event.locationInWindow.y <= $0.minY + zone } ?? false
+        )
         beginTextSelection(at: point)
         isSelectingText = textSelection != nil
         armedNonTextSelectionStartPoint = isSelectingText ? nil : point
     }
 
     func handleDocumentMouseDragged(with event: NSEvent) {
+        updateTextDragWindowPoint(event.locationInWindow)
         let point = convert(event.locationInWindow, from: nil)
         if !isSelectingText, let armedStart = armedNonTextSelectionStartPoint {
             if beginNonTextEnteredSelectionIfNeeded(from: armedStart, to: point) {
@@ -86,17 +95,19 @@ extension PlaybackSubtitleFocusReelDocumentView {
                 isSelectingText = true
                 syncActiveTextDrag(true)
                 AppPointerShape.reevaluateAfterInterfaceChange()
+                syncTextDragAutoScrollTimer()
             }
             return
         }
-        guard isSelectingText else {
-            return
-        }
+        guard isSelectingText else { return }
         syncActiveTextDrag(true)
         updateTextSelection(focusPoint: point)
+        syncTextDragAutoScrollTimer()
     }
 
     func handleDocumentMouseUp(with event: NSEvent) {
+        let didAutoScroll = textDragAutoScroll.didAutoScroll
+        stopTextDragAutoScroll()
         armedNonTextSelectionStartPoint = nil
         if let pendingOrdinal = pendingCollageCueOrdinal {
             pendingCollageCueOrdinal = nil
@@ -123,6 +134,9 @@ extension PlaybackSubtitleFocusReelDocumentView {
 
         let point = convert(event.locationInWindow, from: nil)
         updateTextSelection(focusPoint: point)
+        if didAutoScroll {
+            onDragAutoScrollEnded()
+        }
         guard let textSelection,
               textSelection.range.length > 0,
               let text = contentAdapter?.selectedText(
@@ -135,18 +149,9 @@ extension PlaybackSubtitleFocusReelDocumentView {
             clearTextSelection()
             return
         }
-        let anchorPoint = textSelection.focusUTF16Offset
-            >= textSelection.anchorUTF16Offset
-            ? textSelection.focusPoint
-            : textSelection.anchorPoint
-        onPresentSelectedTextActions(
-            text,
-            textSelection.ordinal,
-            CGPoint(
-                x: anchorPoint.x - cueOrigin.x,
-                y: anchorPoint.y - cueOrigin.y
-            )
-        )
+        let preferred = textSelection.focusUTF16Offset >= textSelection.anchorUTF16Offset ? textSelection.focusPointInCue : textSelection.anchorPointInCue
+        let preferredY = cueOrigin.y + preferred.y
+        onPresentSelectedTextActions(text, textSelection.ordinal, (preferredY >= 0 && preferredY <= bounds.height) ? preferred : textSelection.focusPointInCue)
     }
 
     // MARK: - Single-Cue Selection Geometry
@@ -173,14 +178,15 @@ extension PlaybackSubtitleFocusReelDocumentView {
         else {
             return
         }
+        let boundaryInCue = cuePoint(hit.boundaryPoint, in: cueRect)
         textSelection = TextSelection(
             ordinal: placement.ordinal,
             itemID: itemID,
             lineUTF16Range: hit.lineUTF16Range,
             anchorUTF16Offset: hit.utf16Offset,
-            anchorPoint: hit.boundaryPoint,
+            anchorPointInCue: boundaryInCue,
             focusUTF16Offset: hit.utf16Offset,
-            focusPoint: hit.boundaryPoint
+            focusPointInCue: boundaryInCue
         )
     }
 
@@ -236,9 +242,9 @@ extension PlaybackSubtitleFocusReelDocumentView {
             itemID: itemID,
             lineUTF16Range: entryHit.lineUTF16Range,
             anchorUTF16Offset: anchorHit.utf16Offset,
-            anchorPoint: anchorHit.boundaryPoint,
+            anchorPointInCue: cuePoint(anchorHit.boundaryPoint, in: cueRect),
             focusUTF16Offset: focusHit.utf16Offset,
-            focusPoint: focusHit.boundaryPoint
+            focusPointInCue: cuePoint(focusHit.boundaryPoint, in: cueRect)
         )
         invalidateRow(candidate.placement.ordinal)
         return true
@@ -302,11 +308,15 @@ extension PlaybackSubtitleFocusReelDocumentView {
               let placement = placements.first(where: {
                   $0.ordinal == currentSelection.ordinal
                       && $0.itemID == currentSelection.itemID
-              }),
-              let hit = contentAdapter?.textSelectionHit(
+              })
+        else {
+            return
+        }
+        let cueRect = cueContentRect(for: placement.rect)
+        guard let hit = contentAdapter?.textSelectionHit(
                   at: currentSelection.ordinal,
                   point: focusPoint,
-                  in: cueContentRect(for: placement.rect),
+                  in: cueRect,
                   constrainedToLine: currentSelection.lineUTF16Range
               ),
               hit.lineUTF16Range == currentSelection.lineUTF16Range,
@@ -315,11 +325,12 @@ extension PlaybackSubtitleFocusReelDocumentView {
             return
         }
         textSelection?.focusUTF16Offset = hit.utf16Offset
-        textSelection?.focusPoint = hit.boundaryPoint
+        textSelection?.focusPointInCue = cuePoint(hit.boundaryPoint, in: cueRect)
         invalidateRow(currentSelection.ordinal)
     }
 
     func clearTextSelection() {
+        stopTextDragAutoScroll()
         armedNonTextSelectionStartPoint = nil
         isSelectingText = false
         syncActiveTextDrag(false)
@@ -334,6 +345,7 @@ extension PlaybackSubtitleFocusReelDocumentView {
     /// Drops the selection without reporting it, for the reel closing the menu
     /// that hangs off it.
     func discardTextSelection() {
+        stopTextDragAutoScroll()
         armedNonTextSelectionStartPoint = nil
         isSelectingText = false
         syncActiveTextDrag(false)
@@ -342,6 +354,61 @@ extension PlaybackSubtitleFocusReelDocumentView {
         }
         self.textSelection = nil
         invalidateRow(textSelection.ordinal)
+    }
+
+    private func cuePoint(_ p: CGPoint, in rect: CGRect) -> CGPoint { CGPoint(x: p.x - rect.minX, y: p.y - rect.minY) }
+
+    private var viewportWindowRect: CGRect? {
+        guard window != nil, let clip = enclosingScrollView?.contentView else { return nil }
+        let rect = clip.convert(clip.bounds, to: nil).standardized
+        return rect.isNull || rect.isEmpty ? nil : rect
+    }
+
+    private func updateTextDragWindowPoint(_ point: CGPoint) {
+        textDragAutoScroll.latestWindowPoint = point
+        guard let viewport = viewportWindowRect else { return }
+        let zone = SubtitleTableTextDragAutoScrollGeometry.edgeZone
+        if textDragAutoScroll.blocksUpward && point.y < viewport.maxY - zone { textDragAutoScroll.blocksUpward = false }
+        if textDragAutoScroll.blocksDownward && point.y > viewport.minY + zone { textDragAutoScroll.blocksDownward = false }
+    }
+
+    private func resolvedTextDragAutoScrollDelta() -> CGFloat {
+        guard isSelectingText, let sel = textSelection, let point = textDragAutoScroll.latestWindowPoint, let viewport = viewportWindowRect,
+              let placement = placements.first(where: { $0.ordinal == sel.ordinal && $0.itemID == sel.itemID })
+        else { return 0 }
+        let bands = lineBands(at: sel.ordinal).filter { $0.characterRange.map { NSIntersectionRange($0, sel.lineUTF16Range).length > 0 } == true }
+        guard let first = bands.first, let last = bands.last else { return 0 }
+        let maxBackward = max(0, -(placement.rect.minY + first.minY)), maxForward = max(0, placement.rect.minY + last.maxY - bounds.height)
+        guard maxBackward > 0.5 || maxForward > 0.5 else { return 0 }
+        let base: CGFloat = 1_000
+        var raw = SubtitleTableTextDragAutoScrollGeometry.nextOrigin(
+            pointer: point, viewport: viewport, currentOrigin: CGPoint(x: 0, y: base),
+            contentSize: CGSize(width: viewport.width, height: base * 2 + viewport.height), viewportSize: viewport.size
+        ).y - base
+        if (raw < 0 && textDragAutoScroll.blocksUpward) || (raw > 0 && textDragAutoScroll.blocksDownward) { raw = 0 }
+        return raw > 0 ? min(raw, maxForward) : (raw < 0 ? -min(-raw, maxBackward) : 0)
+    }
+
+    private func syncTextDragAutoScrollTimer() {
+        guard abs(resolvedTextDragAutoScrollDelta()) > 0.01 else { textDragAutoScroll.timer?.invalidate(); textDragAutoScroll.timer = nil; return }
+        guard textDragAutoScroll.timer == nil else { return }
+        let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.stepTextDragAutoScroll() } }
+        RunLoop.main.add(timer, forMode: .common)
+        textDragAutoScroll.timer = timer
+    }
+
+    private func stepTextDragAutoScroll() {
+        guard isSelectingText, window != nil, let point = textDragAutoScroll.latestWindowPoint else { stopTextDragAutoScroll(); return }
+        updateTextDragWindowPoint(point)
+        let delta = resolvedTextDragAutoScrollDelta()
+        guard abs(delta) > 0.01 else { textDragAutoScroll.timer?.invalidate(); textDragAutoScroll.timer = nil; return }
+        if abs(onDragAutoScrollBy(delta)) > 0.001 { textDragAutoScroll.didAutoScroll = true }
+        updateTextSelection(focusPoint: convert(point, from: nil))
+    }
+
+    func stopTextDragAutoScroll() {
+        textDragAutoScroll.timer?.invalidate()
+        textDragAutoScroll = TextDragAutoScrollState()
     }
 
     /// Current non-empty cue selection string for silent window-level copy

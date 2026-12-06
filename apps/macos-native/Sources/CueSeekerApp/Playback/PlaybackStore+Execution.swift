@@ -1499,10 +1499,21 @@ extension PlaybackStore {
         }
 
         if presentation.page == .searchResults {
-            let current = commandPanelSearchWindow?
-                .selectedOrdinal ?? 0
-            let target = min(max(0, current + offset), itemCount - 1)
-            return restoreCommandPanelSearchSelection(at: target)
+            let direction: SubtitleFocusNavigationDirection = offset < 0 ? .backward : .forward
+            if abs(offset) == 1,
+               let datasetID = commandPanelSearchWindow?.reelDatasetID,
+               let generation = commandPanelSearchWindow?.snapshot.generation,
+               let mounted = PlaybackSubtitleFocusReelContainerView.mountedContainer(
+                   datasetID: AnyHashable(datasetID),
+                   generation: generation,
+                   menuOwner: .commandPanel
+               )
+            {
+                guard let target = mounted.planKeyboardStep(direction: direction) else { return true }
+                return restoreCommandPanelSearchSelection(at: target, direction: direction, allowSameOrdinalStep: true)
+            }
+            let current = commandPanelSearchWindow?.selectedOrdinal ?? 0
+            return restoreCommandPanelSearchSelection(at: min(max(0, current + offset), itemCount - 1))
         }
 
         PointerHoverScrollState.shared.noteSelectionMovedByKeyboardOrController()

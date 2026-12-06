@@ -745,7 +745,11 @@ final class PlaybackStore: ObservableObject {
     }
 
     @discardableResult
-    func restoreCommandPanelSearchSelection(at ordinal: Int) -> Bool {
+    func restoreCommandPanelSearchSelection(
+        at ordinal: Int,
+        direction: SubtitleFocusNavigationDirection? = nil,
+        allowSameOrdinalStep: Bool = false
+    ) -> Bool {
         let previousOrdinal = commandPanelSearchWindow?.selectedOrdinal
         let datasetID = commandPanelSearchWindow?.reelDatasetID
         let generation = commandPanelSearchWindow?.snapshot.generation
@@ -760,14 +764,14 @@ final class PlaybackStore: ObservableObject {
         ) == true
         if didRestore,
            let previousOrdinal,
-           previousOrdinal != ordinal,
+           allowSameOrdinalStep || previousOrdinal != ordinal,
            let datasetID,
            let generation {
             commandPanelSearchKeyboardSequence += 1
             commandPanelSearchKeyboardNavigationRequest =
                 PlaybackSubtitleFocusKeyboardNavigationRequest(
                     sequence: commandPanelSearchKeyboardSequence,
-                    direction: ordinal < previousOrdinal ? .backward : .forward,
+                    direction: direction ?? (ordinal < previousOrdinal ? .backward : .forward),
                     targetOrdinal: ordinal,
                     contentDatasetID: datasetID,
                     contentGeneration: generation
