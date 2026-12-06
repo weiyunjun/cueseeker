@@ -705,6 +705,52 @@ struct WorkbenchAccessibilityStateTests {
     }
 
     @Test
+    func pendingTextInputFocusReplaysOnBindAndClearsOnUnfocus() {
+        let coordinator = WorkbenchAccessibilityCoordinator()
+        coordinator.focusTextInput(
+            nodeID: AccessibilityNodeID.workbenchToolbarSearchField,
+            in: .workbench,
+            selectsAll: false
+        )
+        #expect(coordinator.isTextInputActive(AccessibilityNodeID.workbenchToolbarSearchField, in: .workbench))
+
+        var events: [(focused: Bool, selectsAll: Bool)] = []
+        var isFocused = false
+        coordinator.registerTextInput(
+            AccessibilityNodeID.workbenchToolbarSearchField,
+            in: .workbench,
+            setFocused: { focused, selectsAll in
+                isFocused = focused
+                events.append((focused, selectsAll))
+            },
+            isCurrentlyFocused: { isFocused }
+        )
+        #expect(events.count == 1 && events[0].focused == true && events[0].selectsAll == false)
+        #expect(isFocused)
+
+        // Unfocus clears an unconsumed pending focus so late binding does not steal focus.
+        coordinator.unregisterTextInput(AccessibilityNodeID.workbenchToolbarSearchField, in: .workbench)
+        coordinator.focusTextInput(
+            nodeID: AccessibilityNodeID.workbenchToolbarSearchField,
+            in: .workbench,
+            selectsAll: false
+        )
+        coordinator.unfocusAllTextInputs(in: .mainDialog)
+        events.removeAll()
+        isFocused = false
+        coordinator.registerTextInput(
+            AccessibilityNodeID.workbenchToolbarSearchField,
+            in: .workbench,
+            setFocused: { focused, selectsAll in
+                isFocused = focused
+                events.append((focused, selectsAll))
+            },
+            isCurrentlyFocused: { isFocused }
+        )
+        #expect(events.isEmpty && !isFocused)
+    }
+
+    @Test
     func menuHighlightMoveAccessibilitySkipsDisabledPositionsAndClearsCleanly() {
         let highlight = MenuHighlightModel()
         highlight.open(selectablePositions: [0, 2, 4])

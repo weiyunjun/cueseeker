@@ -408,21 +408,17 @@ final class ToastCenter: ObservableObject {
 
     @Published private(set) var visibleItems: [ToastItem] = []
     @Published private(set) var renderedItems: [ToastItem] = []
-    @Published private(set) var cueFooterHeightsBySurface: [PlaybackCueFooterSurface: CGFloat] = [:]
+    @Published private(set) var playbackOverlayFooterHeight: CGFloat = PlaybackCueFooterMetrics.minimumHeight
     private var nextSequence: Int = 1
     private var expiryTask: Task<Void, Never>?
     private var cleanupTasksByID: [UUID: Task<Void, Never>] = [:]
 
-    func setCueFooterHeight(_ height: CGFloat, for surface: PlaybackCueFooterSurface) {
+    func setPlaybackOverlayFooterHeight(_ height: CGFloat) {
         let resolved = max(PlaybackCueFooterMetrics.minimumHeight, height)
-        guard abs((cueFooterHeightsBySurface[surface] ?? 0) - resolved) > 0.5 else {
+        guard abs(playbackOverlayFooterHeight - resolved) > 0.5 else {
             return
         }
-        cueFooterHeightsBySurface[surface] = resolved
-    }
-
-    func cueFooterHeight(for surface: PlaybackCueFooterSurface) -> CGFloat {
-        cueFooterHeightsBySurface[surface] ?? PlaybackCueFooterMetrics.minimumHeight
+        playbackOverlayFooterHeight = resolved
     }
 
     func show(_ request: ToastRequest, now: Date = Date()) {

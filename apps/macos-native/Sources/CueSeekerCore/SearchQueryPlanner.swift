@@ -2,7 +2,7 @@ import Foundation
 
 /// Normalizes subtitle and query text under one shared rule and builds FTS5
 /// candidate queries plus exact line-level literal substring rules.
-enum SearchQueryPlanner {
+public enum SearchQueryPlanner {
     struct Plan {
         let ftsQuery: String
         let lineMatchRule: LineMatchRule
@@ -195,6 +195,12 @@ enum SearchQueryPlanner {
         }
 
         return fullNormalize(text, trimEdges: trimEdges)
+    }
+
+    public static func strippingInvisibleControlCharacters(_ text: String) -> String {
+        text.unicodeScalars.contains(where: isStrippedControlScalar)
+            ? String(String.UnicodeScalarView(text.unicodeScalars.filter { !isStrippedControlScalar($0) }))
+            : text
     }
 
     private static func isStrippedControlScalar(_ scalar: UnicodeScalar) -> Bool {

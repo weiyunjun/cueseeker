@@ -252,16 +252,6 @@ enum PlaybackCueFooterStatus {
     }
 }
 
-/// Reports the footer's laid-out height to a surface that has to subtract it
-/// from its own content area.
-struct PlaybackCueFooterHeightKey: PreferenceKey {
-    static let defaultValue = PlaybackCueFooterMetrics.minimumHeight
-
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = max(value, nextValue())
-    }
-}
-
 /// The open `Save to Excerpt` menu: the footer it hangs off, the cue it saves,
 /// and the lists it offers. The lists are read once, when the menu opens;
 /// creating one closes the menu, so the snapshot cannot go stale while it is up.
@@ -327,15 +317,13 @@ struct PlaybackCueFooter: View {
         .frame(minHeight: PlaybackCueFooterMetrics.minimumHeight)
         .environment(\.workbenchAccessibilitySection, 2)
         .background {
-            GeometryReader { geometry in
-                Color.clear.preference(
-                    key: PlaybackCueFooterHeightKey.self,
-                    value: geometry.size.height
-                )
+            if surface == .playbackOverlay {
+                GeometryReader { geometry in
+                    Color.clear
+                        .onAppear { appState.toast.setPlaybackOverlayFooterHeight(geometry.size.height) }
+                        .onChange(of: geometry.size.height) { appState.toast.setPlaybackOverlayFooterHeight($0) }
+                }
             }
-        }
-        .onPreferenceChange(PlaybackCueFooterHeightKey.self) { height in
-            appState.toast.setCueFooterHeight(height, for: surface)
         }
         .onDisappear {
             // A menu belongs to the surface that opened it: switching modules

@@ -825,11 +825,16 @@ enum WorkbenchSingleLineEditResult: Equatable {
 
 @MainActor
 final class WorkbenchNativeSingleLineTextField: NSTextField, WorkbenchManagedSingleLineTextField {
-    private enum AutofocusState {
+    private enum AutofocusState: Equatable {
         case inactive
-        case pending
+        case pending(explicitSelectsAll: Bool?)
         case appliedUninteracted
         case completed
+
+        var isPending: Bool {
+            if case .pending = self { return true }
+            return false
+        }
     }
 
     override class var cellClass: AnyClass? {
@@ -850,7 +855,6 @@ final class WorkbenchNativeSingleLineTextField: NSTextField, WorkbenchManagedSin
     private(set) var isApplyingClearAction = false
 
     private var autofocusState: AutofocusState = .inactive
-    private var lastHandledFocusRequestToken: UInt64 = 0
     private weak var observedKeyWindow: NSWindow?
     private var didAcceptIntentionalFocus = false
     private var isFocusSyncScheduled = false
@@ -907,7 +911,7 @@ final class WorkbenchNativeSingleLineTextField: NSTextField, WorkbenchManagedSin
     }
 
     func willInteractFromUserInput() {
-        if autofocusState == .appliedUninteracted || autofocusState == .pending {
+        if autofocusState == .appliedUninteracted || autofocusState.isPending {
             autofocusState = .completed
         }
     }
@@ -961,12 +965,10 @@ final class WorkbenchNativeSingleLineTextField: NSTextField, WorkbenchManagedSin
         return base
     }
 
-    @discardableResult
     func configure(
         with input: WorkbenchSingleLineTextInput,
-        isEnabled: Bool,
-        isInitialConfigure: Bool = false
-    ) -> Bool {
+        isEnabled: Bool
+    ) {
         self.configuredAlignment = input.alignment
         self.normalizeDraft = input.normalizeDraft
         self.resolveTextEdit = input.resolveTextEdit
@@ -974,20 +976,10 @@ final class WorkbenchNativeSingleLineTextField: NSTextField, WorkbenchManagedSin
         self.selectsAllOnAutofocus = input.selectsAllOnAutofocus
         self.allowsMenuModalInteraction = input.allowsMenuModalInteraction
         self.interfaceLayer = input.resolvedInterfaceLayer
-        var didRequestFocus = false
-        if isInitialConfigure {
-            lastHandledFocusRequestToken = input.focusRequestToken
-        } else if input.focusRequestToken != lastHandledFocusRequestToken {
-            lastHandledFocusRequestToken = input.focusRequestToken
-            autofocusState = .pending
-            didRequestFocus = true
-        }
-        if !didRequestFocus {
-            if input.autofocus, autofocusState == .inactive {
-                autofocusState = .pending
-            } else if !input.autofocus, autofocusState == .pending {
-                autofocusState = .inactive
-            }
+        if input.autofocus, autofocusState == .inactive {
+            autofocusState = .pending(explicitSelectsAll: nil)
+        } else if !input.autofocus, autofocusState == .pending(explicitSelectsAll: nil) {
+            autofocusState = .inactive
         }
 
         let resolvedFont: NSFont = input.usesMonospacedDigits
@@ -1004,10 +996,9 @@ final class WorkbenchNativeSingleLineTextField: NSTextField, WorkbenchManagedSin
             isEnabled: isEnabled
         )
         didUpdateAlignmentForCurrentText()
-        if autofocusState == .pending, bounds.width > 0, window != nil {
+        if autofocusState.isPending, bounds.width > 0, window != nil {
             scheduleFocusSyncIfNeeded()
         }
-        return didRequestFocus
     }
 
     func selectAllInCurrentEditor() {
@@ -1020,11 +1011,11 @@ final class WorkbenchNativeSingleLineTextField: NSTextField, WorkbenchManagedSin
         (editor.superview as? NSClipView)?.scroll(to: .zero)
     }
 
-    func applyInitialFocusSelectionInCurrentEditor() {
+    func applyInitialFocusSelectionInCurrentEditor(selectsAll: Bool? = nil) {
         guard let editor = currentEditor() as? NSTextView else {
             return
         }
-        if selectsAllOnAutofocus {
+        if selectsAll ?? selectsAllOnAutofocus {
             selectAllInCurrentEditor()
             return
         }
@@ -1038,8 +1029,18 @@ final class WorkbenchNativeSingleLineTextField: NSTextField, WorkbenchManagedSin
     }
 
     func focusFromAccessibility(selectsAll: Bool) {
-        let didJustFocus = performAccessibilityFocus(selectsAll: selectsAll)
-        if didJustFocus && !selectsAll {
+        guard isEnabled && isEditable else { return }
+        if let editor = currentEditor() as? NSTextView, editor.hasMarkedText() {
+            WorkbenchSingleLineInputSupport.discardMarkedText(in: editor)
+        }
+        guard let window, window.isKeyWindow, bounds.width > 0, !isHiddenOrHasHiddenAncestor else {
+            autofocusState = .pending(explicitSelectsAll: selectsAll)
+            if bounds.width > 0, window != nil { scheduleFocusSyncIfNeeded() }
+            return
+        }
+        _ = performAccessibilityFocus(selectsAll: selectsAll)
+        if !selectsAll {
+            autofocusState = .appliedUninteracted
             needsScrollSelectionVisibleOnLayout = true
         }
     }
@@ -1101,7 +1102,7 @@ final class WorkbenchNativeSingleLineTextField: NSTextField, WorkbenchManagedSin
     }
 
     private func scheduleFocusSyncIfNeeded() {
-        guard autofocusState == .pending, !isFocusSyncScheduled else {
+        guard autofocusState.isPending, !isFocusSyncScheduled else {
             return
         }
         isFocusSyncScheduled = true
@@ -1125,11 +1126,12 @@ final class WorkbenchNativeSingleLineTextField: NSTextField, WorkbenchManagedSin
     }
 
     private func performPendingFocusIfNeeded(in window: NSWindow) {
-        guard autofocusState == .pending else {
+        guard case .pending(let explicitSelectsAll) = autofocusState else {
             return
         }
+        let selectsAll = explicitSelectsAll ?? selectsAllOnAutofocus
         let customCell = cell as? WorkbenchSingleLineTextFieldCell
-        customCell?.selectsAllOnEditSessionStart = selectsAllOnAutofocus
+        customCell?.selectsAllOnEditSessionStart = selectsAll
         let focused = isCurrentlyFocused || window.makeFirstResponder(self)
         customCell?.selectsAllOnEditSessionStart = false
         guard focused, isCurrentlyFocused else {
@@ -1137,7 +1139,7 @@ final class WorkbenchNativeSingleLineTextField: NSTextField, WorkbenchManagedSin
         }
         autofocusState = .appliedUninteracted
         didAcceptIntentionalFocus = true
-        applyInitialFocusSelectionInCurrentEditor()
+        applyInitialFocusSelectionInCurrentEditor(selectsAll: selectsAll)
     }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
@@ -1178,7 +1180,7 @@ final class WorkbenchNativeSingleLineTextField: NSTextField, WorkbenchManagedSin
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         updateKeyWindowObserver()
-        if autofocusState == .pending {
+        if autofocusState.isPending {
             ensureFieldEditorUsesTextKit1()
             scheduleFocusSyncIfNeeded()
         }
@@ -1201,7 +1203,7 @@ final class WorkbenchNativeSingleLineTextField: NSTextField, WorkbenchManagedSin
     }
 
     @objc private func handleWindowDidBecomeKey(_ notification: Notification) {
-        if autofocusState == .pending { scheduleFocusSyncIfNeeded() }
+        if autofocusState.isPending { scheduleFocusSyncIfNeeded() }
     }
 
     override func mouseDown(with event: NSEvent) {

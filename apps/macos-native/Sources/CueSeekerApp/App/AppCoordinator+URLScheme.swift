@@ -23,14 +23,32 @@ extension AppCoordinator {
         activeDialogAccessibilityID() != nil || interfaceLayers.hasOpenDialog
     }
 
+    private var urlSchemeCueBlockToast: ToastRequest? {
+        if hasOpenMainWindowModalDialog { return DeepLinkToastRequest.closeDialogFirst }
+        if isPlaybackPageVisible, playback.commandPanelPresentation != nil {
+            return DeepLinkToastRequest.closeCommandPanelFirst
+        }
+        return nil
+    }
+
+    private func rejectURLScheme(_ request: ToastRequest, onPresentationReady: @MainActor () -> Void) {
+        toast.show(request)
+        onPresentationReady()
+    }
+
+    private func cancelPendingURLSchemeCueLookup() {
+        pendingURLSchemeCuePlaybackIntent = nil
+        urlSchemeCueLookupTask?.cancel()
+        urlSchemeCueLookupTask = nil
+    }
+
     func handleURLSchemeURLString(
         _ urlString: String,
         onPresentationReady: @escaping @MainActor () -> Void = {}
     ) {
         guard let command = URLSchemeCommand(urlString: urlString) else {
             AppLogger.shared.warn(.system, "Invalid URL scheme command ignored")
-            toast.show(DeepLinkToastRequest.invalid)
-            onPresentationReady()
+            rejectURLScheme(DeepLinkToastRequest.invalid, onPresentationReady: onPresentationReady)
             return
         }
         handleURLSchemeCommand(command, onPresentationReady: onPresentationReady)
@@ -44,83 +62,49 @@ extension AppCoordinator {
         case let .search(rawKeyword):
             let keyword = SearchInputNormalizer.trimmedSearchQuery(rawKeyword)
             guard !keyword.isEmpty else {
-                toast.show(DeepLinkToastRequest.invalid)
-                onPresentationReady()
+                rejectURLScheme(DeepLinkToastRequest.invalid, onPresentationReady: onPresentationReady)
                 return
             }
             guard !hasOpenMainWindowModalDialog else {
-                toast.show(DeepLinkToastRequest.closeDialogFirst)
-                onPresentationReady()
+                rejectURLScheme(DeepLinkToastRequest.closeDialogFirst, onPresentationReady: onPresentationReady)
                 return
             }
 
-            pendingURLSchemeCuePlaybackIntent = nil
-            urlSchemeCueLookupTask?.cancel()
-            urlSchemeCueLookupTask = nil
+            cancelPendingURLSchemeCueLookup()
             AppLogger.shared.info(
                 .system,
                 "URL scheme command received",
-                fields: [
-                    ("kind", "search"),
-                    AppLogger.queryLogField(value: keyword)
-                ]
+                fields: [("kind", "search"), AppLogger.queryLogField(value: keyword)]
             )
             search.updateSearchFacetFilter(settings.searchFacetFilter)
             search.updateSearchSortOrder(settings.searchSortOrder)
             search.updateActiveFilterSet(SubtitleSearchFilterSet())
             search.updateNavigationSnapshot(nil)
-            presentURLSchemeSearch(
-                keyword: keyword,
-                onPresentationReady: onPresentationReady
-            )
+            presentURLSchemeSearch(keyword: keyword, onPresentationReady: onPresentationReady)
         case let .cue(cueID):
             guard cueID > 0 else {
-                toast.show(DeepLinkToastRequest.invalid)
-                onPresentationReady()
+                rejectURLScheme(DeepLinkToastRequest.invalid, onPresentationReady: onPresentationReady)
                 return
             }
-            guard !hasOpenMainWindowModalDialog else {
-                toast.show(DeepLinkToastRequest.closeDialogFirst)
-                onPresentationReady()
-                return
-            }
-            if isPlaybackPageVisible, playback.commandPanelPresentation != nil {
-                toast.show(DeepLinkToastRequest.closeCommandPanelFirst)
-                onPresentationReady()
+            if let blockedToast = urlSchemeCueBlockToast {
+                rejectURLScheme(blockedToast, onPresentationReady: onPresentationReady)
                 return
             }
 
-            pendingURLSchemeCuePlaybackIntent = nil
-            urlSchemeCueLookupTask?.cancel()
-            urlSchemeCueLookupTask = nil
-            AppLogger.shared.info(
-                .system,
-                "URL scheme command received",
-                details: "kind=cue cue_id=\(cueID)"
-            )
-            let intent = URLSchemeCuePlaybackIntent(
-                id: UUID(),
-                cueID: cueID,
-                onPresentationReady: onPresentationReady
-            )
+            cancelPendingURLSchemeCueLookup()
+            AppLogger.shared.info(.system, "URL scheme command received", details: "kind=cue cue_id=\(cueID)")
+            let intent = URLSchemeCuePlaybackIntent(id: UUID(), cueID: cueID, onPresentationReady: onPresentationReady)
             pendingURLSchemeCuePlaybackIntent = intent
             let lookupDatabaseURL = databaseURL
             urlSchemeCueLookupTask = Task { @MainActor [weak self] in
                 let result: SubtitleSearchResult?
                 do {
-                    result = try await Self.runCancellableDetached(
-                        priority: .userInitiated
-                    ) {
-                        let database = try SearchDatabase(
-                            path: lookupDatabaseURL,
-                            access: .readOnly
-                        )
+                    result = try await Self.runCancellableDetached(priority: .userInitiated) {
+                        let database = try SearchDatabase(path: lookupDatabaseURL, access: .readOnly)
                         return try database.cuePlaybackResult(cueID: cueID)
                     }
                 } catch {
-                    guard !Task.isCancelled else {
-                        return
-                    }
+                    guard !Task.isCancelled else { return }
                     AppLogger.shared.error(
                         .system,
                         "URL scheme cue lookup failed",
@@ -129,13 +113,8 @@ extension AppCoordinator {
                     result = nil
                 }
 
-                guard !Task.isCancelled else {
-                    return
-                }
-                _ = self?.resolveURLSchemeCuePlaybackIntent(
-                    id: intent.id,
-                    result: result
-                )
+                guard !Task.isCancelled else { return }
+                _ = self?.resolveURLSchemeCuePlaybackIntent(id: intent.id, result: result)
             }
         }
     }
@@ -154,30 +133,17 @@ extension AppCoordinator {
 
         pendingURLSchemeCuePlaybackIntent = nil
         urlSchemeCueLookupTask = nil
-        guard !hasOpenMainWindowModalDialog else {
-            toast.show(DeepLinkToastRequest.closeDialogFirst)
-            intent.onPresentationReady()
-            return true
-        }
-        if isPlaybackPageVisible, playback.commandPanelPresentation != nil {
-            toast.show(DeepLinkToastRequest.closeCommandPanelFirst)
-            intent.onPresentationReady()
+        if let blockedToast = urlSchemeCueBlockToast {
+            rejectURLScheme(blockedToast, onPresentationReady: intent.onPresentationReady)
             return true
         }
         guard let result else {
-            toast.show(DeepLinkToastRequest.cueNotInLibrary)
-            intent.onPresentationReady()
+            rejectURLScheme(DeepLinkToastRequest.cueNotInLibrary, onPresentationReady: intent.onPresentationReady)
             return true
         }
 
         interfaceLayers.menuGate.dismissAllOpenMenus()
-        let playlistSource = makeCueDeepLinkPlaybackPlaylistSource(
-            result: result
-        )
-        openSearchResult(
-            result,
-            playlistSourceOverride: playlistSource
-        )
+        openSearchResult(result, playlistSourceOverride: makeCueDeepLinkPlaybackPlaylistSource(result: result))
         intent.onPresentationReady()
         return true
     }
@@ -189,10 +155,7 @@ extension AppCoordinator {
         interfaceLayers.menuGate.dismissAllOpenMenus()
         if isPlaybackPageVisible {
             playback.clearCommandPanelHeldSearchResults()
-            if presentPlaybackCommandPanelSearch(
-                query: keyword,
-                startsSearch: true
-            ) {
+            if presentPlaybackCommandPanelSearch(query: keyword, startsSearch: true) {
                 onPresentationReady()
                 return
             }
@@ -202,8 +165,15 @@ extension AppCoordinator {
             search.selectResult(nil)
         }
         _ = workbenchAccessibility.clearMainFocus(keepTextInputFocus: true)
+        if workbenchAccessibility.isTableInSelectionMode {
+            workbenchAccessibility.onExitTableSelectionMode?()
+        }
         submitSearch(keyword)
-        search.requestSearchFieldFocus()
+        workbenchAccessibility.focusTextInput(
+            nodeID: AccessibilityNodeID.workbenchToolbarSearchField,
+            in: .workbench,
+            selectsAll: false
+        )
         onPresentationReady()
     }
 }

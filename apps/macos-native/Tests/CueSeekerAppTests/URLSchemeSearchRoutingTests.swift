@@ -6,7 +6,7 @@ import CueSeekerCore
 
 @MainActor
 @Test
-func urlSchemeSearchPreservesFacetFilterForcesSearchRouteAndBumpsFocusRequest() throws {
+func urlSchemeSearchPreservesFacetFilterForcesSearchRouteAndFocusesSearchField() throws {
     let fixture = try makeURLSchemeRoutingFixture("PreserveFilterAndFocus")
     defer { fixture.cleanup() }
     let app = fixture.app
@@ -20,26 +20,35 @@ func urlSchemeSearchPreservesFacetFilterForcesSearchRouteAndBumpsFocusRequest() 
             value: "old filter"
         )
     ]))
-    let initialFocusCount = app.search.searchFieldFocusRequestCount
+    var exitedSelectionModeCount = 0
+    app.workbenchAccessibility.isTableInSelectionMode = true
+    app.workbenchAccessibility.onExitTableSelectionMode = {
+        exitedSelectionModeCount += 1
+        app.workbenchAccessibility.isTableInSelectionMode = false
+    }
     var presentationReadyCount = 0
     app.handleURLSchemeCommand(.search(keyword: "大丈夫")) {
         presentationReadyCount += 1
     }
 
     #expect(presentationReadyCount == 1)
+    #expect(exitedSelectionModeCount == 1)
+    #expect(!app.workbenchAccessibility.isTableInSelectionMode)
     #expect(app.workbenchLayout.panelMode == .search)
     #expect(app.search.searchQuery == "大丈夫")
     #expect(app.search.activeFilterSet.isEffectivelyEmpty)
     #expect(app.search.searchFacetFilter == facetFilter)
     #expect(app.settings.searchFacetFilter == facetFilter)
-    #expect(app.search.searchFieldFocusRequestCount == initialFocusCount + 1)
+    #expect(app.workbenchAccessibility.isTextInputActive(AccessibilityNodeID.workbenchToolbarSearchField, in: .workbench))
 
-    // Same-keyword re-entry while already on Search still bumps focus request.
+    // Same-keyword re-entry after blur still refocuses the Workbench search field with end-caret intent.
+    app.workbenchAccessibility.unfocusAllTextInputs(in: .mainDialog)
+    #expect(!app.workbenchAccessibility.isTextInputActive(AccessibilityNodeID.workbenchToolbarSearchField, in: .workbench))
     app.handleURLSchemeCommand(.search(keyword: "大丈夫")) {
         presentationReadyCount += 1
     }
     #expect(presentationReadyCount == 2)
-    #expect(app.search.searchFieldFocusRequestCount == initialFocusCount + 2)
+    #expect(app.workbenchAccessibility.isTextInputActive(AccessibilityNodeID.workbenchToolbarSearchField, in: .workbench))
 }
 
 @MainActor
@@ -252,7 +261,6 @@ func urlSchemeSearchPreservesMenusOnRejectOrBlockAndDismissesBeforeRouting() thr
     let workbenchSession = openMenu(owner: .workbenchPage, kind: .tableRowMenu) {
         workbenchDismissCount += 1
     }
-    let initialFocusCount = app.search.searchFieldFocusRequestCount
     var menuOpenAtPresentationReady: Bool?
     app.handleURLSchemeURLString("cueseeker://search?q=%E5%A4%A7%E4%B8%88%E5%A4%AB") {
         menuOpenAtPresentationReady = app.interfaceLayers.hasUncoveredOpenMenu
@@ -262,7 +270,7 @@ func urlSchemeSearchPreservesMenusOnRejectOrBlockAndDismissesBeforeRouting() thr
     #expect(!app.interfaceLayers.hasUncoveredOpenMenu)
     #expect(app.workbenchLayout.panelMode == .search)
     #expect(app.search.searchQuery == "大丈夫")
-    #expect(app.search.searchFieldFocusRequestCount == initialFocusCount + 1)
+    #expect(app.workbenchAccessibility.isTextInputActive(AccessibilityNodeID.workbenchToolbarSearchField, in: .workbench))
     workbenchSession.close()
 
     // In-place Command Panel search refresh synchronously dismisses menus owned by Command Panel.

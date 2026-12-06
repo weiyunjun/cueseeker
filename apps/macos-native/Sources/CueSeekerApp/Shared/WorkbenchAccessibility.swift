@@ -426,6 +426,7 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
     private var ranges: [AccessibilityScope: [String: RegisteredRange]] = [:]
     private var textInputs: [ScopedTextInputKey: RegisteredTextInput] = [:]
     private var activeTextInputs: Set<ScopedTextInputKey> = []
+    private var pendingTextInputFocus: [ScopedTextInputKey: Bool] = [:]
     private var pendingReconcileScopes: Set<AccessibilityScope> = []
 
     /// Explicit window hosts wired by AppDelegate so background unfocus never depends on activeKeyWindow.
@@ -1185,10 +1186,12 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
         let key = ScopedTextInputKey(scope: scope, nodeID: nodeID)
         textInputs[key] = RegisteredTextInput(ownerToken: ownerToken, isEnabled: isEnabled, setFocused: setFocused, isCurrentlyFocused: isCurrentlyFocused)
         if let focusedID = focusedNodeID(in: scope), focusedID != nodeID {
-            activeTextInputs.remove(key)
-            if isCurrentlyFocused() {
-                setFocused(false, false)
-            }
+            activeTextInputs.remove(key); pendingTextInputFocus.removeValue(forKey: key)
+            if isCurrentlyFocused() { setFocused(false, false) }
+            return
+        }
+        if let selectsAll = pendingTextInputFocus.removeValue(forKey: key) {
+            if isEnabled() { activeTextInputs.insert(key); setFocused(true, selectsAll) } else { activeTextInputs.remove(key) }
             return
         }
         if isCurrentlyFocused() { activeTextInputs.insert(key) }
@@ -1202,7 +1205,7 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
 
     func setTextInputActive(_ nodeID: String, in scope: AccessibilityScope, isActive: Bool) {
         let key = ScopedTextInputKey(scope: scope, nodeID: nodeID)
-        if isActive { activeTextInputs.insert(key) } else { activeTextInputs.remove(key) }
+        if isActive { activeTextInputs.insert(key) } else { activeTextInputs.remove(key); pendingTextInputFocus.removeValue(forKey: key) }
     }
 
     func isTextInputActive(_ nodeID: String, in scope: AccessibilityScope) -> Bool {
@@ -1225,7 +1228,12 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
         guard isEnabled else { unfocusAllTextInputs(in: key.scope.windowDomain); return }
         unfocusAllTextInputs(in: key.scope.windowDomain, except: key)
         activeTextInputs.insert(key)
-        textInputs[key]?.setFocused(true, selectsAll)
+        if let textInput = textInputs[key] {
+            pendingTextInputFocus.removeValue(forKey: key)
+            textInput.setFocused(true, selectsAll)
+        } else {
+            pendingTextInputFocus[key] = selectsAll
+        }
     }
 
     func focusTextInput(nodeID: String, in scope: AccessibilityScope, isEnabled: Bool = true, selectsAll: Bool = true) {
@@ -1254,10 +1262,10 @@ final class WorkbenchAccessibilityCoordinator: ObservableObject {
     }
 
     func unfocusAllTextInputs(in domain: AccessibilityWindowDomain, dialogOnly: Bool = false, except keptKey: ScopedTextInputKey? = nil, inWindow explicitWindow: NSWindow? = nil) {
-        for key in Set(activeTextInputs).union(textInputs.keys)
+        for key in Set(activeTextInputs).union(textInputs.keys).union(pendingTextInputFocus.keys)
             where key.scope.windowDomain == domain && Self.matchesTextScope(key.scope, dialogOnly: dialogOnly) && key != keptKey
         {
-            activeTextInputs.remove(key); textInputs[key]?.setFocused(false, false)
+            activeTextInputs.remove(key); pendingTextInputFocus.removeValue(forKey: key); textInputs[key]?.setFocused(false, false)
         }
         guard !dialogOnly, keptKey == nil else { return }
         let targetWindow = explicitWindow ?? (domain == .mainDialog ? mainWindow : settingsWindow)

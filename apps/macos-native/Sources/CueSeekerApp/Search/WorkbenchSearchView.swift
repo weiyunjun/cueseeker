@@ -91,7 +91,6 @@ struct WorkbenchSearchView: View {
             searchDraft: searchInputBinding,
             columns: SchemaWorkbenchSearchDefaults.columns,
             autofocusSearchOnAppear: true,
-            searchFocusRequestToken: search.searchFieldFocusRequestCount,
             tableSummary: tableSummary,
             searchResultCountText: exactSearchResultCountText,
             selectionActions: selectedSummaryActions,
@@ -200,9 +199,6 @@ struct WorkbenchSearchView: View {
             }
             restoreSelectionIfPossible()
             restoreViewportIfPossible()
-        }
-        .onChange(of: search.searchFieldFocusRequestCount) { _ in
-            exitSelectionMode()
         }
         .onChange(of: search.searchQuery) { newValue in
             exitSelectionMode()

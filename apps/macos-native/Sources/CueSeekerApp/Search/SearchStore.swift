@@ -65,7 +65,6 @@ final class SearchStore: ObservableObject {
 
     @Published private(set) var indexedCueDataRevision: UInt64 = 0
     @Published private(set) var searchQuery = ""
-    @Published private(set) var searchFieldFocusRequestCount: UInt64 = 0
     private(set) var searchStatus: SearchStatus = .idle
     private(set) var searchResultCueIDs: [Int64] = []
     private(set) var searchResultTotalCount = 0
@@ -555,10 +554,6 @@ final class SearchStore: ObservableObject {
             tableSelectionEntryIDs = []
             setSearchFacetSnapshot(nil)
         }
-    }
-
-    func requestSearchFieldFocus() {
-        searchFieldFocusRequestCount &+= 1
     }
 
     func markSearchIdle() {

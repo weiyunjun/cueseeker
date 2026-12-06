@@ -300,7 +300,7 @@ private struct ContentToastLayerHost: View {
                 case .player:
                     PlaybackChromeMetrics.bottomControlRegionHeight + WorkbenchControlMetrics.redesignSpacing3
                 case .playbackOverlay:
-                    center.cueFooterHeight(for: .playbackOverlay) + WorkbenchControlMetrics.redesignSpacing3
+                    center.playbackOverlayFooterHeight + WorkbenchControlMetrics.redesignSpacing3
                 }
                 ToastStackView(
                     center: center,

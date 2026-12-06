@@ -209,7 +209,6 @@ struct SchemaWorkbenchSearchShell<TableContent: View>: View {
     let columns: [WorkbenchTableColumn]
     let searchPlaceholder: String
     let autofocusSearchOnAppear: Bool
-    let searchFocusRequestToken: UInt64
     let summaryContent: AnyView?
     let tableSummary: SchemaWorkbenchTableSummary?
     let searchResultCountText: String?
@@ -241,7 +240,6 @@ struct SchemaWorkbenchSearchShell<TableContent: View>: View {
         columns: [WorkbenchTableColumn],
         searchPlaceholder: String = L("table.search_placeholder"),
         autofocusSearchOnAppear: Bool = false,
-        searchFocusRequestToken: UInt64 = 0,
         summaryContent: AnyView? = nil,
         tableSummary: SchemaWorkbenchTableSummary? = nil,
         searchResultCountText: String? = nil,
@@ -265,7 +263,6 @@ struct SchemaWorkbenchSearchShell<TableContent: View>: View {
         self.columns = columns
         self.searchPlaceholder = searchPlaceholder
         self.autofocusSearchOnAppear = autofocusSearchOnAppear
-        self.searchFocusRequestToken = searchFocusRequestToken
         self.summaryContent = summaryContent
         self.tableSummary = tableSummary
         self.searchResultCountText = searchResultCountText
@@ -528,7 +525,6 @@ struct SchemaWorkbenchSearchShell<TableContent: View>: View {
             searchDraft: $searchDraft,
             searchResultCountText: searchResultCountText,
             autofocusSearchOnAppear: autofocusSearchOnAppear,
-            searchFocusRequestToken: searchFocusRequestToken,
             selectedCountText: selectedCountText,
             selectionActions: selectionActions ?? [],
             selectionMenuController: resolvedSelectionMenuController,
@@ -757,7 +753,6 @@ struct SchemaWorkbenchSearchToolbar: View {
     @Binding var searchDraft: String
     let searchResultCountText: String?
     var autofocusSearchOnAppear: Bool = false
-    var searchFocusRequestToken: UInt64 = 0
     var selectedCountText: String? = nil
     var selectionActions: [SchemaWorkbenchSelectionAction] = []
     var selectionMenuController: SchemaWorkbenchSelectionMenuController? = nil
@@ -808,9 +803,6 @@ struct SchemaWorkbenchSearchToolbar: View {
                     hasConsumedInitialAutofocus = true
                 }
             }
-            .onChange(of: searchFocusRequestToken) { _ in
-                hasConsumedInitialAutofocus = false
-            }
             .onChange(of: isSelectionMode) { inSelectionMode in
                 if inSelectionMode {
                     hasConsumedInitialAutofocus = true
@@ -858,7 +850,6 @@ struct SchemaWorkbenchSearchToolbar: View {
             placeholder: placeholder,
             text: $searchDraft,
             autofocus: shouldAllowInitialAutofocus(accessibility: accessibility),
-            focusRequestToken: searchFocusRequestToken,
             trailingStatusText: nil
         )
     }
