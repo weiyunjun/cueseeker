@@ -418,6 +418,10 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
     }
 
     private func effectiveVisualScrollPosition(at position: CGFloat) -> CGFloat {
+        let activeLayout = documentView.currentReelLayout
+        if abs(position - fractionalOrdinal) <= 0.000_001 && activeLayout == currentLayout {
+            return activeLayout.effectiveVisualScrollPosition(edgeClampShift: documentView.edgeClampShift, extent: { documentView.measurement(at: $0, layout: activeLayout) })
+        }
         let probe = layout(at: position)
         let (_, shift) = probe.resolveLayout(itemID: { mountedContentAdapter?.itemID(at: $0) }, extent: { documentView.measurement(at: $0, layout: probe) })
         return probe.effectiveVisualScrollPosition(edgeClampShift: shift, extent: { documentView.measurement(at: $0, layout: probe) })
@@ -492,32 +496,41 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
 
     // MARK: - Keyboard Navigation Animation
 
-    func planKeyboardStep(direction: SubtitleFocusNavigationDirection) -> Int? {
+    private func planningOrigin() -> (token: ContentToken, ordinal: Int, pos: CGFloat, changed: Bool)? {
         guard let snapshot = contentSnapshot, !isScrollbarDragging, preciseGestureStartOrdinal == nil,
               activeAnimatedTarget == nil || activeAnimatedTarget?.isKeyboard == true,
               !loadedOrdinalRange.isEmpty, scrollView.contentSize.width > 0, scrollView.contentSize.height > 0
         else { return nil }
         let token = ContentToken(datasetID: snapshot.datasetID, generation: snapshot.generation)
-        let origin: (ordinal: Int, pos: CGFloat, changed: Bool)
         if let pending = pendingPlannedKeyboardStep, pending.token == token {
-            origin = (pending.step.ordinal, pending.step.scrollPosition, pending.step.changesFocus)
-        } else if let active = activeAnimatedTarget, active.contentGeneration == snapshot.generation {
-            origin = (active.targetOrdinal, active.targetScrollPosition, false)
-        } else if let selectedOrdinal {
-            origin = (selectedOrdinal, fractionalOrdinal, false)
-        } else { return nil }
-        guard let step = nextDiscreteStep(fromOrdinal: origin.ordinal, scrollPosition: origin.pos, direction: direction) else { return nil }
-        pendingPlannedKeyboardStep = (token, PlaybackVirtualReelStepTarget(ordinal: step.ordinal, scrollPosition: step.scrollPosition, changesFocus: origin.changed || step.changesFocus))
+            return (token, pending.step.ordinal, pending.step.scrollPosition, pending.step.changesFocus)
+        }
+        if let active = activeAnimatedTarget, active.contentGeneration == snapshot.generation {
+            return (token, active.targetOrdinal, active.targetScrollPosition, false)
+        }
+        return selectedOrdinal.map { (token, $0, fractionalOrdinal, false) }
+    }
+
+    func planKeyboardStep(direction: SubtitleFocusNavigationDirection) -> Int? {
+        guard let origin = planningOrigin(),
+              let step = nextDiscreteStep(fromOrdinal: origin.ordinal, scrollPosition: origin.pos, direction: direction)
+        else { return nil }
+        pendingPlannedKeyboardStep = (origin.token, PlaybackVirtualReelStepTarget(ordinal: step.ordinal, scrollPosition: step.scrollPosition, changesFocus: origin.changed || step.changesFocus))
         return step.ordinal
     }
 
-    func canJumpToCollageCueTop(ordinal: Int) -> Bool {
-        guard selectedOrdinal == ordinal,
-              let placement = documentView.placements.first(where: { $0.ordinal == ordinal })
-        else { return true }
-        return placement.extent.isOversized
-            ? abs(placement.rect.minY) > 0.5
-            : (placement.rect.minY < -0.5 || placement.rect.maxY > scrollView.contentSize.height + 0.5)
+    func planCollageJump(to ordinal: Int) -> Int? {
+        guard let origin = planningOrigin(), loadedOrdinalRange.contains(ordinal) else { return nil }
+        if origin.ordinal == ordinal {
+            if pendingPlannedKeyboardStep != nil || activeAnimatedTarget != nil {
+                guard abs(origin.pos - CGFloat(ordinal)) > 0.000_001 else { return nil }
+            } else if let placement = documentView.placements.first(where: { $0.ordinal == ordinal }),
+                      !(placement.extent.isOversized ? abs(placement.rect.minY) > 0.5 : (placement.rect.minY < -0.5 || placement.rect.maxY > scrollView.contentSize.height + 0.5)) {
+                return nil
+            }
+        }
+        pendingPlannedKeyboardStep = (origin.token, PlaybackVirtualReelStepTarget(ordinal: ordinal, scrollPosition: CGFloat(ordinal), changesFocus: origin.changed || origin.ordinal != ordinal))
+        return ordinal
     }
 
     private func syncExternalScrollAnimatorState() {
@@ -559,9 +572,7 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
 
         let currentOrdinal = activeAnimatedTarget?.targetOrdinal ?? selectedOrdinal ?? request.targetOrdinal
         let resolved: (pos: CGFloat, focus: Bool)
-        if request.resetsToTop {
-            resolved = (CGFloat(request.targetOrdinal), request.targetOrdinal != currentOrdinal)
-        } else if let planned, planned.token == token, planned.step.ordinal == request.targetOrdinal {
+        if let planned, planned.token == token, planned.step.ordinal == request.targetOrdinal {
             resolved = (planned.step.scrollPosition, planned.step.changesFocus)
         } else if abs(request.targetOrdinal - currentOrdinal) <= 1,
                   let step = nextDiscreteStep(fromOrdinal: currentOrdinal, scrollPosition: activeAnimatedTarget?.targetScrollPosition ?? fractionalOrdinal, direction: request.direction),
@@ -757,7 +768,7 @@ final class PlaybackSubtitleFocusReelContainerView: NSView {
     private func settleContinuousScroll() {
         guard let snapshot = contentSnapshot else { return }
         let targetOrdinal = focusedOrdinalForCurrentScroll
-        if documentView.currentReelLayout.shouldStayInPlaceOnSettle(focusedOrdinal: targetOrdinal, placements: documentView.placements, edgeClampShift: documentView.edgeClampShift) {
+        if documentView.currentReelLayout.shouldStayInPlaceOnSettle(placements: documentView.placements, edgeClampShift: documentView.edgeClampShift) {
             if selectionCommit(for: targetOrdinal).map(onCommitSelection) == true {
                 selectedOrdinal = targetOrdinal
                 documentView.updateSelection(targetOrdinal)

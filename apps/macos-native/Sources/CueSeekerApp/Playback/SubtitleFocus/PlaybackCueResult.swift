@@ -479,7 +479,6 @@ final class PlaybackCueResultLayout {
                         $0.role == .primaryCue
                     }?.line.visibleCenterY
                         ?? PlaybackSubtitleFocusMetrics.cueLineHeight / 2),
-            naturalHeight: naturalHeight,
             resolvedHeight: naturalHeight,
             isOversized: safeViewportHeight > 0 && naturalHeight > safeViewportHeight
         )
@@ -638,16 +637,7 @@ final class PlaybackCueResultMeasurementCache {
             evictIfNeeded()
         }
 
-        let safeViewportHeight = max(0, viewportHeight)
-        return PlaybackVirtualReelItemExtent(
-            visualLineCount: natural.visualLineCount,
-            visualLineStackHeight: natural.visualLineStackHeight,
-            resolvedContentHeight: natural.resolvedContentHeight,
-            firstVisualLineCenterOffset: natural.firstVisualLineCenterOffset,
-            naturalHeight: natural.naturalHeight,
-            resolvedHeight: natural.naturalHeight,
-            isOversized: safeViewportHeight > 0 && natural.naturalHeight > safeViewportHeight
-        )
+        return natural.resolved(forViewportHeight: viewportHeight)
     }
 
     func cachedLayout(for result: PlaybackCueResult, showsCueGroup: Bool, width: CGFloat) -> PlaybackCueResultLayout {

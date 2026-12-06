@@ -380,11 +380,7 @@ extension PlaybackSubtitleFocusReelDocumentView {
         guard let first = bands.first, let last = bands.last else { return 0 }
         let maxBackward = max(0, -(placement.rect.minY + first.minY)), maxForward = max(0, placement.rect.minY + last.maxY - bounds.height)
         guard maxBackward > 0.5 || maxForward > 0.5 else { return 0 }
-        let base: CGFloat = 1_000
-        var raw = SubtitleTableTextDragAutoScrollGeometry.nextOrigin(
-            pointer: point, viewport: viewport, currentOrigin: CGPoint(x: 0, y: base),
-            contentSize: CGSize(width: viewport.width, height: base * 2 + viewport.height), viewportSize: viewport.size
-        ).y - base
+        var raw = SubtitleTableTextDragAutoScrollGeometry.verticalDelta(pointerY: point.y, viewport: viewport)
         if (raw < 0 && textDragAutoScroll.blocksUpward) || (raw > 0 && textDragAutoScroll.blocksDownward) { raw = 0 }
         return raw > 0 ? min(raw, maxForward) : (raw < 0 ? -min(-raw, maxBackward) : 0)
     }

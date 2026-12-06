@@ -185,7 +185,7 @@ final class PlaybackVisualLineStackLayout {
             )
             let segment = resolvedSegments[segmentIndex]
             let metrics = typographicMetrics(
-                for: lineGlyphRange,
+                for: characterRange,
                 fallbackFont: segment.font
             )
             let originalBaseline = lineRect.minY
@@ -546,12 +546,7 @@ final class PlaybackVisualLineStackLayout {
     private func characterRange(
         for line: PlaybackVisualLineStackLine
     ) -> NSRange {
-        rangeWithoutLineTerminators(
-            layoutManager.characterRange(
-                forGlyphRange: line.glyphRange,
-                actualGlyphRange: nil
-            )
-        )
+        rangeWithoutLineTerminators(line.characterRange)
     }
 
     private func logicalLineRange(containing offset: Int) -> NSRange {
@@ -563,17 +558,13 @@ final class PlaybackVisualLineStackLayout {
     }
 
     private func typographicMetrics(
-        for glyphRange: NSRange,
+        for characterRange: NSRange,
         fallbackFont: NSFont
     ) -> (
         ascent: CGFloat,
         descent: CGFloat,
         glyphBoundsMidY: CGFloat?
     ) {
-        let characterRange = layoutManager.characterRange(
-            forGlyphRange: glyphRange,
-            actualGlyphRange: nil
-        )
         let metricRange = rangeWithoutLineTerminators(characterRange)
         guard metricRange.length > 0 else {
             return (fallbackFont.ascender, -fallbackFont.descender, nil)

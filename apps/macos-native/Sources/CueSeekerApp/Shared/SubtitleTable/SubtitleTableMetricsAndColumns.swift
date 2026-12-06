@@ -44,6 +44,11 @@ struct SubtitleTableTextDragAutoScrollGeometry {
     static let edgeZone: CGFloat = 32
     static let maximumStep: CGFloat = 24
 
+    static func verticalDelta(pointerY: CGFloat, viewport: CGRect) -> CGFloat {
+        guard !viewport.isEmpty else { return 0 }
+        return axisDelta(value: pointerY, minimum: viewport.minY, maximum: viewport.maxY, leadingSign: 1, trailingSign: -1)
+    }
+
     static func nextOrigin(
         pointer: CGPoint,
         viewport: CGRect,
@@ -60,13 +65,7 @@ struct SubtitleTableTextDragAutoScrollGeometry {
             leadingSign: -1,
             trailingSign: 1
         )
-        let verticalDelta = allowsVerticalScrolling ? axisDelta(
-            value: pointer.y,
-            minimum: viewport.minY,
-            maximum: viewport.maxY,
-            leadingSign: 1,
-            trailingSign: -1
-        ) : 0
+        let verticalDelta = allowsVerticalScrolling ? verticalDelta(pointerY: pointer.y, viewport: viewport) : 0
         let maximumX = max(0, contentSize.width - viewportSize.width)
         let maximumY = max(0, contentSize.height - viewportSize.height)
         return CGPoint(

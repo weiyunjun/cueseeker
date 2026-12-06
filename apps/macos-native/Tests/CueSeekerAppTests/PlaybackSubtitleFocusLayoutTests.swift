@@ -103,11 +103,10 @@ struct PlaybackSubtitleFocusLayoutTests {
             viewportHeight: 600
         ))
         #expect(
-            extentWithTitle.naturalHeight
+            extentWithTitle.resolvedHeight
                 >= PlaybackSubtitleFocusMetrics.minimumNaturalCueHeight
                 + PlaybackSubtitleFocusMetrics.metadataHeight
         )
-        #expect(extentWithTitle.resolvedHeight == extentWithTitle.naturalHeight)
         #expect(!extentWithTitle.isOversized)
 
         adapter.update(
@@ -124,11 +123,11 @@ struct PlaybackSubtitleFocusLayoutTests {
             viewportHeight: 600
         ))
         #expect(
-            extentWithoutTitle.naturalHeight
+            extentWithoutTitle.resolvedHeight
                 >= PlaybackSubtitleFocusMetrics.minimumNaturalCueHeight
         )
         #expect(
-            extentWithTitle.naturalHeight - extentWithoutTitle.naturalHeight
+            extentWithTitle.resolvedHeight - extentWithoutTitle.resolvedHeight
                 == PlaybackSubtitleFocusMetrics.metadataHeight
         )
         #expect(!adapter.setShowsCueGroup(true))
@@ -162,10 +161,6 @@ struct PlaybackSubtitleFocusLayoutTests {
             viewportHeight: 400
         )
         #expect(
-            fullViewportExtent.naturalHeight
-                == PlaybackSubtitleFocusMetrics.minimumNaturalCueHeight
-        )
-        #expect(
             fullViewportExtent.resolvedHeight
                 == PlaybackSubtitleFocusMetrics.minimumNaturalCueHeight
         )
@@ -176,10 +171,6 @@ struct PlaybackSubtitleFocusLayoutTests {
             showsCueGroup: false,
             width: 320,
             viewportHeight: 30
-        )
-        #expect(
-            tightViewportExtent.naturalHeight
-                == PlaybackSubtitleFocusMetrics.minimumNaturalCueHeight
         )
         #expect(
             tightViewportExtent.resolvedHeight
@@ -582,7 +573,7 @@ struct PlaybackSubtitleFocusLayoutTests {
         let midLayout = makeLayout(midPos)
         let midResolved = midLayout.resolveLayout(itemID: { AnyHashable($0) }, extent: { _ in extent })
         #expect(abs(midResolved.placements[0].rect.minY - (-450)) < 0.5)
-        #expect(midLayout.shouldStayInPlaceOnSettle(focusedOrdinal: 0, placements: midResolved.placements, edgeClampShift: midResolved.edgeClampShift))
+        #expect(midLayout.shouldStayInPlaceOnSettle(placements: midResolved.placements, edgeClampShift: midResolved.edgeClampShift))
 
         let endPos = topMetrics.fractionalOrdinal(for: 1.0)
         let endLayout = makeLayout(endPos)
@@ -689,7 +680,7 @@ struct PlaybackSubtitleFocusLayoutTests {
         // Measure natural height of the target cue to choose exact short (oversized) and tall (non-oversized) heights.
         let sampleCue = makeCue(100, multiLineText)
         let probeLayout = makeReel([sampleCue], height: 220, pos: 0)
-        let naturalH = extentAt([sampleCue], probeLayout, 0).naturalHeight
+        let naturalH = extentAt([sampleCue], probeLayout, 0).resolvedHeight
         let shortH = max(140, (naturalH * 0.65).rounded(.down))
         let tallH = (naturalH + 60).rounded(.up)
         #expect(naturalH > shortH)
@@ -803,7 +794,6 @@ struct PlaybackSubtitleFocusLayoutTests {
             visualLineStackHeight: height,
             resolvedContentHeight: height,
             firstVisualLineCenterOffset: height / 2,
-            naturalHeight: height,
             resolvedHeight: height,
             isOversized: isOversized
         )

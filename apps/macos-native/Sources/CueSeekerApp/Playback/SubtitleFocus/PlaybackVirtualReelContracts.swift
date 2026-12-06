@@ -6,9 +6,12 @@ struct PlaybackVirtualReelItemExtent: Equatable {
     let visualLineStackHeight: CGFloat
     let resolvedContentHeight: CGFloat
     let firstVisualLineCenterOffset: CGFloat
-    let naturalHeight: CGFloat
     let resolvedHeight: CGFloat
-    let isOversized: Bool
+    var isOversized: Bool
+
+    func resolved(forViewportHeight viewportHeight: CGFloat) -> Self {
+        var copy = self; copy.isOversized = viewportHeight > 0 && resolvedHeight > viewportHeight; return copy
+    }
 }
 
 struct PlaybackVirtualReelSnapshot: Equatable {
@@ -484,12 +487,15 @@ struct PlaybackVirtualReelLayout: Equatable {
         return PlaybackVirtualReelStepTarget(ordinal: targetOrdinal, scrollPosition: CGFloat(targetOrdinal), changesFocus: true)
     }
 
-    func shouldStayInPlaceOnSettle(focusedOrdinal: Int, placements: [PlaybackVirtualReelItemPlacement], edgeClampShift: CGFloat) -> Bool {
+    private func isPinnedAtDatasetEdge(in placements: [PlaybackVirtualReelItemPlacement], eps: CGFloat = 0.5) -> Bool {
+        placements.first.map { $0.ordinal == 0 && $0.rect.minY >= -eps } == true
+            || (hasLastEnd && placements.last.map { $0.ordinal == totalCount - 1 && $0.rect.maxY <= viewportSize.height + eps } == true)
+    }
+
+    func shouldStayInPlaceOnSettle(placements: [PlaybackVirtualReelItemPlacement], edgeClampShift: CGFloat) -> Bool {
         let eps: CGFloat = 0.5
         return abs(edgeClampShift) > eps
-            || placements.first(where: { $0.ordinal == focusedOrdinal })?.extent.isOversized == true
-            || placements.first.map { $0.ordinal == 0 && $0.rect.minY >= -eps } == true
-            || (hasLastEnd && placements.last.map { $0.ordinal == totalCount - 1 && $0.rect.maxY <= viewportSize.height + eps } == true)
+            || isPinnedAtDatasetEdge(in: placements, eps: eps)
             || placements.contains { $0.extent.isOversized && $0.rect.maxY > eps && $0.rect.minY < viewportSize.height - eps }
     }
 
@@ -497,9 +503,7 @@ struct PlaybackVirtualReelLayout: Equatable {
         guard !placements.isEmpty, viewportSize.height > 0 else { return nil }
         let eps: CGFloat = 0.5
         if selectedOrdinal == 0, let first = placements.first, first.ordinal == 0, abs(first.rect.minY) <= eps { return .topOrigin }
-        let atEdge = placements.first.map { $0.ordinal == 0 && $0.rect.minY >= -eps } == true
-            || (hasLastEnd && placements.last.map { $0.ordinal == totalCount - 1 && $0.rect.maxY <= viewportSize.height + eps } == true)
-        if let selectedOrdinal, !atEdge, abs(edgeClampShift) <= eps,
+        if let selectedOrdinal, !isPinnedAtDatasetEdge(in: placements, eps: eps), abs(edgeClampShift) <= eps,
            let focused = placements.first(where: { $0.ordinal == selectedOrdinal }),
            !focused.extent.isOversized, abs(focused.rect.midY - focusAnchorY) <= eps
         { return .centeredCue(ordinal: selectedOrdinal) }
