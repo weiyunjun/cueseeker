@@ -170,6 +170,12 @@ startMilliseconds:(NSInteger)startMilliseconds
 startMilliseconds:(NSInteger)startMilliseconds
 autoStopAtMilliseconds:(NSInteger)endMilliseconds
                   error:(NSError **)error;
+- (BOOL)openPath:(NSString *)path
+startMilliseconds:(NSInteger)startMilliseconds
+ endMilliseconds:(NSInteger)endMilliseconds
+pausesAtSegmentEnd:(BOOL)pausesAtSegmentEnd
+pauseAfterFirstFrame:(BOOL)pauseAfterFirstFrame
+           error:(NSError **)error;
 - (BOOL)seekToMilliseconds:(NSInteger)milliseconds error:(NSError **)error;
 - (BOOL)seekToMilliseconds:(NSInteger)milliseconds
 	      pauseAfterFirstFrame:(BOOL)pauseAfterFirstFrame

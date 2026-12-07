@@ -264,6 +264,14 @@ struct AppLocalizationTests {
         #expect(zhHans["settings.play.auto_play_next_video"] == "自动播放下一个视频")
         #expect(zhHant["settings.play.auto_play_next_video"] == "自動播放下一部影片")
 
+        #expect(en["playback.hud.seek_forward"] == "Forward %ds")
+        #expect(zhHans["playback.hud.seek_forward"] == "快进 %d秒")
+        #expect(zhHant["playback.hud.seek_forward"] == "快轉 %d秒")
+
+        #expect(en["playback.hud.seek_backward"] == "Backward %ds")
+        #expect(zhHans["playback.hud.seek_backward"] == "快退 %d秒")
+        #expect(zhHant["playback.hud.seek_backward"] == "倒轉 %d秒")
+
         #expect(en["playback.hud.start_of_video"] == "Already at Start of Video")
         #expect(zhHans["playback.hud.start_of_video"] == "已经在视频开头")
         #expect(zhHant["playback.hud.start_of_video"] == "已經在影片開頭")

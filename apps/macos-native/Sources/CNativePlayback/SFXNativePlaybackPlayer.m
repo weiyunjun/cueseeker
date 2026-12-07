@@ -484,6 +484,8 @@ startMilliseconds:(NSInteger)startMilliseconds
     return [self openPath:path
         startMilliseconds:startMilliseconds
           endMilliseconds:SFXNoSegmentEndMilliseconds
+       pausesAtSegmentEnd:NO
+     pauseAfterFirstFrame:NO
                     error:error];
 }
 
@@ -491,15 +493,11 @@ startMilliseconds:(NSInteger)startMilliseconds
 startMilliseconds:(NSInteger)startMilliseconds
  endMilliseconds:(NSInteger)endMilliseconds
            error:(NSError **)error {
-    NSUInteger presentationGeneration = [self beginPresentationTransition];
     return [self openPath:path
         startMilliseconds:startMilliseconds
           endMilliseconds:endMilliseconds
        pausesAtSegmentEnd:NO
-       presentationGeneration:presentationGeneration
-       flushDisplayBeforeStart:NO
-      pauseAfterFirstFrame:NO
- allowAutomaticSoftwareRecycle:!_didRecycleInitialSoftwareSession
+     pauseAfterFirstFrame:NO
                     error:error];
 }
 
@@ -507,15 +505,29 @@ startMilliseconds:(NSInteger)startMilliseconds
 startMilliseconds:(NSInteger)startMilliseconds
 autoStopAtMilliseconds:(NSInteger)endMilliseconds
                   error:(NSError **)error {
-    NSUInteger presentationGeneration = [self beginPresentationTransition];
     return [self openPath:path
         startMilliseconds:startMilliseconds
           endMilliseconds:endMilliseconds
        pausesAtSegmentEnd:YES
-       presentationGeneration:presentationGeneration
-       flushDisplayBeforeStart:NO
-      pauseAfterFirstFrame:NO
- allowAutomaticSoftwareRecycle:!_didRecycleInitialSoftwareSession
+     pauseAfterFirstFrame:NO
+                    error:error];
+}
+
+- (BOOL)openPath:(NSString *)path
+startMilliseconds:(NSInteger)startMilliseconds
+ endMilliseconds:(NSInteger)endMilliseconds
+pausesAtSegmentEnd:(BOOL)pausesAtSegmentEnd
+pauseAfterFirstFrame:(BOOL)pauseAfterFirstFrame
+           error:(NSError **)error {
+    NSUInteger presentationGeneration = [self beginPresentationTransition];
+    return [self openPath:path
+        startMilliseconds:startMilliseconds
+          endMilliseconds:endMilliseconds
+       pausesAtSegmentEnd:pausesAtSegmentEnd
+   presentationGeneration:presentationGeneration
+  flushDisplayBeforeStart:NO
+     pauseAfterFirstFrame:pauseAfterFirstFrame
+allowAutomaticSoftwareRecycle:!_didRecycleInitialSoftwareSession
                     error:error];
 }
 

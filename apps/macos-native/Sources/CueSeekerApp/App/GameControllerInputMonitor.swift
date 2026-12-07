@@ -9,6 +9,7 @@ final class GameControllerInputMonitor {
     typealias InputReleaseHandler = @MainActor (ControllerInput) -> Void
 
     var onInputReleased: InputReleaseHandler?
+    var onControllerDisconnected: (@MainActor () -> Void)?
     private let inputEligibility: InputEligibility
     private let inputHandler: InputHandler
     private let repeatDelay: TimeInterval
@@ -337,6 +338,7 @@ final class GameControllerInputMonitor {
             ))
         }
         if hadController {
+            onControllerDisconnected?()
             AppLogger.shared.info(.system, "Game controller disconnected")
         }
     }

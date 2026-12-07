@@ -180,6 +180,147 @@ func playbackRelativeSeekCapsDeltaAtEdgesAndInterceptsBoundaries() {
         activeRound: roundStart
     )
     #expect(atStart == .boundary(isEnd: false, boundarySeconds: 0, durationSeconds: 323))
+
+    // Sub-second start (< 1s): still seeks to 0 with minimum delta 1, then intercepts at 0.
+    let subSecondStart = PlaybackViewModel.resolveRelativeSeek(
+        baseTime: 0.4,
+        duration: 120.8,
+        deltaSeconds: -5.0,
+        activeRound: nil
+    )
+    guard case let .seek(tSubStart, sSubStart, _, fSubStart, deltaSubStart, roundSubStart) = subSecondStart else {
+        Issue.record("Expected sub-second start seek to 0")
+        return
+    }
+    #expect(tSubStart == 0.0)
+    #expect(sSubStart == 0)
+    #expect(!fSubStart)
+    #expect(deltaSubStart == 1)
+    #expect(
+        PlaybackViewModel.resolveRelativeSeek(
+            baseTime: tSubStart,
+            duration: 120.8,
+            deltaSeconds: -5.0,
+            activeRound: roundSubStart
+        ) == .boundary(isEnd: false, boundarySeconds: 0, durationSeconds: 120)
+    )
+
+    // Sub-second fractional end (120.2 / 120.8): still seeks to 120.8 with minimum delta 1, then intercepts.
+    let subSecondEnd = PlaybackViewModel.resolveRelativeSeek(
+        baseTime: 120.2,
+        duration: 120.8,
+        deltaSeconds: 5.0,
+        activeRound: nil
+    )
+    guard case let .seek(tSubEnd, sSubEnd, _, fSubEnd, deltaSubEnd, roundSubEnd) = subSecondEnd else {
+        Issue.record("Expected sub-second end seek to 120.8")
+        return
+    }
+    #expect(tSubEnd == 120.8)
+    #expect(sSubEnd == 120)
+    #expect(fSubEnd)
+    #expect(deltaSubEnd == 1)
+    #expect(
+        PlaybackViewModel.resolveRelativeSeek(
+            baseTime: tSubEnd,
+            duration: 120.8,
+            deltaSeconds: 5.0,
+            activeRound: roundSubEnd
+        ) == .boundary(isEnd: true, boundarySeconds: 120, durationSeconds: 120)
+    )
+
+    // Same-direction chain entering the final < 1s tail keeps activeRound cumulative delta instead of resetting to 1.
+    let back1 = PlaybackViewModel.resolveRelativeSeek(baseTime: 5.4, duration: 120.8, deltaSeconds: -5.0, activeRound: nil)
+    guard case let .seek(tb1, _, _, _, db1, rb1) = back1 else {
+        Issue.record("Expected back1")
+        return
+    }
+    #expect(db1 == 5)
+    let back2 = PlaybackViewModel.resolveRelativeSeek(baseTime: tb1, duration: 120.8, deltaSeconds: -5.0, activeRound: rb1)
+    guard case let .seek(tb2, _, _, _, db2, _) = back2 else {
+        Issue.record("Expected back2")
+        return
+    }
+    #expect(tb2 == 0.0)
+    #expect(db2 == 5)
+
+    let fwd1 = PlaybackViewModel.resolveRelativeSeek(baseTime: 115.2, duration: 120.8, deltaSeconds: 5.0, activeRound: nil)
+    guard case let .seek(tf1, _, _, _, df1, rf1) = fwd1 else {
+        Issue.record("Expected fwd1")
+        return
+    }
+    #expect(df1 == 5)
+    let fwd2 = PlaybackViewModel.resolveRelativeSeek(baseTime: tf1, duration: 120.8, deltaSeconds: 5.0, activeRound: rf1)
+    guard case let .seek(tf2, _, _, _, df2, _) = fwd2 else {
+        Issue.record("Expected fwd2")
+        return
+    }
+    #expect(tf2 == 120.8)
+    #expect(df2 == 5)
+}
+
+@MainActor
+@Test
+func playbackHoldFreezeComboKeyStateMatchesRemainingHeldShortcuts() {
+    let keyOne: UInt16 = 18
+    let keyLeft: UInt16 = 123
+    let keyRight: UInt16 = 124
+    let keyA: UInt16 = 0
+    let keyD: UInt16 = 2
+
+    // Cmd+1 = seekForward, 1 = seekBackward:
+    let comboWithBareFallback = PlaybackShortcutKeymap(overrides: [
+        .seekForward: PlaybackShortcutKey(keyCode: keyOne, command: true),
+        .seekBackward: PlaybackShortcutKey(keyCode: keyOne),
+    ])
+    #expect(AppCoordinator.hasActivePlaybackHoldFreezeKey(
+        pressedKeyCodes: [keyOne], modifierFlags: [.command], shortcuts: comboWithBareFallback
+    ))
+    // Releasing `1` while holding `Cmd` ends hold immediately.
+    #expect(!AppCoordinator.hasActivePlaybackHoldFreezeKey(
+        pressedKeyCodes: [], modifierFlags: [.command], shortcuts: comboWithBareFallback
+    ))
+    // Releasing `Cmd` while holding `1` seamlessly continues freeze via `1` (seekBackward).
+    #expect(AppCoordinator.hasActivePlaybackHoldFreezeKey(
+        pressedKeyCodes: [keyOne], modifierFlags: [], shortcuts: comboWithBareFallback
+    ))
+
+    // Cmd+1 = seekForward, bare `1` unbound -> releasing `Cmd` ends hold immediately.
+    let comboWithoutBareFallback = PlaybackShortcutKeymap(overrides: [
+        .seekForward: PlaybackShortcutKey(keyCode: keyOne, command: true),
+    ])
+    #expect(AppCoordinator.hasActivePlaybackHoldFreezeKey(
+        pressedKeyCodes: [keyOne], modifierFlags: [.command], shortcuts: comboWithoutBareFallback
+    ))
+    #expect(!AppCoordinator.hasActivePlaybackHoldFreezeKey(
+        pressedKeyCodes: [keyOne], modifierFlags: [], shortcuts: comboWithoutBareFallback
+    ))
+
+    // Non-freeze action (`playPause`) bound to `1` does NOT keep hold freeze alive.
+    let comboWithNonFreezeBare = PlaybackShortcutKeymap(overrides: [
+        .seekForward: PlaybackShortcutKey(keyCode: keyOne, command: true),
+        .playPause: PlaybackShortcutKey(keyCode: keyOne),
+    ])
+    #expect(!AppCoordinator.hasActivePlaybackHoldFreezeKey(
+        pressedKeyCodes: [keyOne], modifierFlags: [], shortcuts: comboWithNonFreezeBare
+    ))
+
+    // Default arrows and A/D keep hold freeze alive and ignore capsLock/numericPad/function flags.
+    #expect(AppCoordinator.hasActivePlaybackHoldFreezeKey(
+        pressedKeyCodes: [keyLeft, keyRight], modifierFlags: [.numericPad, .function], shortcuts: .defaults
+    ))
+    #expect(AppCoordinator.hasActivePlaybackHoldFreezeKey(
+        pressedKeyCodes: [keyRight], modifierFlags: [.capsLock], shortcuts: .defaults
+    ))
+    #expect(AppCoordinator.hasActivePlaybackHoldFreezeKey(
+        pressedKeyCodes: [keyA], modifierFlags: [], shortcuts: .defaults
+    ))
+    #expect(AppCoordinator.hasActivePlaybackHoldFreezeKey(
+        pressedKeyCodes: [keyD], modifierFlags: [], shortcuts: .defaults
+    ))
+    #expect(!AppCoordinator.hasActivePlaybackHoldFreezeKey(
+        pressedKeyCodes: [], modifierFlags: [], shortcuts: .defaults
+    ))
 }
 
 @MainActor

@@ -220,7 +220,10 @@ public final class PlaybackPlayer: NSObject, @unchecked Sendable {
     }
 
     @discardableResult
-    public func open(_ request: PlaybackRequest) throws -> UInt {
+    public func open(
+        _ request: PlaybackRequest,
+        pauseAfterFirstFrame: Bool = false
+    ) throws -> UInt {
         nativePlayer.cancelTimelineThumbnailRequests()
         delegate?.playerDidResetTimelineThumbnails(self)
         reachedAutoStopBoundaryMilliseconds = nil
@@ -251,24 +254,14 @@ public final class PlaybackPlayer: NSObject, @unchecked Sendable {
         pendingPresentation?.resolve302Milliseconds = resolveElapsedMs
         nativePlayer.httpHeaders = playableInput.httpHeaders
         do {
-            if let autoStopAtMilliseconds = request.autoStopAtMilliseconds {
-                try nativePlayer.openPath(
-                    playableInput.inputPath,
-                    startMilliseconds: request.startMilliseconds,
-                    autoStopAtMilliseconds: autoStopAtMilliseconds
-                )
-            } else if let segmentEndMilliseconds = request.segmentEndMilliseconds {
-                try nativePlayer.openPath(
-                    playableInput.inputPath,
-                    startMilliseconds: request.startMilliseconds,
-                    endMilliseconds: segmentEndMilliseconds
-                )
-            } else {
-                try nativePlayer.openPath(
-                    playableInput.inputPath,
-                    startMilliseconds: request.startMilliseconds
-                )
-            }
+            let endMilliseconds = request.autoStopAtMilliseconds ?? request.segmentEndMilliseconds ?? -1
+            try nativePlayer.openPath(
+                playableInput.inputPath,
+                startMilliseconds: request.startMilliseconds,
+                endMilliseconds: endMilliseconds,
+                pausesAtSegmentEnd: request.autoStopAtMilliseconds != nil,
+                pauseAfterFirstFrame: pauseAfterFirstFrame
+            )
         } catch {
             cancelPendingPresentation()
             throw error
@@ -297,11 +290,12 @@ public final class PlaybackPlayer: NSObject, @unchecked Sendable {
     @discardableResult
     public func seek(
         toMilliseconds milliseconds: Int,
-        subtitleSource: PlaybackSubtitleSource?
+        subtitleSource: PlaybackSubtitleSource?,
+        pauseAfterFirstFrame: Bool = false
     ) throws -> UInt {
         try seek(
             toMilliseconds: milliseconds,
-            pauseAfterFirstFrame: false,
+            pauseAfterFirstFrame: pauseAfterFirstFrame,
             subtitleAction: .replace(subtitleSource)
         )
     }
@@ -312,9 +306,13 @@ public final class PlaybackPlayer: NSObject, @unchecked Sendable {
     }
 
     @discardableResult
-    public func seek(to boundary: PlaybackAutoStopBoundary) throws -> UInt {
+    public func seek(
+        to boundary: PlaybackAutoStopBoundary,
+        pauseAfterFirstFrame: Bool = false
+    ) throws -> UInt {
         try seek(
             to: boundary,
+            pauseAfterFirstFrame: pauseAfterFirstFrame,
             subtitleAction: .preserve
         )
     }
@@ -322,10 +320,12 @@ public final class PlaybackPlayer: NSObject, @unchecked Sendable {
     @discardableResult
     public func seek(
         to boundary: PlaybackAutoStopBoundary,
-        subtitleSource: PlaybackSubtitleSource?
+        subtitleSource: PlaybackSubtitleSource?,
+        pauseAfterFirstFrame: Bool = false
     ) throws -> UInt {
         try seek(
             to: boundary,
+            pauseAfterFirstFrame: pauseAfterFirstFrame,
             subtitleAction: .replace(subtitleSource)
         )
     }
@@ -435,6 +435,7 @@ public final class PlaybackPlayer: NSObject, @unchecked Sendable {
     @discardableResult
     private func seek(
         to boundary: PlaybackAutoStopBoundary,
+        pauseAfterFirstFrame: Bool,
         subtitleAction: PendingSubtitleAction
     ) throws -> UInt {
         reachedAutoStopBoundaryMilliseconds = nil
@@ -454,7 +455,8 @@ public final class PlaybackPlayer: NSObject, @unchecked Sendable {
         do {
             try nativePlayer.seek(
                 toMilliseconds: boundary.startMilliseconds,
-                autoStopAtMilliseconds: boundary.endMilliseconds
+                autoStopAtMilliseconds: boundary.endMilliseconds,
+                pauseAfterFirstFrame: pauseAfterFirstFrame
             )
         } catch {
             cancelPendingPresentation()

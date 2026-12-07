@@ -15,7 +15,7 @@ extension AppCoordinator {
 
     @discardableResult
     func pausePlayback() -> Bool {
-        cancelPlaybackSeekForwardHold()
+        playback.cancelHoldFreezeSession()
         // A video that failed to load has nothing to pause.
         guard playback.playbackStatus != .loadFailed else {
             return true
@@ -69,7 +69,7 @@ extension AppCoordinator {
 
     @discardableResult
     func resumePlayback() -> PlaybackResumeOutcome {
-        cancelPlaybackSeekForwardHold()
+        playback.cancelHoldFreezeSession()
         guard playback.playbackStatus != .loadFailed else {
             return .ignored
         }
@@ -148,7 +148,6 @@ extension AppCoordinator {
     }
 
     func togglePlaybackFromUser() {
-        cancelPlaybackSeekForwardHold()
         // Nothing plays or pauses, so nothing is reported either.
         guard playback.playbackStatus != .loadFailed,
               playback.playbackStatus != .opening,
@@ -156,6 +155,7 @@ extension AppCoordinator {
         else {
             return
         }
+        playback.cancelHoldFreezeSession()
         switch playback.playbackStatus {
         case .playing, .paused:
             if playback.playbackViewModel?.isPlaying == true {
@@ -179,7 +179,6 @@ extension AppCoordinator {
         savesCurrentPlaybackHistory: Bool = true,
         forcesKeyboardFocusClear: Bool = false
     ) -> (startedAt: UInt64, fromSurface: String) {
-        cancelPlaybackSeekForwardHold()
         let startedAt = DebugInteractionLatencyProbe.now()
         let wasPlaybackPageVisible = isPlaybackPageVisible
         let fromSurface = wasPlaybackPageVisible ? "playback" : currentWorkbenchDiagnosticLabel
@@ -232,12 +231,17 @@ extension AppCoordinator {
                 )
             }
         } else {
+            let pausesAfterFirstFrame = playback.isHoldFreezeActive
+            if pausesAfterFirstFrame {
+                playback.markHoldFreezeSwitchedItem()
+            }
             playback.clearError(on: .notInLibrary)
             playback.preparePlaybackTransition(
                 forVideoPath: videoPath,
                 startMilliseconds: startMilliseconds,
                 subtitleCues: [],
-                resetsLoadingTimer: true
+                resetsLoadingTimer: true,
+                expectsPausedFirstFrame: pausesAfterFirstFrame
             )
             playback.schedulePlaybackOpen(
                 videoPath: videoPath,
@@ -450,6 +454,7 @@ extension AppCoordinator {
                 throw PlaybackError.playbackPlayerUnavailable
             }
 
+            let pausesAfterFirstFrame = playback.pausesOpeningAfterFirstFrame
             let subtitleURL = URL.fromMediaPath(subtitlePath)
             let generation: UInt
             if canSeekOpenVideo {
@@ -457,9 +462,15 @@ extension AppCoordinator {
                 if canReuseLoadedSubtitleSource {
                     playback.clearError(on: .subtitle)
                     if let autoStopBoundary {
-                        generation = try player.seek(to: autoStopBoundary)
+                        generation = try player.seek(
+                            to: autoStopBoundary,
+                            pauseAfterFirstFrame: pausesAfterFirstFrame
+                        )
                     } else {
-                        generation = try player.seek(toMilliseconds: startMilliseconds)
+                        generation = try player.seek(
+                            toMilliseconds: startMilliseconds,
+                            pauseAfterFirstFrame: pausesAfterFirstFrame
+                        )
                     }
                 } else {
                     let subtitleSource = playback.loadablePlaybackSubtitleSource(
@@ -474,12 +485,14 @@ extension AppCoordinator {
                     if let autoStopBoundary {
                         generation = try player.seek(
                             to: autoStopBoundary,
-                            subtitleSource: subtitleSource
+                            subtitleSource: subtitleSource,
+                            pauseAfterFirstFrame: pausesAfterFirstFrame
                         )
                     } else {
                         generation = try player.seek(
                             toMilliseconds: startMilliseconds,
-                            subtitleSource: subtitleSource
+                            subtitleSource: subtitleSource,
+                            pauseAfterFirstFrame: pausesAfterFirstFrame
                         )
                     }
                 }
@@ -504,7 +517,10 @@ extension AppCoordinator {
                         forMediaPath: videoURL.mediaPath
                     )
                 )
-                generation = try player.open(request)
+                generation = try player.open(
+                    request,
+                    pauseAfterFirstFrame: pausesAfterFirstFrame
+                )
             }
 
             playback.playbackViewModel?.bindPendingPresentation(to: generation)
@@ -520,7 +536,7 @@ extension AppCoordinator {
     }
 
     func stopPlayback() {
-        cancelPlaybackSeekForwardHold()
+        playback.cancelHoldFreezeSession()
         let startedAt = DebugInteractionLatencyProbe.now()
         let wasPlayingOrExpanded = activePlaybackSource != .none || playback.isPlaybackSurfaceExpanded
         let stoppedVideoName = currentPlaybackVideoPath.map { URL.fromMediaPath($0).lastPathComponent }

@@ -399,11 +399,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         window.onKeyDown = { [appState, weak window] event in
             MainActor.assumeIsolated { window.map { appState.handleMainWindowKeyDown(event, in: $0) } ?? .unhandled }
         }
-        window.onKeyUp = { [appState] event in
-            MainActor.assumeIsolated { appState.handleMainWindowKeyUp(keyCode: event.keyCode) }
+        window.onKeyboardHoldStateChanged = { [appState] pressedKeyCodes, modifierFlags in
+            MainActor.assumeIsolated {
+                appState.handleMainWindowKeyboardHoldStateChanged(
+                    pressedKeyCodes: pressedKeyCodes,
+                    modifierFlags: modifierFlags
+                )
+            }
         }
         window.onResignKey = { [appState] in
-            MainActor.assumeIsolated { appState.handlePlaybackSeekForwardInputReleased(source: nil) }
+            MainActor.assumeIsolated { appState.endPlaybackHoldFreezeSession() }
         }
         window.onPerformKeyEquivalent = { [appState, weak window] event in
             MainActor.assumeIsolated { window.map { appState.handleMainWindowCommandKeyEquivalent(event, in: $0) } ?? false }
@@ -484,6 +489,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         monitor.onInputReleased = { [weak self] input in
             self?.appState.handleGlobalControllerInputReleased(input)
+        }
+        monitor.onControllerDisconnected = { [weak self] in
+            self?.appState.handleGlobalControllerDisconnected()
         }
         controllerInputMonitor = monitor
         monitor.start()

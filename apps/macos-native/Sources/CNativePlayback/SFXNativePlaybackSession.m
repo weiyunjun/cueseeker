@@ -1897,6 +1897,9 @@ static BOOL SFXIsRunningInUnitTestProcess(void) {
         return;
     }
     if (!paused) {
+        [_packetQueueCondition lock];
+        _pendingSeekPauseAfterFirstFrame = NO;
+        [_packetQueueCondition unlock];
         atomic_store(&_pauseAfterFirstFrame, false);
         atomic_store(&_didPauseAfterFirstFrame, true);
     }

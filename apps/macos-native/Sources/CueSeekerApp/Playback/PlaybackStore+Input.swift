@@ -103,11 +103,11 @@ extension PlaybackStore {
                 isEditableFocused: CueSeekerWindow.isEditableTextInputFocused(in: interfaceLayers.window),
                 hasMarkedText: CueSeekerWindow.hasMarkedTextInFocusedEditor(in: interfaceLayers.window)
             )
+        let controllerHoldInput = input.playbackHoldFreezeInput
         func keyboardEquivalent(
             _ keyCode: UInt16,
             isRepeat: Bool = false,
-            nativeTextAction: PlaybackControllerTextAction? = nil,
-            seekForwardHoldSource: PlaybackSeekForwardHoldSource? = nil
+            nativeTextAction: PlaybackControllerTextAction? = nil
         ) -> Bool {
             // The controller presses the default keys, whatever the keyboard
             // has been rebound to.
@@ -117,7 +117,7 @@ extension PlaybackStore {
                 isRepeat: isRepeat,
                 textInputState: resolvedTextInputState,
                 shortcuts: .defaults,
-                seekForwardHoldSource: seekForwardHoldSource
+                controllerHoldInput: controllerHoldInput
             ) ?? false
             if handled {
                 return true
@@ -134,15 +134,11 @@ extension PlaybackStore {
             return textActionHandler(nativeTextAction)
         }
 
-        if case .direction(let direction, let directionSource, let isRepeat) = input {
-            let holdSource: PlaybackSeekForwardHoldSource? = direction == .right
-                ? (directionSource == .directionalPad ? .controllerDirectionalPad : .controllerLeftThumbstick)
-                : nil
+        if case .direction(let direction, _, let isRepeat) = input {
             return keyboardEquivalent(
                 Self.keyCode(for: direction),
                 isRepeat: isRepeat,
-                nativeTextAction: Self.textAction(for: direction),
-                seekForwardHoldSource: holdSource
+                nativeTextAction: Self.textAction(for: direction)
             )
         }
 
@@ -812,7 +808,7 @@ extension PlaybackStore {
         textInputState: PlaybackKeyboardTextInputState,
         shortcutKey: PlaybackShortcutKey,
         shortcuts: PlaybackShortcutKeymap,
-        seekForwardHoldSource: PlaybackSeekForwardHoldSource? = nil
+        controllerHoldInput: ControllerInput? = nil
     ) -> Bool {
         if let handled = handlePlaybackAccessibilityKeyDown(
             keyCode: keyCode,
@@ -839,14 +835,17 @@ extension PlaybackStore {
         switch playbackShortcut {
         case .openTasks:
             if !isRepeat {
+                cancelHoldFreezeSession()
                 _ = coordinator?.openTasksFromShortcut()
             }
             return true
         case .previous:
-            coordinator?.goPrevious()
+            coordinator?.beginOrContinuePlaybackHoldFreeze(controllerInput: controllerHoldInput)
+            coordinator?.goPrevious(withinHoldFreeze: true)
             return true
         case .next:
-            coordinator?.goNext()
+            coordinator?.beginOrContinuePlaybackHoldFreeze(controllerInput: controllerHoldInput)
+            coordinator?.goNext(withinHoldFreeze: true)
             return true
         case .toggleSubtitles:
             viewModel.toggleSubtitles()
@@ -871,16 +870,20 @@ extension PlaybackStore {
             }
             return coordinator?.openPlaybackSubtitleFocusFromUser() ?? false
         case .seekBackward:
-            coordinator?.cancelPlaybackSeekForwardHold()
+            guard !viewModel.isPlayerEmpty, !viewModel.isOpeningNewVideo else {
+                return true
+            }
+            coordinator?.beginOrContinuePlaybackHoldFreeze(controllerInput: controllerHoldInput)
             let seconds = Double(
                 settings?.seekBackwardIntervalSeconds ?? SettingsStore.seekIntervalDefaultSeconds
             )
             viewModel.seekRelative(by: -seconds)
             return true
         case .seekForward:
-            coordinator?.beginPlaybackSeekForwardHold(
-                source: seekForwardHoldSource ?? .keyboard(keyCode: keyCode)
-            )
+            guard !viewModel.isPlayerEmpty, !viewModel.isOpeningNewVideo else {
+                return true
+            }
+            coordinator?.beginOrContinuePlaybackHoldFreeze(controllerInput: controllerHoldInput)
             let seconds = Double(
                 settings?.seekForwardIntervalSeconds ?? SettingsStore.seekIntervalDefaultSeconds
             )

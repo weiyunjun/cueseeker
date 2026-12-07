@@ -6,10 +6,11 @@ import CueSeekerPlayback
 import Foundation
 import SwiftUI
 
-enum PlaybackSeekForwardHoldSource: Equatable {
-    case keyboard(keyCode: UInt16)
-    case controllerDirectionalPad
-    case controllerLeftThumbstick
+struct PlaybackHoldFreezeSession: Equatable {
+    let wasPlaying: Bool
+    var hasSwitchedItem = false
+    var heldControllerInputs: Set<ControllerInput> = []
+    var includesKeyboard = false
 }
 
 enum PlaybackCommandPanelPage: Equatable {
@@ -361,14 +362,24 @@ final class PlaybackStore: ObservableObject {
     var autoSwitchGapState: CueAutoSwitchGapState = .nonGap
     var autoSwitchCueSequenceTask: Task<Void, Never>?
     var autoSwitchCueSequenceGeneration = 0
-    var activeSeekForwardHoldSource: PlaybackSeekForwardHoldSource?
-    var pendingAutoPlayNextVideoAfterSeekForwardReleasePath: String?
+    var holdFreezeSession: PlaybackHoldFreezeSession?
+    var isHoldFreezeActive: Bool { holdFreezeSession != nil }
+    var pausesOpeningAfterFirstFrame: Bool {
+        isHoldFreezeActive || commandPanelPresentation != nil || subtitleFocusSession != nil
+    }
+
+    func markHoldFreezeSwitchedItem() { holdFreezeSession?.hasSwitchedItem = true }
+
+    func cancelHoldFreezeSession() {
+        guard holdFreezeSession != nil else { return }
+        holdFreezeSession = nil
+        playbackViewModel?.setFeedbackAutoHideSuspended(false)
+    }
 
     @Published private(set) var subtitleFocusSession: PlaybackSubtitleFocusSessionStore? {
         didSet {
             if subtitleFocusSession != nil {
-                activeSeekForwardHoldSource = nil
-                pendingAutoPlayNextVideoAfterSeekForwardReleasePath = nil
+                cancelHoldFreezeSession()
             }
             guard (subtitleFocusSession != nil) != (oldValue != nil) else {
                 return
@@ -394,8 +405,7 @@ final class PlaybackStore: ObservableObject {
         PlaybackCommandPanelPresentation? {
         didSet {
             if commandPanelPresentation != nil {
-                activeSeekForwardHoldSource = nil
-                pendingAutoPlayNextVideoAfterSeekForwardReleasePath = nil
+                cancelHoldFreezeSession()
             }
             if let page = commandPanelPresentation?.page,
                let previousPage = oldValue?.page,

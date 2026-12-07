@@ -319,6 +319,10 @@ enum PlaybackShortcutAction: String, CaseIterable, Identifiable, Sendable {
         L("settings.shortcuts.action.\(rawValue)")
     }
 
+    var supportsPlaybackHoldFreeze: Bool {
+        [.seekBackward, .seekForward, .previous, .next].contains(self)
+    }
+
     var group: PlaybackShortcutGroup {
         switch self {
         case .toggleSidebar, .openTasks, .previousTab, .nextTab, .openCommandPanel:

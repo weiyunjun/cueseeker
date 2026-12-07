@@ -98,9 +98,7 @@ class CueSeekerWindow: NSWindow {
     var onPreDispatchMouseDown: ((NSEvent) -> Void)?
     /// Unified window-level keyDown router evaluated before AppKit view dispatch.
     var onKeyDown: ((NSEvent) -> WindowKeyDownOutcome)?
-    /// Window-level keyUp observer (e.g. releasing a held playback seek-forward key).
-    var onKeyUp: ((NSEvent) -> Void)?
-    /// Window-level resignKey observer (e.g. releasing held inputs on focus loss).
+    /// Window-level resignKey / app resign-active observer (e.g. releasing held inputs on focus loss).
     var onResignKey: (() -> Void)?
     /// Unified window-level key equivalent router (shortcut recording & playback ⌘ shortcuts).
     var onPerformKeyEquivalent: ((NSEvent) -> Bool)?
@@ -256,8 +254,13 @@ class CueSeekerWindow: NSWindow {
             if isKeyWindow {
                 captureFocusStateBeforeResign()
             }
+            handleFocusLostForKeyboardHold()
+            onResignKey?()
         }
     }
+
+    @MainActor
+    func handleFocusLostForKeyboardHold() {}
 
     static var activeKeyWindow: NSWindow? {
         NSApp?.keyWindow ?? NSApp?.mainWindow
@@ -295,6 +298,7 @@ class CueSeekerWindow: NSWindow {
     override func resignKey() {
         MainActor.assumeIsolated {
             captureFocusStateBeforeResign()
+            handleFocusLostForKeyboardHold()
             onResignKey?()
         }
         super.resignKey()
@@ -701,10 +705,6 @@ class CueSeekerWindow: NSWindow {
             let outcome = onKeyDown?(event) ?? .unhandled
             preservesTooltip = outcome.preservesTooltip
             return !outcome.handled
-        }
-        if event.type == .keyUp {
-            onKeyUp?(event)
-            return true
         }
         if [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type) {
             if !isSizeTransitionFrozen() {
@@ -1286,6 +1286,47 @@ final class CueSeekerMainWindow: CueSeekerWindow {
 
     /// Standard mouse side buttons (3 = Back, 4 = Forward) in the Workbench.
     var onMouseSideNavigation: ((_ isForward: Bool) -> Bool)?
+
+    var onKeyboardHoldStateChanged: ((_ pressedKeyCodes: Set<UInt16>, _ modifierFlags: NSEvent.ModifierFlags) -> Void)? {
+        didSet {
+            MainActor.assumeIsolated {
+                guard onKeyboardHoldStateChanged != nil, keyboardStateMonitor == nil else { return }
+                keyboardStateMonitor = NSEvent.addLocalMonitorForEvents(
+                    matching: [.keyDown, .keyUp, .flagsChanged]
+                ) { [weak self] event in
+                    MainActor.assumeIsolated { self?.observeKeyboardStateEvent(event) }
+                    return event
+                }
+            }
+        }
+    }
+    private var pressedMainKeyCodes: Set<UInt16> = []
+    nonisolated(unsafe) private var keyboardStateMonitor: Any?
+
+    deinit {
+        if let keyboardStateMonitor { NSEvent.removeMonitor(keyboardStateMonitor) }
+    }
+
+    @MainActor
+    private func observeKeyboardStateEvent(_ event: NSEvent) {
+        guard isKeyWindow, event.window == nil || event.window === self else { return }
+        switch event.type {
+        case .keyDown where !PlaybackShortcutKey.isModifierKey(keyCode: event.keyCode):
+            pressedMainKeyCodes.insert(event.keyCode)
+        case .keyUp:
+            if !PlaybackShortcutKey.isModifierKey(keyCode: event.keyCode) {
+                pressedMainKeyCodes.remove(event.keyCode)
+            }
+            onKeyboardHoldStateChanged?(pressedMainKeyCodes, event.modifierFlags)
+        case .flagsChanged:
+            onKeyboardHoldStateChanged?(pressedMainKeyCodes, event.modifierFlags)
+        default:
+            break
+        }
+    }
+
+    @MainActor
+    override func handleFocusLostForKeyboardHold() { pressedMainKeyCodes.removeAll() }
 
     @MainActor
     override func handleOtherMouseDown(_ event: NSEvent) -> Bool {

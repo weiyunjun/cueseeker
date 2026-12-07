@@ -421,6 +421,20 @@ extension PlaybackViewModel {
         )
     }
 
+    func setFeedbackAutoHideSuspended(_ suspended: Bool) {
+        guard isFeedbackAutoHideSuspended != suspended else { return }
+        isFeedbackAutoHideSuspended = suspended
+        if suspended {
+            feedbackClearTask?.cancel()
+            feedbackClearTask = nil
+        } else if let currentFeedback = feedback {
+            scheduleFeedbackAutoHide(
+                for: currentFeedback.id,
+                durationMilliseconds: pendingFeedbackAutoHideDurationMilliseconds
+            )
+        }
+    }
+
     func clearFeedback() {
         feedbackClearTask?.cancel()
         feedbackClearTask = nil
@@ -431,13 +445,20 @@ extension PlaybackViewModel {
     }
 
     private func clearFeedbackIfMatching(_ feedbackID: UUID) {
-        guard feedback?.id == feedbackID else {
-            return
-        }
+        guard !isFeedbackAutoHideSuspended, feedback?.id == feedbackID else { return }
         feedback = nil
         activeSeekFeedbackRound = nil
         activeNavigationFeedbackSession = nil
         scheduleLoadingFeedback(reset: true)
+    }
+
+    private func scheduleFeedbackAutoHide(for feedbackID: UUID, durationMilliseconds: UInt64) {
+        feedbackClearTask?.cancel()
+        feedbackClearTask = Task.detached(priority: .userInitiated) { [weak self] in
+            try? await Task.sleep(nanoseconds: durationMilliseconds * 1_000_000)
+            guard !Task.isCancelled else { return }
+            await self?.clearFeedbackIfMatching(feedbackID)
+        }
     }
 
     func showFeedback(
@@ -451,13 +472,10 @@ extension PlaybackViewModel {
         feedback = nextFeedback
         cancelLoadingFeedback()
         feedbackClearTask?.cancel()
-        let feedbackID = nextFeedback.id
-        feedbackClearTask = Task.detached(priority: .userInitiated) { [weak self] in
-            try? await Task.sleep(nanoseconds: durationMilliseconds * 1_000_000)
-            guard !Task.isCancelled else {
-                return
-            }
-            await self?.clearFeedbackIfMatching(feedbackID)
+        feedbackClearTask = nil
+        pendingFeedbackAutoHideDurationMilliseconds = durationMilliseconds
+        if !isFeedbackAutoHideSuspended {
+            scheduleFeedbackAutoHide(for: nextFeedback.id, durationMilliseconds: durationMilliseconds)
         }
     }
 }

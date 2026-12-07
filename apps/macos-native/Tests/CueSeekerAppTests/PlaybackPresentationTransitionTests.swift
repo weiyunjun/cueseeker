@@ -364,7 +364,7 @@ func playbackNaturalCompletionAtEndClearsPendingPresentationAndPreventsStuckLoad
     viewModel.preparePresentationTransition(to: 120.0)
     viewModel.bindPendingPresentation(to: 77)
     viewModel.showFeedback(
-        PlaybackFeedback(icon: .caretRight, text: "+ 5s", secondaryText: "02:00/02:00"),
+        PlaybackFeedback(icon: .caretRight, text: "Forward 5s", secondaryText: "02:00/02:00"),
         durationMilliseconds: 80
     )
 
@@ -379,6 +379,78 @@ func playbackNaturalCompletionAtEndClearsPendingPresentationAndPreventsStuckLoad
     #expect(viewModel.feedback == nil)
     #expect(!viewModel.isLoadingFeedbackVisible)
     #expect(viewModel.effectiveFeedback == nil)
+}
+
+@Test
+@MainActor
+func playbackHoldFreezeKeepsPausedFirstFrameSuspendsFeedbackAndHandlesEndEvents() async {
+    let player = PlaybackPlayer()
+    var naturalFinishCalls = 0
+    var scrubEndCalls = 0
+    let viewModel = PlaybackViewModel(
+        player: player,
+        onPlaybackFinished: { naturalFinishCalls += 1 },
+        onTimelineScrubEndedAtVideoEnd: {
+            scrubEndCalls += 1
+            return false
+        }
+    )
+
+    // 1. Opening a new video with expectsPausedFirstFrame keeps isPlaying == false through commit.
+    viewModel.prepareNewVideoOpening(to: 12, expectsPausedFirstFrame: true)
+    viewModel.bindPendingPresentation(to: 101)
+    #expect(!viewModel.isPlaying)
+    viewModel.player(
+        player,
+        didCommitPresentationAtMilliseconds: 12_000,
+        generation: 101,
+        playing: false,
+        videoSize: CGSize(width: 1_920, height: 1_080)
+    )
+    await Task.yield()
+    #expect(!viewModel.isOpeningNewVideo)
+    #expect(!viewModel.isPlaying)
+
+    // 2. Suspending feedback auto-hide keeps feedback and seek round alive until resumed.
+    viewModel.setFeedbackAutoHideSuspended(true)
+    viewModel.showFeedback(
+        PlaybackFeedback(icon: .caretRight, text: "Forward 5s", secondaryText: "00:17/02:00"),
+        durationMilliseconds: 80,
+        seekRound: PlaybackViewModel.SeekFeedbackRound(isForward: true, originSeconds: 12)
+    )
+    try? await Task.sleep(nanoseconds: 140 * 1_000_000)
+    await Task.yield()
+    #expect(viewModel.feedback?.text == "Forward 5s")
+    #expect(viewModel.activeSeekFeedbackRound != nil)
+
+    viewModel.setFeedbackAutoHideSuspended(false)
+    try? await Task.sleep(nanoseconds: 140 * 1_000_000)
+    await Task.yield()
+    #expect(viewModel.feedback == nil)
+    #expect(viewModel.activeSeekFeedbackRound == nil)
+
+    // 3. Paused EOF does NOT fire natural completion, while playing EOF does.
+    viewModel.duration = 120.0
+    viewModel.isPlaying = false
+    viewModel.playerDidFinishPlayback(player)
+    await Task.yield()
+    #expect(naturalFinishCalls == 0)
+
+    viewModel.isPlaying = true
+    viewModel.playerDidFinishPlayback(player)
+    await Task.yield()
+    #expect(naturalFinishCalls == 1)
+
+    // 4. Scrubbing release at end invokes onTimelineScrubEndedAtVideoEnd only when previously playing.
+    viewModel.isPlaying = false
+    viewModel.endTimelineScrubbing(to: 120.0)
+    #expect(scrubEndCalls == 0)
+    #expect(!viewModel.isPlaying)
+
+    viewModel.isPlaying = true
+    viewModel.endTimelineScrubbing(to: 120.0)
+    #expect(scrubEndCalls == 1)
+    #expect(!viewModel.isPlaying)
 }
 
 private func presentationCue(

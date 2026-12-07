@@ -143,6 +143,7 @@ extension AppCoordinator {
         }
 
         interfaceLayers.menuGate.dismissAllOpenMenus()
+        playback.cancelHoldFreezeSession()
         openSearchResult(result, playlistSourceOverride: makeCueDeepLinkPlaybackPlaylistSource(result: result))
         intent.onPresentationReady()
         return true

@@ -310,8 +310,8 @@
 "playback.hud.subtitles_off" = "Subtitles Off";
 "playback.hud.subtitle_switched" = "Subtitle Switched";
 "playback.hud.muted" = "Muted";
-"playback.hud.seek_forward" = "+ %ds";
-"playback.hud.seek_backward" = "- %ds";
+"playback.hud.seek_forward" = "Forward %ds";
+"playback.hud.seek_backward" = "Backward %ds";
 "playback.hud.start_of_video" = "Already at Start of Video";
 "playback.hud.end_of_video" = "Already at End of Video";
 "playback.hud.loading" = "Loading";

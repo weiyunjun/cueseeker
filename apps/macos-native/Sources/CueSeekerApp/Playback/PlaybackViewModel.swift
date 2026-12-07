@@ -77,6 +77,8 @@ public final class PlaybackViewModel: ObservableObject {
     var loadingFeedbackTask: Task<Void, Never>?
     var activeSeekFeedbackRound: SeekFeedbackRound?
     var activeNavigationFeedbackSession: PlaybackNavigationFeedbackSession?
+    var isFeedbackAutoHideSuspended = false
+    var pendingFeedbackAutoHideDurationMilliseconds: UInt64 = 1_000
     private var lastNonzeroVolume = 100.0
     private var subtitleTrack = PlaybackSubtitleTrack.empty
     private var subtitlePresentationHoldMilliseconds: Int?
@@ -91,6 +93,7 @@ public final class PlaybackViewModel: ObservableObject {
     private let onSubtitlesVisibleChanged: (Bool) -> Void
     private let onPlaybackTimeUpdated: (Double, Double) -> Void
     private let onPlaybackFinished: () -> Void
+    private let onTimelineScrubEndedAtVideoEnd: () -> Bool
     private let onAutoStopBoundaryReached: (Int) -> Void
     private let onSeekInteractionBegan: () -> Void
     private let onSeekCommitted: (Int) -> Void
@@ -117,6 +120,7 @@ public final class PlaybackViewModel: ObservableObject {
         onSubtitlesVisibleChanged: @escaping (Bool) -> Void = { _ in },
         onPlaybackTimeUpdated: @escaping (Double, Double) -> Void = { _, _ in },
         onPlaybackFinished: @escaping () -> Void = {},
+        onTimelineScrubEndedAtVideoEnd: @escaping () -> Bool = { false },
         onAutoStopBoundaryReached: @escaping (Int) -> Void = { _ in },
         onSeekInteractionBegan: @escaping () -> Void = {},
         onSeekCommitted: @escaping (Int) -> Void = { _ in },
@@ -133,6 +137,7 @@ public final class PlaybackViewModel: ObservableObject {
         self.onSubtitlesVisibleChanged = onSubtitlesVisibleChanged
         self.onPlaybackTimeUpdated = onPlaybackTimeUpdated
         self.onPlaybackFinished = onPlaybackFinished
+        self.onTimelineScrubEndedAtVideoEnd = onTimelineScrubEndedAtVideoEnd
         self.onAutoStopBoundaryReached = onAutoStopBoundaryReached
         self.onSeekInteractionBegan = onSeekInteractionBegan
         self.onSeekCommitted = onSeekCommitted
@@ -179,10 +184,15 @@ public final class PlaybackViewModel: ObservableObject {
         performSeek(to: 0, resetsAccumulatedFeedback: true)
     }
 
+    var effectivePlaybackTime: Double {
+        pendingPresentation?.targetTime ?? currentTime
+    }
+
     func prepareNewVideoOpening(
         to seconds: Double,
         subtitleCues: [PlaybackSubtitleCue]? = nil,
-        resetsLoadingTimer: Bool = true
+        resetsLoadingTimer: Bool = true,
+        expectsPausedFirstFrame: Bool = false
     ) {
         let targetTime = seconds.isFinite ? max(seconds, 0) : 0
         let heldActiveSubtitleText = pendingPresentation?.heldActiveSubtitleText
@@ -204,8 +214,9 @@ public final class PlaybackViewModel: ObservableObject {
         if duration != 0 {
             duration = 0
         }
-        if !isPlaying {
-            isPlaying = true
+        let expectedPlaying = !expectsPausedFirstFrame
+        if isPlaying != expectedPlaying {
+            isPlaying = expectedPlaying
         }
         updatePlaybackTime(0, publishesControlsImmediately: true)
         scheduleLoadingFeedback(reset: resetsLoadingTimer)
@@ -214,7 +225,8 @@ public final class PlaybackViewModel: ObservableObject {
     func preparePresentationTransition(
         to seconds: Double,
         subtitleCues: [PlaybackSubtitleCue]? = nil,
-        resetsLoadingTimer: Bool = true
+        resetsLoadingTimer: Bool = true,
+        expectsPausedFirstFrame: Bool = false
     ) {
         let targetTime = clampedPlaybackTime(seconds)
         let heldActiveSubtitleText = pendingPresentation?.heldActiveSubtitleText
@@ -223,6 +235,9 @@ public final class PlaybackViewModel: ObservableObject {
             ?? pendingPresentation?.stagedSubtitleTrack
         if isOpeningNewVideo {
             isOpeningNewVideo = false
+        }
+        if expectsPausedFirstFrame, isPlaying {
+            isPlaying = false
         }
         pendingPresentation = PendingPresentation(
             generation: nil,
@@ -457,17 +472,32 @@ public final class PlaybackViewModel: ObservableObject {
     }
 
     public func endTimelineScrubbing(to seconds: Double) {
-        let shouldResumePlayback = timelineScrubbingWasPlaying ?? isPlaying
+        let wasPlaying = timelineScrubbingWasPlaying ?? isPlaying
         timelineScrubbingWasPlaying = nil
 
         let targetTime = clampedPlaybackTime(seconds)
+        let isAtVideoEnd = LibraryPlaybackIntentResolver.isAtVideoEnd(
+            currentTime: targetTime,
+            duration: duration
+        )
+        let shouldResumePlayback = wasPlaying && !isAtVideoEnd
         if isPlaying != shouldResumePlayback {
             isPlaying = shouldResumePlayback
         }
-        preparePresentationTransition(
-            to: targetTime
-        )
         activeSeekFeedbackRound = nil
+
+        if wasPlaying && isAtVideoEnd {
+            updatePlaybackTime(targetTime, publishesControlsImmediately: true)
+            if onTimelineScrubEndedAtVideoEnd() {
+                try? player.endTimelineScrubbing()
+                return
+            }
+        }
+
+        preparePresentationTransition(
+            to: targetTime,
+            expectsPausedFirstFrame: !shouldResumePlayback
+        )
 
         let targetMilliseconds = max(0, Int((targetTime * 1_000).rounded()))
         do {
@@ -593,16 +623,18 @@ public final class PlaybackViewModel: ObservableObject {
         let clampedBase = safeDuration > 0 ? min(safeBase, safeDuration) : 0
         let durationSeconds = PlaybackChromeMetrics.displayedSeconds(for: safeDuration)
         let currentSeconds = PlaybackChromeMetrics.displayedSeconds(for: clampedBase)
+        let currentMilliseconds = max(0, (clampedBase * 1_000).rounded(.down))
+        let durationMilliseconds = max(0, (safeDuration * 1_000).rounded(.down))
         let isForward = deltaSeconds >= 0
 
-        if !isForward && currentSeconds <= 0 {
+        if !isForward && currentMilliseconds <= 0 {
             return .boundary(
                 isEnd: false,
                 boundarySeconds: 0,
                 durationSeconds: durationSeconds
             )
         }
-        if isForward && currentSeconds >= durationSeconds {
+        if isForward && currentMilliseconds >= durationMilliseconds {
             return .boundary(
                 isEnd: true,
                 boundarySeconds: durationSeconds,
@@ -614,7 +646,10 @@ public final class PlaybackViewModel: ObservableObject {
         let targetSeconds = PlaybackChromeMetrics.displayedSeconds(for: targetTime)
         if isForward {
             let nextRound: SeekFeedbackRound
-            if let activeRound, activeRound.isForward, targetSeconds > activeRound.originSeconds {
+            if let activeRound,
+               activeRound.isForward,
+               targetSeconds >= activeRound.originSeconds,
+               targetTime > clampedBase {
                 nextRound = activeRound
             } else {
                 nextRound = SeekFeedbackRound(isForward: true, originSeconds: currentSeconds)
@@ -630,7 +665,10 @@ public final class PlaybackViewModel: ObservableObject {
             )
         } else {
             let nextRound: SeekFeedbackRound
-            if let activeRound, !activeRound.isForward, targetSeconds < activeRound.originSeconds {
+            if let activeRound,
+               !activeRound.isForward,
+               targetSeconds <= activeRound.originSeconds,
+               targetTime < clampedBase {
                 nextRound = activeRound
             } else {
                 nextRound = SeekFeedbackRound(isForward: false, originSeconds: currentSeconds)
@@ -651,9 +689,8 @@ public final class PlaybackViewModel: ObservableObject {
         guard !isPlayerEmpty, !isOpeningNewVideo else {
             return
         }
-        let baseTime = pendingPresentation?.targetTime ?? currentTime
         let plan = Self.resolveRelativeSeek(
-            baseTime: baseTime,
+            baseTime: effectivePlaybackTime,
             duration: duration,
             deltaSeconds: seconds,
             activeRound: activeSeekFeedbackRound
@@ -997,6 +1034,7 @@ extension PlaybackViewModel: PlaybackPlayerDelegate {
         Task { @MainActor in
             guard self.pendingPresentation == nil,
                   self.timelineScrubbingWasPlaying == nil,
+                  !self.isFeedbackAutoHideSuspended,
                   self.shouldAcceptNativePlaybackTime(seconds)
             else {
                 return
@@ -1045,7 +1083,10 @@ extension PlaybackViewModel: PlaybackPlayerDelegate {
 
     nonisolated public func player(_ player: PlaybackPlayer, didUpdatePaused isPaused: Bool) {
         Task { @MainActor in
-            guard self.pendingPresentation == nil else {
+            guard self.pendingPresentation == nil,
+                  self.timelineScrubbingWasPlaying == nil,
+                  !self.isFeedbackAutoHideSuspended
+            else {
                 return
             }
             let nextIsPlaying = !isPaused
@@ -1126,8 +1167,11 @@ extension PlaybackViewModel: PlaybackPlayerDelegate {
 
     nonisolated public func playerDidFinishPlayback(_ player: PlaybackPlayer) {
         Task { @MainActor in
+            let wasPlayingBeforeFinish = self.isPlaying
             self.completeNaturalPlaybackAtEnd()
-            self.onPlaybackFinished()
+            if wasPlayingBeforeFinish && !self.isFeedbackAutoHideSuspended {
+                self.onPlaybackFinished()
+            }
         }
     }
 

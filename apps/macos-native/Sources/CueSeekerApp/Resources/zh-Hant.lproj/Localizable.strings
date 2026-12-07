@@ -310,8 +310,8 @@
 "playback.hud.subtitles_off" = "字幕已關";
 "playback.hud.subtitle_switched" = "字幕已切換";
 "playback.hud.muted" = "已靜音";
-"playback.hud.seek_forward" = "+ %d秒";
-"playback.hud.seek_backward" = "- %d秒";
+"playback.hud.seek_forward" = "快轉 %d秒";
+"playback.hud.seek_backward" = "倒轉 %d秒";
 "playback.hud.start_of_video" = "已經在影片開頭";
 "playback.hud.end_of_video" = "已經在影片結尾";
 "playback.hud.loading" = "加載中";

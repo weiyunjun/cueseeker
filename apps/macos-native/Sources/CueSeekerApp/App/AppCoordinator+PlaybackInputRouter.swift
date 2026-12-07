@@ -40,7 +40,7 @@ extension AppCoordinator {
         shortcuts: PlaybackShortcutKeymap? = nil,
         reconcilesAccessibilityFocus: Bool = true,
         window: NSWindow? = nil,
-        seekForwardHoldSource: PlaybackSeekForwardHoldSource? = nil
+        controllerHoldInput: ControllerInput? = nil
     ) -> Bool {
         let isPlaybackInterfaceVisible = currentPlaybackVideoPath != nil
             || playback.playbackFullscreenManager.isFullscreen
@@ -165,66 +165,121 @@ extension AppCoordinator {
             textInputState: textInputState,
             shortcutKey: shortcutKey,
             shortcuts: shortcuts,
-            seekForwardHoldSource: seekForwardHoldSource
+            controllerHoldInput: controllerHoldInput
         )
     }
 
-    func beginPlaybackSeekForwardHold(source: PlaybackSeekForwardHoldSource) {
-        playback.activeSeekForwardHoldSource = source
+    static func hasActivePlaybackHoldFreezeKey(
+        pressedKeyCodes: Set<UInt16>,
+        modifierFlags: NSEvent.ModifierFlags,
+        shortcuts: PlaybackShortcutKeymap
+    ) -> Bool {
+        let flags = modifierFlags.intersection(.deviceIndependentFlagsMask)
+        return pressedKeyCodes.contains { keyCode in
+            let key = PlaybackShortcutKey(
+                keyCode: keyCode,
+                command: flags.contains(.command),
+                option: flags.contains(.option),
+                control: flags.contains(.control),
+                shift: flags.contains(.shift)
+            )
+            return shortcuts.action(for: key, in: .playbackStage)?.supportsPlaybackHoldFreeze == true
+        }
     }
 
-    func cancelPlaybackSeekForwardHold() {
-        playback.activeSeekForwardHoldSource = nil
-        playback.pendingAutoPlayNextVideoAfterSeekForwardReleasePath = nil
+    func beginOrContinuePlaybackHoldFreeze(controllerInput: ControllerInput?) {
+        let isNewSession = playback.holdFreezeSession == nil
+        let wasPlaying = playback.playbackViewModel?.isPlaying == true
+        var session = playback.holdFreezeSession ?? PlaybackHoldFreezeSession(wasPlaying: wasPlaying)
+        if let controllerInput {
+            session.heldControllerInputs.insert(controllerInput)
+        } else {
+            session.includesKeyboard = true
+        }
+        playback.holdFreezeSession = session
+        guard isNewSession else { return }
+
+        playback.cancelAutoSwitchCueSequenceTask()
+        playback.clearCueSubtitlePresentationHold()
+        playback.playbackViewModel?.setFeedbackAutoHideSuspended(true)
+        if wasPlaying {
+            try? playback.player?.setPaused(true)
+            playback.playbackViewModel?.isPlaying = false
+            if hasPlaybackSelection, playback.playbackStatus == .playing {
+                playback.playbackStatus = .paused
+            }
+        }
     }
 
-    func handleMainWindowKeyUp(keyCode: UInt16) {
-        handlePlaybackSeekForwardInputReleased(source: .keyboard(keyCode: keyCode))
+    func handleMainWindowKeyboardHoldStateChanged(
+        pressedKeyCodes: Set<UInt16>,
+        modifierFlags: NSEvent.ModifierFlags
+    ) {
+        guard var session = playback.holdFreezeSession,
+              session.includesKeyboard,
+              !Self.hasActivePlaybackHoldFreezeKey(
+                  pressedKeyCodes: pressedKeyCodes,
+                  modifierFlags: modifierFlags,
+                  shortcuts: settings.playbackShortcuts.keymap
+              )
+        else { return }
+        session.includesKeyboard = false
+        playback.holdFreezeSession = session
+        if session.heldControllerInputs.isEmpty { endPlaybackHoldFreezeSession() }
     }
 
     func handleGlobalControllerInputReleased(_ input: ControllerInput) {
-        guard case .direction(.right, let directionSource, _) = input else {
-            return
+        guard let holdInput = input.playbackHoldFreezeInput,
+              var session = playback.holdFreezeSession,
+              session.heldControllerInputs.remove(holdInput) != nil
+        else { return }
+        playback.holdFreezeSession = session
+        if !session.includesKeyboard && session.heldControllerInputs.isEmpty {
+            endPlaybackHoldFreezeSession()
         }
-        let holdSource: PlaybackSeekForwardHoldSource = directionSource == .directionalPad
-            ? .controllerDirectionalPad
-            : .controllerLeftThumbstick
-        handlePlaybackSeekForwardInputReleased(source: holdSource)
     }
 
-    func handlePlaybackSeekForwardInputReleased(source: PlaybackSeekForwardHoldSource?) {
-        if let source, playback.activeSeekForwardHoldSource != source {
-            return
-        }
-        playback.activeSeekForwardHoldSource = nil
-        guard let finishedVideoPath = playback.pendingAutoPlayNextVideoAfterSeekForwardReleasePath else {
-            return
-        }
-        playback.pendingAutoPlayNextVideoAfterSeekForwardReleasePath = nil
-        guard case .library(let activeVideoPath) = activePlaybackSource,
-              activeVideoPath == finishedVideoPath,
-              library.selectedLibraryVideo?.videoPath == activeVideoPath,
-              playback.playbackStatus != .loadFailed,
-              playback.playbackStatus != .opening,
+    func handleGlobalControllerDisconnected() {
+        guard var session = playback.holdFreezeSession, !session.heldControllerInputs.isEmpty else { return }
+        session.heldControllerInputs.removeAll()
+        playback.holdFreezeSession = session
+        if !session.includesKeyboard { endPlaybackHoldFreezeSession() }
+    }
+
+    func endPlaybackHoldFreezeSession() {
+        guard let session = playback.holdFreezeSession else { return }
+        playback.holdFreezeSession = nil
+        playback.playbackViewModel?.setFeedbackAutoHideSuspended(false)
+
+        guard isPlaybackPageVisible,
+              !playback.isTimelineScrubbing,
               playback.commandPanelPresentation == nil,
-              playback.subtitleFocusSession == nil
-        else {
+              playback.subtitleFocusSession == nil,
+              playback.playbackStatus != .loadFailed,
+              let viewModel = playback.playbackViewModel,
+              session.hasSwitchedItem || session.wasPlaying
+        else { return }
+
+        if playback.playbackOpenTask != nil {
+            if !viewModel.isPlaying { viewModel.isPlaying = true }
             return
         }
-        guard settings.autoPlayNextVideoEnabled else {
+        guard !viewModel.isPlayerEmpty else { return }
+        if !viewModel.isOpeningNewVideo && isCurrentPlaybackAtVideoEnd() {
+            handlePlaybackFinishedNaturally(preservesPendingPresentation: true)
             return
         }
-        if currentPlaybackItemLeftLibrary {
-            openFirstAvailablePlaybackItem(direction: .next)
-            return
+        playback.cancelAutoSwitchCueSequenceTask()
+        playback.clearCueSubtitlePresentationHold()
+        if playback.cueAutoPauseState == .reached { playback.cueAutoPauseState = .inactive }
+        do {
+            try playback.player?.setPaused(false)
+            if !viewModel.isPlaying { viewModel.isPlaying = true }
+            if hasPlaybackSelection && playback.playbackStatus != .opening {
+                playback.playbackStatus = .playing
+            }
+        } catch {
+            playback.showPlaybackError(error)
         }
-        guard let nextVideo = libraryAdjacentVideo(offset: 1) else {
-            return
-        }
-        playback.playbackViewModel?.clearFeedback()
-        openLibraryVideo(
-            nextVideo,
-            savesCurrentPlaybackHistory: false
-        )
     }
 }

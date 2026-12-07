@@ -746,6 +746,7 @@ extension PlaybackStore {
 
     @discardableResult
     func repeatCurrentPlaylistCue() -> Bool {
+        cancelHoldFreezeSession()
         guard playbackStatus != .loadFailed,
               !isTimelineScrubbing,
               let viewModel = playbackViewModel,
@@ -957,7 +958,15 @@ extension PlaybackStore {
                 self?.coordinator?.handlePlaybackTimeUpdated(currentTime: currentTime, duration: duration)
             },
             onPlaybackFinished: { [weak self] in
-                self?.coordinator?.handlePlaybackFinishedNaturally()
+                guard let self, !self.isHoldFreezeActive, !self.isTimelineScrubbing else {
+                    return
+                }
+                self.coordinator?.handlePlaybackFinishedNaturally()
+            },
+            onTimelineScrubEndedAtVideoEnd: { [weak self] in
+                self?.coordinator?.handlePlaybackFinishedNaturally(
+                    preservesPendingPresentation: true
+                ) ?? false
             },
             onAutoStopBoundaryReached: { [weak self] endMilliseconds in
                 self?.handleCueAutoStopBoundaryReached(endMilliseconds: endMilliseconds)
@@ -990,20 +999,23 @@ extension PlaybackStore {
         forVideoPath videoPath: String,
         startMilliseconds: Int,
         subtitleCues: [PlaybackSubtitleCue]? = nil,
-        resetsLoadingTimer: Bool = true
+        resetsLoadingTimer: Bool = true,
+        expectsPausedFirstFrame: Bool = false
     ) {
         let targetTime = Double(max(0, startMilliseconds)) / 1_000
         if canSeekInCurrentlyOpenVideo(forVideoPath: videoPath) {
             playbackViewModel?.preparePresentationTransition(
                 to: targetTime,
                 subtitleCues: subtitleCues,
-                resetsLoadingTimer: resetsLoadingTimer
+                resetsLoadingTimer: resetsLoadingTimer,
+                expectsPausedFirstFrame: expectsPausedFirstFrame
             )
         } else {
             playbackViewModel?.prepareNewVideoOpening(
                 to: targetTime,
                 subtitleCues: subtitleCues,
-                resetsLoadingTimer: resetsLoadingTimer
+                resetsLoadingTimer: resetsLoadingTimer,
+                expectsPausedFirstFrame: expectsPausedFirstFrame
             )
         }
     }
