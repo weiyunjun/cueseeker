@@ -1751,91 +1751,19 @@ extension PlaybackStore {
         case .root, .searchResults:
             return true
         case .recentVideos:
-            if case .recentVideos(let heldItems) = heldPage {
-                return LibraryCoverImagePipeline.areCoversReady(
-                    for: firstScreenCommandPanelRecentVideoCoverKeys(from: heldItems)
-                )
+            if case .recentVideos = heldPage {
+                return true
             }
-            guard !(coordinator?.library.isCommandPanelRecentVideosLoading(
+            return !(coordinator?.library.isCommandPanelRecentVideosLoading(
                 heldPage: heldPage,
                 hasSelectedFolders: !(coordinator?.indexing.selectedFolders.isEmpty ?? true)
-            ) ?? false) else {
-                return false
-            }
-            return LibraryCoverImagePipeline.areCoversReady(
-                for: firstScreenCommandPanelRecentVideoCoverKeys(
-                    from: coordinator?.library.commandPanelRecentVideos(heldPage: heldPage) ?? []
-                )
-            )
+            ) ?? false)
         case .recentExcerpts:
-            if case .recentExcerpts(let heldSummaries) = heldPage {
-                return LibraryCoverImagePipeline.areCoversReady(
-                    for: firstScreenCommandPanelRecentExcerptCoverKeys(from: heldSummaries)
-                )
+            if case .recentExcerpts = heldPage {
+                return true
             }
-            guard !(coordinator?.excerpt.isCommandPanelRecentExcerptsLoading(heldPage: heldPage) ?? false) else {
-                return false
-            }
-            return LibraryCoverImagePipeline.areCoversReady(
-                for: firstScreenCommandPanelRecentExcerptCoverKeys(
-                    from: coordinator?.excerpt.commandPanelRecentExcerpts(heldPage: heldPage) ?? []
-                )
-            )
+            return !(coordinator?.excerpt.isCommandPanelRecentExcerptsLoading(heldPage: heldPage) ?? false)
         }
-    }
-
-    func cachedCommandPanelCoverStats(
-        for page: PlaybackCommandPanelPage
-    ) -> LibraryCoverPrewarmStats {
-        let heldPage = commandPanelHeldPage
-        let keys: [LibraryCoverImageKey]
-        switch page {
-        case .root, .searchResults:
-            return .zero
-        case .recentVideos:
-            keys = firstScreenCommandPanelRecentVideoCoverKeys(
-                from: coordinator?.library.commandPanelRecentVideos(heldPage: heldPage) ?? []
-            )
-        case .recentExcerpts:
-            keys = firstScreenCommandPanelRecentExcerptCoverKeys(
-                from: coordinator?.excerpt.commandPanelRecentExcerpts(heldPage: heldPage) ?? []
-            )
-        }
-        return LibraryCoverImagePipeline.cachedPrewarmStats(for: keys)
-    }
-
-    func firstScreenCommandPanelRecentVideoCoverKeys(
-        from items: [RecentLibraryWatchingPresentation]
-    ) -> [LibraryCoverImageKey] {
-        let orderedItems = RecentTimeSection.group(
-            items,
-            timestamp: \.updatedAt
-        ).flatMap(\.items)
-        return LibraryCoverImagePipeline.boundedUniqueKeys(
-            from: orderedItems.compactMap {
-                LibraryCoverImageKey.current(
-                    path: $0.coverPath,
-                    revision: $0.coverRevision
-                )
-            }
-        )
-    }
-
-    func firstScreenCommandPanelRecentExcerptCoverKeys(
-        from summaries: [ExcerptListSummary]
-    ) -> [LibraryCoverImageKey] {
-        let orderedItems = RecentTimeSection.group(
-            summaries,
-            timestamp: \.list.recentPlayedAt
-        ).flatMap(\.items)
-        return LibraryCoverImagePipeline.boundedUniqueKeys(
-            from: orderedItems.compactMap { summary in
-                guard let path = summary.list.coverPath, !path.isEmpty else {
-                    return nil
-                }
-                return LibraryCoverImageKey(path: path, revision: path)
-            }
-        )
     }
 
     func resolveCurrentCueTextForCommandPanel() -> String? {

@@ -1454,6 +1454,7 @@ struct LibraryOverviewGrid<Data: RandomAccessCollection, ItemContent: View>: Vie
     @Environment(\.interfaceLayerContext) private var layerContext
     @Environment(\.isWorkbenchSidebarVisible) private var isWorkbenchSidebarVisible
     @Environment(\.workbenchDiscreteSizeTransition) private var discreteSizeTransition
+    @Environment(\.isLibraryCoverDecodeActive) private var isParentCoverDecodeActive
     @Environment(\.libraryCardContextMenuAnchorOwner) private var anchorMenuOwnerID
     @Environment(\.libraryGridScrollCoordinator) private var injectedScrollCoordinator
     #if DEBUG
@@ -1461,6 +1462,7 @@ struct LibraryOverviewGrid<Data: RandomAccessCollection, ItemContent: View>: Vie
     #endif
     @State private var committedViewportState: CommittedViewportState?
     @State private var residencyBox = ResidencyBox()
+    @State private var gridDecodeEpochBox = LibraryCoverDecodeEpochBox()
     @State private var ownedScrollCoordinator = LibraryGridScrollCoordinator()
     private var scrollCoordinator: LibraryGridScrollCoordinator {
         injectedScrollCoordinator ?? ownedScrollCoordinator
@@ -1624,6 +1626,12 @@ struct LibraryOverviewGrid<Data: RandomAccessCollection, ItemContent: View>: Vie
             )
         }()
         let datasetIdentityToken = scrollCoordinator.datasetIdentityToken, datasetLayoutToken = scrollCoordinator.datasetLayoutToken
+        let _ = {
+            if let previousToken = gridDecodeEpochBox.lastDatasetToken, previousToken != datasetIdentityToken {
+                gridDecodeEpochBox.epoch = LibraryCoverDecodeEpoch.next()
+            }
+            gridDecodeEpochBox.lastDatasetToken = datasetIdentityToken
+        }()
         let sectionItemCounts = sections.map(\.itemCount)
         let isWindowed = usesRowWindowing, tracksViewport = items.count > LibraryCoverImagePipeline.firstScreenPrewarmLimit
         let activeRange: ClosedRange<Int>? = {
@@ -1687,14 +1695,22 @@ struct LibraryOverviewGrid<Data: RandomAccessCollection, ItemContent: View>: Vie
             }
             if isWindowed {
                 ForEach(windowedEntries(activeRange: activeRange)) { entry in
-                    content(entry.element).layoutValue(key: LibraryGridItemIndexLayoutKey.self, value: entry.index)
+                    content(entry.element)
+                        .layoutValue(key: LibraryGridItemIndexLayoutKey.self, value: entry.index)
+                        .environment(\.libraryCoverDecodeOrder, entry.index)
                 }
             } else {
-                ForEach(items) { item in
-                    content(item).environment(\.isLibraryCoverDecodeActive, decodeActiveIDs.map { $0.contains(item.id) || isPinnedItem(item) } ?? true)
+                ForEach(items.enumerated().map { IndexedEntry(index: $0.offset, element: $0.element) }) { entry in
+                    content(entry.element)
+                        .environment(
+                            \.isLibraryCoverDecodeActive,
+                            isParentCoverDecodeActive && (decodeActiveIDs.map { $0.contains(entry.element.id) || isPinnedItem(entry.element) } ?? true)
+                        )
+                        .environment(\.libraryCoverDecodeOrder, entry.index)
                 }
             }
         }
+        .environment(\.libraryCoverDecodeGridEpoch, gridDecodeEpochBox)
         .workbenchTransitionLockedWidth(transitionLockedTitleWidth)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
@@ -1702,6 +1718,7 @@ struct LibraryOverviewGrid<Data: RandomAccessCollection, ItemContent: View>: Vie
                 LibraryGridViewportObserver(coordinator: scrollCoordinator, config: viewportConfig, acceptedRange: activeRange) { newRange in
                     let currentRange = residencyBox.state.flatMap { $0.datasetToken == datasetIdentityToken ? $0.range : nil }
                     guard currentRange != newRange else { return }
+                    gridDecodeEpochBox.epoch = LibraryCoverDecodeEpoch.next()
                     #if DEBUG
                     if scrollCoordinator.debugIsGridDiagnosticsActive {
                         scrollCoordinator.debugEvalTracker.noteViewportBandChanged()

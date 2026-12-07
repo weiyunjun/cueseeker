@@ -100,6 +100,7 @@ struct PlaybackOverlay: View {
         _ = asyncPreparedModuleRevision
         return moduleTransitionTracker.resolvedDestination(
             for: session.selectedModule,
+            domain: "playback_overlay",
             isReady: isModuleReadyForPresentation
         )
     }
@@ -120,6 +121,7 @@ struct PlaybackOverlay: View {
                 .frame(height: WorkbenchControlMetrics.redesignAppTopbarHeight)
 
                 moduleContent
+                    .environment(\.libraryCoverDecodeBatch, moduleTransitionTracker.currentCoverBatch)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
@@ -131,6 +133,9 @@ struct PlaybackOverlay: View {
         }
         .onChange(of: session.selectedModule) { newModule in
             scheduleModulePreparationIfNeeded(for: newModule)
+        }
+        .onChange(of: asyncPreparedModuleRevision) { _ in
+            moduleTransitionTracker.commitPendingAsyncNavigation()
         }
         .onDisappear {
             moduleTransitionTracker.reset()
@@ -147,14 +152,9 @@ struct PlaybackOverlay: View {
             asyncTrigger: "overlay_module_async_prepare",
             diagnosticLabel: session.diagnosticLabel,
             isReady: isModuleReadyForPresentation,
-            cachedCoverStats: { destination in
-                destination == .playlist
-                    ? (session.libraryStore?.cachedFirstScreenCoverStats ?? .zero)
-                    : .zero
-            },
             prepare: { _ in
                 guard let libraryStore = session.libraryStore else {
-                    return (DebugInteractionLatencyProbe.now(), .zero)
+                    return DebugInteractionLatencyProbe.now()
                 }
                 return await libraryStore.prepareForPresentation()
             },

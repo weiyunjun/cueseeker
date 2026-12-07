@@ -160,6 +160,7 @@ struct WorkbenchWorkspaceView: View {
         _ = asyncPreparedRevision
         return transitionTracker.resolvedDestination(
             for: targetSurface,
+            domain: "workbench",
             isReady: appState.isWorkbenchSurfaceReadyForPresentation
         )
     }
@@ -170,6 +171,7 @@ struct WorkbenchWorkspaceView: View {
         ZStack(alignment: .topLeading) {
             WorkbenchCoveredFreezeLayout(isFrozen: showsPlaybackRoute) {
                 mainContent(freezesGridTransition: showsPlaybackRoute)
+                    .environment(\.isLibraryCoverDecodeActive, !showsPlaybackRoute)
                     .environment(\.workbenchAccessibilityScope, showsPlaybackRoute ? nil : .workbench)
                     .environment(\.workbenchAccessibilitySection, 2)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -212,6 +214,7 @@ struct WorkbenchWorkspaceView: View {
             scheduleSurfacePreparationIfNeeded(for: newTrigger)
         }
         .onChange(of: asyncPreparedRevision) { _ in
+            transitionTracker.commitPendingAsyncNavigation()
             guard activeSurface == targetSurface else {
                 return
             }
@@ -232,6 +235,11 @@ struct WorkbenchWorkspaceView: View {
         .onChange(of: showsPlaybackRoute) { isOpen in
             PointerHoverScrollState.shared.setWorkbenchTransitionTrackingActive(!isOpen)
             appState.interfaceLayers.setOpen(.playbackPage, isOpen)
+            if isOpen {
+                DebugInteractionLatencyProbe.cancelActiveNavigationCoverBatch(domain: "workbench")
+            } else {
+                transitionTracker.advanceDecodeEpochAfterUncover()
+            }
         }
     }
 
@@ -247,7 +255,6 @@ struct WorkbenchWorkspaceView: View {
             asyncTrigger: "async_prepare",
             diagnosticLabel: { $0?.diagnosticLabel ?? "none" },
             isReady: appState.isWorkbenchSurfaceReadyForPresentation,
-            cachedCoverStats: appState.cachedFirstScreenCoverStats,
             prepare: appState.prepareWorkbenchSurfaceForPresentation,
             onImmediateReady: {
                 DispatchQueue.main.async {
@@ -296,6 +303,7 @@ struct WorkbenchWorkspaceView: View {
                     workbenchSearchSurface
                 }
             }
+            .environment(\.libraryCoverDecodeBatch, transitionTracker.currentCoverBatch)
             #if DEBUG
             .environment(\.workbenchDiagnosticSurfaceLabel, surface.diagnosticLabel)
             #endif
@@ -427,8 +435,7 @@ extension AppCoordinator {
         case .excerptList(let listID):
             guard !excerpt.needsReloadAfterIndexedContentMutation else { return false }
             if isUnheldMissingExcerptList(listID) { return true }
-            guard excerpt.hasLoadedListOverview else { return false }
-            return LibraryCoverImagePipeline.areCoversReady(for: firstScreenExcerptListCoverKeys(listID: listID))
+            return excerpt.hasLoadedListOverview
         case .recent(let section):
             guard !library.recentNeedsReloadAfterIndexedMutation else {
                 return false
@@ -439,17 +446,10 @@ extension AppCoordinator {
                     return library.testRecentWatchingStatus == .idle
                         && library.testRecentWatchingItems.isEmpty
                 }
-                guard library.testRecentWatchingStatus.isResolved else {
-                    return false
-                }
-                return LibraryCoverImagePipeline.areCoversReady(for: firstScreenRecentVideoCoverKeys())
+                return library.testRecentWatchingStatus.isResolved
             case .excerpts:
-                guard excerpt.hasLoadedListOverview,
-                      !excerpt.needsReloadAfterIndexedContentMutation
-                else {
-                    return false
-                }
-                return LibraryCoverImagePipeline.areCoversReady(for: firstScreenRecentExcerptCoverKeys())
+                return excerpt.hasLoadedListOverview
+                    && !excerpt.needsReloadAfterIndexedContentMutation
             }
         case .libraryRoot:
             guard !library.libraryNeedsReloadAfterIndexedMutation else {
@@ -459,10 +459,7 @@ extension AppCoordinator {
                 return library.completeLibraryStatus == .idle
                     && library.completeLibraryFolderSummaries.isEmpty
             }
-            guard library.completeLibraryStatus.isResolved else {
-                return false
-            }
-            return LibraryCoverImagePipeline.areCoversReady(for: firstScreenLibraryRootCoverKeys())
+            return library.completeLibraryStatus.isResolved
         case .libraryFolder(let folderPath):
             guard !library.libraryNeedsReloadAfterIndexedMutation else {
                 return false
@@ -474,7 +471,7 @@ extension AppCoordinator {
             guard library.completeLibraryStatus.isResolved else {
                 return false
             }
-            guard let folder = library.completeLibraryFolderSummaries.first(where: {
+            guard library.completeLibraryFolderSummaries.contains(where: {
                 $0.folderPath == folderPath
             }) else {
                 return library.completeLibraryStatus.isFailed
@@ -488,28 +485,27 @@ extension AppCoordinator {
             else {
                 return false
             }
-            return LibraryCoverImagePipeline.areCoversReady(
-                for: firstScreenLibraryFolderCoverKeys(folder: folder, detail: detail)
-            )
+            return true
         case .excerptOverview:
-            guard excerpt.hasLoadedListOverview,
-                  !excerpt.needsReloadAfterIndexedContentMutation
-            else {
-                return false
-            }
-            return LibraryCoverImagePipeline.areCoversReady(for: firstScreenExcerptOverviewCoverKeys())
+            return excerpt.hasLoadedListOverview
+                && !excerpt.needsReloadAfterIndexedContentMutation
         }
     }
 
     @discardableResult
     func prepareWorkbenchSurfaceForPresentation(
         _ surface: WorkbenchPresentedSurface
-    ) async -> (dataReadyAt: UInt64, coverStats: LibraryCoverPrewarmStats) {
+    ) async -> UInt64 {
         switch surface {
         case .search, .file:
-            return (DebugInteractionLatencyProbe.now(), .zero)
-        case .excerptList(let listID):
-            return await prepareExcerptAndPrewarm { isUnheldMissingExcerptList(listID) ? [] : firstScreenExcerptListCoverKeys(listID: listID) }
+            return DebugInteractionLatencyProbe.now()
+        case .excerptList, .excerptOverview:
+            excerpt.refreshOnReappearanceIfNeeded()
+            excerpt.loadListOverviewIfNeeded()
+            if !excerpt.hasLoadedListOverview {
+                await excerpt.listOverviewTask?.value
+            }
+            return DebugInteractionLatencyProbe.now()
         case .recent(let section):
             excerpt.refreshOnReappearanceIfNeeded()
             refreshRecentOnReappearanceIfNeeded()
@@ -519,14 +515,13 @@ extension AppCoordinator {
                 if !library.testRecentWatchingStatus.isResolved {
                     await library.testRecentWatchingTask?.value
                 }
-                let dataReadyAt = DebugInteractionLatencyProbe.now()
-                guard !Task.isCancelled else { return (dataReadyAt, .zero) }
-                let stats = await LibraryCoverImagePipeline.shared.prewarm(
-                    keys: firstScreenRecentVideoCoverKeys()
-                )
-                return (dataReadyAt, stats)
+                return DebugInteractionLatencyProbe.now()
             case .excerpts:
-                return await prepareExcerptAndPrewarm { firstScreenRecentExcerptCoverKeys() }
+                excerpt.loadListOverviewIfNeeded()
+                if !excerpt.hasLoadedListOverview {
+                    await excerpt.listOverviewTask?.value
+                }
+                return DebugInteractionLatencyProbe.now()
             }
         case .libraryRoot:
             library.refreshLibraryOnReappearanceIfNeeded()
@@ -534,12 +529,7 @@ extension AppCoordinator {
             if !library.completeLibraryStatus.isResolved {
                 await library.completeLibraryTask?.value
             }
-            let dataReadyAt = DebugInteractionLatencyProbe.now()
-            guard !Task.isCancelled else { return (dataReadyAt, .zero) }
-            let stats = await LibraryCoverImagePipeline.shared.prewarm(
-                keys: firstScreenLibraryRootCoverKeys()
-            )
-            return (dataReadyAt, stats)
+            return DebugInteractionLatencyProbe.now()
         case .libraryFolder(let folderPath):
             library.refreshLibraryOnReappearanceIfNeeded()
             library.hydrateCompleteLibraryAsync()
@@ -547,7 +537,7 @@ extension AppCoordinator {
                 await library.completeLibraryTask?.value
             }
             guard !Task.isCancelled else {
-                return (DebugInteractionLatencyProbe.now(), .zero)
+                return DebugInteractionLatencyProbe.now()
             }
             guard workbenchLayout.route.isHeld(.libraryFolder(folderPath: folderPath))
                     || !library.isLibraryFolderMissing(folderPath, selectedFolders: indexing.selectedFolders),
@@ -555,190 +545,17 @@ extension AppCoordinator {
                       $0.folderPath == folderPath
                   })
             else {
-                return (DebugInteractionLatencyProbe.now(), .zero)
+                return DebugInteractionLatencyProbe.now()
             }
             library.hydrateCompleteLibraryFolderDetailAsync(folderPath: folderPath)
             if library.completeLibraryFolderDetailsByPath[folderPath] == nil {
                 await library.completeLibraryFolderDetailTasks[folderPath]?.value
             }
-            let dataReadyAt = DebugInteractionLatencyProbe.now()
-            guard !Task.isCancelled else { return (dataReadyAt, .zero) }
-            guard let folder = library.completeLibraryFolderSummaries.first(where: {
-                $0.folderPath == folderPath
-            }),
-                  let detail = library.completeLibraryFolderDetailsByPath[folderPath]
-            else {
-                return (dataReadyAt, .zero)
-            }
-            let stats = await LibraryCoverImagePipeline.shared.prewarm(
-                keys: firstScreenLibraryFolderCoverKeys(folder: folder, detail: detail)
-            )
-            return (dataReadyAt, stats)
-        case .excerptOverview:
-            return await prepareExcerptAndPrewarm { firstScreenExcerptOverviewCoverKeys() }
+            return DebugInteractionLatencyProbe.now()
         }
-    }
-
-    private func prepareExcerptAndPrewarm(keys: () -> [LibraryCoverImageKey]) async -> (UInt64, LibraryCoverPrewarmStats) {
-        excerpt.refreshOnReappearanceIfNeeded()
-        excerpt.loadListOverviewIfNeeded()
-        if !excerpt.hasLoadedListOverview { await excerpt.listOverviewTask?.value }
-        let dataReadyAt = DebugInteractionLatencyProbe.now()
-        guard !Task.isCancelled else { return (dataReadyAt, .zero) }
-        let resolvedKeys = keys()
-        guard !resolvedKeys.isEmpty else { return (dataReadyAt, .zero) }
-        return (dataReadyAt, await LibraryCoverImagePipeline.shared.prewarm(keys: resolvedKeys))
-    }
-
-    func cachedFirstScreenCoverStats(
-        for surface: WorkbenchPresentedSurface
-    ) -> LibraryCoverPrewarmStats {
-        let keys: [LibraryCoverImageKey]
-        switch surface {
-        case .search, .file:
-            return .zero
-        case .excerptList(let listID):
-            guard !isUnheldMissingExcerptList(listID) else { return .zero }
-            keys = firstScreenExcerptListCoverKeys(listID: listID)
-        case .recent(.videos):
-            keys = firstScreenRecentVideoCoverKeys()
-        case .recent(.excerpts):
-            keys = firstScreenRecentExcerptCoverKeys()
-        case .libraryRoot:
-            keys = firstScreenLibraryRootCoverKeys()
-        case .libraryFolder(let folderPath):
-            guard let folder = library.completeLibraryFolderSummaries.first(where: {
-                $0.folderPath == folderPath
-            }),
-                  let detail = library.completeLibraryFolderDetailsByPath[folderPath]
-            else {
-                return .zero
-            }
-            keys = firstScreenLibraryFolderCoverKeys(folder: folder, detail: detail)
-        case .excerptOverview:
-            keys = firstScreenExcerptOverviewCoverKeys()
-        }
-        return LibraryCoverImagePipeline.cachedPrewarmStats(for: keys)
-    }
-
-    private func firstScreenRecentVideoCoverKeys() -> [LibraryCoverImageKey] {
-        let orderedItems = RecentTimeSection.group(
-            library.testRecentWatchingItems,
-            timestamp: \.updatedAt
-        ).flatMap(\.items)
-        return LibraryCoverImagePipeline.boundedUniqueKeys(
-            from: orderedItems.compactMap {
-                LibraryCoverImageKey.current(
-                    path: $0.coverPath,
-                    revision: $0.coverRevision
-                )
-            }
-        )
-    }
-
-    private func firstScreenRecentExcerptCoverKeys() -> [LibraryCoverImageKey] {
-        let orderedItems = RecentTimeSection.group(excerpt.recentListSummaries, timestamp: \.list.recentPlayedAt).flatMap(\.items)
-        return LibraryCoverImagePipeline.boundedUniqueKeys(from: orderedItems.compactMap { excerptCoverKey(path: $0.list.coverPath) })
-    }
-
-    private func firstScreenLibraryRootCoverKeys() -> [LibraryCoverImageKey] {
-        LibraryCoverImagePipeline.boundedUniqueKeys(
-            from: library.displayedCompleteLibraryFolderSummaries.compactMap {
-                LibraryCoverImageKey.current(
-                    path: $0.coverPath,
-                    revision: $0.coverRevision
-                )
-            }
-        )
-    }
-
-    static func libraryFolderPrewarmVideoIndices(
-        videoCount: Int,
-        targetIndex: Int?,
-        columnCount: Int,
-        limit: Int = LibraryCoverImagePipeline.firstScreenPrewarmLimit
-    ) -> [Int] {
-        guard videoCount > 0, limit > 0 else {
-            return []
-        }
-        let cappedLimit = min(videoCount, limit)
-        guard let targetIndex, (0..<videoCount).contains(targetIndex) else {
-            return Array(0..<cappedLimit)
-        }
-        let cols = max(1, columnCount)
-        let targetRowStart = (targetIndex / cols) * cols
-        let maxStart = max(0, videoCount - cappedLimit)
-        let start = min(targetRowStart, (maxStart / cols) * cols)
-        let end = min(videoCount, start + cappedLimit)
-        return Array(start..<end)
-    }
-
-    private func firstScreenLibraryFolderCoverKeys(
-        folder: CompleteLibraryFolderSummaryPresentation,
-        detail: CompleteLibraryFolderDetailPresentation
-    ) -> [LibraryCoverImageKey] {
-        var keys: [LibraryCoverImageKey] = []
-        if let folderKey = LibraryCoverImageKey.current(
-            path: folder.coverPath,
-            revision: folder.coverRevision
-        ) {
-            keys.append(folderKey)
-        }
-        let targetIndex: Int? = {
-            guard let pending = library.pendingLibraryEpisodeScrollTarget,
-                  pending.matches(folderPath: detail.folderPath)
-            else {
-                return nil
-            }
-            return detail.videos.firstIndex {
-                URL.fromMediaPath($0.videoPath).mediaPath == pending.videoPath
-            }
-        }()
-        let isDockedSidebarVisible = !workbenchLayout.isCompactWindow && workbenchLayout.isSidebarVisible
-        let containerWidth = LibraryMediaCardGridLayout.containerWidth(
-            windowWidth: interfaceLayers.window?.frame.width ?? AppShellLayout.defaultWindowWidth,
-            surface: .workbench,
-            isWorkbenchDockedSidebarVisible: isDockedSidebarVisible
-        )
-        let maxColumns = isDockedSidebarVisible
-            ? WorkbenchControlMetrics.redesignLibraryRecentGridMaxColumnsWithSidebar
-            : WorkbenchControlMetrics.redesignLibraryRecentGridMaxColumnsWithoutSidebar
-        let columnCount = LibraryMediaCardGridLayout.gridColumnCount(
-            containerWidth: containerWidth,
-            maxColumns: maxColumns
-        )
-        let videoIndices = Self.libraryFolderPrewarmVideoIndices(
-            videoCount: detail.videos.count,
-            targetIndex: targetIndex,
-            columnCount: columnCount,
-            limit: max(0, LibraryCoverImagePipeline.firstScreenPrewarmLimit - keys.count)
-        )
-        keys.append(
-            contentsOf: videoIndices.compactMap { index in
-                let video = detail.videos[index]
-                return LibraryCoverImageKey.current(
-                    path: video.coverPath,
-                    revision: video.coverRevision
-                )
-            }
-        )
-        return LibraryCoverImagePipeline.boundedUniqueKeys(from: keys)
-    }
-
-    private func firstScreenExcerptOverviewCoverKeys() -> [LibraryCoverImageKey] {
-        LibraryCoverImagePipeline.boundedUniqueKeys(from: excerpt.displayedListSummaries.compactMap { excerptCoverKey(path: $0.list.coverPath) })
     }
 
     private func isUnheldMissingExcerptList(_ listID: Int64) -> Bool {
         !workbenchLayout.route.isHeld(.excerptList(id: listID)) && excerpt.isExcerptListMissing(listID)
-    }
-
-    private func firstScreenExcerptListCoverKeys(listID: Int64) -> [LibraryCoverImageKey] {
-        excerptCoverKey(path: excerpt.listOverview.lists.first(where: { $0.id == listID })?.list.coverPath).map { [$0] } ?? []
-    }
-
-    private func excerptCoverKey(path: String?) -> LibraryCoverImageKey? {
-        guard let path, !path.isEmpty else { return nil }
-        return LibraryCoverImageKey(path: path, revision: path)
     }
 }

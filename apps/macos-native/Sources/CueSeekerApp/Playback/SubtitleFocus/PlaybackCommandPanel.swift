@@ -23,6 +23,7 @@ struct PlaybackCommandPanel: View {
         _ = asyncPreparedPageRevision
         return transitionTracker.resolvedDestination(
             for: presentation.page,
+            domain: "command_panel",
             isReady: playback.isPlaybackCommandPanelPageReadyForPresentation
         ) ?? .root
     }
@@ -53,6 +54,9 @@ struct PlaybackCommandPanel: View {
         .onChange(of: playback.commandPanelPresentation?.page) { newPage in
             schedulePagePreparationIfNeeded(for: newPage)
         }
+        .onChange(of: asyncPreparedPageRevision) { _ in
+            transitionTracker.commitPendingAsyncNavigation()
+        }
         .onDisappear {
             transitionTracker.reset()
         }
@@ -71,6 +75,7 @@ struct PlaybackCommandPanel: View {
             for: presentedPage,
             presentation: presentation
         )
+        .environment(\.libraryCoverDecodeBatch, transitionTracker.currentCoverBatch)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .frame(
             maxWidth: PlaybackCommandPanelMetrics.maximumWidth,
@@ -262,7 +267,6 @@ struct PlaybackCommandPanel: View {
             asyncTrigger: "command_panel_async_prepare",
             diagnosticLabel: { $0?.diagnosticLabel ?? "closed" },
             isReady: playback.isPlaybackCommandPanelPageReadyForPresentation,
-            cachedCoverStats: playback.cachedCommandPanelCoverStats,
             prepare: appState.preparePlaybackCommandPanelPageForPresentation,
             onPrepared: {
                 asyncPreparedPageRevision &+= 1

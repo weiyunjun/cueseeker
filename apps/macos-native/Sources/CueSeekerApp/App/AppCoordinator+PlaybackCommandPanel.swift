@@ -560,11 +560,11 @@ extension AppCoordinator {
     @discardableResult
     func preparePlaybackCommandPanelPageForPresentation(
         _ page: PlaybackCommandPanelPage
-    ) async -> (dataReadyAt: UInt64, coverStats: LibraryCoverPrewarmStats) {
+    ) async -> UInt64 {
         let heldPage = playback.commandPanelHeldPage
         switch page {
         case .root, .searchResults:
-            return (DebugInteractionLatencyProbe.now(), .zero)
+            return DebugInteractionLatencyProbe.now()
         case .recentVideos:
             if heldPage == nil {
                 if library.isCommandPanelRecentVideosLoading(
@@ -576,19 +576,13 @@ extension AppCoordinator {
                     await library.testRecentWatchingTask?.value
                 }
                 guard !Task.isCancelled else {
-                    return (DebugInteractionLatencyProbe.now(), .zero)
+                    return DebugInteractionLatencyProbe.now()
                 }
                 if playback.commandPanelPresentation?.page == .recentVideos {
                     playback.synchronizePlaybackCommandPanelSelection()
                 }
             }
-            let dataReadyAt = DebugInteractionLatencyProbe.now()
-            let stats = await LibraryCoverImagePipeline.shared.prewarm(
-                keys: playback.firstScreenCommandPanelRecentVideoCoverKeys(
-                    from: library.commandPanelRecentVideos(heldPage: heldPage)
-                )
-            )
-            return (dataReadyAt, stats)
+            return DebugInteractionLatencyProbe.now()
         case .recentExcerpts:
             if heldPage == nil {
                 excerpt.refreshOnReappearanceIfNeeded()
@@ -597,19 +591,13 @@ extension AppCoordinator {
                     await excerpt.listOverviewTask?.value
                 }
                 guard !Task.isCancelled else {
-                    return (DebugInteractionLatencyProbe.now(), .zero)
+                    return DebugInteractionLatencyProbe.now()
                 }
                 if playback.commandPanelPresentation?.page == .recentExcerpts {
                     playback.synchronizePlaybackCommandPanelSelection()
                 }
             }
-            let dataReadyAt = DebugInteractionLatencyProbe.now()
-            let stats = await LibraryCoverImagePipeline.shared.prewarm(
-                keys: playback.firstScreenCommandPanelRecentExcerptCoverKeys(
-                    from: excerpt.commandPanelRecentExcerpts(heldPage: heldPage)
-                )
-            )
-            return (dataReadyAt, stats)
+            return DebugInteractionLatencyProbe.now()
         }
     }
 

@@ -15,58 +15,268 @@ final class DebugInteractionLatencyProbeTests: XCTestCase {
         super.tearDown()
     }
 
-    func testNavigationPreparationEmitsStructuredDebugLogWithCoverStats() async {
-        let expectation = expectation(description: "Navigation log emitted")
-        var captured: DebugInteractionLatencyProbe.LoggedEvent?
+    func testNavigationTwoPhaseTelemetryTracksFirstFrameAndAsyncCoverSettle() async {
+        let firstFrameExpectation = expectation(description: "First frame navigation log emitted")
+        let coversSettledExpectation = expectation(description: "Visible covers settled log emitted")
+        var events: [DebugInteractionLatencyProbe.LoggedEvent] = []
 
         DebugInteractionLatencyProbe.setEventObserver { event in
+            events.append(event)
             if event.message == "Workbench navigation completed" {
-                captured = event
-                expectation.fulfill()
+                firstFrameExpectation.fulfill()
+            } else if event.message == "Workbench visible covers settled" {
+                coversSettledExpectation.fulfill()
             }
         }
 
         let start = DebugInteractionLatencyProbe.now()
+        let batchID = UUID()
+        let syncSlot = UUID()
+        let asyncSlot1 = UUID()
+        let asyncSlot2 = UUID()
+
         DebugInteractionLatencyProbe.beginNavigation(
             domain: "workbench",
-            from: "library.root",
-            to: "library.directory",
+            from: "library_overview",
+            to: "library_directory",
             trigger: "card_click",
             startedAt: start
         )
         DebugInteractionLatencyProbe.markNavigationSyncPrepFinished(
             domain: "workbench",
-            to: "library.directory",
+            to: "library_directory",
             at: start + 2_000_000
         )
-        let coverStats = LibraryCoverPrewarmStats(
-            totalCount: 12,
-            cacheHitCount: 3,
-            decodedCount: 9,
-            elapsedMilliseconds: 185.4
+        DebugInteractionLatencyProbe.prepareNavigationCoverBatch(
+            domain: "workbench",
+            batchID: batchID,
+            at: start + 4_000_000
+        )
+        DebugInteractionLatencyProbe.recordNavigationCoverSlotPresented(
+            batchID: batchID,
+            slotID: syncSlot,
+            isSyncHit: true
+        )
+        // Re-evaluating the same slot on frame 0 is idempotent.
+        DebugInteractionLatencyProbe.recordNavigationCoverSlotPresented(
+            batchID: batchID,
+            slotID: syncSlot,
+            isSyncHit: true
+        )
+        DebugInteractionLatencyProbe.recordNavigationCoverSlotPresented(
+            batchID: batchID,
+            slotID: asyncSlot1,
+            isSyncHit: false
+        )
+        DebugInteractionLatencyProbe.recordNavigationCoverSlotPresented(
+            batchID: batchID,
+            slotID: asyncSlot2,
+            isSyncHit: false
         )
         DebugInteractionLatencyProbe.recordNavigationPreparation(
             domain: "workbench",
-            from: "library.root",
-            to: "library.directory",
+            from: "library_overview",
+            to: "library_directory",
             fallbackTrigger: "card_click",
             preparationStartedAt: start + 2_000_000,
-            dataReadyAt: start + 15_000_000,
-            coverStats: coverStats,
-            containerSwapAt: start + 200_000_000
+            dataReadyAt: start + 5_000_000,
+            containerSwapAt: start + 6_000_000,
+            coverBatchID: batchID
         )
 
-        await fulfillment(of: [expectation], timeout: 1.0)
-        XCTAssertEqual(captured?.domain, .system)
-        XCTAssertEqual(captured?.fields["domain"], "workbench")
-        XCTAssertEqual(captured?.fields["from"], "library.root")
-        XCTAssertEqual(captured?.fields["to"], "library.directory")
-        XCTAssertEqual(captured?.fields["trigger"], "card_click")
-        XCTAssertEqual(captured?.fields["cover_total"], "12")
-        XCTAssertEqual(captured?.fields["cover_hit"], "3")
-        XCTAssertEqual(captured?.fields["cover_decoded"], "9")
-        XCTAssertEqual(captured?.fields["cover_prewarm_ms"], "185.40")
-        assertMemoryAndCoverCacheTelemetryFields(in: captured?.fields)
+        await fulfillment(of: [firstFrameExpectation], timeout: 1.0)
+        XCTAssertEqual(events.count, 1)
+        let firstFrame = events[0]
+        XCTAssertEqual(firstFrame.domain, .system)
+        XCTAssertEqual(firstFrame.fields["domain"], "workbench")
+        XCTAssertEqual(firstFrame.fields["phase"], "first_frame")
+        XCTAssertEqual(firstFrame.fields["from"], "library_overview")
+        XCTAssertEqual(firstFrame.fields["to"], "library_directory")
+        XCTAssertEqual(firstFrame.fields["trigger"], "card_click")
+        XCTAssertEqual(firstFrame.fields["cover_total"], "3")
+        XCTAssertEqual(firstFrame.fields["cover_sync_hit"], "1")
+        XCTAssertEqual(firstFrame.fields["cover_async_pending"], "2")
+        XCTAssertNil(firstFrame.fields["cover_prewarm_ms"])
+        assertMemoryAndCoverCacheTelemetryFields(in: firstFrame.fields)
+
+        // Resolving only the first pending slot does not settle the batch yet.
+        let decode1At = DebugInteractionLatencyProbe.now()
+        DebugInteractionLatencyProbe.recordNavigationCoverSlotResolved(
+            batchID: batchID,
+            slotID: asyncSlot1,
+            result: .decoded,
+            at: decode1At
+        )
+        XCTAssertEqual(events.count, 1)
+
+        // Resolving the final pending slot emits Phase 2.
+        let decode2At = decode1At + 12_000_000
+        DebugInteractionLatencyProbe.recordNavigationCoverSlotResolved(
+            batchID: batchID,
+            slotID: asyncSlot2,
+            result: .decoded,
+            at: decode2At
+        )
+        await fulfillment(of: [coversSettledExpectation], timeout: 1.0)
+        XCTAssertEqual(events.count, 2)
+        let settled = events[1]
+        XCTAssertEqual(settled.domain, .system)
+        XCTAssertEqual(settled.fields["phase"], "visible_covers")
+        XCTAssertEqual(settled.fields["outcome"], "completed")
+        XCTAssertEqual(settled.fields["cover_total"], "3")
+        XCTAssertEqual(settled.fields["cover_sync_hit"], "1")
+        XCTAssertEqual(settled.fields["cover_async_pending"], "2")
+        XCTAssertEqual(settled.fields["cover_decoded"], "2")
+        XCTAssertEqual(settled.fields["cover_failed"], "0")
+        XCTAssertEqual(settled.fields["cover_cancelled"], "0")
+        XCTAssertNotNil(settled.fields["covers_settle_ms"])
+        XCTAssertNotNil(settled.fields["covers_after_first_frame_ms"])
+        assertMemoryAndCoverCacheTelemetryFields(in: settled.fields)
+    }
+
+    func testNavigationTwoPhaseTelemetryCancelsOnDepartureAndSkipsPhaseTwoWhenFullyCached() async {
+        let firstPageReady = expectation(description: "First page first-frame emitted")
+        let firstPageCancelled = expectation(description: "First page covers cancelled on departure")
+        let cachedReturnReady = expectation(description: "Cached return first-frame emitted")
+        let earlySettleFirstFrame = expectation(description: "Early-settle first-frame emitted")
+        let earlySettleCovers = expectation(description: "Early-settle covers emitted after first-frame")
+        var events: [DebugInteractionLatencyProbe.LoggedEvent] = []
+
+        DebugInteractionLatencyProbe.setEventObserver { event in
+            events.append(event)
+            switch (event.message, event.fields["to"]) {
+            case ("Workbench navigation completed", "library_directory"):
+                firstPageReady.fulfill()
+            case ("Workbench visible covers settled", "library_directory"):
+                firstPageCancelled.fulfill()
+            case ("Workbench navigation completed", "library_overview"):
+                cachedReturnReady.fulfill()
+            case ("Command panel page transition completed", "command_panel_recent_videos"):
+                earlySettleFirstFrame.fulfill()
+            case ("Command panel visible covers settled", "command_panel_recent_videos"):
+                earlySettleCovers.fulfill()
+            default:
+                break
+            }
+        }
+
+        // Scenario 1: Navigate away mid-decode -> emits Phase 2 cancelled with decoded + cancelled counts.
+        let t0 = DebugInteractionLatencyProbe.now()
+        let batch1 = UUID()
+        let sync1 = UUID()
+        let pending1 = UUID()
+        let pending2 = UUID()
+        let pending3 = UUID()
+        DebugInteractionLatencyProbe.beginNavigation(
+            domain: "workbench",
+            from: "library_overview",
+            to: "library_directory",
+            trigger: "card_click",
+            startedAt: t0
+        )
+        DebugInteractionLatencyProbe.prepareNavigationCoverBatch(domain: "workbench", batchID: batch1, at: t0)
+        DebugInteractionLatencyProbe.recordNavigationCoverSlotPresented(batchID: batch1, slotID: sync1, isSyncHit: true)
+        DebugInteractionLatencyProbe.recordNavigationCoverSlotPresented(batchID: batch1, slotID: pending1, isSyncHit: false)
+        DebugInteractionLatencyProbe.recordNavigationCoverSlotPresented(batchID: batch1, slotID: pending2, isSyncHit: false)
+        DebugInteractionLatencyProbe.recordNavigationCoverSlotPresented(batchID: batch1, slotID: pending3, isSyncHit: false)
+        DebugInteractionLatencyProbe.recordNavigationPreparation(
+            domain: "workbench",
+            from: "library_overview",
+            to: "library_directory",
+            fallbackTrigger: "card_click",
+            preparationStartedAt: t0,
+            dataReadyAt: t0 + 1_000_000,
+            containerSwapAt: t0 + 1_000_000,
+            coverBatchID: batch1
+        )
+        await fulfillment(of: [firstPageReady], timeout: 1.0)
+
+        DebugInteractionLatencyProbe.recordNavigationCoverSlotResolved(
+            batchID: batch1,
+            slotID: pending1,
+            result: .decoded
+        )
+
+        // Scenario 2: Immediate cached return cancels batch1 and emits ONLY Phase 1 (0 async pending).
+        let t1 = DebugInteractionLatencyProbe.now()
+        let batch2 = UUID()
+        DebugInteractionLatencyProbe.beginNavigation(
+            domain: "workbench",
+            from: "library_directory",
+            to: "library_overview",
+            trigger: "history_back",
+            startedAt: t1
+        )
+        DebugInteractionLatencyProbe.prepareNavigationCoverBatch(domain: "workbench", batchID: batch2, at: t1)
+        DebugInteractionLatencyProbe.recordNavigationCoverSlotPresented(batchID: batch2, slotID: UUID(), isSyncHit: true)
+        DebugInteractionLatencyProbe.recordNavigationCoverSlotPresented(batchID: batch2, slotID: UUID(), isSyncHit: true)
+        DebugInteractionLatencyProbe.recordNavigationPreparation(
+            domain: "workbench",
+            from: "library_directory",
+            to: "library_overview",
+            fallbackTrigger: "history_back",
+            preparationStartedAt: t1,
+            dataReadyAt: t1,
+            containerSwapAt: t1,
+            coverBatchID: batch2
+        )
+        await fulfillment(of: [firstPageCancelled, cachedReturnReady], timeout: 1.0)
+
+        let cancelledEvent = try? XCTUnwrap(events.first { $0.message == "Workbench visible covers settled" })
+        XCTAssertEqual(cancelledEvent?.fields["outcome"], "cancelled")
+        XCTAssertEqual(cancelledEvent?.fields["cover_total"], "4")
+        XCTAssertEqual(cancelledEvent?.fields["cover_sync_hit"], "1")
+        XCTAssertEqual(cancelledEvent?.fields["cover_async_pending"], "3")
+        XCTAssertEqual(cancelledEvent?.fields["cover_decoded"], "1")
+        XCTAssertEqual(cancelledEvent?.fields["cover_cancelled"], "2")
+
+        let cachedReturnEvent = try? XCTUnwrap(events.first {
+            $0.message == "Workbench navigation completed" && $0.fields["to"] == "library_overview"
+        })
+        XCTAssertEqual(cachedReturnEvent?.fields["cover_total"], "2")
+        XCTAssertEqual(cachedReturnEvent?.fields["cover_sync_hit"], "2")
+        XCTAssertEqual(cachedReturnEvent?.fields["cover_async_pending"], "0")
+        XCTAssertFalse(events.contains {
+            $0.message == "Workbench visible covers settled" && $0.fields["to"] == "library_overview"
+        })
+
+        // Scenario 3: Async decode finishes BEFORE first-frame callback -> emits Phase 1 then Phase 2 in order.
+        let t2 = DebugInteractionLatencyProbe.now()
+        let batch3 = UUID()
+        let fastSlot = UUID()
+        DebugInteractionLatencyProbe.beginNavigation(
+            domain: "command_panel",
+            from: "command_panel_root",
+            to: "command_panel_recent_videos",
+            trigger: "command_panel_page_select",
+            startedAt: t2
+        )
+        DebugInteractionLatencyProbe.prepareNavigationCoverBatch(domain: "command_panel", batchID: batch3, at: t2)
+        DebugInteractionLatencyProbe.recordNavigationCoverSlotPresented(batchID: batch3, slotID: fastSlot, isSyncHit: false)
+        DebugInteractionLatencyProbe.recordNavigationCoverSlotResolved(
+            batchID: batch3,
+            slotID: fastSlot,
+            result: .decoded,
+            at: t2 + 1_000_000
+        )
+        DebugInteractionLatencyProbe.recordNavigationPreparation(
+            domain: "command_panel",
+            from: "command_panel_root",
+            to: "command_panel_recent_videos",
+            fallbackTrigger: "command_panel_page_select",
+            preparationStartedAt: t2,
+            dataReadyAt: t2 + 500_000,
+            containerSwapAt: t2 + 500_000,
+            coverBatchID: batch3
+        )
+        await fulfillment(of: [earlySettleFirstFrame, earlySettleCovers], timeout: 1.0)
+        let cmdEvents = events.filter { $0.fields["domain"] == "command_panel" }
+        XCTAssertEqual(cmdEvents.count, 2)
+        XCTAssertEqual(cmdEvents[0].fields["phase"], "first_frame")
+        XCTAssertEqual(cmdEvents[0].fields["cover_async_pending"], "1")
+        XCTAssertEqual(cmdEvents[1].fields["phase"], "visible_covers")
+        XCTAssertEqual(cmdEvents[1].fields["outcome"], "completed")
+        XCTAssertEqual(cmdEvents[1].fields["cover_decoded"], "1")
     }
 
     func testMenuOpenAndItemActionEmitStructuredDebugLogs() async {

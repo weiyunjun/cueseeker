@@ -204,6 +204,114 @@ struct WorkbenchInvalidationTests {
         }
     }
 
+    @Test("Cover-bearing surfaces become ready once lightweight data is loaded without waiting for uncached covers")
+    @MainActor
+    func coverSurfacesBecomeReadyImmediatelyWithUncachedCoversOnceDataIsLoaded() async throws {
+        try await withWorkbenchInvalidationTestApp { app in
+            let folderPath = "/Media/UncachedShow"
+            let uncachedFolderCover = "/Covers/Display/v1/uncached-folder-\(UUID().uuidString).jpg"
+            let uncachedEpisodeCover = "/Covers/Display/v1/uncached-ep1-\(UUID().uuidString).jpg"
+            let uncachedExcerptCover = "/Covers/Display/v1/uncached-excerpt-\(UUID().uuidString).jpg"
+            let folderCoverKey = try #require(
+                LibraryCoverImageKey.current(path: uncachedFolderCover, revision: "rev-folder")
+            )
+            let episodeCoverKey = try #require(
+                LibraryCoverImageKey.current(path: uncachedEpisodeCover, revision: "rev-ep1")
+            )
+            #expect(LibraryCoverImagePipeline.shared.cachedImage(for: folderCoverKey) == nil)
+            #expect(LibraryCoverImagePipeline.shared.cachedImage(for: episodeCoverKey) == nil)
+
+            app.indexing.selectedFolders = [URL(fileURLWithPath: folderPath)]
+            app.library.completeLibraryFolderSummaries = [
+                CompleteLibraryFolderSummaryPresentation(
+                    folderPath: folderPath,
+                    folderTitle: "UncachedShow",
+                    coverPath: uncachedFolderCover,
+                    coverRevision: "rev-folder",
+                    episodeCount: 1
+                )
+            ]
+            app.library.completeLibraryStatus = .completed
+            let episode = CompleteLibraryVideoPresentation(
+                videoFileID: 1,
+                subtitleFileID: 2,
+                videoPath: "\(folderPath)/EP01.mkv",
+                videoName: "EP01.mkv",
+                fileSize: 1_024,
+                videoCodec: "hevc",
+                videoWidth: 1920,
+                videoHeight: 1080,
+                frameRate: 24,
+                duration: 1_200,
+                subtitlePath: "\(folderPath)/EP01.srt",
+                subtitleFormat: .srt,
+                displayTitle: "EP01",
+                fileExtension: "mkv",
+                episodeNumber: 1,
+                positionMilliseconds: 0,
+                playbackDuration: nil,
+                startedAt: nil,
+                completedAt: nil,
+                historyUpdatedAt: nil,
+                coverPath: uncachedEpisodeCover,
+                coverRevision: "rev-ep1"
+            )
+            app.library.completeLibraryFolderDetailsByPath[folderPath] = CompleteLibraryFolderDetailPresentation(
+                folderPath: folderPath,
+                folderTitle: "UncachedShow",
+                videos: [episode]
+            )
+            app.library.completeLibraryFolderDetailStatusesByPath[folderPath] = .completed
+            app.library.testRecentWatchingItems = [
+                RecentLibraryWatchingPresentation(
+                    videoFileID: 1,
+                    subtitleFileID: 2,
+                    videoPath: episode.videoPath,
+                    videoName: episode.videoName,
+                    duration: episode.duration,
+                    subtitlePath: episode.subtitlePath,
+                    subtitleFormat: episode.subtitleFormat,
+                    displayTitle: episode.displayTitle,
+                    fileExtension: episode.fileExtension,
+                    folderPath: folderPath,
+                    folderTitle: "UncachedShow",
+                    episodeNumber: 1,
+                    positionMilliseconds: 60_000,
+                    playbackDuration: 1_200,
+                    startedAt: "2026-12-08T00:00:00Z",
+                    completedAt: nil,
+                    updatedAt: "2026-12-08T00:00:00Z",
+                    coverPath: uncachedEpisodeCover,
+                    coverRevision: "rev-ep1"
+                )
+            ]
+            app.library.testRecentWatchingStatus = .completed
+
+            let createdList = try ExcerptDatabase(path: app.databaseURL).createExcerptList(
+                name: "Uncached Excerpt",
+                description: "",
+                coverPath: uncachedExcerptCover
+            )
+            app.excerpt.loadListOverviewIfNeeded()
+            await app.excerpt.listOverviewTask?.value
+
+            #expect(app.isWorkbenchSurfaceReadyForPresentation(.libraryRoot))
+            #expect(app.isWorkbenchSurfaceReadyForPresentation(.libraryFolder(folderPath: folderPath)))
+            #expect(app.isWorkbenchSurfaceReadyForPresentation(.recent(.videos)))
+            #expect(app.isWorkbenchSurfaceReadyForPresentation(.recent(.excerpts)))
+            #expect(app.isWorkbenchSurfaceReadyForPresentation(.excerptOverview))
+            #expect(app.isWorkbenchSurfaceReadyForPresentation(.excerptList(id: createdList.id)))
+            #expect(app.playback.isPlaybackCommandPanelPageReadyForPresentation(.recentVideos))
+            #expect(app.playback.isPlaybackCommandPanelPageReadyForPresentation(.recentExcerpts))
+
+            let librarySession = app.makePlaybackLibrarySessionStore(
+                folderPath: folderPath,
+                initialVideoPath: episode.videoPath
+            )
+            #expect(librarySession.isReadyForPresentation)
+        }
+    }
+
     @MainActor
     @Test
     func backgroundAuxiliaryVideoMetadataMutationInvalidatesAndRefreshesFileTreeCache() async throws {

@@ -285,7 +285,7 @@ final class DebugGridScrollDiagnosticsAndFPSHUDTests: XCTestCase {
         DebugInteractionLatencyProbe.recordNavigationPreparation(
             domain: "workbench", from: "library_overview", to: "library_directory",
             fallbackTrigger: "card_click", preparationStartedAt: navStart + 1_000_000,
-            dataReadyAt: navStart + 5_000_000, coverStats: .zero, containerSwapAt: navStart + 10_000_000
+            dataReadyAt: navStart + 5_000_000, containerSwapAt: navStart + 10_000_000
         )
         await fulfillment(of: [navExpectation], timeout: 1.0)
 

@@ -71,43 +71,15 @@ final class PlaybackLibrarySessionStore: ObservableObject {
         }
     }
 
-    var firstScreenCoverKeys: [LibraryCoverImageKey] {
-        guard let detail else {
-            return []
-        }
-        return LibraryCoverImagePipeline.boundedUniqueKeys(
-            from: detail.videos.compactMap {
-                LibraryCoverImageKey.current(
-                    path: $0.coverPath,
-                    revision: $0.coverRevision
-                )
-            }
-        )
-    }
-
     var isReadyForPresentation: Bool {
-        guard isDetailResolved else {
-            return false
-        }
-        return LibraryCoverImagePipeline.areCoversReady(for: firstScreenCoverKeys)
-    }
-
-    var cachedFirstScreenCoverStats: LibraryCoverPrewarmStats {
-        LibraryCoverImagePipeline.cachedPrewarmStats(for: firstScreenCoverKeys)
+        isDetailResolved
     }
 
     @discardableResult
-    func prepareForPresentation() async -> (dataReadyAt: UInt64, coverStats: LibraryCoverPrewarmStats) {
+    func prepareForPresentation() async -> UInt64 {
         activate()
         await libraryStore.completeLibraryFolderDetailTasks[folderPath]?.value
-        let dataReadyAt = DebugInteractionLatencyProbe.now()
-        guard !Task.isCancelled else {
-            return (dataReadyAt, .zero)
-        }
-        let stats = await LibraryCoverImagePipeline.shared.prewarm(
-            keys: firstScreenCoverKeys
-        )
-        return (dataReadyAt, stats)
+        return DebugInteractionLatencyProbe.now()
     }
 
     /// Keeps the folder as it is shown now: a database change must not move
