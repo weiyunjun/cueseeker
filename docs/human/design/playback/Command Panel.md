@@ -1,5 +1,5 @@
 # 默认条目
-1. Paste Current Cue（存在可用台词时显示，将当前台词按单行搜索框规则粘贴进顶部搜索框当前选区/光标处并将光标停在刚粘贴台词之后，列表选中归位至首项 `Search`，不修改系统剪贴板、不弹 Toast，保持面板打开）
+1. Paste Current Cue（存在可用台词时显示；从 `Playback Overlay` 的 `Current`、台词 `Playlist`、`Collage` 打开时取当前聚焦台词，从播放页或 `Video Playlist` 打开时按 `Default Current Cue` 规则取当前时间点命中台词；触发后按单行搜索框规则粘贴进顶部搜索框当前选区/光标处并将光标停在刚粘贴台词之后，列表选中归位至首项 `Search`，不修改系统剪贴板、不弹 Toast，保持面板打开）
 2. Recent Videos
 3. Recent Excerpt Lists
 4. Return to Workbench（关闭面板与播放页及下层已打开的 Playback Overlay，保存播放记录并返回进入播放前的工作台页面）

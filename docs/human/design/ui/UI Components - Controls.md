@@ -208,7 +208,7 @@
   - Icon Size：`--size-number-stepper-icon`
   - Radius：`--radius-number-stepper-button`
   - Pointer：默认箭头；可用态不展示悬停 Tooltip
-  - 步长：Play `Auto Switch Gap` 为 `100`；Subtitle 全部 10 处数字设置项为 `1`
+  - 步长：Play `Auto Switch Gap` 为 `100`；Play `Seek Forward Interval` / `Seek Backward Interval` 与 Subtitle 全部 10 处数字设置项均为 `1`
   - 点击交互：鼠标左键点击 `−` / `+` 时先提交并规范化当前草稿后按步长增减数值，同时取消中间输入框聚焦（未聚焦时点击仅改值，不拉起聚焦）
 - Numeric Input（固定宽度居中数字区）
   - Font Family：`--font-family-base`
@@ -216,13 +216,13 @@
   - Color：`--color-text-primary`
   - Text Alignment：Center（始终在除右侧固定单位外的固定空间内水平居中；无单位的 `Blur` 在左右 `−` / `+` 按钮之间居中；聚焦、清空、连续键入多位数与步进均不改变宽度、不抖动）
   - Digit Style：Monospaced
-  - Placeholder：None（删空后不显示灰色占位数字；`Auto Switch Gap` 首次安装默认初始值仍为 `500 ms`）
-  - Value Rule：Digits `0-9` only；输入或粘贴遇到换行符或 `.` 时在首个位置截断；超出上限时立即钳制为上限值，为空或低于下限时在失焦时恢复原值或钳制为下限值；不响应键盘 `↑` / `↓` 增减数值（Play `Auto Switch Gap`：`0 ~ 10000`；Subtitle `Size`：`1 ~ 200`；`Letter Spacing` / `Line Spacing`：`0 ~ 100`；`Margin X` / `Margin Y`：`0 ~ 500`；`Outline Width` / `Blur` / `Shadow Offset`：`0 ~ 50`；`Background Opacity` / `Shadow Opacity`：`0 ~ 100`）
+  - Placeholder：None（删空后不显示灰色占位数字；首次安装默认初始值：`Auto Switch Gap` 为 `500 ms`、`Seek Forward Interval` / `Seek Backward Interval` 为 `5 s`、Subtitle `Size` 为 `70 px`）
+  - Value Rule：Digits `0-9` only；输入或粘贴遇到换行符或 `.` 时在首个位置截断；超出上限时立即钳制为上限值，为空或低于下限时在失焦时恢复原值或钳制为下限值；不响应键盘 `↑` / `↓` 增减数值（Play `Auto Switch Gap`：`0 ~ 10000`；Play `Seek Forward Interval` / `Seek Backward Interval`：`1 ~ 60`；Subtitle `Size`：`1 ~ 200`；`Letter Spacing` / `Line Spacing`：`0 ~ 100`；`Margin X` / `Margin Y`：`0 ~ 500`；`Outline Width` / `Blur` / `Shadow Offset`：`0 ~ 50`；`Background Opacity` / `Shadow Opacity`：`0 ~ 100`）
 - Unit Label（固定右侧单位）
   - Presence：Optional
   - Placement：固定于中间区域右侧，距右侧 `+` 按钮留白 `--spacing-2`（不随输入位数增减移动）
   - Color：`--color-text-muted`
-  - Current Value：`ms`、`px`、`%`（`Blur` 无单位）
+  - Current Value：`ms`、`s`、`px`、`%`（`Blur` 无单位）
 - Middle Area Pointer：整个中间区域（含单位区，不含左右 `−` / `+` 按钮）显示 `I-beam` 指针，左键点击任意位置聚焦输入（点在数字区按点击位置落光标，点在单位区落至数字末尾）
 
 ##### Sizes

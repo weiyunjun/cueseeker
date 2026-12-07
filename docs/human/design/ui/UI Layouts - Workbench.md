@@ -277,8 +277,8 @@
 
 #### Layout
 
-- Language：宽度 `--width-settings-popup` 的下拉触发器，展开 Menu / Dropdown Menu（菜单项为 Radio Menu Item，菜单宽度 `--width-settings-popup`）
-- Number Field：按 `C-01.4 Number Field` 各设置项最大数字位数与单位动态算宽；`Play` 页 `Auto Switch Gap` 仅在 `Auto Switch` 开启时可用，关闭时整体进入 `Disabled`（悬停 1 秒显示禁用 Tooltip）
+- Language 与 Default Current Cue：宽度 `--width-settings-popup` 的下拉触发器，展开 Menu / Dropdown Menu（菜单项为 Radio Menu Item；Language 菜单宽度固定 `--width-settings-popup`，Default Current Cue 菜单宽度取 `--width-settings-popup` 与单行完整选项宽度的较大值）
+- Number Field：按 `C-01.4 Number Field` 各设置项最大数字位数与单位动态算宽；`Play` 页 `Auto Switch Gap` 仅在 `Auto Switch` 开启时可用，关闭时整体进入 `Disabled`（悬停 1 秒显示禁用 Tooltip），`Seek Forward Interval` 与 `Seek Backward Interval` 常驻可用
 
 ### L-02.4 Settings Shortcuts Layout
 
