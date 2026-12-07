@@ -1,4 +1,5 @@
 import Combine
+import CoreGraphics
 import CueSeekerCore
 import Foundation
 
@@ -10,6 +11,7 @@ final class PlaybackLibrarySessionStore: ObservableObject {
 
     private let initialVideoPath: String?
     private let requestFolderDetail: @MainActor (String) -> Void
+    private let windowSizeProvider: @MainActor () -> CGSize
     private var detailsCancellable: AnyCancellable?
     private var statusesCancellable: AnyCancellable?
     private var didActivate = false
@@ -22,7 +24,10 @@ final class PlaybackLibrarySessionStore: ObservableObject {
         libraryStore: LibraryStore,
         folderPath: String,
         initialVideoPath: String? = nil,
-        requestFolderDetail: @escaping @MainActor (String) -> Void = { _ in }
+        requestFolderDetail: @escaping @MainActor (String) -> Void = { _ in },
+        windowSizeProvider: @escaping @MainActor () -> CGSize = {
+            LibraryMediaCardGridLayout.defaultPrewarmWindowSize
+        }
     ) {
         self.libraryStore = libraryStore
         self.folderPath = folderPath
@@ -30,6 +35,7 @@ final class PlaybackLibrarySessionStore: ObservableObject {
             URL.fromMediaPath($0).mediaPath
         }
         self.requestFolderDetail = requestFolderDetail
+        self.windowSizeProvider = windowSizeProvider
         detailsCancellable = libraryStore.$completeLibraryFolderDetailsByPath
             .dropFirst()
             .sink { [weak self] detailsByPath in
@@ -71,15 +77,47 @@ final class PlaybackLibrarySessionStore: ObservableObject {
         }
     }
 
+    var firstScreenVisibleCoverKeys: [LibraryCoverImageKey] {
+        guard let detail, !detail.videos.isEmpty else {
+            return []
+        }
+        let targetVideoID = selection.selectedItemID ?? preferredInitialVideoID(in: detail)
+        let targetIndex = targetVideoID.flatMap { id in
+            detail.videos.firstIndex { $0.id == id }
+        }
+        return LibraryMediaCardGridLayout.firstScreenVisibleCoverKeys(
+            in: detail.videos,
+            windowSize: windowSizeProvider(),
+            surface: .playbackOverlay,
+            topChromeHeight: WorkbenchControlMetrics.redesignAppTopbarHeight
+                + WorkbenchControlMetrics.redesignSpacing3 * 2,
+            targetIndex: targetIndex,
+            alignsTargetToTop: false
+        ) {
+            LibraryCoverImageKey.current(path: $0.coverPath, revision: $0.coverRevision)
+        }
+    }
+
     var isReadyForPresentation: Bool {
-        isDetailResolved
+        isDetailResolved && LibraryCoverImagePipeline.shared.areCoversReady(firstScreenVisibleCoverKeys)
     }
 
     @discardableResult
-    func prepareForPresentation() async -> UInt64 {
+    func prepareForPresentation() async -> (dataReadyAt: UInt64, coverPrewarmMilliseconds: Double) {
         activate()
         await libraryStore.completeLibraryFolderDetailTasks[folderPath]?.value
-        return DebugInteractionLatencyProbe.now()
+        let dataReadyAt = DebugInteractionLatencyProbe.now()
+        guard !Task.isCancelled else {
+            return (dataReadyAt, 0)
+        }
+        let keys = firstScreenVisibleCoverKeys
+        guard !keys.isEmpty else {
+            return (dataReadyAt, 0)
+        }
+        let prewarmMs = await LibraryCoverImagePipeline.shared.prewarmVisibleCovers(
+            gridKeys: keys
+        )
+        return (dataReadyAt, prewarmMs)
     }
 
     /// Keeps the folder as it is shown now: a database change must not move

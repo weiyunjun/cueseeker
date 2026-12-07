@@ -249,6 +249,10 @@ private struct LibraryCoverDecodeBatchKey: EnvironmentKey {
     static let defaultValue: LibraryCoverDecodeBatch? = nil
 }
 
+private struct LibraryCoverSurfaceIDKey: EnvironmentKey {
+    static let defaultValue: String? = nil
+}
+
 private struct LibraryCoverDecodeGridEpochKey: EnvironmentKey {
     static let defaultValue: LibraryCoverDecodeEpochBox? = nil
 }
@@ -265,6 +269,11 @@ extension EnvironmentValues {
     var libraryCoverDecodeBatch: LibraryCoverDecodeBatch? {
         get { self[LibraryCoverDecodeBatchKey.self] }
         set { self[LibraryCoverDecodeBatchKey.self] = newValue }
+    }
+
+    var libraryCoverSurfaceID: String? {
+        get { self[LibraryCoverSurfaceIDKey.self] }
+        set { self[LibraryCoverSurfaceIDKey.self] = newValue }
     }
 
     var libraryCoverDecodeGridEpoch: LibraryCoverDecodeEpochBox? {
@@ -286,6 +295,7 @@ extension EnvironmentValues {
 struct LibraryCachedCoverImage<Overlay: View>: View {
     @Environment(\.isLibraryCoverDecodeActive) private var isCoverDecodeActive
     @Environment(\.libraryCoverDecodeBatch) private var decodeBatch
+    @Environment(\.libraryCoverSurfaceID) private var coverSurfaceID
     @Environment(\.libraryCoverDecodeGridEpoch) private var gridEpochBox
     @Environment(\.libraryCoverDecodePlacement) private var decodePlacement
     @Environment(\.libraryCoverDecodeOrder) private var decodeOrder
@@ -367,19 +377,30 @@ struct LibraryCachedCoverImage<Overlay: View>: View {
         return LibraryCoverImagePipeline.shared.hasFailedDecode(for: key)
     }
 
+    private var matchingDecodeBatch: LibraryCoverDecodeBatch? {
+        guard let decodeBatch,
+              let coverSurfaceID,
+              decodeBatch.surfaceID == coverSurfaceID
+        else {
+            return nil
+        }
+        return decodeBatch
+    }
+
     var body: some View {
         let resolvedImage = currentImage
         let decodeFailed = resolvedImage == nil && isDecodeFailed
         let _ = {
             guard isCoverDecodeActive,
                   key != nil,
-                  let batchID = decodeBatch?.batchID,
+                  let batchID = matchingDecodeBatch?.batchID,
                   resolvedImage != nil || !decodeFailed
             else {
                 return
             }
             DebugInteractionLatencyProbe.recordNavigationCoverSlotPresented(
                 batchID: batchID,
+                surfaceID: coverSurfaceID,
                 slotID: telemetrySlotID,
                 isSyncHit: resolvedImage != nil
             )
@@ -407,7 +428,7 @@ struct LibraryCachedCoverImage<Overlay: View>: View {
         .onDisappear {
             activeRequestID = nil
             resolvePendingTelemetry(
-                batchID: pendingTelemetryBatchID ?? decodeBatch?.batchID,
+                batchID: pendingTelemetryBatchID ?? matchingDecodeBatch?.batchID,
                 result: .cancelled
             )
             pendingTelemetryBatchID = nil
@@ -441,7 +462,8 @@ struct LibraryCachedCoverImage<Overlay: View>: View {
         for key: LibraryCoverImageKey?,
         isDecodeActive: Bool
     ) async {
-        let activeBatchID = decodeBatch?.batchID
+        let activeBatch = matchingDecodeBatch
+        let activeBatchID = activeBatch?.batchID
 
         guard let key else {
             activeRequestID = nil
@@ -495,17 +517,23 @@ struct LibraryCachedCoverImage<Overlay: View>: View {
         }
 
         let priority: LibraryCoverDecodePriority
-        if let decodeBatch {
-            let effectiveEpoch = max(decodeBatch.epoch, gridEpochBox?.epoch ?? 0)
+        if let activeBatch {
+            let effectiveEpoch = max(activeBatch.epoch, gridEpochBox?.epoch ?? 0)
             priority = LibraryCoverDecodePriority(
                 epoch: effectiveEpoch,
                 placement: decodePlacement,
                 order: decodeOrder
             )
-        } else {
+        } else if coverSurfaceID == nil {
             priority = LibraryCoverDecodePriority(
                 epoch: LibraryCoverDecodeEpoch.current,
                 placement: .coverSummary,
+                order: decodeOrder
+            )
+        } else {
+            priority = LibraryCoverDecodePriority(
+                epoch: gridEpochBox?.epoch ?? 0,
+                placement: decodePlacement,
                 order: decodeOrder
             )
         }

@@ -41,6 +41,7 @@ enum DebugInteractionLatencyProbe {
         let startFootprintBytes: UInt64
         var syncPrepMilliseconds: Double?
         var dataReadyMilliseconds: Double?
+        var coverPrewarmMilliseconds: Double = 0
         var coverBatchID: UUID?
         var containerWaitMilliseconds: Double?
     }
@@ -48,6 +49,7 @@ enum DebugInteractionLatencyProbe {
     private struct PendingNavigationCoverBatch {
         let domain: String
         let batchID: UUID
+        let surfaceID: String?
         var fromSurface: String = "none"
         var toSurface: String = "none"
         var trigger: String = "state_change"
@@ -603,6 +605,7 @@ enum DebugInteractionLatencyProbe {
     static func prepareNavigationCoverBatch(
         domain: String = "workbench",
         batchID: UUID,
+        surfaceID: String? = nil,
         at timestamp: UInt64 = now()
     ) {
         guard isEnabled else { return }
@@ -612,7 +615,8 @@ enum DebugInteractionLatencyProbe {
         if state.coverBatchesByID[batchID] == nil {
             state.coverBatchesByID[batchID] = PendingNavigationCoverBatch(
                 domain: domain,
-                batchID: batchID
+                batchID: batchID,
+                surfaceID: surfaceID
             )
         }
         state.lock.unlock()
@@ -623,12 +627,16 @@ enum DebugInteractionLatencyProbe {
 
     static func recordNavigationCoverSlotPresented(
         batchID: UUID,
+        surfaceID: String? = nil,
         slotID: UUID,
         isSyncHit: Bool
     ) {
         guard isEnabled else { return }
         state.lock.lock()
-        if var batch = state.coverBatchesByID[batchID], !batch.isFirstFrameSealed {
+        if var batch = state.coverBatchesByID[batchID],
+           !batch.isFirstFrameSealed,
+           batch.surfaceID == nil || batch.surfaceID == surfaceID
+        {
             if isSyncHit {
                 if !batch.pendingSlots.contains(slotID), !batch.resolvedSlots.contains(slotID) {
                     batch.syncHitSlots.insert(slotID)
@@ -770,6 +778,7 @@ enum DebugInteractionLatencyProbe {
         fallbackTrigger: String = "state_change",
         preparationStartedAt: UInt64,
         dataReadyAt: UInt64,
+        coverPrewarmMilliseconds: Double = 0,
         containerSwapAt: UInt64 = now(),
         coverBatchID: UUID? = nil
     ) {
@@ -802,6 +811,7 @@ enum DebugInteractionLatencyProbe {
             since: activeSession.startedAt,
             now: dataReadyAt
         )
+        activeSession.coverPrewarmMilliseconds = max(0, coverPrewarmMilliseconds)
         activeSession.coverBatchID = coverBatchID
         activeSession.containerWaitMilliseconds = elapsedMilliseconds(
             since: activeSession.startedAt,
@@ -866,6 +876,7 @@ enum DebugInteractionLatencyProbe {
                 trigger: effectiveTrigger,
                 syncPrepMs: syncPrepMs,
                 dataReadyMs: dataReadyMs,
+                coverPrewarmMs: 0,
                 containerWaitMs: containerWaitMs,
                 firstFrameMs: elapsedMilliseconds(since: effectiveStart, now: finishTime),
                 syncHitCount: 0,
@@ -919,6 +930,7 @@ enum DebugInteractionLatencyProbe {
             trigger: session.trigger,
             syncPrepMs: syncPrepMs,
             dataReadyMs: dataReadyMs,
+            coverPrewarmMs: session.coverPrewarmMilliseconds,
             containerWaitMs: containerWaitMs,
             firstFrameMs: firstFrameMs,
             syncHitCount: syncHitCount,
@@ -949,6 +961,7 @@ enum DebugInteractionLatencyProbe {
         trigger: String,
         syncPrepMs: Double,
         dataReadyMs: Double,
+        coverPrewarmMs: Double,
         containerWaitMs: Double,
         firstFrameMs: Double,
         syncHitCount: Int,
@@ -963,6 +976,7 @@ enum DebugInteractionLatencyProbe {
             ("trigger", trigger),
             ("sync_prep_ms", formatMilliseconds(syncPrepMs)),
             ("data_ready_ms", formatMilliseconds(dataReadyMs)),
+            ("cover_prewarm_ms", formatMilliseconds(coverPrewarmMs)),
             ("container_wait_ms", formatMilliseconds(containerWaitMs)),
             ("first_frame_ms", formatMilliseconds(firstFrameMs)),
             ("total_ms", formatMilliseconds(firstFrameMs)),

@@ -62,6 +62,9 @@ extension AppCoordinator {
                 self?.library.hydrateCompleteLibraryFolderDetailAsync(
                     folderPath: folderPath
                 )
+            },
+            windowSizeProvider: { [weak self] in
+                self?.resolvedMainWindowSize ?? LibraryMediaCardGridLayout.defaultPrewarmWindowSize
             }
         )
     }

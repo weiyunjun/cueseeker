@@ -1,7 +1,9 @@
 import AppKit
 @testable import CueSeekerCore
 import Foundation
+import ImageIO
 import Testing
+import UniformTypeIdentifiers
 @testable import CueSeekerApp
 
 @Suite("Workbench Invalidation Handling")
@@ -204,29 +206,45 @@ struct WorkbenchInvalidationTests {
         }
     }
 
-    @Test("Cover-bearing surfaces become ready once lightweight data is loaded without waiting for uncached covers")
+    @Test("Cover-bearing surfaces require first-screen covers ready or run bounded prewarm before sync readiness")
     @MainActor
-    func coverSurfacesBecomeReadyImmediatelyWithUncachedCoversOnceDataIsLoaded() async throws {
+    func coverSurfacesRequireFirstScreenCoversOrBoundedPrewarmBeforeSyncReadiness() async throws {
         try await withWorkbenchInvalidationTestApp { app in
+            let tempDir = FileManager.default.temporaryDirectory
+                .appendingPathComponent("CueSeekerPrewarmGateTests-\(UUID().uuidString)")
+            try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+            let folderCoverURL = tempDir.appendingPathComponent("folder.jpg")
+            let episodeCoverURL = tempDir.appendingPathComponent("episode.jpg")
+            let excerptCoverURL = tempDir.appendingPathComponent("excerpt.jpg")
+            let missingCoverPath = tempDir.appendingPathComponent("missing.jpg").path
+            try writeInvalidationTestJPEG(width: 64, height: 36, to: folderCoverURL)
+            try writeInvalidationTestJPEG(width: 64, height: 36, to: episodeCoverURL)
+            try writeInvalidationTestJPEG(width: 64, height: 36, to: excerptCoverURL)
+            defer {
+                try? FileManager.default.removeItem(at: tempDir)
+            }
+
             let folderPath = "/Media/UncachedShow"
-            let uncachedFolderCover = "/Covers/Display/v1/uncached-folder-\(UUID().uuidString).jpg"
-            let uncachedEpisodeCover = "/Covers/Display/v1/uncached-ep1-\(UUID().uuidString).jpg"
-            let uncachedExcerptCover = "/Covers/Display/v1/uncached-excerpt-\(UUID().uuidString).jpg"
             let folderCoverKey = try #require(
-                LibraryCoverImageKey.current(path: uncachedFolderCover, revision: "rev-folder")
+                LibraryCoverImageKey.current(path: folderCoverURL.path, revision: "rev-folder")
             )
             let episodeCoverKey = try #require(
-                LibraryCoverImageKey.current(path: uncachedEpisodeCover, revision: "rev-ep1")
+                LibraryCoverImageKey.current(path: episodeCoverURL.path, revision: "rev-ep1")
             )
-            #expect(LibraryCoverImagePipeline.shared.cachedImage(for: folderCoverKey) == nil)
-            #expect(LibraryCoverImagePipeline.shared.cachedImage(for: episodeCoverKey) == nil)
+            let excerptCoverKey = try #require(
+                LibraryCoverImageKey.current(path: excerptCoverURL.path, revision: excerptCoverURL.path)
+            )
+            await LibraryCoverImagePipeline.shared.remove(path: folderCoverURL.path)
+            await LibraryCoverImagePipeline.shared.remove(path: episodeCoverURL.path)
+            await LibraryCoverImagePipeline.shared.remove(path: excerptCoverURL.path)
+            await LibraryCoverImagePipeline.shared.remove(path: missingCoverPath)
 
             app.indexing.selectedFolders = [URL(fileURLWithPath: folderPath)]
             app.library.completeLibraryFolderSummaries = [
                 CompleteLibraryFolderSummaryPresentation(
                     folderPath: folderPath,
                     folderTitle: "UncachedShow",
-                    coverPath: uncachedFolderCover,
+                    coverPath: folderCoverURL.path,
                     coverRevision: "rev-folder",
                     episodeCount: 1
                 )
@@ -253,7 +271,7 @@ struct WorkbenchInvalidationTests {
                 startedAt: nil,
                 completedAt: nil,
                 historyUpdatedAt: nil,
-                coverPath: uncachedEpisodeCover,
+                coverPath: episodeCoverURL.path,
                 coverRevision: "rev-ep1"
             )
             app.library.completeLibraryFolderDetailsByPath[folderPath] = CompleteLibraryFolderDetailPresentation(
@@ -281,7 +299,7 @@ struct WorkbenchInvalidationTests {
                     startedAt: "2026-12-08T00:00:00Z",
                     completedAt: nil,
                     updatedAt: "2026-12-08T00:00:00Z",
-                    coverPath: uncachedEpisodeCover,
+                    coverPath: episodeCoverURL.path,
                     coverRevision: "rev-ep1"
                 )
             ]
@@ -290,25 +308,78 @@ struct WorkbenchInvalidationTests {
             let createdList = try ExcerptDatabase(path: app.databaseURL).createExcerptList(
                 name: "Uncached Excerpt",
                 description: "",
-                coverPath: uncachedExcerptCover
+                coverPath: excerptCoverURL.path
+            )
+            try SQLiteDatabase(path: app.databaseURL).execute(
+                "UPDATE excerpt_lists SET recent_played_at = '2026-12-08T00:00:00Z' WHERE id = \(createdList.id);"
             )
             app.excerpt.loadListOverviewIfNeeded()
             await app.excerpt.listOverviewTask?.value
-
-            #expect(app.isWorkbenchSurfaceReadyForPresentation(.libraryRoot))
-            #expect(app.isWorkbenchSurfaceReadyForPresentation(.libraryFolder(folderPath: folderPath)))
-            #expect(app.isWorkbenchSurfaceReadyForPresentation(.recent(.videos)))
-            #expect(app.isWorkbenchSurfaceReadyForPresentation(.recent(.excerpts)))
-            #expect(app.isWorkbenchSurfaceReadyForPresentation(.excerptOverview))
-            #expect(app.isWorkbenchSurfaceReadyForPresentation(.excerptList(id: createdList.id)))
-            #expect(app.playback.isPlaybackCommandPanelPageReadyForPresentation(.recentVideos))
-            #expect(app.playback.isPlaybackCommandPanelPageReadyForPresentation(.recentExcerpts))
 
             let librarySession = app.makePlaybackLibrarySessionStore(
                 folderPath: folderPath,
                 initialVideoPath: episode.videoPath
             )
+
+            // Lightweight data is in memory, but uncached covers must prevent bypassing bounded prewarm.
+            #expect(!app.isWorkbenchSurfaceReadyForPresentation(.libraryRoot))
+            #expect(!app.isWorkbenchSurfaceReadyForPresentation(.libraryFolder(folderPath: folderPath)))
+            #expect(!app.isWorkbenchSurfaceReadyForPresentation(.recent(.videos)))
+            #expect(!app.isWorkbenchSurfaceReadyForPresentation(.recent(.excerpts)))
+            #expect(!app.isWorkbenchSurfaceReadyForPresentation(.excerptOverview))
+            #expect(!app.isWorkbenchSurfaceReadyForPresentation(.excerptList(id: createdList.id)))
+            #expect(!app.playback.isPlaybackCommandPanelPageReadyForPresentation(.recentVideos))
+            #expect(!app.playback.isPlaybackCommandPanelPageReadyForPresentation(.recentExcerpts))
+            #expect(!librarySession.isReadyForPresentation)
+
+            // Running bounded prewarm decodes first-screen covers into memory cache and unlocks sync readiness.
+            _ = await app.prepareWorkbenchSurfaceForPresentation(.libraryFolder(folderPath: folderPath))
+            #expect(LibraryCoverImagePipeline.shared.cachedImage(for: folderCoverKey) != nil)
+            #expect(LibraryCoverImagePipeline.shared.cachedImage(for: episodeCoverKey) != nil)
+            #expect(app.isWorkbenchSurfaceReadyForPresentation(.libraryRoot))
+            #expect(app.isWorkbenchSurfaceReadyForPresentation(.libraryFolder(folderPath: folderPath)))
+            #expect(app.isWorkbenchSurfaceReadyForPresentation(.recent(.videos)))
+            #expect(app.playback.isPlaybackCommandPanelPageReadyForPresentation(.recentVideos))
             #expect(librarySession.isReadyForPresentation)
+
+            _ = await app.prepareWorkbenchSurfaceForPresentation(.excerptList(id: createdList.id))
+            #expect(LibraryCoverImagePipeline.shared.cachedImage(for: excerptCoverKey) != nil)
+            #expect(app.isWorkbenchSurfaceReadyForPresentation(.excerptList(id: createdList.id)))
+            #expect(app.isWorkbenchSurfaceReadyForPresentation(.excerptOverview))
+            #expect(app.isWorkbenchSurfaceReadyForPresentation(.recent(.excerpts)))
+            #expect(app.playback.isPlaybackCommandPanelPageReadyForPresentation(.recentExcerpts))
+
+            // Simulated LRU eviction drops sync readiness back to false so re-entry runs bounded prewarm again.
+            await LibraryCoverImagePipeline.shared.remove(path: episodeCoverURL.path)
+            #expect(!app.isWorkbenchSurfaceReadyForPresentation(.libraryFolder(folderPath: folderPath)))
+            #expect(!librarySession.isReadyForPresentation)
+            #expect(!app.playback.isPlaybackCommandPanelPageReadyForPresentation(.recentVideos))
+
+            _ = await librarySession.prepareForPresentation()
+            #expect(librarySession.isReadyForPresentation)
+
+            await LibraryCoverImagePipeline.shared.remove(path: episodeCoverURL.path)
+            _ = await app.preparePlaybackCommandPanelPageForPresentation(.recentVideos)
+            #expect(app.playback.isPlaybackCommandPanelPageReadyForPresentation(.recentVideos))
+
+            // Missing/unreadable cover fails cleanly during prewarm and is then marked ready without re-blocking.
+            app.library.completeLibraryFolderSummaries = [
+                CompleteLibraryFolderSummaryPresentation(
+                    folderPath: folderPath,
+                    folderTitle: "UncachedShow",
+                    coverPath: missingCoverPath,
+                    coverRevision: "rev-missing",
+                    episodeCount: 1
+                )
+            ]
+            #expect(!app.isWorkbenchSurfaceReadyForPresentation(.libraryRoot))
+            _ = await app.prepareWorkbenchSurfaceForPresentation(.libraryRoot)
+            #expect(app.isWorkbenchSurfaceReadyForPresentation(.libraryRoot))
+
+            await LibraryCoverImagePipeline.shared.remove(path: folderCoverURL.path)
+            await LibraryCoverImagePipeline.shared.remove(path: episodeCoverURL.path)
+            await LibraryCoverImagePipeline.shared.remove(path: excerptCoverURL.path)
+            await LibraryCoverImagePipeline.shared.remove(path: missingCoverPath)
         }
     }
 
@@ -466,4 +537,27 @@ private func withWorkbenchInvalidationTestApp(
     _ = NSApplication.shared
     let app = AppCoordinator(userDefaults: userDefaults, databaseURL: databaseURL)
     try await body(app)
+}
+
+private func writeInvalidationTestJPEG(width: Int, height: Int, to url: URL) throws {
+    let colorSpace = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+    let context = try #require(
+        CGContext(
+            data: nil,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )
+    )
+    context.setFillColor(red: 0.22, green: 0.44, blue: 0.78, alpha: 1)
+    context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+    let image = try #require(context.makeImage())
+    let destination = try #require(
+        CGImageDestinationCreateWithURL(url as CFURL, UTType.jpeg.identifier as CFString, 1, nil)
+    )
+    CGImageDestinationAddImage(destination, image, nil)
+    #expect(CGImageDestinationFinalize(destination))
 }

@@ -50,26 +50,38 @@ final class DebugInteractionLatencyProbeTests: XCTestCase {
         DebugInteractionLatencyProbe.prepareNavigationCoverBatch(
             domain: "workbench",
             batchID: batchID,
+            surfaceID: "library_directory:/ShowA",
             at: start + 4_000_000
+        )
+        // Outgoing cards from another surface in the same SwiftUI update pass must be ignored.
+        DebugInteractionLatencyProbe.recordNavigationCoverSlotPresented(
+            batchID: batchID,
+            surfaceID: "library_overview",
+            slotID: UUID(),
+            isSyncHit: true
         )
         DebugInteractionLatencyProbe.recordNavigationCoverSlotPresented(
             batchID: batchID,
+            surfaceID: "library_directory:/ShowA",
             slotID: syncSlot,
             isSyncHit: true
         )
         // Re-evaluating the same slot on frame 0 is idempotent.
         DebugInteractionLatencyProbe.recordNavigationCoverSlotPresented(
             batchID: batchID,
+            surfaceID: "library_directory:/ShowA",
             slotID: syncSlot,
             isSyncHit: true
         )
         DebugInteractionLatencyProbe.recordNavigationCoverSlotPresented(
             batchID: batchID,
+            surfaceID: "library_directory:/ShowA",
             slotID: asyncSlot1,
             isSyncHit: false
         )
         DebugInteractionLatencyProbe.recordNavigationCoverSlotPresented(
             batchID: batchID,
+            surfaceID: "library_directory:/ShowA",
             slotID: asyncSlot2,
             isSyncHit: false
         )
@@ -80,6 +92,7 @@ final class DebugInteractionLatencyProbeTests: XCTestCase {
             fallbackTrigger: "card_click",
             preparationStartedAt: start + 2_000_000,
             dataReadyAt: start + 5_000_000,
+            coverPrewarmMilliseconds: 14.25,
             containerSwapAt: start + 6_000_000,
             coverBatchID: batchID
         )
@@ -96,7 +109,7 @@ final class DebugInteractionLatencyProbeTests: XCTestCase {
         XCTAssertEqual(firstFrame.fields["cover_total"], "3")
         XCTAssertEqual(firstFrame.fields["cover_sync_hit"], "1")
         XCTAssertEqual(firstFrame.fields["cover_async_pending"], "2")
-        XCTAssertNil(firstFrame.fields["cover_prewarm_ms"])
+        XCTAssertEqual(firstFrame.fields["cover_prewarm_ms"], "14.25")
         assertMemoryAndCoverCacheTelemetryFields(in: firstFrame.fields)
 
         // Resolving only the first pending slot does not settle the batch yet.

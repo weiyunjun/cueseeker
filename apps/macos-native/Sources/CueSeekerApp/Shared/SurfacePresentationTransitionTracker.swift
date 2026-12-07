@@ -2,8 +2,9 @@ import Foundation
 
 /// Shared surface/page preparation state machine that holds the previously
 /// presented destination until the next destination's lightweight list/detail
-/// data is ready, avoiding unready empty/spinner flashes while allowing covers
-/// to stream in asynchronously after first-frame presentation.
+/// data is ready and its first-screen visible covers either hit memory cache or
+/// finish within the bounded micro-budget prewarm, avoiding blank cover flashes
+/// while still guaranteeing bounded presentation latency.
 @MainActor
 final class SurfacePresentationTransitionTracker<Destination: Equatable> {
     private struct PendingAsyncNavigation {
@@ -13,6 +14,7 @@ final class SurfacePresentationTransitionTracker<Destination: Equatable> {
         let trigger: String
         let preparationStartedAt: UInt64
         let dataReadyAt: UInt64
+        let coverPrewarmMilliseconds: Double
         let containerSwapAt: UInt64
         let coverBatchID: UUID
     }
@@ -33,6 +35,7 @@ final class SurfacePresentationTransitionTracker<Destination: Equatable> {
     func resolvedDestination(
         for target: Destination?,
         domain: String,
+        surfaceID: (Destination) -> String,
         isReady: (Destination) -> Bool
     ) -> Destination? {
         activeDomain = domain
@@ -47,7 +50,10 @@ final class SurfacePresentationTransitionTracker<Destination: Equatable> {
         }
         if asyncPrepared == target || isReady(target) {
             if lastPresented != target || currentCoverBatch == nil {
-                currentCoverBatch = beginCoverBatch(domain: domain)
+                currentCoverBatch = beginCoverBatch(
+                    domain: domain,
+                    surfaceID: surfaceID(target)
+                )
             }
             lastPresented = target
             return target
@@ -74,12 +80,13 @@ final class SurfacePresentationTransitionTracker<Destination: Equatable> {
     }
 
     func advanceDecodeEpochAfterUncover() {
-        guard currentCoverBatch != nil else {
+        guard let existing = currentCoverBatch else {
             return
         }
         currentCoverBatch = LibraryCoverDecodeBatch(
             batchID: nil,
-            epoch: LibraryCoverDecodeEpoch.next()
+            epoch: LibraryCoverDecodeEpoch.next(),
+            surfaceID: existing.surfaceID
         )
     }
 
@@ -95,6 +102,7 @@ final class SurfacePresentationTransitionTracker<Destination: Equatable> {
             fallbackTrigger: pending.trigger,
             preparationStartedAt: pending.preparationStartedAt,
             dataReadyAt: pending.dataReadyAt,
+            coverPrewarmMilliseconds: pending.coverPrewarmMilliseconds,
             containerSwapAt: pending.containerSwapAt,
             coverBatchID: pending.coverBatchID
         )
@@ -106,8 +114,12 @@ final class SurfacePresentationTransitionTracker<Destination: Equatable> {
         readyTrigger: String,
         asyncTrigger: String,
         diagnosticLabel: (Destination?) -> String,
+        surfaceID: (Destination) -> String,
         isReady: (Destination) -> Bool,
-        prepare: @escaping (Destination) async -> UInt64,
+        prepare: @escaping (Destination) async -> (
+            dataReadyAt: UInt64,
+            coverPrewarmMilliseconds: Double
+        ),
         onImmediateReady: () -> Void = {},
         onPrepared: @escaping () -> Void
     ) {
@@ -124,9 +136,13 @@ final class SurfacePresentationTransitionTracker<Destination: Equatable> {
             reset()
             return
         }
+        let targetSurfaceID = surfaceID(destination)
         if asyncPrepared == destination || isReady(destination) {
             if lastPresented != destination || currentCoverBatch == nil {
-                currentCoverBatch = beginCoverBatch(domain: domain)
+                currentCoverBatch = beginCoverBatch(
+                    domain: domain,
+                    surfaceID: targetSurfaceID
+                )
             }
             lastPresented = destination
             lastRecorded = destination
@@ -139,6 +155,7 @@ final class SurfacePresentationTransitionTracker<Destination: Equatable> {
                     fallbackTrigger: readyTrigger,
                     preparationStartedAt: preparationStartedAt,
                     dataReadyAt: swapAt,
+                    coverPrewarmMilliseconds: 0,
                     containerSwapAt: swapAt,
                     coverBatchID: currentCoverBatch?.batchID
                 )
@@ -147,12 +164,16 @@ final class SurfacePresentationTransitionTracker<Destination: Equatable> {
             return
         }
         preparationTask = Task { @MainActor [weak self] in
-            let dataReadyAt = await prepare(destination)
+            let metrics = await prepare(destination)
             guard let self, !Task.isCancelled else {
                 return
             }
             let swapAt = DebugInteractionLatencyProbe.now()
-            let batch = self.beginCoverBatch(domain: domain, at: swapAt)
+            let batch = self.beginCoverBatch(
+                domain: domain,
+                surfaceID: targetSurfaceID,
+                at: swapAt
+            )
             self.preparationTask = nil
             self.lastTarget = destination
             self.asyncPrepared = destination
@@ -166,7 +187,8 @@ final class SurfacePresentationTransitionTracker<Destination: Equatable> {
                     targetLabel: targetLabel,
                     trigger: asyncTrigger,
                     preparationStartedAt: preparationStartedAt,
-                    dataReadyAt: dataReadyAt,
+                    dataReadyAt: metrics.dataReadyAt,
+                    coverPrewarmMilliseconds: metrics.coverPrewarmMilliseconds,
                     containerSwapAt: swapAt,
                     coverBatchID: batchID
                 )
@@ -177,17 +199,20 @@ final class SurfacePresentationTransitionTracker<Destination: Equatable> {
 
     private func beginCoverBatch(
         domain: String,
+        surfaceID: String,
         at timestamp: UInt64 = DebugInteractionLatencyProbe.now()
     ) -> LibraryCoverDecodeBatch {
         let batchID = UUID()
         DebugInteractionLatencyProbe.prepareNavigationCoverBatch(
             domain: domain,
             batchID: batchID,
+            surfaceID: surfaceID,
             at: timestamp
         )
         return LibraryCoverDecodeBatch(
             batchID: batchID,
-            epoch: LibraryCoverDecodeEpoch.next()
+            epoch: LibraryCoverDecodeEpoch.next(),
+            surfaceID: surfaceID
         )
     }
 }

@@ -24,6 +24,7 @@ struct PlaybackCommandPanel: View {
         return transitionTracker.resolvedDestination(
             for: presentation.page,
             domain: "command_panel",
+            surfaceID: { $0.diagnosticLabel },
             isReady: playback.isPlaybackCommandPanelPageReadyForPresentation
         ) ?? .root
     }
@@ -231,6 +232,7 @@ struct PlaybackCommandPanel: View {
                 },
                 onOpenSelectedItem: openSelectedItem
             )
+            .environment(\.libraryCoverSurfaceID, "command_panel_recent_videos")
         case .recentExcerpts:
             PlaybackCommandPanelRecentExcerpts(
                 selection: playback.commandPanelRecentCardSelection,
@@ -254,6 +256,7 @@ struct PlaybackCommandPanel: View {
                 },
                 onOpenSelectedItem: openSelectedItem
             )
+            .environment(\.libraryCoverSurfaceID, "command_panel_recent_excerpts")
         }
     }
 
@@ -266,6 +269,7 @@ struct PlaybackCommandPanel: View {
             readyTrigger: "command_panel_ready",
             asyncTrigger: "command_panel_async_prepare",
             diagnosticLabel: { $0?.diagnosticLabel ?? "closed" },
+            surfaceID: { $0.diagnosticLabel },
             isReady: playback.isPlaybackCommandPanelPageReadyForPresentation,
             prepare: appState.preparePlaybackCommandPanelPageForPresentation,
             onPrepared: {

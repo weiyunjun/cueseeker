@@ -56,6 +56,9 @@ private struct WorkbenchExcerptTableContent: View {
     @EnvironmentObject private var filterDialog: CueFacetFilterDialogCenter
     @Environment(\.libraryCardContextMenuToggleAnchor) private var toggleContextMenuAnchor
     @Environment(\.libraryCardContextMenuOwner) private var contextMenuOwnerID
+    @Environment(\.isLibraryCoverDecodeActive) private var isCoverDecodeActive
+    @Environment(\.libraryCoverDecodeBatch) private var coverDecodeBatch
+    @Environment(\.libraryCoverSurfaceID) private var coverSurfaceID
     let rowStore: TableSandboxRowModelStore
     @State private var appliedShowCueGroup: Bool?
     @State private var tableScrollResetToken = 0
@@ -304,6 +307,9 @@ private struct WorkbenchExcerptTableContent: View {
             }
             .environmentObject(localization)
             .environment(\.workbenchAccessibility, appState.workbenchAccessibility)
+            .environment(\.isLibraryCoverDecodeActive, isCoverDecodeActive)
+            .environment(\.libraryCoverDecodeBatch, coverDecodeBatch)
+            .environment(\.libraryCoverSurfaceID, coverSurfaceID)
         )
     }
 

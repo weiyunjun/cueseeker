@@ -1,5 +1,6 @@
 import AppKit
 import CoreGraphics
+import CueSeekerCore
 import QuartzCore
 import SwiftUI
 
@@ -1059,6 +1060,119 @@ enum LibraryMediaCardGridLayout {
         lo = first; hi = slots.count
         while lo < hi { let mid = (lo + hi) >> 1; if slots[mid].minY < maxY { lo = mid + 1 } else { hi = mid } }
         return first <= lo - 1 ? first...(lo - 1) : nil
+    }
+
+    static let defaultPrewarmWindowSize = CGSize(
+        width: AppShellLayout.defaultWindowWidth,
+        height: 720
+    )
+
+    static func firstScreenVisibleItemRange(
+        itemCount: Int,
+        sectionItemCounts: [Int] = [],
+        windowSize: CGSize,
+        surface: LibraryMediaCardGridSurface,
+        isWorkbenchDockedSidebarVisible: Bool = false,
+        topChromeHeight: CGFloat = 0,
+        targetIndex: Int? = nil,
+        alignsTargetToTop: Bool = true
+    ) -> ClosedRange<Int>? {
+        guard itemCount > 0 else { return nil }
+        let resolvedSize = (windowSize.width.isFinite && windowSize.width > 0
+            && windowSize.height.isFinite && windowSize.height > 0)
+            ? windowSize
+            : defaultPrewarmWindowSize
+        let width = containerWidth(
+            windowWidth: resolvedSize.width,
+            surface: surface,
+            isWorkbenchDockedSidebarVisible: isWorkbenchDockedSidebarVisible
+        )
+        let maxColumns = (surface == .workbench && isWorkbenchDockedSidebarVisible)
+            ? WorkbenchControlMetrics.redesignLibraryRecentGridMaxColumnsWithSidebar
+            : WorkbenchControlMetrics.redesignLibraryRecentGridMaxColumnsWithoutSidebar
+        let columns = gridColumnCount(containerWidth: width, maxColumns: maxColumns)
+        let viewportHeight = max(
+            0,
+            estimatedViewportHeight(windowHeight: resolvedSize.height, surface: surface)
+                - max(0, topChromeHeight)
+        )
+        guard viewportHeight > 0 else { return nil }
+
+        var minY: CGFloat = 0
+        if let targetIndex, (0..<itemCount).contains(targetIndex) {
+            let m = estimatedCardMetrics(columns: columns, containerWidth: width)
+            let totals = estimatedSectionHeight(
+                itemCount: itemCount,
+                sectionItemCounts: sectionItemCounts,
+                cols: m.cols,
+                cardHeight: m.minH,
+                headerHeight: 19,
+                targetIndex: targetIndex
+            )
+            if let targetRowY = totals.targetRowY {
+                let maxOffset = max(0, totals.total - viewportHeight)
+                if alignsTargetToTop {
+                    minY = min(max(0, targetRowY), maxOffset)
+                } else if targetRowY + m.minH > viewportHeight {
+                    minY = min(max(0, targetRowY + m.minH - viewportHeight), maxOffset)
+                }
+            }
+        }
+        return activeItemRange(
+            itemCount: itemCount,
+            sectionItemCounts: sectionItemCounts,
+            columns: columns,
+            containerWidth: width,
+            viewportBand: LibraryGridViewportBand(minY: minY, maxY: minY + viewportHeight),
+            includesBuffer: false
+        )
+    }
+
+    static func firstScreenVisibleCoverKeys<Item>(
+        in items: [Item],
+        sectionItemCounts: [Int] = [],
+        windowSize: CGSize,
+        surface: LibraryMediaCardGridSurface,
+        isWorkbenchDockedSidebarVisible: Bool = false,
+        topChromeHeight: CGFloat = 0,
+        targetIndex: Int? = nil,
+        alignsTargetToTop: Bool = true,
+        coverKey: (Item) -> LibraryCoverImageKey?
+    ) -> [LibraryCoverImageKey] {
+        guard let range = firstScreenVisibleItemRange(
+            itemCount: items.count,
+            sectionItemCounts: sectionItemCounts,
+            windowSize: windowSize,
+            surface: surface,
+            isWorkbenchDockedSidebarVisible: isWorkbenchDockedSidebarVisible,
+            topChromeHeight: topChromeHeight,
+            targetIndex: targetIndex,
+            alignsTargetToTop: alignsTargetToTop
+        ) else {
+            return []
+        }
+        return items[range].compactMap(coverKey)
+    }
+
+    static func firstScreenVisibleRecentCoverKeys<Item>(
+        in items: [Item],
+        timestamp: (Item) -> String?,
+        windowSize: CGSize,
+        surface: LibraryMediaCardGridSurface,
+        isWorkbenchDockedSidebarVisible: Bool = false,
+        topChromeHeight: CGFloat = 0,
+        coverKey: (Item) -> LibraryCoverImageKey?
+    ) -> [LibraryCoverImageKey] {
+        let grouped = RecentTimeSection.group(items, timestamp: timestamp)
+        return firstScreenVisibleCoverKeys(
+            in: grouped.flatMap(\.items),
+            sectionItemCounts: grouped.map(\.items.count),
+            windowSize: windowSize,
+            surface: surface,
+            isWorkbenchDockedSidebarVisible: isWorkbenchDockedSidebarVisible,
+            topChromeHeight: topChromeHeight,
+            coverKey: coverKey
+        )
     }
 
     static func activeItemRange(

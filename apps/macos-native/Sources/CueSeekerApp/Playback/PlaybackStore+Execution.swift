@@ -1743,6 +1743,38 @@ extension PlaybackStore {
         }
     }
 
+    func firstScreenCommandPanelCoverKeys(
+        for page: PlaybackCommandPanelPage
+    ) -> [LibraryCoverImageKey] {
+        let windowSize = coordinator?.resolvedMainWindowSize
+            ?? LibraryMediaCardGridLayout.defaultPrewarmWindowSize
+        let topChromeHeight = WorkbenchControlMetrics.redesignSpacing3 * 2
+        switch page {
+        case .root, .searchResults:
+            return []
+        case .recentVideos:
+            return LibraryMediaCardGridLayout.firstScreenVisibleRecentCoverKeys(
+                in: coordinator?.library.commandPanelRecentVideos(heldPage: commandPanelHeldPage) ?? [],
+                timestamp: \.updatedAt,
+                windowSize: windowSize,
+                surface: .commandPanel,
+                topChromeHeight: topChromeHeight
+            ) {
+                LibraryCoverImageKey.current(path: $0.coverPath, revision: $0.coverRevision)
+            }
+        case .recentExcerpts:
+            return LibraryMediaCardGridLayout.firstScreenVisibleRecentCoverKeys(
+                in: coordinator?.excerpt.commandPanelRecentExcerpts(heldPage: commandPanelHeldPage) ?? [],
+                timestamp: \.list.recentPlayedAt,
+                windowSize: windowSize,
+                surface: .commandPanel,
+                topChromeHeight: topChromeHeight
+            ) {
+                LibraryCoverImageKey.current(path: $0.list.coverPath, revision: $0.list.coverPath)
+            }
+        }
+    }
+
     func isPlaybackCommandPanelPageReadyForPresentation(
         _ page: PlaybackCommandPanelPage
     ) -> Bool {
@@ -1751,18 +1783,30 @@ extension PlaybackStore {
         case .root, .searchResults:
             return true
         case .recentVideos:
+            let isDataReady: Bool
             if case .recentVideos = heldPage {
-                return true
+                isDataReady = true
+            } else {
+                isDataReady = !(coordinator?.library.isCommandPanelRecentVideosLoading(
+                    heldPage: heldPage,
+                    hasSelectedFolders: !(coordinator?.indexing.selectedFolders.isEmpty ?? true)
+                ) ?? false)
             }
-            return !(coordinator?.library.isCommandPanelRecentVideosLoading(
-                heldPage: heldPage,
-                hasSelectedFolders: !(coordinator?.indexing.selectedFolders.isEmpty ?? true)
-            ) ?? false)
+            return isDataReady && LibraryCoverImagePipeline.shared.areCoversReady(
+                firstScreenCommandPanelCoverKeys(for: .recentVideos)
+            )
         case .recentExcerpts:
+            let isDataReady: Bool
             if case .recentExcerpts = heldPage {
-                return true
+                isDataReady = true
+            } else {
+                isDataReady = !(coordinator?.excerpt.isCommandPanelRecentExcerptsLoading(
+                    heldPage: heldPage
+                ) ?? false)
             }
-            return !(coordinator?.excerpt.isCommandPanelRecentExcerptsLoading(heldPage: heldPage) ?? false)
+            return isDataReady && LibraryCoverImagePipeline.shared.areCoversReady(
+                firstScreenCommandPanelCoverKeys(for: .recentExcerpts)
+            )
         }
     }
 
